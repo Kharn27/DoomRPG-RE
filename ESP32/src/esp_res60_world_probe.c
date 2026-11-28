@@ -474,6 +474,30 @@ static int renderIntroCore(uint16_t* framebuffer,
             EspAssetPack_isMapFlashActive()?"flash":"SD");
     }
 #endif
+#if DOOMRPG_RES60_P43_BILLBOARDS
+    {
+        size_t spriteLoanBytes=0U;
+        void* spriteLoan=EspRes60Preview_borrowPlaneScratch(&spriteLoanBytes);
+        const uint32_t spriteAt=EspRes60Profile_nowUs();
+        success=0;
+        if(spriteLoan) {
+            success=EspRes60Billboard_render(framebuffer,framebufferBytes,
+                spriteLoan,spriteLoanBytes,runtime,&camera,&report.billboards);
+            EspRes60Preview_returnPlaneScratch();
+        }
+        if(!success){
+            EspRes60TextureProbe_reset();
+            printf("[RES60P43] FAIL CLOSED stage=world-sprites\n");
+            goto done;
+        }
+        printf("[RES60P43] SPRITES angle=%u candidates=%lu deferred=%lu draws=%lu pixels=%lu occludedCols=%lu loads=%lu reads=%lu us=%lu scratch=borrowed pak=CLOSED\n",
+            (unsigned)camera.angle,(unsigned long)report.billboards.candidates,
+            (unsigned long)report.billboards.deferred,(unsigned long)report.billboards.draws,
+            (unsigned long)report.billboards.pixels,(unsigned long)report.billboards.occludedColumns,
+            (unsigned long)report.billboards.frameLoads,(unsigned long)report.billboards.packReads,
+            (unsigned long)(EspRes60Profile_nowUs()-spriteAt));
+    }
+#endif
 
 done:
 #if DOOMRPG_RES60_P31_SHARED_PAK

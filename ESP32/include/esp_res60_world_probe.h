@@ -10,6 +10,9 @@
 #if DOOMRPG_RES60_P8_TEXEL
 #include "esp_res60_texture_probe.h"
 #endif
+#if DOOMRPG_RES60_P43_BILLBOARDS
+#include "esp_res60_billboard.h"
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -46,6 +49,9 @@ typedef struct EspRes60WorldProbeReport_s {
 #endif
 #if DOOMRPG_RES60_P8_TEXEL
     EspRes60TextureProbeReport texture;
+#endif
+#if DOOMRPG_RES60_P43_BILLBOARDS
+    EspRes60BillboardStats billboards;
 #endif
 } EspRes60WorldProbeReport;
 

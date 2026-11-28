@@ -1,0 +1,58 @@
+#ifndef ESP_RES60_BILLBOARD_RASTER_H
+#define ESP_RES60_BILLBOARD_RASTER_H
+#include <stdint.h>
+#include <stddef.h>
+#include "esp_res60_layout.h"
+#include "esp_res60_wall_material.h"
+#include "esp_native_sprite_mask.h"
+/* Native 192-wide perspective matching the P3 ray convention, sampled at
+ * pixel centers. 16-world-unit billboard bias matches legacy drawAt.
+ * Conservative raw center depth is used for wall occlusion in this pilot. */
+static inline int32_t EspRes60Billboard_floor192(int32_t n) {
+    return n>=0 ? n/192 : -((-n+191)/192);
+}
+typedef struct EspRes60BillboardRaster_s {
+    uint32_t pixels,occludedColumns;
+} EspRes60BillboardRaster;
+static inline int EspRes60Billboard_paint(uint16_t* fb,size_t bytes,
+    int32_t rawDepth,int32_t side,uint8_t viewZ,int xMin,int yMin,
+    unsigned width,unsigned height,unsigned pitch,
+    const uint8_t* mask,const uint16_t* prefix,const uint8_t* texels,
+    uint32_t active,uint32_t packedBytes,const uint16_t* palette,
+    int flip,EspRes60BillboardRaster* out) {
+    EspRes60BillboardRaster st={0,0};
+    if(!out)return 0;
+    *out=st;
+    if(!fb||bytes!=ESP_RES60_FRAMEBUFFER_BYTES||!mask||!prefix||!texels||!palette||
+       rawDepth<20||rawDepth>4096||side< -4096||side>4096||viewZ>64||
+       xMin<0||xMin>255||yMin<0||yMin>255||!width||width>64||!height||height>64||
+       pitch!=(height+7U)/8U||!active||active>4096U||packedBytes!=(active+1U)/2U||
+       prefix[0]!=0U||prefix[width]!=active)return 0;
+    for(unsigned u=0;u<width;++u) {
+        if(prefix[u+1U]!=prefix[u]+EspNativeSpriteMask_countColumn(mask+u*pitch,height))return 0;
+    }
+    const int32_t depth=rawDepth-16;
+    for(unsigned x=0;x<ESP_RES60_WIDTH;++x) {
+        const int32_t sourceX=32+EspRes60Billboard_floor192(
+            ((int32_t)x*2+1-192)*depth-192*side)-xMin;
+        uint16_t wall;
+        if(sourceX<0||sourceX>=(int32_t)width)continue;
+        if(!EspRes60WallMaterial_depthAt(x,&wall))return 0;
+        if(wall&&rawDepth>(int32_t)wall){++st.occludedColumns;continue;}
+        const unsigned u=flip?width-1U-(unsigned)sourceX:(unsigned)sourceX;
+        const uint8_t* bits=mask+u*pitch;
+        for(unsigned y=0;y<ESP_RES60_WORLD_ROWS;++y) {
+            const int32_t v=64-(int32_t)viewZ+
+                EspRes60Billboard_floor192(((int32_t)y*2+1-96)*depth)-yMin;
+            if(v<0||v>=(int32_t)height||!(bits[(unsigned)v>>3U]&(1U<<((unsigned)v&7U))))continue;
+            const uint32_t ix=prefix[u]+EspNativeSpriteMask_countColumn(bits,(unsigned)v);
+            if(ix>=active||ix/2U>=packedBytes)return 0;
+            const uint8_t nibble=(uint8_t)((texels[ix/2U]>>((ix&1U)*4U))&15U);
+            fb[((size_t)ESP_RES60_WORLD_Y+y)*ESP_RES60_WIDTH+x]=palette[nibble];
+            ++st.pixels;
+        }
+    }
+    *out=st;
+    return 1;
+}
+#endif

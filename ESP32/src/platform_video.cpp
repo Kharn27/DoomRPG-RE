@@ -1144,14 +1144,24 @@ bool PlatformVideo_showRes60WorldPreviewQuarterTurns(uint8_t turns) {
         (unsigned long)report.texture.wallPixels,
         (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
 #endif
-    Serial.printf("[RES60P7] RASTER source=MAP_INTRO angle=%u turns=%u width=192 world=96 rayTests=%lu hitColumns=%lu wallPixels=%lu rawP3FNV=%08lx fnv=%08lx us=%lu textureSamples=%lu sprites=0 gameplay=NOT_STARTED\n",
+    Serial.printf("[RES60P7] RASTER source=MAP_INTRO angle=%u turns=%u width=192 world=96 rayTests=%lu hitColumns=%lu wallPixels=%lu rawP3FNV=%08lx fnv=%08lx us=%lu textureSamples=%lu"
+#if DOOMRPG_RES60_P43_BILLBOARDS
+        " sprites=%lu"
+#else
+        " sprites=0"
+#endif
+        " gameplay=NOT_STARTED\n",
         (unsigned)report.spawnAngle,(unsigned)turns,
         (unsigned long)report.raster.rayTests,
         (unsigned long)report.raster.visibleColumns,
         (unsigned long)report.raster.wallPixels,
         (unsigned long)report.raster.frameFNV,(unsigned long)fnv,
         (unsigned long)(micros()-started),
-        wallTextureSamples);
+        wallTextureSamples
+#if DOOMRPG_RES60_P43_BILLBOARDS
+        ,(unsigned long)report.billboards.draws
+#endif
+        );
     }
     if (!PlatformVideo_present()) {
 #if DOOMRPG_RES60_P12_INVENTORY_CACHE

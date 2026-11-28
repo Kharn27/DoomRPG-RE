@@ -1,0 +1,24 @@
+#ifndef ESP_RES60_BILLBOARD_H
+#define ESP_RES60_BILLBOARD_H
+#include "platform_video_config.h"
+#if DOOMRPG_RES60_P43_BILLBOARDS
+#include <stdint.h>
+#include <stddef.h>
+#include "esp_res60_world_preview.h"
+#include "esp_map_runtime.h"
+#ifdef __cplusplus
+extern "C" {
+#endif
+typedef struct EspRes60BillboardStats_s {
+    uint32_t candidates, deferred, draws, pixels, occludedColumns, frameLoads, packReads;
+} EspRes60BillboardStats;
+/* Synchronous, closed PAK on entry and exit, disjoint >=6144B scratch.
+ * Preview only: original immutable base billboards, not a gameplay renderer. */
+int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scratchBytes,
+    const EspMapRuntimeView* map,const EspRes60PreviewCamera* camera,
+    EspRes60BillboardStats* out);
+#ifdef __cplusplus
+}
+#endif
+#endif
+#endif

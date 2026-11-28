@@ -37,9 +37,17 @@ static void decodeEntry(const uint8_t* raw,EspAssetPackEntry* e){
     memcpy(e,raw,20);
 }
 static bool validateEntry(const EspAssetPackEntry& e){++validated;return e.offset==123;}
+static uint32_t fnv1aUpdate(uint32_t h,const void* data,size_t n){
+    const uint8_t* b=static_cast<const uint8_t*>(data);
+    for(size_t i=0;i<n;++i)h=(h^b[i])*16777619U;
+    return h;
+}
+static bool bootCandidate=true;
+static uint32_t bootIndexFNV;
 static int run(){
     uint32_t previousHash=0;
     bool havePreviousHash=false;
+    bootIndexFNV=2166136261U;
 """
 suffix=r"""
     return 1;
@@ -57,6 +65,10 @@ static void prepare(uint32_t n){
 int main(){
     for(uint32_t n: {1U,15U,16U,17U,31U,32U,33U,4096U}){
         prepare(n);assert(run()==1&&!reset&&validated==n&&pos==n*20);
+        assert(bootIndexFNV==fnv1aUpdate(2166136261U,input,n*20));
+        bootCandidate=false;prepare(n);assert(run()==1&&!reset&&validated==n&&pos==n*20);
+        assert(bootIndexFNV==2166136261U);
+        bootCandidate=true;
 #if DOOMRPG_RES60_P26_BATCH_INDEX
         assert(calls==(n+15)/16);
 #else

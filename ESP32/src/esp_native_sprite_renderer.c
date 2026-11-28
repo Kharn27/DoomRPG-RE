@@ -35,6 +35,10 @@
 #include "esp_native_first_frame.h"
 #include "esp_player_view_state.h"
 #include "platform_video_config.h"
+#if DOOMRPG_RES60_P43_BILLBOARDS
+#include "esp_res60_billboard.h"
+#include "esp_res60_billboard_raster.h"
+#endif
 
 #define MAP_HEADER 16U
 #define PALETTE_HEADER 4U
@@ -700,6 +704,129 @@ static int loadFrame(const Sources* sources,
     return loadFrameBounds(sources, logical, animation, frame, &location, stats) &&
            loadFramePayload(sources, glow, frame, &location, seenLogical, stats);
 }
+
+#if DOOMRPG_RES60_P43_BILLBOARDS
+/* Reuse the actual production loadFrameBounds/loadFramePayload decoder.
+ * The existing 6144B snapshot loan owns the packed frame and sorted queue.
+ * No gameplay topology, Render_t, map mutation or persistent sprite atlas. */
+typedef struct Res60BillboardCandidate_s {
+    uint16_t index,depth;
+    int16_t side;
+} Res60BillboardCandidate;
+typedef struct Res60BillboardScratch_s {
+    Frame frame;
+    Res60BillboardCandidate queue[64];
+} Res60BillboardScratch;
+_Static_assert(sizeof(Res60BillboardScratch)<=6144U,"P43 scratch budget");
+int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scratchBytes,
+    const EspMapRuntimeView* map,const EspRes60PreviewCamera* camera,
+    EspRes60BillboardStats* out) {
+    EspRes60BillboardStats result={0};
+    EspNativeSpriteStats decoded={0};
+    Sources sources;
+    uint32_t seen[8]={0};
+    unsigned count=0;
+    int opened=0,catalogOwned=0,ok=0;
+    const char* stage="candidate";
+    if(!out)return 0;
+    memset(out,0,sizeof(*out));
+    if(!fb||bytes!=ESP_RES60_FRAMEBUFFER_BYTES||!scratch||scratchBytes<6144U||
+       ((uintptr_t)scratch%_Alignof(Res60BillboardScratch))||
+       !map||map!=EspMapRuntime_view()||!camera||camera->worldX>=2048U||
+       camera->worldY>=2048U||camera->viewZ>64U||(camera->angle&63U)||
+       EspAssetPack_isOpen()||EspNativeGraphicsCatalog_isReady()||
+       map->mapSpriteCount>UINT16_MAX)return 0;
+    const uintptr_t a=(uintptr_t)scratch,b=(uintptr_t)fb;
+    if((a>=b&&a-b<bytes)||(b>=a&&b-a<6144U))return 0;
+    Res60BillboardScratch* work=(Res60BillboardScratch*)scratch;
+    for(uint32_t i=0;i<map->mapSpriteCount;++i) {
+        EspMapSprite sprite;
+        int x,y;
+        int32_t depth,side;
+        uint16_t wall,logical;
+        if(!EspMapRuntime_getMapSpriteBase(i,&sprite))goto done;
+        logical=(uint16_t)(sprite.info&511U);
+        if(sprite.info&(HIDDEN|SKIP_RESOURCE))continue;
+        if((sprite.info&(TILE|CROSS|ORIENT_MASK))||
+           isLegacyCrossLogical(logical)||logical>=256U||
+           spriteRenderMode(logical)!=RENDER_MODE_NORMAL){
+            ++result.deferred;continue;
+        }
+        EspNativeSpriteVisual_coordinates(sprite.x,sprite.y,sprite.info,&x,&y);
+        const int32_t dx=x-(int32_t)camera->worldX,dy=y-(int32_t)camera->worldY;
+        switch(camera->angle){
+        case 0:depth=dx;side=dy;break;
+        case 64:depth=-dy;side=dx;break;
+        case 128:depth=-dx;side=-dy;break;
+        case 192:depth=dy;side=-dx;break;
+        default:goto done;
+        }
+        /* P43 deliberately starts with the validated P42 center-front
+         * subset. Behind-center/edge-only billboards need a later full
+         * bounds-based admission pass; this is not a final culling rule. */
+        if(depth<20||depth>4096||side< -depth||side>=depth)continue;
+        const uint32_t col=(uint32_t)((side+depth)*96/depth);
+        if(!EspRes60WallMaterial_depthAt(col,&wall))goto done;
+        if(wall&&depth>(int32_t)wall)continue;
+        if(count>=64U)goto done;
+        unsigned slot=count++;
+        while(slot&&work->queue[slot-1U].depth<(uint16_t)depth){
+            work->queue[slot]=work->queue[slot-1U];--slot;
+        }
+        work->queue[slot]=(Res60BillboardCandidate){(uint16_t)i,(uint16_t)depth,(int16_t)side};
+    }
+    result.candidates=count;
+    if(!count){ok=1;goto done;}
+    stage="catalog";
+    catalogOwned=1;
+#if DOOMRPG_RES60_P34_CATALOG_WINDOWS
+    if(EspNativeGraphicsCatalog_buildFromRuntimeWithScratch(scratch,2048U)
+        !=ESP_NATIVE_GRAPHICS_CATALOG_OK)goto done;
+#else
+    if(EspNativeGraphicsCatalog_buildFromRuntime()!=ESP_NATIVE_GRAPHICS_CATALOG_OK)goto done;
+#endif
+    stage="pak";
+    if(!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH))goto done;
+    opened=1;
+    if(!initSources(&sources,&decoded))goto done;
+    for(unsigned i=0;i<count;++i) {
+        EspMapSprite sprite;
+        EspRes60BillboardRaster raster;
+        const Res60BillboardCandidate item=work->queue[i];
+        if(!EspMapRuntime_getMapSpriteBase(item.index,&sprite))goto done;
+        const uint16_t logical=(uint16_t)(sprite.info&511U);
+        /* Static BSP pose: fixed frame bits only, no ambient/monster owner. */
+        const uint32_t anim=(sprite.info&FIXED_ANIM)?
+            EspNativeAmbientSprite_visual(sprite.info):0U;
+        stage="bitshape";
+        if(!loadFrame(&sources,logical,anim,0,&work->frame,seen,&decoded)){
+            printf("[RES60P43] BITSHAPE-FAILED index=%u logical=%u anim=%lu\n",
+                (unsigned)item.index,(unsigned)logical,(unsigned long)anim);
+            goto done;
+        }
+        const Frame* f=&work->frame;
+        stage="raster";
+        if(!EspRes60Billboard_paint(fb,bytes,item.depth,item.side,camera->viewZ,
+            f->xMin,f->yMin,(unsigned)f->width,(unsigned)f->height,(unsigned)f->pitch,
+            f->mask,f->prefix,f->texels,f->active,f->packedBytes,f->palette,
+            (sprite.info&FLIP_HORIZONTAL)!=0U,&raster))goto done;
+        result.occludedColumns+=raster.occludedColumns;
+        result.pixels+=raster.pixels;
+        if(raster.pixels)++result.draws;
+    }
+    result.frameLoads=decoded.frameLoads;result.packReads=decoded.packReads;
+    ok=1;
+done:
+    if(opened)EspAssetPack_close();
+    if(catalogOwned)EspNativeGraphicsCatalog_reset();
+    if(!ok||EspAssetPack_isOpen()||EspNativeGraphicsCatalog_isReady()){
+        printf("[RES60P43] FAIL CLOSED stage=%s\n",stage);
+        return 0;
+    }
+    *out=result;
+    return 1;
+}
+#endif
 
 /* Original Combat_updateProjectile() impact: source sprite 180..190
  * via Game_gsprite_allocAnim() and Game.c's sprite->info table. We reuse

@@ -88,6 +88,9 @@ jobs:
       - name: RES60-P42 wall-depth publication and immutable sprite center projection (host C11)
         run: python ESP32/test/res60_p42_sprite_depth_host.py
 
+      - name: RES60-P43 original packed sprite raster, transparency and wall depth (host C11)
+        run: python ESP32/test/res60_p43_billboard_host.py
+
       - name: RES60-P11 owner phase profiling, P10 exact raster parity, 32-bit microsecond wrap (host C11)
         run: python ESP32/test/res60_p11_profile_host.py
       - name: RES60-P12 verified intro inventory cache (C11 + isolation)

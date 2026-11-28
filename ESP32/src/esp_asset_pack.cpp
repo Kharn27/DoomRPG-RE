@@ -1421,6 +1421,10 @@ int EspAssetPack_open(const char* path)
                 resetPhysicalState();
                 return 0;
             }
+            /* MAPFLASH-V2 P5a: boot proof hashes the exact same raw
+             * index bytes in both reader modes, before decoding. */
+            if (bootCandidate) bootIndexFNV = fnv1aUpdate(
+                bootIndexFNV, raw, count * kEntryBytes);
             for (uint32_t j = 0U; j < count; ++j) {
                 EspAssetPackEntry entry;
                 decodeEntry(raw + j * kEntryBytes, &entry);
