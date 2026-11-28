@@ -402,6 +402,17 @@
 #if DOOMRPG_RES60_P41_SHARED_WALL_PAK && (!DOOMRPG_RES60_P40_FULL_WALLS || !DOOMRPG_RES60_P31_SHARED_PAK)
 #error "RES60-P41 requires P40 and P31"
 #endif
+/* P42: retain the winning cardinal ray depth for sprite projection.
+ * Read-only base sprite center admission; no sprite pixels or gameplay. */
+#ifndef DOOMRPG_RES60_P42_SPRITE_DEPTH
+#define DOOMRPG_RES60_P42_SPRITE_DEPTH DOOMRPG_RES60_P41_SHARED_WALL_PAK
+#endif
+#if DOOMRPG_RES60_P42_SPRITE_DEPTH != 0 && DOOMRPG_RES60_P42_SPRITE_DEPTH != 1
+#error "RES60-P42 flag must be 0 or 1"
+#endif
+#if DOOMRPG_RES60_P42_SPRITE_DEPTH && !DOOMRPG_RES60_P41_SHARED_WALL_PAK
+#error "RES60-P42 requires P41"
+#endif
 #if DOOMRPG_RES60_P1_DIAGNOSTIC
 #define DOOMRPG_VIDEO_BUFFER_WIDTH 192
 #define DOOMRPG_VIDEO_BUFFER_HEIGHT 144

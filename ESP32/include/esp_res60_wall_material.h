@@ -2,6 +2,7 @@
 #define DOOMRPG_ESP32_RES60_WALL_MATERIAL_H
 #include <stddef.h>
 #include <stdint.h>
+#include "platform_video_config.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -19,6 +20,12 @@ void EspRes60WallMaterial_reset(void);
 int EspRes60WallMaterial_record(uint32_t column, uint16_t logicalTexture,
                                int32_t top, int32_t height, uint8_t sourceU);
 void EspRes60WallMaterial_publish(void);
+#if DOOMRPG_RES60_P42_SPRITE_DEPTH
+/* Integer forward depth of the exact winning ray, in world units.
+ * 0 = no hit. Setter before publish; getter after publish. No new raycast. */
+int EspRes60WallMaterial_recordDepth(uint32_t column,uint32_t depth);
+int EspRes60WallMaterial_depthAt(uint32_t column,uint16_t* outDepth);
+#endif
 /* Full clipped wall demand, including pixels currently covered by the
  * diagnostic swatch. IDs outside the native 256-ID catalog are explicit,
  * never silently truncated or treated as texture zero. */

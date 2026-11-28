@@ -468,6 +468,12 @@ static int renderPreview(uint16_t* framebuffer, size_t framebufferBytes,
                 *outStats=stats;
                 return 0;
             }
+#if DOOMRPG_RES60_P42_SPRITE_DEPTH
+            if(!EspRes60WallMaterial_recordDepth(column,depth)) {
+                *outStats=stats;
+                return 0;
+            }
+#endif
         }
 #endif
         const uint16_t wallColor = hit ? flatWallColor(nearestTexture, depth) : 0U;

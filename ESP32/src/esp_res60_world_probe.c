@@ -27,6 +27,9 @@
 #if DOOMRPG_RES60_P8_TEXEL
 #include "esp_res60_texture_probe.h"
 #endif
+#if DOOMRPG_RES60_P42_SPRITE_DEPTH
+#include "esp_res60_sprite_probe.h"
+#endif
 
 /* Native compact immutable world records, read-only. The only per-line
  * transient is a 16-byte scalar; no pointer-heavy desktop shapes are built. */
@@ -448,6 +451,27 @@ static int renderIntroCore(uint16_t* framebuffer,
     if(!success){
         printf("[RES60P8] FAIL CLOSED stage=map-wall-texel-admission\n");
         goto done;
+    }
+#endif
+#if DOOMRPG_RES60_P42_SPRITE_DEPTH
+    {
+        EspRes60SpriteProbeStats sprites;
+        const uint32_t spriteAt=EspRes60Profile_nowUs();
+        if(!EspRes60SpriteProbe_measure(runtime,&camera,
+                                     report.raster.visibleColumns,&sprites)) {
+            printf("[RES60P42] FAIL CLOSED stage=sprite-depth-admission\n");
+            success=0;
+            goto done;
+        }
+        printf("[RES60P42] SPRITE-PLAN angle=%u total=%lu hidden=%lu skip=%lu deferred=%lu near=%lu offscreen=%lu centerFront=%lu centerBehind=%lu depthCols=%u depthFNV=%08lx spriteFNV=%08lx depthBss=384 us=%lu backing=%s pixels=0\n",
+            (unsigned)camera.angle,(unsigned long)sprites.total,
+            (unsigned long)sprites.hidden,(unsigned long)sprites.skipped,
+            (unsigned long)sprites.deferred,(unsigned long)sprites.near,
+            (unsigned long)sprites.offscreen,(unsigned long)sprites.centerFront,
+            (unsigned long)sprites.centerBehind,(unsigned)sprites.depthColumns,
+            (unsigned long)sprites.depthFNV,(unsigned long)sprites.spriteFNV,
+            (unsigned long)(EspRes60Profile_nowUs()-spriteAt),
+            EspAssetPack_isMapFlashActive()?"flash":"SD");
     }
 #endif
 

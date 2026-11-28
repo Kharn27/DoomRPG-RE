@@ -20,10 +20,17 @@ typedef char EspRes60WallColumn_size_must_be_8[
     sizeof(EspRes60WallColumn)==8 ? 1 : -1];
 static EspRes60WallColumn columns[ESP_RES60_WIDTH];
 static uint8_t planReady;
+#if DOOMRPG_RES60_P42_SPRITE_DEPTH
+/* Bounded 384B companion to the column material plan. */
+static uint16_t columnDepth[ESP_RES60_WIDTH];
+#endif
 
 void EspRes60WallMaterial_reset(void) {
     planReady=0U;
     memset(columns,0,sizeof(columns));
+#if DOOMRPG_RES60_P42_SPRITE_DEPTH
+    memset(columnDepth,0,sizeof(columnDepth));
+#endif
 }
 
 int EspRes60WallMaterial_record(uint32_t column, uint16_t logicalTexture,
@@ -41,6 +48,22 @@ int EspRes60WallMaterial_record(uint32_t column, uint16_t logicalTexture,
     return 1;
 }
 void EspRes60WallMaterial_publish(void) {planReady=1U;}
+#if DOOMRPG_RES60_P42_SPRITE_DEPTH
+int EspRes60WallMaterial_recordDepth(uint32_t column,uint32_t depth) {
+    if(planReady || column>=ESP_RES60_WIDTH || !columns[column].hit ||
+       depth<4U || depth>4096U || columnDepth[column]!=0U)return 0;
+    columnDepth[column]=(uint16_t)depth;
+    return 1;
+}
+int EspRes60WallMaterial_depthAt(uint32_t column,uint16_t* outDepth) {
+    if(!outDepth)return 0;
+    *outDepth=0U;
+    if(!planReady || column>=ESP_RES60_WIDTH ||
+       ((columns[column].hit!=0U)!=(columnDepth[column]!=0U)))return 0;
+    *outDepth=columnDepth[column];
+    return 1;
+}
+#endif
 
 /* A ray contributes only if at least one of its wall pixels survives
  * clipping to 192x96 and the original P8 48x48 upper-right swatch. */
