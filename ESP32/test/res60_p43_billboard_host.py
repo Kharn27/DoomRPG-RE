@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
 from pathlib import Path
+import configparser
+import re
 import subprocess
 import tempfile
 esp=Path(__file__).resolve().parents[1]
+cfg=configparser.ConfigParser(interpolation=None,inline_comment_prefixes=(";",))
+assert cfg.read(esp/"platformio.ini")
+flags=["-D"+f for f in re.findall(r"-D\s+(DOOMRPG_RES60_[A-Z0-9_]+=1)",cfg["env:esp32-cyd-res60"]["build_flags"])]
 h=r"""
 #include <assert.h>
 #include <stdio.h>
@@ -45,7 +50,7 @@ int main(void){
 """
 with tempfile.TemporaryDirectory() as t:
     p=Path(t);(p/"test.c").write_text(h)
-    subprocess.run(["cc","-std=c11","-O2","-Wall","-Wextra","-Werror","-I",str(esp/"include"),str(p/"test.c"),"-o",str(p/"test")],check=True)
+    subprocess.run(["cc","-std=c11","-O2","-Wall","-Wextra","-Werror",*flags,"-I",str(esp/"include"),str(p/"test.c"),"-o",str(p/"test")],check=True)
     subprocess.run([str(p/"test")],check=True)
 source=(esp/"src/esp_native_sprite_renderer.c").read_text()
 block=source.split("typedef struct Res60BillboardCandidate_s",1)[1].split("#endif\n\n/* Original Combat",1)[0]
