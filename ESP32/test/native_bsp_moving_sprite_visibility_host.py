@@ -212,9 +212,108 @@ def build_and_run(cache_body, directory, label):
     return subprocess.run([str(binary)], capture_output=True, text=True)
 
 
+# P6c: actual production depthColumns versus the frozen P6b scalar loop.
+# Keep signed fixed arithmetic and source-column order; test untouched guards,
+# equality, clipped spans, empty/reversed and invalid depth (partial writes).
+DEPTH_PREFIX = r"""
+#include <assert.h>
+#include <stdint.h>
+#include <limits.h>
+#include <stdio.h>
+#include <string.h>
+#define MAXINT INT_MAX
+typedef struct { int x,y; } Vertex;
+typedef struct { Vertex vert1,vert2; } Line_t;
+typedef struct { int screenLeft,screenRight; int *columnScale; } Render_t;
+static int DoomRPG_FixedMul(int a,int b) {
+    return (int)(((int64_t)a*b)>>16);
+}
+"""
+DEPTH_REFERENCE = r"""
+static int referenceDepthColumns(Render_t* r, Line_t* line) {
+    int dx = line->vert2.x - line->vert1.x;
+    int step;
+    int dDepth;
+    int x;
+    int x2;
+    int depth;
+
+    if (dx <= 0) return 1;
+    step = (MAXINT / dx) << 1;
+    dDepth = (int)DoomRPG_FixedMul(line->vert2.y - line->vert1.y, step);
+    x = (line->vert1.x + 65535) >> 16;
+    x2 = (line->vert2.x + 65535) >> 16;
+    if (x < r->screenLeft) x = r->screenLeft;
+    if (x2 > r->screenRight) x2 = r->screenRight;
+    depth = line->vert1.y +
+            DoomRPG_FixedMul((x << 16) - line->vert1.x, dDepth);
+
+    while (x < x2) {
+        int scale;
+        if (depth <= 0) return 0;
+        scale = (0x40000000 / depth) << 2;
+        depth += dDepth;
+        if (r->columnScale[x] >= scale) r->columnScale[x] = scale;
+        ++x;
+    }
+    return 1;
+}
+"""
+DEPTH_CHECKS = r"""
+static uint32_t rng=0x32ab0041U;
+static unsigned next(void) { rng=rng*1664525U+1013904223U; return rng; }
+static void runDepth(Line_t line,int left,int right,unsigned trial) {
+    int a[162],b[162];
+    const int scale=line.vert1.y>=4 ? (0x40000000/line.vert1.y)<<2 : 0;
+    for(unsigned i=0;i<162;++i)
+        a[i]=b[i]=i%4==0 ? scale : i%4==1 ? INT_MAX :
+                  i%4==2 ? 0 : (int)(next()&0x7fffffffU);
+    a[0]=b[0]=1234567; a[161]=b[161]=7654321;
+    Render_t r={left,right,a+1},ref={left,right,b+1};
+    int expected=referenceDepthColumns(&ref,&line);
+    assert(depthColumns(&r,&line)==expected);
+    assert(!memcmp(a,b,sizeof(a)));
+    assert(a[0]==1234567 && a[161]==7654321);
+    (void)trial;
+}
+int main(void) {
+    for(unsigned i=0;i<50000;++i) {
+        int x=(int)(next()%160U), end=x+(int)(next()%(161U-(unsigned)x));
+        int x1=x*65536+(int)(next()%65536U);
+        int x2=end*65536+(end==160?0:(int)(next()%65536U));
+        int depth=4+(int)(next()%2000000U), other=depth;
+        if(i%5==1) other=4+(int)(next()%2000000U);
+        if(i%5==2) other=depth+1;
+        if(i%5==3) depth=other=0;
+        if(i%5==4) {depth=1000;other=-1000;}
+        if(i%7==0) {int t=x1;x1=x2;x2=t;}
+        Line_t line={{x1,depth},{x2,other}};
+        int left=(int)(next()%81U),right=80+(int)(next()%81U);
+        runDepth(line,left,right,i);
+    }
+    for(int d=4;d<=65536;d+=7) {
+        Line_t line={{0,d},{160*65536,d}};
+        runDepth(line,0,160,0);
+    }
+    puts("PASS P6c exact BSP column depth: 59363 differential spans");
+    return 0;
+}
+"""
+
+def check_depth_columns(directory):
+    source = directory / "depth.c"
+    binary = directory / "depth"
+    source.write_text(DEPTH_PREFIX + extract("static int depthColumns(") +
+                      "\n" + DEPTH_REFERENCE + DEPTH_CHECKS)
+    subprocess.run(CC + ["-O2", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                         "-fwrapv", str(source), "-o", str(binary)], check=True)
+    subprocess.run([str(binary)], check=True)
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="doomrpg-bsp-moving-monster-") as tmp:
         directory = Path(tmp)
+        check_depth_columns(directory)
         passed = build_and_run(CACHE, directory, "real")
         require(passed.returncode == 0, passed.stderr + passed.stdout)
         require("PASS moving leaf" in passed.stdout, passed.stdout)

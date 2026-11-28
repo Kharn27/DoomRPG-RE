@@ -526,6 +526,10 @@ P2_CLEAN_WIRING_EDITS = {
 }
 
 def restore_pre_perf_game_p2a(name, data):
+    if name == "esp_native_bsp_visibility.c":
+        p6c = "    /* P6c: identical integer depth recurrence for the entire span.\n     * Keep empty spans and invalid/small depths on the original path;\n     * use live columns, never retain a result across lines or frames. */\n    if (dDepth == 0 && depth >= 4 && x < x2) {\n        const int scale = (0x40000000 / depth) << 2;\n        for (; x < x2; ++x) {\n            if (r->columnScale[x] >= scale) r->columnScale[x] = scale;\n        }\n        return 1;\n    }\n\n".encode("ascii")
+        assert data.count(p6c) == 1, "P6c exact depth-span inverse"
+        data = data.replace(p6c, b"", 1)
     if name == "esp_native_gameplay_monster_movement_publish.c":
         # P5b diagnostic additions only; preserve the exact pre-P5 source.
         for block in ["#if defined(ARDUINO) && defined(DOOMRPG_ESP32)\n#include \"esp_redraw_audit.h\"\n#endif\n", "    EspRedrawAudit_blockers(mask);\n"]:
