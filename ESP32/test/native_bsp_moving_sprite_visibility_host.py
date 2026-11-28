@@ -295,6 +295,11 @@ int main(void) {
         Line_t line={{0,d},{160*65536,d}};
         runDepth(line,0,160,0);
     }
+    /* Positive depth below fast-path admission: historical scalar fallback. */
+    {
+        Line_t line={{0,3},{160*65536,3}};
+        runDepth(line,0,160,0);
+    }
     puts("PASS P6c exact BSP column depth: 59363 differential spans");
     return 0;
 }
