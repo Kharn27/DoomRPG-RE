@@ -170,7 +170,8 @@ def original_body_parity() -> None:
             historical = restore_pre_p3g_plane(restore_pre_p3h_plane(restore_pre_res60_planes(current)))
         elif filename == "esp_native_sprite_renderer.c":
             from perf_game_p3k_history import restore_pre_p3k_sprite
-            historical = restore_pre_fire_vis_sprite(restore_pre_fire_vis_p2_sprite(restore_pre_p3k_sprite(current)))
+            from res60_p44_sprite_history import restore_pre_res60_sprite
+            historical = restore_pre_fire_vis_sprite(restore_pre_fire_vis_p2_sprite(restore_pre_p3k_sprite(restore_pre_res60_sprite(current))))
         else:
             historical = current
         if filename == "esp_render_geometry_primitives.c":

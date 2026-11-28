@@ -56,3 +56,13 @@ source=(esp/"src/esp_native_sprite_renderer.c").read_text()
 block=source.split("typedef struct Res60BillboardCandidate_s",1)[1].split("#endif\n\n/* Original Combat",1)[0]
 assert "loadFrame(&sources" in block and "EspRes60Billboard_paint" in block
 assert "malloc(" not in block and "EspMapRuntime_getMapSpriteBase" in block
+
+# P44 must preserve the exact P43 packed decoder/raster and avoid a catalog
+# rebuild when the direct immutable BSP path is active.
+assert "EspMapRuntime_spriteRequired(logical)" in source
+assert "const int borrowed=EspAssetPack_isOpen()!=0;" in block
+assert "#if !DOOMRPG_RES60_P44_SHARED_SPRITES\n    stage=\"catalog\";" in block
+assert "(EspAssetPack_isOpen()!=0)!=borrowed" in block
+world=(esp/"src/esp_res60_world_probe.c").read_text()
+assert "DOOMRPG_RES60_P41_SHARED_WALL_PAK && !DOOMRPG_RES60_P44_SHARED_SPRITES" in world
+assert "[RES60P44] SPRITE-SOURCE" in world

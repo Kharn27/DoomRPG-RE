@@ -11,8 +11,12 @@ extern "C" {
 #endif
 typedef struct EspRes60BillboardStats_s {
     uint32_t candidates, deferred, draws, pixels, occludedColumns, frameLoads, packReads;
+#if DOOMRPG_RES60_P44_SHARED_SPRITES
+    uint8_t sharedPak;
+#endif
 } EspRes60BillboardStats;
-/* Synchronous, closed PAK on entry and exit, disjoint >=6144B scratch.
+/* Synchronous, closed PAK on entry and exit (P43); P44 may borrow an
+ * already-open PAK and must return it open. Disjoint >=6144B scratch.
  * Preview only: original immutable base billboards, not a gameplay renderer. */
 int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scratchBytes,
     const EspMapRuntimeView* map,const EspRes60PreviewCamera* camera,

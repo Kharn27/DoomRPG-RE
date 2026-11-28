@@ -562,7 +562,17 @@ static int loadFrameBounds(const Sources* sources, uint16_t logical,
     int32_t paletteOffset;
 
     if (logical >= sources->spriteIds || logical >= 256U ||
+#if DOOMRPG_RES60_P44_SHARED_SPRITES
+        /* The preview owns no active graphics catalog. The immutable
+         * BSP resource bitset admits only original map sprite IDs.
+         * All mapping, palette, bitshape and texel bounds below remain
+         * unchanged and are read from the current validated PAK. */
+        (!EspNativeGraphicsCatalog_isReady()
+            ? !EspMapRuntime_spriteRequired(logical)
+            : EspNativeGraphicsCatalog_findSprite(logical) == NULL)) {
+#else
         EspNativeGraphicsCatalog_findSprite(logical) == NULL) {
+#endif
         return 0;
     }
 
@@ -727,6 +737,10 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
     uint32_t seen[8]={0};
     unsigned count=0;
     int opened=0,catalogOwned=0,ok=0;
+#if DOOMRPG_RES60_P44_SHARED_SPRITES
+    const int borrowed=EspAssetPack_isOpen()!=0;
+    result.sharedPak=(uint8_t)borrowed;
+#endif
     const char* stage="candidate";
     if(!out)return 0;
     memset(out,0,sizeof(*out));
@@ -734,7 +748,10 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
        ((uintptr_t)scratch%_Alignof(Res60BillboardScratch))||
        !map||map!=EspMapRuntime_view()||!camera||camera->worldX>=2048U||
        camera->worldY>=2048U||camera->viewZ>64U||(camera->angle&63U)||
-       EspAssetPack_isOpen()||EspNativeGraphicsCatalog_isReady()||
+#if !DOOMRPG_RES60_P44_SHARED_SPRITES
+       EspAssetPack_isOpen()||
+#endif
+       EspNativeGraphicsCatalog_isReady()||
        map->mapSpriteCount>UINT16_MAX)return 0;
     const uintptr_t a=(uintptr_t)scratch,b=(uintptr_t)fb;
     if((a>=b&&a-b<bytes)||(b>=a&&b-a<6144U))return 0;
@@ -777,6 +794,7 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
     }
     result.candidates=count;
     if(!count){ok=1;goto done;}
+#if !DOOMRPG_RES60_P44_SHARED_SPRITES
     stage="catalog";
     catalogOwned=1;
 #if DOOMRPG_RES60_P34_CATALOG_WINDOWS
@@ -785,9 +803,15 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
 #else
     if(EspNativeGraphicsCatalog_buildFromRuntime()!=ESP_NATIVE_GRAPHICS_CATALOG_OK)goto done;
 #endif
+#endif /* !P44 */
     stage="pak";
-    if(!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH))goto done;
-    opened=1;
+#if DOOMRPG_RES60_P44_SHARED_SPRITES
+    if(!borrowed)
+#endif
+    {
+        if(!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH))goto done;
+        opened=1;
+    }
     if(!initSources(&sources,&decoded))goto done;
     for(unsigned i=0;i<count;++i) {
         EspMapSprite sprite;
@@ -819,7 +843,13 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
 done:
     if(opened)EspAssetPack_close();
     if(catalogOwned)EspNativeGraphicsCatalog_reset();
-    if(!ok||EspAssetPack_isOpen()||EspNativeGraphicsCatalog_isReady()){
+    if(!ok||
+#if DOOMRPG_RES60_P44_SHARED_SPRITES
+       (EspAssetPack_isOpen()!=0)!=borrowed||
+#else
+       EspAssetPack_isOpen()||
+#endif
+       EspNativeGraphicsCatalog_isReady()){
         printf("[RES60P43] FAIL CLOSED stage=%s\n",stage);
         return 0;
     }

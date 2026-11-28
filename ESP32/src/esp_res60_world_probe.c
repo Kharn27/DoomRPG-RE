@@ -418,7 +418,7 @@ static int renderIntroCore(uint16_t* framebuffer,
                             wallLoan,wallLoanBytes,&report.texture);
             EspRes60Preview_returnPlaneScratch();
         } else success=0;
-#if DOOMRPG_RES60_P41_SHARED_WALL_PAK
+#if DOOMRPG_RES60_P41_SHARED_WALL_PAK && !DOOMRPG_RES60_P44_SHARED_SPRITES
         if(planePakOwned) {
             if(EspAssetPack_isOpen()) EspAssetPack_close();
             else success=0;
@@ -485,6 +485,13 @@ static int renderIntroCore(uint16_t* framebuffer,
                 spriteLoan,spriteLoanBytes,runtime,&camera,&report.billboards);
             EspRes60Preview_returnPlaneScratch();
         }
+#if DOOMRPG_RES60_P44_SHARED_SPRITES
+        if(planePakOwned) {
+            if(EspAssetPack_isOpen()) EspAssetPack_close();
+            else success=0;
+            planePakOwned=0;
+        }
+#endif
         if(!success){
             EspRes60TextureProbe_reset();
             printf("[RES60P43] FAIL CLOSED stage=world-sprites\n");
@@ -496,6 +503,10 @@ static int renderIntroCore(uint16_t* framebuffer,
             (unsigned long)report.billboards.pixels,(unsigned long)report.billboards.occludedColumns,
             (unsigned long)report.billboards.frameLoads,(unsigned long)report.billboards.packReads,
             (unsigned long)(EspRes60Profile_nowUs()-spriteAt));
+#if DOOMRPG_RES60_P44_SHARED_SPRITES
+        printf("[RES60P44] SPRITE-SOURCE angle=%u sharedPak=%u catalogRebuild=0 directBSP=1 pak=CLOSED\n",
+            (unsigned)camera.angle,(unsigned)report.billboards.sharedPak);
+#endif
     }
 #endif
 
