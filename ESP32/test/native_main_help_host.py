@@ -126,6 +126,9 @@ assert "DoomRPG_freeImage(helpSpaceOwner, &helpSpaceBG);" in actions
 assert "Esp32PlatformVideo_framebuffer()" in actions
 assert "EspNativeTexture_blit(helpSpaceBG.imgBitmap" in actions
 assert "MAIN_HELP_STAR_VIRTUAL_WIDTH" in actions
+assert actions.count("helpStarShiftAt(") == 3  # definition, painter, service
+assert "const int shift = helpStarShiftAt(DoomRPG_GetUpTimeMS());" in actions
+assert "shift = helpStarShiftAt(now);" in actions
 assert "if (shift == helpSpaceShift &&" in actions  # breath can repaint without star shift
 assert "DoomRPG_esp32MainMenuHelpService();" in loop
 assert "void DoomRPG_esp32MainMenuHelpService(void);" in header
