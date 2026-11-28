@@ -4,6 +4,12 @@
 
 ---
 
+## GAME-AI-14 A4 P11–P12 — CI PASS, validation matérielle progressive (28 novembre 2026)
+
+PR [#481](https://github.com/Kharn27/DoomRPG-RE/pull/481), issue #474. [P11 résultat CYD](MILESTONE_GAME_AI14_A4_NAV_P11_PENDING_CYD.md), [P12](MILESTONE_GAME_AI14_A4_NAV_P12_PENDING_CYD.md). P11 `e3afd4165f5bcf428c5a0e920cc5892c1c1787a8`: log 172725, 73 tours non vides terminés, 12/12 continuations, 41 NAV, six attaques ordinaires, Imp218→baril271 dégâts34 joueur 29/17→12/0 et attaquant touché par rayon, 3 flash HIT sans écriture, zéro underrun/recovery, heap8 min47488, menu sans sauvegarde. Aucun témoin direct AI14NOMOVE/FALLBACK. P12 `cd50a30309e572385053d3e148cd00afea707f97`: admission des armes 2/3/4/12/13/14 et projectile204 Imp/Malwrath, transaction de baril partagée, oracle 28 variantes, CI [push](https://github.com/Kharn27/DoomRPG-RE/actions/runs/46165836330) et [PR](https://github.com/Kharn27/DoomRPG-RE/actions/runs/46165840477) SUCCESS. Fusion autorisée explicitement avant le long gameplay P12; **P12 CYD reste à confirmer**, pas de changement de politique d'IA (y compris auto-dégâts par explosion). Projectiles non possédés, autres destructibles, traversée de refill pendant planification et #473 restent ouverts. Intégration du main MAPFLASH P5a `7ac080687f25cecdc73a52d59fca90f09e335d61` sans collision de fichiers, CI combinée requise avant fusion.
+
+---
+
 ## PERF-GAME P5a–P5b — diagnostic CYD + CI PASS (28 novembre 2026)
 
 PR [#480](https://github.com/Kharn27/DoomRPG-RE/pull/480), candidat `81783c971822889a20feaacff015a099e99aace5`, [P5a](MILESTONE_PERF_GAME_P5A_CYD.md), [P5b](MILESTONE_PERF_GAME_P5B_CYD.md), CI push 46155284467 / PR 46155290762 SUCCESS. Mutation réelle activation/révélation/visite, latch conservateur reset/restore, masque avant/après et oracle hôte des vrais propriétaires. P5b Sector1: 102 tours, 801 actions, 151 chaînes, 302/302 rollbacks, dernier relevé 1067 builds spatiaux sans échec; heap8 initial48780, HIT flash sans écriture, sortie propre. 45/45 candidats stricts concordants (707 premiers), 455/832 égalités FNV coût observé 36.499s dont 19.077s LCD; aucun premier rendu supprimé, aucun gain revendiqué. 114 SFX joués, 5 drops/rejets (#382), musique zéro underrun/recovery; pas de PASS audio intégral ni attribution à P5b. Consolidation diagnostique autorisée, code testé gelé. Priorité : témoin indépendant du dernier déplacement, propriétaires exhaustifs, commit LCD et phases; fail-closed, aucun skip fondé sur FNV seul.
