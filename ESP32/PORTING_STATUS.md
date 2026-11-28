@@ -1,3 +1,9 @@
+## RES60-P41 — CYD + double CI PASS (28 November 2026)
+
+[Report](MILESTONE_RES60_P41_SHARED_WALL_PAK_PENDING_CYD.md). Context candidate 15ce406d6085d59457d72fef843c21dadb079b7a; push46137541747/PR46137545117 SUCCESS. 29/29 world frames, 26/26 warm borrowed PAK/deferred close, 3 START/MENU/RELEASE, exact P40 raw/final/stream FNV and bytes; heap8 108576/min86636/largest57332 unchanged. Warm preparation means173326/213439/169113/182913us (0/64/128/192), ~9–10ms less than P40; total frame time not reduced (non-paired capture, added serial). Main 7ac080687f25cecdc73a52d59fca90f09e335d61 synced by merge c12cd6ce3bfcf66a437c15f5cd90a06978faa436 (91 paths, preserve P30 plus main P4 plane changes); combined firmware pending CYD/CI. PR #364 DRAFT.
+
+---
+
 ## RES60-P40 — CYD PASS / CI profile inventory mismatch (28 November 2026)
 
 [Report](MILESTONE_RES60_P40_FULL_WALLS_PENDING_CYD.md). Context candidate ac92e6924a216db0b700bee0776f6670b228ef7a; 30/30 frames, 27 warm, 3 START/MENU/RELEASE; full 192-column coverage, 15810/6349/15060/16636 pixels, inset=0, admitted 3/5/5/3, final FNV a64649f5/40201f89/01b399ba/9a7cb9dd. Heap8 108576/min86636/largest57332 (+2160/+2504/0 vs P39). Cold mean686067us; raw P3/catalog unchanged. Push46133538103/PR46133543156 failed late diagnostic_profiles_host exact pilot flag list; actual P40 target-profile host passed. Not double CI PASS. Main d1f25ba03688364efba753604f59aa75eb2eaadc unchanged ancestor. PR #364 DRAFT.
