@@ -663,6 +663,49 @@ bool readEntryAt(uint32_t index, EspAssetPackEntry* outEntry)
     return validateEntry(*outEntry);
 }
 
+// P6b: validate the full sorted index on every physical flash open, but
+// amortize the raw partition transaction over 25 complete entries. No cache
+// or persistent allocation; the 500-byte stack window dies before payload I/O.
+bool mapFlashValidateOpenIndex()
+{
+    constexpr uint32_t batchEntries = 25U;
+    uint8_t raw[batchEntries * kEntryBytes];
+    uint32_t previousHash = 0U;
+    uint32_t indexFNV = 2166136261U;
+    uint32_t calls = 0U;
+    const int64_t start = esp_timer_get_time();
+    for (uint32_t first = 0U; first < entryCount;) {
+        const uint32_t remaining = entryCount - first;
+        const uint32_t count = remaining < batchEntries ? remaining : batchEntries;
+        const size_t bytes = count * kEntryBytes;
+        if (!mapFlashRead(mapFlash.header.indexFlashOffset +
+                              first * (uint32_t)kEntryBytes, raw, bytes, true)) {
+            return false;
+        }
+        ++calls;
+        indexFNV = fnv1aUpdate(indexFNV, raw, bytes);
+        for (uint32_t i = 0U; i < count; ++i) {
+            EspAssetPackEntry entry;
+            decodeEntry(raw + i * kEntryBytes, &entry);
+            if (!validateEntry(entry) || entry.nameHash <= previousHash) return false;
+            previousHash = entry.nameHash;
+        }
+        first += count;
+    }
+    if (indexFNV != mapFlash.header.indexFNV1a) return false;
+    // Bounded boot/nonresident witness plus one per new resident owner.
+    static uint8_t nonresidentLogs = 0U;
+    if (residentEnabled || nonresidentLogs < 4U) {
+        if (!residentEnabled) ++nonresidentLogs;
+        printf("[MAPFLASHV6] INDEX-BATCH entries=%u bytes=%u calls=%u oldCalls=%u fnv=%08x us=%u scratch=500 resident=%u backing=flash\n",
+               (unsigned int)entryCount, (unsigned int)(entryCount * kEntryBytes),
+               (unsigned int)calls, (unsigned int)entryCount,
+               (unsigned int)indexFNV, (unsigned int)(esp_timer_get_time() - start),
+               (unsigned int)residentEnabled);
+    }
+    return true;
+}
+
 uint8_t normalizeNameByte(uint8_t value)
 {
     if (value == '\\') {
@@ -1302,16 +1345,10 @@ int EspAssetPack_open(const char* path)
             ++residentStats.physicalOpens;
         }
 
-        for (uint32_t i = 0U; i < entryCount; ++i) {
-            EspAssetPackEntry entry;
-            if (!readEntryAt(i, &entry) ||
-                (havePreviousHash && entry.nameHash <= previousHash)) {
-                mapFlash.bootProofEligible = 0U;
-                resetPhysicalState();
-                return 0;
-            }
-            previousHash = entry.nameHash;
-            havePreviousHash = true;
+        if (!mapFlashValidateOpenIndex()) {
+            mapFlash.bootProofEligible = 0U;
+            resetPhysicalState();
+            return 0;
         }
 
         physicalReady = true;
@@ -1397,7 +1434,7 @@ int EspAssetPack_open(const char* path)
     openReady = true;
     if (bootCandidate) {
         bootAttempted = true;
-        printf("[MAPFLASH-BUILD] milestone=P6a features=handoff+bsp-flash+entry-crc+boot-hit+boot-once format=DMF2-v2\n");
+        printf("[MAPFLASH-BUILD] milestone=P6b features=handoff+bsp-flash+entry-crc+boot-hit+boot-once+index-batch format=DMF2-v2\n");
         MapFlashPlan plan = {};
         plan.sourcePackBytes = packSize;
         plan.sourceIndexOffset = indexOffset;
