@@ -34,6 +34,30 @@
 
 ---
 
+## HELP-SCENE-R1 + starfield — CYD PASS (28 novembre 2026)
+
+[Rapport](MILESTONE_HELP_SCENE_R1_PENDING_CYD.md), PR #486, candidat `97c41a8a47158f74c443a7318e54871e03cea50b`, CI push 46188498675 et PR 46188502706 SUCCESS. HELP pages 5/7 : véritable Entrance BSP CRC623f34e4, 480 segments, 144/144 colonnes, 8 matériaux, 3589 pixels murs + 6203 plans = 9792 pixels. Une miniature 19584 B, scratch transitoire9776 B, aucun owner gameplay. Les 17 pages atteintes, 3 taps à la dernière page bornés, zéro fallback/panic/underrun/recovery. Heap8 observé min45892 en HELP avec musique, 65796 stable après arrêt pendant 50s, largest19444. Cadence étoilée 188/189ms validée visuellement par utilisateur sur le candidat précédent; R1 accepté visuellement et fusion autorisée. Sortie/réouverture et START non capturés; libération test hôte uniquement. Les 3 icônes familiers manquantes restent hors périmètre. Aucun code firmware post-test.
+
+---
+
+## PERF-GAME P6a + AI14 A4 P11/P12 — test groupé CYD (28 novembre 2026)
+
+[Rapport](MILESTONE_PERF_GAME_P6A_AI14_GROUPED_CYD.md), #483 + #481, candidat `ffc464db9940d94a85b2665644deb286d30aa586`, CI combinée SUCCESS. 46m58s, 795 COMPLETE, 395 membres, 26/26 continuations, heap8 min41588, 658 SFX sans drop, zéro underrun, trois flash HIT sans écriture, deux SAVE, sortie propre. Régression globale PASS; gain P6a non mesuré, P11 fallback/P12 nouvelles attaques non observés directement. #484 EV_INCSTAT scientifique Junction confirmé; #473 flash visuel carte jaune/Troop signalé, causalité non prouvée. Aucun changement firmware post-test.
+
+---
+
+## PERF-GAME P5c — diagnostic CYD PASS; first-goal expansion rejected (28 November 2026)
+
+[Evidence](MILESTONE_PERF_GAME_P5C_CYD.md), tested `94f7fe5666bb6774f65bd50d6ceb3aaf525bba2a`. 94 turns, 681 members, 280 exact rollbacks, 29 strict confirmations/585 first, four changed FNV, seven late, 119/213 phase-only mismatches, one of two cross-leaf mismatches. No new skip authority; P2 unchanged. Heap8 minimum47440, zero music underrun, two SFX drops (#382). Prioritize exact intra-frame renderer work instead of broad first-goal reuse. Integrated AI14 main needs regression validation.
+
+---
+
+## GAME-AI-14 A4 P11–P12 — CI PASS, validation matérielle progressive (28 novembre 2026)
+
+PR [#481](https://github.com/Kharn27/DoomRPG-RE/pull/481), issue #474. [P11 résultat CYD](MILESTONE_GAME_AI14_A4_NAV_P11_PENDING_CYD.md), [P12](MILESTONE_GAME_AI14_A4_NAV_P12_PENDING_CYD.md). P11 `e3afd4165f5bcf428c5a0e920cc5892c1c1787a8`: log 172725, 73 tours non vides terminés, 12/12 continuations, 41 NAV, six attaques ordinaires, Imp218→baril271 dégâts34 joueur 29/17→12/0 et attaquant touché par rayon, 3 flash HIT sans écriture, zéro underrun/recovery, heap8 min47488, menu sans sauvegarde. Aucun témoin direct AI14NOMOVE/FALLBACK. P12 `cd50a30309e572385053d3e148cd00afea707f97`: admission des armes 2/3/4/12/13/14 et projectile204 Imp/Malwrath, transaction de baril partagée, oracle 28 variantes, CI [push](https://github.com/Kharn27/DoomRPG-RE/actions/runs/46165836330) et [PR](https://github.com/Kharn27/DoomRPG-RE/actions/runs/46165840477) SUCCESS. Fusion autorisée explicitement avant le long gameplay P12; **P12 CYD reste à confirmer**, pas de changement de politique d'IA (y compris auto-dégâts par explosion). Projectiles non possédés, autres destructibles, traversée de refill pendant planification et #473 restent ouverts. Intégration du main MAPFLASH P5a `7ac080687f25cecdc73a52d59fca90f09e335d61` sans collision de fichiers, CI combinée requise avant fusion.
+
+---
+
 ## PERF-GAME P5a–P5b — diagnostic CYD + CI PASS (28 novembre 2026)
 
 PR [#480](https://github.com/Kharn27/DoomRPG-RE/pull/480), candidat `81783c971822889a20feaacff015a099e99aace5`, [P5a](MILESTONE_PERF_GAME_P5A_CYD.md), [P5b](MILESTONE_PERF_GAME_P5B_CYD.md), CI push 46155284467 / PR 46155290762 SUCCESS. Mutation réelle activation/révélation/visite, latch conservateur reset/restore, masque avant/après et oracle hôte des vrais propriétaires. P5b Sector1: 102 tours, 801 actions, 151 chaînes, 302/302 rollbacks, dernier relevé 1067 builds spatiaux sans échec; heap8 initial48780, HIT flash sans écriture, sortie propre. 45/45 candidats stricts concordants (707 premiers), 455/832 égalités FNV coût observé 36.499s dont 19.077s LCD; aucun premier rendu supprimé, aucun gain revendiqué. 114 SFX joués, 5 drops/rejets (#382), musique zéro underrun/recovery; pas de PASS audio intégral ni attribution à P5b. Consolidation diagnostique autorisée, code testé gelé. Priorité : témoin indépendant du dernier déplacement, propriétaires exhaustifs, commit LCD et phases; fail-closed, aucun skip fondé sur FNV seul.
