@@ -1,3 +1,9 @@
+## RES60-P43 — CYD PASS / flash boot HIT (28 November 2026)
+
+[Report](MILESTONE_RES60_P43_BILLBOARDS_PENDING_CYD.md). Context candidate c7ecf0137a41458c683c7ba043da97fe6ce9d21a: 24/24 frames, 20 warm, 4 START/MENU/RELEASE; draws 1/7/2/0, pixels 1265/3119/696/0, final FNV a2b41a04/9b430cac/fa185740/9a7cb9dd; unchanged P42 depth and raw wall/stream witnesses. Flash BOOT-HIT 241 entries, 2452554 payload bytes verified, indexFNV3a51cc4d payloadFNV4eb90778, zero erase/write; all sprite plans flash. Heap8 103804/min85884/largest57332. Warm preparation means172466/189570/168331/114509us; sprite phase ~62–70ms on nonempty views. CI push46175999315/PR46176006018 failed SDL-F28 historical P30 inverse after new raster and P26 tests; no double CI pass. Main 4330ee099291bf3014454acd3c1754b4f12c6d04 synced via cd9afba12d49fa58d5638502c09e6365748d2f18; 41 incoming paths, classic audit not enabled for RES60. PR #364 draft.
+
+---
+
 ## RES60-P42 — CYD PASS, CI integration failure (28 November 2026)
 
 [Report](MILESTONE_RES60_P42_SPRITE_DEPTH_PENDING_CYD.md). Candidate 664486aace290fcc274221ad67a340cff8450ec2 (context SHA). 30/30 frames, 27 warm, 3 START/MENU; every plan 344 base records, 192 depth columns, 11 hidden, 68 deferred, center front 1/9/3/0; plan 909–981us. P41 raw/final/stream FNV unchanged, heap8 108272/min86332/largest57332, -304B net combined vs P41. SD boot MISS source-identity. Both CI runs 46174079116/46174084400 failed P26 extracted loop after P42 host passed; batch loop also omitted boot index FNV update (actual source mismatch), correct both next. Main ef5bb2c44757f8dfd57964bcea6cfb30987046a8 integrated via 903a07b68672b5f0f85433a835c7b20c08470206; no forced rebase. PR #364 draft.
