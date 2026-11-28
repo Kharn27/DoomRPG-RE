@@ -21,7 +21,7 @@ static uint8_t mappingData[78];
 static uint8_t paletteData[4 + NUM_TEXTURES * 32];
 static uint8_t wallData[4 + NUM_TEXTURES * WALL_LEN];
 static int packOpen, packOpens, packReads;
-static uint8_t bspData[33 + 12 + 4 * 10 + 1024 + 2048];
+static uint8_t bspData[33 + 12 + 4 * 10 + 256 + 2048];
 static int bspEnabled;
 static uint32_t bspCrc;
 
@@ -108,7 +108,7 @@ static void fakePakInit(void) {
 }
 static void fakeBspInit(void) {
     /* Actual BSP format: zero nodes, four walls, four empty later sections,
-     * 1024-byte blocks + two 1024-byte plane maps. Spawn tile (8,8), east.
+     * 256-byte packed blocks + two 1024-byte plane maps. Spawn tile (8,8), east.
      * Different logical wall and plane IDs, asymmetric geometry. */
     unsigned i, bit;
     uint32_t crc = 0xffffffffU;
@@ -126,7 +126,7 @@ static void fakeBspInit(void) {
         memcpy(p, lines[i], 4); le16(p+4, (uint16_t)(i+1));
         le32(p+6, 1U); p += 10;
     }
-    p += 8 + 1024;
+    p += 8 + 256;
     memset(p, 4, 1024); memset(p + 1024, 5, 1024);
     assert(p + 2048 == bspData + sizeof(bspData));
     for (i = 0; i < sizeof(bspData); ++i) {
