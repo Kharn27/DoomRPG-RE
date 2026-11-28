@@ -835,6 +835,11 @@ static int paintHelp(DoomRPG_t* doomRpg, uint32_t* outFrameFNV) {
         if (!helpWeaponMiniAttempted)
             (void)helpBuildWeaponGridMini(framebuffer);
     }
+    /* Only pages 5/7 request the real map image; later repaints reuse it.
+     * Failure retains the existing explicitly logged wall illustration. */
+    if (menuSystem->scrollIndex == MAIN_HELP_GAMEPLAY_PAGE_SCROLL ||
+        menuSystem->scrollIndex == MAIN_HELP_SCENE_PAGE_SCROLL)
+        (void)EspNativeHelpScene_prepareMapPreview();
     if (!helpDrawStarfield(doomRpg)) return 0;
     /* Bright red native a.bmp X without a frame or dark backing. */
     DoomRPG_setFontColor(doomRpg, 0xffff2424U);

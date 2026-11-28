@@ -8,6 +8,7 @@
 
 #include "esp_asset_pack.h"
 #include "esp_native_help_scene.h"
+#include "esp_native_help_map_preview.h"
 #include "platform_video_config.h"
 
 #define W DOOMRPG_LOGICAL_WIDTH
@@ -20,6 +21,9 @@ static uint8_t mappingData[78];
 static uint8_t paletteData[4 + NUM_TEXTURES * 32];
 static uint8_t wallData[4 + NUM_TEXTURES * WALL_LEN];
 static int packOpen, packOpens, packReads;
+static uint8_t bspData[33 + 12 + 4 * 10 + 1024 + 2048];
+static int bspEnabled;
+static uint32_t bspCrc;
 
 static void le16(uint8_t* p, uint16_t v) {
     p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8);
@@ -51,6 +55,8 @@ int EspAssetPack_findEntry(const char* path, EspAssetPackEntry* entry) {
         entry->offset = 2U; entry->size = sizeof(paletteData);
     } else if (strcmp(path, "wtexels.bin") == 0) {
         entry->offset = 3U; entry->size = sizeof(wallData);
+    } else if (bspEnabled && strcmp(path, "/intro.bsp") == 0) {
+        entry->offset = 4U; entry->size = sizeof(bspData); entry->crc32 = bspCrc;
     } else return 0;
     return 1;
 }
@@ -66,6 +72,8 @@ int EspAssetPack_readRange(const EspAssetPackEntry* entry,
         src = paletteData; length = sizeof(paletteData);
     } else if (entry->offset == 3U) {
         src = wallData; length = sizeof(wallData);
+    } else if (entry->offset == 4U && bspEnabled) {
+        src = bspData; length = sizeof(bspData);
     } else return 0;
     if (offset > length || bytes > length - offset) return 0;
     memcpy(dst, src + offset, bytes);
@@ -97,6 +105,37 @@ static void fakePakInit(void) {
             (uint8_t)(((pix * 3 + texel / WALL_LEN) & 15) |
                       (((pix / 9 + texel / WALL_LEN * 2) & 15) << 4));
     }
+}
+static void fakeBspInit(void) {
+    /* Actual BSP format: zero nodes, four walls, four empty later sections,
+     * 1024-byte blocks + two 1024-byte plane maps. Spawn tile (8,8), east.
+     * Different logical wall and plane IDs, asymmetric geometry. */
+    unsigned i, bit;
+    uint32_t crc = 0xffffffffU;
+    uint8_t* p = bspData;
+    memset(p, 0, sizeof(bspData));
+    memcpy(p, "HELP fixture", 12);
+    p[16] = 70; p[19] = 90; p[27] = 1;
+    le16(p + 28, 8 + 8 * 32);
+    p[30] = 0;
+    le16(p + 35, 4);
+    p += 37;
+    const uint8_t lines[4][4] = {{48,48,96,48},{96,48,96,96},
+                                {96,96,48,96},{48,96,48,48}};
+    for (i = 0; i < 4U; ++i) {
+        memcpy(p, lines[i], 4); le16(p+4, (uint16_t)(i+1));
+        le32(p+6, 1U); p += 10;
+    }
+    p += 8 + 1024;
+    memset(p, 4, 1024); memset(p + 1024, 5, 1024);
+    assert(p + 2048 == bspData + sizeof(bspData));
+    for (i = 0; i < sizeof(bspData); ++i) {
+        crc ^= bspData[i];
+        for (bit=0; bit<8; ++bit)
+            crc = (crc >> 1) ^ ((crc & 1U) ? 0xedb88320U : 0U);
+    }
+    bspCrc = crc ^ 0xffffffffU;
+    bspEnabled = 1;
 }
 static uint32_t hashArea(const uint16_t* fb, int left, int top,
                           int width, int height) {
@@ -295,5 +334,40 @@ int main(void) {
     assert(!EspNativeHelpScene_isReady());
     assert(!EspNativeHelpScene_paintGameplay(passiveFrame));
     puts("PASS original PAK wall HELP: door perspective, cold-boot, map+PAK source variation, 3 rows, RGB soft breath");
+    fakeBspInit();
+    assert(EspNativeHelpScene_begin(1U, 13700U));
+    assert(EspNativeHelpScene_prepareMapPreview());
+    assert(EspNativeHelpMapPreview_pixels() != NULL && !packOpen);
+    readCount = packReads;
+    assert(EspNativeHelpScene_prepareMapPreview());
+    assert(EspNativeHelpScene_paintGameplay(passiveFrame));
+    assert(EspNativeHelpScene_paint(softFrame, 0U));
+    assert(EspNativeHelpScene_paint(brightFrame, 16U));
+    assert(packReads == readCount && !packOpen);
+    {
+        const uint16_t* real = EspNativeHelpMapPreview_pixels();
+        unsigned different = 0;
+        for (y = 0; y < 68; ++y)
+            for (x = 0; x < 144; ++x) {
+                if (real[y*144+x] != real[0]) ++different;
+                if (!breathAllowed(x+8,y+29))
+                    assert(softFrame[(y+29)*W+x+8] == real[y*144+x]);
+            }
+        assert(different > 1000U);
+        for (y=0; y<48; ++y)
+            for (x=0; x<128; ++x)
+                assert(passiveFrame[(y+46)*W+x+16] ==
+                       real[(y*68/48)*144+x*144/128]);
+    }
+    EspNativeHelpScene_reset();
+    assert(EspNativeHelpMapPreview_pixels() == NULL);
+    bspData[0] ^= 1U; /* CRC mismatch, no partially published picture. */
+    assert(EspNativeHelpScene_begin(1U, 13700U));
+    assert(!EspNativeHelpScene_prepareMapPreview());
+    assert(EspNativeHelpMapPreview_pixels() == NULL && !packOpen);
+    readCount = packReads;
+    assert(!EspNativeHelpScene_prepareMapPreview() && packReads == readCount);
+    EspNativeHelpScene_reset();
+    puts("HELP-MAP PASS actual BSP inventory/CRC, textured walls/planes, immutable cache, overlays and fail-closed fallback");
     return 0;
 }

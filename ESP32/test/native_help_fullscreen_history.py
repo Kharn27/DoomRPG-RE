@@ -78,6 +78,10 @@ STARFIELD_CADENCE_REVERSE = [
 ]
 
 def restore_pre_help_fullscreen_nav(source: str) -> str:
+    # Reverse the later map thumbnail request before the frozen HELP history.
+    preview_request = "    /* Only pages 5/7 request the real map image; later repaints reuse it.\n     * Failure retains the existing explicitly logged wall illustration. */\n    if (menuSystem->scrollIndex == MAIN_HELP_GAMEPLAY_PAGE_SCROLL ||\n        menuSystem->scrollIndex == MAIN_HELP_SCENE_PAGE_SCROLL)\n        (void)EspNativeHelpScene_prepareMapPreview();\n"
+    assert source.count(preview_request) == 1
+    source = source.replace(preview_request, "", 1)
     for current, earlier in STARFIELD_CADENCE_REVERSE:
         assert source.count(current) == 1, (
             "HELP starfield cadence hunk drift", current[:100])
