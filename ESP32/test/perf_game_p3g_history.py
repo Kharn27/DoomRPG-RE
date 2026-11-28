@@ -4,6 +4,13 @@ Runtime parity is covered separately by perf_game_plane_row_host.py.
 
 
 def restore_pre_p3g_plane(value: bytes) -> bytes:
+    # Reverse only P6a dispatch and declaration, preserving the complete row body.
+    for current, prior in (
+        (b"/* P6a: compile the same exact pixel/LRU body for cardinal rows. A zero\n * axis step lets the compiler hoist that axis's cell/texel components and\n * remove its per-pixel addition. No retained geometry or new RAM owner. */\nstatic inline __attribute__((always_inline)) int spanPlaneCore(", b"static int spanPlane("),
+        (b"static int spanPlane(PlaneWork* work, int x, int y,\n                     const uint8_t* planeCells, int32_t param5, int32_t param6,\n                     int32_t param7, int32_t param8, int count) {\n    if (param7 == 0)\n        return spanPlaneCore(work, x, y, planeCells, param5, param6, 0, param8, count);\n    if (param8 == 0)\n        return spanPlaneCore(work, x, y, planeCells, param5, param6, param7, 0, count);\n    return spanPlaneCore(work, x, y, planeCells, param5, param6, param7, param8, count);\n}\n\n", b""),
+    ):
+        assert value.count(current) == 1, "P6a historical inverse anchor"
+        value = value.replace(current, prior, 1)
     # Restore P4f before P4e and P3g exact inverses.
     for current, prior in (
         (b"        work->stats.cacheHits += pendingHits;\n        /* P4f: every deferred hit also painted exactly one pixel. */\n        work->stats.pixelsRendered += pendingHits;\n", b"        work->stats.cacheHits += pendingHits;\n"),
