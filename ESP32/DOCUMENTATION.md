@@ -1,3 +1,9 @@
+## RES60-P42 — CYD PASS, CI integration failure (28 November 2026)
+
+[Report](MILESTONE_RES60_P42_SPRITE_DEPTH_PENDING_CYD.md). Candidate 664486aace290fcc274221ad67a340cff8450ec2 (context SHA). 30/30 frames, 27 warm, 3 START/MENU; every plan 344 base records, 192 depth columns, 11 hidden, 68 deferred, center front 1/9/3/0; plan 909–981us. P41 raw/final/stream FNV unchanged, heap8 108272/min86332/largest57332, -304B net combined vs P41. SD boot MISS source-identity. Both CI runs 46174079116/46174084400 failed P26 extracted loop after P42 host passed; batch loop also omitted boot index FNV update (actual source mismatch), correct both next. Main ef5bb2c44757f8dfd57964bcea6cfb30987046a8 integrated via 903a07b68672b5f0f85433a835c7b20c08470206; no forced rebase. PR #364 draft.
+
+---
+
 ## RES60-P41 — CYD + double CI PASS (28 November 2026)
 
 [Report](MILESTONE_RES60_P41_SHARED_WALL_PAK_PENDING_CYD.md). Context candidate 15ce406d6085d59457d72fef843c21dadb079b7a; push46137541747/PR46137545117 SUCCESS. 29/29 world frames, 26/26 warm borrowed PAK/deferred close, 3 START/MENU/RELEASE, exact P40 raw/final/stream FNV and bytes; heap8 108576/min86636/largest57332 unchanged. Warm preparation means173326/213439/169113/182913us (0/64/128/192), ~9–10ms less than P40; total frame time not reduced (non-paired capture, added serial). Main 7ac080687f25cecdc73a52d59fca90f09e335d61 synced by merge c12cd6ce3bfcf66a437c15f5cd90a06978faa436 (91 paths, preserve P30 plus main P4 plane changes); combined firmware pending CYD/CI. PR #364 DRAFT.
