@@ -1,6 +1,12 @@
+## MAPFLASH-V2 P6a–P6c — CYD + CI PASS (29 novembre 2026)
+
+PR [#482](https://github.com/Kharn27/DoomRPG-RE/pull/482), [P6a](MILESTONE_MAPFLASH_V2_P6A_PENDING_CYD.md), [P6b](MILESTONE_MAPFLASH_V2_P6B_PENDING_CYD.md), [P6c](MILESTONE_MAPFLASH_V2_P6C_PENDING_CYD.md). Candidat P6c f9b7ef7b7e2c2dba49649bc8eccff715eaa2d17c, CI push 46252847406 / PR 46252851519 SUCCESS. CYD: fresh Entrance, LOAD Junction, transition Sector1; 4 SD plan scans 7222–7260us et 3 probes 7400–7467us, tous 241->10 appels File.read /4820B FNV3a51cc4d; 7 flash INDEX-BATCH 1973–2085us, BOOT-ADOPT inter-map125691us unique, 2 full HIT437468/437668us + handoff17042us, BSP flash54093B, 48/48 RA2B flash SD=0, trois READY NULL, réserve min11364B, zéro erase/write, audio sans underrun/recovery/drop observé, sortie propre. RELEASE1427/2789/1383ms. Pas de nouvelle sauvegarde ni fault injection matérielle. P6c firmware gelé; fusion autorisée, CI intégrée au main courant requise si avancé. Suite: audit des ouvertures SD ordinaires et coût de vérification payload, sans affaiblir CRC/FNV.
+
+---
+
 ## MAPFLASH-V2 P6a–P6b — CYD + CI PASS (29 novembre 2026)
 
-PR [#482](https://github.com/Kharn27/DoomRPG-RE/pull/482), [P6a](MILESTONE_MAPFLASH_V2_P6A_PENDING_CYD.md), [P6b](MILESTONE_MAPFLASH_V2_P6B_PENDING_CYD.md). Candidat bdf50752439e2b3c3689b06bc4c5b580085693e4 (signature P6b), CI 46179982789/46179986501 SUCCESS. Sept INDEX-BATCH 1846–1933us, 241->10 lectures de 4820B FNV3a51cc4d, BOOT-ADOPT119067us unique, deux HIT intégraux, HANDOFF18795us, trois probes BSP flash54093B, 48/48 RA2B flash SD=0, trois READY NULL, réserve min12016B, zéro erase/write, sortie propre. RELEASE 1693/2778/1369ms (non apparié). P6c en cours sur même branche: lectures groupées index SD plan/probe, aucun skip de validation ni changement format. Main 4330ee099291bf3014454acd3c1754b4f12c6d04 intégré, CI et CYD combinés à refaire.
+PR [#482](https://github.com/Kharn27/DoomRPG-RE/pull/482), [P6a](MILESTONE_MAPFLASH_V2_P6A_PENDING_CYD.md), [P6b](MILESTONE_MAPFLASH_V2_P6B_PENDING_CYD.md). Candidat bdf50752439e2b3c3689b06bc4c5b580085693e4 (signature P6b), CI 46179982789/46179986501 SUCCESS. Sept INDEX-BATCH 1846–1933us, 241->10 lectures de 4820B FNV3a51cc4d, BOOT-ADOPT119067us unique, deux HIT intégraux, HANDOFF18795us, trois probes BSP flash54093B, 48/48 RA2B flash SD=0, trois READY NULL, réserve min12016B, zéro erase/write, sortie propre. RELEASE 1693/2778/1369ms (non apparié). P6c (historique du lancement): lectures groupées index SD plan/probe, aucun skip de validation ni changement format. Main 4330ee099291bf3014454acd3c1754b4f12c6d04 intégré, CI et CYD combinés désormais PASS (voir P6c ci-dessus).
 
 ---
 
