@@ -10,6 +10,12 @@
 
 ---
 
+## HELP-SCENE-R1 + starfield — CYD PASS (28 novembre 2026)
+
+[Rapport](MILESTONE_HELP_SCENE_R1_PENDING_CYD.md), PR #486, candidat `97c41a8a47158f74c443a7318e54871e03cea50b`, CI push 46188498675 et PR 46188502706 SUCCESS. HELP pages 5/7 : véritable Entrance BSP CRC623f34e4, 480 segments, 144/144 colonnes, 8 matériaux, 3589 pixels murs + 6203 plans = 9792 pixels. Une miniature 19584 B, scratch transitoire9776 B, aucun owner gameplay. Les 17 pages atteintes, 3 taps à la dernière page bornés, zéro fallback/panic/underrun/recovery. Heap8 observé min45892 en HELP avec musique, 65796 stable après arrêt pendant 50s, largest19444. Cadence étoilée 188/189ms validée visuellement par utilisateur sur le candidat précédent; R1 accepté visuellement et fusion autorisée. Sortie/réouverture et START non capturés; libération test hôte uniquement. Les 3 icônes familiers manquantes restent hors périmètre. Aucun code firmware post-test.
+
+---
+
 ## PERF-GAME P6a + AI14 A4 P11/P12 — test groupé CYD (28 novembre 2026)
 
 [Rapport](MILESTONE_PERF_GAME_P6A_AI14_GROUPED_CYD.md), #483 + #481, candidat `ffc464db9940d94a85b2665644deb286d30aa586`, CI combinée SUCCESS. 46m58s, 795 COMPLETE, 395 membres, 26/26 continuations, heap8 min41588, 658 SFX sans drop, zéro underrun, trois flash HIT sans écriture, deux SAVE, sortie propre. Régression globale PASS; gain P6a non mesuré, P11 fallback/P12 nouvelles attaques non observés directement. #484 EV_INCSTAT scientifique Junction confirmé; #473 flash visuel carte jaune/Troop signalé, causalité non prouvée. Aucun changement firmware post-test.
