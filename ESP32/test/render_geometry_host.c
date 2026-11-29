@@ -64,7 +64,44 @@ static void sameScratch(void) {
     assert(reference.shapeData == NULL && reference.mediaTexels == NULL);
 }
 
+/* P6b: exercise the actual production projection against the frozen
+ * desktop body. Include all low-depth residues, aligned and fractional
+ * lateral coordinates, both signs, near-clip and large-depth boundaries,
+ * legacy saturation and the independent 192-wide fallback. */
+static void projectionCase(int width, int depth, int lateral, int extent) {
+    Vertex_t actual = {0}, expected = {0};
+    actual.x = expected.x = depth;
+    actual.y = expected.y = lateral;
+    actual.z = expected.z = extent;
+    reference.screenWidth = width;
+    reference.fracHalfScreenWidth = EspNativeRenderGeometry_fracHalfScreenWidth(width);
+    EspNativeRenderGeometry_projectVertex(width, reference.fracHalfScreenWidth,
+        &actual.x, &actual.y, &actual.z);
+    Reference_Render_projectVertex(&reference, &expected);
+    assert(actual.x == expected.x && actual.y == expected.y && actual.z == expected.z);
+}
+
+static void projectionP6b(void) {
+    for (unsigned i = 0; i < 32768U; ++i) {
+        const int depth = 0x40000 + (int)(i * 256U);
+        const int lateral = (int)(i % 65536U) - 16384;
+        projectionCase(160, depth, lateral * FRACUNIT, (int)(i % 3U) - 1);
+        projectionCase(160, depth, lateral * FRACUNIT + 127, 0);
+    }
+    for (unsigned i = 0; i < 256U; ++i) {
+        projectionCase(160, 0x40000 + (int)i, -3 * FRACUNIT, 1);
+        projectionCase(160, 0x3ff00 + (int)i, 3 * FRACUNIT + 1, -1);
+        projectionCase(160, INT_MAX - (int)i, INT_MIN, 0);
+        projectionCase(192, 0x40000 + (int)i, -7 * FRACUNIT, 1);
+    }
+    projectionCase(160, 1, -FRACUNIT, 0);
+    projectionCase(160, 640, FRACUNIT, 0);
+    projectionCase(160, 641, FRACUNIT, 0);
+    puts("PASS P6b 66563 production projection cases vs frozen desktop");
+}
+
 int main(void) {
+    projectionP6b();
     /* Render_t no longer stores this projection scalar on CYD. Keep exact
      * J2ME half-pixel bias for all bounded widths, odd and even. */
     assert(FRACBITS == 16);

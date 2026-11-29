@@ -10,6 +10,18 @@ PR [#482](https://github.com/Kharn27/DoomRPG-RE/pull/482), [P6a](MILESTONE_MAPFL
 
 ---
 
+## PERF-GAME P6c — CYD regression PASS; final candidate (29 novembre 2026)
+
+[Evidence](MILESTONE_PERF_GAME_P6C_CYD.md), #485 Draft, contextual tested HEAD `3f2a543925f4ce88f746317d35877488d00fe5f7`, push 46190206503 / PR 46190211564 SUCCESS. 48 COMPLETE, 237 delivered, 132/132 continuations, 27 AI14NOMOVE (fallback attack not witnessed), min ALIVE heap8 47064, 50 SFX, no audio drops/rejects/underruns/recovery, max publish gap476ms, 3 flash HIT no writes, two menu exits, no save, NULL invariants. Five strict matched presented scene keys preserve full/world FNV and geometry; worldUs differences -155..+58us, no isolated or material gain proven. P2 last periodic 32 skips, unknown0; P5c dueMismatch25/66, strictLate3, no first skip authority. Stop speculative renderer micro-optimization; retain exact P6b/P6c, leave replay/budget/input/core scheduling separate. No firmware change after test on this candidate.
+
+---
+
+## PERF-GAME P6b — CYD regression PASS (28 November 2026)
+
+[Evidence](MILESTONE_PERF_GAME_P6B_CYD.md), #485 Draft, contextual tested HEAD `97bae0840731402431738799c11f9479f7b318ee`, both CI SUCCESS. Sector1 slot05 → menu → fresh Entrance → menu, 72 COMPLETE records, 332 delivered, 122/122 continuations, heap8 ALIVE min43452, 85 SFX, zero drops/rejects/underruns/recovery, max audio publish489ms, 2 flash HIT no writes, NULL invariants. Last periodic P2 22 skipped; P5c still rejects first-frame authority. Sector1 physical RA2B median world16258us (43 samples, no paired gain). P6c exact constant-depth visibility span candidate pending CI/CYD; #456/#457 closed not_planned; no new input/IA/audio/presentation policy. No new hardware claim.
+
+---
+
 ## HELP-SCENE-R1 + starfield — CYD PASS (28 novembre 2026)
 
 [Rapport](MILESTONE_HELP_SCENE_R1_PENDING_CYD.md), PR #486, candidat `97c41a8a47158f74c443a7318e54871e03cea50b`, CI push 46188498675 et PR 46188502706 SUCCESS. HELP pages 5/7 : véritable Entrance BSP CRC623f34e4, 480 segments, 144/144 colonnes, 8 matériaux, 3589 pixels murs + 6203 plans = 9792 pixels. Une miniature 19584 B, scratch transitoire9776 B, aucun owner gameplay. Les 17 pages atteintes, 3 taps à la dernière page bornés, zéro fallback/panic/underrun/recovery. Heap8 observé min45892 en HELP avec musique, 65796 stable après arrêt pendant 50s, largest19444. Cadence étoilée 188/189ms validée visuellement par utilisateur sur le candidat précédent; R1 accepté visuellement et fusion autorisée. Sortie/réouverture et START non capturés; libération test hôte uniquement. Les 3 icônes familiers manquantes restent hors périmètre. Aucun code firmware post-test.
