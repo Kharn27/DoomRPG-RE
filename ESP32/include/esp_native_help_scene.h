@@ -15,6 +15,8 @@ extern "C" {
  * epoch choose among validated logical textures from the CURRENT PAK. */
 int EspNativeHelpScene_begin(uint8_t flashCachedMapId, uint32_t helpEpochMs);
 void EspNativeHelpScene_reset(void);
+/* Prepare the real immutable Entrance thumbnail once per HELP session. */
+int EspNativeHelpScene_prepareMapPreview(void);
 int EspNativeHelpScene_isReady(void);
 uint8_t EspNativeHelpScene_previewMapId(void);
 uint8_t EspNativeHelpScene_materialCount(void);

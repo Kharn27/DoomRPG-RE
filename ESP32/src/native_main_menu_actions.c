@@ -45,7 +45,7 @@
 #define MAIN_HELP_VISIBLE_LINES 7
 /* Footer buttons retired: ordinary text reaches y109, dark window y116. */
 /* c.bmp is the original scrolling starfield (192 virtual pixels wide).
- * Draw once per resulting logical pixel of motion, about 5Hz, not 60 FPS. */
+ * Preserve its 192 * 157 ms cycle, but pace the 160 logical pixels evenly. */
 #define MAIN_HELP_STAR_PERIOD_MS 157U
 #define MAIN_HELP_STAR_VIRTUAL_WIDTH 192U
 /* Fifth guide page: an 80%-scale, centred illustration, NOT the live
@@ -175,18 +175,22 @@ static int helpStart(DoomRPG_t* doomRpg) {
                (unsigned int)helpSpaceEpoch);
     }
     helpSpaceActive = 1;
-    printf("[MAINHELP] BACKGROUND asset=c.bmp source=pak scroll=intro-157ms/192virtual owner=help hud=k.bmp/20x20\n");
+    printf("[MAINHELP] BACKGROUND asset=c.bmp source=pak scroll=left-188/189ms/160logical owner=help hud=k.bmp/20x20\n");
     return 1;
+}
+
+static int helpStarShiftAt(uint32_t now) {
+    const uint32_t cycleMs = MAIN_HELP_STAR_PERIOD_MS * MAIN_HELP_STAR_VIRTUAL_WIDTH;
+    const uint32_t elapsed = now - helpSpaceEpoch;
+    /* Reduce before multiplying: bounded arithmetic, one quantization only.
+     * At 160 pixels, every step lasts 188 or 189 ms (never 314 ms). */
+    return (int)(((elapsed % cycleMs) * DOOMRPG_LOGICAL_WIDTH) / cycleMs);
 }
 
 static int helpDrawStarfield(DoomRPG_t* doomRpg) {
     uint16_t* framebuffer = (uint16_t*)Esp32PlatformVideo_framebuffer();
     const size_t bytes = Esp32PlatformVideo_framebufferSizeBytes();
-    const uint32_t elapsed = DoomRPG_GetUpTimeMS() - helpSpaceEpoch;
-    const int phase = (int)((elapsed / MAIN_HELP_STAR_PERIOD_MS) %
-                            MAIN_HELP_STAR_VIRTUAL_WIDTH);
-    const int shift = (phase * DOOMRPG_LOGICAL_WIDTH) /
-                      (int)MAIN_HELP_STAR_VIRTUAL_WIDTH;
+    const int shift = helpStarShiftAt(DoomRPG_GetUpTimeMS());
     EspNativeRect primary = {-shift, 0, DOOMRPG_LOGICAL_WIDTH,
                         DOOMRPG_LOGICAL_HEIGHT};
     EspNativeRect wrap = {DOOMRPG_LOGICAL_WIDTH - shift, 0,
@@ -831,6 +835,11 @@ static int paintHelp(DoomRPG_t* doomRpg, uint32_t* outFrameFNV) {
         if (!helpWeaponMiniAttempted)
             (void)helpBuildWeaponGridMini(framebuffer);
     }
+    /* Only pages 5/7 request the real map image; later repaints reuse it.
+     * Failure retains the existing explicitly logged wall illustration. */
+    if (menuSystem->scrollIndex == MAIN_HELP_GAMEPLAY_PAGE_SCROLL ||
+        menuSystem->scrollIndex == MAIN_HELP_SCENE_PAGE_SCROLL)
+        (void)EspNativeHelpScene_prepareMapPreview();
     if (!helpDrawStarfield(doomRpg)) return 0;
     /* Bright red native a.bmp X without a frame or dark backing. */
     DoomRPG_setFontColor(doomRpg, 0xffff2424U);
@@ -1031,7 +1040,7 @@ static int paintHelp(DoomRPG_t* doomRpg, uint32_t* outFrameFNV) {
 
 void DoomRPG_esp32MainMenuHelpService(void) {
     uint32_t now, finalFNV = 0U;
-    int phase, shift;
+    int shift;
     /* Already serviced each game-loop turn, including MENU_MAIN/OPTIONS.
      * Repaint only the selected native-120 physical label when its phase
      * changes; do not touch framebuffer, input state or gameplay scenes. */
@@ -1050,10 +1059,7 @@ void DoomRPG_esp32MainMenuHelpService(void) {
         return;
     }
     now = DoomRPG_GetUpTimeMS();
-    phase = (int)(((now - helpSpaceEpoch) / MAIN_HELP_STAR_PERIOD_MS) %
-                  MAIN_HELP_STAR_VIRTUAL_WIDTH);
-    shift = (phase * DOOMRPG_LOGICAL_WIDTH) /
-            (int)MAIN_HELP_STAR_VIRTUAL_WIDTH;
+    shift = helpStarShiftAt(now);
     /* HUD plus four illustrated gameplay pages redraw for breath updates;
      * the other pages use the starfield cadence. No extra buffers. */
     if (shift == helpSpaceShift &&

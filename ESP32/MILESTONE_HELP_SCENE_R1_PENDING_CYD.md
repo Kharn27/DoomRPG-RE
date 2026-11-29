@@ -1,0 +1,14 @@
+# HELP-SCENE-R1 — true Entrance thumbnail (PENDING CYD)
+PR #486, same branch. Prior starfield candidate 3f1fead7d2f48a7c214e5c7221135b9f0632fedb: user visual PASS, log 213531 identifies left-188/189ms/160logical, menu music FINAL underruns=0/recoveries=0, heap8 steady 86340 after music ends; no START or exit in this capture.
+R1 uses original /intro.bsp with native inventory CRC, raw line batches (32), cardinal spawn camera minus 16, nearest rational depth, original mapping/palette/wtexels and both plane maps. Frozen base materials, no sprites or mutable gameplay. Same 144x68 image for ACTION GAMEPLAY and downsampled 128x48 MAIN GAMEPLAY, overlays unchanged. Pages 8–10 retain original material. One 19,584-byte HELP-only heap image plus transient scratch; free on close. No global runtime, map staging, second full framebuffer or I/O on warm paints. On failure keep old illustration with explicit HELPMAP FALLBACK, one attempt per HELP session. Preview is inspired by RES60 P40; not pixel-exact gameplay parity, no sprite billboards yet. Test fixture adds real BSP inventory and corrupt CRC case. CI and CYD pending; do not merge before visual and memory/audio test.
+
+## CYD PASS — 28 novembre 2026
+
+Capture `platformio-device-monitor-261128-220721.log`, 31623 B, 338 lignes Python splitlines, SHA256 `0debfe9e49f8093b160c7e045870af41b8fb880ae66e34c7b4ca52bc82d91a68`. Candidat contextuel `97c41a8a47158f74c443a7318e54871e03cea50b` (SHA non embarqué dans la capture), CI push 46188498675 et PR 46188502706 SUCCESS.
+
+- BOOT-HIT 241 entrées, indexFNV 3a51cc4d/payloadFNV 4eb90778, eraseBytes=writeBytes=0. HELP background left-188/189ms/160logical.
+- BSP `/intro.bsp` 21823/21823 B, CRC623f34e4/FNVd5cc751f, 86 lectures, trailing=0, spawn904 dir64. Un seul HELPMAP READY: caméra544,1840 angle64, lines480 columns144 materials8 walls3589 planes6203 cache19584 scratch9776 world=no. Couverture 9792/9792 pixels, aucun fallback. Page5 scroll28 frame743b4f2f; page7 scroll42 frameb2bc24ca.
+- 16 transitions avant jusqu'à scroll112, 17 pages atteintes; 3 taps fin de liste sans dépassement. Weapon preview ready packClosed=1, 9 icônes prêtes/3 familiers manquantes (hors R1).
+- Heap8 échantillonné avant miniature 69856/largest51188, après 45892/largest19444 avec musique; après arrêt 65796/largest19444 stable de uptime35198 à85328ms. Ce n'est pas une mesure du pic d'allocation. Aucun panic/watchdog/échec HELPMAP.
+- Musique MENU_END_ONCE : underruns=0, recoveries=0, maxSilentFrames=0, gapsOver90us=0, maxPublishGapMs=440, file=CLOSED. Aucun changement de backing ou de format.
+- Utilisateur satisfait et autorise fusion. Pas de fermeture/réouverture HELP, retour arrière, ou START dans ce log; libération/reset couverts par test hôte et code, pas prouvés matériellement ici. Pas de parité raster gameplay ni de sprites revendiquées. Documentation uniquement après test.

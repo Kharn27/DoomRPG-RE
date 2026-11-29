@@ -369,7 +369,8 @@ bool mapFlashBuildSourcePlan(uint8_t targetMapId,
                              const char** outReason)
 {
     uint8_t header[kHeaderBytes];
-    uint8_t raw[kEntryBytes];
+    constexpr uint32_t batchEntries = 25U;
+    uint8_t window[batchEntries * kEntryBytes];
     uint32_t catalogHashes[ESP_MAP_CATALOG_COUNT] = {};
     MapFlashPlan plan = {};
     File sourceFile;
@@ -444,14 +445,22 @@ bool mapFlashBuildSourcePlan(uint8_t targetMapId,
 
     plan.indexBytes = plan.entryCount * (uint32_t)kEntryBytes;
     plan.indexFNV1a = 2166136261U;
+    const int64_t scanStart = esp_timer_get_time();
+    uint32_t indexReads = 0U;
     for (uint32_t i = 0U; i < plan.entryCount; ++i) {
-        EspAssetPackEntry entry = {};
-        if (sourceFile.read(raw, sizeof(raw)) != sizeof(raw)) {
-            sourceFile.close();
-            if (outReason != nullptr) *outReason = "source-index-read";
-            return false;
+        if (i % batchEntries == 0U) {
+            const uint32_t remaining = plan.entryCount - i;
+            const size_t bytes = (remaining < batchEntries ? remaining : batchEntries) * kEntryBytes;
+            if (sourceFile.read(window, bytes) != bytes) {
+                sourceFile.close();
+                if (outReason != nullptr) *outReason = "source-index-read";
+                return false;
+            }
+            ++indexReads;
         }
-        plan.indexFNV1a = fnv1aUpdate(plan.indexFNV1a, raw, sizeof(raw));
+        const uint8_t* raw = window + (i % batchEntries) * kEntryBytes;
+        EspAssetPackEntry entry = {};
+        plan.indexFNV1a = fnv1aUpdate(plan.indexFNV1a, raw, kEntryBytes);
         decodeEntry(raw, &entry);
         if (entry.nameHash == 0U ||
             entry.offset < plan.sourceDataOffset ||
@@ -497,6 +506,10 @@ bool mapFlashBuildSourcePlan(uint8_t targetMapId,
             break;
         }
     }
+    printf("[MAPFLASHV6] SD-INDEX scope=plan entries=%u bytes=%u calls=%u oldCalls=%u fnv=%08x us=%u scratch=500\n",
+           (unsigned int)plan.entryCount, (unsigned int)(plan.entryCount * kEntryBytes),
+           (unsigned int)indexReads, (unsigned int)plan.entryCount,
+           (unsigned int)plan.indexFNV1a, (unsigned int)(esp_timer_get_time() - scanStart));
     sourceFile.close();
 
     if (!currentFound) {
@@ -1434,7 +1447,7 @@ int EspAssetPack_open(const char* path)
     openReady = true;
     if (bootCandidate) {
         bootAttempted = true;
-        printf("[MAPFLASH-BUILD] milestone=P6b features=handoff+bsp-flash+entry-crc+boot-hit+boot-once+index-batch format=DMF2-v2\n");
+        printf("[MAPFLASH-BUILD] milestone=P6c features=handoff+bsp-flash+entry-crc+boot-hit+boot-once+index-batch+sd-index-batch format=DMF2-v2\n");
         MapFlashPlan plan = {};
         plan.sourcePackBytes = packSize;
         plan.sourceIndexOffset = indexOffset;
@@ -1493,7 +1506,8 @@ uint32_t EspAssetPack_dataOffset(void)
 int EspAssetPack_sourceProbeBegin(const char* resourceName)
 {
     uint8_t header[kHeaderBytes];
-    uint8_t raw[kEntryBytes];
+    constexpr uint32_t batchEntries = 25U;
+    uint8_t window[batchEntries * kEntryBytes];
     EspAssetPackEntry found = {};
     uint32_t sourcePackBytes;
     uint32_t sourceEntryCount;
@@ -1545,13 +1559,21 @@ int EspAssetPack_sourceProbeBegin(const char* resourceName)
         return 0;
     }
 
+    const int64_t scanStart = esp_timer_get_time();
+    uint32_t indexReads = 0U;
     for (uint32_t i = 0U; i < sourceEntryCount; ++i) {
-        EspAssetPackEntry entry = {};
-        if (sourceProbeFile.read(raw, sizeof(raw)) != sizeof(raw)) {
-            clearSourceProbe();
-            return 0;
+        if (i % batchEntries == 0U) {
+            const uint32_t remaining = sourceEntryCount - i;
+            const size_t bytes = (remaining < batchEntries ? remaining : batchEntries) * kEntryBytes;
+            if (sourceProbeFile.read(window, bytes) != bytes) {
+                clearSourceProbe();
+                return 0;
+            }
+            ++indexReads;
         }
-        sourceIndexFNV = fnv1aUpdate(sourceIndexFNV, raw, sizeof(raw));
+        const uint8_t* raw = window + (i % batchEntries) * kEntryBytes;
+        EspAssetPackEntry entry = {};
+        sourceIndexFNV = fnv1aUpdate(sourceIndexFNV, raw, kEntryBytes);
         decodeEntry(raw, &entry);
         if (entry.nameHash == 0U ||
             entry.offset < sourceDataOffset ||
@@ -1569,6 +1591,11 @@ int EspAssetPack_sourceProbeBegin(const char* resourceName)
             foundEntry = true;
         }
     }
+
+    printf("[MAPFLASHV6] SD-INDEX scope=probe entries=%u bytes=%u calls=%u oldCalls=%u fnv=%08x us=%u scratch=500\n",
+           (unsigned int)sourceEntryCount, (unsigned int)(sourceEntryCount * kEntryBytes),
+           (unsigned int)indexReads, (unsigned int)sourceEntryCount,
+           (unsigned int)sourceIndexFNV, (unsigned int)(esp_timer_get_time() - scanStart));
 
     if (!foundEntry) {
         clearSourceProbe();
@@ -1590,6 +1617,7 @@ int EspAssetPack_sourceProbeBegin(const char* resourceName)
         mapFlash.header.sourceDataOffset == sourceDataOffset &&
         mapFlash.header.entryCount == sourceEntryCount &&
         mapFlash.header.indexFNV1a == sourceIndexFNV) {
+        uint8_t raw[kEntryBytes];
         EspAssetPackEntry flashEntry = {};
         if (!mapFlashRead(mapFlash.header.indexFlashOffset +
                               foundIndex * (uint32_t)kEntryBytes,

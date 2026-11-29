@@ -1,6 +1,30 @@
-## MAPFLASH-V2 P6a — CYD + candidate CI PASS (28 novembre 2026)
+## MAPFLASH-V2 P6a–P6b — CYD + CI PASS (29 novembre 2026)
 
-PR [#482](https://github.com/Kharn27/DoomRPG-RE/pull/482), [milestone](MILESTONE_MAPFLASH_V2_P6A_PENDING_CYD.md). Candidat matériel ad4b11a53551e0f176e9da4306a7edd807d88ad4 (signature P6a), BOOT-HIT 1058107us, BOOT-ADOPT unique 119244us (4820 B index, 2452554 B preuve payload, nextHandoff=0), full HIT x2 + P2 HANDOFF, 48/48 RA2B flash SD=0, trois READY NULL, zéro erase/write, réserve minimum12328 B. RELEASE Sector1 LOAD1829ms, Junction LOAD2966ms, transition1550ms (captures non appariées). Correction RC3 tests/docs uniquement 59695dbaaf6f5ed5b52d437d93c55a110bf64f19, CI push 46174917731 / PR 46174921711 SUCCESS. Main ef5bb2c44757f8dfd57964bcea6cfb30987046a8 intégré sans collision de fichiers; CI intégrée requise. Suite: validation index par blocs bornés, sans supprimer les contrôles.
+PR [#482](https://github.com/Kharn27/DoomRPG-RE/pull/482), [P6a](MILESTONE_MAPFLASH_V2_P6A_PENDING_CYD.md), [P6b](MILESTONE_MAPFLASH_V2_P6B_PENDING_CYD.md). Candidat bdf50752439e2b3c3689b06bc4c5b580085693e4 (signature P6b), CI 46179982789/46179986501 SUCCESS. Sept INDEX-BATCH 1846–1933us, 241->10 lectures de 4820B FNV3a51cc4d, BOOT-ADOPT119067us unique, deux HIT intégraux, HANDOFF18795us, trois probes BSP flash54093B, 48/48 RA2B flash SD=0, trois READY NULL, réserve min12016B, zéro erase/write, sortie propre. RELEASE 1693/2778/1369ms (non apparié). P6c en cours sur même branche: lectures groupées index SD plan/probe, aucun skip de validation ni changement format. Main 4330ee099291bf3014454acd3c1754b4f12c6d04 intégré, CI et CYD combinés à refaire.
+
+---
+
+## HELP-SCENE-R1 + starfield — CYD PASS (28 novembre 2026)
+
+[Rapport](MILESTONE_HELP_SCENE_R1_PENDING_CYD.md), PR #486, candidat `97c41a8a47158f74c443a7318e54871e03cea50b`, CI push 46188498675 et PR 46188502706 SUCCESS. HELP pages 5/7 : véritable Entrance BSP CRC623f34e4, 480 segments, 144/144 colonnes, 8 matériaux, 3589 pixels murs + 6203 plans = 9792 pixels. Une miniature 19584 B, scratch transitoire9776 B, aucun owner gameplay. Les 17 pages atteintes, 3 taps à la dernière page bornés, zéro fallback/panic/underrun/recovery. Heap8 observé min45892 en HELP avec musique, 65796 stable après arrêt pendant 50s, largest19444. Cadence étoilée 188/189ms validée visuellement par utilisateur sur le candidat précédent; R1 accepté visuellement et fusion autorisée. Sortie/réouverture et START non capturés; libération test hôte uniquement. Les 3 icônes familiers manquantes restent hors périmètre. Aucun code firmware post-test.
+
+---
+
+## PERF-GAME P6a + AI14 A4 P11/P12 — test groupé CYD (28 novembre 2026)
+
+[Rapport](MILESTONE_PERF_GAME_P6A_AI14_GROUPED_CYD.md), #483 + #481, candidat `ffc464db9940d94a85b2665644deb286d30aa586`, CI combinée SUCCESS. 46m58s, 795 COMPLETE, 395 membres, 26/26 continuations, heap8 min41588, 658 SFX sans drop, zéro underrun, trois flash HIT sans écriture, deux SAVE, sortie propre. Régression globale PASS; gain P6a non mesuré, P11 fallback/P12 nouvelles attaques non observés directement. #484 EV_INCSTAT scientifique Junction confirmé; #473 flash visuel carte jaune/Troop signalé, causalité non prouvée. Aucun changement firmware post-test.
+
+---
+
+## PERF-GAME P5c — diagnostic CYD PASS; first-goal expansion rejected (28 November 2026)
+
+[Evidence](MILESTONE_PERF_GAME_P5C_CYD.md), tested `94f7fe5666bb6774f65bd50d6ceb3aaf525bba2a`. 94 turns, 681 members, 280 exact rollbacks, 29 strict confirmations/585 first, four changed FNV, seven late, 119/213 phase-only mismatches, one of two cross-leaf mismatches. No new skip authority; P2 unchanged. Heap8 minimum47440, zero music underrun, two SFX drops (#382). Prioritize exact intra-frame renderer work instead of broad first-goal reuse. Integrated AI14 main needs regression validation.
+
+---
+
+## GAME-AI-14 A4 P11–P12 — CI PASS, validation matérielle progressive (28 novembre 2026)
+
+PR [#481](https://github.com/Kharn27/DoomRPG-RE/pull/481), issue #474. [P11 résultat CYD](MILESTONE_GAME_AI14_A4_NAV_P11_PENDING_CYD.md), [P12](MILESTONE_GAME_AI14_A4_NAV_P12_PENDING_CYD.md). P11 `e3afd4165f5bcf428c5a0e920cc5892c1c1787a8`: log 172725, 73 tours non vides terminés, 12/12 continuations, 41 NAV, six attaques ordinaires, Imp218→baril271 dégâts34 joueur 29/17→12/0 et attaquant touché par rayon, 3 flash HIT sans écriture, zéro underrun/recovery, heap8 min47488, menu sans sauvegarde. Aucun témoin direct AI14NOMOVE/FALLBACK. P12 `cd50a30309e572385053d3e148cd00afea707f97`: admission des armes 2/3/4/12/13/14 et projectile204 Imp/Malwrath, transaction de baril partagée, oracle 28 variantes, CI [push](https://github.com/Kharn27/DoomRPG-RE/actions/runs/46165836330) et [PR](https://github.com/Kharn27/DoomRPG-RE/actions/runs/46165840477) SUCCESS. Fusion autorisée explicitement avant le long gameplay P12; **P12 CYD reste à confirmer**, pas de changement de politique d'IA (y compris auto-dégâts par explosion). Projectiles non possédés, autres destructibles, traversée de refill pendant planification et #473 restent ouverts. Intégration du main MAPFLASH P5a `7ac080687f25cecdc73a52d59fca90f09e335d61` sans collision de fichiers, CI combinée requise avant fusion.
 
 ---
 

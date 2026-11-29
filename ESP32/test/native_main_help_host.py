@@ -126,6 +126,9 @@ assert "DoomRPG_freeImage(helpSpaceOwner, &helpSpaceBG);" in actions
 assert "Esp32PlatformVideo_framebuffer()" in actions
 assert "EspNativeTexture_blit(helpSpaceBG.imgBitmap" in actions
 assert "MAIN_HELP_STAR_VIRTUAL_WIDTH" in actions
+assert actions.count("helpStarShiftAt(") == 3  # definition, painter, service
+assert "const int shift = helpStarShiftAt(DoomRPG_GetUpTimeMS());" in actions
+assert "shift = helpStarShiftAt(now);" in actions
 assert "if (shift == helpSpaceShift &&" in actions  # breath can repaint without star shift
 assert "DoomRPG_esp32MainMenuHelpService();" in loop
 assert "void DoomRPG_esp32MainMenuHelpService(void);" in header
@@ -331,6 +334,7 @@ scene_api = (INC / "esp_native_help_scene.h").read_text()
 assert '#define MAIN_HELP_GAMEPLAY_PAGE_SCROLL (4 * MAIN_HELP_VISIBLE_LINES)' in actions
 assert 'static int helpPaintMainGameplayOverview(uint16_t* fb)' in actions
 assert 'EspNativeHelpScene_paintGameplay(fb)' in actions
+assert 'EspNativeHelpScene_prepareMapPreview();' in actions
 assert 'if (!helpPaintMainGameplayOverview(framebuffer)) return 0;' in actions
 assert 'MAIN_HELP_GAMEPLAY_TOP_Y + y' in actions
 assert 'MAIN_HELP_GAMEPLAY_BOTTOM_Y + y' in actions
@@ -350,6 +354,12 @@ assert 16 + 128 == 144 and 110 < 120
 # One smoothstep breath source, 32 x 80ms = 2.56s.
 # Keep backing intact; both 1-pixel colored borders and colored glyphs breathe.
 scene = (SRC / "esp_native_help_scene.c").read_text()
+map_preview = (SRC / "esp_native_help_map_preview.c").read_text()
+assert "EspNativeHelpMapPreview_pixels()" in scene
+assert "EspBspReader_inventoryPackEntry(MAP_NAME" in map_preview
+assert "EspMapRuntime_" not in map_preview
+assert "EspAssetPack_mapFlashPrepare(" not in map_preview
+assert "EspNativeHelpMapPreview_reset();" in scene
 hud_c = (SRC / "esp_native_gameplay_hud.c").read_text()
 frame_c = (SRC / "esp_native_gameplay_frame.c").read_text()
 assert '#define ESP_NATIVE_HELP_BREATH_STEP_MS 80U' in scene_api
