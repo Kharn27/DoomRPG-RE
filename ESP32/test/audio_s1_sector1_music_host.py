@@ -157,8 +157,8 @@ assert 'kInterPrimary[]="/doomrpg/music/opl/M_INTER.wav"' in music
 assert 'kInterFallback[]="/M_INTER.wav"' in music
 assert "requested=kInterPrimary;" in music and "fallback=kInterFallback;" in music
 assert "EspNativeGameplayTransitionHandoff_isStatsPresented()!=0" in music
-assert "mapTrack, (uint8_t)(statsPresented&&sdReady)" in music
-assert "if (!statsPresented) EspNativeMonsterAmbience_service" in music
+assert "mapTrack, (uint8_t)(statsAudioOwner&&sdReady)" in music
+assert "if (!statsAudioOwner) EspNativeMonsterAmbience_service" in music
 assert "if (activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_M_INTER)" in music
 assert 'closeMusic("INTERMISSION_ACK_BEFORE_BSP");' in music
 assert "handoff.armed != 0U && handoff.busy == 0U" in handoff
@@ -171,3 +171,17 @@ assert "if (acknowledgeStats != 0U) EspEntranceMusic_stopIntermissionAtAck();" i
 assert music.count("static File musicFile;")==1
 assert music.count("static uint8_t* ring;")==1
 print("PASS INTER: 65536 map/BSP pairs with stats override, one reader, present/ACK ownership")
+
+# R3: prestart before physical present; synchronous ownership is not a
+# publication of the stats callback and cannot start SFX or a second ring.
+pre=music.split("int EspEntranceMusic_prestartIntermissionBeforeFirstFrame(void)",1)[1].split("void EspEntranceMusic_abortIntermissionPresent",1)[0]
+assert "statsPresented||intermissionPrestartWindow" in music
+assert pre.index('closeMusic("INTERMISSION_ENTRY_REPLACE_PRIOR")') < pre.index("intermissionPrestartWindow=true;")
+assert pre.index("intermissionPrestartWindow=true;") < pre.index("EspEntranceMusic_service(true,true);") < pre.index("intermissionPrestartWindow=false;")
+assert "1800U" in pre and "delay(1);" in pre
+assert "EspAssetPack_isOpen()" in pre and "!EspAssetPack_musicSdSafe()" in pre
+assert pre.index("intermissionPrestartWindow=false;") < pre.rindex("attempted=true;")
+assert arm.index("EspEntranceMusic_prestartIntermissionBeforeFirstFrame();") < arm.index("EspNativeTransitionPresentation_showStats(transition)") < arm.index("handoff.armed = 1U;")
+assert arm.index("EspNativeTransitionPresentation_showStats(transition)") < arm.index("EspEntranceMusic_abortIntermissionPresent();") < arm.index("handoff.armed = 1U;")
+assert "[INTERMUSIC] PRESENT ready=%d readyToPresentMs=%u" in handoff
+print("PASS INTER R3: bounded pre-present prime/clock, abort cleanup, ACK ownership")

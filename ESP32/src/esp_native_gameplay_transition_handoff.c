@@ -630,7 +630,10 @@ int EspNativeGameplayTransitionHandoff_tryArmNullCallback(void) {
     EspNativeGameplayStatusMessage_reset();
     EspNativeGameplayFacingLabel_reset();
 
+    const int musicReady = EspEntranceMusic_prestartIntermissionBeforeFirstFrame();
+    const uint32_t musicReadyAtMs = nowMs();
     if (!EspNativeTransitionPresentation_showStats(transition)) {
+        EspEntranceMusic_abortIntermissionPresent();
         printf("[NATIVECHANGEMAP] STATS-PRESENTATION status=FAILED sourceMap=%u targetMap=%u failClosed=yes\n",
                (unsigned int)transition->committed.sourceMapId,
                (unsigned int)transition->committed.targetMapId);
@@ -638,6 +641,8 @@ int EspNativeGameplayTransitionHandoff_tryArmNullCallback(void) {
         return 1;
     }
 
+    printf("[INTERMUSIC] PRESENT ready=%d readyToPresentMs=%u sync=prestart-before-display\n",
+           musicReady, (unsigned int)(nowMs() - musicReadyAtMs));
     handoff.armed = 1U;
     PlatformInput_setTapCallback(onStatsAcknowledged);
     printf("[NATIVECHANGEMAP] STATS-PRESENTATION phase=WAIT_STATS callback=one-tap sourceMap=%u targetMap=%u sourceResident=%u statsPresentation=native-level-complete\n",

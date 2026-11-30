@@ -133,6 +133,7 @@ static bool activeMenuTrack; /* same one SD File/ring, title session */
 static EspAudioLoadingTrack activeGameplayTrack=ESP_AUDIO_LOADING_TRACK_DEFERRED;
 static bool menuSessionLatched; /* one attempt per title-session, survives submenus */
 static bool introPrestartWindow; /* main-task only, prior to ST_INTRO clock arm */
+static bool intermissionPrestartWindow; /* bounded synchronous stats pre-present */
 static bool fileOpen;
 static bool timerInit;
 static bool callbackAdded;
@@ -1263,6 +1264,57 @@ void EspEntranceMusic_stopMenuBeforeAction(void) {
            "sdFile=CLOSED ring=FREE timer=OFF\n",wasLive);
 }
 
+int EspEntranceMusic_prestartIntermissionBeforeFirstFrame(void) {
+    /* Called only by the validated WAIT_STATS handoff, after the final
+     * source door frame and before the first physical stats presentation.
+     * Keep the same clock guard and single SD reader; never wait in ISR. */
+    if (attempted && activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER)
+        return phase==kPlay ? 1 : 0;
+    if (phase!=kSilent || ring!=nullptr || fileOpen || timerInit)
+        closeMusic("INTERMISSION_ENTRY_REPLACE_PRIOR");
+    EspEntranceMusic_syncIdleOutput();
+    attempted=true;
+    activeIntroTrack=false;
+    activeMenuTrack=false;
+    activeGameplayTrack=ESP_AUDIO_LOADING_TRACK_M_INTER;
+    menuSessionLatched=false;
+    if (!EspNativeAudioIntent_isSoundEnabled() ||
+        Esp32IntroClock_isActive() || EspAssetPack_isOpen() ||
+        !EspAssetPack_isResident() || !EspAssetPack_musicSdSafe()) {
+        printf("[INTERMUSIC] PRESTART ready=0 reason=owner_or_sound beforeStatsPresent=1\n");
+        return 0;
+    }
+    const uint32_t startMs=millis();
+    attempted=false;
+    intermissionPrestartWindow=true;
+    while ((uint32_t)(millis()-startMs)<1800U) {
+        EspEntranceMusic_service(true,true);
+        if (phase==kPlay || (phase==kSilent && attempted)) break;
+        delay(1);
+    }
+    intermissionPrestartWindow=false;
+    const int ready=(phase==kPlay &&
+                     activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER) ? 1 : 0;
+    if (!ready && (ring!=nullptr || fileOpen || timerInit))
+        closeMusic("INTERMISSION_PRESTART_TIMEOUT");
+    /* Missing/invalid WAV, memory or clock failure: no late audio onset. */
+    attempted=true;
+    activeGameplayTrack=ESP_AUDIO_LOADING_TRACK_M_INTER;
+    printf("[INTERMUSIC] PRESTART ready=%d elapsedMs=%u beforeStatsPresent=1 phase=%u queued=%u ringBytes=%u\n",
+           ready,(unsigned)(millis()-startMs),(unsigned)phase,
+           (unsigned)(ring!=nullptr?queued():0U),
+           (unsigned)(ring!=nullptr?kRingCapacity:0U));
+    return ready;
+}
+
+void EspEntranceMusic_abortIntermissionPresent(void) {
+    if (activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_M_INTER) return;
+    if (phase!=kSilent || ring!=nullptr || fileOpen || timerInit)
+        closeMusic("INTERMISSION_PRESENT_FAILED");
+    EspEntranceMusic_syncIdleOutput();
+    printf("[INTERMUSIC] ABORT reason=stats_present_failed sdFile=CLOSED ring=FREE timer=OFF\n");
+}
+
 void EspEntranceMusic_stopIntermissionAtAck(void) {
     if (activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_M_INTER) return;
     const int wasLive=(phase!=kSilent || ring!=nullptr || fileOpen || timerInit) ? 1 : 0;
@@ -1284,6 +1336,7 @@ void EspEntranceMusic_stopBeforeLoading(void) {
     activeGameplayTrack=ESP_AUDIO_LOADING_TRACK_DEFERRED;
     menuSessionLatched=false;
     introPrestartWindow=false;
+    intermissionPrestartWindow=false;
     EspEntranceMusic_syncIdleOutput();
     printf("[LOADAUDIO-L1] STOP_FOR_LOADING priorActive=%d "
            "sdFile=CLOSED ring=FREE timer=OFF next=deferred\n",wasLive);
@@ -1410,13 +1463,14 @@ void EspEntranceMusic_service(bool gameplayActive,bool sdReady) {
      * meanings (Junction is catalog=9, BSP=2). Validate the exact pair
      * before selecting playback, including after a checkpoint LOAD. */
     const bool statsPresented=EspNativeGameplayTransitionHandoff_isStatsPresented()!=0;
+    const bool statsAudioOwner=statsPresented||intermissionPrestartWindow;
     const EspAudioLoadingTrack mapTrack=
         gameplayActive&&sdReady&&view
             ? EspAudioLoadingRoute_forView(view->targetMapId,
                                            view->gameplayLoadMapId)
             : ESP_AUDIO_LOADING_TRACK_DEFERRED;
     const EspAudioLoadingTrack gameplayTrack=EspAudioLoadingRoute_forPresentation(
-        mapTrack, (uint8_t)(statsPresented&&sdReady));
+        mapTrack, (uint8_t)(statsAudioOwner&&sdReady));
     const bool configuredGameplay=
         gameplayTrack!=ESP_AUDIO_LOADING_TRACK_DEFERRED;
     const bool intro=Esp32IntroClock_isActive()!=0||introPrestartWindow;
@@ -1424,7 +1478,7 @@ void EspEntranceMusic_service(bool gameplayActive,bool sdReady) {
     /* Audio-owned native sight/idle lifecycle: this service is already
      * visited every Arduino main-loop tick. Keep main.cpp byte-exact for
      * Root-J2 historical ABI; no audio I/O or RNG from BSP rendering. */
-    if (!statsPresented) EspNativeMonsterAmbience_service(millis(),
+    if (!statsAudioOwner) EspNativeMonsterAmbience_service(millis(),
         gameplayActive && sdReady,
         gameplayActive && sdReady && soundOn &&
         !EspNativeGameplayDialog_isActive() &&
@@ -1434,7 +1488,7 @@ void EspEntranceMusic_service(bool gameplayActive,bool sdReady) {
         !EspNativeGameplayMonsterActiveSequence_isBusy());
     /* A title visit is an explicit owner lifetime. Do not restart when the
      * UI changes to HELP/OPTIONS/LOAD or when the finite WAV completes. */
-    const bool menu=sdReady&&!gameplayActive&&!intro&&menuSessionLatched&&!statsPresented;
+    const bool menu=sdReady&&!gameplayActive&&!intro&&menuSessionLatched&&!statsAudioOwner;
     /* Intro, menu and configured maps share one reader/ISR/ring.
      * A different map must not inherit the previous SD music stream. */
     if ((!configuredGameplay && !intro && !menu) || !soundOn ||
@@ -1459,7 +1513,8 @@ void EspEntranceMusic_service(bool gameplayActive,bool sdReady) {
             printf("[MENUMUSIC] ROUTE track=M_DM2TTL.wav "
                    "source=SD one-reader=yes sound=ON\n");
         if (gameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER)
-            printf("[INTERMUSIC] ROUTE track=M_INTER.wav owner=presented-WAIT_STATS loop=yes one-reader=yes\n");
+            printf("[INTERMUSIC] ROUTE track=M_INTER.wav owner=%s loop=yes one-reader=yes\n",
+                   intermissionPrestartWindow?"prepresent-WAIT_STATS":"presented-WAIT_STATS");
         begin(intro,menu,gameplayTrack);
     }
     if (phase==kSilent) return;
