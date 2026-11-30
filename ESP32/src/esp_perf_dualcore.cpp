@@ -24,6 +24,9 @@ static uint64_t wall[p7PhaseCount] = {};
 static uint64_t phaseStart, windowStart;
 static unsigned registered;
 static bool begun;
+/* P7b samples only completed classic full transfers, not UAC/region/lamp. */
+static uint32_t lcdOrdinal;
+static P7LcdStats lcdStats[2]={};
 static TaskHandle_t loopTask, idleTask[2], named[4];
 static const char* const phaseName[] = {"boot","intro","help","game","exit","sfxProbe","audio","house","delay","report"};
 static_assert(sizeof(phaseName)/sizeof(phaseName[0]) == p7PhaseCount, "phase names");
@@ -80,13 +83,28 @@ void EspPerfDualcore_begin() {
     printf("[P7CORE] BEGIN owner=%u tickHz=%u hooks=%u trace=%u runtimeStats=%u observerStaticB=%u taskCount=%u method=tick-sample-not-runtime\n",
            ownerCore,(unsigned)configTICK_RATE_HZ,registered,
            (unsigned)configUSE_TRACE_FACILITY,(unsigned)configGENERATE_RUN_TIME_STATS,
-           (unsigned)(sizeof(counts)+sizeof(previous)+sizeof(known)+sizeof(wall)+sizeof(ownerCore)+sizeof(activePhase)+sizeof(phaseStart)+sizeof(windowStart)+sizeof(registered)+sizeof(begun)+sizeof(loopTask)+sizeof(idleTask)+sizeof(named)),
+           (unsigned)(sizeof(counts)+sizeof(previous)+sizeof(known)+sizeof(wall)+sizeof(ownerCore)+sizeof(activePhase)+sizeof(phaseStart)+sizeof(windowStart)+sizeof(registered)+sizeof(begun)+sizeof(loopTask)+sizeof(idleTask)+sizeof(named)+sizeof(lcdOrdinal)+sizeof(lcdStats)),
            (unsigned)uxTaskGetNumberOfTasks());
+    printf("[P7B] BEGIN lcd=1/16 sprite=existing-P2J-sample owners=unchanged worker=none\n");
     taskInfo("loopTask",loopTask); taskInfo("IDLE0",idleTask[0]); taskInfo("IDLE1",idleTask[1]);
     for (unsigned i=0;i<4;++i) taskInfo(taskName[i],named[i]);
 }
 void EspPerfDualcore_phase(P7Phase next) {
     if (begun) change(next,esp_timer_get_time());
+}
+bool EspPerfDualcore_lcdBegin(P7LcdSample& s) {
+    if (!begun || (++lcdOrdinal & 15U)!=0U) return false;
+    s=P7LcdSample{};
+    s.group=__atomic_load_n(&activePhase,__ATOMIC_RELAXED)==static_cast<unsigned>(P7Phase::Game)?1U:0U;
+    s.idle0=__atomic_load_n(&counts[0].task[static_cast<unsigned>(P7Task::Idle)],__ATOMIC_RELAXED);
+    s.ipc0=__atomic_load_n(&counts[0].task[static_cast<unsigned>(P7Task::Ipc0)],__ATOMIC_RELAXED);
+    return true;
+}
+void EspPerfDualcore_lcdEnd(const P7LcdSample& s) {
+    if (!begun || s.group>1U) return;
+    p7LcdAdd(lcdStats[s.group],s,
+             __atomic_load_n(&counts[0].task[static_cast<unsigned>(P7Task::Idle)],__ATOMIC_RELAXED),
+             __atomic_load_n(&counts[0].task[static_cast<unsigned>(P7Task::Ipc0)],__ATOMIC_RELAXED));
 }
 void EspPerfDualcore_report(bool gameplay) {
     if (!begun) return;
@@ -126,6 +144,17 @@ void EspPerfDualcore_report(bool gameplay) {
         wall[p]=0;
     }
     printf("\n");
+    for (unsigned g=0;g<2;++g) {
+        const auto& a=lcdStats[g];
+        if (!a.count) continue;
+        const uint64_t total=a.sum[0]+a.sum[1]+a.sum[2]+a.sum[3];
+        printf("[P7LCD] group=%s samples=%u totalUs=%llu setupUs=%llu expandUs=%llu pushUs=%llu closeUs=%llu maxTotalUs=%u idle0Ticks=%llu ipc0Ticks=%llu sample=1/16 kind=elapsed\n",
+               g?"game-phase":"other-phase",(unsigned)a.count,(unsigned long long)total,
+               (unsigned long long)a.sum[0],(unsigned long long)a.sum[1],
+               (unsigned long long)a.sum[2],(unsigned long long)a.sum[3],
+               (unsigned)a.maxTotal,(unsigned long long)a.idle0,(unsigned long long)a.ipc0);
+        lcdStats[g]=P7LcdStats{};
+    }
     change(resume,esp_timer_get_time()); /* next window accounts for report */
 }
 #endif

@@ -12,6 +12,7 @@
 #include "doomrpg_log.h"
 #include "esp_native_resident_gameplay.h"
 #include "esp_turn_lamp.h"
+#include "esp_perf_dualcore.h"
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
 #include "esp_redraw_audit.h"
 #endif
@@ -490,9 +491,13 @@ bool PlatformVideo_present() {
     const uint32_t started = micros();
 #endif
 
+    P7LcdSample lcd;
+    const bool sampleLcd = EspPerfDualcore_lcdBegin(lcd);
+    if (sampleLcd) lcd.last=micros();
     platformDisplay->startWrite();
     platformDisplay->setAddrWindow(0, 0, DOOMRPG_PHYSICAL_WIDTH,
                                    DOOMRPG_PHYSICAL_HEIGHT);
+    if (sampleLcd) p7LcdMark(lcd,P7LcdStage::Setup,micros());
 
     for (int sourceY = 0; sourceY < DOOMRPG_LOGICAL_HEIGHT; ++sourceY) {
         const uint16_t* source = framebuffer + sourceY * DOOMRPG_LOGICAL_WIDTH;
@@ -503,12 +508,18 @@ bool PlatformVideo_present() {
             outputRow[outputX + 1] = color;
         }
 
+        if (sampleLcd) p7LcdMark(lcd,P7LcdStage::Expand,micros());
         for (int repeatY = 0; repeatY < DOOMRPG_INTEGER_SCALE; ++repeatY) {
             platformDisplay->pushPixels(outputRow, DOOMRPG_PHYSICAL_WIDTH);
         }
+        if (sampleLcd) p7LcdMark(lcd,P7LcdStage::Push,micros());
     }
 
     platformDisplay->endWrite();
+    if (sampleLcd) {
+        p7LcdMark(lcd,P7LcdStage::Close,micros());
+        EspPerfDualcore_lcdEnd(lcd);
+    }
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
     /* The classic full RGB565 scanout completed; UAC/failed entry never
      * reaches this event. Lamp restoration remains separately observed. */
