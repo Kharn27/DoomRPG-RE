@@ -86,6 +86,11 @@ void EspPerfDualcore_begin() {
            (unsigned)(sizeof(counts)+sizeof(previous)+sizeof(known)+sizeof(wall)+sizeof(ownerCore)+sizeof(activePhase)+sizeof(phaseStart)+sizeof(windowStart)+sizeof(registered)+sizeof(begun)+sizeof(loopTask)+sizeof(idleTask)+sizeof(named)+sizeof(lcdOrdinal)+sizeof(lcdStats)),
            (unsigned)uxTaskGetNumberOfTasks());
     printf("[P7B] BEGIN lcd=1/16 sprite=existing-P2J-sample owners=unchanged worker=none\n");
+#if defined(DOOMRPG_PERF_GAME_P1_STATS) && !DOOMRPG_PERF_GAME_P1_STATS
+    printf("[P7D] BEGIN p1Stats=off aiCaches=retained p7Observer=on worker=none\n");
+#else
+    printf("[P7D] BEGIN p1Stats=on aiCaches=retained p7Observer=on worker=none\n");
+#endif
     taskInfo("loopTask",loopTask); taskInfo("IDLE0",idleTask[0]); taskInfo("IDLE1",idleTask[1]);
     for (unsigned i=0;i<4;++i) taskInfo(taskName[i],named[i]);
 }
