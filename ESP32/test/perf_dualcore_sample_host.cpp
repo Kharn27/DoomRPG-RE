@@ -1,5 +1,6 @@
 #include "../src/esp_perf_dualcore_sample.h"
 #include "../src/esp_perf_dualcore_lcd.h"
+#include "../src/esp_perf_dualcore_worker_hash.h"
 #include <assert.h>
 #include <stdio.h>
 int main() {
@@ -37,5 +38,12 @@ int main() {
     p7LcdMark(b,P7LcdStage::Push,100U);
     p7LcdAdd(totals,b,0U,0U);
     assert(totals.count==2U && totals.maxTotal==230U && totals.sum[2]==300U);
-    puts("P7a task classification / missing handle / wrap + P7b LCD bucket oracle HOST PASS");
+    const char known[]="hello";
+    assert(p7WorkerHash(known,5)==0x4f9f2cabU);
+    uint8_t pixels[38401];
+    for(size_t i=0;i<sizeof(pixels);++i) pixels[i]=(uint8_t)(i*37U+(i>>8));
+    for(size_t n=0;n<33;++n)
+        assert(p7WorkerHash(pixels+1,n)==p7WorkerReference(pixels+1,n));
+    assert(p7WorkerHash(pixels+1,38400)==p7WorkerReference(pixels+1,38400));
+    puts("P7a/P7b oracle + P7c exact byte hash HOST PASS");
 }

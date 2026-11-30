@@ -10,6 +10,7 @@
 
 #include <esp_timer.h>
 #include "esp_perf_game_p1.h"
+#include "esp_perf_dualcore_worker.h"
 
 #include "esp_asset_pack.h"
 #include "doomrpg_log.h"
@@ -256,9 +257,17 @@ static int renderComposed(
     blastShake = EspNativeSpriteRenderer_blastShakeOffsets(
         (uint32_t)(totalStart / 1000LL), &blastDx, &blastDy);
 
-    stats->frameBeforeFNV = frameFNV();
-    stats->viewportBeforeFNV = viewportFNV();
-    stats->hudBandsBeforeFNV = hudBandsFNV();
+    /* Both cores read the same stable frame. Join before any world write. */
+    if (EspP7Worker_start(Esp32PlatformVideo_framebuffer(),
+                          Esp32PlatformVideo_framebufferSizeBytes(),0U)) {
+        stats->viewportBeforeFNV = viewportFNV();
+        stats->hudBandsBeforeFNV = hudBandsFNV();
+        stats->frameBeforeFNV = EspP7Worker_join();
+    } else {
+        stats->frameBeforeFNV = frameFNV();
+        stats->viewportBeforeFNV = viewportFNV();
+        stats->hudBandsBeforeFNV = hudBandsFNV();
+    }
     if (stats->frameBeforeFNV == 0U || stats->viewportBeforeFNV == 0U ||
         stats->hudBandsBeforeFNV == 0U) {
         printf("[TURNFRAME] DIAG fail=PRE_WORLD_FNV frame=%08x viewport=%08x hud=%08x\n",
@@ -514,9 +523,12 @@ static int renderComposed(
     stats->hudMicros = elapsedMicros(phaseStart);
     stats->hudPackReads = hud->packReads;
     stats->hudPixels = hud->pixelsWritten;
+    /* Second immutable lease, joined before present or failure. */
+    const int p7Post = EspP7Worker_start(Esp32PlatformVideo_framebuffer(),
+                                         Esp32PlatformVideo_framebufferSizeBytes(),0U);
     stats->hudBandsAfterFNV = hudBandsFNV();
     stats->angle = angle;
-    stats->frameAfterFNV = frameFNV();
+    stats->frameAfterFNV = p7Post ? EspP7Worker_join() : frameFNV();
     if (stats->frameAfterFNV == 0U || stats->viewportAfterSpritesFNV == 0U ||
         stats->hudBandsAfterFNV == 0U) {
         printf("[TURNFRAME] DIAG fail=POST_HUD_FNV frame=%08x viewport=%08x hud=%08x\n",
