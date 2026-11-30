@@ -1,3 +1,11 @@
+## RES60-P50 — CYD and CI PASS (1 December 2026)
+
+CYD P50 4255dd0655b464d4959dde01e5ba5b90a7460066 log 261201-004027: 87 committed frames, 72/72 frozen P49 fingerprints, 36/36 repeat pairs, exact restore, 11 manual turns, one START/MENU/RELEASE. All frames heap8 103700/largest57332, warm min85780, p33Mask f 86/e 1, no fail-closed, flash BOOT-HIT no erase/write. Edge P5 angle0 and P7 angle64 each repeated twice: admitted=1 drawn=0 pixels=0. No positive edge pixels yet. Sweep sprite mean us by angle 0/64/128/192 = 5113.5/11336.1/4253.4/375.3; sweep full frame mean 182729.7us (includes restoration). Additional serial instrumentation may affect total time; no overall speedup claim. CI 46532026101 success.
+
+[P51 candidate](MILESTONE_RES60_P51_MASK_RANK_PENDING_CYD.md): incremental mask rank, repeated source sample reuse and positive-only edge logging; CI/CYD pending.
+
+---
+
 ## RES60-P49 — CYD and CI PASS (30 November 2026)
 
 CYD P49 450c0c02f12a00512ccdb844253ddc95f022dd4e log 261130-235330: SWEEP-PASS completed=72 matched=36 restored=1 exact=1; 74 committed views total, 36 distinct camera/angle FNVs, 73 warm p33Mask=f / 1 cold e. Heap8 103700, min85780, largest57332; one START/MENU/RELEASE, zero flash erase/write. Edge added=1 at P5 angle0 and P7 angle64, twice each; P5 total draws=0, P7 total draws=5, per-edge painted pixels not yet witnessed. CI 46528194801 success. P48 coverage completed by P49.

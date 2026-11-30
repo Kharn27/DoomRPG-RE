@@ -122,10 +122,45 @@ static void rowParity(void) {
         }
     }
 }
+/* Multi-byte columns, arbitrary padding, palette zero, skipped rows,
+ * repeated rows, horizontal flip and wall occlusion against the original
+ * unoptimized raster. Exercise all source heights, including partial bytes. */
+static void rankParity(void) {
+    uint8_t mask[3U*8U],texels[96U];
+    uint16_t prefix[4],palette[16];
+    const int depthsToTest[]={20,31,64,112,255,512,4096};
+    for(unsigned i=0;i<16;++i)palette[i]=(uint16_t)(i*4171U);
+    for(unsigned i=0;i<sizeof(texels);++i)texels[i]=(uint8_t)(i*73U);
+    for(unsigned h=1;h<=64;++h) {
+        const unsigned pitch=(h+7U)/8U;
+        prefix[0]=0;
+        for(unsigned u=0;u<3;++u) {
+            for(unsigned j=0;j<pitch;++j)
+                mask[u*pitch+j]=(uint8_t)(u==0?255U:u==1?(0x81U^(j*17U)):0x55U);
+            /* Force nonzero padding: reference must ignore it. */
+            if(h&7U)mask[u*pitch+pitch-1U]|=(uint8_t)(255U<<(h&7U));
+            prefix[u+1]=prefix[u]+EspNativeSpriteMask_countColumn(mask+u*pitch,h);
+        }
+        for(unsigned k=0;k<sizeof(depthsToTest)/sizeof(depthsToTest[0]);++k)
+        for(int flip=0;flip<=1;++flip) {
+            EspRes60BillboardRaster a,b;
+            for(unsigned x=0;x<192;++x)depths[x]=(x%5U==0U)?64U:0U;
+            for(unsigned j=0;j<192U*144U+2U;++j)frame[j]=reference[j]=0x5555;
+            assert(referencePaint(reference+1,55296,depthsToTest[k],0,36,31,0,3,h,pitch,
+                mask,prefix,texels,prefix[3],(prefix[3]+1U)/2U,palette,flip,&a));
+            assert(EspRes60Billboard_paint(frame+1,55296,depthsToTest[k],0,36,31,0,3,h,pitch,
+                mask,prefix,texels,prefix[3],(prefix[3]+1U)/2U,palette,flip,&b));
+            assert(a.pixels==b.pixels&&a.occludedColumns==b.occludedColumns);
+            assert(memcmp(frame,reference,sizeof(frame))==0);
+        }
+    }
+    memset(depths,0,sizeof(depths));
+}
 int main(void){
     parity();
     edgeParity();
     rowParity();
+    rankParity();
     /* 2x2 source: column 0 opaque row 0, column 1 opaque both rows.
      * Three packed texels, low nibble first; palette zero is a color,
      * not transparency. At depth 96+16 each source pixel is one pixel. */
