@@ -1,3 +1,11 @@
+## RES60-P48 — CYD stability / partial coverage (30 November 2026)
+
+CYD P48 e0dcb0129a892498c3638e98ff94d85b4dce033a log 261130-232728: 86 successful views, 70 turns, 10 position changes, 6 START/MENU/RELEASE, 14/20 combinations (P0/P1/P2 all angles, P3/P4 angle64 only). Same camera and full FNV per repeated pair; P0 matches P47, wrap and menu reset observed. All 86 frames heap8 103700/min85780 after first warm/largest57332, p33Mask e 6/f 80, edge added=0 all, no fail closed, no flash erase/write. CI 46489421502 failed Root-J2 historical P7 state inverse (P48 scalar), prior classic wall sprite count passed. P48 partial coverage, not complete material or CI PASS.
+
+[P49 candidate](MILESTONE_RES60_P49_VIEW_SWEEP_PENDING_CYD.md): four diagonal camera offsets and opt-in deterministic two-pass 36-view sweep; CI/CYD pending.
+
+---
+
 ## RES60-P47 — CYD PASS / CI pending (30 November 2026)
 
 CYD P47 `2b05e4fcb84dd69f41a56d65beca484f074e5aae`, platformio-device-monitor-261130-195010.log: 50 frames, 47 committed turns, 3 START/MENU/RELEASE, p33Mask=e cold 3/3 and f warm 47/47; one flash BOOT-HIT 241 entries, no erase/write. Heap8 103700/min85780/largest57332; no FAIL CLOSED or TURN-REJECT. P46 world/full FNV and sprite draws/pixels exact for all four angles. Sprite us 5134–5162 / 11780–11887 warm (cold up to13995) / 4277–4320 / 373–389. Edge added=0 still. CI 46447006174 failed classic wall_sprite_visual_host coordinate count after prior classic decoder failure resolved; not CI PASS.

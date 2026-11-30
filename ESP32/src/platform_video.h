@@ -38,6 +38,7 @@ void PlatformVideo_showRes60WorldPreview();
  * native turn/menu touch chassis overlays only the 24px HUD bands. */
 bool PlatformVideo_showRes60WorldPreviewQuarterTurns(uint8_t turns);
 bool PlatformVideo_showRes60WorldPreviewPosition(uint8_t turns,uint8_t position);
+bool PlatformVideo_runRes60ViewSweep(uint8_t restoreTurns,uint8_t restorePosition);
 #endif
 
 #if DOOMRPG_RES60_P5_TITLE

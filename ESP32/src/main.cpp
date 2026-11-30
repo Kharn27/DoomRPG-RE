@@ -724,6 +724,9 @@ void loop()
                 } else {
                     Serial.printf("[RES60P48] POSITION-REJECT from=%u\n",(unsigned)res60Position);
                 }
+            } else if (EspRes60Nav_sweepTap(x,y)) {
+                if(!PlatformVideo_runRes60ViewSweep(res60QuarterTurns,res60Position))
+                    Serial.println("[RES60P49] SWEEP-REJECT see preceding witnesses");
             } else if (tap == ESP_RES60_NAV_LEFT || tap == ESP_RES60_NAV_RIGHT) {
                 uint8_t next = res60QuarterTurns;
                 if (!EspRes60Nav_applyTurn(res60QuarterTurns,tap,&next) ||

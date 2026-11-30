@@ -74,11 +74,12 @@ int main(void) {
     assert(!EspRes60Nav_positionTap(-1,20));
     assert(!EspRes60Nav_positionTap(320,20));
     uint8_t pos=0;
-    for(unsigned i=0;i<5;++i){
+    for(unsigned i=0;i<ESP_RES60_NAV_POSITION_COUNT;++i){
         int32_t dx=99,dy=99;
         assert(EspRes60Nav_positionOffset(pos,&dx,&dy));
-        assert(dx==(pos==1?12:pos==2?-12:0));
-        assert(dy==(pos==3?12:pos==4?-12:0));
+        const int expectedX[]={0,12,-12,0,0,12,-12,12,-12};
+        const int expectedY[]={0,0,0,12,-12,12,12,-12,-12};
+        assert(dx==expectedX[pos]&&dy==expectedY[pos]);
         for(unsigned a=0;a<4;++a){
             int x=32+dx+(a==0?-16:a==2?16:0);
             int y=32+dy+(a==1?16:a==3?-16:0);
@@ -86,9 +87,20 @@ int main(void) {
         }
         assert(EspRes60Nav_nextPosition(pos,&pos));
     }
-    assert(pos==0&&!EspRes60Nav_nextPosition(5,&pos));
+    assert(pos==0&&!EspRes60Nav_nextPosition(9,&pos));
     int32_t dx=99,dy=99;
-    assert(!EspRes60Nav_positionOffset(5,&dx,&dy)&&dx==99&&dy==99);
+    assert(!EspRes60Nav_positionOffset(9,&dx,&dy)&&dx==99&&dy==99);
+    assert(EspRes60Nav_sweepTap(160,120));
+    assert(!EspRes60Nav_sweepTap(160,20)&&!EspRes60Nav_sweepTap(160,220));
+    assert(!EspRes60Nav_sweepTap(79,120)&&!EspRes60Nav_sweepTap(240,120));
+    for(unsigned step=0;step<72;++step){
+        uint8_t p=99,t=99;
+        assert(EspRes60Nav_sweepView(step,&p,&t));
+        unsigned i=step<36?step:71-step;
+        assert(p==i/4&&t==i%4);
+    }
+    assert(!EspRes60Nav_sweepView(72,&pos,&angle));
+    assert(!EspRes60Nav_sweepView(0,NULL,&angle));
     for(unsigned i=0;i<192U*144U;++i)fb[i]=0x36b9U;
     assert(!EspRes60Nav_paint(NULL,ESP_RES60_FRAMEBUFFER_BYTES,64,0));
     assert(!EspRes60Nav_paint(fb,ESP_RES60_FRAMEBUFFER_BYTES-2,64,0));
@@ -110,13 +122,13 @@ int main(void) {
     }
     assert(hashes[0]!=hashes[1] && hashes[1]!=hashes[2] &&
            hashes[2]!=hashes[3] && hashes[3]!=hashes[0]);
-    for(uint8_t pos=0;pos<5;++pos)for(uint8_t a=0;a<4;++a){
+    for(uint8_t pos=0;pos<ESP_RES60_NAV_POSITION_COUNT;++pos)for(uint8_t a=0;a<4;++a){
         assert(EspRes60Nav_paintPosition(fb,ESP_RES60_FRAMEBUFFER_BYTES,64,a,pos));
         assert(fb[24U*192U]==0x36b9U&&fb[119U*192U+191U]==0x36b9U);
         assert(arena[0]==0xaac1U&&arena[192U*144U+1U]==0xcaaeU);
         if(!pos)assert(EspRes60Layout_fnv(fb,ESP_RES60_FRAMEBUFFER_BYTES)==hashes[a]);
     }
-    assert(!EspRes60Nav_paintPosition(fb,ESP_RES60_FRAMEBUFFER_BYTES,64,0,5));
+    assert(!EspRes60Nav_paintPosition(fb,ESP_RES60_FRAMEBUFFER_BYTES,64,0,9));
     puts("RES60-P7/P48 native cardinal direction controls, touch, canaries and viewport preservation PASS");
     return 0;
 }

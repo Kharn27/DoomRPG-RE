@@ -67,6 +67,11 @@ def restore_pre_res60_p1(main: str) -> str:
     p7_state = ("#if DOOMRPG_RES60_P7_NAV\n"
                 "    uint8_t res60QuarterTurns = 0U;\n"
                 "#endif\n")
+    p48_state = p7_state.replace("    uint8_t res60QuarterTurns = 0U;\n",
+        "    uint8_t res60QuarterTurns = 0U;\n    uint8_t res60Position = 0U;\n")
+    if p48_state in main:
+        assert main.count(p48_state) == 1, "P48 position owner drift"
+        main = main.replace(p48_state, p7_state, 1)
     assert main.count(p7_state) == 1, "P7 rotation owner drift"
     main = main.replace(p7_state, "", 1)
     p6_start = "#if DOOMRPG_RES60_P6_MENU\n    bool res60MenuVisible = false;\n"

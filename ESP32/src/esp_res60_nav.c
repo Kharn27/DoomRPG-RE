@@ -53,6 +53,18 @@ int EspRes60Nav_positionTap(int16_t x,int16_t y) {
     const unsigned ly=(unsigned)y*ESP_RES60_HEIGHT/240U;
     return lx>=NAV_VIEW_X+4U&&lx<=NAV_VIEW_X+155U&&ly>=1U&&ly<=22U;
 }
+/* One deliberate tap in the middle of the preview, separate from HUD. */
+int EspRes60Nav_sweepTap(int16_t x,int16_t y) {
+    return x>=80&&x<240&&y>=65&&y<175;
+}
+int EspRes60Nav_sweepView(unsigned step,uint8_t* position,uint8_t* turns) {
+    if(!position||!turns||step>=2U*ESP_RES60_NAV_SWEEP_VIEWS)return 0;
+    const unsigned i=step<ESP_RES60_NAV_SWEEP_VIEWS?step:
+        2U*ESP_RES60_NAV_SWEEP_VIEWS-1U-step;
+    *position=(uint8_t)(i/4U);
+    *turns=(uint8_t)(i%4U);
+    return 1;
+}
 int EspRes60Nav_nextPosition(uint8_t current,uint8_t* next) {
     if(!next||current>=ESP_RES60_NAV_POSITION_COUNT)return 0;
     *next=(uint8_t)((current+1U)%ESP_RES60_NAV_POSITION_COUNT);
@@ -62,17 +74,23 @@ int EspRes60Nav_positionOffset(uint8_t position,int32_t* dx,int32_t* dy) {
     if(!dx||!dy||position>=ESP_RES60_NAV_POSITION_COUNT)return 0;
     /* 32 tile center +/-12 and legacy eye bias +/-16 leaves >=4 units
      * from the tile boundary. Diagnostic viewpoint, NOT collision/movement. */
-    *dx=position==1U?12:position==2U?-12:0;
-    *dy=position==3U?12:position==4U?-12:0;
+    *dx=(position==1U||position==5U||position==7U)?12:
+        (position==2U||position==6U||position==8U)?-12:0;
+    *dy=(position==3U||position==5U||position==6U)?12:
+        (position==4U||position==7U||position==8U)?-12:0;
     return 1;
 }
 int EspRes60Nav_paintPosition(uint16_t* fb,size_t bytes,uint8_t spawnAngle,
                               uint8_t turns,uint8_t position) {
-    static const char* const labelsByPosition[4][4]={
+    static const char* const labelsByPosition[8][4]={
         {"EAST P1","NORTH P1","WEST P1","SOUTH P1"},
         {"EAST P2","NORTH P2","WEST P2","SOUTH P2"},
         {"EAST P3","NORTH P3","WEST P3","SOUTH P3"},
-        {"EAST P4","NORTH P4","WEST P4","SOUTH P4"}
+        {"EAST P4","NORTH P4","WEST P4","SOUTH P4"},
+        {"EAST P5","NORTH P5","WEST P5","SOUTH P5"},
+        {"EAST P6","NORTH P6","WEST P6","SOUTH P6"},
+        {"EAST P7","NORTH P7","WEST P7","SOUTH P7"},
+        {"EAST P8","NORTH P8","WEST P8","SOUTH P8"}
     };
     int i,y,x;uint8_t angle;
     uint16_t* top;uint16_t* bottom;

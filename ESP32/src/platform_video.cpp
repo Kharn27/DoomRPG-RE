@@ -901,7 +901,7 @@ void PlatformVideo_showRes60WorldPreview() {
 #endif
 
 #if DOOMRPG_RES60_P7_NAV
-bool PlatformVideo_showRes60WorldPreviewPosition(uint8_t turns,uint8_t position) {
+static bool renderRes60View(uint8_t turns,uint8_t position,uint32_t* presentedFNV) {
     if (framebuffer == nullptr ||
         kFramebufferBytes != ESP_RES60_FRAMEBUFFER_BYTES || turns > 3U ||
         position>=ESP_RES60_NAV_POSITION_COUNT) {
@@ -1197,13 +1197,51 @@ bool PlatformVideo_showRes60WorldPreviewPosition(uint8_t turns,uint8_t position)
         res60P16_printHeapTopology("first-map-hit");
     }
 #endif
+    if(presentedFNV)*presentedFNV=fnv;
     Serial.printf("[RES60P48] VIEW position=%u angle=%u camera=%lu,%lu fnv=%08lx committed=yes\n",
          (unsigned)position,(unsigned)report.spawnAngle,(unsigned long)report.cameraX,
          (unsigned long)report.cameraY,(unsigned long)fnv);
     return true;
 }
+bool PlatformVideo_showRes60WorldPreviewPosition(uint8_t turns,uint8_t position) {
+    return renderRes60View(turns,position,nullptr);
+}
 bool PlatformVideo_showRes60WorldPreviewQuarterTurns(uint8_t turns) {
     return PlatformVideo_showRes60WorldPreviewPosition(turns,0U);
+}
+/* P49 bounded opt-in diagnostic: two opposite traversal orders and exact
+ * full-frame repeatability, using 144 bytes of transient hash witnesses. */
+bool PlatformVideo_runRes60ViewSweep(uint8_t restoreTurns,uint8_t restorePosition) {
+    if(restoreTurns>3U||restorePosition>=ESP_RES60_NAV_POSITION_COUNT)return false;
+    uint32_t first[ESP_RES60_NAV_SWEEP_VIEWS]={};
+    unsigned completed=0,matched=0;
+    bool ok=true;
+    const uint32_t before=EspRes60Layout_fnv(framebuffer,kFramebufferBytes);
+    Serial.printf("[RES60P49] SWEEP-BEGIN views=%u passes=2 restore=%u,%u\n",
+                  (unsigned)ESP_RES60_NAV_SWEEP_VIEWS,(unsigned)restorePosition,(unsigned)restoreTurns);
+    for(unsigned step=0;step<2U*ESP_RES60_NAV_SWEEP_VIEWS;++step) {
+        uint8_t pos,turn;
+        uint32_t fnv=0;
+        if(!EspRes60Nav_sweepView(step,&pos,&turn)||!renderRes60View(turn,pos,&fnv)) {
+            ok=false;break;
+        }
+        ++completed;
+        const unsigned i=(unsigned)pos*4U+turn;
+        if(step<ESP_RES60_NAV_SWEEP_VIEWS)first[i]=fnv;
+        else if(first[i]!=fnv) {
+            Serial.printf("[RES60P49] MISMATCH position=%u turns=%u expected=%08lx actual=%08lx\n",
+                          (unsigned)pos,(unsigned)turn,(unsigned long)first[i],(unsigned long)fnv);
+            ok=false;break;
+        } else ++matched;
+        delay(20);
+    }
+    uint32_t restoredFNV=0;
+    const bool restored=renderRes60View(restoreTurns,restorePosition,&restoredFNV);
+    const bool restoredExact=restored&&restoredFNV==before;
+    ok=ok&&restoredExact&&matched==ESP_RES60_NAV_SWEEP_VIEWS;
+    Serial.printf("[RES60P49] SWEEP-%s completed=%u matched=%u restored=%u exact=%u\n",
+                  ok?"PASS":"FAIL",completed,matched,(unsigned)restored,(unsigned)restoredExact);
+    return ok;
 }
 #endif
 
