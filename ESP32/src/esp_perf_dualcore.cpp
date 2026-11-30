@@ -8,10 +8,6 @@
 #include <esp_task_wdt.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
-#include <freertos/semphr.h>
-#include <stdlib.h>
-#include "esp_perf_dualcore_worker.h"
-#include "esp_perf_dualcore_worker_hash.h"
 #include <stdio.h>
 #include <sdkconfig.h>
 
@@ -32,68 +28,6 @@ static bool begun;
 static uint32_t lcdOrdinal;
 static P7LcdStats lcdStats[2]={};
 static TaskHandle_t loopTask, idleTask[2], named[4];
-#if DOOMRPG_PERF_DUALCORE_WORKER
-constexpr size_t workerFrameBytes=38400U;
-constexpr uint32_t workerStackBytes=2048U;
-static TaskHandle_t workerTask;
-static SemaphoreHandle_t workerDone;
-static bool workerBusy, workerDisabled;
-static uint32_t workerOrdinal;
-struct WorkerJob {
-    const void* pixels;
-    uint32_t result, core;
-    int64_t dispatch, start, finish;
-    unsigned kind;
-};
-static WorkerJob job{};
-struct WorkerStats {
-    uint32_t jobs, checked, mismatch, beforeJoin, wrongCore;
-    uint64_t dispatchUs, workUs, overlapUs, waitUs, verifyUs, wallUs;
-    uint32_t maxWaitUs;
-};
-static WorkerStats workerStats[2]={};
-/* Notification and dedicated semaphore synchronize publication in both
- * directions. Worker never accesses job after give, until next notification. */
-static void workerMain(void*) {
-    for (;;) {
-        ulTaskNotifyTake(pdTRUE,portMAX_DELAY);
-        job.start=esp_timer_get_time();
-        job.core=(uint32_t)xPortGetCoreID();
-        job.result=p7WorkerHash(job.pixels,workerFrameBytes);
-        job.finish=esp_timer_get_time();
-        if (xSemaphoreGive(workerDone)!=pdTRUE) abort();
-    }
-}
-static void workerInit() {
-    const size_t before=heap_caps_get_free_size(MALLOC_CAP_8BIT);
-    if (ownerCore==1U && before>=32768U) {
-        workerDone=xSemaphoreCreateBinary();
-        if (workerDone && xTaskCreatePinnedToCore(workerMain,"p7hash",
-                workerStackBytes,nullptr,1,&workerTask,0)!=pdPASS) workerTask=nullptr;
-        if (!workerTask && workerDone) {
-            vSemaphoreDelete(workerDone);
-            workerDone=nullptr;
-        }
-    }
-    const size_t after=heap_caps_get_free_size(MALLOC_CAP_8BIT);
-    printf("[P7WORK] BEGIN ready=%u core=0 stackBudgetB=%u heapBefore=%u heapAfter=%u staticB=%u kind=preflight+lcd-shadow owner=loopTask worker=read-only-fnv\n",
-           (unsigned)(workerTask!=nullptr),(unsigned)workerStackBytes,(unsigned)before,(unsigned)after,
-           (unsigned)(sizeof(workerTask)+sizeof(workerDone)+sizeof(workerBusy)+sizeof(workerDisabled)+sizeof(workerOrdinal)+sizeof(job)+sizeof(workerStats)));
-}
-static void workerReport() {
-    for(unsigned k=0;k<2;++k) {
-        const auto& a=workerStats[k];
-        if (!a.jobs) continue;
-        printf("[P7WORK] WINDOW kind=%s jobs=%u checked=%u mismatch=%u wrongCore=%u beforeJoin=%u dispatchUs=%llu workUs=%llu overlapUs=%llu waitUs=%llu verifyUs=%llu wallUs=%llu maxWaitUs=%u stackFreeB=%u disabled=%u\n",
-               k?"lcd-shadow":"preflight",(unsigned)a.jobs,(unsigned)a.checked,(unsigned)a.mismatch,
-               (unsigned)a.wrongCore,(unsigned)a.beforeJoin,(unsigned long long)a.dispatchUs,
-               (unsigned long long)a.workUs,(unsigned long long)a.overlapUs,(unsigned long long)a.waitUs,
-               (unsigned long long)a.verifyUs,(unsigned long long)a.wallUs,(unsigned)a.maxWaitUs,
-               (unsigned)uxTaskGetStackHighWaterMark(workerTask),(unsigned)workerDisabled);
-        workerStats[k]=WorkerStats{};
-    }
-}
-#endif
 static const char* const phaseName[] = {"boot","intro","help","game","exit","sfxProbe","audio","house","delay","report"};
 static_assert(sizeof(phaseName)/sizeof(phaseName[0]) == p7PhaseCount, "phase names");
 static const char* const taskName[] = {"esp_timer","Tmr Svc","ipc0","ipc1"};
@@ -151,61 +85,10 @@ void EspPerfDualcore_begin() {
            (unsigned)configUSE_TRACE_FACILITY,(unsigned)configGENERATE_RUN_TIME_STATS,
            (unsigned)(sizeof(counts)+sizeof(previous)+sizeof(known)+sizeof(wall)+sizeof(ownerCore)+sizeof(activePhase)+sizeof(phaseStart)+sizeof(windowStart)+sizeof(registered)+sizeof(begun)+sizeof(loopTask)+sizeof(idleTask)+sizeof(named)+sizeof(lcdOrdinal)+sizeof(lcdStats)),
            (unsigned)uxTaskGetNumberOfTasks());
-    printf("[P7B] BEGIN lcd=1/16 sprite=existing-P2J-sample owners=unchanged worker=see-P7WORK\n");
-#if DOOMRPG_PERF_DUALCORE_WORKER
-    workerInit();
-#endif
+    printf("[P7B] BEGIN lcd=1/16 sprite=existing-P2J-sample owners=unchanged worker=none\n");
     taskInfo("loopTask",loopTask); taskInfo("IDLE0",idleTask[0]); taskInfo("IDLE1",idleTask[1]);
     for (unsigned i=0;i<4;++i) taskInfo(taskName[i],named[i]);
 }
-#if DOOMRPG_PERF_DUALCORE_WORKER
-extern "C" int EspP7Worker_start(const void* pixels,size_t bytes,unsigned kind) {
-    if (!workerTask || workerDisabled || xTaskGetCurrentTaskHandle()!=loopTask ||
-        !pixels || bytes!=workerFrameBytes || kind>1U) return 0;
-    /* A nested start would violate the lifetime guarantee. Never silently
-     * switch to serial while a previous borrower can still read the pixels. */
-    if (workerBusy) abort();
-    workerBusy=true;
-    job.pixels=pixels;
-    job.kind=kind;
-    job.dispatch=esp_timer_get_time();
-    xTaskNotifyGive(workerTask);
-    return 1;
-}
-extern "C" uint32_t EspP7Worker_join(void) {
-    if (!workerBusy || xTaskGetCurrentTaskHandle()!=loopTask) abort();
-    const int64_t join=esp_timer_get_time();
-    if (xSemaphoreTake(workerDone,pdMS_TO_TICKS(1000))!=pdTRUE) {
-        printf("[P7WORK] FATAL join-timeout framebuffer lease outstanding\n");
-        abort();
-    }
-    const int64_t done=esp_timer_get_time();
-    auto& a=workerStats[job.kind];
-    ++a.jobs;
-    a.dispatchUs+=(uint64_t)(job.start-job.dispatch);
-    a.workUs+=(uint64_t)(job.finish-job.start);
-    if (job.start<join) a.overlapUs+=(uint64_t)((job.finish<join?job.finish:join)-job.start);
-    if (job.finish<=join) ++a.beforeJoin;
-    const uint32_t wait=(uint32_t)(done-join);
-    a.waitUs+=wait;
-    if (wait>a.maxWaitUs) a.maxWaitUs=wait;
-    uint32_t result=job.result;
-    const bool wrong=job.core!=0U;
-    if (wrong) { ++a.wrongCore; workerDisabled=true; }
-    if (job.kind==1U || (++workerOrdinal & 15U)==1U || wrong) {
-        ++a.checked;
-        const int64_t v=esp_timer_get_time();
-        const uint32_t ref=p7WorkerReference(job.pixels,workerFrameBytes);
-        a.verifyUs+=(uint64_t)(esp_timer_get_time()-v);
-        if (result!=ref) { ++a.mismatch; workerDisabled=true; }
-        result=ref; /* sampled output always authoritative serial witness */
-    }
-    a.wallUs+=(uint64_t)(esp_timer_get_time()-job.dispatch);
-    job.pixels=nullptr;
-    workerBusy=false;
-    return result;
-}
-#endif
 void EspPerfDualcore_phase(P7Phase next) {
     if (begun) change(next,esp_timer_get_time());
 }
@@ -272,9 +155,6 @@ void EspPerfDualcore_report(bool gameplay) {
                (unsigned)a.maxTotal,(unsigned long long)a.idle0,(unsigned long long)a.ipc0);
         lcdStats[g]=P7LcdStats{};
     }
-#if DOOMRPG_PERF_DUALCORE_WORKER
-    workerReport();
-#endif
     change(resume,esp_timer_get_time()); /* next window accounts for report */
 }
 #endif
