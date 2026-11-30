@@ -722,6 +722,7 @@ static int loadFrame(const Sources* sources,
 typedef struct Res60BillboardCandidate_s {
     uint16_t index,depth;
     int16_t side;
+    uint8_t edge;
 } Res60BillboardCandidate;
 typedef struct Res60BillboardScratch_s {
     Frame frame;
@@ -764,6 +765,7 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
         int x,y;
         int32_t depth,side;
         uint16_t wall,logical;
+        uint8_t edge=0U;
         if(!EspMapRuntime_getMapSpriteBase(i,&sprite))goto done;
         logical=(uint16_t)(sprite.info&511U);
         if(sprite.info&(HIDDEN|SKIP_RESOURCE))continue;
@@ -816,6 +818,7 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
             if(visible<0)goto done;
             if(!visible)continue;
             ++result.edgeCandidates;
+            edge=1U;
         }
 #else
         if(side< -depth||side>=depth)continue;
@@ -828,7 +831,7 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
         while(slot&&work->queue[slot-1U].depth<(uint16_t)depth){
             work->queue[slot]=work->queue[slot-1U];--slot;
         }
-        work->queue[slot]=(Res60BillboardCandidate){(uint16_t)i,(uint16_t)depth,(int16_t)side};
+        work->queue[slot]=(Res60BillboardCandidate){(uint16_t)i,(uint16_t)depth,(int16_t)side,edge};
     }
     result.candidates=count;
     if(!count){result.packReads=decoded.packReads;ok=1;goto done;}
@@ -880,6 +883,12 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
         result.occludedColumns+=raster.occludedColumns;
         result.pixels+=raster.pixels;
         if(raster.pixels)++result.draws;
+#if DOOMRPG_RES60_P44_SHARED_SPRITES
+        if(item.edge){
+            result.edgePixels+=raster.pixels;
+            if(raster.pixels)++result.edgeDraws;
+        }
+#endif
     }
     result.frameLoads=decoded.frameLoads;result.packReads=decoded.packReads;
     ok=1;

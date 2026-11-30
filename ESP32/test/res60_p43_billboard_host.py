@@ -107,9 +107,25 @@ static void edgeParity(void) {
     }
     memset(depths,0,sizeof(depths));
 }
+static void rowParity(void) {
+    const int d[]={20,21,31,64,95,112,127,255,512,4096};
+    for(unsigned k=0;k<sizeof(d)/sizeof(d[0]);++k)
+    for(unsigned z=0;z<=64;++z)
+    for(int lo=0;lo<=255;lo+=5)
+    for(unsigned h=1;h<=64;h+=7) {
+        int32_t first,end;
+        EspRes60Billboard_rowRange(d[k]-16,(uint8_t)z,lo,h,&first,&end);
+        assert(first>=0&&first<=end&&end<=96);
+        for(int y=0;y<96;++y){
+            const int v=64-(int)z+EspRes60Billboard_floor192((y*2+1-96)*(d[k]-16))-lo;
+            assert((y>=first&&y<end)==(v>=0&&v<(int)h));
+        }
+    }
+}
 int main(void){
     parity();
     edgeParity();
+    rowParity();
     /* 2x2 source: column 0 opaque row 0, column 1 opaque both rows.
      * Three packed texels, low nibble first; palette zero is a color,
      * not transparency. At depth 96+16 each source pixel is one pixel. */

@@ -1213,7 +1213,22 @@ bool PlatformVideo_showRes60WorldPreviewQuarterTurns(uint8_t turns) {
  * full-frame repeatability, using 144 bytes of transient hash witnesses. */
 bool PlatformVideo_runRes60ViewSweep(uint8_t restoreTurns,uint8_t restorePosition) {
     if(restoreTurns>3U||restorePosition>=ESP_RES60_NAV_POSITION_COUNT)return false;
+    /* P49 hardware oracle, unchanged original Entrance assets and theme.
+     * Diagnostic only: ordinary manual preview never depends on golden FNV. */
+    static const uint32_t p49Golden[9][4]={
+        {0xf152bb4cU,0x61e5f810U,0x98bc0a05U,0xf36ff356U},
+        {0xae9c3e79U,0x56ed9025U,0xba538f50U,0x6a13a3e0U},
+        {0x2b8fc751U,0xe365f8e8U,0x697f61a1U,0xd1d28146U},
+        {0x6f5d2d4aU,0xe273c2abU,0x4af3963bU,0xcdc717fcU},
+        {0x1bca586cU,0x2349c355U,0xebb8c374U,0x6304bb5bU},
+        {0x03acd3dfU,0x268eaa6eU,0xd802a08cU,0xa4a4b3d7U},
+        {0x0bb90b49U,0x7f38dad6U,0xbfbd6b81U,0xfe81950dU},
+        {0x0344908aU,0xf519450dU,0xdb875eeeU,0xe162d3dbU},
+        {0xb49ceb4aU,0x6cc64481U,0xd674b4d0U,0xadd87122U},
+    };
+    static_assert(ESP_RES60_NAV_SWEEP_VIEWS==36U,"P49 oracle topology");
     uint32_t first[ESP_RES60_NAV_SWEEP_VIEWS]={};
+    unsigned goldenMatched=0;
     unsigned completed=0,matched=0;
     bool ok=true;
     const uint32_t before=EspRes60Layout_fnv(framebuffer,kFramebufferBytes);
@@ -1226,6 +1241,12 @@ bool PlatformVideo_runRes60ViewSweep(uint8_t restoreTurns,uint8_t restorePositio
             ok=false;break;
         }
         ++completed;
+        if(fnv!=p49Golden[pos][turn]){
+            Serial.printf("[RES60P50] GOLDEN-MISMATCH position=%u turns=%u expected=%08lx actual=%08lx\n",
+                (unsigned)pos,(unsigned)turn,(unsigned long)p49Golden[pos][turn],(unsigned long)fnv);
+            ok=false;break;
+        }
+        ++goldenMatched;
         const unsigned i=(unsigned)pos*4U+turn;
         if(step<ESP_RES60_NAV_SWEEP_VIEWS)first[i]=fnv;
         else if(first[i]!=fnv) {
@@ -1241,6 +1262,8 @@ bool PlatformVideo_runRes60ViewSweep(uint8_t restoreTurns,uint8_t restorePositio
     ok=ok&&restoredExact&&matched==ESP_RES60_NAV_SWEEP_VIEWS;
     Serial.printf("[RES60P49] SWEEP-%s completed=%u matched=%u restored=%u exact=%u\n",
                   ok?"PASS":"FAIL",completed,matched,(unsigned)restored,(unsigned)restoredExact);
+    Serial.printf("[RES60P50] GOLDEN-%s matched=%u/72\n",
+                  ok?"PASS":"FAIL",goldenMatched);
     return ok;
 }
 #endif

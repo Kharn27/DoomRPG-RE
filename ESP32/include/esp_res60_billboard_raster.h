@@ -42,6 +42,18 @@ static inline int EspRes60Billboard_visibleColumns(int32_t rawDepth,int32_t side
     }
     return 0;
 }
+/* P50: exact inverse of the vertical pixel-center projection.
+ * Half-open clipped range, retaining the original occluded-column count
+ * even if no vertical sample can intersect the bitshape. */
+static inline void EspRes60Billboard_rowRange(int32_t d,uint8_t viewZ,
+    int32_t yMin,unsigned height,int32_t* first,int32_t* end) {
+    *first=EspRes60Billboard_ceilDiv(192*(yMin-64+(int32_t)viewZ)+95*d,2*d);
+    *end=EspRes60Billboard_ceilDiv(192*(yMin+(int32_t)height-64+(int32_t)viewZ)+95*d,2*d);
+    if(*first<0)*first=0;
+    if(*first>(int32_t)ESP_RES60_WORLD_ROWS)*first=(int32_t)ESP_RES60_WORLD_ROWS;
+    if(*end<0)*end=0;
+    if(*end>(int32_t)ESP_RES60_WORLD_ROWS)*end=(int32_t)ESP_RES60_WORLD_ROWS;
+}
 typedef struct EspRes60BillboardRaster_s {
     uint32_t pixels,occludedColumns;
 } EspRes60BillboardRaster;
@@ -63,12 +75,14 @@ static inline int EspRes60Billboard_paint(uint16_t* fb,size_t bytes,
         if(prefix[u+1U]!=prefix[u]+EspNativeSpriteMask_countColumn(mask+u*pitch,height))return 0;
     }
     const int32_t depth=rawDepth-16;
-    /* P45: exact row projection independent of x; bounded stack only. */
+    /* P50: precompute only rows that actually intersect the shape. */
     int8_t sourceRows[ESP_RES60_WORLD_ROWS];
-    for(unsigned y=0;y<ESP_RES60_WORLD_ROWS;++y) {
+    int32_t rowFirst,rowEnd;
+    EspRes60Billboard_rowRange(depth,viewZ,yMin,height,&rowFirst,&rowEnd);
+    for(int32_t y=rowFirst;y<rowEnd;++y) {
         const int32_t v=64-(int32_t)viewZ+
-            EspRes60Billboard_floor192(((int32_t)y*2+1-96)*depth)-yMin;
-        sourceRows[y]=(v>=0&&v<(int32_t)height)?(int8_t)v:-1;
+            EspRes60Billboard_floor192((y*2+1-96)*depth)-yMin;
+        sourceRows[y]=(int8_t)v;
     }
     int32_t first,end;
     EspRes60Billboard_columnRange(depth,side,xMin,xMin+(int32_t)width-1,&first,&end);
@@ -81,7 +95,7 @@ static inline int EspRes60Billboard_paint(uint16_t* fb,size_t bytes,
         if(wall&&rawDepth>(int32_t)wall){++st.occludedColumns;continue;}
         const unsigned u=flip?width-1U-(unsigned)sourceX:(unsigned)sourceX;
         const uint8_t* bits=mask+u*pitch;
-        for(unsigned y=0;y<ESP_RES60_WORLD_ROWS;++y) {
+        for(unsigned y=(unsigned)rowFirst;y<(unsigned)rowEnd;++y) {
             const int32_t v=sourceRows[y];
             if(v<0||v>=(int32_t)height||!(bits[(unsigned)v>>3U]&(1U<<((unsigned)v&7U))))continue;
             const uint32_t ix=prefix[u]+EspNativeSpriteMask_countColumn(bits,(unsigned)v);

@@ -521,6 +521,9 @@ static int renderIntroCore(uint16_t* framebuffer,
         printf("[RES60P46] EDGES angle=%u added=%lu worldFNV=%08lx\n",
             (unsigned)camera.angle,(unsigned long)report.billboards.edgeCandidates,
             (unsigned long)worldFNV);
+        printf("[RES60P50] EDGE-PIXELS angle=%u admitted=%lu drawn=%lu pixels=%lu\n",
+            (unsigned)camera.angle,(unsigned long)report.billboards.edgeCandidates,
+            (unsigned long)report.billboards.edgeDraws,(unsigned long)report.billboards.edgePixels);
         printf("[RES60P44] SPRITE-SOURCE angle=%u sharedPak=%u catalogRebuild=0 directBSP=1 pak=CLOSED\n",
             (unsigned)camera.angle,(unsigned)report.billboards.sharedPak);
 #endif
