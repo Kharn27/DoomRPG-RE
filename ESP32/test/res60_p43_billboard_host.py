@@ -94,9 +94,13 @@ static void edgeParity(void) {
     for(int mode=0;mode<3;++mode) {
         const int hi=lo+31>255?255:lo+31;
         int expected=0;
+        int32_t first,end;
+        EspRes60Billboard_columnRange(d[k]-16,side,lo,hi,&first,&end);
+        assert(first>=0&&first<=end&&end<=192);
         for(unsigned x=0;x<192;++x) {
             depths[x]=(mode==0)?0U:(mode==1?20U:(x%3U==0U?0U:70U));
             const int u=32+EspRes60Billboard_floor192(((int)x*2+1-192)*(d[k]-16)-192*side);
+            assert(((int)x>=first&&(int)x<end)==(u>=lo&&u<=hi));
             if(u>=lo&&u<=hi&&(!depths[x]||d[k]<=(int)depths[x]))expected=1;
         }
         assert(EspRes60Billboard_visibleColumns(d[k],side,lo,hi)==expected);

@@ -1,3 +1,11 @@
+## RES60-P46 — CYD stability PASS / edge coverage pending (30 November 2026)
+
+CYD P46 (`a647f8b37473919a0350501bd7fc1e83edafa53b`, log 261130-121726): 77 world frames, 74 committed turns, 3 START/MENU/RELEASE, zero fail-closed/crash; heap8 103700/min85780/largest57332, flash BOOT-HIT 241 entries, index 3a51cc4d payload 4eb90778, zero write/erase. Per angle 0/64/128/192: draws 1/7/2/0, pixels 1265/3119/696/0, full FNV f36ff356/f152bb4c/61e5f810/98bc0a05, world FNV 9c596d57/3f0792b0/88cd9a6b/ae64dd0d. All added=0 and p33Mask=0; no positive new edge admission proven. CI 46405166324 failed classic decoder extractor; SDL-F28 previous blocker passed. P46 stability/no-regression only.
+
+[P47 candidate](MILESTONE_RES60_P47_FLASH_INDEX_COLUMN_RANGE_PENDING_CYD.md): validated flash lookup gate, exact raster column clipping, classic decoder host extraction repair; CI/CYD pending. Camera translation deferred.
+
+---
+
 ## RES60-P45 — CYD stability PASS / full-frame FNV changed (30 November 2026)
 
 [Evidence](MILESTONE_RES60_P45_ROW_PROJECTION_PENDING_CYD.md), contextual tested HEAD `de5f38014dbe50cc0fc31da058ad88a8703f76ef`. Two power cycles, 64 world frames, 56 warm rotations, eight START/MENU/RELEASE, two flash BOOT-HIT, zero erase/write; heap8 103700/min85780/largest57332. Exact prior sprite draws/pixels 1/1265, 7/3119, 2/696, 0/0; geometry/depth/stream witnesses stable. Full FNV changed to f36ff356/f152bb4c/61e5f810/98bc0a05, including zero-sprite view; cause not proven. MAPFLASH P6c integrated, P33 mask=0 (flash batch missing capture). CI PR 46403745707 failed SDL-F28 P2r inverse; not full CI or pixel parity PASS. [P46 candidate](MILESTONE_RES60_P46_EDGE_BOUNDS_PENDING_CYD.md): exact edge/center-occluded admission, world-only FNV, repair flash index capture and historical inverse order. CI/CYD pending.
@@ -49,6 +57,12 @@
 ## RES60-P37 — CYD functional PASS / original CI failed (28 November 2026)
 
 [Detailed report](MILESTONE_RES60_P37_WALL_COVERAGE_PENDING_CYD.md). Context candidate cfd6084208d062799e8484543b5aca888d547b10; 31/31 frames, 28 warm, 3 START/MENU/RELEASE, all P36 fingerprints unchanged, heap8 107832 largest57332 min86620. All 192 columns per view, 3/5/5/3 wall IDs, 15810/6349/15060/16636 pixels, unsupportedCols=0. Cold mean 672791us; warm median 189766/227842/177697.5/205985us, ~10ms above P36 with both upstream and telemetry changed. Original push 46127162477 and PR 46127166568 failed strict C11 signedness in P37 clipping ternary; correction 74939992ac342e975f384a67d8439f5be61e8802, CI pending. Not double CI PASS. Main 061669e1fd04558d108da9c773ab8c829f8152cd verified ancestor. PR #364 DRAFT.
+
+---
+
+## AUDIO-INTER R3 — CYD + CI PASS (30 novembre 2026)
+
+PR [#489](https://github.com/Kharn27/DoomRPG-RE/pull/489), [milestone et preuves](MILESTONE_AUDIO_INTER_PENDING_CYD.md). Candidat firmware `3cd596d5b2f87488051c2b8eca6bd526630632bf`, CI push 46407956275 / PR 46407966749 SUCCESS. Menu → LOAD slot06 Entrance → M_INTER avant présentation du résumé → ACK avant BSP → Junction M_DEAD : PASS CYD et accord visuel utilisateur. Préstart INTER 1106ms, readyToPresentMs=66, 95998 frames consommées, zéro underrun/recovery/gapOver90us, ring16KiB unique, heap8 post-ring 47084 / largest32756, retour67872 à ACK, Junction ready=1. Garde post-ring 45KiB (46080), préflight et contiguïté inchangés. Chargement silencieux par design. Test borné à une transition, pas de boucle EOF, SOUND OFF ou faute de présentation matériellement exercés. Aucun changement de code post-test.
 
 ---
 

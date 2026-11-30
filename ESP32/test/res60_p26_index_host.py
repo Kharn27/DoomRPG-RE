@@ -82,6 +82,13 @@ int main(){
         }
     }
 #if DOOMRPG_RES60_P32_VALIDATED_INDEX
+    /* P47: exhaustive ownership gate, including verified flash only. */
+    for(unsigned mask=0;mask<64;++mask){
+        const bool opened=mask&1U, physical=mask&2U, resident=mask&4U;
+        const bool def=mask&8U, flash=mask&16U, verified=mask&32U;
+        const bool expected=(mask&15U)==11U && (!flash||verified);
+        assert(res60IndexAllowed(opened,physical,resident,def,flash,verified)==expected);
+    }
     /* Actual P32 helpers, exact five-field records captured during the actual
      * P26 validation loop. Unknown/missing names never produce a HIT. */
     uint32_t hashes[4]={res60IndexHash("intro.bsp"),res60IndexHash("mappings.bin"),

@@ -34,7 +34,7 @@ constexpr size_t kHeaderBytes = 24;
 constexpr size_t kEntryBytes = 20;
 #if DOOMRPG_RES60_P32_VALIDATED_INDEX
 /* P32: retain only four records already validated during THIS physical
- * SD open. Nothing is reused across physical close/reopen. No full index,
+ * SD/verified-flash open. Nothing is reused across physical close/reopen. No full index,
  * heap allocation, or bypass of the sorted-index validation. */
 static EspAssetPackEntry res60IndexEntries[4];
 static uint8_t res60IndexHitMask;
@@ -54,6 +54,13 @@ static void captureRes60Index(const EspAssetPackEntry& e) {
         case res60IndexHash("wtexels.bin"):  res60IndexEntries[3]=e; break;
         default: break;
     }
+}
+/* P47: only an admitted physical default PAK can expose captured entries.
+ * Flash uses the same source offsets; the full index FNV is checked before
+ * openReady. Boot adoption also matches the SD index FNV. */
+static bool res60IndexAllowed(bool opened,bool physical,bool resident,bool defaultPath,
+                              bool flash,bool verifiedFlash) {
+    return opened && physical && !resident && defaultPath && (!flash || verifiedFlash);
 }
 static bool findRes60Index(uint32_t hash,EspAssetPackEntry* out) {
     if (hash==0U || out==nullptr) return false;
@@ -1572,8 +1579,8 @@ int EspAssetPack_isOpen(void)
 uint8_t EspAssetPack_res60ValidatedIndexMask(void)
 {
     /* Read-only observation; no I/O, logging, or cross-open persistence. */
-    if (!openReady || residentEnabled || !physicalIsDefault ||
-        physicalUsesMapFlash) return 0U;
+    if (!res60IndexAllowed(openReady,physicalReady,residentEnabled,physicalIsDefault,
+                           physicalUsesMapFlash,mapFlash.active && mapFlash.stats.verified)) return 0U;
     return res60IndexHitMask;
 }
 #endif
@@ -2490,7 +2497,8 @@ int EspAssetPack_findEntry(const char* name, EspAssetPackEntry* outEntry)
     }
 
 #if DOOMRPG_RES60_P32_VALIDATED_INDEX
-    if (!residentEnabled && physicalIsDefault && !physicalUsesMapFlash &&
+    if (res60IndexAllowed(openReady,physicalReady,residentEnabled,physicalIsDefault,
+                          physicalUsesMapFlash,mapFlash.active && mapFlash.stats.verified) &&
         findRes60Index(wantedHash,outEntry)) return 1;
 #endif
 

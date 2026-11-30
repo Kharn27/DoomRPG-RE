@@ -5,6 +5,7 @@
 #include <esp_timer.h>
 
 #include "esp_asset_pack.h"
+#include "esp_audio_entrance_music.h"
 #include "esp_bsp_reader.h"
 #include "esp_hud_post_load_clear_state.h"
 #include "esp_hud_refresh_state.h"
@@ -302,6 +303,8 @@ static void performHandoff(uint8_t acknowledgeStats) {
         return;
     }
     handoff.busy = 1U;
+    /* Close INTER before any source/target BSP probes, not after SD work. */
+    if (acknowledgeStats != 0U) EspEntranceMusic_stopIntermissionAtAck();
 
     /*
      * Remove the source gameplay callback before crossing the destructive
@@ -555,6 +558,11 @@ static void onStatsAcknowledged(int16_t screenX,
     performHandoff(1U);
 }
 
+int EspNativeGameplayTransitionHandoff_isStatsPresented(void) {
+    return handoff.armed != 0U && handoff.busy == 0U &&
+           handoff.failed == 0U && EspNativeGameplayTransition_isWaitingStats();
+}
+
 void EspNativeGameplayTransitionHandoff_service(void) {
     const EspNativeGameplayTransitionState* transition;
 
@@ -622,7 +630,10 @@ int EspNativeGameplayTransitionHandoff_tryArmNullCallback(void) {
     EspNativeGameplayStatusMessage_reset();
     EspNativeGameplayFacingLabel_reset();
 
+    const int musicReady = EspEntranceMusic_prestartIntermissionBeforeFirstFrame();
+    const uint32_t musicReadyAtMs = nowMs();
     if (!EspNativeTransitionPresentation_showStats(transition)) {
+        EspEntranceMusic_abortIntermissionPresent();
         printf("[NATIVECHANGEMAP] STATS-PRESENTATION status=FAILED sourceMap=%u targetMap=%u failClosed=yes\n",
                (unsigned int)transition->committed.sourceMapId,
                (unsigned int)transition->committed.targetMapId);
@@ -630,6 +641,8 @@ int EspNativeGameplayTransitionHandoff_tryArmNullCallback(void) {
         return 1;
     }
 
+    printf("[INTERMUSIC] PRESENT ready=%d readyToPresentMs=%u sync=prestart-before-display\n",
+           musicReady, (unsigned int)(nowMs() - musicReadyAtMs));
     handoff.armed = 1U;
     PlatformInput_setTapCallback(onStatsAcknowledged);
     printf("[NATIVECHANGEMAP] STATS-PRESENTATION phase=WAIT_STATS callback=one-tap sourceMap=%u targetMap=%u sourceResident=%u statsPresentation=native-level-complete\n",

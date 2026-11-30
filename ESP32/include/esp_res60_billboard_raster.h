@@ -17,15 +17,24 @@ static inline int32_t EspRes60Billboard_floor192(int32_t n) {
 static inline int32_t EspRes60Billboard_ceilDiv(int32_t n,int32_t d) {
     return n>0 ? (n+d-1)/d : n/d;
 }
+/* P47: share the inverse projection with the actual raster. Inputs
+ * have already passed the respective bounds checks. No division per
+ * rejected screen column, and no new persistent state. */
+static inline void EspRes60Billboard_columnRange(int32_t d,int32_t side,
+    int32_t xMin,int32_t xMax,int32_t* first,int32_t* end) {
+    *first=EspRes60Billboard_ceilDiv(192*(xMin-32+side)+191*d,2*d);
+    *end=EspRes60Billboard_ceilDiv(192*(xMax+1-32+side)+191*d,2*d);
+    if(*first<0)*first=0;
+    if(*first>(int32_t)ESP_RES60_WIDTH)*first=(int32_t)ESP_RES60_WIDTH;
+    if(*end<0)*end=0;
+    if(*end>(int32_t)ESP_RES60_WIDTH)*end=(int32_t)ESP_RES60_WIDTH;
+}
 static inline int EspRes60Billboard_visibleColumns(int32_t rawDepth,int32_t side,
     int32_t xMin,int32_t xMax) {
     if(rawDepth<20||rawDepth>4096||side< -4096||side>4096||
        xMin<0||xMax>255||xMax<xMin)return -1;
-    const int32_t d=rawDepth-16;
-    int32_t first=EspRes60Billboard_ceilDiv(192*(xMin-32+side)+191*d,2*d);
-    int32_t end=EspRes60Billboard_ceilDiv(192*(xMax+1-32+side)+191*d,2*d);
-    if(first<0)first=0;
-    if(end>(int32_t)ESP_RES60_WIDTH)end=(int32_t)ESP_RES60_WIDTH;
+    int32_t first,end;
+    EspRes60Billboard_columnRange(rawDepth-16,side,xMin,xMax,&first,&end);
     for(int32_t x=first;x<end;++x) {
         uint16_t wall;
         if(!EspRes60WallMaterial_depthAt((uint32_t)x,&wall))return -1;
@@ -61,7 +70,9 @@ static inline int EspRes60Billboard_paint(uint16_t* fb,size_t bytes,
             EspRes60Billboard_floor192(((int32_t)y*2+1-96)*depth)-yMin;
         sourceRows[y]=(v>=0&&v<(int32_t)height)?(int8_t)v:-1;
     }
-    for(unsigned x=0;x<ESP_RES60_WIDTH;++x) {
+    int32_t first,end;
+    EspRes60Billboard_columnRange(depth,side,xMin,xMin+(int32_t)width-1,&first,&end);
+    for(unsigned x=(unsigned)first;x<(unsigned)end;++x) {
         const int32_t sourceX=32+EspRes60Billboard_floor192(
             ((int32_t)x*2+1-192)*depth-192*side)-xMin;
         uint16_t wall;
