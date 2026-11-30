@@ -51,22 +51,26 @@ int main(void) {
     assert(EspAudioMusic_heapBeforeRingOk(69344U, 47092U));
     assert(EspAudioMusic_heapAfterRingOk(1, 48568U, 31732U));
     assert(48568U < 49152U); /* The original bad post-ring floor. */
+    /* AUDIO-INTER actual LOAD slot06: 8 B below the former 46 KiB floor. */
+    assert(EspAudioMusic_heapBeforeRingOk(67884U, 53236U));
+    assert(EspAudioMusic_heapAfterRingOk(1, 47096U, 32756U));
+    assert(47096U < 47104U);
 
-    /* Conservatively reserve 46KiB free + a further 16KiB contiguous.
-       The 32KiB general gameplay requirement still fits in 46KiB. */
-    assert(ESP_AUDIO_MUSIC_POST_MIN_HEAP8 == 47104U);
+    /* Conservatively reserve 45KiB free + a further 16KiB contiguous.
+       The 32KiB general gameplay requirement still fits in 45KiB. */
+    assert(ESP_AUDIO_MUSIC_POST_MIN_HEAP8 == 46080U);
     assert(ESP_AUDIO_MUSIC_POST_MIN_LARGEST8 == 16384U);
     assert(ESP_AUDIO_MUSIC_PRE_MIN_HEAP8 == 61440U);
     assert(ESP_AUDIO_MUSIC_PRE_MIN_LARGEST8 == 24576U);
-    assert(ESP_AUDIO_MUSIC_POST_MIN_HEAP8 >= 32768U + 14336U);
+    assert(ESP_AUDIO_MUSIC_POST_MIN_HEAP8 >= 32768U + 13312U);
 
     assert(EspAudioMusic_heapBeforeRingOk(61440U, 24576U));
     assert(!EspAudioMusic_heapBeforeRingOk(61439U, 24576U));
     assert(!EspAudioMusic_heapBeforeRingOk(61440U, 24575U));
     assert(!EspAudioMusic_heapBeforeRingOk(52000U, 49000U));
-    assert(EspAudioMusic_heapAfterRingOk(1, 47104U, 16384U));
-    assert(!EspAudioMusic_heapAfterRingOk(1, 47103U, 16384U));
-    assert(!EspAudioMusic_heapAfterRingOk(1, 47104U, 16383U));
+    assert(EspAudioMusic_heapAfterRingOk(1, 46080U, 16384U));
+    assert(!EspAudioMusic_heapAfterRingOk(1, 46079U, 16384U));
+    assert(!EspAudioMusic_heapAfterRingOk(1, 46080U, 16383U));
     assert(!EspAudioMusic_heapAfterRingOk(0, 70000U, 50000U));
     assert(!EspAudioMusic_heapAfterRingOk(0, 48568U, 31732U));
     assert(!EspAudioMusic_heapAfterRingOk(1, 0U, 50000U));
@@ -82,7 +86,7 @@ int main(void) {
         uint32_t largest=state%65000U;
         int allocated=(state>>17)&1U;
         int before=(free8>=61440U && largest>=24576U);
-        int after=(allocated && free8>=47104U && largest>=16384U);
+        int after=(allocated && free8>=46080U && largest>=16384U);
         assert(EspAudioMusic_heapBeforeRingOk(free8,largest)==before);
         assert(EspAudioMusic_heapAfterRingOk(allocated,free8,largest)==after);
     }
@@ -92,11 +96,11 @@ int main(void) {
 """
 
 MUTANTS = [
-    ("reject real V11 load", "ESP_AUDIO_MUSIC_POST_MIN_HEAP8 = 47104U",
+    ("reject real V11 load", "ESP_AUDIO_MUSIC_POST_MIN_HEAP8 = 46080U",
      "ESP_AUDIO_MUSIC_POST_MIN_HEAP8 = 49152U"),
-    ("overly strict post-ring", "ESP_AUDIO_MUSIC_POST_MIN_HEAP8 = 47104U",
+    ("overly strict post-ring", "ESP_AUDIO_MUSIC_POST_MIN_HEAP8 = 46080U",
      "ESP_AUDIO_MUSIC_POST_MIN_HEAP8 = 49153U"),
-    ("accept zero post reserve", "ESP_AUDIO_MUSIC_POST_MIN_HEAP8 = 47104U",
+    ("accept zero post reserve", "ESP_AUDIO_MUSIC_POST_MIN_HEAP8 = 46080U",
      "ESP_AUDIO_MUSIC_POST_MIN_HEAP8 = 4096U"),
     ("unbounded post contiguity", "ESP_AUDIO_MUSIC_POST_MIN_LARGEST8 = 16384U",
      "ESP_AUDIO_MUSIC_POST_MIN_LARGEST8 = 4096U"),
