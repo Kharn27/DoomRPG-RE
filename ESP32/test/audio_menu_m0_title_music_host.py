@@ -16,7 +16,7 @@ assert 'kMenuFallback[]="/M_DM2TTL.wav"' in music
 assert 'kMenuGainDiv=33U' in music
 assert "kMenuTailStopFrames=256U" in music
 assert 'static bool menuSessionLatched;' in music
-assert "const bool menu=sdReady&&!gameplayActive&&!intro&&menuSessionLatched;" in music
+assert "const bool menu=sdReady&&!gameplayActive&&!intro&&menuSessionLatched&&!statsPresented;" in music
 assert "activeMenuTrack=!intro&&menu;" in music
 assert "if (activeMenuTrack) return true;" in music  # Never rewind title
 assert 'closeMusic("MENU_END_ONCE");' in music

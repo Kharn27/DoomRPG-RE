@@ -30,6 +30,7 @@
 #include "esp_native_gameplay_dialog.h"
 #include "esp_native_gameplay_hub.h"
 #include "esp_native_gameplay_password.h" /* session music volume preset owner */
+#include "esp_native_gameplay_transition_handoff.h"
 #include "esp_player_view_state.h"
 #include "native_intro_clock.h" /* native ST_INTRO active/exit boundary */
 
@@ -47,6 +48,8 @@ constexpr char kJunctionPrimary[]="/doomrpg/music/opl/M_DEAD.wav";
 constexpr char kJunctionFallback[]="/M_DEAD.wav";
 constexpr char kSector1Primary[]="/doomrpg/music/opl/M_E1M3.wav";
 constexpr char kSector1Fallback[]="/M_E1M3.wav";
+constexpr char kInterPrimary[]="/doomrpg/music/opl/M_INTER.wav";
+constexpr char kInterFallback[]="/M_INTER.wav";
 constexpr char kIntroPrimary[]="/doomrpg/music/opl/M_IN_CIT.wav";
 constexpr char kIntroFallback[]="/M_IN_CIT.wav";
 constexpr char kMenuPrimary[]="/doomrpg/music/opl/M_DM2TTL.wav";
@@ -252,6 +255,7 @@ static uint32_t queued() {
 }
 /* Route/gain stay on the main-task producer, never in ISR. */
 static const char* activeTrackName() {
+    if (activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER) return "INTERMISSION";
     return activeIntroTrack ? "INTRO" :
            (activeMenuTrack ? "MENU" :
             (activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_DEAD
@@ -260,6 +264,8 @@ static const char* activeTrackName() {
                  ? "SECTOR1" : "ENTRANCE")));
 }
 static uint16_t activeGainDiv() {
+    /* Start conservatively at the existing menu gain; no unmeasured boost. */
+    if (activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER) return kMenuGainDiv;
     return activeIntroTrack ? kIntroGainDiv :
            (activeMenuTrack ? kMenuGainDiv : kEntranceGainDiv);
 }
@@ -1061,6 +1067,11 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
         requested=kSector1Primary;
         fallback=kSector1Fallback;
     }
+    if (!activeIntroTrack && !activeMenuTrack &&
+        activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER) {
+        requested=kInterPrimary;
+        fallback=kInterFallback;
+    }
     path=requested;
     printf("[ENTRANCEMUSIC] OPEN path=%s fallback=%s "
            "expected=WAV-IMA-ADPCM-mono-22050\n",requested,fallback);
@@ -1252,6 +1263,15 @@ void EspEntranceMusic_stopMenuBeforeAction(void) {
            "sdFile=CLOSED ring=FREE timer=OFF\n",wasLive);
 }
 
+void EspEntranceMusic_stopIntermissionAtAck(void) {
+    if (activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_M_INTER) return;
+    const int wasLive=(phase!=kSilent || ring!=nullptr || fileOpen || timerInit) ? 1 : 0;
+    if (wasLive) closeMusic("INTERMISSION_ACK_BEFORE_BSP");
+    /* Keep attempted/route until the existing loading boundary resets them. */
+    EspEntranceMusic_syncIdleOutput();
+    printf("[INTERMUSIC] ACK priorActive=%d sdFile=CLOSED ring=FREE timer=OFF\n",wasLive);
+}
+
 void EspEntranceMusic_stopBeforeLoading(void) {
     /* The next BSP/SD->flash loader owns the backing store exclusively.
      * A live source-map soundtrack must never survive into that loader. */
@@ -1389,11 +1409,14 @@ void EspEntranceMusic_service(bool gameplayActive,bool sdReady) {
     /* Native catalog map ID and BSP header loadMapId have separate ABI
      * meanings (Junction is catalog=9, BSP=2). Validate the exact pair
      * before selecting playback, including after a checkpoint LOAD. */
-    const EspAudioLoadingTrack gameplayTrack=
+    const bool statsPresented=EspNativeGameplayTransitionHandoff_isStatsPresented()!=0;
+    const EspAudioLoadingTrack mapTrack=
         gameplayActive&&sdReady&&view
             ? EspAudioLoadingRoute_forView(view->targetMapId,
                                            view->gameplayLoadMapId)
             : ESP_AUDIO_LOADING_TRACK_DEFERRED;
+    const EspAudioLoadingTrack gameplayTrack=EspAudioLoadingRoute_forPresentation(
+        mapTrack, (uint8_t)(statsPresented&&sdReady));
     const bool configuredGameplay=
         gameplayTrack!=ESP_AUDIO_LOADING_TRACK_DEFERRED;
     const bool intro=Esp32IntroClock_isActive()!=0||introPrestartWindow;
@@ -1401,7 +1424,7 @@ void EspEntranceMusic_service(bool gameplayActive,bool sdReady) {
     /* Audio-owned native sight/idle lifecycle: this service is already
      * visited every Arduino main-loop tick. Keep main.cpp byte-exact for
      * Root-J2 historical ABI; no audio I/O or RNG from BSP rendering. */
-    EspNativeMonsterAmbience_service(millis(),
+    if (!statsPresented) EspNativeMonsterAmbience_service(millis(),
         gameplayActive && sdReady,
         gameplayActive && sdReady && soundOn &&
         !EspNativeGameplayDialog_isActive() &&
@@ -1411,7 +1434,7 @@ void EspEntranceMusic_service(bool gameplayActive,bool sdReady) {
         !EspNativeGameplayMonsterActiveSequence_isBusy());
     /* A title visit is an explicit owner lifetime. Do not restart when the
      * UI changes to HELP/OPTIONS/LOAD or when the finite WAV completes. */
-    const bool menu=sdReady&&!gameplayActive&&!intro&&menuSessionLatched;
+    const bool menu=sdReady&&!gameplayActive&&!intro&&menuSessionLatched&&!statsPresented;
     /* Intro, menu and configured maps share one reader/ISR/ring.
      * A different map must not inherit the previous SD music stream. */
     if ((!configuredGameplay && !intro && !menu) || !soundOn ||
@@ -1435,6 +1458,8 @@ void EspEntranceMusic_service(bool gameplayActive,bool sdReady) {
         if (menu)
             printf("[MENUMUSIC] ROUTE track=M_DM2TTL.wav "
                    "source=SD one-reader=yes sound=ON\n");
+        if (gameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER)
+            printf("[INTERMUSIC] ROUTE track=M_INTER.wav owner=presented-WAIT_STATS loop=yes one-reader=yes\n");
         begin(intro,menu,gameplayTrack);
     }
     if (phase==kSilent) return;
@@ -1498,8 +1523,10 @@ void EspEntranceMusic_service(bool gameplayActive,bool sdReady) {
             EspEntranceMusic_syncIdleOutput();
             return;
         }
-        if (!activeIntroTrack && !activeMenuTrack)
-            mixPendingSfx(); /* SFX only over real gameplay music. */
+        if (!activeIntroTrack && !activeMenuTrack) {
+            if (activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_M_INTER)
+                mixPendingSfx(); /* SFX only over real gameplay music. */
+        }
         const uint32_t frames=__atomic_load_n(&playedFrames,__ATOMIC_ACQUIRE);
         const uint32_t now=millis();
         if (frames!=lastFrameSeen) {
@@ -1547,6 +1574,7 @@ void EspEntranceMusic_service(bool gameplayActive,bool sdReady) {
 void EspEntranceMusic_pumpGameplay(void) {
     if (phase!=kPlay || !fileOpen || ring==nullptr) return;
     if (activeMenuTrack) return; /* menu never pumps from gameplay frame */
+    if (activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER) return;
     if (!EspAssetPack_musicSdSafe()) return;
     /* First visual activation occurs inside BSP sprite raster, including
      * the FIRST door-opening frame. That frame has now been presented and
@@ -1593,6 +1621,7 @@ int EspEntranceMusic_handoffPickupBeforeModal(uint32_t pickupSequence) {
     if (pickupSequence==0U || phase!=kPlay || !fileOpen ||
         ring==nullptr || activeIntroTrack || activeMenuTrack ||
         activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_DEFERRED ||
+        activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER ||
         !EspNativeAudioIntent_isSoundEnabled() ||
         EspAssetPack_isOpen() || !EspAssetPack_musicSdSafe() ||
         !EspAssetPack_isMapFlashActive() || !EspAssetPack_isResident()) {

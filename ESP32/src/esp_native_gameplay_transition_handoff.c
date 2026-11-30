@@ -5,6 +5,7 @@
 #include <esp_timer.h>
 
 #include "esp_asset_pack.h"
+#include "esp_audio_entrance_music.h"
 #include "esp_bsp_reader.h"
 #include "esp_hud_post_load_clear_state.h"
 #include "esp_hud_refresh_state.h"
@@ -302,6 +303,8 @@ static void performHandoff(uint8_t acknowledgeStats) {
         return;
     }
     handoff.busy = 1U;
+    /* Close INTER before any source/target BSP probes, not after SD work. */
+    if (acknowledgeStats != 0U) EspEntranceMusic_stopIntermissionAtAck();
 
     /*
      * Remove the source gameplay callback before crossing the destructive
@@ -553,6 +556,11 @@ static void onStatsAcknowledged(int16_t screenX,
     (void)rawX;
     (void)rawY;
     performHandoff(1U);
+}
+
+int EspNativeGameplayTransitionHandoff_isStatsPresented(void) {
+    return handoff.armed != 0U && handoff.busy == 0U &&
+           handoff.failed == 0U && EspNativeGameplayTransition_isWaitingStats();
 }
 
 void EspNativeGameplayTransitionHandoff_service(void) {
