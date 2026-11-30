@@ -41,12 +41,13 @@ static MapFlashState mapFlash{};
 static MapFlashPlan source{};
 static uint32_t verifiedFlashEpoch=1, packSize=sizeof(sd), indexOffset=24,dataOffset=64,entryCount=2;
 static bool openReady=false,residentEnabled=false,sourceProbeReady=false;
-static unsigned mutations=0,cutAt=0,cutMode=0,readCalls=0,readFailAt=0;
+static unsigned mutations=0,cutAt=0,cutMode=0,readCalls=0,readFailAt=0,payloadReads=0;
 static bool rejectSd=false;
 static int64_t esp_timer_get_time(){return 100;}
 static const esp_partition_t* esp_partition_find_first(int,int,const char*){return &part;}
 static int esp_partition_read(const esp_partition_t* p,uint32_t off,void* dst,size_t n){
     assert(p==&part && off<=p->size && n<=p->size-off);
+    if(off>=8192)++payloadReads;
     if(++readCalls==readFailAt)return -1;
     memcpy(dst,flash+off,n);return ESP_OK;
 }
@@ -106,7 +107,7 @@ static void makeSource(){
 }
 static void reboot(){
     clearMapFlashRuntime(true);mapFlashCrcProof={};verifiedFlashEpoch=1;openReady=false;
-    mutations=cutAt=cutMode=readCalls=readFailAt=0;rejectSd=false;
+    mutations=cutAt=cutMode=readCalls=readFailAt=payloadReads=0;rejectSd=false;
 }
 static void exact(){
     MapFlashHeader hdr{};memcpy(&hdr,flash,sizeof(hdr));
@@ -123,7 +124,29 @@ int main(){
     memcpy(baseline,flash,sizeof(flash));
     reboot();assert(EspAssetPack_mapFlashPrepare(1));exact();assert(mutations==0);
     // P5a first-open read-only proof: never writes or grants target handoff.
-    reboot();assert(mapFlashTryBootVerified(source));exact();assert(!mapFlash.handoffEligible && mutations==0);
+    reboot();assert(mapFlashTryBootVerified(source));exact();
+    assert(mapFlash.bootProofEligible && !mapFlash.handoffEligible && mutations==0);
+    unsigned n=payloadReads, readsBefore=readCalls;
+    assert(EspAssetPack_mapFlashPrepare(2));exact();
+    assert(payloadReads==n && readCalls==readsBefore+2 && mutations==0);
+    assert(!mapFlash.bootProofEligible && !mapFlash.handoffEligible && mapFlash.header.currentMapId==2);
+    assert(EspAssetPack_mapFlashPrepare(2));exact();
+    assert(payloadReads>n && mapFlash.handoffEligible); // no chained skip
+    reboot();assert(mapFlashTryBootVerified(source));clearMapFlashRuntime(true);
+    n=payloadReads;assert(EspAssetPack_mapFlashPrepare(1));assert(payloadReads>n);
+    reboot();assert(mapFlashTryBootVerified(source));openReady=true;
+    assert(!EspAssetPack_mapFlashPrepare(1) && !mapFlash.bootProofEligible);
+    openReady=false;n=payloadReads;assert(EspAssetPack_mapFlashPrepare(1));assert(payloadReads>n);
+    reboot();assert(mapFlashTryBootVerified(source));verifiedFlashEpoch=UINT32_MAX-1;
+    n=payloadReads;assert(EspAssetPack_mapFlashPrepare(1));assert(payloadReads>n);
+    reboot();assert(mapFlashTryBootVerified(source));
+    MapFlashHeader altered{};memcpy(&altered,flash,sizeof(altered));altered.currentMapId=3;
+    memcpy(flash,&altered,sizeof(altered));n=payloadReads;
+    assert(EspAssetPack_mapFlashPrepare(1));assert(payloadReads>n);
+    memcpy(flash,baseline,sizeof(flash));
+    reboot();assert(mapFlashTryBootVerified(source));flash[4096]^=1;
+    assert(EspAssetPack_mapFlashPrepare(1));exact();assert(mutations>0);
+    memcpy(flash,baseline,sizeof(flash));
     reboot();source.indexFNV1a^=1;assert(!mapFlashTryBootVerified(source));assert(!mapFlash.active && mutations==0);source.indexFNV1a^=1;
     reboot();flash[8192]^=1;assert(!mapFlashTryBootVerified(source));assert(!mapFlash.active && mutations==0);flash[8192]^=1;
     reboot();readFailAt=1;assert(!mapFlashTryBootVerified(source));assert(!mapFlash.active && mutations==0);
