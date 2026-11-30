@@ -84,6 +84,7 @@ namespace
 #endif
 #if DOOMRPG_RES60_P7_NAV
     uint8_t res60QuarterTurns = 0U;
+    uint8_t res60Position = 0U;
 #endif
 #if DOOMRPG_RES60_P6_MENU
     bool res60MenuVisible = false;
@@ -696,6 +697,7 @@ void loop()
 #endif
                 if (PlatformVideo_showRes60WorldPreviewQuarterTurns(0U)) {
                     res60QuarterTurns = 0U;
+                    res60Position = 0U;
                     res60MenuVisible = false;
                 } else {
                     Serial.println("[RES60P7] FAIL CLOSED stage=initial-world-view");
@@ -714,10 +716,19 @@ void loop()
         } else {
 #if DOOMRPG_RES60_P7_NAV
             const EspRes60NavTap tap = EspRes60Nav_hitPhysical(x,y);
-            if (tap == ESP_RES60_NAV_LEFT || tap == ESP_RES60_NAV_RIGHT) {
+            if (EspRes60Nav_positionTap(x,y)) {
+                uint8_t nextPosition=res60Position;
+                if(EspRes60Nav_nextPosition(res60Position,&nextPosition) &&
+                   PlatformVideo_showRes60WorldPreviewPosition(res60QuarterTurns,nextPosition)) {
+                    res60Position=nextPosition;
+                } else {
+                    Serial.printf("[RES60P48] POSITION-REJECT from=%u\n",(unsigned)res60Position);
+                }
+            } else if (tap == ESP_RES60_NAV_LEFT || tap == ESP_RES60_NAV_RIGHT) {
                 uint8_t next = res60QuarterTurns;
                 if (!EspRes60Nav_applyTurn(res60QuarterTurns,tap,&next) ||
-                    !PlatformVideo_showRes60WorldPreviewQuarterTurns(next)) {
+                    !(res60Position==0U?PlatformVideo_showRes60WorldPreviewQuarterTurns(next):
+                      PlatformVideo_showRes60WorldPreviewPosition(next,res60Position))) {
                     Serial.printf("[RES60P7] TURN-REJECT direction=%s from=%u\n",
                          tap == ESP_RES60_NAV_LEFT ? "LEFT" : "RIGHT",
                          (unsigned)res60QuarterTurns);
@@ -733,6 +744,7 @@ void loop()
                 res60MenuVisible = PlatformVideo_showRes60MainMenu(-1);
                 if (res60MenuVisible) {
                     res60QuarterTurns = 0U;
+                    res60Position = 0U;
 #if DOOMRPG_RES60_P8_TEXEL
                     EspRes60TextureProbe_reset();
 #endif

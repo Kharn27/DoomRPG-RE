@@ -901,16 +901,18 @@ void PlatformVideo_showRes60WorldPreview() {
 #endif
 
 #if DOOMRPG_RES60_P7_NAV
-bool PlatformVideo_showRes60WorldPreviewQuarterTurns(uint8_t turns) {
+bool PlatformVideo_showRes60WorldPreviewPosition(uint8_t turns,uint8_t position) {
     if (framebuffer == nullptr ||
-        kFramebufferBytes != ESP_RES60_FRAMEBUFFER_BYTES || turns > 3U) {
+        kFramebufferBytes != ESP_RES60_FRAMEBUFFER_BYTES || turns > 3U ||
+        position>=ESP_RES60_NAV_POSITION_COUNT) {
         Serial.println("[RES60P7] FAIL CLOSED stage=framebuffer-or-angle");
         return false;
     }
     EspRes60WorldProbeReport report{};
     const uint32_t started=micros();
-    if (!EspRes60WorldProbe_renderIntroQuarterTurns(framebuffer,
-            kFramebufferBytes, turns, &report)) {
+    if (!(position==0U?EspRes60WorldProbe_renderIntroQuarterTurns(framebuffer,
+            kFramebufferBytes, turns, &report):EspRes60WorldProbe_renderIntroPosition(
+            framebuffer,kFramebufferBytes,turns,position,&report))) {
 #if DOOMRPG_RES60_P12_INVENTORY_CACHE
         EspRes60InventoryCache_reset();
 #endif
@@ -922,9 +924,9 @@ bool PlatformVideo_showRes60WorldPreviewQuarterTurns(uint8_t turns) {
     }
     /* P3 raw FNV is captured BEFORE P8's texture inset and P7 navigation.
      * It remains exact ed9b68c4 at spawn on the unchanged PAK. */
-    if (!EspRes60Nav_paint(framebuffer, kFramebufferBytes,
+    if (!EspRes60Nav_paintPosition(framebuffer, kFramebufferBytes,
                            (uint8_t)(report.spawnAngle - turns * 64U),
-                           turns) || EspAssetPack_isOpen() ||
+                           turns,position) || EspAssetPack_isOpen() ||
 #if DOOMRPG_RES60_P13_MAP_LEASE
         !EspRes60MapLease_isReady()) {
 #else
@@ -1195,7 +1197,13 @@ bool PlatformVideo_showRes60WorldPreviewQuarterTurns(uint8_t turns) {
         res60P16_printHeapTopology("first-map-hit");
     }
 #endif
+    Serial.printf("[RES60P48] VIEW position=%u angle=%u camera=%lu,%lu fnv=%08lx committed=yes\n",
+         (unsigned)position,(unsigned)report.spawnAngle,(unsigned long)report.cameraX,
+         (unsigned long)report.cameraY,(unsigned long)fnv);
     return true;
+}
+bool PlatformVideo_showRes60WorldPreviewQuarterTurns(uint8_t turns) {
+    return PlatformVideo_showRes60WorldPreviewPosition(turns,0U);
 }
 #endif
 

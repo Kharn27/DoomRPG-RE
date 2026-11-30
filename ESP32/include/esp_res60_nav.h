@@ -18,6 +18,13 @@ int EspRes60Nav_applyTurn(uint8_t current, EspRes60NavTap tap,
                          uint8_t* next);
 int EspRes60Nav_resolveAngle(uint8_t spawnAngle, uint8_t turns,
                             uint8_t* angle);
+/* P48: five diagnostic eye positions within the immutable spawn tile. */
+#define ESP_RES60_NAV_POSITION_COUNT 5U
+int EspRes60Nav_positionTap(int16_t physicalX,int16_t physicalY);
+int EspRes60Nav_nextPosition(uint8_t current,uint8_t* next);
+int EspRes60Nav_positionOffset(uint8_t position,int32_t* dx,int32_t* dy);
+int EspRes60Nav_paintPosition(uint16_t* fb,size_t bytes,uint8_t spawnAngle,
+                              uint8_t turns,uint8_t position);
 int EspRes60Nav_paint(uint16_t* fb, size_t bytes,
                       uint8_t spawnAngle, uint8_t turns);
 #ifdef __cplusplus

@@ -57,7 +57,7 @@ static uint16_t rgb565(uint8_t r, uint8_t g, uint8_t b) {
 
 static int renderIntroCore(uint16_t* framebuffer,
                            size_t framebufferBytes, uint8_t quarterTurns,
-                           EspRes60WorldProbeReport* outReport) {
+                           uint8_t position,EspRes60WorldProbeReport* outReport) {
     const char* const mapName = EspMapCatalog_nameForId(ESP_MAP_ID_INTRO);
     EspBspInventory inv;
     const EspMapRuntimeView* runtime = NULL;
@@ -78,6 +78,12 @@ static int renderIntroCore(uint16_t* framebuffer,
     uint8_t mapLeaseHit = 0U;
 #endif
 
+    int32_t dx=0,dy=0;
+#if DOOMRPG_RES60_P7_NAV
+    if(!EspRes60Nav_positionOffset(position,&dx,&dy))return 0;
+#else
+    if(position!=0U)return 0;
+#endif
     memset(&inv, 0, sizeof(inv));
     memset(&report, 0, sizeof(report));
     memset(&camera, 0, sizeof(camera));
@@ -156,8 +162,8 @@ static int renderIntroCore(uint16_t* framebuffer,
     /* Match EspNativeFirstFrame.renderFrame() exactly for cardinal
      * angles: vx = spawnX - (16*cos)>>16,
      * vy = spawnY + (16*sin)>>16. No trig table or approximations. */
-    viewX = (int32_t)spawnX;
-    viewY = (int32_t)spawnY;
+    viewX = (int32_t)spawnX + dx;
+    viewY = (int32_t)spawnY + dy;
     switch (cameraAngle) {
         case 0U: viewX -= 16; break;
         case 64U: viewY += 16; break;
@@ -570,14 +576,18 @@ done:
 int EspRes60WorldProbe_renderIntro(uint16_t* framebuffer,
                                    size_t framebufferBytes,
                                    EspRes60WorldProbeReport* outReport) {
-    return renderIntroCore(framebuffer, framebufferBytes, 0U, outReport);
+    return renderIntroCore(framebuffer, framebufferBytes, 0U, 0U, outReport);
 }
 #if DOOMRPG_RES60_P7_NAV
 int EspRes60WorldProbe_renderIntroQuarterTurns(
     uint16_t* framebuffer, size_t framebufferBytes, uint8_t quarterTurns,
     EspRes60WorldProbeReport* outReport) {
     return renderIntroCore(framebuffer, framebufferBytes,
-                           quarterTurns, outReport);
+                           quarterTurns, 0U, outReport);
+}
+int EspRes60WorldProbe_renderIntroPosition(uint16_t* framebuffer,size_t framebufferBytes,
+    uint8_t quarterTurns,uint8_t position,EspRes60WorldProbeReport* outReport) {
+    return renderIntroCore(framebuffer,framebufferBytes,quarterTurns,position,outReport);
 }
 #endif
 

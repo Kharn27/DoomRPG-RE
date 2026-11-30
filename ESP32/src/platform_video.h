@@ -37,6 +37,7 @@ void PlatformVideo_showRes60WorldPreview();
 /* P7: original Entrance BSP at one of four real cardinal orientations;
  * native turn/menu touch chassis overlays only the 24px HUD bands. */
 bool PlatformVideo_showRes60WorldPreviewQuarterTurns(uint8_t turns);
+bool PlatformVideo_showRes60WorldPreviewPosition(uint8_t turns,uint8_t position);
 #endif
 
 #if DOOMRPG_RES60_P5_TITLE

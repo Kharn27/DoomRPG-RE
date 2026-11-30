@@ -47,11 +47,37 @@ int EspRes60Nav_resolveAngle(uint8_t spawnAngle, uint8_t turns,
     *angle=(uint8_t)(spawnAngle+64U*turns);
     return 1;
 }
-int EspRes60Nav_paint(uint16_t* fb, size_t bytes,
-                      uint8_t spawnAngle, uint8_t turns) {
+int EspRes60Nav_positionTap(int16_t x,int16_t y) {
+    if(x<0||y<0||x>=320||y>=240)return 0;
+    const unsigned lx=(unsigned)x*ESP_RES60_WIDTH/320U;
+    const unsigned ly=(unsigned)y*ESP_RES60_HEIGHT/240U;
+    return lx>=NAV_VIEW_X+4U&&lx<=NAV_VIEW_X+155U&&ly>=1U&&ly<=22U;
+}
+int EspRes60Nav_nextPosition(uint8_t current,uint8_t* next) {
+    if(!next||current>=ESP_RES60_NAV_POSITION_COUNT)return 0;
+    *next=(uint8_t)((current+1U)%ESP_RES60_NAV_POSITION_COUNT);
+    return 1;
+}
+int EspRes60Nav_positionOffset(uint8_t position,int32_t* dx,int32_t* dy) {
+    if(!dx||!dy||position>=ESP_RES60_NAV_POSITION_COUNT)return 0;
+    /* 32 tile center +/-12 and legacy eye bias +/-16 leaves >=4 units
+     * from the tile boundary. Diagnostic viewpoint, NOT collision/movement. */
+    *dx=position==1U?12:position==2U?-12:0;
+    *dy=position==3U?12:position==4U?-12:0;
+    return 1;
+}
+int EspRes60Nav_paintPosition(uint16_t* fb,size_t bytes,uint8_t spawnAngle,
+                              uint8_t turns,uint8_t position) {
+    static const char* const labelsByPosition[4][4]={
+        {"EAST P1","NORTH P1","WEST P1","SOUTH P1"},
+        {"EAST P2","NORTH P2","WEST P2","SOUTH P2"},
+        {"EAST P3","NORTH P3","WEST P3","SOUTH P3"},
+        {"EAST P4","NORTH P4","WEST P4","SOUTH P4"}
+    };
     int i,y,x;uint8_t angle;
     uint16_t* top;uint16_t* bottom;
     if (!fb || bytes!=ESP_RES60_FRAMEBUFFER_BYTES ||
+        position>=ESP_RES60_NAV_POSITION_COUNT ||
         !EspRes60Nav_resolveAngle(spawnAngle,turns,&angle)) return 0;
     /* P3 diagnostic red/orange strips are replaced by a small native
      * chassis; all 192x96 MAP_INTRO wall pixels stay byte-identical. */
@@ -66,7 +92,7 @@ int EspRes60Nav_paint(uint16_t* fb, size_t bytes,
     if (!EspMainMenuSkin_paintPlate(top,ESP_RES60_WIDTH,NAV_W,NAV_H,
                                     4,1,155,22,ESP_MAIN_MENU_SKIN_IDLE) ||
         !EspMainMenuSkin_paintText(top,ESP_RES60_WIDTH,NAV_W,NAV_H,
-                                   4,1,155,22,directions[angle/64U],0,1))
+                                   4,1,155,22,position?labelsByPosition[position-1U][angle/64U]:directions[angle/64U],0,1))
         return 0;
     for (i=0;i<3;++i) {
         int l=buttonX[i], r=l+buttonW-1;
@@ -78,5 +104,8 @@ int EspRes60Nav_paint(uint16_t* fb, size_t bytes,
              labels[i],0,1)) return 0;
     }
     return 1;
+}
+int EspRes60Nav_paint(uint16_t* fb,size_t bytes,uint8_t spawnAngle,uint8_t turns) {
+    return EspRes60Nav_paintPosition(fb,bytes,spawnAngle,turns,0U);
 }
 #endif

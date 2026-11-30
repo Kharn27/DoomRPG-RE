@@ -64,6 +64,8 @@ int EspRes60WorldProbe_renderIntro(uint16_t* framebuffer,
 int EspRes60WorldProbe_renderIntroQuarterTurns(
     uint16_t* framebuffer, size_t framebufferBytes, uint8_t quarterTurns,
     EspRes60WorldProbeReport* outReport);
+int EspRes60WorldProbe_renderIntroPosition(uint16_t* framebuffer,size_t framebufferBytes,
+    uint8_t quarterTurns,uint8_t position,EspRes60WorldProbeReport* outReport);
 #endif
 
 #ifdef __cplusplus

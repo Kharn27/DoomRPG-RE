@@ -1,3 +1,11 @@
+## RES60-P47 — CYD PASS / CI pending (30 November 2026)
+
+CYD P47 `2b05e4fcb84dd69f41a56d65beca484f074e5aae`, platformio-device-monitor-261130-195010.log: 50 frames, 47 committed turns, 3 START/MENU/RELEASE, p33Mask=e cold 3/3 and f warm 47/47; one flash BOOT-HIT 241 entries, no erase/write. Heap8 103700/min85780/largest57332; no FAIL CLOSED or TURN-REJECT. P46 world/full FNV and sprite draws/pixels exact for all four angles. Sprite us 5134–5162 / 11780–11887 warm (cold up to13995) / 4277–4320 / 373–389. Edge added=0 still. CI 46447006174 failed classic wall_sprite_visual_host coordinate count after prior classic decoder failure resolved; not CI PASS.
+
+[P48 candidate](MILESTONE_RES60_P48_CAMERA_POSITION_PENDING_CYD.md): five bounded preview eye positions, top plate cycling, no gameplay movement. CI/CYD pending.
+
+---
+
 ## RES60-P46 — CYD stability PASS / edge coverage pending (30 November 2026)
 
 CYD P46 (`a647f8b37473919a0350501bd7fc1e83edafa53b`, log 261130-121726): 77 world frames, 74 committed turns, 3 START/MENU/RELEASE, zero fail-closed/crash; heap8 103700/min85780/largest57332, flash BOOT-HIT 241 entries, index 3a51cc4d payload 4eb90778, zero write/erase. Per angle 0/64/128/192: draws 1/7/2/0, pixels 1265/3119/696/0, full FNV f36ff356/f152bb4c/61e5f810/98bc0a05, world FNV 9c596d57/3f0792b0/88cd9a6b/ae64dd0d. All added=0 and p33Mask=0; no positive new edge admission proven. CI 46405166324 failed classic decoder extractor; SDL-F28 previous blocker passed. P46 stability/no-regression only.
