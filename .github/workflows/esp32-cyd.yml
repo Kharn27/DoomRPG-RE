@@ -55,6 +55,9 @@ jobs:
       - name: P7f DAC IRQ affinity lifecycle and ring ownership
         run: python ESP32/test/perf_dualcore_p7f_dac_host.py
 
+      - name: P7g production observer retirement (host object)
+        run: python ESP32/test/perf_dualcore_p7g_release_host.py
+
       - name: P7a dual-core sample oracle
         run: |
           c++ -std=c++11 -Wall -Wextra -Werror ESP32/test/perf_dualcore_sample_host.cpp -o /tmp/perf_dualcore_sample_host
