@@ -306,6 +306,11 @@ jobs:
       - name: P7d P1 stats-off cache owner parity and static memory oracle
         run: python ESP32/test/perf_dualcore_p7d_stats_host.py
 
+      - name: P7e bounded audio predecode policy and exact decoder oracle
+        run: |
+          c++ -std=c++11 -Wall -Wextra -Werror ESP32/test/perf_dualcore_p7e_audio_host.cpp -o /tmp/perf_dualcore_p7e_audio_host
+          /tmp/perf_dualcore_p7e_audio_host
+
       - name: Test native monster attack visual timeline and impact admission (host C)
         run: |
           cc -O2 -std=c11 -Wall -Wextra -Werror -Wno-unused-variable \
