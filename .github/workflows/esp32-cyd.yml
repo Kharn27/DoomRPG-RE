@@ -52,6 +52,9 @@ jobs:
           python artwork/menu-uac/generic/tools/render_options_120.py --check
           python ESP32/test/uac_default_mode_host.py
 
+      - name: P7f DAC IRQ affinity lifecycle and ring ownership
+        run: python ESP32/test/perf_dualcore_p7f_dac_host.py
+
       - name: P7a dual-core sample oracle
         run: |
           c++ -std=c++11 -Wall -Wextra -Werror ESP32/test/perf_dualcore_sample_host.cpp -o /tmp/perf_dualcore_sample_host
@@ -305,11 +308,6 @@ jobs:
 
       - name: P7d P1 stats-off cache owner parity and static memory oracle
         run: python ESP32/test/perf_dualcore_p7d_stats_host.py
-
-      - name: P7e bounded audio predecode policy and exact decoder oracle
-        run: |
-          c++ -std=c++11 -Wall -Wextra -Werror ESP32/test/perf_dualcore_p7e_audio_host.cpp -o /tmp/perf_dualcore_p7e_audio_host
-          /tmp/perf_dualcore_p7e_audio_host
 
       - name: Test native monster attack visual timeline and impact admission (host C)
         run: |
