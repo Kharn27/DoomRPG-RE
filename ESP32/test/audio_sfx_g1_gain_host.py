@@ -10,7 +10,8 @@ mix=(src/"esp_native_sfx_pcm_mix.h").read_text()
 music=(src/"esp_audio_entrance_music.cpp").read_text()
 assert "P2 families; G1:" in mix
 assert "if (code<16) code=16;" in mix and "if (code>240) code=240;" in mix
-assert "EspNativeSfxPcm_mixGain(ring[slot],pcm,id)" in music
+assert '__atomic_store_n(&ring[slot],EspNativeSfxPcm_mixGain(' in music
+assert '__atomic_load_n(&ring[slot],__ATOMIC_RELAXED),pcm,id),__ATOMIC_RELAXED);' in music
 assert music.count("EspNativeSfxPcm_unclampedCode(")==2
 assert music.count("[SFXGAIN]")==2
 assert "source=producer-precise" in music

@@ -9,7 +9,8 @@ music=(root/"ESP32/src/esp_audio_entrance_music.cpp").read_text()
 hdr=root/"ESP32/src/esp_audio_clock_guard.h"
 main=(root/"ESP32/src/main.cpp").read_text()
 assert '#include "esp_audio_clock_guard.h"' in music
-assert "if (clockTicks!=UINT32_MAX) ++clockTicks;" in music
+assert "const uint32_t ticks=__atomic_load_n(&clockTicks,__ATOMIC_RELAXED);" in music
+assert "if (ticks!=UINT32_MAX) __atomic_store_n(&clockTicks,ticks+1U,__ATOMIC_RELEASE);" in music
 assert "if (clockTicks<kRate) ++clockTicks;" not in music
 assert "EspAudioClockGuard_rate(" in music
 assert 'sampleMode=uncapped-interval' in music
@@ -17,7 +18,8 @@ assert 'timer_pause(kGroup,kTimer)!=ESP_OK' in music
 assert "closeMusic(\"FAIL-CLOCK-PAUSE\")" in music
 assert "closeMusic(\"FAIL-CLOCK-TIMEOUT\")" in music
 assert 'measured<20900U||measured>23200U' in music
-assert music.index("timer_pause(kGroup,kTimer)!=ESP_OK") < music.index(
+service=music.split("void EspEntranceMusic_service(",1)[1]
+assert service.index("timer_pause(kGroup,kTimer)!=ESP_OK") < service.index(
     "const uint32_t measured=EspAudioClockGuard_rate("
 )
 assert "if (!startPlaying()) closeMusic(failure);" in music
