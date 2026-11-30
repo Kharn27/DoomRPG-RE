@@ -32,6 +32,13 @@ static inline int EspRes60Billboard_paint(uint16_t* fb,size_t bytes,
         if(prefix[u+1U]!=prefix[u]+EspNativeSpriteMask_countColumn(mask+u*pitch,height))return 0;
     }
     const int32_t depth=rawDepth-16;
+    /* P45: exact row projection independent of x; bounded stack only. */
+    int8_t sourceRows[ESP_RES60_WORLD_ROWS];
+    for(unsigned y=0;y<ESP_RES60_WORLD_ROWS;++y) {
+        const int32_t v=64-(int32_t)viewZ+
+            EspRes60Billboard_floor192(((int32_t)y*2+1-96)*depth)-yMin;
+        sourceRows[y]=(v>=0&&v<(int32_t)height)?(int8_t)v:-1;
+    }
     for(unsigned x=0;x<ESP_RES60_WIDTH;++x) {
         const int32_t sourceX=32+EspRes60Billboard_floor192(
             ((int32_t)x*2+1-192)*depth-192*side)-xMin;
@@ -42,8 +49,7 @@ static inline int EspRes60Billboard_paint(uint16_t* fb,size_t bytes,
         const unsigned u=flip?width-1U-(unsigned)sourceX:(unsigned)sourceX;
         const uint8_t* bits=mask+u*pitch;
         for(unsigned y=0;y<ESP_RES60_WORLD_ROWS;++y) {
-            const int32_t v=64-(int32_t)viewZ+
-                EspRes60Billboard_floor192(((int32_t)y*2+1-96)*depth)-yMin;
+            const int32_t v=sourceRows[y];
             if(v<0||v>=(int32_t)height||!(bits[(unsigned)v>>3U]&(1U<<((unsigned)v&7U))))continue;
             const uint32_t ix=prefix[u]+EspNativeSpriteMask_countColumn(bits,(unsigned)v);
             if(ix>=active||ix/2U>=packedBytes)return 0;

@@ -1,0 +1,3 @@
+# RES60-P45 — exact billboard row projection reuse (candidate)
+
+P44 CYD PASS. Reuse each row's exact integer source projection across columns using 96 signed bytes on the stack, no persistent allocation, same bounds/occlusion/mask/nibble/raster order. Host P43 fixture adds 500 full-buffer parity cases against frozen previous raster; includes both flips, near/far depths and wall occlusion. Classic fire host selects production decoder through exact P44 inverse, no weakened frozen hash. Main integration preserves both F28 inverse paths. CI and hardware pending; no local firmware build. Expected unchanged FNV and draw/pixel counts; no performance claim until measured.

@@ -193,6 +193,17 @@ static int depthColumns(Render_t* r, Line_t* line) {
     depth = line->vert1.y +
             DoomRPG_FixedMul((x << 16) - line->vert1.x, dDepth);
 
+    /* P6c: identical integer depth recurrence for the entire span.
+     * Keep empty spans and invalid/small depths on the original path;
+     * use live columns, never retain a result across lines or frames. */
+    if (dDepth == 0 && depth >= 4 && x < x2) {
+        const int scale = (0x40000000 / depth) << 2;
+        for (; x < x2; ++x) {
+            if (r->columnScale[x] >= scale) r->columnScale[x] = scale;
+        }
+        return 1;
+    }
+
     while (x < x2) {
         int scale;
         if (depth <= 0) return 0;

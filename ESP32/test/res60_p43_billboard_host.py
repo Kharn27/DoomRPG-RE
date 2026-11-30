@@ -19,7 +19,75 @@ int EspRes60WallMaterial_depthAt(uint32_t x,uint16_t* out){
     if(x>=192||!out)return 0;
     *out=depths[x];return 1;
 }
+static inline int referencePaint(uint16_t* fb,size_t bytes,
+    int32_t rawDepth,int32_t side,uint8_t viewZ,int xMin,int yMin,
+    unsigned width,unsigned height,unsigned pitch,
+    const uint8_t* mask,const uint16_t* prefix,const uint8_t* texels,
+    uint32_t active,uint32_t packedBytes,const uint16_t* palette,
+    int flip,EspRes60BillboardRaster* out) {
+    EspRes60BillboardRaster st={0,0};
+    if(!out)return 0;
+    *out=st;
+    if(!fb||bytes!=ESP_RES60_FRAMEBUFFER_BYTES||!mask||!prefix||!texels||!palette||
+       rawDepth<20||rawDepth>4096||side< -4096||side>4096||viewZ>64||
+       xMin<0||xMin>255||yMin<0||yMin>255||!width||width>64||!height||height>64||
+       pitch!=(height+7U)/8U||!active||active>4096U||packedBytes!=(active+1U)/2U||
+       prefix[0]!=0U||prefix[width]!=active)return 0;
+    for(unsigned u=0;u<width;++u) {
+        if(prefix[u+1U]!=prefix[u]+EspNativeSpriteMask_countColumn(mask+u*pitch,height))return 0;
+    }
+    const int32_t depth=rawDepth-16;
+    for(unsigned x=0;x<ESP_RES60_WIDTH;++x) {
+        const int32_t sourceX=32+EspRes60Billboard_floor192(
+            ((int32_t)x*2+1-192)*depth-192*side)-xMin;
+        uint16_t wall;
+        if(sourceX<0||sourceX>=(int32_t)width)continue;
+        if(!EspRes60WallMaterial_depthAt(x,&wall))return 0;
+        if(wall&&rawDepth>(int32_t)wall){++st.occludedColumns;continue;}
+        const unsigned u=flip?width-1U-(unsigned)sourceX:(unsigned)sourceX;
+        const uint8_t* bits=mask+u*pitch;
+        for(unsigned y=0;y<ESP_RES60_WORLD_ROWS;++y) {
+            const int32_t v=64-(int32_t)viewZ+
+                EspRes60Billboard_floor192(((int32_t)y*2+1-96)*depth)-yMin;
+            if(v<0||v>=(int32_t)height||!(bits[(unsigned)v>>3U]&(1U<<((unsigned)v&7U))))continue;
+            const uint32_t ix=prefix[u]+EspNativeSpriteMask_countColumn(bits,(unsigned)v);
+            if(ix>=active||ix/2U>=packedBytes)return 0;
+            const uint8_t nibble=(uint8_t)((texels[ix/2U]>>((ix&1U)*4U))&15U);
+            fb[((size_t)ESP_RES60_WORLD_Y+y)*ESP_RES60_WIDTH+x]=palette[nibble];
+            ++st.pixels;
+        }
+    }
+    *out=st;
+    return 1;
+}
+
+static uint16_t reference[192U*144U+2U];
+static void parity(void) {
+    const uint8_t mask[4]={0x81,0x03,0x55,0xff};
+    const uint16_t prefix[5]={0,2,4,8,16};
+    const uint8_t texels[8]={0x12,0x34,0x56,0x78,0x9a,0xbc,0xde,0xf0};
+    uint16_t palette[16];
+    const int d[]={20,21,31,64,95,112,127,255,512,4096};
+    for(unsigned i=0;i<16;++i)palette[i]=(uint16_t)(i*1234U);
+    for(unsigned i=0;i<192;++i)depths[i]=(i%3U==0U)?70U:0U;
+    for(unsigned k=0;k<sizeof(d)/sizeof(d[0]);++k)
+    for(int side=-32;side<=32;side+=16)
+    for(unsigned z=0;z<=64;z+=16)
+    for(int flip=0;flip<=1;++flip) {
+        EspRes60BillboardRaster a,b;
+        for(unsigned j=0;j<192U*144U+2U;++j)frame[j]=reference[j]=0x5555;
+        assert(referencePaint(reference+1,55296,d[k],side,(uint8_t)z,30,28,4,8,1,
+            mask,prefix,texels,16,8,palette,flip,&a));
+        assert(EspRes60Billboard_paint(frame+1,55296,d[k],side,(uint8_t)z,30,28,4,8,1,
+            mask,prefix,texels,16,8,palette,flip,&b));
+        assert(a.pixels==b.pixels&&a.occludedColumns==b.occludedColumns);
+        assert(memcmp(frame,reference,sizeof(frame))==0);
+    }
+    memset(depths,0,sizeof(depths));
+}
+
 int main(void){
+    parity();
     /* 2x2 source: column 0 opaque row 0, column 1 opaque both rows.
      * Three packed texels, low nibble first; palette zero is a color,
      * not transparency. At depth 96+16 each source pixel is one pixel. */

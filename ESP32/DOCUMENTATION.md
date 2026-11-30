@@ -1,3 +1,9 @@
+## RES60-P44 — CYD PASS / CI failure (30 November 2026)
+
+[Report](MILESTONE_RES60_P44_SHARED_SPRITES_PENDING_CYD.md). Context candidate `d818ac96663f392c0e612f168d848c4485e7fa96`: 26 world frames, 23 warm, 3 START/MENU/RELEASE, identical P43 final FNV a2b41a04/9b430cac/fa185740/9a7cb9dd and draws 1/7/2/0. All warm sharedPak=1, cold=0, catalogRebuild=0, directBSP=1, closed at world boundary; heap8 103700/min85780/largest57332. Flash boot HIT 241 entries, zero erase/write. CI PR 46194282617 failed native_fire_visual_host brace extraction at loadFrameBounds; not CI PASS. No gameplay or audio. [P45 candidate](MILESTONE_RES60_P45_ROW_PROJECTION_PENDING_CYD.md): exact per-sprite row projection reuse, pending CI/CYD.
+
+---
+
 ## RES60-P43 — CYD PASS / flash boot HIT (28 November 2026)
 
 [Report](MILESTONE_RES60_P43_BILLBOARDS_PENDING_CYD.md). Context candidate c7ecf0137a41458c683c7ba043da97fe6ce9d21a: 24/24 frames, 20 warm, 4 START/MENU/RELEASE; draws 1/7/2/0, pixels 1265/3119/696/0, final FNV a2b41a04/9b430cac/fa185740/9a7cb9dd; unchanged P42 depth and raw wall/stream witnesses. Flash BOOT-HIT 241 entries, 2452554 payload bytes verified, indexFNV3a51cc4d payloadFNV4eb90778, zero erase/write; all sprite plans flash. Heap8 103804/min85884/largest57332. Warm preparation means172466/189570/168331/114509us; sprite phase ~62–70ms on nonempty views. CI push46175999315/PR46176006018 failed SDL-F28 historical P30 inverse after new raster and P26 tests; no double CI pass. Main 4330ee099291bf3014454acd3c1754b4f12c6d04 synced via cd9afba12d49fa58d5638502c09e6365748d2f18; 41 incoming paths, classic audit not enabled for RES60. PR #364 draft.
@@ -37,6 +43,18 @@
 ## RES60-P37 — CYD functional PASS / original CI failed (28 November 2026)
 
 [Detailed report](MILESTONE_RES60_P37_WALL_COVERAGE_PENDING_CYD.md). Context candidate cfd6084208d062799e8484543b5aca888d547b10; 31/31 frames, 28 warm, 3 START/MENU/RELEASE, all P36 fingerprints unchanged, heap8 107832 largest57332 min86620. All 192 columns per view, 3/5/5/3 wall IDs, 15810/6349/15060/16636 pixels, unsupportedCols=0. Cold mean 672791us; warm median 189766/227842/177697.5/205985us, ~10ms above P36 with both upstream and telemetry changed. Original push 46127162477 and PR 46127166568 failed strict C11 signedness in P37 clipping ternary; correction 74939992ac342e975f384a67d8439f5be61e8802, CI pending. Not double CI PASS. Main 061669e1fd04558d108da9c773ab8c829f8152cd verified ancestor. PR #364 DRAFT.
+
+---
+
+## PERF-GAME P6c — CYD regression PASS; final candidate (29 novembre 2026)
+
+[Evidence](MILESTONE_PERF_GAME_P6C_CYD.md), #485 Draft, contextual tested HEAD `3f2a543925f4ce88f746317d35877488d00fe5f7`, push 46190206503 / PR 46190211564 SUCCESS. 48 COMPLETE, 237 delivered, 132/132 continuations, 27 AI14NOMOVE (fallback attack not witnessed), min ALIVE heap8 47064, 50 SFX, no audio drops/rejects/underruns/recovery, max publish gap476ms, 3 flash HIT no writes, two menu exits, no save, NULL invariants. Five strict matched presented scene keys preserve full/world FNV and geometry; worldUs differences -155..+58us, no isolated or material gain proven. P2 last periodic 32 skips, unknown0; P5c dueMismatch25/66, strictLate3, no first skip authority. Stop speculative renderer micro-optimization; retain exact P6b/P6c, leave replay/budget/input/core scheduling separate. No firmware change after test on this candidate.
+
+---
+
+## PERF-GAME P6b — CYD regression PASS (28 November 2026)
+
+[Evidence](MILESTONE_PERF_GAME_P6B_CYD.md), #485 Draft, contextual tested HEAD `97bae0840731402431738799c11f9479f7b318ee`, both CI SUCCESS. Sector1 slot05 → menu → fresh Entrance → menu, 72 COMPLETE records, 332 delivered, 122/122 continuations, heap8 ALIVE min43452, 85 SFX, zero drops/rejects/underruns/recovery, max audio publish489ms, 2 flash HIT no writes, NULL invariants. Last periodic P2 22 skipped; P5c still rejects first-frame authority. Sector1 physical RA2B median world16258us (43 samples, no paired gain). P6c exact constant-depth visibility span candidate pending CI/CYD; #456/#457 closed not_planned; no new input/IA/audio/presentation policy. No new hardware claim.
 
 ---
 
