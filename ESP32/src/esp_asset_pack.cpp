@@ -747,6 +747,9 @@ bool mapFlashValidateOpenIndex()
             decodeEntry(raw + i * kEntryBytes, &entry);
             if (!validateEntry(entry) || entry.nameHash <= previousHash) return false;
             previousHash = entry.nameHash;
+#if DOOMRPG_RES60_P32_VALIDATED_INDEX
+            captureRes60Index(entry);
+#endif
         }
         first += count;
     }

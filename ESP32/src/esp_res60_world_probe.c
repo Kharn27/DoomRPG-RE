@@ -504,6 +504,17 @@ static int renderIntroCore(uint16_t* framebuffer,
             (unsigned long)report.billboards.frameLoads,(unsigned long)report.billboards.packReads,
             (unsigned long)(EspRes60Profile_nowUs()-spriteAt));
 #if DOOMRPG_RES60_P44_SHARED_SPRITES
+        /* Separate world-only fingerprint from navigation/chrome. */
+        uint32_t worldFNV=2166136261U;
+        for(size_t i=ESP_RES60_WORLD_Y*ESP_RES60_WIDTH;
+            i<(ESP_RES60_WORLD_Y+ESP_RES60_WORLD_ROWS)*ESP_RES60_WIDTH;++i) {
+            const uint16_t pixel=framebuffer[i];
+            worldFNV=(worldFNV^(uint8_t)pixel)*16777619U;
+            worldFNV=(worldFNV^(uint8_t)(pixel>>8))*16777619U;
+        }
+        printf("[RES60P46] EDGES angle=%u added=%lu worldFNV=%08lx\n",
+            (unsigned)camera.angle,(unsigned long)report.billboards.edgeCandidates,
+            (unsigned long)worldFNV);
         printf("[RES60P44] SPRITE-SOURCE angle=%u sharedPak=%u catalogRebuild=0 directBSP=1 pak=CLOSED\n",
             (unsigned)camera.angle,(unsigned)report.billboards.sharedPak);
 #endif

@@ -13,6 +13,7 @@ typedef struct EspRes60BillboardStats_s {
     uint32_t candidates, deferred, draws, pixels, occludedColumns, frameLoads, packReads;
 #if DOOMRPG_RES60_P44_SHARED_SPRITES
     uint8_t sharedPak;
+    uint32_t edgeCandidates;
 #endif
 } EspRes60BillboardStats;
 /* Synchronous, closed PAK on entry and exit (P43); P44 may borrow an

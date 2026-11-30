@@ -151,6 +151,9 @@ def original_body_parity() -> None:
         current = (SOURCES / filename).read_bytes()
         from game_ai14_a2_blast_shake_history import restore_pre_ai14_blast_shake
         current = restore_pre_ai14_blast_shake(filename, current)
+        if filename == "esp_native_sprite_renderer.c":
+            from res60_p44_sprite_history import restore_pre_res60_sprite
+            current = restore_pre_res60_sprite(current)
         from perf_game_p2a_history import restore_pre_perf_game_p2a
         current = restore_pre_perf_game_p2a(filename, current)
         if filename == "esp_native_dynamic_line_render.c":
@@ -176,8 +179,7 @@ def original_body_parity() -> None:
             historical = current.replace(p6b, prior, 1)
         elif filename == "esp_native_sprite_renderer.c":
             from perf_game_p3k_history import restore_pre_p3k_sprite
-            from res60_p44_sprite_history import restore_pre_res60_sprite
-            historical = restore_pre_fire_vis_sprite(restore_pre_fire_vis_p2_sprite(restore_pre_p3k_sprite(restore_pre_res60_sprite(current))))
+            historical = restore_pre_fire_vis_sprite(restore_pre_fire_vis_p2_sprite(restore_pre_p3k_sprite(current)))
         else:
             historical = current
         if filename == "esp_render_geometry_primitives.c":

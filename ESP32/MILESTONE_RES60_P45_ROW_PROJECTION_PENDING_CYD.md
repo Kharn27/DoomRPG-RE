@@ -1,3 +1,7 @@
 # RES60-P45 — exact billboard row projection reuse (candidate)
 
 P44 CYD PASS. Reuse each row's exact integer source projection across columns using 96 signed bytes on the stack, no persistent allocation, same bounds/occlusion/mask/nibble/raster order. Host P43 fixture adds 500 full-buffer parity cases against frozen previous raster; includes both flips, near/far depths and wall occlusion. Classic fire host selects production decoder through exact P44 inverse, no weakened frozen hash. Main integration preserves both F28 inverse paths. CI and hardware pending; no local firmware build. Expected unchanged FNV and draw/pixel counts; no performance claim until measured.
+
+## CYD evidence — 30 November 2026
+
+Logs `platformio-device-monitor-261130-115349.log` and `platformio-device-monitor-261130-115459.log`: 20+44 frames, 16+40 warm turns, 4+4 START/MENU/RELEASE, two BOOT-HIT (241 entries, 2452554 bytes; zero erase/write). Heap8 103700/min85780/largest57332, no crash/fail markers. Angle 0/64/128/192 draws 1/7/2/0, pixels 1265/3119/696/0. Full-frame FNV f36ff356/f152bb4c/61e5f810/98bc0a05 stable across all captures but changed vs P44 including angle192 with no sprite; full visual parity not established. Warm sprite times 6297–6321/13404–13438/6526–6586/400–423 us; representative full frames 174/186/170/168 ms (includes LCD and instrumentation). MAPFLASH P6c also changed, cannot isolate speedup. P33 mask0. CI PR 46403745707 failed SDL-F28 P2r historical sprite inverse; earlier fire extraction no longer failed. No gameplay/audio.

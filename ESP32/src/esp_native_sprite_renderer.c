@@ -756,6 +756,9 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
     const uintptr_t a=(uintptr_t)scratch,b=(uintptr_t)fb;
     if((a>=b&&a-b<bytes)||(b>=a&&b-a<6144U))return 0;
     Res60BillboardScratch* work=(Res60BillboardScratch*)scratch;
+#if DOOMRPG_RES60_P44_SHARED_SPRITES
+    int sourcesReady=0;
+#endif
     for(uint32_t i=0;i<map->mapSpriteCount;++i) {
         EspMapSprite sprite;
         int x,y;
@@ -781,10 +784,45 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
         /* P43 deliberately starts with the validated P42 center-front
          * subset. Behind-center/edge-only billboards need a later full
          * bounds-based admission pass; this is not a final culling rule. */
-        if(depth<20||depth>4096||side< -depth||side>=depth)continue;
+        if(depth<20||depth>4096)continue;
+#if DOOMRPG_RES60_P44_SHARED_SPRITES
+        /* P46: keep the old admitted subset, then admit edge/occlusion
+         * exceptions using the actual bitshape bounds. Cheap conservative
+         * header envelope avoids opening/reading wholly hidden sprites. */
+        int centerFront=0;
+        if(side>= -depth&&side<depth) {
+            const uint32_t col=(uint32_t)((side+depth)*96/depth);
+            if(!EspRes60WallMaterial_depthAt(col,&wall))goto done;
+            centerFront=!wall||depth<=(int32_t)wall;
+        }
+        if(!centerFront) {
+            int visible=EspRes60Billboard_visibleColumns(depth,side,0,255);
+            if(visible<0)goto done;
+            if(!visible)continue;
+            stage="edge-bounds";
+            if(!sourcesReady) {
+                if(!borrowed) {
+                    if(!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH))goto done;
+                    opened=1;
+                }
+                if(!initSources(&sources,&decoded))goto done;
+                sourcesReady=1;
+            }
+            FrameLocation location;
+            const uint32_t anim=(sprite.info&FIXED_ANIM)?
+                EspNativeAmbientSprite_visual(sprite.info):0U;
+            if(!loadFrameBounds(&sources,logical,anim,&work->frame,&location,&decoded))goto done;
+            visible=EspRes60Billboard_visibleColumns(depth,side,work->frame.xMin,work->frame.xMax);
+            if(visible<0)goto done;
+            if(!visible)continue;
+            ++result.edgeCandidates;
+        }
+#else
+        if(side< -depth||side>=depth)continue;
         const uint32_t col=(uint32_t)((side+depth)*96/depth);
         if(!EspRes60WallMaterial_depthAt(col,&wall))goto done;
         if(wall&&depth>(int32_t)wall)continue;
+#endif
         if(count>=64U)goto done;
         unsigned slot=count++;
         while(slot&&work->queue[slot-1U].depth<(uint16_t)depth){
@@ -793,7 +831,7 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
         work->queue[slot]=(Res60BillboardCandidate){(uint16_t)i,(uint16_t)depth,(int16_t)side};
     }
     result.candidates=count;
-    if(!count){ok=1;goto done;}
+    if(!count){result.packReads=decoded.packReads;ok=1;goto done;}
 #if !DOOMRPG_RES60_P44_SHARED_SPRITES
     stage="catalog";
     catalogOwned=1;
@@ -806,13 +844,18 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
 #endif /* !P44 */
     stage="pak";
 #if DOOMRPG_RES60_P44_SHARED_SPRITES
-    if(!borrowed)
-#endif
-    {
-        if(!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH))goto done;
-        opened=1;
+    if(!sourcesReady) {
+        if(!borrowed) {
+            if(!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH))goto done;
+            opened=1;
+        }
+        if(!initSources(&sources,&decoded))goto done;
     }
+#else
+    if(!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH))goto done;
+    opened=1;
     if(!initSources(&sources,&decoded))goto done;
+#endif
     for(unsigned i=0;i<count;++i) {
         EspMapSprite sprite;
         EspRes60BillboardRaster raster;

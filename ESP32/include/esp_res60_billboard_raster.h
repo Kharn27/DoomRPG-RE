@@ -11,6 +11,28 @@
 static inline int32_t EspRes60Billboard_floor192(int32_t n) {
     return n>=0 ? n/192 : -((-n+191)/192);
 }
+/* P46: invert the exact pixel-center source projection. The source
+ * header stores inclusive x bounds in bytes. Return -1 on invalid depth
+ * ownership, 0 if wholly outside/occluded, 1 if any column survives. */
+static inline int32_t EspRes60Billboard_ceilDiv(int32_t n,int32_t d) {
+    return n>0 ? (n+d-1)/d : n/d;
+}
+static inline int EspRes60Billboard_visibleColumns(int32_t rawDepth,int32_t side,
+    int32_t xMin,int32_t xMax) {
+    if(rawDepth<20||rawDepth>4096||side< -4096||side>4096||
+       xMin<0||xMax>255||xMax<xMin)return -1;
+    const int32_t d=rawDepth-16;
+    int32_t first=EspRes60Billboard_ceilDiv(192*(xMin-32+side)+191*d,2*d);
+    int32_t end=EspRes60Billboard_ceilDiv(192*(xMax+1-32+side)+191*d,2*d);
+    if(first<0)first=0;
+    if(end>(int32_t)ESP_RES60_WIDTH)end=(int32_t)ESP_RES60_WIDTH;
+    for(int32_t x=first;x<end;++x) {
+        uint16_t wall;
+        if(!EspRes60WallMaterial_depthAt((uint32_t)x,&wall))return -1;
+        if(!wall||rawDepth<=(int32_t)wall)return 1;
+    }
+    return 0;
+}
 typedef struct EspRes60BillboardRaster_s {
     uint32_t pixels,occludedColumns;
 } EspRes60BillboardRaster;

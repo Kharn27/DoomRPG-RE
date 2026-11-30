@@ -86,8 +86,26 @@ static void parity(void) {
     memset(depths,0,sizeof(depths));
 }
 
+static void edgeParity(void) {
+    const int d[]={20,21,31,64,95,112,127,255,512,4096};
+    for(unsigned k=0;k<sizeof(d)/sizeof(d[0]);++k)
+    for(int side=-512;side<=512;side+=17)
+    for(int lo=0;lo<=255;lo+=17)
+    for(int mode=0;mode<3;++mode) {
+        const int hi=lo+31>255?255:lo+31;
+        int expected=0;
+        for(unsigned x=0;x<192;++x) {
+            depths[x]=(mode==0)?0U:(mode==1?20U:(x%3U==0U?0U:70U));
+            const int u=32+EspRes60Billboard_floor192(((int)x*2+1-192)*(d[k]-16)-192*side);
+            if(u>=lo&&u<=hi&&(!depths[x]||d[k]<=(int)depths[x]))expected=1;
+        }
+        assert(EspRes60Billboard_visibleColumns(d[k],side,lo,hi)==expected);
+    }
+    memset(depths,0,sizeof(depths));
+}
 int main(void){
     parity();
+    edgeParity();
     /* 2x2 source: column 0 opaque row 0, column 1 opaque both rows.
      * Three packed texels, low nibble first; palette zero is a color,
      * not transparency. At depth 96+16 each source pixel is one pixel. */

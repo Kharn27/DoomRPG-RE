@@ -1,3 +1,9 @@
+## RES60-P45 — CYD stability PASS / full-frame FNV changed (30 November 2026)
+
+[Evidence](MILESTONE_RES60_P45_ROW_PROJECTION_PENDING_CYD.md), contextual tested HEAD `de5f38014dbe50cc0fc31da058ad88a8703f76ef`. Two power cycles, 64 world frames, 56 warm rotations, eight START/MENU/RELEASE, two flash BOOT-HIT, zero erase/write; heap8 103700/min85780/largest57332. Exact prior sprite draws/pixels 1/1265, 7/3119, 2/696, 0/0; geometry/depth/stream witnesses stable. Full FNV changed to f36ff356/f152bb4c/61e5f810/98bc0a05, including zero-sprite view; cause not proven. MAPFLASH P6c integrated, P33 mask=0 (flash batch missing capture). CI PR 46403745707 failed SDL-F28 P2r inverse; not full CI or pixel parity PASS. [P46 candidate](MILESTONE_RES60_P46_EDGE_BOUNDS_PENDING_CYD.md): exact edge/center-occluded admission, world-only FNV, repair flash index capture and historical inverse order. CI/CYD pending.
+
+---
+
 ## RES60-P44 — CYD PASS / CI failure (30 November 2026)
 
 [Report](MILESTONE_RES60_P44_SHARED_SPRITES_PENDING_CYD.md). Context candidate `d818ac96663f392c0e612f168d848c4485e7fa96`: 26 world frames, 23 warm, 3 START/MENU/RELEASE, identical P43 final FNV a2b41a04/9b430cac/fa185740/9a7cb9dd and draws 1/7/2/0. All warm sharedPak=1, cold=0, catalogRebuild=0, directBSP=1, closed at world boundary; heap8 103700/min85780/largest57332. Flash boot HIT 241 entries, zero erase/write. CI PR 46194282617 failed native_fire_visual_host brace extraction at loadFrameBounds; not CI PASS. No gameplay or audio. [P45 candidate](MILESTONE_RES60_P45_ROW_PROJECTION_PENDING_CYD.md): exact per-sprite row projection reuse, pending CI/CYD.
