@@ -91,7 +91,7 @@ def verify_audio_memory_recovery() -> None:
     guard = (ROOT / "ESP32/src/esp_audio_entrance_heap_guard.h").read_text()
     assert "kResidentRangeCapacityBytes = 15U * 1024U" in pack
     assert "kResidentRangeEntryCapacity = 256U" in pack
-    assert "ESP_AUDIO_MUSIC_POST_MIN_HEAP8 = 47104U" in guard
+    assert "ESP_AUDIO_MUSIC_POST_MIN_HEAP8 = 46080U" in guard
     assert "ESP_AUDIO_MUSIC_POST_MIN_LARGEST8 = 16384U" in guard
     # Empirical failure readings, NOT a claim about the next firmware's heap.
     assert 45764 + (24576 + 1024 - 12288 - 64) > 47104
@@ -99,7 +99,7 @@ def verify_audio_memory_recovery() -> None:
     assert 44820 + (19 - 15) * 1024 + (288 - 256) * 12 > 47104
     source = (ROOT / "ESP32/src/esp_native_font_sd.cpp").read_text()
     assert 'if (strcmp(name, "e.bmp") == 0) return 0U;' in source
-    print("WALL-SD MEMORY PLAN PASS: audio floors unchanged; "
+    print("WALL-SD MEMORY PLAN PASS: current 45KiB floor, unchanged contiguous guard; "
           "intro C4 and gameplay smaller L1 projected above post-ring floor")
 
 

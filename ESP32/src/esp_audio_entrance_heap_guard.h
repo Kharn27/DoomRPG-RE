@@ -13,15 +13,16 @@
  * The code below logs actual allocation/heap/contiguity on any rejection.
  *
  * Retain the original 60 KiB preflight and 16 KiB largest-block guards.
- * A bounded 46 KiB post-ring free floor still leaves >=32 KiB general
- * headroom plus >=14 KiB additional free 8-bit RAM. Reject low-memory
+ * AUDIO-INTER CYD LOAD slot06 directly measured 47096 B after ring,
+ * 8 B below the previous 46 KiB floor. A bounded 45 KiB floor leaves
+ * >=32 KiB general headroom plus >=13 KiB additional free 8-bit RAM. Reject low-memory
  * systems and failed INTERNAL ring allocation before starting the timer.
  * This policy has no state, heap, PAK access, or ISR responsibilities.
  */
 enum {
     ESP_AUDIO_MUSIC_PRE_MIN_HEAP8 = 61440U,
     ESP_AUDIO_MUSIC_PRE_MIN_LARGEST8 = 24576U,
-    ESP_AUDIO_MUSIC_POST_MIN_HEAP8 = 47104U,
+    ESP_AUDIO_MUSIC_POST_MIN_HEAP8 = 46080U,
     ESP_AUDIO_MUSIC_POST_MIN_LARGEST8 = 16384U
 };
 

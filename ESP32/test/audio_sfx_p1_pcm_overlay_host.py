@@ -27,7 +27,7 @@ assert 'output+kSfxLeadFrames>kRingCapacity' in music
 assert 'writer-reader<output+kSfxLeadFrames' in music
 assert 'kSfxLeadFrames=1024U' in music
 assert 'ring[slot]=EspNativeSfxPcm_mixGain(ring[slot],pcm,id);' in music
-assert 'if (!activeIntroTrack && !activeMenuTrack)\n            mixPendingSfx();' in music
+assert 'if (!activeIntroTrack && !activeMenuTrack) {\n            if (activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_M_INTER)\n                mixPendingSfx();' in music
 # The refill producer now also observes phase==kPlay for bounded gap
 # telemetry. Scope the phase ordering assertion to the actual service function.
 service=music.split("void EspEntranceMusic_service(",1)[1]
