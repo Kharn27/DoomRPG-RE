@@ -1,3 +1,9 @@
+## MAPFLASH-V2 P7b2 — CYD + CI functional PASS, performance REJECTED (30 novembre 2026)
+
+PR [#490](https://github.com/Kharn27/DoomRPG-RE/pull/490), [P7b2 evidence](MILESTONE_MAPFLASH_V2_P7B2_PENDING_CYD.md). Tested candidate contextual SHA `10a26a06826bf51bbea0989d9b5480d098e9d648`, CI push 46524103560 / PR 46524113993 SUCCESS. Three full mmap FNV 444842/444910/444907us vs raw P7ab422389us boot (+5.3%); same payload4eb90778 and index3a51cc4d, 38 windows per scan, liveHandles=0. CRC552423us, BOOT-HIT1000544us, BOOT-ADOPT125948us, full HIT467260/467532us, handoff17381us. RELEASE1383/2752/1409ms nonpaired. Three READY NULL, reserve min11364B, 48/48 RA2B flash SD=0, BSP probes54093B, no erase/write/underrun/recovery/rejected SFX observed, two EXIT no save. Reject mmap for performance; restore P7ab raw FNV and remove experimental test/SDK includes. P7c next: close physical SD probe file after verified flash entry match, retain logical lease, unchanged audio policy; combined validation pending.
+
+---
+
 ## MAPFLASH-V2 P7ab — CYD + CI PASS (30 novembre 2026)
 
 PR [#490](https://github.com/Kharn27/DoomRPG-RE/pull/490), [preuve P7ab](MILESTONE_MAPFLASH_V2_P7AB_PENDING_CYD.md). Candidat contextual `7e56343d1e1a7f7e9344b231fc0f30eea65e01b0`, CI push 46405368461 / PR 46405403048 SUCCESS. Boot SD open 10/241 appels, CRC-PASS552549us (P6c634962), BOOT-HIT977017us (1058306), FNV read308665–308699us/hash113620–113690us sur 599 lectures/2452554B. BOOT-ADOPT125804us, full HIT441085/441469us, HANDOFF17225us. Trois READY NULL, réserve min11364B, 48/48 RA2B flash SD=0, 3 BSP probes54093B, zéro erase/write/underrun, deux EXIT propres. RELEASE1397/2727/1376ms non apparié. P7b suite: accès mmap borné pour le FNV de lecture seule, CRC et proofs inchangés. Main audio `8eca2bd3ae931323c0fa215142fc33b843f5396f` intégré séparément, validation combinée requise.
