@@ -46,16 +46,16 @@ struct esp_partition_t { uint32_t size; };
 static esp_partition_t part{65536};
 static uint8_t sd[8192], flash[65536];
 static size_t sdSize=128, sdDataOffset=44;
-static unsigned sdIndexReads=0, failIndexRead=0;
+static unsigned sdIndexReads=0, failIndexRead=0, sdOpens=0, sdCloses=0;
 static int64_t esp_timer_get_time(){return 100;}
 static uint32_t sdPayloadReads=0, flashPayloadReads=0, verifiedFlashEpoch=1;
-static bool flashReadFails=false, openReady=false, residentEnabled=true;
+static bool flashReadFails=false, openReady=false, residentEnabled=true, physicalUsesMapFlash=true;
 constexpr int FILE_READ=0;
 struct File {
     bool live=false;
     size_t pos=0;
     explicit operator bool() const {return live;}
-    void close(){live=false;}
+    void close(){if(live)++sdCloses;live=false;}
     size_t size(){return sdSize;}
     bool seek(size_t at){pos=at;return live && at<=sdSize;}
     size_t read(uint8_t* dst,size_t len){
@@ -65,7 +65,7 @@ struct File {
         memcpy(dst,sd+pos,len);pos+=len;return len;
     }
 };
-struct SDType { File open(const char*,int){File f;f.live=true;return f;} } SD;
+struct SDType { File open(const char*,int){++sdOpens;File f;f.live=true;return f;} } SD;
 static File sourceProbeFile;
 static EspAssetPackEntry sourceProbeEntry{};
 static bool sourceProbeReady=false;
@@ -92,11 +92,12 @@ static bool mapFlashRead(uint32_t off,void* dst,size_t len,bool runtime){
     "bool mapFlashBuildSourcePlan(",
     "bool mapFlashTranslate(", "bool readSourceProbePayload(",
     "int EspAssetPack_sourceProbeBegin(", "void EspAssetPack_sourceProbeEnd(",
-    "int EspAssetPack_isSourceProbeActive("
+    "int EspAssetPack_isSourceProbeActive(", "int EspAssetPack_musicSdSafe("
 )) + r"""
 static void put(uint8_t* p,uint32_t v){for(int i=0;i<4;++i)p[i]=(uint8_t)(v>>(8*i));}
 static void setup(){
-    clearSourceProbe();openReady=false;flashReadFails=false;
+    clearSourceProbe();openReady=false;flashReadFails=false;physicalUsesMapFlash=true;
+    sdOpens=sdCloses=0;
     verifiedFlashEpoch=1;sdPayloadReads=flashPayloadReads=0;
     sdSize=128;sdDataOffset=44;sdIndexReads=failIndexRead=0;
     memset(sd,0,sizeof(sd));memset(flash,0,sizeof(flash));
@@ -133,6 +134,7 @@ static void testBatch(){
     assert(plan.bspSourceOffset[1]==sdDataOffset+125 && plan.bspBytes[1]==1 && plan.allBspBytes==1 && plan.commonBytes==240);
     setupBatch();assert(EspAssetPack_sourceProbeBegin("/level01.bsp"));
     assert(sdIndexReads==10 && sdPayloadReads==0 && sourceProbeFlashEpoch==1);
+    assert(!sourceProbeFile && EspAssetPack_isSourceProbeActive() && sdOpens==1 && sdCloses==1);
     uint8_t v=0;assert(readSourceProbePayload((uint32_t)sdDataOffset+125,&v,1) && sdPayloadReads==0);
     EspAssetPack_sourceProbeEnd();
     for(unsigned i=1;i<=10;++i){
@@ -156,23 +158,32 @@ int main(){
     uint8_t dst[32]{};
     setup();assert(EspAssetPack_sourceProbeBegin("/level01.bsp"));
     assert(EspAssetPack_isSourceProbeActive() && sourceProbeFlashEpoch==1);
+    assert(!sourceProbeFile && sdOpens==1 && sdCloses==1);
+    assert(!EspAssetPack_sourceProbeBegin("/level01.bsp") && sdOpens==1);
+    openReady=true;assert(!EspAssetPack_musicSdSafe());openReady=false;
+    assert(EspAssetPack_musicSdSafe());
     assert(readSourceProbePayload(44,dst,32) && !memcmp(dst,sd+44,32));
     assert(sdPayloadReads==0 && flashPayloadReads==1);
     flashReadFails=true;assert(!readSourceProbePayload(44,dst,32) && sdPayloadReads==0);
     flashReadFails=false;++verifiedFlashEpoch;
     assert(!readSourceProbePayload(44,dst,32) && sdPayloadReads==0);
+    assert(EspAssetPack_isSourceProbeActive() && !sourceProbeFile && sdOpens==1 && sdCloses==1);
     EspAssetPack_sourceProbeEnd();assert(!sourceProbeFlashEpoch && !EspAssetPack_isSourceProbeActive());
+    EspAssetPack_sourceProbeEnd();assert(sdCloses==1);
+    openReady=true;assert(EspAssetPack_musicSdSafe());openReady=false;
     setup();mapFlash.active=0;assert(EspAssetPack_sourceProbeBegin("/level01.bsp"));
+    assert(sourceProbeFile && EspAssetPack_isSourceProbeActive() && sdOpens==1 && sdCloses==0);
     assert(!sourceProbeFlashEpoch && readSourceProbePayload(44,dst,32) && sdPayloadReads==1);
+    EspAssetPack_sourceProbeEnd();assert(!sourceProbeFile && !EspAssetPack_isSourceProbeActive() && sdCloses==1);
     setup();sd[36]^=1;assert(EspAssetPack_sourceProbeBegin("/level01.bsp"));
-    assert(!sourceProbeFlashEpoch && readSourceProbePayload(44,dst,32) && sdPayloadReads==1);
+    assert(sourceProbeFile && sdCloses==0 && !sourceProbeFlashEpoch && readSourceProbePayload(44,dst,32) && sdPayloadReads==1);
     setup();flash[4096]^=1;assert(!EspAssetPack_sourceProbeBegin("/level01.bsp"));
     assert(!EspAssetPack_isSourceProbeActive() && sdPayloadReads==0);
     setup();flashReadFails=true;assert(!EspAssetPack_sourceProbeBegin("/level01.bsp"));
     setup();assert(EspAssetPack_sourceProbeBegin("/not-bsp.bin"));
     assert(!sourceProbeFlashEpoch && readSourceProbePayload(44,dst,32) && sdPayloadReads==1);
     setup();openReady=true;assert(!EspAssetPack_sourceProbeBegin("/level01.bsp"));
-    puts("PASS MAPFLASH P3 actual probe routing, identity mismatch, epoch invalidation and no SD fallback");
+    puts("PASS MAPFLASH P7c physical SD closure, logical lease, duplicate begin, idempotent end, preserved audio gate, epoch invalidation and no fallback");
 }
 """
 with tempfile.TemporaryDirectory(prefix="mapflash-p3-") as tmp:

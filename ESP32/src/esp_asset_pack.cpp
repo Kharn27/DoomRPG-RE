@@ -1513,7 +1513,7 @@ int EspAssetPack_open(const char* path)
     openReady = true;
     if (bootCandidate) {
         bootAttempted = true;
-        printf("[MAPFLASH-BUILD] milestone=P7ab features=handoff+bsp-flash+entry-crc+boot-hit+boot-once+index-batch+sd-index-batch+sd-open-batch+crc-byte-table+fnv-timing format=DMF2-v2\n");
+        printf("[MAPFLASH-BUILD] milestone=P7c features=handoff+bsp-flash+entry-crc+boot-hit+boot-once+index-batch+sd-index-batch+sd-open-batch+crc-byte-table+fnv-timing+probe-sd-release format=DMF2-v2\n");
         MapFlashPlan plan = {};
         plan.sourcePackBytes = packSize;
         plan.sourceIndexOffset = indexOffset;
@@ -1551,6 +1551,8 @@ int EspAssetPack_isOpen(void)
 
 int EspAssetPack_musicSdSafe(void)
 {
+    // P7c deliberately retains the original audio scheduling policy;
+    // releasing a probe's SD file does not grant a new audio permission.
     return !openReady || (physicalUsesMapFlash && !sourceProbeReady);
 }
 
@@ -1703,6 +1705,10 @@ int EspAssetPack_sourceProbeBegin(const char* resourceName)
             return 0;
         }
         sourceProbeFlashEpoch = verifiedFlashEpoch;
+        // The SD identity and exact flash entry are now proven. Release the
+        // physical reader, NOT the synchronous exact-entry logical lease.
+        // Epoch/read failures remain fail-closed; never reopen SD here.
+        sourceProbeFile.close();
         printf("[MAPFLASHV3] BSP-PROBE map=%u bytes=%u indexFNV=%08x crc32=%08x backing=verified-flash sdPayloadBytes=0 scope=exact-entry\n",
                (unsigned int)bspMapId, (unsigned int)found.size,
                (unsigned int)sourceIndexFNV, (unsigned int)found.crc32);
@@ -1712,6 +1718,10 @@ int EspAssetPack_sourceProbeBegin(const char* resourceName)
     sourceProbeEntry = found;
     sourceProbeReady = true;
     sourceProbeReadLogged = 0U;
+    printf("[MAPFLASHV7] PROBE-LEASE backing=%s sdFile=%s logical=1 epoch=%u\n",
+           sourceProbeFlashEpoch != 0U ? "verified-flash" : "sd-authoritative",
+           sourceProbeFile ? "OPEN" : "CLOSED",
+           (unsigned int)sourceProbeFlashEpoch);
     printf("[PAKSOURCE] PROBE-OPEN hash=%08x source=%u size=%u crc32=%08x mapFlash=%u resident=%u scope=exact-entry\n",
            (unsigned int)found.nameHash,
            (unsigned int)found.offset,
@@ -1732,7 +1742,9 @@ void EspAssetPack_sourceProbeEnd(void)
 
 int EspAssetPack_isSourceProbeActive(void)
 {
-    return sourceProbeReady && sourceProbeFile ? 1 : 0;
+    // A verified flash probe has no SD file but still owns the lease,
+    // even after epoch revocation, until its caller explicitly ends it.
+    return sourceProbeReady ? 1 : 0;
 }
 
 int EspAssetPack_mapFlashPrepare(uint8_t targetMapId)
