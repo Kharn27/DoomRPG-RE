@@ -5,6 +5,8 @@
 #include <string.h>
 
 #include <esp_partition.h>
+#include <esp_spi_flash.h>
+#include <esp_flash_encrypt.h>
 #include <esp_timer.h>
 
 #include "esp_asset_pack.h"
@@ -1052,6 +1054,49 @@ bool copySdRangeToFlash(uint32_t sourceOffset,
     return true;
 }
 
+// P7b2: bounded transient DROM mapping, read-only HIT verification.
+// IDF 4.4 maps 64 KiB pages; one 64 KiB request can cover at most two
+// physical pages. Never retain a handle, pointer or proof across windows.
+bool fnvFlashMappedRange(uint32_t flashOffset, uint32_t length, uint32_t* outFNV)
+{
+    if (mapFlash.partition == nullptr || outFNV == nullptr ||
+        flashOffset > mapFlash.partition->size ||
+        length > mapFlash.partition->size - flashOffset) return false;
+    constexpr uint32_t windowBytes = 64U * 1024U;
+    uint32_t hash = 2166136261U, windows = 0U;
+    uint32_t mapUs = 0U, scanUs = 0U, unmapUs = 0U;
+    for (uint32_t done = 0U; done < length;) {
+        const uint32_t left = length - done;
+        const uint32_t chunk = left > windowBytes ? windowBytes : left;
+        const void* ptr = nullptr;
+        spi_flash_mmap_handle_t handle = 0;
+        const int64_t start = esp_timer_get_time();
+        const esp_err_t err = esp_partition_mmap(mapFlash.partition,
+            flashOffset + done, chunk, SPI_FLASH_MMAP_DATA, &ptr, &handle);
+        const int64_t mapped = esp_timer_get_time();
+        if (err != ESP_OK || ptr == nullptr) {
+            if (err == ESP_OK) spi_flash_munmap(handle);
+            printf("[MAPFLASHV7] MMAP-UNAVAILABLE offset=%u completed=%u err=%d rawRestart=1 fallbackSD=no\n",
+                   (unsigned int)(flashOffset + done), (unsigned int)done, (int)err);
+            return false; // no partial FNV is published
+        }
+        hash = fnv1aUpdate(hash, static_cast<const uint8_t*>(ptr), chunk);
+        const int64_t scanned = esp_timer_get_time();
+        spi_flash_munmap(handle);
+        mapUs += (uint32_t)(mapped - start);
+        scanUs += (uint32_t)(scanned - mapped);
+        unmapUs += (uint32_t)(esp_timer_get_time() - scanned);
+        ++windows;
+        done += chunk;
+    }
+    *outFNV = hash;
+    printf("[MAPFLASHV7] FNV-MAPPED bytes=%u windows=%u mapUs=%u scanUs=%u unmapUs=%u fnv=%08x windowBytes=%u liveHandles=0\n",
+           (unsigned int)length, (unsigned int)windows, (unsigned int)mapUs,
+           (unsigned int)scanUs, (unsigned int)unmapUs, (unsigned int)hash,
+           (unsigned int)windowBytes);
+    return true;
+}
+
 bool fnvFlashRange(uint32_t flashOffset,
                    uint32_t length,
                    uint8_t* buffer,
@@ -1069,6 +1114,19 @@ bool fnvFlashRange(uint32_t flashOffset,
     // Large read-only verification only: distinguish flash-copy and FNV CPU
     // costs before considering mmap or a different buffer size.
     const bool measure = length >= 1024U * 1024U;
+#if defined(ARDUINO_ARCH_ESP32)
+    // Mapped reads are transparently decrypted; only use them for the
+    // unencrypted raw partition on unencrypted devices. If the MMU cannot
+    // map a window, restart the entire original raw verification explicitly.
+    // A completed mapped hash mismatch is rejected by the caller, never retried.
+    if (measure) {
+        if (mapFlash.partition->encrypted || esp_flash_encryption_enabled()) {
+            printf("[MAPFLASHV7] MMAP-BYPASS reason=encryption backing=raw-flash\n");
+        } else if (fnvFlashMappedRange(flashOffset, length, outFNV)) {
+            return true;
+        }
+    }
+#endif
     uint32_t readUs = 0U, hashUs = 0U, calls = 0U;
     while (remaining > 0U) {
         const uint32_t chunk =
@@ -1513,7 +1571,7 @@ int EspAssetPack_open(const char* path)
     openReady = true;
     if (bootCandidate) {
         bootAttempted = true;
-        printf("[MAPFLASH-BUILD] milestone=P7ab features=handoff+bsp-flash+entry-crc+boot-hit+boot-once+index-batch+sd-index-batch+sd-open-batch+crc-byte-table+fnv-timing format=DMF2-v2\n");
+        printf("[MAPFLASH-BUILD] milestone=P7b2 features=handoff+bsp-flash+entry-crc+boot-hit+boot-once+index-batch+sd-index-batch+sd-open-batch+crc-byte-table+fnv-timing+fnv-mmap format=DMF2-v2\n");
         MapFlashPlan plan = {};
         plan.sourcePackBytes = packSize;
         plan.sourceIndexOffset = indexOffset;
