@@ -1,3 +1,9 @@
+## AUDIO-INTER R3 — CYD + CI PASS (30 novembre 2026)
+
+PR [#489](https://github.com/Kharn27/DoomRPG-RE/pull/489), [milestone et preuves](MILESTONE_AUDIO_INTER_PENDING_CYD.md). Candidat firmware `3cd596d5b2f87488051c2b8eca6bd526630632bf`, CI push 46407956275 / PR 46407966749 SUCCESS. Menu → LOAD slot06 Entrance → M_INTER avant présentation du résumé → ACK avant BSP → Junction M_DEAD : PASS CYD et accord visuel utilisateur. Préstart INTER 1106ms, readyToPresentMs=66, 95998 frames consommées, zéro underrun/recovery/gapOver90us, ring16KiB unique, heap8 post-ring 47084 / largest32756, retour67872 à ACK, Junction ready=1. Garde post-ring 45KiB (46080), préflight et contiguïté inchangés. Chargement silencieux par design. Test borné à une transition, pas de boucle EOF, SOUND OFF ou faute de présentation matériellement exercés. Aucun changement de code post-test.
+
+---
+
 ## MAPFLASH-V2 P6a–P6c — CYD + CI PASS (29 novembre 2026)
 
 PR [#482](https://github.com/Kharn27/DoomRPG-RE/pull/482), [P6a](MILESTONE_MAPFLASH_V2_P6A_PENDING_CYD.md), [P6b](MILESTONE_MAPFLASH_V2_P6B_PENDING_CYD.md), [P6c](MILESTONE_MAPFLASH_V2_P6C_PENDING_CYD.md). Candidat P6c f9b7ef7b7e2c2dba49649bc8eccff715eaa2d17c, CI push 46252847406 / PR 46252851519 SUCCESS. CYD: fresh Entrance, LOAD Junction, transition Sector1; 4 SD plan scans 7222–7260us et 3 probes 7400–7467us, tous 241->10 appels File.read /4820B FNV3a51cc4d; 7 flash INDEX-BATCH 1973–2085us, BOOT-ADOPT inter-map125691us unique, 2 full HIT437468/437668us + handoff17042us, BSP flash54093B, 48/48 RA2B flash SD=0, trois READY NULL, réserve min11364B, zéro erase/write, audio sans underrun/recovery/drop observé, sortie propre. RELEASE1427/2789/1383ms. Pas de nouvelle sauvegarde ni fault injection matérielle. P6c firmware gelé; fusion autorisée, CI intégrée au main courant requise si avancé. Suite: audit des ouvertures SD ordinaires et coût de vérification payload, sans affaiblir CRC/FNV.
