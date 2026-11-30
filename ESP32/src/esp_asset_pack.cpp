@@ -131,6 +131,7 @@ struct MapFlashState {
     uint8_t active;
     uint8_t missLogs;
     uint8_t handoffEligible; /* one same-map prepare may reuse payload proof */
+    uint8_t bootProofEligible; /* one first prepare may adopt full boot proof */
 };
 
 File packFile;
@@ -256,6 +257,7 @@ void clearMapFlashRuntime(bool clearStats)
     mapFlash.active = 0U;
     mapFlash.missLogs = 0U;
     mapFlash.handoffEligible = 0U;
+    mapFlash.bootProofEligible = 0U;
     if (clearStats) {
         memset(&mapFlash.stats, 0, sizeof(mapFlash.stats));
     }
@@ -322,7 +324,10 @@ bool mapFlashRead(uint32_t offset, void* destination, size_t length,
             mapFlashRuntimeReadMicros += (uint32_t)elapsed;
         }
     }
-    if (readResult != ESP_OK) return false;
+    if (readResult != ESP_OK) {
+        mapFlash.bootProofEligible = 0U;
+        return false;
+    }
     if (countRuntime) {
         ++mapFlash.stats.flashReads;
         mapFlash.stats.flashBytes += (uint32_t)length;
@@ -364,7 +369,8 @@ bool mapFlashBuildSourcePlan(uint8_t targetMapId,
                              const char** outReason)
 {
     uint8_t header[kHeaderBytes];
-    uint8_t raw[kEntryBytes];
+    constexpr uint32_t batchEntries = 25U;
+    uint8_t window[batchEntries * kEntryBytes];
     uint32_t catalogHashes[ESP_MAP_CATALOG_COUNT] = {};
     MapFlashPlan plan = {};
     File sourceFile;
@@ -439,14 +445,22 @@ bool mapFlashBuildSourcePlan(uint8_t targetMapId,
 
     plan.indexBytes = plan.entryCount * (uint32_t)kEntryBytes;
     plan.indexFNV1a = 2166136261U;
+    const int64_t scanStart = esp_timer_get_time();
+    uint32_t indexReads = 0U;
     for (uint32_t i = 0U; i < plan.entryCount; ++i) {
-        EspAssetPackEntry entry = {};
-        if (sourceFile.read(raw, sizeof(raw)) != sizeof(raw)) {
-            sourceFile.close();
-            if (outReason != nullptr) *outReason = "source-index-read";
-            return false;
+        if (i % batchEntries == 0U) {
+            const uint32_t remaining = plan.entryCount - i;
+            const size_t bytes = (remaining < batchEntries ? remaining : batchEntries) * kEntryBytes;
+            if (sourceFile.read(window, bytes) != bytes) {
+                sourceFile.close();
+                if (outReason != nullptr) *outReason = "source-index-read";
+                return false;
+            }
+            ++indexReads;
         }
-        plan.indexFNV1a = fnv1aUpdate(plan.indexFNV1a, raw, sizeof(raw));
+        const uint8_t* raw = window + (i % batchEntries) * kEntryBytes;
+        EspAssetPackEntry entry = {};
+        plan.indexFNV1a = fnv1aUpdate(plan.indexFNV1a, raw, kEntryBytes);
         decodeEntry(raw, &entry);
         if (entry.nameHash == 0U ||
             entry.offset < plan.sourceDataOffset ||
@@ -492,6 +506,10 @@ bool mapFlashBuildSourcePlan(uint8_t targetMapId,
             break;
         }
     }
+    printf("[MAPFLASHV6] SD-INDEX scope=plan entries=%u bytes=%u calls=%u oldCalls=%u fnv=%08x us=%u scratch=500\n",
+           (unsigned int)plan.entryCount, (unsigned int)(plan.entryCount * kEntryBytes),
+           (unsigned int)indexReads, (unsigned int)plan.entryCount,
+           (unsigned int)plan.indexFNV1a, (unsigned int)(esp_timer_get_time() - scanStart));
     sourceFile.close();
 
     if (!currentFound) {
@@ -656,6 +674,49 @@ bool readEntryAt(uint32_t index, EspAssetPackEntry* outEntry)
 
     decodeEntry(raw, outEntry);
     return validateEntry(*outEntry);
+}
+
+// P6b: validate the full sorted index on every physical flash open, but
+// amortize the raw partition transaction over 25 complete entries. No cache
+// or persistent allocation; the 500-byte stack window dies before payload I/O.
+bool mapFlashValidateOpenIndex()
+{
+    constexpr uint32_t batchEntries = 25U;
+    uint8_t raw[batchEntries * kEntryBytes];
+    uint32_t previousHash = 0U;
+    uint32_t indexFNV = 2166136261U;
+    uint32_t calls = 0U;
+    const int64_t start = esp_timer_get_time();
+    for (uint32_t first = 0U; first < entryCount;) {
+        const uint32_t remaining = entryCount - first;
+        const uint32_t count = remaining < batchEntries ? remaining : batchEntries;
+        const size_t bytes = count * kEntryBytes;
+        if (!mapFlashRead(mapFlash.header.indexFlashOffset +
+                              first * (uint32_t)kEntryBytes, raw, bytes, true)) {
+            return false;
+        }
+        ++calls;
+        indexFNV = fnv1aUpdate(indexFNV, raw, bytes);
+        for (uint32_t i = 0U; i < count; ++i) {
+            EspAssetPackEntry entry;
+            decodeEntry(raw + i * kEntryBytes, &entry);
+            if (!validateEntry(entry) || entry.nameHash <= previousHash) return false;
+            previousHash = entry.nameHash;
+        }
+        first += count;
+    }
+    if (indexFNV != mapFlash.header.indexFNV1a) return false;
+    // Bounded boot/nonresident witness plus one per new resident owner.
+    static uint8_t nonresidentLogs = 0U;
+    if (residentEnabled || nonresidentLogs < 4U) {
+        if (!residentEnabled) ++nonresidentLogs;
+        printf("[MAPFLASHV6] INDEX-BATCH entries=%u bytes=%u calls=%u oldCalls=%u fnv=%08x us=%u scratch=500 resident=%u backing=flash\n",
+               (unsigned int)entryCount, (unsigned int)(entryCount * kEntryBytes),
+               (unsigned int)calls, (unsigned int)entryCount,
+               (unsigned int)indexFNV, (unsigned int)(esp_timer_get_time() - start),
+               (unsigned int)residentEnabled);
+    }
+    return true;
 }
 
 uint8_t normalizeNameByte(uint8_t value)
@@ -1239,6 +1300,7 @@ bool mapFlashTryBootVerified(const MapFlashPlan& plan)
     mapFlash.header = cached;
     mapFlash.active = 1U;
     mapFlash.handoffEligible = 0U; // not a target-map transition proof
+    mapFlash.bootProofEligible = verifiedFlashEpoch != UINT32_MAX ? 1U : 0U;
     mapFlash.stats.partitionBytes = partition->size;
     mapFlash.stats.sourcePackBytes = plan.sourcePackBytes;
     mapFlash.stats.sourceDataBytes = plan.sourceDataBytes;
@@ -1284,6 +1346,7 @@ int EspAssetPack_open(const char* path)
     if (isDefaultPath(path) && mapFlash.active) {
         if (mapFlash.partition == nullptr ||
             !mapFlashHeaderLooksValid(mapFlash.header, mapFlash.partition)) {
+            mapFlash.bootProofEligible = 0U;
             return 0;
         }
         packSize = mapFlash.header.sourcePackBytes;
@@ -1295,15 +1358,10 @@ int EspAssetPack_open(const char* path)
             ++residentStats.physicalOpens;
         }
 
-        for (uint32_t i = 0U; i < entryCount; ++i) {
-            EspAssetPackEntry entry;
-            if (!readEntryAt(i, &entry) ||
-                (havePreviousHash && entry.nameHash <= previousHash)) {
-                resetPhysicalState();
-                return 0;
-            }
-            previousHash = entry.nameHash;
-            havePreviousHash = true;
+        if (!mapFlashValidateOpenIndex()) {
+            mapFlash.bootProofEligible = 0U;
+            resetPhysicalState();
+            return 0;
         }
 
         physicalReady = true;
@@ -1389,7 +1447,7 @@ int EspAssetPack_open(const char* path)
     openReady = true;
     if (bootCandidate) {
         bootAttempted = true;
-        printf("[MAPFLASH-BUILD] milestone=P5a features=handoff+bsp-flash+entry-crc+boot-hit format=DMF2-v2\n");
+        printf("[MAPFLASH-BUILD] milestone=P6c features=handoff+bsp-flash+entry-crc+boot-hit+boot-once+index-batch+sd-index-batch format=DMF2-v2\n");
         MapFlashPlan plan = {};
         plan.sourcePackBytes = packSize;
         plan.sourceIndexOffset = indexOffset;
@@ -1448,7 +1506,8 @@ uint32_t EspAssetPack_dataOffset(void)
 int EspAssetPack_sourceProbeBegin(const char* resourceName)
 {
     uint8_t header[kHeaderBytes];
-    uint8_t raw[kEntryBytes];
+    constexpr uint32_t batchEntries = 25U;
+    uint8_t window[batchEntries * kEntryBytes];
     EspAssetPackEntry found = {};
     uint32_t sourcePackBytes;
     uint32_t sourceEntryCount;
@@ -1500,13 +1559,21 @@ int EspAssetPack_sourceProbeBegin(const char* resourceName)
         return 0;
     }
 
+    const int64_t scanStart = esp_timer_get_time();
+    uint32_t indexReads = 0U;
     for (uint32_t i = 0U; i < sourceEntryCount; ++i) {
-        EspAssetPackEntry entry = {};
-        if (sourceProbeFile.read(raw, sizeof(raw)) != sizeof(raw)) {
-            clearSourceProbe();
-            return 0;
+        if (i % batchEntries == 0U) {
+            const uint32_t remaining = sourceEntryCount - i;
+            const size_t bytes = (remaining < batchEntries ? remaining : batchEntries) * kEntryBytes;
+            if (sourceProbeFile.read(window, bytes) != bytes) {
+                clearSourceProbe();
+                return 0;
+            }
+            ++indexReads;
         }
-        sourceIndexFNV = fnv1aUpdate(sourceIndexFNV, raw, sizeof(raw));
+        const uint8_t* raw = window + (i % batchEntries) * kEntryBytes;
+        EspAssetPackEntry entry = {};
+        sourceIndexFNV = fnv1aUpdate(sourceIndexFNV, raw, kEntryBytes);
         decodeEntry(raw, &entry);
         if (entry.nameHash == 0U ||
             entry.offset < sourceDataOffset ||
@@ -1524,6 +1591,11 @@ int EspAssetPack_sourceProbeBegin(const char* resourceName)
             foundEntry = true;
         }
     }
+
+    printf("[MAPFLASHV6] SD-INDEX scope=probe entries=%u bytes=%u calls=%u oldCalls=%u fnv=%08x us=%u scratch=500\n",
+           (unsigned int)sourceEntryCount, (unsigned int)(sourceEntryCount * kEntryBytes),
+           (unsigned int)indexReads, (unsigned int)sourceEntryCount,
+           (unsigned int)sourceIndexFNV, (unsigned int)(esp_timer_get_time() - scanStart));
 
     if (!foundEntry) {
         clearSourceProbe();
@@ -1545,10 +1617,12 @@ int EspAssetPack_sourceProbeBegin(const char* resourceName)
         mapFlash.header.sourceDataOffset == sourceDataOffset &&
         mapFlash.header.entryCount == sourceEntryCount &&
         mapFlash.header.indexFNV1a == sourceIndexFNV) {
+        uint8_t raw[kEntryBytes];
         EspAssetPackEntry flashEntry = {};
         if (!mapFlashRead(mapFlash.header.indexFlashOffset +
                               foundIndex * (uint32_t)kEntryBytes,
                           raw, sizeof(raw), false)) {
+            mapFlash.bootProofEligible = 0U;
             clearSourceProbe();
             return 0;
         }
@@ -1558,6 +1632,7 @@ int EspAssetPack_sourceProbeBegin(const char* resourceName)
             flashEntry.crc32 != found.crc32 || flashEntry.flags != found.flags ||
             (found.flags & ESP_ASSET_PACK_FLAG_DIRECTORY) != 0U ||
             found.size == 0U) {
+            mapFlash.bootProofEligible = 0U;
             clearSourceProbe();
             return 0;
         }
@@ -1565,6 +1640,8 @@ int EspAssetPack_sourceProbeBegin(const char* resourceName)
         printf("[MAPFLASHV3] BSP-PROBE map=%u bytes=%u indexFNV=%08x crc32=%08x backing=verified-flash sdPayloadBytes=0 scope=exact-entry\n",
                (unsigned int)bspMapId, (unsigned int)found.size,
                (unsigned int)sourceIndexFNV, (unsigned int)found.crc32);
+    } else if (mapFlash.bootProofEligible && EspMapCatalog_idForName(resourceName, &bspMapId)) {
+        mapFlash.bootProofEligible = 0U;
     }
     sourceProbeEntry = found;
     sourceProbeReady = true;
@@ -1609,6 +1686,7 @@ int EspAssetPack_mapFlashPrepare(uint8_t targetMapId)
     if (openReady || residentEnabled || sourceProbeReady ||
         !EspMapCatalog_isValidId(targetMapId)) {
         mapFlash.handoffEligible = 0U;
+        mapFlash.bootProofEligible = 0U;
         printf("[MAPFLASH] PREPARE FAILED reason=bad-boundary map=%u open=%u resident=%u\n",
                (unsigned int)targetMapId,
                (unsigned int)openReady,
@@ -1625,6 +1703,12 @@ int EspAssetPack_mapFlashPrepare(uint8_t targetMapId)
         mapFlash.stats.currentMapId == targetMapId &&
         mapFlash.header.currentMapId == targetMapId &&
         !sourceProbeReady && verifiedFlashEpoch != UINT32_MAX;
+    // Boot proof is not a target-map handoff: it binds the original committed
+    // header and the fully scanned immutable image, and is consumed even on
+    // failed prepare. Deactivation and stage always clear it.
+    const bool bootCandidate = mapFlash.bootProofEligible && mapFlash.active &&
+        mapFlash.stats.verified && !sourceProbeReady &&
+        verifiedFlashEpoch != UINT32_MAX;
     const esp_partition_t* priorPartition = mapFlash.partition;
     const MapFlashHeader priorHeader = mapFlash.header;
     resetPhysicalState();
@@ -1666,13 +1750,19 @@ int EspAssetPack_mapFlashPrepare(uint8_t targetMapId)
              * The previous RAM header differs only in its map hint; the
              * immutable payload identity must agree exactly. Still hash the
              * flash index below, even when adopting the payload proof. */
-            const bool adoptPayload =
+            const bool adoptBoot = bootCandidate &&
+                verifiedFlashEpoch != UINT32_MAX && priorPartition == partition &&
+                mapFlashHeaderLooksValid(priorHeader, partition) &&
+                mapFlashHeaderMatchesPlan(priorHeader, plan, nullptr) &&
+                memcmp(&priorHeader, &cached, sizeof(cached)) == 0;
+            const bool adoptHandoff =
                 handoffCandidate && verifiedFlashEpoch != UINT32_MAX &&
                 priorPartition == partition &&
                 mapFlashHeaderLooksValid(priorHeader, partition) &&
                 mapFlashHeaderMatchesPlan(priorHeader, plan, nullptr) &&
                 priorHeader.currentMapHash == plan.currentMapHash &&
                 priorHeader.payloadFNV1a == cached.payloadFNV1a;
+            const bool adoptPayload = adoptBoot || adoptHandoff;
             buffer = (uint8_t*)malloc(kMapFlashCopyBufferBytes);
             if (buffer == nullptr) {
                 printf("[MAPFLASH] PREPARE FAILED reason=verify-buffer-allocation map=%u\n",
@@ -1738,7 +1828,12 @@ int EspAssetPack_mapFlashPrepare(uint8_t targetMapId)
                        (unsigned int)plan.indexFNV1a,
                        (unsigned int)flashPayloadFNV,
                        (unsigned int)verifyUs);
-                if (adoptPayload) {
+                if (adoptBoot) {
+                    printf("[MAPFLASHV6] BOOT-ADOPT map=%u eraseBytes=0 writeBytes=0 verifiedBytes=%u priorPayloadBytes=%u payloadFNV=%08x once=1 nextHandoff=0\n",
+                           (unsigned int)targetMapId, (unsigned int)plan.indexBytes,
+                           (unsigned int)plan.stagedBytes, (unsigned int)flashPayloadFNV);
+                }
+                else if (adoptHandoff) {
                     printf("[MAPFLASHV2] HANDOFF map=%u eraseBytes=0 writeBytes=0 verifiedBytes=%u priorPayloadBytes=%u payloadFNV=%08x once=1 scope=same-target\n",
                            (unsigned int)targetMapId,
                            (unsigned int)plan.indexBytes,
@@ -1797,6 +1892,7 @@ int EspAssetPack_mapFlashStage(uint8_t currentMapId)
     if (openReady || residentEnabled || sourceProbeReady ||
         !EspMapCatalog_isValidId(currentMapId)) {
         mapFlash.handoffEligible = 0U;
+        mapFlash.bootProofEligible = 0U;
         printf("[MAPFLASH] FAILED reason=bad-stage-boundary map=%u open=%u resident=%u\n",
                (unsigned int)currentMapId,
                (unsigned int)openReady,
@@ -2062,6 +2158,7 @@ void EspAssetPack_mapFlashSetProgressCallback(
 void EspAssetPack_mapFlashDeactivate(void)
 {
     if (openReady || residentEnabled) {
+        mapFlash.bootProofEligible = 0U;
         return;
     }
     clearMapFlashRuntime(true);
@@ -2153,6 +2250,7 @@ int EspAssetPack_residentEnd(void)
      * any owner-side close, cache release or flash deactivation. */
     EspAssetPackIoProbe_beforeResidentEnd();
     if (openReady) {
+        mapFlash.bootProofEligible = 0U;
         return 0;
     }
     residentLargeRangeEnabled = false;
