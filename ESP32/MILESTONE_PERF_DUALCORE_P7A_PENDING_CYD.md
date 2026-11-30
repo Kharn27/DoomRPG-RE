@@ -1,4 +1,4 @@
-# PERF-DUALCORE P7a — PENDING CI / CYD
+# PERF-DUALCORE P7a — CYD + CI PASS (observer)
 
 Base d4ae409d0cb4f214fb160d741ca60013d1bc4879 (MAPFLASH #482 merged during P7a; initial base 717a3b3404b022f9d61bc77fb73636bad7f08a4c); #459 / #453. No worker or gameplay/render/audio policy change. #447 paired replay, #454/#455 conservative skip/budget, #458 exact renderer work and #460 input policy remain separate.
 
@@ -14,3 +14,11 @@ Two IRAM tick hooks, single writer per core, aligned cumulative 32-bit counters;
 
 ## CYD protocol after CI
 Normal esp32-cyd, same saves: menu idle 20s, Sector1 slot05 idle 20s at same pose, rotate/move/fire into heavy group for several minutes, idle 20s, exit menu, slot09 or fresh Entrance, exit. Uninterrupted Serial including boot, no save. Compare coverage, phase samples, P1, RA2B, audio, MAPFLASH, heap/FNV. Host classifier/missing/wrap oracle does not prove ISR placement or timing. P7b/P7c conditional on actual evidence.
+
+## CYD + CI PASS — 30 November 2026
+
+Contextual candidate 40c2d7ed33cdb5923b1196b8fc5917880d4f2e87; CI push 46404472630 and PR 46404481348 SUCCESS. Capture platformio-device-monitor-261130-120307.log, 381523 B / 2758 splitlines, SHA256 d361bd240ea5defa7d44508f82b362fe0a444d8de33ba06dff2d6cc092cdd895. Serial does not embed Git SHA; display banner explicitly alternate-panel inversion=off (production esp-cyd-inverted profile, not proof of exact env), diagnostics disabled, 160x120, no PSRAM. Preserve panel profile in paired tests, do not claim normal classic panel RAM comparison.
+
+21 complete windows 229898863us, core0 ticks229899 idle222646, core1 ticks229898 idle118019; 9 windows containing nonempty enemy COMPLETE records 93946475us, idle89563/93946 core0 and 29040/93946 core1; most loaded core1 window 10793486us, 32 delivered, core0 idle10045/10793 (93.07%), core1 idle591/10794 (5.48%). Boot six tasks: loopTask core1 priority1 WDT not subscribed, IDLE0 core0 subscribed, IDLE1 core1 not subscribed, esp_timer core0 priority22, ipc0/1 priority24 each pinned; Tmr Svc absent. Both hooks registered (3), trace/runtime stats off, static payload777B. IPC0 explains all sampled non-idle on core0; no direct proof of IPC cause or ISR residency. Tick totals agree with wall to about 1 tick/window; phase labels suffer alias (e.g. window 10006474us game wall2337627us vs core0 game3194 ticks, core1 1919): use whole-window results for headroom, NOT exact per-phase CPU %. Report wall ~45–50ms, mostly serial path; instrumentation overhead not paired. DAC maxIsrCycles469, one gap >90us in second sector session, zero underflows/underruns/recovery. Do not claim complete ISR census.
+
+59 ordered COMPLETE, 25 nonempty, 150 delivered, max historical active31, 53/53 PLAN/COMMIT, 24 AI14NOMOVE, two menu exits, two MAPFLASH reuse HIT, NULL invariants, no unexpected reset. 45 SFX played (21+24), zero audible drops/rejects, six cumulative intentional handoff discards; maximum publication gap444ms. ALIVE heap8 min47748, allocator lifetime min28168, loop HWM1648 B, idle0 HWM440 B, idle1 HWM544 B. 48 RA2B samples all flash, 43 physical; marginal median world17234, sprite11966, hud1285, present39234, total76123, flashRead5206 us; no paired speedup claim. Two Sector1 loads, no new save. P7a PASS for bounded observation; no worker, no exact CPU/ISR durations, no proof of speedup. P7b to isolate LCD expansion vs driver transfer and existing sampled sprite geometry/read stages before any worker.
