@@ -83,7 +83,7 @@ prefix = r"""
 #include "esp_audio_pickup_modal_gate.h"
 #include "esp_audio_pickup_cue.h"
 
-enum { kSilent=0U, kPlay=3U, ESP_AUDIO_LOADING_TRACK_DEFERRED=0U };
+enum { kSilent=0U, kPlay=3U, ESP_AUDIO_LOADING_TRACK_DEFERRED=0U, ESP_AUDIO_LOADING_TRACK_M_INTER=4U };
 static constexpr uint32_t kRate=22050U;
 static constexpr uint32_t kRingCapacity=16384U;
 static constexpr uint32_t kSfxLeadFrames=1024U;
@@ -314,6 +314,8 @@ int main() {
     resetFake();seq=newPickup();activeIntroTrack=true;
     assert(!EspEntranceMusic_handoffPickupBeforeModal(seq));pending(1U);
     resetFake();seq=newPickup();activeGameplayTrack=ESP_AUDIO_LOADING_TRACK_DEFERRED;
+    assert(!EspEntranceMusic_handoffPickupBeforeModal(seq));pending(1U);
+    resetFake();seq=newPickup();activeGameplayTrack=ESP_AUDIO_LOADING_TRACK_M_INTER;
     assert(!EspEntranceMusic_handoffPickupBeforeModal(seq));pending(1U);
     resetFake();seq=newPickup();EspNativeAudioIntent_setSoundEnabled(0);
     assert(!EspEntranceMusic_handoffPickupBeforeModal(seq));pending(1U);
