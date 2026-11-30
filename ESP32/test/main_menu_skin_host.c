@@ -360,12 +360,12 @@ int main(void) {
     /* Exact menu and LOADING face bands, no halo or second text pass. */
     {
         static const uint16_t menu[9] = {
-            0x0954U, 0x0954U, 0x0954U,
-            0xb5d8U, 0xb5d8U, 0xb5d8U,
+            0x19b6U, 0x19b6U, 0x19b6U,
+            0xa534U, 0xa534U, 0xa534U,
             0xfe8aU, 0xfe8aU, 0xfe8aU
         };
         static const uint16_t loading[5] = {
-            0x0954U, 0xb5d8U, 0xb5d8U,
+            0x19b6U, 0xa534U, 0xa534U,
             0xfe8aU, 0xfe8aU
         };
         int row;
@@ -378,12 +378,12 @@ int main(void) {
         assert(EspMainMenuSkin_letterTone(9, 9) == 0U);
         assert(EspMainMenuSkin_letterTone(0, 0) == 0U);
         assert(EspMainMenuSkin_letterTone(0, 6) == 0U);
-        assert(EspMainMenuSkin_letterTone(0, 7) == 0x0954U);
-        assert(EspMainMenuSkin_letterTone(3, 7) == 0xb5d8U);
+        assert(EspMainMenuSkin_letterTone(0, 7) == 0x19b6U);
+        assert(EspMainMenuSkin_letterTone(3, 7) == 0xa534U);
         assert(EspMainMenuSkin_letterTone(6, 7) == 0xfe8aU);
         static const uint16_t classicFill[6] = {
-            0x42f0U, 0x0954U, 0x0954U,
-            0xb5d8U, 0xb5d8U, 0xfe8aU
+            0x42f0U, 0x19b6U, 0x19b6U,
+            0xa534U, 0xa534U, 0xfe8aU
         };
         for (int y=0;y<6;++y)
             assert(EspMainMenuSkin_progressTone(y,6) == classicFill[y]);
@@ -395,18 +395,18 @@ int main(void) {
     assert(EspMainMenuSkin_uiAccent() == 0xfd20U);
     assert(EspMainMenuSkin_uiAccentDim() == 0x7a80U);
     assert(EspMainMenuSkin_uiInk() == 0xfe8aU);
-    /* CLASSIC: deep marine royal blue -> luminous neutral silver-steel
+    /* CLASSIC: lighter royal blue -> neutral industrial steel-gray
      * middle -> unchanged golden yellow; no washed-out cyan. */
     {
         const uint16_t top = EspMainMenuSkin_letterTone(0, 9);
         const uint16_t mid = EspMainMenuSkin_letterTone(4, 9);
         const uint16_t foot = EspMainMenuSkin_letterTone(8, 9);
-        assert(top==0x0954U && mid==0xb5d8U && foot==0xfe8aU);
+        assert(top==0x19b6U && mid==0xa534U && foot==0xfe8aU);
         const unsigned tr=(top>>11)&31U,tg=(top>>5)&63U,tb=top&31U;
         const unsigned mr=(mid>>11)&31U,mg=(mid>>5)&63U,mb=mid&31U;
         const unsigned fr=(foot>>11)&31U,fg=(foot>>5)&63U,fb=foot&31U;
-        /* Navy blue loses brightness, NOT its blue dominance; the center
-         * becomes luminous near-neutral metallic steel (R~G~B).
+        /* Blue is modestly brighter but still dominant; the center is
+         * darker, near-achromatic steel (R~G~B), not cool silver.
          * Golden-yellow bottom remains byte-exact. */
         const unsigned topR = tr*255U/31U;
         const unsigned topG = tg*255U/63U;
@@ -417,15 +417,16 @@ int main(void) {
         const unsigned footR = fr*255U/31U;
         const unsigned footG = fg*255U/63U;
         const unsigned footB = fb*255U/31U;
-        assert(tb >= 18U && tb <= 21U); /* lighter navy, not bright cyan */
-        assert(topB >= 145U && topB <= 175U);
-        assert(topB > topG + 110U);
-        assert(topG >= topR + 20U && topR <= 16U);
-        assert(midR >= 170U && midG >= 180U && midB >= 190U);
-        assert(midB >= midG && midB - midG <= 16U);
-        assert(midG >= midR && midG - midR <= 16U);
-        assert(midB - midR <= 25U); /* cool silver, not blue pigment */
-        assert(midR > topR && midG > topG && midB > topB);
+        assert(tb >= 21U && tb <= 23U); /* lighter blue, not cyan */
+        assert(topR > 8U && topR <= 32U);
+        assert(topG > 40U && topG <= 65U);
+        assert(topB > 164U && topB <= 190U);
+        assert(topB > topG + 110U && topG >= topR + 20U);
+        assert(midR >= 155U && midR <= 175U);
+        assert(midG >= 155U && midG <= 175U);
+        assert(midB >= 155U && midB <= 175U);
+        assert(midR == midB && midG >= midR && midG - midR <= 3U);
+        assert(midR > topR && midG > topG);
         assert(footR >= 245U && footG >= 190U);
         assert(footB < 100U && footG > footB + 110U);
         assert(footR > footG && footG > footB);
@@ -589,7 +590,7 @@ int main(void) {
                 const int textY = t + 8 +
                     (state == ESP_MAIN_MENU_SKIN_CONFIRM ? 1 : 0);
                 const uint16_t topColor =
-                    state == ESP_MAIN_MENU_SKIN_IDLE ? 0x0954U : 0xffffU;
+                    state == ESP_MAIN_MENU_SKIN_IDLE ? 0x19b6U : 0xffffU;
                 assert(fb[t * W + l + 10] ==
                        (state == ESP_MAIN_MENU_SKIN_IDLE ? 0x838dU :
                         state == ESP_MAIN_MENU_SKIN_ARMED ? 0xa4d1U : 0x83ceU));
@@ -604,8 +605,8 @@ int main(void) {
                     for (int xx = l + 6; xx <= r - 6; ++xx) {
                         const uint16_t pixel = fb[yy * W + xx];
                         const int isFace = state == ESP_MAIN_MENU_SKIN_IDLE
-                            ? pixel == 0xfe8aU || pixel == 0xb5d8U ||
-                              pixel == 0x0954U
+                            ? pixel == 0xfe8aU || pixel == 0xa534U ||
+                              pixel == 0x19b6U
                             : pixel == 0xffffU;
                         if (isFace) {
                             ++faces;
