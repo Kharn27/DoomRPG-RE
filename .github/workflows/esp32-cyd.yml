@@ -1017,6 +1017,7 @@ jobs:
             ESP32/src/esp_native_dynamic_line_render.c ESP32/src/esp_native_gameplay_present_gate.c \
             -Wl,--gc-sections -Wl,--wrap=EspNativeGameplayActionEngine_present -o /tmp/doomrpg-paid-interaction-test
           /tmp/doomrpg-paid-interaction-test
+          python3 ESP32/test/game_complete_script_credit_mutants.py
 
       - name: Test native dialog BACK touch and cancel semantics (host C)
         run: |
