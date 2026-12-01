@@ -14,6 +14,7 @@
 #include "esp_map_sprite_topology.h"
 #include "esp_map_ui_intent.h"
 #include "esp_native_gameplay_event_chain.h"
+#include "esp_native_gameplay_action_engine.h"
 #include "esp_native_gameplay_frame.h"
 #include "esp_native_dynamic_line_render.h"
 #include "esp_native_indexed_bmp.h"
@@ -37,6 +38,8 @@ static EspMapRuntimeView runtime;
 static EspPlayerViewState view;
 #define player (*EspNativeGameplayPlayerState_view())
 static int failRemoveIndex = -1;
+static unsigned scriptMessages;
+static char scriptText[2][24];
 static EspMapByteCode commands[200];
 static uint32_t events[70], clockMs;
 static uint8_t states[70], removedBits[200], topology[16];
@@ -151,13 +154,18 @@ EspMapUiIntentStatus EspMapUiIntent_build(const EspMapEventDescriptor* d, uint32
     return ESP_MAP_UI_INTENT_OK;
 }
 int EspMapStrings_getRef(uint32_t index, EspMapStringRef* out) {
-    if (index > 31U) return 0;
-    memset(out, 0, sizeof(*out)); out->index = (uint16_t)index; out->length = 20;
+    if (index > 31U && index != 43U) return 0;
+    memset(out, 0, sizeof(*out)); out->index = (uint16_t)index; out->length = index == 43U ? 16U : 20U;
     return 1;
 }
 EspMapStringReadStatus EspMapStrings_read(const EspAssetPackEntry* e, const EspMapStringRef* ref,
     char* dst, size_t cap, size_t* length) {
-    (void)e; (void)length; assert(ref->index == 29U && cap >= 21U);
+    (void)e;
+    if (ref->index == 43U && cap >= 17U) {
+        strcpy(dst, "Health restored."); if (length) *length = 16U;
+        return ESP_MAP_STRING_READ_OK;
+    }
+    (void)length; assert(ref->index == 29U && cap >= 21U);
     strcpy(dst, "Not enough credits."); return ESP_MAP_STRING_READ_OK;
 }
 int EspAssetPack_isOpen(void) { return pack; }
@@ -209,7 +217,17 @@ int EspNativeGameplayNotePrefix_prepare(uint16_t event, uint8_t offset) {
 void EspNativeGameplayNotePrefix_commit(void) { assert(noteStaged); ++notes; noteStaged = 0; }
 void EspNativeGameplayNotePrefix_cancel(void) { noteStaged = 0; }
 int EspNativeAudioIntent_publish(uint16_t sound, uint8_t flags, uint8_t priority) {
-    assert(sound == 5091U && flags == 0 && priority == 3); ++sounds; return 1;
+    assert((sound == 5091U || sound == 5134U) && flags == 0 && priority == 3); ++sounds; return 1;
+}
+int EspNativeGameplayActionEngine_queuePickupFeedbackBatch(
+    const char* const* texts, uint8_t count, uint16_t flash) {
+    assert(count <= 2U && flash == 0U);
+    scriptMessages = count;
+    for (unsigned i = 0; i < count; ++i) {
+        assert(strlen(texts[i]) < sizeof(scriptText[i]));
+        strcpy(scriptText[i], texts[i]);
+    }
+    return 1;
 }
 int EspNativeGameplayFacingLabel_refresh(const char* reason) { (void)reason; return 1; }
 void* Esp32PlatformVideo_framebuffer(void) { return pixels + 1; }
@@ -322,7 +340,7 @@ static void seed(unsigned credits) {
     initial.level = 1U; initial.currentXP = 7U; initial.xpGained = 7U;
     initial.ammo[2] = 3U;
     assert(EspNativeGameplayPlayerState_restore(&initial));
-    failRemoveIndex = -1;
+    failRemoveIndex = -1; scriptMessages = 0U;
     memset(removedBits, 0, sizeof(removedBits)); memset(topology, 0, sizeof(topology));
     memset(&topologyView, 0, sizeof(topologyView)); topologyView.storage = topology;
     topologyView.storageBytes = sizeof(topology);
@@ -460,7 +478,7 @@ static void creditCases(void) {
     }
     puts("[GC-SCRIPT-TEST] PASS repeat-without-remove");
     for (unsigned resource = 0; resource < 5; ++resource) {
-        if (resource == 2U) continue;
+        if (resource == 0U || resource == 2U) continue;
         close = creditFixture(31U, 0x0f00U | resource, 0x10300U, 2U);
         assert(EspNativeGameplayPlayerState_snapshot(&before));
         assert(EspNativeGameplayEventChain_preflight(1U,1U,0x500U) ==
@@ -490,8 +508,56 @@ static void creditCases(void) {
     puts("[GC-SCRIPT-TEST] SUMMARY synthetic-credit-continuation PASS");
 }
 
+/* Real Junction event 1 prefix, BSP CRC32 4a2c5800; subsequent branches
+ * included verbatim (the runtime state selects the eligible suffix). */
+static void doctorCases(void) {
+    static const EspMapByteCode witness[] = {
+        {26,0x2a,0x100},{21,0x6400,0x100},{42,0x140e,0x100},
+        {4,0x2b,0x100},{19,0x110e,0x100},{8,0x2c,0x10100},
+        {19,0x110e,0x10100},{8,0x2d,0x20100},{19,0x110e,0x20100},
+        {8,0x2e,0x40100},{11,0x110e,0x40100}
+    };
+    EspNativeGameplayDialogResumeResult result;
+    EspNativeGameplayPlayerState before, expected;
+    for (unsigned full = 0; full < 2; ++full) {
+        EspNativeGameplayDialogClose close = creditFixture(31U,0x6400,0x100,11U);
+        view.targetMapId = 9;
+        events[0] = 527U;
+        events[1] = 558U | (11U << 19);
+        for (unsigned i = 2; i < 70U; ++i) events[i] = 558U + i;
+        states[1] = 0U;
+        memcpy(commands, witness, sizeof(witness));
+        assert(EspNativeGameplayPlayerState_snapshot(&before));
+        if (full) before.param1 = (before.param1 & 0xffffff00U) | 30U;
+        assert(EspNativeGameplayPlayerState_restore(&before));
+        expected = before; expected.param1 = (expected.param1 & 0xffffff00U) | 30U;
+        assert(EspNativeGameplayEventChain_preflight(1U,1U,0x500U) ==
+               ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_OK);
+        assertPlayer(&before);
+        assert(EspNativeGameplayEventChain_resumeDialog(&close,&result) ==
+               ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK);
+        assertPlayer(&expected); assert(states[1] == 1U);
+        assert(sounds == 0 && scriptMessages == 0);
+        assert(EspNativeGameplayEventChain_rollbackDialogResume(&result));
+        assertPlayer(&before); assert(states[1] == 0U && sounds == 0 && scriptMessages == 0);
+        assert(EspNativeGameplayEventChain_resumeDialog(&close,&result) ==
+               ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK);
+        assert(EspNativeGameplayEventChain_commit(&result));
+        assertPlayer(&expected); assert(states[1] == 1U && sounds == 1);
+        assert(scriptMessages == (full ? 1U : 2U));
+        if (!full) assert(strcmp(scriptText[0], "Gained 12 health") == 0);
+        assert(strcmp(scriptText[scriptMessages-1U], "Health restored.") == 0);
+        assert(!EspNativeGameplayEventChain_rollbackDialogResume(&result));
+        assert(EspNativeGameplayEventChain_resumeDialog(&close,&result) ==
+               ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_INVALID);
+        assertPlayer(&expected); assert(sounds == 1);
+    }
+    puts("[GC-SCRIPT-TEST] PASS Junction event1 health saturation/full/rollback/commit/effect order");
+}
+
 int main(void) {
     creditCases();
+    doctorCases();
     EspNativeGameplayDialogResumeResult result;
     struct Render_s* render = &renderOwner;
     EspNativeGameplayFrameStats frame;

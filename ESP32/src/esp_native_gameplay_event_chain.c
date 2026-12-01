@@ -23,6 +23,7 @@
 #include "esp_map_sprite_topology.h"
 #include "esp_map_ui_intent.h"
 #include "esp_native_gameplay_dialog.h"
+#include "esp_native_gameplay_action_engine.h"
 #include "esp_native_gameplay_event_chain.h"
 #include "esp_native_gameplay_facing_label.h"
 #include "esp_native_gameplay_frame.h"
@@ -111,6 +112,9 @@ typedef struct ChainTransaction_s {
     uint8_t playerCaptured;
     uint8_t noteStaged;
     uint8_t soundCount;
+    uint8_t messageCount;
+    char messages[ESP_NATIVE_GAMEPLAY_ACTION_FEEDBACK_QUEUE_MAX]
+                 [ESP_NATIVE_GAMEPLAY_ACTION_FEEDBACK_TEXT_BYTES];
 } ChainTransaction;
 
 /* The rollback journal is gameplay-only and comparatively large.  Keep only a
@@ -196,6 +200,25 @@ static int eventDescriptorForIndex(uint16_t eventIndex,
     ref.tileIndex = (uint16_t)(eventValue & ESP_MAP_EVENT_TILE_MASK);
     ref.value = eventValue;
     return EspMapEvents_describe(&ref, outDescriptor);
+}
+
+static int readInteractionText(uint32_t index, char* text, size_t capacity);
+
+/* These additional effects have an explicit post-dialog publication commit.
+ * Do not admit them into uncommitted password/SELECT prefixes. */
+static int dialogSuffix(const EspMapEventDescriptor* descriptor, uint8_t start) {
+    EspMapByteCode previous;
+    return start != 0U && EspMapEvents_getCommand(descriptor, start - 1U, &previous) &&
+           (previous.id == 8U || previous.id == 26U);
+}
+
+static int stageMessage(const char* text) {
+    size_t len = strlen(text);
+    if (len == 0U || len >= ESP_NATIVE_GAMEPLAY_ACTION_FEEDBACK_TEXT_BYTES ||
+        transaction.messageCount >= ESP_NATIVE_GAMEPLAY_ACTION_FEEDBACK_QUEUE_MAX)
+        return 0;
+    memcpy(transaction.messages[transaction.messageCount++], text, len + 1U);
+    return 1;
 }
 
 static int chainOpcodeSupported(uint8_t codeId) {
@@ -332,6 +355,8 @@ static EspNativeGameplayEventChainPreflightStatus buildPlan(
     uint32_t offset;
     uint32_t plannedCredits = 0U;
     uint8_t creditPlanReady = 0U;
+    uint8_t messageBudget = 0U;
+    uint8_t postDialog;
 
     if (outPlan != NULL) memset(outPlan, 0, sizeof(*outPlan));
     if (outPlan == NULL ||
@@ -352,6 +377,7 @@ static EspNativeGameplayEventChainPreflightStatus buildPlan(
         return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_INVALID;
     }
 
+    postDialog = (uint8_t)dialogSuffix(&descriptor, resumeCommandOffset);
     for (offset = resumeCommandOffset;
          offset < endCommandOffsetExclusive;
          ++offset) {
@@ -367,6 +393,7 @@ static EspNativeGameplayEventChainPreflightStatus buildPlan(
         }
         if (filtered.decision != ESP_MAP_EVENT_COMMAND_ELIGIBLE) continue;
         if (!(chainOpcodeSupported(filtered.codeId) ||
+              (postDialog && (filtered.codeId == 4U || filtered.codeId == 42U)) ||
               (interactionOwns(eventIndex) &&
                interactionOpcodeSupported(filtered.codeId))) ||
             outPlan->count >= ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_MAX_COMMANDS) {
@@ -400,15 +427,18 @@ static EspNativeGameplayEventChainPreflightStatus buildPlan(
             if (!EspMapEvents_getCommand(&descriptor, offset, &stat))
                 return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_INVALID;
             amount = (stat.arg1 >> 8U) & 255U;
-            /* Legacy Player_addStatusItem uses the low byte and ignores the
-             * upper 16 bits. Other resources have HUD/pain/level-up effects
-             * and must not silently become credit grants or no-ops. */
-            if ((stat.arg1 & 255U) != 2U) {
+            /* The verified corpus uses positive health and credit grants.
+             * Reserve one HUD message per possible health gain before UI. */
+            if ((stat.arg1 & 255U) == 0U && postDialog) {
+                if (++messageBudget > ESP_NATIVE_GAMEPLAY_ACTION_FEEDBACK_QUEUE_MAX)
+                    return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_UNSUPPORTED;
+            } else if ((stat.arg1 & 255U) != 2U) {
                 printf("[SCRIPTSTAT] PREFLIGHT-DEFER event=%u cmd=%u opcode=21 arg1=%08x resource=%u amount=%u reason=unsupported-resource\n",
                        (unsigned)eventIndex, (unsigned)offset, (unsigned)stat.arg1,
                        (unsigned)(stat.arg1 & 255U), (unsigned)amount);
                 return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_UNSUPPORTED;
             }
+            if ((stat.arg1 & 255U) == 2U) {
             if (!creditPlanReady) {
                 const EspNativeGameplayPlayerState* player = EspNativeGameplayPlayerState_view();
                 if (player == NULL || player->active != 1U)
@@ -422,6 +452,20 @@ static EspNativeGameplayEventChainPreflightStatus buildPlan(
                 amount > (uint32_t)INT32_MAX - plannedCredits)
                 return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_UNSUPPORTED;
             plannedCredits += amount;
+            }
+        }
+        if (postDialog && (filtered.codeId == 4U || filtered.codeId == 42U)) {
+            EspMapByteCode effect;
+            EspMapStringRef ref;
+            if (!EspMapEvents_getCommand(&descriptor, offset, &effect))
+                return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_INVALID;
+            if (effect.id == 4U &&
+                (!EspMapStrings_getRef(effect.arg1, &ref) || ref.length == 0U ||
+                 ref.length >= ESP_NATIVE_GAMEPLAY_ACTION_FEEDBACK_TEXT_BYTES ||
+                 ++messageBudget > ESP_NATIVE_GAMEPLAY_ACTION_FEEDBACK_QUEUE_MAX))
+                return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_UNSUPPORTED;
+            if (effect.id == 42U && (effect.arg1 & 0xffffU) == 0U)
+                return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_UNSUPPORTED;
         }
 
         command = &outPlan->command[outPlan->count++];
@@ -817,6 +861,38 @@ static EspNativeGameplayDialogResumeStatus executeChain(
                    (unsigned int)result.entranceTargetCount,
                    (unsigned int)result.removeCommandIfHandled);
         }
+        else if (command.id == 21U && (command.arg1 & 255U) == 0U) {
+            EspNativeGameplayPlayerState before;
+            uint8_t amount = (uint8_t)(command.arg1 >> 8U);
+            uint8_t added = 0U;
+            uint8_t hp, maxHp;
+            char text[ESP_NATIVE_GAMEPLAY_ACTION_FEEDBACK_TEXT_BYTES];
+            if (!EspNativeGameplayPlayerState_snapshot(&before)) goto failed;
+            if (!transaction.playerCaptured) {
+                transaction.playerBefore = before;
+                transaction.playerCaptured = 1U;
+            }
+            hp = EspNativeGameplayPlayerState_health();
+            maxHp = EspNativeGameplayPlayerState_maxHealth();
+            if (hp > maxHp) goto failed;
+            if (hp < maxHp && !EspNativeGameplayPlayerState_addHealth(amount, &added))
+                goto failed;
+            if (added != 0U) {
+                snprintf(text, sizeof(text), "Gained %u health", (unsigned)added);
+                if (!stageMessage(text)) goto failed;
+                anyMutation = 1U;
+            }
+            printf("[SCRIPTSTAT] HEALTH event=%u cmd=%u hp=%u->%u/%u amount=%u actual=%u provisional=yes rng=untouched\n",
+                   (unsigned)close->sourceEventIndex, (unsigned)plan.command[i].offset,
+                   (unsigned)hp, (unsigned)EspNativeGameplayPlayerState_health(),
+                   (unsigned)maxHp, (unsigned)amount, (unsigned)added);
+        }
+        else if (command.id == 4U) {
+            char text[ESP_NATIVE_GAMEPLAY_ACTION_FEEDBACK_TEXT_BYTES];
+            memset(text, 0, sizeof(text));
+            if (!readInteractionText(command.arg1, text, sizeof(text)) ||
+                !stageMessage(text)) goto failed;
+        }
         else if (command.id == 21U) {
             EspNativeGameplayPlayerState next;
             uint32_t amount = (command.arg1 >> 8U) & 255U;
@@ -863,7 +939,7 @@ static EspNativeGameplayDialogResumeStatus executeChain(
             transaction.noteStaged = 1U;
             anyMutation = 1U;
         }
-        else if (interactionOwns(close->sourceEventIndex) && command.id == 42U) {
+        else if (command.id == 42U) {
             if (transaction.soundCount >= ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_MAX_COMMANDS ||
                 (command.arg1 & 0xffffU) == 0U) goto failed;
             transaction.sounds[transaction.soundCount++] = (uint16_t)command.arg1;
@@ -1034,12 +1110,31 @@ int EspNativeGameplayEventChain_commit(const EspNativeGameplayDialogResumeResult
      * their established lifetime. */
     if (transactionOwner == NULL) return 1;
     if (!transaction.continuation.active) {
-        if (!transaction.playerCaptured) return 1;
+        if (!transaction.playerCaptured && !transaction.messageCount && !transaction.soundCount) return 1;
         if (result == NULL || !transaction.active ||
             result->globalCommandIndex != transaction.firstGlobal) return 0;
-        printf("[SCRIPTSTAT] CREDIT-COMMIT event=%u credits=%u\n",
+        /* Publish presentation only after the enclosing world frame succeeds.
+         * Feedback uses the existing bounded FIFO, without pickup flash.
+         * A busy cosmetic queue must not roll back a published world. */
+        for (i = 0U; i < transaction.soundCount; ++i)
+            (void)EspNativeAudioIntent_publish(transaction.sounds[i], 0U, 3U);
+        if (transaction.messageCount != 0U) {
+            const char* messages[ESP_NATIVE_GAMEPLAY_ACTION_FEEDBACK_QUEUE_MAX];
+            for (i = 0U; i < transaction.messageCount; ++i)
+                messages[i] = transaction.messages[i];
+            if (EspNativeGameplayActionEngine_queuePickupFeedbackBatch(
+                    messages, transaction.messageCount, 0U)) {
+                if (!Esp32PlatformVideo_present())
+                    printf("[SCRIPTSTAT] FEEDBACK-DEFER reason=present\n");
+            } else {
+                printf("[SCRIPTSTAT] FEEDBACK-DEFER reason=busy\n");
+            }
+        }
+        printf("[SCRIPTSTAT] COMMIT event=%u hp=%u credits=%u messages=%u sounds=%u\n",
                (unsigned)transaction.sourceEventIndex,
-               (unsigned)EspNativeGameplayPlayerState_view()->credits);
+               (unsigned)EspNativeGameplayPlayerState_health(),
+               (unsigned)EspNativeGameplayPlayerState_view()->credits,
+               (unsigned)transaction.messageCount, (unsigned)transaction.soundCount);
         clearTransaction();
         return 1;
     }

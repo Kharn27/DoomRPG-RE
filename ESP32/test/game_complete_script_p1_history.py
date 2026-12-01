@@ -1,6 +1,8 @@
 """Exact P1 inverse for historical whole-file SDL ABI oracles; never used in firmware."""
 
 def restore_pre_gc_script_p1(source):
+    from game_complete_script_p1b_history import restore_pre_gc_script_p1b
+    source = restore_pre_gc_script_p1b(source)
     binary = isinstance(source, bytes)
     if binary:
         source = source.decode("utf-8")
