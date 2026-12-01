@@ -72,6 +72,22 @@ int main() {
             assert(!run(d,clock,fb.data(),buffer+1,mode,s));
             assert(!d.ptr && s.submitted==fail && s.completed==fail);
         }
+        // Real callback boundary: only the last accepted descriptor; no
+        // skipped drain even when the caller's useful work reports failure.
+        for (unsigned fail=0;fail<=expected;++fail) {
+            Mock q; q.failQueue=fail; unsigned work=0;
+            const bool ok=runWithWork(q,clock,fb.data(),buffer+1,mode,s,[&](){
+                assert(q.ptr && q.calls==expected && q.drains==expected-1);
+                ++work;
+            });
+            assert(ok==(fail==0) && work==(fail==0?1u:0u) && !q.ptr);
+        }
+        Mock late; late.lateDrain=expected; unsigned work=0;
+        assert(!runWithWork(late,clock,fb.data(),buffer+1,mode,s,[&](){
+            assert(late.ptr && late.calls==expected);
+            ++work;
+        }));
+        assert(work==1 && !late.ptr && s.completed==expected);
         Mock invalid;
         assert(!run(invalid,clock,nullptr,buffer+1,mode,s));
         assert(!run(invalid,clock,fb.data(),nullptr,mode,s));
@@ -80,5 +96,5 @@ int main() {
     }
     assert(clockHz(80000000,0x1001)==40000000);
     assert(clockHz(80000000,0x80000000)==80000000);
-    std::puts("LCD DMA P2 host PASS: all RGB565, both exact wire streams, immutable outstanding slot, all queue/drain failure boundaries");
+    std::puts("LCD DMA P2 host PASS: all RGB565, both exact wire streams, immutable outstanding slot, all queue/drain failure boundaries and final-descriptor useful-work ownership");
 }

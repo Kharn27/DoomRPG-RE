@@ -13,7 +13,7 @@
 #include "esp_native_resident_gameplay.h"
 #include "esp_turn_lamp.h"
 #include "esp_perf_dualcore.h"
-#if defined(DOOMRPG_PERF_LCD_DMA_P2) && DOOMRPG_PERF_LCD_DMA_P2
+#if defined(DOOMRPG_PERF_LCD_DMA_P3) && DOOMRPG_PERF_LCD_DMA_P3
 #include "esp_lcd_dma_probe.h"
 #endif
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
@@ -383,13 +383,6 @@ extern "C" int Esp32Backlight_setPercent(uint8_t percent) {
     return 1;
 }
 
-#if defined(DOOMRPG_PERF_LCD_DMA_P2) && DOOMRPG_PERF_LCD_DMA_P2
-void PlatformVideo_probeLcdDmaBoot() {
-    if (platformDisplay && framebuffer)
-        EspLcdDmaProbe_boot(*platformDisplay, framebuffer);
-}
-#endif
-
 uint16_t* PlatformVideo_framebuffer() {
     return framebuffer;
 }
@@ -496,10 +489,14 @@ bool PlatformVideo_present() {
         EspUacMenuPreview_reset(); /* on any SD error, full classic repaint */
     }
 
-    uint16_t outputRow[DOOMRPG_PHYSICAL_WIDTH];
 #if DOOMRPG_LOG_LEVEL >= DOOMRPG_LOG_TRACE
     const uint32_t started = micros();
 #endif
+#if defined(DOOMRPG_PERF_LCD_DMA_P3) && DOOMRPG_PERF_LCD_DMA_P3
+    if (!(EspNativeResidentGameplay_turnLampWorld() &&
+          EspLcdDmaProbe_gameplay(*platformDisplay, framebuffer))) {
+#endif
+    uint16_t outputRow[DOOMRPG_PHYSICAL_WIDTH];
 
     P7LcdSample lcd;
     const bool sampleLcd = EspPerfDualcore_lcdBegin(lcd);
@@ -530,6 +527,9 @@ bool PlatformVideo_present() {
         p7LcdMark(lcd,P7LcdStage::Close,micros());
         EspPerfDualcore_lcdEnd(lcd);
     }
+#if defined(DOOMRPG_PERF_LCD_DMA_P3) && DOOMRPG_PERF_LCD_DMA_P3
+    }
+#endif
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
     /* The classic full RGB565 scanout completed; UAC/failed entry never
      * reaches this event. Lamp restoration remains separately observed. */

@@ -55,7 +55,7 @@ jobs:
       - name: P7f DAC IRQ affinity lifecycle and ring ownership
         run: python ESP32/test/perf_dualcore_p7f_dac_host.py
 
-      - name: LCD DMA P2 real wire preparation and single-flight pipeline (host C++)
+      - name: LCD DMA P3 real wire preparation, single-flight and final work (host C++)
         run: |
           g++ -std=c++11 -O2 -Wall -Wextra -Werror -I ESP32/src -I ESP32/include ESP32/test/lcd_dma_probe_host.cpp -o /tmp/lcd_dma_probe_host
           /tmp/lcd_dma_probe_host

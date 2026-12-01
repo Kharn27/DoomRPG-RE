@@ -1991,3 +1991,44 @@ uint32_t EspEntranceMusic_pumpMenuPreview(void) {
     pumpBlockReads+=added;
     return added;
 }
+
+#if defined(DOOMRPG_PERF_LCD_DMA_P3) && DOOMRPG_PERF_LCD_DMA_P3
+/* P3 experiment only: one bounded existing music block, no ambient/SFX,
+ * no new File/PAK lease, no route/volume/RNG change. Only the main task
+ * calls this from a complete composed world frame, with SPI2 owned by
+ * the DMA scanout and music using the distinct existing SD bus (VSPI).
+ * A failure is finalized after LCD ownership has been restored. */
+int EspEntranceMusic_lcdDmaEligible(void) {
+    if (phase!=kPlay || !fileOpen || !ring || activeSfxOnly ||
+        activeMenuTrack || activeIntroTrack ||
+        activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_DEFERRED ||
+        activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER ||
+        !EspNativeAudioIntent_isSoundEnabled() ||
+        !EspAssetPack_isMapFlashActive() || !EspAssetPack_isResident() ||
+        !EspAssetPack_musicSdSafe()) return 0;
+    const uint32_t q=queued();
+    // Healthy ring only. At most ~34ms until the final chunk is queued.
+    // 500 extra slots may become available by that time; recheck then.
+    return q>=kPrimeFrames && q<=kRingCapacity-kMaxBlockSamples+500U;
+}
+
+int EspEntranceMusic_lcdDmaRefillOne(uint32_t* beforeQ, uint32_t* afterQ) {
+    if (!beforeQ || !afterQ) return 0;
+    *beforeQ=*afterQ=0;
+    if (!EspEntranceMusic_lcdDmaEligible()) return 0;
+    const uint32_t q=queued();
+    *beforeQ=*afterQ=q;
+    if (q<kPrimeFrames || q>kRingCapacity-kMaxBlockSamples) return 0;
+    const uint32_t before=reads;
+    ++pumpCalls;
+    const bool ok=refill();
+    pumpBlockReads+=reads-before;
+    *afterQ=queued();
+    if (!ok) return -1;
+    return reads==before+1U ? 1 : 0;
+}
+
+void EspEntranceMusic_lcdDmaFinish(int result) {
+    if (result<0) closeMusic(failure);
+}
+#endif

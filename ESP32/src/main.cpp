@@ -394,11 +394,6 @@ namespace
             EspNativeBootLegals_cancel();
             return false;
         }
-#if defined(DOOMRPG_PERF_LCD_DMA_P2) && DOOMRPG_PERF_LCD_DMA_P2
-        // Explicit boot-only lease: legal pixels are stable, PAK/SD draw closed,
-        // before any menu music or gameplay allocation.
-        PlatformVideo_probeLcdDmaBoot();
-#endif
         bootLegalsTouchDown = input.touched();
         bootLegalsPending = true;
         Serial.printf("[BOOTLEGALS] DISPLAY panel=1/4 heap8=%u largest8=%u\n",

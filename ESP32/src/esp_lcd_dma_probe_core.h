@@ -13,7 +13,7 @@ constexpr unsigned kWireBytes = 153600;
 
 enum class Mode { Batch2, Pipeline1 };
 struct Stats {
-    uint32_t prepareUs = 0, overlapPrepareUs = 0, queueUs = 0, waitUs = 0;
+    uint32_t prepareUs = 0, overlapPrepareUs = 0, queueUs = 0, waitUs = 0, workUs = 0;
     unsigned submitted = 0, completed = 0, bytes = 0;
 };
 
@@ -38,9 +38,9 @@ inline void preparePair(const uint16_t* source, uint32_t* dest) {
  * A transport unable to establish ownership MUST NOT return from drain.
  * In pipeline mode only the other 1280B half may be written before drain.
  * The caller owns LCD window, CS and memory until this function returns. */
-template<class Transport, class Clock>
-bool run(Transport& bus, Clock now, const uint16_t* fb, uint32_t* buffer,
-         Mode mode, Stats& s) {
+template<class Transport, class Clock, class Work>
+bool runWithWork(Transport& bus, Clock now, const uint16_t* fb, uint32_t* buffer,
+                 Mode mode, Stats& s, Work work) {
     s = Stats{};
     if (!fb || !buffer || (reinterpret_cast<uintptr_t>(buffer) & 3u) ||
         (mode != Mode::Batch2 && mode != Mode::Pipeline1)) return false;
@@ -71,6 +71,14 @@ bool run(Transport& bus, Clock now, const uint16_t* fb, uint32_t* buffer,
         if (!ok) return false;
         ++s.submitted;
         pending = true;
+        // The last descriptor is accepted, immutable and still owned by DMA.
+        // Work never accesses framebuffer, LCD, descriptor or DMA buffer.
+        // Even a work failure MUST be reported later, not bypass drain.
+        if (y + rows == 120u) {
+            t = now();
+            work();
+            s.workUs = now()-t;
+        }
         if (!pipeline) {
             t = now();
             const bool done = bus.drain();
@@ -91,5 +99,10 @@ bool run(Transport& bus, Clock now, const uint16_t* fb, uint32_t* buffer,
         if (!ok) return false;
     }
     return s.bytes == kWireBytes && s.submitted == s.completed;
+}
+template<class Transport, class Clock>
+bool run(Transport& bus, Clock now, const uint16_t* fb, uint32_t* buffer,
+         Mode mode, Stats& s) {
+    return runWithWork(bus, now, fb, buffer, mode, s, [](){});
 }
 } // namespace EspLcdDmaCore

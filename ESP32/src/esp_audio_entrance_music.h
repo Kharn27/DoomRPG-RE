@@ -54,6 +54,11 @@ int EspEntranceMusic_handoffPickupBeforeModal(uint32_t pickupSequence);
  * No bus lock, ISR I/O, SFX, gameplay owner or new audio buffer.
  * Returns count of bounded ADPCM blocks published (0 when not playing). */
 uint32_t EspEntranceMusic_pumpMenuPreview(void);
+#if defined(DOOMRPG_PERF_LCD_DMA_P3) && DOOMRPG_PERF_LCD_DMA_P3
+int EspEntranceMusic_lcdDmaEligible(void);
+int EspEntranceMusic_lcdDmaRefillOne(uint32_t* beforeQ, uint32_t* afterQ);
+void EspEntranceMusic_lcdDmaFinish(int result);
+#endif
 #ifdef __cplusplus
 }
 #endif

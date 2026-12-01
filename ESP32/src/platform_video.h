@@ -15,10 +15,6 @@ uint16_t* PlatformVideo_framebuffer();
 size_t PlatformVideo_framebufferSizeBytes();
 void PlatformVideo_clear(uint16_t color);
 bool PlatformVideo_present();
-#if defined(DOOMRPG_PERF_LCD_DMA_P2) && DOOMRPG_PERF_LCD_DMA_P2
-/* One-shot, only after first boot legal present and before menu audio. */
-void PlatformVideo_probeLcdDmaBoot();
-#endif
 /* Main-task service: only a 12x12 physical LCD region on blink/clear. */
 void PlatformVideo_serviceTurnLamp();
 /* Only the specified opaque region is pushed to ILI9341 GRAM (nearest x2).
