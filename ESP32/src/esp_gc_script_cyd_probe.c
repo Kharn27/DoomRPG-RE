@@ -317,6 +317,48 @@ static int p2Restore(void) {
     return 1;
 }
 
+extern int EspGcScriptP3_cases(uint8_t map);
+
+static int p3Campaign(void) {
+    static const uint8_t maps[]={7U,8U,12U};
+    static const uint32_t crcs[]={0x867c5466U,0x2ab2d682U,0x982c391dU};
+    unsigned i, passes=0;
+    int ok=1;
+    printf("[GC-SCRIPT-P3-CYD] BEGIN real-BSP cursor-only no-effects no-save\n");
+    EspEntranceMusic_stopBeforeLoading();
+    PlatformInput_setTapCallback(NULL);
+    EspNativeGameplaySessionCoordinator_reset();
+    EspMapResidentLifecycle_resetAll();
+    EspNativeGameplayDispatch_reset();
+    EspPlayerView_reset();
+    for (i=0;i<sizeof(maps)/sizeof(maps[0]);++i) {
+        const char* name=EspMapCatalog_nameForId(maps[i]);
+        int inv, loaded;
+        if (!name || !EspAssetPack_sourceProbeBegin(name)) { ok=0; break; }
+        inv=EspBspReader_inventoryPackEntry(name,&p2Inventory);
+        EspAssetPack_sourceProbeEnd();
+        if (!inv || p2Inventory.crc32!=crcs[i] ||
+            p2Inventory.crc32!=p2Inventory.expectedCrc32 ||
+            p2Inventory.sourceBytes!=p2Inventory.consumedBytes ||
+            p2Inventory.trailingBytes || EspAssetPack_isOpen() ||
+            !EspAssetPack_mapFlashPrepare(maps[i]) ||
+            !EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH)) { ok=0; break; }
+        loaded=EspMapRuntime_loadPackEntry(name,&p2Inventory);
+        EspAssetPack_close();
+        if (!loaded || !EspMapScriptState_buildFromRuntime() ||
+            !EspGcScriptP3_cases(maps[i]) || EspAssetPack_isOpen()) { ok=0; break; }
+        EspMapScriptState_reset();
+        EspMapRuntime_reset();
+        ++passes;
+    }
+    EspMapScriptState_reset();
+    EspMapRuntime_reset();
+    if (EspAssetPack_isOpen()) { EspAssetPack_close(); ok=0; }
+    printf("[GC-SCRIPT-P3-CYD] SUMMARY %s maps=%u/3 cases=cursor-only effects=not-dispatched saveFileIO=none input=parked reboot-required\n",
+           ok&&passes==3U?"PASS":"FAIL",passes);
+    return ok&&passes==3U;
+}
+
 static int p2Finish(int ok, const char* reason) {
     if (captured && !p2Restore()) ok = 0;
     /* The terminal diagnostic must not leave the empty modal from a failed
@@ -326,6 +368,7 @@ static int p2Finish(int ok, const char* reason) {
     terminal = 1U;
     printf("[GC-SCRIPT-P2-CYD] SUMMARY %s cases=%u/7 reason=%s saveFileIO=none input=parked reboot-required\n",
            ok ? "PASS" : "FAIL",(unsigned)p2Case,reason);
+    if (ok) (void)p3Campaign();
     return 1;
 }
 
