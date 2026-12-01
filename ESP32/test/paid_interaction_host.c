@@ -402,6 +402,7 @@ static EspNativeGameplayDialogClose creditFixture(unsigned credits, uint32_t ope
     commands[1] = (EspMapByteCode){21U, operand, flags};
     memset(&close, 0, sizeof(close));
     close.sourceEventIndex = 1U; close.resumeCommandOffset = 1U; close.runFlags = 0x500U;
+    close.resumeRequested = 1U;
     return close;
 }
 
@@ -413,6 +414,7 @@ static void assertPlayer(const EspNativeGameplayPlayerState* expected) {
 
 static void creditCases(void) {
     EspNativeGameplayDialogResumeResult result;
+    EspNativeGameplayEventChainMask mask;
     EspNativeGameplayPlayerState before, expected;
     EspNativeGameplayDialogClose close;
     const unsigned amounts[] = {0U, 1U, 15U, 255U};
@@ -426,6 +428,11 @@ static void creditCases(void) {
         assert(EspNativeGameplayEventChain_preflight(1U, 1U, 0x500U) ==
                ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_OK);
         assertPlayer(&before); assert(!removedBits[1]);
+        assert(EspNativeGameplayEventChain_maskForDialogBegin(1U,1U,0x500U,&mask) ==
+               ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_OK);
+        assert(removedBits[1] == 1U); assertPlayer(&before);
+        assert(EspNativeGameplayEventChain_restoreDialogMask(&mask));
+        assert(!removedBits[1]); assertPlayer(&before);
         assert(EspNativeGameplayEventChain_resumeDialog(&close, &result) ==
                ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK);
         assertPlayer(&expected); assert(removedBits[1] == 1U);
@@ -436,6 +443,7 @@ static void creditCases(void) {
                ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK);
         assertPlayer(&expected);
         assert(EspNativeGameplayEventChain_commit(&result));
+        assert(!EspNativeGameplayEventChain_rollbackDialogResume(&result));
         assert(EspNativeGameplayEventChain_resumeDialog(&close, &result) ==
                ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_NO_COMMAND);
         assertPlayer(&expected);

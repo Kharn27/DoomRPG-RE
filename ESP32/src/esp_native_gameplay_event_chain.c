@@ -1028,9 +1028,21 @@ unsupported:
 
 int EspNativeGameplayEventChain_commit(const EspNativeGameplayDialogResumeResult* result) {
     uint8_t i;
-    /* Keep established synchronous families' journal lifetime untouched. Only
-     * the new segmented interaction needs an explicit publication commit. */
-    if (transactionOwner == NULL || !transaction.continuation.active) return 1;
+    /* A credit grant uses the existing player snapshot. Once the enclosing
+     * dialog frame publishes, close that journal too, so a stale rollback
+     * cannot take back a committed grant. Other synchronous families keep
+     * their established lifetime. */
+    if (transactionOwner == NULL) return 1;
+    if (!transaction.continuation.active) {
+        if (!transaction.playerCaptured) return 1;
+        if (result == NULL || !transaction.active ||
+            result->globalCommandIndex != transaction.firstGlobal) return 0;
+        printf("[SCRIPTSTAT] CREDIT-COMMIT event=%u credits=%u\n",
+               (unsigned)transaction.sourceEventIndex,
+               (unsigned)EspNativeGameplayPlayerState_view()->credits);
+        clearTransaction();
+        return 1;
+    }
     if (result == NULL || transactionOwner == NULL || !transaction.active ||
         result->globalCommandIndex != transaction.firstGlobal) return 0;
     if (transaction.noteStaged) EspNativeGameplayNotePrefix_commit();
