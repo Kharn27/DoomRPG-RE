@@ -297,6 +297,46 @@ int main(void){
     depths[97]=80;
     assert(EspRes60Orient_paint(frame+1,55296,&o,36,32,28,2,2,1,
         mask,prefix,texels,3,2,palette,7U,&st)&&st.pixels==1&&st.occludedColumns==1);
+    /* P56: prove no accepted P55 ray is removed by the conservative
+     * envelope, including near-plane clipping, reversed directions,
+     * backfaces, offscreen ranges, and the full header envelope. */
+    uint32_t rng56=0xa51c1234U;
+    uint32_t admitted56=0,range56=0,full56=0;
+    const uint32_t directions56[]={0x80000U,0x100000U,0x200000U,0x400000U};
+    for(unsigned i=0;i<12000U;++i){
+        rng56=rng56*1664525U+1013904223U;
+        int32_t dx=(int32_t)(rng56%8193U)-4096;
+        rng56=rng56*1664525U+1013904223U;
+        int32_t dy=(int32_t)(rng56%8193U)-4096;
+        if(i&1U){dx%=300;dy%=300;}
+        const uint32_t info=directions56[(i>>2)&3U]|
+            ((i&16U)?0x08000000U:0U)|((i&32U)?0x02000000U:0U);
+        assert(EspRes60Orient_basis(dx,dy,(uint8_t)((i&3U)*64U),info,&o));
+        rng56=rng56*1664525U+1013904223U;
+        const int32_t lo=(i%3U)?(int32_t)(rng56%256U):0;
+        int32_t hi=(i%3U)?lo+(int32_t)((rng56>>16U)%64U):255;
+        if(hi>255)hi=255;
+        int32_t first,end;
+        EspRes60Orient_range(&o,lo,hi,&first,&end);
+        assert(first>=0&&first<=end&&end<=192);
+        range56+=(uint32_t)(end-first);
+        full56+=192U;
+        int expected=0;
+        for(unsigned x=0;x<192U;++x){
+            int32_t n56,q56;unsigned u56;
+            const int hit=EspRes60Orient_column(&o,x,lo,hi,&n56,&q56,&u56);
+            assert(hit>=0);
+            if(hit){
+                assert(x>=(unsigned)first&&x<(unsigned)end);
+                ++admitted56;
+                if(!depths[x]||n56/q56<=depths[x])expected=1;
+            }
+        }
+        assert(EspRes60Orient_visible(&o,lo,hi)==expected);
+    }
+    assert(admitted56>0U&&range56<full56/2U);
+    printf("RES60-P56 RANGE PASS cases=12000 full=%u range=%u admitted=%u\n",
+        (unsigned)full56,(unsigned)range56,(unsigned)admitted56);
     puts("RES60-P43 BILLBOARD RASTER C11 PASS");
     return 0;
 }

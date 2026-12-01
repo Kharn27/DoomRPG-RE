@@ -1,3 +1,9 @@
+## RES60-P55 — CYD and CI PASS / all Entrance static sprite families admitted (1 December 2026)
+
+[Evidence](MILESTONE_RES60_P55_ORIENT_PENDING_CYD.md): 353 3D views, all historical and P54 golden passed; orientation 64/32 changed19 exact restore; 120/120 draws, 139913 writes, 48 positive frames, spawn bff71bd5 and deferred=0. Heap8 105756/min87836/largest57332 unchanged. CI 46605043230/46605050061 success. Matched P54/P55 sprite phase mean 19.30/28.29ms, frame 198.27/207.39ms; new work not a pure performance comparison. P56 freezes 32 P55 fingerprints and conservatively clips orientation column loops, no extra sweep. Main 9d9b1fc58d22e4f747b7ff18fb88ec90a02f27a0 synced via non-rewriting merge (combat multiloop). P56 pending CI/CYD.
+
+---
+
 ## RES60-P54 — double CYD PASS and CI PASS (1 December 2026)
 
 [Evidence](MILESTONE_RES60_P54_ADD_PENDING_CYD.md): 553 committed views, two full sweeps each P50 72/72, P53 golden 64/64, ADD 64/32 changed=12 exact restoration. 78/78 additive draws, 36328 writes, 55 positive frames; spawn 21901f2f. Heap8 105756/min87836/largest57332 unchanged; no crash or MAPFLASH writes. CI 46547272234 and 46547278414 success. Main b23a8ae86968bd4f4ae17d8d6e81092b7ee1137d synced with non-rewriting merge, upstream docs-only P8a. P55 oriented cardinal plane geometry and P54 frozen oracle pending CYD.

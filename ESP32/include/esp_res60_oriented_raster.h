@@ -55,10 +55,39 @@ static inline int EspRes60Orient_column(const EspRes60Orient* o,unsigned x,
     *u=(unsigned)(t/den);
     return 1;
 }
+/* P56: project the two endpoints of the depth-clipped segment.
+ * Along a cardinal plane, screen x is monotone over positive depth.
+ * The extra pixel on either side covers truncation toward zero and
+ * the half-pixel ray convention. Exact column() remains the authority;
+ * this is ONLY a conservative range, never a texture/depth approximation.
+ * Valid inputs are from basis(), lo/hi in 0..255. No allocation. */
+static inline void EspRes60Orient_range(const EspRes60Orient* o,
+    int32_t lo,int32_t hi,int32_t* first,int32_t* end) {
+    *first=*end=0;
+    if(!o->facing)return;
+    const int32_t t0=lo-32,t1=hi+1-32;
+    int32_t d0=o->d+o->dd*t0,d1=o->d+o->dd*t1;
+    const int32_t s0=o->s+o->ds*t0,s1=o->s+o->ds*t1;
+    if(d0>d1){const int32_t tmp=d0;d0=d1;d1=tmp;}
+    if(d1<4||d0>4096)return;
+    if(d0<4)d0=4;
+    if(d1>4096)d1=4096;
+    /* When depth endpoints are swapped, side is constant (dd != 0).
+     * Otherwise both depths are identical, so side order is immaterial. */
+    const int32_t x0=96+96*s0/d0,x1=96+96*s1/d1;
+    int32_t a=(x0<x1?x0:x1)-1;
+    int32_t b=(x0>x1?x0:x1)+2;
+    if(a<0)a=0;
+    if(a>192)a=192;
+    if(b<0)b=0;
+    if(b>192)b=192;
+    *first=a;*end=b;
+}
 static inline int EspRes60Orient_visible(const EspRes60Orient* o,int32_t lo,int32_t hi) {
     if(!o||lo<0||hi>255||hi<lo)return -1;
-    if(!o->facing)return 0;
-    for(unsigned x=0;x<192U;++x){
+    int32_t first,end;
+    EspRes60Orient_range(o,lo,hi,&first,&end);
+    for(unsigned x=(unsigned)first;x<(unsigned)end;++x){
         int32_t n,q;unsigned u;uint16_t wall;
         const int hit=EspRes60Orient_column(o,x,lo,hi,&n,&q,&u);
         if(hit<0)return -1;
@@ -85,7 +114,9 @@ static inline int EspRes60Orient_paint(uint16_t* fb,size_t bytes,
        prefix[0]!=0U||prefix[width]!=active)return 0;
     for(unsigned u=0;u<width;++u)
         if(prefix[u+1U]!=prefix[u]+EspNativeSpriteMask_countColumn(mask+u*pitch,height))return 0;
-    for(unsigned x=0;x<192U;++x){
+    int32_t colFirst,colEnd;
+    EspRes60Orient_range(o,xMin,xMin+(int)width-1,&colFirst,&colEnd);
+    for(unsigned x=(unsigned)colFirst;x<(unsigned)colEnd;++x){
         int32_t n,q;unsigned u;uint16_t wall;
         const int hit=EspRes60Orient_column(o,x,xMin,xMin+(int)width-1,&n,&q,&u);
         if(hit<0)return 0;

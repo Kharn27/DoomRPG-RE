@@ -1458,7 +1458,19 @@ bool PlatformVideo_runRes60ViewSweep(uint8_t restoreTurns,uint8_t restorePositio
         addOk?"PASS":"FAIL",addCompleted,addMatched,addChanged,(unsigned)addRestored,(unsigned)addExact);
     Serial.printf("[RES60P55] P54-GOLDEN-%s matched=%u/64\n",addOk?"PASS":"FAIL",addGoldenMatched);
     EspRes60Billboard_setOrientEnabled(1);
-    unsigned orientCompleted=0,orientMatched=0,orientChanged=0;
+    /* P56: frozen P55 positive hardware oracle, log 261201-104955.
+     * Same sweep, no extra flash or operator action. */
+    static const uint32_t p55Golden[8][4]={
+        {0xcf2ab779U,0xc430c3a4U,0x82093387U,0xb8223803U},
+        {0x82b64af4U,0x0e4f10eeU,0xb3c4f9b8U,0x60fc2992U},
+        {0xa3a39d56U,0x1b1ffedeU,0xccaf9d66U,0x25ab089eU},
+        {0xf0e5b281U,0x9f4c5b6dU,0xbd311755U,0x46bec13cU},
+        {0xb9a9a44fU,0xf6abcd1aU,0x7e50fc33U,0xfca2d6bcU},
+        {0xb21af3ddU,0xa1418914U,0x726db4bdU,0xdcc25f66U},
+        {0x18dd980cU,0xe278bf3eU,0x160dd937U,0x49997c64U},
+        {0xfaa15d1dU,0xd075ab3bU,0x36b9afaeU,0x6ba86abdU}
+    };
+    unsigned orientCompleted=0,orientMatched=0,orientChanged=0,orientGoldenMatched=0;
     bool orientOk=addOk;
     Serial.println("[RES60P55] ORIENT-SWEEP-BEGIN");
     for(unsigned step=0;orientOk&&step<2U*views;++step){
@@ -1468,6 +1480,12 @@ bool PlatformVideo_runRes60ViewSweep(uint8_t restoreTurns,uint8_t restorePositio
             orientOk=false;break;
         }
         ++orientCompleted;
+        if(fnv!=p55Golden[i/4U][i%4U]){
+            Serial.printf("[RES60P56] P55-GOLDEN-MISMATCH tile=%u turn=%u expected=%08lx actual=%08lx\n",
+                (unsigned)tiles[i/4U],i%4U,(unsigned long)p55Golden[i/4U][i%4U],(unsigned long)fnv);
+            orientOk=false;break;
+        }
+        ++orientGoldenMatched;
         if(step<views){
             first[i]=fnv;
             if(fnv!=p54Golden[i/4U][i%4U])++orientChanged;
@@ -1484,6 +1502,8 @@ bool PlatformVideo_runRes60ViewSweep(uint8_t restoreTurns,uint8_t restorePositio
     orientOk=orientOk&&orientExact&&orientMatched==views&&orientChanged>0U;
     Serial.printf("[RES60P55] ORIENT-SWEEP-%s completed=%u matched=%u changed=%u restored=%u exact=%u\n",
         orientOk?"PASS":"FAIL",orientCompleted,orientMatched,orientChanged,(unsigned)orientRestored,(unsigned)orientExact);
+    Serial.printf("[RES60P56] P55-GOLDEN-%s matched=%u/64\n",
+        orientOk?"PASS":"FAIL",orientGoldenMatched);
     return orientOk;
 #else
     return ok;
