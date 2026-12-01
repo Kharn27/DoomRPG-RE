@@ -27,6 +27,22 @@
 #include "esp_player_view_state.h"
 #include "platform_touch_events.h"
 #include "platform_video_c_bridge.h"
+#include <esp_timer.h>
+#include "esp_audio_entrance_music.h"
+#include "esp_bsp_reader.h"
+#include "esp_map_catalog.h"
+#include "esp_map_resident_lifecycle.h"
+#include "esp_native_gameplay_session.h"
+#include "esp_native_gameplay_dispatch.h"
+#include "esp_native_gameplay_status_message.h"
+#include "esp_hud_refresh_state.h"
+#include "esp_hud_post_load_clear_state.h"
+#include "esp_player_spawn_state.h"
+#include "esp_player_fresh_map_state.h"
+#include "esp_player_initial_tile.h"
+#include "esp_player_orientation_state.h"
+#include "esp_player_finish_rotation_tile.h"
+#include "esp_player_facing_state.h"
 
 enum { DOCTOR = 1, STORE = 0, JUNCTION = 9 };
 static EspNativeGameplayPlayerState originalPlayer;
@@ -34,6 +50,11 @@ static EspMapScriptStateSnapshot originalScript, beforeScript, afterScript;
 static Random_t originalRng;
 static uint32_t world[4];
 static uint8_t phase, captured, passes, terminal;
+static uint8_t p2Active, p2Case, p2Stage, p2Map;
+static uint32_t p2WaitStart, p2Audio;
+static uint16_t p2NoteBefore;
+static EspNativeGameplayPlayerState p2Expected;
+static EspBspInventory p2Inventory;
 
 static int snapshotWorld(uint32_t out[4]) {
     const EspMapStateView* map = EspMapState_view();
@@ -162,6 +183,241 @@ static int storeCase(void) {
            EspNativeAudioIntent_count() == audio && invariants();
 }
 
+
+/* Explicit diagnostic-only map bootstrap. Reuse production resident/spawn/
+ * session owners without running an exit event, SAVE route or filesystem write.
+ * Yield to the real coordinator until it activates the newly configured map. */
+static uint32_t probeMs(void) { return (uint32_t)(esp_timer_get_time() / 1000LL); }
+
+static int p2Load(uint8_t mapId, uint32_t crc) {
+    const char* name = EspMapCatalog_nameForId(mapId);
+    EspMapResidentSnapshot resident;
+    EspPlayerSpawnState spawn;
+    EspNativeGameplaySessionConfig config = {30,30,0,20,8,2,1,1};
+    uint8_t code = 0, offset = 0;
+    int inventoryOk;
+    printf("[GC-SCRIPT-P2-CYD] LOAD map=%u source=original-PAK fresh-test-only\n", (unsigned)mapId);
+    EspEntranceMusic_stopBeforeLoading();
+    PlatformInput_setTapCallback(NULL);
+    if (!name || !EspAssetPack_sourceProbeBegin(name)) return 0;
+    inventoryOk = EspBspReader_inventoryPackEntry(name, &p2Inventory);
+    EspAssetPack_sourceProbeEnd();
+    if (!inventoryOk || p2Inventory.crc32 != crc ||
+        p2Inventory.crc32 != p2Inventory.expectedCrc32 ||
+        p2Inventory.sourceBytes != p2Inventory.consumedBytes ||
+        p2Inventory.trailingBytes != 0U || EspAssetPack_isOpen()) return 0;
+
+    EspNativeGameplaySessionCoordinator_reset();
+    EspMapResidentLifecycle_resetAll();
+    EspPlayerView_reset();
+    EspHudRefresh_reset();
+    EspPlayerFreshMap_reset();
+    EspPlayerInitialTile_reset();
+    EspPlayerOrientation_reset();
+    EspPlayerFinishRotationTile_reset();
+    EspPlayerFacing_reset();
+    EspHudPostLoadClear_reset();
+    EspNativeGameplayDispatch_reset();
+    EspNativeGameplayPlayerState_resetFresh();
+    if (!EspAssetPack_mapFlashPrepare(mapId) ||
+        EspMapResidentLifecycle_loadFromEmpty(name, &p2Inventory, &resident) != ESP_MAP_RESIDENT_OK) {
+        printf("[GC-SCRIPT-P2-CYD] LOAD-FAIL resident map=%u\n", (unsigned)mapId);
+        return 0;
+    }
+    if (EspPlayerSpawn_prepareInitial(mapId, &p2Inventory, 0U, 0U, &spawn) != ESP_PLAYER_SPAWN_OK ||
+        EspPlayerView_applySpawn(&spawn) != ESP_PLAYER_VIEW_APPLY_OK ||
+        EspHudRefresh_routePostSpawn() != ESP_HUD_REFRESH_OK ||
+        EspPlayerFreshMap_route(probeMs(), 0U) != ESP_PLAYER_FRESH_MAP_OK ||
+        EspPlayerInitialTile_route(0U,0U,&code,&offset) != ESP_PLAYER_INITIAL_TILE_OK ||
+        EspPlayerOrientation_route() != ESP_PLAYER_ORIENTATION_OK ||
+        EspPlayerFinishRotationTile_route(0U,0U,&code,&offset) != ESP_PLAYER_FINISH_ROTATION_TILE_OK ||
+        EspPlayerFacing_route() != ESP_PLAYER_FACING_OK ||
+        EspHudPostLoadClear_route() != ESP_HUD_POST_LOAD_CLEAR_OK) {
+        printf("[GC-SCRIPT-P2-CYD] LOAD-FAIL spawn map=%u opcode=%u offset=%u\n",
+               (unsigned)mapId,(unsigned)code,(unsigned)offset);
+        return 0;
+    }
+    EspNativeGameplayStatusMessage_reset();
+    if (!EspNativeGameplayDispatch_adoptView() ||
+        !EspNativeGameplaySession_configure(&config)) return 0;
+    p2Map = mapId;
+    captured = 0U;
+    p2Stage = 1U;
+    return 1;
+}
+
+typedef struct {
+    const char* name;
+    uint32_t crc;
+    uint16_t tile, event, first, waitMs;
+    uint8_t map, count, state, finalState, offset, modal, second;
+    uint8_t resource, initial, finalValue, gate, refusal, note;
+} P2Case;
+
+/* resource: 0 none, 1 armor, 2 credits, 3 HP.  Seed only RAM. */
+static const P2Case p2Cases[] = {
+    {"sector2-intro",0xf39f0256U,461,29,67,1000,3,13,0,1,0,0,3,0,0,0,0,0,1},
+    {"sector2-armor-refused",0xf39f0256U,461,29,67,0,3,13,1,1,5,0,0,1,9,9,1,1,0},
+    {"sector2-armor-paid",0xf39f0256U,461,29,67,0,3,13,1,2,5,10,0,1,15,5,1,0,1},
+    {"sector5-credit-refused",0x58fbefaeU,382,26,74,0,6,18,2,2,4,0,0,2,19,19,1,1,0},
+    {"sector5-credit-paid",0x58fbefaeU,382,26,74,0,6,18,2,3,4,5,0,2,31,11,1,0,0},
+    {"sector5-credit-grant",0x58fbefaeU,382,26,74,500,6,18,5,6,12,12,15,2,11,31,0,0,0},
+    {"junction-destroyed-heal",0x04cf8f8aU,839,44,155,300,10,14,1,2,2,2,6,3,18,30,0,0,0}
+};
+
+static void p2ExpectedState(uint16_t event, uint8_t state) {
+    unsigned shift = 4U * (event & 1U);
+    beforeScript.storage[event >> 1U] =
+        (uint8_t)((beforeScript.storage[event >> 1U] & ~(15U << shift)) | (state << shift));
+}
+
+static void p2ExpectedRemoved(uint16_t global) {
+    beforeScript.storage[beforeScript.eventStateBytes + (global >> 3U)] |=
+        (uint8_t)(1U << (global & 7U));
+}
+
+static void p2Resource(EspNativeGameplayPlayerState* player, uint8_t resource, uint8_t value) {
+    if (resource == 1U) player->param1 = (player->param1 & 0xff00ffffU) | ((uint32_t)value << 16U);
+    if (resource == 2U) player->credits = value;
+    if (resource == 3U) player->param1 = (player->param1 & 0xffffff00U) | value;
+}
+
+static int p2Close(const P2Case* c, uint8_t offset, int standalone,
+                   EspNativeGameplayDialogResumeStatus expected) {
+    EspNativeGameplayDialogClose close;
+    EspNativeGameplayDialogResumeResult result;
+    EspNativeGameplayDialogInputStatus input;
+    unsigned clicks = 0;
+    do {
+        memset(&close, 0, sizeof(close));
+        input = EspNativeGameplayDialog_handleAction(ESP_NATIVE_GAMEPLAY_ACTION_SELECT, &close);
+        if (++clicks > 200U) return 0;
+    } while (input == ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_REDRAWN);
+    if (standalone) return input == ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_CLOSE_STANDALONE && paint();
+    if (input != ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_CLOSE_RESUME ||
+        close.sourceEventIndex != c->event || close.sourceCommandOffset != offset) return 0;
+    if (EspNativeGameplayEventChain_resumeDialog(&close,&result) != expected) return 0;
+    if (expected == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_PAUSED)
+        return EspNativeGameplayEventChain_isWaiting();
+    return paint() && EspNativeGameplayEventChain_commit(&result);
+}
+
+static int p2Restore(void) {
+    if (!captured) return 0;
+    EspNativeGameplayDialog_reset();
+    EspNativeGameplayEventChain_reset();
+    EspNativeGameplayNotePrefix_reset();
+    if (!EspNativeGameplayPlayerState_restore(&originalPlayer) ||
+        !EspMapScriptState_restore(&originalScript) ||
+        !playerEquals(&originalPlayer) || !scriptEquals(&originalScript) || !invariants()) return 0;
+    captured = 0U;
+    return 1;
+}
+
+static int p2Finish(int ok, const char* reason) {
+    if (captured && !p2Restore()) ok = 0;
+    terminal = 1U;
+    printf("[GC-SCRIPT-P2-CYD] SUMMARY %s cases=%u/7 reason=%s saveFileIO=none input=parked reboot-required\n",
+           ok ? "PASS" : "FAIL",(unsigned)p2Case,reason);
+    return 1;
+}
+
+static int p2Service(void) {
+    const P2Case* c = &p2Cases[p2Case];
+    const uint32_t flags = ESP_NATIVE_GAMEPLAY_SELECT_RUN_FLAGS;
+    EspNativeGameplayDialogResumeResult result;
+    uint16_t noteLen = 0U;
+    if (p2Map != c->map) {
+        if (captured && !p2Restore()) return p2Finish(0,"restore-before-map");
+        if (!p2Load(c->map,c->crc)) return p2Finish(0,"map-bootstrap");
+        return 1;
+    }
+    if (p2Stage == 1U) {
+        const EspMapRuntimeView* runtime;
+        if (EspNativeGameplaySession_hasFailed() || !EspNativeGameplaySession_canService())
+            return p2Finish(0,"session-prime");
+        if (!EspNativeGameplaySession_isActive()) return 0;
+        PlatformInput_setTapCallback(NULL);
+        runtime = EspMapRuntime_view();
+        if (!runtime || runtime->sourceCrc32 != c->crc ||
+            !EspNativeGameplayPlayerState_snapshot(&originalPlayer) ||
+            !EspMapScriptState_snapshot(&originalScript) || !snapshotWorld(world))
+            return p2Finish(0,"map-capture");
+        originalRng = *EspNativeProcessRng_live();
+        captured = 1U;
+        p2Stage = 0U;
+    }
+    PlatformInput_setTapCallback(NULL);
+    if (p2Stage == 0U) {
+        EspMapEventRef ref;
+        EspMapEventDescriptor descriptor;
+        EspNativeGameplayPlayerState seed;
+        printf("[GC-SCRIPT-P2-CYD] CASE %s map=%u event=%u\n",c->name,(unsigned)c->map,(unsigned)c->event);
+        if (!EspMapEvents_findByTile(c->tile,&ref) || ref.index != c->event ||
+            !EspMapEvents_describe(&ref,&descriptor) || descriptor.commandCount != c->count ||
+            descriptor.firstCommandIndex != c->first ||
+            !EspNativeGameplayPlayerState_snapshot(&seed) ||
+            !EspMapScriptState_setEventState(c->event,c->state)) return p2Finish(0,"case-seed");
+        p2Resource(&seed,c->resource,c->initial);
+        if (!EspNativeGameplayPlayerState_restore(&seed) ||
+            !EspMapScriptState_snapshot(&beforeScript) || !invariants()) return p2Finish(0,"case-baseline");
+        p2Expected = seed;
+        p2Resource(&p2Expected,c->resource,c->finalValue);
+        p2Audio = EspNativeAudioIntent_count();
+        (void)EspNativeGameplayNotePrefix_text(&p2NoteBefore);
+        if (c->gate) {
+            if (EspNativeGameplayEventChain_execute(c->event,c->offset,flags,&result) !=
+                ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_PAUSED ||
+                !EspNativeGameplayDialog_isActive()) return p2Finish(0,"gate-open");
+            if (c->resource == 1U && !c->refusal) {
+                p2ExpectedState(26U,1U);
+                p2ExpectedState(48U,1U);
+                p2ExpectedRemoved(76U);
+                if (!playerEquals(&p2Expected) || !scriptEquals(&beforeScript))
+                    return p2Finish(0,"armor-prefix");
+            } else if (!playerEquals(&seed) || !scriptEquals(&beforeScript))
+                return p2Finish(0,"gate-prefix");
+        } else if (EspNativeGameplayNotePrefix_beginDialog(c->event,c->offset,flags) !=
+                   ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_OK ||
+                   !playerEquals(&seed) || !scriptEquals(&beforeScript))
+            return p2Finish(0,"dialog-open");
+        if (c->waitMs) {
+            if (!p2Close(c,c->modal,0,ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_PAUSED) ||
+                !playerEquals(&p2Expected) || !scriptEquals(&beforeScript))
+                return p2Finish(0,"wait-arm");
+            p2WaitStart = probeMs();
+            p2Stage = 2U;
+            return 1;
+        }
+        if (!p2Close(c,c->modal,c->refusal,ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK))
+            return p2Finish(0,"dialog-close");
+    } else if (p2Stage == 2U) {
+        uint32_t elapsed;
+        if (!EspNativeGameplayEventChain_serviceWait(EspNativeRootOwners_live()->render))
+            return p2Finish(0,"wait-service");
+        elapsed = probeMs() - p2WaitStart;
+        if (elapsed > 15000U) return p2Finish(0,"wait-timeout");
+        if (EspNativeGameplayEventChain_isWaiting()) return 1;
+        if (elapsed < c->waitMs || !EspNativeGameplayDialog_isActive())
+            return p2Finish(0,"wait-early-or-no-modal");
+        printf("[GC-SCRIPT-P2-CYD] WAIT minimum=%u elapsed=%lu\n",(unsigned)c->waitMs,(unsigned long)elapsed);
+        if (!p2Close(c,c->second,0,ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK))
+            return p2Finish(0,"second-dialog-close");
+        if (p2Case == 0U) p2ExpectedRemoved(69U);
+    } else return p2Finish(0,"case-stage");
+    p2ExpectedState(c->event,c->finalState);
+    (void)EspNativeGameplayNotePrefix_text(&noteLen);
+    if (!playerEquals(&p2Expected) || !scriptEquals(&beforeScript) || !invariants() ||
+        EspNativeGameplayEventChain_isWaiting() || EspNativeAudioIntent_count() != p2Audio ||
+        (c->note ? noteLen <= p2NoteBefore : noteLen != p2NoteBefore))
+        return p2Finish(0,"case-invariants");
+    printf("[GC-SCRIPT-P2-CYD] PASS %s state=%u resource=%u value=%u noteBytes=%u rng=exact\n",
+           c->name,(unsigned)c->finalState,(unsigned)c->resource,(unsigned)c->finalValue,(unsigned)noteLen);
+    p2Stage = 0U;
+    if (++p2Case == sizeof(p2Cases)/sizeof(p2Cases[0])) return p2Finish(1,"all-original-closures");
+    return 1;
+}
+
 static int finish(int ok, const char* reason) {
     int restored = 0;
     EspNativeGameplayDialog_reset();
@@ -173,11 +429,13 @@ static int finish(int ok, const char* reason) {
                    playerEquals(&originalPlayer) && scriptEquals(&originalScript) &&
                    invariants();
     }
-    terminal = 1U;
+    terminal = (uint8_t)!(ok && restored);
+    p2Active = (uint8_t)(ok && restored);
+    if (p2Active) captured = 0U;
     printf("[GC-SCRIPT-TEST] %s reason=%s restored=%s\n",
            ok && restored ? "PASS" : "FAIL", reason, restored ? "yes" : "no");
-    printf("[GC-SCRIPT-TEST] SUMMARY %s cases=%u/7 map=9 saveFileIO=none rngTable=checked input=parked reboot-required\n",
-           ok && restored ? "PASS" : "FAIL", (unsigned)passes);
+    printf("[GC-SCRIPT-TEST] SUMMARY %s cases=%u/7 map=9 saveFileIO=none rngTable=checked next=%s\n",
+           ok && restored ? "PASS" : "FAIL", (unsigned)passes, p2Active ? "P2" : "parked");
     return 1;
 }
 
@@ -187,6 +445,7 @@ int EspGcScriptTest_service(void) {
     const EspPlayerViewState* view;
     int ok = 0;
     if (terminal) return 1;
+    if (p2Active) return p2Service();
     if (!EspNativeResidentGameplay_isActive()) return 0;
     PlatformInput_setTapCallback(NULL);
     if (phase == 0U) {
