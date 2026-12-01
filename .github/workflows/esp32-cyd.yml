@@ -635,6 +635,10 @@ jobs:
         run: |
           cc -std=c11 -Wall -Wextra -Werror -ffunction-sections -fdata-sections -DARDUINO=1 -DDOOMRPG_ESP32=1 -IESP32/test/host_include -IESP32/test/oracles -IESP32/include ESP32/src/esp_map_state.c ESP32/src/esp_map_automap_state.c ESP32/src/esp_native_gameplay_monster_activation_gate.c ESP32/test/perf_game_redraw_owner_host.c -Wl,--gc-sections -o /tmp/doomrpg-redraw-owners
           /tmp/doomrpg-redraw-owners
+      - name: PERF-LCD-REGION P2 exact retained-row oracle
+        run: |
+          c++ -O2 -std=c++11 -Wall -Wextra -Werror -IESP32/include ESP32/test/perf_lcd_region_exact_host.cpp -o /tmp/doomrpg-lcd-region-exact
+          /tmp/doomrpg-lcd-region-exact
       - name: PERF-LCD-REGION P1 observation oracle
         run: |
           c++ -O2 -std=c++11 -Wall -Wextra -Werror -IESP32/include ESP32/test/perf_lcd_region_host.cpp -o /tmp/doomrpg-lcd-region
