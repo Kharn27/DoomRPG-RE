@@ -26,7 +26,9 @@ assert 'id!=5046U && id!=5060U' in music
 assert 'output+kSfxLeadFrames>kRingCapacity' in music
 assert 'writer-reader<output+kSfxLeadFrames' in music
 assert 'kSfxLeadFrames=1024U' in music
-assert 'ring[slot]=EspNativeSfxPcm_mixGain(ring[slot],pcm,id);' in music
+# P7f: same PCM mix, atomic published-byte access across IRQ cores.
+assert '__atomic_store_n(&ring[slot],EspNativeSfxPcm_mixGain(' in music
+assert '__atomic_load_n(&ring[slot],__ATOMIC_RELAXED),pcm,id),__ATOMIC_RELAXED);' in music
 assert 'if (!activeIntroTrack && !activeMenuTrack) {\n            if (activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_M_INTER)\n                mixPendingSfx();' in music
 # The refill producer now also observes phase==kPlay for bounded gap
 # telemetry. Scope the phase ordering assertion to the actual service function.
@@ -34,7 +36,7 @@ service=music.split("void EspEntranceMusic_service(",1)[1]
 assert service.index('if (phase==kPlay) {') > service.index('if (phase==kClock)')
 assert service.index('mixPendingSfx(); /* SFX only over real gameplay music. */') > service.index('if (phase==kPlay) {')
 assert 'if (phase!=kPlay || !fileOpen || ring==nullptr) return;' in music
-assert 'phase=kPlay;' in music
+assert '__atomic_store_n(&phase,(uint32_t)kPlay,__ATOMIC_RELEASE);' in music
 assert 'RTC_IO_PAD_DAC2_REG,RTC_IO_PDAC2_DAC,code' in music
 isr=music[music.index('static bool IRAM_ATTR onAudioTick'):music.index('static uint32_t queued()')]
 assert 'sfx' not in isr.lower() and 'EspAssetPack' not in isr

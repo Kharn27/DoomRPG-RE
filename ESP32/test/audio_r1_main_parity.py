@@ -8,6 +8,29 @@ from native_boot_legals_history import restore_pre_boot_legals
 
 
 def restore_pre_audio_r1(text: str) -> str:
+    # P7a: reverse only exact observer insertions; preserve historical SHA.
+    assert text.count("input.touched() ? \"active\" : \"idle\");\n        EspPerfDualcore_report(EspNativeGameplaySession_isActive() != 0);\n") == 1, "P7a main observer drift"
+    text = text.replace("input.touched() ? \"active\" : \"idle\");\n        EspPerfDualcore_report(EspNativeGameplaySession_isActive() != 0);\n", "input.touched() ? \"active\" : \"idle\");\n", 1)
+    assert text.count("    printHeartbeat();\n    EspPerfDualcore_phase(P7Phase::Delay);\n    delay(5);") == 1, "P7a main observer drift"
+    text = text.replace("    printHeartbeat();\n    EspPerfDualcore_phase(P7Phase::Delay);\n    delay(5);", "    printHeartbeat();\n    delay(5);", 1)
+    assert text.count("    EspPerfDualcore_phase(P7Phase::Audio);\n    EspEntranceMusic_service(EspNativeGameplaySession_isActive(), sdReady);\n    EspPerfDualcore_phase(P7Phase::House);") == 1, "P7a main observer drift"
+    text = text.replace("    EspPerfDualcore_phase(P7Phase::Audio);\n    EspEntranceMusic_service(EspNativeGameplaySession_isActive(), sdReady);\n    EspPerfDualcore_phase(P7Phase::House);", "    EspEntranceMusic_service(EspNativeGameplaySession_isActive(), sdReady);", 1)
+    assert text.count("    EspPerfDualcore_phase(P7Phase::Sfx);\n    EspNativeSfxProbe_service(EspNativeGameplaySession_isActive());") == 1, "P7a main observer drift"
+    text = text.replace("    EspPerfDualcore_phase(P7Phase::Sfx);\n    EspNativeSfxProbe_service(EspNativeGameplaySession_isActive());", "    EspNativeSfxProbe_service(EspNativeGameplaySession_isActive());", 1)
+    assert text.count("    EspPerfDualcore_phase(P7Phase::Exit);\n    EspNativeResidentGameplay_serviceMenuExit(doomRpg);") == 1, "P7a main observer drift"
+    text = text.replace("    EspPerfDualcore_phase(P7Phase::Exit);\n    EspNativeResidentGameplay_serviceMenuExit(doomRpg);", "    EspNativeResidentGameplay_serviceMenuExit(doomRpg);", 1)
+    assert text.count("    EspPerfDualcore_phase(P7Phase::Help);\n    DoomRPG_esp32MainMenuHelpService();\n    EspPerfDualcore_phase(P7Phase::Game);") == 1, "P7a main observer drift"
+    text = text.replace("    EspPerfDualcore_phase(P7Phase::Help);\n    DoomRPG_esp32MainMenuHelpService();\n    EspPerfDualcore_phase(P7Phase::Game);", "    DoomRPG_esp32MainMenuHelpService();", 1)
+    assert text.count("    EspPerfDualcore_phase(P7Phase::Intro);\n    EspEntranceMusic_stopIntroAtHandoff();") == 1, "P7a main observer drift"
+    text = text.replace("    EspPerfDualcore_phase(P7Phase::Intro);\n    EspEntranceMusic_stopIntroAtHandoff();", "    EspEntranceMusic_stopIntroAtHandoff();", 1)
+    assert text.count("        printHeartbeat();\n        EspPerfDualcore_phase(P7Phase::Delay);\n        delay(5);") == 1, "P7a main observer drift"
+    text = text.replace("        printHeartbeat();\n        EspPerfDualcore_phase(P7Phase::Delay);\n        delay(5);", "        printHeartbeat();\n        delay(5);", 1)
+    assert text.count("        EspPerfDualcore_phase(P7Phase::Boot);\n        serviceBootLegals();\n        EspPerfDualcore_phase(P7Phase::House);\n") == 1, "P7a main observer drift"
+    text = text.replace("        EspPerfDualcore_phase(P7Phase::Boot);\n        serviceBootLegals();\n        EspPerfDualcore_phase(P7Phase::House);\n", "        serviceBootLegals();\n", 1)
+    assert text.count("    delay(250);\n    EspPerfDualcore_begin();\n") == 1, "P7a main observer drift"
+    text = text.replace("    delay(250);\n    EspPerfDualcore_begin();\n", "    delay(250);\n", 1)
+    assert text.count("#include \"soft_xpt2046.h\"\n#include \"esp_perf_dualcore.h\"\n") == 1, "P7a main observer drift"
+    text = text.replace("#include \"soft_xpt2046.h\"\n#include \"esp_perf_dualcore.h\"\n", "#include \"soft_xpt2046.h\"\n", 1)
     # P2V physical lamp is presentation-only; preserve all frozen Root-J hashes.
     lamp = "    PlatformVideo_serviceTurnLamp();\n"
     assert text.count(lamp) == 1, "P2V main-loop lamp drift"
