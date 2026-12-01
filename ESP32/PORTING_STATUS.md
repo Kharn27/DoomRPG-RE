@@ -1,3 +1,9 @@
+## RES60-P56 — CYD and double CI PASS (1 December 2026)
+
+[Evidence](MILESTONE_RES60_P56_ORIENT_RANGE_PENDING_CYD.md): 355 3D frames; P56 P55-GOLDEN-PASS 64/64; all earlier sweeps/goldens PASS, exact restore, spawn bff71bd5. Matched 64-view sprite mean 28291.8 -> 27010.47 us (-4.53%), frame 207392.4 -> 206140.97 us (-0.60%); no cold/manual/restore samples. Heap8 105756/min87836/largest57332 unchanged. CI push 46624641690 / PR 46624652508 success. All static families enabled, legacy overlap parity and additional BSPs not validated.
+
+---
+
 ## RES60-P55 — CYD and CI PASS / all Entrance static sprite families admitted (1 December 2026)
 
 [Evidence](MILESTONE_RES60_P55_ORIENT_PENDING_CYD.md): 353 3D views, all historical and P54 golden passed; orientation 64/32 changed19 exact restore; 120/120 draws, 139913 writes, 48 positive frames, spawn bff71bd5 and deferred=0. Heap8 105756/min87836/largest57332 unchanged. CI 46605043230/46605050061 success. Matched P54/P55 sprite phase mean 19.30/28.29ms, frame 198.27/207.39ms; new work not a pure performance comparison. P56 freezes 32 P55 fingerprints and conservatively clips orientation column loops, no extra sweep. Main 9d9b1fc58d22e4f747b7ff18fb88ec90a02f27a0 synced via non-rewriting merge (combat multiloop). P56 pending CI/CYD.
