@@ -69,6 +69,9 @@ jobs:
       - name: Test AUDIO-R2a M_STALKS 22kHz IMA-ADPCM decoder and SD ownership
         run: python ESP32/test/audio_r2a_entrance_host.py
 
+      - name: AUDIO-427 SFX-only actual midpoint ring producer and ownership
+        run: python ESP32/test/audio_sfx_only_host.py
+
       - name: Test AUDIO-SFX-P1 short PCM16 native PAK overlay and real action intents (host C)
         run: python ESP32/test/audio_sfx_p1_pcm_overlay_host.py
 
