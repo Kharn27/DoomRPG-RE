@@ -1286,6 +1286,7 @@ static EspNativeGameplayDialogResumeStatus beginInteraction(uint16_t eventIndex,
         return ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_PAUSED;
     }
     if (!ensureTransactionOwner()) return ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_EXEC_FAILED;
+    clearTransaction();
     memset(&transaction.continuation, 0, sizeof(transaction.continuation));
     transaction.continuation.eventIndex = eventIndex;
     transaction.continuation.runFlags = runFlags;
@@ -1510,6 +1511,7 @@ EspNativeGameplayDialogResumeStatus EspNativeGameplayEventChain_resumeDialog(
                 close->runFlags, &proof, 1) != ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_OK ||
             !ensureTransactionOwner() || transaction.continuation.active)
             return ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_INVALID;
+        clearTransaction();
         memset(&transaction.continuation, 0, sizeof(transaction.continuation));
         transaction.continuation.eventIndex = close->sourceEventIndex;
         transaction.continuation.runFlags = close->runFlags;

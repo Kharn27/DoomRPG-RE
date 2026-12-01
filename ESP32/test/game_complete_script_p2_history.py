@@ -3,7 +3,7 @@ def restore_pre_gc_script_p2(source):
     binary = isinstance(source, bytes)
     if binary:
         source = source.decode("utf-8")
-    changes = [
+    changes = [["            return ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_INVALID;\n        clearTransaction();\n        memset(&transaction.continuation, 0, sizeof(transaction.continuation));\n        transaction.continuation.eventIndex = close->sourceEventIndex;","            return ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_INVALID;\n        memset(&transaction.continuation, 0, sizeof(transaction.continuation));\n        transaction.continuation.eventIndex = close->sourceEventIndex;"],["    if (!ensureTransactionOwner()) return ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_EXEC_FAILED;\n    clearTransaction();\n    memset(&transaction.continuation, 0, sizeof(transaction.continuation));","    if (!ensureTransactionOwner()) return ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_EXEC_FAILED;\n    memset(&transaction.continuation, 0, sizeof(transaction.continuation));"]] + [
     [
         "    if (transaction.noteStaged) EspNativeGameplayNotePrefix_commit();\n    for (i = 0U; i < transaction.soundCount; ++i)\n        (void)EspNativeAudioIntent_publish(transaction.sounds[i], 0U, 3U);\n    if (transaction.messageCount != 0U) {\n        const char* messages[ESP_NATIVE_GAMEPLAY_ACTION_FEEDBACK_QUEUE_MAX];\n        for (i = 0U; i < transaction.messageCount; ++i) messages[i] = transaction.messages[i];\n        if (EspNativeGameplayActionEngine_queuePickupFeedbackBatch(messages, transaction.messageCount, 0U)) {\n            if (!EspNativeGameplayDialog_isActive() && !Esp32PlatformVideo_present())\n                printf(\"[SCRIPTSTAT] FEEDBACK-DEFER reason=present\\n\");\n        } else printf(\"[SCRIPTSTAT] FEEDBACK-DEFER reason=busy\\n\");\n    }\n    if (transaction.continuation.finished) {",
         "    if (transaction.noteStaged) EspNativeGameplayNotePrefix_commit();\n    for (i = 0U; i < transaction.soundCount; ++i)\n        (void)EspNativeAudioIntent_publish(transaction.sounds[i], 0U, 3U);\n    if (transaction.continuation.finished) {"
@@ -117,7 +117,13 @@ def restore_pre_gc_script_p2(source):
         "    uint8_t retry;\n} ChainContinuation;"
     ]
 ]
+    # SDL-F18 reconstructs the RC24 physical-present spelling before this
+    # inverse; preserve that known earlier spelling in both exact anchors.
+    pre_rc24 = "__real_Esp32PlatformVideo_present" in source and "Esp32PlatformVideo_presentBase" not in source
     for new, old in changes:
+        if pre_rc24:
+            new = new.replace("Esp32PlatformVideo_presentBase", "__real_Esp32PlatformVideo_present")
+            old = old.replace("Esp32PlatformVideo_presentBase", "__real_Esp32PlatformVideo_present")
         assert source.count(new) == 1, "P2 history anchor changed: " + new[:80]
         source = source.replace(new, old, 1)
     return source.encode("utf-8") if binary else source

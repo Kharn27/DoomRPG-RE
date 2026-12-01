@@ -16,6 +16,11 @@ mutations += [
     ("lose-map-message", "!stageMessage(text)) goto failed;\n        }\n        else if (command.id == 21U)",
      "0) goto failed;\n        }\n        else if (command.id == 21U)"),
 ]
+mutations += [
+    ("armor-debit-wrong-field", "((before - amount) << 16U)", "((before - amount) << 8U)"),
+    ("plain-wait-expire-too-early", "age < transaction.continuation.durationMs", "age + 1U < transaction.continuation.durationMs"),
+    ("reject-late-debit", "!(count == 3U && dialog == 1U)", "1"),
+]
 resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 with tempfile.TemporaryDirectory(prefix="gc-script-mutants-") as directory:
     work = Path(directory)

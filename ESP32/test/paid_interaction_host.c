@@ -46,6 +46,7 @@ static uint8_t states[70], removedBits[200], topology[16];
 static EspMapSpriteTopologyView topologyView;
 static uint16_t pixels[160 * 120 + 2];
 static int dialogActive, dialogOk = 1, standalone, frameOk = 1, presentOk = 1;
+static uint8_t openedOffset;
 static int pack, noteOk = 1, noteStaged, notes, sounds, captures;
 static int showOk = 1, hides, shows, renderCalls, presents;
 static int automapOwned, automapRenderOk = 1, automapRenders;
@@ -154,18 +155,23 @@ EspMapUiIntentStatus EspMapUiIntent_build(const EspMapEventDescriptor* d, uint32
     return ESP_MAP_UI_INTENT_OK;
 }
 int EspMapStrings_getRef(uint32_t index, EspMapStringRef* out) {
-    if (index > 31U && index != 43U) return 0;
+    if (index > 31U && index != 43U && view.targetMapId != 3U &&
+        view.targetMapId != 6U && view.targetMapId != 10U) return 0;
     memset(out, 0, sizeof(*out)); out->index = (uint16_t)index; out->length = index == 43U ? 16U : 20U;
     return 1;
 }
 EspMapStringReadStatus EspMapStrings_read(const EspAssetPackEntry* e, const EspMapStringRef* ref,
     char* dst, size_t cap, size_t* length) {
     (void)e;
-    if (ref->index == 43U && cap >= 17U) {
+    if ((ref->index == 43U || (view.targetMapId == 10U && ref->index == 38U)) && cap >= 17U) {
         strcpy(dst, "Health restored."); if (length) *length = 16U;
         return ESP_MAP_STRING_READ_OK;
     }
-    (void)length; assert(ref->index == 29U && cap >= 21U);
+    (void)length;
+    if (view.targetMapId == 3U && ref->index == 36U) {
+        assert(cap >= 21U); strcpy(dst, "Not enough armor."); return ESP_MAP_STRING_READ_OK;
+    }
+    assert((ref->index == 29U || (view.targetMapId == 6U && ref->index == 100U)) && cap >= 21U);
     strcpy(dst, "Not enough credits."); return ESP_MAP_STRING_READ_OK;
 }
 int EspAssetPack_isOpen(void) { return pack; }
@@ -198,19 +204,35 @@ EspNativeIndexedBmpStatus EspNativeIndexedBmp_blit(
 }
 EspNativeGameplayDialogBeginStatus EspNativeGameplayDialog_begin(
     uint16_t event, uint8_t offset, uint32_t flags) {
-    assert(event == 67U && offset == 13U && flags == 0x500U);
-    for (unsigned i = 14U; i < 23U; ++i) assert(removedBits[148U + i] == 1U);
+    assert(flags == 0x500U);
+    if (view.targetMapId == 3U) {
+        assert(event == 29U && (offset == 0U || offset == 3U || offset == 10U));
+        unsigned end = offset == 10U ? 11U : 4U;
+        for (unsigned i = offset + 1U; i <= end; ++i) assert(removedBits[67U+i] == 1U);
+    } else if (view.targetMapId == 6U) {
+        assert(event == 26U && (offset == 5U || offset == 12U || offset == 15U));
+        unsigned end = offset == 5U ? 7U : 16U;
+        for (unsigned i = offset + 1U; i <= end; ++i) assert(removedBits[74U+i] == 1U);
+    } else if (view.targetMapId == 10U) {
+        assert(event == 44U && (offset == 2U || offset == 6U));
+        for (unsigned i = offset + 1U; i <= 7U; ++i) assert(removedBits[155U+i] == 1U);
+    } else {
+        assert(event == 67U && offset == 13U);
+        for (unsigned i = 14U; i < 23U; ++i) assert(removedBits[148U + i] == 1U);
+    }
+    openedOffset = offset;
     if (!dialogOk) return ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_IO_FAILED;
     dialogActive = 1; return ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_OK;
 }
 int EspNativeGameplayDialog_isActive(void) { return dialogActive; }
 void EspNativeGameplayDialog_reset(void) { dialogActive = 0; }
 EspNativeGameplayDialogBeginStatus EspNativeGameplayDialog_beginStandalone(const char* text) {
-    assert(strcmp(text, "Not enough credits.") == 0); ++standalone;
+    assert(strcmp(text, view.targetMapId == 3U ? "Not enough armor." : "Not enough credits.") == 0); ++standalone;
     dialogActive = 1; return ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_OK;
 }
 int EspNativeGameplayNotePrefix_prepare(uint16_t event, uint8_t offset) {
-    assert(event == 67U && offset == 20U && !noteStaged);
+    assert(!noteStaged && ((event == 67U && offset == 20U) ||
+           (view.targetMapId == 3U && event == 29U && (offset == 2U || offset == 9U))));
     if (!noteOk) return 0;
     noteStaged = 1; return 1;
 }
@@ -411,6 +433,8 @@ static void closePaid(void) {
 /* Synthetic command sequence, not a reconstruction of Junction's BSP. */
 extern int gcScriptLegacyCredit(int before, uint32_t arg1);
 extern uint32_t gcScriptLegacyHealth(uint32_t before, uint32_t operand, char* message, size_t cap);
+extern uint32_t gcScriptLegacyDebit(uint32_t before, uint32_t operand);
+extern int gcScriptLegacyCheck(uint32_t param1, int credits, uint32_t operand);
 
 static EspNativeGameplayDialogClose creditFixture(unsigned credits, uint32_t operand,
                                                   unsigned flags, unsigned count) {
@@ -559,9 +583,170 @@ static void doctorCases(void) {
     puts("[GC-SCRIPT-TEST] PASS Junction event1 health saturation/full/rollback/commit/effect order");
 }
 
+/* Exact original BSP event bytes; mock raster, strings and notebook storage
+ * only below real native filter, journal, timer and player-state owners. */
+static void p2Fixture(unsigned map, unsigned credits, unsigned armor, unsigned state) {
+    static const EspMapByteCode sector2[] = {
+        {26,0x21,0x100},{37,0x3e8,0x100},{40,0x22,0x300},{26,0x23,0x100},
+        {19,0xe0d,0x100},{23,0x240a01,0x10100},{22,0xa01,0x10100},
+        {11,0x11309,0x10100},{11,0x10d09,0x10100},{40,0x25,0x10300},
+        {26,0x26,0x10100},{19,0xe0d,0x10100},{8,0x27,0x20100}
+    };
+    static const EspMapByteCode sector5[] = {
+        {8,0x62,0x100},{19,0xb1e,0x100},{8,0x63,0x10100},{19,0xb1e,0x10100},
+        {23,0x641402,0x20100},{26,0x65,0x20100},{22,0x1402,0x20100},
+        {19,0xb1e,0x20100},{8,0x66,0x40100},{19,0xb1e,0x40100},
+        {8,0x67,0x80100},{19,0xb1e,0x80100},{26,0x68,0x100100},
+        {21,0x1402,0x100100},{37,0x1f4,0x100100},{26,0x69,0x100100},
+        {19,0xb1e,0x100100},{8,0x6a,0x200100}
+    };
+    static const EspMapByteCode destroyed[] = {
+        {8,0x24,0x100},{19,0x1a07,0x100},{26,0x25,0x10100},
+        {21,0x6400,0x10100},{37,0x12c,0x10100},{4,0x26,0x10100},
+        {26,0x27,0x10100},{19,0x1a07,0x10100},{8,0x28,0x20100},
+        {19,0x1a07,0x20100},{8,0x29,0x40100},{19,0x1a07,0x40100},
+        {8,0x2a,0x80100},{11,0x21a07,0x80100}
+    };
+    EspNativeGameplayPlayerState seeded;
+    seed(credits);
+    seeded = player;
+    seeded.param1 = (seeded.param1 & 0xff00ffffU) | (armor << 16U);
+    assert(EspNativeGameplayPlayerState_restore(&seeded));
+    view.targetMapId = map;
+    memset(commands, 0, sizeof(commands));
+    memset(states, 0, sizeof(states));
+    for (unsigned i = 0; i < 70U; ++i) events[i] = i * 8U;
+    if (map == 3U) {
+        events[28] = 425U; events[29] = 461U | (67U<<10) | (13U<<19); events[30] = 617U;
+        for (unsigned i = 31U; i < 70U; ++i) events[i] = 617U+i-30U;
+        memcpy(commands+67, sector2, sizeof(sector2)); states[29] = state;
+    } else if (map == 6U) {
+        events[26] = 382U | (74U<<10) | (18U<<19);
+        for (unsigned i = 27U; i < 70U; ++i) events[i] = 382U+i-26U;
+        memcpy(commands+74, sector5, sizeof(sector5)); states[26] = state;
+    } else {
+        assert(map == 10U);
+        events[44] = 839U | (155U<<10) | (14U<<19);
+        for (unsigned i = 45U; i < 70U; ++i) events[i] = 839U+i-44U;
+        memcpy(commands+155, destroyed, sizeof(destroyed)); states[44] = state;
+    }
+}
+
+static EspNativeGameplayDialogResumeStatus p2Close(unsigned event, unsigned offset,
+                                                   EspNativeGameplayDialogResumeResult* result) {
+    EspNativeGameplayDialogClose close = {0};
+    assert(dialogActive && openedOffset == offset);
+    dialogActive = 0; close.sourceEventIndex = event; close.sourceCommandOffset = offset;
+    close.resumeCommandOffset = offset + 1U; close.runFlags = 0x500U; close.resumeRequested = 1U;
+    return EspNativeGameplayEventChain_resumeDialog(&close, result);
+}
+
+static void p2Cases(void) {
+    EspNativeGameplayDialogResumeResult result;
+    EspNativeGameplayPlayerState before, expected;
+    char message[24];
+
+    /* Sector2 initial introduction: real 1000ms pause, then NOTE and dialog.
+     * Failed second-modal publication retains the committed WAIT and retries
+     * only the note segment, never leaks a removed bit. */
+    p2Fixture(3,31,10,0);
+    assert(EspNativeGameplayEventChain_beginDialogCommand(29,0,0x500) == ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_OK);
+    assert(p2Close(29,0,&result) == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_PAUSED);
+    assert(EspNativeGameplayEventChain_isWaiting());
+    presentOk = 0; assert(EspNativeGameplayEventChain_serviceWait(&renderOwner));
+    clockMs += 2000; presentOk = 1;
+    assert(EspNativeGameplayEventChain_serviceWait(&renderOwner) && !dialogActive && notes == 0);
+    clockMs += 999; assert(EspNativeGameplayEventChain_serviceWait(&renderOwner) && !dialogActive);
+    ++clockMs; dialogOk = 0;
+    assert(EspNativeGameplayEventChain_serviceWait(&renderOwner));
+    assert(EspNativeGameplayEventChain_isWaiting() && !dialogActive && !noteStaged && !notes && !removedBits[69]);
+    clockMs += 100; dialogOk = 1;
+    assert(EspNativeGameplayEventChain_serviceWait(&renderOwner) && dialogActive && notes == 1 && removedBits[69]);
+    assert(!EspNativeGameplayEventChain_isWaiting() && states[29] == 0);
+    assert(p2Close(29,3,&result) == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK);
+    assert(EspNativeGameplayEventChain_commit(&result) && states[29] == 1 && notes == 1);
+    puts("[GC-SCRIPT-P2] PASS Sector2 introduction 1000ms + NOTE retry");
+
+    p2Fixture(3,100,9,1);
+    before = player;
+    assert(!gcScriptLegacyCheck(before.param1, (int)before.credits, 0x240a01));
+    assert(EspNativeGameplayEventChain_execute(29,5,0x500,&result) == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_PAUSED);
+    assertPlayer(&before); assert(standalone == 1 && !notes && !removedBits[76]);
+    p2Fixture(3,100,10,1);
+    before = player; expected = before;
+    assert(gcScriptLegacyCheck(before.param1, (int)before.credits, 0x240a01));
+    expected.param1 = gcScriptLegacyDebit(before.param1, 0xa01);
+    dialogOk = 0;
+    assert(EspNativeGameplayEventChain_execute(29,5,0x500,&result) == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_EXEC_FAILED);
+    assertPlayer(&before); assert(!notes && !removedBits[76] && !states[28] && !states[30]);
+    dialogOk = 1;
+    assert(EspNativeGameplayEventChain_execute(29,5,0x500,&result) == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_PAUSED);
+    assertPlayer(&expected); assert(notes == 1 && removedBits[76] && states[28] == 1 && states[30] == 1);
+    assert(EspNativeGameplayEventChain_execute(29,5,0x500,&result) == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_INVALID);
+    assert(p2Close(29,10,&result) == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK);
+    assert(EspNativeGameplayEventChain_rollbackDialogResume(&result) && states[29] == 1);
+    assert(EspNativeGameplayEventChain_isWaiting());
+    clockMs += 100; assert(EspNativeGameplayEventChain_serviceWait(&renderOwner));
+    assert(!EspNativeGameplayEventChain_isWaiting() && states[29] == 2);
+    assertPlayer(&expected); assert(notes == 1);
+    puts("[GC-SCRIPT-P2] PASS Sector2 armor gate/debit exact rollback/no double debit");
+
+    p2Fixture(6,19,10,2); before = player;
+    assert(EspNativeGameplayEventChain_execute(26,4,0x500,&result) == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_PAUSED);
+    assertPlayer(&before); assert(standalone == 1);
+    p2Fixture(6,31,10,2); before = player; expected = before; expected.credits -= 20U;
+    assert(EspNativeGameplayEventChain_execute(26,4,0x500,&result) == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_PAUSED);
+    assertPlayer(&before); assert(states[26] == 2);
+    assert(p2Close(26,5,&result) == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK);
+    assertPlayer(&expected); assert(states[26] == 3);
+    assert(EspNativeGameplayEventChain_rollbackDialogResume(&result)); assertPlayer(&before);
+    clockMs += 100; assert(EspNativeGameplayEventChain_serviceWait(&renderOwner));
+    assertPlayer(&expected); assert(states[26] == 3 && !EspNativeGameplayEventChain_isWaiting());
+    puts("[GC-SCRIPT-P2] PASS Sector5 credit debit AFTER dialogue and exact retry");
+
+    p2Fixture(6,31,10,5); before = player; expected = before; expected.credits += 20U;
+    assert(EspNativeGameplayEventChain_beginDialogCommand(26,12,0x500) == ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_OK);
+    assert(p2Close(26,12,&result) == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_PAUSED);
+    assertPlayer(&expected);
+    assert(EspNativeGameplayEventChain_serviceWait(&renderOwner));
+    clockMs += 499; assert(EspNativeGameplayEventChain_serviceWait(&renderOwner) && !dialogActive);
+    ++clockMs; assert(EspNativeGameplayEventChain_serviceWait(&renderOwner) && dialogActive);
+    assertPlayer(&expected); assert(states[26] == 5);
+    assert(p2Close(26,15,&result) == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK);
+    assert(EspNativeGameplayEventChain_commit(&result) && states[26] == 6);
+    assertPlayer(&expected);
+    puts("[GC-SCRIPT-P2] PASS Sector5 credit grant + 500ms WAIT");
+
+    p2Fixture(10,31,10,1); before = player; expected = before;
+    expected.param1 = gcScriptLegacyHealth(before.param1,0x6400,message,sizeof(message));
+    assert(EspNativeGameplayEventChain_beginDialogCommand(44,2,0x500) == ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_OK);
+    assert(p2Close(44,2,&result) == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_PAUSED);
+    assertPlayer(&expected); assert(scriptMessages == 0);
+    assert(EspNativeGameplayEventChain_serviceWait(&renderOwner));
+    assert(scriptMessages == 1 && !strcmp(scriptText[0],message));
+    clockMs += 299; assert(EspNativeGameplayEventChain_serviceWait(&renderOwner) && !dialogActive);
+    ++clockMs; assert(EspNativeGameplayEventChain_serviceWait(&renderOwner) && dialogActive);
+    assert(scriptMessages == 1 && !strcmp(scriptText[0],"Health restored."));
+    assert(p2Close(44,6,&result) == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK);
+    assert(EspNativeGameplayEventChain_commit(&result) && states[44] == 2);
+    assertPlayer(&expected); assert(!sounds);
+    puts("[GC-SCRIPT-P2] PASS Junction Destroyed heal + 300ms WAIT + message");
+
+    p2Fixture(3,100,10,1); before = player;
+    commands[73].arg1 = 0xa02;
+    assert(EspNativeGameplayEventChain_execute(29,5,0x500,&result) == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_INVALID);
+    assertPlayer(&before);
+    p2Fixture(6,31,10,5); before = player;
+    commands[88].arg1 = 0;
+    assert(EspNativeGameplayEventChain_beginDialogCommand(26,12,0x500) == ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_UNSUPPORTED_RESUME);
+    assertPlayer(&before);
+    puts("[GC-SCRIPT-P2] PASS unsupported gate resource / WAIT duration rejected before UI");
+}
+
 int main(void) {
     creditCases();
     doctorCases();
+    p2Cases();
     EspNativeGameplayDialogResumeResult result;
     struct Render_s* render = &renderOwner;
     EspNativeGameplayFrameStats frame;
