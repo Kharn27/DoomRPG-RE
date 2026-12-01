@@ -51,5 +51,40 @@ int main() {
     p=frame(false); assert(p.skip==All);
     fb[(Top+19)*Width+159]=0xabce;
     p=frame(false); assert(count(p.skip)==19 && p.windows==2);
-    std::printf("LCDREG2 exact host PASS cache=%zu\n",sizeof(c));
+    // Rich local palettes, union >16, but exact mixed blocks fit 112B.
+    c.invalidate();
+    for(unsigned y=Top;y<Height;++y)
+        for(unsigned x=0;x<Width;++x)
+            fb[y*Width+x]=uint16_t(x<40 ? 0x1000+x%24 : 0x2000+(x/40));
+    p=frame(false); assert(!p.skip && c.valid==All && c.blocks==All);
+    p=frame(false); assert(p.skip==All);
+    fb[Top*Width+39]^=0x8000;
+    p=frame(false); assert(count(p.skip)==19 && c.blocks==All);
+    // Raw 40-pixel block and three solid blocks fit; exact high/low bytes.
+    for(unsigned y=Top;y<Height;++y)
+        for(unsigned x=0;x<Width;++x)
+            fb[y*Width+x]=uint16_t(x<40 ? 0x3210+x*257 : 0x00ff);
+    p=frame(false); assert(c.valid==All && c.blocks==All);
+    p=frame(false); assert(p.skip==All);
+    fb[(Top+19)*Width+39]^=1;
+    p=frame(false); assert(count(p.skip)==19);
+    // Switch encoding modes and invalidate without retaining physical pixels.
+    for(unsigned x=0;x<Width;++x) fb[Top*Width+x]=0x1234;
+    p=frame(false); assert((c.valid&1) && !(c.blocks&1));
+    c.invalidate(); assert(!c.valid && !c.blocks);
+    std::memset(panel,0x55,sizeof(panel)); p=frame(false); assert(!p.skip);
+    // Deterministic varied local palettes, high entropy, repeated frames,
+    // boundary mutations and forced full refreshes vs independent panel.
+    uint32_t seed=0x12345678;
+    for(unsigned iteration=0;iteration<256;++iteration) {
+        unsigned y=Top+iteration%Rows;
+        for(unsigned x=0;x<Width;++x) {
+            seed=seed*1664525u+1013904223u;
+            unsigned n=1u+((iteration+x/40)%40);
+            fb[y*Width+x]=uint16_t((x/40)*0x1000+(seed>>16)%n*257u);
+        }
+        frame(iteration%16==0); frame(false);
+        assert((c.blocks&~c.valid)==0);
+    }
+    std::printf("LCDREG3 exact host PASS cache=%zu\n",sizeof(c));
 }

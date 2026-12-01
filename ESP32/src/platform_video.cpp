@@ -43,19 +43,19 @@ LcdRegionExact::Cache regionExact={};
 struct Region2Stats {
     uint32_t frames, partial, bytes, windows, equalRows, cachedRows, forced,
              planUs, commitUs, lcdUs, totalUs, partialUs, fullUs,
-             invalid, lastReport;
+             invalid, lastReport, blockRows;
 } region2={};
 void region2Report() {
     const auto& a=region2;
     if(!a.frames || a.frames==a.lastReport) return;
     region2.lastReport=a.frames;
-    Serial.printf("[LCDREG2] frames=%u partial=%u full=%u bytes=%u saved=%u windows=%u equalRows=%u cachedRows=%u force=%u planUs=%u commitUs=%u lcdUs=%u totalUs=%u partialUs=%u fullUs=%u invalid=%u valid=%05x stateB=%u heap8=%u largest8=%u stackHwm=%u\n",
+    Serial.printf("[LCDREG3] frames=%u partial=%u full=%u bytes=%u saved=%u windows=%u equalRows=%u cachedRows=%u blockRows=%u force=%u planUs=%u commitUs=%u lcdUs=%u totalUs=%u partialUs=%u fullUs=%u invalid=%u valid=%05x blockMask=%05x stateB=%u heap8=%u largest8=%u stackHwm=%u\n",
        (unsigned)a.frames,(unsigned)a.partial,(unsigned)(a.frames-a.partial),
        (unsigned)a.bytes,(unsigned)(a.frames*LcdRegionExact::FrameBytes-a.bytes),
-       (unsigned)a.windows,(unsigned)a.equalRows,(unsigned)a.cachedRows,(unsigned)a.forced,
+       (unsigned)a.windows,(unsigned)a.equalRows,(unsigned)a.cachedRows,(unsigned)a.blockRows,(unsigned)a.forced,
        (unsigned)a.planUs,(unsigned)a.commitUs,(unsigned)a.lcdUs,(unsigned)a.totalUs,
        (unsigned)a.partialUs,(unsigned)a.fullUs,(unsigned)a.invalid,
-       (unsigned)regionExact.valid,(unsigned)(sizeof(regionExact)+sizeof(region2)),
+       (unsigned)regionExact.valid,(unsigned)regionExact.blocks,(unsigned)(sizeof(regionExact)+sizeof(region2)),
        (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
        (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
        (unsigned)uxTaskGetStackHighWaterMark(nullptr));
@@ -733,6 +733,7 @@ bool PlatformVideo_present() {
         a.bytes+=region2Plan.bytes; a.windows+=region2Plan.windows;
         a.equalRows+=LcdRegionExact::count(region2Plan.equal);
         a.cachedRows+=LcdRegionExact::count(regionExact.valid);
+        a.blockRows+=LcdRegionExact::count(regionExact.blocks);
         if(region2Force) ++a.forced;
         a.planUs+=region2Scan; a.commitUs+=region2Commit;
         a.lcdUs+=region2Lcd; a.totalUs+=total;
