@@ -8,6 +8,10 @@ from native_boot_legals_history import restore_pre_boot_legals
 
 
 def restore_pre_audio_r1(text: str) -> str:
+    # GC-SCRIPT P1c opt-in diagnostic only. Historical root SHA stays fixed.
+    for block in ("#if defined(DOOMRPG_GC_SCRIPT_TEST)\nextern \"C\" int EspGcScriptTest_service(void);\n#endif\n", "#if defined(DOOMRPG_GC_SCRIPT_TEST)\n    /* The isolated probe takes ownership before another gameplay dispatch.\n     * Main-loop audio and heartbeat still run; no save or touch gameplay after\n     * the first loaded resident session has been handed to the test. */\n    if (!EspGcScriptTest_service())\n#endif\n"):
+        assert text.count(block) == 1, "GC-SCRIPT test hook drift"
+        text = text.replace(block, "", 1)
     # P7a: reverse only exact observer insertions; preserve historical SHA.
     assert text.count("input.touched() ? \"active\" : \"idle\");\n        EspPerfDualcore_report(EspNativeGameplaySession_isActive() != 0);\n") == 1, "P7a main observer drift"
     text = text.replace("input.touched() ? \"active\" : \"idle\");\n        EspPerfDualcore_report(EspNativeGameplaySession_isActive() != 0);\n", "input.touched() ? \"active\" : \"idle\");\n", 1)

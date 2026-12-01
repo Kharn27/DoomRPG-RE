@@ -410,6 +410,7 @@ static void closePaid(void) {
 }
 /* Synthetic command sequence, not a reconstruction of Junction's BSP. */
 extern int gcScriptLegacyCredit(int before, uint32_t arg1);
+extern uint32_t gcScriptLegacyHealth(uint32_t before, uint32_t operand, char* message, size_t cap);
 
 static EspNativeGameplayDialogClose creditFixture(unsigned credits, uint32_t operand,
                                                   unsigned flags, unsigned count) {
@@ -530,7 +531,9 @@ static void doctorCases(void) {
         assert(EspNativeGameplayPlayerState_snapshot(&before));
         if (full) before.param1 = (before.param1 & 0xffffff00U) | 30U;
         assert(EspNativeGameplayPlayerState_restore(&before));
-        expected = before; expected.param1 = (expected.param1 & 0xffffff00U) | 30U;
+        char legacyMessage[24];
+        expected = before;
+        expected.param1 = gcScriptLegacyHealth(before.param1, 0x6400U, legacyMessage, sizeof(legacyMessage));
         assert(EspNativeGameplayEventChain_preflight(1U,1U,0x500U) ==
                ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_OK);
         assertPlayer(&before);
@@ -545,7 +548,8 @@ static void doctorCases(void) {
         assert(EspNativeGameplayEventChain_commit(&result));
         assertPlayer(&expected); assert(states[1] == 1U && sounds == 1);
         assert(scriptMessages == (full ? 1U : 2U));
-        if (!full) assert(strcmp(scriptText[0], "Gained 12 health") == 0);
+        if (!full) assert(strcmp(scriptText[0], legacyMessage) == 0);
+        else assert(legacyMessage[0] == '\0');
         assert(strcmp(scriptText[scriptMessages-1U], "Health restored.") == 0);
         assert(!EspNativeGameplayEventChain_rollbackDialogResume(&result));
         assert(EspNativeGameplayEventChain_resumeDialog(&close,&result) ==

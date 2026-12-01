@@ -10,6 +10,12 @@ source = "ESP32/src/esp_native_gameplay_event_chain.c"
 original = (root / source).read_text()
 command = ["cc","-std=c11","-Wall","-Wextra","-Werror","-ffunction-sections","-fdata-sections","-IESP32/test/host_include","-IESP32/test/oracles","-IESP32/include","-Isrc","ESP32/test/paid_interaction_host.c","ESP32/src/esp_native_gameplay_event_chain.c","ESP32/src/esp_native_gameplay_player_state.c","/tmp/doomrpg-script-credit-oracle.c","ESP32/src/esp_map_events.c","ESP32/src/esp_map_event_filter.c","ESP32/src/esp_map_opcode_executor.c","ESP32/src/esp_map_catalog.c","ESP32/src/esp_native_gameplay_gib_fx.c","ESP32/src/esp_native_gameplay_frame.c","ESP32/src/esp_native_gameplay_player_pain_visual.c","ESP32/src/esp_native_gameplay_gib_sheet.c","ESP32/src/esp_native_dynamic_line_render.c","ESP32/src/esp_native_gameplay_present_gate.c","-Wl,--gc-sections","-Wl,--wrap=EspNativeGameplayActionEngine_present","-o","/tmp/doomrpg-paid-interaction-test"]
 mutations = [["wrong-credit-direction","next.credits += amount;","next.credits -= amount;"],["reject-legacy-high-bits","else if ((stat.arg1 & 255U) != 2U) {","else if ((stat.arg1 & 255U) != 2U || (stat.arg1 >> 16U) != 0U) {"],["lose-player-rollback","if (transaction.playerCaptured &&\n        !EspNativeGameplayPlayerState_restore(&transaction.playerBefore)) ok = 0;","if (0 && transaction.playerCaptured &&\n        !EspNativeGameplayPlayerState_restore(&transaction.playerBefore)) ok = 0;"]]
+mutations += [
+    ("skip-healing", "EspNativeGameplayPlayerState_addHealth(amount, &added)",
+     "EspNativeGameplayPlayerState_addHealth(0U, &added)"),
+    ("lose-map-message", "!stageMessage(text)) goto failed;\n        }\n        else if (command.id == 21U)",
+     "0) goto failed;\n        }\n        else if (command.id == 21U)"),
+]
 resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 with tempfile.TemporaryDirectory(prefix="gc-script-mutants-") as directory:
     work = Path(directory)
