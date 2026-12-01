@@ -61,7 +61,7 @@ static uint32_t expectedCrc=0x623f34e4U;
 static int malformed;
 int EspBspReader_inventoryPackEntry(const char* resourceName,
                                     EspBspInventory* inventory) {
-    assert(strcmp(resourceName, "/intro.bsp") == 0 || strcmp(resourceName, "/junction.bsp") == 0 || strcmp(resourceName, "/level01.bsp") == 0 || strcmp(resourceName, "/level02.bsp") == 0 || strcmp(resourceName, "/level03.bsp") == 0);
+    assert(strcmp(resourceName, "/intro.bsp") == 0 || strcmp(resourceName, "/junction.bsp") == 0 || strcmp(resourceName, "/level01.bsp") == 0 || strcmp(resourceName, "/level02.bsp") == 0 || strcmp(resourceName, "/level03.bsp") == 0 || strcmp(resourceName, "/level07.bsp") == 0);
     ++inventoryReads;
     memset(inventory, 0, sizeof(*inventory));
     inventory->sourceBytes=21823U;
@@ -162,6 +162,14 @@ int main(void) {
     assert(!EspRes60InventoryCache_verify("/level02.bsp",&b,0xaabbccddU));
     EspRes60InventoryCache_reset();
     puts("RES60-P61 five-map inventory PASS");
+    assert(EspRes60InventoryCache_mapKey("/level07.bsp")==ESP_MAP_ID_SECTOR_7);
+    assert(EspMapCatalog_isRes60Sector(ESP_MAP_ID_SECTOR_7));
+    assert(!EspMapCatalog_isRes60Sector(5U));
+    assert(EspRes60InventoryCache_read("/level07.bsp",&a,&hit)&&hit==0U);
+    assert(EspRes60InventoryCache_commit("/level07.bsp",&a,0xaabbccddU));
+    assert(!EspRes60InventoryCache_read("/level03.bsp",&b,&hit)&&hit==0U);
+    EspRes60InventoryCache_reset();
+    puts("RES60-P62 six-map key isolation PASS");
     puts("RES60-P58 map-keyed inventory PASS");
     puts("RES60-P12 native inventory cache PASS: cold/warm/reset, CRC, arena FNV, bounds");
     return 0;

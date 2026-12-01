@@ -13,6 +13,12 @@ extern "C" {
  * mapwide decompression. Geometry is ORIGINAL BSP line coordinates, not a
  * resampled 160x80 framebuffer. This is not the final textured renderer. */
 #define ESP_RES60_PREVIEW_MAX_LINES 4096U
+/* 6144-byte owner is unchanged; 682 * 9 = 6138 bytes. */
+#if DOOMRPG_RES60_P62_WIDE_SNAPSHOT
+#define ESP_RES60_SNAPSHOT_LINE_LIMIT 682U
+#else
+#define ESP_RES60_SNAPSHOT_LINE_LIMIT 512U
+#endif
 #define ESP_RES60_PREVIEW_SPRITE_SPAN 0x00000002UL
 #define ESP_RES60_PREVIEW_OCCLUDER_ONLY 0x20000000UL
 

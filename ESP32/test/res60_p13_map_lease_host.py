@@ -66,7 +66,7 @@ void EspMapRuntime_reset(void) {
     ++resets;
 }
 int EspMapRuntime_loadPackEntry(const char* name,const EspBspInventory* inv) {
-    assert((strcmp(name,"/intro.bsp")==0 || strcmp(name,"/junction.bsp")==0 || strcmp(name,"/level01.bsp")==0 || strcmp(name,"/level02.bsp")==0 || strcmp(name,"/level03.bsp")==0) && inv!=NULL && !packOpen);
+    assert((strcmp(name,"/intro.bsp")==0 || strcmp(name,"/junction.bsp")==0 || strcmp(name,"/level01.bsp")==0 || strcmp(name,"/level02.bsp")==0 || strcmp(name,"/level03.bsp")==0 || strcmp(name,"/level07.bsp")==0) && inv!=NULL && !packOpen);
     ++loads; loaded=1;
     view.arena=arena;view.arenaBytes=sizeof(arena);
     view.arenaFNV1a=hash(arena,sizeof(arena));
@@ -85,7 +85,7 @@ int EspAssetPack_open(const char* name) {
 void EspAssetPack_close(void) { assert(packOpen);packOpen=0; }
 int EspAssetPack_isOpen(void) {return packOpen;}
 int EspAssetPack_findEntry(const char* name,EspAssetPackEntry* e) {
-    assert(packOpen && (strcmp(name,"/intro.bsp")==0 || strcmp(name,"/junction.bsp")==0 || strcmp(name,"/level01.bsp")==0 || strcmp(name,"/level02.bsp")==0 || strcmp(name,"/level03.bsp")==0) && e);
+    assert(packOpen && (strcmp(name,"/intro.bsp")==0 || strcmp(name,"/junction.bsp")==0 || strcmp(name,"/level01.bsp")==0 || strcmp(name,"/level02.bsp")==0 || strcmp(name,"/level03.bsp")==0 || strcmp(name,"/level07.bsp")==0) && e);
     ++lookups;
     memset(e,0,sizeof(*e));
     e->size=packBytes;e->crc32=packCrc;e->flags=packFlags;
@@ -93,7 +93,7 @@ int EspAssetPack_findEntry(const char* name,EspAssetPackEntry* e) {
 }
 int EspRes60InventoryCache_verify(const char* name,
                                  const EspBspInventory* inv,uint32_t fnv) {
-    return (strcmp(name,"/intro.bsp")==0 || strcmp(name,"/junction.bsp")==0 || strcmp(name,"/level01.bsp")==0 || strcmp(name,"/level02.bsp")==0 || strcmp(name,"/level03.bsp")==0) && inv!=NULL && !corruptCatalog &&
+    return (strcmp(name,"/intro.bsp")==0 || strcmp(name,"/junction.bsp")==0 || strcmp(name,"/level01.bsp")==0 || strcmp(name,"/level02.bsp")==0 || strcmp(name,"/level03.bsp")==0 || strcmp(name,"/level07.bsp")==0) && inv!=NULL && !corruptCatalog &&
            fnv==hash(arena,sizeof(arena));
 }
 int main(void) {
@@ -227,6 +227,11 @@ int main(void) {
     EspRes60MapLease_reset();
     assert(!loaded&&!packOpen);
     puts("RES60-P61 five-map lease PASS");
+    assert(EspRes60MapLease_acquire("/level07.bsp",&inv,0U,&hit));
+    before=packOpens;
+    assert(!EspRes60MapLease_acquire("/level03.bsp",&inv,1U,&hit));
+    assert(!loaded&&!packOpen&&packOpens==before);
+    puts("RES60-P62 six-map lease isolation PASS");
     puts("RES60-P58 map-keyed lease PASS");
     puts("RES60-P31 shared PAK owner PASS");
     puts("RES60-P13 C owner PASS: one real arena, 12 metadata HIT, mutations, reset");

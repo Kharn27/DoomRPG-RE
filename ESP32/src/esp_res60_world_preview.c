@@ -8,6 +8,9 @@
 #endif
 
 #include "esp_res60_world_preview.h"
+#if DOOMRPG_RES60_P62_WIDE_SNAPSHOT
+#include "esp_res60_wide_snapshot.h"
+#endif
 #if DOOMRPG_RES60_P11_PROFILE
 #include "esp_res60_profile.h"
 #endif
@@ -281,7 +284,11 @@ static int renderPreview(uint16_t* framebuffer, size_t framebufferBytes,
         (camera->angle & 63U) != 0U) return 0;
 #if DOOMRPG_RES60_P9_WEDGE
     /* P9 only admits MAP_INTRO-scale maps; no 8KiB stack/heap index array. */
-    if(lineCount>RES60_P9_MAX_LINES) return 0;
+    if(lineCount>ESP_RES60_SNAPSHOT_LINE_LIMIT) return 0;
+#if DOOMRPG_RES60_P62_WIDE_SNAPSHOT
+    const int wide=lineCount>RES60_P9_MAX_LINES;
+    EspRes60WideLine* const wideSnapshot=(EspRes60WideLine*)(void*)frameSnapshot;
+#endif
     uint32_t candidateCount=0U;
 #endif
 
@@ -300,8 +307,19 @@ static int renderPreview(uint16_t* framebuffer, size_t framebufferBytes,
         ++stats.preflightLines;
         ++stats.readerCalls;
 #if DOOMRPG_RES60_P9_WEDGE
+#if DOOMRPG_RES60_P62_WIDE_SNAPSHOT
+        /* Every source, including culled lines, must fit the exact codec. */
+        if(wide && line.texture>255U)return 0;
+#endif
         if(insideCardinalWedge(camera,&line)) {
 #if DOOMRPG_RES60_P15_COMPACT_SNAPSHOT
+#if DOOMRPG_RES60_P62_WIDE_SNAPSHOT
+            if(wide){
+                if(candidateCount>=ESP_RES60_SNAPSHOT_LINE_LIMIT ||
+                   !EspRes60Wide_encode(&wideSnapshot[candidateCount],index,&line))return 0;
+            }else
+#endif
+            {
             /* lineCount<=512 was checked before preflight. The original
              * index fits without truncation; other BSP flags were unused. */
             const uint16_t sourceAndFlags=(uint16_t)(index |
@@ -316,6 +334,7 @@ static int renderPreview(uint16_t* framebuffer, size_t framebufferBytes,
             candidateLines[candidateCount]=(EspRes60P15SnapshotLine){
                 line.x1,line.y1,line.x2,line.y2,line.texture,sourceAndFlags};
 #endif
+            }
 #else
             wedgeIndices[candidateCount]=(uint16_t)index;
 #if DOOMRPG_RES60_P14_LINE_SNAPSHOT
@@ -363,18 +382,31 @@ static int renderPreview(uint16_t* framebuffer, size_t framebufferBytes,
 #endif
             uint32_t lineIndex=index;
 #if DOOMRPG_RES60_P15_COMPACT_SNAPSHOT
+#if DOOMRPG_RES60_P62_WIDE_SNAPSHOT
+            EspRes60PreviewLine line;
+            if(wide){
+                EspRes60Wide_decode(&wideSnapshot[index],&lineIndex,&line);
+            }else{
+#endif
 #if DOOMRPG_RES60_P18_LOCAL_SNAPSHOT
             const EspRes60P15SnapshotLine* entry=&frameSnapshot[index];
 #else
             const EspRes60P15SnapshotLine* entry=&candidateLines[index];
 #endif
             lineIndex=(uint32_t)(entry->sourceAndFlags & RES60_P15_SOURCE_MASK);
+#if DOOMRPG_RES60_P62_WIDE_SNAPSHOT
+            line=(EspRes60PreviewLine){
+#else
             const EspRes60PreviewLine line={
+#endif
                 entry->x1,entry->y1,entry->x2,entry->y2,entry->texture,
                 ((entry->sourceAndFlags & RES60_P15_SPRITE_BIT) ?
                     ESP_RES60_PREVIEW_SPRITE_SPAN : 0U) |
                 ((entry->sourceAndFlags & RES60_P15_OCCLUDER_BIT) ?
                     ESP_RES60_PREVIEW_OCCLUDER_ONLY : 0U)};
+#if DOOMRPG_RES60_P62_WIDE_SNAPSHOT
+            }
+#endif
 #elif DOOMRPG_RES60_P9_WEDGE
             lineIndex=wedgeIndices[index];
 #endif

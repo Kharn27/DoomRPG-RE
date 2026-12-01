@@ -433,6 +433,14 @@
 #if DOOMRPG_RES60_P44_SHARED_SPRITES && !DOOMRPG_RES60_P43_BILLBOARDS
 #error "RES60-P44 requires P43"
 #endif
+/* P62: alternate exact 9B encoding only for maps above the old 512 limit.
+ * Keep historical profiles and the production renderer unchanged. */
+#ifndef DOOMRPG_RES60_P62_WIDE_SNAPSHOT
+#define DOOMRPG_RES60_P62_WIDE_SNAPSHOT (DOOMRPG_RES60_P43_BILLBOARDS && DOOMRPG_RES60_P18_LOCAL_SNAPSHOT)
+#endif
+#if DOOMRPG_RES60_P62_WIDE_SNAPSHOT && !DOOMRPG_RES60_P18_LOCAL_SNAPSHOT
+#error "RES60-P62 requires P18 immutable heap snapshot"
+#endif
 #if DOOMRPG_RES60_P1_DIAGNOSTIC
 #define DOOMRPG_VIDEO_BUFFER_WIDTH 192
 #define DOOMRPG_VIDEO_BUFFER_HEIGHT 144

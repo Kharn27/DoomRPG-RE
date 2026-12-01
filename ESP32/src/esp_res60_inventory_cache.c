@@ -4,9 +4,7 @@
 #include <string.h>
 #include "esp_bsp_reader.h"
 #include "esp_res60_inventory_cache.h"
-#if DOOMRPG_RES60_P35_BSP_WINDOW
 #include "esp_res60_world_preview.h"
-#endif
 
 /* P58 admits Entrance and Junction, one explicitly keyed session. The inventory is
  * compact scalar metadata + resource-ID bitsets, never a map/texture buffer,
@@ -19,7 +17,7 @@ static int inventorySupported(const EspBspInventory* inv) {
     return inv != NULL && inv->sourceBytes != 0U &&
            inv->crc32 != 0U && inv->crc32 == inv->expectedCrc32 &&
            inv->plan.persistentBytes != 0U &&
-           inv->lines > 0U && inv->lines <= 512U &&
+           inv->lines > 0U && inv->lines <= ESP_RES60_SNAPSHOT_LINE_LIMIT &&
            inv->spawnIndex < 1024U &&
            (inv->spawnDirection & 63U) == 0U;
 }
