@@ -9,6 +9,9 @@
 #include "esp_video_nearest.h"
 #include "esp_res60_layout.h"
 #include "esp_res60_world_probe.h"
+#if DOOMRPG_RES60_P43_BILLBOARDS
+#include "esp_res60_cross_tiles.h"
+#endif
 #if DOOMRPG_RES60_P17_HEAP_SNAPSHOT
 #include "esp_res60_world_preview.h"
 #endif
@@ -901,7 +904,8 @@ void PlatformVideo_showRes60WorldPreview() {
 #endif
 
 #if DOOMRPG_RES60_P7_NAV
-static bool renderRes60View(uint8_t turns,uint8_t position,uint32_t* presentedFNV) {
+static bool renderRes60View(uint8_t turns,uint8_t position,uint32_t* presentedFNV,
+                            uint16_t tile=ESP_MAP_BLOCK_CELL_COUNT,uint16_t* spawnTileOut=nullptr) {
     if (framebuffer == nullptr ||
         kFramebufferBytes != ESP_RES60_FRAMEBUFFER_BYTES || turns > 3U ||
         position>=ESP_RES60_NAV_POSITION_COUNT) {
@@ -910,7 +914,11 @@ static bool renderRes60View(uint8_t turns,uint8_t position,uint32_t* presentedFN
     }
     EspRes60WorldProbeReport report{};
     const uint32_t started=micros();
-    if (!(position==0U?EspRes60WorldProbe_renderIntroQuarterTurns(framebuffer,
+    if (!(
+#if DOOMRPG_RES60_P43_BILLBOARDS
+        tile<ESP_MAP_BLOCK_CELL_COUNT?EspRes60WorldProbe_renderIntroTile(framebuffer,kFramebufferBytes,turns,tile,&report):
+#endif
+        position==0U?EspRes60WorldProbe_renderIntroQuarterTurns(framebuffer,
             kFramebufferBytes, turns, &report):EspRes60WorldProbe_renderIntroPosition(
             framebuffer,kFramebufferBytes,turns,position,&report))) {
 #if DOOMRPG_RES60_P12_INVENTORY_CACHE
@@ -1198,6 +1206,10 @@ static bool renderRes60View(uint8_t turns,uint8_t position,uint32_t* presentedFN
     }
 #endif
     if(presentedFNV)*presentedFNV=fnv;
+    if(spawnTileOut)*spawnTileOut=(uint16_t)((report.spawnY>>6U)*32U+(report.spawnX>>6U));
+    if(tile<ESP_MAP_BLOCK_CELL_COUNT)Serial.printf("[RES60P53] TILE-VIEW tile=%u angle=%u camera=%lu,%lu fnv=%08lx\n",
+        (unsigned)tile,(unsigned)report.spawnAngle,(unsigned long)report.cameraX,
+        (unsigned long)report.cameraY,(unsigned long)fnv);
     Serial.printf("[RES60P48] VIEW position=%u angle=%u camera=%lu,%lu fnv=%08lx committed=yes\n",
          (unsigned)position,(unsigned)report.spawnAngle,(unsigned long)report.cameraX,
          (unsigned long)report.cameraY,(unsigned long)fnv);
@@ -1297,13 +1309,53 @@ bool PlatformVideo_runRes60ViewSweep(uint8_t restoreTurns,uint8_t restorePositio
         delay(20);
     }
     uint32_t enhancedFNV=0;
-    const bool enhancedRestored=renderRes60View(restoreTurns,restorePosition,&enhancedFNV);
+    uint16_t spawnTile=ESP_MAP_BLOCK_CELL_COUNT;
+    const bool enhancedRestored=renderRes60View(restoreTurns,restorePosition,&enhancedFNV,ESP_MAP_BLOCK_CELL_COUNT,&spawnTile);
     const bool enhancedExact=enhancedRestored&&enhancedFNV==before;
     enhancedOk=enhancedOk&&enhancedExact&&enhancedMatched==ESP_RES60_NAV_SWEEP_VIEWS;
     Serial.printf("[RES60P52] CROSS-SWEEP-%s completed=%u matched=%u changed=%u restored=%u exact=%u\n",
         enhancedOk?"PASS":"FAIL",enhancedCompleted,enhancedMatched,changed,
         (unsigned)enhancedRestored,(unsigned)enhancedExact);
-    return enhancedOk;
+    /* P53: keep both spawn sweeps intact, then sample actual clear cells
+     * near the four CROSS parents. The original 144B hash array is reused. */
+    if(!enhancedOk)return false;
+    uint16_t tiles[ESP_RES60_CROSS_TILE_LIMIT]={};
+    unsigned tileCount=0;
+    const auto* map=EspMapRuntime_view();
+    if(!EspRes60Cross_planTiles(map,spawnTile,tiles,&tileCount)||!tileCount){
+        Serial.println("[RES60P53] TILE-PLAN-FAIL");
+        return false;
+    }
+    const unsigned views=tileCount*4U;
+    static_assert(ESP_RES60_CROSS_TILE_LIMIT*4U<=ESP_RES60_NAV_SWEEP_VIEWS,"reuse P49 witnesses");
+    Serial.printf("[RES60P53] TILE-SWEEP-BEGIN tiles=%u views=%u\n",tileCount,views);
+    for(unsigned i=0;i<tileCount;++i)
+        Serial.printf("[RES60P53] TILE-PLAN slot=%u tile=%u x=%u y=%u\n",
+            i,(unsigned)tiles[i],(unsigned)(tiles[i]&31U),(unsigned)(tiles[i]>>5U));
+    unsigned tileCompleted=0,tileMatched=0;
+    bool tileOk=true;
+    for(unsigned step=0;step<2U*views;++step){
+        const unsigned i=step<views?step:2U*views-1U-step;
+        uint32_t fnv=0;
+        if(!renderRes60View((uint8_t)(i%4U),0U,&fnv,tiles[i/4U])){
+            tileOk=false;break;
+        }
+        ++tileCompleted;
+        if(step<views)first[i]=fnv;
+        else if(first[i]!=fnv){
+            Serial.printf("[RES60P53] TILE-MISMATCH tile=%u turn=%u expected=%08lx actual=%08lx\n",
+                (unsigned)tiles[i/4U],i%4U,(unsigned long)first[i],(unsigned long)fnv);
+            tileOk=false;break;
+        }else ++tileMatched;
+        delay(20);
+    }
+    uint32_t tileFNV=0;
+    const bool tileRestored=renderRes60View(restoreTurns,restorePosition,&tileFNV);
+    const bool tileExact=tileRestored&&tileFNV==before;
+    tileOk=tileOk&&tileExact&&tileMatched==views;
+    Serial.printf("[RES60P53] TILE-SWEEP-%s tiles=%u completed=%u matched=%u restored=%u exact=%u\n",
+        tileOk?"PASS":"FAIL",tileCount,tileCompleted,tileMatched,(unsigned)tileRestored,(unsigned)tileExact);
+    return tileOk;
 #else
     return ok;
 #endif

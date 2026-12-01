@@ -13,6 +13,42 @@ h=r"""
 #include <stdio.h>
 #include <string.h>
 #include "esp_res60_billboard_raster.h"
+#include "esp_res60_cross_tiles.h"
+static EspMapRuntimeView tileMap;
+static EspMapSprite tileSprites[5];
+static uint8_t tileFlags[1024];
+static int tileFault;
+const EspMapRuntimeView* EspMapRuntime_view(void){return &tileMap;}
+int EspMapRuntime_getMapSpriteBase(uint32_t i,EspMapSprite* s){
+    if(i>=tileMap.mapSpriteCount||!s)return 0;
+    *s=tileSprites[i];return 1;
+}
+int EspMapRuntime_getBlockCell(uint32_t i,uint8_t* f){
+    if(i>=1024U||!f||tileFault)return 0;
+    *f=tileFlags[i];return 1;
+}
+static void tilePlanTest(void){
+    uint16_t tiles[8],again[8];unsigned n=0,m=0;
+    tileMap.mapSpriteCount=5;
+    tileSprites[0]=(EspMapSprite){32,32,82};
+    tileSprites[1]=(EspMapSprite){32,32,84};
+    tileSprites[2]=(EspMapSprite){2016,2016,86};
+    tileSprites[3]=(EspMapSprite){1024,1024,88|0x10000U};
+    tileSprites[4]=(EspMapSprite){512,512,90|0x80000U};
+    memset(tileFlags,0,sizeof(tileFlags));tileFlags[1]=1; /* blocked +X */
+    assert(EspRes60Cross_planTiles(&tileMap,32,tiles,&n)&&n==6);
+    assert(EspRes60Cross_planTiles(&tileMap,32,again,&m)&&n==m);
+    assert(!memcmp(tiles,again,n*sizeof(uint16_t)));
+    for(unsigned i=0;i<n;++i){
+        assert(tiles[i]!=32&&tiles[i]!=1&&EspRes60Cross_tileClear(tiles[i]));
+        for(unsigned j=0;j<i;++j)assert(tiles[i]!=tiles[j]);
+    }
+    memset(tileFlags,1,sizeof(tileFlags));
+    assert(EspRes60Cross_planTiles(&tileMap,32,tiles,&n)&&n==0);
+    tileFault=1;
+    assert(!EspRes60Cross_planTiles(&tileMap,32,tiles,&n)&&n==0);
+    assert(!EspRes60Cross_tileClear(0));tileFault=0;
+}
 static uint16_t frame[192U*144U+2U];
 static uint16_t depths[192];
 int EspRes60WallMaterial_depthAt(uint32_t x,uint16_t* out){
@@ -157,6 +193,7 @@ static void rankParity(void) {
     memset(depths,0,sizeof(depths));
 }
 int main(void){
+    tilePlanTest();
     parity();
     edgeParity();
     rowParity();

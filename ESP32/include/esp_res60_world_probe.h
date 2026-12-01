@@ -66,6 +66,10 @@ int EspRes60WorldProbe_renderIntroQuarterTurns(
     EspRes60WorldProbeReport* outReport);
 int EspRes60WorldProbe_renderIntroPosition(uint16_t* framebuffer,size_t framebufferBytes,
     uint8_t quarterTurns,uint8_t position,EspRes60WorldProbeReport* outReport);
+#if DOOMRPG_RES60_P43_BILLBOARDS
+int EspRes60WorldProbe_renderIntroTile(uint16_t* framebuffer,size_t framebufferBytes,
+    uint8_t quarterTurns,uint16_t tile,EspRes60WorldProbeReport* outReport);
+#endif
 #endif
 
 #ifdef __cplusplus

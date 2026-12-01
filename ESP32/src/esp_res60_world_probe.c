@@ -9,6 +9,9 @@
 #include "esp_map_catalog.h"
 #include "esp_map_runtime.h"
 #include "esp_res60_world_probe.h"
+#if DOOMRPG_RES60_P43_BILLBOARDS
+#include "esp_res60_cross_tiles.h"
+#endif
 #if DOOMRPG_RES60_P25_TEXTURED_PLANES
 #include "esp_native_plane_renderer.h"
 #endif
@@ -57,7 +60,7 @@ static uint16_t rgb565(uint8_t r, uint8_t g, uint8_t b) {
 
 static int renderIntroCore(uint16_t* framebuffer,
                            size_t framebufferBytes, uint8_t quarterTurns,
-                           uint8_t position,EspRes60WorldProbeReport* outReport) {
+                           uint8_t position,uint16_t tile,EspRes60WorldProbeReport* outReport) {
     const char* const mapName = EspMapCatalog_nameForId(ESP_MAP_ID_INTRO);
     EspBspInventory inv;
     const EspMapRuntimeView* runtime = NULL;
@@ -79,6 +82,11 @@ static int renderIntroCore(uint16_t* framebuffer,
 #endif
 
     int32_t dx=0,dy=0;
+    if(tile>ESP_MAP_BLOCK_CELL_COUNT||
+       (tile<ESP_MAP_BLOCK_CELL_COUNT&&position!=0U))return 0;
+#if !DOOMRPG_RES60_P43_BILLBOARDS
+    if(tile!=ESP_MAP_BLOCK_CELL_COUNT)return 0;
+#endif
 #if DOOMRPG_RES60_P7_NAV
     if(!EspRes60Nav_positionOffset(position,&dx,&dy))return 0;
 #else
@@ -164,6 +172,10 @@ static int renderIntroCore(uint16_t* framebuffer,
      * vy = spawnY + (16*sin)>>16. No trig table or approximations. */
     viewX = (int32_t)spawnX + dx;
     viewY = (int32_t)spawnY + dy;
+    if(tile<ESP_MAP_BLOCK_CELL_COUNT){
+        viewX=(int32_t)(tile&31U)*64+32;
+        viewY=(int32_t)(tile>>5U)*64+32;
+    }
     switch (cameraAngle) {
         case 0U: viewX -= 16; break;
         case 64U: viewY += 16; break;
@@ -239,6 +251,12 @@ static int renderIntroCore(uint16_t* framebuffer,
     }
 #endif
 
+#if DOOMRPG_RES60_P43_BILLBOARDS
+    if(tile<ESP_MAP_BLOCK_CELL_COUNT&&!EspRes60Cross_tileClear(tile)){
+        printf("[RES60P53] TILE-REJECT tile=%u\n",(unsigned)tile);
+        goto done;
+    }
+#endif
     camera.worldX = (uint16_t)viewX;
     camera.worldY = (uint16_t)viewY;
     camera.angle = cameraAngle;
@@ -582,19 +600,26 @@ done:
 int EspRes60WorldProbe_renderIntro(uint16_t* framebuffer,
                                    size_t framebufferBytes,
                                    EspRes60WorldProbeReport* outReport) {
-    return renderIntroCore(framebuffer, framebufferBytes, 0U, 0U, outReport);
+    return renderIntroCore(framebuffer, framebufferBytes, 0U, 0U, ESP_MAP_BLOCK_CELL_COUNT,outReport);
 }
 #if DOOMRPG_RES60_P7_NAV
 int EspRes60WorldProbe_renderIntroQuarterTurns(
     uint16_t* framebuffer, size_t framebufferBytes, uint8_t quarterTurns,
     EspRes60WorldProbeReport* outReport) {
     return renderIntroCore(framebuffer, framebufferBytes,
-                           quarterTurns, 0U, outReport);
+                           quarterTurns, 0U, ESP_MAP_BLOCK_CELL_COUNT,outReport);
 }
 int EspRes60WorldProbe_renderIntroPosition(uint16_t* framebuffer,size_t framebufferBytes,
     uint8_t quarterTurns,uint8_t position,EspRes60WorldProbeReport* outReport) {
-    return renderIntroCore(framebuffer,framebufferBytes,quarterTurns,position,outReport);
+    return renderIntroCore(framebuffer,framebufferBytes,quarterTurns,position,ESP_MAP_BLOCK_CELL_COUNT,outReport);
 }
+#if DOOMRPG_RES60_P43_BILLBOARDS
+int EspRes60WorldProbe_renderIntroTile(uint16_t* framebuffer,size_t framebufferBytes,
+    uint8_t quarterTurns,uint16_t tile,EspRes60WorldProbeReport* outReport) {
+    if(tile>=ESP_MAP_BLOCK_CELL_COUNT)return 0;
+    return renderIntroCore(framebuffer,framebufferBytes,quarterTurns,0U,tile,outReport);
+}
+#endif
 #endif
 
 #endif /* DOOMRPG_RES60_P3_WORLD: production 50% keeps no new world code */
