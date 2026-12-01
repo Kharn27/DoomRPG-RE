@@ -13,6 +13,9 @@
 #include "esp_native_resident_gameplay.h"
 #include "esp_turn_lamp.h"
 #include "esp_perf_dualcore.h"
+#if defined(DOOMRPG_PERF_LCD_DMA_P2) && DOOMRPG_PERF_LCD_DMA_P2
+#include "esp_lcd_dma_probe.h"
+#endif
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
 #include "esp_redraw_audit.h"
 #endif
@@ -379,6 +382,13 @@ extern "C" int Esp32Backlight_setPercent(uint8_t percent) {
                   (unsigned int)percent, (unsigned int)duty);
     return 1;
 }
+
+#if defined(DOOMRPG_PERF_LCD_DMA_P2) && DOOMRPG_PERF_LCD_DMA_P2
+void PlatformVideo_probeLcdDmaBoot() {
+    if (platformDisplay && framebuffer)
+        EspLcdDmaProbe_boot(*platformDisplay, framebuffer);
+}
+#endif
 
 uint16_t* PlatformVideo_framebuffer() {
     return framebuffer;
