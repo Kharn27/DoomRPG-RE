@@ -1,3 +1,21 @@
+## MAPFLASH-V2 P7 FINAL — CYD + CI PASS / merge-ready (1 décembre 2026)
+
+PR [#490](https://github.com/Kharn27/DoomRPG-RE/pull/490), [P7c et audit final](MILESTONE_MAPFLASH_V2_P7C_PENDING_CYD.md). Candidat contextual `113f5910e25afadf7a4b2ce4a5e7b784cfbd15d5`, main `8eca2bd3ae931323c0fa215142fc33b843f5396f`; CI push 46531685375 / PR 46531696970 SUCCESS. P7c: 3/3 probes flash sdFile=CLOSED logical=1 epoch=5, 54093B exact BSP, aucun fallback SD; politique audio inchangée. FNV brut restauré 421725–421740us, CRC552438us, BOOT-HIT976359us vs P6c1058306us, BOOT-ADOPT125861us unique, full HIT440611/440933us, HANDOFF17253us, 2 CRC-REUSE. SD index open/plan/probe 241->10 appels, 500B scratch; CRC/FNV scratch4096B. 48/48 RA2B flash SD=0, 3 READY NULL, réserve min11364B, deux EXIT propres, zéro erase/write/underrun/recovery/drop/reject observé. RELEASE1401/2866/1397ms non apparié. P7ab retenu, P7b2 mmap retiré (mesuré plus lent), P7b3 fusion des scans différée, P7c validé. Aucun changement de code post-test. Couverture matérielle warm-cache: pas de nouvelle SAVE, rebuild, PAK modifié ni coupure pendant écriture sur ce log; matrices hôtes CI intactes. PR prête pour revue/fusion par mainteneur; ne pas fusionner automatiquement.
+
+---
+
+## MAPFLASH-V2 P7b2 — CYD + CI functional PASS, performance REJECTED (30 novembre 2026)
+
+PR [#490](https://github.com/Kharn27/DoomRPG-RE/pull/490), [P7b2 evidence](MILESTONE_MAPFLASH_V2_P7B2_PENDING_CYD.md). Tested candidate contextual SHA `10a26a06826bf51bbea0989d9b5480d098e9d648`, CI push 46524103560 / PR 46524113993 SUCCESS. Three full mmap FNV 444842/444910/444907us vs raw P7ab422389us boot (+5.3%); same payload4eb90778 and index3a51cc4d, 38 windows per scan, liveHandles=0. CRC552423us, BOOT-HIT1000544us, BOOT-ADOPT125948us, full HIT467260/467532us, handoff17381us. RELEASE1383/2752/1409ms nonpaired. Three READY NULL, reserve min11364B, 48/48 RA2B flash SD=0, BSP probes54093B, no erase/write/underrun/recovery/rejected SFX observed, two EXIT no save. Reject mmap for performance; restore P7ab raw FNV and remove experimental test/SDK includes. P7c next: close physical SD probe file after verified flash entry match, retain logical lease, unchanged audio policy; combined validation pending.
+
+---
+
+## MAPFLASH-V2 P7ab — CYD + CI PASS (30 novembre 2026)
+
+PR [#490](https://github.com/Kharn27/DoomRPG-RE/pull/490), [preuve P7ab](MILESTONE_MAPFLASH_V2_P7AB_PENDING_CYD.md). Candidat contextual `7e56343d1e1a7f7e9344b231fc0f30eea65e01b0`, CI push 46405368461 / PR 46405403048 SUCCESS. Boot SD open 10/241 appels, CRC-PASS552549us (P6c634962), BOOT-HIT977017us (1058306), FNV read308665–308699us/hash113620–113690us sur 599 lectures/2452554B. BOOT-ADOPT125804us, full HIT441085/441469us, HANDOFF17225us. Trois READY NULL, réserve min11364B, 48/48 RA2B flash SD=0, 3 BSP probes54093B, zéro erase/write/underrun, deux EXIT propres. RELEASE1397/2727/1376ms non apparié. P7b suite: accès mmap borné pour le FNV de lecture seule, CRC et proofs inchangés. Main audio `8eca2bd3ae931323c0fa215142fc33b843f5396f` intégré séparément, validation combinée requise.
+
+---
+
 ## AUDIO-INTER R3 — CYD + CI PASS (30 novembre 2026)
 
 PR [#489](https://github.com/Kharn27/DoomRPG-RE/pull/489), [milestone et preuves](MILESTONE_AUDIO_INTER_PENDING_CYD.md). Candidat firmware `3cd596d5b2f87488051c2b8eca6bd526630632bf`, CI push 46407956275 / PR 46407966749 SUCCESS. Menu → LOAD slot06 Entrance → M_INTER avant présentation du résumé → ACK avant BSP → Junction M_DEAD : PASS CYD et accord visuel utilisateur. Préstart INTER 1106ms, readyToPresentMs=66, 95998 frames consommées, zéro underrun/recovery/gapOver90us, ring16KiB unique, heap8 post-ring 47084 / largest32756, retour67872 à ACK, Junction ready=1. Garde post-ring 45KiB (46080), préflight et contiguïté inchangés. Chargement silencieux par design. Test borné à une transition, pas de boucle EOF, SOUND OFF ou faute de présentation matériellement exercés. Aucun changement de code post-test.
