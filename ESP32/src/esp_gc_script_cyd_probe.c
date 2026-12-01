@@ -293,6 +293,9 @@ static int p2Close(const P2Case* c, uint8_t offset, int standalone,
         input = EspNativeGameplayDialog_handleAction(ESP_NATIVE_GAMEPLAY_ACTION_SELECT, &close);
         if (++clicks > 200U) return 0;
     } while (input == ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_REDRAWN);
+    printf("[GC-SCRIPT-P2-CYD] CLOSE event=%u offset=%u input=%u expectedResume=%u packOpen=%u\n",
+           (unsigned)c->event,(unsigned)offset,(unsigned)input,
+           (unsigned)expected,(unsigned)EspAssetPack_isOpen());
     if (standalone) return input == ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_CLOSE_STANDALONE && paint();
     if (input != ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_CLOSE_RESUME ||
         close.sourceEventIndex != c->event || close.sourceCommandOffset != offset) return 0;
@@ -316,6 +319,10 @@ static int p2Restore(void) {
 
 static int p2Finish(int ok, const char* reason) {
     if (captured && !p2Restore()) ok = 0;
+    /* The terminal diagnostic must not leave the empty modal from a failed
+     * input paint on screen. Best effort only; never hide a failed assertion. */
+    if (!ok && EspNativeGameplaySession_isActive() && !EspAssetPack_isOpen())
+        printf("[GC-SCRIPT-P2-CYD] FAIL-REDRAW result=%s\n", paint() ? "world" : "failed");
     terminal = 1U;
     printf("[GC-SCRIPT-P2-CYD] SUMMARY %s cases=%u/7 reason=%s saveFileIO=none input=parked reboot-required\n",
            ok ? "PASS" : "FAIL",(unsigned)p2Case,reason);

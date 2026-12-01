@@ -42,6 +42,13 @@ def scan():
             "RC23 retired cardinal render interposition resurrected")
     require("-Wl,--wrap=Esp32PlatformVideo_present" not in flags,
             "remaining physical present interposition missing")
+    # The diagnostic TU is entirely opt-in, not an extra production owner.
+    probe = files["esp_gc_script_cyd_probe.c"].strip()
+    require(probe.startswith("#if defined(DOOMRPG_GC_SCRIPT_TEST)\n") and
+            probe.endswith("\n#endif") and
+            re.findall(r"^\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b", probe, re.M)
+            == ["if", "endif"] and "DOOMRPG_GC_SCRIPT_TEST" not in flags,
+            "diagnostic dialog route escaped its exclusive guard")
     expected = {
         "EspNativeGameplayDialog_begin":
             {"esp_native_gameplay_dialog.c": 1,
@@ -53,7 +60,7 @@ def scan():
         "EspNativeGameplayNotePrefix_beginDialog":
             {"esp_native_gameplay_note_prefix.c": 1,
              "esp_native_resident_gameplay.c": 2,
-             "esp_gc_script_cyd_probe.c": 1},  # opt-in test only
+             "esp_gc_script_cyd_probe.c": 2},  # opt-in test only
         "EspNativeGameplayEventChain_beginDialogCommand":
             {"esp_native_gameplay_event_chain.c": 2,
              "esp_native_gameplay_note_prefix.c": 1,
@@ -61,7 +68,7 @@ def scan():
         "EspNativeGameplayEventChain_resumeDialog":
             {"esp_native_gameplay_event_chain.c": 1,
              "esp_native_resident_gameplay.c": 2,
-             "esp_gc_script_cyd_probe.c": 1},  # opt-in test only
+             "esp_gc_script_cyd_probe.c": 2},  # opt-in test only
         "EspNativeGameplayEventChain_rollbackDialogResume":
             {"esp_native_gameplay_event_chain.c": 3,
              "esp_native_resident_gameplay.c": 4,
