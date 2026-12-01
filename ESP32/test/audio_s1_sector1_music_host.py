@@ -135,7 +135,7 @@ assert 'closeMusic("MENU_END_ONCE");' in music
 assert "ESP_NATIVE_AUDIO_STOP_ALL_FLAG" in music
 assert "EspNativeAudioIntent_discardThrough(sfxSeenSequence);" in music
 assert "EspNativeAudioIntent_notePlaybackDrop();" in music
-assert "mixPendingSfx(); /* SFX only over real gameplay music. */" in music
+assert "mixPendingSfx(); /* SFX over music or midpoint samples. */" in music
 assert "if (phase!=kPlay || ring==nullptr) return;" in music
 assert music.count("static File musicFile;")==1
 assert music.count("static uint8_t* ring;")==1

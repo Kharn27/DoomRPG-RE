@@ -13,19 +13,6 @@
 #include "esp_native_resident_gameplay.h"
 #include "esp_turn_lamp.h"
 #include "esp_perf_dualcore.h"
-
-#ifndef DOOMRPG_PERF_LCD_P1
-#define DOOMRPG_PERF_LCD_P1 0
-#endif
-#if DOOMRPG_PERF_LCD_P1
-#include "esp_lcd_pair_scanout.h"
-#include <esp_heap_caps.h>
-#include <esp32-hal-cpu.h>
-#include <soc/spi_reg.h>
-#if !defined(CONFIG_IDF_TARGET_ESP32) || !defined(USE_HSPI_PORT) || defined(TFT_PARALLEL_8_BIT) || defined(SPI_18BIT_DRIVER)
-#error "LCD P1 requires classic ESP32 HSPI RGB565"
-#endif
-#endif
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
 #include "esp_redraw_audit.h"
 #endif
@@ -499,23 +486,10 @@ bool PlatformVideo_present() {
         EspUacMenuPreview_reset(); /* on any SD error, full classic repaint */
     }
 
+    uint16_t outputRow[DOOMRPG_PHYSICAL_WIDTH];
 #if DOOMRPG_LOG_LEVEL >= DOOMRPG_LOG_TRACE
     const uint32_t started = micros();
 #endif
-#if DOOMRPG_PERF_LCD_P1
-    // Keep the baseline scanout exact, including the retired P7 hook ABI.
-    uint32_t clockReg = 0, apbHz = 0;
-    bool observe = false;
-    const auto witness = [&]() {
-        if (observe) {
-            // Read only, after address-window commands while HSPI is owned.
-            clockReg = READ_PERI_REG(SPI_CLOCK_REG(2));
-            apbHz = getApbFrequency();
-        }
-    };
-    const auto legacy = [&]() __attribute__((noinline)) {
-#endif
-    uint16_t outputRow[DOOMRPG_PHYSICAL_WIDTH];
 
     P7LcdSample lcd;
     const bool sampleLcd = EspPerfDualcore_lcdBegin(lcd);
@@ -524,9 +498,6 @@ bool PlatformVideo_present() {
     platformDisplay->setAddrWindow(0, 0, DOOMRPG_PHYSICAL_WIDTH,
                                    DOOMRPG_PHYSICAL_HEIGHT);
     if (sampleLcd) p7LcdMark(lcd,P7LcdStage::Setup,micros());
-#if DOOMRPG_PERF_LCD_P1
-    witness();
-#endif
 
     for (int sourceY = 0; sourceY < DOOMRPG_LOGICAL_HEIGHT; ++sourceY) {
         const uint16_t* source = framebuffer + sourceY * DOOMRPG_LOGICAL_WIDTH;
@@ -549,52 +520,6 @@ bool PlatformVideo_present() {
         p7LcdMark(lcd,P7LcdStage::Close,micros());
         EspPerfDualcore_lcdEnd(lcd);
     }
-#if DOOMRPG_PERF_LCD_P1
-    };
-    // Two early non-world frames, same immutable pixels, alternating A/B order.
-    // Once gameplay has started, no duplicate presentation is ever inserted.
-    static uint8_t bootPairs = 0;
-    static uint8_t gameOrdinal = 0;
-    static uint8_t gameReports = 0;
-    static bool worldSeen = false;
-    const bool world = EspNativeResidentGameplay_turnLampWorld() != 0;
-    if (world) worldSeen = true;
-    const bool pairBoot = !worldSeen && bootPairs < 2;
-    const bool sampleGame = world && gameReports < 48 &&
-                            ((gameOrdinal++ & 15u) == 0u);
-    const auto presentOne = [&](bool fast, bool sample, unsigned pairId,
-                                unsigned sampleId) {
-        observe = sample;
-        clockReg = apbHz = 0;
-        const uint32_t t0 = sample ? micros() : 0;
-        bool usedPair = false;
-        if (fast) usedPair = EspLcdPair_present(*platformDisplay, framebuffer, witness);
-        if (!usedPair) legacy();
-        if (sample) {
-            const uint32_t elapsed = micros() - t0;
-            Serial.printf("[LCDP1] mode=%s requested=%s pairId=%u sample=%u world=%u requestedHz=%u apbHz=%u clockReg=%08lx actualHz=%u us=%u pushes=%u bytes=153600 swap=%u heap8=%u largest8=%u stackFreeB=%u driver=%s\n",
-                usedPair ? "raw-pair" : "legacy", fast ? "raw-pair" : "legacy",
-                pairId, sampleId, (unsigned)world, (unsigned)SPI_FREQUENCY,
-                (unsigned)apbHz, (unsigned long)clockReg,
-                (unsigned)EspLcdPair_clockHz(apbHz, clockReg),
-                (unsigned)elapsed, usedPair ? 120u : 240u,
-                (unsigned)platformDisplay->getSwapBytes(),
-                (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
-                (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
-                (unsigned)uxTaskGetStackHighWaterMark(nullptr), TFT_ESPI_VERSION);
-        }
-    };
-    if (pairBoot) {
-        const unsigned id = ++bootPairs;
-        presentOne(id == 2, true, id, 0);
-        presentOne(id == 1, true, id, 0);
-    } else if (sampleGame) {
-        const unsigned id = ++gameReports;
-        presentOne((id & 1u) == 0u, true, 0, id);
-    } else {
-        presentOne(true, false, 0, 0);
-    }
-#endif
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
     /* The classic full RGB565 scanout completed; UAC/failed entry never
      * reaches this event. Lamp restoration remains separately observed. */

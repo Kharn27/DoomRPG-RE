@@ -53,7 +53,8 @@ def scan() -> None:
                       "esp_native_gameplay_frame.c": 1},
         OWN_AMBIENT: {"esp_native_dynamic_line_render.c": 1,
                       "esp_native_resident_gameplay.c": 1,
-                      "esp_native_gameplay_action_engine.c": 2},
+                      "esp_native_gameplay_action_engine.c": 2,
+                      "esp_native_gameplay_monster_combat.c": 2},
         OWN_COMPOSE: {"esp_native_dynamic_line_render.c": 1,
                       "esp_native_gameplay_event_chain.c": 1},
     }
@@ -83,6 +84,13 @@ def scan() -> None:
                   "EspNativeGameplayActionEngine_enemyBarrelImpact"):
         require(cleaned(extract(action, owner)).count(OWN_AMBIENT + "(") == 1,
                 "RC11 missing or duplicated scoped ambient owner " + owner)
+    # COMBAT-MULTILOOP P1b: the two lead-pose renders are the sole
+    # authorized combat ambient callsites; raw leaves remain exclusive.
+    combat = (SRC / "esp_native_gameplay_monster_combat.c").read_text(encoding="utf-8")
+    require('#include "esp_native_dynamic_line_render.h"' in combat,
+            "Chaingun preview missing scoped owner import")
+    require(cleaned(extract(combat, "chaingunPresentLead")).count(OWN_AMBIENT + "(") == 2,
+            "RC11 missing or duplicated Chaingun lead-pose owner")
     dynamic = DYNAMIC.read_text(encoding="utf-8")
     require(dynamic.count("if (!beginDynamicPreview()) return 0;") == 4,
             "shared scope admission changed for rotate/move/ambient/compose")
@@ -91,7 +99,7 @@ def scan() -> None:
     require(dynamic.count('return endDynamicPreview(ok, "compose");') == 1,
             "unpublished script composition dynamic-line scope not closed")
     print(f"PASS ARCH-RC11 source scan: {len(files)} actual C/C++ units, "
-          "two retired wraps, exactly four scoped owner callsites, renderTurn facade retained")
+          "two retired wraps, exactly six scoped owner callsites, renderTurn facade retained")
 
 
 def extract(source: str, name: str) -> str:
