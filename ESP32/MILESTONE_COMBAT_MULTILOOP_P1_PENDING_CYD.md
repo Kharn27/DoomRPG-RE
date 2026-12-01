@@ -12,3 +12,17 @@ Normal esp32-cyd. LOAD Sector1 slot before Chaingun pickup or already owned. Fir
 
 ## P1 CYD FAIL → P1b correction (1 décembre 2026)
 Log `platformio-device-monitor-261201-085412.log`, 1669 lines; READY mask=3f line276; weapon4 ammo73 line1615. Five admitted attacks seq71–75 on Phantom sprite83 subtype4 distance1 HP3/6 armor0/3 all fail WORLD_RENDER before first shot, then rollback; no shots committed. Existing Shotgun seq54/56/68 succeeds. Cause: P1 called raw EspNativeGameplayFrame_renderAmbient instead of scoped EspNativeDynamicLineRender_renderAmbient; opened doors (checkpoint open3, subsequent door mutations) invalidate the historical closed-only preflight. The existing dynamic-line facade owns mutable line/texture reads and closes scope on failure. P1b replaces BOTH lead-frame calls, leaves combat admission and transaction unchanged. Oracle compiles actual facade begin/end plus production Chaingun helper with a stub world rejecting raw opened-door renders; tests success, failure, nonpresent, adapter fault and nested rejection, checks exact inverse. No subtype-specific workaround. CI/CYD pending.
+
+## P1b — CYD PASS (1 décembre 2026)
+Firmware contextual `b4e918d3919f0ee8cd3ecf97ff18edaea15534d6`; capture `platformio-device-monitor-261201-091205.log` SHA256 `6b0087c0bd82fc77b9a52284808b394f14c69da691b82c8ba2c6c9520689a671`.
+
+| seq | sprite/subtype | distance | HP | armor | ammo | hits | turn |
+|---|---|---:|---|---|---|---:|---:|
+|74|83/4|3|6→0|3→0|70→67|3|57|
+|75|82/0|3|7→0|5→0|67→64|3|58|
+|76|99/5|5|10→6|4→1|64→61|3|59|
+|77|99/5|4|6→0|1→0|61→58|3|60|
+|78|84/0|2|6→0|4→0|58→55|3|61|
+|81|113/3|2|8→0|4→0|55→52|3|64|
+
+Log lines 1663–1949: 18 presented shots, 18 matching SFX5048 starts/ends, one commit and one ordered attack turn per burst; 5 death settles, one pain, 4 live drops. No WORLD_RENDER/CHAINGUN rollback. Barrel seq19 (754–819) 3 rolls, 73→70, two radius kills and one turn; shotgun seq61, axe seq89/90 survive/kill. Gameplay final line2326: underruns=0 recoveries=0 gapsOver90us=0, maxPublishGapMs=418; audit line2327 queueOverflow=0 consumerCursorGap=0 audibleSfxDropped=0 sfxPlayedTrack=81 sfxRejectedTrack=0 handoffDiscarded=3. Entry heap8=48616 largest=34804; exit MENU-READY line2354 checkpoint unchanged. P1b accepted for tested ordinary families; no claim all subtype coverage, full miss/low ammo or acoustic/visual fidelity beyond logs. Existing post-test CI failure RC11 allowlist (runs 46602986079/46602978676): authorize exactly the two scoped calls inside chaingunPresentLead; no raw-leaf expansion. This follow-up touches tests and docs only. Full CI pending.
