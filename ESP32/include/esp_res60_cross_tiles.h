@@ -48,4 +48,64 @@ static inline int EspRes60Cross_planTiles(const EspMapRuntimeView* map,
     *outCount=count;
     return 1;
 }
+
+/* P57: read-only farthest-first coverage of cardinal oriented parents.
+ * Candidate tiles are clear cardinal neighbors at radius 1..3. Distance
+ * to spawn, P53 witnesses and previously selected tiles spreads cameras.
+ * Ties use lower tile index, independent of BSP enumeration order.
+ * No bitmap, heap, movement, or permanent map owner. */
+static inline unsigned EspRes60Coverage_distance(uint16_t a,uint16_t b) {
+    int dx=(int)(a&31U)-(int)(b&31U),dy=(int)(a>>5)-(int)(b>>5);
+    return (unsigned)((dx<0?-dx:dx)+(dy<0?-dy:dy));
+}
+static inline int EspRes60Coverage_plan(const EspMapRuntimeView* map,
+    uint16_t spawnTile,const uint16_t* oldTiles,unsigned oldCount,
+    uint16_t tiles[ESP_RES60_CROSS_TILE_LIMIT],unsigned* outCount) {
+    static const int8_t offsets[4][2]={{1,0},{0,1},{-1,0},{0,-1}};
+    if(!outCount)return 0;
+    *outCount=0;
+    if(!map||map!=EspMapRuntime_view()||!tiles||!oldTiles||
+       oldCount>ESP_RES60_CROSS_TILE_LIMIT||spawnTile>=1024U)return 0;
+    for(unsigned i=0;i<oldCount;++i)if(oldTiles[i]>=1024U)return 0;
+    unsigned count=0;
+    while(count<ESP_RES60_CROSS_TILE_LIMIT){
+        uint16_t best=1024U;
+        unsigned bestScore=0;
+        for(uint32_t i=0;i<map->mapSpriteCount;++i){
+            EspMapSprite s;
+            if(!EspMapRuntime_getMapSpriteBase(i,&s))return 0;
+            if(s.info&0x24050000UL)continue; /* hidden, skipped, TILE, CROSS */
+            const uint32_t orientation=s.info&0x00780000UL;
+            if(orientation!=0x00080000UL&&orientation!=0x00100000UL&&
+               orientation!=0x00200000UL&&orientation!=0x00400000UL)continue;
+            if((s.info&511U)>=256U||s.x>=2048U||s.y>=2048U)return 0;
+            const int px=(int)(s.x>>6),py=(int)(s.y>>6);
+            for(unsigned radius=1;radius<=3U;++radius){
+                for(unsigned k=0;k<4U;++k){
+                    const int x=px+offsets[k][0]*(int)radius,y=py+offsets[k][1]*(int)radius;
+                    if(x<0||x>=32||y<0||y>=32)continue;
+                    const uint16_t tile=(uint16_t)(y*32+x);
+                    unsigned score=EspRes60Coverage_distance(tile,spawnTile);
+                    for(unsigned j=0;j<oldCount;++j){
+                        unsigned d=EspRes60Coverage_distance(tile,oldTiles[j]);
+                        if(d<score)score=d;
+                    }
+                    for(unsigned j=0;j<count;++j){
+                        unsigned d=EspRes60Coverage_distance(tile,tiles[j]);
+                        if(d<score)score=d;
+                    }
+                    if(!score||score<bestScore||(score==bestScore&&tile>=best))continue;
+                    uint8_t flags=0;
+                    if(!EspMapRuntime_getBlockCell(tile,&flags))return 0;
+                    if(flags)continue;
+                    best=tile;bestScore=score;
+                }
+            }
+        }
+        if(best>=1024U)break;
+        tiles[count++]=best;
+    }
+    *outCount=count;
+    return 1;
+}
 #endif

@@ -1504,7 +1504,47 @@ bool PlatformVideo_runRes60ViewSweep(uint8_t restoreTurns,uint8_t restorePositio
         orientOk?"PASS":"FAIL",orientCompleted,orientMatched,orientChanged,(unsigned)orientRestored,(unsigned)orientExact);
     Serial.printf("[RES60P56] P55-GOLDEN-%s matched=%u/64\n",
         orientOk?"PASS":"FAIL",orientGoldenMatched);
-    return orientOk;
+    /* P57: P53/P55 fixed witnesses stay immutable; sample eight new
+     * clear cells around oriented parents with all static families on.
+     * Same first[] scratch, same camera restore, no persistent allocation. */
+    if(!orientOk)return false;
+    uint16_t coverage[ESP_RES60_CROSS_TILE_LIMIT]={};
+    unsigned coverageCount=0;
+    if(!EspRes60Coverage_plan(EspMapRuntime_view(),spawnTile,tiles,tileCount,
+                              coverage,&coverageCount)||
+       coverageCount!=ESP_RES60_CROSS_TILE_LIMIT){
+        Serial.printf("[RES60P57] COVERAGE-PLAN-FAIL tiles=%u\\n",coverageCount);
+        return false; /* P55 has already restored the original frame. */
+    }
+    const unsigned coverageViews=coverageCount*4U;
+    Serial.printf("[RES60P57] COVERAGE-BEGIN tiles=%u views=%u\\n",coverageCount,coverageViews);
+    for(unsigned i=0;i<coverageCount;++i)
+        Serial.printf("[RES60P57] TILE slot=%u tile=%u x=%u y=%u\\n",
+            i,(unsigned)coverage[i],(unsigned)(coverage[i]&31U),(unsigned)(coverage[i]>>5U));
+    unsigned coverageCompleted=0,coverageMatched=0;
+    bool coverageOk=true;
+    for(unsigned step=0;coverageOk&&step<2U*coverageViews;++step){
+        const unsigned i=step<coverageViews?step:2U*coverageViews-1U-step;
+        uint32_t fnv=0;
+        if(!renderRes60View((uint8_t)(i%4U),0U,&fnv,coverage[i/4U])){
+            coverageOk=false;break;
+        }
+        ++coverageCompleted;
+        if(step<coverageViews)first[i]=fnv;
+        else if(first[i]!=fnv){
+            Serial.printf("[RES60P57] COVERAGE-MISMATCH tile=%u turn=%u expected=%08lx actual=%08lx\\n",
+                (unsigned)coverage[i/4U],i%4U,(unsigned long)first[i],(unsigned long)fnv);
+            coverageOk=false;break;
+        }else ++coverageMatched;
+        delay(20);
+    }
+    uint32_t coverageFNV=0;
+    const bool coverageRestored=renderRes60View(restoreTurns,restorePosition,&coverageFNV);
+    const bool coverageExact=coverageRestored&&coverageFNV==before;
+    coverageOk=coverageOk&&coverageExact&&coverageMatched==coverageViews;
+    Serial.printf("[RES60P57] COVERAGE-%s completed=%u matched=%u restored=%u exact=%u\\n",
+        coverageOk?"PASS":"FAIL",coverageCompleted,coverageMatched,(unsigned)coverageRestored,(unsigned)coverageExact);
+    return coverageOk;
 #else
     return ok;
 #endif
