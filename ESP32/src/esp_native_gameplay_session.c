@@ -343,6 +343,16 @@ void EspNativeGameplaySession_service(struct DoomRPG_s* doomRpgBase) {
                 return;
             }
 
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+            /* Isolated deterministic fixture once per boot, before first frame. */
+            {
+                static uint8_t missionStatsProbeDone;
+                if (!missionStatsProbeDone) {
+                    missionStatsProbeDone = 1U;
+                    (void)EspNativeGameplayMonsterDrop_probeMissionStats();
+                }
+            }
+#endif
             printf("\n=== Doom RPG ESP32-native generic gameplay session ===\n");
             printf("[ENGINESESSION] CONTRACT current resident runtime + EspPlayerView select map/pose; generic graphics, HUD, small cache cold/warm, shared-payload 2048B learn/warm, then collision/input/gameplay. Historical Junction/Entrance probes are regression witnesses, never runtime prerequisites.\n");
             printf("[ENGINESESSION] CATALOG map=%u textures=%u sprites=%u storage=%u fnv=%08x\n",

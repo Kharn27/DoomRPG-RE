@@ -23,6 +23,9 @@
 #include "esp_native_transition_presentation.h"
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
 #include "esp_end_mission.h"
+#include "esp_native_gameplay_player_resources.h"
+#include "esp_native_gameplay_monster_drop.h"
+#include "esp_map_runtime.h"
 #endif
 #include "platform_video_c_bridge.h"
 #include "platform_video_config.h"
@@ -830,7 +833,24 @@ int EspNativeTransitionPresentation_showStats(
     int graphical=0;
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
     {
-        char enemies[16],secrets[16],credits[16];
+        char enemies[16],secrets[16],credits[16],items[16];
+        const char* itemLabel = "OBJETS";
+        uint32_t bsp = 0U, dynamic = 0U;
+        const EspMapRuntimeView* runtime = EspMapRuntime_view();
+        int bspKnown = hasProgress && progress.complete &&
+            EspNativeGameplayPlayerResources_pickupCount(
+                transition->committed.sourceMapId, &bsp);
+        int dynamicKnown = runtime != NULL &&
+            EspNativeGameplayMonsterDrop_pickupCount(runtime->arenaFNV1a, &dynamic);
+        if (bspKnown && dynamicKnown && dynamic <= UINT32_MAX - bsp)
+            snprintf(items,sizeof(items),"%lu",(unsigned long)(bsp+dynamic));
+        else if (bspKnown) {
+            itemLabel = "OBJETS CARTE";
+            snprintf(items,sizeof(items),"%lu",(unsigned long)bsp);
+        } else snprintf(items,sizeof(items),"--");
+        printf("[MISSIONSTATS] REPORT bsp=%lu bspKnown=%u dynamic=%lu dynamicKnown=%u label=%s value=%s\n",
+               (unsigned long)bsp,(unsigned)bspKnown,(unsigned long)dynamic,
+               (unsigned)dynamicKnown,itemLabel,items);
         const char* timeLabel=hasProgress&&!progress.complete?"TEMPS REPRISE":"TEMPS";
         const char* xpLabel=hasProgress&&!progress.complete?"XP REPRISE":"XP GAGNEE";
         snprintf(enemies,sizeof(enemies),"%u/%u",(unsigned)transition->levelStats.monstersDead,
@@ -840,12 +860,12 @@ int EspNativeTransitionPresentation_showStats(
         if(player)snprintf(credits,sizeof(credits),"%lu",(unsigned long)player->credits);
         else snprintf(credits,sizeof(credits),"--");
         const EspEndMissionReport report={
-            {timeLabel,"ENNEMIS","SECRETS","OBJETS",xpLabel,"CREDITS SOLDE"},
-            {duration,enemies,secrets,"--",experience,credits},"CONTINUER"
+            {timeLabel,"ENNEMIS","SECRETS",itemLabel,xpLabel,"CREDITS SOLDE"},
+            {duration,enemies,secrets,items,experience,credits},"CONTINUER"
         };
         graphical=EspEndMission_present(&report);
-        printf("[ENDMISSION] STATS mode=%s time=%s enemies=%s secrets=%s items=unavailable xp=%s creditBalance=%s counters=%s\n",
-               graphical?"physical":"classic",duration,enemies,secrets,experience,credits,
+        printf("[ENDMISSION] STATS mode=%s time=%s enemies=%s secrets=%s items=%s xp=%s creditBalance=%s counters=%s\n",
+               graphical?"physical":"classic",duration,enemies,secrets,items,experience,credits,
                !hasProgress?"unavailable":progress.complete?"full-level":"since-load");
         if(!graphical)printf("[ENDMISSION] FALLBACK repaint=full-classic input=legacy-any-tap\n");
     }

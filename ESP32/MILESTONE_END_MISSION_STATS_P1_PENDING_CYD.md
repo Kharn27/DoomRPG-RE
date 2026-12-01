@@ -1,0 +1,21 @@
+# END-MISSION-STATS P1 — committed pickup history (pending CI / CYD)
+
+Base main 36501ca1f103b6321869b2eae2bdb327bea6490a; #497 merged, DMA #494 integration docs-only.
+Scope: exact physical report item count, not the remaining campaign/credit/XP audit.
+
+## Legacy and native evidence
+- src/Entity.c Entity_touched types 3/4/5/6/16: a pickup is an accepted world item removed by the touch transaction, not a resource-unit delta. Health/armor/ammo/inventory refusal leaves the item. Duplicate weapons and already-held keys can be accepted without resource gain. Player_addCredits in the original always returns true; do not invent a cap.
+- esp_native_gameplay_player_resources.c applyCandidate -> markCandidateTaken -> rollbackAppliedWorld; setConsumed is private and used only on the accepted static pickup and rollback. Crate-transformed loot retains its BSP index. Script removal has separate ownership; not a pickup. Count one per accepted candidate, not per ammo/credit unit. Dynamic drop slots are separate and cyclic; taken slot bits cannot recover overwritten history.
+- No meaningful fixed denominator for all pickups (scripts/crates/dynamic slots). OBJETS is an absolute BSP-origin + dynamic count. OBJETS CARTE is the BSP-only count when full static history is known but dynamic history is not. -- for unknown static history. Do not equate 94/121 with global item completion.
+- Native time and XP use progress baseline; legacy Player_setup resets moves/xp and starts wall-clock timer. Player_addLevelStats accumulates time/moves and three completion masks; native exit currently commits only completedLevels. Legacy Player_fillSecretStats uses line flags 8 and 64 (current open), Player_fillMonsterStats tests monster pointer and sprite hidden/death flags; native parity of unusual script/respawn cases remains P2+.
+- Credits remain explicitly CREDITS SOLDE. Original addCredits is unconditional addition. Need audit income/spending, rewards and EV_INCSTAT (#484) separately. #380 save topology capacity and #381 endgame route remain separate.
+
+## Checkpoint contract
+V12 explicit magic/version, same 5604-byte record; reuse the 3 previously-zero bytes in the 144-byte dynamic snapshot for little-endian count+1 (0=unknown, max exact 16777214; overflow => unknown). No extra save bytes/heap/bitset. The record CRC covers the entire section and nonzero codes participate in the drop FNV; zero code retains V11 fingerprints. V11 accepts only zero old padding; all V1..V11 dynamic histories remain unknown, including after saving again. Fresh maps start with exact zero. Count only after sync redraw success or normal immediate commit; provisional taken flags and rollback do not increment the ledger. Runtime snapshots used by combat also preserve the new code. Old firmware cannot read V12; use a spare slot and back up SD saves before testing; do not overwrite personal V11 slots.
+
+## Automated proof requested
+Production dynamic owner fixture runs once at first native session before first frame. 12 synthetic spawns in 8 slots, 11 accepted, one refused, rollback before commit, overwrite taken and visible slots, snapshot/restore, corrupted history rejection, V11 unknown, reset to zero, exact restoration of the real owner. No RNG, SD file or gameplay mutation remains. Host dog-corpse oracle extended with same production fixture, previous tests retained. This is not a full pickup/resource/SD integration matrix; real serial witnesses and additional host gates needed before merge.
+
+Normal esp32-cyd test after CI SUCCESS: open a V11 Entrance checkpoint; look for [MISSIONSTATS] FINAL PASS scope=dynamic-pickup fixtureRestored=1. Finish it, expect OBJETS CARTE only when static full history is known (not total). Continue -> Junction. Start a fresh mission, pick items including a drop, save in a NEW spare slot, return menu and reload; check PICKUP/SNAPSHOT/RESTORE/REPORT, actual V12 save 5604 B, and new-map count reset. Preserve normal DRAW 320x240 P2 / 5120 B scratch / zero SD graphics, M_INTER, heap/largest and NULL invariants. No material PASS or local firmware build claimed. No merge before CYD proof.
+
+Remaining campaign scope: deterministic resource-family/rollback fixtures, credits income/spend, XP/script gains, enemies/secrets special cases, time/moves and campaign masks. Do not imply P1 solves those.

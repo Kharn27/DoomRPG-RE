@@ -93,6 +93,11 @@ constexpr uint16_t kVersionV8 = 8U;
 constexpr uint16_t kVersionV9 = 9U;
 constexpr uint16_t kVersionV10 = 10U;
 constexpr uint16_t kVersionV11 = 11U;
+constexpr uint8_t kMagicV12[8] = {'D', 'R', 'P', 'G', 'S', 'V', '1', '2'};
+constexpr uint16_t kVersionV12 = 12U;
+constexpr bool versionHasDrops(uint16_t version) {
+    return version == kVersionV11 || version == kVersionV12;
+}
 constexpr uint8_t kFamiliarAmmoType = 5U;
 constexpr uint8_t kStatusSave = ESP_NATIVE_SYS_SAVE;
 constexpr uint8_t kStatusLoad = ESP_NATIVE_SYS_LOAD;
@@ -1191,11 +1196,12 @@ bool loadedV9Valid(
     const EspMapAutomapSnapshot& automap,
     const NativeSaveRecordV9Tail& tail,
     const EspNativeGameplayMonsterDropSnapshot* monsterDrops) {
-    const bool v11 = record.core.version == kVersionV11;
+    const bool v11 = versionHasDrops(record.core.version);
     const bool v10 = record.core.version == kVersionV10;
     const bool coreOk = v11
-        ? coreShapeValid(record.core, kMagicV11, kVersionV11,
-                         (uint16_t)kRecordBytesV11) &&
+        ? coreShapeValid(record.core,
+                         record.core.version == kVersionV12 ? kMagicV12 : kMagicV11,
+                         record.core.version, (uint16_t)kRecordBytesV11) &&
           levelProgressShapeValid(record.levelProgress, record.core)
         : (v10
                ? coreShapeValid(record.core, kMagicV10, kVersionV10,
@@ -1206,6 +1212,8 @@ bool loadedV9Valid(
     const bool dropsOk =
         !v11 ||
         (monsterDrops != nullptr &&
+         (record.core.version == kVersionV12 ||
+          !(monsterDrops->reserved[0] | monsterDrops->reserved[1] | monsterDrops->reserved[2])) &&
          EspNativeGameplayMonsterDrop_snapshotShapeValid(
              monsterDrops, record.core.runtimeFNV1a));
     const uint32_t actualCrc =
@@ -1259,7 +1267,7 @@ bool recordCurrentValid(
     const NativeSaveRecordV9Tail& tail,
     const EspPlayerLevelProgress& progress,
     const EspNativeGameplayMonsterDropSnapshot& monsterDrops) {
-    return coreShapeValid(prefix.core, kMagicV11, kVersionV11,
+    return coreShapeValid(prefix.core, kMagicV12, kVersionV12,
                           (uint16_t)kRecordBytesV11) &&
            levelProgressShapeValid(progress, prefix.core) &&
            EspNativeGameplayMonsterDrop_snapshotShapeValid(
@@ -1876,11 +1884,11 @@ bool readCrateSection(
     if (path == nullptr || outSnapshot == nullptr || !SD.exists(path) ||
         (core.version != kVersionV6 && core.version != kVersionV7 &&
          core.version != kVersionV8 && core.version != kVersionV9 &&
-         core.version != kVersionV10 && core.version != kVersionV11)) {
+         core.version != kVersionV10 && !versionHasDrops(core.version))) {
         return false;
     }
     const size_t expectedBytes =
-        core.version == kVersionV11 ? kRecordBytesV11 : core.version == kVersionV10
+        versionHasDrops(core.version) ? kRecordBytesV11 : core.version == kVersionV10
             ? kRecordBytesV10 : core.version == kVersionV9
             ? kRecordBytesV9
             : (core.version == kVersionV8
@@ -1933,11 +1941,11 @@ bool readAutomapSection(
     if (path == nullptr || outSnapshot == nullptr || !SD.exists(path) ||
         (core.version != kVersionV7 && core.version != kVersionV8 &&
          core.version != kVersionV9 && core.version != kVersionV10 &&
-         core.version != kVersionV11)) {
+         !versionHasDrops(core.version))) {
         return false;
     }
     const size_t expectedBytes =
-        core.version == kVersionV11 ? kRecordBytesV11 : core.version == kVersionV10
+        versionHasDrops(core.version) ? kRecordBytesV11 : core.version == kVersionV10
             ? kRecordBytesV10 : core.version == kVersionV9
             ? kRecordBytesV9
             : (core.version == kVersionV8 ? kRecordBytesV8 : kRecordBytesV7);
@@ -2023,7 +2031,7 @@ bool recoverOneShotTopologyFromScript(
     if (outHideApplied != nullptr) *outHideApplied = 0U;
 
     if ((core.version != kVersionV8 && core.version != kVersionV9 &&
-         core.version != kVersionV10 && core.version != kVersionV11) ||
+         core.version != kVersionV10 && !versionHasDrops(core.version)) ||
         runtime == nullptr ||
         runtime->arenaFNV1a != core.runtimeFNV1a ||
         !EspMapScriptState_isReady() ||
@@ -2226,7 +2234,7 @@ bool restoreV9MonsterSpatialSections(
 
     if (path == nullptr || !SD.exists(path) ||
         (core.version != kVersionV9 && core.version != kVersionV10 &&
-         core.version != kVersionV11)) {
+         !versionHasDrops(core.version))) {
         return false;
     }
 
@@ -2331,7 +2339,7 @@ bool readMonsterDropSection(
     size_t got;
 
     if (path == nullptr || outSnapshot == nullptr || !SD.exists(path) ||
-        core.version != kVersionV11 ||
+        !versionHasDrops(core.version) ||
         core.recordBytes != (uint16_t)kRecordBytesV11) {
         return false;
     }
@@ -2346,6 +2354,8 @@ bool readMonsterDropSection(
                     sizeof(*outSnapshot));
     file.close();
     return got == sizeof(*outSnapshot) &&
+           (core.version == kVersionV12 || !(outSnapshot->reserved[0] |
+             outSnapshot->reserved[1] | outSnapshot->reserved[2])) &&
            EspNativeGameplayMonsterDrop_snapshotShapeValid(
                outSnapshot, core.runtimeFNV1a);
 }
@@ -2378,7 +2388,8 @@ bool restoreMonsterDropSection(
     if (outStateFNV != nullptr) *outStateFNV = snapshot.stateFNV1a;
     if (outSpawnSerial != nullptr) *outSpawnSerial = snapshot.spawnSerial;
     if (outNextSlot != nullptr) *outNextSlot = snapshot.nextSlot;
-    printf("[MONSTERDROP] RESTORE version=11 arena=%08x serial=%u next=%u visible=%u stateFNV=%08x rng=untouched materialize=replay-no\n",
+    printf("[MONSTERDROP] RESTORE version=%u arena=%08x serial=%u next=%u visible=%u stateFNV=%08x rng=untouched materialize=replay-no\n",
+           (unsigned int)core.version,
            (unsigned int)core.runtimeFNV1a,
            (unsigned int)snapshot.spawnSerial,
            (unsigned int)snapshot.nextSlot,
@@ -2481,8 +2492,8 @@ bool captureRecord(
         return false;
     }
 
-    memcpy(record.core.magic, kMagicV11, sizeof(kMagicV11));
-    record.core.version = kVersionV11;
+    memcpy(record.core.magic, kMagicV12, sizeof(kMagicV12));
+    record.core.version = kVersionV12;
     record.core.recordBytes = (uint16_t)kRecordBytesV11;
     record.core.sourceBytes = runtime->sourceBytes;
     record.core.sourceCrc32 = runtime->sourceCrc32;
@@ -2540,7 +2551,7 @@ bool saveNow(void) {
         EspNativeGameplaySave_transitionRoute();
 
     if (tail == nullptr) {
-        printf("[NATIVESAVE] SAVE-FAILED path=%s version=11 stage=v9-tail-workspace bytes=%u failClosed=yes\n",
+        printf("[NATIVESAVE] SAVE-FAILED path=%s version=12 stage=v9-tail-workspace bytes=%u failClosed=yes\n",
                kLogPath, (unsigned int)sizeof(*tail));
         return false;
     }
@@ -2556,7 +2567,7 @@ bool saveNow(void) {
         !commitRecordAtomicCurrent(record, crateTransforms, automap, *tail,
                                    progress, monsterDrops)) {
         free(tail);
-        printf("[NATIVESAVE] SAVE-FAILED path=%s version=11 sections=resources+script+lines+action-removals+crate-transforms+automap+monster-state+monster-topology+monster-position+monster-activation+monster-drops failClosed=yes\n",
+        printf("[NATIVESAVE] SAVE-FAILED path=%s version=12 sections=resources+script+lines+action-removals+crate-transforms+automap+monster-state+monster-topology+monster-position+monster-activation+monster-drops failClosed=yes\n",
                kLogPath);
         return false;
     }
@@ -2575,7 +2586,7 @@ bool saveNow(void) {
     {
         const EspNativeGameplayMonsterDropView* dropView =
             EspNativeGameplayMonsterDrop_view();
-        printf("[MONSTERDROP] SAVE version=11 arena=%08x serial=%u next=%u visible=%u stateFNV=%08x snapshotBytes=%u rng=untouched\n",
+        printf("[MONSTERDROP] SAVE version=12 arena=%08x serial=%u next=%u visible=%u stateFNV=%08x snapshotBytes=%u rng=untouched\n",
                (unsigned int)monsterDrops.sourceArenaFNV1a,
                (unsigned int)monsterDrops.spawnSerial,
                (unsigned int)monsterDrops.nextSlot,
@@ -2584,6 +2595,9 @@ bool saveNow(void) {
                (unsigned int)sizeof(monsterDrops));
     }
 
+    printf("[MISSIONSTATS] SNAPSHOT dynamicCode=%lu bsp=%lu version=12\n",
+           (unsigned long)((uint32_t)monsterDrops.reserved[0] | ((uint32_t)monsterDrops.reserved[1] << 8U) | ((uint32_t)monsterDrops.reserved[2] << 16U)),
+           (unsigned long)record.resources.consumedCount);
     printf("[LEVELPROGRESS] SAVE map=%u elapsedMs=%lu moves=%lu xpBaseline=%lu complete=%u suffixBytes=%u\n",
            (unsigned int)progress.targetMapId, (unsigned long)progress.elapsedMs,
            (unsigned long)progress.moves, (unsigned long)progress.xpBaseline,
@@ -3022,7 +3036,7 @@ bool loadNow(void) {
              &monsterCount, &monsterFNV,
              &monsterTopologyFNV, &monsterPositionFNV,
              &monsterActivationFNV)) ||
-        (record->version == kVersionV11 &&
+        (versionHasDrops(record->version) &&
          !restoreMonsterDropSection(
              selectedPath, *record, &monsterDropVisible, &monsterDropFNV,
              &monsterDropSerial, &monsterDropNext)) ||
@@ -3056,7 +3070,7 @@ bool loadNow(void) {
                    ? "required"
                    : "legacy-none",
                record->version >= kVersionV9 ? "required" : "legacy-none",
-               record->version == kVersionV11 ? "required" : "legacy-empty",
+               versionHasDrops(record->version) ? "required" : "legacy-empty",
                (unsigned long)record->playerFNV1a);
         return false;
     }
@@ -3066,9 +3080,12 @@ bool loadNow(void) {
     }
     if (record->version < kVersionV11) {
         EspNativeGameplayMonsterDrop_reset();
+        EspNativeGameplayMonsterDrop_markPickupHistoryUnknown();
         printf("[NATIVESAVE] LEGACY-MONSTER-DROP-GAP version=%u dynamicDrops=fresh-empty warning=drop-pool-not-present-in-record rng=untouched\n",
                (unsigned int)record->version);
     }
+    printf("[MISSIONSTATS] RESTORE version=%u dynamicHistory=%s\n",
+           (unsigned)record->version, record->version == kVersionV12 ? "checkpoint" : "unknown");
     printf("[LEVELPROGRESS] LOAD map=%u history=%s timer=resume-on-gameplay\n",
            (unsigned int)record->targetMapId,
            record->version >= kVersionV10 && loaded.levelProgress.complete
@@ -3193,7 +3210,7 @@ bool loadNow(void) {
            (unsigned long)monsterPositionFNV,
            record->version >= kVersionV9 ? "restored" : "legacy-fresh",
            (unsigned long)monsterActivationFNV,
-           record->version == kVersionV11 ? "restored" : "legacy-empty",
+           versionHasDrops(record->version) ? "restored" : "legacy-empty",
            (unsigned int)monsterDropVisible,
            (unsigned long)monsterDropFNV,
            (unsigned int)monsterDropSerial,
@@ -3242,6 +3259,7 @@ bool readSlotPreviewCore(const char* path, NativeSaveCore* outCore) {
     case kVersionV9: expectedMagic = kMagicV9; expectedBytes = kRecordBytesV9; break;
     case kVersionV10: expectedMagic = kMagicV10; expectedBytes = kRecordBytesV10; break;
     case kVersionV11: expectedMagic = kMagicV11; expectedBytes = kRecordBytesV11; break;
+    case kVersionV12: expectedMagic = kMagicV12; expectedBytes = kRecordBytesV11; break;
     default: return false;
     }
     if (actualBytes != expectedBytes ||

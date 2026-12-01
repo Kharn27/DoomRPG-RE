@@ -238,6 +238,23 @@ EspNativeGameplayPlayerResources_view(void) {
     return &resources.view;
 }
 
+int EspNativeGameplayPlayerResources_pickupCount(uint8_t mapId, uint32_t* out) {
+    const EspMapRuntimeView* runtime = EspMapRuntime_view();
+    const EspPlayerViewState* view = EspPlayerView_view();
+    if (out == NULL) return 0;
+    *out = 0U;
+    if (runtime == NULL || view == NULL || view->targetMapId != mapId ||
+        view->active != 1U) return 0;
+    if (!resources.view.active) return 1;
+    if (resources.view.targetMapId != mapId ||
+        resources.view.sourceArenaFNV1a != runtime->arenaFNV1a ||
+        resources.view.spriteCount != runtime->mapSpriteCount ||
+        resources.view.pendingMove || resources.view.fatal ||
+        resources.consumedBits == NULL) return 0;
+    *out = resources.view.consumedCount;
+    return 1;
+}
+
 static uint32_t countConsumedBits(const uint8_t* bits, uint32_t bytes) {
     uint32_t count = 0U;
     uint32_t i;
@@ -970,6 +987,21 @@ static int processCommittedMove(struct DoomRPG_s* doomRpgBase,
                    (unsigned int)ESP_PICKUP_REDRAW_QUIET_MS);
             printf("[PLAYERRES] REDRAW-QUEUE tile=%u pending=%u\n",
                    (unsigned int)afterTile, alreadyPending);
+        }
+        /* Only the success branch records dynamic pickup history. */
+        {
+            uint32_t dynamicCount = 0U, historical = 0U;
+            int known;
+            for (i = 0U; i < appliedCount; ++i)
+                if (applied[i].dynamicDrop) ++dynamicCount;
+            EspNativeGameplayMonsterDrop_recordCommittedPickups(dynamicCount);
+            known = EspNativeGameplayMonsterDrop_pickupCount(
+                resources.view.sourceArenaFNV1a, &historical);
+            printf("[MISSIONSTATS] PICKUP map=%u batch=%u bspBatch=%u dynamicBatch=%u bspTotal=%lu dynamicTotal=%lu dynamicKnown=%u rollback=closed\n",
+                   (unsigned)resources.view.targetMapId, (unsigned)appliedCount,
+                   (unsigned)(appliedCount - dynamicCount), (unsigned)dynamicCount,
+                   (unsigned long)resources.view.consumedCount,
+                   (unsigned long)historical, (unsigned)known);
         }
         /* Cosmetic FIFO is committed AFTER the semantic world transaction.
          * Raw BSP sprite info is only correct for unchanged world items:
