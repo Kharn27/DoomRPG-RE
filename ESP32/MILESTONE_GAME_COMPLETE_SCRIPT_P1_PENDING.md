@@ -1,4 +1,4 @@
-# GAME-COMPLETE-SCRIPT P1 — CYD PASS 7/7, final CI pending
+# GAME-COMPLETE-SCRIPT P1 — CYD PASS 7/7 + final CI PASS
 
 Base `fbd3fdd6ff22617cee10e927ca1fe585319ca0df`. PR #496 draft, #484 open.
 The original PAK uploaded on 2026-12-01 is byte-identical to A0:
@@ -75,7 +75,7 @@ fingerprints, visible process RNG table, audio intent count and ID, 38400-byte
 framebuffer and null legacy media pointers. Actual audio playback and V11
 disk serialization are separate validation boundaries. No new gameplay or
 save dispatch after probe activation. Reflash normal esp32-cyd after capture.
-Hardware PASS below; full CI remains pending.
+Hardware PASS below; final P1 CI 46642982991 SUCCESS. The P2 revision of the opt-in profile continues to three further BSPs after the P1 suite; see P2 pending protocol.
 
 ## Physical evidence — 2026-12-01 13:03 CET
 
@@ -128,5 +128,4 @@ probe (96244 B static RAM / 961693 B flash normal; probe 98044 / 963965 B).
 Step 260 FAIL missing normal firmware.elf, after switching project config
 cleaned common build folder. Fix isolates the diagnostic build directory
 in workflow only; no source, PlatformIO config, asset, or oracle changes.
-Full ELF audits and final CI must pass before merge-ready. No new flash
-required for docs/CI-only change. Issue #484 remains open until merge.
+Full ELF audits and final CI passed in [46642982991](https://github.com/Kharn27/DoomRPG-RE/actions/runs/46642982991), commit a0e48e5a1bb5e8b5d7e559a87b2b3ade0508ae13. No new flash required for that P1 docs/CI-only change. User requested continuation in the same branch; P2 changes require their own physical evidence. Issue #484 remains open until merge.
