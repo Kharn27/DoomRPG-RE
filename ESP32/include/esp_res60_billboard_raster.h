@@ -54,6 +54,18 @@ static inline void EspRes60Billboard_rowRange(int32_t d,uint8_t viewZ,
     if(*end<0)*end=0;
     if(*end>(int32_t)ESP_RES60_WORLD_ROWS)*end=(int32_t)ESP_RES60_WORLD_ROWS;
 }
+/* Legacy Render_renderSprite: even IDs 82..90 use the previous
+ * resource and four translated billboards, in this enumeration order. */
+static inline uint16_t EspRes60Cross_resource(uint16_t logical) {
+    return (logical>=82U&&logical<=90U&&(logical&1U)==0U)
+        ?(uint16_t)(logical-1U):logical;
+}
+static inline int EspRes60Cross_offset(unsigned copy,int* x,int* y) {
+    if(!x||!y||copy>=4U)return 0;
+    *x=copy==0U?16:copy==1U?-16:0;
+    *y=copy==2U?16:copy==3U?-16:0;
+    return 1;
+}
 typedef struct EspRes60BillboardRaster_s {
     uint32_t pixels,occludedColumns;
 } EspRes60BillboardRaster;
@@ -95,34 +107,13 @@ static inline int EspRes60Billboard_paint(uint16_t* fb,size_t bytes,
         if(wall&&rawDepth>(int32_t)wall){++st.occludedColumns;continue;}
         const unsigned u=flip?width-1U-(unsigned)sourceX:(unsigned)sourceX;
         const uint8_t* bits=mask+u*pitch;
-        /* P51: projected source rows are nondecreasing. Count each
-         * completed mask byte at most once per column and reuse the
-         * previous decoded color on repeated nearest-neighbor samples.
-         * Transparency remains separate from palette index zero. */
-        unsigned rankByte=0U,rankBase=prefix[u];
-        int32_t lastV=-1;
-        uint16_t color=0U;
-        int opaque=0;
         for(unsigned y=(unsigned)rowFirst;y<(unsigned)rowEnd;++y) {
             const int32_t v=sourceRows[y];
-            if(v<0||v>=(int32_t)height)continue;
-            if(v!=lastV) {
-                if(v<lastV)return 0;
-                lastV=v;
-                const unsigned byte=(unsigned)v>>3U,bit=(unsigned)v&7U;
-                opaque=(bits[byte]&(1U<<bit))!=0U;
-                if(opaque) {
-                    while(rankByte<byte)
-                        rankBase+=EspNativeSpriteMask_countByte(bits[rankByte++]);
-                    const uint32_t ix=rankBase+EspNativeSpriteMask_countByte(
-                        bits[byte]&((1U<<bit)-1U));
-                    if(ix>=active||ix/2U>=packedBytes)return 0;
-                    const uint8_t nibble=(uint8_t)((texels[ix/2U]>>((ix&1U)*4U))&15U);
-                    color=palette[nibble];
-                }
-            }
-            if(!opaque)continue;
-            fb[((size_t)ESP_RES60_WORLD_Y+y)*ESP_RES60_WIDTH+x]=color;
+            if(v<0||v>=(int32_t)height||!(bits[(unsigned)v>>3U]&(1U<<((unsigned)v&7U))))continue;
+            const uint32_t ix=prefix[u]+EspNativeSpriteMask_countColumn(bits,(unsigned)v);
+            if(ix>=active||ix/2U>=packedBytes)return 0;
+            const uint8_t nibble=(uint8_t)((texels[ix/2U]>>((ix&1U)*4U))&15U);
+            fb[((size_t)ESP_RES60_WORLD_Y+y)*ESP_RES60_WIDTH+x]=palette[nibble];
             ++st.pixels;
         }
     }

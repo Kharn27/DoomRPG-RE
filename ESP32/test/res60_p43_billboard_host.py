@@ -185,6 +185,25 @@ int main(void){
     prefix[1]=2;
     assert(!EspRes60Billboard_paint(frame+1,55296,112,0,36,32,28,2,2,1,
         mask,prefix,texels,3,2,palette,0,&st)&&st.pixels==0);
+    /* P52: actual legacy CROSS resource/offset mapping, including invalid
+     * copy rejection. An off-center source must really paint pixels. */
+    for(unsigned id=0;id<256U;++id)
+        assert(EspRes60Cross_resource((uint16_t)id)==
+            ((id>=82U&&id<=90U&&!(id&1U))?id-1U:id));
+    const int offsets[4][2]={{16,0},{-16,0},{0,16},{0,-16}};
+    for(unsigned i=0;i<4U;++i){
+        int x=0,y=0;
+        assert(EspRes60Cross_offset(i,&x,&y));
+        assert(x==offsets[i][0]&&y==offsets[i][1]);
+    }
+    int x=7,y=8;
+    assert(!EspRes60Cross_offset(4U,&x,&y)&&x==7&&y==8);
+    prefix[1]=1;
+    memset(depths,0,sizeof(depths));
+    assert(EspRes60Billboard_visibleColumns(112,112,0,1)>0);
+    assert(EspRes60Billboard_paint(frame+1,55296,112,112,36,0,28,2,2,1,
+        mask,prefix,texels,3,2,palette,0,&st));
+    assert(st.pixels==3);
     puts("RES60-P43 BILLBOARD RASTER C11 PASS");
     return 0;
 }

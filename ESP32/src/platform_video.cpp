@@ -1232,6 +1232,9 @@ bool PlatformVideo_runRes60ViewSweep(uint8_t restoreTurns,uint8_t restorePositio
     unsigned completed=0,matched=0;
     bool ok=true;
     const uint32_t before=EspRes60Layout_fnv(framebuffer,kFramebufferBytes);
+#if DOOMRPG_RES60_P43_BILLBOARDS
+    EspRes60Billboard_setCrossEnabled(0);
+#endif
     Serial.printf("[RES60P49] SWEEP-BEGIN views=%u passes=2 restore=%u,%u\n",
                   (unsigned)ESP_RES60_NAV_SWEEP_VIEWS,(unsigned)restorePosition,(unsigned)restoreTurns);
     for(unsigned step=0;step<2U*ESP_RES60_NAV_SWEEP_VIEWS;++step) {
@@ -1258,13 +1261,52 @@ bool PlatformVideo_runRes60ViewSweep(uint8_t restoreTurns,uint8_t restorePositio
     }
     uint32_t restoredFNV=0;
     const bool restored=renderRes60View(restoreTurns,restorePosition,&restoredFNV);
+#if DOOMRPG_RES60_P43_BILLBOARDS
+    const bool restoredExact=restored&&restoredFNV==p49Golden[restorePosition][restoreTurns];
+#else
     const bool restoredExact=restored&&restoredFNV==before;
+#endif
     ok=ok&&restoredExact&&matched==ESP_RES60_NAV_SWEEP_VIEWS;
     Serial.printf("[RES60P49] SWEEP-%s completed=%u matched=%u restored=%u exact=%u\n",
                   ok?"PASS":"FAIL",completed,matched,(unsigned)restored,(unsigned)restoredExact);
     Serial.printf("[RES60P50] GOLDEN-%s matched=%u/72\n",
                   ok?"PASS":"FAIL",goldenMatched);
+#if DOOMRPG_RES60_P43_BILLBOARDS
+    /* Reuse the same 144B witness array. Never replace the historical oracle.
+     * Always restore the caller's enhanced view, even on a failed baseline. */
+    EspRes60Billboard_setCrossEnabled(1);
+    unsigned enhancedCompleted=0,enhancedMatched=0,changed=0;
+    bool enhancedOk=ok;
+    Serial.println("[RES60P52] CROSS-SWEEP-BEGIN");
+    for(unsigned step=0;enhancedOk&&step<2U*ESP_RES60_NAV_SWEEP_VIEWS;++step){
+        uint8_t pos,turn;
+        uint32_t fnv=0;
+        if(!EspRes60Nav_sweepView(step,&pos,&turn)||!renderRes60View(turn,pos,&fnv)){
+            enhancedOk=false;break;
+        }
+        ++enhancedCompleted;
+        const unsigned i=(unsigned)pos*4U+turn;
+        if(step<ESP_RES60_NAV_SWEEP_VIEWS){
+            first[i]=fnv;
+            if(fnv!=p49Golden[pos][turn])++changed;
+        }else if(first[i]!=fnv){
+            Serial.printf("[RES60P52] CROSS-MISMATCH position=%u turns=%u expected=%08lx actual=%08lx\n",
+                (unsigned)pos,(unsigned)turn,(unsigned long)first[i],(unsigned long)fnv);
+            enhancedOk=false;break;
+        }else ++enhancedMatched;
+        delay(20);
+    }
+    uint32_t enhancedFNV=0;
+    const bool enhancedRestored=renderRes60View(restoreTurns,restorePosition,&enhancedFNV);
+    const bool enhancedExact=enhancedRestored&&enhancedFNV==before;
+    enhancedOk=enhancedOk&&enhancedExact&&enhancedMatched==ESP_RES60_NAV_SWEEP_VIEWS;
+    Serial.printf("[RES60P52] CROSS-SWEEP-%s completed=%u matched=%u changed=%u restored=%u exact=%u\n",
+        enhancedOk?"PASS":"FAIL",enhancedCompleted,enhancedMatched,changed,
+        (unsigned)enhancedRestored,(unsigned)enhancedExact);
+    return enhancedOk;
+#else
     return ok;
+#endif
 }
 #endif
 

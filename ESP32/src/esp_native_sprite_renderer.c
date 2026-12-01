@@ -729,6 +729,10 @@ typedef struct Res60BillboardScratch_s {
     Res60BillboardCandidate queue[64];
 } Res60BillboardScratch;
 _Static_assert(sizeof(Res60BillboardScratch)<=6144U,"P43 scratch budget");
+static uint8_t res60CrossEnabled=1U;
+void EspRes60Billboard_setCrossEnabled(int enabled) {
+    res60CrossEnabled=(uint8_t)(enabled!=0);
+}
 int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scratchBytes,
     const EspMapRuntimeView* map,const EspRes60PreviewCamera* camera,
     EspRes60BillboardStats* out) {
@@ -737,6 +741,8 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
     Sources sources;
     uint32_t seen[8]={0};
     unsigned count=0;
+    uint32_t crossParents=0,crossCopies=0,crossDraws=0,crossPixels=0;
+    uint32_t deferredTile=0,deferredOrient=0,deferredCross=0,deferredSpecial=0,deferredOther=0;
     int opened=0,catalogOwned=0,ok=0;
 #if DOOMRPG_RES60_P44_SHARED_SPRITES
     const int borrowed=EspAssetPack_isOpen()!=0;
@@ -769,13 +775,24 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
         if(!EspMapRuntime_getMapSpriteBase(i,&sprite))goto done;
         logical=(uint16_t)(sprite.info&511U);
         if(sprite.info&(HIDDEN|SKIP_RESOURCE))continue;
-        if((sprite.info&(TILE|CROSS|ORIENT_MASK))||
-           isLegacyCrossLogical(logical)||logical>=256U||
-           spriteRenderMode(logical)!=RENDER_MODE_NORMAL){
-            ++result.deferred;continue;
+        const int cross=isLegacyCrossLogical(logical);
+        if(sprite.info&TILE){++deferredTile;++result.deferred;continue;}
+        if(sprite.info&ORIENT_MASK){++deferredOrient;++result.deferred;continue;}
+        if((sprite.info&CROSS)&&!cross){++deferredCross;++result.deferred;continue;}
+        if(logical>=256U){++deferredOther;++result.deferred;continue;}
+        if(spriteRenderMode(logical)!=RENDER_MODE_NORMAL){
+            ++deferredSpecial;++result.deferred;continue;
         }
+        if(cross&&!res60CrossEnabled){++deferredCross;++result.deferred;continue;}
+        if(cross){++crossParents;logical=EspRes60Cross_resource(logical);}
         EspNativeSpriteVisual_coordinates(sprite.x,sprite.y,sprite.info,&x,&y);
-        const int32_t dx=x-(int32_t)camera->worldX,dy=y-(int32_t)camera->worldY;
+        /* Physical copies share the bounded queue and its far-to-near order.
+         * This is RES60 depth ordering, not legacy parent-group ordering. */
+        for(unsigned copy=0;copy<(cross?4U:1U);++copy) {
+        int ox=0,oy=0;
+        if(cross&&!EspRes60Cross_offset(copy,&ox,&oy))goto done;
+        edge=0U;
+        const int32_t dx=x+ox-(int32_t)camera->worldX,dy=y+oy-(int32_t)camera->worldY;
         switch(camera->angle){
         case 0:depth=dx;side=dy;break;
         case 64:depth=-dy;side=dx;break;
@@ -832,6 +849,8 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
             work->queue[slot]=work->queue[slot-1U];--slot;
         }
         work->queue[slot]=(Res60BillboardCandidate){(uint16_t)i,(uint16_t)depth,(int16_t)side,edge};
+        if(cross)++crossCopies;
+        }
     }
     result.candidates=count;
     if(!count){result.packReads=decoded.packReads;ok=1;goto done;}
@@ -864,7 +883,9 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
         EspRes60BillboardRaster raster;
         const Res60BillboardCandidate item=work->queue[i];
         if(!EspMapRuntime_getMapSpriteBase(item.index,&sprite))goto done;
-        const uint16_t logical=(uint16_t)(sprite.info&511U);
+        const uint16_t parentLogical=(uint16_t)(sprite.info&511U);
+        const int cross=isLegacyCrossLogical(parentLogical);
+        const uint16_t logical=cross?EspRes60Cross_resource(parentLogical):parentLogical;
         /* Static BSP pose: fixed frame bits only, no ambient/monster owner. */
         const uint32_t anim=(sprite.info&FIXED_ANIM)?
             EspNativeAmbientSprite_visual(sprite.info):0U;
@@ -880,6 +901,7 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
             f->xMin,f->yMin,(unsigned)f->width,(unsigned)f->height,(unsigned)f->pitch,
             f->mask,f->prefix,f->texels,f->active,f->packedBytes,f->palette,
             (sprite.info&FLIP_HORIZONTAL)!=0U,&raster))goto done;
+        if(cross){crossPixels+=raster.pixels;if(raster.pixels)++crossDraws;}
         result.occludedColumns+=raster.occludedColumns;
         result.pixels+=raster.pixels;
         if(raster.pixels)++result.draws;
@@ -905,6 +927,10 @@ done:
         printf("[RES60P43] FAIL CLOSED stage=%s\n",stage);
         return 0;
     }
+    if(res60CrossEnabled)printf("[RES60P52] CROSS parents=%lu admittedCopies=%lu drawnCopies=%lu pixels=%lu deferredTile=%lu deferredOrient=%lu deferredCross=%lu deferredSpecial=%lu deferredOther=%lu\n",
+        (unsigned long)crossParents,(unsigned long)crossCopies,(unsigned long)crossDraws,
+        (unsigned long)crossPixels,(unsigned long)deferredTile,(unsigned long)deferredOrient,
+        (unsigned long)deferredCross,(unsigned long)deferredSpecial,(unsigned long)deferredOther);
     *out=result;
     return 1;
 }
