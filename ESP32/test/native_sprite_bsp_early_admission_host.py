@@ -14,8 +14,6 @@ start = source.index("static int buildOrder(")
 end = source.index("\nstatic int spans(", start)
 optimized = source[start:end]
 order_slot = source[source.index("static uint32_t openOrderSlot("):start]
-p8_type_start = source.index("typedef struct P8SpriteCost_s")
-p8_type = source[p8_type_start:source.index("} P8SpriteCost;", p8_type_start)+len("} P8SpriteCost;")]
 assert "Normal frames first ask the compact visual owner" in optimized
 assert "The hidden bit (0x10000)" in optimized
 assert "if (!EspMapRuntime_getMapSprite(i, &sprite) ||" in optimized
@@ -150,45 +148,12 @@ static void exercise(int preview, int malformed) {
     badLeaf=malformed ? 77U : UINT32_MAX;
     mapReads=topologyReads=visibilityReads=previewReads=clockTicks=0;
     oldOk=buildOrderReference(&render,&rt,&vis,oldOrder,&oldStats,
-                              &oldCount,preview,NULL
-#if DOOMRPG_PERF_DUALCORE_P8_PROBE
-                              ,NULL
-#endif
-                              );
+                              &oldCount,preview,NULL);
     oldMap=mapReads;oldTopo=topologyReads;
     mapReads=topologyReads=visibilityReads=previewReads=clockTicks=0;
     newOk=buildOrder(&render,&rt,&vis,newOrder,&newStats,
-                     &newCount,preview,NULL
-#if DOOMRPG_PERF_DUALCORE_P8_PROBE
-                     ,NULL
-#endif
-                     );
+                     &newCount,preview,NULL);
     newMap=mapReads;newTopo=topologyReads;
-#if DOOMRPG_PERF_DUALCORE_P8_PROBE
-    /* Same actual function, observed vs unobserved, deterministic fake clock. */
-    {
-        Order measured[MAX_VISIBLE_SPRITES]={0};
-        EspNativeSpriteStats measuredStats={0};
-        P8SpriteCost cost={0U,0U};
-        uint32_t measuredCount=0, visCalls=visibilityReads, prev=previewReads;
-        assert(clockTicks==0);
-        mapReads=topologyReads=visibilityReads=previewReads=clockTicks=0;
-        int measuredOk=buildOrder(&render,&rt,&vis,measured,
-                                  &measuredStats,&measuredCount,preview,NULL,&cost);
-        assert(measuredOk==newOk);
-        assert(mapReads==newMap && topologyReads==newTopo);
-        assert(visibilityReads==visCalls && previewReads==prev);
-        assert(memcmp(&measuredStats,&newStats,sizeof newStats)==0);
-        assert(memcmp(measured,newOrder,sizeof newOrder)==0);
-        assert(measuredCount==newCount);
-        if (measuredOk) {
-            assert(cost.candidateUs==measuredCount && cost.hashUs==1U);
-            assert(clockTicks==2U*(measuredCount+1U));
-        } else {
-            assert(cost.hashUs==0U && clockTicks==2U*cost.candidateUs);
-        }
-    }
-#endif
     assert(oldOk==newOk);
     if (!malformed) {
         assert(oldOk);
@@ -227,13 +192,11 @@ int main(void){
 with tempfile.TemporaryDirectory(prefix="doomrpg-sprite-order-") as td:
     source_file=Path(td)/"admission.c"
     binary=Path(td)/"admission"
-    source_file.write_text(support+"\n"+p8_type+"\n"+order_slot+"\n"+reference+"\n"+optimized+"\n"+main)
-    for defines in ([], ["-DDOOMRPG_ESP32_TRACE_SPRITE=123"],
-                    ["-DDOOMRPG_PERF_DUALCORE_P8_PROBE=1"],
-                    ["-DDOOMRPG_PERF_DUALCORE_P8_PROBE=1","-DDOOMRPG_ESP32_TRACE_SPRITE=123"]):
+    source_file.write_text(support+"\n"+order_slot+"\n"+reference+"\n"+optimized+"\n"+main)
+    for defines in ([], ["-DDOOMRPG_ESP32_TRACE_SPRITE=123"]):
         subprocess.run(["cc","-std=c11","-O2","-Wall","-Wextra",
                         "-Werror","-Wno-unused-parameter","-Wno-unused-function",
                         "-Wno-unused-variable","-Wno-unused-but-set-variable",
                         "-IESP32/include",*defines,str(source_file),"-o",str(binary)],check=True)
         subprocess.run([str(binary)],check=True)
-print("PASS normal and trace, BSP admission parity and fail-closed, P8 observer on/off")
+print("PASS normal and trace, BSP admission parity and fail-closed")
