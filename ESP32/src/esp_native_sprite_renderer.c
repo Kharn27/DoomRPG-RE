@@ -38,6 +38,7 @@
 #if DOOMRPG_RES60_P43_BILLBOARDS
 #include "esp_res60_billboard.h"
 #include "esp_res60_billboard_raster.h"
+#include "esp_res60_oriented_raster.h"
 #endif
 
 #define MAP_HEADER 16U
@@ -731,6 +732,10 @@ typedef struct Res60BillboardScratch_s {
 _Static_assert(sizeof(Res60BillboardScratch)<=6144U,"P43 scratch budget");
 static uint8_t res60CrossEnabled=1U;
 static uint8_t res60AddEnabled=1U;
+static uint8_t res60OrientEnabled=1U;
+void EspRes60Billboard_setOrientEnabled(int enabled) {
+    res60OrientEnabled=(uint8_t)(enabled!=0);
+}
 void EspRes60Billboard_setAddEnabled(int enabled) {
     res60AddEnabled=(uint8_t)(enabled!=0);
 }
@@ -748,6 +753,7 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
     uint32_t crossParents=0,crossCopies=0,crossDraws=0,crossPixels=0;
     uint32_t deferredTile=0,deferredOrient=0,deferredCross=0,deferredSpecial=0,deferredOther=0;
     uint32_t addParents=0,addCandidates=0,addDraws=0,addPixels=0;
+    uint32_t orientParents=0,orientCandidates=0,orientDraws=0,orientPixels=0;
     int opened=0,catalogOwned=0,ok=0;
 #if DOOMRPG_RES60_P44_SHARED_SPRITES
     const int borrowed=EspAssetPack_isOpen()!=0;
@@ -782,7 +788,8 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
         if(sprite.info&(HIDDEN|SKIP_RESOURCE))continue;
         const int cross=isLegacyCrossLogical(logical);
         if(sprite.info&TILE){++deferredTile;++result.deferred;continue;}
-        if(sprite.info&ORIENT_MASK){++deferredOrient;++result.deferred;continue;}
+        const int oriented=(sprite.info&ORIENT_MASK)!=0U;
+        if(oriented&&(!res60OrientEnabled||cross||(sprite.info&CROSS))){++deferredOrient;++result.deferred;continue;}
         if((sprite.info&CROSS)&&!cross){++deferredCross;++result.deferred;continue;}
         if(logical>=256U){++deferredOther;++result.deferred;continue;}
         const uint8_t mode=spriteRenderMode(logical);
@@ -790,10 +797,50 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
            !(mode==RENDER_MODE_ADD&&res60AddEnabled&&!cross)){
             ++deferredSpecial;++result.deferred;continue;
         }
-        if(mode==RENDER_MODE_ADD)++addParents;
+        if(mode==RENDER_MODE_ADD&&!oriented)++addParents;
         if(cross&&!res60CrossEnabled){++deferredCross;++result.deferred;continue;}
         if(cross){++crossParents;logical=EspRes60Cross_resource(logical);}
         EspNativeSpriteVisual_coordinates(sprite.x,sprite.y,sprite.info,&x,&y);
+        if(oriented){
+#if DOOMRPG_RES60_P44_SHARED_SPRITES
+            EspRes60Orient o;
+            ++orientParents;
+            stage="orient-basis";
+            if(!EspRes60Orient_basis(x-(int32_t)camera->worldX,y-(int32_t)camera->worldY,
+                camera->angle,sprite.info,&o))goto done;
+            int visible=EspRes60Orient_visible(&o,0,255);
+            if(visible<0)goto done;
+            if(!visible)continue;
+            stage="orient-bounds";
+            if(!sourcesReady){
+                if(!borrowed){
+                    if(!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH))goto done;
+                    opened=1;
+                }
+                if(!initSources(&sources,&decoded))goto done;
+                sourcesReady=1;
+            }
+            FrameLocation location;
+            const uint32_t anim=(sprite.info&FIXED_ANIM)?EspNativeAmbientSprite_visual(sprite.info):0U;
+            if(!loadFrameBounds(&sources,logical,anim,&work->frame,&location,&decoded))goto done;
+            visible=EspRes60Orient_visible(&o,work->frame.xMin,work->frame.xMax);
+            if(visible<0)goto done;
+            if(!visible)continue;
+            depth=o.d<4?4:o.d>4096?4096:o.d;
+            /* Same bounded painter queue; oriented planes use center sort,
+             * per-column true depth against walls, no billboard depth bias. */
+            if(count>=64U)goto done;
+            unsigned slot=count++;
+            while(slot&&work->queue[slot-1U].depth<(uint16_t)depth){
+                work->queue[slot]=work->queue[slot-1U];--slot;
+            }
+            work->queue[slot]=(Res60BillboardCandidate){(uint16_t)i,(uint16_t)depth,0,0};
+            ++orientCandidates;
+#else
+            ++deferredOrient;++result.deferred;
+#endif
+            continue;
+        }
         /* Physical copies share the bounded queue and its far-to-near order.
          * This is RES60 depth ordering, not legacy parent-group ordering. */
         for(unsigned copy=0;copy<(cross?4U:1U);++copy) {
@@ -907,11 +954,20 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
         const Frame* f=&work->frame;
         stage="raster";
         const uint8_t mode=spriteRenderMode(logical);
-        if(!EspRes60Billboard_paintMode(fb,bytes,item.depth,item.side,camera->viewZ,
+        const int oriented=(sprite.info&ORIENT_MASK)!=0U;
+        if(oriented){
+            int x,y;EspRes60Orient o;
+            EspNativeSpriteVisual_coordinates(sprite.x,sprite.y,sprite.info,&x,&y);
+            if(!EspRes60Orient_basis(x-(int32_t)camera->worldX,y-(int32_t)camera->worldY,
+                camera->angle,sprite.info,&o)||!EspRes60Orient_paint(fb,bytes,&o,camera->viewZ,
+                f->xMin,f->yMin,(unsigned)f->width,(unsigned)f->height,(unsigned)f->pitch,
+                f->mask,f->prefix,f->texels,f->active,f->packedBytes,f->palette,mode,&raster))goto done;
+            orientPixels+=raster.pixels;if(raster.pixels)++orientDraws;
+        }else if(!EspRes60Billboard_paintMode(fb,bytes,item.depth,item.side,camera->viewZ,
             f->xMin,f->yMin,(unsigned)f->width,(unsigned)f->height,(unsigned)f->pitch,
             f->mask,f->prefix,f->texels,f->active,f->packedBytes,f->palette,
             (sprite.info&FLIP_HORIZONTAL)!=0U,mode,&raster))goto done;
-        if(mode==RENDER_MODE_ADD){addPixels+=raster.pixels;if(raster.pixels)++addDraws;}
+        if(mode==RENDER_MODE_ADD&&!oriented){addPixels+=raster.pixels;if(raster.pixels)++addDraws;}
         if(cross){crossPixels+=raster.pixels;if(raster.pixels)++crossDraws;}
         result.occludedColumns+=raster.occludedColumns;
         result.pixels+=raster.pixels;
@@ -944,6 +1000,8 @@ done:
         (unsigned long)deferredCross,(unsigned long)deferredSpecial,(unsigned long)deferredOther);
     if(res60AddEnabled)printf("[RES60P54] ADD parents=%lu admitted=%lu drawn=%lu pixels=%lu\n",
         (unsigned long)addParents,(unsigned long)addCandidates,(unsigned long)addDraws,(unsigned long)addPixels);
+    if(res60OrientEnabled)printf("[RES60P55] ORIENT parents=%lu admitted=%lu drawn=%lu pixels=%lu\n",
+        (unsigned long)orientParents,(unsigned long)orientCandidates,(unsigned long)orientDraws,(unsigned long)orientPixels);
     *out=result;
     return 1;
 }

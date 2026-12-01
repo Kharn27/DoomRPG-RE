@@ -13,6 +13,7 @@ h=r"""
 #include <stdio.h>
 #include <string.h>
 #include "esp_res60_billboard_raster.h"
+#include "esp_res60_oriented_raster.h"
 #include "esp_res60_cross_tiles.h"
 static EspMapRuntimeView tileMap;
 static EspMapSprite tileSprites[5];
@@ -263,6 +264,39 @@ int main(void){
     assert(!EspRes60Billboard_paintMode(frame+1,55296,112,0,36,32,28,2,2,1,
         mask,prefix,texels,3,2,palette,0,6U,&st)&&st.pixels==0);
     assert(!memcmp(frame,reference,sizeof(frame)));
+    /* P55: facing plane at depth 96, source 32..33; same pixel-center
+     * raster as a billboard at raw depth 112, but no 16-unit bias. */
+    EspRes60Orient o;
+    memset(depths,0,sizeof(depths));
+    assert(EspRes60Orient_basis(96,0,0,0x00400000U,&o)&&o.facing);
+    for(unsigned i=0;i<192U*144U+2U;++i)frame[i]=reference[i]=0x5555U;
+    assert(EspRes60Orient_paint(frame+1,55296,&o,36,32,28,2,2,1,
+        mask,prefix,texels,3,2,palette,0U,&st)&&st.pixels==3);
+    EspRes60BillboardRaster refStats;
+    assert(EspRes60Billboard_paint(reference+1,55296,112,0,36,32,28,2,2,1,
+        mask,prefix,texels,3,2,palette,0,&refStats));
+    assert(!memcmp(frame,reference,sizeof(frame)));
+    assert(EspRes60Orient_basis(96,0,0,0x00200000U,&o)&&!o.facing);
+    assert(EspRes60Orient_visible(&o,32,33)==0);
+    assert(EspRes60Orient_basis(96,0,0,0x08200000U,&o)&&o.facing);
+    int32_t n,q;unsigned u;
+    assert(EspRes60Orient_column(&o,95,32,33,&n,&q,&u)==1&&n==96&&q==1&&u==0);
+    assert(EspRes60Orient_column(&o,96,32,33,&n,&q,&u)==0);
+    assert(EspRes60Orient_basis(96,0,0,0x02400000U,&o)&&!o.facing);
+    assert(!EspRes60Orient_basis(96,0,0,0x00600000U,&o));
+    /* Perpendicular plane: ray x=144 intersects at 192*48/97,
+     * source offset 95.01-96 = -0.99 => source x=31. */
+    assert(EspRes60Orient_basis(96,48,0,0x00100000U,&o)&&o.facing);
+    assert(EspRes60Orient_column(&o,144,31,33,&n,&q,&u)==1&&n==9216&&q==97&&u==1);
+    depths[144]=94;
+    assert(EspRes60Orient_column(&o,144,31,33,&n,&q,&u)==1&&n/q==95);
+    /* All camera rotations preserve the same facing geometry. */
+    assert(EspRes60Orient_basis(0,-96,64,0x00080000U,&o)&&o.d==96&&o.ds==1&&o.facing);
+    assert(EspRes60Orient_basis(-96,0,128,0x00200000U,&o)&&o.d==96&&o.ds==1&&o.facing);
+    assert(EspRes60Orient_basis(0,96,192,0x00100000U,&o)&&o.d==96&&o.ds==1&&o.facing);
+    depths[97]=80;
+    assert(EspRes60Orient_paint(frame+1,55296,&o,36,32,28,2,2,1,
+        mask,prefix,texels,3,2,palette,7U,&st)&&st.pixels==1&&st.occludedColumns==1);
     puts("RES60-P43 BILLBOARD RASTER C11 PASS");
     return 0;
 }

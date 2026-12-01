@@ -1,3 +1,9 @@
+## RES60-P54 — double CYD PASS and CI PASS (1 December 2026)
+
+[Evidence](MILESTONE_RES60_P54_ADD_PENDING_CYD.md): 553 committed views, two full sweeps each P50 72/72, P53 golden 64/64, ADD 64/32 changed=12 exact restoration. 78/78 additive draws, 36328 writes, 55 positive frames; spawn 21901f2f. Heap8 105756/min87836/largest57332 unchanged; no crash or MAPFLASH writes. CI 46547272234 and 46547278414 success. Main b23a8ae86968bd4f4ae17d8d6e81092b7ee1137d synced with non-rewriting merge, upstream docs-only P8a. P55 oriented cardinal plane geometry and P54 frozen oracle pending CYD.
+
+---
+
 ## RES60-P53 — CYD PASS / first real CROSS and edge-only pixels (1 December 2026)
 
 [Evidence](MILESTONE_RES60_P53_CROSS_TILES_PENDING_CYD.md): 212 committed views, P49 72/72 golden, P52 72/36 and P53 64/32 repeatability with 8 clear tiles, all exact restorations. CROSS 46/60 drawn copies 8062 pixel writes; edge-only 22/32 draws 794 pixel writes. Heap8 105756/min87836/largest57332, +2056 B following upstream sync; MAPFLASH P7c BOOT-HIT no writes. No gameplay or audio started. P54 introduces ID-specific additive mode7 and freezes P53 golden.

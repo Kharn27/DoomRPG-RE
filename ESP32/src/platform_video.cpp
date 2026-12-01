@@ -1262,6 +1262,14 @@ bool PlatformVideo_runRes60ViewSweep(uint8_t restoreTurns,uint8_t restorePositio
     bool ok=true;
     const uint32_t before=EspRes60Layout_fnv(framebuffer,kFramebufferBytes);
 #if DOOMRPG_RES60_P43_BILLBOARDS
+    /* Capture current P54 view with only the new family disabled. */
+    EspRes60Billboard_setOrientEnabled(0);
+    uint32_t p54Before=0;
+    if(!renderRes60View(restoreTurns,restorePosition,&p54Before)){
+        EspRes60Billboard_setOrientEnabled(1);
+        (void)renderRes60View(restoreTurns,restorePosition,nullptr);
+        return false;
+    }
     EspRes60Billboard_setAddEnabled(0);
     EspRes60Billboard_setCrossEnabled(0);
 #endif
@@ -1337,6 +1345,7 @@ bool PlatformVideo_runRes60ViewSweep(uint8_t restoreTurns,uint8_t restorePositio
     /* P53: keep both spawn sweeps intact, then sample actual clear cells
      * near the four CROSS parents. The original 144B hash array is reused. */
     if(!enhancedOk){
+        EspRes60Billboard_setOrientEnabled(1);
         EspRes60Billboard_setAddEnabled(1);
         (void)renderRes60View(restoreTurns,restorePosition,nullptr);
         return false;
@@ -1346,6 +1355,7 @@ bool PlatformVideo_runRes60ViewSweep(uint8_t restoreTurns,uint8_t restorePositio
     const auto* map=EspMapRuntime_view();
     if(!EspRes60Cross_planTiles(map,spawnTile,tiles,&tileCount)||!tileCount){
         Serial.println("[RES60P53] TILE-PLAN-FAIL");
+        EspRes60Billboard_setOrientEnabled(1);
         EspRes60Billboard_setAddEnabled(1);
         (void)renderRes60View(restoreTurns,restorePosition,nullptr);
         return false;
@@ -1403,7 +1413,18 @@ bool PlatformVideo_runRes60ViewSweep(uint8_t restoreTurns,uint8_t restorePositio
     EspRes60Billboard_setAddEnabled(1);
     /* Reuse the same witnesses; compare every new frame to the P53 oracle,
      * then require exact reverse replay with additive enabled. */
-    unsigned addCompleted=0,addMatched=0,addChanged=0;
+    /* Frozen positive P54 hardware oracle, 1 Dec 2026 log 090131. */
+    static const uint32_t p54Golden[8][4]={
+        {0x5b6fecefU,0xab75b6e7U,0x82093387U,0xb8223803U},
+        {0xfdc0de1aU,0x6e1f4c06U,0xf7ae9be6U,0x60fc2992U},
+        {0xa3a39d56U,0x1b1ffedeU,0xccaf9d66U,0x25ab089eU},
+        {0xf0e5b281U,0xe59d81d6U,0xbd311755U,0x46bec13cU},
+        {0x8e3d8263U,0x88fac8faU,0x52486be3U,0xfca2d6bcU},
+        {0xe87ad372U,0x6986ab5fU,0x726db4bdU,0xd543bf68U},
+        {0x6a879735U,0x579f569aU,0xd4a490f5U,0x47dc03dcU},
+        {0xfaa15d1dU,0xf3276d16U,0x9c29d11aU,0x148e4e96U}
+    };
+    unsigned addCompleted=0,addMatched=0,addChanged=0,addGoldenMatched=0;
     bool addOk=tileOk;
     Serial.println("[RES60P54] ADD-SWEEP-BEGIN");
     for(unsigned step=0;addOk&&step<2U*views;++step){
@@ -1413,6 +1434,12 @@ bool PlatformVideo_runRes60ViewSweep(uint8_t restoreTurns,uint8_t restorePositio
             addOk=false;break;
         }
         ++addCompleted;
+        if(fnv!=p54Golden[i/4U][i%4U]){
+            Serial.printf("[RES60P55] P54-GOLDEN-MISMATCH tile=%u turn=%u expected=%08lx actual=%08lx\n",
+                (unsigned)tiles[i/4U],i%4U,(unsigned long)p54Golden[i/4U][i%4U],(unsigned long)fnv);
+            addOk=false;break;
+        }
+        ++addGoldenMatched;
         if(step<views){
             first[i]=fnv;
             if(fnv!=p53Golden[i/4U][i%4U])++addChanged;
@@ -1425,11 +1452,39 @@ bool PlatformVideo_runRes60ViewSweep(uint8_t restoreTurns,uint8_t restorePositio
     }
     uint32_t addFNV=0;
     const bool addRestored=renderRes60View(restoreTurns,restorePosition,&addFNV);
-    const bool addExact=addRestored&&addFNV==before;
+    const bool addExact=addRestored&&addFNV==p54Before;
     addOk=addOk&&addExact&&addMatched==views&&addChanged>0U;
     Serial.printf("[RES60P54] ADD-SWEEP-%s completed=%u matched=%u changed=%u restored=%u exact=%u\n",
         addOk?"PASS":"FAIL",addCompleted,addMatched,addChanged,(unsigned)addRestored,(unsigned)addExact);
-    return addOk;
+    Serial.printf("[RES60P55] P54-GOLDEN-%s matched=%u/64\n",addOk?"PASS":"FAIL",addGoldenMatched);
+    EspRes60Billboard_setOrientEnabled(1);
+    unsigned orientCompleted=0,orientMatched=0,orientChanged=0;
+    bool orientOk=addOk;
+    Serial.println("[RES60P55] ORIENT-SWEEP-BEGIN");
+    for(unsigned step=0;orientOk&&step<2U*views;++step){
+        const unsigned i=step<views?step:2U*views-1U-step;
+        uint32_t fnv=0;
+        if(!renderRes60View((uint8_t)(i%4U),0U,&fnv,tiles[i/4U])){
+            orientOk=false;break;
+        }
+        ++orientCompleted;
+        if(step<views){
+            first[i]=fnv;
+            if(fnv!=p54Golden[i/4U][i%4U])++orientChanged;
+        }else if(first[i]!=fnv){
+            Serial.printf("[RES60P55] ORIENT-MISMATCH tile=%u turn=%u expected=%08lx actual=%08lx\n",
+                (unsigned)tiles[i/4U],i%4U,(unsigned long)first[i],(unsigned long)fnv);
+            orientOk=false;break;
+        }else ++orientMatched;
+        delay(20);
+    }
+    uint32_t orientFNV=0;
+    const bool orientRestored=renderRes60View(restoreTurns,restorePosition,&orientFNV);
+    const bool orientExact=orientRestored&&orientFNV==before;
+    orientOk=orientOk&&orientExact&&orientMatched==views&&orientChanged>0U;
+    Serial.printf("[RES60P55] ORIENT-SWEEP-%s completed=%u matched=%u changed=%u restored=%u exact=%u\n",
+        orientOk?"PASS":"FAIL",orientCompleted,orientMatched,orientChanged,(unsigned)orientRestored,(unsigned)orientExact);
+    return orientOk;
 #else
     return ok;
 #endif
