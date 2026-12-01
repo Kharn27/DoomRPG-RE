@@ -7,6 +7,12 @@
 EspPerfTraceCache EspPerfGameP1_sharedTraceCache;
 EspPerfSpatialSpriteIndex EspPerfGameP1_spatialSpriteIndex;
 EspPerfSpatialLineIndex EspPerfGameP1_spatialLineIndex;
+/* P7d: the three shared cache owners above are runtime, not telemetry.
+ * Keep the historic P1 gate for fast geometry and separately retire stats. */
+#ifndef DOOMRPG_PERF_GAME_P1_STATS
+#define DOOMRPG_PERF_GAME_P1_STATS 1
+#endif
+#if DOOMRPG_PERF_GAME_P1_STATS
 #include <stdio.h>
 #include <string.h>
 #define BINS 15U
@@ -357,4 +363,56 @@ int EspPerfGameP1_snapshot(uint8_t which,EspPerfGameP1Snapshot* out) {
     *out=cohort[which].totals;
     return 1;
 }
-#endif
+#else /* P7d: no diagnostic storage or Serial output in this build. */
+/* External no-ops intentionally preserve every caller and evaluation of
+ * side-effecting arguments (notably EspPerfSpatialLine_begin()). The
+ * reset lifecycle still invalidates both spatial owners exactly as before. */
+void EspPerfGameP1_reset(void) {
+    EspPerfSpatialLine_end(&EspPerfGameP1_spatialLineIndex);
+    EspPerfSpatialSprite_end(&EspPerfGameP1_spatialSpriteIndex);
+}
+void EspPerfGameP1_serviceEnter(void) {}
+void EspPerfGameP1_abort(void) {}
+void EspPerfGameP1_lineBuild(int success) { (void)success; }
+void EspPerfGameP1_lineShadow(uint8_t kind,int mismatch) {
+    (void)kind; (void)mismatch;
+}
+void EspPerfGameP1_spatialShadow(uint8_t kind,int mismatch) {
+    (void)kind; (void)mismatch;
+}
+void EspPerfGameP1_traceShadow(uint8_t kind,int hit,int mismatch) {
+    (void)kind; (void)hit; (void)mismatch;
+}
+void EspPerfGameP1_phaseBegin(uint8_t phase,uint64_t now) {
+    (void)phase; (void)now;
+}
+void EspPerfGameP1_phaseEnd(uint8_t phase,uint64_t now) {
+    (void)phase; (void)now;
+}
+int EspPerfGameP1_phaseSnapshot(uint8_t phase,EspPerfGameP1Phase* out) {
+    (void)phase; (void)out; return 0;
+}
+int EspPerfGameP1_loadSnapshot(uint8_t bucket,EspPerfGameP1Load* out) {
+    (void)bucket; (void)out; return 0;
+}
+void EspPerfGameP1_sequence(uint64_t a,uint64_t b,uint32_t c,uint32_t d,
+        uint8_t e,uint8_t f,uint32_t g,uint32_t h,uint32_t i) {
+    (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; (void)g; (void)h; (void)i;
+}
+void EspPerfGameP1_member(uint64_t a,uint64_t b,uint32_t c) {
+    (void)a; (void)b; (void)c;
+}
+void EspPerfGameP1_inputAccepted(uint32_t a,uint64_t b) {(void)a;(void)b;}
+void EspPerfGameP1_inputConsumed(uint32_t a) {(void)a;}
+void EspPerfGameP1_inputCommit(uint32_t a,uint64_t b) {(void)a;(void)b;}
+void EspPerfGameP1_inputDispatchDone(uint64_t a) {(void)a;}
+void EspPerfGameP1_inputBlockedCombat(void) {}
+void EspPerfGameP1_inputBusy(void) {}
+void EspPerfGameP1_frame(uint32_t a,uint32_t b,uint8_t c,uint8_t d,uint8_t e) {
+    (void)a;(void)b;(void)c;(void)d;(void)e;
+}
+int EspPerfGameP1_snapshot(uint8_t which,EspPerfGameP1Snapshot* out) {
+    (void)which; (void)out; return 0;
+}
+#endif /* stats */
+#endif /* P1 runtime */

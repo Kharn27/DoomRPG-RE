@@ -25,6 +25,7 @@
 #include "esp_legacy_prerender_startup.h"
 #include "esp_render_startup_bridge.h"
 #include "soft_xpt2046.h"
+#include "esp_perf_dualcore.h"
 
 extern struct DoomRPG_s* doomRpg;
 
@@ -518,6 +519,7 @@ namespace
             engineConfigMappingsReady ? "ready" : "unavailable",
             engineMainMenuReady ? "ready" : "unavailable",
             input.touched() ? "active" : "idle");
+        EspPerfDualcore_report(EspNativeGameplaySession_isActive() != 0);
     }
 
 } // namespace
@@ -526,6 +528,7 @@ void setup()
 {
     Serial.begin(115200);
     delay(250);
+    EspPerfDualcore_begin();
     printSystemInfo();
 
     input.begin();
@@ -558,32 +561,43 @@ void loop()
 {
     if (bootLegalsPending)
     {
+        EspPerfDualcore_phase(P7Phase::Boot);
         serviceBootLegals();
+        EspPerfDualcore_phase(P7Phase::House);
         printHeartbeat();
+        EspPerfDualcore_phase(P7Phase::Delay);
         delay(5);
         return;
     }
     /* Release the one intro SD File/ring AFTER FINAL-CONTINUE has parked the
      * clock, but BEFORE the next clock service starts BSP/flash loading.
      * Preserve the native intro C files byte-exact (SDL-F8 regression). */
+    EspPerfDualcore_phase(P7Phase::Intro);
     EspEntranceMusic_stopIntroAtHandoff();
     Esp32IntroClock_service();
+    EspPerfDualcore_phase(P7Phase::Help);
     DoomRPG_esp32MainMenuHelpService();
+    EspPerfDualcore_phase(P7Phase::Game);
     if (EspNativeGameplaySession_canService())
     {
         EspNativeGameplaySessionCoordinator_service(doomRpg);
     }
+    EspPerfDualcore_phase(P7Phase::Exit);
     EspNativeResidentGameplay_serviceMenuExit(doomRpg);
     EspNativeStartup_serviceDeathRoute(doomRpg);
     /* SFX-P0: first validate the original WAV formats from verified PAK.
      * Exactly once per gameplay session, before music producer activity. */
+    EspPerfDualcore_phase(P7Phase::Sfx);
     EspNativeSfxProbe_service(EspNativeGameplaySession_isActive());
     /* AUDIO-R2a: selected Entrance soundtrack, SD IMA-ADPCM 22050Hz.
      * Game-loop producer owns all SD reads/decoding; DAC timer ISR DRAM-only.
      * Automatically stop and close on session or map exit, fail closed. */
+    EspPerfDualcore_phase(P7Phase::Audio);
     EspEntranceMusic_service(EspNativeGameplaySession_isActive(), sdReady);
+    EspPerfDualcore_phase(P7Phase::House);
     PlatformVideo_serviceTurnLamp();
     updateTouchDiagnostic();
     printHeartbeat();
+    EspPerfDualcore_phase(P7Phase::Delay);
     delay(5);
 }

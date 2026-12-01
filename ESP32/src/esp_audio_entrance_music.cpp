@@ -5,6 +5,13 @@
 #include <esp_attr.h>
 #include <esp_heap_caps.h>
 #include <esp_intr_alloc.h>
+#include <esp_ipc.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include <stdlib.h>
+#ifndef DOOMRPG_PERF_DUALCORE_DAC
+#define DOOMRPG_PERF_DUALCORE_DAC 0
+#endif
 #include <esp_timer.h>
 #include <soc/rtc_io_reg.h>
 #include <soc/soc.h>
@@ -93,7 +100,8 @@ enum MusicPhase : uint8_t {
 };
 
 /* ISR shared variables. Consume/writer are monotonic; ring is SPSC. */
-static volatile uint8_t phase=kSilent;
+static volatile uint32_t phase=kSilent;
+/* P7f: publish lifecycle on Core1 before the remote IRQ reads ring/state. */
 static volatile uint32_t rd;
 static volatile uint32_t wr;
 static volatile uint32_t clockTicks;
@@ -137,6 +145,10 @@ static bool intermissionPrestartWindow; /* bounded synchronous stats pre-present
 static bool fileOpen;
 static bool timerInit;
 static bool callbackAdded;
+static int callbackCore=-1;
+static volatile int32_t irqClockCore=-1,irqPlayCore=-1;
+/* Modulo-2^32 measured callback body cycles (not full driver ISR cost). */
+static volatile uint32_t irqBodyCycles;
 static bool dacEnabled;
 static uint32_t blocksRead;
 static uint32_t producedInLoop;
@@ -199,14 +211,17 @@ static GenericSfxVoice genericSfx[kGenericSfxVoiceCount]={};
 
 
 static bool IRAM_ATTR onAudioTick(void*) {
-    const uint8_t mode=phase;
+    const uint32_t mode=__atomic_load_n(&phase,__ATOMIC_ACQUIRE);
     if (mode==kClock) {
         /* R2f: account for *all* real timer interrupts, including time
          * spent rendering before the game loop polls calibration. A capped
          * count divided by a delayed wall clock creates false FAIL-CLOCK. */
-        if (clockTicks!=UINT32_MAX) ++clockTicks;
+        const uint32_t ticks=__atomic_load_n(&clockTicks,__ATOMIC_RELAXED);
+        if (ticks==0U) irqClockCore=xPortGetCoreID();
+        if (ticks!=UINT32_MAX) __atomic_store_n(&clockTicks,ticks+1U,__ATOMIC_RELEASE);
     } else if (mode==kPlay) {
         const uint32_t start=xthal_get_ccount();
+        if (playedFrames==0U) irqPlayCore=xPortGetCoreID();
         const uint32_t prev=prevCycle;
         if (prev!=0U) {
             const uint32_t gap=start-prev;
@@ -222,7 +237,7 @@ static bool IRAM_ATTR onAudioTick(void*) {
          * again. Neither the read pointer nor clock is reset on resume. */
         if (recovering && w-r>=kResumeFrames) recovering=0U;
         if (!recovering && r!=w && ring!=nullptr) {
-            code=ring[r&kRingMask];
+            code=__atomic_load_n(&ring[r&kRingMask],__ATOMIC_RELAXED);
             __atomic_store_n(&rd,r+1U,__ATOMIC_RELEASE);
             const uint32_t count=ringConsumed;
             if (count<kHashFrames)
@@ -244,8 +259,9 @@ static bool IRAM_ATTR onAudioTick(void*) {
         if (code<dacWrittenMin) dacWrittenMin=code;
         if (code>dacWrittenMax) dacWrittenMax=code;
         REG_SET_FIELD(RTC_IO_PAD_DAC2_REG,RTC_IO_PDAC2_DAC,code);
-        ++playedFrames;
+        __atomic_store_n(&playedFrames,playedFrames+1U,__ATOMIC_RELEASE);
         const uint32_t cost=xthal_get_ccount()-start;
+        irqBodyCycles+=cost;
         if (cost>maxIsrCycles) maxIsrCycles=cost;
     }
     return false;
@@ -296,8 +312,92 @@ static void signalReport(const char* at) {
            (unsigned)recoveryStarts,(unsigned)recovering,
            (unsigned)maxSilentStreak);
 }
+/* Allocate/free the *existing* TG1T1 interrupt on the chosen CPU. IDF
+ * v4.4.7 timer_isr_callback_add registers on the current CPU; remove
+ * disables the source and frees its handle on that same CPU. The system
+ * IPC task is used only at track start/stop, never for ongoing audio. */
+struct P7DacRoute {
+    esp_err_t result;
+    int core;
+    unsigned stackFree;
+};
+static void p7DacAdd(void* arg) {
+    P7DacRoute* route=static_cast<P7DacRoute*>(arg);
+    route->core=xPortGetCoreID();
+    route->result=timer_isr_callback_add(kGroup,kTimer,onAudioTick,nullptr,
+        ESP_INTR_FLAG_IRAM|ESP_INTR_FLAG_LEVEL1);
+    route->stackFree=(unsigned)uxTaskGetStackHighWaterMark(nullptr);
+}
+static void p7DacRemove(void* arg) {
+    P7DacRoute* route=static_cast<P7DacRoute*>(arg);
+    route->core=xPortGetCoreID();
+    route->result=timer_isr_callback_remove(kGroup,kTimer);
+    route->stackFree=(unsigned)uxTaskGetStackHighWaterMark(nullptr);
+}
+static bool p7DacInstall() {
+    const int owner=xPortGetCoreID();
+    int target=owner;
+#if DOOMRPG_PERF_DUALCORE_DAC
+    if (owner==1 && !activeIntroTrack && !activeMenuTrack &&
+        activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_DEFERRED &&
+        activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_M_INTER)
+        target=0;
+#endif
+    P7DacRoute route={ESP_FAIL,-1,0U};
+    esp_err_t ipc=ESP_OK;
+    if (target!=owner) {
+        ipc=esp_ipc_call_blocking((uint32_t)target,p7DacAdd,&route);
+        if (ipc!=ESP_OK || route.result!=ESP_OK) {
+            /* No successful remote handle: driver masks the source on add
+             * failure. Try the original owner once, before clock starts. */
+            if (route.result==ESP_OK) abort();
+            printf("[P7F] FALLBACK target=%d ipc=%d add=%d\n",
+                   target,(int)ipc,(int)route.result);
+            target=owner;
+            route={ESP_FAIL,-1,0U};
+            p7DacAdd(&route);
+        }
+    } else p7DacAdd(&route);
+    if (route.result!=ESP_OK) return false;
+    if (route.core!=target) abort();
+    callbackCore=route.core;
+    callbackAdded=true;
+    printf("[P7F] INSTALL owner=%d irq=%d ipc=%u stackFreeB=%u heap8=%u tasks=%u\n",
+           owner,callbackCore,(unsigned)(callbackCore!=owner),
+           route.stackFree,(unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
+           (unsigned)uxTaskGetNumberOfTasks());
+    return true;
+}
+static void p7DacUninstall() {
+    if (!callbackAdded) return;
+    if (callbackCore<0 || callbackCore>1) abort();
+    /* Caller has published silent and paused TG1T1. Pause and source mask
+     * use the same driver spinlock as timer_isr_default; the blocking IPC
+     * then removes the callback on its own CPU before ring/file free. */
+    if (timer_disable_intr(kGroup,kTimer)!=ESP_OK) abort();
+    P7DacRoute route={ESP_FAIL,-1,0U};
+    const int owner=xPortGetCoreID();
+    const esp_err_t ipc=callbackCore!=owner ?
+        esp_ipc_call_blocking((uint32_t)callbackCore,p7DacRemove,&route) :
+        (p7DacRemove(&route),ESP_OK);
+    if (ipc!=ESP_OK || route.result!=ESP_OK || route.core!=callbackCore)
+        abort(); /* never deinit or free a possibly live IRQ/ring */
+    printf("[P7F] REMOVE owner=%d irq=%d ipc=%u stackFreeB=%u tasks=%u\n",
+           owner,route.core,(unsigned)(route.core!=owner),route.stackFree,
+           (unsigned)uxTaskGetNumberOfTasks());
+    callbackAdded=false;
+    callbackCore=-1;
+}
+static void p7DacReport(const char* at) {
+    if (!callbackAdded) return;
+    printf("[P7F] %s irq=%d clockCore=%d playCore=%d frames=%u bodyCycles32=%u tasks=%u\n",
+           at,callbackCore,(int)irqClockCore,(int)irqPlayCore,
+           (unsigned)__atomic_load_n(&playedFrames,__ATOMIC_ACQUIRE),
+           (unsigned)irqBodyCycles,(unsigned)uxTaskGetNumberOfTasks());
+}
+
 static void closeMusic(const char* reason) {
-    phase=kSilent;
+    __atomic_store_n(&phase,(uint32_t)kSilent,__ATOMIC_RELEASE);
     fireSfx.active=false;
     for (uint8_t i=0U;i<kGenericSfxVoiceCount;++i)
         genericSfx[i].active=false;
@@ -306,9 +406,9 @@ static void closeMusic(const char* reason) {
      * These explicit discards never count as PCM playback failures. */
     sfxSeenSequence=EspNativeAudioIntent_count();
     EspNativeAudioIntent_discardThrough(sfxSeenSequence);
-    if (timerInit) (void)timer_pause(kGroup,kTimer);
-    if (callbackAdded) (void)timer_isr_callback_remove(kGroup,kTimer);
-    callbackAdded=false;
+    if (timerInit && timer_pause(kGroup,kTimer)!=ESP_OK) abort();
+    p7DacReport("FINAL");
+    p7DacUninstall();
     if (timerInit) (void)timer_deinit(kGroup,kTimer);
     timerInit=false;
     if (playedFrames>0U) signalReport("FINAL");
@@ -420,7 +520,7 @@ static bool refill() {
         /* Main-loop only: never run volume scaling in the 22050Hz ISR. */
         const int32_t diff=(int32_t)decoded[i]-128;
         const uint8_t code=(uint8_t)(128+(diff*(int32_t)volume)/100);
-        ring[(start+i)&kRingMask]=code;
+        __atomic_store_n(&ring[(start+i)&kRingMask],code,__ATOMIC_RELAXED);
         if (code<producedDacMin) producedDacMin=code;
         if (code>producedDacMax) producedDacMax=code;
         if (code!=128U) ++producedNonMid;
@@ -504,15 +604,21 @@ static void mixFireSfx() {
                 failure="flash-read";break;
             }
             ++reads;
+            if ((int32_t)((fireSfx.start+fireSfx.next+i)-
+                    __atomic_load_n(&rd,__ATOMIC_ACQUIRE))<
+                    (int32_t)kSfxMinLead) {
+                failure="reader-caught-up";break;
+            }
         }
         const int16_t pcm=EspNativeSfxPcm_le16(
             chunk+(fireSfx.srcIndex-cachedStart)*2U);
         const uint32_t slot=(fireSfx.start+fireSfx.next+i)&kRingMask;
         const int32_t unclamped=EspNativeSfxPcm_unclampedCode(
-            ring[slot],pcm,5045U);
+            __atomic_load_n(&ring[slot],__ATOMIC_RELAXED),pcm,5045U);
         if (unclamped<16) ++fireSfx.clippedLow;
         else if (unclamped>240) ++fireSfx.clippedHigh;
-        ring[slot]=EspNativeSfxPcm_mixGain(ring[slot],pcm,5045U);
+        __atomic_store_n(&ring[slot],EspNativeSfxPcm_mixGain(
+            __atomic_load_n(&ring[slot],__ATOMIC_RELAXED),pcm,5045U),__ATOMIC_RELAXED);
         ++done;
         fireSfx.srcPhase+=8000U;
         if (fireSfx.srcPhase>=kRate) {
@@ -704,11 +810,17 @@ static void mixGenericSfx(GenericSfxVoice* v) {
                 failed="flash-read";break;
             }
             ++v->reads;
+            if ((int32_t)((first+done)-
+                    __atomic_load_n(&rd,__ATOMIC_ACQUIRE))<
+                    (int32_t)kSfxMinLead) {
+                failed="reader-caught-up";break;
+            }
         }
         const int16_t pcm=EspNativeSfxPcm_le16(
             scratch+(v->sourceIndex-cachedIndex)*2U);
         const uint32_t slot=(first+done)&kRingMask;
-        ring[slot]=EspNativeSfxPcm_mixGain(ring[slot],pcm,v->id);
+        __atomic_store_n(&ring[slot],EspNativeSfxPcm_mixGain(
+            __atomic_load_n(&ring[slot],__ATOMIC_RELAXED),pcm,v->id),__ATOMIC_RELAXED);
         v->phase+=8000U;
         if (v->phase>=kRate) {
             v->phase-=kRate;
@@ -893,6 +1005,11 @@ static void mixPendingSfxOne() {
                 break;
             }
             ++cacheReads;
+            if ((int32_t)((start+i)-
+                    __atomic_load_n(&rd,__ATOMIC_ACQUIRE))<
+                    (int32_t)kSfxMinLead) {
+                failed="reader-caught-up";break;
+            }
         }
         const int16_t pcm=EspNativeSfxPcm_le16(
             chunk+(srcIndex-cachedStart)*2U);
@@ -900,10 +1017,11 @@ static void mixPendingSfxOne() {
         if (pcm>srcMax) srcMax=pcm;
         const uint32_t slot=(start+i)&kRingMask;
         const int32_t unclamped=EspNativeSfxPcm_unclampedCode(
-            ring[slot],pcm,id);
+            __atomic_load_n(&ring[slot],__ATOMIC_RELAXED),pcm,id);
         if (unclamped<16) ++clippedLow;
         else if (unclamped>240) ++clippedHigh;
-        ring[slot]=EspNativeSfxPcm_mixGain(ring[slot],pcm,id);
+        __atomic_store_n(&ring[slot],EspNativeSfxPcm_mixGain(
+            __atomic_load_n(&ring[slot],__ATOMIC_RELAXED),pcm,id),__ATOMIC_RELAXED);
         ++mixed;
         srcPhase+=8000U;
         if (srcPhase>=kRate) {
@@ -967,13 +1085,14 @@ static bool startClock() {
         timer_enable_intr(kGroup,kTimer)!=ESP_OK) {
         failure="timer_config";return false;
     }
-    if (timer_isr_callback_add(kGroup,kTimer,onAudioTick,nullptr,
-        ESP_INTR_FLAG_IRAM|ESP_INTR_FLAG_LEVEL1)!=ESP_OK) {
+    irqClockCore=-1;
+    irqPlayCore=-1;
+    irqBodyCycles=0U;
+    __atomic_store_n(&clockTicks,0U,__ATOMIC_RELAXED);
+    if (!p7DacInstall()) {
         failure="timer_callback";return false;
     }
-    callbackAdded=true;
-    clockTicks=0U;
-    phase=kClock;
+    __atomic_store_n(&phase,(uint32_t)kClock,__ATOMIC_RELEASE);
     clockStartUs=esp_timer_get_time();
     if (timer_start(kGroup,kTimer)!=ESP_OK) {
         failure="clock_start";return false;
@@ -1014,7 +1133,7 @@ static bool startPlaying() {
     maxGapCycles=0U;
     gapsOver90us=0U;
     maxIsrCycles=0U;
-    phase=kPlay;
+    __atomic_store_n(&phase,(uint32_t)kPlay,__ATOMIC_RELEASE);
     lastMusicPublishMs=0U; /* ignore 1s clock-calibration prestart gap */
     playStartMs=millis();
     nextReportMs=playStartMs+10000U;
@@ -1166,7 +1285,7 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
     sfxRejectedCount=0U;
     playedFrames=0U;
     underruns=0U;
-    phase=kPrime;
+    __atomic_store_n(&phase,(uint32_t)kPrime,__ATOMIC_RELEASE);
     printf("[ENTRANCEMUSIC] PRIMING ringBytes=%u targetFrames=%u "
            "heap8=%u largest8=%u\n",
            (unsigned)kRingCapacity,(unsigned)kPrimeFrames,
@@ -1560,6 +1679,10 @@ void EspEntranceMusic_service(bool gameplayActive,bool sdReady) {
                "elapsedUs=%lld guard=20900..23200 dacStream=OFF dacPad=%s sampleMode=uncapped-interval\n",
                (unsigned)measured,(unsigned)ticks,(long long)elapsed,
                dacEnabled?"ON":"OFF");
+        p7DacReport("CLOCK");
+        if (irqClockCore!=callbackCore) {
+            closeMusic("FAIL-IRQ-CORE");return;
+        }
         if (measured<20900U||measured>23200U) {
             closeMusic("FAIL-CLOCK");return;
         }
@@ -1617,6 +1740,7 @@ void EspEntranceMusic_service(bool gameplayActive,bool sdReady) {
                    (unsigned)publishGapsOver500Ms,
                    (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
             signalReport("STREAM");
+            p7DacReport("STREAM");
         }
     }
 }
