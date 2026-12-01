@@ -265,3 +265,14 @@ audit_detail("[ESP32] Desktop original source registration retired; "
 # available with DOOMRPG_BUILD_AUDIT_VERBOSE=1 for diagnosis.
 print("[ESP32] Native source audit PASS: desktopC=0 generatedC=0 SDL=0 "
       "Canvas/Render/Game=native; verbose=DOOMRPG_BUILD_AUDIT_VERBOSE=1")
+
+# END-MISSION P2: only a generated immutable data header, no generated C
+# translation unit, and no new runtime asset format. Historical host scripts
+# emulate minimal source trees without this owner; normal builds always have it.
+if os.path.isfile(join(project_src_dir, "esp_end_mission_flash.cpp")):
+    import runpy
+    generator = runpy.run_path(join(project_dir, "scripts", "generate_end_mission_background.py"))
+    artwork_include_dir = join(build_dir, "end_mission_generated")
+    generator["generate"](join(project_dir, ".."),
+                          join(artwork_include_dir, "esp_end_mission_background.generated.h"))
+    env.Append(CPPPATH=[artwork_include_dir])

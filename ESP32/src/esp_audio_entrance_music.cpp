@@ -1973,6 +1973,27 @@ int EspEntranceMusic_handoffPickupBeforeModal(uint32_t pickupSequence) {
  * already on the same Arduino task, after closing the TFT write transaction.
  * A two-handle BMP renderer + the single existing WAV reader stays inside
  * the FAT descriptor budget. No sound/file open/close or SFX dispatch here. */
+/* WAIT_STATS strip boundary: same existing producer, no gameplay/SFX.
+ * Called only after asset File.close or TFT.endWrite on the Arduino task. */
+uint32_t EspEntranceMusic_pumpIntermissionPreview(void) {
+    if (phase!=kPlay || activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_M_INTER ||
+        !fileOpen || ring==nullptr || !EspAssetPack_musicSdSafe() ||
+        !EspNativeAudioIntent_isSoundEnabled()) return 0U;
+    const uint32_t q=queued();
+    if (q>kRingCapacity || q>kRingCapacity-kMaxBlockSamples) return 0U;
+    const uint32_t before=reads;
+    const uint32_t limit=q<kPrimeFrames?kCatchUpRefillBlocks:kNormalRefillBlocks;
+    ++pumpCalls;
+    if(q<kPrimeFrames)++catchUpBursts;
+    for(uint32_t burst=0U;burst<limit;++burst){
+        if(!refill()){closeMusic(failure);break;}
+        if(queued()>kRingCapacity-kMaxBlockSamples)break;
+    }
+    const uint32_t added=reads-before;
+    pumpBlockReads+=added;
+    return added;
+}
+
 uint32_t EspEntranceMusic_pumpMenuPreview(void) {
     if (phase!=kPlay || !activeMenuTrack || !fileOpen ||
         ring==nullptr || !EspAssetPack_musicSdSafe()) return 0U;
@@ -1991,44 +2012,3 @@ uint32_t EspEntranceMusic_pumpMenuPreview(void) {
     pumpBlockReads+=added;
     return added;
 }
-
-#if defined(DOOMRPG_PERF_LCD_DMA_P3) && DOOMRPG_PERF_LCD_DMA_P3
-/* P3 experiment only: one bounded existing music block, no ambient/SFX,
- * no new File/PAK lease, no route/volume/RNG change. Only the main task
- * calls this from a complete composed world frame, with SPI2 owned by
- * the DMA scanout and music using the distinct existing SD bus (VSPI).
- * A failure is finalized after LCD ownership has been restored. */
-int EspEntranceMusic_lcdDmaEligible(void) {
-    if (phase!=kPlay || !fileOpen || !ring || activeSfxOnly ||
-        activeMenuTrack || activeIntroTrack ||
-        activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_DEFERRED ||
-        activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER ||
-        !EspNativeAudioIntent_isSoundEnabled() ||
-        !EspAssetPack_isMapFlashActive() || !EspAssetPack_isResident() ||
-        !EspAssetPack_musicSdSafe()) return 0;
-    const uint32_t q=queued();
-    // Healthy ring only. At most ~34ms until the final chunk is queued.
-    // 500 extra slots may become available by that time; recheck then.
-    return q>=kPrimeFrames && q<=kRingCapacity-kMaxBlockSamples+500U;
-}
-
-int EspEntranceMusic_lcdDmaRefillOne(uint32_t* beforeQ, uint32_t* afterQ) {
-    if (!beforeQ || !afterQ) return 0;
-    *beforeQ=*afterQ=0;
-    if (!EspEntranceMusic_lcdDmaEligible()) return 0;
-    const uint32_t q=queued();
-    *beforeQ=*afterQ=q;
-    if (q<kPrimeFrames || q>kRingCapacity-kMaxBlockSamples) return 0;
-    const uint32_t before=reads;
-    ++pumpCalls;
-    const bool ok=refill();
-    pumpBlockReads+=reads-before;
-    *afterQ=queued();
-    if (!ok) return -1;
-    return reads==before+1U ? 1 : 0;
-}
-
-void EspEntranceMusic_lcdDmaFinish(int result) {
-    if (result<0) closeMusic(failure);
-}
-#endif

@@ -9,13 +9,11 @@
 #include "esp_native_backlight.h"
 #include "esp_native_orientation.h"
 #include "esp_uac_menu_preview.h"
+#include "esp_end_mission.h"
 #include "doomrpg_log.h"
 #include "esp_native_resident_gameplay.h"
 #include "esp_turn_lamp.h"
 #include "esp_perf_dualcore.h"
-#if defined(DOOMRPG_PERF_LCD_DMA_P3) && DOOMRPG_PERF_LCD_DMA_P3
-#include "esp_lcd_dma_probe.h"
-#endif
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
 #include "esp_redraw_audit.h"
 #endif
@@ -463,6 +461,20 @@ void PlatformVideo_serviceTurnLamp() {
     if (change != 0) turnLampWrite(change > 0);
 }
 
+/* WAIT_STATS is the only caller. The logical fallback remains untouched. */
+extern "C" int EspEndMission_present(const EspEndMissionReport* report) {
+    if (platformDisplay==nullptr || framebuffer==nullptr ||
+        DOOMRPG_PHYSICAL_WIDTH!=ESP_EM_WIDTH || DOOMRPG_PHYSICAL_HEIGHT!=ESP_EM_HEIGHT)
+        return 0;
+    lampWorldFrame=false;
+    EspTurnLamp_replaced(&lampState);
+    const int ok=EspEndMission_draw(platformDisplay,report);
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    if(ok){EspRedrawAudit_event(ESP_REDRAW_FULL);EspRedrawAudit_event(ESP_REDRAW_FULL_COMMIT);}
+#endif
+    return ok;
+}
+
 bool PlatformVideo_present() {
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
     EspRedrawAudit_event(ESP_REDRAW_FULL);
@@ -489,14 +501,10 @@ bool PlatformVideo_present() {
         EspUacMenuPreview_reset(); /* on any SD error, full classic repaint */
     }
 
+    uint16_t outputRow[DOOMRPG_PHYSICAL_WIDTH];
 #if DOOMRPG_LOG_LEVEL >= DOOMRPG_LOG_TRACE
     const uint32_t started = micros();
 #endif
-#if defined(DOOMRPG_PERF_LCD_DMA_P3) && DOOMRPG_PERF_LCD_DMA_P3
-    if (!(EspNativeResidentGameplay_turnLampWorld() &&
-          EspLcdDmaProbe_gameplay(*platformDisplay, framebuffer))) {
-#endif
-    uint16_t outputRow[DOOMRPG_PHYSICAL_WIDTH];
 
     P7LcdSample lcd;
     const bool sampleLcd = EspPerfDualcore_lcdBegin(lcd);
@@ -527,9 +535,6 @@ bool PlatformVideo_present() {
         p7LcdMark(lcd,P7LcdStage::Close,micros());
         EspPerfDualcore_lcdEnd(lcd);
     }
-#if defined(DOOMRPG_PERF_LCD_DMA_P3) && DOOMRPG_PERF_LCD_DMA_P3
-    }
-#endif
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
     /* The classic full RGB565 scanout completed; UAC/failed entry never
      * reaches this event. Lamp restoration remains separately observed. */
