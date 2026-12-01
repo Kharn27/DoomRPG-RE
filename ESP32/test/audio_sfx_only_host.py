@@ -22,7 +22,9 @@ assert 'activeSfxOnly=false;' in s[s.index("static void closeMusic("):s.index("s
 pre=s[s.index("int EspEntranceMusic_prestartGameplayBeforeFirstFrame("):s.index("void EspEntranceMusic_syncIdleOutput(")]
 assert "reason=unknown_track" not in pre
 assert "EspEntranceMusic_service(true,true);" in pre
-refill=s[s.index("static bool refill() {"):s.index("/* SFX-P1:")]
+start=s.index("static bool refill() {")
+refill=s[start:s.index("/* SFX-P1:",start)]
+assert "memset(decoded,128,samples);" in refill and "return true;" in refill
 prefix=r'''
 #include <cassert>
 #include <cstdint>
