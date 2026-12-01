@@ -108,4 +108,50 @@ static inline int EspRes60Coverage_plan(const EspMapRuntimeView* map,
     *outCount=count;
     return 1;
 }
+/* P59: Junction has no CROSS or oriented parents. Select distinct clear
+ * cardinal neighbors of actual ordinary/additive parents instead. Same
+ * bounded farthest-first policy; no movement or assertion of reachability.
+ * A block-map read failure aborts the plan, never means "clear". */
+static inline int EspRes60Junction_plan(const EspMapRuntimeView* map,
+    uint16_t spawnTile,uint16_t tiles[ESP_RES60_CROSS_TILE_LIMIT],unsigned* outCount) {
+    static const int8_t offsets[4][2]={{1,0},{0,1},{-1,0},{0,-1}};
+    if(!outCount)return 0;
+    *outCount=0;
+    if(!map||map!=EspMapRuntime_view()||!tiles||spawnTile>=1024U)return 0;
+    unsigned count=0;
+    while(count<ESP_RES60_CROSS_TILE_LIMIT){
+        uint16_t best=1024U;
+        unsigned bestScore=0;
+        for(uint32_t i=0;i<map->mapSpriteCount;++i){
+            EspMapSprite s;
+            if(!EspMapRuntime_getMapSpriteBase(i,&s))return 0;
+            const unsigned id=s.info&511U;
+            if(id>=256U||(s.info&0x247d0000UL)||
+               (id>=82U&&id<=90U&&!(id&1U)))continue;
+            if(s.x>=2048U||s.y>=2048U)return 0;
+            const int px=(int)(s.x>>6),py=(int)(s.y>>6);
+            for(unsigned radius=1;radius<=3U;++radius){
+                for(unsigned k=0;k<4U;++k){
+                    const int x=px+offsets[k][0]*(int)radius,y=py+offsets[k][1]*(int)radius;
+                    if(x<0||x>=32||y<0||y>=32)continue;
+                    const uint16_t tile=(uint16_t)(y*32+x);
+                    unsigned score=EspRes60Coverage_distance(tile,spawnTile);
+                    for(unsigned j=0;j<count;++j){
+                        unsigned d=EspRes60Coverage_distance(tile,tiles[j]);
+                        if(d<score)score=d;
+                    }
+                    if(!score||score<bestScore||(score==bestScore&&tile>=best))continue;
+                    uint8_t flags=0;
+                    if(!EspMapRuntime_getBlockCell(tile,&flags))return 0;
+                    if(flags)continue;
+                    best=tile;bestScore=score;
+                }
+            }
+        }
+        if(best>=1024U)break;
+        tiles[count++]=best;
+    }
+    *outCount=count;
+    return 1;
+}
 #endif

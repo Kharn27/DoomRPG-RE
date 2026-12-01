@@ -87,6 +87,40 @@ static void coveragePlanTest(void){
     assert(!EspRes60Coverage_plan(&tileMap,1024,old,2,tiles,&n)&&n==0);
     printf("RES60-P57 COVERAGE PLANNER PASS\n");
 }
+static void junctionPlanTest(void){
+    uint16_t tiles[8],again[8];unsigned n=0,m=0;
+    tileMap.mapSpriteCount=5;
+    tileSprites[0]=(EspMapSprite){32,32,12};
+    tileSprites[1]=(EspMapSprite){2016,2016,13};
+    tileSprites[2]=(EspMapSprite){32,32,12}; /* duplicate */
+    tileSprites[3]=(EspMapSprite){1024,1024,12|0x80000U}; /* oriented */
+    tileSprites[4]=(EspMapSprite){512,512,82}; /* legacy CROSS */
+    memset(tileFlags,0,sizeof(tileFlags));tileFlags[1]=1;
+    assert(EspRes60Junction_plan(&tileMap,0,tiles,&n)&&n==8);
+    EspMapSprite tmp=tileSprites[0];tileSprites[0]=tileSprites[1];tileSprites[1]=tmp;
+    assert(EspRes60Junction_plan(&tileMap,0,again,&m)&&n==m);
+    assert(!memcmp(tiles,again,n*sizeof(uint16_t)));
+    unsigned nearA=0,nearB=0;
+    for(unsigned i=0;i<n;++i){
+        assert(tiles[i]!=0&&tiles[i]!=1&&EspRes60Cross_tileClear(tiles[i]));
+        const unsigned a=EspRes60Coverage_distance(tiles[i],0);
+        const unsigned b=EspRes60Coverage_distance(tiles[i],1023);
+        assert((a>=1&&a<=3)||(b>=1&&b<=3));
+        if(a<=3)++nearA;
+        if(b<=3)++nearB;
+        for(unsigned j=0;j<i;++j)assert(tiles[i]!=tiles[j]);
+    }
+    assert(nearA&&nearB);
+    memset(tileFlags,1,sizeof(tileFlags));
+    assert(EspRes60Junction_plan(&tileMap,0,tiles,&n)&&n==0);
+    tileFault=1;
+    assert(!EspRes60Junction_plan(&tileMap,0,tiles,&n)&&n==0);
+    tileFault=0;
+    assert(!EspRes60Junction_plan(&tileMap,1024,tiles,&n)&&n==0);
+    tileSprites[0].x=2048U;
+    assert(!EspRes60Junction_plan(&tileMap,0,tiles,&n)&&n==0);
+    puts("RES60-P59 JUNCTION PLANNER PASS");
+}
 static uint16_t frame[192U*144U+2U];
 static uint16_t depths[192];
 int EspRes60WallMaterial_depthAt(uint32_t x,uint16_t* out){
@@ -233,6 +267,7 @@ static void rankParity(void) {
 int main(void){
     tilePlanTest();
     coveragePlanTest();
+    junctionPlanTest();
     parity();
     edgeParity();
     rowParity();

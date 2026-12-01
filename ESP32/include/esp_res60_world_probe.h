@@ -70,6 +70,9 @@ int EspRes60WorldProbe_renderIntroPosition(uint16_t* framebuffer,size_t framebuf
 /* P58: same static native renderer, second BSP, spawn-only camera. */
 int EspRes60WorldProbe_renderJunctionQuarterTurns(uint16_t* framebuffer,size_t framebufferBytes,
     uint8_t quarterTurns,EspRes60WorldProbeReport* outReport);
+/* P59: explicit clear-cell Junction witness, same camera contract. */
+int EspRes60WorldProbe_renderJunctionTile(uint16_t* framebuffer,size_t framebufferBytes,
+    uint8_t quarterTurns,uint16_t tile,EspRes60WorldProbeReport* outReport);
 int EspRes60WorldProbe_renderIntroTile(uint16_t* framebuffer,size_t framebufferBytes,
     uint8_t quarterTurns,uint16_t tile,EspRes60WorldProbeReport* outReport);
 #endif

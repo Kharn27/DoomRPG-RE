@@ -1,0 +1,7 @@
+# RES60-P59 — Junction distributed static coverage (candidate)
+
+P58 CYD + both CI PASS, 430 frames, 8/4 Junction views and exact Entrance restore, docs-only commit 9c7d6a03c0de86aa16eb2f5c62051ef9047c9ad9. Main fbd3fdd6ff22617cee10e927ca1fe585319ca0df already integrated, same branch and draft PR364.
+
+P59 freezes P58 spawn FNVs a11ae323/83726e9e/32f61c54/10334845, checked on all 8 views. Extends same Junction lease to eight distinct clear cells near non-oriented non-CROSS sprite parents (cardinal offsets radius1..3, farthest-first Manhattan from spawn/selected, stable low-tile tie). No reachable-path assertion, no new renderer math, no extra permanent heap. Existing 144B first[] witnesses reused for 32 cameras and 64 forward/reverse renders; 16B transient tiles. Verify Junction spawn restored exactly, then release map/catalog and restore Entrance original FNV. No gameplay, scripts, entity or audio mutation. Existing limits 512 lines/64 admitted sprite copies kept; broader views may expose material, capacity or visual gaps. Host C harness adds deterministic permutation, blocked cells, uniqueness, reader fault, invalid coordinate and invalid spawn. No local firmware build claimed.
+
+Test START, center once, await all sweeps, MENU. Require all historical checks, P59 P58-GOLDEN-PASS matched=8/8 and P59 TILE-PASS tiles=8 completed=64 matched=32 junctionExact=1 entranceExact=1. Capture eight tile coordinates, fingerprints, sprite family admissions, deferred counts, RAM and failures. CI and CYD pending. No legacy independent pixel parity claim.

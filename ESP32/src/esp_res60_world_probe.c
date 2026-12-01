@@ -621,6 +621,11 @@ int EspRes60WorldProbe_renderJunctionQuarterTurns(uint16_t* framebuffer,size_t f
     return renderIntroCore(framebuffer,framebufferBytes,quarterTurns,0U,
                            ESP_MAP_BLOCK_CELL_COUNT,outReport,ESP_MAP_ID_JUNCTION);
 }
+int EspRes60WorldProbe_renderJunctionTile(uint16_t* framebuffer,size_t framebufferBytes,
+    uint8_t quarterTurns,uint16_t tile,EspRes60WorldProbeReport* outReport) {
+    if(tile>=ESP_MAP_BLOCK_CELL_COUNT)return 0;
+    return renderIntroCore(framebuffer,framebufferBytes,quarterTurns,0U,tile,outReport,ESP_MAP_ID_JUNCTION);
+}
 int EspRes60WorldProbe_renderIntroTile(uint16_t* framebuffer,size_t framebufferBytes,
     uint8_t quarterTurns,uint16_t tile,EspRes60WorldProbeReport* outReport) {
     if(tile>=ESP_MAP_BLOCK_CELL_COUNT)return 0;
