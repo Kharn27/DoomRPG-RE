@@ -14,6 +14,10 @@
 #include "esp_native_resident_gameplay.h"
 #include "esp_turn_lamp.h"
 #include "esp_perf_dualcore.h"
+#if DOOMRPG_PERF_LCD_REGION_P1
+#include "esp_lcd_region_audit.h"
+#include <esp_heap_caps.h>
+#endif
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
 #include "esp_redraw_audit.h"
 #endif
@@ -22,6 +26,35 @@ namespace {
 
 TFT_eSPI* platformDisplay = nullptr;
 uint16_t* framebuffer = nullptr;
+#if DOOMRPG_PERF_LCD_REGION_P1
+static_assert(DOOMRPG_LOGICAL_WIDTH==160 && DOOMRPG_LOGICAL_HEIGHT==120 &&
+              DOOMRPG_INTEGER_SCALE==2, "classic CYD only");
+LcdRegionAudit::Observer regionAudit={};
+uint32_t regionLastReport=0;
+unsigned regionReports=0;
+void regionReport() {
+    const auto& a=regionAudit;
+    if (!a.frames || a.frames==regionLastReport || regionReports>=48) return;
+    regionLastReport=a.frames; ++regionReports;
+    Serial.printf("[LCDREG1] frames=%u paired=%u busy=%u actualBytes=%u rowSaved=%u bandSaved=%u busySaved=%u runs=%u bandRuns=%u scanUs=%u scanMax=%u lcdUs=%u totalUs=%u stateB=%u heap8=%u largest8=%u stackHwm=%u\n",
+        (unsigned)a.frames,(unsigned)a.paired,(unsigned)a.busyFrames,
+        (unsigned)(a.frames*LcdRegionAudit::FrameBytes),(unsigned)a.rowSaved,
+        (unsigned)a.bandSaved,(unsigned)a.busySaved,(unsigned)a.runs,(unsigned)a.bandRuns,
+        (unsigned)a.scanUs,(unsigned)a.scanMax,(unsigned)a.lcdUs,(unsigned)a.totalUs,
+        (unsigned)sizeof(a),(unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
+        (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
+        (unsigned)uxTaskGetStackHighWaterMark(nullptr));
+    Serial.printf("[LCDREG1] bands frames=%u dirty=%u,%u,%u unknown=%u,%u,%u changedFrames=%u,%u,%u unknownFrames=%u,%u,%u invDisplay=%u invRegion=%u invLamp=%u invUac=%u invEnd=%u invModal=%u invDebug=%u regionBytes=%u regionWindows=%u lampBytes=%u lampWindows=%u\n",
+        (unsigned)a.frames,(unsigned)a.dirty[0],(unsigned)a.dirty[1],(unsigned)a.dirty[2],
+        (unsigned)a.unknown[0],(unsigned)a.unknown[1],(unsigned)a.unknown[2],
+        (unsigned)a.bandChanged[0],(unsigned)a.bandChanged[1],(unsigned)a.bandChanged[2],
+        (unsigned)a.bandUnknown[0],(unsigned)a.bandUnknown[1],(unsigned)a.bandUnknown[2],
+        (unsigned)a.invalidations[0],(unsigned)a.invalidations[1],(unsigned)a.invalidations[2],
+        (unsigned)a.invalidations[3],(unsigned)a.invalidations[4],(unsigned)a.invalidations[5],
+        (unsigned)a.invalidations[6],(unsigned)a.regionBytes,(unsigned)a.regionWindows,
+        (unsigned)a.lampBytes,(unsigned)a.lampWindows);
+}
+#endif
 
 /* Physical-only overlay: snapshot the exact last presented HUD patch, not
  * the potentially newer shared framebuffer. No owner edits, heap, PAK or
@@ -40,6 +73,9 @@ void turnLampWrite(bool on) {
 #endif
     if (platformDisplay == nullptr) return;
     const int width = kLampSize * DOOMRPG_INTEGER_SCALE;
+#if DOOMRPG_PERF_LCD_REGION_P1
+    regionAudit.invalidate(LcdRegionAudit::Lamp,kLampTop,kLampSize,288);
+#endif
     uint16_t row[kLampSize * DOOMRPG_INTEGER_SCALE];
     platformDisplay->startWrite();
     platformDisplay->setAddrWindow(kLampLeft * DOOMRPG_INTEGER_SCALE,
@@ -221,6 +257,9 @@ void drawLine(int x0, int y0, int x1, int y1, uint16_t color) {
 
 #if DOOMRPG_ESP32_TOUCH_HITBOX_OVERLAY
 void drawDebugOverlay() {
+#if DOOMRPG_PERF_LCD_REGION_P1
+    regionAudit.invalidate(LcdRegionAudit::Debug);
+#endif
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
     EspRedrawAudit_event(ESP_REDRAW_DEBUG);
 #endif
@@ -272,6 +311,9 @@ bool PlatformVideo_begin(TFT_eSPI* display) {
     EspRedrawAudit_event(ESP_REDRAW_DISPLAY);
 #endif
     platformDisplay = display;
+#if DOOMRPG_PERF_LCD_REGION_P1
+    regionAudit.invalidate(LcdRegionAudit::Display);
+#endif
     if (platformDisplay == nullptr) {
         Serial.println("[VIDEO] No TFT attached");
         return false;
@@ -340,6 +382,9 @@ extern "C" int Esp32Orientation_set(uint8_t orientation) {
     }
     if (orientation == currentOrientation) return 1;
     const uint8_t before = currentOrientation;
+#if DOOMRPG_PERF_LCD_REGION_P1
+    regionAudit.invalidate(LcdRegionAudit::Display);
+#endif
     const uint8_t rotation = orientation == ESP32_ORIENTATION_INVERSE ? 3U : 1U;
     platformDisplay->setRotation(rotation);
     if (platformDisplay->width() != DOOMRPG_PHYSICAL_WIDTH ||
@@ -417,6 +462,10 @@ bool PlatformVideo_presentRegion(int logicalLeft, int logicalTop,
         logicalLeft > DOOMRPG_LOGICAL_WIDTH - logicalWidth ||
         logicalTop > DOOMRPG_LOGICAL_HEIGHT - logicalHeight) return false;
 
+#if DOOMRPG_PERF_LCD_REGION_P1
+    regionAudit.invalidate(LcdRegionAudit::Region,logicalTop,logicalHeight,
+                           unsigned(logicalWidth)*unsigned(logicalHeight)*8u);
+#endif
     /* A regional owner can replace the patch independently of this lamp.
      * Forget the old baseline on overlap; never restore stale HUD pixels. */
     if (!EspNativeResidentGameplay_turnLampWorld() ||
@@ -468,6 +517,10 @@ extern "C" int EspEndMission_present(const EspEndMissionReport* report) {
         return 0;
     lampWorldFrame=false;
     EspTurnLamp_replaced(&lampState);
+#if DOOMRPG_PERF_LCD_REGION_P1
+    regionAudit.invalidate(LcdRegionAudit::EndMission);
+    regionReport();
+#endif
     const int ok=EspEndMission_draw(platformDisplay,report);
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
     if(ok){EspRedrawAudit_event(ESP_REDRAW_FULL);EspRedrawAudit_event(ESP_REDRAW_FULL_COMMIT);}
@@ -496,6 +549,10 @@ bool PlatformVideo_present() {
      * selection (flicker/two SPI frame writes). The proven normal presenter
      * below remains entirely unchanged for classic and gameplay. */
     if (EspUacMenuPreview_mode() != 0) {
+#if DOOMRPG_PERF_LCD_REGION_P1
+        regionAudit.invalidate(LcdRegionAudit::Uac);
+        regionReport();
+#endif
         if (EspUacMenuPreview_draw(platformDisplay, framebuffer,
                                    DOOMRPG_LOGICAL_WIDTH)) return true;
         EspUacMenuPreview_reset(); /* on any SD error, full classic repaint */
@@ -506,6 +563,20 @@ bool PlatformVideo_present() {
     const uint32_t started = micros();
 #endif
 
+#if DOOMRPG_PERF_LCD_REGION_P1
+    const bool regionWorld=EspNativeResidentGameplay_turnLampWorld()!=0;
+    const bool regionSample=regionWorld && regionAudit.frames<LcdRegionAudit::Cap;
+    LcdRegionAudit::Sample region={};
+    const uint32_t regionStart=micros();
+    if(regionSample) {
+        region=regionAudit.observe(framebuffer,EspNativeResidentGameplay_turnLampBusy()!=0);
+        region.scanUs=micros()-regionStart;
+    } else if(!regionWorld) {
+        regionAudit.invalidate(LcdRegionAudit::Modal);
+        regionReport();
+    }
+    const uint32_t regionLcdStart=micros();
+#endif
     P7LcdSample lcd;
     const bool sampleLcd = EspPerfDualcore_lcdBegin(lcd);
     if (sampleLcd) lcd.last=micros();
@@ -531,6 +602,9 @@ bool PlatformVideo_present() {
     }
 
     platformDisplay->endWrite();
+#if DOOMRPG_PERF_LCD_REGION_P1
+    if(regionSample) region.lcdUs=micros()-regionLcdStart;
+#endif
     if (sampleLcd) {
         p7LcdMark(lcd,P7LcdStage::Close,micros());
         EspPerfDualcore_lcdEnd(lcd);
@@ -554,6 +628,13 @@ bool PlatformVideo_present() {
     drawDebugOverlay();
 #endif
 
+#if DOOMRPG_PERF_LCD_REGION_P1
+    if(regionSample) {
+        region.totalUs=micros()-regionStart;
+        regionAudit.finish(region);
+        if(regionAudit.frames==1 || regionAudit.frames%32==0) regionReport();
+    }
+#endif
     DRPG_LOGT("[VIDEO] Present 160x120 -> 320x240 exact 2x raw RGB565: %lu us\n",
               micros() - started);
     return true;
