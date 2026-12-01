@@ -1,0 +1,160 @@
+"""Compile the production pure C compositor and decoder; use actual 29 BMPs.
+No PlatformIO or CYD claims. The generated PNG is a synthetic host fixture."""
+import argparse
+import ctypes as C
+import hashlib
+import json
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+from PIL import Image
+
+ROOT=Path(__file__).resolve().parents[2]
+ART=ROOT/"artwork/end_mission"
+IMG=ROOT/"sdroot/doomrpg/img"
+MAN=json.loads((ART/"manifest.json").read_text())
+HASHES={Path(p).stem.removeprefix("end_mission_"):h
+        for h,p in (line.split() for line in (ART/"SHA256SUMS_BMP.txt").read_text().splitlines())}
+W,H=320,240
+class Asset(C.Structure):
+    _fields_=[("id",C.c_char_p),("x",C.c_uint16),("y",C.c_uint16),("w",C.c_uint16),("h",C.c_uint16),("sha256",C.c_char_p)]
+class Report(C.Structure):
+    _fields_=[("labels",C.c_char_p*6),("values",C.c_char_p*6),("continueText",C.c_char_p)]
+class Work(C.Structure):
+    _fields_=[("pixels",C.c_uint16*(8*W)),("row",C.c_uint8*(W*4))]
+class Result(C.Structure):
+    _fields_=[("drawnMask",C.c_uint32),("error",C.c_int),("failedAsset",C.c_int),("validated",C.c_uint16),("bands",C.c_uint16)]
+OPEN=C.CFUNCTYPE(C.c_int,C.c_void_p,C.c_char_p,C.POINTER(C.c_uint32))
+READ=C.CFUNCTYPE(C.c_int,C.c_void_p,C.c_uint32,C.c_void_p,C.c_size_t)
+CLOSE=C.CFUNCTYPE(None,C.c_void_p)
+VERIFY=C.CFUNCTYPE(C.c_int,C.c_void_p,C.c_char_p,C.c_void_p,C.c_size_t)
+PRESENT=C.CFUNCTYPE(C.c_int,C.c_void_p,C.c_uint16,C.c_uint16,C.POINTER(C.c_uint16))
+SERVICE=C.CFUNCTYPE(None,C.c_void_p)
+class Io(C.Structure):
+    _fields_=[("context",C.c_void_p),("open",OPEN),("read",READ),("close",CLOSE),("verify",VERIFY),("present",PRESENT),("service",SERVICE)]
+
+def rgb565(r,g,b):return ((r&248)<<8)|((g&252)<<3)|(b>>3)
+def report(labels,values,button):
+    return Report((C.c_char_p*6)(*[x.encode() for x in labels]),
+                  (C.c_char_p*6)(*[x.encode() for x in values]),button.encode())
+
+def run(lib,preview):
+    lib.EspEndMission_asset.argtypes=[C.c_uint]
+    lib.EspEndMission_asset.restype=C.POINTER(Asset)
+    lib.EspEndMission_hitPhysical.argtypes=[C.c_int,C.c_int]
+    lib.EspEndMission_hitPhysical.restype=C.c_int
+    lib.EspEndMission_preflight.argtypes=[C.POINTER(Io),C.c_void_p,C.c_size_t,C.POINTER(Result)]
+    lib.EspEndMission_render.argtypes=[C.POINTER(Io),C.POINTER(Report),C.POINTER(Work),C.POINTER(Result)]
+    lib.EspEndMission_preflight.restype=lib.EspEndMission_render.restype=C.c_int
+    data={}
+    assets={a["id"]:a for a in MAN["assets"]}
+    assert len(assets)==len(HASHES)==len(MAN["draw_order"])==29
+    assert C.sizeof(Work)==6400
+    base=[0]*(W*H)
+    for i,name in enumerate(MAN["draw_order"]):
+        a=assets[name];v=lib.EspEndMission_asset(i).contents
+        assert (v.id.decode(),v.x,v.y,v.w,v.h,v.sha256.decode())==(name,a["x"],a["y"],a["w"],a["h"],HASHES[name])
+        raw=(IMG/f"end_mission_{name}.bmp").read_bytes()
+        assert hashlib.sha256(raw).hexdigest()==HASHES[name]
+        assert len(raw)==122+4*v.w*v.h
+        assert raw[:2]==b"BM" and struct.unpack_from("<I",raw,10)[0]==122
+        assert struct.unpack_from("<IiiHHI",raw,14)==(108,v.w,v.h,1,32,3)
+        assert struct.unpack_from("<IIII",raw,54)==(0xff0000,0xff00,0xff,0xff000000)
+        assert 0<=v.x<=W-v.w and 0<=v.y<=H-v.h
+        data[name]=raw
+        for y in range(v.h):
+            for x in range(v.w):
+                offset=122+4*((v.h-1-y)*v.w+x)
+                b,g,r,alpha=raw[offset:offset+4]
+                assert alpha in (0,255)
+                if alpha:base[(v.y+y)*W+v.x+x]=rgb565(r,g,b)
+    assert not lib.EspEndMission_asset(29)
+    empty=list(Image.open(ART/"preview_empty_320x240.png").convert("RGB").getdata())
+    assert base==[rgb565(*p) for p in empty],"manifest/BMP composition differs from reference PNG"
+    for y in range(-1,H+1):
+        for x in range(-1,W+1):
+            assert bool(lib.EspEndMission_hitPhysical(x,y))==(69<=x<251 and 202<=y<239)
+
+    class Backend:
+        def __init__(self,assets,fail_read=False,fail_present=False):
+            self.assets=assets;self.fail_read=fail_read;self.fail_present=fail_present
+            self.file=None;self.name=None;self.frame=[];self.errors=[];self.services=0
+            self.opens=0
+            def check(ok,msg):
+                if not ok:self.errors.append(msg)
+                return ok
+            def op(_,name,size):
+                if not check(self.file is None,"overlapping open"):return 0
+                self.name=name.decode();self.opens+=1
+                self.file=self.assets.get(self.name)
+                size[0]=len(self.file) if self.file is not None else 0
+                return int(self.file is not None)
+            def rd(_,offset,dst,n):
+                if not check(self.file is not None and 0<=offset<=len(self.file) and n<=len(self.file)-offset,"out of bounds read"):return 0
+                if self.fail_read and len(self.frame)>=8*W and offset>=122:return 0
+                C.memmove(dst,self.file[offset:offset+n],n);return 1
+            def cl(_):self.file=None;self.name=None
+            def ve(_,expected,scratch,cap):
+                if not check(self.file is not None and cap>=1280,"verify without open"):return 0
+                return int(hashlib.sha256(self.file).hexdigest().encode()==expected)
+            def pr(_,y,n,pixels):
+                if not check(self.file is None and y*W==len(self.frame) and 1<=n<=8 and y+n<=H,"LCD order/SD ownership"):return 0
+                if self.fail_present and y>=8:return 0
+                self.frame.extend(pixels[:n*W]);return 1
+            def se(_):
+                check(self.file is None,"audio service while asset open");self.services+=1
+            self.io=Io(None,OPEN(op),READ(rd),CLOSE(cl),VERIFY(ve),PRESENT(pr),SERVICE(se))
+        def clean(self):assert self.file is None and not self.errors,self.errors
+    work=Work();scratch=(C.c_uint8*5120)();res=Result()
+    def pre(b):
+        ok=lib.EspEndMission_preflight(C.byref(b.io),scratch,len(scratch),C.byref(res))
+        b.clean();assert not b.frame
+        return ok
+    def draw(b,r):
+        ok=lib.EspEndMission_render(C.byref(b.io),C.byref(r),C.byref(work),C.byref(res))
+        b.clean();return ok
+    b=Backend(data)
+    assert pre(b)==1 and res.validated==29 and b.opens==29
+    blank=report([""]*6,[""]*6,"")
+    assert draw(b,blank)==1 and res.bands==30 and res.drawnMask==(1<<29)-1
+    assert b.frame==base,"real decoder/compositor order/alpha mismatch"
+    for name in data:
+        missing=dict(data);del missing[name]
+        assert pre(Backend(missing))==0 and res.error==2
+        bad=dict(data);bad[name]=b"XX"+bad[name][2:]
+        assert pre(Backend(bad))==0 and res.error==3
+        bad=dict(data);bad[name]=bad[name][:-1]+bytes([bad[name][-1]^1])
+        assert pre(Backend(bad))==0 and res.error==4
+    b=Backend(data,fail_read=True)
+    assert draw(b,blank)==0 and res.error==5 and res.bands==1
+    b=Backend(data,fail_present=True)
+    assert draw(b,blank)==0 and res.error==6 and res.bands==1
+    b=Backend(data)
+    assert draw(b,report(["?"]*5+["X"*16],["0"]*6,"CONTINUER"))==0 and res.error==7 and not b.frame
+    labels=["TEMPS","ENNEMIS","SECRETS","OBJETS","XP GAGNEE","CREDITS SOLDE"]
+    values=["04:32","18/20","2/3","--","+240","85"]
+    b=Backend(data);assert draw(b,report(labels,values,"CONTINUER"))==1
+    changes=[(i%W,i//W) for i,(p,q) in enumerate(zip(base,b.frame)) if p!=q]
+    assert changes
+    centers=[f["center_y"] for f in MAN["text_fields"]]
+    for x,y in changes:
+        assert (88<=x<262 and any(c-6<=y<c+6 for c in centers)) or (117<=x<229 and 212<=y<226),(x,y)
+    for center in centers:
+        assert any(88<=x<190 and center-6<=y<center+6 for x,y in changes)
+        assert any(200<=x<262 and center-6<=y<center+6 for x,y in changes)
+    rgb=bytes(c for p in b.frame for c in (((p>>11)&31)*255//31,((p>>5)&63)*255//63,(p&31)*255//31))
+    Image.frombytes("RGB",(W,H),rgb).save(preview)
+    # Worst saved duration and uint32 balance; no label/value collision.
+    b=Backend(data)
+    assert draw(b,report(["TEMPS REPRISE","ENNEMIS","SECRETS","OBJETS","XP REPRISE","CREDITS SOLDE"],
+                         ["1193:02:47","65535/65535","65535/65535","--","+4294967295","4294967295"],"CONTINUER"))==1
+    print("ENDMISSION PASS: 29 SHA/header/geometry, exact RGB565 composition, 87 asset faults, strip read/LCD faults, text bounds, 6400 B scratch, exhaustive touch; host fixture",preview)
+
+if __name__=="__main__":
+    p=argparse.ArgumentParser();p.add_argument("--preview",type=Path,default=Path("/tmp/end-mission-p1.png"));args=p.parse_args()
+    with tempfile.TemporaryDirectory() as temp:
+        so=Path(temp)/"endmission.so"
+        subprocess.run(["cc","-O2","-std=c11","-Wall","-Wextra","-Werror","-fPIC","-shared","-I",str(ROOT/"ESP32/include"),
+                        str(ROOT/"ESP32/src/esp_end_mission.c"),str(ROOT/"ESP32/src/esp_uac_bmp32.c"),"-o",str(so)],check=True)
+        run(C.CDLL(str(so)),args.preview)

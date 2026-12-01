@@ -1479,6 +1479,16 @@ int EspEntranceMusic_prestartIntermissionBeforeFirstFrame(void) {
     return ready;
 }
 
+/* Same prior-track teardown, moved ahead of asset integrity verification.
+ * No new route, timer, task, ring or SD reader. The unchanged prestart
+ * function remains responsible for INTER admission and clock validation. */
+void EspEntranceMusic_quiesceForIntermissionAssets(void) {
+    if (phase!=kSilent || ring!=nullptr || fileOpen || timerInit)
+        closeMusic("INTERMISSION_ENTRY_REPLACE_PRIOR");
+    attempted=false;
+    EspEntranceMusic_syncIdleOutput();
+}
+
 void EspEntranceMusic_abortIntermissionPresent(void) {
     if (activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_M_INTER) return;
     if (phase!=kSilent || ring!=nullptr || fileOpen || timerInit)
@@ -1973,6 +1983,27 @@ int EspEntranceMusic_handoffPickupBeforeModal(uint32_t pickupSequence) {
  * already on the same Arduino task, after closing the TFT write transaction.
  * A two-handle BMP renderer + the single existing WAV reader stays inside
  * the FAT descriptor budget. No sound/file open/close or SFX dispatch here. */
+/* WAIT_STATS strip boundary: same existing producer, no gameplay/SFX.
+ * Called only after asset File.close or TFT.endWrite on the Arduino task. */
+uint32_t EspEntranceMusic_pumpIntermissionPreview(void) {
+    if (phase!=kPlay || activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_M_INTER ||
+        !fileOpen || ring==nullptr || !EspAssetPack_musicSdSafe() ||
+        !EspNativeAudioIntent_isSoundEnabled()) return 0U;
+    const uint32_t q=queued();
+    if (q>kRingCapacity || q>kRingCapacity-kMaxBlockSamples) return 0U;
+    const uint32_t before=reads;
+    const uint32_t limit=q<kPrimeFrames?kCatchUpRefillBlocks:kNormalRefillBlocks;
+    ++pumpCalls;
+    if(q<kPrimeFrames)++catchUpBursts;
+    for(uint32_t burst=0U;burst<limit;++burst){
+        if(!refill()){closeMusic(failure);break;}
+        if(queued()>kRingCapacity-kMaxBlockSamples)break;
+    }
+    const uint32_t added=reads-before;
+    pumpBlockReads+=added;
+    return added;
+}
+
 uint32_t EspEntranceMusic_pumpMenuPreview(void) {
     if (phase!=kPlay || !activeMenuTrack || !fileOpen ||
         ring==nullptr || !EspAssetPack_musicSdSafe()) return 0U;
