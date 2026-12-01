@@ -86,6 +86,7 @@ typedef struct ChainContinuation_s {
     uint8_t finished;
     uint8_t waitPresented;
     uint8_t retry;
+    uint8_t plainWait;
 } ChainContinuation;
 
 typedef struct ChainTransaction_s {
@@ -341,12 +342,73 @@ static EspNativeGameplayDialogBeginStatus validateDialogCommand(
     return ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_OK;
 }
 
-static EspNativeGameplayEventChainPreflightStatus buildPlan(
+/* Prove the exact bounded no-particle continuation family before opening
+ * its first no-back dialog. All eligible commands must belong to this
+ * closure; no state change before the second dialog, no nested gate,
+ * no removed modal boundary and no unknown world effect. */
+static int plainWaitShape(uint16_t eventIndex, uint8_t start, uint32_t runFlags) {
+    EspMapEventDescriptor d;
+    EspMapEventFilterPlan filter;
+    EspMapEventCommandFilterResult eligible;
+    EspMapByteCode command;
+    EspMapStringRef text;
+    uint32_t keys, offset;
+    uint8_t state, wait = 0U, dialog = 0U, count = 0U, notes = 0U, grants = 0U;
+    if (!eventDescriptorForIndex(eventIndex, &d) || start == 0U ||
+        !EspMapEvents_getCommand(&d, start - 1U, &command) ||
+        command.id != 26U || !currentPlayerKeys(&keys) ||
+        !EspMapScriptState_getEventState(eventIndex, &state) ||
+        !EspMapEventFilter_prepare(&d, state, start, runFlags, keys, &filter))
+        return 0;
+    for (offset = start; offset < d.commandCount; ++offset) {
+        uint8_t removed;
+        if (!EspMapScriptState_isCommandRemoved(d.firstCommandIndex + offset, &removed) ||
+            !EspMapEventFilter_evaluate(&d, &filter, offset, removed, &eligible) ||
+            !EspMapEvents_getCommand(&d, offset, &command)) return 0;
+        if (eligible.decision != ESP_MAP_EVENT_COMMAND_ELIGIBLE) continue;
+        if (++count > ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_MAX_COMMANDS) return 0;
+        switch (command.id) {
+        case 21U:
+            if (wait || dialog || grants++ ||
+                ((command.arg1 & 255U) != 0U && (command.arg1 & 255U) != 2U)) return 0;
+            break;
+        case 37U:
+            if (wait++ || dialog || command.arg1 == 0U || command.arg1 > 10000U ||
+                (command.arg2 & CHAIN_REMOVE_FLAG)) return 0;
+            break;
+        case 4U:
+            if (!wait || dialog || !EspMapStrings_getRef(command.arg1, &text) ||
+                !text.length || text.length >= ESP_NATIVE_GAMEPLAY_ACTION_FEEDBACK_TEXT_BYTES) return 0;
+            break;
+        case 40U:
+            if (!wait || dialog || notes++ || !EspMapStrings_getRef(command.arg1, &text) ||
+                !text.length || text.length + 1U > ESP_NATIVE_GAMEPLAY_DIALOG_TEXT_CAPACITY) return 0;
+            break;
+        case 26U:
+            if (!wait || dialog++ || (command.arg2 & CHAIN_REMOVE_FLAG) ||
+                !EspMapStrings_getRef(command.arg1, &text) || !text.length ||
+                text.length + 1U > ESP_NATIVE_GAMEPLAY_DIALOG_TEXT_CAPACITY) return 0;
+            break;
+        default: {
+            EspMapEventRef target;
+            uint32_t x = command.arg1 & 255U, y = (command.arg1 >> 8U) & 255U;
+            if (!dialog || !EspMapOpcodeExecutor_supports(command.id) || x > 31U || y > 31U ||
+                !EspMapEvents_findByTile(x + y * 32U, &target) ||
+                (command.id == ESP_MAP_OPCODE_CHANGE_STATE &&
+                 ((command.arg1 >> 16U) & 255U) > 15U)) return 0;
+            break;
+        }
+        }
+    }
+    return wait == 1U && dialog == 1U;
+}
+
+static EspNativeGameplayEventChainPreflightStatus buildPlanInternal(
     uint16_t eventIndex,
     uint8_t resumeCommandOffset,
     uint16_t endCommandOffsetExclusive,
     uint32_t runFlags,
-    ChainPlan* outPlan) {
+    ChainPlan* outPlan, int plainMask) {
     EspMapEventDescriptor descriptor;
     EspMapEventFilterPlan filterPlan;
     EspMapEventCommandFilterResult filtered;
@@ -377,7 +439,8 @@ static EspNativeGameplayEventChainPreflightStatus buildPlan(
         return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_INVALID;
     }
 
-    postDialog = (uint8_t)dialogSuffix(&descriptor, resumeCommandOffset);
+    postDialog = (uint8_t)(dialogSuffix(&descriptor, resumeCommandOffset) || plainMask ||
+        (interactionOwns(eventIndex) && transaction.continuation.plainWait));
     for (offset = resumeCommandOffset;
          offset < endCommandOffsetExclusive;
          ++offset) {
@@ -394,7 +457,7 @@ static EspNativeGameplayEventChainPreflightStatus buildPlan(
         if (filtered.decision != ESP_MAP_EVENT_COMMAND_ELIGIBLE) continue;
         if (!(chainOpcodeSupported(filtered.codeId) ||
               (postDialog && (filtered.codeId == 4U || filtered.codeId == 42U)) ||
-              (interactionOwns(eventIndex) &&
+              ((plainMask || interactionOwns(eventIndex)) &&
                interactionOpcodeSupported(filtered.codeId))) ||
             outPlan->count >= ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_MAX_COMMANDS) {
             printf("[DIALOGCHAIN] PREFLIGHT-DEFER event=%u start=%u off=%u opcode=%u count=%u reason=%s\n",
@@ -477,6 +540,11 @@ static EspNativeGameplayEventChainPreflightStatus buildPlan(
     return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_OK;
 }
 
+static EspNativeGameplayEventChainPreflightStatus buildPlan(
+    uint16_t eventIndex, uint8_t start, uint16_t end, uint32_t flags, ChainPlan* plan) {
+    return buildPlanInternal(eventIndex, start, end, flags, plan, 0);
+}
+
 EspNativeGameplayEventChainPreflightStatus
 EspNativeGameplayEventChain_maskForDialogBegin(
     uint16_t eventIndex,
@@ -489,8 +557,9 @@ EspNativeGameplayEventChain_maskForDialogBegin(
 
     if (outMask != NULL) memset(outMask, 0, sizeof(*outMask));
     if (outMask == NULL) return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_INVALID;
-    status = buildPlan(eventIndex, resumeCommandOffset, UINT16_MAX,
-              runFlags, &plan);
+    status = buildPlanInternal(eventIndex, resumeCommandOffset, UINT16_MAX,
+              runFlags, &plan, !interactionOwns(eventIndex) &&
+                  plainWaitShape(eventIndex, resumeCommandOffset, runFlags));
     if (status != ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_OK) return status;
 
     /* Prove the rollback owner exists before presentation.  A close/resume must
@@ -917,19 +986,23 @@ static EspNativeGameplayDialogResumeStatus executeChain(
         else if (interactionOwns(close->sourceEventIndex) && command.id == 22U) {
             EspNativeGameplayPlayerState next;
             uint32_t amount = (command.arg1 >> 8U) & 255U;
-            if ((command.arg1 & 255U) != 2U || command.arg1 >> 16U ||
-                !EspNativeGameplayPlayerState_snapshot(&next) ||
-                next.credits < amount) goto failed;
+            uint32_t resource = command.arg1 & 255U, before;
+            if ((resource != 1U && resource != 2U) ||
+                !EspNativeGameplayPlayerState_snapshot(&next)) goto failed;
+            before = resource == 1U ? (next.param1 >> 16U) & 255U : next.credits;
+            if (before < amount || (resource == 2U && before > (uint32_t)INT32_MAX)) goto failed;
             if (!transaction.playerCaptured) {
                 transaction.playerBefore = next;
                 transaction.playerCaptured = 1U;
             }
-            next.credits -= amount;
+            if (resource == 1U)
+                next.param1 = (next.param1 & 0xff00ffffU) | ((before - amount) << 16U);
+            else next.credits -= amount;
             if (!EspNativeGameplayPlayerState_restore(&next)) goto failed;
             if (amount != 0U) anyMutation = 1U;
-            printf("[SCRIPTSTAT] DEBIT event=%u cmd=%u credits=%u->%u amount=%u provisional=yes rng=untouched\n",
+            printf("[SCRIPTSTAT] DEBIT event=%u cmd=%u resource=%u before=%u after=%u amount=%u provisional=yes rng=untouched\n",
                    (unsigned)close->sourceEventIndex, (unsigned)plan.command[i].offset,
-                   (unsigned)(next.credits + amount), (unsigned)next.credits,
+                   (unsigned)resource, (unsigned)before, (unsigned)(before - amount),
                    (unsigned)amount);
         }
         else if (interactionOwns(close->sourceEventIndex) && command.id == 40U) {
@@ -1014,9 +1087,9 @@ failed:
     return ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_EXEC_FAILED;
 }
 
-/* Full immutable operand/closure proof before a credit can be debited. This
- * deliberately admits only credit-check/debit, one no-back dialog and one
- * capture-particle WAIT. Segment sizes retain the existing 12-command journal. */
+/* Full immutable operand/closure proof before a payment. One matched armor
+ * or credit debit, one no-back dialog, optional historical particle WAIT.
+ * The debit may precede or immediately follow the dialog (original corpus). */
 EspNativeGameplayEventChainPreflightStatus
 EspNativeGameplayEventChain_preflightInteraction(uint16_t eventIndex,
     uint8_t start, uint32_t runFlags) {
@@ -1025,8 +1098,8 @@ EspNativeGameplayEventChain_preflightInteraction(uint16_t eventIndex,
     EspMapEventCommandFilterResult eligible;
     EspMapByteCode command;
     EspMapStringRef text;
-    uint32_t keys, offset, required = 0U;
-    uint8_t state, count = 0U, segment = 0U, dialog = 0U, suffix = 0U;
+    uint32_t keys, offset, required = 0U, resource = 0U;
+    uint8_t state, count = 0U, segment = 0U, dialog = 0U, suffix = 0U, debit = 0U;
     uint8_t particles = 0U, wait = 0U, notes = 0U;
     if (!eventDescriptorForIndex(eventIndex, &descriptor) ||
         start >= descriptor.commandCount || !currentPlayerKeys(&keys) ||
@@ -1048,17 +1121,19 @@ EspNativeGameplayEventChain_preflightInteraction(uint16_t eventIndex,
             suffix > ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_MAX_COMMANDS) goto unsupported;
         if (count == 1U) {
             if (offset != start || command.id != 23U ||
-                (command.arg1 & 255U) != 2U || (command.arg2 & CHAIN_REMOVE_FLAG) ||
+                ((command.arg1 & 255U) != 1U && (command.arg1 & 255U) != 2U) || (command.arg2 & CHAIN_REMOVE_FLAG) ||
                 !EspMapStrings_getRef(command.arg1 >> 16U, &text) ||
                 text.length + 1U > ESP_NATIVE_GAMEPLAY_DIALOG_TEXT_CAPACITY) goto unsupported;
             required = (command.arg1 >> 8U) & 255U;
+            resource = command.arg1 & 255U;
             continue;
         }
         if (!interactionOpcodeSupported(command.id)) goto unsupported;
         if (command.id == 22U) {
-            if (count != 2U || (command.arg1 & 255U) != 2U || command.arg1 >> 16U ||
+            if (debit++ || (count != 2U && !(count == 3U && dialog == 1U)) ||
+                (command.arg1 & 255U) != resource ||
                 ((command.arg1 >> 8U) & 255U) != required) goto unsupported;
-        } else if (count == 2U) goto unsupported;
+        } else if (!debit && !(count == 2U && command.id == 26U)) goto unsupported;
         if (command.id == 26U || command.id == 40U) {
             if (!EspMapStrings_getRef(command.arg1, &text) ||
                 text.length + 1U > ESP_NATIVE_GAMEPLAY_DIALOG_TEXT_CAPACITY) goto unsupported;
@@ -1067,7 +1142,7 @@ EspNativeGameplayEventChain_preflightInteraction(uint16_t eventIndex,
                 segment = 0U;
             } else if (notes++) goto unsupported;
         } else if (command.id == 35U) {
-            if (!dialog || particles++ || wait || ((command.arg1 >> 24U) & 31U) != 3U)
+            if (!dialog || !debit || particles++ || wait || ((command.arg1 >> 24U) & 31U) != 3U)
                 goto unsupported;
         } else if (command.id == 37U) {
             if (!particles || wait++ || command.arg1 == 0U || command.arg1 > 10000U ||
@@ -1090,11 +1165,12 @@ EspNativeGameplayEventChain_preflightInteraction(uint16_t eventIndex,
             EspMapEventRef target;
             uint32_t x = command.arg1 & 255U, y = (command.arg1 >> 8U) & 255U;
             if (x > 31U || y > 31U || !EspMapEvents_findByTile(x + y * 32U, &target) ||
+                (!dialog && target.index == eventIndex) ||
                 (command.id == ESP_MAP_OPCODE_CHANGE_STATE &&
                  ((command.arg1 >> 16U) & 255U) > 15U)) goto unsupported;
         }
     }
-    if (count < 3U || dialog != 1U || particles != 1U || wait != 1U) goto unsupported;
+    if (count < 3U || dialog != 1U || debit != 1U || particles != wait) goto unsupported;
     return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_OK;
 unsupported:
     printf("[SCRIPTSTAT] PREFLIGHT-DEFER event=%u start=%u off=%u opcode=%u reason=unsupported-closure mutation=no\n",
@@ -1143,6 +1219,14 @@ int EspNativeGameplayEventChain_commit(const EspNativeGameplayDialogResumeResult
     if (transaction.noteStaged) EspNativeGameplayNotePrefix_commit();
     for (i = 0U; i < transaction.soundCount; ++i)
         (void)EspNativeAudioIntent_publish(transaction.sounds[i], 0U, 3U);
+    if (transaction.messageCount != 0U) {
+        const char* messages[ESP_NATIVE_GAMEPLAY_ACTION_FEEDBACK_QUEUE_MAX];
+        for (i = 0U; i < transaction.messageCount; ++i) messages[i] = transaction.messages[i];
+        if (EspNativeGameplayActionEngine_queuePickupFeedbackBatch(messages, transaction.messageCount, 0U)) {
+            if (!EspNativeGameplayDialog_isActive() && !Esp32PlatformVideo_present())
+                printf("[SCRIPTSTAT] FEEDBACK-DEFER reason=present\n");
+        } else printf("[SCRIPTSTAT] FEEDBACK-DEFER reason=busy\n");
+    }
     if (transaction.continuation.finished) {
         printf("[SCRIPTSTAT] COMPLETE event=%u credits=%u wait=finished note=committed input=world rng=untouched\n",
                (unsigned)transaction.continuation.eventIndex,
@@ -1175,7 +1259,7 @@ static EspNativeGameplayDialogResumeStatus beginInteraction(uint16_t eventIndex,
     EspMapEventDescriptor descriptor;
     EspMapByteCode gate;
     const EspNativeGameplayPlayerState* player = EspNativeGameplayPlayerState_view();
-    uint32_t required;
+    uint32_t required, resource, available;
     if (result == NULL) return ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_INVALID;
     memset(result, 0, sizeof(*result));
     if (player == NULL || (transactionOwner != NULL && transaction.continuation.active) ||
@@ -1185,14 +1269,17 @@ static EspNativeGameplayDialogResumeStatus beginInteraction(uint16_t eventIndex,
         !EspMapEvents_getCommand(&descriptor, offset, &gate))
         return ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_INVALID;
     required = (gate.arg1 >> 8U) & 255U;
-    printf("[SCRIPTSTAT] CHECK event=%u cmd=%u required=%u credits=%u result=%s\n",
-           (unsigned)eventIndex, (unsigned)offset, (unsigned)required,
-           (unsigned)player->credits, player->credits >= required ? "pass" : "insufficient");
-    if (player->credits < required) {
+    resource = gate.arg1 & 255U;
+    available = resource == 1U ? EspNativeGameplayPlayerState_armor() : player->credits;
+    if (resource == 2U && available > (uint32_t)INT32_MAX) return ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_INVALID;
+    printf("[SCRIPTSTAT] CHECK event=%u cmd=%u resource=%u required=%u available=%u result=%s\n",
+           (unsigned)eventIndex, (unsigned)offset, (unsigned)resource, (unsigned)required,
+           (unsigned)available, available >= required ? "pass" : "insufficient");
+    if (available < required) {
         char text[ESP_NATIVE_GAMEPLAY_DIALOG_TEXT_CAPACITY];
         if (!readInteractionText(gate.arg1 >> 16U, text, sizeof(text)))
             return ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_EXEC_FAILED;
-        if (text[0] == '\0') strcpy(text, "Insufficient funds!");
+        if (text[0] == '\0') strcpy(text, resource == 1U ? "Insufficient armor!" : "Insufficient funds!");
         if (EspNativeGameplayDialog_beginStandalone(text) != ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_OK)
             return ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_EXEC_FAILED;
         printf("[SCRIPTSTAT] BLOCK event=%u debit=no continuation=no removed=no\n", (unsigned)eventIndex);
@@ -1254,7 +1341,9 @@ static EspNativeGameplayDialogResumeStatus resumeInteraction(uint16_t eventIndex
         if (EspNativeGameplayEventChain_beginDialogCommand(eventIndex, (uint8_t)offset, runFlags) !=
                 ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_OK) {
             if (transaction.active) { (void)restoreTransaction(); clearTransaction(); }
-            memset(&transaction.continuation, 0, sizeof(transaction.continuation));
+            /* A committed WAIT prefix cannot be replayed or charged again. */
+            if (!transaction.continuation.waiting)
+                memset(&transaction.continuation, 0, sizeof(transaction.continuation));
             return ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_EXEC_FAILED;
         }
         if (status == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK &&
@@ -1271,6 +1360,7 @@ static EspNativeGameplayDialogResumeStatus resumeInteraction(uint16_t eventIndex
         transaction.continuation.durationMs = boundary.arg1;
         transaction.continuation.waiting = 1U;
         transaction.continuation.waitPresented = 0U;
+        transaction.continuation.retry = 0U;
         /* No removed WAIT flag is admitted; the boundary is replayed only by
          * the explicit continuation, never by a buffered world SELECT. */
         printf("[SCRIPTWAIT] ARM event=%u cmd=%u duration=%u next=%u input=blocked timer=monotonic\n",
@@ -1279,6 +1369,7 @@ static EspNativeGameplayDialogResumeStatus resumeInteraction(uint16_t eventIndex
         return ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_PAUSED;
     }
     transaction.continuation.finished = 1U;
+    transaction.continuation.offset = start;
     if (status == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_NO_COMMAND) {
         memset(&transaction.continuation, 0, sizeof(transaction.continuation));
     }
@@ -1303,13 +1394,15 @@ int EspNativeGameplayEventChain_serviceWait(struct Render_s* render) {
         ? (uint32_t)(now - transaction.continuation.startedMs) : 0U;
     if (age < transaction.continuation.durationMs) {
         if (transaction.continuation.waitPresented &&
-            now - transaction.continuation.lastPaintMs < 50U) return 1;
+            (transaction.continuation.plainWait ||
+             now - transaction.continuation.lastPaintMs < 50U)) return 1;
         memset(&frame, 0, sizeof(frame));
         if (!EspNativeDynamicLineRender_composeTurn(render, (uint8_t)view->viewAngle, &frame)) {
             return 1; /* Retain/retry the unpublished visual, never complete it. */
         }
-        if (!EspNativeGameplayGibFx_paintCapture(transaction.continuation.particles,
-                age, transaction.continuation.durationMs, transaction.continuation.eventIndex) ||
+        if ((!transaction.continuation.plainWait &&
+             !EspNativeGameplayGibFx_paintCapture(transaction.continuation.particles,
+                age, transaction.continuation.durationMs, transaction.continuation.eventIndex)) ||
             !Esp32PlatformVideo_presentBase()) return 1;
         /* Capture owns this physical publish, like other native modals. Do not
          * let old hit/gib/action decorators overwrite its composed pixels. */
@@ -1318,8 +1411,9 @@ int EspNativeGameplayEventChain_serviceWait(struct Render_s* render) {
             transaction.continuation.waitPresented = 1U;
             if (transaction.active && !EspNativeGameplayEventChain_commit(&(
                     EspNativeGameplayDialogResumeResult){.globalCommandIndex = transaction.firstGlobal})) return 0;
-            printf("[SCRIPTWAIT] PRESENT event=%u particles=45 rng=visual-local gameplayRng=untouched\n",
-                   (unsigned)transaction.continuation.eventIndex);
+            printf("[SCRIPTWAIT] PRESENT event=%u particles=%u rng=visual-local gameplayRng=untouched\n",
+                   (unsigned)transaction.continuation.eventIndex,
+                   transaction.continuation.plainWait ? 0U : 45U);
         }
         transaction.continuation.lastPaintMs = now;
         return 1;
@@ -1407,6 +1501,26 @@ EspNativeGameplayDialogResumeStatus EspNativeGameplayEventChain_resumeDialog(
         return resumeInteraction(close->sourceEventIndex,
                    close->resumeCommandOffset, close->runFlags, outResult);
     }
+    if (close != NULL && outResult != NULL && close->resumeRequested == 1U &&
+        plainWaitShape(close->sourceEventIndex, close->resumeCommandOffset, close->runFlags)) {
+        EspNativeGameplayDialogResumeStatus status;
+        ChainPlan proof;
+        if (EspNativeGameplayDialog_isActive() ||
+            buildPlanInternal(close->sourceEventIndex, close->resumeCommandOffset, UINT16_MAX,
+                close->runFlags, &proof, 1) != ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_OK ||
+            !ensureTransactionOwner() || transaction.continuation.active)
+            return ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_INVALID;
+        memset(&transaction.continuation, 0, sizeof(transaction.continuation));
+        transaction.continuation.eventIndex = close->sourceEventIndex;
+        transaction.continuation.runFlags = close->runFlags;
+        transaction.continuation.active = 1U;
+        transaction.continuation.plainWait = 1U;
+        status = resumeInteraction(close->sourceEventIndex, close->resumeCommandOffset,
+                                   close->runFlags, outResult);
+        if (status != ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_PAUSED)
+            memset(&transaction.continuation, 0, sizeof(transaction.continuation));
+        return status;
+    }
     return executeChain(close, UINT16_MAX, outResult);
 }
 
@@ -1425,6 +1539,17 @@ int EspNativeGameplayEventChain_rollbackDialogResume(
            (unsigned int)transaction.firstGlobal,
            ok ? "yes" : "NO");
     clearTransaction();
+    /* After an already committed dialog/WAIT prefix, retry the final
+     * unpublished suffix rather than permitting a second payment. */
+    if (ok && transaction.continuation.active && transaction.continuation.finished &&
+        !transaction.continuation.waiting) {
+        transaction.continuation.finished = 0U;
+        transaction.continuation.waiting = 1U;
+        transaction.continuation.waitPresented = 1U;
+        transaction.continuation.durationMs = 0U;
+        transaction.continuation.retry = 1U;
+        transaction.continuation.lastPaintMs = DoomRPG_GetUpTimeMS();
+    }
     return ok;
 }
 

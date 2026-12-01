@@ -2,6 +2,8 @@
 
 def restore_pre_gc_script_p1(source):
     from game_complete_script_p1b_history import restore_pre_gc_script_p1b
+    from game_complete_script_p2_history import restore_pre_gc_script_p2
+    source = restore_pre_gc_script_p2(source)
     source = restore_pre_gc_script_p1b(source)
     binary = isinstance(source, bytes)
     if binary:
