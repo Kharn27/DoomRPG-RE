@@ -1,4 +1,4 @@
-# GAME-COMPLETE-SCRIPT P1 — pending validation
+# GAME-COMPLETE-SCRIPT P1 — CYD PASS 7/7, final CI pending
 
 Base `fbd3fdd6ff22617cee10e927ca1fe585319ca0df`. PR #496 draft, #484 open.
 The original PAK uploaded on 2026-12-01 is byte-identical to A0:
@@ -53,7 +53,7 @@ credit/particle WAIT closure. Other variants remain P2 work.
 - The script inventory tool consumes the A0 report for all occurrences/operands.
   A0 input is generated from local PAK; do not commit commercial assets.
 
-## Opt-in CYD profile (not hardware validated)
+## Opt-in CYD profile (hardware validated)
 
 From repo root:
 ```bash
@@ -75,4 +75,58 @@ fingerprints, visible process RNG table, audio intent count and ID, 38400-byte
 framebuffer and null legacy media pointers. Actual audio playback and V11
 disk serialization are separate validation boundaries. No new gameplay or
 save dispatch after probe activation. Reflash normal esp32-cyd after capture.
-No full CI or CYD PASS claimed yet.
+Hardware PASS below; full CI remains pending.
+
+## Physical evidence — 2026-12-01 13:03 CET
+
+Serial file `platformio-device-monitor-261201-130334.log`, SHA256
+`bf8c21827f95d357437ae7a4628d1fe4995c75749c285c99ab347a6b872af5c1`.
+Candidate associated with requested flash: `8bd6cfa4b16f946b57fa73eaa94076d6e97b18f2`; Serial does not
+embed the Git SHA. Actual CYD ESP32-D0WD-V3, 240 MHz, 4 MiB flash, no PSRAM,
+classic inversion on, framebuffer 38400 B. Junction checkpoint V11 slot01
+5604 B loaded, CRC 4a2c5800, runtime arena bc432a0f; original HP 40/40,
+armor 28/28, credits 12, script storage 73 B. Probe seeds HP 28 and state 0.
+
+| Case | Physical result |
+| --- | --- |
+| rollback-injured | HP 28→40 provisional, 4 commands, exact rollback, no audio |
+| commit-injured | HP 28→40, state 1, two HUD messages, one audio intent |
+| dialog-state1 | state 2, HP unchanged, audio delta 0 |
+| dialog-state2 | state 3, HP unchanged, audio delta 0 |
+| dialog-state3 | state 0, HP unchanged, audio delta 0 |
+| heal-at-full | HP 40→40, actual 0, one message, one audio intent, state 1 |
+| store | vendor 0, 11 entries, zero purchases, close and world redraw |
+
+```text
+[DIALOGCHAIN] ROLLBACK event=1 firstGlobal=2 exact=yes
+[SCRIPTSTAT] HEALTH event=1 cmd=1 hp=28->40/40 amount=100 actual=12 provisional=yes rng=untouched
+[SCRIPTSTAT] COMMIT event=1 hp=40 credits=12 messages=2 sounds=1
+[SCRIPTSTAT] HEALTH event=1 cmd=1 hp=40->40/40 amount=100 actual=0 provisional=yes rng=untouched
+[SCRIPTSTAT] COMMIT event=1 hp=40 credits=12 messages=1 sounds=1
+[DIALOGCHAIN] OWNER-RELEASE journal=1252 topologyCapacity=0 activeAtTeardown=0 heap8=55816->57084 recovered=1268 owner=none
+[GC-SCRIPT-TEST] PASS reason=seven-cases-plus-original-snapshot-restore restored=yes
+[GC-SCRIPT-TEST] SUMMARY PASS cases=7/7 map=9 saveFileIO=none rngTable=checked input=parked reboot-required
+```
+
+Two SFXGEN START/END for 5134 (4160 source frames, 11466 output frames,
+17 reads, heapAlloc=0); user confirms hearing healing. Music M_DEAD.wav
+IRQ0 gameplay, measured 22025 Hz; no underruns in observed stream.
+Heap8 before journal 57084 B, after release 57084 B; largest 40948 B.
+No reset/panic or save write in the supplied capture. Probe asserts the
+listed player/script/world/RNG/PAK invariants. This is not an independent
+SD byte-for-byte before/after comparison. Fast-forward bypasses normal
+human input timing by design. STORE test verifies no-purchase open/close,
+not actual purchases. World frame hashes need not be equal (ambient animation).
+
+## CI evidence and post-test scope
+
+Run [46635010406](https://github.com/Kharn27/DoomRPG-RE/actions/runs/46635010406):
+step 246 PASS original stat oracle, Junction witness and all five mutants
+(wrong credit direction, reject legacy upper bits, lose rollback, skip healing,
+lose map message). Steps 254–259 PASS four original profiles and opt-in
+probe (96244 B static RAM / 961693 B flash normal; probe 98044 / 963965 B).
+Step 260 FAIL missing normal firmware.elf, after switching project config
+cleaned common build folder. Fix isolates the diagnostic build directory
+in workflow only; no source, PlatformIO config, asset, or oracle changes.
+Full ELF audits and final CI must pass before merge-ready. No new flash
+required for docs/CI-only change. Issue #484 remains open until merge.

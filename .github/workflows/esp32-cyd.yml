@@ -1085,6 +1085,8 @@ jobs:
 
       - name: Build opt-in GAME-COMPLETE-SCRIPT physical regression firmware
         working-directory: ESP32
+        env:
+          PLATFORMIO_BUILD_DIR: ${{ github.workspace }}/ESP32/.pio/script-test-build
         run: pio run -c platformio-script-test.ini -e esp32-cyd-script-test
 
       - name: SDL-F13 reject dormant controller and mode globals in all three linked ELF
@@ -1247,8 +1249,8 @@ jobs:
             ESP32/.pio/build/esp32-cyd-bringup/*.bin
             ESP32/.pio/build/esp32-cyd-bringup/firmware.elf
             ESP32/.pio/build/esp32-cyd-bringup/sdl_a_elf_report.json
-            ESP32/.pio/build/esp32-cyd-script-test/*.bin
-            ESP32/.pio/build/esp32-cyd-script-test/firmware.elf
+            ESP32/.pio/script-test-build/esp32-cyd-script-test/*.bin
+            ESP32/.pio/script-test-build/esp32-cyd-script-test/firmware.elf
           if-no-files-found: error
           include-hidden-files: true
           retention-days: 14
