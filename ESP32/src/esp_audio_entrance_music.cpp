@@ -1479,16 +1479,6 @@ int EspEntranceMusic_prestartIntermissionBeforeFirstFrame(void) {
     return ready;
 }
 
-/* Same prior-track teardown, moved ahead of asset integrity verification.
- * No new route, timer, task, ring or SD reader. The unchanged prestart
- * function remains responsible for INTER admission and clock validation. */
-void EspEntranceMusic_quiesceForIntermissionAssets(void) {
-    if (phase!=kSilent || ring!=nullptr || fileOpen || timerInit)
-        closeMusic("INTERMISSION_ENTRY_REPLACE_PRIOR");
-    attempted=false;
-    EspEntranceMusic_syncIdleOutput();
-}
-
 void EspEntranceMusic_abortIntermissionPresent(void) {
     if (activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_M_INTER) return;
     if (phase!=kSilent || ring!=nullptr || fileOpen || timerInit)

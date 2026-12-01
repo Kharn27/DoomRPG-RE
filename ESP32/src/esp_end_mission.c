@@ -185,3 +185,31 @@ int EspEndMission_render(const EspEndMissionIo* io,const EspEndMissionReport* re
     }
     return 1;
 }
+
+/* P2: exact opaque background from build-time BMP composition, memory-mapped
+ * read-only app flash. No SD asset reader, no decoder and no full RAM image. */
+int EspEndMission_renderFlash(const EspEndMissionIo* io,
+                             const EspEndMissionReport* report,
+                             const uint16_t* background,size_t pixelCount,
+                             uint16_t* strip,size_t stripPixels,
+                             EspEndMissionResult* r) {
+    int top;
+    resetResult(r);
+    if(!io||!io->present||!background||!strip||
+       pixelCount!=(size_t)ESP_EM_WIDTH*ESP_EM_HEIGHT||
+       stripPixels<(size_t)ESP_EM_WIDTH*ESP_EM_ROWS)
+        return fail(r,ESP_EM_INVALID,-1);
+    if(!reportValid(report))return fail(r,ESP_EM_TEXT,-1);
+    for(top=0;top<ESP_EM_HEIGHT;top+=ESP_EM_ROWS){
+        const int n=ESP_EM_HEIGHT-top<ESP_EM_ROWS?ESP_EM_HEIGHT-top:ESP_EM_ROWS;
+        memcpy(strip,background+(size_t)top*ESP_EM_WIDTH,
+               (size_t)n*ESP_EM_WIDTH*sizeof(uint16_t));
+        paintReport(strip,top,n,report);
+        if(!io->present(io->context,(uint16_t)top,(uint16_t)n,strip))
+            return fail(r,ESP_EM_PRESENT,-1);
+        if(r)++r->bands;
+        service(io);
+    }
+    if(r)r->drawnMask=(1UL<<ESP_EM_ASSETS)-1UL;
+    return 1;
+}

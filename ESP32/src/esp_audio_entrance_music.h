@@ -27,7 +27,6 @@ int EspEntranceMusic_prestartIntroBeforeFirstFrame(void);
 void EspEntranceMusic_stopBeforeLoading(void);
 /* WAIT_STATS owner: bounded prestart before physical stats frame; no late
  * retry on failure. A failed display explicitly tears down prepared audio. */
-void EspEntranceMusic_quiesceForIntermissionAssets(void);
 int EspEntranceMusic_prestartIntermissionBeforeFirstFrame(void);
 /* Same INTER producer, only between completed asset/LCD operations. */
 uint32_t EspEntranceMusic_pumpIntermissionPreview(void);

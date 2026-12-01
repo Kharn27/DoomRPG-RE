@@ -44,9 +44,10 @@ int EspEndMission_hitPhysical(int x,int y);
 int EspEndMission_preflight(const EspEndMissionIo*,uint8_t*,size_t,EspEndMissionResult*);
 int EspEndMission_render(const EspEndMissionIo*,const EspEndMissionReport*,
                          EspEndMissionScratch*,EspEndMissionResult*);
-/* Arduino WAIT_STATS adapter. Preflight owns no persistent heap/files;
- * present consumes its one-shot successful preflight, or returns fallback. */
-void EspEndMission_prepare(void);
+/* P2: caller-owned physical strip and immutable app-flash background. */
+int EspEndMission_renderFlash(const EspEndMissionIo*,const EspEndMissionReport*,
+    const uint16_t*,size_t,uint16_t*,size_t,EspEndMissionResult*);
+/* Arduino WAIT_STATS adapter. A failed presentation returns to classic. */
 int EspEndMission_present(const EspEndMissionReport*);
 int EspEndMission_isDisplayed(void);
 void EspEndMission_clearDisplayed(void);

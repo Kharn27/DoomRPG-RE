@@ -644,10 +644,8 @@ int EspNativeGameplayTransitionHandoff_tryArmNullCallback(void) {
 
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
     EspNativeTransitionPresentation_captureStatsTime();
-    /* Hash all assets before INTER starts, so validation cannot delay its
-     * audible onset. Close the prior track by its existing owner first. */
-    EspEntranceMusic_quiesceForIntermissionAssets();
-    EspEndMission_prepare();
+    /* P2: artwork validated at build time, no SD preflight on entry. */
+    EspEndMission_clearDisplayed();
 #endif
     const int musicReady = EspEntranceMusic_prestartIntermissionBeforeFirstFrame();
     const uint32_t musicReadyAtMs = nowMs();

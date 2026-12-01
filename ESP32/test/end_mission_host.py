@@ -6,6 +6,8 @@ import hashlib
 import json
 from pathlib import Path
 import struct
+import runpy
+import re
 import subprocess
 import tempfile
 from PIL import Image
@@ -46,6 +48,8 @@ def run(lib,preview):
     lib.EspEndMission_hitPhysical.restype=C.c_int
     lib.EspEndMission_preflight.argtypes=[C.POINTER(Io),C.c_void_p,C.c_size_t,C.POINTER(Result)]
     lib.EspEndMission_render.argtypes=[C.POINTER(Io),C.POINTER(Report),C.POINTER(Work),C.POINTER(Result)]
+    lib.EspEndMission_renderFlash.argtypes=[C.POINTER(Io),C.POINTER(Report),C.POINTER(C.c_uint16),C.c_size_t,C.POINTER(C.c_uint16),C.c_size_t,C.POINTER(Result)]
+    lib.EspEndMission_renderFlash.restype=C.c_int
     lib.EspEndMission_preflight.restype=lib.EspEndMission_render.restype=C.c_int
     data={}
     assets={a["id"]:a for a in MAN["assets"]}
@@ -119,6 +123,29 @@ def run(lib,preview):
     blank=report([""]*6,[""]*6,"")
     assert draw(b,blank)==1 and res.bands==30 and res.drawnMask==(1<<29)-1
     assert b.frame==base,"real decoder/compositor order/alpha mismatch"
+    # Compile-time asset generator output must be exact P1 physical pixels.
+    generator=runpy.run_path(str(ROOT/"ESP32/scripts/generate_end_mission_background.py"))
+    with tempfile.TemporaryDirectory() as d:
+        header=Path(d)/"background.h"
+        generated=generator["generate"](ROOT,header)
+        assert generated==base
+        assert [int(v,16) for v in re.findall(r"0x[0-9a-f]{4}",header.read_text())]==base
+    flash=(C.c_uint16*(W*H))(*generated)
+    strip=(C.c_uint16*(8*W))()
+    def flashdraw(b,r,count=W*H,capacity=8*W):
+        ok=lib.EspEndMission_renderFlash(C.byref(b.io),C.byref(r),flash,count,strip,capacity,C.byref(res))
+        b.clean()
+        assert b.opens==0,"flash compositor touched SD"
+        return ok
+    b=Backend({})
+    assert flashdraw(b,blank)==1 and b.frame==base and res.bands==30 and b.services==30
+    assert res.drawnMask==(1<<29)-1
+    b=Backend({})
+    assert flashdraw(b,blank,W*H-1)==0 and not b.frame and res.error==1
+    b=Backend({})
+    assert flashdraw(b,blank,capacity=8*W-1)==0 and not b.frame and res.error==1
+    b=Backend({},fail_present=True)
+    assert flashdraw(b,blank)==0 and res.error==6 and res.bands==1
     for name in data:
         missing=dict(data);del missing[name]
         assert pre(Backend(missing))==0 and res.error==2
@@ -143,6 +170,10 @@ def run(lib,preview):
     for center in centers:
         assert any(88<=x<190 and center-6<=y<center+6 for x,y in changes)
         assert any(200<=x<262 and center-6<=y<center+6 for x,y in changes)
+    fixture=b.frame
+    b=Backend({})
+    assert flashdraw(b,report(labels,values,"CONTINUER"))==1 and b.frame==fixture
+    print("ENDMISSION P2 PASS: generated flash image exact, dynamic text parity, 30 bounded bands, zero SD opens, invalid size and LCD faults rejected")
     rgb=bytes(c for p in b.frame for c in (((p>>11)&31)*255//31,((p>>5)&63)*255//63,(p&31)*255//31))
     Image.frombytes("RGB",(W,H),rgb).save(preview)
     # Worst saved duration and uint32 balance; no label/value collision.
