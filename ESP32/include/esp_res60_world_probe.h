@@ -77,6 +77,12 @@ int EspRes60WorldProbe_renderJunctionTile(uint16_t* framebuffer,size_t framebuff
  * ESP_MAP_BLOCK_CELL_COUNT selects spawn; other values must be clear tiles. */
 int EspRes60WorldProbe_renderSector1(uint16_t* framebuffer,size_t framebufferBytes,
     uint8_t quarterTurns,uint16_t tile,EspRes60WorldProbeReport* outReport);
+/* P61: explicit admitted sector, no implicit map transition. */
+int EspRes60WorldProbe_renderSector(uint16_t* framebuffer,size_t framebufferBytes,
+    uint8_t quarterTurns,uint16_t tile,uint8_t mapId,EspRes60WorldProbeReport* outReport);
+/* Inventory-only catalog audit at a clean map boundary; no arena allocation.
+ * A capacity excess is reported, not mistaken for an invalid BSP. */
+int EspRes60WorldProbe_auditCatalog(void);
 int EspRes60WorldProbe_renderIntroTile(uint16_t* framebuffer,size_t framebufferBytes,
     uint8_t quarterTurns,uint16_t tile,EspRes60WorldProbeReport* outReport);
 #endif
