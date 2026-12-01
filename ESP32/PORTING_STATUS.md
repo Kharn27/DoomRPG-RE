@@ -1,3 +1,9 @@
+## RES60-P60 — CYD and double CI PASS (1 December 2026)
+
+[Evidence](MILESTONE_RES60_P60_SECTOR1_PENDING_CYD.md): 576 committed 3D frames, all historical checks and P59 golden 64/64 PASS; Sector1 8/4 spawn + 64/32 tile replay, exact Sector1/Entrance restore. BSP /level01.bsp 16521B CRC f60dfb2b, arena12476/FNV82d2ee25, 448 lines/187 nodes/278 sprites. Heap8 Sector1 107576, Junction111344, Entrance105756, largest57332/min87836. Sector1 312 sprite draws/248111 writes, CROSS46/8394, ADD36/15906, ORIENT94/144159, final deferred0. CI push 46652674061 / PR 46652684450 SUCCESS. No gameplay or independent legacy pixel parity.
+
+---
+
 ## RES60-P59 — CYD and double CI PASS (1 December 2026)
 
 [Evidence](MILESTONE_RES60_P59_JUNCTION_COVERAGE_PENDING_CYD.md): 491 3D frames, all historical checks PASS, P58 golden 8/8, Junction tile 64/32 exact replay and both spawn restorations exact. Tiles 578,604,558,757,838,682,631,719; 32 new camera FNVs frozen as evidence. Heap8 Junction111344/Entrance105756, largest57332/min87836 unchanged; no fail closed, flash BOOT-HIT no writes. CI push 46645647502 / PR 46645657660 SUCCESS. Static preview only; no independent legacy pixel parity.
