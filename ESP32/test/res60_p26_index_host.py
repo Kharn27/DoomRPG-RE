@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 ROOT=Path(__file__).resolve().parents[1]
 src=(ROOT/"src/esp_asset_pack.cpp").read_text()
-start=src.index("#if DOOMRPG_RES60_P26_BATCH_INDEX",src.index("int EspAssetPack_open("))
+start=src.index("#if DOOMRPG_RES60_P26_BATCH_INDEX\n    /* P26:",src.index("int EspAssetPack_open("))
 end=src.index("\n#endif\n\n    physicalReady = true;",start)+len("\n#endif")
 loops=src[start:end]
 sd_start=src.index("bool validateSdOpenIndex(")
