@@ -1,5 +1,19 @@
 """Exact inverse of isolated P43/P44 sprite preview before frozen SDL-F28."""
 def restore_pre_res60_sprite(value: bytes) -> bytes:
+    # P54 exact isolated mode-7 inverse before P52.
+    if b"static uint8_t res60AddEnabled=1U;" in value:
+        changes = [
+            ("        (unsigned long)deferredCross,(unsigned long)deferredSpecial,(unsigned long)deferredOther);\n    if(res60AddEnabled)printf(\"[RES60P54] ADD parents=%lu admitted=%lu drawn=%lu pixels=%lu\\n\",\n        (unsigned long)addParents,(unsigned long)addCandidates,(unsigned long)addDraws,(unsigned long)addPixels);\n    *out=result;".encode('utf-8'), "        (unsigned long)deferredCross,(unsigned long)deferredSpecial,(unsigned long)deferredOther);\n    *out=result;".encode('utf-8')),
+            ("            (sprite.info&FLIP_HORIZONTAL)!=0U,mode,&raster))goto done;\n        if(mode==RENDER_MODE_ADD){addPixels+=raster.pixels;if(raster.pixels)++addDraws;}".encode('utf-8'), "            (sprite.info&FLIP_HORIZONTAL)!=0U,&raster))goto done;".encode('utf-8')),
+            ("        const uint8_t mode=spriteRenderMode(logical);\n        if(!EspRes60Billboard_paintMode(fb,bytes,item.depth,item.side,camera->viewZ,".encode('utf-8'), "        if(!EspRes60Billboard_paint(fb,bytes,item.depth,item.side,camera->viewZ,".encode('utf-8')),
+            ("        if(cross)++crossCopies;\n        if(mode==RENDER_MODE_ADD)++addCandidates;".encode('utf-8'), "        if(cross)++crossCopies;".encode('utf-8')),
+            ("        const uint8_t mode=spriteRenderMode(logical);\n        if(mode!=RENDER_MODE_NORMAL&&\n           !(mode==RENDER_MODE_ADD&&res60AddEnabled&&!cross)){\n            ++deferredSpecial;++result.deferred;continue;\n        }\n        if(mode==RENDER_MODE_ADD)++addParents;".encode('utf-8'), "        if(spriteRenderMode(logical)!=RENDER_MODE_NORMAL){\n            ++deferredSpecial;++result.deferred;continue;\n        }".encode('utf-8')),
+            ("    uint32_t deferredTile=0,deferredOrient=0,deferredCross=0,deferredSpecial=0,deferredOther=0;\n    uint32_t addParents=0,addCandidates=0,addDraws=0,addPixels=0;".encode('utf-8'), "    uint32_t deferredTile=0,deferredOrient=0,deferredCross=0,deferredSpecial=0,deferredOther=0;".encode('utf-8')),
+            ("static uint8_t res60CrossEnabled=1U;\nstatic uint8_t res60AddEnabled=1U;\nvoid EspRes60Billboard_setAddEnabled(int enabled) {\n    res60AddEnabled=(uint8_t)(enabled!=0);\n}".encode('utf-8'), "static uint8_t res60CrossEnabled=1U;".encode('utf-8')),
+        ]
+        for new, old in changes:
+            assert value.count(new) == 1, "P54 preview inverse drift"
+            value = value.replace(new, old, 1)
     # P52 exact per-anchor inverse (before P50/P46).
     if b"static uint8_t res60CrossEnabled=1U;" in value:
         p52_changes = [

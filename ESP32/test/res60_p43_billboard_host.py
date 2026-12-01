@@ -241,6 +241,28 @@ int main(void){
     assert(EspRes60Billboard_paint(frame+1,55296,112,112,36,0,28,2,2,1,
         mask,prefix,texels,3,2,palette,0,&st));
     assert(st.pixels==3);
+    /* Exact native mode-7 formula, masked pixels, untouched holes/HUD,
+     * occluded column and invalid mode fail before any writes. */
+    assert(EspRes60Billboard_add(0xffffU,0xffffU)==0xe79cU);
+    assert(EspRes60Billboard_add(0xf800U,0x001fU)==0xf01eU);
+    assert(EspRes60Billboard_add(0U,0x5555U)==0x5554U);
+    for(unsigned i=0;i<192U*144U+2U;++i)frame[i]=0x5555U;
+    assert(EspRes60Billboard_paintMode(frame+1,55296,112,0,36,32,28,2,2,1,
+        mask,prefix,texels,3,2,palette,0,7U,&st)&&st.pixels==3);
+    assert(frame[1+72U*192U+96U]==EspRes60Billboard_add(0xf800U,0x5555U));
+    assert(frame[1+73U*192U+96U]==0x5555U);
+    assert(frame[1+72U*192U+97U]==EspRes60Billboard_add(0x07e0U,0x5555U));
+    assert(frame[1+73U*192U+97U]==EspRes60Billboard_add(0x001fU,0x5555U));
+    assert(frame[0]==0x5555U&&frame[192U*144U+1]==0x5555U);
+    depths[97]=80;
+    memcpy(reference,frame,sizeof(frame));
+    assert(EspRes60Billboard_paintMode(frame+1,55296,112,0,36,32,28,2,2,1,
+        mask,prefix,texels,3,2,palette,1,7U,&st)&&st.occludedColumns==1&&st.pixels==2);
+    assert(frame[1+72U*192U+97U]==reference[1+72U*192U+97U]);
+    memcpy(reference,frame,sizeof(frame));
+    assert(!EspRes60Billboard_paintMode(frame+1,55296,112,0,36,32,28,2,2,1,
+        mask,prefix,texels,3,2,palette,0,6U,&st)&&st.pixels==0);
+    assert(!memcmp(frame,reference,sizeof(frame)));
     puts("RES60-P43 BILLBOARD RASTER C11 PASS");
     return 0;
 }

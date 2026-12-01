@@ -1,3 +1,9 @@
+## RES60-P53 — CYD PASS / first real CROSS and edge-only pixels (1 December 2026)
+
+[Evidence](MILESTONE_RES60_P53_CROSS_TILES_PENDING_CYD.md): 212 committed views, P49 72/72 golden, P52 72/36 and P53 64/32 repeatability with 8 clear tiles, all exact restorations. CROSS 46/60 drawn copies 8062 pixel writes; edge-only 22/32 draws 794 pixel writes. Heap8 105756/min87836/largest57332, +2056 B following upstream sync; MAPFLASH P7c BOOT-HIT no writes. No gameplay or audio started. P54 introduces ID-specific additive mode7 and freezes P53 golden.
+
+---
+
 ## RES60-P52 — CYD nonregression and CI PASS / CROSS visibility pending (1 December 2026)
 
 [Evidence](MILESTONE_RES60_P52_CROSS_PENDING_CYD.md): 161 committed views, 72/72 historical golden, 72/72 reverse pair matches across two sweeps, exact restoration, four CROSS parents but no admitted or drawn copies, eight edge admissions with zero pixels. Heap8 103700/min85780/largest57332 unchanged; flash BOOT-HIT no writes. CI 46543613217 success. Main MAPFLASH P7c 6b37623908a45da6310779bb1083278bb450ba08 integrated by non-rewriting two-parent sync; P26/P32 16-entry SD capture retained in RES60, classic P7a 25-entry helper used outside it. Combined CI/CYD pending.

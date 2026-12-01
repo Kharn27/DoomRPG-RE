@@ -69,16 +69,23 @@ static inline int EspRes60Cross_offset(unsigned copy,int* x,int* y) {
 typedef struct EspRes60BillboardRaster_s {
     uint32_t pixels,occludedColumns;
 } EspRes60BillboardRaster;
-static inline int EspRes60Billboard_paint(uint16_t* fb,size_t bytes,
+/* P54: exactly the classic mode-7 packed RGB565 operation, including
+ * its reduced channel precision. Not a generic saturating RGB blend. */
+static inline uint16_t EspRes60Billboard_add(uint16_t source,uint16_t destination) {
+    const uint32_t color=(uint32_t)(source&0xf7deU)+(destination&0xf7deU);
+    const uint32_t carry=color&0x10820U;
+    return (uint16_t)((color&0xf7deU)|(carry>>1)|(carry>>2)|(carry>>3));
+}
+static inline int EspRes60Billboard_paintMode(uint16_t* fb,size_t bytes,
     int32_t rawDepth,int32_t side,uint8_t viewZ,int xMin,int yMin,
     unsigned width,unsigned height,unsigned pitch,
     const uint8_t* mask,const uint16_t* prefix,const uint8_t* texels,
     uint32_t active,uint32_t packedBytes,const uint16_t* palette,
-    int flip,EspRes60BillboardRaster* out) {
+    int flip,unsigned mode,EspRes60BillboardRaster* out) {
     EspRes60BillboardRaster st={0,0};
     if(!out)return 0;
     *out=st;
-    if(!fb||bytes!=ESP_RES60_FRAMEBUFFER_BYTES||!mask||!prefix||!texels||!palette||
+    if((mode!=0U&&mode!=7U)||!fb||bytes!=ESP_RES60_FRAMEBUFFER_BYTES||!mask||!prefix||!texels||!palette||
        rawDepth<20||rawDepth>4096||side< -4096||side>4096||viewZ>64||
        xMin<0||xMin>255||yMin<0||yMin>255||!width||width>64||!height||height>64||
        pitch!=(height+7U)/8U||!active||active>4096U||packedBytes!=(active+1U)/2U||
@@ -113,11 +120,21 @@ static inline int EspRes60Billboard_paint(uint16_t* fb,size_t bytes,
             const uint32_t ix=prefix[u]+EspNativeSpriteMask_countColumn(bits,(unsigned)v);
             if(ix>=active||ix/2U>=packedBytes)return 0;
             const uint8_t nibble=(uint8_t)((texels[ix/2U]>>((ix&1U)*4U))&15U);
-            fb[((size_t)ESP_RES60_WORLD_Y+y)*ESP_RES60_WIDTH+x]=palette[nibble];
+            uint16_t* dst=&fb[((size_t)ESP_RES60_WORLD_Y+y)*ESP_RES60_WIDTH+x];
+            *dst=mode==7U?EspRes60Billboard_add(palette[nibble],*dst):palette[nibble];
             ++st.pixels;
         }
     }
     *out=st;
     return 1;
+}
+static inline int EspRes60Billboard_paint(uint16_t* fb,size_t bytes,
+    int32_t rawDepth,int32_t side,uint8_t viewZ,int xMin,int yMin,
+    unsigned width,unsigned height,unsigned pitch,
+    const uint8_t* mask,const uint16_t* prefix,const uint8_t* texels,
+    uint32_t active,uint32_t packedBytes,const uint16_t* palette,
+    int flip,EspRes60BillboardRaster* out) {
+    return EspRes60Billboard_paintMode(fb,bytes,rawDepth,side,viewZ,xMin,yMin,
+        width,height,pitch,mask,prefix,texels,active,packedBytes,palette,flip,0U,out);
 }
 #endif

@@ -18,6 +18,7 @@ typedef struct EspRes60BillboardStats_s {
 } EspRes60BillboardStats;
 /* Preview-only mode; the P49 oracle temporarily disables CROSS. */
 void EspRes60Billboard_setCrossEnabled(int enabled);
+void EspRes60Billboard_setAddEnabled(int enabled);
 /* Synchronous, closed PAK on entry and exit (P43); P44 may borrow an
  * already-open PAK and must return it open. Disjoint >=6144B scratch.
  * Preview only: original immutable base billboards, not a gameplay renderer. */

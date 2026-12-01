@@ -7,3 +7,7 @@ After both P49/P52 spawn sweeps, run up to 64 additional renders (8 cells × 4 a
 Test esp32-cyd-res60-inverted: START, tap center once, await all three sweeps, MENU. Expect P49/P50/P52 existing witnesses plus P53 TILE-SWEEP-PASS, completed=8*tiles matched=4*tiles restored=1 exact=1. Verify P7c cache BOOT-HIT and zero writes, P33 warm f, heap stability, CROSS drawnCopies/pixels and edge pixels. If a valid-cell view fails projection/queue bounds, stop and send full log; no main merge.
 
 Second upstream sync: main 590fb760863f1130ed3baa76f3e535d659117333 (PERF-DUALCORE P7g). Keep classic phase/scanout observer paths outside RES60 diagnostic scanout; no additional gameplay/audio service started by the preview. Combined CI/CYD pending.
+
+## Material evidence — 1 December 2026
+
+CYD log platformio-device-monitor-261201-013634.log, contextual HEAD 27bdf1f8dfaf020e88cfb4834e1c890ec6243c46: 212 committed views; P49 72/36, P50 golden 72/72, P52 72/36 changed=0, P53 64/32 across all 8 tiles (710,677,714,683,629,691,318,316). All exact restores. CROSS 60 admitted copies, 46 drawn, 8062 pixel writes; edge-only 32 admissions, 22 draws, 794 pixel writes across full log. Positive rendering proven (not full legacy image parity). Heap8 105756, warm min87836, largest57332, +2056 B over P52 after upstream sync, framebuffer55296 scratch6144 arena14095 FNV c3882516. MAPFLASH P7c warm hit, no write/erase; P33 f. Menu return PASS. CI had reached artifact upload without failed steps at review. P54 freezes P53 physical hashes and adds static ID-specific mode7.

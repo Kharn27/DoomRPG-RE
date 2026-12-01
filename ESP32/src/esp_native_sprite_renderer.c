@@ -730,6 +730,10 @@ typedef struct Res60BillboardScratch_s {
 } Res60BillboardScratch;
 _Static_assert(sizeof(Res60BillboardScratch)<=6144U,"P43 scratch budget");
 static uint8_t res60CrossEnabled=1U;
+static uint8_t res60AddEnabled=1U;
+void EspRes60Billboard_setAddEnabled(int enabled) {
+    res60AddEnabled=(uint8_t)(enabled!=0);
+}
 void EspRes60Billboard_setCrossEnabled(int enabled) {
     res60CrossEnabled=(uint8_t)(enabled!=0);
 }
@@ -743,6 +747,7 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
     unsigned count=0;
     uint32_t crossParents=0,crossCopies=0,crossDraws=0,crossPixels=0;
     uint32_t deferredTile=0,deferredOrient=0,deferredCross=0,deferredSpecial=0,deferredOther=0;
+    uint32_t addParents=0,addCandidates=0,addDraws=0,addPixels=0;
     int opened=0,catalogOwned=0,ok=0;
 #if DOOMRPG_RES60_P44_SHARED_SPRITES
     const int borrowed=EspAssetPack_isOpen()!=0;
@@ -780,9 +785,12 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
         if(sprite.info&ORIENT_MASK){++deferredOrient;++result.deferred;continue;}
         if((sprite.info&CROSS)&&!cross){++deferredCross;++result.deferred;continue;}
         if(logical>=256U){++deferredOther;++result.deferred;continue;}
-        if(spriteRenderMode(logical)!=RENDER_MODE_NORMAL){
+        const uint8_t mode=spriteRenderMode(logical);
+        if(mode!=RENDER_MODE_NORMAL&&
+           !(mode==RENDER_MODE_ADD&&res60AddEnabled&&!cross)){
             ++deferredSpecial;++result.deferred;continue;
         }
+        if(mode==RENDER_MODE_ADD)++addParents;
         if(cross&&!res60CrossEnabled){++deferredCross;++result.deferred;continue;}
         if(cross){++crossParents;logical=EspRes60Cross_resource(logical);}
         EspNativeSpriteVisual_coordinates(sprite.x,sprite.y,sprite.info,&x,&y);
@@ -850,6 +858,7 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
         }
         work->queue[slot]=(Res60BillboardCandidate){(uint16_t)i,(uint16_t)depth,(int16_t)side,edge};
         if(cross)++crossCopies;
+        if(mode==RENDER_MODE_ADD)++addCandidates;
         }
     }
     result.candidates=count;
@@ -897,10 +906,12 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
         }
         const Frame* f=&work->frame;
         stage="raster";
-        if(!EspRes60Billboard_paint(fb,bytes,item.depth,item.side,camera->viewZ,
+        const uint8_t mode=spriteRenderMode(logical);
+        if(!EspRes60Billboard_paintMode(fb,bytes,item.depth,item.side,camera->viewZ,
             f->xMin,f->yMin,(unsigned)f->width,(unsigned)f->height,(unsigned)f->pitch,
             f->mask,f->prefix,f->texels,f->active,f->packedBytes,f->palette,
-            (sprite.info&FLIP_HORIZONTAL)!=0U,&raster))goto done;
+            (sprite.info&FLIP_HORIZONTAL)!=0U,mode,&raster))goto done;
+        if(mode==RENDER_MODE_ADD){addPixels+=raster.pixels;if(raster.pixels)++addDraws;}
         if(cross){crossPixels+=raster.pixels;if(raster.pixels)++crossDraws;}
         result.occludedColumns+=raster.occludedColumns;
         result.pixels+=raster.pixels;
@@ -931,6 +942,8 @@ done:
         (unsigned long)crossParents,(unsigned long)crossCopies,(unsigned long)crossDraws,
         (unsigned long)crossPixels,(unsigned long)deferredTile,(unsigned long)deferredOrient,
         (unsigned long)deferredCross,(unsigned long)deferredSpecial,(unsigned long)deferredOther);
+    if(res60AddEnabled)printf("[RES60P54] ADD parents=%lu admitted=%lu drawn=%lu pixels=%lu\n",
+        (unsigned long)addParents,(unsigned long)addCandidates,(unsigned long)addDraws,(unsigned long)addPixels);
     *out=result;
     return 1;
 }
