@@ -1,7 +1,7 @@
-# GAME-COMPLETE-SCRIPT P2 — pending physical validation
+# GAME-COMPLETE-SCRIPT P2a — CYD PASS 14/14 + CI PASS
 
 Same branch agent/esp32-game-complete-script-p1, PR #496 draft.
-P1 CYD 7/7 and CI 46642982991 SUCCESS. Do not infer a P2 hardware result.
+P1 CYD 7/7 and CI 46642982991 SUCCESS. P2a final physical evidence below; the first P2 failure is preserved for history.
 Original PAK identity: cd60f352962531cda0c3b6ffc08a0e02bb5d4a028ac5ab957f063b9c43952464.
 No original assets added.
 
@@ -19,7 +19,7 @@ No original assets added.
 
 Host harness uses real native filter/journal/player, mock rendering/dialog/NOTE leaves and synthetic surrounding target-event positions with original target tiles. Run 46645849580: historical gates and host executable including original P2 fixtures passed; mutant wrong armor field survived because the exact-payment test left zero. Added 15→5 armor case to reject it; rerun required. Further mutants early timer and rejected late debit. No waiver.
 
-## One-flash CYD campaign (candidate, not validated)
+## One-flash CYD campaign (validated by P2a retest)
 
 Use the same copied SD and Junction slot01 as P1, from ESP32:
 ```bash
@@ -35,7 +35,7 @@ Expected terminal:
 [GC-SCRIPT-TEST] SUMMARY PASS cases=7/7 ... next=P2
 [GC-SCRIPT-P2-CYD] SUMMARY PASS cases=7/7 ... reboot-required
 ```
-Any FAIL (including map-bootstrap or prime) is an unvalidated case; send full serial. Reflash production env to resume real play. The test-only map loader is itself awaiting hardware proof.
+Any FAIL (including map-bootstrap or prime) is an unvalidated case; send full serial. Reflash production env to resume real play. The test-only map loader passed on all four maps in the P2a retest.
 
 ## Remaining boundaries
 
@@ -45,4 +45,19 @@ Not a general implementation of all 126 WAIT occurrences, GOTO/TRIGGER, XP, arbi
 
 Serial platformio-device-monitor-261201-140125.log SHA256 a42fa05aba9f81d41d6886f8c7056c084d3951802052cc6c7b468124093d1a88. Requested candidate 45b9fedbbc5fd2b72f7e5c25cbf3c4477fe760eb (no embedded Git SHA). All four map bootstraps succeeded, actual sector2 intro 1159ms, sector5 grant 632ms, destroyed heal 472ms; all three exceed requested WAIT minima. Sector2 armor 15→5 and note bytes 53→80, Sector5 credits31→11→31, refused gates intact. P1 exact 7/7. Journal 1256 B, actual released 1272 B on all four maps. No panic or reboot; heartbeat continues through 65s. Final failure: event44 cmd6 opens with PAK lease retained, MESSAGE feedback queued after open, subsequent typewriter present attempts world feedback and fails (ACTIONFEEDBACK FAILED kind5), then probe parks. No final P2 PASS. Sector5 separate audio guard rejects 16 KiB ring (45132 after vs 46080 minimum, 948 B short), no allocator failure. Do not lower reserve on basis of instrumented build.
 
-P2a: modal paint uses direct physical Base like other exclusive modal owners; retains ActionEngine queue until world redraw after dialog close, avoids world decorators during PAK lease. Real dialog C host regression models pending feedback arriving after initial paint, SELECT/close, physical failure propagation. RC12 census now admits exactly two guarded diagnostic NOTE/CHAIN resume calls. Probe logs close status and attempts restored world redraw on failure. No player/stat arithmetic changed. New hardware test required; retain same 14 cases.
+P2a: modal paint uses direct physical Base like other exclusive modal owners; retains ActionEngine queue until world redraw after dialog close, avoids world decorators during PAK lease. Real dialog C host regression models pending feedback arriving after initial paint, SELECT/close, physical failure propagation. RC12 census now admits exactly two guarded diagnostic NOTE/CHAIN resume calls. Probe logs close status and attempts restored world redraw on failure. No player/stat arithmetic changed. Retested below with the same 14 cases.
+
+## P2a final CYD evidence — 2026-12-01 14:49 CET
+
+Requested test SHA `9f44d5dcc938f225224c913153c127f71e99ef5e` (not embedded in serial); CI [46653046601](https://github.com/Kharn27/DoomRPG-RE/actions/runs/46653046601) SUCCESS, including RC12 census, compiled real dialog touch regression, script host oracle/mutants, four existing firmware profiles and isolated opt-in profile, ELF audits. Serial platformio-device-monitor-261201-144921.log SHA256 cdadb813526a63c66394d3a03f48b82e3ff397f1015f4e8348dcfe0cc7914b79.
+
+| Map | Cases | Witness | Journal release heap8 |
+|---|---:|---|---|
+| Junction (9) | 7/7 | HP28→40, rollback exact, states0→1→2→3→0, full heal no overflow, STORE, SFX5134 twice | 55364→56636 |
+| Sector2 (3) | 3/3 | WAIT1000 elapsed1180ms, armor9 refused, armor15→5, notebook53→80 | 47360→48632 |
+| Sector5 (6) | 3/3 | credits19 refused, 31→11→31, WAIT500 elapsed631ms | 60260→61532 |
+| Junction Destroyed (10) | 1/1 | HP18→30, WAIT300 elapsed471ms, MESSAGE queued during second modal, FASTFORWARD, CLOSE input3 packOpen0, suffix state2 | 52452→53724 |
+
+Every release recovered 1272 B for 1256 B journal (16 B allocator overhead), no active transaction or topology allocation at teardown. Exact RNG checked per case. Final summary PASS 7/7 after initial P1 PASS 7/7, input intentionally parked; heartbeat continued through 57255ms, heap8 53724 / largest34804 stable. No ACTIONFEEDBACK FAILED, panic or watchdog in log. 160x120 RGB565 38400 B, shapeData/mediaTexels NULL, no PSRAM. All three waits include scheduling/render overhead, not precision timing benchmarks. Queue survived sufficiently for successful dialog close/world redraw; no separate visual text-integrity witness. Sector5 SFX-only ring rejected again (61532→45132 vs required46080, deficit948 B; cleanup back to61532). No reserve lowered; this is a separate audio issue to test in normal build, not a script failure. Zero underruns reported by active audio streams, but Sector5 playback not established. No actual spatial SELECT, save-file hash comparison, V11 disk roundtrip or whole-campaign completion claimed. Diagnostic restores per-map RAM snapshots, not the initial Junction world; reboot/reflash normal required.
+
+Post-test validation commit is docs-only. Main observed at 9f49f46378ffc0c9b4e347013c08c1a66bd3567e (END-MISSION-UI merged); a separate integration commit, if made, is not the identical tested firmware and needs its own CI and grouped regression. No merge to main authorized.
