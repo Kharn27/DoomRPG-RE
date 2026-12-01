@@ -672,6 +672,9 @@ jobs:
       - name: Test SDL-F24 three real native geometry/event TU SDL.h include guards
         run: python ESP32/test/sdl_f24_native_geometry_event_header_host.py
 
+      - name: COMBAT-MULTILOOP P1 actual Chaingun presentation and failure matrix
+        run: python ESP32/test/game_combat_multiloop_host.py
+
       - name: Test SDL-F25 native monster combat SDL.h include boundary and Git blobs
         run: python ESP32/test/sdl_f25_monster_combat_header_host.py
 

@@ -16,6 +16,12 @@ PR [#490](https://github.com/Kharn27/DoomRPG-RE/pull/490), [P7c et audit final](
 
 ---
 
+## COMBAT-MULTILOOP P1b — CYD PASS / CI correction pending (1 décembre 2026)
+
+PR [#492](https://github.com/Kharn27/DoomRPG-RE/pull/492), issue #491, [milestone](MILESTONE_COMBAT_MULTILOOP_P1_PENDING_CYD.md). Firmware contextuel `b4e918d3919f0ee8cd3ecf97ff18edaea15534d6`. Sector 1 slot05: 6/6 rafales weapon4 seq74/75/76/77/78/81, subtypes4/0/5/5/0/3, distances2..5, 18/18 tirs présentés et SFX5048 START/END, 5 morts directes, 1 survie/pain, 4 drops live, 6 tours PLAYER_ATTACK (57..61,64), ammo70→52 (3/rafale); baril seq19 ammo73→70 et 2 morts rayon, shotgun/hache non-régression. Aucun rollback CHAINGUN ou TURNFRAME DIAG, aucun underrun/recovery/drop/reject audio, menu retour propre, shapeData/mediaTexels NULL. RC11 CI 46602986079/46602978676 échoue uniquement au scan des deux nouveaux appelants de la façade dynamique avant les gates suivants; correction test-only autorise exactement deux appels dans chaingunPresentLead et conserve l'exclusivité des feuilles brutes. Aucun changement firmware après ce log. CI complète encore requise; pas de fusion automatique. Plasma, Kronos teleport, zéro hit/munitions insuffisantes non exercés CYD; #427 audio SFX-only séparée.
+
+---
+
 ## MAPFLASH-V2 P7b2 — CYD + CI functional PASS, performance REJECTED (30 novembre 2026)
 
 PR [#490](https://github.com/Kharn27/DoomRPG-RE/pull/490), [P7b2 evidence](MILESTONE_MAPFLASH_V2_P7B2_PENDING_CYD.md). Tested candidate contextual SHA `10a26a06826bf51bbea0989d9b5480d098e9d648`, CI push 46524103560 / PR 46524113993 SUCCESS. Three full mmap FNV 444842/444910/444907us vs raw P7ab422389us boot (+5.3%); same payload4eb90778 and index3a51cc4d, 38 windows per scan, liveHandles=0. CRC552423us, BOOT-HIT1000544us, BOOT-ADOPT125948us, full HIT467260/467532us, handoff17381us. RELEASE1383/2752/1409ms nonpaired. Three READY NULL, reserve min11364B, 48/48 RA2B flash SD=0, BSP probes54093B, no erase/write/underrun/recovery/rejected SFX observed, two EXIT no save. Reject mmap for performance; restore P7ab raw FNV and remove experimental test/SDK includes. P7c next: close physical SD probe file after verified flash entry match, retain logical lease, unchanged audio policy; combined validation pending.
