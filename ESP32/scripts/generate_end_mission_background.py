@@ -1,0 +1,66 @@
+"""Deterministic build-time precomposition of the 29 canonical BMP V4 assets.
+Only stdlib, no Pillow dependency for PlatformIO. Output is immutable C++
+RGB565 data, not a RAM framebuffer. The host oracle independently compares
+every resulting pixel to the production P1 decoder and original preview.
+"""
+import hashlib
+import json
+from pathlib import Path
+import struct
+
+W,H=320,240
+
+def compose(root):
+    root=Path(root)
+    art=root/"artwork/end_mission"
+    manifest=json.loads((art/"manifest.json").read_text(encoding="utf-8"))
+    hashes={Path(p).stem.removeprefix("end_mission_"):h
+            for h,p in (line.split() for line in (art/"SHA256SUMS_BMP.txt").read_text().splitlines())}
+    assets={a["id"]:a for a in manifest["assets"]}
+    order=manifest["draw_order"]
+    if len(assets)!=29 or len(order)!=29 or set(assets)!=set(order) or set(hashes)!=set(order):
+        raise ValueError("ENDMISSION invalid asset inventory")
+    frame=[0]*(W*H)
+    covered=bytearray(W*H)
+    for name in order:
+        a=assets[name]
+        x,y,w,h=(a[k] for k in ("x","y","w","h"))
+        raw=(root/"sdroot/doomrpg/img"/f"end_mission_{name}.bmp").read_bytes()
+        if not (w>0 and h>0 and 0<=x<=W-w and 0<=y<=H-h and
+                len(raw)==122+w*h*4 and hashlib.sha256(raw).hexdigest()==hashes[name] and
+                raw[:2]==b"BM" and struct.unpack_from("<I",raw,2)[0]==len(raw) and
+                struct.unpack_from("<I",raw,10)[0]==122 and
+                struct.unpack_from("<IiiHHI",raw,14)==(108,w,h,1,32,3) and
+                struct.unpack_from("<IIII",raw,54)==(0xff0000,0xff00,0xff,0xff000000)):
+            raise ValueError("ENDMISSION invalid BMP: "+name)
+        for j in range(h):
+            for i in range(w):
+                offset=122+4*((h-1-j)*w+i)
+                b,g,r,alpha=raw[offset:offset+4]
+                if alpha not in (0,255):
+                    raise ValueError("ENDMISSION unsupported alpha: "+name)
+                if alpha:
+                    dest=(y+j)*W+x+i
+                    frame[dest]=((r&248)<<8)|((g&252)<<3)|(b>>3)
+                    covered[dest]=1
+    if not all(covered):
+        raise ValueError("ENDMISSION uncovered physical pixels")
+    return frame
+
+def generate(root,out):
+    frame=compose(root)
+    payload=struct.pack("<%dH"%len(frame),*frame)
+    lines=["// Generated from 29 SHA256-verified canonical BMPs; DO NOT EDIT.",
+           "// RGB565 LE SHA256: "+hashlib.sha256(payload).hexdigest(),
+           "#pragma once","#include <stdint.h>",
+           "alignas(4) static const uint16_t kEndMissionBackground[76800] = {"]
+    for i in range(0,len(frame),16):
+        lines.append("    "+",".join("0x%04x"%v for v in frame[i:i+16])+",")
+    lines.append("};")
+    content="\n".join(lines)+"\n"
+    out=Path(out)
+    out.parent.mkdir(parents=True,exist_ok=True)
+    if not out.exists() or out.read_text(encoding="ascii")!=content:
+        out.write_text(content,encoding="ascii")
+    print("[ENDMISSION-BUILD] assets=29 pixels=76800 flashBytes=153600 SHA256="+hashlib.sha256(payload).hexdigest())
+    return frame

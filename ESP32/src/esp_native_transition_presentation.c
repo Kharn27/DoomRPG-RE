@@ -21,6 +21,9 @@
 #include "esp_uac_font_theme.h"
 #include "esp_native_loading_progress_scale.h"
 #include "esp_native_transition_presentation.h"
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+#include "esp_end_mission.h"
+#endif
 #include "platform_video_c_bridge.h"
 #include "platform_video_config.h"
 
@@ -74,6 +77,10 @@ typedef struct EspNativeLoadingTitleFont_s {
 
 typedef struct EspNativeTransitionPresentationState_s {
     uint32_t loadingStartMs;
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    uint32_t statsSampleMs;
+    uint8_t statsSampleValid;
+#endif
     uint32_t frames;
     uint8_t targetMapId;
     uint8_t lastPercent;
@@ -716,6 +723,13 @@ static void presentOverall(uint8_t percent,
            0U, source != NULL ? source : "generic", (unsigned int)fnv);
 }
 
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+void EspNativeTransitionPresentation_captureStatsTime(void) {
+    presentation.statsSampleMs=nowMs();
+    presentation.statsSampleValid=1U;
+}
+#endif
+
 int EspNativeTransitionPresentation_showStats(
     const struct EspNativeGameplayTransitionState_s* transitionBase) {
     const EspNativeGameplayTransitionState* transition =
@@ -740,7 +754,12 @@ int EspNativeTransitionPresentation_showStats(
     }
 
     player = EspNativeGameplayPlayerState_view();
-    hasProgress = EspPlayerFreshMap_snapshotProgress(nowMs(), &progress) &&
+    uint32_t sampleMs=nowMs();
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    if(presentation.statsSampleValid)sampleMs=presentation.statsSampleMs;
+    presentation.statsSampleValid=0U;
+#endif
+    hasProgress = EspPlayerFreshMap_snapshotProgress(sampleMs, &progress) &&
         progress.targetMapId == transition->committed.sourceMapId &&
         player != NULL && progress.xpBaseline <= player->xpGained;
     if (hasProgress) {
@@ -806,13 +825,40 @@ int EspNativeTransitionPresentation_showStats(
     EspNativeGameplayHubTouchUi_drawCrispText(framebuffer(), "TAP TO CONTINUE",
         80, 108, COLOR_IVORY);
 
-    if (!Esp32PlatformVideo_presentBase()) return 0;
+    /* Preserve the original logical report as an opaque, immediately usable
+     * fallback. On success only the physical UAC compositor owns the LCD. */
+    int graphical=0;
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    {
+        char enemies[16],secrets[16],credits[16];
+        const char* timeLabel=hasProgress&&!progress.complete?"TEMPS REPRISE":"TEMPS";
+        const char* xpLabel=hasProgress&&!progress.complete?"XP REPRISE":"XP GAGNEE";
+        snprintf(enemies,sizeof(enemies),"%u/%u",(unsigned)transition->levelStats.monstersDead,
+                 (unsigned)transition->levelStats.monstersTotal);
+        snprintf(secrets,sizeof(secrets),"%u/%u",(unsigned)transition->levelStats.secretsFound,
+                 (unsigned)transition->levelStats.secretsTotal);
+        if(player)snprintf(credits,sizeof(credits),"%lu",(unsigned long)player->credits);
+        else snprintf(credits,sizeof(credits),"--");
+        const EspEndMissionReport report={
+            {timeLabel,"ENNEMIS","SECRETS","OBJETS",xpLabel,"CREDITS SOLDE"},
+            {duration,enemies,secrets,"--",experience,credits},"CONTINUER"
+        };
+        graphical=EspEndMission_present(&report);
+        printf("[ENDMISSION] STATS mode=%s time=%s enemies=%s secrets=%s items=unavailable xp=%s creditBalance=%s counters=%s\n",
+               graphical?"physical":"classic",duration,enemies,secrets,experience,credits,
+               !hasProgress?"unavailable":progress.complete?"full-level":"since-load");
+        if(!graphical)printf("[ENDMISSION] FALLBACK repaint=full-classic input=legacy-any-tap\n");
+    }
+#endif
+    if(!graphical){
+        if (!Esp32PlatformVideo_presentBase()) return 0;
+    }
     /* The stats screen is presentation-only. PR #249 commits the SOURCE
      * completion bit exactly once, after the destination spawn/session are
      * configured successfully. Painting this modal before acknowledgement
      * must not persist gameplay progress if a later handoff fails closed. */
     fnv = frameFNV();
-    printf("[LEVELSTATS] PRESENT sourceMap=%u targetMap=%u source=%s secrets=%u/%u monsters=%u/%u elapsedMs=%lu moves=%lu xp=%lu counters=%s style=hub-sector-report+industrial-theme font=crisp5x7+mini3x5 reads=0 fullScreen=yes frame=%08x input=one-tap theme=%u\n",
+    printf("[LEVELSTATS] PRESENT sourceMap=%u targetMap=%u source=%s secrets=%u/%u monsters=%u/%u elapsedMs=%lu moves=%lu xp=%lu counters=%s style=%s font=crisp5x7+mini3x5 reads=0 fullScreen=yes frame=%08x input=one-tap theme=%u\n",
            (unsigned int)transition->committed.sourceMapId,
            (unsigned int)transition->committed.targetMapId,
            source,
@@ -824,6 +870,7 @@ int EspNativeTransitionPresentation_showStats(
            (unsigned long)(hasProgress ? progress.moves : 0U),
            (unsigned long)gained,
            !hasProgress ? "unavailable" : (progress.complete ? "full-level" : "since-load"),
+           graphical ? "uac-physical+logical-fallback-hash" : "hub-sector-report+industrial-theme",
            (unsigned int)fnv,
            (unsigned int)EspMainMenuSkin_getTheme());
     return 1;

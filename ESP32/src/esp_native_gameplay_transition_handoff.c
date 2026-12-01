@@ -31,6 +31,9 @@
 #include "esp_player_spawn_state.h"
 #include "esp_player_view_state.h"
 #include "platform_touch_events.h"
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+#include "esp_end_mission.h"
+#endif
 
 #define HANDOFF_LOAD_TYPE ESP_PLAYER_SPAWN_LOAD_FRESH_MAP
 #define HANDOFF_GAME_IS_LOADED 0U
@@ -550,6 +553,14 @@ static void onStatsAcknowledged(int16_t screenX,
                                 uint16_t pressure,
                                 uint16_t rawX,
                                 uint16_t rawY) {
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    if(EspEndMission_isDisplayed()){
+        const int hit=EspEndMission_hitPhysical(screenX,screenY);
+        printf("[ENDMISSION] TOUCH x=%d y=%d hit=%d\n",(int)screenX,(int)screenY,hit);
+        if(!hit)return;
+        EspEndMission_clearDisplayed();
+    }
+#endif
     (void)screenX;
     (void)screenY;
     (void)pressure;
@@ -623,6 +634,7 @@ int EspNativeGameplayTransitionHandoff_tryArmNullCallback(void) {
      * state. This prevents the platform NULL callback path from silently
      * re-arming the same failed transition. */
     if (handoff.failed) return 0;
+    if (handoff.armed) return 1; /* do not preflight/present the same visit twice */
 
     /* WAIT_STATS owns the full framebuffer. Clear source-map top-bar fallback
      * owners before the opaque stats frame so neither a stale FORCE_MESSAGE nor
@@ -630,6 +642,11 @@ int EspNativeGameplayTransitionHandoff_tryArmNullCallback(void) {
     EspNativeGameplayStatusMessage_reset();
     EspNativeGameplayFacingLabel_reset();
 
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    EspNativeTransitionPresentation_captureStatsTime();
+    /* P2: artwork validated at build time, no SD preflight on entry. */
+    EspEndMission_clearDisplayed();
+#endif
     const int musicReady = EspEntranceMusic_prestartIntermissionBeforeFirstFrame();
     const uint32_t musicReadyAtMs = nowMs();
     if (!EspNativeTransitionPresentation_showStats(transition)) {
@@ -644,6 +661,9 @@ int EspNativeGameplayTransitionHandoff_tryArmNullCallback(void) {
     printf("[INTERMUSIC] PRESENT ready=%d readyToPresentMs=%u sync=prestart-before-display\n",
            musicReady, (unsigned int)(nowMs() - musicReadyAtMs));
     handoff.armed = 1U;
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    if(EspEndMission_isDisplayed())PlatformInput_requireFreshTapAfterRelease();
+#endif
     PlatformInput_setTapCallback(onStatsAcknowledged);
     printf("[NATIVECHANGEMAP] STATS-PRESENTATION phase=WAIT_STATS callback=one-tap sourceMap=%u targetMap=%u sourceResident=%u statsPresentation=native-level-complete\n",
            (unsigned int)transition->committed.sourceMapId,
