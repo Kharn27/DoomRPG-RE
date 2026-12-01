@@ -28,6 +28,8 @@ void EspEntranceMusic_stopBeforeLoading(void);
 /* WAIT_STATS owner: bounded prestart before physical stats frame; no late
  * retry on failure. A failed display explicitly tears down prepared audio. */
 int EspEntranceMusic_prestartIntermissionBeforeFirstFrame(void);
+/* Same INTER producer, only between completed asset/LCD operations. */
+uint32_t EspEntranceMusic_pumpIntermissionPreview(void);
 void EspEntranceMusic_abortIntermissionPresent(void);
 /* Stats ACK: release the intermission reader/ring before BSP probes. */
 void EspEntranceMusic_stopIntermissionAtAck(void);

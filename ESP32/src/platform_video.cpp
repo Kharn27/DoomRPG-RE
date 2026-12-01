@@ -9,6 +9,7 @@
 #include "esp_native_backlight.h"
 #include "esp_native_orientation.h"
 #include "esp_uac_menu_preview.h"
+#include "esp_end_mission.h"
 #include "doomrpg_log.h"
 #include "esp_native_resident_gameplay.h"
 #include "esp_turn_lamp.h"
@@ -458,6 +459,20 @@ void PlatformVideo_serviceTurnLamp() {
     const int change = EspTurnLamp_update(&lampState, millis(),
                          EspNativeResidentGameplay_turnLampBusy());
     if (change != 0) turnLampWrite(change > 0);
+}
+
+/* WAIT_STATS is the only caller. The logical fallback remains untouched. */
+extern "C" int EspEndMission_present(const EspEndMissionReport* report) {
+    if (platformDisplay==nullptr || framebuffer==nullptr ||
+        DOOMRPG_PHYSICAL_WIDTH!=ESP_EM_WIDTH || DOOMRPG_PHYSICAL_HEIGHT!=ESP_EM_HEIGHT)
+        return 0;
+    lampWorldFrame=false;
+    EspTurnLamp_replaced(&lampState);
+    const int ok=EspEndMission_draw(platformDisplay,report);
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    if(ok){EspRedrawAudit_event(ESP_REDRAW_FULL);EspRedrawAudit_event(ESP_REDRAW_FULL_COMMIT);}
+#endif
+    return ok;
 }
 
 bool PlatformVideo_present() {
