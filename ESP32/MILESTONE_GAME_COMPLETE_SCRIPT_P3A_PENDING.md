@@ -22,3 +22,17 @@ From repository root, no flash:
 The tool requires the exact original SHA256, validates every PAK entry CRC, the thirteen original BSP CRC/count tuples, sorted tile events and complete unique command linkage. Output includes each source event and complete command window, destination event and static filter matrix (states 0..15 and representative highest-priority keys), GOTO coordinates/angles and initial portal definition candidates in sprite-then-line order. No string payloads copied, output file must not already exist. Static matrices ignore removed bits and mutations and do not simulate actual event continuation. The report stays local; no original assets committed.
 
 Local Python synthetic tests PASS; CI gate added. Original PAK report and production implementation pending. No firmware modification, no new CYD flash requested for this preparation.
+
+## P3a actual original corpus verified — 1 December 2026
+
+User supplied the PAK at the branch root, immutable source commit `465333b0753462dfb36438e8a45e19a2450d6d24`, blob `c82d8549127ff56c65573852133f7357b0358b57`, 2457398 B. The connector cannot decode binary blobs directly; isolated GitHub Actions job [142764390947](https://github.com/Kharn27/DoomRPG-RE/actions/runs/46681613220/job/142764390947) on `dfc93c230c6fd69789abd953d0114ddb23d51aff` verified the exact SHA256 and all 241 CRCs, all 13 BSPs and exact opcode witnesses. No further user upload needed. Preserve original commit for recovery; **remove the PAK from the PR tree before any merge**, keep any original asset distribution separate from main. Job logs contain numeric witness metadata only.
+
+| Map | GOTO | TRIGGER | ACTIVE_PORTAL | Real source events |
+|---|---:|---:|---:|---|
+| Sector6 | 0 | 2 | 0 | 36/292 cmd24 and 37/293 cmd0 both target event4/tile116 (20 commands, dialogs/WAIT/shake/particles/audio/sprite changes/state) |
+| Sector7 | 15 | 1 | 0 | GOTO event1/tile53 (14), event62/tile882 (1); TRIGGER event15/tile207 cmd19 -> event0/tile41 (60 commands, SHOW/HIDE and state) |
+| Reactor | 45 | 0 | 1 | GOTO events1/tile143 (22),30/tile688 (1),37/tile958 (22); ACTIVE_PORTAL event18/tile622 cmd18, original portal sprites89 and164, definition131 |
+
+All GOTO angles cardinal: Sector7 128, Reactor 64. Most GOTO destinations have no tile event; the final destinations can have substantial continuations. Sector7 event1 cmd26 and cmd27 are adjacent without a WAIT: last destination supersedes prior unpublished destination. Reactor event18 portal is preceded by multiple WAIT/sound/shake/HIDE commands and followed by another modal then NEXTSTATE. It is not safe to activate only one isolated opcode and claim campaign parity.
+
+P3b introduces pure operand intent leaves and a compiled host oracle extracting actual legacy cases plus movement flags/facing helpers. Actual 60/3/1 operands sourced on CI from verified PAK, four old cardinal bases per GOTO, original adjacent pair, nested call success/no-event, 256 RNG byte variants for activation and first-two entity marker ordering. No stateful executor/dispatch admission yet. CI result pending at commit creation; no new firmware flash. The native leaf is deliberately not a gameplay implementation; portal persistence and spawn loop still absent, TRIGGER shared pause ownership and long transaction budget still open.
