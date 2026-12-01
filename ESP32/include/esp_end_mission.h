@@ -1,0 +1,59 @@
+#ifndef ESP_END_MISSION_H
+#define ESP_END_MISSION_H
+#include <stddef.h>
+#include <stdint.h>
+#include "esp_uac_bmp32.h"
+#ifdef __cplusplus
+extern "C" {
+#endif
+enum { ESP_EM_WIDTH=320, ESP_EM_HEIGHT=240, ESP_EM_ROWS=8, ESP_EM_ASSETS=29 };
+typedef struct {
+    const char* id;
+    uint16_t x,y,w,h;
+    const char* sha256;
+} EspEndMissionAsset;
+typedef struct {
+    const char* labels[6];
+    const char* values[6];
+    const char* continueText;
+} EspEndMissionReport;
+typedef struct {
+    void* context;
+    int (*open)(void*,const char*,uint32_t*);
+    EspUacBmpReadAt read;
+    void (*close)(void*);
+    int (*verify)(void*,const char*,uint8_t*,size_t);
+    int (*present)(void*,uint16_t,uint16_t,const uint16_t*);
+    void (*service)(void*);
+} EspEndMissionIo;
+typedef struct {
+    uint16_t pixels[ESP_EM_ROWS*ESP_EM_WIDTH];
+    uint8_t row[ESP_EM_WIDTH*4];
+} EspEndMissionScratch;
+enum {
+    ESP_EM_OK=0, ESP_EM_INVALID, ESP_EM_OPEN, ESP_EM_HEADER,
+    ESP_EM_HASH, ESP_EM_READ, ESP_EM_PRESENT, ESP_EM_TEXT
+};
+typedef struct {
+    uint32_t drawnMask;
+    int error, failedAsset;
+    uint16_t validated, bands;
+} EspEndMissionResult;
+const EspEndMissionAsset* EspEndMission_asset(unsigned index);
+int EspEndMission_hitPhysical(int x,int y);
+int EspEndMission_preflight(const EspEndMissionIo*,uint8_t*,size_t,EspEndMissionResult*);
+int EspEndMission_render(const EspEndMissionIo*,const EspEndMissionReport*,
+                         EspEndMissionScratch*,EspEndMissionResult*);
+/* P2: caller-owned physical strip and immutable app-flash background. */
+int EspEndMission_renderFlash(const EspEndMissionIo*,const EspEndMissionReport*,
+    const uint16_t*,size_t,uint16_t*,size_t,EspEndMissionResult*);
+/* Arduino WAIT_STATS adapter. A failed presentation returns to classic. */
+int EspEndMission_present(const EspEndMissionReport*);
+int EspEndMission_isDisplayed(void);
+void EspEndMission_clearDisplayed(void);
+#ifdef __cplusplus
+}
+class TFT_eSPI;
+int EspEndMission_draw(TFT_eSPI*,const EspEndMissionReport*);
+#endif
+#endif

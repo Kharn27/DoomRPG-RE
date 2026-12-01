@@ -135,6 +135,16 @@ jobs:
       - name: RES60-P26 exact SD index validation batch and short-read oracle
         run: python ESP32/test/res60_p26_index_host.py
 
+      - name: END-MISSION P1 real BMP integrity, physical compositor and fault matrix
+        run: |
+          python artwork/end_mission/tools/export_bmp.py
+          python ESP32/test/end_mission_host.py --preview /tmp/end-mission-p1.png
+      - name: END-MISSION P1 host compositor preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: end-mission-p1-compositor
+          path: /tmp/end-mission-p1.png
+
       - name: P7f DAC IRQ affinity lifecycle and ring ownership
         run: python ESP32/test/perf_dualcore_p7f_dac_host.py
 
