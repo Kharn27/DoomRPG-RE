@@ -28,7 +28,7 @@ using esp_err_t=int;
 constexpr int ESP_OK=0,ESP_FAIL=-1,kGroup=1,kTimer=1;
 constexpr int ESP_INTR_FLAG_IRAM=1,ESP_INTR_FLAG_LEVEL1=2,MALLOC_CAP_8BIT=1;
 constexpr int ESP_AUDIO_LOADING_TRACK_DEFERRED=0,ESP_AUDIO_LOADING_TRACK_M_INTER=3;
-static bool activeIntroTrack=false,activeMenuTrack=false,callbackAdded=false;
+static bool activeIntroTrack=false,activeMenuTrack=false,activeSfxOnly=false,callbackAdded=false;
 static int activeGameplayTrack=2,callbackCore=-1,cpu=1,handle=-1;
 static bool rejectRemote=false,rejectIPC=false,masked=false;
 static unsigned adds=0,removes=0,ipcs=0;
@@ -63,6 +63,9 @@ int main(){
  rejectRemote=false;rejectIPC=true;
  assert(p7DacInstall()&&callbackCore==1);p7DacUninstall();
  assert(adds==6&&removes==5&&handle==-1&&cpu==1);
+ rejectIPC=false;activeGameplayTrack=ESP_AUDIO_LOADING_TRACK_DEFERRED;activeSfxOnly=true;
+ assert(p7DacInstall()&&callbackCore==0&&handle==0);
+ p7DacUninstall();assert(handle==-1&&!callbackAdded&&callbackCore==-1);
  puts("P7f PASS: paired IRQ core lifetime, fallback, no new task");
 }
 '''

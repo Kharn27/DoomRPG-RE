@@ -1,3 +1,9 @@
+## AUDIO-427 P1 — SFX indépendants de la musique : CYD PASS fonctionnel (1 décembre 2026)
+
+PR [#495](https://github.com/Kharn27/DoomRPG-RE/pull/495), [preuve et limites](MILESTONE_AUDIO_427_SFX_ONLY_PENDING_CYD.md). Candidat `d55f10f1ee7a940e7e20abc5719cee5dc27fee23`, main intégré `9d9b1fc58d22e4f747b7ff18fb88ec90a02f27a0`, CI push 46620829741 / PR 46620837407 SUCCESS. Classic CYD profil alternate-panel inversion off, Junction LOAD V11 slot01 → Sector2 fresh → menu. SFXONLY midpoint, ring 16384, file CLOSED, zero music SD reads, IRQ0 gameplay, 22024Hz, prestart1042ms, heap8 53524 après IRQ puis 52256 en jeu/largest36852, six tâches. 18 SFX mixés (14 START/END, 4 MIX), zéro rejet/drop/overflow/gap FIFO, 2 intents finaux non joués explicitement écartés au retour menu. DAC non128=181568, producteur non128=0. Réserve : 25520 underrun frames au démarrage (1 recovery, ~1.16s), compteur stable ensuite sur ~47s; cause probable scan diagnostic SFXP0/P3 après prestart en route none, à confirmer. Pas de WDT; cleanup IRQ0 puis menu IRQ1, shapeData/mediaTexels NULL. PASS fonctionnel accepté par utilisateur, pas de claim zéro-underrun; WAV manquant/invalide, SOUND OFF/ON et pickup modal non exercés sur ce log; host gates PASS. Ne pas modifier le firmware après test pour cette fusion. Issue #427 résolue pour silence sur carte sans musique, réserve startup et mid-stream I/O restent distinctes.
+
+---
+
 ## RES60-P56 — CYD and double CI PASS (1 December 2026)
 
 [Evidence](MILESTONE_RES60_P56_ORIENT_RANGE_PENDING_CYD.md): 355 3D frames; P56 P55-GOLDEN-PASS 64/64; all earlier sweeps/goldens PASS, exact restore, spawn bff71bd5. Matched 64-view sprite mean 28291.8 -> 27010.47 us (-4.53%), frame 207392.4 -> 206140.97 us (-0.60%); no cold/manual/restore samples. Heap8 105756/min87836/largest57332 unchanged. CI push 46624641690 / PR 46624652508 success. All static families enabled, legacy overlap parity and additional BSPs not validated.
