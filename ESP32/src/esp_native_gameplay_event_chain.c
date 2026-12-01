@@ -203,6 +203,7 @@ static int chainOpcodeSupported(uint8_t codeId) {
            codeId == ESP_MAP_OPCODE_HIDE ||
            codeId == ESP_MAP_OPCODE_UNLOCK ||
            codeId == ESP_MAP_OPCODE_GIVEMAP ||
+           codeId == 21U || /* EV_INCSTAT: credit operand only, checked by buildPlan */
            EspMapOpcodeExecutor_supports(codeId);
 }
 
@@ -329,6 +330,8 @@ static EspNativeGameplayEventChainPreflightStatus buildPlan(
     uint8_t currentState;
     uint32_t playerKeys;
     uint32_t offset;
+    uint32_t plannedCredits = 0U;
+    uint8_t creditPlanReady = 0U;
 
     if (outPlan != NULL) memset(outPlan, 0, sizeof(*outPlan));
     if (outPlan == NULL ||
@@ -389,6 +392,36 @@ static EspNativeGameplayEventChainPreflightStatus buildPlan(
         if (filtered.codeId == ESP_MAP_OPCODE_GIVEMAP &&
             (!EspMapAutomapState_isReady() || !EspMapState_isReady())) {
             return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_NOT_READY;
+        }
+
+        if (filtered.codeId == 21U) {
+            EspMapByteCode stat;
+            uint32_t amount;
+            if (!EspMapEvents_getCommand(&descriptor, offset, &stat))
+                return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_INVALID;
+            amount = (stat.arg1 >> 8U) & 255U;
+            /* Legacy Player_addStatusItem uses the low byte and ignores the
+             * upper 16 bits. Other resources have HUD/pain/level-up effects
+             * and must not silently become credit grants or no-ops. */
+            if ((stat.arg1 & 255U) != 2U) {
+                printf("[SCRIPTSTAT] PREFLIGHT-DEFER event=%u cmd=%u opcode=21 arg1=%08x resource=%u amount=%u reason=unsupported-resource\n",
+                       (unsigned)eventIndex, (unsigned)offset, (unsigned)stat.arg1,
+                       (unsigned)(stat.arg1 & 255U), (unsigned)amount);
+                return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_UNSUPPORTED;
+            }
+            if (!creditPlanReady) {
+                const EspNativeGameplayPlayerState* player = EspNativeGameplayPlayerState_view();
+                if (player == NULL || player->active != 1U)
+                    return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_NOT_READY;
+                plannedCredits = player->credits;
+                creditPlanReady = 1U;
+            }
+            /* Legacy credits are signed int; overflowing that domain is
+             * undefined in the original. Reject instead of wrapping. */
+            if (plannedCredits > (uint32_t)INT32_MAX ||
+                amount > (uint32_t)INT32_MAX - plannedCredits)
+                return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_UNSUPPORTED;
+            plannedCredits += amount;
         }
 
         command = &outPlan->command[outPlan->count++];
@@ -783,6 +816,27 @@ static EspNativeGameplayDialogResumeStatus executeChain(
                    (unsigned int)result.tilesMutated,
                    (unsigned int)result.entranceTargetCount,
                    (unsigned int)result.removeCommandIfHandled);
+        }
+        else if (command.id == 21U) {
+            EspNativeGameplayPlayerState next;
+            uint32_t amount = (command.arg1 >> 8U) & 255U;
+            uint32_t before;
+            if ((command.arg1 & 255U) != 2U ||
+                !EspNativeGameplayPlayerState_snapshot(&next) ||
+                next.credits > (uint32_t)INT32_MAX ||
+                amount > (uint32_t)INT32_MAX - next.credits) goto failed;
+            if (!transaction.playerCaptured) {
+                transaction.playerBefore = next;
+                transaction.playerCaptured = 1U;
+            }
+            before = next.credits;
+            next.credits += amount;
+            if (!EspNativeGameplayPlayerState_restore(&next)) goto failed;
+            if (amount != 0U) anyMutation = 1U;
+            printf("[SCRIPTSTAT] CREDIT event=%u cmd=%u arg1=%08x credits=%u->%u amount=%u provisional=yes rng=untouched\n",
+                   (unsigned)close->sourceEventIndex, (unsigned)plan.command[i].offset,
+                   (unsigned)command.arg1, (unsigned)before,
+                   (unsigned)next.credits, (unsigned)amount);
         }
         else if (interactionOwns(close->sourceEventIndex) && command.id == 22U) {
             EspNativeGameplayPlayerState next;

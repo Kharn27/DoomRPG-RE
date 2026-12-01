@@ -35,7 +35,8 @@ void EspPickupMini_markFreshFrame(void) {}
 
 static EspMapRuntimeView runtime;
 static EspPlayerViewState view;
-static EspNativeGameplayPlayerState player;
+#define player (*EspNativeGameplayPlayerState_view())
+static int failRemoveIndex = -1;
 static EspMapByteCode commands[200];
 static uint32_t events[70], clockMs;
 static uint8_t states[70], removedBits[200], topology[16];
@@ -82,13 +83,11 @@ int EspMapScriptState_isCommandRemoved(uint32_t index, uint8_t* out) {
     *out = removedBits[index]; return 1;
 }
 int EspMapScriptState_setCommandRemoved(uint32_t index, uint8_t value) {
-    if (index >= 200U) return 0;
+    if (index >= 200U || (value == 1U && (int)index == failRemoveIndex)) return 0;
     removedBits[index] = value; return 1;
 }
-const EspNativeGameplayPlayerState* EspNativeGameplayPlayerState_view(void) { return &player; }
-int EspNativeGameplayPlayerState_snapshot(EspNativeGameplayPlayerState* out) { *out = player; return 1; }
-int EspNativeGameplayPlayerState_restore(const EspNativeGameplayPlayerState* in) { player = *in; return 1; }
-uint16_t EspNativeGameplayPlayerState_completedLevels(void) { return 0; }
+/* Link the real persistent PlayerState owner. Only its new-game save hook is external. */
+void EspNativeGameplaySave_clearTransitionRoute(void) {}
 const EspPlayerViewState* EspPlayerView_view(void) { return &view; }
 int EspMapSpriteTopology_isReady(void) { return 1; }
 const EspMapSpriteTopologyView* EspMapSpriteTopology_view(void) { return &topologyView; }
@@ -316,7 +315,14 @@ static void seed(unsigned credits) {
     runtime.events = (const uint8_t*)events;
     runtime.byteCodes = (const uint8_t*)commands;
     memset(&view, 0, sizeof(view)); view.active = 1; view.targetMapId = 1;
-    memset(&player, 0, sizeof(player)); player.active = 1; player.credits = credits;
+    EspNativeGameplayPlayerState initial;
+    memset(&initial, 0, sizeof(initial));
+    initial.active = 1U; initial.credits = credits;
+    initial.param1 = 0x14031e12U; initial.param2 = 0x100e0c10U;
+    initial.level = 1U; initial.currentXP = 7U; initial.xpGained = 7U;
+    initial.ammo[2] = 3U;
+    assert(EspNativeGameplayPlayerState_restore(&initial));
+    failRemoveIndex = -1;
     memset(removedBits, 0, sizeof(removedBits)); memset(topology, 0, sizeof(topology));
     memset(&topologyView, 0, sizeof(topologyView)); topologyView.storage = topology;
     topologyView.storageBytes = sizeof(topology);
@@ -384,7 +390,100 @@ static void closePaid(void) {
     assert(EspNativeGameplayEventChain_resumeDialog(&close,&result) == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_PAUSED);
     assert(EspNativeGameplayEventChain_isWaiting() && notes == 0 && shows == 0);
 }
+/* Synthetic command sequence, not a reconstruction of Junction's BSP. */
+extern int gcScriptLegacyCredit(int before, uint32_t arg1);
+
+static EspNativeGameplayDialogClose creditFixture(unsigned credits, uint32_t operand,
+                                                  unsigned flags, unsigned count) {
+    EspNativeGameplayDialogClose close;
+    seed(credits);
+    events[1] = 8U | (count << 19) | (1U << 25);
+    commands[0] = (EspMapByteCode){8U, 0U, 0x10100U};
+    commands[1] = (EspMapByteCode){21U, operand, flags};
+    memset(&close, 0, sizeof(close));
+    close.sourceEventIndex = 1U; close.resumeCommandOffset = 1U; close.runFlags = 0x500U;
+    return close;
+}
+
+static void assertPlayer(const EspNativeGameplayPlayerState* expected) {
+    EspNativeGameplayPlayerState actual;
+    assert(EspNativeGameplayPlayerState_snapshot(&actual));
+    assert(memcmp(&actual, expected, sizeof(actual)) == 0);
+}
+
+static void creditCases(void) {
+    EspNativeGameplayDialogResumeResult result;
+    EspNativeGameplayPlayerState before, expected;
+    EspNativeGameplayDialogClose close;
+    const unsigned amounts[] = {0U, 1U, 15U, 255U};
+    puts("[GC-SCRIPT-TEST] BEGIN synthetic-credit-continuation");
+    for (unsigned i = 0; i < sizeof(amounts)/sizeof(amounts[0]); ++i) {
+        uint32_t operand = 0xa5bc0002U | (amounts[i] << 8);
+        close = creditFixture(31U, operand, 0x10300U, 2U);
+        assert(EspNativeGameplayPlayerState_snapshot(&before));
+        expected = before;
+        expected.credits = (uint32_t)gcScriptLegacyCredit(31, operand);
+        assert(EspNativeGameplayEventChain_preflight(1U, 1U, 0x500U) ==
+               ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_OK);
+        assertPlayer(&before); assert(!removedBits[1]);
+        assert(EspNativeGameplayEventChain_resumeDialog(&close, &result) ==
+               ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK);
+        assertPlayer(&expected); assert(removedBits[1] == 1U);
+        assert(notes == 0 && sounds == 0 && shows == 0 && hides == 0);
+        assert(EspNativeGameplayEventChain_rollbackDialogResume(&result));
+        assertPlayer(&before); assert(!removedBits[1]);
+        assert(EspNativeGameplayEventChain_resumeDialog(&close, &result) ==
+               ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK);
+        assertPlayer(&expected);
+        assert(EspNativeGameplayEventChain_commit(&result));
+        assert(EspNativeGameplayEventChain_resumeDialog(&close, &result) ==
+               ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_NO_COMMAND);
+        assertPlayer(&expected);
+    }
+    puts("[GC-SCRIPT-TEST] PASS legacy-credit amounts/high-bits/remove/rollback");
+    close = creditFixture(31U, 0x0f02U, 0x10100U, 2U);
+    assert(EspNativeGameplayPlayerState_snapshot(&expected));
+    for (unsigned i = 0; i < 2; ++i) {
+        expected.credits += 15U;
+        assert(EspNativeGameplayEventChain_resumeDialog(&close, &result) ==
+               ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK);
+        assertPlayer(&expected); assert(!removedBits[1]);
+        assert(EspNativeGameplayEventChain_commit(&result));
+    }
+    puts("[GC-SCRIPT-TEST] PASS repeat-without-remove");
+    for (unsigned resource = 0; resource < 5; ++resource) {
+        if (resource == 2U) continue;
+        close = creditFixture(31U, 0x0f00U | resource, 0x10300U, 2U);
+        assert(EspNativeGameplayPlayerState_snapshot(&before));
+        assert(EspNativeGameplayEventChain_preflight(1U,1U,0x500U) ==
+               ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_UNSUPPORTED);
+        assertPlayer(&before); assert(!removedBits[1]);
+    }
+    close = creditFixture(31U, 0x0f02U, 0x10300U, 3U);
+    commands[2] = (EspMapByteCode){38U, 0U, 0x10100U};
+    assert(EspNativeGameplayPlayerState_snapshot(&before));
+    assert(EspNativeGameplayEventChain_preflight(1U,1U,0x500U) ==
+           ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_UNSUPPORTED);
+    assertPlayer(&before); assert(!removedBits[1]);
+    close = creditFixture((unsigned)INT32_MAX-1U, 0x0102U, 0x10100U, 3U);
+    commands[2] = (EspMapByteCode){21U, 0x0102U, 0x10100U};
+    assert(EspNativeGameplayPlayerState_snapshot(&before));
+    assert(EspNativeGameplayEventChain_preflight(1U,1U,0x500U) ==
+           ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_UNSUPPORTED);
+    assertPlayer(&before);
+    puts("[GC-SCRIPT-TEST] PASS unsupported-operand/tail/cumulative-overflow");
+    close = creditFixture(31U, 0x0f02U, 0x10300U, 2U);
+    assert(EspNativeGameplayPlayerState_snapshot(&before));
+    failRemoveIndex = 1;
+    assert(EspNativeGameplayEventChain_resumeDialog(&close, &result) ==
+           ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_EXEC_FAILED);
+    assertPlayer(&before); assert(!removedBits[1]);
+    puts("[GC-SCRIPT-TEST] PASS failed-remove-restores-player");
+    puts("[GC-SCRIPT-TEST] SUMMARY synthetic-credit-continuation PASS");
+}
+
 int main(void) {
+    creditCases();
     EspNativeGameplayDialogResumeResult result;
     struct Render_s* render = &renderOwner;
     EspNativeGameplayFrameStats frame;
