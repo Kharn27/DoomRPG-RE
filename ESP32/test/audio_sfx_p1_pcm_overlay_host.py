@@ -34,8 +34,8 @@ assert 'if (!activeIntroTrack && !activeMenuTrack) {\n            if (activeGame
 # telemetry. Scope the phase ordering assertion to the actual service function.
 service=music.split("void EspEntranceMusic_service(",1)[1]
 assert service.index('if (phase==kPlay) {') > service.index('if (phase==kClock)')
-assert service.index('mixPendingSfx(); /* SFX only over real gameplay music. */') > service.index('if (phase==kPlay) {')
-assert 'if (phase!=kPlay || !fileOpen || ring==nullptr) return;' in music
+assert service.index('mixPendingSfx(); /* SFX over music or midpoint samples. */') > service.index('if (phase==kPlay) {')
+assert 'if (phase!=kPlay || (!fileOpen && !activeSfxOnly) || ring==nullptr ||' in music
 assert '__atomic_store_n(&phase,(uint32_t)kPlay,__ATOMIC_RELEASE);' in music
 assert 'RTC_IO_PAD_DAC2_REG,RTC_IO_PDAC2_DAC,code' in music
 isr=music[music.index('static bool IRAM_ATTR onAudioTick'):music.index('static uint32_t queued()')]

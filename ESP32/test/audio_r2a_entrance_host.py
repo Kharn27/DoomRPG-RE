@@ -68,7 +68,7 @@ assert "EspEntranceMusic_pumpGameplay(void)" in api
 assert "if (ok && publish) EspEntranceMusic_pumpGameplay();" in frame
 assert "if (EspAssetPack_isOpen()) EspAssetPack_close();" in frame
 assert frame.index("if (EspAssetPack_isOpen()) EspAssetPack_close();") < frame.index("if (ok && publish) EspEntranceMusic_pumpGameplay();")
-assert "if (phase!=kPlay || !fileOpen || ring==nullptr) return;" in runtime
+assert "if (phase!=kPlay || (!fileOpen && !activeSfxOnly) || ring==nullptr ||" in runtime
 assert "pumpCalls=%u pumpReads=%u" in runtime
 assert "ringConsumed=count+1U" in runtime
 assert 'signalReport("3s")' in runtime
