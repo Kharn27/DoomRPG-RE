@@ -32,6 +32,10 @@ def main():
         fixture+=f'static const EspMapByteCode codes{mid}[]={{'+','.join(
             '{%dU,0x%08xU,0x%08xU}'%codes[i] for i in range(len(codes)))+'};\n'
     fixture+=r'''
+#include <stdlib.h>
+#include "esp_heap_caps.h"
+void* heap_caps_malloc(size_t size, unsigned caps) { (void)caps; return malloc(size); }
+void heap_caps_free(void* memory) { free(memory); }
 static EspMapRuntimeView view;
 static const uint32_t* events;
 static const EspMapByteCode* codes;
