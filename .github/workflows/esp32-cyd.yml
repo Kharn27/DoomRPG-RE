@@ -55,6 +55,11 @@ jobs:
       - name: P7f DAC IRQ affinity lifecycle and ring ownership
         run: python ESP32/test/perf_dualcore_p7f_dac_host.py
 
+      - name: LCD P1 exact RGB565 pair scanout and clock decode (host C++)
+        run: |
+          g++ -std=c++11 -O2 -Wall -Wextra -Werror -I ESP32/src -I ESP32/include ESP32/test/lcd_pair_scanout_host.cpp -o /tmp/lcd_pair_scanout_host
+          /tmp/lcd_pair_scanout_host
+
       - name: P7g production observer retirement (host object)
         run: python ESP32/test/perf_dualcore_p7g_release_host.py
 
