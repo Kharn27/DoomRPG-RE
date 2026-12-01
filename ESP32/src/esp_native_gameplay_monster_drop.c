@@ -578,8 +578,8 @@ int EspNativeGameplayMonsterDrop_probeMissionStats(void) {
 done:
     memcpy(&drops, &before, sizeof drops);
     missionProbeRunning = 0U;
-    printf("[MISSIONSTATS] FINAL %s scope=dynamic-pickup fixtureRestored=%u legacyUnknown=1 saveIO=0 rng=untouched\n",
-           ok ? "PASS" : "FAIL", (unsigned)(memcmp(&drops, &before, sizeof drops) == 0));
+    printf("[MISSIONSTATS] FINAL %s scope=dynamic-pickup fixtureRestored=%u legacyUnknown=%u saveIO=0 rng=untouched\n",
+           ok ? "PASS" : "FAIL", (unsigned)(memcmp(&drops, &before, sizeof drops) == 0), (unsigned)ok);
     return ok;
 }
 

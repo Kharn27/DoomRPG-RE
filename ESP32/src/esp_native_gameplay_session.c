@@ -28,6 +28,7 @@
 #include "esp_native_gameplay_gib_fx.h"
 #include "esp_native_gameplay_monster_activation.h"
 #include "esp_native_gameplay_monster_drop.h"
+#include "esp_native_gameplay_player_resources.h"
 #include "esp_native_gameplay_monster_position.h"
 #include "esp_native_gameplay_monster_movement_publish.h"
 #include "esp_native_gameplay_monster_state.h"
@@ -349,6 +350,7 @@ void EspNativeGameplaySession_service(struct DoomRPG_s* doomRpgBase) {
                 static uint8_t missionStatsProbeDone;
                 if (!missionStatsProbeDone) {
                     missionStatsProbeDone = 1U;
+                    (void)EspNativeGameplayPlayerResources_probeMissionStats();
                     (void)EspNativeGameplayMonsterDrop_probeMissionStats();
                 }
             }

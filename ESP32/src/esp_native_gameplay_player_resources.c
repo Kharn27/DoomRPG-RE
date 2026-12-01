@@ -698,6 +698,90 @@ static int rollbackAppliedWorld(ResourceApplied* applied, uint8_t count) {
     return ok;
 }
 
+
+/* Real applyCandidate/markCandidateTaken/rollbackAppliedWorld fixture.
+ * Called once before first frame, on the gameplay core. The synthetic bitset
+ * is two stack bytes; no allocation, IO, gameplay RNG or presentation. */
+int EspNativeGameplayPlayerResources_probeMissionStats(void) {
+    static const struct {
+        uint8_t type, subtype, parm, take;
+    } cases[] = {
+        {3,20,10,1}, {3,20,10,0}, /* HP fills, then refuses */
+        {3,21,10,1}, {3,21,10,0}, /* armor fills, then refuses */
+        {6,0,10,1},  {6,0,10,0},  /* ammo saturates, then refuses */
+        {16,1,7,1},               /* alternate ammo family */
+        {4,25,1,1},  {4,25,1,0},  /* inventory fills, then refuses */
+        {5,0,0,1},                /* duplicate axe, no resource delta */
+        {3,24,3,1},               /* already-owned key */
+        {3,23,5,1},               /* 5 credits is ONE pickup */
+    };
+    ResourceOwner savedOwner;
+    EspNativeGameplayPlayerState savedPlayer, fixture, batchBefore, check;
+    ResourceApplied applied[2];
+    ResourceCandidate candidate;
+    uint8_t bits[2] = {0,0};
+    unsigned i, accepted = 0U;
+    int ok = 0, restored;
+    if (!EspNativeGameplayPlayerState_snapshot(&savedPlayer)) {
+        printf("[MISSIONSTATS] FINAL FAIL scope=resource-pickup reason=player\n");
+        return 0;
+    }
+    memcpy(&savedOwner, &resources, sizeof savedOwner);
+    fixture = savedPlayer;
+    fixture.param1 = 0x0f05140aU; /* armor 5/15, HP 10/20 */
+    fixture.ammo[0] = 95U; fixture.ammo[1] = 0U;
+    fixture.inventory[0] = 98U;
+    fixture.credits = 10U; fixture.keys = 1U << 3U;
+    fixture.weapon = 0U; fixture.weapons = 1U;
+    fixture.disabledWeapons = 0U;
+    memset(&resources, 0, sizeof resources);
+    resources.consumedBits = bits;
+    resources.view.spriteCount = 16U;
+    if (!EspNativeGameplayPlayerState_restore(&fixture)) goto done;
+    printf("[MISSIONSTATS] BEGIN scope=resource-pickup isolated=1\n");
+    for (i = 0U; i < sizeof cases / sizeof cases[0]; ++i) {
+        int take;
+        if (i == 10U && !EspNativeGameplayPlayerState_snapshot(&batchBefore))
+            goto done;
+        memset(&candidate, 0, sizeof candidate);
+        candidate.spriteIndex = (uint16_t)i;
+        candidate.type = cases[i].type;
+        candidate.subtype = cases[i].subtype;
+        candidate.parm = cases[i].parm;
+        take = applyCandidate(&candidate, &applied[i == 11U ? 1U : 0U]);
+        if (take != cases[i].take) goto done;
+        if (take) {
+            if (!markCandidateTaken(&candidate)) goto done;
+            ++accepted;
+        }
+    }
+    if (!EspNativeGameplayPlayerState_snapshot(&check) ||
+        accepted != 8U || resources.view.consumedCount != 8U ||
+        bits[0] != 0xd5U || bits[1] != 0x0eU ||
+        check.param1 != 0x0f0f1414U || check.ammo[0] != 99U ||
+        check.ammo[1] != 7U || check.inventory[0] != 99U ||
+        check.credits != 15U || check.keys != (1U << 3U) ||
+        check.weapons != 1U || check.weapon != 0U) goto done;
+    printf("[MISSIONSTATS] TEST PASS scope=resource-pickup accepted=8 refused=4 duplicateWeapon=1 duplicateKey=1 creditUnits=5 creditObjects=1\n");
+    if (!rollbackAppliedWorld(applied, 2U) ||
+        !EspNativeGameplayPlayerState_restore(&batchBefore) ||
+        !EspNativeGameplayPlayerState_snapshot(&check) ||
+        memcmp(&check, &batchBefore, sizeof check) != 0 ||
+        resources.view.consumedCount != 6U ||
+        bits[0] != 0xd5U || bits[1] != 0x02U) goto done;
+    printf("[MISSIONSTATS] TEST PASS scope=resource-pickup multi=2 rollback=exact count=6\n");
+    ok = 1;
+done:
+    memcpy(&resources, &savedOwner, sizeof resources);
+    restored = EspNativeGameplayPlayerState_restore(&savedPlayer) &&
+        EspNativeGameplayPlayerState_snapshot(&check) &&
+        memcmp(&check, &savedPlayer, sizeof check) == 0 &&
+        memcmp(&resources, &savedOwner, sizeof resources) == 0;
+    printf("[MISSIONSTATS] FINAL %s scope=resource-pickup fixtureRestored=%u saveIO=0 rng=untouched\n",
+           ok && restored ? "PASS" : "FAIL", (unsigned)restored);
+    return ok && restored;
+}
+
 static const char* firstWeaponDialogText(uint8_t subtype) {
     /* Exact legacy Entity_touched() first-acquisition help family. */
     switch (subtype) {
