@@ -23,6 +23,11 @@
 #include "esp_native_gameplay_monster_combat.h"
 #include "esp_native_monster_death_consequence.h"
 #include "esp_native_audio_intent.h"
+#if defined(ESP_PLATFORM)
+#include "esp_audio_entrance_music.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#endif
 #include "esp_native_gameplay_monster_pain_tint.h"
 #include "esp_native_gameplay_monster_state.h"
 #include "esp_native_gameplay_monster_drop.h"
@@ -56,11 +61,11 @@
 /* Direct single-target standard weapons currently have complete native combat
  * semantics. Fire Ext is also direct against eType==1 monsters in the legacy
  * player combat path; only its impact presentation differs (gray spray on
- * Phantom subtype 4, no blood spray on other monster subtypes). Multi-loop
- * presentation (chaingun/plasma), radial damage (rocket/BFG) and dog-familiar
- * weapons remain separate mechanical families. */
+ * Phantom subtype 4, no blood spray on other monster subtypes). Chaingun
+ * owns a bounded three-shot visual burst; Plasma still needs projectile200.
+ * Radial damage (rocket/BFG) and dog-familiar weapons remain separate. */
 #define STANDARD_WEAPON_DIRECT_MASK ((1U << 0) | (1U << 1) | (1U << 2) | \
-                                     (1U << 3) | (1U << 5))
+                                     (1U << 3) | (1U << 4) | (1U << 5))
 
 /* These legacy enemy families have death consequences beyond the generic
  * XP + corpse/gib unlink + drop path (spawn/extra animation/boss scripts).
@@ -516,6 +521,68 @@ static int serviceVisualRedraw(DoomRPG_t* runtime) {
 static int
 restoreSplashSnapshot(DoomRPG_t* runtime);
 
+/* COMBAT-MULTILOOP P1: legacy wpinfo[4] = 3 shots, 15 ticks.
+ * Only the first two attack/idle pairs are passive standing previews. They
+ * never publish BSP activation/automap or advance the enemy turn. The third
+ * attack uses the ordinary authoritative combat frame and transaction.
+ * Hold times start at successful physical presentation (LCD cost is extra).
+ * The existing cooperative audio owner is pumped between closed frame leases.
+ */
+static void chaingunHoldPose(uint32_t durationMs) {
+#if defined(ESP_PLATFORM)
+    const uint32_t started = DoomRPG_GetUpTimeMS();
+    EspEntranceMusic_pumpGameplay();
+    while ((uint32_t)(DoomRPG_GetUpTimeMS() - started) < durationMs) {
+        vTaskDelay(1);
+        EspEntranceMusic_pumpGameplay();
+    }
+#else
+    (void)durationMs;
+#endif
+}
+
+static int chaingunPresentLead(Render_t* render,
+                               const MonsterCombatPending* pending,
+                               const EspNativeGameplayAttackRoll* roll,
+                               EspNativeGameplayFrameStats* frame) {
+    uint8_t shot;
+    if (pending->weapon != 4U || roll->loops != 3U) return 0;
+    for (shot = 0U; shot < 2U; ++shot) {
+        memset(frame, 0, sizeof(*frame));
+        if (!EspNativeGameplayWeapon_armAttack(4U) ||
+            !EspNativeGameplayFrame_renderAmbient(render, frame) ||
+            frame->finalPresented == 0U) goto failed;
+        printf("[CHAINGUN] SHOT seq=%u shot=%u/3 hitType=%u phase=preview frame=%08x presented=1\n",
+               (unsigned)pending->sequence, (unsigned)(shot + 1U),
+               (unsigned)roll->hitType[shot], (unsigned)frame->frameAfterFNV);
+        (void)EspNativeAudioIntent_publish(5048U, 0U, 5U);
+        chaingunHoldPose(150U);
+        EspNativeGameplayWeapon_cancelAttack();
+        memset(frame, 0, sizeof(*frame));
+        if (!EspNativeGameplayFrame_renderAmbient(render, frame) ||
+            frame->finalPresented == 0U) goto failed;
+        chaingunHoldPose(75U);
+    }
+    /* The existing transactional attack render consumes this last pose. */
+    if (!EspNativeGameplayWeapon_armAttack(4U)) goto failed;
+    return 1;
+failed:
+    EspNativeGameplayWeapon_cancelAttack();
+    return 0;
+}
+
+static void chaingunFinalShot(const MonsterCombatPending* pending,
+                              const EspNativeGameplayAttackRoll* roll,
+                              const EspNativeGameplayFrameStats* frame) {
+    if (pending->weapon != 4U) return;
+    printf("[CHAINGUN] SHOT seq=%u shot=3/3 hitType=%u phase=commit-frame frame=%08x presented=%u\n",
+           (unsigned)pending->sequence, (unsigned)roll->hitType[2],
+           (unsigned)frame->frameAfterFNV, (unsigned)frame->finalPresented);
+    chaingunHoldPose(150U);
+}
+
+/* END COMBAT-MULTILOOP P1 presentation helpers */
+
 static int servicePending(DoomRPG_t* runtime) {
     const EspPlayerViewState* view = EspPlayerView_view();
     const EspNativeGameplayWeaponSpec* weapon;
@@ -647,7 +714,39 @@ static int servicePending(DoomRPG_t* runtime) {
                    (int)healthBefore);
             return 1;
         }
+    }
 
+    /* Preview the two lead shots with the target still in its original
+     * state. The roll is already complete and special-death admission has
+     * been checked. HP/armor, XP, drop and death pose publish only through
+     * the existing final attack transaction. No independent turn or RNG
+     * draw occurs during preview. A visible/audible preview cannot be undone
+     * physically, but any failing preview restores logical owners exactly.
+     */
+    if (pending.weapon == 4U) {
+        *target = targetBefore;
+        if (!chaingunPresentLead(EspNativeRootOwners_live()->render,
+                                 &pending, &roll, &frame)) {
+            (*EspNativeProcessRng_live()) = randomBefore;
+            (void)EspNativeGameplayPlayerState_restore(&playerBefore);
+            combatOwner = combatRollbackOwner;
+            memset(&combatOwner.pending, 0, sizeof(combatOwner.pending));
+            combatOwner.view.pending = 0U;
+            combatOwner.view.pendingSpriteIndex = MONSTER_NO_SPRITE;
+            EspNativeGameplayWeapon_cancelAttack();
+            memset(&frame, 0, sizeof(frame));
+            printf("[CHAINGUN] ROLLBACK seq=%u reason=preview rng=yes player=yes monster=yes\n",
+                   (unsigned)pending.sequence);
+            return EspNativeGameplayFrame_renderTurn(
+                EspNativeRootOwners_live()->render,
+                (uint8_t)view->viewAngle, &frame);
+        }
+        if (roll.hitLoops != 0U)
+            applyPain(target, roll.totalDamage, roll.totalArmorDamage,
+                      &healthAfter, &armorAfter);
+    }
+
+    if (roll.hitLoops != 0U) {
         if (lethal) {
             uint16_t previousDeathSprite;
             uint8_t previousDeathGib;
@@ -787,7 +886,8 @@ static int servicePending(DoomRPG_t* runtime) {
     memset(&frame, 0, sizeof(frame));
     if (!EspNativeGameplayFrame_renderTurn(EspNativeRootOwners_live()->render,
                                            (uint8_t)view->viewAngle,
-                                           &frame)) {
+                                           &frame) ||
+        (pending.weapon == 4U && frame.finalPresented == 0U)) {
         *target = targetBefore;
         (*EspNativeProcessRng_live()) = randomBefore;
         (void)EspNativeGameplayPlayerState_restore(&playerBefore);
@@ -839,6 +939,7 @@ static int servicePending(DoomRPG_t* runtime) {
                 ? 5136U : weapon->resourceId;
             if (shotSound != 0U)
                 (void)EspNativeAudioIntent_publish(shotSound, 0U, 5U);
+            chaingunFinalShot(&pending, &roll, &frame);
             if (consequenceSound != 0U)
                 (void)EspNativeAudioIntent_publish(consequenceSound, 0U,
                     EspNativeMonsterDeathConsequence_priority(1U, (uint8_t)gib));
@@ -941,6 +1042,7 @@ static int servicePending(DoomRPG_t* runtime) {
     if (!deathBlast) {
         const uint16_t shotSound=pending.weapon==0U ? 5136U : weapon->resourceId;
         if (shotSound!=0U) (void)EspNativeAudioIntent_publish(shotSound,0U,5U);
+        chaingunFinalShot(&pending, &roll, &frame);
         if (consequenceSound!=0U) {
             (void)EspNativeAudioIntent_publish(consequenceSound,0U,
                 EspNativeMonsterDeathConsequence_priority(
@@ -1464,6 +1566,14 @@ EspNativeGameplayActionStatus EspNativeGameplayMonsterCombat_executeSelect(
                weapon->radialDamage != 0U ? "radial-damage-family" :
                (weapon->attackLoops > 1U ? "multi-loop-presentation-family" :
                                            "weapon-entity-rule-family"));
+        return status;
+    }
+
+    /* Kronos can teleport on the first legacy shot, changing subsequent
+     * rolls. The native direct family does not own that multi-loop rule. */
+    if (weaponIndex == 4U && target.subtype == 13U) {
+        printf("[MONSTERCOMBAT] DEFER seq=%u sprite=%u subtype=13 weapon=4 reason=kronos-teleport-family mutation=no\n",
+               (unsigned)intent->sequence, (unsigned)target.spriteIndex);
         return status;
     }
 
