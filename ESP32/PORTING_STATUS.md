@@ -1,3 +1,9 @@
+## RES60-P58 — CYD and double CI PASS (1 December 2026)
+
+[Evidence](MILESTONE_RES60_P58_JUNCTION_PENDING_CYD.md): 430 3D frames, all historical and P57 golden PASS (64/64), Junction 8/4 exact replay and Entrance restore bff71bd5. Junction CRC 4a2c5800, arena 8867/FNV bc432a0f, 207 lines, 77 nodes, 30 wall records and 316B plane metadata. Junction spawn FNVs a11ae323/83726e9e/32f61c54/10334845; 28 draws/8184 pixel writes, additive 10/950, deferred=0. Heap8 Entrance 105756 -> Junction 111344 -> Entrance 105756; largest57332/min87836 unchanged. CI push 46643560403 and PR 46643582696 success. Static preview only, no gameplay or independent legacy pixel parity.
+
+---
+
 ## RES60-P57 — CYD and double CI PASS (1 December 2026)
 
 [Evidence](MILESTONE_RES60_P57_COVERAGE_PENDING_CYD.md): 415 3D views, all historical golden checks PASS, coverage 64/32 exact restore, eight new cells (110,226,369,424,182,833,234,440). New sweep ORIENT 66/66 draws 93474 writes and ADD 54/54 draws 27630 writes; CROSS zero in new cells (older sweep positive). Heap8 105756/min87836/largest57332 unchanged; flash BOOT-HIT no writes. CI push 46633008719 / PR 46633018585 success. 100 distinct camera witnesses across the three position sets, no legacy overlap parity claim.
