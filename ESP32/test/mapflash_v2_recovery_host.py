@@ -17,7 +17,7 @@ def body(sig):
     raise AssertionError(sig)
 
 open_body = body("int EspAssetPack_open(")
-assert open_body.index("if (!validateEntry(entry)") < open_body.index("mapFlashTryBootVerified(plan)") < open_body.index("physicalUsesMapFlash = true;", open_body.index("mapFlashTryBootVerified(plan)"))
+assert open_body.index("if (!validateSdOpenIndex(") < open_body.index("mapFlashTryBootVerified(plan)") < open_body.index("physicalUsesMapFlash = true;", open_body.index("mapFlashTryBootVerified(plan)"))
 assert "EspAssetPack_mapFlashStage(" not in body("bool mapFlashTryBootVerified(")
 
 constants = src[src.index("constexpr uint32_t kMapFlashMagic"):src.index("constexpr uint8_t kMapFlashMaxMissLogs")]
