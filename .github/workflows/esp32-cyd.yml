@@ -18,6 +18,46 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  gc-script-p3-original-corpus:
+    name: GC-SCRIPT P3 original PAK witness extraction
+    if: github.ref_name == 'agent/esp32-game-complete-script-p1' || github.head_ref == 'agent/esp32-game-complete-script-p1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify original PAK and extract control-flow witnesses
+        run: |
+          set -eu
+          python3 ESP32/tools/game_complete_script_p3_inventory.py --self-test
+          python3 ESP32/tools/game_complete_script_p3_inventory.py --pak DoomRPG-ESP32.pak --output /tmp/gc-script-p3.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path('/tmp/gc-script-p3.json').read_text())
+          print('[GC-P3] VERIFIED SHA256=' + report['pak_sha256'], 'entries=' + str(report['entries']))
+          for m in report['maps']:
+              cases = m['witnesses']
+              if not cases:
+                  continue
+              print('[GC-P3] MAP', m['map_id'], m['resource'], m['crc32'], 'occurrences', len(cases))
+              events = {}
+              for w in cases:
+                  e = w['source']
+                  events[e['index']] = e
+                  if w.get('target') is not None:
+                      t = w['target']
+                      events[t['index']] = t
+                  c = w['command']
+                  print('[GC-P3] W', e['index'], c['offset'], w['kind'],
+                        format(c['arg1'], '08x'), format(c['arg2'], '08x'),
+                        'target', w.get('target', {}).get('index') if w.get('target') else None,
+                        'portals', json.dumps(w.get('initial_portal_candidates', []), separators=(',', ':')))
+              for i, e in sorted(events.items()):
+                  print('[GC-P3] E', i, 'tile', e['tile'], 'state', e['state'],
+                        'flags', e['flags'], 'first', e['first'],
+                        'cmds', ' '.join(f"{c['opcode']}:{c['arg1']:08x}:{c['arg2']:08x}" for c in e['commands']))
+          PY
+
   build:
     name: PlatformIO esp32-cyd
     runs-on: ubuntu-latest
