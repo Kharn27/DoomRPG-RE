@@ -60,8 +60,10 @@ static uint16_t rgb565(uint8_t r, uint8_t g, uint8_t b) {
 
 static int renderIntroCore(uint16_t* framebuffer,
                            size_t framebufferBytes, uint8_t quarterTurns,
-                           uint8_t position,uint16_t tile,EspRes60WorldProbeReport* outReport) {
-    const char* const mapName = EspMapCatalog_nameForId(ESP_MAP_ID_INTRO);
+                           uint8_t position,uint16_t tile,EspRes60WorldProbeReport* outReport,
+                           uint8_t mapId) {
+    if(mapId!=ESP_MAP_ID_INTRO && mapId!=ESP_MAP_ID_JUNCTION)return 0;
+    const char* const mapName = EspMapCatalog_nameForId(mapId);
     EspBspInventory inv;
     const EspMapRuntimeView* runtime = NULL;
     EspRes60WorldProbeReport report;
@@ -600,24 +602,29 @@ done:
 int EspRes60WorldProbe_renderIntro(uint16_t* framebuffer,
                                    size_t framebufferBytes,
                                    EspRes60WorldProbeReport* outReport) {
-    return renderIntroCore(framebuffer, framebufferBytes, 0U, 0U, ESP_MAP_BLOCK_CELL_COUNT,outReport);
+    return renderIntroCore(framebuffer, framebufferBytes, 0U, 0U, ESP_MAP_BLOCK_CELL_COUNT,outReport,ESP_MAP_ID_INTRO);
 }
 #if DOOMRPG_RES60_P7_NAV
 int EspRes60WorldProbe_renderIntroQuarterTurns(
     uint16_t* framebuffer, size_t framebufferBytes, uint8_t quarterTurns,
     EspRes60WorldProbeReport* outReport) {
     return renderIntroCore(framebuffer, framebufferBytes,
-                           quarterTurns, 0U, ESP_MAP_BLOCK_CELL_COUNT,outReport);
+                           quarterTurns, 0U, ESP_MAP_BLOCK_CELL_COUNT,outReport,ESP_MAP_ID_INTRO);
 }
 int EspRes60WorldProbe_renderIntroPosition(uint16_t* framebuffer,size_t framebufferBytes,
     uint8_t quarterTurns,uint8_t position,EspRes60WorldProbeReport* outReport) {
-    return renderIntroCore(framebuffer,framebufferBytes,quarterTurns,position,ESP_MAP_BLOCK_CELL_COUNT,outReport);
+    return renderIntroCore(framebuffer,framebufferBytes,quarterTurns,position,ESP_MAP_BLOCK_CELL_COUNT,outReport,ESP_MAP_ID_INTRO);
 }
 #if DOOMRPG_RES60_P43_BILLBOARDS
+int EspRes60WorldProbe_renderJunctionQuarterTurns(uint16_t* framebuffer,size_t framebufferBytes,
+    uint8_t quarterTurns,EspRes60WorldProbeReport* outReport) {
+    return renderIntroCore(framebuffer,framebufferBytes,quarterTurns,0U,
+                           ESP_MAP_BLOCK_CELL_COUNT,outReport,ESP_MAP_ID_JUNCTION);
+}
 int EspRes60WorldProbe_renderIntroTile(uint16_t* framebuffer,size_t framebufferBytes,
     uint8_t quarterTurns,uint16_t tile,EspRes60WorldProbeReport* outReport) {
     if(tile>=ESP_MAP_BLOCK_CELL_COUNT)return 0;
-    return renderIntroCore(framebuffer,framebufferBytes,quarterTurns,0U,tile,outReport);
+    return renderIntroCore(framebuffer,framebufferBytes,quarterTurns,0U,tile,outReport,ESP_MAP_ID_INTRO);
 }
 #endif
 #endif

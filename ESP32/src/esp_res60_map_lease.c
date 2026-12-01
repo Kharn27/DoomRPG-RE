@@ -12,7 +12,7 @@
 
 /* No new frame/world buffer: only the original EspMapRuntime arena survives.
  * The owner bit cannot outlive the compact runtime after MENU/START/failure. */
-static uint8_t leaseOwned;
+static uint8_t leaseOwned; /* zero or exact preview map key */
 
 static uint32_t hashArena(const uint8_t* bytes, uint32_t length) {
     uint32_t hash = 2166136261U;
@@ -72,7 +72,8 @@ static int acquireCore(const char* name,
                        uint8_t inventoryHit, uint8_t* leaseHit,
                        int keepOpen) {
     if (leaseHit != NULL) *leaseHit = 0U;
-    if (name == NULL || strcmp(name, "/intro.bsp") != 0 ||
+    const uint8_t key=EspRes60InventoryCache_mapKey(name);
+    if (!key ||
         inventory == NULL || leaseHit == NULL ||
         inventoryHit > 1U || inventory->sourceBytes == 0U ||
         inventory->crc32 == 0U ||
@@ -83,7 +84,7 @@ static int acquireCore(const char* name,
     if (inventoryHit) {
         /* Failure is never an implicit new map load. In-session mutation,
          * cache/header mismatch, changed PAK identity: all fail closed. */
-        if (!EspRes60MapLease_isReady() ||
+        if (!EspRes60MapLease_isReady() || leaseOwned!=key ||
             !matches(inventory) ||
             !EspRes60InventoryCache_verify(name, inventory,
                 EspMapRuntime_view()->arenaFNV1a) ||
@@ -103,7 +104,7 @@ static int acquireCore(const char* name,
         EspRes60MapLease_reset();
         return 0;
     }
-    leaseOwned = 1U;
+    leaseOwned = key;
     return 1;
 }
 int EspRes60MapLease_acquire(const char* name,

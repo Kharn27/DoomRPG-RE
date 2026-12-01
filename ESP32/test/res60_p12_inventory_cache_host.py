@@ -61,7 +61,7 @@ static uint32_t expectedCrc=0x623f34e4U;
 static int malformed;
 int EspBspReader_inventoryPackEntry(const char* resourceName,
                                     EspBspInventory* inventory) {
-    assert(strcmp(resourceName, "/intro.bsp") == 0);
+    assert(strcmp(resourceName, "/intro.bsp") == 0 || strcmp(resourceName, "/junction.bsp") == 0);
     ++inventoryReads;
     memset(inventory, 0, sizeof(*inventory));
     inventory->sourceBytes=21823U;
@@ -119,6 +119,21 @@ int main(void) {
     EspRes60InventoryCache_reset();
     assert(EspRes60InventoryCache_read("/intro.bsp",&a,&hit));
     assert(hit==0U && inventoryReads==4);
+    /* P58: same CRC and same arena are NOT sufficient for a foreign map. */
+    assert(EspRes60InventoryCache_commit("/intro.bsp",&a,0xaabbccddU)==0); /* malformed fixture */
+    a.expectedCrc32=a.crc32;
+    assert(EspRes60InventoryCache_commit("/intro.bsp",&a,0xaabbccddU));
+    assert(!EspRes60InventoryCache_read("/junction.bsp",&b,&hit)&&hit==0U);
+    assert(!EspRes60InventoryCache_verify("/junction.bsp",&a,0xaabbccddU));
+    assert(!EspRes60InventoryCache_commit("/junction.bsp",&a,0xaabbccddU));
+    EspRes60InventoryCache_reset();
+    malformed=0;
+    assert(EspRes60InventoryCache_read("/junction.bsp",&b,&hit)&&hit==0U);
+    assert(EspRes60InventoryCache_commit("/junction.bsp",&b,0xaabbccddU));
+    assert(EspRes60InventoryCache_read("/junction.bsp",&a,&hit)&&hit==1U);
+    assert(!EspRes60InventoryCache_read("/intro.bsp",&a,&hit)&&hit==0U);
+    EspRes60InventoryCache_reset();
+    puts("RES60-P58 map-keyed inventory PASS");
     puts("RES60-P12 native inventory cache PASS: cold/warm/reset, CRC, arena FNV, bounds");
     return 0;
 }

@@ -922,10 +922,12 @@ void PlatformVideo_showRes60WorldPreview() {
 
 #if DOOMRPG_RES60_P7_NAV
 static bool renderRes60View(uint8_t turns,uint8_t position,uint32_t* presentedFNV,
-                            uint16_t tile=ESP_MAP_BLOCK_CELL_COUNT,uint16_t* spawnTileOut=nullptr) {
+                            uint16_t tile=ESP_MAP_BLOCK_CELL_COUNT,uint16_t* spawnTileOut=nullptr,
+                            bool junction=false) {
     if (framebuffer == nullptr ||
         kFramebufferBytes != ESP_RES60_FRAMEBUFFER_BYTES || turns > 3U ||
-        position>=ESP_RES60_NAV_POSITION_COUNT) {
+        position>=ESP_RES60_NAV_POSITION_COUNT ||
+        (junction&&(position!=0U||tile!=ESP_MAP_BLOCK_CELL_COUNT||!DOOMRPG_RES60_P43_BILLBOARDS))) {
         Serial.println("[RES60P7] FAIL CLOSED stage=framebuffer-or-angle");
         return false;
     }
@@ -933,6 +935,7 @@ static bool renderRes60View(uint8_t turns,uint8_t position,uint32_t* presentedFN
     const uint32_t started=micros();
     if (!(
 #if DOOMRPG_RES60_P43_BILLBOARDS
+        junction?EspRes60WorldProbe_renderJunctionQuarterTurns(framebuffer,kFramebufferBytes,turns,&report):
         tile<ESP_MAP_BLOCK_CELL_COUNT?EspRes60WorldProbe_renderIntroTile(framebuffer,kFramebufferBytes,turns,tile,&report):
 #endif
         position==0U?EspRes60WorldProbe_renderIntroQuarterTurns(framebuffer,
@@ -1176,13 +1179,14 @@ static bool renderRes60View(uint8_t turns,uint8_t position,uint32_t* presentedFN
         (unsigned long)report.texture.wallPixels,
         (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
 #endif
-    Serial.printf("[RES60P7] RASTER source=MAP_INTRO angle=%u turns=%u width=192 world=96 rayTests=%lu hitColumns=%lu wallPixels=%lu rawP3FNV=%08lx fnv=%08lx us=%lu textureSamples=%lu"
+    Serial.printf("[RES60P7] RASTER source=%s angle=%u turns=%u width=192 world=96 rayTests=%lu hitColumns=%lu wallPixels=%lu rawP3FNV=%08lx fnv=%08lx us=%lu textureSamples=%lu"
 #if DOOMRPG_RES60_P43_BILLBOARDS
         " sprites=%lu"
 #else
         " sprites=0"
 #endif
         " gameplay=NOT_STARTED\n",
+        junction?"MAP_JUNCTION":"MAP_INTRO",
         (unsigned)report.spawnAngle,(unsigned)turns,
         (unsigned long)report.raster.rayTests,
         (unsigned long)report.raster.visibleColumns,
@@ -1521,8 +1525,21 @@ bool PlatformVideo_runRes60ViewSweep(uint8_t restoreTurns,uint8_t restorePositio
     for(unsigned i=0;i<coverageCount;++i)
         Serial.printf("[RES60P57] TILE slot=%u tile=%u x=%u y=%u\n",
             i,(unsigned)coverage[i],(unsigned)(coverage[i]&31U),(unsigned)(coverage[i]>>5U));
-    unsigned coverageCompleted=0,coverageMatched=0;
+    /* P58: independent physical P57 oracle, log 261201-122258. */
+    static const uint16_t p57Tiles[8]={110,226,369,424,182,833,234,440};
+    static const uint32_t p57Golden[8][4]={
+        {0xf80ab5f1U,0x33d307a7U,0x640c49c3U,0x7c411839U},
+        {0x696b6489U,0xf0e93466U,0x299beed3U,0xc02441a8U},
+        {0x5af606f7U,0xabdbf171U,0xdb5d671aU,0xc7fcdceeU},
+        {0x09cde638U,0x09a1e74cU,0xa99454ddU,0x20280ee5U},
+        {0x4f650c36U,0x782fd8eaU,0xc0a068acU,0x76ef96caU},
+        {0xac58f6dbU,0xce23f2e2U,0x4dce4ffdU,0x8d8db886U},
+        {0xffc480e1U,0x25d607dbU,0xadc2ed3eU,0x8e713f24U},
+        {0xf65e4c2dU,0xa6380efcU,0xedfdbad9U,0x40af8f9eU}
+    };
+    unsigned coverageCompleted=0,coverageMatched=0,coverageGolden=0;
     bool coverageOk=true;
+    for(unsigned i=0;i<coverageCount;++i)if(coverage[i]!=p57Tiles[i])coverageOk=false;
     for(unsigned step=0;coverageOk&&step<2U*coverageViews;++step){
         const unsigned i=step<coverageViews?step:2U*coverageViews-1U-step;
         uint32_t fnv=0;
@@ -1530,6 +1547,12 @@ bool PlatformVideo_runRes60ViewSweep(uint8_t restoreTurns,uint8_t restorePositio
             coverageOk=false;break;
         }
         ++coverageCompleted;
+        if(fnv!=p57Golden[i/4U][i%4U]){
+            Serial.printf("[RES60P58] P57-GOLDEN-MISMATCH tile=%u turn=%u expected=%08lx actual=%08lx\n",
+                (unsigned)coverage[i/4U],i%4U,(unsigned long)p57Golden[i/4U][i%4U],(unsigned long)fnv);
+            coverageOk=false;break;
+        }
+        ++coverageGolden;
         if(step<coverageViews)first[i]=fnv;
         else if(first[i]!=fnv){
             Serial.printf("[RES60P57] COVERAGE-MISMATCH tile=%u turn=%u expected=%08lx actual=%08lx\n",
@@ -1544,7 +1567,43 @@ bool PlatformVideo_runRes60ViewSweep(uint8_t restoreTurns,uint8_t restorePositio
     coverageOk=coverageOk&&coverageExact&&coverageMatched==coverageViews;
     Serial.printf("[RES60P57] COVERAGE-%s completed=%u matched=%u restored=%u exact=%u\n",
         coverageOk?"PASS":"FAIL",coverageCompleted,coverageMatched,(unsigned)coverageRestored,(unsigned)coverageExact);
-    return coverageOk;
+    Serial.printf("[RES60P58] P57-GOLDEN-%s matched=%u/64\n",
+        coverageOk?"PASS":"FAIL",coverageGolden);
+    if(!coverageOk)return false;
+    /* P58: map boundary owns all map-keyed caches. Never keep two arenas
+     * or two catalogs. Always try to restore Entrance after a rejection. */
+    Serial.println("[RES60P58] JUNCTION-BEGIN views=4 passes=2");
+    EspRes60TextureProbe_reset();
+    EspRes60InventoryCache_reset();
+    EspRes60MapLease_reset();
+    bool junctionOk=!EspMapRuntime_isLoaded()&&!EspAssetPack_isOpen();
+    unsigned junctionCompleted=0,junctionMatched=0;
+    for(unsigned step=0;junctionOk&&step<8U;++step){
+        const unsigned i=step<4U?step:7U-step;
+        uint32_t fnv=0;
+        if(!renderRes60View((uint8_t)i,0U,&fnv,ESP_MAP_BLOCK_CELL_COUNT,nullptr,true)){
+            junctionOk=false;break;
+        }
+        ++junctionCompleted;
+        Serial.printf("[RES60P58] JUNCTION-VIEW step=%u turn=%u fnv=%08lx\n",
+            step,i,(unsigned long)fnv);
+        if(step<4U)first[i]=fnv;
+        else if(first[i]!=fnv){
+            junctionOk=false;break;
+        }else ++junctionMatched;
+        delay(20);
+    }
+    EspRes60TextureProbe_reset();
+    EspRes60InventoryCache_reset();
+    EspRes60MapLease_reset();
+    uint32_t entranceFNV=0;
+    const bool entranceRestored=renderRes60View(restoreTurns,restorePosition,&entranceFNV);
+    const bool entranceExact=entranceRestored&&entranceFNV==before;
+    junctionOk=junctionOk&&junctionCompleted==8U&&junctionMatched==4U&&entranceExact;
+    Serial.printf("[RES60P58] JUNCTION-%s completed=%u matched=%u restored=%u exact=%u\n",
+        junctionOk?"PASS":"FAIL",junctionCompleted,junctionMatched,
+        (unsigned)entranceRestored,(unsigned)entranceExact);
+    return junctionOk;
 #else
     return ok;
 #endif

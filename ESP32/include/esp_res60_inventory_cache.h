@@ -5,12 +5,23 @@
 #if DOOMRPG_RES60_P12_INVENTORY_CACHE
 #include <stdint.h>
 #include "esp_bsp_reader.h"
+#include "esp_map_catalog.h"
+#include <string.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/* RES60-P12 only. Snapshot of the verified MAP_INTRO inventory, NOT an
+/* P58: compact map identity, shared by inventory and lease. Only these
+ * two preview maps are admitted; all other catalog IDs remain unsupported. */
+static inline uint8_t EspRes60InventoryCache_mapKey(const char* name) {
+    if(name==NULL)return 0U;
+    if(strcmp(name,"/intro.bsp")==0)return ESP_MAP_ID_INTRO;
+    if(strcmp(name,"/junction.bsp")==0)return ESP_MAP_ID_JUNCTION;
+    return 0U;
+}
+
+/* RES60-P12/P58. Snapshot of one verified preview inventory, NOT an
  * ownership lease on the PAK or the compact map. Cold reads use the original
  * reader; on a hit the caller still loads/validates the compact arena from
  * the real native PAK for this turn. No data pointers are stored here. */

@@ -67,6 +67,9 @@ int EspRes60WorldProbe_renderIntroQuarterTurns(
 int EspRes60WorldProbe_renderIntroPosition(uint16_t* framebuffer,size_t framebufferBytes,
     uint8_t quarterTurns,uint8_t position,EspRes60WorldProbeReport* outReport);
 #if DOOMRPG_RES60_P43_BILLBOARDS
+/* P58: same static native renderer, second BSP, spawn-only camera. */
+int EspRes60WorldProbe_renderJunctionQuarterTurns(uint16_t* framebuffer,size_t framebufferBytes,
+    uint8_t quarterTurns,EspRes60WorldProbeReport* outReport);
 int EspRes60WorldProbe_renderIntroTile(uint16_t* framebuffer,size_t framebufferBytes,
     uint8_t quarterTurns,uint16_t tile,EspRes60WorldProbeReport* outReport);
 #endif

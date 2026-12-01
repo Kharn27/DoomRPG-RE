@@ -8,16 +8,12 @@
 #include "esp_res60_world_preview.h"
 #endif
 
-/* Only the original Entrance preview is admitted in P12. The inventory is
+/* P58 admits Entrance and Junction, one explicitly keyed session. The inventory is
  * compact scalar metadata + resource-ID bitsets, never a map/texture buffer,
  * and remains owned by this RES60-only module while the map arena is freed. */
 static EspBspInventory cachedInventory;
 static uint32_t cachedArenaFNV;
-static uint8_t cacheValid;
-
-static int introName(const char* name) {
-    return name != NULL && strcmp(name, "/intro.bsp") == 0;
-}
+static uint8_t cacheValid; /* zero or exact preview map key */
 
 static int inventorySupported(const EspBspInventory* inv) {
     return inv != NULL && inv->sourceBytes != 0U &&
@@ -38,10 +34,11 @@ int EspRes60InventoryCache_read(const char* mapName,
                                 EspBspInventory* inventory,
                                 uint8_t* cacheHit) {
     if (cacheHit != NULL) *cacheHit = 0U;
-    if (!introName(mapName) || inventory == NULL || cacheHit == NULL)
+    const uint8_t key=EspRes60InventoryCache_mapKey(mapName);
+    if (!key || inventory == NULL || cacheHit == NULL)
         return 0;
     if (cacheValid) {
-        if (!inventorySupported(&cachedInventory) || cachedArenaFNV == 0U)
+        if (cacheValid!=key || !inventorySupported(&cachedInventory) || cachedArenaFNV == 0U)
             return 0;
         *inventory = cachedInventory;
         *cacheHit = 1U;
@@ -65,10 +62,11 @@ int EspRes60InventoryCache_read(const char* mapName,
 int EspRes60InventoryCache_verify(const char* mapName,
                                   const EspBspInventory* inventory,
                                   uint32_t arenaFNV) {
-    if (!introName(mapName) || !inventorySupported(inventory) ||
+    const uint8_t key=EspRes60InventoryCache_mapKey(mapName);
+    if (!key || !inventorySupported(inventory) ||
         arenaFNV == 0U) return 0;
     if (!cacheValid) return 1;
-    return cachedArenaFNV == arenaFNV &&
+    return cacheValid == key && cachedArenaFNV == arenaFNV &&
            inventory->crc32 == cachedInventory.crc32 &&
            inventory->sourceBytes == cachedInventory.sourceBytes &&
            inventory->plan.persistentBytes ==
@@ -86,7 +84,7 @@ int EspRes60InventoryCache_commit(const char* mapName,
         return 0;
     cachedInventory = *inventory;
     cachedArenaFNV = arenaFNV;
-    cacheValid = 1U;
+    cacheValid = EspRes60InventoryCache_mapKey(mapName);
     return 1;
 }
 #endif /* P12: production never stores the inventory snapshot */
