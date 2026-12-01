@@ -73,6 +73,10 @@ int EspRes60WorldProbe_renderJunctionQuarterTurns(uint16_t* framebuffer,size_t f
 /* P59: explicit clear-cell Junction witness, same camera contract. */
 int EspRes60WorldProbe_renderJunctionTile(uint16_t* framebuffer,size_t framebufferBytes,
     uint8_t quarterTurns,uint16_t tile,EspRes60WorldProbeReport* outReport);
+/* P60: Sector 1 uses the same bounded map owner and camera contract.
+ * ESP_MAP_BLOCK_CELL_COUNT selects spawn; other values must be clear tiles. */
+int EspRes60WorldProbe_renderSector1(uint16_t* framebuffer,size_t framebufferBytes,
+    uint8_t quarterTurns,uint16_t tile,EspRes60WorldProbeReport* outReport);
 int EspRes60WorldProbe_renderIntroTile(uint16_t* framebuffer,size_t framebufferBytes,
     uint8_t quarterTurns,uint16_t tile,EspRes60WorldProbeReport* outReport);
 #endif

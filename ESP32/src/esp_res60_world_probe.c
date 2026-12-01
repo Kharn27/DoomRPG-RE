@@ -62,7 +62,7 @@ static int renderIntroCore(uint16_t* framebuffer,
                            size_t framebufferBytes, uint8_t quarterTurns,
                            uint8_t position,uint16_t tile,EspRes60WorldProbeReport* outReport,
                            uint8_t mapId) {
-    if(mapId!=ESP_MAP_ID_INTRO && mapId!=ESP_MAP_ID_JUNCTION)return 0;
+    if(mapId!=ESP_MAP_ID_INTRO && mapId!=ESP_MAP_ID_JUNCTION && mapId!=ESP_MAP_ID_SECTOR_1)return 0;
     const char* const mapName = EspMapCatalog_nameForId(mapId);
     EspBspInventory inv;
     const EspMapRuntimeView* runtime = NULL;
@@ -136,6 +136,29 @@ static int renderIntroCore(uint16_t* framebuffer,
 #if DOOMRPG_RES60_P12_INVENTORY_CACHE
     report.inventoryCacheHit = inventoryHit;
 #endif
+    /* P60: report real cold inventory before admitting any arena. The
+     * active snapshot is 512 x 12B, not the generic P3 4096-line bound. */
+    if(mapId==ESP_MAP_ID_SECTOR_1){
+#if DOOMRPG_RES60_P12_INVENTORY_CACHE
+        if(!inventoryHit)
+#endif
+            printf("[RES60P60] INVENTORY map=%s bytes=%lu crc=%08lx arena=%lu nodes=%lu lines=%lu sprites=%lu wallIds=%lu planeIds=%lu spriteIds=%lu lineCapacity=512 spawn=%u angle=%u\n",
+                mapName,(unsigned long)inv.sourceBytes,(unsigned long)inv.crc32,
+                (unsigned long)inv.plan.persistentBytes,(unsigned long)inv.nodes,
+                (unsigned long)inv.lines,(unsigned long)inv.mapSprites,
+                (unsigned long)inv.uniqueLineTextureIds,(unsigned long)inv.uniquePlaneTextureIds,
+                (unsigned long)inv.uniqueMapSpriteIds,(unsigned)inv.spawnIndex,(unsigned)inv.spawnDirection);
+        if(inv.lines>512U){
+            printf("[RES60P60] CAPACITY-REJECT lines=%lu capacity=512\n",(unsigned long)inv.lines);
+#if DOOMRPG_RES60_P12_INVENTORY_CACHE
+            EspRes60InventoryCache_reset();
+#endif
+#if DOOMRPG_RES60_P13_MAP_LEASE
+            EspRes60MapLease_reset();
+#endif
+            return 0;
+        }
+    }
     if (inv.sourceBytes == 0U || inv.crc32 == 0U ||
         inv.expectedCrc32 != inv.crc32 ||
         inv.spawnIndex >= 1024U ||
@@ -625,6 +648,10 @@ int EspRes60WorldProbe_renderJunctionTile(uint16_t* framebuffer,size_t framebuff
     uint8_t quarterTurns,uint16_t tile,EspRes60WorldProbeReport* outReport) {
     if(tile>=ESP_MAP_BLOCK_CELL_COUNT)return 0;
     return renderIntroCore(framebuffer,framebufferBytes,quarterTurns,0U,tile,outReport,ESP_MAP_ID_JUNCTION);
+}
+int EspRes60WorldProbe_renderSector1(uint16_t* framebuffer,size_t framebufferBytes,
+    uint8_t quarterTurns,uint16_t tile,EspRes60WorldProbeReport* outReport) {
+    return renderIntroCore(framebuffer,framebufferBytes,quarterTurns,0U,tile,outReport,ESP_MAP_ID_SECTOR_1);
 }
 int EspRes60WorldProbe_renderIntroTile(uint16_t* framebuffer,size_t framebufferBytes,
     uint8_t quarterTurns,uint16_t tile,EspRes60WorldProbeReport* outReport) {

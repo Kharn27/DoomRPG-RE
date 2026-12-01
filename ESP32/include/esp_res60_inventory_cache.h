@@ -12,12 +12,13 @@
 extern "C" {
 #endif
 
-/* P58: compact map identity, shared by inventory and lease. Only these
- * two preview maps are admitted; all other catalog IDs remain unsupported. */
+/* P60: compact map identity, shared by inventory and lease. Only these
+ * three preview maps are admitted; all other catalog IDs remain unsupported. */
 static inline uint8_t EspRes60InventoryCache_mapKey(const char* name) {
     if(name==NULL)return 0U;
     if(strcmp(name,"/intro.bsp")==0)return ESP_MAP_ID_INTRO;
     if(strcmp(name,"/junction.bsp")==0)return ESP_MAP_ID_JUNCTION;
+    if(strcmp(name,"/level01.bsp")==0)return ESP_MAP_ID_SECTOR_1;
     return 0U;
 }
 
