@@ -52,17 +52,20 @@ def scan():
             {"esp_native_gameplay_dialog.c": 1},
         "EspNativeGameplayNotePrefix_beginDialog":
             {"esp_native_gameplay_note_prefix.c": 1,
-             "esp_native_resident_gameplay.c": 2},
+             "esp_native_resident_gameplay.c": 2,
+             "esp_gc_script_cyd_probe.c": 1},  # opt-in test only
         "EspNativeGameplayEventChain_beginDialogCommand":
             {"esp_native_gameplay_event_chain.c": 2,
              "esp_native_gameplay_note_prefix.c": 1,
              "esp_native_resident_gameplay.c": 1},
         "EspNativeGameplayEventChain_resumeDialog":
             {"esp_native_gameplay_event_chain.c": 1,
-             "esp_native_resident_gameplay.c": 2},
+             "esp_native_resident_gameplay.c": 2,
+             "esp_gc_script_cyd_probe.c": 1},  # opt-in test only
         "EspNativeGameplayEventChain_rollbackDialogResume":
             {"esp_native_gameplay_event_chain.c": 3,
-             "esp_native_resident_gameplay.c": 4},
+             "esp_native_resident_gameplay.c": 4,
+             "esp_gc_script_cyd_probe.c": 2},  # opt-in test only
     }
     for api, callers in expected.items():
         found = {name: len(re.findall(r"\b" + api + r"\s*\(", source))

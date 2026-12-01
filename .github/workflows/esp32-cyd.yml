@@ -1083,6 +1083,10 @@ jobs:
         working-directory: ESP32
         run: pio run -e esp32-cyd-trace
 
+      - name: Build opt-in GAME-COMPLETE-SCRIPT physical regression firmware
+        working-directory: ESP32
+        run: pio run -e esp32-cyd-script-test
+
       - name: SDL-F13 reject dormant controller and mode globals in all three linked ELF
         run: python ESP32/test/sdl_f13_dead_input_mode_host.py --elf
 
@@ -1243,6 +1247,8 @@ jobs:
             ESP32/.pio/build/esp32-cyd-bringup/*.bin
             ESP32/.pio/build/esp32-cyd-bringup/firmware.elf
             ESP32/.pio/build/esp32-cyd-bringup/sdl_a_elf_report.json
+            ESP32/.pio/build/esp32-cyd-script-test/*.bin
+            ESP32/.pio/build/esp32-cyd-script-test/firmware.elf
           if-no-files-found: error
           include-hidden-files: true
           retention-days: 14
