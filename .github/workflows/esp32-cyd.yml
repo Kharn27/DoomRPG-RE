@@ -1085,7 +1085,7 @@ jobs:
 
       - name: Build opt-in GAME-COMPLETE-SCRIPT physical regression firmware
         working-directory: ESP32
-        run: pio run -e esp32-cyd-script-test
+        run: pio run -c platformio-script-test.ini -e esp32-cyd-script-test
 
       - name: SDL-F13 reject dormant controller and mode globals in all three linked ELF
         run: python ESP32/test/sdl_f13_dead_input_mode_host.py --elf

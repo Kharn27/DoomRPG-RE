@@ -19,7 +19,7 @@ COVERAGE = {
     11: ("partial", "P1", "native state executor; context admission separate"),
     19: ("partial", "P1", "native state executor; context admission separate"),
     20: ("partial", "P1", "native state executor; context admission separate"),
-    21: ("partial", "P0", "P1 credit resource only; health/armor/XP rejected"),
+    21: ("partial", "P0", "P1 positive health/credits in bounded continuations; other resources rejected"),
     22: ("partial", "P1", "paid interaction credit debit only"),
     23: ("partial", "P1", "bounded paid interaction closure only"),
     26: ("partial", "P1", "native no-back modal; context admission separate"),
@@ -65,7 +65,7 @@ def matrix(report):
                     maps=Counter(), variants=Counter(), occurrences=[], native=status,
                     priority=priority, evidence=reason,
                     legacy_source="src/Game.c:Game_executeEvent; operand owners as applicable",
-                    host="P1 synthetic credit tests pending CI" if op == 21 else "not mapped in P1",
+                    host="P1 real EventChain + PlayerState, credit oracle and Junction witness; CYD pending" if op == 21 else "not mapped in P1",
                     hardware="not validated by P1"))
                 require(entry["name"] == cmd["name"], "opcode name mismatch")
                 entry["count"] += 1
