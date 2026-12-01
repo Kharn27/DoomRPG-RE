@@ -690,6 +690,15 @@ static void p2Cases(void) {
     assert(!EspNativeGameplayEventChain_isWaiting() && states[29] == 2);
     assertPlayer(&expected); assert(notes == 1);
     puts("[GC-SCRIPT-P2] PASS Sector2 armor gate/debit exact rollback/no double debit");
+    p2Fixture(3,100,15,1); before = player; expected = before;
+    expected.param1 = gcScriptLegacyDebit(before.param1, 0xa01);
+    assert(EspNativeGameplayEventChain_execute(29,5,0x500,&result) == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_PAUSED);
+    assertPlayer(&expected);
+    assert(EspNativeGameplayPlayerState_armor() == 5U);
+    assert(p2Close(29,10,&result) == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK);
+    assert(EspNativeGameplayEventChain_commit(&result) && states[29] == 2);
+    assertPlayer(&expected);
+    puts("[GC-SCRIPT-P2] PASS Sector2 nonzero armor remainder");
 
     p2Fixture(6,19,10,2); before = player;
     assert(EspNativeGameplayEventChain_execute(26,4,0x500,&result) == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_PAUSED);
