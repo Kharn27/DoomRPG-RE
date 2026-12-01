@@ -1004,6 +1004,7 @@ jobs:
       - name: Test credit-gated script and INCSTAT continuation (host C)
         run: |
           python3 ESP32/test/game_complete_script_credit_oracle.py /tmp/doomrpg-script-credit-oracle.c
+          python3 ESP32/tools/game_complete_script_inventory.py --self-test
           cc -std=c11 -Wall -Wextra -Werror -ffunction-sections -fdata-sections \
             -IESP32/test/host_include -IESP32/test/oracles -IESP32/include -Isrc \
             ESP32/test/paid_interaction_host.c ESP32/src/esp_native_gameplay_event_chain.c \
