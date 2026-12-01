@@ -1513,13 +1513,13 @@ bool PlatformVideo_runRes60ViewSweep(uint8_t restoreTurns,uint8_t restorePositio
     if(!EspRes60Coverage_plan(EspMapRuntime_view(),spawnTile,tiles,tileCount,
                               coverage,&coverageCount)||
        coverageCount!=ESP_RES60_CROSS_TILE_LIMIT){
-        Serial.printf("[RES60P57] COVERAGE-PLAN-FAIL tiles=%u\\n",coverageCount);
+        Serial.printf("[RES60P57] COVERAGE-PLAN-FAIL tiles=%u\n",coverageCount);
         return false; /* P55 has already restored the original frame. */
     }
     const unsigned coverageViews=coverageCount*4U;
-    Serial.printf("[RES60P57] COVERAGE-BEGIN tiles=%u views=%u\\n",coverageCount,coverageViews);
+    Serial.printf("[RES60P57] COVERAGE-BEGIN tiles=%u views=%u\n",coverageCount,coverageViews);
     for(unsigned i=0;i<coverageCount;++i)
-        Serial.printf("[RES60P57] TILE slot=%u tile=%u x=%u y=%u\\n",
+        Serial.printf("[RES60P57] TILE slot=%u tile=%u x=%u y=%u\n",
             i,(unsigned)coverage[i],(unsigned)(coverage[i]&31U),(unsigned)(coverage[i]>>5U));
     unsigned coverageCompleted=0,coverageMatched=0;
     bool coverageOk=true;
@@ -1532,7 +1532,7 @@ bool PlatformVideo_runRes60ViewSweep(uint8_t restoreTurns,uint8_t restorePositio
         ++coverageCompleted;
         if(step<coverageViews)first[i]=fnv;
         else if(first[i]!=fnv){
-            Serial.printf("[RES60P57] COVERAGE-MISMATCH tile=%u turn=%u expected=%08lx actual=%08lx\\n",
+            Serial.printf("[RES60P57] COVERAGE-MISMATCH tile=%u turn=%u expected=%08lx actual=%08lx\n",
                 (unsigned)coverage[i/4U],i%4U,(unsigned long)first[i],(unsigned long)fnv);
             coverageOk=false;break;
         }else ++coverageMatched;
@@ -1542,7 +1542,7 @@ bool PlatformVideo_runRes60ViewSweep(uint8_t restoreTurns,uint8_t restorePositio
     const bool coverageRestored=renderRes60View(restoreTurns,restorePosition,&coverageFNV);
     const bool coverageExact=coverageRestored&&coverageFNV==before;
     coverageOk=coverageOk&&coverageExact&&coverageMatched==coverageViews;
-    Serial.printf("[RES60P57] COVERAGE-%s completed=%u matched=%u restored=%u exact=%u\\n",
+    Serial.printf("[RES60P57] COVERAGE-%s completed=%u matched=%u restored=%u exact=%u\n",
         coverageOk?"PASS":"FAIL",coverageCompleted,coverageMatched,(unsigned)coverageRestored,(unsigned)coverageExact);
     return coverageOk;
 #else

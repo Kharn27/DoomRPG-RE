@@ -85,7 +85,7 @@ static void coveragePlanTest(void){
     assert(!EspRes60Coverage_plan(&tileMap,0,old,2,tiles,&n)&&n==0);
     tileFault=0;
     assert(!EspRes60Coverage_plan(&tileMap,1024,old,2,tiles,&n)&&n==0);
-    printf("RES60-P57 COVERAGE PLANNER PASS\\n");
+    printf("RES60-P57 COVERAGE PLANNER PASS\n");
 }
 static uint16_t frame[192U*144U+2U];
 static uint16_t depths[192];
