@@ -8,6 +8,9 @@ src=(ROOT/"src/esp_asset_pack.cpp").read_text()
 start=src.index("#if DOOMRPG_RES60_P26_BATCH_INDEX",src.index("int EspAssetPack_open("))
 end=src.index("\n#endif\n\n    physicalReady = true;",start)+len("\n#endif")
 loops=src[start:end]
+sd_start=src.index("bool validateSdOpenIndex(")
+sd_end=src.index("\n#endif\n\nuint8_t normalizeNameByte",sd_start)
+sd_helper=src[sd_start:sd_end]
 helper_start=src.index("#if DOOMRPG_RES60_P32_VALIDATED_INDEX")
 helper_end=src.index("#endif /* P32 validated index */",helper_start)+len("#endif /* P32 validated index */")
 helper=src[helper_start:helper_end]
@@ -42,11 +45,18 @@ static uint32_t fnv1aUpdate(uint32_t h,const void* data,size_t n){
     for(size_t i=0;i<n;++i)h=(h^b[i])*16777619U;
     return h;
 }
+#if !DOOMRPG_RES60_P26_BATCH_INDEX
+static bool residentEnabled=true;
+static int64_t esp_timer_get_time(){return 100;}
+"""+sd_helper+r"""
+#endif
 static bool bootCandidate=true;
 static uint32_t bootIndexFNV;
 static int run(){
+#if DOOMRPG_RES60_P26_BATCH_INDEX
     uint32_t previousHash=0;
     bool havePreviousHash=false;
+#endif
     bootIndexFNV=2166136261U;
 """
 suffix=r"""
@@ -67,12 +77,12 @@ int main(){
         prepare(n);assert(run()==1&&!reset&&validated==n&&pos==n*20);
         assert(bootIndexFNV==fnv1aUpdate(2166136261U,input,n*20));
         bootCandidate=false;prepare(n);assert(run()==1&&!reset&&validated==n&&pos==n*20);
-        assert(bootIndexFNV==2166136261U);
+        assert(bootIndexFNV==(DOOMRPG_RES60_P26_BATCH_INDEX?2166136261U:0U));
         bootCandidate=true;
 #if DOOMRPG_RES60_P26_BATCH_INDEX
         assert(calls==(n+15)/16);
 #else
-        assert(calls==n);
+        assert(calls==(n+24)/25);
 #endif
         for(uint32_t i=0;i<n;i+=i<33?1:137){
             prepare(n);set(i,i,123);

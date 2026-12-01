@@ -21,6 +21,8 @@ assert op.index("if (!mapFlashValidateOpenIndex())") < op.index("physicalReady =
 assert "mapFlash.bootProofEligible = 0U;\n            resetPhysicalState();\n            return 0;" in op
 assert op.index("if (!mapFlashValidateOpenIndex())") < op.index("SD.open(")
 assert "readEntryAt(" not in body("bool mapFlashValidateOpenIndex(")
+assert op.index("if (!validateSdOpenIndex(") < op.index("mapFlashTryBootVerified(plan)")
+assert "resetPhysicalState();" in op[op.index("if (!validateSdOpenIndex("):op.index("mapFlashTryBootVerified(plan)")]
 
 code = r"""
 #include <cassert>
@@ -45,7 +47,10 @@ static bool mapFlashRead(uint32_t off,void* dst,size_t len,bool counted){
     readBytes+=(uint32_t)len;
     return true;
 }
-""" + "\n".join(body(x) for x in ("uint32_t readLe32(", "uint32_t fnv1aUpdate(", "void decodeEntry(", "bool validateEntry(", "bool mapFlashValidateOpenIndex(")) + r"""
+static bool readSdExact(void* dst,size_t len){
+    return mapFlashRead(4096+readBytes,dst,len,true);
+}
+""" + "\n".join(body(x) for x in ("uint32_t readLe32(", "uint32_t fnv1aUpdate(", "void decodeEntry(", "bool validateEntry(", "bool mapFlashValidateOpenIndex(", "bool validateSdOpenIndex(")) + r"""
 static void put(unsigned off,uint32_t val){for(unsigned i=0;i<4;++i)indexData[off+i]=(uint8_t)(val>>(8*i));}
 static void seal(){mapFlash.header.indexFNV1a=fnv1aUpdate(2166136261U,indexData,entryCount*20);}
 static void setup(unsigned n){
@@ -75,6 +80,24 @@ int main(){
     setup(241);put(240*20+8,UINT32_MAX);seal();assert(!mapFlashValidateOpenIndex());
     setup(241);put(240*20+12,99); // structurally valid corruption, stale index FNV
     assert(!mapFlashValidateOpenIndex() && calls==10);
+    for(unsigned n:counts){
+        setup(n);uint32_t hash=0;
+        assert(validateSdOpenIndex(true,&hash));
+        assert(calls==(n+24)/25 && readBytes==n*20 && hash==mapFlash.header.indexFNV1a);
+        setup(n);hash=123;assert(validateSdOpenIndex(false,&hash));
+        assert(calls==(n+24)/25 && readBytes==n*20 && hash==0);
+    }
+    for(unsigned n=1;n<=10;++n){
+        setup(241);failAt=n;uint32_t hash=123;
+        assert(!validateSdOpenIndex(true,&hash) && calls==n && hash==123);
+    }
+    uint32_t hash=0;
+    setup(241);put(25*20,25);assert(!validateSdOpenIndex(false,&hash) && calls==2);
+    setup(241);put(25*20,24);assert(!validateSdOpenIndex(true,&hash) && calls==2);
+    setup(241);put(0,0);assert(!validateSdOpenIndex(true,&hash));
+    setup(241);put(240*20+4,dataOffset-1);assert(!validateSdOpenIndex(true,&hash));
+    setup(241);put(240*20+8,UINT32_MAX);assert(!validateSdOpenIndex(false,&hash));
+    puts("PASS MAPFLASH P7a ordinary SD index: exact batching, optional boot FNV, tail, all short reads, order, bounds");
     puts("PASS MAPFLASH P6b full index validation: 241 -> 10 reads, tail, max entries, all read faults, cross-batch order, bounds, FNV");
 }
 """

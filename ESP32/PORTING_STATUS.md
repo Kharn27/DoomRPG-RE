@@ -1,3 +1,9 @@
+## RES60-P52 — CYD nonregression and CI PASS / CROSS visibility pending (1 December 2026)
+
+[Evidence](MILESTONE_RES60_P52_CROSS_PENDING_CYD.md): 161 committed views, 72/72 historical golden, 72/72 reverse pair matches across two sweeps, exact restoration, four CROSS parents but no admitted or drawn copies, eight edge admissions with zero pixels. Heap8 103700/min85780/largest57332 unchanged; flash BOOT-HIT no writes. CI 46543613217 success. Main MAPFLASH P7c 6b37623908a45da6310779bb1083278bb450ba08 integrated by non-rewriting two-parent sync; P26/P32 16-entry SD capture retained in RES60, classic P7a 25-entry helper used outside it. Combined CI/CYD pending.
+
+---
+
 ## RES60-P51 — CYD and CI correctness PASS / sprite timing regression (1 December 2026)
 
 CYD P51 8ef97cd5d6a905a7db4f744020c6eb2ebe44bd4e log 261201-005725: 74 committed views (cold + 72 sweep + restoration), 36 unique views, SWEEP-PASS completed=72 matched=36 restored=1 exact=1, GOLDEN-PASS matched=72/72. All 72 sweep views match P50 camera, full and world FNV, candidates/deferred/draws/pixels/occluded columns/loads/reads exactly. 156 draws, 82560 sprite pixel writes, 170 loads, 1386 reads across 72 views. One START/MENU/RELEASE; heap8 103700, warm min85780, largest57332, p33Mask f 73/e 1; flash BOOT-HIT entries241 index3a51cc4d payload4eb90778 zero erase/write. Edge admissions P5 angle0 and P7 angle64 repeated twice, drawn=0 pixels=0. No fail-closed or crash. CI 46539379757 success.
@@ -99,6 +105,24 @@ CYD P46 (`a647f8b37473919a0350501bd7fc1e83edafa53b`, log 261130-121726): 77 worl
 ## RES60-P37 — CYD functional PASS / original CI failed (28 November 2026)
 
 [Detailed report](MILESTONE_RES60_P37_WALL_COVERAGE_PENDING_CYD.md). Context candidate cfd6084208d062799e8484543b5aca888d547b10; 31/31 frames, 28 warm, 3 START/MENU/RELEASE, all P36 fingerprints unchanged, heap8 107832 largest57332 min86620. All 192 columns per view, 3/5/5/3 wall IDs, 15810/6349/15060/16636 pixels, unsupportedCols=0. Cold mean 672791us; warm median 189766/227842/177697.5/205985us, ~10ms above P36 with both upstream and telemetry changed. Original push 46127162477 and PR 46127166568 failed strict C11 signedness in P37 clipping ternary; correction 74939992ac342e975f384a67d8439f5be61e8802, CI pending. Not double CI PASS. Main 061669e1fd04558d108da9c773ab8c829f8152cd verified ancestor. PR #364 DRAFT.
+
+---
+
+## MAPFLASH-V2 P7 FINAL — CYD + CI PASS / merge-ready (1 décembre 2026)
+
+PR [#490](https://github.com/Kharn27/DoomRPG-RE/pull/490), [P7c et audit final](MILESTONE_MAPFLASH_V2_P7C_PENDING_CYD.md). Candidat contextual `113f5910e25afadf7a4b2ce4a5e7b784cfbd15d5`, main `8eca2bd3ae931323c0fa215142fc33b843f5396f`; CI push 46531685375 / PR 46531696970 SUCCESS. P7c: 3/3 probes flash sdFile=CLOSED logical=1 epoch=5, 54093B exact BSP, aucun fallback SD; politique audio inchangée. FNV brut restauré 421725–421740us, CRC552438us, BOOT-HIT976359us vs P6c1058306us, BOOT-ADOPT125861us unique, full HIT440611/440933us, HANDOFF17253us, 2 CRC-REUSE. SD index open/plan/probe 241->10 appels, 500B scratch; CRC/FNV scratch4096B. 48/48 RA2B flash SD=0, 3 READY NULL, réserve min11364B, deux EXIT propres, zéro erase/write/underrun/recovery/drop/reject observé. RELEASE1401/2866/1397ms non apparié. P7ab retenu, P7b2 mmap retiré (mesuré plus lent), P7b3 fusion des scans différée, P7c validé. Aucun changement de code post-test. Couverture matérielle warm-cache: pas de nouvelle SAVE, rebuild, PAK modifié ni coupure pendant écriture sur ce log; matrices hôtes CI intactes. PR prête pour revue/fusion par mainteneur; ne pas fusionner automatiquement.
+
+---
+
+## MAPFLASH-V2 P7b2 — CYD + CI functional PASS, performance REJECTED (30 novembre 2026)
+
+PR [#490](https://github.com/Kharn27/DoomRPG-RE/pull/490), [P7b2 evidence](MILESTONE_MAPFLASH_V2_P7B2_PENDING_CYD.md). Tested candidate contextual SHA `10a26a06826bf51bbea0989d9b5480d098e9d648`, CI push 46524103560 / PR 46524113993 SUCCESS. Three full mmap FNV 444842/444910/444907us vs raw P7ab422389us boot (+5.3%); same payload4eb90778 and index3a51cc4d, 38 windows per scan, liveHandles=0. CRC552423us, BOOT-HIT1000544us, BOOT-ADOPT125948us, full HIT467260/467532us, handoff17381us. RELEASE1383/2752/1409ms nonpaired. Three READY NULL, reserve min11364B, 48/48 RA2B flash SD=0, BSP probes54093B, no erase/write/underrun/recovery/rejected SFX observed, two EXIT no save. Reject mmap for performance; restore P7ab raw FNV and remove experimental test/SDK includes. P7c next: close physical SD probe file after verified flash entry match, retain logical lease, unchanged audio policy; combined validation pending.
+
+---
+
+## MAPFLASH-V2 P7ab — CYD + CI PASS (30 novembre 2026)
+
+PR [#490](https://github.com/Kharn27/DoomRPG-RE/pull/490), [preuve P7ab](MILESTONE_MAPFLASH_V2_P7AB_PENDING_CYD.md). Candidat contextual `7e56343d1e1a7f7e9344b231fc0f30eea65e01b0`, CI push 46405368461 / PR 46405403048 SUCCESS. Boot SD open 10/241 appels, CRC-PASS552549us (P6c634962), BOOT-HIT977017us (1058306), FNV read308665–308699us/hash113620–113690us sur 599 lectures/2452554B. BOOT-ADOPT125804us, full HIT441085/441469us, HANDOFF17225us. Trois READY NULL, réserve min11364B, 48/48 RA2B flash SD=0, 3 BSP probes54093B, zéro erase/write/underrun, deux EXIT propres. RELEASE1397/2727/1376ms non apparié. P7b suite: accès mmap borné pour le FNV de lecture seule, CRC et proofs inchangés. Main audio `8eca2bd3ae931323c0fa215142fc33b843f5396f` intégré séparément, validation combinée requise.
 
 ---
 

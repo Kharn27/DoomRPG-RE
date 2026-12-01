@@ -46,8 +46,36 @@ int esp_partition_read(const esp_partition_t*,uint32_t offset,void* dst,size_t l
 }
 """ + "\n".join(body(x) for x in ("uint32_t readLe32(", "uint32_t fnv1aUpdate(", "void decodeEntry(", "uint32_t mapFlashCrc32Update(", "template <typename Read>\nbool mapFlashValidateEntryCrcs(")) + "\n" + src[src.index("struct MapFlashCrcProof {"):src.index("bool mapFlashTranslate(")] + r"""
 void put(uint32_t off,uint32_t val){for(unsigned i=0;i<4;++i)flash[off+i]=(uint8_t)(val>>(i*8));}
+// Independent bitwise IEEE implementation; do not use production lookup data.
+static uint32_t referenceCrc(uint32_t crc,const uint8_t* bytes,size_t len){
+    for(size_t i=0;i<len;++i){
+        crc^=bytes[i];
+        for(unsigned bit=0;bit<8;++bit)crc=(crc>>1)^((crc&1)?0xedb88320U:0U);
+    }
+    return crc;
+}
 int main(){
     uint8_t scratch[4096];
+    uint8_t corpus[8193];
+    uint32_t rng=0x91c3a5e7U;
+    for(size_t i=0;i<sizeof(corpus);++i){rng=rng*1664525U+1013904223U;corpus[i]=(uint8_t)(rng>>24);}
+    for(unsigned v=0;v<256;++v){
+        const uint8_t b=(uint8_t)v;
+        assert(mapFlashCrc32Update(0,&b,1)==referenceCrc(0,&b,1));
+    }
+    const size_t lengths[]={0,1,7,255,256,4095,4096,4097,8192};
+    const uint32_t seeds[]={0,UINT32_MAX,0x13579bdfU};
+    for(uint32_t seed:seeds)for(size_t len:lengths){
+        uint32_t expected=referenceCrc(seed,corpus+1,len);
+        assert(mapFlashCrc32Update(seed,corpus+1,len)==expected);
+        uint32_t state=seed;
+        for(size_t off=0;off<len;){
+            size_t n=len-off>137?137:len-off;
+            state=mapFlashCrc32Update(state,corpus+1+off,n);off+=n;
+        }
+        assert(state==expected);
+    }
+    puts("PASS MAPFLASH P7b byte table CRC matches independent bitwise oracle, all table indices and incremental chunks");
     const uint8_t known[]="123456789";
     assert((mapFlashCrc32Update(UINT32_MAX,known,9)^UINT32_MAX)==0xcbf43926U);
     uint32_t partial=mapFlashCrc32Update(UINT32_MAX,known,4);

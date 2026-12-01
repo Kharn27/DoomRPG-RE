@@ -133,8 +133,10 @@ uint8_t EspAssetPack_mapFlashCachedMapId(void);
 /* Explicit read-only lease on one exact entry in the authoritative SD PAK.
  * P3: with a verified active cache and identical fresh SD index identity,
  * catalog BSP payloads are read from flash after exact entry comparison.
- * The lease retains SD index authority and BSP CRC validation; it never
- * retries failed flash reads on SD. Inactive or changed-source preflight
+ * The lease retains SD index authority and BSP CRC validation. Once the
+ * exact flash entry matches, its physical SD file is closed; logical
+ * ownership remains until sourceProbeEnd(). It never retries failed
+ * flash reads on SD. Inactive or changed-source preflight
  * keeps the original explicit SD path (not gameplay fallback).
  *
  * This exists for map-load / CHANGEMAP preflight while the current gameplay
@@ -149,6 +151,7 @@ uint8_t EspAssetPack_mapFlashCachedMapId(void);
  */
 int EspAssetPack_sourceProbeBegin(const char* resourceName);
 void EspAssetPack_sourceProbeEnd(void);
+/* Logical lease status, independent of physical SD file ownership. */
 int EspAssetPack_isSourceProbeActive(void);
 
 /* Opt-in backing-store residency for the native gameplay renderer. The normal
