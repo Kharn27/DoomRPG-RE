@@ -4,6 +4,15 @@ EDITS = json.loads("[[\"    /* Kronos can teleport on the first legacy shot, cha
 
 
 def restore_pre_multiloop(data):
+    # P1b inverse: restore exact P1 bytes first.
+    for new, old, count in (
+        ("#include \"esp_native_gameplay_frame.h\"\n#include \"esp_native_dynamic_line_render.h\"\n", "#include \"esp_native_gameplay_frame.h\"\n", 1),
+        ("EspNativeDynamicLineRender_renderAmbient(render, frame)", "EspNativeGameplayFrame_renderAmbient(render, frame)", 2),
+        (" * never publish BSP activation/automap or advance the enemy turn. Use the\n * dynamic-line facade: opened doors invalidate the raw ambient leaf. The third\n", " * never publish BSP activation/automap or advance the enemy turn. The third\n", 1),
+    ):
+        new, old = new.encode("utf-8"), old.encode("utf-8")
+        assert data.count(new) == count, ("P1b scope inverse drift", new)
+        data = data.replace(new, old, count)
     for new, old in EDITS:
         new, old = new.encode("utf-8"), old.encode("utf-8")
         assert data.count(new) == 1, ("COMBAT-MULTILOOP P1 source drift", new[:100])

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the actual production Chaingun presentation helpers with a fake
 clock/renderer/PCM producer. Historical inverse and source wiring are strict.
+Real dynamic-line preview scope is compiled too; a raw-leaf bypass fails.
 No claim of a hardware frame, full combat transaction or acoustic test.
 """
 from pathlib import Path
@@ -24,18 +25,28 @@ assert "(pending.weapon == 4U && frame.finalPresented == 0U)" in source
 start = source.index("static void chaingunHoldPose(")
 end = source.index("/* END COMBAT-MULTILOOP P1 presentation helpers */")
 helper = source[start:end]
+assert helper.count("EspNativeDynamicLineRender_renderAmbient(render, frame)") == 2
+assert "EspNativeGameplayFrame_renderAmbient(" not in helper
+dynamic = (ROOT / "ESP32/src/esp_native_dynamic_line_render.c").read_text()
+scope_start = dynamic.index("static int beginDynamicPreview(void)")
+scope_end = dynamic.index("int EspNativeDynamicLineRender_composeTurn(", scope_start)
+scope = dynamic[scope_start:scope_end]
 stub = r'''
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <assert.h>
 #define ESP_PLATFORM 1
-typedef struct { int dummy; } Render_t;
+typedef struct Render_s { int dummy; } Render_t;
 typedef struct { uint8_t weapon; uint32_t sequence; } MonsterCombatPending;
 typedef struct { uint8_t loops, hitType[3]; } EspNativeGameplayAttackRoll;
 typedef struct { uint8_t finalPresented; uint32_t frameAfterFNV; } EspNativeGameplayFrameStats;
 static unsigned clockMs, calls, sounds, arms, armed, pumps, failAt, noPresentAt, armFailAt;
 static unsigned poses[8];
+static uint8_t dynamicFrameActive, dynamicAnimationFault;
+static uint32_t dynamicOpenLineReads, dynamicAnimatedLineReads, dynamicTextureVariantReads;
+static struct { uint8_t valid; } animatedClip;
+static unsigned openDoors=3, rawBypasses, scopeFaultAt;
 static uint32_t DoomRPG_GetUpTimeMS(void) { return clockMs; }
 static void vTaskDelay(unsigned ticks) { clockMs += ticks; }
 static void EspEntranceMusic_pumpGameplay(void) { ++pumps; }
@@ -45,9 +56,15 @@ static int EspNativeGameplayWeapon_armAttack(uint8_t w) {
     armed=1; return 1;
 }
 static void EspNativeGameplayWeapon_cancelAttack(void) { armed=0; }
-static int EspNativeGameplayFrame_renderAmbient(Render_t *r, EspNativeGameplayFrameStats *f) {
+static int EspNativeGameplayFrame_renderAmbient(struct Render_s *r, EspNativeGameplayFrameStats *f) {
     assert(r); assert(calls<8);
+    /* Reproduce the real closed-only world preflight with opened doors. */
+    if (openDoors && !dynamicFrameActive) { ++rawBypasses; return 0; }
+    assert(dynamicFrameActive);
+    dynamicOpenLineReads += openDoors;
+    animatedClip.valid=1;
     poses[calls++]=armed; armed=0;
+    if (calls==scopeFaultAt) dynamicAnimationFault=1;
     if (calls==failAt) return 0;
     f->finalPresented=calls!=noPresentAt;
     f->frameAfterFNV=calls;
@@ -62,6 +79,8 @@ main = r'''
 static void reset(void) {
     clockMs=calls=sounds=arms=armed=pumps=failAt=noPresentAt=armFailAt=0;
     memset(poses,0,sizeof(poses));
+    dynamicFrameActive=dynamicAnimationFault=animatedClip.valid=0;
+    rawBypasses=scopeFaultAt=0;
 }
 int main(void) {
     Render_t render={0}; MonsterCombatPending p={4,16};
@@ -72,6 +91,7 @@ int main(void) {
     assert(calls==4 && sounds==2 && arms==3 && armed==1 && clockMs==450);
     assert(poses[0]==1 && poses[1]==0 && poses[2]==1 && poses[3]==0);
     assert(pumps==454);
+    assert(rawBypasses==0 && dynamicFrameActive==0 && animatedClip.valid==0);
     frame.finalPresented=1;
     chaingunFinalShot(&p,&roll,&frame);
     assert(clockMs==600 && pumps==605);
@@ -79,10 +99,25 @@ int main(void) {
         reset(); failAt=i;
         assert(!chaingunPresentLead(&render,&p,&roll,&frame));
         assert(armed==0 && calls==i && sounds==i/2);
+        assert(dynamicFrameActive==0 && animatedClip.valid==0 && rawBypasses==0);
         reset(); noPresentAt=i;
         assert(!chaingunPresentLead(&render,&p,&roll,&frame));
         assert(armed==0 && calls==i && sounds==i/2);
+        assert(dynamicFrameActive==0 && animatedClip.valid==0 && rawBypasses==0);
     }
+    for(unsigned i=1;i<=4;++i) {
+        reset(); scopeFaultAt=i;
+        assert(!chaingunPresentLead(&render,&p,&roll,&frame));
+        assert(armed==0 && calls==i && sounds==i/2);
+        assert(dynamicFrameActive==0 && animatedClip.valid==0 && rawBypasses==0);
+    }
+    reset(); dynamicFrameActive=1;
+    assert(!chaingunPresentLead(&render,&p,&roll,&frame));
+    assert(calls==0 && armed==0 && dynamicFrameActive==1);
+    reset();
+    /* Verify the regression fixture really rejects the old raw route. */
+    assert(!EspNativeGameplayFrame_renderAmbient(&render,&frame));
+    assert(rawBypasses==1 && calls==0);
     for(unsigned i=1;i<=3;++i) {
         reset(); armFailAt=i;
         assert(!chaingunPresentLead(&render,&p,&roll,&frame));
@@ -100,6 +135,6 @@ int main(void) {
 with tempfile.TemporaryDirectory() as td:
     path = Path(td)/"test.c"
     exe = Path(td)/"test"
-    path.write_text(stub+helper+main)
+    path.write_text(stub+scope+helper+main)
     subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror",str(path),"-o",str(exe)],check=True)
     subprocess.run([str(exe)],check=True)

@@ -16,6 +16,7 @@
 #include "esp_native_gameplay_projection_overlay.h"
 #include "esp_native_gameplay_combat_math.h"
 #include "esp_native_gameplay_frame.h"
+#include "esp_native_dynamic_line_render.h"
 #include "esp_native_gameplay_hit_feedback.h"
 #include "esp_native_gameplay_hud.h"
 #include "esp_native_gameplay_hub_action_gate.h"
@@ -523,7 +524,8 @@ restoreSplashSnapshot(DoomRPG_t* runtime);
 
 /* COMBAT-MULTILOOP P1: legacy wpinfo[4] = 3 shots, 15 ticks.
  * Only the first two attack/idle pairs are passive standing previews. They
- * never publish BSP activation/automap or advance the enemy turn. The third
+ * never publish BSP activation/automap or advance the enemy turn. Use the
+ * dynamic-line facade: opened doors invalidate the raw ambient leaf. The third
  * attack uses the ordinary authoritative combat frame and transaction.
  * Hold times start at successful physical presentation (LCD cost is extra).
  * The existing cooperative audio owner is pumped between closed frame leases.
@@ -550,7 +552,7 @@ static int chaingunPresentLead(Render_t* render,
     for (shot = 0U; shot < 2U; ++shot) {
         memset(frame, 0, sizeof(*frame));
         if (!EspNativeGameplayWeapon_armAttack(4U) ||
-            !EspNativeGameplayFrame_renderAmbient(render, frame) ||
+            !EspNativeDynamicLineRender_renderAmbient(render, frame) ||
             frame->finalPresented == 0U) goto failed;
         printf("[CHAINGUN] SHOT seq=%u shot=%u/3 hitType=%u phase=preview frame=%08x presented=1\n",
                (unsigned)pending->sequence, (unsigned)(shot + 1U),
@@ -559,7 +561,7 @@ static int chaingunPresentLead(Render_t* render,
         chaingunHoldPose(150U);
         EspNativeGameplayWeapon_cancelAttack();
         memset(frame, 0, sizeof(*frame));
-        if (!EspNativeGameplayFrame_renderAmbient(render, frame) ||
+        if (!EspNativeDynamicLineRender_renderAmbient(render, frame) ||
             frame->finalPresented == 0U) goto failed;
         chaingunHoldPose(75U);
     }
