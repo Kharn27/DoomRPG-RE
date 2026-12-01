@@ -228,6 +228,18 @@ typedef struct SpriteOrderProbe_s {
     uint32_t queried;
 } SpriteOrderProbe;
 
+/* P8a: temporary, separately gated pure-work measurement. No worker, no
+ * additional candidate buffer, and no per-rejected-sprite timer reads. */
+#if DOOMRPG_PERF_DUALCORE_P8_PROBE
+typedef struct P8SpriteCost_s {
+    uint32_t candidateUs;
+    uint32_t hashUs;
+} P8SpriteCost;
+static uint8_t p8Ordinal;
+static uint8_t p8Reports;
+#define P8_MAX_REPORTS 48U
+#endif
+
 static uint16_t le16(const uint8_t* p) {
     return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
 }
@@ -862,7 +874,11 @@ static int buildOrder(Render_t* render,
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
                       uint8_t* rejected,
 #endif
-                      SpriteOrderProbe* probe) {
+                      SpriteOrderProbe* probe
+#if DOOMRPG_PERF_DUALCORE_P8_PROBE
+                      , P8SpriteCost* p8
+#endif
+                      ) {
     uint32_t i;
     uint32_t count = 0U;
     uint32_t hash = 2166136261U;
@@ -1022,6 +1038,9 @@ static int buildOrder(Render_t* render,
             ++stats->mode0Objects;
         }
 
+#if DOOMRPG_PERF_DUALCORE_P8_PROBE
+        const int64_t p8Started = p8 != NULL ? esp_timer_get_time() : 0LL;
+#endif
         EspNativeSpriteVisual_coordinates(sprite.x, sprite.y, info,
                                           &visualX, &visualY);
         sortZ = EspNativeSpriteVisual_sortDepth(
@@ -1034,12 +1053,23 @@ static int buildOrder(Render_t* render,
         order[position].info = info;
         order[position].sortZ = sortZ;
         ++count;
+#if DOOMRPG_PERF_DUALCORE_P8_PROBE
+        if (p8 != NULL) p8->candidateUs +=
+            (uint32_t)(esp_timer_get_time() - p8Started);
+#endif
     }
 
+#if DOOMRPG_PERF_DUALCORE_P8_PROBE
+    const int64_t p8HashStarted = p8 != NULL ? esp_timer_get_time() : 0LL;
+#endif
     for (i = 0U; i < count; ++i) {
         hash = fnv(hash, &order[i].index, 2U);
         hash = fnv(hash, &order[i].sortZ, 4U);
     }
+#if DOOMRPG_PERF_DUALCORE_P8_PROBE
+    if (p8 != NULL) p8->hashUs =
+        (uint32_t)(esp_timer_get_time() - p8HashStarted);
+#endif
     stats->orderFNV1a = hash;
     *outCount = count;
     return 1;
@@ -2061,6 +2091,12 @@ static int renderImpl(struct Render_s* renderBase,
     uint32_t dropOrderCount = 0U;
     uint32_t i;
     uint32_t dropIndex = 0U;
+#if DOOMRPG_PERF_DUALCORE_P8_PROBE
+    P8SpriteCost p8Cost = {0U, 0U};
+    int p8Sample = 0;
+    int64_t p8ScanStart = 0LL, p8ScanEnd = 0LL, p8PostEnd = 0LL;
+    uint32_t p8ClockPairUs = 0U;
+#endif
 #if DOOMRPG_LOG_LEVEL >= DOOMRPG_LOG_TRACE
     SpriteOrderProbe orderProbe;
     int64_t orderScanDone = 0LL;
@@ -2165,6 +2201,16 @@ static int renderImpl(struct Render_s* renderBase,
     stats.depthOccluders = workspace->visibility.occluders;
     stats.depthSpriteSpans = workspace->visibility.spriteSpans;
 
+#if DOOMRPG_PERF_DUALCORE_P8_PROBE
+    /* First and every sixteenth attempt, at most 48 successful reports per
+     * boot. Keep the existing P2J and P7 observers disabled. */
+    p8Sample = p8Reports < P8_MAX_REPORTS && ((p8Ordinal++ & 15U) == 0U);
+    if (p8Sample) {
+        const int64_t clockStart = esp_timer_get_time();
+        p8ScanStart = esp_timer_get_time();
+        p8ClockPairUs = (uint32_t)(p8ScanStart - clockStart);
+    }
+#endif
     if (!buildOrder(render, runtime, &workspace->visibility,
                     workspace->order, &stats, &orderCount, preview,
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
@@ -2175,9 +2221,15 @@ static int renderImpl(struct Render_s* renderBase,
 #else
                     NULL
 #endif
+#if DOOMRPG_PERF_DUALCORE_P8_PROBE
+                    , p8Sample ? &p8Cost : NULL
+#endif
                     )) {
         goto done;
     }
+#if DOOMRPG_PERF_DUALCORE_P8_PROBE
+    if (p8Sample) p8ScanEnd = esp_timer_get_time();
+#endif
 #if DOOMRPG_LOG_LEVEL >= DOOMRPG_LOG_TRACE
     orderScanDone = esp_timer_get_time();
 #endif
@@ -2222,6 +2274,9 @@ static int renderImpl(struct Render_s* renderBase,
     }
 #if DOOMRPG_LOG_LEVEL >= DOOMRPG_LOG_TRACE
     profileT3 = esp_timer_get_time();
+#endif
+#if DOOMRPG_PERF_DUALCORE_P8_PROBE
+    if (p8Sample) p8PostEnd = esp_timer_get_time();
 #endif
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32) && DOOMRPG_PERF_SPRITE_SAMPLE
     P2J_STAMP(j2);
@@ -2308,6 +2363,21 @@ done:
         ambientRapidCandidates=(uint8_t)(stats.ambientRapidCandidates!=0U);
     } else EspNativeSpriteRenderer_suspendAmbient();
     *outStats = stats;
+#if DOOMRPG_PERF_DUALCORE_P8_PROBE
+    if (ok && p8Sample) {
+        ++p8Reports;
+        /* Raw wall-clock intervals include timer overhead and preemption.
+         * They are a screening estimate, NOT measured recoverable CPU time.
+         * No subtraction/clamping and no extra owner reads or replay. */
+        printf("[P8SPRITE] sample=%u preview=%u objects=%u candidates=%u drops=%u candidateUs=%u hashUs=%u scanUs=%u postScanUs=%u clockPairUs=%u orderFNV=%08x\n",
+               (unsigned)p8Reports, (unsigned)preview, (unsigned)stats.objects,
+               (unsigned)orderCount, (unsigned)dropOrderCount,
+               (unsigned)p8Cost.candidateUs, (unsigned)p8Cost.hashUs,
+               (unsigned)(p8ScanEnd - p8ScanStart),
+               (unsigned)(p8PostEnd - p8ScanEnd), (unsigned)p8ClockPairUs,
+               (unsigned)stats.orderFNV1a);
+    }
+#endif
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32) && DOOMRPG_PERF_SPRITE_SAMPLE
     P2J_STAMP(j5);
     if (spritePerf.active && ok) {
