@@ -58,6 +58,10 @@ static uint32_t p2WaitStart, p2Audio;
 static uint8_t p3eActive, p3eMapIndex, p3eStage;
 static uint16_t p3eCursor, p3eRaw, p3eFrames, p3eTargets, p3eReplaced, p3eChanged;
 static uint32_t p3eStarted;
+static uint16_t p3eTotalRaw, p3eTotalDest, p3eTotalTargets;
+/* Only diagnostic BSS: cumulative FIFO audit at the new map boundary. */
+static EspNativeAudioIntentStats p3fAudioBefore;
+static uint32_t p3fAudioStart;
 static uint16_t p2NoteBefore;
 static EspNativeGameplayPlayerState p2Expected;
 static EspBspInventory p2Inventory;
@@ -290,9 +294,42 @@ static int p2Load(uint8_t mapId, uint32_t crc, uint8_t preview) {
     if (!EspNativeGameplayDispatch_adoptView() ||
         !EspNativeGameplaySession_configure(&config)) return 0;
     p2Map = mapId;
+    EspNativeAudioIntent_getStats(&p3fAudioBefore);
+    p3fAudioStart = 0U;
     captured = 0U;
     p2Stage = 1U;
     return 1;
+}
+
+/* These three original spawn views activate monsters on hardware. Let
+ * the normal main-loop audio owner finish clock preflight and its first
+ * sight cue before running the fast script cases. No forced SFX or SD
+ * operations here. Sector5's existing reserve rejection is not waived. */
+static int p3fAudioGate(uint8_t map) {
+    EspNativeAudioIntentStats now;
+    uint32_t elapsed;
+    int ok;
+    if (map!=3U && map!=10U && map!=8U) return 1;
+    if (!EspNativeAudioIntent_isSoundEnabled()) {
+        printf("[GC-SCRIPT-P3F] AUDIO FAIL map=%u reason=SOUND_OFF\n",(unsigned)map);
+        return -1;
+    }
+    if (!p3fAudioStart) p3fAudioStart=probeMs();
+    elapsed=probeMs()-p3fAudioStart;
+    if (elapsed<4000U) return 0;
+    EspNativeAudioIntent_getStats(&now);
+    ok=now.consumed>p3fAudioBefore.consumed &&
+       now.handoffDiscarded==p3fAudioBefore.handoffDiscarded &&
+       now.audibleSfxDropped==p3fAudioBefore.audibleSfxDropped &&
+       now.consumerCursorGap==p3fAudioBefore.consumerCursorGap &&
+       now.queueOverflow==p3fAudioBefore.queueOverflow && !now.pending;
+    printf("[GC-SCRIPT-P3F] AUDIO %s map=%u elapsed=%lu consumedDelta=%lu discardedDelta=%lu dropDelta=%lu pending=%u witness=consumer-ack-not-DAC\n",
+           ok?"PASS":"FAIL",(unsigned)map,(unsigned long)elapsed,
+           (unsigned long)(now.consumed-p3fAudioBefore.consumed),
+           (unsigned long)(now.handoffDiscarded-p3fAudioBefore.handoffDiscarded),
+           (unsigned long)(now.audibleSfxDropped-p3fAudioBefore.audibleSfxDropped),
+           (unsigned)now.pending);
+    return ok?1:-1;
 }
 
 typedef struct {
@@ -488,8 +525,10 @@ static int p3eFinish(int ok,const char* why) {
     EspNativeGameplayDispatch_reset();
     EspPlayerView_reset();
     if (EspAssetPack_isOpen()) { EspAssetPack_close(); ok=0; }
-    printf("[GC-SCRIPT-P3E] SUMMARY %s maps=%u/2 reason=%s cursor=%u raw=%u destinations=%u realLCD=preview fixture=pre-entry-header arrival=classified-only saveFileIO=none input=parked reboot-required\n",
-           ok?"PASS":"FAIL",(unsigned)p3eMapIndex,why,(unsigned)p3eCursor,(unsigned)p3eRaw,(unsigned)p3eFrames);
+    printf("[GC-SCRIPT-P3E] SUMMARY %s maps=%u/2 reason=%s cursor=%u raw=%u destinations=%u targetEvents=%u presentations=%u currentRaw=%u currentDestinations=%u realLCD=preview fixture=pre-entry-header arrival=classified-only saveFileIO=none input=parked reboot-required\n",
+           ok?"PASS":"FAIL",(unsigned)p3eMapIndex,why,(unsigned)p3eCursor,
+           (unsigned)p3eTotalRaw,(unsigned)p3eTotalDest,(unsigned)p3eTotalTargets,
+           (unsigned)(3U*p3eTotalDest),(unsigned)p3eRaw,(unsigned)p3eFrames);
     p3eActive=0U;
     terminal=1U;
     return 1;
@@ -519,6 +558,11 @@ static int p3eService(void) {
             probeMs()-p3eStarted>20000U) return p3eFinish(0,"session-prime");
         if (!EspNativeGameplaySession_isActive()) return 0;
         PlatformInput_setTapCallback(NULL);
+        {
+            int gateResult=p3fAudioGate(map);
+            if (gateResult<0) return p3eFinish(0,"initial-audio");
+            if (!gateResult) return 1;
+        }
         if (!EspNativeGameplayPlayerState_snapshot(&originalPlayer) ||
             !EspMapScriptState_snapshot(&beforeScript) ||
             !snapshotWorld(world)) return p3eFinish(0,"baseline");
@@ -581,6 +625,9 @@ static int p3eService(void) {
     printf("[GC-SCRIPT-P3E] PASS map=%u raw=%u destinations=%u replaced=%u targetEvents=%u changedViews=%u owners=exact arrival=classified-only\n",
            (unsigned)map,(unsigned)p3eRaw,(unsigned)p3eFrames,(unsigned)p3eReplaced,
            (unsigned)p3eTargets,(unsigned)p3eChanged);
+    p3eTotalRaw+=p3eRaw;
+    p3eTotalDest+=p3eFrames;
+    p3eTotalTargets+=p3eTargets;
     ++p3eMapIndex;
     p3eStage=0U;
     if (p3eMapIndex==2U) return p3eFinish(1,"all-original-destinations");
@@ -616,6 +663,11 @@ static int p2Service(void) {
             return p2Finish(0,"session-prime");
         if (!EspNativeGameplaySession_isActive()) return 0;
         PlatformInput_setTapCallback(NULL);
+        {
+            int gateResult=p3fAudioGate(c->map);
+            if (gateResult<0) return p2Finish(0,"initial-audio");
+            if (!gateResult) return 1;
+        }
         runtime = EspMapRuntime_view();
         if (!runtime || runtime->sourceCrc32 != c->crc ||
             !EspNativeGameplayPlayerState_snapshot(&originalPlayer) ||
