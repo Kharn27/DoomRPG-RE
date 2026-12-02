@@ -1286,12 +1286,35 @@ bool PlatformVideo_showRes60WorldPreviewQuarterTurns(uint8_t turns) {
 /* No new map, framebuffer or gameplay owner. Try only bounded clear
  * cardinal cameras, subtract one actual parent, replay the full view.
  * Coverage miss is distinct from a render/ownership/replay failure. */
+/* P68 CYD triples frozen exactly, including camera and positive pixels. */
+struct Res60P69Golden {
+    uint8_t mapId; uint16_t index,logical,tile; uint8_t turn;
+    uint32_t on,off;
+};
+static const Res60P69Golden res60P69Goldens[]={
+    {3,229,48,464,2,0x7162dbbeU,0x0ab0f255U},
+    {3,232,48,592,2,0xaf7108c5U,0xcfa3b0adU},
+    {3,244,71,465,1,0xa4b21a92U,0x65d36348U},
+    {3,245,71,561,1,0x4a39bb44U,0x536e05ffU},
+    {8,144,63,266,3,0x7fb356f8U,0xa8332ff0U},
+    {8,173,48,173,3,0xbe14b43dU,0xa320d862U},
+    {8,174,48,205,3,0x6784e3d5U,0xbbe028c6U},
+    {8,181,49,174,3,0xb25a9b7dU,0xd13eaa7eU},
+    {8,182,49,206,3,0x73771839U,0xeaf8acc4U},
+    {8,218,63,338,0,0x2b47c58dU,0x2e04b3a4U},
+    {8,286,63,89,3,0x862f0382U,0x33d7dd31U},
+    {8,317,62,124,3,0x79e78050U,0xbd1656cbU},
+    {10,123,17,623,1,0xf8942e9dU,0xd5afe93cU},
+    {10,124,17,655,1,0x17fe74a7U,0xf6c71fa9U},
+};
+static_assert(sizeof(res60P69Goldens)/sizeof(res60P69Goldens[0])==14U,"P68 proven parents");
+static void res60P69Yield(){delay(1);}
 static bool res60P68Witnesses(uint8_t mapId,uint8_t spawnDirection,unsigned* proved){
     if(!proved)return false;
     *proved=0;
     const EspMapRuntimeView* map=EspMapRuntime_view();
     if(!map||map->mapSpriteCount>=UINT16_MAX)return false;
-    unsigned parents=0;
+    unsigned parents=0,goldenMatched=0;
     for(uint32_t index=0;index<map->mapSpriteCount;++index){
         EspMapSprite s;
         if(!EspMapRuntime_getMapSpriteBase(index,&s))return false;
@@ -1301,8 +1324,25 @@ static bool res60P68Witnesses(uint8_t mapId,uint8_t spawnDirection,unsigned* pro
         EspRes60TileWitness candidates[ESP_RES60_TILE_WITNESS_LIMIT]={};
         unsigned n=0,attempted=0;
         if(!EspRes60TileWitness_plan(map,&s,spawnDirection,candidates,&n))return false;
+        const Res60P69Golden* golden=nullptr;
+        for(const auto& g:res60P69Goldens)
+            if(g.mapId==mapId&&g.index==index)golden=&g;
+        if(mapId!=ESP_MAP_ID_REACTOR&&!golden)return false;
         bool witnessed=false;
-        for(unsigned j=0;j<n&&!witnessed;++j){
+        for(unsigned phase=0;phase<2U&&!witnessed;++phase){
+            if(phase){
+                /* Never substitute a different pose for a frozen oracle. */
+                if(golden)return false;
+                EspRes60TileRaySearch stats{};
+                if(!EspRes60TileWitness_fallback(map,&s,spawnDirection,candidates,&n,&stats,res60P69Yield))
+                    return false;
+                Serial.printf("[RES60P69] RAY-PLAN mapId=%u index=%lu clear=%lu blocked=%lu projected=%lu occluded=%lu openOnly=%lu qualified=%lu selected=%u\n",
+                    (unsigned)mapId,(unsigned long)index,(unsigned long)stats.clearCells,
+                    (unsigned long)stats.blockedCells,(unsigned long)stats.projected,
+                    (unsigned long)stats.occluded,(unsigned long)stats.openOnly,
+                    (unsigned long)stats.qualified,n);
+            }
+            for(unsigned j=0;j<n&&!witnessed;++j){
             const auto pose=candidates[j];
             uint32_t on=0,off=0,replay=0;
             ++attempted;
@@ -1317,6 +1357,18 @@ static bool res60P68Witnesses(uint8_t mapId,uint8_t spawnDirection,unsigned* pro
                 if(ok)ok=renderRes60View(pose.turn,0U,&replay,pose.tile,nullptr,mapId)&&
                     replay==on&&EspRes60Billboard_targetPixels()==pixels;
                 if(ok&&on!=off){
+                    if(golden){
+                        ok=golden->logical==(s.info&511U)&&golden->tile==pose.tile&&
+                            golden->turn==pose.turn&&golden->on==on&&golden->off==off&&pixels==12288U;
+                        if(!ok){
+                            Serial.printf("[RES60P69] GOLDEN-MISMATCH mapId=%u index=%lu expected=%08lx/%08lx actual=%08lx/%08lx\n",
+                                (unsigned)mapId,(unsigned long)index,(unsigned long)golden->on,
+                                (unsigned long)golden->off,(unsigned long)on,(unsigned long)off);
+                            EspRes60Billboard_setTileTarget(UINT16_MAX,0);
+                            return false;
+                        }
+                        ++goldenMatched;
+                    }
                     witnessed=true;++*proved;
                     Serial.printf("[RES60P68] PARENT-PASS mapId=%u index=%lu logical=%u tile=%u turn=%u pixels=%lu on=%08lx off=%08lx replay=%08lx tried=%u/%u\n",
                         (unsigned)mapId,(unsigned long)index,(unsigned)(s.info&511U),
@@ -1327,14 +1379,19 @@ static bool res60P68Witnesses(uint8_t mapId,uint8_t spawnDirection,unsigned* pro
             EspRes60Billboard_setTileTarget(UINT16_MAX,0);
             if(!ok||EspMapRuntime_view()!=map)return false;
             delay(20);
+            }
         }
+        if(golden&&!witnessed)return false;
         if(!witnessed)Serial.printf("[RES60P68] PARENT-MISS mapId=%u index=%lu logical=%u attempted=%u/%u\n",
             (unsigned)mapId,(unsigned long)index,(unsigned)(s.info&511U),attempted,n);
     }
     const unsigned expected=mapId==ESP_MAP_ID_SECTOR_2?4U:mapId==ESP_MAP_ID_SECTOR_7?8U:2U;
     Serial.printf("[RES60P68] PARENT-MAP-%s mapId=%u proved=%u/%u expected=%u\n",
         *proved==parents&&parents==expected?"PASS":"FAIL",(unsigned)mapId,*proved,parents,expected);
-    return parents==expected;
+    const unsigned goldenExpected=mapId==ESP_MAP_ID_REACTOR?0U:expected;
+    Serial.printf("[RES60P69] P68-GOLDEN-%s mapId=%u matched=%u/%u\n",
+        goldenMatched==goldenExpected?"PASS":"FAIL",(unsigned)mapId,goldenMatched,goldenExpected);
+    return parents==expected&&goldenMatched==goldenExpected;
 }
 #endif
 static bool res60P61SweepSector(uint8_t mapId,uint32_t* first,uint16_t* tiles,bool tilePass=false,

@@ -232,6 +232,43 @@ static void tileWitnessTest(void){
     assert(!EspRes60TileWitness_plan(&tileMap,&s,64,a,&n)&&!n);
     puts("RES60-P68 TILE WITNESS C11 PASS");
 }
+static void tileRayWitnessTest(void){
+    EspRes60TileWitness a[ESP_RES60_TILE_WITNESS_LIMIT];
+    EspRes60TileRaySearch stats;
+    unsigned n=0;
+    uint16_t depth=0;
+    const EspMapSprite s={192,128,0x08260011UL};
+    /* A forward wall and no four-direction enclosure. */
+    tileMap.lineCount=1;
+    tileLines[0]=(EspMapLine){256,64,256,192,0,0};
+    memset(tileFlags,1,sizeof(tileFlags));tileFlags[34]=0;
+    assert(EspRes60TileWitness_plan(&tileMap,&s,64,a,&n)&&n==0);
+    assert(EspRes60TileWitness_rayDepth(&tileMap,144,96,0,95,&depth)&&depth==112);
+    assert(EspRes60TileWitness_fallback(&tileMap,&s,64,a,&n,&stats,NULL));
+    assert(n>0&&n<=4&&stats.clearCells==1&&stats.blockedCells==1023&&stats.qualified==n);
+    int forward=0;
+    for(unsigned i=0;i<n;++i){
+        assert(a[i].tile==34);
+        if(a[i].turn==3)forward=1;
+    }
+    assert(forward);
+    /* Closer wall must not be discarded. Skipped sprite-span is not a wall. */
+    tileMap.lineCount=2;
+    tileLines[1]=(EspMapLine){176,64,176,192,0,0};
+    assert(EspRes60TileWitness_rayDepth(&tileMap,144,96,0,95,&depth)&&depth==32);
+    tileLines[1].flags=2;
+    assert(EspRes60TileWitness_rayDepth(&tileMap,144,96,0,95,&depth)&&depth==112);
+    tileLines[1].flags=0;
+    assert(EspRes60TileWitness_fallback(&tileMap,&s,64,a,&n,&stats,NULL));
+    assert(stats.occluded>0);
+    for(unsigned i=0;i<n;++i)assert(a[i].turn!=3);
+    lineFault=1;
+    assert(!EspRes60TileWitness_fallback(&tileMap,&s,64,a,&n,&stats,NULL)&&!n);
+    lineFault=0;tileFault=1;
+    assert(!EspRes60TileWitness_fallback(&tileMap,&s,64,a,&n,&stats,NULL)&&!n);
+    tileFault=0;
+    puts("RES60-P69 TILE RAY WITNESS C11 PASS");
+}
 static void batchQueueTest(void){
     Res60BillboardCandidate input[716],expected[716],q[64],cursor={0};
     unsigned total=0;
@@ -451,7 +488,7 @@ static void tileRasterTest(void){
 int main(void){
     tileRasterTest();tileAuditTest();tilePlanTest();
     coveragePlanTest();
-    junctionPlanTest();smallPlanTest();tileWitnessTest();batchQueueTest();
+    junctionPlanTest();smallPlanTest();tileWitnessTest();tileRayWitnessTest();batchQueueTest();
     parity();
     edgeParity();
     rowParity();
