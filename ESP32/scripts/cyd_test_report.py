@@ -30,7 +30,7 @@ def num(d, k):
     require(k in d and d[k].isascii() and d[k].isdigit(), "invalid number: " + k)
     return int(d[k])
 
-def parse(log, sha, profile, min_full=1, required=()):
+def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
     require(SHA.fullmatch(sha), "expected clean 40-character commit SHA")
     registry = {}
     boot = False
@@ -76,6 +76,8 @@ def parse(log, sha, profile, min_full=1, required=()):
                 selection = num(d, "selection")
                 require(selection == 255 or selection < len(registry), "invalid selection")
                 selected = list(registry) if selection == 255 else [list(registry)[selection]]
+                if not runs and first_suite is not None:
+                    require(selection!=255 and selected==[first_suite], "required cold suite must run first, in isolation")
                 expected = [(s, i) for s in selected for i in range(1, registry[s][0]+1)]
                 modes = {registry[s][1] for s in selected}
                 require(d.get("mode") == (next(iter(modes)) if len(modes)==1 else "mixed"), "run mode mismatch")
@@ -91,9 +93,9 @@ def parse(log, sha, profile, min_full=1, required=()):
                 current["active"] = {"key":key, "before":num(d,"heapBefore"),"clean":False,
                                      "resident":False,"rollback":False,"residentOwner":False,
                                      "saveIsolation":False,"saveOwner":False,
-                                     "scriptEntry":False,"liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],
+                                     "entryStatus":False,"scriptEntry":False,"liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],
                                      "owner":False,"bsp":False,"replays":[], "scripts":[], "pak":False}
-            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "SCRIPT-ENTRY ", "SCRIPT-ACTIVE ", "CLEAN ", "CASE ")):
+            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "ENTRY-STATUS ", "SCRIPT-ENTRY ", "SCRIPT-ACTIVE ", "CLEAN ", "CASE ")):
                 require(current and current["active"], "case record outside case")
                 case = current["active"]
                 suite, i = case["key"]
@@ -146,9 +148,13 @@ def parse(log, sha, profile, min_full=1, required=()):
                 elif suite=="save_isolation" and line.startswith("SAVE-OWNER "):
                     require(case["saveIsolation"] and not case["saveOwner"] and num(d,"slot")==i and d.get("idle")=="1", "invalid save owner handback")
                     case["saveOwner"]=True
+                elif suite in ("live_session","live_turn","scripts_entry") and line.startswith("ENTRY-STATUS "):
+                    map_id=12 if suite=="scripts_entry" else [9,1][i-1]
+                    require(not case["entryStatus"] and not case["liveSpawn"] and not case["scriptEntry"] and num(d,"map")==map_id and d.get("ready")=="1" and d.get("active")=="0" and d.get("stage")=="before-entry","invalid fresh status owner")
+                    case["entryStatus"]=True
                 elif suite=="scripts_entry" and line.startswith("SCRIPT-ENTRY "):
                     expected={"map":"12","tile":"229","angle":"192","event":"4","global":"83","initial":"1","rotation":"1","flags":"4000040f/40000400","string":"2","empty":"yes","state":"0","script":"exact","world":"exact","facing":"real","hudClear":"real","override":"no"}
-                    require(not case["scriptEntry"] and not case["liveSpawn"] and line.startswith("SCRIPT-ENTRY PASS ") and all(d.get(k)==v for k,v in expected.items()),"invalid Reactor entry witness")
+                    require(case["entryStatus"] and not case["scriptEntry"] and not case["liveSpawn"] and line.startswith("SCRIPT-ENTRY PASS ") and all(d.get(k)==v for k,v in expected.items()),"invalid Reactor entry witness")
                     case["scriptEntry"]=True
                 elif suite=="scripts_entry" and line.startswith("LIVE-SPAWN "):
                     require(case["scriptEntry"] and not case["liveSpawn"] and num(d,"map")==12 and num(d,"tile")==229 and num(d,"angle")==192 and d.get("arenaFNV")=="1dfcf8c7" and (12 not in arena or arena[12]=="1dfcf8c7") and d.get("source")=="header" and d.get("entry")=="real" and d.get("checkpoint")=="none","invalid Reactor spawn")
@@ -232,10 +238,11 @@ def main():
     p.add_argument("--profile",choices=["normal","inverted"],required=True)
     p.add_argument("--min-full",type=int,default=1)
     p.add_argument("--require-suite",action="append",default=[])
+    p.add_argument("--first-suite",help="Require this isolated suite as the first selection after BOOT")
     a=p.parse_args()
     try:
         require(a.min_full>=0,"negative minimum")
-        result=parse(a.log.read_text(encoding="utf-8",errors="replace"),a.sha,a.profile,a.min_full,a.require_suite)
+        result=parse(a.log.read_text(encoding="utf-8",errors="replace"),a.sha,a.profile,a.min_full,a.require_suite,a.first_suite)
     except (ValueError,OSError) as e:
         print(json.dumps({"status":"FAIL","error":str(e)},indent=2))
         return 1

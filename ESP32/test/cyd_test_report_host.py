@@ -145,6 +145,7 @@ print("CYD report rejects registered-only required-suite coverage")
 entry=lines[:3]+["REGISTRY index=2 suite=scripts_entry cases=1 mode=live-gameplay timeoutMs=60000",
     f"RUN BEGIN run=1 sha={sha} profile=inverted mode=live-gameplay selection=2 expected=1 schema=2",
     "CASE BEGIN run=1 suite=scripts_entry id=1 mode=live-gameplay heapBefore=208856",
+    "ENTRY-STATUS map=12 ready=1 active=0 stage=before-entry",
     "SCRIPT-ENTRY PASS map=12 tile=229 angle=192 event=4 global=83 initial=1 rotation=1 flags=4000040f/40000400 string=2 empty=yes state=0 script=exact world=exact facing=real hudClear=real override=no",
     "LIVE-SPAWN map=12 tile=229 angle=192 arenaFNV=1dfcf8c7 source=header entry=real checkpoint=none",
     "SCRIPT-ACTIVE PASS map=12 session=1 immutable=1 framebuffer=38400 audio=not-serviced checkpoint=none",
@@ -156,6 +157,17 @@ entry=lines[:3]+["REGISTRY index=2 suite=scripts_entry cases=1 mode=live-gamepla
 assert parse(capture(entry),sha,"inverted",min_full=0,required=("scripts_entry",))["cases"]==1
 for old,new in (("global=83","global=82"),("initial=1","initial=0"),("rotation=1","rotation=0"),("string=2","string=1"),("empty=yes","empty=no"),("script=exact","script=changed"),("world=exact","world=changed"),("override=no","override=yes"),("entry=real","entry=bypassed"),("arenaFNV=1dfcf8c7","arenaFNV=deadbeef"),("immutable=1","immutable=0"),("weaponIdle=1","weaponIdle=0"),("idle=1","idle=0")):
     rejects(capture(entry).replace(old,new,1),min_full=0)
-for needle in ("SCRIPT-ENTRY ","LIVE-SPAWN ","SCRIPT-ACTIVE ","LIVE-RECLAIM ","LIVE-OWNER "):
+for needle in ("ENTRY-STATUS ","SCRIPT-ENTRY ","LIVE-SPAWN ","SCRIPT-ACTIVE ","LIVE-RECLAIM ","LIVE-OWNER "):
     rejects(capture([line for line in entry if not line.startswith(needle)]),min_full=0)
 print("P3h Reactor report TNR PASS")
+
+# Cold-first P3h-R physical TNR: two later successes cannot conceal a failed
+# first run, and the fixture must log the initialized status before entry.
+assert parse(capture(entry),sha,"inverted",min_full=0,required=("scripts_entry",),first_suite="scripts_entry")["cases"]==1
+rejects(capture(entry),min_full=0,first_suite="live_turn")
+rejects(good,min_full=0,first_suite="scripts_entry")
+for old,new in (("ready=1 active=0 stage=before-entry","ready=0 active=0 stage=before-entry"),
+                ("ready=1 active=0 stage=before-entry","ready=1 active=1 stage=before-entry"),
+                ("stage=before-entry","stage=after-entry")):
+    rejects(capture(entry).replace(old,new,1),min_full=0)
+print("P3h-R cold-first status owner report TNR PASS")
