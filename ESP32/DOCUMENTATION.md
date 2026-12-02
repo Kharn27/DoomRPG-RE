@@ -1,3 +1,6 @@
+## RES60-P63 — CYD and double CI PASS (2 December 2026)
+[Evidence](MILESTONE_RES60_P63_NUMBERED_MULTIMAP_PENDING_CYD.md): 1001 presented 3D frames, all historical and P62 golden PASS, catalog13/13, sectors4/5/6 each 73 frames and exact release/restore. Nine static maps validated. Sector5 largest arena18110B FNV3626820d heap8 101612 min83092; largest57332 stable, Entrance105748 restored. No deferred sprites on new maps, no unsupported warm wall columns. CI 46840641459/46840650437 SUCCESS. No independent legacy parity or gameplay.
+
 ## RES60-P62 — CYD and double CI PASS (2 December 2026)
 [Evidence](MILESTONE_RES60_P62_WIDE_SNAPSHOT_PENDING_CYD.md): 778 committed 3D views, all historical/P61 golden PASS, 13/13 geometry eligible, Sector3 and Sector7 each 8/4 spawn +64/32 tiles exact/released, wide cold 524/676 readerCalls, 6144B unchanged scratch. Heap8 Sector3 105624/Sector7 102084/Entrance105748, largest57332/min85948. Both CI 46691498807/46691522445 SUCCESS. Six static maps validated; Sector7 8 and Sector2 4 deferred sprites remain. No independent legacy parity or gameplay.
 
