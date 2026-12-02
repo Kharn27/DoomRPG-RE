@@ -60,6 +60,7 @@ static void load(const uint32_t* e,unsigned ne,const EspMapByteCode* c,unsigned 
 }
 #define LOAD(m,crc) load(events##m,sizeof(events##m)/sizeof(events##m[0]),codes##m,sizeof(codes##m)/sizeof(codes##m[0]),crc)
 extern int EspGcScriptP3_cases(uint8_t map);
+extern int EspGcScriptP3_pose(uint8_t map,uint16_t tile,uint8_t angle,uint8_t loadMap);
 static void faults(void) {
     /* event 0 -> 1 -> 0: exact cycle rejection before second dispatch.
      * Second source command marked REMOVE: outer bit must be delayed. */
@@ -97,8 +98,8 @@ static void faults(void) {
 }
 int main(void) {
     LOAD(7,0x867c5466); assert(EspGcScriptP3_cases(7));
-    LOAD(8,0x2ab2d682); assert(EspGcScriptP3_cases(8));
-    LOAD(12,0x982c391d); assert(EspGcScriptP3_cases(12));
+    LOAD(8,0x2ab2d682); assert(EspGcScriptP3_cases(8)); assert(EspGcScriptP3_pose(8,0,128,9));
+    LOAD(12,0x982c391d); assert(EspGcScriptP3_cases(12)); assert(EspGcScriptP3_pose(12,229,192,11));
     faults();
     puts("[GC-P3-CURSOR] PASS original corpus, packed script restore and fault cases");
     return 0;
@@ -115,7 +116,8 @@ int main(void) {
                         '-I'+str(ROOT/'ESP32/include'),'-I'+str(ROOT/'ESP32/test/host_include'),
                         str(source),*[str(src/f) for f in ('esp_map_script_cursor.c','esp_map_events.c',
                         'esp_map_event_filter.c','esp_map_script_state.c','esp_map_control_flow.c',
-                        'esp_player_view_state.c','esp_gc_script_p3_cases.c')],
+                        'esp_player_view_state.c','esp_gc_script_p3_cases.c','esp_gc_script_p3_pose.c',
+                        'esp_native_gameplay_dispatch.c','esp_map_catalog.c')],
                         '-Wl,--gc-sections','-o',str(binary)],check=True)
         subprocess.run([str(binary)],check=True)
 

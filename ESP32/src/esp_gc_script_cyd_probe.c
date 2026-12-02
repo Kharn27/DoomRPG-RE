@@ -189,6 +189,11 @@ static int storeCase(void) {
  * Yield to the real coordinator until it activates the newly configured map. */
 static uint32_t probeMs(void) { return (uint32_t)(esp_timer_get_time() / 1000LL); }
 
+static void resetProbeSession(void) {
+    EspNativeGameplaySessionCoordinator_reset();
+    EspMapResidentLifecycle_resetAll();
+}
+
 static int p2Load(uint8_t mapId, uint32_t crc) {
     const char* name = EspMapCatalog_nameForId(mapId);
     EspMapResidentSnapshot resident;
@@ -207,8 +212,7 @@ static int p2Load(uint8_t mapId, uint32_t crc) {
         p2Inventory.sourceBytes != p2Inventory.consumedBytes ||
         p2Inventory.trailingBytes != 0U || EspAssetPack_isOpen()) return 0;
 
-    EspNativeGameplaySessionCoordinator_reset();
-    EspMapResidentLifecycle_resetAll();
+    resetProbeSession();
     EspPlayerView_reset();
     EspHudRefresh_reset();
     EspPlayerFreshMap_reset();
@@ -318,17 +322,17 @@ static int p2Restore(void) {
 }
 
 extern int EspGcScriptP3_cases(uint8_t map);
+extern int EspGcScriptP3_pose(uint8_t map, uint16_t tile, uint8_t angle, uint8_t loadMap);
 
 static int p3Campaign(void) {
     static const uint8_t maps[]={7U,8U,12U};
     static const uint32_t crcs[]={0x867c5466U,0x2ab2d682U,0x982c391dU};
-    unsigned i, passes=0;
+    unsigned i, passes=0, posePasses=0;
     int ok=1;
     printf("[GC-SCRIPT-P3-CYD] BEGIN real-BSP cursor-only no-effects no-save\n");
     EspEntranceMusic_stopBeforeLoading();
     PlatformInput_setTapCallback(NULL);
-    EspNativeGameplaySessionCoordinator_reset();
-    EspMapResidentLifecycle_resetAll();
+    resetProbeSession();
     EspNativeGameplayDispatch_reset();
     EspPlayerView_reset();
     for (i=0;i<sizeof(maps)/sizeof(maps[0]);++i) {
@@ -347,16 +351,25 @@ static int p3Campaign(void) {
         EspAssetPack_close();
         if (!loaded || !EspMapScriptState_buildFromRuntime() ||
             !EspGcScriptP3_cases(maps[i]) || EspAssetPack_isOpen()) { ok=0; break; }
+        ++passes;
+        if (maps[i]!=7U) {
+            if (!EspGcScriptP3_pose(maps[i],p2Inventory.spawnIndex,p2Inventory.spawnDirection,
+                                    p2Inventory.loadMapId)) { ok=0; break; }
+            ++posePasses;
+        }
         EspMapScriptState_reset();
         EspMapRuntime_reset();
-        ++passes;
     }
     EspMapScriptState_reset();
     EspMapRuntime_reset();
     if (EspAssetPack_isOpen()) { EspAssetPack_close(); ok=0; }
     printf("[GC-SCRIPT-P3-CYD] SUMMARY %s maps=%u/3 cases=cursor-only effects=not-dispatched saveFileIO=none input=parked reboot-required\n",
            ok&&passes==3U?"PASS":"FAIL",passes);
-    return ok&&passes==3U;
+    printf("[GC-SCRIPT-P3D] SUMMARY %s maps=%u/2 pose=real effects=arrival-deferred saveFileIO=none\n",
+           ok&&posePasses==2U?"PASS":"FAIL",posePasses);
+    EspNativeGameplayDispatch_reset();
+    EspPlayerView_reset();
+    return ok&&passes==3U&&posePasses==2U;
 }
 
 static int p2Finish(int ok, const char* reason) {
