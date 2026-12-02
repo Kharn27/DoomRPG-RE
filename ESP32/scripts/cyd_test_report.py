@@ -84,8 +84,9 @@ def parse(log, sha, profile, min_full=1, required=()):
                 require(num(d,"run")==current["run"] and d.get("mode")==registry[key[0]][1], "case identity/mode mismatch")
                 current["active"] = {"key":key, "before":num(d,"heapBefore"),"clean":False,
                                      "resident":False,"rollback":False,"residentOwner":False,
+                                     "saveIsolation":False,"saveOwner":False,
                                      "owner":False,"bsp":False,"replays":[], "scripts":[], "pak":False}
-            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "CLEAN ", "CASE ")):
+            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "CLEAN ", "CASE ")):
                 require(current and current["active"], "case record outside case")
                 case = current["active"]
                 suite, i = case["key"]
@@ -124,6 +125,7 @@ def parse(log, sha, profile, min_full=1, required=()):
                     require(HEX.fullmatch(fnv) and (resident_maps[i-1] not in arena or arena[resident_maps[i-1]]==fnv), "resident immutable drift")
                     require(num(d,"payload")>0 and num(d,"scriptBytes")>0, "missing resident owners")
                     num(d,"entities"); num(d,"enemies")
+                    arena[resident_maps[i-1]]=fnv
                     case["resident"]=True
                 elif suite=="resident_rollback" and line.startswith("RESIDENT-ROLLBACK "):
                     require(case["resident"] and not case["rollback"] and line.startswith("RESIDENT-ROLLBACK PASS ") and num(d,"map")==resident_maps[i-1] and all(d.get(k)=="1" for k in ("exactScript","snapshot","rejectedForeign")) and d.get("effects")=="NONE", "invalid resident rollback")
@@ -131,6 +133,12 @@ def parse(log, sha, profile, min_full=1, required=()):
                 elif suite=="resident_rollback" and line.startswith("RESIDENT-OWNER "):
                     require(case["rollback"] and not case["residentOwner"] and num(d,"map")==resident_maps[i-1] and d.get("idle")=="1", "invalid resident handback")
                     case["residentOwner"]=True
+                elif suite=="save_isolation" and line.startswith("SAVE-ISOLATION "):
+                    require(not case["saveIsolation"] and line.startswith("SAVE-ISOLATION PASS ") and num(d,"slot")==i and d.get("namespace")=="CYDTEST" and d.get("legacy")=="disabled" and d.get("userIO")=="0" and all(d.get(k)=="1" for k in ("preview","rename","marker")), "invalid save isolation witness")
+                    case["saveIsolation"]=True
+                elif suite=="save_isolation" and line.startswith("SAVE-OWNER "):
+                    require(case["saveIsolation"] and not case["saveOwner"] and num(d,"slot")==i and d.get("idle")=="1", "invalid save owner handback")
+                    case["saveOwner"]=True
                 elif line.startswith("CLEAN "):
                     require(not case["clean"] and d.get("suite")==suite and num(d,"id")==i and num(d,"heapBefore")==case["before"] and d.get("memory")=="1", "invalid cleanup")
                     require(num(d,"heapAfter")+512>=case["before"] and num(d,"stackHWM")>0, "memory guard violation")
@@ -147,6 +155,8 @@ def parse(log, sha, profile, min_full=1, required=()):
                         require(case["scripts"]==([0,1] if suite=="runtime_replay" and i in SCRIPT_MAPS else []), "missing script witness")
                     if suite=="resident_rollback":
                         require(registry[suite][:2]==(11,"runtime-only") and case["resident"] and case["rollback"] and case["residentOwner"], "missing resident lifecycle witnesses")
+                    if suite=="save_isolation":
+                        require(registry[suite][:2]==(10,"runtime-only") and case["saveIsolation"] and case["saveOwner"], "missing save isolation witnesses")
                     current["done"].append(case["key"])
                     current["elapsed"]+=num(d,"ms")
                     current["active"]=None

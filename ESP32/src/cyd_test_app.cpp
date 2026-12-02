@@ -76,7 +76,7 @@ void button(int y,const char* label){
 }
 void drawMenu(const char* status){
     screen->fillScreen(TFT_BLACK);screen->setTextSize(2);
-    screen->setTextColor(TFT_CYAN,TFT_BLACK);screen->setCursor(12,10);screen->print("UAC TEST CENTER / P3");
+    screen->setTextColor(TFT_CYAN,TFT_BLACK);screen->setCursor(12,10);screen->print("UAC TEST CENTER / P4");
     screen->setTextSize(1);screen->setCursor(12,34);screen->print(status);
     if(ready&&!runner.unsafe){
         for(unsigned i=0;i<perPage;++i){

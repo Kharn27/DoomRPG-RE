@@ -81,3 +81,21 @@ assert parse(capture(base),sha,"inverted",required=("resident_rollback",))["case
 rejects(capture([l for l in base if not l.startswith("RESIDENT-ROLLBACK PASS map=12 ")]))
 rejects(capture(base).replace("exactScript=1","exactScript=0",1))
 print("CYD report resident owner and exact rollback witnesses PASS")
+
+# Save path isolation must have both witnesses for all ten slots.
+save_reg="REGISTRY index=4 suite=save_isolation cases=10 mode=runtime-only timeoutMs=30000"
+save_base=base[:5]+[save_reg]+base[5:]
+save_base=[l.replace("expected=38","expected=48").replace("pass=38","pass=48") for l in save_base]
+save_cases=[]
+for i in range(1,11):
+    save_cases += [f"CASE BEGIN run=1 suite=save_isolation id={i} mode=runtime-only heapBefore=208856",
+        f"SAVE-ISOLATION PASS slot={i} namespace=CYDTEST legacy=disabled preview=1 rename=1 marker=1 userIO=0",
+        f"SAVE-OWNER slot={i} idle=1",
+        f"CLEAN suite=save_isolation id={i} heapBefore=208856 heapAfter=208856 memory=1 stackHWM=5900",
+        f"CASE run=1 suite=save_isolation id={i} result=PASS reason=0 ms=100"]
+save_base=save_base[:-1]+save_cases+save_base[-1:]
+assert parse(capture(save_base),sha,"inverted",required=("save_isolation",))["cases"]==48
+rejects(capture(save_base).replace("userIO=0","userIO=1",1))
+rejects(capture([l for l in save_base if not l.startswith("SAVE-OWNER slot=10 ")]))
+rejects(capture([l for l in save_base if not l.startswith("SAVE-ISOLATION PASS slot=1 ")]))
+print("CYD report save isolation witnesses PASS")
