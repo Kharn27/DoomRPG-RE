@@ -1057,6 +1057,19 @@ jobs:
       - name: Test production trace isolation and retired startup regressions (host Python and C)
         run: python ESP32/test/diagnostic_profiles_host.py
 
+      - name: Test shared CYD runner lifecycle and exact RES60 zero-string fixture
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -DDOOMRPG_CYD_TEST_RUNNER=1 -IESP32/include ESP32/src/cyd_test_runner.c ESP32/test/cyd_test_runner_host.c -o /tmp/cyd-test-runner-host
+          /tmp/cyd-test-runner-host
+          cc -std=c11 -Wall -Wextra -Werror -DDOOMRPG_CYD_TEST_RUNNER=1 -IESP32/include ESP32/src/cyd_test_fixture.c ESP32/src/esp_map_catalog.c ESP32/test/cyd_test_fixture_host.c -o /tmp/cyd-test-fixture-host
+          /tmp/cyd-test-fixture-host
+          python ESP32/test/cyd_test_empty_string_runtime_host.py
+          python ESP32/test/cyd_test_report_host.py
+          python ESP32/test/cyd_test_storage_host.py
+          python ESP32/test/cyd_test_live_lazy_owners_host.py
+          python ESP32/test/cyd_test_runner_history_host.py
+          python ESP32/tools/compare_cyd_runner_cost.py --self-test
+
       - name: Cache PlatformIO packages
         uses: actions/cache@v4
         with:
@@ -1078,6 +1091,56 @@ jobs:
       - name: Build classic CYD firmware
         working-directory: ESP32
         run: pio run -e esp32-cyd
+
+      - name: Build opt-in CYD test runner profiles
+        working-directory: ESP32
+        run: |
+          pio run -e esp32-cyd-test-runner
+          pio run -e esp32-cyd-test-runner-inverted
+
+      - name: Assert CYD runner symbols and reports are absent from both production ELFs
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import subprocess
+          nm = Path.home()/'.platformio/packages/toolchain-xtensa-esp32/bin/xtensa-esp32-elf-nm'
+          for env, diagnostic in (('esp32-cyd',False),('esp-cyd-inverted',False),
+                                  ('esp32-cyd-test-runner',True),('esp32-cyd-test-runner-inverted',True)):
+              elf = Path('ESP32/.pio/build')/env/'firmware.elf'
+              symbols = subprocess.check_output([str(nm),'-C',str(elf)],text=True)
+              for marker in ('CydTestRunner_start','CydTestFixture_acquire','CydTestApp_service','cydTestSuites','CydTestRuntimeSuite::setupCase','cydTestResidentSuite','EspEntityDefTypeCatalog_cydTestRelease','EspNativeGameplaySave_cydTestSlot','cydTestSaveSuite','CydTestLive_boot','CydTestLive_begin','CydTestLive_poll','CydTestLive_release','cydTestLiveSuite','CydTestLive_queueWorldTap','cydTestTurnSuite','EspNativeGameplayWeapon_cydTestIdle','EspNativeGameplayWeapon_cydTestRelease','EspNativeFontSd_cydTestIdle'):
+                  assert (marker in symbols)==diagnostic,(env,marker)
+              assert (b'[CYDTEST] RUN BEGIN' in elf.read_bytes())==diagnostic,env
+              assert (b'/CYDTEST-slot' in elf.read_bytes())==diagnostic,env
+          print('CYD test runner ELF isolation PASS')
+          PY
+
+      - name: CYD runner delivery gate — isolate production cost from zero-string runtime fix
+        if: github.ref == 'refs/heads/agent/esp32-cyd-test-runner' || github.head_ref == 'agent/esp32-cyd-test-runner'
+        run: |
+          baseline="$RUNNER_TEMP/doomrpg-cyd-runner-baseline"
+          git fetch --no-tags origin 36501ca1f103b6321869b2eae2bdb327bea6490a
+          git worktree add --detach "$baseline" 36501ca1f103b6321869b2eae2bdb327bea6490a
+          mkdir -p "$baseline/ESP32/.pio"
+          cp -a ESP32/.pio/libdeps "$baseline/ESP32/.pio/"
+          for profile in esp32-cyd esp-cyd-inverted; do
+            pio run -d "$baseline/ESP32" -e "$profile" > "$RUNNER_TEMP/cyd-baseline-$profile.log" 2>&1 ||
+              { tail -n 100 "$RUNNER_TEMP/cyd-baseline-$profile.log"; exit 1; }
+            python ESP32/tools/compare_cyd_runner_cost.py \
+              "$baseline/ESP32/.pio/build/$profile/firmware.elf" \
+              "ESP32/.pio/build/$profile/firmware.elf" --label "$profile/main"
+          done
+          # The sole shared production correction is the valid zero-string BSP
+          # admission. Isolate that delta instead of attributing it to the runner.
+          cp ESP32/src/esp_map_runtime.c "$baseline/ESP32/src/esp_map_runtime.c"
+          for profile in esp32-cyd esp-cyd-inverted; do
+            pio run -d "$baseline/ESP32" -e "$profile" > "$RUNNER_TEMP/cyd-corrected-$profile.log" 2>&1 ||
+              { tail -n 100 "$RUNNER_TEMP/cyd-corrected-$profile.log"; exit 1; }
+            python ESP32/tools/compare_cyd_runner_cost.py \
+              "$baseline/ESP32/.pio/build/$profile/firmware.elf" \
+              "ESP32/.pio/build/$profile/firmware.elf" --label "$profile/main-plus-runtime-fix" --equal
+          done
+          git worktree remove --force "$baseline"
 
       - name: Assert the two release builds compile the SAME engine units and defines
         working-directory: ESP32

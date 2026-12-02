@@ -8,10 +8,22 @@
 #include "esp_native_orientation.h"
 #include "esp_main_menu_skin.h"
 
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_storage.h"
+static const CydTestStorage::Guard cydTestConfigSD{};
+#define SD cydTestConfigSD
+#endif
+
 namespace {
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+constexpr char kConfigPath[] = "/CYDTEST.cfg";
+constexpr char kTempPath[] = "/CYDTEST.cfg.tmp";
+constexpr char kBackupPath[] = "/CYDTEST.cfg.bak";
+#else
 constexpr char kConfigPath[] = "/DoomRPG-ESP32.cfg";
 constexpr char kTempPath[] = "/DoomRPG-ESP32.cfg.tmp";
 constexpr char kBackupPath[] = "/DoomRPG-ESP32.cfg.bak";
+#endif
 bool configSdReady = false;
 
 struct ConfigSettings {

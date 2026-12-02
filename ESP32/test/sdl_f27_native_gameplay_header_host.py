@@ -73,6 +73,9 @@ def original_body_parity() -> None:
     marker = GUARD.encode("ascii")
     for filename, blob in BEFORE.items():
         current = (SOURCES / filename).read_bytes()
+        if filename == "esp_native_gameplay_weapon.c":
+            from cyd_test_runner_history import restore_pre_cyd_test_weapon
+            current = restore_pre_cyd_test_weapon(current.decode("utf-8")).encode("utf-8")
         from game_ai14_enemy_barrel_history import restore_pre_enemy_barrel
         current = restore_pre_enemy_barrel(filename, current)
         from game_ai14_a2_blast_shake_history import restore_pre_ai14_blast_shake
