@@ -29,3 +29,27 @@ expect FALLBACK, full usable classic report and normal Continue. Restore
 file. No hardware evidence yet. Host tests and CI pending; do not merge.
 The shared death reader/generalization and Test Runner adapter are separate
 next increments; no claim of automatic real-CYD execution in this commit.
+
+## CYD nominal PASS — 2026-12-03
+
+Firmware candidate 76a72889112072a6b19da9e24010151f978cfed2; CI push 46987925127 SUCCESS, including host
+pixel/text parity, SD fault matrix and canonical exports. Log
+platformio-device-monitor-261203-000335.log, 790 lines, NORMAL orientation
+on alternate panel. User confirms visual quality.
+
+DRAW PASS 29/29 mask 1fffffff, 30/30 bands, one open, 30 reads, 153600 B,
+SD 135609 us, LCD 38513 us, first band 40427 us, total 231738 us, scratch
+5120 B, CRC table 120 B, 30 pumps/3 blocks, error 0, file NONE scratch FREE.
+Heap8 49276 -> 44140 -> 53640, largest8 36852 -> 31732 -> 36852.
++4364 B after draw is consistent with font-SD suspension (not independently
+isolated); same delta through INTER ACK 70128 -> 74492. No local loss shown.
+INTER ready-to-present 298 ms (previous 138 ms), 114749 frames, zero
+underruns/recoveries/gapsOver90us, ACK closes file/ring/timer. 15 misses,
+one Continue, completion bit1, Junction READY, subsequent clean exit to menu
+with checkpoint unchanged; shapeData/mediaTexels NULL. Only initial boot.
+Report 41:26, enemies30/30, secrets6/6, XP+213, credits46, items unavailable.
+Historical flash baseline 73379 us mean: SD +158359 us; original BMP
+5057168 us -> 231738 us (~21.8x). User accepts appearance and speed.
+No missing-file, real corruption, inverted orientation or sound-off test
+in this capture; host faults passed, not hardware. P2 nominal accepted,
+branch remains draft. No firmware changes in this evidence commit.
