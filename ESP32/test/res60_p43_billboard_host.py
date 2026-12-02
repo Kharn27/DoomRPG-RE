@@ -232,6 +232,17 @@ static void tileWitnessTest(void){
     assert(!EspRes60TileWitness_plan(&tileMap,&s,64,a,&n)&&!n);
     puts("RES60-P68 TILE WITNESS C11 PASS");
 }
+static int witnessBlocker(uint32_t index,uint16_t tile,uint8_t turn,unsigned column,
+    uint16_t wall,uint32_t target,void* context){
+    unsigned* count=(unsigned*)context;
+    assert(index==1U&&tile==34U&&turn==3U&&column<192U&&wall<target);
+    ++*count;return 1;
+}
+static int rejectBlocker(uint32_t index,uint16_t tile,uint8_t turn,unsigned column,
+    uint16_t wall,uint32_t target,void* context){
+    (void)index;(void)tile;(void)turn;(void)column;(void)wall;(void)target;(void)context;
+    return 0;
+}
 static void tileRayWitnessTest(void){
     EspRes60TileWitness a[ESP_RES60_TILE_WITNESS_LIMIT];
     EspRes60TileRaySearch stats;
@@ -256,12 +267,22 @@ static void tileRayWitnessTest(void){
     tileMap.lineCount=2;
     tileLines[1]=(EspMapLine){176,64,176,192,0,0};
     assert(EspRes60TileWitness_rayDepth(&tileMap,144,96,0,95,&depth)&&depth==32);
+    uint32_t lineIndex=UINT32_MAX;
+    assert(EspRes60TileWitness_rayHit(&tileMap,144,96,0,95,EspMapRuntime_getLineBase,
+        UINT32_MAX,&depth,&lineIndex)&&depth==32&&lineIndex==1);
+    assert(EspRes60TileWitness_rayHit(&tileMap,144,96,0,95,EspMapRuntime_getLineBase,
+        1,&depth,&lineIndex)&&depth==112&&lineIndex==0);
     tileLines[1].flags=2;
     assert(EspRes60TileWitness_rayDepth(&tileMap,144,96,0,95,&depth)&&depth==112);
     tileLines[1].flags=0;
     assert(EspRes60TileWitness_fallback(&tileMap,&s,64,a,&n,&stats,NULL));
     assert(stats.occluded>0);
     for(unsigned i=0;i<n;++i)assert(a[i].turn!=3);
+    unsigned blockerCount=0;
+    assert(EspRes60TileWitness_fallbackWithAudit(&tileMap,&s,64,a,&n,&stats,NULL,
+        witnessBlocker,&blockerCount)&&blockerCount>0);
+    assert(!EspRes60TileWitness_fallbackWithAudit(&tileMap,&s,64,a,&n,&stats,NULL,
+        rejectBlocker,NULL)&&n==0);
     lineFault=1;
     assert(!EspRes60TileWitness_fallback(&tileMap,&s,64,a,&n,&stats,NULL)&&!n);
     lineFault=0;tileFault=1;

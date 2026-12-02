@@ -60,9 +60,14 @@ static inline int EspRes60TileWitness_plan(const EspMapRuntimeView* map,
 typedef struct EspRes60TileRaySearch_s {
     uint32_t clearCells,blockedCells,projected,occluded,openOnly,qualified;
 } EspRes60TileRaySearch;
-static inline int EspRes60TileWitness_rayDepth(const EspMapRuntimeView* map,
-    int x,int y,uint8_t angle,unsigned column,uint16_t* depth){
-    if(!map||!depth||column>=192U||x<0||x>=2048||y<0||y>=2048||(angle&63U))return 0;
+/* P70: expose nearest original line identity, with an explicit read view.
+ * skipLine is only for diagnostic pose planning, never the rendered frame. */
+typedef int (*EspRes60TileRayReader)(uint32_t,EspMapLine*);
+static inline int EspRes60TileWitness_rayHit(const EspMapRuntimeView* map,
+    int x,int y,uint8_t angle,unsigned column,EspRes60TileRayReader reader,
+    uint32_t skipLine,uint16_t* depth,uint32_t* lineIndex){
+    if(!map||!depth||!lineIndex||!reader||column>=192U||x<0||x>=2048||y<0||y>=2048||(angle&63U))return 0;
+    *depth=0U;*lineIndex=UINT32_MAX;
     const int32_t k=(int32_t)column*2-191;
     int32_t rx=0,ry=0;
     switch(angle){
@@ -75,19 +80,27 @@ static inline int EspRes60TileWitness_rayDepth(const EspMapRuntimeView* map,
     int64_t bestN=0,bestD=1;
     for(uint32_t i=0;i<map->lineCount;++i){
         EspMapLine l;
-        if(!EspMapRuntime_getLineBase(i,&l)||l.x1>2048U||l.x2>2048U||
+        if(!reader(i,&l)||l.x1>2048U||l.x2>2048U||
            l.y1>2048U||l.y2>2048U)return 0;
-        if(l.flags&0x20000002UL)continue;
+        if(i==skipLine||(l.flags&0x20000002UL))continue;
         const int64_t sx=(int32_t)l.x2-l.x1,sy=(int32_t)l.y2-l.y1;
         const int64_t vx=(int32_t)l.x1-x,vy=(int32_t)l.y1-y;
         int64_t den=rx*sy-ry*sx,num=vx*sy-vy*sx,u=vx*ry-vy*rx;
         if(den<0){den=-den;num=-num;u=-u;}
         if(!den||u<0||u>den||num*192<4*den||num*192>4096*den)continue;
-        if(!bestN||num*bestD<bestN*den){bestN=num;bestD=den;}
+        if(!bestN||num*bestD<bestN*den){bestN=num;bestD=den;*lineIndex=i;}
     }
     *depth=(uint16_t)(bestN*192/bestD);
     return 1;
 }
+static inline int EspRes60TileWitness_rayDepth(const EspMapRuntimeView* map,
+    int x,int y,uint8_t angle,unsigned column,uint16_t* depth){
+    uint32_t lineIndex;
+    return EspRes60TileWitness_rayHit(map,x,y,angle,column,
+        EspMapRuntime_getLineBase,UINT32_MAX,depth,&lineIndex);
+}
+typedef int (*EspRes60TileBlockerAudit)(uint32_t lineIndex,uint16_t tile,
+    uint8_t turn,unsigned column,uint16_t wallDepth,uint32_t targetDepth,void* context);
 static inline int EspRes60TileWitness_before(unsigned score,uint16_t tile,uint8_t turn,
     const EspRes60TileWitness* b){
     return score<b->score||(score==b->score&&
@@ -97,10 +110,11 @@ static inline int EspRes60TileWitness_before(unsigned score,uint16_t tile,uint8_
  * columns across the projected TILE extent; the exact renderer remains
  * authoritative. A miss is NOT exhaustive per-pixel invisibility proof.
  * Limit 16 actual render attempts; periodically yield on the CYD. */
-static inline int EspRes60TileWitness_fallback(const EspMapRuntimeView* map,
+static inline int EspRes60TileWitness_fallbackWithAudit(const EspMapRuntimeView* map,
     const EspMapSprite* s,uint8_t spawnDirection,
     EspRes60TileWitness out[ESP_RES60_TILE_WITNESS_LIMIT],unsigned* outCount,
-    EspRes60TileRaySearch* stats,void (*yieldFn)(void)){
+    EspRes60TileRaySearch* stats,void (*yieldFn)(void),
+    EspRes60TileBlockerAudit audit,void* context){
     if(!outCount||!stats)return 0;
     *outCount=0;
     *stats=(EspRes60TileRaySearch){0,0,0,0,0,0};
@@ -136,10 +150,12 @@ static inline int EspRes60TileWitness_fallback(const EspMapRuntimeView* map,
                 if(hit<0)return 0;
                 if(!hit)continue;
                 projected=1;
-                uint16_t wall=0;
-                if(!EspRes60TileWitness_rayDepth(map,x,y,angle,column,&wall))return 0;
+                uint16_t wall=0;uint32_t blocker;
+                if(!EspRes60TileWitness_rayHit(map,x,y,angle,column,
+                    EspMapRuntime_getLineBase,UINT32_MAX,&wall,&blocker))return 0;
                 if(!wall){open=1;continue;}
                 if(n/q<=wall)qualified=1;
+                else if(audit&&!audit(blocker,tile,turn,column,wall,(uint32_t)(n/q),context))return 0;
             }
             if(!projected)continue;
             ++stats->projected;
@@ -166,5 +182,12 @@ static inline int EspRes60TileWitness_fallback(const EspMapRuntimeView* map,
         }
     }
     *outCount=count;return 1;
+}
+static inline int EspRes60TileWitness_fallback(const EspMapRuntimeView* map,
+    const EspMapSprite* s,uint8_t spawnDirection,
+    EspRes60TileWitness out[ESP_RES60_TILE_WITNESS_LIMIT],unsigned* outCount,
+    EspRes60TileRaySearch* stats,void (*yieldFn)(void)){
+    return EspRes60TileWitness_fallbackWithAudit(map,s,spawnDirection,
+        out,outCount,stats,yieldFn,0,0);
 }
 #endif

@@ -13,6 +13,10 @@
 #include "esp_res60_cross_tiles.h"
 #if DOOMRPG_RES60_P40_FULL_WALLS && DOOMRPG_RES60_P44_SHARED_SPRITES
 #include "esp_res60_tile_witness.h"
+#include "esp_native_dynamic_line_render.h"
+#include "esp_native_door_animator.h"
+#include "esp_map_line_state.h"
+#include "esp_map_line_texture_state.h"
 #endif
 #endif
 #if DOOMRPG_RES60_P17_HEAP_SNAPSHOT
@@ -1309,6 +1313,47 @@ static const Res60P69Golden res60P69Goldens[]={
 };
 static_assert(sizeof(res60P69Goldens)/sizeof(res60P69Goldens[0])==14U,"P68 proven parents");
 static void res60P69Yield(){delay(1);}
+/* P70: classify the actual nearest immutable occluder on each sampled
+ * Reactor target ray; raw command links are evidence, not reachability. */
+struct Res60P70Occlusion {
+    uint32_t parent,rays,regular,scripted,sourceOpen,sourceLocked;
+    uint8_t logged;
+};
+static bool res60P70IsDoorOpcode(uint8_t id){
+    return id==ESP_MAP_OPCODE_MOVELINE||id==ESP_MAP_OPCODE_OPENLINE||
+        id==ESP_MAP_OPCODE_CLOSELINE||id==ESP_MAP_OPCODE_MOVELINE2;
+}
+static int res60P70Blocker(uint32_t index,uint16_t tile,uint8_t turn,
+    unsigned column,uint16_t wall,uint32_t target,void* context){
+    auto* a=static_cast<Res60P70Occlusion*>(context);
+    const auto* map=EspMapRuntime_view();
+    EspMapLine line{};
+    if(!a||!map||index>=map->lineCount||!wall||wall>=target||
+        !EspMapRuntime_getLineBase(index,&line))return 0;
+    uint32_t first=UINT32_MAX;uint8_t opcode=0;
+    for(uint32_t i=0;i<map->byteCodeCount;++i){
+        EspMapByteCode command{};
+        if(!EspMapRuntime_getByteCode(i,&command))return 0;
+        if(res60P70IsDoorOpcode(command.id)&&command.arg1==index){
+            first=i;opcode=command.id;break;
+        }
+    }
+    const bool regular=(line.flags&4U)!=0U,scripted=first!=UINT32_MAX;
+    ++a->rays;
+    a->regular+=regular;a->scripted+=scripted;
+    a->sourceOpen+=(line.flags&ESP_MAP_LINE_FLAG_OPEN)!=0U;
+    a->sourceLocked+=(line.flags&ESP_MAP_LINE_FLAG_LOCKED)!=0U;
+    const uint8_t kind=regular?1U:scripted?2U:4U;
+    if(!(a->logged&kind)){
+        a->logged|=kind;
+        Serial.printf("[RES60P70] BLOCKER parent=%lu line=%lu xy=%u,%u-%u,%u texture=%u flags=%08lx rawCommand=%lu opcode=%u tile=%u turn=%u col=%u wall=%u target=%lu\n",
+            (unsigned long)a->parent,(unsigned long)index,(unsigned)line.x1,(unsigned)line.y1,
+            (unsigned)line.x2,(unsigned)line.y2,(unsigned)line.texture,(unsigned long)line.flags,
+            (unsigned long)first,(unsigned)opcode,(unsigned)tile,(unsigned)turn,column,
+            (unsigned)wall,(unsigned long)target);
+    }
+    return 1;
+}
 static bool res60P68Witnesses(uint8_t mapId,uint8_t spawnDirection,unsigned* proved){
     if(!proved)return false;
     *proved=0;
@@ -1334,8 +1379,23 @@ static bool res60P68Witnesses(uint8_t mapId,uint8_t spawnDirection,unsigned* pro
                 /* Never substitute a different pose for a frozen oracle. */
                 if(golden)return false;
                 EspRes60TileRaySearch stats{};
-                if(!EspRes60TileWitness_fallback(map,&s,spawnDirection,candidates,&n,&stats,res60P69Yield))
+                Res60P70Occlusion audit{};audit.parent=index;
+                if(!EspRes60TileWitness_fallbackWithAudit(map,&s,spawnDirection,candidates,&n,&stats,
+                    res60P69Yield,mapId==ESP_MAP_ID_REACTOR?res60P70Blocker:nullptr,&audit))
                     return false;
+                if(mapId==ESP_MAP_ID_REACTOR){
+                    const bool vertical=(s.info&0x00600000UL)!=0U;
+                    const uint16_t a=(uint16_t)((s.y>>6)*32U+(s.x>>6));
+                    const uint16_t z=(uint16_t)(((s.y-(vertical?0U:1U))>>6)*32U+
+                        ((s.x-(vertical?1U:0U))>>6));
+                    uint8_t af=0,zf=0;
+                    if((vertical?!s.x:!s.y)||!EspMapRuntime_getBlockCell(a,&af)||
+                        !EspMapRuntime_getBlockCell(z,&zf))return false;
+                    Serial.printf("[RES60P70] OCCLUSION parent=%lu rays=%lu regular=%lu scripted=%lu sourceOpen=%lu sourceLocked=%lu parentCells=%u:%u,%u:%u\n",
+                        (unsigned long)index,(unsigned long)audit.rays,(unsigned long)audit.regular,
+                        (unsigned long)audit.scripted,(unsigned long)audit.sourceOpen,(unsigned long)audit.sourceLocked,
+                        (unsigned)a,(unsigned)af,(unsigned)z,(unsigned)zf);
+                }
                 Serial.printf("[RES60P69] RAY-PLAN mapId=%u index=%lu clear=%lu blocked=%lu projected=%lu occluded=%lu openOnly=%lu qualified=%lu selected=%u\n",
                     (unsigned)mapId,(unsigned long)index,(unsigned long)stats.clearCells,
                     (unsigned long)stats.blockedCells,(unsigned long)stats.projected,
@@ -1393,10 +1453,187 @@ static bool res60P68Witnesses(uint8_t mapId,uint8_t spawnDirection,unsigned* pro
         goldenMatched==goldenExpected?"PASS":"FAIL",(unsigned)mapId,goldenMatched,goldenExpected);
     return parents==expected&&goldenMatched==goldenExpected;
 }
+
+/* P70: first actual native mutable line owner for RES60. This is a settled
+ * door transaction in a disposable map lease, not a gameplay session. */
+struct Res60P70DoorPose {
+    uint16_t tile,line;
+    uint8_t turn,column,mapId,spawnDirection,open;
+    uint32_t frame,hit;
+    uint16_t depth;
+};
+static void res60P70Camera(const Res60P70DoorPose& pose,int& x,int& y,uint8_t& angle){
+    static const int8_t ox[4]={-16,0,16,0},oy[4]={0,16,0,-16};
+    angle=(uint8_t)(pose.spawnDirection+pose.turn*64U);
+    x=(pose.tile&31U)*64+32+ox[angle/64U];
+    y=(pose.tile>>5U)*64+32+oy[angle/64U];
+}
+/* Read-only planning; choose a real door with a positive wall behind it.
+ * Exclusion here is only a counterfactual ray, never a renderer input. */
+static int res60P70FindPose(const EspMapRuntimeView* map,const EspMapLine& line,
+    Res60P70DoorPose& pose){
+    const int minX=std::min(line.x1,line.x2)-128,maxX=std::max(line.x1,line.x2)+128;
+    const int minY=std::min(line.y1,line.y2)-128,maxY=std::max(line.y1,line.y2)+128;
+    for(uint16_t tile=0;tile<1024U;++tile){
+        const int cx=(tile&31U)*64+32,cy=(tile>>5U)*64+32;
+        if(cx<minX||cx>maxX||cy<minY||cy>maxY)continue;
+        uint8_t flags=0;
+        if(!EspMapRuntime_getBlockCell(tile,&flags))return -1;
+        if(flags)continue;
+        pose.tile=tile;
+        for(uint8_t turn=0;turn<4U;++turn){
+            pose.turn=turn;int x,y;uint8_t angle;
+            res60P70Camera(pose,x,y,angle);
+            for(uint8_t column=95U;column<=96U;++column){
+                uint16_t depth=0,behind=0;uint32_t hit,next;
+                if(!EspRes60TileWitness_rayHit(map,x,y,angle,column,EspMapRuntime_getLineBase,
+                    UINT32_MAX,&depth,&hit))return -1;
+                if(hit!=pose.line||depth<=16U||depth>160U)continue;
+                if(!EspRes60TileWitness_rayHit(map,x,y,angle,column,EspMapRuntime_getLineBase,
+                    pose.line,&behind,&next))return -1;
+                if(!behind||behind<=depth||next==UINT32_MAX)continue;
+                uint8_t open=0;
+                if(!EspMapLineState_getOpen(next,&open))return -1;
+                if(open)continue;
+                pose.column=column;return 1;
+            }
+        }
+        delay(1);
+    }
+    return 0;
+}
+static int res60P70RenderDoor(void* context){
+    auto& pose=*static_cast<Res60P70DoorPose*>(context);
+    const auto* map=EspMapRuntime_view();
+    EspMapLine base{},effective{};
+    if(!map||!EspMapRuntime_getLineBase(pose.line,&base)||
+        !EspMapRuntime_getLine(pose.line,&effective)||
+        effective.x1!=base.x1||effective.x2!=base.x2||
+        effective.y1!=base.y1||effective.y2!=base.y2||
+        effective.texture!=base.texture||
+        effective.flags!=(pose.open?((base.flags&~0x20000000UL)|2U):base.flags))return 0;
+    int x,y;uint8_t angle;res60P70Camera(pose,x,y,angle);
+    uint16_t expected=0;
+    if(!EspRes60TileWitness_rayHit(map,x,y,angle,pose.column,EspMapRuntime_getLine,
+        UINT32_MAX,&expected,&pose.hit)||!expected||
+        (pose.open?(pose.hit==pose.line):(pose.hit!=pose.line)))return 0;
+    if(!renderRes60View(pose.turn,0U,&pose.frame,pose.tile,nullptr,pose.mapId)||
+        !EspRes60WallMaterial_depthAt(pose.column,&pose.depth))return 0;
+    return pose.depth==expected;
+}
+/* Initial line owner comes from immutable flags. Compare every bit after
+ * rollback rather than treating a state FNV alone as equality. */
+static bool res60P70LineStateExact(const EspMapRuntimeView* map){
+    if(!map||map!=EspMapRuntime_view()||!EspMapLineState_isReady())return false;
+    for(uint32_t i=0;i<map->lineCount;++i){
+        EspMapLine line{};uint8_t open=0,locked=0;
+        if(!EspMapRuntime_getLineBase(i,&line)||!EspMapLineState_getOpen(i,&open)||
+            !EspMapLineState_getLocked(i,&locked)||
+            open!=((line.flags&ESP_MAP_LINE_FLAG_OPEN)!=0U)||
+            locked!=((line.flags&ESP_MAP_LINE_FLAG_LOCKED)!=0U))return false;
+    }
+    return true;
+}
+/* result: 1=proof, 2=no eligible real opening command/camera, 3=failure. */
+static unsigned res60P70DoorWitness(uint8_t mapId,uint8_t spawnDirection){
+    const auto* map=EspMapRuntime_view();
+    if(!map||map->eventCount>UINT16_MAX||EspMapLineState_isReady()||
+        EspMapLineTextureState_isReady()||EspNativeDoorAnimator_hasPendingFrames()||
+        EspAssetPack_isOpen())return 3U;
+    const uint32_t heapBefore=heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    const uint32_t largestBefore=heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
+    if(!EspMapLineState_buildFromRuntime())return 3U;
+    const auto* state=EspMapLineState_viewBase();
+    const uint32_t stateBefore=state?state->stateFNV1a:0U;
+    const uint32_t openBefore=state?state->openCount:0U;
+    const uint32_t bytes=state?state->storageBytes:0U;
+    Res60P70DoorPose pose{};pose.mapId=mapId;pose.spawnDirection=spawnDirection;
+    EspMapEventDescriptor chosen{};uint32_t chosenOffset=0;
+    EspMapLineDoorResult planned{};
+    bool found=false,valid=state&&res60P70LineStateExact(map);
+    for(uint32_t i=0;i<map->eventCount&&valid&&!found;++i){
+        uint32_t value=0;EspMapEventDescriptor desc{};
+        if(!EspMapRuntime_getEvent(i,&value)){valid=false;break;}
+        const EspMapEventRef ref{(uint16_t)i,(uint16_t)(value&ESP_MAP_EVENT_TILE_MASK),value};
+        if(!EspMapEvents_describe(&ref,&desc)){valid=false;break;}
+        for(uint32_t offset=0;offset<desc.commandCount&&!found;++offset){
+            EspMapByteCode cmd{};
+            if(!EspMapEvents_getCommand(&desc,offset,&cmd)){valid=false;break;}
+            if(!res60P70IsDoorOpcode(cmd.id)||cmd.arg1>=map->lineCount)continue;
+            EspMapLine line{};
+            if(!EspMapRuntime_getLineBase(cmd.arg1,&line)){valid=false;break;}
+            if(!(line.flags&4U)||(line.flags&0x20000002UL))continue;
+            EspMapLineDoorResult plan{};
+            const auto status=EspMapLineState_previewDoorCommand(&desc,offset,&plan);
+            if(status==ESP_MAP_LINE_DOOR_LOCKED||status==ESP_MAP_LINE_DOOR_ALREADY_TARGET)continue;
+            if(status!=ESP_MAP_LINE_DOOR_OK){valid=false;break;}
+            if(plan.openBefore||!plan.openAfter)continue;
+            pose.line=plan.lineIndex;
+            const int candidate=res60P70FindPose(map,line,pose);
+            if(candidate<0){valid=false;break;}
+            if(candidate){chosen=desc;chosenOffset=offset;planned=plan;found=true;}
+        }
+        delay(1);
+    }
+    uint32_t closed=0,opened=0,replay=0,openFNV=0;
+    uint16_t closedDepth=0,openDepth=0,replayDepth=0;
+    bool mutated=false;
+    if(valid&&found){
+        valid=EspNativeDynamicLineRender_runSettledReadScope(res60P70RenderDoor,&pose)!=0;
+        closed=pose.frame;closedDepth=pose.depth;
+        EspMapLineDoorResult applied{};
+        if(valid){
+            const auto status=EspMapLineState_applyDoorCommandBase(&chosen,chosenOffset,&applied);
+            mutated=applied.mutated!=0U;
+            state=EspMapLineState_viewBase();
+            openFNV=state?state->stateFNV1a:0U;
+            valid=status==ESP_MAP_LINE_DOOR_OK&&mutated&&applied.lineIndex==pose.line&&
+                applied.openBefore==0U&&applied.openAfter==1U&&state&&
+                state->openCount==openBefore+1U&&openFNV!=stateBefore;
+        }
+        if(valid){
+            pose.open=1U;
+            valid=EspNativeDynamicLineRender_runSettledReadScope(res60P70RenderDoor,&pose)!=0;
+            opened=pose.frame;openDepth=pose.depth;
+            valid=valid&&openDepth>closedDepth&&opened!=closed;
+        }
+        /* Even a failed composition must restore the canonical bit. */
+        const bool restored=!mutated||EspMapLineState_setOpen(pose.line,0U)!=0;
+        state=EspMapLineState_viewBase();
+        valid=valid&&restored&&state&&state->stateFNV1a==stateBefore&&
+            state->openCount==openBefore&&res60P70LineStateExact(map);
+        if(valid){
+            pose.open=0U;
+            valid=EspNativeDynamicLineRender_runSettledReadScope(res60P70RenderDoor,&pose)!=0;
+            replay=pose.frame;replayDepth=pose.depth;
+            valid=valid&&replay==closed&&replayDepth==closedDepth&&res60P70LineStateExact(map);
+        }
+    }
+    state=EspMapLineState_viewBase();
+    const bool exact=state&&state->stateFNV1a==stateBefore&&
+        state->openCount==openBefore&&res60P70LineStateExact(map);
+    EspMapLineState_reset();
+    const uint32_t heapAfter=heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    const uint32_t largestAfter=heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
+    const bool released=!EspMapLineState_isReady()&&!EspAssetPack_isOpen()&&
+        heapAfter==heapBefore&&largestAfter==largestBefore;
+    const unsigned result=valid&&exact&&released?(found?1U:2U):3U;
+    Serial.printf("[RES60P70] DOOR-%s mapId=%u event=%u offset=%lu opcode=%u line=%u tile=%u turn=%u col=%u depth=%u/%u/%u frame=%08lx/%08lx/%08lx state=%08lx/%08lx exact=%u bytes=%lu heap=%lu/%lu largest=%lu/%lu released=%u\n",
+        result==1U?"PASS":result==2U?"SKIP":"FAIL",(unsigned)mapId,
+        (unsigned)chosen.eventIndex,(unsigned long)chosenOffset,(unsigned)planned.codeId,
+        (unsigned)pose.line,(unsigned)pose.tile,(unsigned)pose.turn,(unsigned)pose.column,
+        (unsigned)closedDepth,(unsigned)openDepth,(unsigned)replayDepth,
+        (unsigned long)closed,(unsigned long)opened,(unsigned long)replay,
+        (unsigned long)stateBefore,(unsigned long)openFNV,(unsigned)exact,(unsigned long)bytes,
+        (unsigned long)heapBefore,(unsigned long)heapAfter,(unsigned long)largestBefore,
+        (unsigned long)largestAfter,(unsigned)released);
+    return result;
+}
 #endif
 static bool res60P61SweepSector(uint8_t mapId,uint32_t* first,uint16_t* tiles,bool tilePass=false,
-    unsigned* parentWitnesses=nullptr) {
+    unsigned* parentWitnesses=nullptr,unsigned* dynamicWitness=nullptr) {
     if(parentWitnesses)*parentWitnesses=0;
+    if(dynamicWitness)*dynamicWitness=0;
     if(EspMapRuntime_isLoaded() || EspAssetPack_isOpen() || !first || !tiles ||
        (!EspMapCatalog_isRes60SweepMap(mapId) || mapId==ESP_MAP_ID_SECTOR_1))return false;
     static const uint32_t p61SpawnGolden[4]={0x74dc9330U,0xe11ad365U,0x2c1750c5U,0xe22438a5U};
@@ -1625,6 +1862,7 @@ static bool res60P61SweepSector(uint8_t mapId,uint32_t* first,uint16_t* tiles,bo
         Serial.printf("[RES60P68] GENERIC mapId=%u pixels=%lu\n",(unsigned)mapId,(unsigned long)genericPixels);
         ok=res60P68Witnesses(mapId,spawnDirection,parentWitnesses);
         EspRes60Billboard_setTileTarget(UINT16_MAX,0);
+        if(ok&&dynamicWitness)*dynamicWitness=res60P70DoorWitness(mapId,spawnDirection);
     }
 #endif
     uint32_t restoredFNV=0;
@@ -2196,14 +2434,15 @@ bool PlatformVideo_runRes60ViewSweep(uint8_t restoreTurns,uint8_t restorePositio
     const bool endgameOk=catalogOk&&res60P61SweepSector(ESP_MAP_ID_END_GAME,first,junctionTiles);
 #if DOOMRPG_RES60_P40_FULL_WALLS && DOOMRPG_RES60_P44_SHARED_SPRITES
     bool tileRasterOk=sector2Ok&&sector7Ok&&destroyedOk&&reactorOk&&itemsOk&&endgameOk;
-    unsigned tileMaps=0,provedParents=0;
+    unsigned tileMaps=0,provedParents=0,dynamicPass=0,dynamicSkip=0,dynamicFail=0;
     const uint8_t tileMapIds[]={ESP_MAP_ID_SECTOR_2,ESP_MAP_ID_SECTOR_7,
         ESP_MAP_ID_JUNCTION_DESTROYED,ESP_MAP_ID_REACTOR};
     for(uint8_t mapId:tileMapIds){
         if(!tileRasterOk)break;
         EspRes60Billboard_setTileEnabled(1);
-        unsigned parents=0;
-        const bool repeat=res60P61SweepSector(mapId,first,junctionTiles,true,&parents);
+        unsigned parents=0,dynamic=0;
+        const bool repeat=res60P61SweepSector(mapId,first,junctionTiles,true,&parents,&dynamic);
+        dynamicPass+=dynamic==1U;dynamicSkip+=dynamic==2U;dynamicFail+=dynamic==3U;
         const unsigned expected=mapId==ESP_MAP_ID_SECTOR_2?4U:mapId==ESP_MAP_ID_SECTOR_7?8U:2U;
         provedParents+=parents;
         const uint32_t pixels=EspRes60Billboard_tilePixels();
@@ -2256,7 +2495,12 @@ bool PlatformVideo_runRes60ViewSweep(uint8_t restoreTurns,uint8_t restorePositio
         tileSweepOk?"PASS":"FAIL",tileMaps,(unsigned)allOk,(unsigned)entranceExact);
     Serial.printf("[RES60P68] PARENT-SWEEP-%s parents=%u/16 maps=%u/4 prior=%u entranceExact=%u\n",
         tileSweepOk?"PASS":"FAIL",provedParents,tileMaps,(unsigned)allOk,(unsigned)entranceExact);
-    return tileSweepOk;
+    const bool dynamicOk=allOk&&entranceExact&&dynamicPass>0U&&dynamicFail==0U&&
+        dynamicPass+dynamicSkip==4U;
+    Serial.printf("[RES60P70] DYNAMIC-SWEEP-%s maps=%u/4 skipped=%u failed=%u staticParents=%u/16 prior=%u entranceExact=%u\n",
+        dynamicOk?"PASS":"FAIL",dynamicPass,dynamicSkip,dynamicFail,provedParents,
+        (unsigned)allOk,(unsigned)entranceExact);
+    return tileSweepOk&&dynamicOk;
 #else
     return allOk;
 #endif
