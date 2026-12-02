@@ -726,8 +726,17 @@ static int loadFrame(const Sources* sources,
 #include "esp_res60_texture_probe.h"
 static uint8_t res60TileEnabled;
 static uint32_t res60TileTotalPixels;
+static uint16_t res60TileTarget=UINT16_MAX;
+static uint8_t res60TileSuppressTarget;
+static uint32_t res60TileTargetPixels;
+void EspRes60Billboard_setTileTarget(uint16_t index,int suppress){
+    res60TileTarget=index;res60TileSuppressTarget=(uint8_t)(suppress!=0);
+    res60TileTargetPixels=0U;
+}
+uint32_t EspRes60Billboard_targetPixels(void){return res60TileTargetPixels;}
 void EspRes60Billboard_setTileEnabled(int enabled) {
     res60TileEnabled=(uint8_t)(enabled!=0);res60TileTotalPixels=0U;
+    EspRes60Billboard_setTileTarget(UINT16_MAX,0);
 }
 uint32_t EspRes60Billboard_tilePixels(void){return res60TileTotalPixels;}
 #endif
@@ -763,7 +772,8 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
     uint32_t addParents=0,addCandidates=0,addDraws=0,addPixels=0;
     uint32_t orientParents=0,orientCandidates=0,orientDraws=0,orientPixels=0;
 #if DOOMRPG_RES60_P40_FULL_WALLS && DOOMRPG_RES60_P44_SHARED_SPRITES
-    uint32_t tileParents=0,tileCandidates=0,tileDraws=0,tilePixels=0;
+    uint32_t tileParents=0,tileCandidates=0,tileDraws=0,tilePixels=0,targetPixels=0;
+    res60TileTargetPixels=0U;
 #endif
     int opened=0,catalogOwned=0,ok=0;
 #if DOOMRPG_RES60_P44_SHARED_SPRITES
@@ -818,6 +828,7 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
                 stage="tile-pose";
                 if(!EspRes60Tile_poseSupported(sprite.info)||!EspMapRuntime_textureRequired(logical))goto done;
                 ++tileParents;
+                if(res60TileSuppressTarget&&i==res60TileTarget)continue;
                 EspNativeSpriteVisual_coordinates(sprite.x,sprite.y,sprite.info,&x,&y);
                 if(!EspRes60Orient_basis(x-(int32_t)camera->worldX,y-(int32_t)camera->worldY,
                     camera->angle,sprite.info,&o))goto done;
@@ -1002,6 +1013,7 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
                !EspRes60Tile_paint(fb,bytes,&o,camera->viewZ,work->frame.texels,
                     sizeof(work->frame.texels),work->frame.palette,&raster))goto done;
             tilePixels+=raster.pixels;result.pixels+=raster.pixels;
+            if(item.index==res60TileTarget)targetPixels+=raster.pixels;
             result.occludedColumns+=raster.occludedColumns;
             if(raster.pixels){++tileDraws;++result.draws;}
             continue;
@@ -1075,6 +1087,7 @@ done:
 #if DOOMRPG_RES60_P40_FULL_WALLS && DOOMRPG_RES60_P44_SHARED_SPRITES
     if(res60TileEnabled){
         res60TileTotalPixels+=tilePixels;
+        res60TileTargetPixels=targetPixels;
         printf("[RES60P67] TILE parents=%lu admitted=%lu drawn=%lu pixels=%lu deferred=%lu\n",
             (unsigned long)tileParents,(unsigned long)tileCandidates,(unsigned long)tileDraws,
             (unsigned long)tilePixels,(unsigned long)deferredTile);

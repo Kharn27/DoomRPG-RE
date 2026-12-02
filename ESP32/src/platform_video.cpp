@@ -11,6 +11,9 @@
 #include "esp_res60_world_probe.h"
 #if DOOMRPG_RES60_P43_BILLBOARDS
 #include "esp_res60_cross_tiles.h"
+#if DOOMRPG_RES60_P40_FULL_WALLS && DOOMRPG_RES60_P44_SHARED_SPRITES
+#include "esp_res60_tile_witness.h"
+#endif
 #endif
 #if DOOMRPG_RES60_P17_HEAP_SNAPSHOT
 #include "esp_res60_world_preview.h"
@@ -939,7 +942,7 @@ void PlatformVideo_showRes60WorldPreview() {
 #if DOOMRPG_RES60_P7_NAV
 static bool renderRes60View(uint8_t turns,uint8_t position,uint32_t* presentedFNV,
                             uint16_t tile=ESP_MAP_BLOCK_CELL_COUNT,uint16_t* spawnTileOut=nullptr,
-                            uint8_t mapId=ESP_MAP_ID_INTRO) {
+                            uint8_t mapId=ESP_MAP_ID_INTRO,uint8_t* spawnDirectionOut=nullptr) {
     if (framebuffer == nullptr ||
         kFramebufferBytes != ESP_RES60_FRAMEBUFFER_BYTES || turns > 3U ||
         position>=ESP_RES60_NAV_POSITION_COUNT ||
@@ -1259,6 +1262,7 @@ static bool renderRes60View(uint8_t turns,uint8_t position,uint32_t* presentedFN
 #endif
     if(presentedFNV)*presentedFNV=fnv;
     if(spawnTileOut)*spawnTileOut=(uint16_t)((report.spawnY>>6U)*32U+(report.spawnX>>6U));
+    if(spawnDirectionOut)*spawnDirectionOut=(uint8_t)(report.spawnAngle-turns*64U);
     if(tile<ESP_MAP_BLOCK_CELL_COUNT)Serial.printf("[RES60P53] TILE-VIEW tile=%u angle=%u camera=%lu,%lu fnv=%08lx\n",
         (unsigned)tile,(unsigned)report.spawnAngle,(unsigned long)report.cameraX,
         (unsigned long)report.cameraY,(unsigned long)fnv);
@@ -1278,7 +1282,64 @@ bool PlatformVideo_showRes60WorldPreviewQuarterTurns(uint8_t turns) {
 #if DOOMRPG_RES60_P43_BILLBOARDS
 /* P61: sequential, independently checked new-map diagnostic. Caller loans
  * its existing witnesses/tile list; all owners released before next map. */
-static bool res60P61SweepSector(uint8_t mapId,uint32_t* first,uint16_t* tiles,bool tilePass=false) {
+#if DOOMRPG_RES60_P40_FULL_WALLS && DOOMRPG_RES60_P44_SHARED_SPRITES
+/* No new map, framebuffer or gameplay owner. Try only bounded clear
+ * cardinal cameras, subtract one actual parent, replay the full view.
+ * Coverage miss is distinct from a render/ownership/replay failure. */
+static bool res60P68Witnesses(uint8_t mapId,uint8_t spawnDirection,unsigned* proved){
+    if(!proved)return false;
+    *proved=0;
+    const EspMapRuntimeView* map=EspMapRuntime_view();
+    if(!map||map->mapSpriteCount>=UINT16_MAX)return false;
+    unsigned parents=0;
+    for(uint32_t index=0;index<map->mapSpriteCount;++index){
+        EspMapSprite s;
+        if(!EspMapRuntime_getMapSpriteBase(index,&s))return false;
+        if(!(s.info&0x00040000UL)||(s.info&0x20010000UL))continue;
+        ++parents;
+        if(!EspRes60Tile_poseSupported(s.info))return false;
+        EspRes60TileWitness candidates[ESP_RES60_TILE_WITNESS_LIMIT]={};
+        unsigned n=0,attempted=0;
+        if(!EspRes60TileWitness_plan(map,&s,spawnDirection,candidates,&n))return false;
+        bool witnessed=false;
+        for(unsigned j=0;j<n&&!witnessed;++j){
+            const auto pose=candidates[j];
+            uint32_t on=0,off=0,replay=0;
+            ++attempted;
+            EspRes60Billboard_setTileTarget((uint16_t)index,0);
+            bool ok=renderRes60View(pose.turn,0U,&on,pose.tile,nullptr,mapId);
+            const uint32_t pixels=EspRes60Billboard_targetPixels();
+            if(ok&&pixels){
+                EspRes60Billboard_setTileTarget((uint16_t)index,1);
+                ok=renderRes60View(pose.turn,0U,&off,pose.tile,nullptr,mapId)&&
+                    EspRes60Billboard_targetPixels()==0U;
+                EspRes60Billboard_setTileTarget((uint16_t)index,0);
+                if(ok)ok=renderRes60View(pose.turn,0U,&replay,pose.tile,nullptr,mapId)&&
+                    replay==on&&EspRes60Billboard_targetPixels()==pixels;
+                if(ok&&on!=off){
+                    witnessed=true;++*proved;
+                    Serial.printf("[RES60P68] PARENT-PASS mapId=%u index=%lu logical=%u tile=%u turn=%u pixels=%lu on=%08lx off=%08lx replay=%08lx tried=%u/%u\n",
+                        (unsigned)mapId,(unsigned long)index,(unsigned)(s.info&511U),
+                        (unsigned)pose.tile,(unsigned)pose.turn,(unsigned long)pixels,
+                        (unsigned long)on,(unsigned long)off,(unsigned long)replay,attempted,n);
+                }
+            }
+            EspRes60Billboard_setTileTarget(UINT16_MAX,0);
+            if(!ok||EspMapRuntime_view()!=map)return false;
+            delay(20);
+        }
+        if(!witnessed)Serial.printf("[RES60P68] PARENT-MISS mapId=%u index=%lu logical=%u attempted=%u/%u\n",
+            (unsigned)mapId,(unsigned long)index,(unsigned)(s.info&511U),attempted,n);
+    }
+    const unsigned expected=mapId==ESP_MAP_ID_SECTOR_2?4U:mapId==ESP_MAP_ID_SECTOR_7?8U:2U;
+    Serial.printf("[RES60P68] PARENT-MAP-%s mapId=%u proved=%u/%u expected=%u\n",
+        *proved==parents&&parents==expected?"PASS":"FAIL",(unsigned)mapId,*proved,parents,expected);
+    return parents==expected;
+}
+#endif
+static bool res60P61SweepSector(uint8_t mapId,uint32_t* first,uint16_t* tiles,bool tilePass=false,
+    unsigned* parentWitnesses=nullptr) {
+    if(parentWitnesses)*parentWitnesses=0;
     if(EspMapRuntime_isLoaded() || EspAssetPack_isOpen() || !first || !tiles ||
        (!EspMapCatalog_isRes60SweepMap(mapId) || mapId==ESP_MAP_ID_SECTOR_1))return false;
     static const uint32_t p61SpawnGolden[4]={0x74dc9330U,0xe11ad365U,0x2c1750c5U,0xe22438a5U};
@@ -1432,12 +1493,13 @@ static bool res60P61SweepSector(uint8_t mapId,uint32_t* first,uint16_t* tiles,bo
     unsigned completed=0,matched=0,tileCount=0,tileCompleted=0,tileMatched=0;
     uint16_t spawn=ESP_MAP_BLOCK_CELL_COUNT;
     uint32_t spawnFNV=0;
+    uint8_t spawnDirection=0;
     Serial.printf("[RES60P61] SECTOR-BEGIN mapId=%u views=4 passes=2\n",(unsigned)mapId);
     if(tilePass)Serial.printf("[RES60P67] TILE-SWEEP-BEGIN mapId=%u\n",(unsigned)mapId);
     for(unsigned step=0;ok&&step<8U;++step){
         const unsigned i=step<4U?step:7U-step;
         uint32_t fnv=0;
-        if(!renderRes60View((uint8_t)i,0U,&fnv,ESP_MAP_BLOCK_CELL_COUNT,&spawn,mapId)){ok=false;break;}
+        if(!renderRes60View((uint8_t)i,0U,&fnv,ESP_MAP_BLOCK_CELL_COUNT,&spawn,mapId,&spawnDirection)){ok=false;break;}
         ++completed;
         Serial.printf("[RES60P61] SECTOR-VIEW mapId=%u step=%u turn=%u fnv=%08lx\n",
             (unsigned)mapId,step,i,(unsigned long)fnv);
@@ -1500,6 +1562,14 @@ static bool res60P61SweepSector(uint8_t mapId,uint32_t* first,uint16_t* tiles,bo
         }else ++tileMatched;
         delay(20);
     }
+#if DOOMRPG_RES60_P40_FULL_WALLS && DOOMRPG_RES60_P44_SHARED_SPRITES
+    if(tilePass&&ok){
+        const uint32_t genericPixels=EspRes60Billboard_tilePixels();
+        Serial.printf("[RES60P68] GENERIC mapId=%u pixels=%lu\n",(unsigned)mapId,(unsigned long)genericPixels);
+        ok=res60P68Witnesses(mapId,spawnDirection,parentWitnesses);
+        EspRes60Billboard_setTileTarget(UINT16_MAX,0);
+    }
+#endif
     uint32_t restoredFNV=0;
     const bool exact=ok&&renderRes60View(0U,0U,&restoredFNV,ESP_MAP_BLOCK_CELL_COUNT,nullptr,mapId)&&
         restoredFNV==spawnFNV;
@@ -2069,22 +2139,25 @@ bool PlatformVideo_runRes60ViewSweep(uint8_t restoreTurns,uint8_t restorePositio
     const bool endgameOk=catalogOk&&res60P61SweepSector(ESP_MAP_ID_END_GAME,first,junctionTiles);
 #if DOOMRPG_RES60_P40_FULL_WALLS && DOOMRPG_RES60_P44_SHARED_SPRITES
     bool tileRasterOk=sector2Ok&&sector7Ok&&destroyedOk&&reactorOk&&itemsOk&&endgameOk;
-    unsigned tileMaps=0;
+    unsigned tileMaps=0,provedParents=0;
     const uint8_t tileMapIds[]={ESP_MAP_ID_SECTOR_2,ESP_MAP_ID_SECTOR_7,
         ESP_MAP_ID_JUNCTION_DESTROYED,ESP_MAP_ID_REACTOR};
     for(uint8_t mapId:tileMapIds){
         if(!tileRasterOk)break;
         EspRes60Billboard_setTileEnabled(1);
-        const bool repeat=res60P61SweepSector(mapId,first,junctionTiles,true);
+        unsigned parents=0;
+        const bool repeat=res60P61SweepSector(mapId,first,junctionTiles,true,&parents);
+        const unsigned expected=mapId==ESP_MAP_ID_SECTOR_2?4U:mapId==ESP_MAP_ID_SECTOR_7?8U:2U;
+        provedParents+=parents;
         const uint32_t pixels=EspRes60Billboard_tilePixels();
         EspRes60Billboard_setTileEnabled(0);
-        const bool pass=repeat&&pixels>0U;
+        const bool pass=repeat&&pixels>0U&&parents==expected;
         Serial.printf("[RES60P67] TILE-MAP-%s mapId=%u repeat=%u pixels=%lu\n",
             pass?"PASS":"FAIL",(unsigned)mapId,(unsigned)repeat,(unsigned long)pixels);
         if(pass)++tileMaps;
         if(!repeat){tileRasterOk=false;break;}
     }
-    tileRasterOk=tileRasterOk&&tileMaps==4U;
+    tileRasterOk=tileRasterOk&&tileMaps==4U&&provedParents==16U;
 #endif
     EspRes60TextureProbe_reset();
     EspRes60InventoryCache_reset();
@@ -2124,6 +2197,8 @@ bool PlatformVideo_runRes60ViewSweep(uint8_t restoreTurns,uint8_t restorePositio
     const bool tileSweepOk=allOk&&tileRasterOk&&entranceExact;
     Serial.printf("[RES60P67] TILE-SWEEP-%s maps=%u/4 prior=%u entranceExact=%u\n",
         tileSweepOk?"PASS":"FAIL",tileMaps,(unsigned)allOk,(unsigned)entranceExact);
+    Serial.printf("[RES60P68] PARENT-SWEEP-%s parents=%u/16 maps=%u/4 prior=%u entranceExact=%u\n",
+        tileSweepOk?"PASS":"FAIL",provedParents,tileMaps,(unsigned)allOk,(unsigned)entranceExact);
     return tileSweepOk;
 #else
     return allOk;

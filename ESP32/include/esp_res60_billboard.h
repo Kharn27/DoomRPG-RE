@@ -24,6 +24,10 @@ void EspRes60Billboard_setOrientEnabled(int enabled);
 /* Separate diagnostic activation; preserves every pre-TILE golden. */
 void EspRes60Billboard_setTileEnabled(int enabled);
 uint32_t EspRes60Billboard_tilePixels(void);
+/* P68 diagnostic-only one-parent subtraction; UINT16_MAX clears target.
+ * Last successful frame's target pixels; resets on each render attempt. */
+void EspRes60Billboard_setTileTarget(uint16_t index,int suppress);
+uint32_t EspRes60Billboard_targetPixels(void);
 #endif
 /* Synchronous, closed PAK on entry and exit (P43); P44 may borrow an
  * already-open PAK and must return it open. Disjoint >=6144B scratch.

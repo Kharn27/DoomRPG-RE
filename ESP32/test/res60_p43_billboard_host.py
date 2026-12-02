@@ -18,6 +18,7 @@ h=r"""
 #include "esp_res60_tile_raster.h"
 #include "esp_res60_oriented_raster.h"
 #include "esp_res60_cross_tiles.h"
+#include "esp_res60_tile_witness.h"
 static EspMapRuntimeView tileMap;
 static EspMapSprite tileSprites[5];
 static uint8_t tileFlags[1024];
@@ -198,6 +199,38 @@ static void smallPlanTest(void){
     tileMap.lineCount=29;
     assert(!EspRes60Small_plan(&tileMap,33,tiles,&n)&&n==0);
     puts("RES60-P65 SMALL MAP PLANNER PASS");
+}
+static void tileWitnessTest(void){
+    EspRes60TileWitness a[ESP_RES60_TILE_WITNESS_LIMIT],b[ESP_RES60_TILE_WITNESS_LIMIT];
+    unsigned n=0,m=0;
+    EspMapSprite s={192,128,0x08260011UL};
+    tileMap.lineCount=4;
+    tileLines[0]=(EspMapLine){64,64,256,64,0,0};
+    tileLines[1]=(EspMapLine){256,64,256,192,0,0};
+    tileLines[2]=(EspMapLine){256,192,64,192,0,0};
+    tileLines[3]=(EspMapLine){64,192,64,64,0,0};
+    memset(tileFlags,0,sizeof(tileFlags));
+    assert(EspRes60TileWitness_plan(&tileMap,&s,64,a,&n)&&n==6);
+    assert(EspRes60TileWitness_plan(&tileMap,&s,64,b,&m)&&n==m);
+    assert(a[0].tile==34&&a[0].turn==3&&a[0].score==64);
+    for(unsigned i=0;i<n;++i){
+        assert(a[i].tile==b[i].tile&&a[i].turn==b[i].turn&&a[i].score==b[i].score);
+        assert(a[i].turn==3||a[i].turn==1);
+        assert((a[i].tile&31U)>=1&&(a[i].tile&31U)<=3);
+        if(i)assert(a[i-1].score<a[i].score||
+            (a[i-1].score==a[i].score&&a[i-1].tile<a[i].tile));
+    }
+    tileFlags[34]=1;
+    assert(EspRes60TileWitness_plan(&tileMap,&s,64,a,&n)&&n==5&&a[0].tile!=34);
+    tileFault=1;
+    assert(!EspRes60TileWitness_plan(&tileMap,&s,64,a,&n)&&!n);
+    tileFault=0;lineFault=1;
+    assert(!EspRes60TileWitness_plan(&tileMap,&s,64,a,&n)&&!n);
+    lineFault=0;
+    assert(!EspRes60TileWitness_plan(&tileMap,&s,1,a,&n)&&!n);
+    s.info=0x88260011UL;
+    assert(!EspRes60TileWitness_plan(&tileMap,&s,64,a,&n)&&!n);
+    puts("RES60-P68 TILE WITNESS C11 PASS");
 }
 static void batchQueueTest(void){
     Res60BillboardCandidate input[716],expected[716],q[64],cursor={0};
@@ -418,7 +451,7 @@ static void tileRasterTest(void){
 int main(void){
     tileRasterTest();tileAuditTest();tilePlanTest();
     coveragePlanTest();
-    junctionPlanTest();smallPlanTest();batchQueueTest();
+    junctionPlanTest();smallPlanTest();tileWitnessTest();batchQueueTest();
     parity();
     edgeParity();
     rowParity();
