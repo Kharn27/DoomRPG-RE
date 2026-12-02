@@ -235,7 +235,14 @@ static void tileWitnessTest(void){
 static int witnessBlocker(uint32_t index,uint16_t tile,uint8_t turn,unsigned column,
     uint16_t wall,uint32_t target,void* context){
     unsigned* count=(unsigned*)context;
-    assert(index==1U&&tile==34U&&turn==3U&&column<192U&&wall<target);
+    /* The same vertical blocker is visible from both perpendicular and
+     * oblique cardinal views. Do not assert a single camera orientation. */
+    assert(index==1U&&tile==34U&&turn<4U&&column<192U&&wall<target);
+    static const int8_t ox[4]={-16,0,16,0},oy[4]={0,16,0,-16};
+    const uint8_t angle=(uint8_t)(64U+turn*64U);
+    uint16_t replay=0;
+    assert(EspRes60TileWitness_rayDepth(&tileMap,
+        160+ox[angle/64U],96+oy[angle/64U],angle,column,&replay)&&replay==wall);
     ++*count;return 1;
 }
 static int rejectBlocker(uint32_t index,uint16_t tile,uint8_t turn,unsigned column,
