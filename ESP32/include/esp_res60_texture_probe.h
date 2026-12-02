@@ -62,6 +62,9 @@ void EspRes60TextureProbe_reset(void);
 #if DOOMRPG_RES60_P40_FULL_WALLS
 /* Complete native wall pass. Caller loans a disjoint >=2048B scratch,
  * released before presentation. No swatch/persistent texel allocation. */
+/* Copy an admitted descriptor from the validated wall lease; no I/O. */
+int EspRes60TextureProbe_describeTexture(uint16_t logical,uint32_t* sourceOffset,
+    uint16_t* paletteOffset);
 int EspRes60TextureProbe_renderFullWalls(uint16_t* framebuffer, size_t framebufferBytes,
                                         void* scratch, size_t scratchBytes,
                                         EspRes60TextureProbeReport* report);

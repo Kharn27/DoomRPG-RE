@@ -14,6 +14,7 @@ h=r"""
 #include <string.h>
 #include "esp_res60_billboard_raster.h"
 #include "esp_res60_billboard_queue.h"
+#include "esp_res60_tile_audit.h"
 #include "esp_res60_oriented_raster.h"
 #include "esp_res60_cross_tiles.h"
 static EspMapRuntimeView tileMap;
@@ -22,18 +23,46 @@ static uint8_t tileFlags[1024];
 static int tileFault;
 static EspMapLine tileLines[8];
 static int lineFault;
+static int spriteFault,missingTexture;
+int EspMapRuntime_textureRequired(uint32_t id){return !missingTexture&&id==12U;}
 int EspMapRuntime_getLineBase(uint32_t i,EspMapLine* l){
     if(i>=tileMap.lineCount||i>=8U||!l||lineFault)return 0;
     *l=tileLines[i];return 1;
 }
 const EspMapRuntimeView* EspMapRuntime_view(void){return &tileMap;}
 int EspMapRuntime_getMapSpriteBase(uint32_t i,EspMapSprite* s){
-    if(i>=tileMap.mapSpriteCount||!s)return 0;
+    if(i>=tileMap.mapSpriteCount||i>=5U||!s||spriteFault)return 0;
     *s=tileSprites[i];return 1;
 }
 int EspMapRuntime_getBlockCell(uint32_t i,uint8_t* f){
     if(i>=1024U||!f||tileFault)return 0;
     *f=tileFlags[i];return 1;
+}
+static int visitTile(uint32_t i,const EspMapSprite* s,int conflict,void* ctx){
+    unsigned* visits=(unsigned*)ctx;
+    assert((i==0&&s->info==0x000c000cUL&&!conflict)||
+           (i==3&&(s->info&511U)==82U&&conflict));
+    ++*visits;return 1;
+}
+static void tileAuditTest(void){
+    EspRes60TileAudit st;unsigned visits=0;
+    tileMap.mapSpriteCount=5;tileMap.mapSpriteBytes=25;
+    tileSprites[0]=(EspMapSprite){32,32,0x000c000cUL};
+    tileSprites[1]=(EspMapSprite){32,32,0x0005000cUL};
+    tileSprites[2]=(EspMapSprite){32,32,0x2004000cUL};
+    tileSprites[3]=(EspMapSprite){32,32,0x00040052UL};
+    tileSprites[4]=(EspMapSprite){32,32,12U};
+    assert(EspRes60TileAudit_scan(&tileMap,visitTile,&visits,&st));
+    assert(st.total==5&&st.flagged==4&&st.active==2&&st.hidden==1&&
+        st.skipped==1&&st.mapped==1&&st.crossConflict==1&&visits==2);
+    missingTexture=1;assert(!EspRes60TileAudit_scan(&tileMap,visitTile,&visits,&st)&&!st.active);
+    missingTexture=0;spriteFault=1;
+    assert(!EspRes60TileAudit_scan(&tileMap,visitTile,&visits,&st)&&!st.active);
+    spriteFault=0;tileMap.mapSpriteBytes=24;
+    assert(!EspRes60TileAudit_scan(&tileMap,visitTile,&visits,&st)&&!st.active);
+    tileMap.mapSpriteBytes=25;tileSprites[0].x=2048;
+    assert(!EspRes60TileAudit_scan(&tileMap,visitTile,&visits,&st)&&!st.active);
+    puts("RES60-P66 TILE AUDIT C11 PASS");
 }
 static void tilePlanTest(void){
     uint16_t tiles[8],again[8];unsigned n=0,m=0;
@@ -352,7 +381,7 @@ static void rankParity(void) {
     memset(depths,0,sizeof(depths));
 }
 int main(void){
-    tilePlanTest();
+    tileAuditTest();tilePlanTest();
     coveragePlanTest();
     junctionPlanTest();smallPlanTest();batchQueueTest();
     parity();

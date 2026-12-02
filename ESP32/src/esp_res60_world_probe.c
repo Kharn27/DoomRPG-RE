@@ -11,6 +11,9 @@
 #include "esp_res60_world_probe.h"
 #if DOOMRPG_RES60_P43_BILLBOARDS
 #include "esp_res60_cross_tiles.h"
+#if DOOMRPG_RES60_P40_FULL_WALLS
+#include "esp_res60_tile_audit.h"
+#endif
 #endif
 #if DOOMRPG_RES60_P25_TEXTURED_PLANES
 #include "esp_native_plane_renderer.h"
@@ -51,6 +54,37 @@ static int readCompactLine(uint32_t index, EspRes60PreviewLine* out,
     out->flags = source.flags;
     return 1;
 }
+
+#if DOOMRPG_RES60_P43_BILLBOARDS && DOOMRPG_RES60_P40_FULL_WALLS
+static int reportTile(uint32_t index,const EspMapSprite* sprite,int conflict,void* ctx) {
+    const unsigned mapId=*(const uint8_t*)ctx;
+    const unsigned logical=sprite->info&511U;
+    uint32_t source=0U;uint16_t palette=0U;
+    const int mapped=!conflict&&EspRes60TextureProbe_describeTexture((uint16_t)logical,&source,&palette);
+    printf("[RES60P66] TILE mapId=%u index=%lu logical=%u info=%08lx x=%u y=%u orient=%06lx flip=%u fixed=%u mode=%u crossConflict=%u mapped=%u sourceNibble=%lu paletteOffset=%u\n",
+        mapId,(unsigned long)index,logical,(unsigned long)sprite->info,
+        (unsigned)sprite->x,(unsigned)sprite->y,(unsigned long)(sprite->info&0x00780000UL),
+        (unsigned)((sprite->info&0x02000000UL)!=0U),(unsigned)((sprite->info&0x80000000UL)!=0U),
+        (unsigned)((logical==136U||logical==137U||logical==144U)?7U:0U),
+        (unsigned)conflict,(unsigned)mapped,(unsigned long)source,(unsigned)palette);
+    return conflict||mapped;
+}
+static int auditTiles(const EspMapRuntimeView* map,uint8_t mapId) {
+    EspRes60TileAudit st;
+    /* P65c full-feature deferrals; diagnostic oracle only. */
+    const unsigned expected=mapId==ESP_MAP_ID_SECTOR_2?4U:
+        mapId==ESP_MAP_ID_SECTOR_7?8U:
+        (mapId==ESP_MAP_ID_JUNCTION_DESTROYED||mapId==ESP_MAP_ID_REACTOR)?2U:0U;
+    if(!EspRes60TileAudit_scan(map,reportTile,&mapId,&st))return 0;
+    const int ok=st.active==expected;
+    printf("[RES60P66] TILE-AUDIT-%s mapId=%u crc=%08lx total=%lu flagged=%lu hidden=%lu skipped=%lu active=%lu mapped=%lu crossConflict=%lu expected=%u\n",
+        ok?"PASS":"FAIL",(unsigned)mapId,(unsigned long)map->sourceCrc32,
+        (unsigned long)st.total,(unsigned long)st.flagged,(unsigned long)st.hidden,
+        (unsigned long)st.skipped,(unsigned long)st.active,(unsigned long)st.mapped,
+        (unsigned long)st.crossConflict,expected);
+    return ok;
+}
+#endif
 
 static uint16_t rgb565(uint8_t r, uint8_t g, uint8_t b) {
     return (uint16_t)((((uint16_t)(r >> 3U)) << 11U) |
@@ -503,6 +537,15 @@ static int renderIntroCore(uint16_t* framebuffer,
     if(!success){
         printf("[RES60P8] FAIL CLOSED stage=map-wall-texel-admission\n");
         goto done;
+    }
+#endif
+#if DOOMRPG_RES60_P43_BILLBOARDS && DOOMRPG_RES60_P40_FULL_WALLS
+    /* Cold wall lease already validated mapping and bounds. Warm frames
+     * retain their exact path; no extra owner or PAK reads. */
+    if(!report.texture.cacheHit&&!auditTiles(runtime,mapId)){
+        printf("[RES60P66] FAIL CLOSED stage=tile-audit mapId=%u\n",(unsigned)mapId);
+        EspRes60TextureProbe_reset();
+        success=0;goto done;
     }
 #endif
 #if DOOMRPG_RES60_P42_SPRITE_DEPTH

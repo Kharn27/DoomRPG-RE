@@ -1377,6 +1377,30 @@ static bool res60P61SweepSector(uint8_t mapId,uint32_t* first,uint16_t* tiles) {
         {0xcd84aea8U,0xc4325f04U,0xd69d7fd9U,0x802e5829U},
         {0xad7cdd47U,0x36a9c913U,0x067ec5b6U,0xc5fc564eU}
     };
+    static const uint32_t p65ItemsSpawn[4]={0x4b4ead86U,0xa7c032beU,0x74889fa9U,0x8da4984cU};
+    static const uint16_t p65ItemsTiles[8]={950U,310U,620U,937U,83U,238U,393U,465U};
+    static const uint32_t p65ItemsGolden[8][4]={
+        {0x3ab0e7c7U,0xf9f306dfU,0x02f7f4dbU,0x7bfe69c0U},
+        {0x214d0cf4U,0x0be9cc29U,0x7099bbcaU,0x7612f36fU},
+        {0xfca457cbU,0x2d870cacU,0xa6eac167U,0xa6cc7cf1U},
+        {0xff70bfdaU,0xc5f6b600U,0xbe0a3c25U,0x6c1c7cbeU},
+        {0xc3e85462U,0xf8b5dbc9U,0xa41de90cU,0x01726b5bU},
+        {0xcb106898U,0x8c251f17U,0xcfee9854U,0x264512e0U},
+        {0xe7aa6c14U,0x52832768U,0x7779d152U,0xea43ee31U},
+        {0xd6f78a70U,0x43578933U,0x0f452f9dU,0x8bdde0c7U}
+    };
+    static const uint32_t p65EndgameSpawn[4]={0x56f7de12U,0x2c80efa7U,0xf4de7b74U,0x133d2716U};
+    static const uint16_t p65EndgameTiles[8]={970U,978U,842U,849U,907U,912U,941U,975U};
+    static const uint32_t p65EndgameGolden[8][4]={
+        {0x006c4b93U,0x0e6051d4U,0x008a50edU,0x8835047cU},
+        {0xcf49fe90U,0x29ff4fb7U,0x008a50edU,0xb5b38bc4U},
+        {0x38ae2a15U,0xf1fd4d20U,0xdd685da1U,0x6570e2c0U},
+        {0x6aa9557aU,0x575e34f1U,0x8710f724U,0xb129feecU},
+        {0xc64650c8U,0xbcf12674U,0x16c5389dU,0x8980265cU},
+        {0x74c27177U,0x896037ddU,0x16c5389dU,0xab324926U},
+        {0x304852daU,0x0372c137U,0x7930236eU,0xf83daadcU},
+        {0xd774c800U,0x51dfe4f9U,0x008a50edU,0x94c2cd1cU}
+    };
     const uint32_t* spawnGolden=nullptr;
     const uint16_t* tileGoldenIds=nullptr;
     const uint32_t (*tileGolden)[4]=nullptr;
@@ -1396,6 +1420,10 @@ static bool res60P61SweepSector(uint8_t mapId,uint32_t* first,uint16_t* tiles) {
         spawnGolden=p64DestroyedSpawn;tileGoldenIds=p64DestroyedTiles;tileGolden=p64DestroyedGolden;
     }else if(mapId==ESP_MAP_ID_REACTOR){
         spawnGolden=p64ReactorSpawn;tileGoldenIds=p64ReactorTiles;tileGolden=p64ReactorGolden;
+    }else if(mapId==ESP_MAP_ID_ITEMS){
+        spawnGolden=p65ItemsSpawn;tileGoldenIds=p65ItemsTiles;tileGolden=p65ItemsGolden;
+    }else if(mapId==ESP_MAP_ID_END_GAME){
+        spawnGolden=p65EndgameSpawn;tileGoldenIds=p65EndgameTiles;tileGolden=p65EndgameGolden;
     }
     const bool checkGolden=spawnGolden!=nullptr;
     const bool smallMap=EspMapCatalog_isRes60SmallMap(mapId);
@@ -1491,6 +1519,9 @@ static bool res60P61SweepSector(uint8_t mapId,uint32_t* first,uint16_t* tiles) {
                 ok?"PASS":"FAIL",(unsigned)mapId,goldenSpawn,goldenTiles);
         else if(mapId==ESP_MAP_ID_JUNCTION_DESTROYED||mapId==ESP_MAP_ID_REACTOR)
             Serial.printf("[RES60P65] P64-GOLDEN-%s mapId=%u spawn=%u/8 tiles=%u/64\n",
+                ok?"PASS":"FAIL",(unsigned)mapId,goldenSpawn,goldenTiles);
+        else if(smallMap)
+            Serial.printf("[RES60P66] P65-GOLDEN-%s mapId=%u spawn=%u/8 tiles=%u/64\n",
                 ok?"PASS":"FAIL",(unsigned)mapId,goldenSpawn,goldenTiles);
         else
             Serial.printf("[RES60P64] P63-GOLDEN-%s mapId=%u spawn=%u/8 tiles=%u/64\n",

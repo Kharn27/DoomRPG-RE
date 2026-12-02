@@ -648,6 +648,23 @@ done:
     *out=report;
     return 1;
 }
+int EspRes60TextureProbe_describeTexture(uint16_t logical,uint32_t* sourceOffset,
+    uint16_t* paletteOffset) {
+    const EspMapRuntimeView* map=EspMapRuntime_view();
+    if(!sourceOffset||!paletteOffset)return 0;
+    *sourceOffset=0U;*paletteOffset=0U;
+    if(!map||!fullRecords||map->sourceCrc32!=fullCrc||
+       map->arenaFNV1a!=fullArena||map->sourceBytes!=fullBytes||logical>255U||
+       !(fullAdmission[logical>>3U]&(uint8_t)(1U<<(logical&7U))))return 0;
+    for(uint16_t i=0;i<fullCount;++i){
+        if(fullRecords[i].resourceId==logical){
+            *sourceOffset=fullRecords[i].sourceOffset;
+            *paletteOffset=fullRecords[i].paletteSourceOffset;
+            return 1;
+        }
+    }
+    return 0;
+}
 int EspRes60TextureProbe_renderFullWalls(uint16_t* fb,size_t fbBytes,
                                         void* scratch,size_t scratchBytes,
                                         EspRes60TextureProbeReport* out) {
