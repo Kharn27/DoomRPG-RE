@@ -3,24 +3,30 @@
 #include "cyd_test_fixture.h"
 #include "cyd_test_runner.h"
 #include "esp_map_script_state.h"
+#include "esp_native_gameplay_dispatch.h"
 #include <stdio.h>
 extern int EspGcScriptP3_cases(uint8_t map);
+extern int EspGcScriptP3_pose(uint8_t map,uint16_t tile,uint8_t angle,uint8_t loadMap);
 static const uint8_t maps[]={7U,8U,12U};
 typedef struct {
     CydTestFixture source;
     uint8_t ownsScript;
 } CursorCase;
 static CursorCase context;
-static CydTestResult setup(void* p,uint8_t id){
-    CursorCase* c=(CursorCase*)p;
-    if(!id||id>sizeof(maps)||c->ownsScript||EspMapScriptState_isReady()||
-       !CydTestFixture_idle())return CYD_TEST_FAIL;
-    const uint8_t map=maps[id-1U];
+static CydTestResult acquire(CursorCase* c,uint8_t map){
+    if(c->ownsScript||EspMapScriptState_isReady()||EspPlayerView_isReady()||
+       EspNativeGameplayDispatch_isReady()||!CydTestFixture_idle())return CYD_TEST_FAIL;
     if(!CydTestFixture_inventory(&c->source,map)||!CydTestFixture_acquire(&c->source))
         return CYD_TEST_FAIL;
     c->ownsScript=1U;
     if(!EspMapScriptState_buildFromRuntime()||!EspMapScriptState_isReady())
         return CYD_TEST_FAIL;
+    return CYD_TEST_PASS;
+}
+static CydTestResult setup(void* p,uint8_t id){
+    if(!id||id>sizeof(maps))return CYD_TEST_FAIL;
+    const uint8_t map=maps[id-1U];
+    if(acquire((CursorCase*)p,map)!=CYD_TEST_PASS)return CYD_TEST_FAIL;
     printf("[CYDTEST] SCRIPT-CURSOR BEGIN map=%u arenaFNV=%08lx effects=modeled session=NOT_STARTED\n",
            (unsigned)map,(unsigned long)CydTestFixture_witness(map)->fnv);
     return CYD_TEST_PASS;
@@ -47,5 +53,52 @@ static int teardown(void* p,uint8_t id){
 const CydTestSuite cydTestScriptCursorSuite={
     "scripts_cursor",3U,30000U,setup,step,teardown,
     "SCRIPTS CURSOR",CYD_TEST_RUNTIME_ONLY,&context
+};
+
+/* Same exclusive context: runner serializes cases, no additional fixture BSS.
+ * Pose owner is acquired only inside step, after checking idle. */
+static const uint8_t poseMaps[]={8U,12U};
+static CydTestResult poseSetup(void* p,uint8_t id){
+    if(!id||id>sizeof(poseMaps))return CYD_TEST_FAIL;
+    CursorCase* c=(CursorCase*)p;
+    const uint8_t map=poseMaps[id-1U];
+    if(acquire(c,map)!=CYD_TEST_PASS)return CYD_TEST_FAIL;
+    const EspBspInventory* i=&c->source.inventory;
+    printf("[CYDTEST] SCRIPT-POSE BEGIN map=%u arenaFNV=%08lx tile=%u angle=%u loadMap=%u session=NOT_STARTED\n",
+           (unsigned)map,(unsigned long)CydTestFixture_witness(map)->fnv,
+           (unsigned)i->spawnIndex,(unsigned)i->spawnDirection,(unsigned)i->loadMapId);
+    return CYD_TEST_PASS;
+}
+static CydTestResult poseStep(void* p,uint8_t id){
+    CursorCase* c=(CursorCase*)p;
+    if(!id||id>sizeof(poseMaps)||!c->ownsScript||
+       EspPlayerView_isReady()||EspNativeGameplayDispatch_isReady()||
+       !CydTestFixture_matches(&c->source))return CYD_TEST_FAIL;
+    const uint8_t map=poseMaps[id-1U];
+    const EspBspInventory* i=&c->source.inventory;
+    const uint32_t before=EspMapScriptState_fingerprint();
+    const int ok=EspGcScriptP3_pose(map,i->spawnIndex,i->spawnDirection,i->loadMapId);
+    /* The shared oracle resets both on success; on assertion failure we
+     * still own both, and must release them before releasing the runtime. */
+    if(!ok){EspNativeGameplayDispatch_reset();EspPlayerView_reset();return CYD_TEST_FAIL;}
+    if(EspPlayerView_isReady()||EspNativeGameplayDispatch_isReady()||
+       !EspMapScriptState_isReady()||EspMapScriptState_fingerprint()!=before||
+       !CydTestFixture_matches(&c->source))return CYD_TEST_FAIL;
+    printf("[CYDTEST] SCRIPT-POSE VERIFIED map=%u immutable=1 script=exact replacement=%u viewIdle=1 turnIdle=1\n",
+           (unsigned)map,(unsigned)(map==8U));
+    return CYD_TEST_PASS;
+}
+static int poseTeardown(void* p,uint8_t id){
+    CursorCase* c=(CursorCase*)p;
+    if(c->ownsScript){EspMapScriptState_reset();c->ownsScript=0;}
+    const int ok=CydTestFixture_release(&c->source)&&!EspMapScriptState_isReady()&&
+        !EspPlayerView_isReady()&&!EspNativeGameplayDispatch_isReady();
+    printf("[CYDTEST] SCRIPT-POSE OWNER map=%u idle=%u\n",
+           id&&id<=sizeof(poseMaps)?(unsigned)poseMaps[id-1U]:0U,(unsigned)ok);
+    return ok;
+}
+const CydTestSuite cydTestScriptPoseSuite={
+    "scripts_pose",2U,30000U,poseSetup,poseStep,poseTeardown,
+    "SCRIPTS POSE",CYD_TEST_RUNTIME_ONLY,&context
 };
 #endif

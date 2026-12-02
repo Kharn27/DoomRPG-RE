@@ -64,6 +64,8 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                     require((count,mode)==(2,"live-gameplay"),"invalid live session registry")
                 if name=="live_turn":
                     require((count,mode)==(1,"live-gameplay"),"invalid live turn registry")
+                if name=="scripts_pose":
+                    require((count,mode)==(2,"runtime-only"),"invalid pose registry")
                 if name=="scripts_cursor":
                     require((count,mode)==(3,"runtime-only"),"invalid cursor registry")
                 if name=="scripts_sprite":
@@ -97,9 +99,9 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                 current["active"] = {"key":key, "before":num(d,"heapBefore"),"clean":False,
                                      "resident":False,"rollback":False,"residentOwner":False,
                                      "saveIsolation":False,"saveOwner":False,
-                                     "cursorBegin":False,"cursorCorpus":False,"cursorRecords":[],"cursorPass":False,"cursorOwner":False,"spriteBefore":False,"corpses":[],"entryStatus":False,"scriptEntry":False,"liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],
+                                     "poseBegin":False,"posePass":False,"poseVerified":False,"poseOwner":False,"cursorBegin":False,"cursorCorpus":False,"cursorRecords":[],"cursorPass":False,"cursorOwner":False,"spriteBefore":False,"corpses":[],"entryStatus":False,"scriptEntry":False,"liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],
                                      "owner":False,"bsp":False,"replays":[], "scripts":[], "pak":False}
-            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "ENTRY-STATUS ", "SCRIPT-ENTRY ", "SCRIPT-SPRITE ", "SCRIPT-CURSOR ", "SCRIPT-ACTIVE ", "CLEAN ", "CASE ")):
+            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "ENTRY-STATUS ", "SCRIPT-ENTRY ", "SCRIPT-SPRITE ", "SCRIPT-CURSOR ", "SCRIPT-POSE ", "SCRIPT-ACTIVE ", "CLEAN ", "CASE ")):
                 require(current and current["active"], "case record outside case")
                 case = current["active"]
                 suite, i = case["key"]
@@ -132,6 +134,23 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                 elif line.startswith("OWNER ") and baseline:
                     require(not case["owner"] and num(d,"map")==i and d.get("idle")=="1", "unsafe runtime owner")
                     case["owner"]=True
+                elif suite=="scripts_pose" and line.startswith("SCRIPT-POSE "):
+                    map_id,fnv,tile,angle,loadmap,count=[(8,"cec370dd",764,0,9,15),(12,"1dfcf8c7",229,192,11,45)][i-1]
+                    require(num(d,"map")==map_id,"invalid pose map")
+                    if line.startswith("SCRIPT-POSE BEGIN "):
+                        require(not case["poseBegin"] and d.get("arenaFNV")==fnv and (map_id not in arena or arena[map_id]==fnv) and num(d,"tile")==tile and num(d,"angle")==angle and num(d,"loadMap")==loadmap and d.get("session")=="NOT_STARTED","invalid pose fixture")
+                        case["poseBegin"]=True
+                    elif line.startswith("SCRIPT-POSE PASS "):
+                        require(case["poseBegin"] and not case["posePass"] and num(d,"goto")==count and num(d,"rollback")==count and num(d,"rejected")==5*count and num(d,"txBytes")==176 and d.get("script")=="exact" and d.get("settledPose")=="real" and d.get("render")=="no" and d.get("arrival")=="no","invalid pose transaction proof")
+                        case["posePass"]=True
+                    elif line.startswith("SCRIPT-POSE VERIFIED "):
+                        require(case["posePass"] and not case["poseVerified"] and d.get("immutable")=="1" and d.get("script")=="exact" and num(d,"replacement")==int(map_id==8) and d.get("viewIdle")=="1" and d.get("turnIdle")=="1","invalid pose final owner proof")
+                        case["poseVerified"]=True
+                    elif line.startswith("SCRIPT-POSE OWNER "):
+                        require(case["poseVerified"] and not case["poseOwner"] and d.get("idle")=="1","invalid pose handback")
+                        case["poseOwner"]=True
+                    else:
+                        raise ValueError("unexpected pose record")
                 elif suite=="scripts_cursor" and line.startswith("SCRIPT-CURSOR "):
                     map_id=[7,8,12][i-1]
                     fnv={7:"b7bfe544",8:"cec370dd",12:"1dfcf8c7"}[map_id]
@@ -144,7 +163,7 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                         require(not case["cursorBegin"] and num(d,"map")==map_id and d.get("arenaFNV")==fnv and (map_id not in arena or arena[map_id]==fnv) and d.get("effects")=="modeled" and d.get("session")=="NOT_STARTED","invalid cursor fixture")
                         case["cursorBegin"]=True
                     elif line.startswith("SCRIPT-CURSOR CORPUS "):
-                        require(case["cursorBegin"] and not case["cursorCorpus"] and num(d,"map")==map_id and tuple(num(d,k) for k in ("goto","trigger","portal"))=={7:(0,2,0),8:(15,1,0),12:(45,0,1)}[map_id] and 0<num(d,"cursorBytes")<=1024,"invalid cursor census")
+                        require(case["cursorBegin"] and not case["cursorCorpus"] and num(d,"map")==map_id and tuple(num(d,k) for k in ("goto","trigger","portal"))=={7:(0,2,0),8:(15,1,0),12:(45,0,1)}[map_id] and num(d,"cursorBytes")==236,"invalid cursor census")
                         case["cursorCorpus"]=True
                     elif line.startswith(("SCRIPT-CURSOR NESTED ","SCRIPT-CURSOR FLOW ")):
                         j=len(case["cursorRecords"])
@@ -152,7 +171,7 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                         kind, expected=records[j]
                         require(line.startswith("SCRIPT-CURSOR "+kind+" PASS ") and all(d.get(k)==v for k,v in expected.items()) and d.get("rollback")=="exact","invalid cursor record")
                         if kind=="FLOW":
-                            require(num(d,"wait")<=num(d,"pauses")<=num(d,"cmds") and num(d,"replaced")<=num(d,"goto"),"invalid cursor pauses/replacement")
+                            require(num(d,"pauses")=={53:13,882:4,143:25,688:2,958:22,622:7}[num(d,"tile")] and num(d,"replaced")==int(num(d,"tile")==53),"invalid cursor pauses/replacement")
                         case["cursorRecords"].append(kind)
                     elif line.startswith("SCRIPT-CURSOR PASS "):
                         require(case["cursorCorpus"] and len(case["cursorRecords"])==len(records) and not case["cursorPass"] and num(d,"map")==map_id and d.get("rollback")=="exact" and d.get("immutable")=="1" and d.get("effects")=="not-dispatched","invalid cursor summary")
@@ -256,6 +275,8 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                         require(registry[suite][:2]==(2,"live-gameplay") and case["liveSpawn"] and case["liveActive"] and case["liveReclaim"] and case["liveOwner"], "missing live session witnesses")
                     if suite=="live_turn":
                         require(registry[suite][:2]==(1,"live-gameplay") and case["liveSpawn"] and case["liveActive"] and case["liveReclaim"] and case["liveOwner"] and len(case["turns"])==2,"missing live turn witnesses")
+                    if suite=="scripts_pose":
+                        require(case["poseBegin"] and case["posePass"] and case["poseVerified"] and case["poseOwner"],"missing pose witnesses")
                     if suite=="scripts_cursor":
                         require(case["cursorBegin"] and case["cursorCorpus"] and case["cursorPass"] and case["cursorOwner"],"missing cursor witnesses")
                     if suite=="scripts_sprite":

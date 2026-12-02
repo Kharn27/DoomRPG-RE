@@ -1,11 +1,16 @@
 /* Test-only exercise of actual native player view and orientation owners. */
-#if defined(DOOMRPG_GC_SCRIPT_TEST)
+#if defined(DOOMRPG_GC_SCRIPT_TEST) || (defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER)
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#define POSE_PREFIX "[CYDTEST] SCRIPT-POSE"
+#else
+#define POSE_PREFIX "[GC-SCRIPT-P3D]"
+#endif
 #include <stdio.h>
 #include <string.h>
 #include "esp_script_pose.h"
 #include "esp_map_runtime.h"
 #include "esp_map_script_state.h"
-#define CHECK(x) do { if (!(x)) { printf("[GC-SCRIPT-P3D] FAIL line=%d\n",__LINE__); return 0; } } while (0)
+#define CHECK(x) do { if (!(x)) { printf(POSE_PREFIX " FAIL line=%d\n",__LINE__); return 0; } } while (0)
 static int same(const EspPlayerViewState* v,const EspNativeGameplayTurnState* t) {
     return EspPlayerView_view() && EspNativeGameplayDispatch_view() &&
            memcmp(v,EspPlayerView_view(),sizeof(*v))==0 &&
@@ -74,7 +79,7 @@ int EspGcScriptP3_pose(uint8_t map,uint16_t tile,uint8_t angle,uint8_t loadMap) 
               EspScriptPose_rollback(&tx) && same(&tx.beforeView,&tx.beforeTurn));
     } else CHECK(map==12U && count==45U);
     CHECK(EspMapScriptState_snapshot(&after) && memcmp(&script,&after,sizeof(script))==0);
-    printf("[GC-SCRIPT-P3D] PASS map=%u goto=%lu rollback=%lu rejected=%lu txBytes=%u script=exact settledPose=real render=no arrival=no\n",
+    printf(POSE_PREFIX " PASS map=%u goto=%lu rollback=%lu rejected=%lu txBytes=%u script=exact settledPose=real render=no arrival=no\n",
            (unsigned)map,(unsigned long)count,(unsigned long)count,(unsigned long)rejects,
            (unsigned)sizeof(tx));
     EspNativeGameplayDispatch_reset();

@@ -195,11 +195,11 @@ cursor=lines[:3]+["REGISTRY index=2 suite=scripts_cursor cases=3 mode=runtime-on
 for i,(m,fnv,g,t,p,records) in enumerate((
     (7,"b7bfe544",0,2,0,["NESTED PASS parent=36 child=4 commands=23 pauses=7 removed=0 frozen=yes","NESTED PASS parent=37 child=4 commands=22 pauses=7 removed=0 frozen=yes"]),
     (8,"cec370dd",15,1,0,["NESTED PASS parent=15 child=0 commands=81 pauses=1 removed=67 frozen=no","FLOW PASS tile=53 cmds=29 goto=14 wait=13 portal=0 pauses=13 replaced=1","FLOW PASS tile=882 cmds=12 goto=1 wait=4 portal=0 pauses=4 replaced=0"]),
-    (12,"1dfcf8c7",45,0,1,["FLOW PASS tile=143 cmds=55 goto=22 wait=25 portal=0 pauses=25 replaced=0","FLOW PASS tile=688 cmds=10 goto=1 wait=1 portal=0 pauses=1 replaced=0","FLOW PASS tile=958 cmds=46 goto=22 wait=22 portal=0 pauses=22 replaced=0","FLOW PASS tile=622 cmds=21 goto=0 wait=5 portal=1 pauses=5 replaced=0"])
+    (12,"1dfcf8c7",45,0,1,["FLOW PASS tile=143 cmds=55 goto=22 wait=25 portal=0 pauses=25 replaced=0","FLOW PASS tile=688 cmds=10 goto=1 wait=1 portal=0 pauses=2 replaced=0","FLOW PASS tile=958 cmds=46 goto=22 wait=22 portal=0 pauses=22 replaced=0","FLOW PASS tile=622 cmds=21 goto=0 wait=5 portal=1 pauses=7 replaced=0"])
 ),1):
     cursor += [f"CASE BEGIN run=1 suite=scripts_cursor id={i} mode=runtime-only heapBefore=208856",
         f"SCRIPT-CURSOR BEGIN map={m} arenaFNV={fnv} effects=modeled session=NOT_STARTED",
-        f"SCRIPT-CURSOR CORPUS map={m} goto={g} trigger={t} portal={p} cursorBytes=256"]
+        f"SCRIPT-CURSOR CORPUS map={m} goto={g} trigger={t} portal={p} cursorBytes=236"]
     cursor += ["SCRIPT-CURSOR "+record+" rollback=exact" for record in records]
     cursor += [f"SCRIPT-CURSOR PASS map={m} rollback=exact immutable=1 effects=not-dispatched",
         f"SCRIPT-CURSOR OWNER map={m} idle=1",
@@ -207,10 +207,34 @@ for i,(m,fnv,g,t,p,records) in enumerate((
         f"CASE run=1 suite=scripts_cursor id={i} result=PASS reason=0 ms=100"]
 cursor += ["RUN PASS run=1 pass=3 fail=0 skip=0 expected=3 unsafe=0 heapMin=100000 largestMin=65536 stackMin=5900"]
 assert parse(capture(cursor),sha,"inverted",min_full=0,required=("scripts_cursor",),first_suite="scripts_cursor")["cases"]==3
-for old,new in (("parent=36","parent=35"),("removed=67","removed=66"),("replaced=1","replaced=0"),("effects=not-dispatched","effects=dispatched"),("rollback=exact","rollback=changed"),("portal=1 pauses=5","portal=0 pauses=5"),("immutable=1","immutable=0"),("idle=1","idle=0")):
+for old,new in (("parent=36","parent=35"),("removed=67","removed=66"),("replaced=1","replaced=0"),("effects=not-dispatched","effects=dispatched"),("rollback=exact","rollback=changed"),("portal=1 pauses=7","portal=0 pauses=7"),("immutable=1","immutable=0"),("idle=1","idle=0")):
     assert old in capture(cursor)
     rejects(capture(cursor).replace(old,new,1),min_full=0)
 for record in cursor:
     if record.startswith("SCRIPT-CURSOR "):
         rejects(capture([l for l in cursor if l!=record]),min_full=0)
 print("P3c-R cursor report TNR PASS")
+
+# P3d-R: strict actual native pose and rollback report.
+pose=lines[:3]+["REGISTRY index=2 suite=scripts_pose cases=2 mode=runtime-only timeoutMs=30000",
+    f"RUN BEGIN run=1 sha={sha} profile=inverted mode=runtime-only selection=2 expected=2 schema=2"]
+for i,(m,fnv,tile,angle,lm,n) in enumerate(((8,"cec370dd",764,0,9,15),(12,"1dfcf8c7",229,192,11,45)),1):
+    pose += [f"CASE BEGIN run=1 suite=scripts_pose id={i} mode=runtime-only heapBefore=208856",
+        f"SCRIPT-POSE BEGIN map={m} arenaFNV={fnv} tile={tile} angle={angle} loadMap={lm} session=NOT_STARTED",
+        f"SCRIPT-POSE PASS map={m} goto={n} rollback={n} rejected={5*n} txBytes=176 script=exact settledPose=real render=no arrival=no",
+        f"SCRIPT-POSE VERIFIED map={m} immutable=1 script=exact replacement={int(m==8)} viewIdle=1 turnIdle=1",
+        f"SCRIPT-POSE OWNER map={m} idle=1",
+        f"CLEAN suite=scripts_pose id={i} heapBefore=208856 heapAfter=208856 memory=1 stackHWM=5900",
+        f"CASE run=1 suite=scripts_pose id={i} result=PASS reason=0 ms=100"]
+pose += ["RUN PASS run=1 pass=2 fail=0 skip=0 expected=2 unsafe=0 heapMin=100000 largestMin=65536 stackMin=5900"]
+assert parse(capture(pose),sha,"inverted",min_full=0,required=("scripts_pose",),first_suite="scripts_pose")["cases"]==2
+for old,new in (("tile=764","tile=765"),("rejected=75","rejected=74"),("rollback=45","rollback=44"),("txBytes=176","txBytes=175"),("script=exact","script=changed"),("replacement=1","replacement=0"),("viewIdle=1","viewIdle=0"),("turnIdle=1","turnIdle=0"),("arrival=no","arrival=yes"),("idle=1","idle=0")):
+    assert old in capture(pose)
+    rejects(capture(pose).replace(old,new,1),min_full=0)
+for record in pose:
+    if record.startswith("SCRIPT-POSE "):
+        rejects(capture([l for l in pose if l!=record]),min_full=0)
+for old,new in (("cursorBytes=236","cursorBytes=235"),("portal=1 pauses=7","portal=1 pauses=6"),("tile=688 cmds=10 goto=1 wait=1 portal=0 pauses=2","tile=688 cmds=10 goto=1 wait=1 portal=0 pauses=1")):
+    assert old in capture(cursor)
+    rejects(capture(cursor).replace(old,new,1),min_full=0)
+print("P3d-R pose and exact cursor report TNR PASS")
