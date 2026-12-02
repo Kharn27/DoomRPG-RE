@@ -1,3 +1,7 @@
+## RES60-P69 — double CI SUCCESS, CYD partial PASS (2 December 2026)
+
+[Evidence](MILESTONE_RES60_P69_TILE_RAY_WITNESSES_PENDING_CYD.md): 1620 3D frames; historical and 14/14 P68 goldens exact, ALL-MAPS-PASS 13/13. Reactor index155/156 clear220 blocked804 projected205/219 occluded205/219 openOnly0 qualified0 selected0. PARENT-SWEEP-FAIL parents14/16 maps3/4 prior1 entranceExact1. No raster failure demonstrated, sampled occlusion not exhaustive invisibility. Heap8 min82968 largest57332 Entrance105732, Entrance bff71bd5 MENU20b23b34 restored; CI46897251517/46897263709 SUCCESS. Next settled native line-state bridge plus Reactor source-blocker audit, no fake static pass. Gameplay/audio NOT_STARTED.
+
 ## RES60-P68 — double CI SUCCESS, CYD partial PASS (2 December 2026)
 
 [Evidence](MILESTONE_RES60_P68_TILE_WITNESSES_PENDING_CYD.md): 1620 presented frames, historical goldens and 13/13 baseline PASS; 14/16 individual TILE parent on/off/on proofs, all 14 first candidate and 12288 target pixels each. Sector2 4/4, Sector7 8/8, Destroyed 2/2; Reactor index155 attempted0/0, index156 attempted1/1 (camera1040,608 angle0, admitted0). All four generic repeats exact/released, TILE-SWEEP-FAIL maps3/4, PARENT-SWEEP-FAIL parents14/16 prior1 entranceExact1. Min82968 (-8B), largest57332 unchanged, Entrance105732, MENU20b23b34 returned. CI46880650287/46880659393 SUCCESS. P69 freezes 14 positive triples and expands geometric camera preflight, no renderer relaxation or gameplay claim.
