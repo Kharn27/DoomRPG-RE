@@ -1,3 +1,6 @@
+## RES60-P65 — double CI PASS, CYD partial PASS (2 December 2026)
+[Evidence](MILESTONE_RES60_P65_ALL_MAPS_PENDING_CYD.md): 1139 frames, all prior golden PASS incl P64 144 comparisons, catalog13/13. Items/Endgame inventory CRC PASS then runtime plan rejection before render; both released=1, ALL-MAPS-FAIL prior1 entranceExact1. Min83092 largest57332, Entrance105748 and MENU restored. CI46855446045/46855457053 SUCCESS. Eleven static maps remain validated. P65b fixes zero-count string table admission, CYD pending.
+
 ## RES60-P64 — CYD and double CI PASS (2 December 2026)
 [Evidence](MILESTONE_RES60_P64_LATE_MULTIMAP_PENDING_CYD.md): 1148 presented 3D frames, all historical and P63 golden PASS; catalog13/13, Junction Destroyed and Reactor each 73 frames exact/released. Eleven static maps validated. Heap8 107340/106384, min83092 cumulative, largest57332, Entrance105748 restored. Reactor WIDE 527 readerCalls/1503B candidates. Both new maps report 2 deferred sprites per frame and zero unsupported warm wall columns. CI 46852929396/46852941002 SUCCESS. No independent legacy parity or gameplay.
 

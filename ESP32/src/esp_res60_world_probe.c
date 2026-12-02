@@ -143,12 +143,14 @@ static int renderIntroCore(uint16_t* framebuffer,
 #if DOOMRPG_RES60_P12_INVENTORY_CACHE
         if(!inventoryHit)
 #endif
-            printf("[RES60P60] INVENTORY map=%s bytes=%lu crc=%08lx arena=%lu nodes=%lu lines=%lu sprites=%lu wallIds=%lu planeIds=%lu spriteIds=%lu lineCapacity=%u spawn=%u angle=%u\n",
+            printf("[RES60P60] INVENTORY map=%s bytes=%lu crc=%08lx arena=%lu nodes=%lu lines=%lu sprites=%lu wallIds=%lu planeIds=%lu spriteIds=%lu lineCapacity=%u spawn=%u angle=%u strings=%lu stringStart=%lu blockStart=%lu\n",
                 mapName,(unsigned long)inv.sourceBytes,(unsigned long)inv.crc32,
                 (unsigned long)inv.plan.persistentBytes,(unsigned long)inv.nodes,
                 (unsigned long)inv.lines,(unsigned long)inv.mapSprites,
                 (unsigned long)inv.uniqueLineTextureIds,(unsigned long)inv.uniquePlaneTextureIds,
-                (unsigned long)inv.uniqueMapSpriteIds,(unsigned)ESP_RES60_SNAPSHOT_LINE_LIMIT,(unsigned)inv.spawnIndex,(unsigned)inv.spawnDirection);
+                (unsigned long)inv.uniqueMapSpriteIds,(unsigned)ESP_RES60_SNAPSHOT_LINE_LIMIT,(unsigned)inv.spawnIndex,(unsigned)inv.spawnDirection,
+                (unsigned long)inv.strings,(unsigned long)inv.sections.stringsOffset,
+                (unsigned long)inv.sections.blockMapOffset);
         if(inv.lines>ESP_RES60_SNAPSHOT_LINE_LIMIT){
             printf("[RES60P60] CAPACITY-REJECT map=%s lines=%lu capacity=%u\n",mapName,(unsigned long)inv.lines,(unsigned)ESP_RES60_SNAPSHOT_LINE_LIMIT);
 #if DOOMRPG_RES60_P12_INVENTORY_CACHE
