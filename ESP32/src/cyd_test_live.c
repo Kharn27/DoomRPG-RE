@@ -114,12 +114,17 @@ static void resetSpawnOwners(void){
     EspNativeGameplayDispatch_reset();
 }
 int CydTestLive_begin(CydTestLive* c,uint8_t map,uint32_t nowMs){
+    return CydTestLive_beginObserved(c,map,nowMs,NULL,NULL,NULL);
+}
+int CydTestLive_beginObserved(CydTestLive* c,uint8_t map,uint32_t nowMs,
+    CydTestLiveEntryWitness before,CydTestLiveEntryWitness after,void* context){
     EspMapResidentSnapshot resident={0};
     EspPlayerSpawnState spawn={0};
     const EspNativeGameplaySessionConfig config={30,30,0,20,8,2,1,1};
     const CydTestMapWitness* w=CydTestFixture_witness(map);
     uint8_t opcode=0,offset=0;
-    if(!c||c->owns||!CydTestLive_idle()||!w||map==11U||map==13U)return 0;
+    if(!c||c->owns||!CydTestLive_idle()||!w||map==11U||map==13U||
+       ((before==NULL)!=(after==NULL)))return 0;
     if(!CydTestFixture_inventory(&c->source,map)||!CydTestLive_idle())return 0;
     if(heap_caps_get_free_size(MALLOC_CAP_8BIT)<w->arena+65536U||
        heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)<w->arena+8192U)return 0;
@@ -142,13 +147,14 @@ int CydTestLive_begin(CydTestLive* c,uint8_t map,uint32_t nowMs){
         printf("[CYDTEST] ASSERT FAIL check=live_resident_spawn map=%u\n",map);
         return 0;
     }
-    // Actual fresh-map routes from #496, without Reactor preview bypass
-    // or Sector7-specific mutations from the parallel script branch.
+    // Real entry, with optional read-only witnesses at the exact boundary.
+    if(before&&!before(context,&spawn))return 0;
     if(EspPlayerInitialTile_route(0U,0U,&opcode,&offset)!=ESP_PLAYER_INITIAL_TILE_OK||
        EspPlayerOrientation_route()!=ESP_PLAYER_ORIENTATION_OK||
        EspPlayerFinishRotationTile_route(0U,0U,&opcode,&offset)!=ESP_PLAYER_FINISH_ROTATION_TILE_OK||
        EspPlayerFacing_route()!=ESP_PLAYER_FACING_OK||
        EspHudPostLoadClear_route()!=ESP_HUD_POST_LOAD_CLEAR_OK||
+       (after&&!after(context,&spawn))||
        EspNativeGameplayDispatch_adoptView()!=ESP_NATIVE_GAMEPLAY_DISPATCH_OK||
        !EspNativeGameplaySession_configure(&config)){
         printf("[CYDTEST] ASSERT FAIL check=live_entry map=%u opcode=%u offset=%u\n",map,opcode,offset);

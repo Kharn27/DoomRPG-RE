@@ -44,6 +44,7 @@
 #include "esp_player_finish_rotation_tile.h"
 #include "esp_player_facing_state.h"
 #include "esp_script_pose.h"
+#include "esp_gc_script_entry_witness.h"
 #include "esp_map_event_filter.h"
 #include "esp_native_dynamic_line_render.h"
 
@@ -204,51 +205,6 @@ static void resetProbeSession(void) {
     EspMapResidentLifecycle_resetAll();
 }
 
-/* P3h: actual Reactor header entry. Original PAK event 4, tile 229:
- * both fresh tile dispatches select only global83 (FORCEMESSAGE, empty
- * string 2). They clear the status fallback; no script/world mutation.
- * Check the real durable owners, never synthesize pending-bit completion. */
-static int p3hValidateReactor(const EspPlayerSpawnState* spawn,
-                              const uint32_t before[4]) {
-    const EspPlayerInitialTileState* entry=EspPlayerInitialTile_view();
-    const EspPlayerFinishRotationTileState* rotation=EspPlayerFinishRotationTile_view();
-    const EspPlayerViewState* view=EspPlayerView_view();
-    const EspPlayerFacingState* facing=EspPlayerFacing_view();
-    const EspMapStatusMessageState* status=EspNativeGameplayStatusMessage_view();
-    EspMapEventRef ref;
-    EspMapEventDescriptor desc;
-    EspMapByteCode code;
-    uint32_t after[4];
-    uint8_t state=255U;
-    if (spawn->targetMapId!=12U || spawn->tileIndex!=229U ||
-        spawn->angle!=192U || spawn->overrideUsed ||
-        spawn->spawnSource!=ESP_PLAYER_SPAWN_SOURCE_HEADER ||
-        !entry || !rotation || !view || !facing || !status ||
-        !EspHudPostLoadClear_isReady() ||
-        entry->tileIndex!=229U || rotation->tileIndex!=229U ||
-        !entry->eventFound || !rotation->eventFound ||
-        entry->eventIndex!=4U || rotation->eventIndex!=4U ||
-        entry->inputFlags!=0x4000040fUL || rotation->inputFlags!=0x40000400UL ||
-        entry->eligibleCommands!=1U || entry->executedCommands!=1U ||
-        rotation->eligibleCommands!=1U || rotation->executedCommands!=1U ||
-        entry->removedCommands || rotation->removedCommands ||
-        entry->eventBlocked || rotation->eventBlocked ||
-        view->tileEnterPending || view->facingRefreshPending ||
-        view->playerSetupPending || view->hudRefreshPending ||
-        view->viewX!=352 || view->viewY!=480 || view->viewAngle!=192 ||
-        view->destX!=352 || view->destY!=480 || view->destAngle!=192 ||
-        facing->targetMapId!=12U || EspMapStatusMessage_isActive(status) ||
-        !EspMapEvents_findByTile(229U,&ref) || ref.index!=4U ||
-        !EspMapEvents_describe(&ref,&desc) || desc.firstCommandIndex!=82U ||
-        desc.commandCount!=3U || !EspMapEvents_getCommand(&desc,1U,&code) ||
-        code.id!=24U || code.arg1!=2U || code.arg2!=0xe0000000UL ||
-        !EspMapScriptState_getEventState(4U,&state) || state!=0U ||
-        !snapshotWorld(after) || memcmp(before,after,sizeof(after)) ||
-        !scriptEquals(&beforeScript) || EspAssetPack_isOpen()) return 0;
-    printf("[GC-SCRIPT-P3H] ENTRY PASS map=12 tile=229 angle=192 event=4 global=83 initial=1 rotation=1 flags=4000040f/40000400 string=2 empty=yes state=0 script=exact world=exact facing=real hudClear=real override=no\n");
-    return 1;
-}
-
 /* P3g: real Sector7 original initial tile, not a bypass or synthetic event.
  * Independent source identities from the PAK, plus public render projection
  * and checkpoint owner shape. No SD SAVE is issued by the test. */
@@ -309,7 +265,8 @@ static int p2Load(uint8_t mapId, uint32_t crc, uint8_t preview) {
     EspNativeGameplaySessionConfig config = {30,30,0,20,8,2,1,1};
     uint8_t code = 0, offset = 0;
     int inventoryOk;
-    uint32_t linkedBefore=0U, reactorBefore[4];
+    uint32_t linkedBefore=0U;
+    EspGcScriptEntrySnapshot reactorBefore;
     printf("[GC-SCRIPT-P2-CYD] LOAD map=%u source=original-PAK fresh-test-only\n", (unsigned)mapId);
     EspEntranceMusic_stopBeforeLoading();
     PlatformInput_setTapCallback(NULL);
@@ -350,7 +307,7 @@ static int p2Load(uint8_t mapId, uint32_t crc, uint8_t preview) {
         linkedBefore=top->linkedCount;
     }
     if (preview && mapId==12U &&
-        (!snapshotWorld(reactorBefore) || !EspMapScriptState_snapshot(&beforeScript)))
+        !EspGcScriptEntry_capture(&reactorBefore))
         return 0;
     if (EspPlayerInitialTile_route(0U,0U,&code,&offset) != ESP_PLAYER_INITIAL_TILE_OK ||
         EspPlayerOrientation_route() != ESP_PLAYER_ORIENTATION_OK ||
@@ -367,7 +324,7 @@ static int p2Load(uint8_t mapId, uint32_t crc, uint8_t preview) {
             return 0;
         }
     } else if (preview && mapId==12U) {
-        if (!p3hValidateReactor(&spawn,reactorBefore)) {
+        if (!EspGcScriptEntry_validateReactor(&spawn,&reactorBefore)) {
             printf("[GC-SCRIPT-P3H] ENTRY FAIL map=12 reason=original-entry-or-owner\n");
             return 0;
         }

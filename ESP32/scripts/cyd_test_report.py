@@ -64,6 +64,8 @@ def parse(log, sha, profile, min_full=1, required=()):
                     require((count,mode)==(2,"live-gameplay"),"invalid live session registry")
                 if name=="live_turn":
                     require((count,mode)==(1,"live-gameplay"),"invalid live turn registry")
+                if name=="scripts_entry":
+                    require((count,mode)==(1,"live-gameplay"),"invalid script entry registry")
                 registry[name] = (count, mode, num(d, "timeoutMs"))
             elif line.startswith("RUN BEGIN "):
                 require(boot and not current and d.get("schema") == "2", "missing boot/schema or unfinished run")
@@ -89,9 +91,9 @@ def parse(log, sha, profile, min_full=1, required=()):
                 current["active"] = {"key":key, "before":num(d,"heapBefore"),"clean":False,
                                      "resident":False,"rollback":False,"residentOwner":False,
                                      "saveIsolation":False,"saveOwner":False,
-                                     "liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],
+                                     "scriptEntry":False,"liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],
                                      "owner":False,"bsp":False,"replays":[], "scripts":[], "pak":False}
-            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "CLEAN ", "CASE ")):
+            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "SCRIPT-ENTRY ", "SCRIPT-ACTIVE ", "CLEAN ", "CASE ")):
                 require(current and current["active"], "case record outside case")
                 case = current["active"]
                 suite, i = case["key"]
@@ -144,6 +146,16 @@ def parse(log, sha, profile, min_full=1, required=()):
                 elif suite=="save_isolation" and line.startswith("SAVE-OWNER "):
                     require(case["saveIsolation"] and not case["saveOwner"] and num(d,"slot")==i and d.get("idle")=="1", "invalid save owner handback")
                     case["saveOwner"]=True
+                elif suite=="scripts_entry" and line.startswith("SCRIPT-ENTRY "):
+                    expected={"map":"12","tile":"229","angle":"192","event":"4","global":"83","initial":"1","rotation":"1","flags":"4000040f/40000400","string":"2","empty":"yes","state":"0","script":"exact","world":"exact","facing":"real","hudClear":"real","override":"no"}
+                    require(not case["scriptEntry"] and not case["liveSpawn"] and line.startswith("SCRIPT-ENTRY PASS ") and all(d.get(k)==v for k,v in expected.items()),"invalid Reactor entry witness")
+                    case["scriptEntry"]=True
+                elif suite=="scripts_entry" and line.startswith("LIVE-SPAWN "):
+                    require(case["scriptEntry"] and not case["liveSpawn"] and num(d,"map")==12 and num(d,"tile")==229 and num(d,"angle")==192 and d.get("arenaFNV")=="1dfcf8c7" and (12 not in arena or arena[12]=="1dfcf8c7") and d.get("source")=="header" and d.get("entry")=="real" and d.get("checkpoint")=="none","invalid Reactor spawn")
+                    case["liveSpawn"]=True
+                elif suite=="scripts_entry" and line.startswith("SCRIPT-ACTIVE "):
+                    require(case["liveSpawn"] and not case["liveActive"] and line.startswith("SCRIPT-ACTIVE PASS ") and num(d,"map")==12 and d.get("session")=="1" and d.get("immutable")=="1" and num(d,"framebuffer")==38400 and d.get("audio")=="not-serviced" and d.get("checkpoint")=="none","invalid Reactor active session")
+                    case["liveActive"]=True
                 elif suite in ("live_session","live_turn") and line.startswith("LIVE-SPAWN "):
                     map_id, tile, angle = [(9,943,64),(1,904,64)][i-1]
                     fnv=d.get("arenaFNV","")
@@ -156,12 +168,12 @@ def parse(log, sha, profile, min_full=1, required=()):
                     k=len(case["turns"])
                     require(case["liveActive"] and not case["liveReclaim"] and k<2 and line.startswith("LIVE-TURN PASS ") and num(d,"map")==9 and num(d,"step")==k+1 and num(d,"angle")==[128,64][k] and num(d,"seq")>0 and (k==0 or num(d,"seq")==case["turns"][-1]+1) and HEX.fullmatch(d.get("frameFNV","")) and d.get("frameFNV")!="00000000" and d.get("position")=="stable" and d.get("player")=="exact" and d.get("immutable")=="1" and d.get("queue")=="empty", "invalid live turn")
                     case["turns"].append(num(d,"seq"))
-                elif suite in ("live_session","live_turn") and line.startswith("LIVE-RECLAIM "):
-                    require(case["liveActive"] and not case["liveReclaim"] and num(d,"map")==[9,1][i-1] and d.get("weaponIdle")=="1" and d.get("fontIdle")=="1", "missing clean lazy-owner handback")
+                elif suite in ("live_session","live_turn","scripts_entry") and line.startswith("LIVE-RECLAIM "):
+                    require(case["liveActive"] and not case["liveReclaim"] and num(d,"map")==(12 if suite=="scripts_entry" else [9,1][i-1]) and d.get("weaponIdle")=="1" and d.get("fontIdle")=="1", "missing clean lazy-owner handback")
                     require(0 < num(d,"heapBefore") <= num(d,"afterWeapon") <= num(d,"afterFont"), "invalid lazy-owner reclamation accounting")
                     case["liveReclaim"]=True
-                elif suite in ("live_session","live_turn") and line.startswith("LIVE-OWNER "):
-                    require(case["liveReclaim"] and not case["liveOwner"] and num(d,"map")==[9,1][i-1] and d.get("idle")=="1" and d.get("root")=="retained", "invalid session handback")
+                elif suite in ("live_session","live_turn","scripts_entry") and line.startswith("LIVE-OWNER "):
+                    require(case["liveReclaim"] and not case["liveOwner"] and num(d,"map")==(12 if suite=="scripts_entry" else [9,1][i-1]) and d.get("idle")=="1" and d.get("root")=="retained", "invalid session handback")
                     case["liveOwner"]=True
                 elif line.startswith("CLEAN "):
                     require(not case["clean"] and d.get("suite")==suite and num(d,"id")==i and num(d,"heapBefore")==case["before"] and d.get("memory")=="1", "invalid cleanup")
@@ -185,6 +197,8 @@ def parse(log, sha, profile, min_full=1, required=()):
                         require(registry[suite][:2]==(2,"live-gameplay") and case["liveSpawn"] and case["liveActive"] and case["liveReclaim"] and case["liveOwner"], "missing live session witnesses")
                     if suite=="live_turn":
                         require(registry[suite][:2]==(1,"live-gameplay") and case["liveSpawn"] and case["liveActive"] and case["liveReclaim"] and case["liveOwner"] and len(case["turns"])==2,"missing live turn witnesses")
+                    if suite=="scripts_entry":
+                        require(case["scriptEntry"] and case["liveSpawn"] and case["liveActive"] and case["liveReclaim"] and case["liveOwner"],"missing Reactor entry/ownership witnesses")
                     current["done"].append(case["key"])
                     current["elapsed"]+=num(d,"ms")
                     current["active"]=None

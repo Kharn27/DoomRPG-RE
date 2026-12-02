@@ -139,3 +139,23 @@ print("CYD report live turn witness PASS")
 rejects(capture(live_specs),min_full=0,required=("bsp_catalog",))
 assert parse(capture(live_specs),sha,"inverted",min_full=0,required=("live_session",))["cases"]==2
 print("CYD report rejects registered-only required-suite coverage")
+
+# P3h TNR: a live Reactor case needs the real original entry + session +
+# cleanup witnesses. A census, generic PASS, or pre-entry bypass is not enough.
+entry=lines[:3]+["REGISTRY index=2 suite=scripts_entry cases=1 mode=live-gameplay timeoutMs=60000",
+    f"RUN BEGIN run=1 sha={sha} profile=inverted mode=live-gameplay selection=2 expected=1 schema=2",
+    "CASE BEGIN run=1 suite=scripts_entry id=1 mode=live-gameplay heapBefore=208856",
+    "SCRIPT-ENTRY PASS map=12 tile=229 angle=192 event=4 global=83 initial=1 rotation=1 flags=4000040f/40000400 string=2 empty=yes state=0 script=exact world=exact facing=real hudClear=real override=no",
+    "LIVE-SPAWN map=12 tile=229 angle=192 arenaFNV=1dfcf8c7 source=header entry=real checkpoint=none",
+    "SCRIPT-ACTIVE PASS map=12 session=1 immutable=1 framebuffer=38400 audio=not-serviced checkpoint=none",
+    "LIVE-RECLAIM map=12 weaponIdle=1 fontIdle=1 heapBefore=201832 afterWeapon=204492 afterFont=208856",
+    "LIVE-OWNER map=12 idle=1 root=retained",
+    "CLEAN suite=scripts_entry id=1 heapBefore=208856 heapAfter=208856 memory=1 stackHWM=5900",
+    "CASE run=1 suite=scripts_entry id=1 result=PASS reason=0 ms=100",
+    "RUN PASS run=1 pass=1 fail=0 skip=0 expected=1 unsafe=0 heapMin=100000 largestMin=65536 stackMin=5900"]
+assert parse(capture(entry),sha,"inverted",min_full=0,required=("scripts_entry",))["cases"]==1
+for old,new in (("global=83","global=82"),("initial=1","initial=0"),("rotation=1","rotation=0"),("string=2","string=1"),("empty=yes","empty=no"),("script=exact","script=changed"),("world=exact","world=changed"),("override=no","override=yes"),("entry=real","entry=bypassed"),("arenaFNV=1dfcf8c7","arenaFNV=deadbeef"),("immutable=1","immutable=0"),("weaponIdle=1","weaponIdle=0"),("idle=1","idle=0")):
+    rejects(capture(entry).replace(old,new,1),min_full=0)
+for needle in ("SCRIPT-ENTRY ","LIVE-SPAWN ","SCRIPT-ACTIVE ","LIVE-RECLAIM ","LIVE-OWNER "):
+    rejects(capture([line for line in entry if not line.startswith(needle)]),min_full=0)
+print("P3h Reactor report TNR PASS")

@@ -1,0 +1,7 @@
+# P3h-R — common runner adoption, pending CI/CYD
+
+Base main 1a9779c73c9fd1a2e012ab642ad27a0f7db89f29, integrated on PR #496 with historical P3g/P3h commits preserved. No main merge. P3h original standalone candidate was not tested on hardware; no PASS transferred to this integration.
+
+First migration only: scripts_entry case 1 = original Reactor fresh header entry, exact P3h witness shared with historical standalone probe. Common CydTestLive exclusive session owns capture before and validation after real entry/rotation/facing/HUD routes, then actual coordinator activation and common release. Original script snapshot, four world fingerprints, source descriptor, state, status, pose and flags unchanged from P3h witness. Common runtime fixture validates original arena; no checkpoint or physical audio. Dedicated save namespace; no SAVE. Diagnostic-only source/symbols and strict report TNR (missing/changed witness rejected). Both runner profiles share registry, 50 baseline + 1 migrated = 51. Existing standalone cases retained until equivalent migration, not claimed by FULL. No local Xtensa compile.
+
+Test profile esp32-cyd-test-runner-inverted: select SCRIPTS ENTRY, then FULL twice if the isolated case passes. Capture one boot. Report: python ESP32/scripts/cyd_test_report.py capture.log --sha <full-clean-commit> --profile inverted --min-full 2 --require-suite scripts_entry. Expected 103 cases if all pass (1+51+51). No GOTO arrival/WAIT/audio/modal/portal claim; those need separate bounded adapters. Keep old evidence and TNRs; no merge.
