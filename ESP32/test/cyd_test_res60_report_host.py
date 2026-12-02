@@ -48,3 +48,24 @@ for needle in ("RES60-DOOR PASS map=3","RES60-OWNER map=3"):
     rejects(capture([l for l in lines if not l.startswith(needle)]))
 rejects(good,"160x120")
 print("RES60 report P70 independent frozen evidence and profile/owner negatives PASS")
+
+# P73 keeps the old 51-case profile readable; new 52-case registry explicitly
+# requires a separate resident witness and real cleanup before PASS.
+hd=lines[:6]+["REGISTRY index=5 suite=res60_resident cases=1 mode=runtime-only timeoutMs=60000",
+    f"RUN BEGIN run=1 sha={sha} profile=inverted mode=runtime-only selection=5 expected=1 schema=2 resolution=192x144",
+    "CASE BEGIN run=1 suite=res60_resident id=1 mode=runtime-only heapBefore=140000",
+    "RES60-RESIDENT PASS map=1 tile=904 angle=64 camera=544,1840 arenaFNV=c3882516 frame=12345678/12345678 owners=exact player=exact negative=2 pending=4 gameplay=NOT_STARTED",
+    "RES60-RESIDENT-OWNER map=1 idle=1 root=none",
+    "CLEAN suite=res60_resident id=1 heapBefore=140000 heapAfter=140000 memory=1 stackHWM=3000",
+    "CASE run=1 suite=res60_resident id=1 result=PASS reason=0 ms=100",
+    "RUN PASS run=1 pass=1 fail=0 skip=0 expected=1 unsafe=0 heapMin=120000 largestMin=80000 stackMin=3000"]
+def check_resident(log):
+    return parse(log,sha,"inverted",0,("res60_resident",),"192x144")
+assert check_resident(capture(hd))["cases"]==1
+for old,new in (("544,1840","544,1824"),("12345678/12345678","12345678/12345679"),
+                ("owners=exact","owners=changed"),("negative=2","negative=1"),
+                ("pending=4","pending=0"),("root=none","root=retained")):
+    try: check_resident(capture(hd).replace(old,new,1))
+    except ValueError: pass
+    else: raise AssertionError("corrupt HD resident capture accepted")
+print("P73 resident witness negative report PASS")

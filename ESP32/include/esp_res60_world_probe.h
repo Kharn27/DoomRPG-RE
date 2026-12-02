@@ -88,6 +88,13 @@ int EspRes60WorldProbe_renderIntroTile(uint16_t* framebuffer,size_t framebufferB
 #endif
 #endif
 
+#if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
+#include "esp_bsp_reader.h"
+/* Synchronous borrower of a real resident Entrance arena and canonical player
+ * pose. No world load, owner transfer, event dispatch or physical present. */
+int EspRes60WorldProbe_renderResidentPlayer(uint16_t*,size_t,const EspBspInventory*,EspRes60WorldProbeReport*);
+void EspRes60WorldProbe_releaseResidentRaster(void);
+#endif
 #ifdef __cplusplus
 }
 #endif

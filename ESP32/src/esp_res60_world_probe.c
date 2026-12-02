@@ -9,6 +9,11 @@
 #include "esp_map_catalog.h"
 #include "esp_map_runtime.h"
 #include "esp_res60_world_probe.h"
+#if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
+#include "esp_map_resident_lifecycle.h"
+#include "esp_player_view_state.h"
+#include "esp_native_dynamic_line_render.h"
+#endif
 #if DOOMRPG_RES60_P43_BILLBOARDS
 #include "esp_res60_cross_tiles.h"
 #if DOOMRPG_RES60_P40_FULL_WALLS
@@ -92,10 +97,11 @@ static uint16_t rgb565(uint8_t r, uint8_t g, uint8_t b) {
                       (uint16_t)(b >> 3U));
 }
 
-static int renderIntroCore(uint16_t* framebuffer,
+static int renderWorldCore(uint16_t* framebuffer,
                            size_t framebufferBytes, uint8_t quarterTurns,
                            uint8_t position,uint16_t tile,EspRes60WorldProbeReport* outReport,
-                           uint8_t mapId) {
+                           uint8_t mapId, const EspBspInventory* residentInventory,
+                           const EspRes60PreviewCamera* residentCamera) {
     if(mapId!=ESP_MAP_ID_INTRO && mapId!=ESP_MAP_ID_JUNCTION &&
        !EspMapCatalog_isRes60SweepMap(mapId))return 0;
     const char* const mapName = EspMapCatalog_nameForId(mapId);
@@ -118,6 +124,7 @@ static int renderIntroCore(uint16_t* framebuffer,
     uint8_t mapLeaseHit = 0U;
 #endif
 
+    (void)residentCamera;
     int32_t dx=0,dy=0;
     if(tile>ESP_MAP_BLOCK_CELL_COUNT||
        (tile<ESP_MAP_BLOCK_CELL_COUNT&&position!=0U))return 0;
@@ -137,7 +144,7 @@ static int renderIntroCore(uint16_t* framebuffer,
         framebufferBytes != ESP_RES60_FRAMEBUFFER_BYTES ||
         quarterTurns > 3U || EspAssetPack_isOpen() ||
 #if DOOMRPG_RES60_P13_MAP_LEASE
-        (EspMapRuntime_isLoaded() && !EspRes60MapLease_isReady())) {
+        (EspMapRuntime_isLoaded() && !EspRes60MapLease_isReady() && !residentInventory)) {
 #else
         EspMapRuntime_isLoaded()) {
 #endif
@@ -149,6 +156,33 @@ static int renderIntroCore(uint16_t* framebuffer,
 
 #if DOOMRPG_RES60_P11_PROFILE
     uint32_t phaseAt=EspRes60Profile_nowUs();
+#endif
+#if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
+    if (residentInventory) {
+        /* Borrow, never adopt: no P13 lease bit and no inventory cache commit.
+         * The caller owns the resident lifecycle throughout this synchronous read. */
+        runtime=EspMapRuntime_view();
+        if (!residentCamera || !runtime || !runtime->arena ||
+            EspRes60MapLease_isReady() || mapId!=ESP_MAP_ID_INTRO ||
+            runtime->sourceCrc32!=residentInventory->crc32 ||
+            runtime->sourceBytes!=residentInventory->sourceBytes ||
+            runtime->arenaBytes!=residentInventory->plan.persistentBytes ||
+            runtime->lineCount!=residentInventory->lines ||
+            runtime->nodeCount!=residentInventory->nodes ||
+            runtime->mapSpriteCount!=residentInventory->mapSprites ||
+            residentInventory->spawnIndex>=1024U ||
+            runtime->lineCount>ESP_RES60_SNAPSHOT_LINE_LIMIT ||
+            residentCamera->worldX>=2048U || residentCamera->worldY>=2048U ||
+            (residentCamera->angle&63U)!=0U || residentCamera->viewZ>64U) return 0;
+        inv=*residentInventory;
+        spawnX=((uint32_t)inv.spawnIndex&31U)*64U+32U;
+        spawnY=((uint32_t)inv.spawnIndex>>5U)*64U+32U;
+        viewX=residentCamera->worldX;viewY=residentCamera->worldY;
+        cameraAngle=residentCamera->angle;
+        goto camera_ready;
+    }
+#else
+    if(residentInventory)return 0;
 #endif
     /* Original compressed/packed source is never extracted map-wide. The
      * normal BSP reader inventories the real PAK through bounded windows,
@@ -319,10 +353,13 @@ static int renderIntroCore(uint16_t* framebuffer,
         goto done;
     }
 #endif
+#if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
+camera_ready:
+#endif
     camera.worldX = (uint16_t)viewX;
     camera.worldY = (uint16_t)viewY;
     camera.angle = cameraAngle;
-    camera.viewZ = 36U;
+    camera.viewZ = residentCamera ? residentCamera->viewZ : 36U;
     camera.floorRgb565 = rgb565(inv.floorRgb[0], inv.floorRgb[1], inv.floorRgb[2]);
     camera.ceilingRgb565 = rgb565(inv.ceilingRgb[0], inv.ceilingRgb[1], inv.ceilingRgb[2]);
 
@@ -626,6 +663,15 @@ done:
 #if DOOMRPG_RES60_P31_SHARED_PAK
     if (planePakOwned && EspAssetPack_isOpen()) EspAssetPack_close();
 #endif
+#if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
+    if (residentInventory) {
+        /* Critical: even failure cannot enter the preview reset path below. */
+        if (!success || EspAssetPack_isOpen() || runtime!=EspMapRuntime_view() ||
+            EspRes60MapLease_isReady()) return 0;
+        *outReport=report;
+        return 1;
+    }
+#endif
 #if DOOMRPG_RES60_P11_PROFILE
     phaseAt=EspRes60Profile_nowUs();
 #endif
@@ -667,6 +713,56 @@ done:
     if (success) *outReport = report;
     return success;
 }
+
+static int renderIntroCore(uint16_t* framebuffer,size_t framebufferBytes,
+    uint8_t quarterTurns,uint8_t position,uint16_t tile,
+    EspRes60WorldProbeReport* outReport,uint8_t mapId) {
+    return renderWorldCore(framebuffer,framebufferBytes,quarterTurns,position,tile,
+        outReport,mapId,NULL,NULL);
+}
+
+#if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
+typedef struct Res60ResidentRead_s {
+    uint16_t* framebuffer;
+    size_t bytes;
+    const EspBspInventory* inventory;
+    EspRes60PreviewCamera camera;
+    EspRes60WorldProbeReport* report;
+} Res60ResidentRead;
+static int composeResidentRead(void* context) {
+    Res60ResidentRead* read=(Res60ResidentRead*)context;
+    return renderWorldCore(read->framebuffer,read->bytes,0U,0U,ESP_MAP_BLOCK_CELL_COUNT,
+        read->report,ESP_MAP_ID_INTRO,read->inventory,&read->camera);
+}
+int EspRes60WorldProbe_renderResidentPlayer(uint16_t* framebuffer,size_t bytes,
+    const EspBspInventory* inventory,EspRes60WorldProbeReport* report) {
+    const EspPlayerViewState* player=EspPlayerView_view();
+    const EspMapRuntimeView* map=EspMapRuntime_view();
+    int32_t sin=0,cos=0;
+    if(!framebuffer||bytes!=ESP_RES60_FRAMEBUFFER_BYTES||!inventory||!report||
+       !map||!map->arena||!player||!EspPlayerView_isReady()||
+       !EspMapResidentLifecycle_isReady()||EspRes60MapLease_isReady()||
+       EspAssetPack_isOpen()||player->targetMapId!=ESP_MAP_ID_INTRO||
+       inventory->crc32!=map->sourceCrc32||inventory->expectedCrc32!=map->sourceCrc32||
+       player->viewX!=player->destX||player->viewY!=player->destY||
+       player->viewAngle!=player->destAngle||player->viewAngle<0||player->viewAngle>255||
+       player->viewZ<0||player->viewZ>64||
+       !EspPlayerView_cardinalBasis((uint8_t)player->viewAngle,&sin,&cos,NULL,NULL,NULL))return 0;
+    const int32_t x=player->viewX-(16*cos)/65536;
+    const int32_t y=player->viewY+(16*sin)/65536;
+    if(x<0||x>=2048||y<0||y>=2048)return 0;
+    Res60ResidentRead read={0};
+    read.framebuffer=framebuffer;read.bytes=bytes;read.inventory=inventory;read.report=report;
+    read.camera.worldX=(uint16_t)x;read.camera.worldY=(uint16_t)y;
+    read.camera.angle=(uint8_t)player->viewAngle;read.camera.viewZ=(uint8_t)player->viewZ;
+    return EspNativeDynamicLineRender_runSettledReadScope(composeResidentRead,&read);
+}
+void EspRes60WorldProbe_releaseResidentRaster(void) {
+    /* Only these renderer-owned caches, NEVER the resident lifecycle. */
+    EspRes60TextureProbe_reset();
+    EspNativePlaneRenderer_resetRes60Metadata();
+}
+#endif
 
 int EspRes60WorldProbe_renderIntro(uint16_t* framebuffer,
                                    size_t framebufferBytes,
