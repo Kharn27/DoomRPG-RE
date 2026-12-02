@@ -19,7 +19,7 @@ static int validName(const char* s) {
 }
 static int validLabel(const char* s) {
     if(!s||!*s)return 0;
-    for(unsigned n=0;*s;++s,++n)if(n>=23U||*s<32||*s>126)return 0;
+    for(unsigned n=0;*s;++s,++n)if(n>=17U||*s<32||*s>126)return 0;
     return 1;
 }
 uint16_t CydTestRunner_expected(const CydTestSuite* suites,uint8_t count,uint8_t choice) {

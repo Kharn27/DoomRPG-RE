@@ -22,7 +22,7 @@ typedef struct CydTestSuite {
     CydTestResult (*setup)(void*,uint8_t);
     CydTestResult (*step)(void*,uint8_t);
     int (*teardown)(void*,uint8_t);
-    const char* label; /* <=23 printable ASCII characters for the touch menu */
+    const char* label; /* <=17 printable ASCII characters for the touch menu */
     CydTestMode mode;
     void* context; /* static suite-owned storage, never the app context */
 } CydTestSuite;

@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""Strict schema-2 CYD serial acceptance report. No dependencies."""
+import argparse
+import collections
+import json
+import re
+from pathlib import Path
+
+PREFIX = "[CYDTEST] "
+BASE = {"bsp_catalog": (13, "runtime-only"), "runtime_replay": (13, "runtime-only")}
+SCRIPT_MAPS = {3, 6, 7, 8, 10, 12}
+HEX = re.compile(r"[0-9a-f]{8}")
+SHA = re.compile(r"[0-9a-f]{40}")
+NAME = re.compile(r"[a-z0-9_]{1,31}")
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+def fields(line):
+    out = {}
+    for word in line.split():
+        if "=" in word:
+            k, v = word.split("=", 1)
+            require(k not in out and v, "duplicate/empty field: " + k)
+            out[k] = v
+    return out
+
+def num(d, k):
+    require(k in d and d[k].isascii() and d[k].isdigit(), "invalid number: " + k)
+    return int(d[k])
+
+def parse(log, sha, profile, min_full=1, required=()):
+    require(SHA.fullmatch(sha), "expected clean 40-character commit SHA")
+    registry = {}
+    boot = False
+    current = None
+    runs = []
+    pak = None
+    bsp = {}
+    arena = {}
+    for n, line in enumerate(log.splitlines(), 1):
+        try:
+            require(not re.search(r"Guru Meditation|panic'ed|Brownout detector was triggered|Task watchdog got triggered", line, re.I), "hardware fault")
+            if PREFIX not in line:
+                if boot:
+                    require(not re.search(r"\brst:0x|ets Jul 29 2019", line), "unexpected reboot")
+                continue
+            line = line.split(PREFIX, 1)[1]
+            d = fields(line)
+            if line.startswith("BOOT "):
+                require(not boot and d.get("sha") == sha and d.get("profile") == profile and d.get("ready") == "1", "boot identity/readiness mismatch")
+                require(d.get("saves") == "untouched" and d.get("gameplay") == "NOT_STARTED", "boot isolation mismatch")
+                boot = True
+            elif line.startswith("REGISTRY "):
+                require(boot and not current and not runs, "late registry")
+                name = d.get("suite", "")
+                count = num(d, "cases")
+                mode = d.get("mode")
+                require(NAME.fullmatch(name) and name not in registry and num(d, "index") == len(registry), "invalid registry name/index")
+                require(1 <= count <= 254 and mode in ("runtime-only", "live-gameplay") and 0 < num(d, "timeoutMs") < 2**31, "invalid suite metadata")
+                registry[name] = (count, mode, num(d, "timeoutMs"))
+            elif line.startswith("RUN BEGIN "):
+                require(boot and not current and d.get("schema") == "2", "missing boot/schema or unfinished run")
+                require(d.get("sha") == sha and d.get("profile") == profile, "run identity mismatch")
+                for name, spec in BASE.items():
+                    require(name in registry and registry[name][:2] == spec, "missing or changed baseline suite: " + name)
+                require(all(name in registry for name in required), "required suite absent")
+                selection = num(d, "selection")
+                require(selection == 255 or selection < len(registry), "invalid selection")
+                selected = list(registry) if selection == 255 else [list(registry)[selection]]
+                expected = [(s, i) for s in selected for i in range(1, registry[s][0]+1)]
+                modes = {registry[s][1] for s in selected}
+                require(d.get("mode") == (next(iter(modes)) if len(modes)==1 else "mixed"), "run mode mismatch")
+                require(num(d,"expected") == len(expected) and num(d,"run") == len(runs)+1, "run count/id mismatch")
+                current = {"run":num(d,"run"), "selection":selection, "expected":expected,
+                           "done":[], "active":None, "elapsed":0}
+            elif line.startswith("CASE BEGIN "):
+                require(current and current["active"] is None, "unexpected case begin")
+                key = (d.get("suite"), num(d,"id"))
+                pos = len(current["done"])
+                require(pos < len(current["expected"]) and key == current["expected"][pos], "case order/coverage mismatch")
+                require(num(d,"run")==current["run"] and d.get("mode")==registry[key[0]][1], "case identity/mode mismatch")
+                current["active"] = {"key":key, "before":num(d,"heapBefore"),"clean":False,
+                                     "owner":False,"bsp":False,"replays":[], "scripts":[], "pak":False}
+            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "CLEAN ", "CASE ")):
+                require(current and current["active"], "case record outside case")
+                case = current["active"]
+                suite, i = case["key"]
+                baseline = suite in BASE
+                require(not case["clean"] or line.startswith("CASE "), "record after cleanup")
+                if line.startswith("PAK "):
+                    identity = tuple(num(d,k) for k in ("bytes","entries","dataOffset"))
+                    require(not case["pak"] and d.get("identity")=="structural" and identity[0]>identity[2]>0 and identity[1]>0, "bad PAK identity")
+                    require(pak is None or pak==identity, "PAK identity changed")
+                    pak = identity
+                    case["pak"] = True
+                elif line.startswith("BSP ") and baseline:
+                    require(not case["bsp"] and num(d,"id")==i, "BSP mismatch")
+                    witness = tuple(d.get(k,"") for k in ("path","crc","sourceFNV","arena","spawn","angle"))
+                    require(witness[0].endswith(".bsp") and HEX.fullmatch(witness[1]) and HEX.fullmatch(witness[2]) and num(d,"arena")>0, "bad BSP witness")
+                    num(d,"spawn"); num(d,"angle")
+                    require(i not in bsp or bsp[i]==witness, "BSP witness drift")
+                    bsp[i]=witness
+                    case["bsp"]=True
+                elif line.startswith("RUNTIME ") and baseline:
+                    require(suite=="runtime_replay" and case["bsp"] and num(d,"map")==i and num(d,"replay")==len(case["replays"])<2, "unexpected runtime replay")
+                    fnv=d.get("arenaFNV","")
+                    require(HEX.fullmatch(fnv) and (i not in arena or arena[i]==fnv), "arena fingerprint drift")
+                    require(num(d,"heap8")>0 and num(d,"largest8")>0, "invalid runtime memory")
+                    arena[i]=fnv
+                    case["replays"].append(num(d,"replay"))
+                elif line.startswith("SCRIPT-SOURCE ") and baseline:
+                    require(suite=="runtime_replay" and line.startswith("SCRIPT-SOURCE PASS ") and i in SCRIPT_MAPS and num(d,"map")==i and num(d,"replay")==len(case["scripts"])<2 and d.get("effects")=="NONE", "bad script witness")
+                    case["scripts"].append(num(d,"replay"))
+                elif line.startswith("OWNER ") and baseline:
+                    require(not case["owner"] and num(d,"map")==i and d.get("idle")=="1", "unsafe runtime owner")
+                    case["owner"]=True
+                elif line.startswith("CLEAN "):
+                    require(not case["clean"] and d.get("suite")==suite and num(d,"id")==i and num(d,"heapBefore")==case["before"] and d.get("memory")=="1", "invalid cleanup")
+                    require(num(d,"heapAfter")+512>=case["before"] and num(d,"stackHWM")>0, "memory guard violation")
+                    if not current["done"]:
+                        current["heapStart"]=case["before"]
+                    require(num(d,"heapAfter")+1024>=current["heapStart"], "cumulative memory guard violation")
+                    case["clean"]=True
+                elif line.startswith("CASE "):
+                    require(case["clean"] and d.get("suite")==suite and num(d,"id")==i and num(d,"run")==current["run"], "case result identity/cleanup mismatch")
+                    require(d.get("result")=="PASS" and num(d,"reason")==0 and num(d,"ms")<registry[suite][2], "case not PASS or timeout")
+                    if baseline:
+                        require(case["bsp"] and case["owner"] and (i!=1 or case["pak"]), "missing baseline witnesses")
+                        require(case["replays"]==([0,1] if suite=="runtime_replay" else []), "missing replay")
+                        require(case["scripts"]==([0,1] if suite=="runtime_replay" and i in SCRIPT_MAPS else []), "missing script witness")
+                    current["done"].append(case["key"])
+                    current["elapsed"]+=num(d,"ms")
+                    current["active"]=None
+            elif line.startswith("RUN "):
+                require(current and not current["active"] and line.startswith("RUN PASS "), "run failed/incomplete")
+                require(current["done"]==current["expected"] and num(d,"run")==current["run"], "run coverage/id mismatch")
+                require(num(d,"pass")==num(d,"expected")==len(current["done"]) and all(num(d,k)==0 for k in ("fail","skip","unsafe")), "bad aggregate")
+                summary = {"run":current["run"],"selection":current["selection"],"pass":len(current["done"]),
+                           "case_ms":current["elapsed"],"suites":dict(collections.Counter(s for s,i in current["done"]))}
+                for k in ("heapMin","largestMin","stackMin"):
+                    summary[k]=num(d,k)
+                    require(summary[k]>0, "invalid run memory")
+                runs.append(summary)
+                current=None
+            elif line.startswith(("ASSERT FAIL", "BOOT FAIL")) or "FAIL" in line.split()[:2]:
+                raise ValueError("firmware failure: "+line)
+        except (ValueError, KeyError) as e:
+            raise ValueError(f"line {n}: {e}") from e
+    require(boot and current is None and runs, "empty or truncated capture")
+    require(sum(x["selection"]==255 for x in runs)>=min_full, "not enough complete FULL runs")
+    return {"status":"PASS", "sha":sha, "profile":profile,
+            "registry":registry, "runs":runs, "cases":sum(x["pass"] for x in runs),
+            "coverage":"registered suites only"}
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("log",type=Path)
+    p.add_argument("--sha",required=True)
+    p.add_argument("--profile",choices=["normal","inverted"],required=True)
+    p.add_argument("--min-full",type=int,default=1)
+    p.add_argument("--require-suite",action="append",default=[])
+    a=p.parse_args()
+    try:
+        require(a.min_full>=0,"negative minimum")
+        result=parse(a.log.read_text(encoding="utf-8",errors="replace"),a.sha,a.profile,a.min_full,a.require_suite)
+    except (ValueError,OSError) as e:
+        print(json.dumps({"status":"FAIL","error":str(e)},indent=2))
+        return 1
+    print(json.dumps(result,indent=2))
+    return 0
+
+if __name__=="__main__":
+    raise SystemExit(main())

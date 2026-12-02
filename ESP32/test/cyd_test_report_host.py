@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""Synthetic schema-2 reports + adversarial mutations, no original assets."""
+import sys
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
+from cyd_test_report import parse
+
+sha="a"*40
+lines=[f"BOOT sha={sha} profile=inverted ready=1 saves=untouched gameplay=NOT_STARTED"]
+specs=[("bsp_catalog",13,"runtime-only"),("runtime_replay",13,"runtime-only"),("live_example",1,"live-gameplay")]
+for n,(s,count,mode) in enumerate(specs):
+    lines.append(f"REGISTRY index={n} suite={s} cases={count} mode={mode} timeoutMs=30000")
+lines.append(f"RUN BEGIN run=1 sha={sha} profile=inverted mode=mixed selection=255 expected=27 schema=2")
+for s,count,mode in specs:
+    for i in range(1,count+1):
+        lines.append(f"CASE BEGIN run=1 suite={s} id={i} mode={mode} heapBefore=208856")
+        if s!="live_example":
+            if i==1:
+                lines.append("PAK bytes=2457398 entries=241 dataOffset=4844 identity=structural")
+            lines.append(f"BSP id={i} path=/map{i}.bsp crc={i:08x} sourceFNV={i:08x} arena=1000 spawn=12 angle=64")
+            if s=="runtime_replay":
+                for j in range(2):
+                    if i in (3,6,7,8,10,12):
+                        lines.append(f"SCRIPT-SOURCE PASS map={i} replay={j} effects=NONE")
+                    lines.append(f"RUNTIME map={i} replay={j} arenaFNV={i:08x} heap8=200000 largest8=110580")
+            lines.append(f"OWNER map={i} idle=1")
+        lines.append(f"CLEAN suite={s} id={i} heapBefore=208856 heapAfter=208856 memory=1 stackHWM=5900")
+        lines.append(f"CASE run=1 suite={s} id={i} result=PASS reason=0 ms=100")
+lines.append("RUN PASS run=1 pass=27 fail=0 skip=0 expected=27 unsafe=0 heapMin=190728 largestMin=110580 stackMin=5900")
+def capture(seq):
+    return "\n".join("[CYDTEST] "+l for l in seq)
+good=capture(lines)
+assert parse(good,sha,"inverted",required=("live_example",))["cases"]==27
+def rejects(s,**kw):
+    try:
+        parse(s,sha,"inverted",**kw)
+    except ValueError:
+        return
+    raise AssertionError("accepted corrupt log")
+for old,new in [
+    ("pass=27 fail=0","pass=26 fail=0"),
+    ("unsafe=0","unsafe=1"),
+    ("result=PASS reason=0","result=SKIP reason=5"),
+    ("mode=mixed","mode=runtime-only"),
+    ("replay=1 arenaFNV=00000001","replay=0 arenaFNV=00000001"),
+    ("replay=1 arenaFNV=00000001","replay=1 arenaFNV=deadbeef"),
+    ("OWNER map=1 idle=1","OWNER map=1 idle=0"),
+    ("heapAfter=208856","heapAfter=207000"),
+    ("SCRIPT-SOURCE PASS map=3","SCRIPT-SOURCE FAIL map=3"),
+    ("suite=live_example cases=1","suite=live_example cases=2"),
+    ("schema=2","schema=1"),
+    ("sha="+sha,"sha="+"b"*40),
+]:
+    assert old in good
+    rejects(good.replace(old,new,1))
+for needle in ("BSP id=1 ","RUNTIME map=1 replay=0","SCRIPT-SOURCE PASS map=3 replay=0","OWNER map=1 ","CLEAN suite=bsp_catalog id=1 ","CASE run=1 suite=bsp_catalog id=1 ","CASE BEGIN run=1 suite=bsp_catalog id=1 "):
+    idx=next(i for i,l in enumerate(lines) if l.startswith(needle))
+    rejects(capture(lines[:idx]+lines[idx+1:]))
+rejects(capture(lines[:-1]))
+rejects(good+"\nrst:0x1")
+rejects(good+"\nGuru Meditation Error")
+rejects(good,min_full=2)
+rejects(good,required=("missing_suite",))
+print("CYD report schema 2 synthetic PASS and adversarial rejection PASS")

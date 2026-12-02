@@ -12,17 +12,16 @@ static uint32_t largest8(){return heap_caps_get_largest_free_block(MALLOC_CAP_8B
 CydTestResult setupCase(void* p,uint8_t id){
     auto& c=*static_cast<CydTestRuntimeContext*>(p);
     c.step=0;
-    if(id==1U)c.pakEntries=0;
     const bool ok=CydTestFixture_inventory(&c.fixture,id);
     if(!ok){Serial.printf("[CYDTEST] ASSERT FAIL map=%u check=inventory\n",id);return CYD_TEST_FAIL;}
     if(!c.pakEntries){
         c.pakEntries=c.fixture.pakEntries;c.pakBytes=c.fixture.pakBytes;c.pakData=c.fixture.pakData;
-        Serial.printf("[CYDTEST] PAK bytes=%lu entries=%lu dataOffset=%lu identity=structural\n",
-            (unsigned long)c.pakBytes,(unsigned long)c.pakEntries,(unsigned long)c.pakData);
     }
     if(c.pakEntries!=c.fixture.pakEntries||c.pakBytes!=c.fixture.pakBytes||c.pakData!=c.fixture.pakData){
         Serial.println("[CYDTEST] ASSERT FAIL check=pak_identity");return CYD_TEST_FAIL;
     }
+    if(id==1U)Serial.printf("[CYDTEST] PAK bytes=%lu entries=%lu dataOffset=%lu identity=structural\n",
+        (unsigned long)c.pakBytes,(unsigned long)c.pakEntries,(unsigned long)c.pakData);
     const auto& i=c.fixture.inventory;
     Serial.printf("[CYDTEST] BSP id=%u path=%s crc=%08lx sourceFNV=%08lx arena=%lu spawn=%u angle=%u\n",
         id,EspMapCatalog_nameForId(id),(unsigned long)i.crc32,(unsigned long)i.fnv1a32,
