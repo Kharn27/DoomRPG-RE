@@ -131,6 +131,8 @@ def restore_pre_audio_r1(text: str) -> str:
     lamp = "    PlatformVideo_serviceTurnLamp();\n"
     assert text.count(lamp) == 1, "P2V main-loop lamp drift"
     text = text.replace(lamp, "", 1)
+    from cyd_test_runner_history import restore_pre_cyd_test_runner
+    text = restore_pre_cyd_test_runner(text)
     if "#if DOOMRPG_RES60_P1_DIAGNOSTIC" in text:
         text = restore_pre_res60_p1(text)
     # ARCH-RC9: main loop uses the explicit session coordinator. The
@@ -139,8 +141,6 @@ def restore_pre_audio_r1(text: str) -> str:
     old = "EspNativeGameplaySession_service(doomRpg);"
     assert text.count(live) == 1, "RC9 main loop direct-call drift"
     text = text.replace(live, old, 1)
-    from cyd_test_runner_history import restore_pre_cyd_test_runner
-    text = restore_pre_cyd_test_runner(text)
     text = restore_pre_boot_legals(text)
     # MENU-M1 adds a bounded title prestart between model creation and first
     # dashboard present. Reverse ONLY that exact later insertion for Root-J2's
