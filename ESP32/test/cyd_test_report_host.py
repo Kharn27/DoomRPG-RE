@@ -238,3 +238,32 @@ for old,new in (("cursorBytes=236","cursorBytes=235"),("portal=1 pauses=7","port
     assert old in capture(cursor)
     rejects(capture(cursor).replace(old,new,1),min_full=0)
 print("P3d-R pose and exact cursor report TNR PASS")
+
+# P3e-R synthetic transcript (not physical operands beyond known targets).
+preview=lines[:3]+["REGISTRY index=2 suite=scripts_preview cases=2 mode=live-gameplay timeoutMs=60000",
+    f"RUN BEGIN run=1 sha={sha} profile=inverted mode=live-gameplay selection=2 expected=2 schema=2"]
+for i,(m,fnv,tile,angle,n,targets) in enumerate(((8,"cec370dd",764,0,14,{0x00800109:0,0x00801c07:65,0x00800115:1}),(12,"1dfcf8c7",229,192,45,{0x00401510:30,0x00401d1e:37,0x00400518:2})),1):
+    preview += [f"CASE BEGIN run=1 suite=scripts_preview id={i} mode=live-gameplay heapBefore=208856",
+        f"ENTRY-STATUS map={m} ready=1 active=0 stage=before-entry",
+        f"LIVE-SPAWN map={m} tile={tile} angle={angle} arenaFNV={fnv} source=header entry=real checkpoint=none",
+        f"SCRIPT-PREVIEW BEGIN map={m} session=1 framebuffer=38400 entry=real audio=not-serviced checkpoint=none baselineBytes=1280"]
+    ops=[(j,0x00000201+j%10) for j in range(n-3)]
+    ops += [(80+k if i==1 else 80+k,op) for k,op in enumerate(targets)]
+    if i==1: ops=[(g,o) for g,o in ops if o!=0x00801c07]+[(86,0x00801c07)]
+    for g,op in ops:
+        event=targets.get(op,65535)
+        preview.append(f"SCRIPT-PREVIEW FRAME map={m} global={g} operand={op:08x} tile={((op>>8)&255)*32+(op&255)} flags={'8000040f' if i==1 else '1000040f'} event={event} gate=0 eligible=0 viewport=11111111/22222222/33333333 poseRollback=exact")
+    preview += [f"SCRIPT-PREVIEW PASS map={m} raw={n+int(i==1)} destinations={n} replaced={int(i==1)} targetEvents=3 changedViews={n} presentations={3*n} owners=exact arrival=classified-only immutable=1",
+        f"LIVE-RECLAIM map={m} weaponIdle=1 fontIdle=1 heapBefore=201832 afterWeapon=204492 afterFont=208856",
+        f"LIVE-OWNER map={m} idle=1 root=retained",
+        f"CLEAN suite=scripts_preview id={i} heapBefore=208856 heapAfter=208856 memory=1 stackHWM=5900",
+        f"CASE run=1 suite=scripts_preview id={i} result=PASS reason=0 ms=100"]
+preview += ["RUN PASS run=1 pass=2 fail=0 skip=0 expected=2 unsafe=0 heapMin=100000 largestMin=65536 stackMin=5900"]
+assert parse(capture(preview),sha,"inverted",min_full=0,required=("scripts_preview",),first_suite="scripts_preview")["cases"]==2
+for old,new in (("global=86","global=87"),("event=65","event=64"),("poseRollback=exact","poseRollback=changed"),("presentations=42","presentations=41"),("arrival=classified-only","arrival=executed"),("viewport=11111111/22222222/33333333","viewport=11111111/00000000/33333333")):
+    assert old in capture(preview)
+    rejects(capture(preview).replace(old,new,1),min_full=0)
+for record in preview:
+    if record.startswith("SCRIPT-PREVIEW "):
+        rejects(capture([l for l in preview if l!=record]),min_full=0)
+print("P3e-R LCD report TNR PASS")

@@ -64,6 +64,8 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                     require((count,mode)==(2,"live-gameplay"),"invalid live session registry")
                 if name=="live_turn":
                     require((count,mode)==(1,"live-gameplay"),"invalid live turn registry")
+                if name=="scripts_preview":
+                    require((count,mode)==(2,"live-gameplay"),"invalid preview registry")
                 if name=="scripts_pose":
                     require((count,mode)==(2,"runtime-only"),"invalid pose registry")
                 if name=="scripts_cursor":
@@ -99,9 +101,9 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                 current["active"] = {"key":key, "before":num(d,"heapBefore"),"clean":False,
                                      "resident":False,"rollback":False,"residentOwner":False,
                                      "saveIsolation":False,"saveOwner":False,
-                                     "poseBegin":False,"posePass":False,"poseVerified":False,"poseOwner":False,"cursorBegin":False,"cursorCorpus":False,"cursorRecords":[],"cursorPass":False,"cursorOwner":False,"spriteBefore":False,"corpses":[],"entryStatus":False,"scriptEntry":False,"liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],
+                                     "previewFrames":[],"poseBegin":False,"posePass":False,"poseVerified":False,"poseOwner":False,"cursorBegin":False,"cursorCorpus":False,"cursorRecords":[],"cursorPass":False,"cursorOwner":False,"spriteBefore":False,"corpses":[],"entryStatus":False,"scriptEntry":False,"liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],
                                      "owner":False,"bsp":False,"replays":[], "scripts":[], "pak":False}
-            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "ENTRY-STATUS ", "SCRIPT-ENTRY ", "SCRIPT-SPRITE ", "SCRIPT-CURSOR ", "SCRIPT-POSE ", "SCRIPT-ACTIVE ", "CLEAN ", "CASE ")):
+            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "ENTRY-STATUS ", "SCRIPT-ENTRY ", "SCRIPT-SPRITE ", "SCRIPT-CURSOR ", "SCRIPT-POSE ", "SCRIPT-PREVIEW ", "SCRIPT-ACTIVE ", "CLEAN ", "CASE ")):
                 require(current and current["active"], "case record outside case")
                 case = current["active"]
                 suite, i = case["key"]
@@ -151,6 +153,38 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                         case["poseOwner"]=True
                     else:
                         raise ValueError("unexpected pose record")
+                elif suite=="scripts_preview" and line.startswith("LIVE-SPAWN "):
+                    map_id,fnv,tile,angle=[(8,"cec370dd",764,0),(12,"1dfcf8c7",229,192)][i-1]
+                    require(case["entryStatus"] and not case["liveSpawn"] and num(d,"map")==map_id and num(d,"tile")==tile and num(d,"angle")==angle and d.get("arenaFNV")==fnv and (map_id not in arena or arena[map_id]==fnv) and d.get("source")=="header" and d.get("entry")=="real" and d.get("checkpoint")=="none","invalid preview spawn")
+                    case["liveSpawn"]=True
+                elif suite=="scripts_preview" and line.startswith("SCRIPT-PREVIEW "):
+                    map_id=[8,12][i-1]
+                    count=[14,45][i-1]
+                    targets={0x00800109:0,0x00801c07:65,0x00800115:1} if i==1 else {0x00401510:30,0x00401d1e:37,0x00400518:2}
+                    require(num(d,"map")==map_id,"invalid preview map")
+                    if line.startswith("SCRIPT-PREVIEW BEGIN "):
+                        require(case["liveSpawn"] and not case["liveActive"] and d.get("session")=="1" and num(d,"framebuffer")==38400 and d.get("entry")=="real" and d.get("audio")=="not-serviced" and d.get("checkpoint")=="none" and 0<num(d,"baselineBytes")<=2048,"invalid preview begin")
+                        case["liveActive"]=True
+                    elif line.startswith("SCRIPT-PREVIEW FRAME "):
+                        records=case["previewFrames"]
+                        require(case["liveActive"] and not case["posePass"] and len(records)<count,"unexpected preview frame")
+                        require(HEX.fullmatch(d.get("operand","")),"invalid operand")
+                        op=int(d["operand"],16); glob=num(d,"global")
+                        require((not records or glob>records[-1][0]) and glob<(290 if i==1 else 270),"preview bytecode order")
+                        require((op&255)<32 and ((op>>8)&255)<32 and num(d,"tile")==((op>>8)&255)*32+(op&255),"preview tile mismatch")
+                        require(d.get("flags")==("8000040f" if i==1 else "1000040f") and num(d,"event")==targets.get(op,65535) and d.get("poseRollback")=="exact","invalid preview arrival")
+                        require(num(d,"gate") in (0,1) and (num(d,"event")!=65535 or num(d,"gate")==0) and (num(d,"gate") or num(d,"eligible")==0),"invalid arrival gate")
+                        require(i!=1 or (glob!=87 and op!=0x00800108 and (glob!=86 or op==0x00801c07)),"canceled preview published")
+                        views=d.get("viewport","").split("/")
+                        require(len(views)==3 and all(HEX.fullmatch(v) and v!="00000000" for v in views),"invalid LCD witness")
+                        records.append((glob,op,views[0]!=views[1]))
+                    elif line.startswith("SCRIPT-PREVIEW PASS "):
+                        records=case["previewFrames"]
+                        require(case["liveActive"] and not case["posePass"] and len(records)==count and sorted(op for _,op,_ in records if op in targets)==sorted(targets) and (i!=1 or (86,0x00801c07) in [(g,o) for g,o,_ in records]),"missing preview destinations")
+                        require(num(d,"raw")==[15,45][i-1] and num(d,"destinations")==count and num(d,"replaced")==int(i==1) and num(d,"targetEvents")==3 and num(d,"changedViews")==sum(c for _,_,c in records)>0 and num(d,"presentations")==3*count and d.get("owners")=="exact" and d.get("arrival")=="classified-only" and d.get("immutable")=="1","invalid preview summary")
+                        case["posePass"]=True
+                    else:
+                        raise ValueError("unexpected preview record")
                 elif suite=="scripts_cursor" and line.startswith("SCRIPT-CURSOR "):
                     map_id=[7,8,12][i-1]
                     fnv={7:"b7bfe544",8:"cec370dd",12:"1dfcf8c7"}[map_id]
@@ -201,8 +235,8 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                 elif suite=="save_isolation" and line.startswith("SAVE-OWNER "):
                     require(case["saveIsolation"] and not case["saveOwner"] and num(d,"slot")==i and d.get("idle")=="1", "invalid save owner handback")
                     case["saveOwner"]=True
-                elif suite in ("live_session","live_turn","scripts_entry","scripts_sprite") and line.startswith("ENTRY-STATUS "):
-                    map_id=12 if suite=="scripts_entry" else 8 if suite=="scripts_sprite" else [9,1][i-1]
+                elif suite in ("live_session","live_turn","scripts_entry","scripts_sprite","scripts_preview") and line.startswith("ENTRY-STATUS "):
+                    map_id=12 if suite=="scripts_entry" else 8 if suite=="scripts_sprite" else [8,12][i-1] if suite=="scripts_preview" else [9,1][i-1]
                     require(not case["entryStatus"] and not case["liveSpawn"] and not case["scriptEntry"] and num(d,"map")==map_id and d.get("ready")=="1" and d.get("active")=="0" and d.get("stage")=="before-entry","invalid fresh status owner")
                     case["entryStatus"]=True
                 elif suite=="scripts_sprite" and line.startswith("SCRIPT-SPRITE BEFORE "):
@@ -246,12 +280,12 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                     k=len(case["turns"])
                     require(case["liveActive"] and not case["liveReclaim"] and k<2 and line.startswith("LIVE-TURN PASS ") and num(d,"map")==9 and num(d,"step")==k+1 and num(d,"angle")==[128,64][k] and num(d,"seq")>0 and (k==0 or num(d,"seq")==case["turns"][-1]+1) and HEX.fullmatch(d.get("frameFNV","")) and d.get("frameFNV")!="00000000" and d.get("position")=="stable" and d.get("player")=="exact" and d.get("immutable")=="1" and d.get("queue")=="empty", "invalid live turn")
                     case["turns"].append(num(d,"seq"))
-                elif suite in ("live_session","live_turn","scripts_entry","scripts_sprite") and line.startswith("LIVE-RECLAIM "):
-                    require(case["liveActive"] and not case["liveReclaim"] and num(d,"map")==(12 if suite=="scripts_entry" else 8 if suite=="scripts_sprite" else [9,1][i-1]) and d.get("weaponIdle")=="1" and d.get("fontIdle")=="1", "missing clean lazy-owner handback")
+                elif suite in ("live_session","live_turn","scripts_entry","scripts_sprite","scripts_preview") and line.startswith("LIVE-RECLAIM "):
+                    require(case["liveActive"] and not case["liveReclaim"] and num(d,"map")==(12 if suite=="scripts_entry" else 8 if suite=="scripts_sprite" else [8,12][i-1] if suite=="scripts_preview" else [9,1][i-1]) and d.get("weaponIdle")=="1" and d.get("fontIdle")=="1", "missing clean lazy-owner handback")
                     require(0 < num(d,"heapBefore") <= num(d,"afterWeapon") <= num(d,"afterFont"), "invalid lazy-owner reclamation accounting")
                     case["liveReclaim"]=True
-                elif suite in ("live_session","live_turn","scripts_entry","scripts_sprite") and line.startswith("LIVE-OWNER "):
-                    require(case["liveReclaim"] and not case["liveOwner"] and num(d,"map")==(12 if suite=="scripts_entry" else 8 if suite=="scripts_sprite" else [9,1][i-1]) and d.get("idle")=="1" and d.get("root")=="retained", "invalid session handback")
+                elif suite in ("live_session","live_turn","scripts_entry","scripts_sprite","scripts_preview") and line.startswith("LIVE-OWNER "):
+                    require(case["liveReclaim"] and not case["liveOwner"] and num(d,"map")==(12 if suite=="scripts_entry" else 8 if suite=="scripts_sprite" else [8,12][i-1] if suite=="scripts_preview" else [9,1][i-1]) and d.get("idle")=="1" and d.get("root")=="retained", "invalid session handback")
                     case["liveOwner"]=True
                 elif line.startswith("CLEAN "):
                     require(not case["clean"] and d.get("suite")==suite and num(d,"id")==i and num(d,"heapBefore")==case["before"] and d.get("memory")=="1", "invalid cleanup")
@@ -275,6 +309,8 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                         require(registry[suite][:2]==(2,"live-gameplay") and case["liveSpawn"] and case["liveActive"] and case["liveReclaim"] and case["liveOwner"], "missing live session witnesses")
                     if suite=="live_turn":
                         require(registry[suite][:2]==(1,"live-gameplay") and case["liveSpawn"] and case["liveActive"] and case["liveReclaim"] and case["liveOwner"] and len(case["turns"])==2,"missing live turn witnesses")
+                    if suite=="scripts_preview":
+                        require(case["liveSpawn"] and case["liveActive"] and case["posePass"] and case["liveReclaim"] and case["liveOwner"],"missing preview witnesses")
                     if suite=="scripts_pose":
                         require(case["poseBegin"] and case["posePass"] and case["poseVerified"] and case["poseOwner"],"missing pose witnesses")
                     if suite=="scripts_cursor":
