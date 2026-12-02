@@ -1214,7 +1214,7 @@ static bool renderRes60View(uint8_t turns,uint8_t position,uint32_t* presentedFN
         " sprites=0"
 #endif
         " gameplay=NOT_STARTED\n",
-        mapId==ESP_MAP_ID_SECTOR_7?"MAP_SECTOR_7":mapId==ESP_MAP_ID_SECTOR_3?"MAP_SECTOR_3":mapId==ESP_MAP_ID_SECTOR_2?"MAP_SECTOR_2":
+        mapId==ESP_MAP_ID_SECTOR_4?"MAP_SECTOR_4":mapId==ESP_MAP_ID_SECTOR_5?"MAP_SECTOR_5":mapId==ESP_MAP_ID_SECTOR_6?"MAP_SECTOR_6":mapId==ESP_MAP_ID_SECTOR_7?"MAP_SECTOR_7":mapId==ESP_MAP_ID_SECTOR_3?"MAP_SECTOR_3":mapId==ESP_MAP_ID_SECTOR_2?"MAP_SECTOR_2":
         mapId==ESP_MAP_ID_SECTOR_1?"MAP_SECTOR_1":mapId==ESP_MAP_ID_JUNCTION?"MAP_JUNCTION":"MAP_INTRO",
         (unsigned)report.spawnAngle,(unsigned)turns,
         (unsigned long)report.raster.rayTests,
@@ -1278,7 +1278,7 @@ bool PlatformVideo_showRes60WorldPreviewQuarterTurns(uint8_t turns) {
  * its existing witnesses/tile list; all owners released before next map. */
 static bool res60P61SweepSector(uint8_t mapId,uint32_t* first,uint16_t* tiles) {
     if(EspMapRuntime_isLoaded() || EspAssetPack_isOpen() || !first || !tiles ||
-       (mapId!=ESP_MAP_ID_SECTOR_2 && mapId!=ESP_MAP_ID_SECTOR_3 && mapId!=ESP_MAP_ID_SECTOR_7))return false;
+       (!EspMapCatalog_isRes60Sector(mapId) || mapId==ESP_MAP_ID_SECTOR_1))return false;
     static const uint32_t p61SpawnGolden[4]={0x74dc9330U,0xe11ad365U,0x2c1750c5U,0xe22438a5U};
     static const uint16_t p61Tiles[8]={961U,65U,560U,111U,483U,541U,810U,278U};
     static const uint32_t p61Golden[8][4]={
@@ -1291,7 +1291,41 @@ static bool res60P61SweepSector(uint8_t mapId,uint32_t* first,uint16_t* tiles) {
         {0x8a5113d7U,0x00c36940U,0xde8f8e67U,0xe29e6bf7U},
         {0xb2fb851fU,0x736cb913U,0x3495f081U,0xf8de28ceU}
     };
-    const bool checkGolden=mapId==ESP_MAP_ID_SECTOR_2;
+    static const uint32_t p62Sector3Spawn[4]={0x3316dfdbU,0x2ab20f0fU,0x58e7361cU,0xfec0efacU};
+    static const uint16_t p62Sector3Tiles[8]={37U,930U,368U,883U,55U,583U,503U,956U};
+    static const uint32_t p62Sector3Golden[8][4]={
+        {0x12fe2f3fU,0x1e534afaU,0x8e2cd98dU,0x534bb3a7U},
+        {0xa2da3c1fU,0x43d9e46cU,0x1ef6c7d1U,0xbe6cba59U},
+        {0x362b9ba1U,0xe107d7d5U,0x0e2cbdb6U,0x58fedb81U},
+        {0x087d3b01U,0x37027ecaU,0x086ce103U,0xf010c95aU},
+        {0x95736389U,0x76f4aad8U,0x892c2dd3U,0x219df415U},
+        {0x0c6f69f5U,0x058950c2U,0x748f372aU,0x7330df8cU},
+        {0x6b8d535aU,0xb2796e2bU,0x6ddbe8b0U,0xc70a95dcU},
+        {0x8e061ff7U,0xa53d3a71U,0xa0313dedU,0x0884deb6U}
+    };
+    static const uint32_t p62Sector7Spawn[4]={0x2bba5045U,0x4c5e3c2bU,0x4a03facdU,0xdade7963U};
+    static const uint16_t p62Sector7Tiles[8]={35U,933U,62U,368U,514U,979U,683U,50U};
+    static const uint32_t p62Sector7Golden[8][4]={
+        {0x0155117fU,0x79ff89f9U,0x7881670cU,0xb67a9326U},
+        {0x839d3f00U,0xf0a4eae3U,0x21343301U,0x5f9527f2U},
+        {0x0a014a25U,0x3d7dcb96U,0x6a250a62U,0x0c795d01U},
+        {0xc0eb5834U,0xd7a711d7U,0xc678d0eeU,0xdaa76d97U},
+        {0x1a88e3b3U,0x5151855dU,0x270930bfU,0x220287a3U},
+        {0xcf33fe51U,0xec6feabbU,0xb31334a4U,0x13cde9afU},
+        {0x80d4d11aU,0x3b564964U,0x0bb7de03U,0x6f04fc6eU},
+        {0xf1800584U,0xf76bb829U,0xb90a3d85U,0x72207fd5U}
+    };
+    const uint32_t* spawnGolden=nullptr;
+    const uint16_t* tileGoldenIds=nullptr;
+    const uint32_t (*tileGolden)[4]=nullptr;
+    if(mapId==ESP_MAP_ID_SECTOR_2){
+        spawnGolden=p61SpawnGolden;tileGoldenIds=p61Tiles;tileGolden=p61Golden;
+    }else if(mapId==ESP_MAP_ID_SECTOR_3){
+        spawnGolden=p62Sector3Spawn;tileGoldenIds=p62Sector3Tiles;tileGolden=p62Sector3Golden;
+    }else if(mapId==ESP_MAP_ID_SECTOR_7){
+        spawnGolden=p62Sector7Spawn;tileGoldenIds=p62Sector7Tiles;tileGolden=p62Sector7Golden;
+    }
+    const bool checkGolden=spawnGolden!=nullptr;
     unsigned goldenSpawn=0,goldenTiles=0;
     bool ok=true;
     unsigned completed=0,matched=0,tileCount=0,tileCompleted=0,tileMatched=0;
@@ -1306,9 +1340,9 @@ static bool res60P61SweepSector(uint8_t mapId,uint32_t* first,uint16_t* tiles) {
         Serial.printf("[RES60P61] SECTOR-VIEW mapId=%u step=%u turn=%u fnv=%08lx\n",
             (unsigned)mapId,step,i,(unsigned long)fnv);
         if(checkGolden){
-            if(fnv!=p61SpawnGolden[i]){
-                Serial.printf("[RES60P62] P61-SPAWN-MISMATCH turn=%u expected=%08lx actual=%08lx\n",
-                    i,(unsigned long)p61SpawnGolden[i],(unsigned long)fnv);
+            if(fnv!=spawnGolden[i]){
+                Serial.printf("[RES60P63] GOLDEN-SPAWN-MISMATCH mapId=%u turn=%u expected=%08lx actual=%08lx\n",
+                    (unsigned)mapId,i,(unsigned long)spawnGolden[i],(unsigned long)fnv);
                 ok=false;break;
             }
             ++goldenSpawn;
@@ -1329,9 +1363,9 @@ static bool res60P61SweepSector(uint8_t mapId,uint32_t* first,uint16_t* tiles) {
             (unsigned)mapId,tileCount,(unsigned)ok);
     }
     for(unsigned i=0;ok&&checkGolden&&i<tileCount;++i){
-        if(tiles[i]!=p61Tiles[i]){
-            Serial.printf("[RES60P62] P61-TILE-ID-MISMATCH slot=%u expected=%u actual=%u\n",
-                i,(unsigned)p61Tiles[i],(unsigned)tiles[i]);
+        if(tiles[i]!=tileGoldenIds[i]){
+            Serial.printf("[RES60P63] GOLDEN-TILE-ID-MISMATCH mapId=%u slot=%u expected=%u actual=%u\n",
+                (unsigned)mapId,i,(unsigned)tileGoldenIds[i],(unsigned)tiles[i]);
             ok=false;
         }
     }
@@ -1344,9 +1378,9 @@ static bool res60P61SweepSector(uint8_t mapId,uint32_t* first,uint16_t* tiles) {
         if(!renderRes60View((uint8_t)(i%4U),0U,&fnv,tiles[i/4U],nullptr,mapId)){ok=false;break;}
         ++tileCompleted;
         if(checkGolden){
-            if(fnv!=p61Golden[i/4U][i%4U]){
-                Serial.printf("[RES60P62] P61-TILE-MISMATCH tile=%u turn=%u expected=%08lx actual=%08lx\n",
-                    (unsigned)tiles[i/4U],i%4U,(unsigned long)p61Golden[i/4U][i%4U],(unsigned long)fnv);
+            if(fnv!=tileGolden[i/4U][i%4U]){
+                Serial.printf("[RES60P63] GOLDEN-TILE-MISMATCH mapId=%u tile=%u turn=%u expected=%08lx actual=%08lx\n",
+                    (unsigned)mapId,(unsigned)tiles[i/4U],i%4U,(unsigned long)tileGolden[i/4U][i%4U],(unsigned long)fnv);
                 ok=false;break;
             }
             ++goldenTiles;
@@ -1370,8 +1404,12 @@ static bool res60P61SweepSector(uint8_t mapId,uint32_t* first,uint16_t* tiles) {
         tileCompleted==2U*views&&tileMatched==views&&exact&&released;
     if(checkGolden){
         ok=ok&&goldenSpawn==8U&&goldenTiles==64U;
-        Serial.printf("[RES60P62] P61-GOLDEN-%s spawn=%u/8 tiles=%u/64\n",
-            ok?"PASS":"FAIL",goldenSpawn,goldenTiles);
+        if(mapId==ESP_MAP_ID_SECTOR_2)
+            Serial.printf("[RES60P62] P61-GOLDEN-%s spawn=%u/8 tiles=%u/64\n",
+                ok?"PASS":"FAIL",goldenSpawn,goldenTiles);
+        else
+            Serial.printf("[RES60P63] P62-GOLDEN-%s mapId=%u spawn=%u/8 tiles=%u/64\n",
+                ok?"PASS":"FAIL",(unsigned)mapId,goldenSpawn,goldenTiles);
     }
     Serial.printf("[RES60P61] SECTOR-%s mapId=%u completed=%u matched=%u tiles=%u tileCompleted=%u tileMatched=%u exact=%u released=%u\n",
         ok?"PASS":"FAIL",(unsigned)mapId,completed,matched,tileCount,tileCompleted,tileMatched,
@@ -1905,6 +1943,9 @@ bool PlatformVideo_runRes60ViewSweep(uint8_t restoreTurns,uint8_t restorePositio
     const bool sector2Ok=catalogOk&&res60P61SweepSector(ESP_MAP_ID_SECTOR_2,first,junctionTiles);
     const bool sector3Ok=catalogOk&&res60P61SweepSector(ESP_MAP_ID_SECTOR_3,first,junctionTiles);
     const bool sector7Ok=catalogOk&&res60P61SweepSector(ESP_MAP_ID_SECTOR_7,first,junctionTiles);
+    const bool sector4Ok=catalogOk&&res60P61SweepSector(ESP_MAP_ID_SECTOR_4,first,junctionTiles);
+    const bool sector5Ok=catalogOk&&res60P61SweepSector(ESP_MAP_ID_SECTOR_5,first,junctionTiles);
+    const bool sector6Ok=catalogOk&&res60P61SweepSector(ESP_MAP_ID_SECTOR_6,first,junctionTiles);
     EspRes60TextureProbe_reset();
     EspRes60InventoryCache_reset();
     EspRes60MapLease_reset();
@@ -1929,7 +1970,10 @@ bool PlatformVideo_runRes60ViewSweep(uint8_t restoreTurns,uint8_t restorePositio
     const bool wideOk=multiOk&&sector7Ok;
     Serial.printf("[RES60P62] WIDE-MULTIMAP-%s catalog=%u sector2=%u sector3=%u sector7=%u entranceExact=%u\n",
         wideOk?"PASS":"FAIL",(unsigned)catalogOk,(unsigned)sector2Ok,(unsigned)sector3Ok,(unsigned)sector7Ok,(unsigned)entranceExact);
-    return junctionCoverageOk&&wideOk;
+    const bool numberedOk=wideOk&&sector4Ok&&sector5Ok&&sector6Ok;
+    Serial.printf("[RES60P63] NUMBERED-MULTIMAP-%s sector4=%u sector5=%u sector6=%u prior=%u entranceExact=%u\n",
+        numberedOk?"PASS":"FAIL",(unsigned)sector4Ok,(unsigned)sector5Ok,(unsigned)sector6Ok,(unsigned)wideOk,(unsigned)entranceExact);
+    return junctionCoverageOk&&numberedOk;
 #else
     return ok;
 #endif

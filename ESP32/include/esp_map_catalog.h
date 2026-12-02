@@ -15,15 +15,17 @@ extern "C" {
 #define ESP_MAP_ID_SECTOR_1 2U /* /level01.bsp, BSP loadMapId=3 */
 #define ESP_MAP_ID_SECTOR_2 3U /* /level02.bsp */
 #define ESP_MAP_ID_SECTOR_3 4U /* /level03.bsp */
+#define ESP_MAP_ID_SECTOR_4 5U /* /level04.bsp */
+#define ESP_MAP_ID_SECTOR_5 6U /* /level05.bsp */
+#define ESP_MAP_ID_SECTOR_6 7U /* /level06.bsp */
 #define ESP_MAP_ID_SECTOR_7 8U /* /level07.bsp */
 #define ESP_MAP_ID_JUNCTION 9U
 #define ESP_MAP_ID_END_GAME 13U
 
-/* Explicit experimental sector admission, not a range that silently
- * enables Sector 4/5/6. Used by probe and UI dispatcher. */
+/* P63: all seven original numbered sectors admitted for experimental
+ * static preview; non-sector catalog maps remain excluded here. */
 static inline int EspMapCatalog_isRes60Sector(uint8_t mapId) {
-    return (mapId>=ESP_MAP_ID_SECTOR_1 && mapId<=ESP_MAP_ID_SECTOR_3) ||
-           mapId==ESP_MAP_ID_SECTOR_7;
+    return mapId>=ESP_MAP_ID_SECTOR_1 && mapId<=ESP_MAP_ID_SECTOR_7;
 }
 
 /*

@@ -12,8 +12,8 @@
 extern "C" {
 #endif
 
-/* P62: compact map identity, shared by inventory and lease. Only these
- * six preview maps are admitted; all other catalog IDs remain unsupported. */
+/* P63: compact map identity, shared by inventory and lease. Nine
+ * preview maps admitted; all other catalog IDs remain unsupported. */
 static inline uint8_t EspRes60InventoryCache_mapKey(const char* name) {
     if(name==NULL)return 0U;
     if(strcmp(name,"/intro.bsp")==0)return ESP_MAP_ID_INTRO;
@@ -21,6 +21,9 @@ static inline uint8_t EspRes60InventoryCache_mapKey(const char* name) {
     if(strcmp(name,"/level01.bsp")==0)return ESP_MAP_ID_SECTOR_1;
     if(strcmp(name,"/level02.bsp")==0)return ESP_MAP_ID_SECTOR_2;
     if(strcmp(name,"/level03.bsp")==0)return ESP_MAP_ID_SECTOR_3;
+    if(strcmp(name,"/level04.bsp")==0)return ESP_MAP_ID_SECTOR_4;
+    if(strcmp(name,"/level05.bsp")==0)return ESP_MAP_ID_SECTOR_5;
+    if(strcmp(name,"/level06.bsp")==0)return ESP_MAP_ID_SECTOR_6;
     if(strcmp(name,"/level07.bsp")==0)return ESP_MAP_ID_SECTOR_7;
     return 0U;
 }
