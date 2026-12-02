@@ -10,5 +10,6 @@ struct CydTestLcdSnapshot {
 void CydTestLcd_reset();
 bool CydTestLcd_snapshot(CydTestLcdSnapshot&);
 extern const CydTestSuite cydTestLcdSuite;
+extern const CydTestSuite cydTestLcdOwnersSuite;
 #endif
 #endif

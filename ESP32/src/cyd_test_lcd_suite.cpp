@@ -134,9 +134,84 @@ int teardown(void* p,uint8_t){
     Serial.printf("[CYDTEST] LIVE-OWNER map=9 idle=%u root=retained\n",(unsigned)ok);
     return ok;
 }
+/* Real modal owner round-trip. No direct toggle, pose or fake cache state.
+ * Keep independent suite context, share only the existing lease callbacks. */
+Context ownersContext{};
+CydTestResult ownersStep(void* p,uint8_t id){
+    auto& c=*static_cast<Context*>(p);
+    if(id!=1U)return CYD_TEST_FAIL;
+    auto stable=[&](){
+        EspNativeGameplayPlayerState after{};
+        const auto* v=EspPlayerView_view();
+        return v&&v->viewX==c.x&&v->viewY==c.y&&v->viewAngle==c.angle&&
+            v->destAngle==c.angle&&!EspNativeGameplayInput_peek()->pending&&
+            EspNativeGameplayPlayerState_snapshot(&after)&&!memcmp(&after,&c.player,sizeof(after));
+    };
+    if(!c.started){
+        const auto status=CydTestLive_poll(&c.live);
+        if(status!=CYD_TEST_PASS)return status;
+        const auto* v=EspPlayerView_view();
+        if(!v||v->targetMapId!=9U||v->viewAngle!=64U||
+           !EspNativeGameplayPlayerState_snapshot(&c.player)||
+           !EspNativeResidentGameplay_turnLampWorld()||
+           EspNativeResidentGameplay_turnLampBusy())return fail("owners_admission",0);
+        c.x=v->viewX;c.y=v->viewY;c.angle=v->viewAngle;
+        CydTestLcd_reset();
+        if(!PlatformVideo_present()||!PlatformVideo_present()||
+           !CydTestLcd_snapshot(c.previous)||c.previous.frames!=2U||
+           c.previous.partial!=1U||!c.previous.valid||!stable())return fail("owners_prime",0);
+        c.started=true;
+        Serial.println("[CYDTEST] LCD-OWNER-BEGIN PASS map=9 session=1 cold=1 source=real-frame audio=not-serviced checkpoint=none");
+        uint32_t seq=0;
+        if(!CydTestLive_queueWorldTap(&c.live,144,10,ESP_NATIVE_GAMEPLAY_ACTION_AUTOMAP,&seq))
+            return fail("owners_open_queue",0);
+        c.completed=1;
+        return CYD_TEST_AGAIN;
+    }
+    const auto status=CydTestLive_service(&c.live);
+    if(status!=CYD_TEST_PASS)return status;
+    CydTestLcdSnapshot now{};
+    if(!CydTestLcd_snapshot(now)||!bounds(now)||!stable())return fail("owners_state",c.completed);
+    if(c.completed==1U){
+        if(!EspNativeResidentGameplay_isAutomapActive()||EspNativeResidentGameplay_turnLampWorld()||
+           now.valid||now.used||now.frames!=c.previous.frames||
+           now.bytes!=c.previous.bytes||now.partial!=c.previous.partial||
+           now.invalid!=c.previous.invalid+1U)return fail("owners_modal",1);
+        Serial.printf("[CYDTEST] LCD-OWNER-MODAL PASS map=9 frames=%lu invalid=%lu valid=0 world=0 player=exact position=stable\n",
+            (unsigned long)now.frames,(unsigned long)now.invalid);
+        c.previous=now;
+        uint32_t seq=0;
+        // World-only admission must reject even a correctly classified tap.
+        if(CydTestLive_queueWorldTap(&c.live,144,10,ESP_NATIVE_GAMEPLAY_ACTION_AUTOMAP,&seq)||
+           seq||!CydTestLive_queueAutomapClose(&c.live,&seq))return fail("owners_close_queue",1);
+        c.completed=2;
+        return CYD_TEST_AGAIN;
+    }
+    if(c.completed!=2U||EspNativeResidentGameplay_isAutomapActive()||
+       !EspNativeResidentGameplay_turnLampWorld()||now.batch!=0U||
+       now.invalid!=c.previous.invalid||now.frames!=c.previous.frames+1U||
+       now.partial!=c.previous.partial||now.bytes!=c.previous.bytes+frameBytes||
+       now.windows!=c.previous.windows+1U||now.forced!=c.previous.forced||!now.valid)
+        return fail("owners_return",2);
+    // Cold return was an actual non-periodic full present. A subsequent
+    // stable physical present must again use retention.
+    CydTestLcdSnapshot after{};
+    if(!PlatformVideo_present()||!CydTestLcd_snapshot(after)||!bounds(after)||
+       after.frames!=now.frames+1U||after.partial!=now.partial+1U||
+       after.bytes<=now.bytes||after.bytes>=now.bytes+frameBytes||
+       after.invalid!=now.invalid||!stable()||
+       !CydTestFixture_matchesResidentRuntime(&c.live.source))
+        return fail("owners_resume",2);
+    Serial.println("[CYDTEST] LCD-OWNER-RETURN PASS map=9 frames=4 fullReturn=1 partialAfter=1 forceUnchanged=1 rejectedWorldTap=1 player=exact position=stable immutable=1 queue=empty");
+    return CYD_TEST_PASS;
+}
 }
 extern const CydTestSuite cydTestLcdSuite={
     "lcd_endurance",1U,180000U,setup,step,teardown,
     "LCD ENDURANCE",CYD_TEST_LIVE_GAMEPLAY,&context
+};
+extern const CydTestSuite cydTestLcdOwnersSuite={
+    "lcd_owners",1U,60000U,setup,ownersStep,teardown,
+    "LCD OWNERS",CYD_TEST_LIVE_GAMEPLAY,&ownersContext
 };
 #endif

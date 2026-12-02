@@ -155,3 +155,18 @@ for old,new in (("frames=1024","frames=976"),("batch=2","batch=1"),("coldFull=1"
 for prefix in ("LCD-BEGIN ","LCD-ROLLOVER ","LCD-ENDURANCE ","LIVE-RECLAIM ","LIVE-OWNER "):
     rejects(capture([l for l in lcd_case if not l.startswith(prefix)]),min_full=0)
 print("CYD report rejects LCD rollover/invalidation witness omissions")
+
+# Real Automap ownership transition TNR: no PASS from a missing modal,
+# periodic refresh or admission bypass.
+owner_case=[l.replace("lcd_endurance","lcd_owners").replace("timeoutMs=180000","timeoutMs=60000") for l in lcd_case]
+idx=next(i for i,l in enumerate(owner_case) if l.startswith("LCD-BEGIN "))
+owner_case[idx:idx+3]=[
+    "LCD-OWNER-BEGIN PASS map=9 session=1 cold=1 source=real-frame audio=not-serviced checkpoint=none",
+    "LCD-OWNER-MODAL PASS map=9 frames=2 invalid=1 valid=0 world=0 player=exact position=stable",
+    "LCD-OWNER-RETURN PASS map=9 frames=4 fullReturn=1 partialAfter=1 forceUnchanged=1 rejectedWorldTap=1 player=exact position=stable immutable=1 queue=empty"]
+assert parse(capture(owner_case),sha,"inverted",min_full=0,required=("lcd_owners",))["cases"]==1
+for old,new in (("valid=0","valid=1"),("world=0","world=1"),("invalid=1","invalid=0"),("fullReturn=1","fullReturn=0"),("forceUnchanged=1","forceUnchanged=0"),("rejectedWorldTap=1","rejectedWorldTap=0"),("partialAfter=1","partialAfter=0")):
+    rejects(capture(owner_case).replace(old,new,1),min_full=0)
+for prefix in ("LCD-OWNER-BEGIN ","LCD-OWNER-MODAL ","LCD-OWNER-RETURN "):
+    rejects(capture([l for l in owner_case if not l.startswith(prefix)]),min_full=0)
+print("CYD report rejects LCD modal ownership regressions")
