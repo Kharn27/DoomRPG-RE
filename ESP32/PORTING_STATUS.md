@@ -1,3 +1,6 @@
+## RES60-P64 — CYD and double CI PASS (2 December 2026)
+[Evidence](MILESTONE_RES60_P64_LATE_MULTIMAP_PENDING_CYD.md): 1148 presented 3D frames, all historical and P63 golden PASS; catalog13/13, Junction Destroyed and Reactor each 73 frames exact/released. Eleven static maps validated. Heap8 107340/106384, min83092 cumulative, largest57332, Entrance105748 restored. Reactor WIDE 527 readerCalls/1503B candidates. Both new maps report 2 deferred sprites per frame and zero unsupported warm wall columns. CI 46852929396/46852941002 SUCCESS. No independent legacy parity or gameplay.
+
 ## RES60-P63 — CYD and double CI PASS (2 December 2026)
 [Evidence](MILESTONE_RES60_P63_NUMBERED_MULTIMAP_PENDING_CYD.md): 1001 presented 3D frames, all historical and P62 golden PASS, catalog13/13, sectors4/5/6 each 73 frames and exact release/restore. Nine static maps validated. Sector5 largest arena18110B FNV3626820d heap8 101612 min83092; largest57332 stable, Entrance105748 restored. No deferred sprites on new maps, no unsupported warm wall columns. CI 46840641459/46840650437 SUCCESS. No independent legacy parity or gameplay.
 
