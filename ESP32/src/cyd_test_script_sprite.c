@@ -39,7 +39,8 @@ static int validate(void* p,const EspPlayerSpawnState* spawn){
     const EspPlayerFinishRotationTileState* rotation=EspPlayerFinishRotationTile_view();
     const EspPlayerViewState* view=EspPlayerView_view();
     if(!spawn||spawn->targetMapId!=8U||!top||top->stateFNV1a!=0x19f40a1bU||
-       !rotation||rotation->tileIndex!=764U||rotation->executedCommands!=0U||
+       !rotation||rotation->tileIndex!=764U||!rotation->eventFound||
+       rotation->eventIndex!=53U||rotation->eventState!=1U||rotation->removedCommands||
        !view||view->tileEnterPending||view->facingRefreshPending||
        view->playerSetupPending||view->hudRefreshPending||
        !EspPlayerFacing_view()||!EspHudPostLoadClear_isReady()||EspAssetPack_isOpen()||

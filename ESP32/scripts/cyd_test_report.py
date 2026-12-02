@@ -165,7 +165,7 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                     tile=num(d,"tile")
                     graphic=graphics[j]
                     require(tile<1024 and all(d.get(k)==v for k,v in {"event":"53","offset":str(3+j),"global":str(222+j),"sprite":str(sprites[j]),"graphic":str(graphic),"info":f"{0x80000400|graphic:08x}","order":"0","visual":"2"}.items()),"invalid corpse projection")
-                    require(re.fullmatch(r"[0-9a-f]{4}",d.get("link","")) and int(d["link"],16)==((graphic-16)<<14)|tile,"invalid corpse link marker")
+                    require(re.fullmatch(r"[0-9a-f]{4}",d.get("link","")) and int(d["link"],16)==(((graphic-16)<<14)|0x2800|tile),"invalid corpse link marker")
                     case["corpses"].append(sprites[j])
                 elif suite=="scripts_sprite" and line.startswith("SCRIPT-SPRITE SPAWN "):
                     require(case["spriteBefore"] and len(case["corpses"])==12 and not case["scriptEntry"] and line.startswith("SCRIPT-SPRITE SPAWN PASS ") and all(d.get(k)==v for k,v in {"map":"8","event":"53","executed":"14","corpse":"12","state":"0->1","linked":"214->202","topology":"19f40a1b","checkpointMarkers":"12","checkpointBytes":"816","saveFileIO":"none"}.items()),"invalid Sector7 spawn summary")
