@@ -68,6 +68,9 @@ static int worldIdle(void){
         !EspNativeTransitionPresentation_isLoadingActive()&&
         EspNativeGameplayWeapon_cydTestIdle()&&EspNativeFontSd_cydTestIdle();
 }
+int CydTestLive_unbootedIdle(void){
+    return !bootAttempted&&!rootReady&&!lease&&!doomRpg&&worldIdle();
+}
 int CydTestLive_idle(void){
     return rootReady&&!lease&&rootValid()&&worldIdle();
 }

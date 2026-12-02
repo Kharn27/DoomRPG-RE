@@ -9,6 +9,15 @@ from pathlib import Path
 PREFIX = "[CYDTEST] "
 BASE = {"bsp_catalog": (13, "runtime-only"), "runtime_replay": (13, "runtime-only")}
 SCRIPT_MAPS = {3, 6, 7, 8, 10, 12}
+RES60_BASE = {**BASE, "resident_rollback": (11, "runtime-only"),
+              "save_isolation": (10, "runtime-only"), "res60_doors": (4, "runtime-only")}
+# Frozen independent P70 physical log, 2 Dec 2026; never derive from candidate.
+RES60_DOORS = (
+    (3,5,0,15,225,81,2,95,"144/432/144","51f19f0b/e67837ba/51f19f0b","814551c4/71c60142",126,"e1cc1826"),
+    (8,3,2,15,406,58,0,95,"80/304/80","c69c7a77/9bc27acb/c69c7a77","9b92ad70/b2b065b0",170,"cec370dd"),
+    (10,9,0,15,432,578,2,95,"80/144/80","2b97b697/2bf2206c/2b97b697","7d27236d/f1bfd6b4",120,"ce8d49c7"),
+    (12,3,1,15,518,165,0,95,"80/400/80","0ce857c9/d20d797c/0ce857c9","f291f75c/e6c2b89c",132,"1dfcf8c7"),
+)
 HEX = re.compile(r"[0-9a-f]{8}")
 SHA = re.compile(r"[0-9a-f]{40}")
 NAME = re.compile(r"[a-z0-9_]{1,31}")
@@ -30,7 +39,8 @@ def num(d, k):
     require(k in d and d[k].isascii() and d[k].isdigit(), "invalid number: " + k)
     return int(d[k])
 
-def parse(log, sha, profile, min_full=1, required=()):
+def parse(log, sha, profile, min_full=1, required=(), resolution="160x120"):
+    require(resolution in ("160x120", "192x144"), "invalid resolution")
     require(SHA.fullmatch(sha), "expected clean 40-character commit SHA")
     registry = {}
     boot = False
@@ -51,6 +61,7 @@ def parse(log, sha, profile, min_full=1, required=()):
             d = fields(line)
             if line.startswith("BOOT "):
                 require(not boot and d.get("sha") == sha and d.get("profile") == profile and d.get("ready") == "1", "boot identity/readiness mismatch")
+                require(d.get("resolution", "160x120")==resolution, "boot resolution mismatch")
                 require(d.get("saves") == "untouched" and d.get("gameplay") == "NOT_STARTED", "boot isolation mismatch")
                 boot = True
             elif line.startswith("REGISTRY "):
@@ -68,7 +79,12 @@ def parse(log, sha, profile, min_full=1, required=()):
             elif line.startswith("RUN BEGIN "):
                 require(boot and not current and d.get("schema") == "2", "missing boot/schema or unfinished run")
                 require(d.get("sha") == sha and d.get("profile") == profile, "run identity mismatch")
-                for name, spec in BASE.items():
+                require(d.get("resolution", "160x120")==resolution, "run resolution mismatch")
+                if resolution=="192x144":
+                    require(set(registry)==set(RES60_BASE), "RES60 registered-only coverage mismatch")
+                else:
+                    require("res60_doors" not in registry, "RES60 suite on Classic")
+                for name, spec in (RES60_BASE if resolution=="192x144" else BASE).items():
                     require(name in registry and registry[name][:2] == spec, "missing or changed baseline suite: " + name)
                 require(all(name in registry for name in required), "required suite absent")
                 selection = num(d, "selection")
@@ -90,8 +106,9 @@ def parse(log, sha, profile, min_full=1, required=()):
                                      "resident":False,"rollback":False,"residentOwner":False,
                                      "saveIsolation":False,"saveOwner":False,
                                      "liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],
+                                     "res60Door":False,"res60Owner":False,
                                      "owner":False,"bsp":False,"replays":[], "scripts":[], "pak":False}
-            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "CLEAN ", "CASE ")):
+            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "RES60-DOOR ", "RES60-OWNER ", "CLEAN ", "CASE ")):
                 require(current and current["active"], "case record outside case")
                 case = current["active"]
                 suite, i = case["key"]
@@ -163,6 +180,14 @@ def parse(log, sha, profile, min_full=1, required=()):
                 elif suite in ("live_session","live_turn") and line.startswith("LIVE-OWNER "):
                     require(case["liveReclaim"] and not case["liveOwner"] and num(d,"map")==[9,1][i-1] and d.get("idle")=="1" and d.get("root")=="retained", "invalid session handback")
                     case["liveOwner"]=True
+                elif suite=="res60_doors" and line.startswith("RES60-DOOR "):
+                    require(resolution=="192x144" and not case["res60Door"] and line.startswith("RES60-DOOR PASS ") and 1<=i<=len(RES60_DOORS), "invalid RES60 door witness")
+                    got=tuple(num(d,k) for k in ("map","event","offset","opcode","line","tile","turn","col")) + tuple(d.get(k,"") for k in ("depth","frame","state")) + (num(d,"bytes"),d.get("arenaFNV",""))
+                    require(got==RES60_DOORS[i-1] and d.get("exact")=="1" and d.get("released")=="1" and d.get("gameplay")=="NOT_STARTED", "RES60 frozen door evidence mismatch")
+                    case["res60Door"]=True
+                elif suite=="res60_doors" and line.startswith("RES60-OWNER "):
+                    require(case["res60Door"] and not case["res60Owner"] and num(d,"map")==RES60_DOORS[i-1][0] and d.get("idle")=="1" and d.get("root")=="none", "unsafe RES60 owner")
+                    case["res60Owner"]=True
                 elif line.startswith("CLEAN "):
                     require(not case["clean"] and d.get("suite")==suite and num(d,"id")==i and num(d,"heapBefore")==case["before"] and d.get("memory")=="1", "invalid cleanup")
                     require(num(d,"heapAfter")+512>=case["before"] and num(d,"stackHWM")>0, "memory guard violation")
@@ -185,6 +210,8 @@ def parse(log, sha, profile, min_full=1, required=()):
                         require(registry[suite][:2]==(2,"live-gameplay") and case["liveSpawn"] and case["liveActive"] and case["liveReclaim"] and case["liveOwner"], "missing live session witnesses")
                     if suite=="live_turn":
                         require(registry[suite][:2]==(1,"live-gameplay") and case["liveSpawn"] and case["liveActive"] and case["liveReclaim"] and case["liveOwner"] and len(case["turns"])==2,"missing live turn witnesses")
+                    if suite=="res60_doors":
+                        require(case["res60Door"] and case["res60Owner"], "missing RES60 door/owner witnesses")
                     current["done"].append(case["key"])
                     current["elapsed"]+=num(d,"ms")
                     current["active"]=None
@@ -207,7 +234,7 @@ def parse(log, sha, profile, min_full=1, required=()):
     require(sum(x["selection"]==255 for x in runs)>=min_full, "not enough complete FULL runs")
     executed = {name for run in runs for name in run["suites"]}
     require(all(name in executed for name in required), "required suite registered but not executed")
-    return {"status":"PASS", "sha":sha, "profile":profile,
+    return {"status":"PASS", "sha":sha, "profile":profile, "resolution":resolution,
             "registry":registry, "runs":runs, "cases":sum(x["pass"] for x in runs),
             "coverage":"registered suites only"}
 
@@ -216,12 +243,13 @@ def main():
     p.add_argument("log",type=Path)
     p.add_argument("--sha",required=True)
     p.add_argument("--profile",choices=["normal","inverted"],required=True)
+    p.add_argument("--resolution",choices=["160x120","192x144"],default="160x120")
     p.add_argument("--min-full",type=int,default=1)
     p.add_argument("--require-suite",action="append",default=[])
     a=p.parse_args()
     try:
         require(a.min_full>=0,"negative minimum")
-        result=parse(a.log.read_text(encoding="utf-8",errors="replace"),a.sha,a.profile,a.min_full,a.require_suite)
+        result=parse(a.log.read_text(encoding="utf-8",errors="replace"),a.sha,a.profile,a.min_full,a.require_suite,a.resolution)
     except (ValueError,OSError) as e:
         print(json.dumps({"status":"FAIL","error":str(e)},indent=2))
         return 1

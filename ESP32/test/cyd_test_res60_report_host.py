@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""P72 strict report: frozen physical door cases, profile and owner negatives."""
+import sys
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
+from cyd_test_report import parse
+
+sha="a"*40
+lines=[f"BOOT sha={sha} profile=inverted ready=1 saves=untouched gameplay=NOT_STARTED resolution=192x144"]
+for n,(s,count) in enumerate((("bsp_catalog",13),("runtime_replay",13),("resident_rollback",11),("save_isolation",10),("res60_doors",4))):
+    lines.append(f"REGISTRY index={n} suite={s} cases={count} mode=runtime-only timeoutMs=60000")
+lines.append(f"RUN BEGIN run=1 sha={sha} profile=inverted mode=runtime-only selection=4 expected=4 schema=2 resolution=192x144")
+# Independent transcription from P70 Serial, not generated from parser constants.
+witnesses=[
+    "map=3 event=5 offset=0 opcode=15 line=225 tile=81 turn=2 col=95 depth=144/432/144 frame=51f19f0b/e67837ba/51f19f0b state=814551c4/71c60142 bytes=126 arenaFNV=e1cc1826",
+    "map=8 event=3 offset=2 opcode=15 line=406 tile=58 turn=0 col=95 depth=80/304/80 frame=c69c7a77/9bc27acb/c69c7a77 state=9b92ad70/b2b065b0 bytes=170 arenaFNV=cec370dd",
+    "map=10 event=9 offset=0 opcode=15 line=432 tile=578 turn=2 col=95 depth=80/144/80 frame=2b97b697/2bf2206c/2b97b697 state=7d27236d/f1bfd6b4 bytes=120 arenaFNV=ce8d49c7",
+    "map=12 event=3 offset=1 opcode=15 line=518 tile=165 turn=0 col=95 depth=80/400/80 frame=0ce857c9/d20d797c/0ce857c9 state=f291f75c/e6c2b89c bytes=132 arenaFNV=1dfcf8c7",
+]
+for i,(mapid,witness) in enumerate(zip((3,8,10,12),witnesses),1):
+    lines += [f"CASE BEGIN run=1 suite=res60_doors id={i} mode=runtime-only heapBefore=140000",
+              f"RES60-DOOR PASS {witness} exact=1 released=1 gameplay=NOT_STARTED",
+              f"RES60-OWNER map={mapid} idle=1 root=none",
+              f"CLEAN suite=res60_doors id={i} heapBefore=140000 heapAfter=140000 memory=1 stackHWM=3000",
+              f"CASE run=1 suite=res60_doors id={i} result=PASS reason=0 ms=100"]
+lines.append("RUN PASS run=1 pass=4 fail=0 skip=0 expected=4 unsafe=0 heapMin=82968 largestMin=57332 stackMin=3000")
+def capture(seq):
+    return "\n".join("[CYDTEST] "+l for l in seq)
+good=capture(lines)
+def check(log,res="192x144"):
+    return parse(log,sha,"inverted",0,("res60_doors",),res)
+assert check(good)["cases"]==4
+def rejects(log,res="192x144"):
+    try: check(log,res)
+    except ValueError: return
+    raise AssertionError("corrupt RES60 capture accepted")
+for old,new in (("resolution=192x144","resolution=160x120"),
+                ("line=225","line=226"),("depth=144/432/144","depth=144/432/145"),
+                ("frame=51f19f0b/e67837ba/51f19f0b","frame=51f19f0b/e67837ba/51f19f0c"),
+                ("state=814551c4/71c60142","state=814551c4/71c60143"),
+                ("arenaFNV=e1cc1826","arenaFNV=e1cc1827"),("exact=1","exact=0"),
+                ("released=1","released=0"),("root=none","root=retained"),
+                ("suite=save_isolation cases=10","suite=live_session cases=2"),
+                ("suite=res60_doors cases=4","suite=res60_doors cases=3")):
+    assert old in good
+    rejects(good.replace(old,new,1))
+for needle in ("RES60-DOOR PASS map=3","RES60-OWNER map=3"):
+    rejects(capture([l for l in lines if not l.startswith(needle)]))
+rejects(good,"160x120")
+print("RES60 report P70 independent frozen evidence and profile/owner negatives PASS")

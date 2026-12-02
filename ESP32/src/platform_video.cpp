@@ -60,6 +60,11 @@ extern "C" uint32_t EspRes60Profile_nowUs(void) {
 #include "esp_native_resident_gameplay.h"
 #include "esp_turn_lamp.h"
 #include "esp_perf_dualcore.h"
+#if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
+#include "cyd_test_res60.h"
+#include "cyd_test_live.h"
+#include <cstring>
+#endif
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
 #include "esp_redraw_audit.h"
 #endif
@@ -1534,8 +1539,16 @@ static bool res60P70LineStateExact(const EspMapRuntimeView* map){
     }
     return true;
 }
-/* result: 1=proof, 2=no eligible real opening command/camera, 3=failure. */
-static unsigned res60P70DoorWitness(uint8_t mapId,uint8_t spawnDirection){
+/* Optional bounded evidence for the common runner. Original sweep keeps the
+ * same candidate selection, rollback checks, and status semantics. */
+struct Res60P70DoorEvidence {
+    uint32_t map,event,offset,opcode,line,tile,turn,col;
+    uint32_t depth[3],frame[3],state[2],bytes;
+};
+static_assert(sizeof(Res60P70DoorEvidence)==68U,"bounded P70 witness");
+ /* result: 1=proof, 2=no eligible real opening command/camera, 3=failure. */
+static unsigned res60P70DoorWitness(uint8_t mapId,uint8_t spawnDirection,
+    Res60P70DoorEvidence* evidence=nullptr){
     const auto* map=EspMapRuntime_view();
     if(!map||map->eventCount>UINT16_MAX||EspMapLineState_isReady()||
         EspMapLineTextureState_isReady()||EspNativeDoorAnimator_hasPendingFrames()||
@@ -1627,8 +1640,68 @@ static unsigned res60P70DoorWitness(uint8_t mapId,uint8_t spawnDirection){
         (unsigned long)stateBefore,(unsigned long)openFNV,(unsigned)exact,(unsigned long)bytes,
         (unsigned long)heapBefore,(unsigned long)heapAfter,(unsigned long)largestBefore,
         (unsigned long)largestAfter,(unsigned)released);
+    if(evidence)*evidence=Res60P70DoorEvidence{
+        mapId,chosen.eventIndex,chosenOffset,planned.codeId,pose.line,pose.tile,pose.turn,pose.column,
+        {closedDepth,openDepth,replayDepth},{closed,opened,replay},{stateBefore,openFNV},bytes};
     return result;
 }
+#if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
+/* Exact frozen real CYD P70 witnesses (not recomputed from this build).
+ * Each case loads only its own preview arena, runs the actual canonical
+ * door owner, and leaves no game root, line state or retained PAK. */
+bool PlatformVideo_cydTestRes60Door(const CydTestFixture* fixture){
+    static constexpr Res60P70DoorEvidence golden[]={
+        {3,5,0,15,225,81,2,95,{144,432,144},{0x51f19f0bU,0xe67837baU,0x51f19f0bU},{0x814551c4U,0x71c60142U},126},
+        {8,3,2,15,406,58,0,95,{80,304,80},{0xc69c7a77U,0x9bc27acbU,0xc69c7a77U},{0x9b92ad70U,0xb2b065b0U},170},
+        {10,9,0,15,432,578,2,95,{80,144,80},{0x2b97b697U,0x2bf2206cU,0x2b97b697U},{0x7d27236dU,0xf1bfd6b4U},120},
+        {12,3,1,15,518,165,0,95,{80,400,80},{0x0ce857c9U,0xd20d797cU,0x0ce857c9U},{0xf291f75cU,0xe6c2b89cU},132}
+    };
+    if(!fixture||fixture->ownsRuntime||!CydTestLive_unbootedIdle()||
+        EspRes60MapLease_isReady()||PlatformVideo_framebufferSizeBytes()!=55296U)return false;
+    const Res60P70DoorEvidence* expected=nullptr;
+    for(const auto& g:golden)if(g.map==fixture->mapId)expected=&g;
+    const auto* w=CydTestFixture_witness(fixture->mapId);
+    if(!expected||!w||fixture->inventory.crc32!=w->crc||
+        fixture->inventory.plan.persistentBytes!=w->arena||
+        fixture->inventory.spawnDirection!=w->angle)return false;
+
+    // From an exclusive empty world. Preserve exactly the P70 mode:
+    // generic TILE rendering ON, all other parent families ON, no suppression.
+    EspRes60Billboard_setCrossEnabled(1);
+    EspRes60Billboard_setAddEnabled(1);
+    EspRes60Billboard_setOrientEnabled(1);
+    EspRes60Billboard_setTileEnabled(1);
+    uint8_t direction=0;
+    uint32_t warm=0;
+    const bool loaded=renderRes60View(0U,0U,&warm,ESP_MAP_BLOCK_CELL_COUNT,nullptr,
+        fixture->mapId,&direction);
+    const bool source=loaded&&direction==w->angle&&CydTestFixture_matchesRuntime(fixture);
+    Res60P70DoorEvidence actual{};
+    const unsigned result=source?res60P70DoorWitness(fixture->mapId,direction,&actual):3U;
+    const bool exact=result==1U&&std::memcmp(&actual,expected,sizeof(actual))==0&&
+        CydTestFixture_matchesRuntime(fixture);
+    // Only the just-admitted preview may own these caches/arena.
+    EspRes60Billboard_setTileEnabled(0);
+    EspRes60TextureProbe_reset();
+    EspRes60InventoryCache_reset();
+    EspRes60MapLease_reset();
+    const bool released=CydTestLive_unbootedIdle()&&!EspRes60MapLease_isReady();
+    if(!exact||!released){
+        Serial.printf("[CYDTEST] ASSERT FAIL map=%u check=res60_door source=%u result=%u golden=%u released=%u\n",
+            fixture->mapId,(unsigned)source,result,(unsigned)exact,(unsigned)released);
+        return false;
+    }
+    Serial.printf("[CYDTEST] RES60-DOOR PASS map=%lu event=%lu offset=%lu opcode=%lu line=%lu tile=%lu turn=%lu col=%lu depth=%lu/%lu/%lu frame=%08lx/%08lx/%08lx state=%08lx/%08lx bytes=%lu arenaFNV=%08lx exact=1 released=1 gameplay=NOT_STARTED\n",
+        (unsigned long)actual.map,(unsigned long)actual.event,(unsigned long)actual.offset,
+        (unsigned long)actual.opcode,(unsigned long)actual.line,(unsigned long)actual.tile,
+        (unsigned long)actual.turn,(unsigned long)actual.col,
+        (unsigned long)actual.depth[0],(unsigned long)actual.depth[1],(unsigned long)actual.depth[2],
+        (unsigned long)actual.frame[0],(unsigned long)actual.frame[1],(unsigned long)actual.frame[2],
+        (unsigned long)actual.state[0],(unsigned long)actual.state[1],(unsigned long)actual.bytes,
+        (unsigned long)w->fnv);
+    return true;
+}
+#endif
 #endif
 static bool res60P61SweepSector(uint8_t mapId,uint32_t* first,uint16_t* tiles,bool tilePass=false,
     unsigned* parentWitnesses=nullptr,unsigned* dynamicWitness=nullptr) {

@@ -1143,6 +1143,7 @@ jobs:
           /tmp/cyd-test-fixture-host
           python ESP32/test/cyd_test_empty_string_runtime_host.py
           python ESP32/test/cyd_test_report_host.py
+          python ESP32/test/cyd_test_res60_report_host.py
           python ESP32/test/cyd_test_storage_host.py
           python ESP32/test/cyd_test_live_lazy_owners_host.py
           python ESP32/test/cyd_test_runner_history_host.py
@@ -1175,6 +1176,8 @@ jobs:
         run: |
           pio run -e esp32-cyd-test-runner
           pio run -e esp32-cyd-test-runner-inverted
+          pio run -e esp32-cyd-res60-test-runner
+          pio run -e esp32-cyd-res60-test-runner-inverted
 
       - name: Assert CYD runner symbols and reports are absent from both production ELFs
         run: |
@@ -1190,7 +1193,17 @@ jobs:
                   assert (marker in symbols)==diagnostic,(env,marker)
               assert (b'[CYDTEST] RUN BEGIN' in elf.read_bytes())==diagnostic,env
               assert (b'/CYDTEST-slot' in elf.read_bytes())==diagnostic,env
-          print('CYD test runner ELF isolation PASS')
+          for env in ('esp32-cyd-res60-test-runner','esp32-cyd-res60-test-runner-inverted'):
+              elf=Path('ESP32/.pio/build')/env/'firmware.elf'
+              symbols=subprocess.check_output([str(nm),'-C',str(elf)],text=True)
+              for marker in ('CydTestRunner_start','CydTestFixture_acquire','CydTestApp_service',
+                             'cydTestRes60DoorSuite','PlatformVideo_cydTestRes60Door','CydTestLive_unbootedIdle'):
+                  assert marker in symbols,(env,marker)
+              for marker in ('CydTestLive_boot','CydTestLive_begin','CydTestLiveSuite','cydTestTurnSuite','CydTestLive_queueWorldTap'):
+                  assert marker not in symbols,(env,marker)
+              assert b'[CYDTEST] RES60-DOOR PASS' in elf.read_bytes(),env
+              assert b'/CYDTEST-slot' in elf.read_bytes(),env
+          print('CYD test runner ELF isolation PASS; RES60 rootless runner distinct')
           PY
 
       - name: CYD runner delivery gate — isolate production cost from zero-string runtime fix

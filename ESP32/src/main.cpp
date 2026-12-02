@@ -596,6 +596,12 @@ void setup()
                       (unsigned int)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
         return;
     }
+#if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
+    // Exclusive HD diagnostic boot: never initialize the Classic game root.
+    initializeSdCard();
+    CydTestApp_begin(display,input,sdReady,videoReady);
+    return;
+#endif
     Serial.printf("[RES60P1] BOOT mode=VIDEO_ONLY logical=192x144 rgb565=55296 viewport3d=NOT_STARTED HUD=NOT_STARTED MENU=NOT_STARTED AUDIO=NOT_STARTED heap8=%u largest8=%u minHeap8=%u\n",
                   (unsigned int)heap_caps_get_free_size(MALLOC_CAP_8BIT),
                   (unsigned int)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),

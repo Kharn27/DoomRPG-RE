@@ -3,6 +3,7 @@
 #include "cyd_test_runtime_suite.h"
 #include "cyd_test_resident_suite.h"
 #include "cyd_test_live.h"
+#include "cyd_test_res60.h"
 #include "esp_map_catalog.h"
 extern const CydTestSuite cydTestSaveSuite;
 // Adapter registration lives here. No menu/runner changes for a new suite.
@@ -14,8 +15,12 @@ const CydTestSuite cydTestSuites[]={
      "RUNTIME REPLAY",CYD_TEST_RUNTIME_ONLY,&context},
     cydTestResidentSuite,
     cydTestSaveSuite,
+#if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
+    cydTestRes60DoorSuite
+#else
     cydTestLiveSuite,
     cydTestTurnSuite
+#endif
 };
 static_assert(sizeof(cydTestSuites)/sizeof(cydTestSuites[0])<CYD_TEST_ALL,"bounded registry");
 const uint8_t cydTestSuiteCount=sizeof(cydTestSuites)/sizeof(cydTestSuites[0]);
