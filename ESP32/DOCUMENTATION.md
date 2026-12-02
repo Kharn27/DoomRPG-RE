@@ -1,3 +1,7 @@
+## RES60-P67b — double CI SUCCESS, CYD partial PASS (2 December 2026)
+
+[Evidence](MILESTONE_RES60_P67_TILE_RASTER_PENDING_CYD.md): 1577 presented frames, all historical goldens and 13/13 baseline PASS; TILE enabled 73 exact/released frames on each of four maps. Pixels Sector2 27278, Sector7 3994, Destroyed 3834, Reactor 0 (zero admitted candidates; not raster failure). TILE-SWEEP-FAIL maps3/4 prior1 entranceExact1; all 16 source parents admitted by pose contract, zero deferred on enabled passes, unique parent draw coverage not established. Min82976 (-8B), largest57332, Entrance105740, MENU20b23b34 returned. CI46876911418/46876921550 SUCCESS. Next targeted per-parent witnesses; gameplay NOT_STARTED.
+
 ## RES60-P66 — CYD and double CI PASS, all TILE owners audited (2 December 2026)
 
 [Evidence](MILESTONE_RES60_P66_TILE_AUDIT_PENDING_CYD.md): 1285 frames, all historical and P65 goldens PASS (144 new comparisons), TILE-AUDIT-PASS 13/13, 16 active/16 mapped, no CROSS conflicts; IDs17/48/49/62/63/71, four physical texture offsets. All oriented, two-sided, normal, unfixed pose, no flip. Min82984 largest57332 unchanged; Entrance105748, MENU20b23b34 returned. CI46866088871/46866099017 SUCCESS. P67 bounded static TILE raster next; no gameplay or legacy pixel parity claim.
