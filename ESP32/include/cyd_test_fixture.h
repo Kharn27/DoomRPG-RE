@@ -24,6 +24,10 @@ int CydTestFixture_inventory(CydTestFixture*,uint8_t);
 int CydTestFixture_acquire(CydTestFixture*);
 int CydTestFixture_matches(const CydTestFixture*);
 int CydTestFixture_release(CydTestFixture*);
+/* #496 P2/P3 source-only witness on the existing owned arena:
+ * 1 = exercised and passed, 0 = no historical script case for this map,
+ * -1 = rejected. No cursor, dispatch, player, mutable script or audio effects. */
+int CydTestFixture_scriptSource(const CydTestFixture*);
 #ifdef __cplusplus
 }
 #endif

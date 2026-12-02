@@ -1053,6 +1053,8 @@ jobs:
         run: |
           cc -std=c11 -Wall -Wextra -Werror -DDOOMRPG_CYD_TEST_RUNNER=1 -IESP32/include ESP32/src/cyd_test_runner.c ESP32/test/cyd_test_runner_host.c -o /tmp/cyd-test-runner-host
           /tmp/cyd-test-runner-host
+          cc -std=c11 -Wall -Wextra -Werror -DDOOMRPG_CYD_TEST_RUNNER=1 -IESP32/include ESP32/src/cyd_test_fixture.c ESP32/src/esp_map_catalog.c ESP32/test/cyd_test_fixture_host.c -o /tmp/cyd-test-fixture-host
+          /tmp/cyd-test-fixture-host
           python ESP32/test/cyd_test_empty_string_runtime_host.py
 
       - name: Cache PlatformIO packages

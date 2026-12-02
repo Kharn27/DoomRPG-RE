@@ -75,6 +75,9 @@ CydTestResult runtimeStep(void* p,uint8_t id){
         const bool ok=CydTestFixture_acquire(&c.fixture);
         sample(c);
         if(!ok){Serial.printf("[CYDTEST] ASSERT FAIL map=%u check=acquire_fingerprint\n",id);return CYD_TEST_FAIL;}
+        const int script=CydTestFixture_scriptSource(&c.fixture);
+        if(script<0){Serial.printf("[CYDTEST] ASSERT FAIL map=%u check=script_source\n",id);return CYD_TEST_FAIL;}
+        if(script>0)Serial.printf("[CYDTEST] SCRIPT-SOURCE PASS map=%u replay=%u effects=NONE\n",id,c.step/2U);
         Serial.printf("[CYDTEST] RUNTIME map=%u replay=%u arenaFNV=%08lx heap8=%lu largest8=%lu\n",
             id,c.step/2U,(unsigned long)EspMapRuntime_view()->arenaFNV1a,
             (unsigned long)heap8(),(unsigned long)largest8());

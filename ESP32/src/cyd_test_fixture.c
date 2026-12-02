@@ -2,6 +2,7 @@
 #include "cyd_test_fixture.h"
 #include "esp_map_catalog.h"
 #include "esp_map_runtime.h"
+#include "esp_map_events.h"
 #include "esp_asset_pack.h"
 #include <stddef.h>
 #include <string.h>
@@ -79,5 +80,63 @@ int CydTestFixture_release(CydTestFixture* f) {
         f->ownsRuntime=0U;
     }
     return CydTestFixture_idle(); /* Never tear down a foreign PAK/flash/session. */
+}
+/* #496 P2 has seven live cases over these three immutable descriptors.
+ * Deduplicate the descriptors, NOT the future live-case assertions. */
+static int descriptorWitness(uint16_t tile,uint16_t event,uint16_t first,uint8_t count) {
+    EspMapEventRef ref;
+    EspMapEventDescriptor d;
+    EspMapByteCode a,b;
+    if(!EspMapEvents_findByTile(tile,&ref) || ref.index!=event ||
+       !EspMapEvents_describe(&ref,&d) || d.eventIndex!=event ||
+       d.tileIndex!=tile || d.firstCommandIndex!=first || d.commandCount!=count ||
+       d.commandEndIndex!=(uint16_t)(first+count)) return 0;
+    for(uint32_t i=0;i<count;++i) {
+        if(!EspMapEvents_getCommand(&d,i,&a) ||
+           !EspMapRuntime_getByteCode(first+i,&b) ||
+           a.id!=b.id || a.arg1!=b.arg1 || a.arg2!=b.arg2) return 0;
+    }
+    return !EspMapEvents_getCommand(&d,count,&a);
+}
+/* #496 P3c raw original corpus: same 15+45 GOTO / 2+1 TRIGGER /
+ * 1 portal records. Here only source shape and target descriptors are tested.
+ * The branch's actual cursor/pose/rollback and live GOTO tests stay separate. */
+static int censusWitness(uint8_t map,uint16_t go,uint16_t trigger,uint16_t portal) {
+    const EspMapRuntimeView* v=EspMapRuntime_view();
+    uint16_t g=0,t=0,p=0;
+    if(!v)return 0;
+    for(uint32_t i=0;i<v->byteCodeCount;++i) {
+        EspMapByteCode b;
+        if(!EspMapRuntime_getByteCode(i,&b))return 0;
+        if(b.id==1U) {
+            if((map!=8U&&map!=12U)||(b.arg1&255U)>=32U||
+               ((b.arg1>>8U)&255U)>=32U||
+               (uint8_t)(b.arg1>>16U)!=(map==8U?128U:64U))return 0;
+            ++g;
+        } else if(b.id==3U) {
+            uint32_t x=b.arg1&255U,y=(b.arg1>>8U)&255U;
+            EspMapEventRef target;
+            if(x>=32U||y>=32U||!EspMapEvents_findByTile(y*32U+x,&target)||
+               !((map==7U&&target.index==4U&&target.tileIndex==116U)||
+                 (map==8U&&target.index==0U&&target.tileIndex==41U)))return 0;
+            ++t;
+        } else if(b.id==38U) {
+            if(map!=12U||b.arg1!=0U)return 0;
+            ++p;
+        }
+    }
+    return g==go&&t==trigger&&p==portal;
+}
+int CydTestFixture_scriptSource(const CydTestFixture* f) {
+    if(!f||!f->ownsRuntime||!CydTestFixture_matches(f))return -1;
+    switch(f->mapId) {
+        case 3: return descriptorWitness(461U,29U,67U,13U)?1:-1;
+        case 6: return descriptorWitness(382U,26U,74U,18U)?1:-1;
+        case 10: return descriptorWitness(839U,44U,155U,14U)?1:-1;
+        case 7: return censusWitness(7U,0U,2U,0U)?1:-1;
+        case 8: return censusWitness(8U,15U,1U,0U)?1:-1;
+        case 12: return censusWitness(12U,45U,0U,1U)?1:-1;
+        default: return 0;
+    }
 }
 #endif
