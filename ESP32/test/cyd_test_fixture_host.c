@@ -85,6 +85,16 @@ int main(void){
     loaded=1;assert(!CydTestFixture_acquire(&f)&&!CydTestFixture_release(&f));assert(loaded&&!resets);loaded=0;
     assert(CydTestFixture_acquire(&f)&&CydTestFixture_matches(&f));
     assert(CydTestFixture_scriptSource(&f)==0);
+    // Live session retains physical PAK ownership but never a logical open.
+    // Keep the old runtime-only predicate strict; only the new oracle admits it.
+    assert(!CydTestFixture_matchesResidentRuntime(&f));
+    resident=1;assert(CydTestFixture_matchesResidentRuntime(&f));
+    assert(!CydTestFixture_matchesRuntime(&f));
+    flash=1;assert(CydTestFixture_matchesResidentRuntime(&f));flash=0;
+    opened=1;assert(!CydTestFixture_matchesResidentRuntime(&f));opened=0;
+    source=1;assert(!CydTestFixture_matchesResidentRuntime(&f));source=0;
+    arena[0]^=1;assert(!CydTestFixture_matchesResidentRuntime(&f));arena[0]^=1;
+    resident=0;assert(CydTestFixture_matchesRuntime(&f));
     assert(!CydTestFixture_inventory(&f,2)&&!CydTestFixture_acquire(&f));
     arena[0]^=1;assert(!CydTestFixture_matches(&f)&&CydTestFixture_scriptSource(&f)==-1);
     assert(CydTestFixture_release(&f)&&resets==1&&loads==1);

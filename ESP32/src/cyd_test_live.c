@@ -168,7 +168,7 @@ CydTestResult CydTestLive_poll(CydTestLive* c){
     if(!EspNativeResidentGameplay_isActive()||!EspNativeGameplayHud_isReady()||
        !EspNativeFirstFrame_isReady()||!EspNativeGameplayDispatch_isReady()||
        !EspNativeGraphicsCatalog_isReady()||!EspAssetPack_isResident()||
-       EspAssetPack_isOpen()||!CydTestFixture_matchesRuntime(&c->source)||
+       EspAssetPack_isOpen()||!CydTestFixture_matchesResidentRuntime(&c->source)||
        !rootValid())return CYD_TEST_FAIL;
     return CYD_TEST_PASS;
 }

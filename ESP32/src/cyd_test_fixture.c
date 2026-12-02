@@ -90,8 +90,8 @@ int CydTestFixture_matches(const CydTestFixture* f) {
 }
 /* Read-only oracle, usable by a distinct owner of a resident arena.
  * Never grant permission to release the other owner's runtime. */
-int CydTestFixture_matchesRuntime(const CydTestFixture* f) {
-    if(!f || !packIdle()) return 0;
+static int matchesArena(const CydTestFixture* f) {
+    if(!f) return 0;
     const CydTestMapWitness* w=CydTestFixture_witness(f->mapId);
     const EspMapRuntimeView* v=EspMapRuntime_view();
     if(!w || !v || !v->arena || v->arenaBytes!=w->arena ||
@@ -101,6 +101,16 @@ int CydTestFixture_matchesRuntime(const CydTestFixture* f) {
     uint32_t hash=2166136261U;
     for(uint32_t n=0;n<v->arenaBytes;++n) hash=(hash^v->arena[n])*16777619U;
     return hash==w->fnv;
+}
+int CydTestFixture_matchesRuntime(const CydTestFixture* f) {
+    return packIdle()&&matchesArena(f);
+}
+int CydTestFixture_matchesResidentRuntime(const CydTestFixture* f) {
+    // Read-only witness for an exclusive live-session lease. Unlike the
+    // immutable fixture, a healthy live session deliberately retains PAK
+    // backing between logical opens. Never grant teardown rights here.
+    return !EspAssetPack_isOpen()&&EspAssetPack_isResident()&&
+        !EspAssetPack_isSourceProbeActive()&&matchesArena(f);
 }
 int CydTestFixture_acquire(CydTestFixture* f) {
     if(!f || f->ownsRuntime || !CydTestFixture_idle() ||
