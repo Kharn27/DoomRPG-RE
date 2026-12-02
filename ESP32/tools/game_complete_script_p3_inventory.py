@@ -195,6 +195,24 @@ def report(raw):
         events,sprites,lines = parse_bsp(payload)
         require(flags==0 and (crc,len(events),sum(len(e['commands']) for e in events))==proof,
                 'original BSP proof mismatch: '+name)
+        if i == 12:
+            entry = next(e for e in events if e['tile'] == 229)
+            require((entry['index'], entry['first'], entry['state'], entry['flags']) ==
+                    (4, 82, 0, 0), 'Reactor original entry identity')
+            require([(c['opcode'], c['arg1'], c['arg2']) for c in entry['commands']] ==
+                    [(24, 1, 0x10000000), (24, 2, 0xe0000000), (24, 2, 0xf0)],
+                    'Reactor original entry commands')
+            require(eligible(entry, 0, 0, 0x4000040f) ==
+                    eligible(entry, 0, 0, 0x40000400) == [1],
+                    'Reactor entry and finishRotation selection')
+            cur = Cursor(payload)
+            cur.take(33)
+            for width in (10, 10, 5, 4, 9):
+                cur.records(width)
+            require(cur.u16() >= 3, 'Reactor string count')
+            for _ in range(2):
+                cur.take(cur.u16())
+            require(cur.u16() == 0, 'Reactor FORCE_MESSAGE clear string')
         cases = witnesses(events,sprites,lines,defs)
         counts.update((i,c['command']['opcode']) for c in cases)
         maps.append(dict(map_id=i,resource=name+'.bsp',crc32=f'{crc:08x}',witnesses=cases))
