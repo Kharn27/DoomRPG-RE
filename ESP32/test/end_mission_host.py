@@ -8,6 +8,7 @@ from pathlib import Path
 import struct
 import runpy
 import re
+import zlib
 import subprocess
 import tempfile
 from PIL import Image
@@ -50,6 +51,8 @@ def run(lib,preview):
     lib.EspEndMission_render.argtypes=[C.POINTER(Io),C.POINTER(Report),C.POINTER(Work),C.POINTER(Result)]
     lib.EspEndMission_renderFlash.argtypes=[C.POINTER(Io),C.POINTER(Report),C.POINTER(C.c_uint16),C.c_size_t,C.POINTER(C.c_uint16),C.c_size_t,C.POINTER(Result)]
     lib.EspEndMission_renderFlash.restype=C.c_int
+    lib.EspEndMission_renderSd.argtypes=[C.POINTER(Io),C.POINTER(Report),C.POINTER(C.c_uint32),C.c_size_t,C.POINTER(C.c_uint16),C.c_size_t,C.POINTER(Result)]
+    lib.EspEndMission_renderSd.restype=C.c_int
     lib.EspEndMission_preflight.restype=lib.EspEndMission_render.restype=C.c_int
     data={}
     assets={a["id"]:a for a in MAN["assets"]}
@@ -173,6 +176,54 @@ def run(lib,preview):
     fixture=b.frame
     b=Backend({})
     assert flashdraw(b,report(labels,values,"CONTINUER"))==1 and b.frame==fixture
+    # SD candidate: compare all pixels including dynamic text; one file,
+    # ordered 5120-byte reads, no active transfer during present/service.
+    payload=(IMG/"end_mission_background.rgb565").read_bytes()
+    assert payload==struct.pack("<%dH"%(W*H),*base)
+    checks=[zlib.crc32(payload[i:i+5120]) for i in range(0,len(payload),5120)]
+    with tempfile.TemporaryDirectory() as d:
+        assert generator["generate_sd_crc"](ROOT,Path(d)/"sd.h")==checks
+    crc=(C.c_uint32*30)(*checks)
+    class Stream:
+        def __init__(self,source=payload,read_fail=-1,present_fail=-1):
+            self.source=source;self.opened=False;self.opens=0;self.closes=0
+            self.offset=0;self.frame=[];self.services=0;self.errors=[]
+            def op(_,name,size):
+                if self.opened or name!=b"end_mission_background":self.errors.append("open")
+                self.opens+=1
+                if self.source is None:return 0
+                self.opened=True;size[0]=len(self.source);return 1
+            def rd(_,offset,dst,n):
+                if not self.opened or offset!=self.offset or n!=5120:
+                    self.errors.append("read");return 0
+                if offset//5120==read_fail:return 0
+                C.memmove(dst,self.source[offset:offset+n],n);self.offset+=n;return 1
+            def cl(_):self.opened=False;self.closes+=1
+            def pr(_,y,n,pixels):
+                if not self.opened or y*W!=len(self.frame) or n!=8 or self.offset!=(y+n)*W*2:
+                    self.errors.append("present");return 0
+                if y//8==present_fail:return 0
+                self.frame.extend(pixels[:n*W]);return 1
+            def se(_):self.services+=1
+            self.io=Io(None,OPEN(op),READ(rd),CLOSE(cl),VERIFY(),PRESENT(pr),SERVICE(se))
+        def draw(self,r,count=30,capacity=8*W):
+            ok=lib.EspEndMission_renderSd(C.byref(self.io),C.byref(r),crc,count,strip,capacity,C.byref(res))
+            assert not self.opened and not self.errors
+            return ok
+    bsd=Stream();assert bsd.draw(blank)==1 and bsd.frame==base
+    assert (bsd.opens,bsd.closes,bsd.offset,bsd.services,res.bands)==(1,1,153600,30,30)
+    bsd=Stream();assert bsd.draw(report(labels,values,"CONTINUER"))==1 and bsd.frame==fixture
+    for source,error in [(None,2),(payload[:-1],3),(payload+b"X",3)]:
+        bsd=Stream(source);assert bsd.draw(blank)==0 and res.error==error and not bsd.frame and bsd.closes==1
+    for band in range(30):
+        bad=bytearray(payload);bad[band*5120]^=1
+        for bsd,error in [(Stream(bytes(bad)),4),(Stream(read_fail=band),5),(Stream(present_fail=band),6)]:
+            assert bsd.draw(blank)==0 and res.error==error and res.bands==band and bsd.closes==1
+            assert len(bsd.frame)==band*8*W and bsd.services==band
+    for count,capacity in [(29,8*W),(30,8*W-1)]:
+        bsd=Stream();assert bsd.draw(blank,count,capacity)==0 and res.error==1 and bsd.opens==0
+    bsd=Stream();assert bsd.draw(report(["X"*16]*6,["0"]*6,"CONTINUER"))==0 and res.error==7 and bsd.opens==0
+    print("ENDMISSION SD PASS: exact pixels/text, one open, 30 reads, per-band corruption/read/LCD faults, close on all paths")
     print("ENDMISSION P2 PASS: generated flash image exact, dynamic text parity, 30 bounded bands, zero SD opens, invalid size and LCD faults rejected")
     rgb=bytes(c for p in b.frame for c in (((p>>11)&31)*255//31,((p>>5)&63)*255//63,(p&31)*255//31))
     Image.frombytes("RGB",(W,H),rgb).save(preview)

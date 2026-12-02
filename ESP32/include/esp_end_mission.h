@@ -47,6 +47,11 @@ int EspEndMission_render(const EspEndMissionIo*,const EspEndMissionReport*,
 /* P2: caller-owned physical strip and immutable app-flash background. */
 int EspEndMission_renderFlash(const EspEndMissionIo*,const EspEndMissionReport*,
     const uint16_t*,size_t,uint16_t*,size_t,EspEndMissionResult*);
+/* P3 SD: one open, sequential bounded reads, CRC32 per physical strip.
+ * service is called only after present has finished; the file may remain
+ * open but idle. The caller owns the scratch and expected CRC table. */
+int EspEndMission_renderSd(const EspEndMissionIo*,const EspEndMissionReport*,
+    const uint32_t*,size_t,uint16_t*,size_t,EspEndMissionResult*);
 /* Arduino WAIT_STATS adapter. A failed presentation returns to classic. */
 int EspEndMission_present(const EspEndMissionReport*);
 int EspEndMission_isDisplayed(void);

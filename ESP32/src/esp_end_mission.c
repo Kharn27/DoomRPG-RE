@@ -213,3 +213,54 @@ int EspEndMission_renderFlash(const EspEndMissionIo* io,
     if(r)r->drawnMask=(1UL<<ESP_EM_ASSETS)-1UL;
     return 1;
 }
+
+/* Canonical little-endian bytes on ESP32 (and the little-endian host oracle).
+ * CRC before text mutation: reject stale/damaged bands before sending them. */
+static uint32_t stripCrc(const uint8_t* bytes,size_t count) {
+    uint32_t crc=0xffffffffU;
+    size_t i;
+    for(i=0;i<count;++i){
+        unsigned j;
+        crc^=bytes[i];
+        for(j=0;j<8;++j)
+            crc=(crc>>1)^(0xedb88320U & (0U-(crc&1U)));
+    }
+    return crc^0xffffffffU;
+}
+int EspEndMission_renderSd(const EspEndMissionIo* io,
+                           const EspEndMissionReport* report,
+                           const uint32_t* crc,size_t crcCount,
+                           uint16_t* strip,size_t stripPixels,
+                           EspEndMissionResult* r) {
+    uint32_t size=0;
+    int top,error=ESP_EM_OK;
+    resetResult(r);
+    if(!io||!io->open||!io->read||!io->close||!io->present||!crc||!strip||
+       crcCount!=ESP_EM_HEIGHT/ESP_EM_ROWS||
+       stripPixels<(size_t)ESP_EM_WIDTH*ESP_EM_ROWS)
+        return fail(r,ESP_EM_INVALID,-1);
+    if(!reportValid(report))return fail(r,ESP_EM_TEXT,-1);
+    if(!io->open(io->context,"end_mission_background",&size))error=ESP_EM_OPEN;
+    else if(size!=(uint32_t)ESP_EM_WIDTH*ESP_EM_HEIGHT*2U)error=ESP_EM_HEADER;
+    if(error==ESP_EM_OK){
+        for(top=0;top<ESP_EM_HEIGHT;top+=ESP_EM_ROWS){
+            const size_t bytes=(size_t)ESP_EM_ROWS*ESP_EM_WIDTH*2U;
+            if(!io->read(io->context,(uint32_t)top*ESP_EM_WIDTH*2U,strip,bytes)){
+                error=ESP_EM_READ;break;
+            }
+            if(stripCrc((const uint8_t*)strip,bytes)!=crc[top/ESP_EM_ROWS]){
+                error=ESP_EM_HASH;break;
+            }
+            paintReport(strip,top,ESP_EM_ROWS,report);
+            if(!io->present(io->context,(uint16_t)top,ESP_EM_ROWS,strip)){
+                error=ESP_EM_PRESENT;break;
+            }
+            if(r)++r->bands;
+            service(io);
+        }
+    }
+    io->close(io->context);
+    if(error!=ESP_EM_OK)return fail(r,error,-1);
+    if(r)r->drawnMask=(1UL<<ESP_EM_ASSETS)-1UL;
+    return 1;
+}

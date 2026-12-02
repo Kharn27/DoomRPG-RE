@@ -55,6 +55,7 @@ jobs:
       - name: END-MISSION P1 real BMP integrity, physical compositor and fault matrix
         run: |
           python artwork/end_mission/tools/export_bmp.py
+          python ESP32/scripts/export_uac_sd_backgrounds.py
           python ESP32/test/end_mission_host.py --preview /tmp/end-mission-p1.png
       - name: END-MISSION P1 host compositor preview
         uses: actions/upload-artifact@v4
