@@ -134,3 +134,8 @@ for old,new in (("angle=128","angle=64"),("seq=2","seq=3"),("queue=empty","queue
     rejects(capture(turn_case).replace(old,new,1),min_full=0)
 rejects(capture([l for l in turn_case if not l.startswith("LIVE-TURN PASS map=9 step=2 ")]),min_full=0)
 print("CYD report live turn witness PASS")
+
+# A required suite must actually have run, not merely appear in REGISTRY.
+rejects(capture(live_specs),min_full=0,required=("bsp_catalog",))
+assert parse(capture(live_specs),sha,"inverted",min_full=0,required=("live_session",))["cases"]==2
+print("CYD report rejects registered-only required-suite coverage")

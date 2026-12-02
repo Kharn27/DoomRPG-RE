@@ -1059,6 +1059,8 @@ jobs:
           python ESP32/test/cyd_test_report_host.py
           python ESP32/test/cyd_test_storage_host.py
           python ESP32/test/cyd_test_live_lazy_owners_host.py
+          python ESP32/test/cyd_test_runner_history_host.py
+          python ESP32/tools/compare_cyd_runner_cost.py --self-test
 
       - name: Cache PlatformIO packages
         uses: actions/cache@v4
@@ -1104,6 +1106,33 @@ jobs:
               assert (b'/CYDTEST-slot' in elf.read_bytes())==diagnostic,env
           print('CYD test runner ELF isolation PASS')
           PY
+
+      - name: CYD runner delivery gate — isolate production cost from zero-string runtime fix
+        if: github.ref == 'refs/heads/agent/esp32-cyd-test-runner' || github.head_ref == 'agent/esp32-cyd-test-runner'
+        run: |
+          baseline="$RUNNER_TEMP/doomrpg-cyd-runner-baseline"
+          git fetch --no-tags origin 36501ca1f103b6321869b2eae2bdb327bea6490a
+          git worktree add --detach "$baseline" 36501ca1f103b6321869b2eae2bdb327bea6490a
+          mkdir -p "$baseline/ESP32/.pio"
+          cp -a ESP32/.pio/libdeps "$baseline/ESP32/.pio/"
+          for profile in esp32-cyd esp-cyd-inverted; do
+            pio run -d "$baseline/ESP32" -e "$profile" > "$RUNNER_TEMP/cyd-baseline-$profile.log" 2>&1 ||
+              { tail -n 100 "$RUNNER_TEMP/cyd-baseline-$profile.log"; exit 1; }
+            python ESP32/tools/compare_cyd_runner_cost.py \
+              "$baseline/ESP32/.pio/build/$profile/firmware.elf" \
+              "ESP32/.pio/build/$profile/firmware.elf" --label "$profile/main"
+          done
+          # The sole shared production correction is the valid zero-string BSP
+          # admission. Isolate that delta instead of attributing it to the runner.
+          cp ESP32/src/esp_map_runtime.c "$baseline/ESP32/src/esp_map_runtime.c"
+          for profile in esp32-cyd esp-cyd-inverted; do
+            pio run -d "$baseline/ESP32" -e "$profile" > "$RUNNER_TEMP/cyd-corrected-$profile.log" 2>&1 ||
+              { tail -n 100 "$RUNNER_TEMP/cyd-corrected-$profile.log"; exit 1; }
+            python ESP32/tools/compare_cyd_runner_cost.py \
+              "$baseline/ESP32/.pio/build/$profile/firmware.elf" \
+              "ESP32/.pio/build/$profile/firmware.elf" --label "$profile/main-plus-runtime-fix" --equal
+          done
+          git worktree remove --force "$baseline"
 
       - name: Assert the two release builds compile the SAME engine units and defines
         working-directory: ESP32

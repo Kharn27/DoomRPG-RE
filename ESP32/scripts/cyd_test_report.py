@@ -205,6 +205,8 @@ def parse(log, sha, profile, min_full=1, required=()):
             raise ValueError(f"line {n}: {e}") from e
     require(boot and current is None and runs, "empty or truncated capture")
     require(sum(x["selection"]==255 for x in runs)>=min_full, "not enough complete FULL runs")
+    executed = {name for run in runs for name in run["suites"]}
+    require(all(name in executed for name in required), "required suite registered but not executed")
     return {"status":"PASS", "sha":sha, "profile":profile,
             "registry":registry, "runs":runs, "cases":sum(x["pass"] for x in runs),
             "coverage":"registered suites only"}
