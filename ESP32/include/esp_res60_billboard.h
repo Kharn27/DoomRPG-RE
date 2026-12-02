@@ -20,6 +20,11 @@ typedef struct EspRes60BillboardStats_s {
 void EspRes60Billboard_setCrossEnabled(int enabled);
 void EspRes60Billboard_setAddEnabled(int enabled);
 void EspRes60Billboard_setOrientEnabled(int enabled);
+#if DOOMRPG_RES60_P40_FULL_WALLS && DOOMRPG_RES60_P44_SHARED_SPRITES
+/* Separate diagnostic activation; preserves every pre-TILE golden. */
+void EspRes60Billboard_setTileEnabled(int enabled);
+uint32_t EspRes60Billboard_tilePixels(void);
+#endif
 /* Synchronous, closed PAK on entry and exit (P43); P44 may borrow an
  * already-open PAK and must return it open. Disjoint >=6144B scratch.
  * Preview only: original immutable base billboards, not a gameplay renderer. */

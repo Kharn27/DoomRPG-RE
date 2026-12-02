@@ -665,6 +665,24 @@ int EspRes60TextureProbe_describeTexture(uint16_t logical,uint32_t* sourceOffset
     }
     return 0;
 }
+int EspRes60TextureProbe_readTile(uint16_t logical,uint8_t* packed,
+    size_t packedBytes,uint16_t rawPalette[16]) {
+    uint32_t offset;uint16_t paletteOffset;EspAssetPackEntry entry;
+    if(!packed||packedBytes!=ESP_RES60_TEXTURE_BYTES||!rawPalette||
+       !EspAssetPack_isOpen()||
+       !EspRes60TextureProbe_describeTexture(logical,&offset,&paletteOffset)||
+       !EspAssetPack_findEntry("wtexels.bin",&entry)||!sameWallEntry(&entry,&fullEntry)||
+       (offset&1U)||(uint64_t)offset/2U+4U+packedBytes>entry.size)return 0;
+    for(uint16_t i=0;i<fullCount;++i){
+        const EspNativeGraphicsCatalogRecord* rec=&fullRecords[i];
+        if(rec->resourceId!=logical)continue;
+        if(rec->sourceOffset!=offset||rec->paletteSourceOffset!=paletteOffset||
+           !EspAssetPack_readRange(&entry,4U+offset/2U,packed,ESP_RES60_TEXTURE_BYTES))return 0;
+        memcpy(rawPalette,rec->paletteRgb565,sizeof(rec->paletteRgb565));
+        return 1;
+    }
+    return 0;
+}
 int EspRes60TextureProbe_renderFullWalls(uint16_t* fb,size_t fbBytes,
                                         void* scratch,size_t scratchBytes,
                                         EspRes60TextureProbeReport* out) {

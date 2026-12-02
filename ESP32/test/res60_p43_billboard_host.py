@@ -15,6 +15,7 @@ h=r"""
 #include "esp_res60_billboard_raster.h"
 #include "esp_res60_billboard_queue.h"
 #include "esp_res60_tile_audit.h"
+#include "esp_res60_tile_raster.h"
 #include "esp_res60_oriented_raster.h"
 #include "esp_res60_cross_tiles.h"
 static EspMapRuntimeView tileMap;
@@ -380,8 +381,42 @@ static void rankParity(void) {
     }
     memset(depths,0,sizeof(depths));
 }
+static void tileRasterTest(void){
+    static uint8_t packed[2048];
+    uint16_t raw[16];
+    EspRes60Orient o;EspRes60BillboardRaster st;
+    assert(EspRes60Tile_poseSupported(0x08260030UL));
+    assert(EspRes60Tile_poseSupported(0x080e0047UL));
+    assert(!EspRes60Tile_poseSupported(0x00040030UL));
+    assert(!EspRes60Tile_poseSupported(0x88260030UL));
+    assert(!EspRes60Tile_poseSupported(0x08260052UL));
+    assert(!EspRes60Tile_poseSupported(0x08260088UL));
+    for(unsigned i=0;i<16;++i)raw[i]=(uint16_t)i;
+    for(unsigned v=0;v<64;++v)for(unsigned u=0;u<64;u+=2){
+        const unsigned a=(u+3*v)&15U,b=(u+1U+3*v)&15U;
+        packed[v*32U+u/2U]=(uint8_t)(a|(b<<4U));
+    }
+    memset(depths,0,sizeof(depths));
+    for(unsigned i=0;i<192U*144U+2U;++i)frame[i]=0x5555;
+    assert(EspRes60Orient_basis(96,0,0,0x08400000UL,&o));
+    assert(EspRes60Tile_paint(frame+1,55296,&o,32,packed,sizeof(packed),raw,&st));
+    assert(st.pixels==4096&&st.occludedColumns==0);
+    for(unsigned y=0;y<144;++y)for(unsigned x=0;x<192;++x){
+        uint16_t want=0x5555;
+        if(x>=64&&x<128&&y>=40&&y<104)
+            want=(uint16_t)(((x-64U+3U*(y-40U))&15U)<<11U);
+        assert(frame[1+y*192U+x]==want);
+    }
+    assert(frame[0]==0x5555&&frame[192U*144U+1]==0x5555);
+    depths[64]=95;
+    assert(EspRes60Tile_paint(frame+1,55296,&o,32,packed,sizeof(packed),raw,&st));
+    assert(st.pixels==4032&&st.occludedColumns==1);
+    assert(!EspRes60Tile_paint(frame+1,55296,&o,32,packed,2047,raw,&st)&&!st.pixels);
+    memset(depths,0,sizeof(depths));
+    puts("RES60-P67 OPAQUE TILE C11 PASS");
+}
 int main(void){
-    tileAuditTest();tilePlanTest();
+    tileRasterTest();tileAuditTest();tilePlanTest();
     coveragePlanTest();
     junctionPlanTest();smallPlanTest();batchQueueTest();
     parity();

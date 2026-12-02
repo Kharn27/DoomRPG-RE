@@ -721,6 +721,16 @@ static int loadFrame(const Sources* sources,
  * The existing 6144B snapshot loan owns the packed frame and sorted queue.
  * No gameplay topology, Render_t, map mutation or persistent sprite atlas. */
 #include "esp_res60_billboard_queue.h"
+#if DOOMRPG_RES60_P40_FULL_WALLS && DOOMRPG_RES60_P44_SHARED_SPRITES
+#include "esp_res60_tile_raster.h"
+#include "esp_res60_texture_probe.h"
+static uint8_t res60TileEnabled;
+static uint32_t res60TileTotalPixels;
+void EspRes60Billboard_setTileEnabled(int enabled) {
+    res60TileEnabled=(uint8_t)(enabled!=0);res60TileTotalPixels=0U;
+}
+uint32_t EspRes60Billboard_tilePixels(void){return res60TileTotalPixels;}
+#endif
 typedef struct Res60BillboardScratch_s {
     Frame frame;
     Res60BillboardCandidate queue[ESP_RES60_QUEUE_CAPACITY];
@@ -752,6 +762,9 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
     uint32_t deferredTile=0,deferredOrient=0,deferredCross=0,deferredSpecial=0,deferredOther=0;
     uint32_t addParents=0,addCandidates=0,addDraws=0,addPixels=0;
     uint32_t orientParents=0,orientCandidates=0,orientDraws=0,orientPixels=0;
+#if DOOMRPG_RES60_P40_FULL_WALLS && DOOMRPG_RES60_P44_SHARED_SPRITES
+    uint32_t tileParents=0,tileCandidates=0,tileDraws=0,tilePixels=0;
+#endif
     int opened=0,catalogOwned=0,ok=0;
 #if DOOMRPG_RES60_P44_SHARED_SPRITES
     const int borrowed=EspAssetPack_isOpen()!=0;
@@ -781,6 +794,9 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
     crossParents=crossCopies=0;
     deferredTile=deferredOrient=deferredCross=deferredSpecial=deferredOther=0;
     addParents=addCandidates=orientParents=orientCandidates=0;
+#if DOOMRPG_RES60_P40_FULL_WALLS && DOOMRPG_RES60_P44_SHARED_SPRITES
+    tileParents=tileCandidates=0;
+#endif
 #if DOOMRPG_RES60_P44_SHARED_SPRITES
     result.edgeCandidates=0;
 #endif
@@ -795,7 +811,28 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
         logical=(uint16_t)(sprite.info&511U);
         if(sprite.info&(HIDDEN|SKIP_RESOURCE))continue;
         const int cross=isLegacyCrossLogical(logical);
-        if(sprite.info&TILE){++deferredTile;++result.deferred;continue;}
+        if(sprite.info&TILE){
+#if DOOMRPG_RES60_P40_FULL_WALLS && DOOMRPG_RES60_P44_SHARED_SPRITES
+            if(res60TileEnabled){
+                EspRes60Orient o;
+                stage="tile-pose";
+                if(!EspRes60Tile_poseSupported(sprite.info)||!EspMapRuntime_textureRequired(logical))goto done;
+                ++tileParents;
+                EspNativeSpriteVisual_coordinates(sprite.x,sprite.y,sprite.info,&x,&y);
+                if(!EspRes60Orient_basis(x-(int32_t)camera->worldX,y-(int32_t)camera->worldY,
+                    camera->angle,sprite.info,&o))goto done;
+                const int visible=EspRes60Orient_visible(&o,0,63);
+                if(visible<0)goto done;
+                if(!visible)continue;
+                depth=o.d<4?4:o.d>4096?4096:o.d;
+                pending+=(unsigned)EspRes60Queue_offer(work->queue,&count,
+                    (Res60BillboardCandidate){(uint16_t)i,(uint16_t)depth,0,0},batches!=0U,cursor);
+                ++tileCandidates;
+                continue;
+            }
+#endif
+            ++deferredTile;++result.deferred;continue;
+        }
         const int oriented=(sprite.info&ORIENT_MASK)!=0U;
         if(oriented&&(!res60OrientEnabled||cross||(sprite.info&CROSS))){++deferredOrient;++result.deferred;continue;}
         if((sprite.info&CROSS)&&!cross){++deferredCross;++result.deferred;continue;}
@@ -950,6 +987,26 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
         const Res60BillboardCandidate item=work->queue[i];
         if(!EspMapRuntime_getMapSpriteBase(item.index,&sprite))goto done;
         const uint16_t parentLogical=(uint16_t)(sprite.info&511U);
+#if DOOMRPG_RES60_P40_FULL_WALLS && DOOMRPG_RES60_P44_SHARED_SPRITES
+        if(sprite.info&TILE){
+            int x,y;EspRes60Orient o;
+            stage="tile-payload";
+            if(!res60TileEnabled||!EspRes60Tile_poseSupported(sprite.info)||
+               !EspRes60TextureProbe_readTile(parentLogical,work->frame.texels,
+                  sizeof(work->frame.texels),work->frame.palette))goto done;
+            ++decoded.packReads;
+            stage="tile-raster";
+            EspNativeSpriteVisual_coordinates(sprite.x,sprite.y,sprite.info,&x,&y);
+            if(!EspRes60Orient_basis(x-(int32_t)camera->worldX,y-(int32_t)camera->worldY,
+                camera->angle,sprite.info,&o)||
+               !EspRes60Tile_paint(fb,bytes,&o,camera->viewZ,work->frame.texels,
+                    sizeof(work->frame.texels),work->frame.palette,&raster))goto done;
+            tilePixels+=raster.pixels;result.pixels+=raster.pixels;
+            result.occludedColumns+=raster.occludedColumns;
+            if(raster.pixels){++tileDraws;++result.draws;}
+            continue;
+        }
+#endif
         const int cross=isLegacyCrossLogical(parentLogical);
         const uint16_t logical=cross?EspRes60Cross_resource(parentLogical):parentLogical;
         /* Static BSP pose: fixed frame bits only, no ambient/monster owner. */
@@ -1015,6 +1072,14 @@ done:
         (unsigned long)deferredCross,(unsigned long)deferredSpecial,(unsigned long)deferredOther);
     if(res60AddEnabled)printf("[RES60P54] ADD parents=%lu admitted=%lu drawn=%lu pixels=%lu\n",
         (unsigned long)addParents,(unsigned long)addCandidates,(unsigned long)addDraws,(unsigned long)addPixels);
+#if DOOMRPG_RES60_P40_FULL_WALLS && DOOMRPG_RES60_P44_SHARED_SPRITES
+    if(res60TileEnabled){
+        res60TileTotalPixels+=tilePixels;
+        printf("[RES60P67] TILE parents=%lu admitted=%lu drawn=%lu pixels=%lu deferred=%lu\n",
+            (unsigned long)tileParents,(unsigned long)tileCandidates,(unsigned long)tileDraws,
+            (unsigned long)tilePixels,(unsigned long)deferredTile);
+    }
+#endif
     if(res60OrientEnabled)printf("[RES60P55] ORIENT parents=%lu admitted=%lu drawn=%lu pixels=%lu\n",
         (unsigned long)orientParents,(unsigned long)orientCandidates,(unsigned long)orientDraws,(unsigned long)orientPixels);
     *out=result;

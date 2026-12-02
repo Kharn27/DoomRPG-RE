@@ -65,6 +65,10 @@ void EspRes60TextureProbe_reset(void);
 /* Copy an admitted descriptor from the validated wall lease; no I/O. */
 int EspRes60TextureProbe_describeTexture(uint16_t logical,uint32_t* sourceOffset,
     uint16_t* paletteOffset);
+/* Borrowed open PAK and validated current wall lease. Copy one tile and
+ * its raw palette to caller-owned storage; do not close the pack. */
+int EspRes60TextureProbe_readTile(uint16_t logical,uint8_t* packed,
+    size_t packedBytes,uint16_t rawPalette[16]);
 int EspRes60TextureProbe_renderFullWalls(uint16_t* framebuffer, size_t framebufferBytes,
                                         void* scratch, size_t scratchBytes,
                                         EspRes60TextureProbeReport* report);

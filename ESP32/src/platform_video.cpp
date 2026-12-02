@@ -1278,7 +1278,7 @@ bool PlatformVideo_showRes60WorldPreviewQuarterTurns(uint8_t turns) {
 #if DOOMRPG_RES60_P43_BILLBOARDS
 /* P61: sequential, independently checked new-map diagnostic. Caller loans
  * its existing witnesses/tile list; all owners released before next map. */
-static bool res60P61SweepSector(uint8_t mapId,uint32_t* first,uint16_t* tiles) {
+static bool res60P61SweepSector(uint8_t mapId,uint32_t* first,uint16_t* tiles,bool tilePass=false) {
     if(EspMapRuntime_isLoaded() || EspAssetPack_isOpen() || !first || !tiles ||
        (!EspMapCatalog_isRes60SweepMap(mapId) || mapId==ESP_MAP_ID_SECTOR_1))return false;
     static const uint32_t p61SpawnGolden[4]={0x74dc9330U,0xe11ad365U,0x2c1750c5U,0xe22438a5U};
@@ -1425,7 +1425,7 @@ static bool res60P61SweepSector(uint8_t mapId,uint32_t* first,uint16_t* tiles) {
     }else if(mapId==ESP_MAP_ID_END_GAME){
         spawnGolden=p65EndgameSpawn;tileGoldenIds=p65EndgameTiles;tileGolden=p65EndgameGolden;
     }
-    const bool checkGolden=spawnGolden!=nullptr;
+    const bool checkGolden=spawnGolden!=nullptr&&!tilePass;
     const bool smallMap=EspMapCatalog_isRes60SmallMap(mapId);
     unsigned goldenSpawn=0,goldenTiles=0;
     bool ok=true;
@@ -1433,6 +1433,7 @@ static bool res60P61SweepSector(uint8_t mapId,uint32_t* first,uint16_t* tiles) {
     uint16_t spawn=ESP_MAP_BLOCK_CELL_COUNT;
     uint32_t spawnFNV=0;
     Serial.printf("[RES60P61] SECTOR-BEGIN mapId=%u views=4 passes=2\n",(unsigned)mapId);
+    if(tilePass)Serial.printf("[RES60P67] TILE-SWEEP-BEGIN mapId=%u\n",(unsigned)mapId);
     for(unsigned step=0;ok&&step<8U;++step){
         const unsigned i=step<4U?step:7U-step;
         uint32_t fnv=0;
@@ -1468,7 +1469,7 @@ static bool res60P61SweepSector(uint8_t mapId,uint32_t* first,uint16_t* tiles) {
         Serial.printf("[RES60P61] SECTOR-TILE-PLAN mapId=%u tiles=%u ok=%u\n",
             (unsigned)mapId,tileCount,(unsigned)ok);
     }
-    for(unsigned i=0;ok&&checkGolden&&i<tileCount;++i){
+    for(unsigned i=0;ok&&tileGoldenIds&&i<tileCount;++i){
         if(tiles[i]!=tileGoldenIds[i]){
             Serial.printf("[RES60P63] GOLDEN-TILE-ID-MISMATCH mapId=%u slot=%u expected=%u actual=%u\n",
                 (unsigned)mapId,i,(unsigned)tileGoldenIds[i],(unsigned)tiles[i]);
@@ -2066,6 +2067,25 @@ bool PlatformVideo_runRes60ViewSweep(uint8_t restoreTurns,uint8_t restorePositio
     const bool reactorOk=catalogOk&&res60P61SweepSector(ESP_MAP_ID_REACTOR,first,junctionTiles);
     const bool itemsOk=catalogOk&&res60P61SweepSector(ESP_MAP_ID_ITEMS,first,junctionTiles);
     const bool endgameOk=catalogOk&&res60P61SweepSector(ESP_MAP_ID_END_GAME,first,junctionTiles);
+#if DOOMRPG_RES60_P40_FULL_WALLS && DOOMRPG_RES60_P44_SHARED_SPRITES
+    bool tileOk=sector2Ok&&sector7Ok&&destroyedOk&&reactorOk&&itemsOk&&endgameOk;
+    unsigned tileMaps=0;
+    const uint8_t tileMapIds[]={ESP_MAP_ID_SECTOR_2,ESP_MAP_ID_SECTOR_7,
+        ESP_MAP_ID_JUNCTION_DESTROYED,ESP_MAP_ID_REACTOR};
+    for(uint8_t mapId:tileMapIds){
+        if(!tileOk)break;
+        EspRes60Billboard_setTileEnabled(1);
+        const bool repeat=res60P61SweepSector(mapId,first,junctionTiles,true);
+        const uint32_t pixels=EspRes60Billboard_tilePixels();
+        EspRes60Billboard_setTileEnabled(0);
+        const bool pass=repeat&&pixels>0U;
+        Serial.printf("[RES60P67] TILE-MAP-%s mapId=%u repeat=%u pixels=%lu\n",
+            pass?"PASS":"FAIL",(unsigned)mapId,(unsigned)repeat,(unsigned long)pixels);
+        if(pass)++tileMaps;
+        if(!repeat){tileOk=false;break;}
+    }
+    tileOk=tileOk&&tileMaps==4U;
+#endif
     EspRes60TextureProbe_reset();
     EspRes60InventoryCache_reset();
     EspRes60MapLease_reset();
@@ -2100,7 +2120,14 @@ bool PlatformVideo_runRes60ViewSweep(uint8_t restoreTurns,uint8_t restorePositio
     Serial.printf("[RES60P65] ALL-MAPS-%s items=%u endgame=%u prior=%u entranceExact=%u\n",
         allOk?"PASS":"FAIL",(unsigned)itemsOk,(unsigned)endgameOk,
         (unsigned)(junctionCoverageOk&&lateOk),(unsigned)entranceExact);
+#if DOOMRPG_RES60_P40_FULL_WALLS && DOOMRPG_RES60_P44_SHARED_SPRITES
+    const bool tileSweepOk=allOk&&tileOk&&entranceExact;
+    Serial.printf("[RES60P67] TILE-SWEEP-%s maps=%u/4 prior=%u entranceExact=%u\n",
+        tileSweepOk?"PASS":"FAIL",tileMaps,(unsigned)allOk,(unsigned)entranceExact);
+    return tileSweepOk;
+#else
     return allOk;
+#endif
 #else
     return ok;
 #endif
