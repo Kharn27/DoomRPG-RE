@@ -1,3 +1,6 @@
+## RES60-P62 — CYD and double CI PASS (2 December 2026)
+[Evidence](MILESTONE_RES60_P62_WIDE_SNAPSHOT_PENDING_CYD.md): 778 committed 3D views, all historical/P61 golden PASS, 13/13 geometry eligible, Sector3 and Sector7 each 8/4 spawn +64/32 tiles exact/released, wide cold 524/676 readerCalls, 6144B unchanged scratch. Heap8 Sector3 105624/Sector7 102084/Entrance105748, largest57332/min85948. Both CI 46691498807/46691522445 SUCCESS. Six static maps validated; Sector7 8 and Sector2 4 deferred sprites remain. No independent legacy parity or gameplay.
+
 ## RES60-P61 — double CI PASS, CYD partial PASS / capacity rejection (1 December 2026)
 
 [Evidence](MILESTONE_RES60_P61_MULTIMAP_PENDING_CYD.md): 639 committed 3D frames, historical and P60 golden 8/8 +64/64 PASS. All 13 original BSP inventories CRC/complete PASS, 7/13 fit old 512 lines, max676 Sector7, maxArena18110 Sector5, zero resource-ID overflow; Sector2 8/4 spawn +64/32 tiles, exact/released=1, BSP18777 CRC f39f0256 arena14619 FNV e1cc1826 lines500 nodes283 sprites377, heap8 105264 largest57332 min87144. Sector3 524 lines rejected before load, released1, exact Entrance restored, MENU, MULTIMAP-FAIL (not overall PASS). CI push46682292103/PR46682308209 SUCCESS. Four maps materially validated. Next bounded snapshot capacity; no independent legacy parity.
