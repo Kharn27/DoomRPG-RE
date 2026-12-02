@@ -944,7 +944,7 @@ static bool renderRes60View(uint8_t turns,uint8_t position,uint32_t* presentedFN
         kFramebufferBytes != ESP_RES60_FRAMEBUFFER_BYTES || turns > 3U ||
         position>=ESP_RES60_NAV_POSITION_COUNT ||
         (mapId!=ESP_MAP_ID_INTRO && mapId!=ESP_MAP_ID_JUNCTION &&
-         !EspMapCatalog_isRes60Sector(mapId)) ||
+         !EspMapCatalog_isRes60SweepMap(mapId)) ||
         (mapId!=ESP_MAP_ID_INTRO&&(position!=0U||tile>ESP_MAP_BLOCK_CELL_COUNT||!DOOMRPG_RES60_P43_BILLBOARDS))) {
         Serial.println("[RES60P7] FAIL CLOSED stage=framebuffer-or-angle");
         return false;
@@ -953,7 +953,7 @@ static bool renderRes60View(uint8_t turns,uint8_t position,uint32_t* presentedFN
     const uint32_t started=micros();
     if (!(
 #if DOOMRPG_RES60_P43_BILLBOARDS
-        EspMapCatalog_isRes60Sector(mapId)?
+        EspMapCatalog_isRes60SweepMap(mapId)?
             EspRes60WorldProbe_renderSector(framebuffer,kFramebufferBytes,turns,tile,mapId,&report):
         mapId==ESP_MAP_ID_JUNCTION?(tile<ESP_MAP_BLOCK_CELL_COUNT?
             EspRes60WorldProbe_renderJunctionTile(framebuffer,kFramebufferBytes,turns,tile,&report):
@@ -1214,6 +1214,7 @@ static bool renderRes60View(uint8_t turns,uint8_t position,uint32_t* presentedFN
         " sprites=0"
 #endif
         " gameplay=NOT_STARTED\n",
+        mapId==ESP_MAP_ID_JUNCTION_DESTROYED?"MAP_JUNCTION_DESTROYED":mapId==ESP_MAP_ID_REACTOR?"MAP_REACTOR":
         mapId==ESP_MAP_ID_SECTOR_4?"MAP_SECTOR_4":mapId==ESP_MAP_ID_SECTOR_5?"MAP_SECTOR_5":mapId==ESP_MAP_ID_SECTOR_6?"MAP_SECTOR_6":mapId==ESP_MAP_ID_SECTOR_7?"MAP_SECTOR_7":mapId==ESP_MAP_ID_SECTOR_3?"MAP_SECTOR_3":mapId==ESP_MAP_ID_SECTOR_2?"MAP_SECTOR_2":
         mapId==ESP_MAP_ID_SECTOR_1?"MAP_SECTOR_1":mapId==ESP_MAP_ID_JUNCTION?"MAP_JUNCTION":"MAP_INTRO",
         (unsigned)report.spawnAngle,(unsigned)turns,
@@ -1278,7 +1279,7 @@ bool PlatformVideo_showRes60WorldPreviewQuarterTurns(uint8_t turns) {
  * its existing witnesses/tile list; all owners released before next map. */
 static bool res60P61SweepSector(uint8_t mapId,uint32_t* first,uint16_t* tiles) {
     if(EspMapRuntime_isLoaded() || EspAssetPack_isOpen() || !first || !tiles ||
-       (!EspMapCatalog_isRes60Sector(mapId) || mapId==ESP_MAP_ID_SECTOR_1))return false;
+       (!EspMapCatalog_isRes60SweepMap(mapId) || mapId==ESP_MAP_ID_SECTOR_1))return false;
     static const uint32_t p61SpawnGolden[4]={0x74dc9330U,0xe11ad365U,0x2c1750c5U,0xe22438a5U};
     static const uint16_t p61Tiles[8]={961U,65U,560U,111U,483U,541U,810U,278U};
     static const uint32_t p61Golden[8][4]={
@@ -1315,6 +1316,42 @@ static bool res60P61SweepSector(uint8_t mapId,uint32_t* first,uint16_t* tiles) {
         {0x80d4d11aU,0x3b564964U,0x0bb7de03U,0x6f04fc6eU},
         {0xf1800584U,0xf76bb829U,0xb90a3d85U,0x72207fd5U}
     };
+    static const uint32_t p63Sector4Spawn[4]={0x5125836cU,0x6c954487U,0x49026518U,0xf8b5dbc9U};
+    static const uint16_t p63Sector4Tiles[8]={66U,249U,457U,701U,111U,533U,577U,622U};
+    static const uint32_t p63Sector4Golden[8][4]={
+        {0xa836d069U,0xe6751b74U,0x4b598d1bU,0xe2d31620U},
+        {0x41ed9db3U,0x540e4615U,0x9c7c52daU,0xc0f662ecU},
+        {0xe88889ccU,0xa76662fcU,0x38cf283eU,0x85fbbe4dU},
+        {0xa3687ef5U,0xa015666fU,0x288c401bU,0xf427d475U},
+        {0x3190a3feU,0x8fc1a64eU,0x5b2df60bU,0x8da6ac61U},
+        {0x6ccecb41U,0x31d1b5ffU,0x93fc8f7cU,0xcc3676d9U},
+        {0x4ee88a3aU,0x3a7ce14dU,0x5f9ae45eU,0xdb52d553U},
+        {0xb22b9217U,0xe727872cU,0xc39dc0e6U,0xb2ed8366U}
+    };
+    static const uint32_t p63Sector5Spawn[4]={0xdb5f933bU,0x2ea59715U,0x3bf6e687U,0x4197c571U};
+    static const uint16_t p63Sector5Tiles[8]={34U,964U,184U,459U,598U,814U,47U,414U};
+    static const uint32_t p63Sector5Golden[8][4]={
+        {0x279232bdU,0x5a576113U,0x668c9bcaU,0x977569cdU},
+        {0xaf45e7a6U,0x814b7c5dU,0x917c751aU,0x04ba7ec0U},
+        {0xf399b814U,0x47659fefU,0x433d3d5aU,0x206f90a8U},
+        {0xc27c27f3U,0x174508ceU,0x08d81737U,0xf701a8f9U},
+        {0x9a7cde00U,0x0e2eefe0U,0x34626221U,0x64a826d3U},
+        {0xe9666505U,0x03edc811U,0x3dc5e5a9U,0x474d5abeU},
+        {0x03ca5db6U,0x4f03f8dcU,0x34c7ac71U,0xa36069eeU},
+        {0xd8572690U,0x71ac229aU,0x6884f5a1U,0x21d4fbadU}
+    };
+    static const uint32_t p63Sector6Spawn[4]={0x553c34deU,0xa917d4d5U,0x51e5d1fcU,0x3de3ca52U};
+    static const uint16_t p63Sector6Tiles[8]={865U,196U,591U,478U,792U,273U,481U,394U};
+    static const uint32_t p63Sector6Golden[8][4]={
+        {0x2667a313U,0x46f177c4U,0x5ae5c5d2U,0xcde83442U},
+        {0xcfa9621bU,0x58415899U,0xdc666225U,0x578f4f8dU},
+        {0x4840c06eU,0x9d8ba0edU,0x89929e91U,0xb3053df3U},
+        {0x2a50c8a3U,0xd1204134U,0x0cd4a0c6U,0x5aa72c1aU},
+        {0x8f5368feU,0xcf3d84e7U,0x5200d47fU,0x43bc9fbaU},
+        {0xdd5f9ef2U,0xea0aee0eU,0x5e8ebcd6U,0x5e69de58U},
+        {0x432fc200U,0xf58d17b6U,0xaadfb5baU,0xaaaf3ff9U},
+        {0x8cd789d7U,0xbb18e8e2U,0xb750c287U,0xe3a6b5b4U}
+    };
     const uint32_t* spawnGolden=nullptr;
     const uint16_t* tileGoldenIds=nullptr;
     const uint32_t (*tileGolden)[4]=nullptr;
@@ -1324,6 +1361,12 @@ static bool res60P61SweepSector(uint8_t mapId,uint32_t* first,uint16_t* tiles) {
         spawnGolden=p62Sector3Spawn;tileGoldenIds=p62Sector3Tiles;tileGolden=p62Sector3Golden;
     }else if(mapId==ESP_MAP_ID_SECTOR_7){
         spawnGolden=p62Sector7Spawn;tileGoldenIds=p62Sector7Tiles;tileGolden=p62Sector7Golden;
+    }else if(mapId==ESP_MAP_ID_SECTOR_4){
+        spawnGolden=p63Sector4Spawn;tileGoldenIds=p63Sector4Tiles;tileGolden=p63Sector4Golden;
+    }else if(mapId==ESP_MAP_ID_SECTOR_5){
+        spawnGolden=p63Sector5Spawn;tileGoldenIds=p63Sector5Tiles;tileGolden=p63Sector5Golden;
+    }else if(mapId==ESP_MAP_ID_SECTOR_6){
+        spawnGolden=p63Sector6Spawn;tileGoldenIds=p63Sector6Tiles;tileGolden=p63Sector6Golden;
     }
     const bool checkGolden=spawnGolden!=nullptr;
     unsigned goldenSpawn=0,goldenTiles=0;
@@ -1407,8 +1450,11 @@ static bool res60P61SweepSector(uint8_t mapId,uint32_t* first,uint16_t* tiles) {
         if(mapId==ESP_MAP_ID_SECTOR_2)
             Serial.printf("[RES60P62] P61-GOLDEN-%s spawn=%u/8 tiles=%u/64\n",
                 ok?"PASS":"FAIL",goldenSpawn,goldenTiles);
-        else
+        else if(mapId==ESP_MAP_ID_SECTOR_3||mapId==ESP_MAP_ID_SECTOR_7)
             Serial.printf("[RES60P63] P62-GOLDEN-%s mapId=%u spawn=%u/8 tiles=%u/64\n",
+                ok?"PASS":"FAIL",(unsigned)mapId,goldenSpawn,goldenTiles);
+        else
+            Serial.printf("[RES60P64] P63-GOLDEN-%s mapId=%u spawn=%u/8 tiles=%u/64\n",
                 ok?"PASS":"FAIL",(unsigned)mapId,goldenSpawn,goldenTiles);
     }
     Serial.printf("[RES60P61] SECTOR-%s mapId=%u completed=%u matched=%u tiles=%u tileCompleted=%u tileMatched=%u exact=%u released=%u\n",
@@ -1946,6 +1992,8 @@ bool PlatformVideo_runRes60ViewSweep(uint8_t restoreTurns,uint8_t restorePositio
     const bool sector4Ok=catalogOk&&res60P61SweepSector(ESP_MAP_ID_SECTOR_4,first,junctionTiles);
     const bool sector5Ok=catalogOk&&res60P61SweepSector(ESP_MAP_ID_SECTOR_5,first,junctionTiles);
     const bool sector6Ok=catalogOk&&res60P61SweepSector(ESP_MAP_ID_SECTOR_6,first,junctionTiles);
+    const bool destroyedOk=catalogOk&&res60P61SweepSector(ESP_MAP_ID_JUNCTION_DESTROYED,first,junctionTiles);
+    const bool reactorOk=catalogOk&&res60P61SweepSector(ESP_MAP_ID_REACTOR,first,junctionTiles);
     EspRes60TextureProbe_reset();
     EspRes60InventoryCache_reset();
     EspRes60MapLease_reset();
@@ -1973,7 +2021,10 @@ bool PlatformVideo_runRes60ViewSweep(uint8_t restoreTurns,uint8_t restorePositio
     const bool numberedOk=wideOk&&sector4Ok&&sector5Ok&&sector6Ok;
     Serial.printf("[RES60P63] NUMBERED-MULTIMAP-%s sector4=%u sector5=%u sector6=%u prior=%u entranceExact=%u\n",
         numberedOk?"PASS":"FAIL",(unsigned)sector4Ok,(unsigned)sector5Ok,(unsigned)sector6Ok,(unsigned)wideOk,(unsigned)entranceExact);
-    return junctionCoverageOk&&numberedOk;
+    const bool lateOk=numberedOk&&destroyedOk&&reactorOk;
+    Serial.printf("[RES60P64] LATE-MULTIMAP-%s destroyed=%u reactor=%u prior=%u entranceExact=%u\n",
+        lateOk?"PASS":"FAIL",(unsigned)destroyedOk,(unsigned)reactorOk,(unsigned)numberedOk,(unsigned)entranceExact);
+    return junctionCoverageOk&&lateOk;
 #else
     return ok;
 #endif

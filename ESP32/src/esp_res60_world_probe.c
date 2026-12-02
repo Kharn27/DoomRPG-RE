@@ -63,7 +63,7 @@ static int renderIntroCore(uint16_t* framebuffer,
                            uint8_t position,uint16_t tile,EspRes60WorldProbeReport* outReport,
                            uint8_t mapId) {
     if(mapId!=ESP_MAP_ID_INTRO && mapId!=ESP_MAP_ID_JUNCTION &&
-       !EspMapCatalog_isRes60Sector(mapId))return 0;
+       !EspMapCatalog_isRes60SweepMap(mapId))return 0;
     const char* const mapName = EspMapCatalog_nameForId(mapId);
     EspBspInventory inv;
     const EspMapRuntimeView* runtime = NULL;
@@ -139,7 +139,7 @@ static int renderIntroCore(uint16_t* framebuffer,
 #endif
     /* P62: report real cold inventory before admitting any arena. The
      * active 6144B snapshot admits 512 full or 682 wide records. */
-    if(EspMapCatalog_isRes60Sector(mapId)){
+    if(EspMapCatalog_isRes60SweepMap(mapId)){
 #if DOOMRPG_RES60_P12_INVENTORY_CACHE
         if(!inventoryHit)
 #endif
@@ -656,7 +656,7 @@ int EspRes60WorldProbe_renderSector1(uint16_t* framebuffer,size_t framebufferByt
 }
 int EspRes60WorldProbe_renderSector(uint16_t* framebuffer,size_t framebufferBytes,
     uint8_t quarterTurns,uint16_t tile,uint8_t mapId,EspRes60WorldProbeReport* outReport) {
-    if(!EspMapCatalog_isRes60Sector(mapId))return 0;
+    if(!EspMapCatalog_isRes60SweepMap(mapId))return 0;
     return renderIntroCore(framebuffer,framebufferBytes,quarterTurns,0U,tile,outReport,mapId);
 }
 

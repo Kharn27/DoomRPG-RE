@@ -61,7 +61,7 @@ static uint32_t expectedCrc=0x623f34e4U;
 static int malformed;
 int EspBspReader_inventoryPackEntry(const char* resourceName,
                                     EspBspInventory* inventory) {
-    assert(strcmp(resourceName, "/intro.bsp") == 0 || strcmp(resourceName, "/junction.bsp") == 0 || strcmp(resourceName, "/level01.bsp") == 0 || strcmp(resourceName, "/level02.bsp") == 0 || strcmp(resourceName, "/level03.bsp") == 0 || strcmp(resourceName, "/level04.bsp") == 0 || strcmp(resourceName, "/level05.bsp") == 0 || strcmp(resourceName, "/level06.bsp") == 0 || strcmp(resourceName, "/level07.bsp") == 0);
+    assert(strcmp(resourceName, "/intro.bsp") == 0 || strcmp(resourceName, "/junction.bsp") == 0 || strcmp(resourceName, "/level01.bsp") == 0 || strcmp(resourceName, "/level02.bsp") == 0 || strcmp(resourceName, "/level03.bsp") == 0 || strcmp(resourceName, "/level04.bsp") == 0 || strcmp(resourceName, "/level05.bsp") == 0 || strcmp(resourceName, "/level06.bsp") == 0 || strcmp(resourceName, "/level07.bsp") == 0 || strcmp(resourceName, "/junction_destroyed.bsp") == 0 || strcmp(resourceName, "/reactor.bsp") == 0);
     ++inventoryReads;
     memset(inventory, 0, sizeof(*inventory));
     inventory->sourceBytes=21823U;
@@ -137,7 +137,8 @@ int main(void) {
     assert(EspRes60InventoryCache_mapKey("/level02.bsp")==ESP_MAP_ID_SECTOR_2);
     assert(EspRes60InventoryCache_mapKey("/level03.bsp")==ESP_MAP_ID_SECTOR_3);
     assert(EspRes60InventoryCache_mapKey("/level04.bsp")==ESP_MAP_ID_SECTOR_4);
-    assert(EspRes60InventoryCache_mapKey("/reactor.bsp")==0U);
+    assert(EspRes60InventoryCache_mapKey("/items.bsp")==0U);
+    assert(EspRes60InventoryCache_mapKey("/endgame.bsp")==0U);
     assert(EspRes60InventoryCache_read("/junction.bsp",&a,&hit)&&hit==0U);
     assert(EspRes60InventoryCache_commit("/junction.bsp",&a,0xaabbccddU));
     assert(!EspRes60InventoryCache_read("/level01.bsp",&b,&hit)&&hit==0U);
@@ -193,6 +194,25 @@ int main(void) {
     assert(!EspRes60InventoryCache_read("/level07.bsp",&b,&hit)&&hit==0U);
     EspRes60InventoryCache_reset();
     puts("RES60-P63 nine-map inventory isolation PASS");
+    assert(EspRes60InventoryCache_mapKey("/junction_destroyed.bsp")==ESP_MAP_ID_JUNCTION_DESTROYED);
+    assert(EspMapCatalog_isRes60SweepMap(ESP_MAP_ID_JUNCTION_DESTROYED));
+    assert(!EspMapCatalog_isRes60Sector(ESP_MAP_ID_JUNCTION_DESTROYED));
+    assert(EspRes60InventoryCache_read("/junction_destroyed.bsp",&a,&hit)&&hit==0U);
+    assert(EspRes60InventoryCache_commit("/junction_destroyed.bsp",&a,0xaabbccddU));
+    assert(EspRes60InventoryCache_read("/junction_destroyed.bsp",&b,&hit)&&hit==1U);
+    assert(!EspRes60InventoryCache_read("/level07.bsp",&b,&hit)&&hit==0U);
+    EspRes60InventoryCache_reset();
+    assert(EspRes60InventoryCache_mapKey("/reactor.bsp")==ESP_MAP_ID_REACTOR);
+    assert(EspMapCatalog_isRes60SweepMap(ESP_MAP_ID_REACTOR));
+    assert(!EspMapCatalog_isRes60Sector(ESP_MAP_ID_REACTOR));
+    assert(EspRes60InventoryCache_read("/reactor.bsp",&a,&hit)&&hit==0U);
+    assert(EspRes60InventoryCache_commit("/reactor.bsp",&a,0xaabbccddU));
+    assert(EspRes60InventoryCache_read("/reactor.bsp",&b,&hit)&&hit==1U);
+    assert(!EspRes60InventoryCache_read("/level07.bsp",&b,&hit)&&hit==0U);
+    EspRes60InventoryCache_reset();
+    assert(!EspMapCatalog_isRes60SweepMap(11U));
+    assert(!EspMapCatalog_isRes60SweepMap(13U));
+    puts("RES60-P64 eleven-map inventory isolation PASS");
     puts("RES60-P58 map-keyed inventory PASS");
     puts("RES60-P12 native inventory cache PASS: cold/warm/reset, CRC, arena FNV, bounds");
     return 0;

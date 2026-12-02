@@ -12,12 +12,14 @@
 extern "C" {
 #endif
 
-/* P63: compact map identity, shared by inventory and lease. Nine
- * preview maps admitted; all other catalog IDs remain unsupported. */
+/* P64: compact map identity, shared by inventory and lease. Eleven
+ * preview maps admitted; Items and Endgame remain unsupported. */
 static inline uint8_t EspRes60InventoryCache_mapKey(const char* name) {
     if(name==NULL)return 0U;
     if(strcmp(name,"/intro.bsp")==0)return ESP_MAP_ID_INTRO;
     if(strcmp(name,"/junction.bsp")==0)return ESP_MAP_ID_JUNCTION;
+    if(strcmp(name,"/junction_destroyed.bsp")==0)return ESP_MAP_ID_JUNCTION_DESTROYED;
+    if(strcmp(name,"/reactor.bsp")==0)return ESP_MAP_ID_REACTOR;
     if(strcmp(name,"/level01.bsp")==0)return ESP_MAP_ID_SECTOR_1;
     if(strcmp(name,"/level02.bsp")==0)return ESP_MAP_ID_SECTOR_2;
     if(strcmp(name,"/level03.bsp")==0)return ESP_MAP_ID_SECTOR_3;
