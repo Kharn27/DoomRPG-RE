@@ -2068,12 +2068,12 @@ bool PlatformVideo_runRes60ViewSweep(uint8_t restoreTurns,uint8_t restorePositio
     const bool itemsOk=catalogOk&&res60P61SweepSector(ESP_MAP_ID_ITEMS,first,junctionTiles);
     const bool endgameOk=catalogOk&&res60P61SweepSector(ESP_MAP_ID_END_GAME,first,junctionTiles);
 #if DOOMRPG_RES60_P40_FULL_WALLS && DOOMRPG_RES60_P44_SHARED_SPRITES
-    bool tileOk=sector2Ok&&sector7Ok&&destroyedOk&&reactorOk&&itemsOk&&endgameOk;
+    bool tileRasterOk=sector2Ok&&sector7Ok&&destroyedOk&&reactorOk&&itemsOk&&endgameOk;
     unsigned tileMaps=0;
     const uint8_t tileMapIds[]={ESP_MAP_ID_SECTOR_2,ESP_MAP_ID_SECTOR_7,
         ESP_MAP_ID_JUNCTION_DESTROYED,ESP_MAP_ID_REACTOR};
     for(uint8_t mapId:tileMapIds){
-        if(!tileOk)break;
+        if(!tileRasterOk)break;
         EspRes60Billboard_setTileEnabled(1);
         const bool repeat=res60P61SweepSector(mapId,first,junctionTiles,true);
         const uint32_t pixels=EspRes60Billboard_tilePixels();
@@ -2082,9 +2082,9 @@ bool PlatformVideo_runRes60ViewSweep(uint8_t restoreTurns,uint8_t restorePositio
         Serial.printf("[RES60P67] TILE-MAP-%s mapId=%u repeat=%u pixels=%lu\n",
             pass?"PASS":"FAIL",(unsigned)mapId,(unsigned)repeat,(unsigned long)pixels);
         if(pass)++tileMaps;
-        if(!repeat){tileOk=false;break;}
+        if(!repeat){tileRasterOk=false;break;}
     }
-    tileOk=tileOk&&tileMaps==4U;
+    tileRasterOk=tileRasterOk&&tileMaps==4U;
 #endif
     EspRes60TextureProbe_reset();
     EspRes60InventoryCache_reset();
@@ -2121,7 +2121,7 @@ bool PlatformVideo_runRes60ViewSweep(uint8_t restoreTurns,uint8_t restorePositio
         allOk?"PASS":"FAIL",(unsigned)itemsOk,(unsigned)endgameOk,
         (unsigned)(junctionCoverageOk&&lateOk),(unsigned)entranceExact);
 #if DOOMRPG_RES60_P40_FULL_WALLS && DOOMRPG_RES60_P44_SHARED_SPRITES
-    const bool tileSweepOk=allOk&&tileOk&&entranceExact;
+    const bool tileSweepOk=allOk&&tileRasterOk&&entranceExact;
     Serial.printf("[RES60P67] TILE-SWEEP-%s maps=%u/4 prior=%u entranceExact=%u\n",
         tileSweepOk?"PASS":"FAIL",tileMaps,(unsigned)allOk,(unsigned)entranceExact);
     return tileSweepOk;
