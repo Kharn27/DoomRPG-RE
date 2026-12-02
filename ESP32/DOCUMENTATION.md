@@ -1,3 +1,7 @@
+## RES60-P66 — CYD and double CI PASS, all TILE owners audited (2 December 2026)
+
+[Evidence](MILESTONE_RES60_P66_TILE_AUDIT_PENDING_CYD.md): 1285 frames, all historical and P65 goldens PASS (144 new comparisons), TILE-AUDIT-PASS 13/13, 16 active/16 mapped, no CROSS conflicts; IDs17/48/49/62/63/71, four physical texture offsets. All oriented, two-sided, normal, unfixed pose, no flip. Min82984 largest57332 unchanged; Entrance105748, MENU20b23b34 returned. CI46866088871/46866099017 SUCCESS. P67 bounded static TILE raster next; no gameplay or legacy pixel parity claim.
+
 ## RES60-P65c — CYD PASS 13/13 static BSPs, double CI SUCCESS (2 December 2026)
 
 [Evidence](MILESTONE_RES60_P65_ALL_MAPS_PENDING_CYD.md): 1285 presented 3D frames, historical and P64 goldens PASS; Items/Endgame each 8 spawn +64 tile views exact/released, ALL-MAPS-PASS prior1 entranceExact1. 32 dense batch frames, max273 candidates/5 batches in same 64-slot queue. Min82984 largest57332 unchanged vs P65b; Entrance105748 restored; boot-hit erase/write0. Capture ends at ALL-MAPS-PASS before final MENU action; initial MENU20b23b34 verified. CI46862336597/46862348028 SUCCESS. Remaining fully enabled static deferral: TILE (Sector2=4, Sector7=8, Destroyed=2, Reactor=2); other categories zero in sampled full-feature frames. All thirteen bounded static previews validated, not full original parity or gameplay. P66 will freeze new goldens and audit TILE owners before raster admission.
