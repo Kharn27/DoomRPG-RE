@@ -3,6 +3,7 @@
 #include "cyd_test_runtime_suite.h"
 #include "cyd_test_resident_suite.h"
 #include "cyd_test_live.h"
+#include "cyd_test_lcd.h"
 #include "esp_map_catalog.h"
 extern const CydTestSuite cydTestSaveSuite;
 // Adapter registration lives here. No menu/runner changes for a new suite.
@@ -15,7 +16,8 @@ const CydTestSuite cydTestSuites[]={
     cydTestResidentSuite,
     cydTestSaveSuite,
     cydTestLiveSuite,
-    cydTestTurnSuite
+    cydTestTurnSuite,
+    cydTestLcdSuite
 };
 static_assert(sizeof(cydTestSuites)/sizeof(cydTestSuites[0])<CYD_TEST_ALL,"bounded registry");
 const uint8_t cydTestSuiteCount=sizeof(cydTestSuites)/sizeof(cydTestSuites[0]);

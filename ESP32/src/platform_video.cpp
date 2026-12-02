@@ -1,4 +1,7 @@
 #include "platform_video.h"
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_lcd.h"
+#endif
 
 #include <Arduino.h>
 #include <TFT_eSPI.h>
@@ -743,6 +746,25 @@ bool PlatformVideo_present() {
               micros() - started);
     return true;
 }
+
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+void CydTestLcd_reset() {
+#if LCDREG2_ACTIVE
+    regionExact.invalidate();
+    region2=LcdRegionPool::Stats{};
+#endif
+}
+bool CydTestLcd_snapshot(CydTestLcdSnapshot& out) {
+#if LCDREG2_ACTIVE
+    out={region2.batch,region2.frames,region2.partial,region2.bytes,
+         region2.windows,region2.forced,region2.invalid,regionExact.valid,regionExact.used};
+    return true;
+#else
+    out={};
+    return false;
+#endif
+}
+#endif
 
 #if DOOMRPG_ESP32_TOUCH_HITBOX_OVERLAY
 void PlatformVideo_debugOverlayClear() {
