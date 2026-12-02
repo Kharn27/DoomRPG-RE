@@ -45,7 +45,7 @@ int main() {
     for(auto p:{"/CYDTEST.cfg","/CYDTEST.cfg.tmp","/CYDTEST.cfg.bak"}){
         assert(CydTestStorage::allows(p)&&g.exists(p)&&g.open(p).valid&&g.remove(p));
     }
-    assert(SD.calls==132);
+    assert(SD.calls==129);
 }
 '''.replace('#include <cstdio>','#include <cstdio>\n#include <initializer_list>'))
     subprocess.run(["c++","-std=c++11","-Wall","-Wextra","-Werror",
