@@ -213,7 +213,7 @@ static int p3ePrepareHeader(const EspPlayerSpawnState* spawn) {
     uint8_t opcode=0U, offset=0U;
     EspPlayerInitialTileStatus status;
     const uint8_t map=spawn->targetMapId, load=spawn->gameplayLoadMapId;
-    if ((map!=8U && map!=12U) || spawn->overrideUsed ||
+    if (map!=12U || spawn->overrideUsed ||
         spawn->spawnSource!=ESP_PLAYER_SPAWN_SOURCE_HEADER ||
         !snapshotWorld(before) || !EspMapScriptState_snapshot(&beforeScript))
         return 0;
@@ -222,11 +222,8 @@ static int p3ePrepareHeader(const EspPlayerSpawnState* spawn) {
     printf("[GC-SCRIPT-P3E] HEADER-FIXTURE map=%u tile=%u angle=%u admission=%u deferredOpcode=%u offset=%u spawnScripts=not-executed rotationScripts=not-executed override=no\n",
            (unsigned)map,(unsigned)spawn->tileIndex,(unsigned)spawn->angle,
            (unsigned)status,(unsigned)opcode,(unsigned)offset);
-    if (map==8U) {
-        if (status!=ESP_PLAYER_INITIAL_TILE_OPCODE_DEFERRED ||
-            opcode!=34U || offset!=3U) return 0;
-    } else if (status!=ESP_PLAYER_INITIAL_TILE_OK &&
-               status!=ESP_PLAYER_INITIAL_TILE_OPCODE_DEFERRED) return 0;
+    if (status!=ESP_PLAYER_INITIAL_TILE_OK &&
+        status!=ESP_PLAYER_INITIAL_TILE_OPCODE_DEFERRED) return 0;
     /* Only the view bits are settled, as in P3d. The real HUD clear semantic
      * is initialized using its existing settled-view API. Gameplay facing
      * label and dispatcher basis are initialized by the real session.
@@ -238,6 +235,59 @@ static int p3ePrepareHeader(const EspPlayerSpawnState* spawn) {
            scriptEquals(&beforeScript) && !EspAssetPack_isOpen();
 }
 
+/* P3g: real Sector7 original initial tile, not a bypass or synthetic event.
+ * Independent source identities from the PAK, plus public render projection
+ * and checkpoint owner shape. No SD SAVE is issued by the test. */
+static int p3gValidateSector7(uint32_t linkedBefore) {
+    static const uint16_t sprites[]={307,318,346,319,331,308,320,321,333,343,330,281};
+    static const uint8_t replacements[]={17,18,19,17,19,17,18,17,19,17,18,17};
+    const EspMapSpriteTopologyView* top=EspMapSpriteTopology_view();
+    const EspPlayerInitialTileState* entry=EspPlayerInitialTile_view();
+    const EspMapRuntimeView* runtime=EspMapRuntime_view();
+    EspMapSpriteTopologyMonsterSnapshot checkpoint;
+    EspMapEventRef ref;
+    EspMapEventDescriptor desc;
+    uint8_t eventState=0U;
+    unsigned i, markerCount=0U;
+    if (!top || !entry || !runtime || runtime->arenaFNV1a!=0xcec370ddU ||
+        entry->tileIndex!=764U || entry->eventIndex!=53U ||
+        entry->eligibleCommands!=14U || entry->executedCommands!=14U ||
+        entry->removedCommands || linkedBefore<12U ||
+        top->linkedCount!=linkedBefore-12U ||
+        !EspMapScriptState_getEventState(53U,&eventState) || eventState!=1U ||
+        !EspMapEvents_findByTile(764U,&ref) || ref.index!=53U ||
+        !EspMapEvents_describe(&ref,&desc) || desc.firstCommandIndex!=219U ||
+        desc.commandCount!=17U ||
+        !EspMapSpriteTopology_snapshotMonsters(&checkpoint)) return 0;
+    for (i=0U;i<12U;++i) {
+        EspMapSprite sprite;
+        EspMapByteCode code;
+        uint8_t type,subtype,visual;
+        uint16_t state,order;
+        if (!EspMapEvents_getCommand(&desc,3U+i,&code) ||
+            code.id!=34U || (code.arg1>>13U)!=replacements[i] ||
+            !EspMapRuntime_getMapSprite(sprites[i],&sprite) ||
+            !EspMapSpriteTopology_getEntity(sprites[i],&type,&subtype,&state,&order) ||
+            !EspMapSpriteTopology_getVisualState(sprites[i],&visual) ||
+            type!=2U || subtype!=0U || order || visual!=2U ||
+            (state & ESP_MAP_SPRITE_TOPOLOGY_LINKED) ||
+            (state & ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK)!=(code.arg1&1023U) ||
+            (state>>ESP_MAP_SPRITE_TOPOLOGY_CORPSE_SHIFT)!=(unsigned)(replacements[i]-16U) ||
+            sprite.info!=(0x80000400UL|replacements[i])) return 0;
+        printf("[GC-SCRIPT-P3G] CORPSE PASS event=53 offset=%u global=%u sprite=%u tile=%u graphic=%u info=%08lx link=%04x order=0 visual=2\n",
+               3U+i,222U+i,(unsigned)sprites[i],(unsigned)(state&1023U),
+               (unsigned)replacements[i],(unsigned long)sprite.info,(unsigned)state);
+    }
+    for (i=0U;i<checkpoint.count;++i)
+        if (checkpoint.records[i].linkState & ESP_MAP_SPRITE_TOPOLOGY_CORPSE_MASK)
+            ++markerCount;
+    if (markerCount!=12U || checkpoint.count!=85U) return 0;
+    printf("[GC-SCRIPT-P3G] SPAWN PASS map=8 event=53 executed=14 corpse=12 state=0->1 linked=%lu->%lu topology=%08lx checkpointMarkers=12 checkpointBytes=%u saveFileIO=none\n",
+           (unsigned long)linkedBefore,(unsigned long)top->linkedCount,
+           (unsigned long)top->stateFNV1a,(unsigned)sizeof(checkpoint));
+    return 1;
+}
+
 static int p2Load(uint8_t mapId, uint32_t crc, uint8_t preview) {
     const char* name = EspMapCatalog_nameForId(mapId);
     EspMapResidentSnapshot resident;
@@ -245,6 +295,7 @@ static int p2Load(uint8_t mapId, uint32_t crc, uint8_t preview) {
     EspNativeGameplaySessionConfig config = {30,30,0,20,8,2,1,1};
     uint8_t code = 0, offset = 0;
     int inventoryOk;
+    uint32_t linkedBefore=0U;
     printf("[GC-SCRIPT-P2-CYD] LOAD map=%u source=original-PAK fresh-test-only\n", (unsigned)mapId);
     EspEntranceMusic_stopBeforeLoading();
     PlatformInput_setTapCallback(NULL);
@@ -279,7 +330,12 @@ static int p2Load(uint8_t mapId, uint32_t crc, uint8_t preview) {
         printf("[GC-SCRIPT-P2-CYD] LOAD-FAIL header-setup map=%u\n",(unsigned)mapId);
         return 0;
     }
-    if (preview) {
+    if (preview && mapId==8U) {
+        const EspMapSpriteTopologyView* top=EspMapSpriteTopology_view();
+        if (!top) return 0;
+        linkedBefore=top->linkedCount;
+    }
+    if (preview && mapId==12U) {
         if (!p3ePrepareHeader(&spawn)) return 0;
     } else if (EspPlayerInitialTile_route(0U,0U,&code,&offset) != ESP_PLAYER_INITIAL_TILE_OK ||
         EspPlayerOrientation_route() != ESP_PLAYER_ORIENTATION_OK ||
@@ -290,7 +346,14 @@ static int p2Load(uint8_t mapId, uint32_t crc, uint8_t preview) {
                (unsigned)mapId,(unsigned)code,(unsigned)offset);
         return 0;
     }
-    EspNativeGameplayStatusMessage_reset();
+    if (preview && mapId==8U) {
+        if (!p3gValidateSector7(linkedBefore)) {
+            printf("[GC-SCRIPT-P3G] SPAWN FAIL map=8 reason=original-entry-or-projection\n");
+            return 0;
+        }
+    } else {
+        EspNativeGameplayStatusMessage_reset();
+    }
     if (!EspNativeGameplayDispatch_adoptView() ||
         !EspNativeGameplaySession_configure(&config)) return 0;
     p2Map = mapId;
@@ -525,7 +588,7 @@ static int p3eFinish(int ok,const char* why) {
     EspNativeGameplayDispatch_reset();
     EspPlayerView_reset();
     if (EspAssetPack_isOpen()) { EspAssetPack_close(); ok=0; }
-    printf("[GC-SCRIPT-P3E] SUMMARY %s maps=%u/2 reason=%s cursor=%u raw=%u destinations=%u targetEvents=%u presentations=%u currentRaw=%u currentDestinations=%u realLCD=preview fixture=pre-entry-header arrival=classified-only saveFileIO=none input=parked reboot-required\n",
+    printf("[GC-SCRIPT-P3E] SUMMARY %s maps=%u/2 reason=%s cursor=%u raw=%u destinations=%u targetEvents=%u presentations=%u currentRaw=%u currentDestinations=%u realLCD=preview fixture=sector7-live-entry/reactor-pre-entry arrival=classified-only saveFileIO=none input=parked reboot-required\n",
            ok?"PASS":"FAIL",(unsigned)p3eMapIndex,why,(unsigned)p3eCursor,
            (unsigned)p3eTotalRaw,(unsigned)p3eTotalDest,(unsigned)p3eTotalTargets,
            (unsigned)(3U*p3eTotalDest),(unsigned)p3eRaw,(unsigned)p3eFrames);
@@ -547,7 +610,8 @@ static int p3eService(void) {
     uint8_t gate;
     int painted,rolled;
     if (p3eStage==0U) {
-        printf("[GC-SCRIPT-P3E] LOAD map=%u mode=pre-entry-header-fixture\n",(unsigned)map);
+        printf("[GC-SCRIPT-P3E] LOAD map=%u mode=%s\n",(unsigned)map,
+               map==8U?"original-live-entry":"pre-entry-header-fixture");
         if (!p2Load(map,crcs[p3eMapIndex],1U)) return p3eFinish(0,"map-bootstrap");
         p3eStarted=probeMs();
         p3eStage=1U;

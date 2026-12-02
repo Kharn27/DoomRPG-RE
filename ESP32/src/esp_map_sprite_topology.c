@@ -448,6 +448,9 @@ int EspMapSpriteTopology_resetMutableFromRuntime(void) {
         topologyView.storageBytes != runtime->mapSpriteCount * 7U) return 0;
 
     for (i = 0U; i < runtime->mapSpriteCount; ++i) {
+        /* A fresh mutable reset must not replay a prior corpse projection. */
+        setLinkState(i, (uint16_t)(linkStateAt(i) &
+                     ~ESP_MAP_SPRITE_TOPOLOGY_CORPSE_MASK));
         if (!EspMapRuntime_getMapSprite(i, &sprite)) return 0;
         visualStates[i] = (uint8_t)((sprite.info >> 9) & 0xffU);
         setLinkOrder(i, 0U);
@@ -526,7 +529,8 @@ int EspMapSpriteTopology_monsterSnapshotShapeValid(
         ESP_MAP_SPRITE_TOPOLOGY_LINKED |
         ESP_MAP_SPRITE_TOPOLOGY_HAS_SPRITE_ENT |
         ESP_MAP_SPRITE_TOPOLOGY_ALIVE |
-        ESP_MAP_SPRITE_TOPOLOGY_EXISTS;
+        ESP_MAP_SPRITE_TOPOLOGY_EXISTS |
+        ESP_MAP_SPRITE_TOPOLOGY_CORPSE_MASK;
 
     if (snapshot == NULL || expectedArenaFNV1a == 0U ||
         snapshot->sourceArenaFNV1a != expectedArenaFNV1a ||
@@ -547,6 +551,11 @@ int EspMapSpriteTopology_monsterSnapshotShapeValid(
             (record->linkState & ESP_MAP_SPRITE_TOPOLOGY_EXISTS) == 0U) {
             return 0;
         }
+        if ((record->linkState & ESP_MAP_SPRITE_TOPOLOGY_CORPSE_MASK) != 0U &&
+            ((record->linkState & (ESP_MAP_SPRITE_TOPOLOGY_LINKED |
+                                   ESP_MAP_SPRITE_TOPOLOGY_ALIVE)) != 0U ||
+             (record->linkState & ESP_MAP_SPRITE_TOPOLOGY_HAS_SPRITE_ENT) == 0U ||
+             (record->visualState & 0x8fU) != 2U)) return 0;
         if ((record->linkState & ESP_MAP_SPRITE_TOPOLOGY_LINKED) != 0U) {
             if (record->linkOrder == 0U ||
                 record->linkOrder > snapshot->nextLinkOrder) {
@@ -616,6 +625,35 @@ int EspMapSpriteTopology_snapshotMonsters(
         outSnapshot, runtime->arenaFNV1a);
 }
 
+/* The marker is legal only on an original human and only for a matching
+ * original opcode 34 at that sprite's immutable entity tile. Reject forged
+ * checkpoints before the first topology write. */
+static int corpseRecordMatchesSource(
+    const EspMapSpriteTopologyMonsterRecord* record) {
+    const EspMapRuntimeView* runtime = EspMapRuntime_view();
+    const uint32_t variant = record->linkState >>
+                            ESP_MAP_SPRITE_TOPOLOGY_CORPSE_SHIFT;
+    EspMapSprite sprite;
+    EspMapByteCode command;
+    uint16_t tile;
+    uint32_t i, operand;
+    if (!variant) return 1;
+    if (runtime == NULL ||
+        entityTypes[record->spriteIndex] != ESP_MAP_ENTITY_TYPE_HUMAN ||
+        (entitySubTypes[record->spriteIndex] & ENTITY_SUBTYPE_MASK) != 0U ||
+        !EspMapRuntime_getMapSprite(record->spriteIndex, &sprite) ||
+        !initialEntityTile(&sprite, &tile) ||
+        tile != (record->linkState & ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK))
+        return 0;
+    operand = (uint32_t)tile | (2U << 10U) | ((16U + variant) << 13U);
+    for (i = 0U; i < runtime->byteCodeCount; ++i) {
+        if (!EspMapRuntime_getByteCode(i, &command)) return 0;
+        if (command.id == ESP_MAP_OPCODE_CHANGE_SPRITE &&
+            command.arg1 == operand) return 1;
+    }
+    return 0;
+}
+
 int EspMapSpriteTopology_restoreMonsterSnapshot(
     const EspMapSpriteTopologyMonsterSnapshot* snapshot) {
     const EspMapRuntimeView* runtime = EspMapRuntime_view();
@@ -666,7 +704,8 @@ int EspMapSpriteTopology_restoreMonsterSnapshot(
                 snapshot->records[cursor].spriteIndex != i) return 0;
             record = &snapshot->records[cursor++];
             if ((linkStateAt(i) & identityMask) !=
-                (record->linkState & identityMask)) return 0;
+                (record->linkState & identityMask) ||
+                !corpseRecordMatchesSource(record)) return 0;
         }
         if (cursor != snapshot->count) return 0;
     }
@@ -867,6 +906,10 @@ static EspMapSpriteTopologyStatus showCommand(
     }
 
     targetState = linkStateAt(spriteIndex);
+    /* Relinking a transformed corpse is not present in the original corpus.
+     * Do not silently reinterpret its packed checkpoint marker as a live NPC. */
+    if (targetState & ESP_MAP_SPRITE_TOPOLOGY_CORPSE_MASK)
+        return ESP_MAP_SPRITE_TOPOLOGY_UNSUPPORTED;
     hasEntity = (uint8_t)((targetState &
                            ESP_MAP_SPRITE_TOPOLOGY_HAS_SPRITE_ENT) != 0U);
     if (hasEntity != 0U &&
@@ -1093,4 +1136,95 @@ EspMapSpriteTopologyStatus EspMapSpriteTopology_applyHide(
     }
     refreshView();
     return ESP_MAP_SPRITE_TOPOLOGY_OK;
+}
+
+
+/* EV_CHANGESPRITE original corpus: all seventeen operands are a human
+ * corpse variant 17/18/19, animation 2. Never change immutable definitions,
+ * remove an enemy, or silently skip a non-human sprite entity. */
+int EspMapSpriteTopology_prepareChangeSprite(
+    const EspMapEventDescriptor* descriptor, uint32_t offset,
+    EspMapChangeSpriteTransaction* out) {
+    const EspMapRuntimeView* runtime = EspMapRuntime_view();
+    EspMapByteCode command;
+    uint32_t i, replacement, tile;
+    uint16_t state, order;
+    if (out != NULL) memset(out, 0, sizeof(*out));
+    if (out == NULL || runtime == NULL || !EspMapSpriteTopology_isReady() ||
+        !descriptorIsCanonical(descriptor) ||
+        !EspMapEvents_getCommand(descriptor, offset, &command) ||
+        command.id != ESP_MAP_OPCODE_CHANGE_SPRITE) return 0;
+    replacement = command.arg1 >> 13U;
+    if (replacement < 17U || replacement > 19U ||
+        ((command.arg1 >> 10U) & 7U) != 2U) return 0;
+    tile = command.arg1 & ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK;
+    out->arenaFNV = runtime->arenaFNV1a;
+    out->beforeFNV = topologyView.stateFNV1a;
+    out->spriteIndex = ESP_MAP_SPRITE_TOPOLOGY_NO_SPRITE;
+    for (i = 0U; i < topologyView.spriteCount; ++i) {
+        state = linkStateAt(i);
+        if (!(state & ESP_MAP_SPRITE_TOPOLOGY_LINKED) ||
+            (state & ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK) != tile ||
+            entityTypes[i] == ESP_MAP_ENTITY_TYPE_ENEMY) continue;
+        order = linkOrderAt(i);
+        if (out->spriteIndex != ESP_MAP_SPRITE_TOPOLOGY_NO_SPRITE ||
+            entityTypes[i] != ESP_MAP_ENTITY_TYPE_HUMAN ||
+            (entitySubTypes[i] & ENTITY_SUBTYPE_MASK) != 0U ||
+            !(state & ESP_MAP_SPRITE_TOPOLOGY_HAS_SPRITE_ENT) ||
+            !(state & ESP_MAP_SPRITE_TOPOLOGY_EXISTS) ||
+            (state & (ESP_MAP_SPRITE_TOPOLOGY_ALIVE |
+                      ESP_MAP_SPRITE_TOPOLOGY_CORPSE_MASK)) ||
+            (visualStates[i] & VISUAL_HIDDEN) || !order ||
+            order > topologyView.nextLinkOrder) {
+            memset(out, 0, sizeof(*out));
+            return 0;
+        }
+        out->spriteIndex = (uint16_t)i;
+        out->linkBefore = state;
+        out->orderBefore = order;
+        out->visualBefore = visualStates[i];
+        out->visualAfter = (uint8_t)((visualStates[i] & 0x70U) | 2U);
+        out->linkAfter = (uint16_t)((state & ~ESP_MAP_SPRITE_TOPOLOGY_LINKED) |
+            ((replacement - 16U) << ESP_MAP_SPRITE_TOPOLOGY_CORPSE_SHIFT));
+    }
+    return 1;
+}
+
+int EspMapSpriteTopology_commitChangeSprite(
+    const EspMapEventDescriptor* descriptor, uint32_t offset,
+    EspMapChangeSpriteTransaction* tx) {
+    EspMapChangeSpriteTransaction current;
+    if (tx == NULL || tx->committed ||
+        !EspMapSpriteTopology_prepareChangeSprite(descriptor, offset, &current) ||
+        memcmp(tx, &current, sizeof(current)) != 0) return 0;
+    if (tx->spriteIndex != ESP_MAP_SPRITE_TOPOLOGY_NO_SPRITE) {
+        visualStates[tx->spriteIndex] = tx->visualAfter;
+        setLinkState(tx->spriteIndex, tx->linkAfter);
+        setLinkOrder(tx->spriteIndex, 0U);
+        refreshView();
+    }
+    tx->afterFNV = topologyView.stateFNV1a;
+    tx->committed = 1U;
+    return 1;
+}
+
+int EspMapSpriteTopology_rollbackChangeSprite(EspMapChangeSpriteTransaction* tx) {
+    const EspMapRuntimeView* runtime = EspMapRuntime_view();
+    if (tx == NULL || !tx->committed || !EspMapSpriteTopology_isReady() ||
+        runtime == NULL || runtime->arenaFNV1a != tx->arenaFNV ||
+        topologyView.stateFNV1a != tx->afterFNV) return 0;
+    if (tx->spriteIndex != ESP_MAP_SPRITE_TOPOLOGY_NO_SPRITE) {
+        if (tx->spriteIndex >= topologyView.spriteCount ||
+            linkStateAt(tx->spriteIndex) != tx->linkAfter ||
+            linkOrderAt(tx->spriteIndex) != 0U ||
+            visualStates[tx->spriteIndex] != tx->visualAfter) return 0;
+        visualStates[tx->spriteIndex] = tx->visualBefore;
+        setLinkState(tx->spriteIndex, tx->linkBefore);
+        setLinkOrder(tx->spriteIndex, tx->orderBefore);
+        refreshView();
+    }
+    if (topologyView.stateFNV1a != tx->beforeFNV) return 0;
+    tx->afterFNV = 0U;
+    tx->committed = 0U;
+    return 1;
 }
