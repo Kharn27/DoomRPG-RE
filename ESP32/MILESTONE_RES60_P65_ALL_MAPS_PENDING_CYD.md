@@ -23,3 +23,37 @@ Serial `platformio-device-monitor-261202-111907.log`: 2402482 bytes, 21818 Pytho
 ## P65c candidate — bounded dense sprites and geometric witnesses
 
 Keep P65b structural fix and every existing renderer/material guard. Items P42 centerFront134 exposes independent 64-candidate capacity defect; ambiguous old stage may also conceal asset failure. Reuse 64 slots in the existing 6144B loan: stable descending depth, ascending original parent/copy index, bounded re-scan for later batches, no discarded eligible sprite, no extra framebuffer, no dynamic allocation. Same single batch/order for old views, explicit batch count and edge-bounds failure identity. Keep original P42 near rules and decoder guards. No claim of legacy parent-group/bias parity. Endgame planner now requires actual center-adjacent wall intersection in each cardinal camera, in addition to original clear-cell/AABB/offset guards; no zero-hit frame acceptance, no change to raycast, at most eight witnesses and exact forward/reverse criteria unchanged. Test actual C queue helper against unbounded independent stable sort for 0/1/63/64/65/134/179/716 candidates, and disjoint-room AABB gap fixture. Frozen SDL history inverse restores exact pre-P65c source; host/firmware CI and CYD pending; local build not claimed. Test START, center once, complete grouped sweep, MENU; require ALL-MAPS-PASS and dense SPRITE-BATCHES with candidates>64, all historical hashes exact, no failures or truncated candidate counts. P66 deferred until material PASS.
+
+## P65c — bounded CYD PASS (2 December 2026)
+
+Serial `platformio-device-monitor-261202-114408.log`: 2681615 bytes, 24395 splitlines, SHA256 `ae9b5f5b3bb0ec1b5e7da7ba61bd84b43970bd6dba9627d365aa2d2036b23d77`. Code candidate context `8e760932deae86574ec3a815e2b5463b08ad05b5` (no independent firmware SHA in Serial), [push CI46862336597](https://github.com/Kharn27/DoomRPG-RE/actions/runs/46862336597) and [PR CI46862348028](https://github.com/Kharn27/DoomRPG-RE/actions/runs/46862348028) SUCCESS, main unchanged 36501ca1f103b6321869b2eae2bdb327bea6490a. 1285 P7 FRAME reports, all historical and P64 golden PASS, CATALOG-PASS valid13/13. Both small maps 8 spawn +64 tile frames, exact restore/release=1 and 8 distinct witness tiles. ALL-MAPS-PASS items=1 endgame=1 prior=1 entranceExact=1. Both prior defects resolved for these witnesses. 32 SPRITE-BATCHES reports, max273/5 batches, capacity64; Items previous failing turn3 now 248 candidates/4 batches, exact replay. Heap8 min82984 largest57332 unchanged, Items117776 Endgame117868, Entrance105748, restored FNV bff71bd5. Initial MENU20b23b34; capture ends at ALL-MAPS-PASS (no final MENU action observed). Boot-hit erase/write0; no panic/WDT/fail-closed. Single framebuffer55296B, scratch6144B. Remaining fully enabled deferrals TILE=4/8/2/2 on Sector2/Sector7/Junction Destroyed/Reactor respectively; no remaining other categories in fully enabled sampled reports. Static repeatability, not legacy pixel/gameplay parity.
+
+### Items (map11)
+Spawn turns 0..3: 4b4ead86/a7c032be/74889fa9/8da4984c.
+
+| Tile | 0 | 1 | 2 | 3 |
+|---|---|---|---|---|
+|950|3ab0e7c7|f9f306df|02f7f4db|7bfe69c0|
+|310|214d0cf4|0be9cc29|7099bbca|7612f36f|
+|620|fca457cb|2d870cac|a6eac167|a6cc7cf1|
+|937|ff70bfda|c5f6b600|be0a3c25|6c1c7cbe|
+|83|c3e85462|f8b5dbc9|a41de90c|01726b5b|
+|238|cb106898|8c251f17|cfee9854|264512e0|
+|393|e7aa6c14|52832768|7779d152|ea43ee31|
+|465|d6f78a70|43578933|0f452f9d|8bdde0c7|
+
+### Endgame (map13)
+Spawn turns 0..3: 56f7de12/2c80efa7/f4de7b74/133d2716.
+
+| Tile | 0 | 1 | 2 | 3 |
+|---|---|---|---|---|
+|970|006c4b93|0e6051d4|008a50ed|8835047c|
+|978|cf49fe90|29ff4fb7|008a50ed|b5b38bc4|
+|842|38ae2a15|f1fd4d20|dd685da1|6570e2c0|
+|849|6aa9557a|575e34f1|8710f724|b129feec|
+|907|c64650c8|bcf12674|16c5389d|8980265c|
+|912|74c27177|896037dd|16c5389d|ab324926|
+|941|304852da|0372c137|7930236e|f83daadc|
+|975|d774c800|51dfe4f9|008a50ed|94c2cd1c|
+
+72 unique camera witnesses/144 forward+reverse comparisons, 16 tile IDs; extracted from actual P7 RASTER/P20 WARM sequence, reverse order and restoration independently checked. Turns are spawn-relative.
