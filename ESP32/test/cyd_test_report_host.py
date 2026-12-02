@@ -188,3 +188,29 @@ for old,new in (("sprite=307","sprite=306"),("global=222","global=223"),("visual
 for record in records:
     rejects(capture([l for l in sprite if l!=record]),min_full=0)
 print("P3g-R Sector7 twelve-corpse report TNR PASS")
+
+# P3c-R: actual cursor record order, original counts and rollback, no effects.
+cursor=lines[:3]+["REGISTRY index=2 suite=scripts_cursor cases=3 mode=runtime-only timeoutMs=30000",
+    f"RUN BEGIN run=1 sha={sha} profile=inverted mode=runtime-only selection=2 expected=3 schema=2"]
+for i,(m,fnv,g,t,p,records) in enumerate((
+    (7,"b7bfe544",0,2,0,["NESTED PASS parent=36 child=4 commands=23 pauses=7 removed=0 frozen=yes","NESTED PASS parent=37 child=4 commands=22 pauses=7 removed=0 frozen=yes"]),
+    (8,"cec370dd",15,1,0,["NESTED PASS parent=15 child=0 commands=81 pauses=1 removed=67 frozen=no","FLOW PASS tile=53 cmds=29 goto=14 wait=13 portal=0 pauses=13 replaced=1","FLOW PASS tile=882 cmds=12 goto=1 wait=4 portal=0 pauses=4 replaced=0"]),
+    (12,"1dfcf8c7",45,0,1,["FLOW PASS tile=143 cmds=55 goto=22 wait=25 portal=0 pauses=25 replaced=0","FLOW PASS tile=688 cmds=10 goto=1 wait=1 portal=0 pauses=1 replaced=0","FLOW PASS tile=958 cmds=46 goto=22 wait=22 portal=0 pauses=22 replaced=0","FLOW PASS tile=622 cmds=21 goto=0 wait=5 portal=1 pauses=5 replaced=0"])
+),1):
+    cursor += [f"CASE BEGIN run=1 suite=scripts_cursor id={i} mode=runtime-only heapBefore=208856",
+        f"SCRIPT-CURSOR BEGIN map={m} arenaFNV={fnv} effects=modeled session=NOT_STARTED",
+        f"SCRIPT-CURSOR CORPUS map={m} goto={g} trigger={t} portal={p} cursorBytes=256"]
+    cursor += ["SCRIPT-CURSOR "+record+" rollback=exact" for record in records]
+    cursor += [f"SCRIPT-CURSOR PASS map={m} rollback=exact immutable=1 effects=not-dispatched",
+        f"SCRIPT-CURSOR OWNER map={m} idle=1",
+        f"CLEAN suite=scripts_cursor id={i} heapBefore=208856 heapAfter=208856 memory=1 stackHWM=5900",
+        f"CASE run=1 suite=scripts_cursor id={i} result=PASS reason=0 ms=100"]
+cursor += ["RUN PASS run=1 pass=3 fail=0 skip=0 expected=3 unsafe=0 heapMin=100000 largestMin=65536 stackMin=5900"]
+assert parse(capture(cursor),sha,"inverted",min_full=0,required=("scripts_cursor",),first_suite="scripts_cursor")["cases"]==3
+for old,new in (("parent=36","parent=35"),("removed=67","removed=66"),("replaced=1","replaced=0"),("effects=not-dispatched","effects=dispatched"),("rollback=exact","rollback=changed"),("portal=1 pauses=5","portal=0 pauses=5"),("immutable=1","immutable=0"),("idle=1","idle=0")):
+    assert old in capture(cursor)
+    rejects(capture(cursor).replace(old,new,1),min_full=0)
+for record in cursor:
+    if record.startswith("SCRIPT-CURSOR "):
+        rejects(capture([l for l in cursor if l!=record]),min_full=0)
+print("P3c-R cursor report TNR PASS")

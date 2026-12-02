@@ -1,5 +1,10 @@
 /* Shared original-corpus cursor proof: test only, never dispatch game effects. */
-#if defined(DOOMRPG_GC_SCRIPT_TEST)
+#if defined(DOOMRPG_GC_SCRIPT_TEST) || (defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER)
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#define CURSOR_PREFIX "[CYDTEST] SCRIPT-CURSOR"
+#else
+#define CURSOR_PREFIX "[GC-SCRIPT-P3-CYD]"
+#endif
 #include <stdio.h>
 #include <string.h>
 #include "esp_map_control_flow.h"
@@ -7,7 +12,7 @@
 #include "esp_map_script_state.h"
 
 #define CHECK(x) do { if (!(x)) { \
-    printf("[GC-SCRIPT-P3-CYD] CHECK-FAIL line=%d\n", __LINE__); return 0; } } while (0)
+    printf(CURSOR_PREFIX " CHECK-FAIL line=%d\n", __LINE__); return 0; } } while (0)
 
 static int census(uint8_t map, unsigned go, unsigned trigger, unsigned portal) {
     const EspMapRuntimeView* runtime = EspMapRuntime_view();
@@ -39,7 +44,7 @@ static int census(uint8_t map, unsigned go, unsigned trigger, unsigned portal) {
         }
     }
     CHECK(counts[0]==go && counts[1]==trigger && counts[2]==portal);
-    printf("[GC-SCRIPT-P3-CYD] CORPUS map=%u goto=%u trigger=%u portal=%u cursorBytes=%u\n",
+    printf(CURSOR_PREFIX " CORPUS map=%u goto=%u trigger=%u portal=%u cursorBytes=%u\n",
            (unsigned)map,go,trigger,portal,(unsigned)sizeof(EspMapScriptCursor));
     return 1;
 }
@@ -110,7 +115,7 @@ static int nested(uint16_t tile,uint8_t state,uint32_t flags,uint16_t parent,
     }
     CHECK(EspMapScriptState_restore(&original) && EspMapScriptState_snapshot(&after) &&
           memcmp(&original,&after,sizeof(original))==0);
-    printf("[GC-SCRIPT-P3-CYD] NESTED PASS parent=%u child=%u commands=%u pauses=%u removed=%u frozen=%s rollback=exact\n",
+    printf(CURSOR_PREFIX " NESTED PASS parent=%u child=%u commands=%u pauses=%u removed=%u frozen=%s rollback=exact\n",
            (unsigned)parent,(unsigned)child,commands,(unsigned)pauses,removed,freezeChild?"yes":"no");
     return 1;
 }
@@ -164,7 +169,7 @@ static int cinematic(uint16_t tile,uint8_t state,uint32_t flags,uint8_t first,
     if (tile==53U) CHECK(adjacent==1U && g.destX==480 && g.destY==1824);
     CHECK(EspMapScriptState_restore(&original) && EspMapScriptState_snapshot(&after) &&
           memcmp(&original,&after,sizeof(original))==0);
-    printf("[GC-SCRIPT-P3-CYD] FLOW PASS tile=%u cmds=%u goto=%u wait=%u portal=%u pauses=%u replaced=%u rollback=exact\n",
+    printf(CURSOR_PREFIX " FLOW PASS tile=%u cmds=%u goto=%u wait=%u portal=%u pauses=%u replaced=%u rollback=exact\n",
            (unsigned)tile,commands,gotos,waits,portals,pauses,adjacent);
     return 1;
 }
