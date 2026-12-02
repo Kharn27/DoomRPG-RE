@@ -9,6 +9,7 @@
 #include "cyd_test_fixture.h"
 extern const CydTestSuite cydTestRes60DoorSuite;
 extern const CydTestSuite cydTestRes60ResidentSuite;
+extern const CydTestSuite cydTestRes60EntrySuite;
 // Renderer owns exactly one existing P13 lease; fixture is read-only.
 bool PlatformVideo_cydTestRes60Door(const CydTestFixture* fixture);
 #elif defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER && DOOMRPG_RES60_P1_DIAGNOSTIC

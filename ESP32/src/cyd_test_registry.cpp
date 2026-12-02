@@ -17,7 +17,8 @@ const CydTestSuite cydTestSuites[]={
     cydTestSaveSuite,
 #if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
     cydTestRes60DoorSuite,
-    cydTestRes60ResidentSuite
+    cydTestRes60ResidentSuite,
+    cydTestRes60EntrySuite
 #else
     cydTestLiveSuite,
     cydTestTurnSuite

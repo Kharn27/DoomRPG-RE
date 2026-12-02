@@ -75,7 +75,7 @@ CydTestResult step(void* p,uint8_t id){
         if(!frames[i]||!PlatformVideo_present())return CYD_TEST_FAIL;
         delay(1);
     }
-    if(frames[0]!=frames[1]||!exact(c))return CYD_TEST_FAIL;
+    if(frames[0]!=0x8dad14a5U||frames[0]!=frames[1]||!exact(c))return CYD_TEST_FAIL;
     Serial.printf("[CYDTEST] RES60-RESIDENT PASS map=1 tile=904 angle=64 camera=544,1840 arenaFNV=c3882516 frame=%08lx/%08lx owners=exact player=exact negative=2 pending=4 gameplay=NOT_STARTED\n",
         (unsigned long)frames[0],(unsigned long)frames[1]);
     return CYD_TEST_PASS;

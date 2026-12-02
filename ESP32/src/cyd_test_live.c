@@ -105,7 +105,7 @@ int CydTestLive_boot(void){
         (unsigned long)entries);
     return 1;
 }
-static void resetSpawnOwners(void){
+void CydTestLive_resetSpawnOwners(void){
     EspPlayerView_reset();
     EspHudRefresh_reset();
     EspPlayerFreshMap_reset();
@@ -116,12 +116,40 @@ static void resetSpawnOwners(void){
     EspHudPostLoadClear_reset();
     EspNativeGameplayDispatch_reset();
 }
+int CydTestLive_spawnOwnersIdle(void){
+    return !EspPlayerView_isReady()&&!EspHudRefresh_isReady()&&
+        !EspPlayerFreshMap_isReady()&&!EspPlayerInitialTile_isReady()&&
+        !EspPlayerOrientation_isReady()&&!EspPlayerFinishRotationTile_isReady()&&
+        !EspPlayerFacing_isReady()&&!EspHudPostLoadClear_isReady()&&
+        !EspNativeGameplayDispatch_isReady();
+}
+// Same real fresh-map owner chain for the Classic live adapter and the
+// rootless HD composition test. Neither consumes obligations directly.
+int CydTestLive_settleEntry(uint8_t map,uint32_t nowMs){
+    uint8_t opcode=0,offset=0;
+    const EspPlayerViewState* v=EspPlayerView_view();
+    if(!v||v->targetMapId!=map||
+       EspHudRefresh_routePostSpawn()!=ESP_HUD_REFRESH_OK||
+       EspPlayerFreshMap_route(nowMs,0U)!=ESP_PLAYER_FRESH_MAP_OK){
+        printf("[CYDTEST] ASSERT FAIL check=live_resident_spawn map=%u\n",map);
+        return 0;
+    }
+    if(EspPlayerInitialTile_route(0U,0U,&opcode,&offset)!=ESP_PLAYER_INITIAL_TILE_OK||
+       EspPlayerOrientation_route()!=ESP_PLAYER_ORIENTATION_OK||
+       EspPlayerFinishRotationTile_route(0U,0U,&opcode,&offset)!=ESP_PLAYER_FINISH_ROTATION_TILE_OK||
+       EspPlayerFacing_route()!=ESP_PLAYER_FACING_OK||
+       EspHudPostLoadClear_route()!=ESP_HUD_POST_LOAD_CLEAR_OK||
+       EspNativeGameplayDispatch_adoptView()!=ESP_NATIVE_GAMEPLAY_DISPATCH_OK){
+        printf("[CYDTEST] ASSERT FAIL check=live_entry map=%u opcode=%u offset=%u\n",map,opcode,offset);
+        return 0;
+    }
+    return 1;
+}
 int CydTestLive_begin(CydTestLive* c,uint8_t map,uint32_t nowMs){
     EspMapResidentSnapshot resident={0};
     EspPlayerSpawnState spawn={0};
     const EspNativeGameplaySessionConfig config={30,30,0,20,8,2,1,1};
     const CydTestMapWitness* w=CydTestFixture_witness(map);
-    uint8_t opcode=0,offset=0;
     if(!c||c->owns||!CydTestLive_idle()||!w||map==11U||map==13U)return 0;
     if(!CydTestFixture_inventory(&c->source,map)||!CydTestLive_idle())return 0;
     if(heap_caps_get_free_size(MALLOC_CAP_8BIT)<w->arena+65536U||
@@ -139,22 +167,13 @@ int CydTestLive_begin(CydTestLive* c,uint8_t map,uint32_t nowMs){
        resident.runtimeFNV1a!=w->fnv||
        EspPlayerSpawn_prepareInitial(map,&c->source.inventory,0U,0U,&spawn)!=ESP_PLAYER_SPAWN_OK||
        spawn.tileIndex!=w->spawn||spawn.angle!=w->angle||spawn.overrideUsed||
-       EspPlayerView_applySpawn(&spawn)!=ESP_PLAYER_VIEW_APPLY_OK||
-       EspHudRefresh_routePostSpawn()!=ESP_HUD_REFRESH_OK||
-       EspPlayerFreshMap_route(nowMs,0U)!=ESP_PLAYER_FRESH_MAP_OK){
+       EspPlayerView_applySpawn(&spawn)!=ESP_PLAYER_VIEW_APPLY_OK){
         printf("[CYDTEST] ASSERT FAIL check=live_resident_spawn map=%u\n",map);
         return 0;
     }
-    // Actual fresh-map routes from #496, without Reactor preview bypass
-    // or Sector7-specific mutations from the parallel script branch.
-    if(EspPlayerInitialTile_route(0U,0U,&opcode,&offset)!=ESP_PLAYER_INITIAL_TILE_OK||
-       EspPlayerOrientation_route()!=ESP_PLAYER_ORIENTATION_OK||
-       EspPlayerFinishRotationTile_route(0U,0U,&opcode,&offset)!=ESP_PLAYER_FINISH_ROTATION_TILE_OK||
-       EspPlayerFacing_route()!=ESP_PLAYER_FACING_OK||
-       EspHudPostLoadClear_route()!=ESP_HUD_POST_LOAD_CLEAR_OK||
-       EspNativeGameplayDispatch_adoptView()!=ESP_NATIVE_GAMEPLAY_DISPATCH_OK||
+    if(!CydTestLive_settleEntry(map,nowMs)||
        !EspNativeGameplaySession_configure(&config)){
-        printf("[CYDTEST] ASSERT FAIL check=live_entry map=%u opcode=%u offset=%u\n",map,opcode,offset);
+        printf("[CYDTEST] ASSERT FAIL check=live_session_config map=%u\n",map);
         return 0;
     }
     printf("[CYDTEST] LIVE-SPAWN map=%u tile=%u angle=%u arenaFNV=%08lx source=header entry=real checkpoint=none\n",
@@ -210,7 +229,7 @@ int CydTestLive_release(CydTestLive* c){
     EspNativeGameplayPresentGate_cancel();
     EspNativeGameplaySessionCoordinator_reset();
     EspMapResidentLifecycle_resetAll();
-    resetSpawnOwners();
+    CydTestLive_resetSpawnOwners();
     EspNativeGameplaySave_clearTransitionRoute();
     EspNativeGameplayPlayerState_resetFresh();
     EspNativeAudioIntent_reset();

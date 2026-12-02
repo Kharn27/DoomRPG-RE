@@ -54,7 +54,7 @@ print("RES60 report P70 independent frozen evidence and profile/owner negatives 
 hd=lines[:6]+["REGISTRY index=5 suite=res60_resident cases=1 mode=runtime-only timeoutMs=60000",
     f"RUN BEGIN run=1 sha={sha} profile=inverted mode=runtime-only selection=5 expected=1 schema=2 resolution=192x144",
     "CASE BEGIN run=1 suite=res60_resident id=1 mode=runtime-only heapBefore=140000",
-    "RES60-RESIDENT PASS map=1 tile=904 angle=64 camera=544,1840 arenaFNV=c3882516 frame=12345678/12345678 owners=exact player=exact negative=2 pending=4 gameplay=NOT_STARTED",
+    "RES60-RESIDENT PASS map=1 tile=904 angle=64 camera=544,1840 arenaFNV=c3882516 frame=8dad14a5/8dad14a5 owners=exact player=exact negative=2 pending=4 gameplay=NOT_STARTED",
     "RES60-RESIDENT-OWNER map=1 idle=1 root=none",
     "CLEAN suite=res60_resident id=1 heapBefore=140000 heapAfter=140000 memory=1 stackHWM=3000",
     "CASE run=1 suite=res60_resident id=1 result=PASS reason=0 ms=100",
@@ -62,10 +62,33 @@ hd=lines[:6]+["REGISTRY index=5 suite=res60_resident cases=1 mode=runtime-only t
 def check_resident(log):
     return parse(log,sha,"inverted",0,("res60_resident",),"192x144")
 assert check_resident(capture(hd))["cases"]==1
-for old,new in (("544,1840","544,1824"),("12345678/12345678","12345678/12345679"),
+for old,new in (("544,1840","544,1824"),("8dad14a5/8dad14a5","8dad14a5/8dad14a6"),
                 ("owners=exact","owners=changed"),("negative=2","negative=1"),
                 ("pending=4","pending=0"),("root=none","root=retained")):
     try: check_resident(capture(hd).replace(old,new,1))
     except ValueError: pass
     else: raise AssertionError("corrupt HD resident capture accepted")
 print("P73 resident witness negative report PASS")
+
+# P74 independent spawn fingerprint from the P73 CYD, 904->872 from Classic.
+entry=hd[:7]+["REGISTRY index=6 suite=res60_entry cases=1 mode=runtime-only timeoutMs=60000",
+    f"RUN BEGIN run=1 sha={sha} profile=inverted mode=runtime-only selection=6 expected=1 schema=2 resolution=192x144",
+    "CASE BEGIN run=1 suite=res60_entry id=1 mode=runtime-only heapBefore=140000",
+    "RES60-ENTRY PASS map=1 source=header entry=real arenaFNV=c3882516 pending=0 turn=64/128/64 move=904/872/904 turnCamera=560,1824 moveCamera=544,1776 seq=1/2 frame=8dad14a5/11111111/8dad14a5/22222222/8dad14a5 owners=exact rollback=exact negative=2 gameplay=NOT_STARTED",
+    "RES60-ENTRY-OWNER map=1 idle=1 root=none",
+    "CLEAN suite=res60_entry id=1 heapBefore=140000 heapAfter=140000 memory=1 stackHWM=3000",
+    "CASE run=1 suite=res60_entry id=1 result=PASS reason=0 ms=100",
+    "RUN PASS run=1 pass=1 fail=0 skip=0 expected=1 unsafe=0 heapMin=120000 largestMin=80000 stackMin=3000"]
+def check_entry(log):
+    return parse(log,sha,"inverted",0,("res60_entry",),"192x144")
+assert check_entry(capture(entry))["cases"]==1
+for old,new in (("pending=0","pending=1"),("entry=real","entry=fake"),("64/128/64","64/128/128"),("904/872/904","904/873/904"),("544,1776","544,1775"),("seq=1/2","seq=1/1"),("11111111","8dad14a5"),("22222222","00000000"),("8dad14a5/22222222/8dad14a5","8dad14a5/22222222/8dad14a6"),("rollback=exact","rollback=changed"),("negative=2","negative=1"),("root=none","root=retained"),("gameplay=NOT_STARTED","gameplay=ST_PLAYING")):
+    assert old in capture(entry)
+    try: check_entry(capture(entry).replace(old,new,1))
+    except ValueError: pass
+    else: raise AssertionError("corrupt P74 entry witness accepted: "+old)
+for prefix in ("RES60-ENTRY PASS ","RES60-ENTRY-OWNER "):
+    try: check_entry(capture([line for line in entry if not line.startswith(prefix)]))
+    except ValueError: pass
+    else: raise AssertionError("missing P74 witness accepted: "+prefix)
+print("P74 entry/dispatch rollback report negatives PASS")

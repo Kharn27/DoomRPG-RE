@@ -1198,7 +1198,7 @@ jobs:
               symbols=subprocess.check_output([str(nm),'-C',str(elf)],text=True)
               for marker in ('CydTestRunner_start','CydTestFixture_acquire','CydTestApp_service',
                              'cydTestRes60DoorSuite','PlatformVideo_cydTestRes60Door','CydTestLive_unbootedIdle',
-                             'cydTestRes60ResidentSuite','EspRes60WorldProbe_renderResidentPlayer'):
+                             'cydTestRes60ResidentSuite','EspRes60WorldProbe_renderResidentPlayer','cydTestRes60EntrySuite','CydTestLive_settleEntry'):
                   assert marker in symbols,(env,marker)
               for marker in ('CydTestLive_boot','CydTestLive_begin','CydTestLiveSuite','cydTestTurnSuite','CydTestLive_queueWorldTap'):
                   assert marker not in symbols,(env,marker)

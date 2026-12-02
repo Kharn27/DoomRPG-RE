@@ -83,10 +83,13 @@ def parse(log, sha, profile, min_full=1, required=(), resolution="160x120"):
                 hd_base = dict(RES60_BASE)
                 if "res60_resident" in registry:
                     hd_base["res60_resident"]=(1,"runtime-only")
+                if "res60_entry" in registry:
+                    require("res60_resident" in registry, "HD entry requires resident baseline")
+                    hd_base["res60_entry"]=(1,"runtime-only")
                 if resolution=="192x144":
                     require(set(registry)==set(hd_base), "RES60 registered-only coverage mismatch")
                 else:
-                    require("res60_doors" not in registry and "res60_resident" not in registry, "RES60 suite on Classic")
+                    require("res60_doors" not in registry and "res60_resident" not in registry and "res60_entry" not in registry, "RES60 suite on Classic")
                 for name, spec in (hd_base if resolution=="192x144" else BASE).items():
                     require(name in registry and registry[name][:2] == spec, "missing or changed baseline suite: " + name)
                 require(all(name in registry for name in required), "required suite absent")
@@ -109,9 +112,9 @@ def parse(log, sha, profile, min_full=1, required=(), resolution="160x120"):
                                      "resident":False,"rollback":False,"residentOwner":False,
                                      "saveIsolation":False,"saveOwner":False,
                                      "liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],
-                                     "res60Door":False,"res60Owner":False,"hdResident":False,"hdOwner":False,
+                                     "res60Door":False,"res60Owner":False,"hdResident":False,"hdOwner":False,"hdEntry":False,"hdEntryOwner":False,
                                      "owner":False,"bsp":False,"replays":[], "scripts":[], "pak":False}
-            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ",  "RES60-DOOR ", "RES60-OWNER ", "RES60-RESIDENT ", "RES60-RESIDENT-OWNER ", "CLEAN ", "CASE ")):
+            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ",  "RES60-DOOR ", "RES60-OWNER ", "RES60-RESIDENT ", "RES60-RESIDENT-OWNER ", "RES60-ENTRY ", "RES60-ENTRY-OWNER ", "CLEAN ", "CASE ")):
                 require(current and current["active"], "case record outside case")
                 case = current["active"]
                 suite, i = case["key"]
@@ -193,11 +196,18 @@ def parse(log, sha, profile, min_full=1, required=(), resolution="160x120"):
                     case["res60Owner"]=True
                 elif suite=="res60_resident" and line.startswith("RES60-RESIDENT "):
                     frames=d.get("frame","").split("/")
-                    require(resolution=="192x144" and i==1 and not case["hdResident"] and line.startswith("RES60-RESIDENT PASS ") and num(d,"map")==1 and num(d,"tile")==904 and num(d,"angle")==64 and d.get("camera")=="544,1840" and d.get("arenaFNV")=="c3882516" and len(frames)==2 and HEX.fullmatch(frames[0]) and frames[0]!="00000000" and frames[0]==frames[1] and d.get("owners")==d.get("player")=="exact" and num(d,"negative")==2 and num(d,"pending")==4 and d.get("gameplay")=="NOT_STARTED", "invalid HD resident witness")
+                    require(resolution=="192x144" and i==1 and not case["hdResident"] and line.startswith("RES60-RESIDENT PASS ") and num(d,"map")==1 and num(d,"tile")==904 and num(d,"angle")==64 and d.get("camera")=="544,1840" and d.get("arenaFNV")=="c3882516" and len(frames)==2 and HEX.fullmatch(frames[0]) and frames[0]=="8dad14a5" and frames[0]==frames[1] and d.get("owners")==d.get("player")=="exact" and num(d,"negative")==2 and num(d,"pending")==4 and d.get("gameplay")=="NOT_STARTED", "invalid HD resident witness")
                     case["hdResident"]=True
                 elif suite=="res60_resident" and line.startswith("RES60-RESIDENT-OWNER "):
                     require(case["hdResident"] and not case["hdOwner"] and num(d,"map")==1 and d.get("idle")=="1" and d.get("root")=="none", "unsafe HD resident handback")
                     case["hdOwner"]=True
+                elif suite=="res60_entry" and line.startswith("RES60-ENTRY "):
+                    frames=d.get("frame","").split("/")
+                    require(resolution=="192x144" and i==1 and not case["hdEntry"] and line.startswith("RES60-ENTRY PASS ") and num(d,"map")==1 and d.get("source")=="header" and d.get("entry")=="real" and d.get("arenaFNV")=="c3882516" and num(d,"pending")==0 and d.get("turn")=="64/128/64" and d.get("move")=="904/872/904" and d.get("turnCamera")=="560,1824" and d.get("moveCamera")=="544,1776" and d.get("seq")=="1/2" and len(frames)==5 and all(HEX.fullmatch(v) and v!="00000000" for v in frames) and frames[0]==frames[2]==frames[4]=="8dad14a5" and frames[1]!=frames[0] and frames[3]!=frames[0] and d.get("owners")==d.get("rollback")=="exact" and num(d,"negative")==2 and d.get("gameplay")=="NOT_STARTED", "invalid HD entry/action witness")
+                    case["hdEntry"]=True
+                elif suite=="res60_entry" and line.startswith("RES60-ENTRY-OWNER "):
+                    require(case["hdEntry"] and not case["hdEntryOwner"] and num(d,"map")==1 and d.get("idle")=="1" and d.get("root")=="none", "unsafe HD entry handback")
+                    case["hdEntryOwner"]=True
                 elif line.startswith("CLEAN "):
                     require(not case["clean"] and d.get("suite")==suite and num(d,"id")==i and num(d,"heapBefore")==case["before"] and d.get("memory")=="1", "invalid cleanup")
                     require(num(d,"heapAfter")+512>=case["before"] and num(d,"stackHWM")>0, "memory guard violation")
@@ -224,6 +234,8 @@ def parse(log, sha, profile, min_full=1, required=(), resolution="160x120"):
                         require(case["res60Door"] and case["res60Owner"], "missing RES60 door/owner witnesses")
                     if suite=="res60_resident":
                         require(case["hdResident"] and case["hdOwner"], "missing HD resident witnesses")
+                    if suite=="res60_entry":
+                        require(case["hdEntry"] and case["hdEntryOwner"], "missing HD entry witnesses")
                     current["done"].append(case["key"])
                     current["elapsed"]+=num(d,"ms")
                     current["active"]=None
