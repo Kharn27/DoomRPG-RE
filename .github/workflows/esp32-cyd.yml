@@ -1095,7 +1095,7 @@ jobs:
                                   ('esp32-cyd-test-runner',True),('esp32-cyd-test-runner-inverted',True)):
               elf = Path('ESP32/.pio/build')/env/'firmware.elf'
               symbols = subprocess.check_output([str(nm),'-C',str(elf)],text=True)
-              for marker in ('CydTestRunner_start','CydTestFixture_acquire','CydTestApp_service'):
+              for marker in ('CydTestRunner_start','CydTestFixture_acquire','CydTestApp_service','cydTestSuites','CydTestRuntimeSuite::setupCase'):
                   assert (marker in symbols)==diagnostic,(env,marker)
               assert (b'[CYDTEST] RUN BEGIN' in elf.read_bytes())==diagnostic,env
           print('CYD test runner ELF isolation PASS')
