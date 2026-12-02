@@ -40,17 +40,13 @@ uint16_t* framebuffer = nullptr;
 static_assert(DOOMRPG_LOGICAL_WIDTH==160 && DOOMRPG_LOGICAL_HEIGHT==120 &&
               DOOMRPG_INTEGER_SCALE==2, "classic CYD only");
 LcdRegionPool::Cache regionExact={};
-struct Region2Stats {
-    uint32_t frames, partial, bytes, windows, equalRows, cachedRows, forced,
-             planUs, commitUs, lcdUs, totalUs, partialUs, fullUs,
-             invalid, lastReport, topRows, topSkipped;
-} region2={};
+LcdRegionPool::Stats region2={};
 void region2Report() {
     const auto& a=region2;
     if(!a.frames || a.frames==a.lastReport) return;
     region2.lastReport=a.frames;
-    Serial.printf("[LCDREG4] frames=%u partial=%u full=%u bytes=%u saved=%u windows=%u equalRows=%u cachedRows=%u topRows=%u topSkipped=%u force=%u planUs=%u commitUs=%u lcdUs=%u totalUs=%u partialUs=%u fullUs=%u invalid=%u valid=%08x used=%05x stateB=%u heap8=%u largest8=%u stackHwm=%u\n",
-       (unsigned)a.frames,(unsigned)a.partial,(unsigned)(a.frames-a.partial),
+    Serial.printf("[LCDREG6] batch=%u frames=%u partial=%u full=%u bytes=%u saved=%u windows=%u equalRows=%u cachedRows=%u topRows=%u topSkipped=%u force=%u planUs=%u commitUs=%u lcdUs=%u totalUs=%u partialUs=%u fullUs=%u invalid=%u valid=%08x used=%05x stateB=%u heap8=%u largest8=%u stackHwm=%u\n",
+       (unsigned)(a.batch+1u),(unsigned)a.frames,(unsigned)a.partial,(unsigned)(a.frames-a.partial),
        (unsigned)a.bytes,(unsigned)(a.frames*LcdRegionExact::FrameBytes-a.bytes),
        (unsigned)a.windows,(unsigned)a.equalRows,(unsigned)a.cachedRows,(unsigned)a.topRows,(unsigned)a.topSkipped,(unsigned)a.forced,
        (unsigned)a.planUs,(unsigned)a.commitUs,(unsigned)a.lcdUs,(unsigned)a.totalUs,
@@ -636,10 +632,9 @@ bool PlatformVideo_present() {
     const bool region2Eligible=EspNativeResidentGameplay_turnLampWorld()!=0 &&
         platformDisplay->getSwapBytes() &&
         platformDisplay->width()==DOOMRPG_PHYSICAL_WIDTH &&
-        platformDisplay->height()==DOOMRPG_PHYSICAL_HEIGHT &&
-        region2.frames<LcdRegionExact::Cap;
+        platformDisplay->height()==DOOMRPG_PHYSICAL_HEIGHT;
     const uint32_t region2Start=micros();
-    const bool region2Force=region2Eligible && (region2.frames%16u==0u);
+    const bool region2Force=region2Eligible && region2.forceFull();
     LcdRegionExact::Plan region2Plan={0,0,1,LcdRegionExact::FrameBytes};
     if(region2Eligible) region2Plan=regionExact.plan(framebuffer,region2Force);
     else region2Invalidate();
@@ -738,7 +733,10 @@ bool PlatformVideo_present() {
         if(region2Force) ++a.forced;
         a.planUs+=region2Scan; a.commitUs+=region2Commit;
         a.lcdUs+=region2Lcd; a.totalUs+=total;
-        if(a.frames==1 || a.frames%32==0) region2Report();
+        if(a.frames==1 || a.frames%32==0 || a.frames==LcdRegionExact::Cap) region2Report();
+        // Report the complete bounded batch BEFORE rolling its counters.
+        // The physical owner/cache is independent of telemetry lifetime.
+        a.finishBatch();
     }
 #endif
     DRPG_LOGT("[VIDEO] Present 160x120 -> 320x240 exact 2x raw RGB565: %lu us\n",

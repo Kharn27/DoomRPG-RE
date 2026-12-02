@@ -87,6 +87,24 @@ using LcdRegionExact::FrameBytes;
 using LcdRegionExact::RowBytes;
 using LcdRegionExact::Cap;
 enum { Slots=20, Candidates=32, Bottom=100, Upper=8, UpperEnd=20 };
+/* P6: bounded telemetry batches, never a lifetime limit on exact transport.
+ * Cap is a multiple of the proven refresh/retry cadence. Rolling counters
+ * neither invalidates the cache nor changes the next frame's refresh phase.
+ * All counters are per batch; batch is a zero-based unsigned sequence. */
+struct Stats {
+    uint32_t frames, partial, bytes, windows, equalRows, cachedRows, forced,
+             planUs, commitUs, lcdUs, totalUs, partialUs, fullUs,
+             invalid, lastReport, topRows, topSkipped, batch;
+    bool forceFull() const { return frames%16u==0u; }
+    void finishBatch() {
+        if(frames!=Cap) return;
+        const uint32_t next=batch+1u;
+        *this=Stats{};
+        batch=next;
+    }
+};
+static_assert(Cap%16==0,"telemetry rollover preserves refresh cadence");
+static_assert(sizeof(Stats)==72,"bounded rolling telemetry");
 constexpr uint32_t BottomMask=0x000fffffu, UpperMask=0xfff00000u;
 // Rows 0..7 (including the independent lamp) and viewport are never skipped.
 // Bit/slot order gives bottom rows priority on a cold fill.

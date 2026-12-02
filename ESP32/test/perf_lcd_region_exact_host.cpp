@@ -71,7 +71,44 @@ static void poolTest() {
         if(i%37==0) { c.invalidate(); std::memset(panel,0x55,sizeof(panel)); }
         frame(i%16==0); frame(false);
     }
-    std::printf("LCDREG4 pool host PASS cache=%zu\n",sizeof(c));
+    // Real P6 stats policy: roll twice, keep physical cache and refresh phase.
+    // The full framebuffer oracle above also verifies lamp rows and every
+    // retained row on each of these 2051 consecutive eligible presentations.
+    c.invalidate();
+    for(unsigned y=0;y<Height;++y)
+        for(unsigned x=0;x<Width;++x) fb[y*Width+x]=uint16_t(y>=Top ? x : y);
+    P::Stats stats={};
+    unsigned afterCapPartial=0;
+    for(unsigned i=0;i<2u*P::Cap+3u;++i) {
+        assert(stats.batch==i/P::Cap && stats.frames==i%P::Cap);
+        assert(stats.forceFull()==(i%16u==0));
+        if(i==P::Cap+7u) {
+            c.invalidate(); std::memset(panel,0xa5,sizeof(panel));
+            ++stats.invalid;
+        }
+        // Independent physical lamp may write on every frame.
+        panel[2u*Width+152u]=0xf800;
+        const auto plan=frame(stats.forceFull());
+        if(i>=P::Cap && plan.skip) ++afterCapPartial;
+        if(i==P::Cap+1u || i==2u*P::Cap+1u)
+            assert(plan.skip==P::UpperMask);
+        if(i==P::Cap+7u) assert(!plan.skip);
+        ++stats.frames;
+        stats.bytes+=plan.bytes;
+        stats.partial+=plan.skip!=0;
+        stats.lastReport=stats.frames;
+        const auto savedValid=c.valid, savedUsed=c.used;
+        stats.finishBatch();
+        assert(c.valid==savedValid && c.used==savedUsed);
+        if((i+1u)%P::Cap==0u) {
+            assert(!stats.frames && !stats.bytes && !stats.partial &&
+                   !stats.lastReport && !stats.invalid);
+            assert(c.valid==P::UpperMask);
+        }
+    }
+    assert(afterCapPartial>900);
+    std::printf("LCDREG6 pool host PASS cache=%zu stats=%zu afterCapPartial=%u\n",
+                sizeof(c),sizeof(stats),afterCapPartial);
 }
 int main() {
     Cache c={};
