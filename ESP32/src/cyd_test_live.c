@@ -143,7 +143,7 @@ int CydTestLive_begin(CydTestLive* c,uint8_t map,uint32_t nowMs){
        EspPlayerFinishRotationTile_route(0U,0U,&opcode,&offset)!=ESP_PLAYER_FINISH_ROTATION_TILE_OK||
        EspPlayerFacing_route()!=ESP_PLAYER_FACING_OK||
        EspHudPostLoadClear_route()!=ESP_HUD_POST_LOAD_CLEAR_OK||
-       !EspNativeGameplayDispatch_adoptView()||
+       EspNativeGameplayDispatch_adoptView()!=ESP_NATIVE_GAMEPLAY_DISPATCH_OK||
        !EspNativeGameplaySession_configure(&config)){
         printf("[CYDTEST] ASSERT FAIL check=live_entry map=%u opcode=%u offset=%u\n",map,opcode,offset);
         return 0;
@@ -152,14 +152,21 @@ int CydTestLive_begin(CydTestLive* c,uint8_t map,uint32_t nowMs){
         map,spawn.tileIndex,spawn.angle,(unsigned long)w->fnv);
     return 1;
 }
+CydTestResult CydTestLive_service(CydTestLive* c){
+    if(!c||lease!=c||!c->owns||!rootValid()||
+       EspNativeGameplaySession_hasFailed()||!EspNativeGameplaySession_canService())
+        return CYD_TEST_FAIL;
+    EspNativeGameplaySessionCoordinator_service(doomRpg);
+    if(EspNativeGameplaySession_hasFailed())return CYD_TEST_FAIL;
+    return EspNativeGameplaySession_isActive()?CYD_TEST_PASS:CYD_TEST_AGAIN;
+}
 CydTestResult CydTestLive_poll(CydTestLive* c){
     if(!c||lease!=c||!c->owns||!rootValid()||
        EspNativeGameplaySession_hasFailed()||!EspNativeGameplaySession_canService())
         return CYD_TEST_FAIL;
     if(!c->active){
-        EspNativeGameplaySessionCoordinator_service(doomRpg);
-        if(EspNativeGameplaySession_hasFailed())return CYD_TEST_FAIL;
-        if(!EspNativeGameplaySession_isActive())return CYD_TEST_AGAIN;
+        const CydTestResult status=CydTestLive_service(c);
+        if(status!=CYD_TEST_PASS)return status;
         c->active=1;
     }
     // No physical input poll or audio service is run in this fixture.

@@ -19,6 +19,9 @@ int CydTestLive_boot(void);
 int CydTestLive_idle(void);
 int CydTestLive_begin(CydTestLive*,uint8_t map,uint32_t nowMs);
 CydTestResult CydTestLive_poll(CydTestLive*);
+/* After activation, an adapter may explicitly advance the real coordinator
+ * for a pending action/WAIT. Does not itself inject actions or service audio. */
+CydTestResult CydTestLive_service(CydTestLive*);
 int CydTestLive_release(CydTestLive*);
 extern const CydTestSuite cydTestLiveSuite;
 #ifdef __cplusplus
