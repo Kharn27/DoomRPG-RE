@@ -171,3 +171,20 @@ for old,new in (("ready=1 active=0 stage=before-entry","ready=0 active=0 stage=b
                 ("stage=before-entry","stage=after-entry")):
     rejects(capture(entry).replace(old,new,1),min_full=0)
 print("P3h-R cold-first status owner report TNR PASS")
+
+# P3g-R report TNR: require all twelve original identities and marker bits.
+sprite=[l.replace("scripts_entry","scripts_sprite").replace("map=12","map=8").replace("tile=229 angle=192","tile=764 angle=0").replace("arenaFNV=1dfcf8c7","arenaFNV=cec370dd") for l in entry if not l.startswith("SCRIPT-ENTRY ")]
+j=next(i for i,l in enumerate(sprite) if l.startswith("LIVE-SPAWN "))
+records=["SCRIPT-SPRITE BEFORE map=8 tile=764 angle=0 event=53 state=0 linked=214 override=no"]
+for k,(sp,g) in enumerate(zip([307,318,346,319,331,308,320,321,333,343,330,281],[17,18,19,17,19,17,18,17,19,17,18,17])):
+    tile=100+k # synthetic report only; firmware checks actual BSP tile and exact topology hash
+    records.append(f"SCRIPT-SPRITE CORPSE PASS event=53 offset={3+k} global={222+k} sprite={sp} tile={tile} graphic={g} info={0x80000400|g:08x} link={((g-16)<<14)|tile:04x} order=0 visual=2")
+records.append("SCRIPT-SPRITE SPAWN PASS map=8 event=53 executed=14 corpse=12 state=0->1 linked=214->202 topology=19f40a1b checkpointMarkers=12 checkpointBytes=816 saveFileIO=none")
+sprite[j:j]=records
+assert parse(capture(sprite),sha,"inverted",min_full=0,required=("scripts_sprite",),first_suite="scripts_sprite")["cases"]==1
+for old,new in (("sprite=307","sprite=306"),("global=222","global=223"),("visual=2","visual=1"),("link=4064","link=0064"),("topology=19f40a1b","topology=deadbeef"),("checkpointMarkers=12","checkpointMarkers=11"),("linked=214->202","linked=214->203"),("state=0->1","state=0->0"),("saveFileIO=none","saveFileIO=write")):
+    assert old in capture(sprite)
+    rejects(capture(sprite).replace(old,new,1),min_full=0)
+for record in records:
+    rejects(capture([l for l in sprite if l!=record]),min_full=0)
+print("P3g-R Sector7 twelve-corpse report TNR PASS")

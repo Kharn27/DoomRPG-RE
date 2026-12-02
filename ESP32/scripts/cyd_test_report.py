@@ -64,6 +64,8 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                     require((count,mode)==(2,"live-gameplay"),"invalid live session registry")
                 if name=="live_turn":
                     require((count,mode)==(1,"live-gameplay"),"invalid live turn registry")
+                if name=="scripts_sprite":
+                    require((count,mode)==(1,"live-gameplay"),"invalid script sprite registry")
                 if name=="scripts_entry":
                     require((count,mode)==(1,"live-gameplay"),"invalid script entry registry")
                 registry[name] = (count, mode, num(d, "timeoutMs"))
@@ -93,9 +95,9 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                 current["active"] = {"key":key, "before":num(d,"heapBefore"),"clean":False,
                                      "resident":False,"rollback":False,"residentOwner":False,
                                      "saveIsolation":False,"saveOwner":False,
-                                     "entryStatus":False,"scriptEntry":False,"liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],
+                                     "spriteBefore":False,"corpses":[],"entryStatus":False,"scriptEntry":False,"liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],
                                      "owner":False,"bsp":False,"replays":[], "scripts":[], "pak":False}
-            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "ENTRY-STATUS ", "SCRIPT-ENTRY ", "SCRIPT-ACTIVE ", "CLEAN ", "CASE ")):
+            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "ENTRY-STATUS ", "SCRIPT-ENTRY ", "SCRIPT-SPRITE ", "SCRIPT-ACTIVE ", "CLEAN ", "CASE ")):
                 require(current and current["active"], "case record outside case")
                 case = current["active"]
                 suite, i = case["key"]
@@ -148,10 +150,29 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                 elif suite=="save_isolation" and line.startswith("SAVE-OWNER "):
                     require(case["saveIsolation"] and not case["saveOwner"] and num(d,"slot")==i and d.get("idle")=="1", "invalid save owner handback")
                     case["saveOwner"]=True
-                elif suite in ("live_session","live_turn","scripts_entry") and line.startswith("ENTRY-STATUS "):
-                    map_id=12 if suite=="scripts_entry" else [9,1][i-1]
+                elif suite in ("live_session","live_turn","scripts_entry","scripts_sprite") and line.startswith("ENTRY-STATUS "):
+                    map_id=12 if suite=="scripts_entry" else 8 if suite=="scripts_sprite" else [9,1][i-1]
                     require(not case["entryStatus"] and not case["liveSpawn"] and not case["scriptEntry"] and num(d,"map")==map_id and d.get("ready")=="1" and d.get("active")=="0" and d.get("stage")=="before-entry","invalid fresh status owner")
                     case["entryStatus"]=True
+                elif suite=="scripts_sprite" and line.startswith("SCRIPT-SPRITE BEFORE "):
+                    require(case["entryStatus"] and not case["spriteBefore"] and not case["liveSpawn"] and all(d.get(k)==v for k,v in {"map":"8","tile":"764","angle":"0","event":"53","state":"0","linked":"214","override":"no"}.items()),"invalid Sector7 before witness")
+                    case["spriteBefore"]=True
+                elif suite=="scripts_sprite" and line.startswith("SCRIPT-SPRITE CORPSE "):
+                    j=len(case["corpses"])
+                    sprites=[307,318,346,319,331,308,320,321,333,343,330,281]
+                    graphics=[17,18,19,17,19,17,18,17,19,17,18,17]
+                    require(case["spriteBefore"] and not case["scriptEntry"] and j<12 and line.startswith("SCRIPT-SPRITE CORPSE PASS "), "unexpected corpse")
+                    tile=num(d,"tile")
+                    graphic=graphics[j]
+                    require(tile<1024 and all(d.get(k)==v for k,v in {"event":"53","offset":str(3+j),"global":str(222+j),"sprite":str(sprites[j]),"graphic":str(graphic),"info":f"{0x80000400|graphic:08x}","order":"0","visual":"2"}.items()),"invalid corpse projection")
+                    require(re.fullmatch(r"[0-9a-f]{4}",d.get("link","")) and int(d["link"],16)==((graphic-16)<<14)|tile,"invalid corpse link marker")
+                    case["corpses"].append(sprites[j])
+                elif suite=="scripts_sprite" and line.startswith("SCRIPT-SPRITE SPAWN "):
+                    require(case["spriteBefore"] and len(case["corpses"])==12 and not case["scriptEntry"] and line.startswith("SCRIPT-SPRITE SPAWN PASS ") and all(d.get(k)==v for k,v in {"map":"8","event":"53","executed":"14","corpse":"12","state":"0->1","linked":"214->202","topology":"19f40a1b","checkpointMarkers":"12","checkpointBytes":"816","saveFileIO":"none"}.items()),"invalid Sector7 spawn summary")
+                    case["scriptEntry"]=True
+                elif suite=="scripts_sprite" and line.startswith("LIVE-SPAWN "):
+                    require(case["scriptEntry"] and not case["liveSpawn"] and num(d,"map")==8 and num(d,"tile")==764 and num(d,"angle")==0 and d.get("arenaFNV")=="cec370dd" and (8 not in arena or arena[8]=="cec370dd") and d.get("source")=="header" and d.get("entry")=="real" and d.get("checkpoint")=="none","invalid Sector7 real spawn")
+                    case["liveSpawn"]=True
                 elif suite=="scripts_entry" and line.startswith("SCRIPT-ENTRY "):
                     expected={"map":"12","tile":"229","angle":"192","event":"4","global":"83","initial":"1","rotation":"1","flags":"4000040f/40000400","string":"2","empty":"yes","state":"0","script":"exact","world":"exact","facing":"real","hudClear":"real","override":"no"}
                     require(case["entryStatus"] and not case["scriptEntry"] and not case["liveSpawn"] and line.startswith("SCRIPT-ENTRY PASS ") and all(d.get(k)==v for k,v in expected.items()),"invalid Reactor entry witness")
@@ -159,8 +180,8 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                 elif suite=="scripts_entry" and line.startswith("LIVE-SPAWN "):
                     require(case["scriptEntry"] and not case["liveSpawn"] and num(d,"map")==12 and num(d,"tile")==229 and num(d,"angle")==192 and d.get("arenaFNV")=="1dfcf8c7" and (12 not in arena or arena[12]=="1dfcf8c7") and d.get("source")=="header" and d.get("entry")=="real" and d.get("checkpoint")=="none","invalid Reactor spawn")
                     case["liveSpawn"]=True
-                elif suite=="scripts_entry" and line.startswith("SCRIPT-ACTIVE "):
-                    require(case["liveSpawn"] and not case["liveActive"] and line.startswith("SCRIPT-ACTIVE PASS ") and num(d,"map")==12 and d.get("session")=="1" and d.get("immutable")=="1" and num(d,"framebuffer")==38400 and d.get("audio")=="not-serviced" and d.get("checkpoint")=="none","invalid Reactor active session")
+                elif suite in ("scripts_entry","scripts_sprite") and line.startswith("SCRIPT-ACTIVE "):
+                    require(case["liveSpawn"] and not case["liveActive"] and line.startswith("SCRIPT-ACTIVE PASS ") and num(d,"map")==(12 if suite=="scripts_entry" else 8) and d.get("session")=="1" and d.get("immutable")=="1" and num(d,"framebuffer")==38400 and d.get("audio")=="not-serviced" and d.get("checkpoint")=="none","invalid Reactor active session")
                     case["liveActive"]=True
                 elif suite in ("live_session","live_turn") and line.startswith("LIVE-SPAWN "):
                     map_id, tile, angle = [(9,943,64),(1,904,64)][i-1]
@@ -174,12 +195,12 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                     k=len(case["turns"])
                     require(case["liveActive"] and not case["liveReclaim"] and k<2 and line.startswith("LIVE-TURN PASS ") and num(d,"map")==9 and num(d,"step")==k+1 and num(d,"angle")==[128,64][k] and num(d,"seq")>0 and (k==0 or num(d,"seq")==case["turns"][-1]+1) and HEX.fullmatch(d.get("frameFNV","")) and d.get("frameFNV")!="00000000" and d.get("position")=="stable" and d.get("player")=="exact" and d.get("immutable")=="1" and d.get("queue")=="empty", "invalid live turn")
                     case["turns"].append(num(d,"seq"))
-                elif suite in ("live_session","live_turn","scripts_entry") and line.startswith("LIVE-RECLAIM "):
-                    require(case["liveActive"] and not case["liveReclaim"] and num(d,"map")==(12 if suite=="scripts_entry" else [9,1][i-1]) and d.get("weaponIdle")=="1" and d.get("fontIdle")=="1", "missing clean lazy-owner handback")
+                elif suite in ("live_session","live_turn","scripts_entry","scripts_sprite") and line.startswith("LIVE-RECLAIM "):
+                    require(case["liveActive"] and not case["liveReclaim"] and num(d,"map")==(12 if suite=="scripts_entry" else 8 if suite=="scripts_sprite" else [9,1][i-1]) and d.get("weaponIdle")=="1" and d.get("fontIdle")=="1", "missing clean lazy-owner handback")
                     require(0 < num(d,"heapBefore") <= num(d,"afterWeapon") <= num(d,"afterFont"), "invalid lazy-owner reclamation accounting")
                     case["liveReclaim"]=True
-                elif suite in ("live_session","live_turn","scripts_entry") and line.startswith("LIVE-OWNER "):
-                    require(case["liveReclaim"] and not case["liveOwner"] and num(d,"map")==(12 if suite=="scripts_entry" else [9,1][i-1]) and d.get("idle")=="1" and d.get("root")=="retained", "invalid session handback")
+                elif suite in ("live_session","live_turn","scripts_entry","scripts_sprite") and line.startswith("LIVE-OWNER "):
+                    require(case["liveReclaim"] and not case["liveOwner"] and num(d,"map")==(12 if suite=="scripts_entry" else 8 if suite=="scripts_sprite" else [9,1][i-1]) and d.get("idle")=="1" and d.get("root")=="retained", "invalid session handback")
                     case["liveOwner"]=True
                 elif line.startswith("CLEAN "):
                     require(not case["clean"] and d.get("suite")==suite and num(d,"id")==i and num(d,"heapBefore")==case["before"] and d.get("memory")=="1", "invalid cleanup")
@@ -203,6 +224,8 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                         require(registry[suite][:2]==(2,"live-gameplay") and case["liveSpawn"] and case["liveActive"] and case["liveReclaim"] and case["liveOwner"], "missing live session witnesses")
                     if suite=="live_turn":
                         require(registry[suite][:2]==(1,"live-gameplay") and case["liveSpawn"] and case["liveActive"] and case["liveReclaim"] and case["liveOwner"] and len(case["turns"])==2,"missing live turn witnesses")
+                    if suite=="scripts_sprite":
+                        require(case["spriteBefore"] and len(case["corpses"])==12 and case["scriptEntry"] and case["liveSpawn"] and case["liveActive"] and case["liveReclaim"] and case["liveOwner"],"missing Sector7 sprite/ownership witnesses")
                     if suite=="scripts_entry":
                         require(case["scriptEntry"] and case["liveSpawn"] and case["liveActive"] and case["liveReclaim"] and case["liveOwner"],"missing Reactor entry/ownership witnesses")
                     current["done"].append(case["key"])

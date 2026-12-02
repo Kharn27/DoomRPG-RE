@@ -78,4 +78,64 @@ int EspGcScriptEntry_validateReactor(const EspPlayerSpawnState* spawn,
     return 1;
 }
 
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#define SECTOR7_PREFIX "[CYDTEST] SCRIPT-SPRITE"
+#else
+#define SECTOR7_PREFIX "[GC-SCRIPT-P3G]"
+#endif
+/* P3g: real Sector7 original initial tile, not a bypass or synthetic event.
+ * Independent source identities from the PAK, plus public render projection
+ * and checkpoint owner shape. No SD SAVE is issued by the test. */
+int EspGcScriptEntry_validateSector7(uint32_t linkedBefore) {
+    static const uint16_t sprites[]={307,318,346,319,331,308,320,321,333,343,330,281};
+    static const uint8_t replacements[]={17,18,19,17,19,17,18,17,19,17,18,17};
+    const EspMapSpriteTopologyView* top=EspMapSpriteTopology_view();
+    const EspPlayerInitialTileState* entry=EspPlayerInitialTile_view();
+    const EspMapRuntimeView* runtime=EspMapRuntime_view();
+    EspMapSpriteTopologyMonsterSnapshot checkpoint;
+    EspMapEventRef ref;
+    EspMapEventDescriptor desc;
+    uint8_t eventState=0U;
+    unsigned i, markerCount=0U;
+    if (!top || !entry || !runtime || runtime->arenaFNV1a!=0xcec370ddU ||
+        entry->tileIndex!=764U || entry->eventIndex!=53U ||
+        entry->eligibleCommands!=14U || entry->executedCommands!=14U ||
+        entry->removedCommands || linkedBefore<12U ||
+        top->linkedCount!=linkedBefore-12U ||
+        !EspMapScriptState_getEventState(53U,&eventState) || eventState!=1U ||
+        !EspMapEvents_findByTile(764U,&ref) || ref.index!=53U ||
+        !EspMapEvents_describe(&ref,&desc) || desc.firstCommandIndex!=219U ||
+        desc.commandCount!=17U ||
+        !EspMapSpriteTopology_snapshotMonsters(&checkpoint)) return 0;
+    for (i=0U;i<12U;++i) {
+        EspMapSprite sprite;
+        EspMapByteCode code;
+        uint8_t type,subtype,visual;
+        uint16_t state,order;
+        if (!EspMapEvents_getCommand(&desc,3U+i,&code) ||
+            code.id!=34U || (code.arg1>>13U)!=replacements[i] ||
+            !EspMapRuntime_getMapSprite(sprites[i],&sprite) ||
+            !EspMapSpriteTopology_getEntity(sprites[i],&type,&subtype,&state,&order) ||
+            !EspMapSpriteTopology_getVisualState(sprites[i],&visual) ||
+            type!=2U || subtype!=0U || order || visual!=2U ||
+            (state & ESP_MAP_SPRITE_TOPOLOGY_LINKED) ||
+            (state & ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK)!=(code.arg1&1023U) ||
+            (state>>ESP_MAP_SPRITE_TOPOLOGY_CORPSE_SHIFT)!=(unsigned)(replacements[i]-16U) ||
+            sprite.info!=(0x80000400UL|replacements[i])) return 0;
+        printf(SECTOR7_PREFIX " CORPSE PASS event=53 offset=%u global=%u sprite=%u tile=%u graphic=%u info=%08lx link=%04x order=0 visual=2\n",
+               3U+i,222U+i,(unsigned)sprites[i],(unsigned)(state&1023U),
+               (unsigned)replacements[i],(unsigned long)sprite.info,(unsigned)state);
+    }
+    for (i=0U;i<checkpoint.count;++i)
+        if (checkpoint.records[i].linkState & ESP_MAP_SPRITE_TOPOLOGY_CORPSE_MASK)
+            ++markerCount;
+    if (markerCount!=12U || checkpoint.count!=85U) return 0;
+    printf(SECTOR7_PREFIX " SPAWN PASS map=8 event=53 executed=14 corpse=12 state=0->1 linked=%lu->%lu topology=%08lx checkpointMarkers=12 checkpointBytes=%u saveFileIO=none\n",
+           (unsigned long)linkedBefore,(unsigned long)top->linkedCount,
+           (unsigned long)top->stateFNV1a,(unsigned)sizeof(checkpoint));
+    return 1;
+}
+
+#undef SECTOR7_PREFIX
+
 #endif

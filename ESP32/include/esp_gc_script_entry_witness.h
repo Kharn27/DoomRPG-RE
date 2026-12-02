@@ -11,6 +11,7 @@ typedef struct EspGcScriptEntrySnapshot {
     EspMapScriptStateSnapshot script;
 } EspGcScriptEntrySnapshot;
 int EspGcScriptEntry_capture(EspGcScriptEntrySnapshot*);
+int EspGcScriptEntry_validateSector7(uint32_t linkedBefore);
 int EspGcScriptEntry_validateReactor(const EspPlayerSpawnState*,const EspGcScriptEntrySnapshot*);
 #ifdef __cplusplus
 }
