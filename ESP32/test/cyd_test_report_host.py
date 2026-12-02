@@ -107,6 +107,7 @@ for i,(m,tile,angle,fnv) in enumerate(((9,943,64,"bc432a0f"),(1,904,64,"c3882516
     live_specs += [f"CASE BEGIN run=1 suite=live_session id={i} mode=live-gameplay heapBefore=208856",
         f"LIVE-SPAWN map={m} tile={tile} angle={angle} arenaFNV={fnv} source=header entry=real checkpoint=none",
         f"LIVE-ACTIVE PASS map={m} session=1 hud=1 resident=1 frameFNV=abcdef01 playerRollback=1 audio=not-serviced checkpoint=none",
+        f"LIVE-RECLAIM map={m} weaponIdle=1 fontIdle=1 heapBefore=201832 afterWeapon=204492 afterFont=208856",
         f"LIVE-OWNER map={m} idle=1 root=retained",
         f"CLEAN suite=live_session id={i} heapBefore=208856 heapAfter=208856 memory=1 stackHWM=5900",
         f"CASE run=1 suite=live_session id={i} result=PASS reason=0 ms=100"]
@@ -116,3 +117,9 @@ for old,new in (("entry=real","entry=bypassed"),("session=1","session=0"),("play
     rejects(capture(live_specs).replace(old,new,1),min_full=0)
 rejects(capture([l for l in live_specs if not l.startswith("LIVE-ACTIVE PASS map=9 ")]),min_full=0)
 print("CYD report live session and exact rollback witnesses PASS")
+
+# P5a physical TNR: active frame + ordinary owner idle alone are insufficient.
+for old,new in (("weaponIdle=1","weaponIdle=0"),("fontIdle=1","fontIdle=0"),("afterWeapon=204492","afterWeapon=199000"),("heapAfter=208856","heapAfter=201832")):
+    rejects(capture(live_specs).replace(old,new,1),min_full=0)
+rejects(capture([l for l in live_specs if not l.startswith("LIVE-RECLAIM map=9 ")]),min_full=0)
+print("CYD report rejects P5a retained lazy owners and missing reclamation evidence")

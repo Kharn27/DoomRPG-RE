@@ -19,6 +19,8 @@
 #include "esp_native_gameplay_save_ui.h"
 #include "esp_native_gameplay_present_gate.h"
 #include "esp_native_gameplay_hud.h"
+#include "esp_native_gameplay_weapon.h"
+#include "esp_native_font_sd.h"
 #include "esp_native_graphics_catalog.h"
 #include "esp_native_first_frame.h"
 #include "esp_native_transition_presentation.h"
@@ -62,7 +64,8 @@ static int worldIdle(void){
         !EspNativeGameplayHud_isReady()&&!EspNativeWallCache_isActive()&&
         !EspNativeSpriteCache_isActive()&&!EspPlayerView_isReady()&&
         !EspNativeGameplayDispatch_isReady()&&!EspNativeGameplayPresentGate_isArmed()&&
-        !EspNativeTransitionPresentation_isLoadingActive();
+        !EspNativeTransitionPresentation_isLoadingActive()&&
+        EspNativeGameplayWeapon_cydTestIdle()&&EspNativeFontSd_cydTestIdle();
 }
 int CydTestLive_idle(void){
     return rootReady&&!lease&&rootValid()&&worldIdle();
@@ -83,10 +86,12 @@ int CydTestLive_boot(void){
        !EspLegacyPrerenderStartup_start(doomRpg,1)||
        !EspRenderStartupBridge_start(doomRpg,1)||
        !EspLegacyConfigMappingsStartup_start(doomRpg,1)||
-       !DoomRPG_esp32ReleaseMainMenuMemory(doomRpg)||!rootValid()||!worldIdle()){
+       !DoomRPG_esp32ReleaseMainMenuMemory(doomRpg)||!rootValid()){
         printf("[CYDTEST] ASSERT FAIL check=live_root_boot\n");
         return 0;
     }
+    EspNativeFontSd_suspend();
+    if(!worldIdle())return 0;
     // Process owners deliberately survive cases: the core is one-shot in
     // production. Their heap is charged before the runner's baseline.
     PlatformInput_setTapCallback(NULL);
@@ -195,7 +200,17 @@ int CydTestLive_release(CydTestLive* c){
     if(EspMapResidentLifecycle_isEmpty())EspEntityDefTypeCatalog_cydTestRelease();
     // Exactly the production menu-exit compatibility release, but do not
     // enter the game menu or start its audio. Preserve process root identity.
-    if(!DoomRPG_esp32ReleaseMainMenuMemory(doomRpg)||!rootValid()||!worldIdle())return 0;
+    const uint32_t before=heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    const int weaponClean=EspNativeGameplayWeapon_cydTestRelease();
+    const uint32_t afterWeapon=heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    EspNativeFontSd_suspend();
+    const uint32_t afterFont=heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    const int fontClean=EspNativeFontSd_cydTestIdle();
+    printf("[CYDTEST] LIVE-RECLAIM map=%u weaponIdle=%u fontIdle=%u heapBefore=%lu afterWeapon=%lu afterFont=%lu\n",
+        c->source.mapId,(unsigned)weaponClean,(unsigned)fontClean,
+        (unsigned long)before,(unsigned long)afterWeapon,(unsigned long)afterFont);
+    if(!weaponClean||!fontClean||
+       !DoomRPG_esp32ReleaseMainMenuMemory(doomRpg)||!rootValid()||!worldIdle())return 0;
     c->owns=0;
     c->active=0;
     lease=NULL;
