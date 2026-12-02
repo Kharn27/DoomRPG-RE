@@ -9,7 +9,8 @@
 #include <stdio.h>
 #include <string.h>
 static int opened,resident,source,flash,loaded,openFail,readFail,crcBad,loadFail;
-static unsigned opens,closes,loads,resets;
+static unsigned opens,closes,loads,resets,deactivates;
+static unsigned adoptOnOpen,blockDeactivate,failOpenAt,readWhileFlash,wrongIdentity;
 static uint8_t arena[14095];
 static EspMapRuntimeView view;
 int EspAssetPack_isOpen(void){return opened;}
@@ -18,15 +19,22 @@ int EspAssetPack_isSourceProbeActive(void){return source;}
 int EspAssetPack_isMapFlashActive(void){return flash;}
 int EspAssetPack_open(const char* path){
     assert(!opened&&!strcmp(path,ESP_ASSET_PACK_DEFAULT_PATH));++opens;
-    if(openFail)return 0;
-    opened=1;return 1;
+    if(openFail||opens==failOpenAt)return 0;
+    opened=1;
+    if(adoptOnOpen){--adoptOnOpen;flash=1;}
+    return 1;
 }
 void EspAssetPack_close(void){assert(opened);++closes;opened=0;}
-uint32_t EspAssetPack_fileSize(void){assert(opened);return 123456;}
+void EspAssetPack_mapFlashDeactivate(void){
+    assert(!opened&&!resident&&!source&&flash);++deactivates;
+    if(!blockDeactivate)flash=0;
+}
+uint32_t EspAssetPack_fileSize(void){assert(opened);return 123456U+wrongIdentity;}
 int EspAssetPack_entryCount(void){assert(opened);return 241;}
 uint32_t EspAssetPack_dataOffset(void){assert(opened);return 5000;}
 int EspBspReader_inventoryPackEntry(const char* path,EspBspInventory* i){
     uint8_t id=0;assert(opened&&EspMapCatalog_idForName(path,&id));
+    if(flash)++readWhileFlash;
     if(readFail)return 0;
     const CydTestMapWitness* w=CydTestFixture_witness(id);
     memset(i,0,sizeof(*i));i->sourceBytes=i->consumedBytes=w->bytes;
@@ -38,7 +46,7 @@ int EspBspReader_inventoryPackEntry(const char* path,EspBspInventory* i){
 int EspMapRuntime_isLoaded(void){return loaded;}
 const EspMapRuntimeView* EspMapRuntime_view(void){return loaded?&view:NULL;}
 int EspMapRuntime_loadPackEntry(const char* name,const EspBspInventory* i){
-    assert(!loaded&&!opened&&!strcmp(name,"/intro.bsp"));++loads;
+    assert(!loaded&&opened&&!flash&&!strcmp(name,"/intro.bsp"));++loads;
     loaded=1; /* Simulate even a partially acquired owner on failure. */
     memset(&view,0,sizeof(view));memset(arena,0,sizeof(arena));
     const uint8_t tail[]={2,93,107,206,223};
@@ -86,5 +94,32 @@ int main(void){
     assert(CydTestFixture_release(&f)&&resets==3&&loads==3&&!loaded);
     f.inventory.crc32^=1;assert(!CydTestFixture_acquire(&f)&&loads==3);
     assert(CydTestFixture_release(&f)&&CydTestFixture_idle());
-    puts("CYD common fixture host PASS: CRC/open/read, foreign ownership, arena mutation, failed acquisition and exact release");
+    /* TNR #500/P1b: the real first open may adopt MAPFLASH. close() does
+     * not clear it. Previously all three CYD menu choices parked at map 1. */
+    loadFail=0;adoptOnOpen=1;
+    unsigned beforeOpen=opens,beforeClose=closes,beforeDeactivate=deactivates;
+    assert(CydTestFixture_inventory(&f,1));
+    assert(opens==beforeOpen+2&&closes==beforeClose+2&&deactivates==beforeDeactivate+1);
+    assert(!readWhileFlash&&CydTestFixture_idle());
+    /* Foreign cache is not ours: reject without closing/deactivating it. */
+    flash=1;beforeDeactivate=deactivates;
+    assert(!CydTestFixture_inventory(&f,1)&&!CydTestFixture_release(&f));
+    assert(flash&&deactivates==beforeDeactivate);flash=0;
+    /* Boot adoption even during acquire: still use a real SD lease. */
+    adoptOnOpen=1;assert(CydTestFixture_acquire(&f)&&CydTestFixture_matches(&f));
+    assert(CydTestFixture_release(&f)&&CydTestFixture_idle());
+    wrongIdentity=1;unsigned priorLoads=loads;
+    assert(!CydTestFixture_acquire(&f)&&loads==priorLoads&&CydTestFixture_idle());
+    wrongIdentity=0;
+    /* Reopen failure must not retain an acquired backing. */
+    adoptOnOpen=1;failOpenAt=opens+2;
+    assert(!CydTestFixture_inventory(&f,1)&&CydTestFixture_idle());
+    failOpenAt=0;
+    adoptOnOpen=2;assert(!CydTestFixture_inventory(&f,1)&&CydTestFixture_idle());
+    /* If handback refuses, keep fail-closed instead of force-resetting. */
+    adoptOnOpen=1;blockDeactivate=1;
+    assert(!CydTestFixture_inventory(&f,1)&&!CydTestFixture_release(&f)&&flash);
+    blockDeactivate=0;flash=0;
+    assert(!readWhileFlash&&CydTestFixture_idle());
+    puts("CYD common fixture host PASS: CRC/open/read, foreign ownership, arena mutation, failed acquisition, boot flash handback and SD reopen");
 }

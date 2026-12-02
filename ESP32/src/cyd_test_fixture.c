@@ -5,6 +5,7 @@
 #include "esp_map_events.h"
 #include "esp_asset_pack.h"
 #include <stddef.h>
+#include <stdio.h>
 #include <string.h>
 static const CydTestMapWitness witnesses[ESP_MAP_CATALOG_COUNT]={
     {21823,0x623f34e4U,14095,0xc3882516U,223,480,344,904,64},
@@ -29,6 +30,36 @@ static int packIdle(void) {
         !EspAssetPack_isSourceProbeActive() && !EspAssetPack_isMapFlashActive();
 }
 int CydTestFixture_idle(void) { return packIdle() && !EspMapRuntime_isLoaded(); }
+/* Called only after our own successful open from an idle boundary. The first
+ * default PAK open can activate the verified boot cache (MAPFLASH V5).
+ * Close our logical lease first, then deactivate ONLY the backing acquired
+ * by this operation. Deactivation is RAM metadata only, never flash erase. */
+static int closeOwnedPack(void) {
+    const int acquiredFlash=EspAssetPack_isMapFlashActive();
+    EspAssetPack_close();
+    if(acquiredFlash && !EspAssetPack_isOpen() && !EspAssetPack_isResident() &&
+       !EspAssetPack_isSourceProbeActive()) {
+        EspAssetPack_mapFlashDeactivate();
+        printf("[CYDTEST] BACKING bootFlash=1 closed=%u deactivated=%u\n",
+            (unsigned)!EspAssetPack_isOpen(),(unsigned)!EspAssetPack_isMapFlashActive());
+    }
+    return packIdle();
+}
+/* The runtime-only suite promises an actual SD source inventory, not merely
+ * a verified flash copy. After the one boot adoption, reopen from SD.
+ * Refuse a pre-existing foreign backing and a repeated adoption. */
+static int openSdPack(void) {
+    if(!packIdle() || !EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH)) return 0;
+    if(!EspAssetPack_isMapFlashActive()) return 1;
+    if(!closeOwnedPack() || !EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH)) return 0;
+    if(!EspAssetPack_isMapFlashActive()) {
+        printf("[CYDTEST] BACKING SD-REOPEN PASS\n");
+        return 1;
+    }
+    (void)closeOwnedPack();
+    printf("[CYDTEST] ASSERT FAIL check=repeated_boot_adoption\n");
+    return 0;
+}
 static int inventoryMatches(const CydTestFixture* f,const CydTestMapWitness* w) {
     const EspBspInventory* i=&f->inventory;
     return w && i->sourceBytes==w->bytes && i->consumedBytes==w->bytes &&
@@ -44,15 +75,15 @@ int CydTestFixture_inventory(CydTestFixture* f,uint8_t id) {
     if(!f || f->ownsRuntime || !w || !CydTestFixture_idle()) return 0;
     memset(f,0,sizeof(*f));
     f->mapId=id;
-    if(!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH)) return 0;
+    if(!openSdPack()) return 0;
     f->pakBytes=EspAssetPack_fileSize();
     f->pakData=EspAssetPack_dataOffset();
     const int entries=EspAssetPack_entryCount();
     f->pakEntries=entries>0?(uint32_t)entries:0U;
     const int ok=f->pakEntries && f->pakData && f->pakBytes>f->pakData &&
         EspBspReader_inventoryPackEntry(EspMapCatalog_nameForId(id),&f->inventory);
-    EspAssetPack_close(); /* This fixture opened the lease; no foreign close. */
-    return ok && CydTestFixture_idle() && inventoryMatches(f,w);
+    const int closed=closeOwnedPack();
+    return ok && closed && CydTestFixture_idle() && inventoryMatches(f,w);
 }
 int CydTestFixture_matches(const CydTestFixture* f) {
     if(!f || !f->ownsRuntime || !packIdle()) return 0;
@@ -69,9 +100,19 @@ int CydTestFixture_matches(const CydTestFixture* f) {
 int CydTestFixture_acquire(CydTestFixture* f) {
     if(!f || f->ownsRuntime || !CydTestFixture_idle() ||
        !inventoryMatches(f,CydTestFixture_witness(f->mapId))) return 0;
-    f->ownsRuntime=1U; /* Only acquired from an entirely idle owner boundary. */
-    return EspMapRuntime_loadPackEntry(EspMapCatalog_nameForId(f->mapId),&f->inventory) &&
-        CydTestFixture_matches(f);
+    if(!openSdPack()) return 0;
+    /* Runtime loader borrows this explicitly opened PAK, then returns it
+     * still open. Keep ownership local even if the native load fails. */
+    const int identity=EspAssetPack_fileSize()==f->pakBytes &&
+        EspAssetPack_dataOffset()==f->pakData &&
+        EspAssetPack_entryCount()==(int)f->pakEntries;
+    int loaded=0;
+    if(identity) {
+        f->ownsRuntime=1U;
+        loaded=EspMapRuntime_loadPackEntry(EspMapCatalog_nameForId(f->mapId),&f->inventory);
+    }
+    const int closed=closeOwnedPack();
+    return identity && loaded && closed && CydTestFixture_matches(f);
 }
 int CydTestFixture_release(CydTestFixture* f) {
     if(!f) return 0;
