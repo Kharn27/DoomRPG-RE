@@ -154,12 +154,42 @@ static inline int EspRes60Junction_plan(const EspMapRuntimeView* map,
     *outCount=count;
     return 1;
 }
-/* P65: Items and Endgame are small BSPs, not ordinary sectors. Use
- * distinct clear cells within the raw line bounding box, with the full
- * 16-unit camera offset strictly inside it. Farthest-first, lower tile
- * wins ties, up to 8. This is diagnostic sampling, not walkability or
- * proof that a rectangle is an interior polygon. Render guards still
- * reject missing geometry. No heap, bitmap, or new resident owner. */
+/* P65c: prove a real renderable center-adjacent ray in each cardinal
+ * orientation, using the same two middle pixel rays as P3. A raw AABB
+ * can contain exterior gaps between separate rooms. This is a geometric
+ * witness contract, not a walkability or general enclosure proof. */
+static inline int EspRes60Small_hasWalls(const EspMapRuntimeView* map,unsigned x,unsigned y) {
+    static const int16_t rx[4][2]={{192,192},{-1,1},{-192,-192},{1,-1}};
+    static const int16_t ry[4][2]={{-1,1},{-192,-192},{1,-1},{192,192}};
+    static const int8_t ox[4]={-16,0,16,0},oy[4]={0,16,0,-16};
+    unsigned hits=0;
+    for(uint32_t i=0;i<map->lineCount;++i){
+        EspMapLine l;
+        if(!EspMapRuntime_getLineBase(i,&l)||l.x1>2048U||l.x2>2048U||
+           l.y1>2048U||l.y2>2048U)return -1;
+        if(l.flags&0x20000002UL)continue; /* same non-wall spans as P3 */
+        const int64_t sx=(int32_t)l.x2-l.x1,sy=(int32_t)l.y2-l.y1;
+        for(unsigned d=0;d<4U;++d){
+            if(hits&(1U<<d))continue;
+            const int64_t vx=(int32_t)l.x1-(int32_t)x-ox[d];
+            const int64_t vy=(int32_t)l.y1-(int32_t)y-oy[d];
+            for(unsigned k=0;k<2U;++k){
+                int64_t den=rx[d][k]*sy-ry[d][k]*sx;
+                int64_t num=vx*sy-vy*sx,u=vx*ry[d][k]-vy*rx[d][k];
+                if(den<0){den=-den;num=-num;u=-u;}
+                /* Hit beyond tile center (16), not a wall between the
+                 * camera offset and center; original far limit retained. */
+                if(den&&u>=0&&u<=den&&num*192>16*den&&num*192<=4096*den){
+                    hits|=1U<<d;break;
+                }
+            }
+        }
+    }
+    return hits==15U;
+}
+/* P65c: retain P65 AABB, clear-cell, cardinal offsets and farthest-first
+ * bounds, additionally require four independent positive wall witnesses.
+ * No heap, bitmap or new resident owner; full frame guards unchanged. */
 static inline int EspRes60Small_plan(const EspMapRuntimeView* map,
     uint16_t spawnTile,uint16_t tiles[ESP_RES60_CROSS_TILE_LIMIT],unsigned* outCount) {
     if(!outCount)return 0;
@@ -196,6 +226,9 @@ static inline int EspRes60Small_plan(const EspMapRuntimeView* map,
             uint8_t flags=0;
             if(!EspMapRuntime_getBlockCell(tile,&flags))return 0;
             if(flags)continue;
+            const int walls=EspRes60Small_hasWalls(map,x,y);
+            if(walls<0)return 0;
+            if(!walls)continue;
             best=tile;bestScore=score;
         }
         if(best>=1024U)break;

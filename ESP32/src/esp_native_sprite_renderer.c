@@ -720,15 +720,12 @@ static int loadFrame(const Sources* sources,
 /* Reuse the actual production loadFrameBounds/loadFramePayload decoder.
  * The existing 6144B snapshot loan owns the packed frame and sorted queue.
  * No gameplay topology, Render_t, map mutation or persistent sprite atlas. */
-typedef struct Res60BillboardCandidate_s {
-    uint16_t index,depth;
-    int16_t side;
-    uint8_t edge;
-} Res60BillboardCandidate;
+#include "esp_res60_billboard_queue.h"
 typedef struct Res60BillboardScratch_s {
     Frame frame;
-    Res60BillboardCandidate queue[64];
+    Res60BillboardCandidate queue[ESP_RES60_QUEUE_CAPACITY];
 } Res60BillboardScratch;
+_Static_assert(sizeof(Res60BillboardCandidate)==8U,"P65c queue record budget");
 _Static_assert(sizeof(Res60BillboardScratch)<=6144U,"P43 scratch budget");
 static uint8_t res60CrossEnabled=1U;
 static uint8_t res60AddEnabled=1U;
@@ -749,7 +746,8 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
     EspNativeSpriteStats decoded={0};
     Sources sources;
     uint32_t seen[8]={0};
-    unsigned count=0;
+    unsigned count=0,batches=0,pending=0;
+    Res60BillboardCandidate cursor={0};
     uint32_t crossParents=0,crossCopies=0,crossDraws=0,crossPixels=0;
     uint32_t deferredTile=0,deferredOrient=0,deferredCross=0,deferredSpecial=0,deferredOther=0;
     uint32_t addParents=0,addCandidates=0,addDraws=0,addPixels=0;
@@ -774,10 +772,20 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
     const uintptr_t a=(uintptr_t)scratch,b=(uintptr_t)fb;
     if((a>=b&&a-b<bytes)||(b>=a&&b-a<6144U))return 0;
     Res60BillboardScratch* work=(Res60BillboardScratch*)scratch;
-#if DOOMRPG_RES60_P44_SHARED_SPRITES
     int sourcesReady=0;
+    do {
+    count=0;pending=0;
+    /* Admission is immutable; recount the same complete population on
+     * each pass, but accumulate actual draws and decoded IO only once. */
+    result.deferred=0;
+    crossParents=crossCopies=0;
+    deferredTile=deferredOrient=deferredCross=deferredSpecial=deferredOther=0;
+    addParents=addCandidates=orientParents=orientCandidates=0;
+#if DOOMRPG_RES60_P44_SHARED_SPRITES
+    result.edgeCandidates=0;
 #endif
     for(uint32_t i=0;i<map->mapSpriteCount;++i) {
+        stage="candidate";
         EspMapSprite sprite;
         int x,y;
         int32_t depth,side;
@@ -829,12 +837,8 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
             depth=o.d<4?4:o.d>4096?4096:o.d;
             /* Same bounded painter queue; oriented planes use center sort,
              * per-column true depth against walls, no billboard depth bias. */
-            if(count>=64U)goto done;
-            unsigned slot=count++;
-            while(slot&&work->queue[slot-1U].depth<(uint16_t)depth){
-                work->queue[slot]=work->queue[slot-1U];--slot;
-            }
-            work->queue[slot]=(Res60BillboardCandidate){(uint16_t)i,(uint16_t)depth,0,0};
+            pending+=(unsigned)EspRes60Queue_offer(work->queue,&count,
+                (Res60BillboardCandidate){(uint16_t)i,(uint16_t)depth,0,0},batches!=0U,cursor);
             ++orientCandidates;
 #else
             ++deferredOrient;++result.deferred;
@@ -885,7 +889,11 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
             FrameLocation location;
             const uint32_t anim=(sprite.info&FIXED_ANIM)?
                 EspNativeAmbientSprite_visual(sprite.info):0U;
-            if(!loadFrameBounds(&sources,logical,anim,&work->frame,&location,&decoded))goto done;
+            if(!loadFrameBounds(&sources,logical,anim,&work->frame,&location,&decoded)){
+                printf("[RES60P65C] EDGE-BOUNDS-FAILED index=%lu logical=%u anim=%lu depth=%ld side=%ld\n",
+                    (unsigned long)i,(unsigned)logical,(unsigned long)anim,(long)depth,(long)side);
+                goto done;
+            }
             visible=EspRes60Billboard_visibleColumns(depth,side,work->frame.xMin,work->frame.xMax);
             if(visible<0)goto done;
             if(!visible)continue;
@@ -898,20 +906,23 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
         if(!EspRes60WallMaterial_depthAt(col,&wall))goto done;
         if(wall&&depth>(int32_t)wall)continue;
 #endif
-        if(count>=64U)goto done;
-        unsigned slot=count++;
-        while(slot&&work->queue[slot-1U].depth<(uint16_t)depth){
-            work->queue[slot]=work->queue[slot-1U];--slot;
-        }
-        work->queue[slot]=(Res60BillboardCandidate){(uint16_t)i,(uint16_t)depth,(int16_t)side,edge};
+        pending+=(unsigned)EspRes60Queue_offer(work->queue,&count,
+            (Res60BillboardCandidate){(uint16_t)i,(uint16_t)depth,(int16_t)side,
+                (uint8_t)(edge|(copy<<1U))},batches!=0U,cursor);
         if(cross)++crossCopies;
         if(mode==RENDER_MODE_ADD)++addCandidates;
         }
     }
-    result.candidates=count;
-    if(!count){result.packReads=decoded.packReads;ok=1;goto done;}
+    stage="queue-progress";
+    if(!count){
+        if(pending||batches)goto done;
+        break;
+    }
+    if(count>pending || result.candidates+pending>4U*map->mapSpriteCount)goto done;
+    result.candidates+=count;
 #if !DOOMRPG_RES60_P44_SHARED_SPRITES
     stage="catalog";
+    if(!catalogOwned){
     catalogOwned=1;
 #if DOOMRPG_RES60_P34_CATALOG_WINDOWS
     if(EspNativeGraphicsCatalog_buildFromRuntimeWithScratch(scratch,2048U)
@@ -919,21 +930,20 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
 #else
     if(EspNativeGraphicsCatalog_buildFromRuntime()!=ESP_NATIVE_GRAPHICS_CATALOG_OK)goto done;
 #endif
+    }
 #endif /* !P44 */
     stage="pak";
-#if DOOMRPG_RES60_P44_SHARED_SPRITES
     if(!sourcesReady) {
-        if(!borrowed) {
+#if DOOMRPG_RES60_P44_SHARED_SPRITES
+        if(!borrowed)
+#endif
+        {
             if(!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH))goto done;
             opened=1;
         }
         if(!initSources(&sources,&decoded))goto done;
+        sourcesReady=1;
     }
-#else
-    if(!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH))goto done;
-    opened=1;
-    if(!initSources(&sources,&decoded))goto done;
-#endif
     for(unsigned i=0;i<count;++i) {
         EspMapSprite sprite;
         EspRes60BillboardRaster raster;
@@ -973,12 +983,17 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
         result.pixels+=raster.pixels;
         if(raster.pixels)++result.draws;
 #if DOOMRPG_RES60_P44_SHARED_SPRITES
-        if(item.edge){
+        if(item.edge&1U){
             result.edgePixels+=raster.pixels;
             if(raster.pixels)++result.edgeDraws;
         }
 #endif
     }
+    cursor=work->queue[count-1U];
+    ++batches;
+    }while(pending>count);
+    if(batches>1U)printf("[RES60P65C] SPRITE-BATCHES candidates=%lu batches=%u capacity=%u\n",
+        (unsigned long)result.candidates,batches,ESP_RES60_QUEUE_CAPACITY);
     result.frameLoads=decoded.frameLoads;result.packReads=decoded.packReads;
     ok=1;
 done:

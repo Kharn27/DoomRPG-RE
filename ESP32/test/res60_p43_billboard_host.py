@@ -13,16 +13,17 @@ h=r"""
 #include <stdio.h>
 #include <string.h>
 #include "esp_res60_billboard_raster.h"
+#include "esp_res60_billboard_queue.h"
 #include "esp_res60_oriented_raster.h"
 #include "esp_res60_cross_tiles.h"
 static EspMapRuntimeView tileMap;
 static EspMapSprite tileSprites[5];
 static uint8_t tileFlags[1024];
 static int tileFault;
-static EspMapLine tileLines[4];
+static EspMapLine tileLines[8];
 static int lineFault;
 int EspMapRuntime_getLineBase(uint32_t i,EspMapLine* l){
-    if(i>=tileMap.lineCount||i>=4U||!l||lineFault)return 0;
+    if(i>=tileMap.lineCount||i>=8U||!l||lineFault)return 0;
     *l=tileLines[i];return 1;
 }
 const EspMapRuntimeView* EspMapRuntime_view(void){return &tileMap;}
@@ -148,9 +149,64 @@ static void smallPlanTest(void){
     assert(!EspRes60Small_plan(&tileMap,33,tiles,&n)&&n==0);
     tileFault=0;lineFault=1;
     assert(!EspRes60Small_plan(&tileMap,33,tiles,&n)&&n==0);
-    lineFault=0;tileMap.lineCount=29;
+    lineFault=0;
+    /* Two rooms separated along X: AABB includes a large exterior gap. */
+    tileMap.lineCount=8;
+    tileLines[4]=(EspMapLine){512,64,704,64,0,0};
+    tileLines[5]=(EspMapLine){704,64,704,192,0,0};
+    tileLines[6]=(EspMapLine){704,192,512,192,0,0};
+    tileLines[7]=(EspMapLine){512,192,512,64,0,0};
+    memset(tileFlags,0,sizeof(tileFlags));
+    assert(!EspRes60Small_hasWalls(&tileMap,352,96));
+    assert(EspRes60Small_hasWalls(&tileMap,96,96)==1);
+    assert(EspRes60Small_hasWalls(&tileMap,544,96)==1);
+    assert(EspRes60Small_plan(&tileMap,33,tiles,&n)&&n==8);
+    for(unsigned i=0;i<n;++i){
+        unsigned tx=tiles[i]&31U;
+        assert((tx>=1&&tx<=3)||(tx>=8&&tx<=10));
+    }
+    tileMap.lineCount=29;
     assert(!EspRes60Small_plan(&tileMap,33,tiles,&n)&&n==0);
     puts("RES60-P65 SMALL MAP PLANNER PASS");
+}
+static void batchQueueTest(void){
+    Res60BillboardCandidate input[716],expected[716],q[64],cursor={0};
+    unsigned total=0;
+    for(unsigned i=0;i<179;++i)for(unsigned k=0;k<4;++k){
+        Res60BillboardCandidate a={(uint16_t)i,(uint16_t)(20+(i*31U+k*13U)%19U),
+            (int16_t)i,(uint8_t)((k<<1U)|(i&1U))};
+        input[total]=expected[total]=a;++total;
+    }
+    /* Independent full stable insertion sort over all candidates. */
+    for(unsigned i=1;i<total;++i){
+        Res60BillboardCandidate a=expected[i];unsigned j=i;
+        while(j&&expected[j-1].depth<a.depth){expected[j]=expected[j-1];--j;}
+        expected[j]=a;
+    }
+    const unsigned sizes[]={0,1,63,64,65,134,179,716};
+    for(unsigned t=0;t<sizeof(sizes)/sizeof(sizes[0]);++t){
+        const unsigned limit=sizes[t];unsigned done=0,batches=0,pending,n;
+        /* Recompute independent reference for this prefix. */
+        for(unsigned i=0;i<limit;++i)expected[i]=input[i];
+        for(unsigned i=1;i<limit;++i){
+            Res60BillboardCandidate a=expected[i];unsigned j=i;
+            while(j&&expected[j-1].depth<a.depth){expected[j]=expected[j-1];--j;}
+            expected[j]=a;
+        }
+        do{
+            n=pending=0;
+            for(unsigned i=0;i<limit;++i)
+                pending+=(unsigned)EspRes60Queue_offer(q,&n,input[i],batches!=0,cursor);
+            assert(pending==limit-done&&n==(pending>64?64:pending));
+            for(unsigned i=0;i<n;++i){
+                Res60BillboardCandidate a=q[i],b=expected[done+i];
+                assert(a.index==b.index&&a.depth==b.depth&&a.side==b.side&&a.edge==b.edge);
+            }
+            done+=n;if(n)cursor=q[n-1];++batches;
+        }while(pending>n);
+        assert(done==limit);
+    }
+    puts("RES60-P65C stable bounded queue 0/1/63/64/65/134/179/716 PASS");
 }
 static uint16_t frame[192U*144U+2U];
 static uint16_t depths[192];
@@ -298,7 +354,7 @@ static void rankParity(void) {
 int main(void){
     tilePlanTest();
     coveragePlanTest();
-    junctionPlanTest();smallPlanTest();
+    junctionPlanTest();smallPlanTest();batchQueueTest();
     parity();
     edgeParity();
     rowParity();
@@ -450,7 +506,7 @@ with tempfile.TemporaryDirectory() as t:
     subprocess.run(["cc","-std=c11","-O2","-Wall","-Wextra","-Werror",*flags,"-I",str(esp/"include"),str(p/"test.c"),"-o",str(p/"test")],check=True)
     subprocess.run([str(p/"test")],check=True)
 source=(esp/"src/esp_native_sprite_renderer.c").read_text()
-block=source.split("typedef struct Res60BillboardCandidate_s",1)[1].split("#endif\n\n/* Original Combat",1)[0]
+block=source.split("typedef struct Res60BillboardScratch_s",1)[1].split("#endif\n\n/* Original Combat",1)[0]
 assert "loadFrame(&sources" in block and "EspRes60Billboard_paint" in block
 assert "malloc(" not in block and "EspMapRuntime_getMapSpriteBase" in block
 
