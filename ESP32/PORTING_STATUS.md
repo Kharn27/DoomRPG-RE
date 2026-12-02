@@ -1,3 +1,7 @@
+## RES60-P65b — double CI PASS, CYD partial PASS (2 December 2026)
+
+[Evidence](MILESTONE_RES60_P65_ALL_MAPS_PENDING_CYD.md): 1150 presented 3D frames, all historical and P64 golden PASS, catalog13/13. Zero-string table correction materially verified on Items and Endgame (arena3345/892f55eb and 3095/303e28b1). Items 3/8 spawn views then sprite rejection (134 center-front, queue cap64; stage edge-bounds is ambiguous); Endgame 8/8 spawn with 4 exact replay matches then first planned tile766 rejected (zero wall columns). Both released=1; ALL-MAPS-FAIL prior1 entranceExact1. Min82984 largest57332, Entrance105748 and MENU restored. CI46858815482/46858831704 SUCCESS. Eleven static maps validated; P66 not yet admitted.
+
 ## RES60-P65 — double CI PASS, CYD partial PASS (2 December 2026)
 [Evidence](MILESTONE_RES60_P65_ALL_MAPS_PENDING_CYD.md): 1139 frames, all prior golden PASS incl P64 144 comparisons, catalog13/13. Items/Endgame inventory CRC PASS then runtime plan rejection before render; both released=1, ALL-MAPS-FAIL prior1 entranceExact1. Min83092 largest57332, Entrance105748 and MENU restored. CI46855446045/46855457053 SUCCESS. Eleven static maps remain validated. P65b fixes zero-count string table admission, CYD pending.
 
