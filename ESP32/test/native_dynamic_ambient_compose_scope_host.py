@@ -54,7 +54,8 @@ def scan() -> None:
         OWN_AMBIENT: {"esp_native_dynamic_line_render.c": 1,
                       "esp_native_resident_gameplay.c": 1,
                       "esp_native_gameplay_action_engine.c": 2,
-                      "esp_native_gameplay_monster_combat.c": 2},
+                      "esp_native_gameplay_monster_combat.c": 2,
+                      "esp_gc_script_cyd_probe.c": 1},
         OWN_COMPOSE: {"esp_native_dynamic_line_render.c": 1,
                       "esp_native_gameplay_event_chain.c": 1},
     }
@@ -91,6 +92,18 @@ def scan() -> None:
             "Chaingun preview missing scoped owner import")
     require(cleaned(extract(combat, "chaingunPresentLead")).count(OWN_AMBIENT + "(") == 2,
             "RC11 missing or duplicated Chaingun lead-pose owner")
+    # Only the explicitly compiled diagnostic can add one ambient caller.
+    # Raw leaf census and all production owner counts remain unchanged.
+    probe = (SRC / "esp_gc_script_cyd_probe.c").read_text(encoding="utf-8")
+    stripped = cleaned(probe).strip()
+    require(stripped.startswith("#if defined(DOOMRPG_GC_SCRIPT_TEST)\n") and
+            stripped.endswith("\n#endif") and
+            re.findall(r"^\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b", stripped, re.M)
+            == ["if", "endif"], "RC11 diagnostic ambient escaped test-only guard")
+    require(cleaned(extract(probe, "p3ePaint")).count(OWN_AMBIENT + "(") == 1,
+            "RC11 diagnostic ambient must remain inside p3ePaint")
+    require('#include "esp_native_dynamic_line_render.h"' in probe,
+            "RC11 diagnostic missing scoped owner import")
     dynamic = DYNAMIC.read_text(encoding="utf-8")
     require(dynamic.count("if (!beginDynamicPreview()) return 0;") == 4,
             "shared scope admission changed for rotate/move/ambient/compose")
@@ -99,7 +112,7 @@ def scan() -> None:
     require(dynamic.count('return endDynamicPreview(ok, "compose");') == 1,
             "unpublished script composition dynamic-line scope not closed")
     print(f"PASS ARCH-RC11 source scan: {len(files)} actual C/C++ units, "
-          "two retired wraps, exactly six scoped owner callsites, renderTurn facade retained")
+          "two retired wraps, exactly six production and one test-only scoped ambient owner callsites, renderTurn facade retained")
 
 
 def extract(source: str, name: str) -> str:

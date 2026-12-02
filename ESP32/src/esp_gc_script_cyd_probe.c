@@ -200,7 +200,41 @@ static void resetProbeSession(void) {
     EspMapResidentLifecycle_resetAll();
 }
 
-static int p2Load(uint8_t mapId, uint32_t crc) {
+/* P3e is a pre-entry render fixture, not a successful fresh-map script.
+ * Use the real header spawn and native resident session. Never change the
+ * production admission route or remove a command to make a map admissible. */
+static int p3ePrepareHeader(const EspPlayerSpawnState* spawn) {
+    EspPlayerInitialTileState admission;
+    uint32_t before[4], after[4];
+    uint8_t opcode=0U, offset=0U;
+    EspPlayerInitialTileStatus status;
+    const uint8_t map=spawn->targetMapId, load=spawn->gameplayLoadMapId;
+    if ((map!=8U && map!=12U) || spawn->overrideUsed ||
+        spawn->spawnSource!=ESP_PLAYER_SPAWN_SOURCE_HEADER ||
+        !snapshotWorld(before) || !EspMapScriptState_snapshot(&beforeScript))
+        return 0;
+    status=EspPlayerInitialTile_prepare(EspPlayerView_view(),EspPlayerFreshMap_view(),
+                                      0U,0U,&admission,&opcode,&offset);
+    printf("[GC-SCRIPT-P3E] HEADER-FIXTURE map=%u tile=%u angle=%u admission=%u deferredOpcode=%u offset=%u spawnScripts=not-executed rotationScripts=not-executed override=no\n",
+           (unsigned)map,(unsigned)spawn->tileIndex,(unsigned)spawn->angle,
+           (unsigned)status,(unsigned)opcode,(unsigned)offset);
+    if (map==8U) {
+        if (status!=ESP_PLAYER_INITIAL_TILE_OPCODE_DEFERRED ||
+            opcode!=34U || offset!=3U) return 0;
+    } else if (status!=ESP_PLAYER_INITIAL_TILE_OK &&
+               status!=ESP_PLAYER_INITIAL_TILE_OPCODE_DEFERRED) return 0;
+    /* Only the view bits are settled, as in P3d. The real HUD clear semantic
+     * is initialized using its existing settled-view API. Gameplay facing
+     * label and dispatcher basis are initialized by the real session.
+     * Do not fabricate an InitialTile/FinishRotation event result. */
+    return EspPlayerView_consumeTileEnter(map,load,0U) &&
+           EspPlayerView_consumeFacing(map,load,0U) &&
+           EspHudPostLoadClear_restoreSettled(EspPlayerView_view())==ESP_HUD_POST_LOAD_CLEAR_OK &&
+           snapshotWorld(after) && !memcmp(before,after,sizeof(before)) &&
+           scriptEquals(&beforeScript) && !EspAssetPack_isOpen();
+}
+
+static int p2Load(uint8_t mapId, uint32_t crc, uint8_t preview) {
     const char* name = EspMapCatalog_nameForId(mapId);
     EspMapResidentSnapshot resident;
     EspPlayerSpawnState spawn;
@@ -237,8 +271,13 @@ static int p2Load(uint8_t mapId, uint32_t crc) {
     if (EspPlayerSpawn_prepareInitial(mapId, &p2Inventory, 0U, 0U, &spawn) != ESP_PLAYER_SPAWN_OK ||
         EspPlayerView_applySpawn(&spawn) != ESP_PLAYER_VIEW_APPLY_OK ||
         EspHudRefresh_routePostSpawn() != ESP_HUD_REFRESH_OK ||
-        EspPlayerFreshMap_route(probeMs(), 0U) != ESP_PLAYER_FRESH_MAP_OK ||
-        EspPlayerInitialTile_route(0U,0U,&code,&offset) != ESP_PLAYER_INITIAL_TILE_OK ||
+        EspPlayerFreshMap_route(probeMs(), 0U) != ESP_PLAYER_FRESH_MAP_OK) {
+        printf("[GC-SCRIPT-P2-CYD] LOAD-FAIL header-setup map=%u\n",(unsigned)mapId);
+        return 0;
+    }
+    if (preview) {
+        if (!p3ePrepareHeader(&spawn)) return 0;
+    } else if (EspPlayerInitialTile_route(0U,0U,&code,&offset) != ESP_PLAYER_INITIAL_TILE_OK ||
         EspPlayerOrientation_route() != ESP_PLAYER_ORIENTATION_OK ||
         EspPlayerFinishRotationTile_route(0U,0U,&code,&offset) != ESP_PLAYER_FINISH_ROTATION_TILE_OK ||
         EspPlayerFacing_route() != ESP_PLAYER_FACING_OK ||
@@ -449,7 +488,7 @@ static int p3eFinish(int ok,const char* why) {
     EspNativeGameplayDispatch_reset();
     EspPlayerView_reset();
     if (EspAssetPack_isOpen()) { EspAssetPack_close(); ok=0; }
-    printf("[GC-SCRIPT-P3E] SUMMARY %s maps=%u/2 reason=%s cursor=%u raw=%u destinations=%u realLCD=preview arrival=classified-only saveFileIO=none input=parked reboot-required\n",
+    printf("[GC-SCRIPT-P3E] SUMMARY %s maps=%u/2 reason=%s cursor=%u raw=%u destinations=%u realLCD=preview fixture=pre-entry-header arrival=classified-only saveFileIO=none input=parked reboot-required\n",
            ok?"PASS":"FAIL",(unsigned)p3eMapIndex,why,(unsigned)p3eCursor,(unsigned)p3eRaw,(unsigned)p3eFrames);
     p3eActive=0U;
     terminal=1U;
@@ -469,8 +508,8 @@ static int p3eService(void) {
     uint8_t gate;
     int painted,rolled;
     if (p3eStage==0U) {
-        printf("[GC-SCRIPT-P3E] LOAD map=%u mode=resident-preview\n",(unsigned)map);
-        if (!p2Load(map,crcs[p3eMapIndex])) return p3eFinish(0,"map-bootstrap");
+        printf("[GC-SCRIPT-P3E] LOAD map=%u mode=pre-entry-header-fixture\n",(unsigned)map);
+        if (!p2Load(map,crcs[p3eMapIndex],1U)) return p3eFinish(0,"map-bootstrap");
         p3eStarted=probeMs();
         p3eStage=1U;
         return 1;
@@ -568,7 +607,7 @@ static int p2Service(void) {
     uint16_t noteLen = 0U;
     if (p2Map != c->map) {
         if (captured && !p2Restore()) return p2Finish(0,"restore-before-map");
-        if (!p2Load(c->map,c->crc)) return p2Finish(0,"map-bootstrap");
+        if (!p2Load(c->map,c->crc,0U)) return p2Finish(0,"map-bootstrap");
         return 1;
     }
     if (p2Stage == 1U) {
