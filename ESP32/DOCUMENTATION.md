@@ -1,3 +1,7 @@
+## RES60-P68 — double CI SUCCESS, CYD partial PASS (2 December 2026)
+
+[Evidence](MILESTONE_RES60_P68_TILE_WITNESSES_PENDING_CYD.md): 1620 presented frames, historical goldens and 13/13 baseline PASS; 14/16 individual TILE parent on/off/on proofs, all 14 first candidate and 12288 target pixels each. Sector2 4/4, Sector7 8/8, Destroyed 2/2; Reactor index155 attempted0/0, index156 attempted1/1 (camera1040,608 angle0, admitted0). All four generic repeats exact/released, TILE-SWEEP-FAIL maps3/4, PARENT-SWEEP-FAIL parents14/16 prior1 entranceExact1. Min82968 (-8B), largest57332 unchanged, Entrance105732, MENU20b23b34 returned. CI46880650287/46880659393 SUCCESS. P69 freezes 14 positive triples and expands geometric camera preflight, no renderer relaxation or gameplay claim.
+
 ## RES60-P67b — double CI SUCCESS, CYD partial PASS (2 December 2026)
 
 [Evidence](MILESTONE_RES60_P67_TILE_RASTER_PENDING_CYD.md): 1577 presented frames, all historical goldens and 13/13 baseline PASS; TILE enabled 73 exact/released frames on each of four maps. Pixels Sector2 27278, Sector7 3994, Destroyed 3834, Reactor 0 (zero admitted candidates; not raster failure). TILE-SWEEP-FAIL maps3/4 prior1 entranceExact1; all 16 source parents admitted by pose contract, zero deferred on enabled passes, unique parent draw coverage not established. Min82976 (-8B), largest57332, Entrance105740, MENU20b23b34 returned. CI46876911418/46876921550 SUCCESS. Next targeted per-parent witnesses; gameplay NOT_STARTED.
