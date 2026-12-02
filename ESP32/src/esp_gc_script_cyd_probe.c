@@ -43,6 +43,9 @@
 #include "esp_player_orientation_state.h"
 #include "esp_player_finish_rotation_tile.h"
 #include "esp_player_facing_state.h"
+#include "esp_script_pose.h"
+#include "esp_map_event_filter.h"
+#include "esp_native_dynamic_line_render.h"
 
 enum { DOCTOR = 1, STORE = 0, JUNCTION = 9 };
 static EspNativeGameplayPlayerState originalPlayer;
@@ -52,6 +55,9 @@ static uint32_t world[4];
 static uint8_t phase, captured, passes, terminal;
 static uint8_t p2Active, p2Case, p2Stage, p2Map;
 static uint32_t p2WaitStart, p2Audio;
+static uint8_t p3eActive, p3eMapIndex, p3eStage;
+static uint16_t p3eCursor, p3eRaw, p3eFrames, p3eTargets, p3eReplaced, p3eChanged;
+static uint32_t p3eStarted;
 static uint16_t p2NoteBefore;
 static EspNativeGameplayPlayerState p2Expected;
 static EspBspInventory p2Inventory;
@@ -372,6 +378,162 @@ static int p3Campaign(void) {
     return ok&&passes==3U&&posePasses==2U;
 }
 
+/* P3e: actual resident session, real LCD preview, no destination effects.
+ * A later script owner must decide when to publish arrival/touch/turn.
+ * Never route GOTO through ordinary MOVE, or manufacture a source EXIT. */
+static int p3eArrival(const EspScriptPoseTransaction* tx,
+                      uint16_t* eventIndex, unsigned* eligible, uint8_t* gate) {
+    EspMapEventRef ref;
+    EspMapEventDescriptor descriptor;
+    EspMapEventFilterPlan plan;
+    uint8_t flags, state;
+    unsigned off;
+    const uint16_t tile = (uint16_t)(((uint32_t)tx->afterView.viewY >> 6U)*32U +
+                                    ((uint32_t)tx->afterView.viewX >> 6U));
+    const EspNativeGameplayPlayerState* player = EspNativeGameplayPlayerState_view();
+    *eventIndex = UINT16_MAX; *eligible = 0U; *gate = 0U;
+    if (!player || !EspMapState_getTileFlags(tile, &flags)) return 0;
+    *gate = (flags & ESP_MAP_TILE_EVENTS) != 0U;
+    if (!EspMapEvents_findByTile(tile, &ref)) return !*gate;
+    *eventIndex = ref.index;
+    if (!*gate) return 1;
+    if (!EspMapEvents_describe(&ref,&descriptor) ||
+        !EspMapScriptState_getEventState(ref.index,&state) ||
+        !EspMapEventFilter_prepare(&descriptor,state,0U,tx->intent.arrivalRunFlags,
+                                   player->keys,&plan)) return 0;
+    for (off=0;off<descriptor.commandCount;++off) {
+        EspMapEventCommandFilterResult filtered;
+        uint8_t removed;
+        if (!EspMapScriptState_isCommandRemoved(descriptor.firstCommandIndex+off,&removed) ||
+            !EspMapEventFilter_evaluate(&descriptor,&plan,off,removed,&filtered)) return 0;
+        if (filtered.decision==ESP_MAP_EVENT_COMMAND_ELIGIBLE) ++*eligible;
+    }
+    return 1;
+}
+
+static int p3ePaint(uint32_t* viewport) {
+    EspNativeGameplayFrameStats stats;
+    Render_t* render=EspNativeRootOwners_live()->render;
+    if (!render || !EspNativeDynamicLineRender_renderAmbient(render,&stats) ||
+        !stats.active || !stats.finalPresented || !stats.viewportAfterSpritesFNV ||
+        !stats.frameAfterFNV || EspAssetPack_isOpen()) return 0;
+    *viewport=stats.viewportAfterSpritesFNV;
+    return 1;
+}
+
+static int p3eSame(const EspPlayerViewState* view,
+                   const EspNativeGameplayTurnState* turn) {
+    return EspPlayerView_view() && EspNativeGameplayDispatch_view() &&
+           !memcmp(view,EspPlayerView_view(),sizeof(*view)) &&
+           !memcmp(turn,EspNativeGameplayDispatch_view(),sizeof(*turn));
+}
+
+static int p3eFinish(int ok,const char* why) {
+    EspEntranceMusic_stopBeforeLoading();
+    PlatformInput_setTapCallback(NULL);
+    resetProbeSession();
+    EspNativeGameplayDispatch_reset();
+    EspPlayerView_reset();
+    if (EspAssetPack_isOpen()) { EspAssetPack_close(); ok=0; }
+    printf("[GC-SCRIPT-P3E] SUMMARY %s maps=%u/2 reason=%s realLCD=preview arrival=classified-only saveFileIO=none input=parked reboot-required\n",
+           ok?"PASS":"FAIL",(unsigned)p3eMapIndex,why);
+    p3eActive=0U;
+    terminal=1U;
+    return 1;
+}
+
+static int p3eService(void) {
+    static const uint8_t maps[]={8U,12U};
+    static const uint32_t crcs[]={0x2ab2d682U,0x982c391dU};
+    const uint8_t map=maps[p3eMapIndex];
+    const EspMapRuntimeView* runtime;
+    EspScriptPoseTransaction tx;
+    EspMapByteCode bc;
+    uint32_t beforeFNV,destFNV,restoredFNV,operand;
+    uint16_t eventIndex,global;
+    unsigned eligible;
+    uint8_t gate;
+    int painted,rolled;
+    if (p3eStage==0U) {
+        printf("[GC-SCRIPT-P3E] LOAD map=%u mode=resident-preview\n",(unsigned)map);
+        if (!p2Load(map,crcs[p3eMapIndex])) return p3eFinish(0,"map-bootstrap");
+        p3eStarted=probeMs();
+        p3eStage=1U;
+        return 1;
+    }
+    if (p3eStage==1U) {
+        if (EspNativeGameplaySession_hasFailed() || !EspNativeGameplaySession_canService() ||
+            probeMs()-p3eStarted>20000U) return p3eFinish(0,"session-prime");
+        if (!EspNativeGameplaySession_isActive()) return 0;
+        PlatformInput_setTapCallback(NULL);
+        if (!EspNativeGameplayPlayerState_snapshot(&originalPlayer) ||
+            !EspMapScriptState_snapshot(&beforeScript) ||
+            !snapshotWorld(world)) return p3eFinish(0,"baseline");
+        originalRng=*EspNativeProcessRng_live();
+        p3eCursor=p3eRaw=p3eFrames=p3eTargets=p3eReplaced=p3eChanged=0U;
+        p3eStage=2U;
+    }
+    PlatformInput_setTapCallback(NULL);
+    runtime=EspMapRuntime_view();
+    if (!runtime || runtime->sourceCrc32!=crcs[p3eMapIndex] ||
+        !EspNativeGameplaySession_isActive() || !invariants())
+        return p3eFinish(0,"resident-invariants");
+    while (p3eCursor<runtime->byteCodeCount) {
+        global=p3eCursor++;
+        if (!EspMapRuntime_getByteCode(global,&bc)) return p3eFinish(0,"bytecode");
+        if (bc.id!=1U) continue;
+        operand=bc.arg1;
+        if (!EspScriptPose_begin(&tx) || !EspScriptPose_stage(&tx,operand))
+            return p3eFinish(0,"pose-stage");
+        ++p3eRaw;
+        /* Exact adjacent original pair: the first pending destination is never
+         * presented. Other operands are exercised independently, not as a
+         * pretend execution of their source scripts. */
+        if (map==8U && global==86U) {
+            if (operand!=0x00800108U || p3eCursor!=87U ||
+                !EspMapRuntime_getByteCode(p3eCursor,&bc) || bc.id!=1U ||
+                bc.arg1!=0x00801c07U || !EspScriptPose_stage(&tx,bc.arg1))
+                return p3eFinish(0,"adjacent-pair");
+            ++p3eCursor; ++p3eRaw; ++p3eReplaced;
+            operand=bc.arg1;
+        }
+        if (!p3eSame(&tx.beforeView,&tx.beforeTurn) ||
+            !p3ePaint(&beforeFNV) || !EspScriptPose_commit(&tx))
+            return p3eFinish(0,"before-or-commit");
+        painted=p3eSame(&tx.afterView,&tx.afterTurn) &&
+                p3eArrival(&tx,&eventIndex,&eligible,&gate) &&
+                p3ePaint(&destFNV) && p3eSame(&tx.afterView,&tx.afterTurn);
+        /* Always attempt pose rollback after commit, even if render failed. */
+        rolled=EspScriptPose_rollback(&tx) && p3eSame(&tx.beforeView,&tx.beforeTurn);
+        if (!painted || !rolled || !p3ePaint(&restoredFNV) ||
+            !invariants() || !playerEquals(&originalPlayer) ||
+            !scriptEquals(&beforeScript)) return p3eFinish(0,"render-arrival-rollback");
+        ++p3eFrames;
+        if (eventIndex!=UINT16_MAX) ++p3eTargets;
+        if (beforeFNV!=destFNV) ++p3eChanged;
+        /* Animated textures/sprites can change across real wall-clock frames:
+         * restoration assertion is exact pose/turn/script/player + world
+         * fingerprints, not an unconditional time-dependent pixel equality. */
+        printf("[GC-SCRIPT-P3E] FRAME map=%u global=%u operand=%08lx tile=%u flags=%08lx event=%u gate=%u eligible=%u viewport=%08lx/%08lx/%08lx poseRollback=exact\n",
+               (unsigned)map,(unsigned)global,(unsigned long)operand,
+               (unsigned)(((uint32_t)tx.afterView.viewY>>6U)*32U+((uint32_t)tx.afterView.viewX>>6U)),
+               (unsigned long)tx.intent.arrivalRunFlags,(unsigned)eventIndex,
+               (unsigned)gate,eligible,(unsigned long)beforeFNV,
+               (unsigned long)destFNV,(unsigned long)restoredFNV);
+        return 1; /* one bounded case per main-loop iteration */
+    }
+    if (p3eRaw!=(map==8U?15U:45U) || p3eFrames!=(map==8U?14U:45U) ||
+        p3eTargets!=3U || p3eReplaced!=(map==8U?1U:0U) || !p3eChanged)
+        return p3eFinish(0,"census");
+    printf("[GC-SCRIPT-P3E] PASS map=%u raw=%u destinations=%u replaced=%u targetEvents=%u changedViews=%u owners=exact arrival=classified-only\n",
+           (unsigned)map,(unsigned)p3eRaw,(unsigned)p3eFrames,(unsigned)p3eReplaced,
+           (unsigned)p3eTargets,(unsigned)p3eChanged);
+    ++p3eMapIndex;
+    p3eStage=0U;
+    if (p3eMapIndex==2U) return p3eFinish(1,"all-original-destinations");
+    return 1;
+}
+
 static int p2Finish(int ok, const char* reason) {
     if (captured && !p2Restore()) ok = 0;
     /* The terminal diagnostic must not leave the empty modal from a failed
@@ -381,7 +543,7 @@ static int p2Finish(int ok, const char* reason) {
     terminal = 1U;
     printf("[GC-SCRIPT-P2-CYD] SUMMARY %s cases=%u/7 reason=%s saveFileIO=none input=parked reboot-required\n",
            ok ? "PASS" : "FAIL",(unsigned)p2Case,reason);
-    if (ok) (void)p3Campaign();
+    if (ok && p3Campaign()) p3eActive=1U;
     return 1;
 }
 
@@ -507,6 +669,7 @@ int EspGcScriptTest_service(void) {
         "dialog-state1","dialog-state2","dialog-state3","heal-at-full","store"};
     const EspPlayerViewState* view;
     int ok = 0;
+    if (p3eActive) return p3eService();
     if (terminal) return 1;
     if (p2Active) return p2Service();
     if (!EspNativeResidentGameplay_isActive()) return 0;
