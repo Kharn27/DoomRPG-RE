@@ -79,6 +79,17 @@ def generate_sd_crc(root,out):
     content=("#pragma once\n#include <stdint.h>\n"
              "static const uint32_t kEndMissionStripCrc[30] = {\n"
              +",".join("0x%08xU"%v for v in checks)+"\n};\n")
+    # Death canonical payload is also independently verified by the offline
+    # exporter in CI. Build refuses stale or missing SD copies.
+    art=root/"artwork/player_death"
+    death=(root/"sdroot/doomrpg/img/player_death_background.rgb565").read_bytes()
+    m=json.loads((art/"manifest.json").read_text(encoding="utf-8"))
+    if (len(death)!=153600 or death!=(art/"background_320x240.rgb565").read_bytes()
+            or hashlib.sha256(death).hexdigest()!=m["background_rgb565_sha256"]):
+        raise ValueError("PLAYERDEATH stale SD background")
+    dchecks=[zlib.crc32(death[i:i+5120]) for i in range(0,len(death),5120)]
+    content+=("static const uint32_t kPlayerDeathStripCrc[30] = {\n"
+              +",".join("0x%08xU"%v for v in dchecks)+"\n};\n")
     out=Path(out)
     out.parent.mkdir(parents=True,exist_ok=True)
     if not out.exists() or out.read_text(encoding="ascii")!=content:

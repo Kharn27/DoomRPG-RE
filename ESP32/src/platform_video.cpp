@@ -475,6 +475,19 @@ extern "C" int EspEndMission_present(const EspEndMissionReport* report) {
     return ok;
 }
 
+extern "C" int EspPlayerDeath_present(const EspPlayerDeathReport* report) {
+    if(platformDisplay==nullptr||framebuffer==nullptr||
+       DOOMRPG_PHYSICAL_WIDTH!=ESP_EM_WIDTH||DOOMRPG_PHYSICAL_HEIGHT!=ESP_EM_HEIGHT)
+        return 0;
+    lampWorldFrame=false;
+    EspTurnLamp_replaced(&lampState);
+    const int ok=EspPlayerDeath_draw(platformDisplay,report);
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    if(ok){EspRedrawAudit_event(ESP_REDRAW_FULL);EspRedrawAudit_event(ESP_REDRAW_FULL_COMMIT);}
+#endif
+    return ok;
+}
+
 bool PlatformVideo_present() {
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
     EspRedrawAudit_event(ESP_REDRAW_FULL);

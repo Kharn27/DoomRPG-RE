@@ -19,6 +19,7 @@ bool displayed=false;
 struct SdIo {
     TFT_eSPI* display=nullptr;
     File file;
+    bool death=false;
     uint32_t lcdUs=0,pumps=0,blocks=0,firstBandUs=0,started=0;
     uint32_t opens=0,bytes=0,sdUs=0,readCalls=0;
 };
@@ -30,7 +31,8 @@ static int openBackground(void* context,const char*,uint32_t* size){
     EspNativeFontSd_suspend();
     const uint32_t start=micros();
     ++s.opens;
-    s.file=SD.open("/doomrpg/img/end_mission_background.rgb565",FILE_READ);
+    s.file=SD.open(s.death?"/doomrpg/img/player_death_background.rgb565":
+        "/doomrpg/img/end_mission_background.rgb565",FILE_READ);
     const bool ok=s.file && !s.file.isDirectory() && s.file.size()<=UINT32_MAX;
     if(ok)*size=static_cast<uint32_t>(s.file.size());
     s.sdUs+=micros()-start;
@@ -67,41 +69,50 @@ static int presentBand(void* context,uint16_t y,uint16_t n,const uint16_t* pixel
 static void service(void* context){
     SdIo& s=*static_cast<SdIo*>(context);
     ++s.pumps;
-    s.blocks+=EspEntranceMusic_pumpIntermissionPreview();
+    s.blocks+=s.death?EspEntranceMusic_pumpDeathPreview():EspEntranceMusic_pumpIntermissionPreview();
     // no unconditional yield per band: TFT is idle, existing audio pump bounded
 }
 }
-int EspEndMission_draw(TFT_eSPI* display,const EspEndMissionReport* report){
-    displayed=false;
+static int drawScreen(TFT_eSPI* display,const EspEndMissionReport* report,
+                      const EspPlayerDeathReport* death){
+    const char* tag=death?"DEATHUI":"ENDMISSION";
     if(!display)return 0;
     const unsigned before=heap8(),largest=largest8();
     uint16_t* strip=static_cast<uint16_t*>(
         heap_caps_malloc(kStripBytes,MALLOC_CAP_8BIT|MALLOC_CAP_INTERNAL));
     if(!strip||heap8()<kMinHeapAfterScratch||largest8()<kMinLargestAfterScratch){
         if(strip)heap_caps_free(strip);
-        Serial.printf("[ENDMISSION] FALLBACK stage=draw source=sd-rgb565 reason=heap heap8=%u->%u largest8=%u->%u\n",before,heap8(),largest,largest8());
+        Serial.printf("[%s] FALLBACK stage=draw source=sd-rgb565 reason=heap heap8=%u->%u largest8=%u->%u\n",tag,before,heap8(),largest,largest8());
         return 0;
     }
     SdIo s;
     s.display=display;
+    s.death=death!=nullptr;
     const EspEndMissionIo io={&s,openBackground,readBackground,closeBackground,nullptr,presentBand,service};
     EspEndMissionResult result{};
     const unsigned during=heap8(),largestDuring=largest8();
     s.started=micros();
-    displayed=EspEndMission_renderSd(&io,report,kEndMissionStripCrc,
-        sizeof(kEndMissionStripCrc)/sizeof(kEndMissionStripCrc[0]),
-        strip,kStripPixels,&result)!=0;
+    const bool ok=death?EspPlayerDeath_renderSd(&io,death,kPlayerDeathStripCrc,30,strip,kStripPixels,&result)!=0:
+        EspEndMission_renderSd(&io,report,kEndMissionStripCrc,30,strip,kStripPixels,&result)!=0;
     const uint32_t elapsed=micros()-s.started;
     heap_caps_free(strip);
-    Serial.printf("[ENDMISSION] DRAW %s source=sd-rgb565 assets=%u/29 bands=%u/30 mask=%08lx opens=%lu reads=%lu bytes=%lu sdUs=%lu flashBytes=%u lcdUs=%lu firstBandUs=%lu totalUs=%lu scratch=%u audioPumps=%lu audioBlocks=%lu error=%d heap8=%u->%u->%u largest8=%u->%u->%u file=NONE scratch=FREE\n",
-        displayed?"PASS":"FALLBACK",(unsigned)__builtin_popcount(result.drawnMask),
+    Serial.printf("[%s] DRAW %s source=sd-rgb565 assets=%u/%u bands=%u/30 mask=%08lx opens=%lu reads=%lu bytes=%lu sdUs=%lu flashBytes=%u lcdUs=%lu firstBandUs=%lu totalUs=%lu scratch=%u audioPumps=%lu audioBlocks=%lu error=%d heap8=%u->%u->%u largest8=%u->%u->%u file=NONE scratch=FREE\n",
+        tag,ok?"PASS":"FALLBACK",(unsigned)__builtin_popcount(result.drawnMask),death?31U:29U,
         (unsigned)result.bands,(unsigned long)result.drawnMask,
         (unsigned long)s.opens,(unsigned long)s.readCalls,(unsigned long)s.bytes,
         (unsigned long)s.sdUs,(unsigned)sizeof(kEndMissionStripCrc),(unsigned long)s.lcdUs,
         (unsigned long)s.firstBandUs,(unsigned long)elapsed,(unsigned)kStripBytes,
         (unsigned long)s.pumps,(unsigned long)s.blocks,result.error,
         before,during,heap8(),largest,largestDuring,largest8());
+    return ok?1:0;
+}
+int EspEndMission_draw(TFT_eSPI* display,const EspEndMissionReport* report){
+    displayed=drawScreen(display,report,nullptr)!=0;
     return displayed?1:0;
+}
+int EspPlayerDeath_draw(TFT_eSPI* display,const EspPlayerDeathReport* report){
+    if(!report)return 0;
+    return drawScreen(display,nullptr,report);
 }
 extern "C" int EspEndMission_isDisplayed(void){return displayed?1:0;}
 extern "C" void EspEndMission_clearDisplayed(void){displayed=false;}

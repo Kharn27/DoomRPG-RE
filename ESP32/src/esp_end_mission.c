@@ -227,8 +227,9 @@ static uint32_t stripCrc(const uint8_t* bytes,size_t count) {
     }
     return crc^0xffffffffU;
 }
-int EspEndMission_renderSd(const EspEndMissionIo* io,
-                           const EspEndMissionReport* report,
+typedef void (*StripPaint)(uint16_t*,int,int,const void*);
+static int renderSd(const EspEndMissionIo* io,const char* name,
+                           const void* report,StripPaint paint,unsigned assetsCount,
                            const uint32_t* crc,size_t crcCount,
                            uint16_t* strip,size_t stripPixels,
                            EspEndMissionResult* r) {
@@ -239,8 +240,7 @@ int EspEndMission_renderSd(const EspEndMissionIo* io,
        crcCount!=ESP_EM_HEIGHT/ESP_EM_ROWS||
        stripPixels<(size_t)ESP_EM_WIDTH*ESP_EM_ROWS)
         return fail(r,ESP_EM_INVALID,-1);
-    if(!reportValid(report))return fail(r,ESP_EM_TEXT,-1);
-    if(!io->open(io->context,"end_mission_background",&size))error=ESP_EM_OPEN;
+    if(!io->open(io->context,name,&size))error=ESP_EM_OPEN;
     else if(size!=(uint32_t)ESP_EM_WIDTH*ESP_EM_HEIGHT*2U)error=ESP_EM_HEADER;
     if(error==ESP_EM_OK){
         for(top=0;top<ESP_EM_HEIGHT;top+=ESP_EM_ROWS){
@@ -251,7 +251,7 @@ int EspEndMission_renderSd(const EspEndMissionIo* io,
             if(stripCrc((const uint8_t*)strip,bytes)!=crc[top/ESP_EM_ROWS]){
                 error=ESP_EM_HASH;break;
             }
-            paintReport(strip,top,ESP_EM_ROWS,report);
+            paint(strip,top,ESP_EM_ROWS,report);
             if(!io->present(io->context,(uint16_t)top,ESP_EM_ROWS,strip)){
                 error=ESP_EM_PRESENT;break;
             }
@@ -261,6 +261,63 @@ int EspEndMission_renderSd(const EspEndMissionIo* io,
     }
     io->close(io->context);
     if(error!=ESP_EM_OK)return fail(r,error,-1);
-    if(r)r->drawnMask=(1UL<<ESP_EM_ASSETS)-1UL;
+    if(r)r->drawnMask=(1UL<<assetsCount)-1UL;
     return 1;
+}
+
+static void paintEnd(uint16_t* p,int y,int n,const void* report){
+    paintReport(p,y,n,(const EspEndMissionReport*)report);
+}
+int EspEndMission_renderSd(const EspEndMissionIo* io,const EspEndMissionReport* report,
+                           const uint32_t* crc,size_t count,uint16_t* strip,size_t capacity,
+                           EspEndMissionResult* r){
+    if(!reportValid(report)){resetResult(r);return fail(r,ESP_EM_TEXT,-1);}
+    return renderSd(io,"end_mission_background",report,paintEnd,ESP_EM_ASSETS,
+                    crc,count,strip,capacity,r);
+}
+/* Physical half-open hitboxes from artwork/player_death/manifest.json.
+ * Return existing native route IDs: LOAD=1, RETRY=3, MAIN=4. */
+int EspPlayerDeath_hitPhysical(int x,int y){
+    if(y<200||y>=223)return 0;
+    if(x>=32&&x<135)return 3;
+    if(x>=140&&x<220)return 1;
+    if(x>=224&&x<293)return 4;
+    return 0;
+}
+static const int deathX[9]={60,60,60,60,60,263,263,263,263};
+static const int deathY[9]={123,131,143,151,165,125,138,152,166};
+static int deathValid(const EspPlayerDeathReport* r){
+    int i;
+    if(!r||r->loadEnabled>1||r->retryEnabled>1)return 0;
+    for(i=0;i<9;++i){
+        int n=textLength(r->lines[i]);
+        if(n<0||n>(i<5?12:7))return 0;
+    }
+    return 1;
+}
+static void dimButton(uint16_t* p,int top,int n,int left,int right){
+    int y,x;
+    for(y=top;y<top+n;++y)if(y>=200&&y<223)
+        for(x=left;x<right;++x){
+            uint16_t* q=p+(y-top)*ESP_EM_WIDTH+x;
+            *q=(uint16_t)((*q>>1)&0x7befU);
+        }
+}
+static void paintDeath(uint16_t* p,int top,int n,const void* report){
+    const EspPlayerDeathReport* r=(const EspPlayerDeathReport*)report;
+    int i;
+    for(i=0;i<9;++i){
+        int x=deathX[i];
+        if(i>=5)x=306-width(textLength(r->lines[i]),6);
+        paintText(p,top,n,r->lines[i],x,deathY[i]+3,6,7,i<2?0xfac9U:0xf6f9U);
+    }
+    if(!r->retryEnabled)dimButton(p,top,n,32,135);
+    if(!r->loadEnabled)dimButton(p,top,n,140,220);
+}
+int EspPlayerDeath_renderSd(const EspEndMissionIo* io,const EspPlayerDeathReport* report,
+                            const uint32_t* crc,size_t count,uint16_t* strip,size_t capacity,
+                            EspEndMissionResult* r){
+    if(!deathValid(report)){resetResult(r);return fail(r,ESP_EM_TEXT,-1);}
+    return renderSd(io,"player_death_background",report,paintDeath,31,
+                    crc,count,strip,capacity,r);
 }

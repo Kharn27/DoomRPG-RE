@@ -24,6 +24,11 @@
 #include "esp_native_gameplay_save_ui.h"
 #include "esp_player_view_state.h"
 #include "platform_video_c_bridge.h"
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+#include "esp_end_mission.h"
+#include "esp_player_fresh_map_state.h"
+#include "esp_map_level_exit_stats.h"
+#endif
 
 #define DEATH_FALL_MS 750U
 #define DEATH_MENU_READY_MS 3000U
@@ -63,6 +68,10 @@ typedef struct EspNativeGameplayPlayerDeathState_s {
     uint8_t junctionConfirm;
     uint8_t preDeathCaptured;
     EspNativeGameplayPlayerState preDeathPlayer;
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    uint8_t graphical;
+    char report[9][13];
+#endif
 } EspNativeGameplayPlayerDeathState;
 
 static EspNativeGameplayPlayerDeathState deathState;
@@ -170,7 +179,7 @@ static int menuRowForY(int y) {
     return 0;
 }
 
-static int paintDeathMenu(void) {
+static int paintClassicDeathMenu(void) {
     uint16_t* fb = (uint16_t*)Esp32PlatformVideo_framebuffer();
     const size_t expected =
         (size_t)DEATH_VIEWPORT_WIDTH * DEATH_SCREEN_HEIGHT * sizeof(uint16_t);
@@ -246,6 +255,55 @@ static int paintDeathMenu(void) {
     return Esp32PlatformVideo_present();
 }
 
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+/* Snapshot only after the lethal transaction has committed, before the
+ * fade/selector/route can destroy the current world. No completion commit. */
+static void captureDeathReport(const EspPlayerViewState* view,uint32_t now,
+                               const EspNativeGameplayPlayerState* player){
+    EspPlayerLevelProgress progress;
+    EspMapLevelExitStats stats;
+    int i;
+    for(i=0;i<9;++i)strcpy(deathState.report[i],"--");
+    deathState.report[1][0]=0;
+    deathState.report[3][0]=0;
+    if(!view||view->targetMapId!=ESP_MAP_ID_INTRO)return;
+    strcpy(deathState.report[2],"ENTRANCE");
+    if(EspMapLevelExitStats_collect(view->gameplayLoadMapId,0,&stats)==ESP_MAP_LEVEL_EXIT_STATS_OK){
+        snprintf(deathState.report[5],13,"%u",(unsigned)stats.monstersDead);
+        snprintf(deathState.report[6],13,"%u/%u",(unsigned)stats.secretsFound,(unsigned)stats.secretsTotal);
+        if(strlen(deathState.report[6])>7)strcpy(deathState.report[6],"--");
+    }
+    if(player&&EspPlayerFreshMap_snapshotProgress(now,&progress)&&progress.complete&&
+       progress.targetMapId==view->targetMapId&&progress.xpBaseline<=player->xpGained){
+        const unsigned long sec=progress.elapsedMs/1000U;
+        snprintf(deathState.report[4],13,"%02lu:%02lu:%02lu",sec/3600U,(sec/60U)%60U,sec%60U);
+        snprintf(deathState.report[8],13,"+%lu",(unsigned long)(player->xpGained-progress.xpBaseline));
+        if(strlen(deathState.report[8])>7)strcpy(deathState.report[8],"--");
+    }
+}
+#endif
+static int paintDeathMenu(void){
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    deathState.graphical=0;
+    /* Entrance has no legal Junction route. Preserve the full classic
+     * four-action menu everywhere else until its fourth graphic action exists. */
+    if(entryMapId==ESP_MAP_ID_INTRO){
+        EspPlayerDeathReport report;
+        int i;
+        for(i=0;i<9;++i)report.lines[i]=deathState.report[i];
+        report.loadEnabled=deathState.loadAvailable;
+        report.retryEnabled=entryCaptured;
+        deathState.graphical=EspPlayerDeath_present(&report)?1U:0U;
+        printf("[DEATHUI] REPORT mode=%s cause=%s location=%s time=%s enemies=%s secrets=%s itemsUsed=%s xp=%s load=%u retry=%u\n",
+               deathState.graphical?"physical":"classic",report.lines[0],report.lines[2],report.lines[4],
+               report.lines[5],report.lines[6],report.lines[7],report.lines[8],
+               (unsigned)report.loadEnabled,(unsigned)report.retryEnabled);
+        if(deathState.graphical)return 1;
+    }
+#endif
+    return paintClassicDeathMenu();
+}
+
 void EspNativeGameplayPlayerDeath_reset(void) {
     memset(&deathState, 0, sizeof(deathState));
     memset(&entryPlayer, 0, sizeof(entryPlayer));
@@ -293,7 +351,7 @@ int EspNativeGameplayPlayerDeath_isMenuReady(void) {
            deathState.phase == ESP_NATIVE_GAMEPLAY_PLAYER_DEATH_MENU_READY;
 }
 
-int EspNativeGameplayPlayerDeath_handleTap(int logicalX, int logicalY) {
+static int handleDeathTap(int logicalX,int logicalY,int physicalX,int physicalY) {
     int action;
     if (!EspNativeGameplayPlayerDeath_isMenuReady() ||
         deathState.menuPainted == 0U ||
@@ -310,8 +368,18 @@ int EspNativeGameplayPlayerDeath_handleTap(int logicalX, int logicalY) {
         }
         return 1;
     }
-    if (logicalX < DEATH_MENU_LEFT || logicalX > DEATH_MENU_RIGHT) return 0;
-    action = menuRowForY(logicalY);
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    if(deathState.graphical){
+        action=EspPlayerDeath_hitPhysical(physicalX,physicalY);
+        printf("[DEATHUI] TOUCH x=%d y=%d action=%d\n",physicalX,physicalY,action);
+    }else
+#else
+    (void)physicalX;(void)physicalY;
+#endif
+    {
+        if (logicalX < DEATH_MENU_LEFT || logicalX > DEATH_MENU_RIGHT) return 0;
+        action = menuRowForY(logicalY);
+    }
     if (action == 0) return 0;
     if ((action == DEATH_MENU_LOAD && !deathState.loadAvailable) ||
         (action == DEATH_MENU_JUNCTION &&
@@ -331,6 +399,16 @@ int EspNativeGameplayPlayerDeath_handleTap(int logicalX, int logicalY) {
            action == DEATH_MENU_RETRY ? "RETRY" : "MAIN");
     return 1;
 }
+
+int EspNativeGameplayPlayerDeath_handleTap(int logicalX,int logicalY){
+    return handleDeathTap(logicalX,logicalY,logicalX*2,logicalY*2);
+}
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+int EspNativeGameplayPlayerDeath_handlePhysicalTap(int x,int y){
+    if(x<0||x>=320||y<0||y>=240)return 0;
+    return handleDeathTap(x/2,y/2,x,y);
+}
+#endif
 
 static int armDeath(struct DoomRPG_s* doomRpgBase,
                     uint32_t sequence, uint16_t tileIndex,
@@ -508,6 +586,10 @@ int EspNativeGameplayPlayerDeath_service(struct DoomRPG_s* doomRpgBase) {
     }
 
     now = DoomRPG_GetUpTimeMS();
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    if(deathState.report[0][0]==0)
+        captureDeathReport(EspPlayerView_view(),deathState.startedMs,&deathState.preDeathPlayer);
+#endif
     elapsed = now - deathState.startedMs;
 
     if (elapsed >= DEATH_MENU_READY_MS) {

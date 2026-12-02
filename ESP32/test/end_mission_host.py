@@ -223,6 +223,43 @@ def run(lib,preview):
     for count,capacity in [(29,8*W),(30,8*W-1)]:
         bsd=Stream();assert bsd.draw(blank,count,capacity)==0 and res.error==1 and bsd.opens==0
     bsd=Stream();assert bsd.draw(report(["X"*16]*6,["0"]*6,"CONTINUER"))==0 and res.error==7 and bsd.opens==0
+    class DeathReport(C.Structure):
+        _fields_=[("lines",C.c_char_p*9),("loadEnabled",C.c_uint8),("retryEnabled",C.c_uint8)]
+    lib.EspPlayerDeath_renderSd.argtypes=[C.POINTER(Io),C.POINTER(DeathReport),C.POINTER(C.c_uint32),C.c_size_t,C.POINTER(C.c_uint16),C.c_size_t,C.POINTER(Result)]
+    lib.EspPlayerDeath_renderSd.restype=C.c_int
+    lib.EspPlayerDeath_hitPhysical.argtypes=[C.c_int,C.c_int]
+    lib.EspPlayerDeath_hitPhysical.restype=C.c_int
+    for y in range(-1,H+1):
+        for x in range(-1,W+1):
+            want=(3 if 32<=x<135 else 1 if 140<=x<220 else 4 if 224<=x<293 else 0) if 200<=y<223 else 0
+            assert lib.EspPlayerDeath_hitPhysical(x,y)==want
+    dp=(IMG/"player_death_background.rgb565").read_bytes()
+    dc=(C.c_uint32*30)(*[zlib.crc32(dp[i:i+5120]) for i in range(0,len(dp),5120)])
+    def deathdraw(lines,source=dp,load=1,retry=1):
+        b=Stream(source)
+        def op(_,name,size):
+            assert name==b"player_death_background"
+            return oldopen(None,b"end_mission_background",size)
+        oldopen=b.io.open
+        b.io.open=OPEN(op)
+        dr=DeathReport((C.c_char_p*9)(*[x.encode() for x in lines]),load,retry)
+        ok=lib.EspPlayerDeath_renderSd(C.byref(b.io),C.byref(dr),dc,30,strip,8*W,C.byref(res))
+        assert not b.opened and not b.errors
+        return ok,b
+    db=list(struct.unpack("<%dH"%(W*H),dp))
+    ok,b=deathdraw([""]*9);assert ok and b.frame==db and res.bands==30 and b.closes==1
+    ok,b=deathdraw(["--","","ENTRANCE","","00:12:34","5","2/6","--","+12"])
+    assert ok and b.frame!=db
+    fields=[(60,123,75,16),(60,143,75,16),(60,165,75,10),(263,125,43,9),(263,138,43,10),(263,152,43,10),(263,166,43,10)]
+    assert all(any(x<=i%W<x+w and y<=i//W<y+h for x,y,w,h in fields)
+               for i,(p,q) in enumerate(zip(db,b.frame)) if p!=q)
+    ok,b=deathdraw([""]*9,load=0,retry=0);assert ok and b.frame!=db
+    assert all(200<=i//W<223 and (32<=i%W<135 or 140<=i%W<220)
+               for i,(p,q) in enumerate(zip(db,b.frame)) if p!=q)
+    bad=bytearray(dp);bad[5120]^=1
+    ok,b=deathdraw([""]*9,bytes(bad));assert not ok and res.error==4 and res.bands==1 and b.closes==1
+    ok,b=deathdraw(["X"*13]+[""]*8);assert not ok and res.error==7 and b.opens==0
+    print("DEATHUI PASS: exact blank pixels, bounded report, disabled states, exhaustive physical hitboxes, corruption/invalid text")
     print("ENDMISSION SD PASS: exact pixels/text, one open, 30 reads, per-band corruption/read/LCD faults, close on all paths")
     print("ENDMISSION P2 PASS: generated flash image exact, dynamic text parity, 30 bounded bands, zero SD opens, invalid size and LCD faults rejected")
     rgb=bytes(c for p in b.frame for c in (((p>>11)&31)*255//31,((p>>5)&63)*255//63,(p&31)*255//31))

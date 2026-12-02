@@ -52,6 +52,16 @@ int EspEndMission_renderFlash(const EspEndMissionIo*,const EspEndMissionReport*,
  * open but idle. The caller owns the scratch and expected CRC table. */
 int EspEndMission_renderSd(const EspEndMissionIo*,const EspEndMissionReport*,
     const uint32_t*,size_t,uint16_t*,size_t,EspEndMissionResult*);
+/* Graphical death report: two cause lines, two location lines, duration,
+ * enemies, secrets, items used, XP. All strings are caller-owned ASCII. */
+typedef struct {
+    const char* lines[9];
+    uint8_t loadEnabled,retryEnabled;
+} EspPlayerDeathReport;
+int EspPlayerDeath_hitPhysical(int x,int y);
+int EspPlayerDeath_renderSd(const EspEndMissionIo*,const EspPlayerDeathReport*,
+    const uint32_t*,size_t,uint16_t*,size_t,EspEndMissionResult*);
+int EspPlayerDeath_present(const EspPlayerDeathReport*);
 /* Arduino WAIT_STATS adapter. A failed presentation returns to classic. */
 int EspEndMission_present(const EspEndMissionReport*);
 int EspEndMission_isDisplayed(void);
@@ -60,5 +70,6 @@ void EspEndMission_clearDisplayed(void);
 }
 class TFT_eSPI;
 int EspEndMission_draw(TFT_eSPI*,const EspEndMissionReport*);
+int EspPlayerDeath_draw(TFT_eSPI*,const EspPlayerDeathReport*);
 #endif
 #endif
