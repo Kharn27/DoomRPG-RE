@@ -10,6 +10,7 @@ extern "C" const CydTestSuite cydTestScriptSpriteSuite;
 extern "C" const CydTestSuite cydTestScriptCursorSuite;
 extern "C" const CydTestSuite cydTestScriptPoseSuite;
 extern "C" const CydTestSuite cydTestScriptPreviewSuite;
+extern "C" const CydTestSuite cydTestScriptDialogSuite;
 // Adapter registration lives here. No menu/runner changes for a new suite.
 using namespace CydTestRuntimeSuite;
 const CydTestSuite cydTestSuites[]={
@@ -25,7 +26,8 @@ const CydTestSuite cydTestSuites[]={
     cydTestScriptSpriteSuite,
     cydTestScriptCursorSuite,
     cydTestScriptPoseSuite,
-    cydTestScriptPreviewSuite
+    cydTestScriptPreviewSuite,
+    cydTestScriptDialogSuite
 };
 static_assert(sizeof(cydTestSuites)/sizeof(cydTestSuites[0])<CYD_TEST_ALL,"bounded registry");
 const uint8_t cydTestSuiteCount=sizeof(cydTestSuites)/sizeof(cydTestSuites[0]);

@@ -267,3 +267,43 @@ for record in preview:
     if record.startswith("SCRIPT-PREVIEW "):
         rejects(capture([l for l in preview if l!=record]),min_full=0)
 print("P3e-R LCD report TNR PASS")
+
+# P1/P2-R synthetic modal witness, no physical evidence.
+modal=lines[:3]+["REGISTRY index=2 suite=scripts_dialog cases=4 mode=live-gameplay timeoutMs=60000",
+    f"RUN BEGIN run=1 sha={sha} profile=inverted mode=live-gameplay selection=2 expected=4 schema=2"]
+for i,(m,fnv,tile,angle,records) in enumerate((
+    (9,"bc432a0f",943,64,[("rollback-injured",0,18,0),("commit-injured",1,30,1),("dialog-state1",2,30,0),("dialog-state2",3,30,0),("dialog-state3",0,30,0),("heal-at-full",1,30,1),("store",1,30,0)]),
+    (3,"e1cc1826",93,128,[("sector2-intro",1,0,0,1000,29,[0,3]),("sector2-armor-refused",1,1,9,0,29,[0]),("sector2-armor-paid",2,1,5,0,29,[10])]),
+    (6,"3626820d",892,128,[("sector5-credit-refused",2,2,19,0,26,[0]),("sector5-credit-paid",3,2,11,0,26,[5]),("sector5-credit-grant",6,2,31,500,26,[12,15])]),
+    (10,"ce8d49c7",665,128,[("junction-destroyed-heal",2,3,30,300,44,[2,6])])
+),1):
+    modal += [f"CASE BEGIN run=1 suite=scripts_dialog id={i} mode=live-gameplay heapBefore=208856",
+        f"ENTRY-STATUS map={m} ready=1 active=0 stage=before-entry",
+        f"LIVE-SPAWN map={m} tile={tile} angle={angle} arenaFNV={fnv} source=header entry=real checkpoint=none",
+        f"SCRIPT-MODAL BEGIN map={m} cases={len(records)} session=1 audio=intents-only checkpoint=none baselineBytes=1800"]
+    for rec in records:
+        if i==1:
+            name,state,hp,delta=rec
+            modal.append(f"SCRIPT-DOCTOR PASS name={name} state={state} hp={hp} audioDelta={delta} rng=exact")
+        else:
+            name,state,res,value,wait,event,offsets=rec
+            modal.append(f"SCRIPT-DIALOG CASE name={name} map={m} event={event}")
+            for j,off in enumerate(offsets):
+                modal.append(f"SCRIPT-DIALOG CLOSE event={event} offset={off} input=3 expectedResume=1 packOpen=0")
+                if j==0 and wait:
+                    modal.append(f"SCRIPT-DIALOG WAIT minimum={wait} elapsed={wait+150}")
+            modal.append(f"SCRIPT-DIALOG PASS name={name} state={state} resource={res} value={value} noteBytes=0 rng=exact")
+    modal += [f"SCRIPT-MODAL PASS map={m} cases={len(records)} player=exact script=exact world=exact rng=exact immutable=1 audio=intents-only",
+        f"LIVE-RECLAIM map={m} weaponIdle=1 fontIdle=1 heapBefore=201832 afterWeapon=204492 afterFont=208856",
+        f"LIVE-OWNER map={m} idle=1 root=retained",
+        f"CLEAN suite=scripts_dialog id={i} heapBefore=208856 heapAfter=208856 memory=1 stackHWM=5900",
+        f"CASE run=1 suite=scripts_dialog id={i} result=PASS reason=0 ms=100"]
+modal += ["RUN PASS run=1 pass=4 fail=0 skip=0 expected=4 unsafe=0 heapMin=100000 largestMin=65536 stackMin=5900"]
+assert parse(capture(modal),sha,"inverted",min_full=0,required=("scripts_dialog",),first_suite="scripts_dialog")["cases"]==4
+for old,new in (("hp=18","hp=19"),("audioDelta=1","audioDelta=2"),("minimum=1000 elapsed=1150","minimum=1000 elapsed=999"),("value=31","value=30"),("script=exact","script=changed"),("audio=intents-only","audio=played")):
+    assert old in capture(modal)
+    rejects(capture(modal).replace(old,new,1),min_full=0)
+for record in modal:
+    if record.startswith(("SCRIPT-MODAL ","SCRIPT-DOCTOR ","SCRIPT-DIALOG ")):
+        rejects(capture([l for l in modal if l!=record]),min_full=0)
+print("P1/P2-R modal report TNR PASS")
