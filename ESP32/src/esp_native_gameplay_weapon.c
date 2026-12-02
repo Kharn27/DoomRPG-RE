@@ -110,6 +110,22 @@ void EspNativeGameplayWeapon_cancelAttack(void) {
     weaponAttackWeapon = 0U;
 }
 
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+/* The normal process deliberately reuses this lazy decode workspace. The
+ * diagnostic lease promises cold, independent cases: only its explicit
+ * handback may release it, after the composed session has unwound. */
+int EspNativeGameplayWeapon_cydTestIdle(void) {
+    return weaponWorkspace == NULL && !weaponAttackArmed && !weaponAttackWeapon;
+}
+int EspNativeGameplayWeapon_cydTestRelease(void) {
+    if (weaponWorkspace != NULL && weaponWorkspace->busy) return 0;
+    EspNativeGameplayWeapon_cancelAttack();
+    free(weaponWorkspace);
+    weaponWorkspace = NULL;
+    return EspNativeGameplayWeapon_cydTestIdle();
+}
+#endif
+
 static uint16_t le16(const uint8_t* p) {
     return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
 }
