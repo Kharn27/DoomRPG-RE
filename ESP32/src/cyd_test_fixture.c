@@ -86,7 +86,12 @@ int CydTestFixture_inventory(CydTestFixture* f,uint8_t id) {
     return ok && closed && CydTestFixture_idle() && inventoryMatches(f,w);
 }
 int CydTestFixture_matches(const CydTestFixture* f) {
-    if(!f || !f->ownsRuntime || !packIdle()) return 0;
+    return f && f->ownsRuntime && CydTestFixture_matchesRuntime(f);
+}
+/* Read-only oracle, usable by a distinct owner of a resident arena.
+ * Never grant permission to release the other owner's runtime. */
+int CydTestFixture_matchesRuntime(const CydTestFixture* f) {
+    if(!f || !packIdle()) return 0;
     const CydTestMapWitness* w=CydTestFixture_witness(f->mapId);
     const EspMapRuntimeView* v=EspMapRuntime_view();
     if(!w || !v || !v->arena || v->arenaBytes!=w->arena ||

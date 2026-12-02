@@ -39,6 +39,7 @@ def parse(log, sha, profile, min_full=1, required=()):
     pak = None
     bsp = {}
     arena = {}
+    resident_maps = [1,2,3,4,5,6,7,8,9,10,12]
     for n, line in enumerate(log.splitlines(), 1):
         try:
             require(not re.search(r"Guru Meditation|panic'ed|Brownout detector was triggered|Task watchdog got triggered", line, re.I), "hardware fault")
@@ -82,8 +83,9 @@ def parse(log, sha, profile, min_full=1, required=()):
                 require(pos < len(current["expected"]) and key == current["expected"][pos], "case order/coverage mismatch")
                 require(num(d,"run")==current["run"] and d.get("mode")==registry[key[0]][1], "case identity/mode mismatch")
                 current["active"] = {"key":key, "before":num(d,"heapBefore"),"clean":False,
+                                     "resident":False,"rollback":False,"residentOwner":False,
                                      "owner":False,"bsp":False,"replays":[], "scripts":[], "pak":False}
-            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "CLEAN ", "CASE ")):
+            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "CLEAN ", "CASE ")):
                 require(current and current["active"], "case record outside case")
                 case = current["active"]
                 suite, i = case["key"]
@@ -116,6 +118,19 @@ def parse(log, sha, profile, min_full=1, required=()):
                 elif line.startswith("OWNER ") and baseline:
                     require(not case["owner"] and num(d,"map")==i and d.get("idle")=="1", "unsafe runtime owner")
                     case["owner"]=True
+                elif suite=="resident_rollback" and line.startswith("RESIDENT "):
+                    require(not case["resident"] and i<=len(resident_maps) and num(d,"map")==resident_maps[i-1] and d.get("session")=="NOT_STARTED", "invalid resident witness")
+                    fnv=d.get("arenaFNV","")
+                    require(HEX.fullmatch(fnv) and (resident_maps[i-1] not in arena or arena[resident_maps[i-1]]==fnv), "resident immutable drift")
+                    require(num(d,"payload")>0 and num(d,"scriptBytes")>0, "missing resident owners")
+                    num(d,"entities"); num(d,"enemies")
+                    case["resident"]=True
+                elif suite=="resident_rollback" and line.startswith("RESIDENT-ROLLBACK "):
+                    require(case["resident"] and not case["rollback"] and line.startswith("RESIDENT-ROLLBACK PASS ") and num(d,"map")==resident_maps[i-1] and all(d.get(k)=="1" for k in ("exactScript","snapshot","rejectedForeign")) and d.get("effects")=="NONE", "invalid resident rollback")
+                    case["rollback"]=True
+                elif suite=="resident_rollback" and line.startswith("RESIDENT-OWNER "):
+                    require(case["rollback"] and not case["residentOwner"] and num(d,"map")==resident_maps[i-1] and d.get("idle")=="1", "invalid resident handback")
+                    case["residentOwner"]=True
                 elif line.startswith("CLEAN "):
                     require(not case["clean"] and d.get("suite")==suite and num(d,"id")==i and num(d,"heapBefore")==case["before"] and d.get("memory")=="1", "invalid cleanup")
                     require(num(d,"heapAfter")+512>=case["before"] and num(d,"stackHWM")>0, "memory guard violation")
@@ -130,6 +145,8 @@ def parse(log, sha, profile, min_full=1, required=()):
                         require(case["bsp"] and case["owner"] and (i!=1 or case["pak"]), "missing baseline witnesses")
                         require(case["replays"]==([0,1] if suite=="runtime_replay" else []), "missing replay")
                         require(case["scripts"]==([0,1] if suite=="runtime_replay" and i in SCRIPT_MAPS else []), "missing script witness")
+                    if suite=="resident_rollback":
+                        require(registry[suite][:2]==(11,"runtime-only") and case["resident"] and case["rollback"] and case["residentOwner"], "missing resident lifecycle witnesses")
                     current["done"].append(case["key"])
                     current["elapsed"]+=num(d,"ms")
                     current["active"]=None

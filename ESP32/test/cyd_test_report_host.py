@@ -62,3 +62,22 @@ rejects(good+"\nGuru Meditation Error")
 rejects(good,min_full=2)
 rejects(good,required=("missing_suite",))
 print("CYD report schema 2 synthetic PASS and adversarial rejection PASS")
+
+# Verify resident-specific witness omission is not accepted. The real suite
+# is runtime-only; it must never be reported as live script dispatch.
+extra=["REGISTRY index=3 suite=resident_rollback cases=11 mode=runtime-only timeoutMs=30000"]
+base=lines[:4]+extra+lines[4:]
+base=[l.replace("expected=27","expected=38").replace("pass=27","pass=38") for l in base]
+resident=[]
+for i,m in enumerate([1,2,3,4,5,6,7,8,9,10,12],1):
+    resident += [f"CASE BEGIN run=1 suite=resident_rollback id={i} mode=runtime-only heapBefore=208856",
+                 f"RESIDENT map={m} arenaFNV={m:08x} payload=2000 entities=10 enemies=1 scriptBytes=20 session=NOT_STARTED",
+                 f"RESIDENT-ROLLBACK PASS map={m} exactScript=1 snapshot=1 rejectedForeign=1 effects=NONE",
+                 f"RESIDENT-OWNER map={m} idle=1",
+                 f"CLEAN suite=resident_rollback id={i} heapBefore=208856 heapAfter=208856 memory=1 stackHWM=5900",
+                 f"CASE run=1 suite=resident_rollback id={i} result=PASS reason=0 ms=100"]
+base=base[:-1]+resident+base[-1:]
+assert parse(capture(base),sha,"inverted",required=("resident_rollback",))["cases"]==38
+rejects(capture([l for l in base if not l.startswith("RESIDENT-ROLLBACK PASS map=12 ")]))
+rejects(capture(base).replace("exactScript=1","exactScript=0",1))
+print("CYD report resident owner and exact rollback witnesses PASS")
