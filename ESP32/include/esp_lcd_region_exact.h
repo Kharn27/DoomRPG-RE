@@ -79,37 +79,31 @@ static_assert(sizeof(Cache)==2244,"bounded exact HUD cache");
 
 namespace LcdRegionPool {
 using LcdRegionExact::Row;
+using LcdRegionExact::Plan;
+using LcdRegionExact::count;
 using LcdRegionExact::Width;
 using LcdRegionExact::Height;
 using LcdRegionExact::FrameBytes;
 using LcdRegionExact::RowBytes;
 using LcdRegionExact::Cap;
-enum { Slots=20, Candidates=40, Bottom=100, Upper=0, UpperEnd=20 };
-using Mask=uint64_t;
-constexpr Mask BottomMask=0x000fffffULL, UpperMask=0xfffff00000ULL;
-struct Plan { Mask equal, skip; unsigned windows, bytes; };
-inline unsigned count(Mask mask) {
-    unsigned n=0;
-    for(;mask;mask&=mask-1) ++n;
-    return n;
-}
-// All HUD rows are eligible; the independent lamp lies in the always-sent viewport.
+enum { Slots=20, Candidates=32, Bottom=100, Upper=8, UpperEnd=20 };
+constexpr uint32_t BottomMask=0x000fffffu, UpperMask=0xfff00000u;
+// Rows 0..7 (including the independent lamp) and viewport are never skipped.
 // Bit/slot order gives bottom rows priority on a cold fill.
 inline unsigned physicalY(unsigned i) { return i<20 ? Bottom+i : Upper+i-20; }
-inline bool omitted(Mask mask,unsigned y) {
-    if(y>=Bottom && y<Height) return (mask&(Mask(1)<<(y-Bottom)))!=0;
-    if(y<UpperEnd) return (mask&(Mask(1)<<(20+y-Upper)))!=0;
+inline bool omitted(uint32_t mask,unsigned y) {
+    if(y>=Bottom && y<Height) return (mask&(1u<<(y-Bottom)))!=0;
+    if(y>=Upper && y<UpperEnd) return (mask&(1u<<(20+y-Upper)))!=0;
     return false;
 }
-inline unsigned runEnd(Mask mask,unsigned y) {
+inline unsigned runEnd(uint32_t mask,unsigned y) {
     while(y<Height && !omitted(mask,y)) ++y;
     return y;
 }
 struct Cache {
     Row row[Slots];
     uint8_t slot[Candidates]; // zero = absent, otherwise 1..Slots
-    Mask valid;
-    uint32_t used;
+    uint32_t valid, used;
     bool primed;
     void invalidate() {
         for(unsigned i=0;i<Candidates;++i) slot[i]=0;
@@ -118,7 +112,7 @@ struct Cache {
     Plan plan(const uint16_t* fb,bool forceFull) const {
         Plan p={};
         for(unsigned i=0;i<Candidates;++i) {
-            const Mask bit=Mask(1)<<i;
+            const uint32_t bit=1u<<i;
             if((valid&bit) && slot[i] && slot[i]<=Slots &&
                 row[slot[i]-1].equal(fb+physicalY(i)*Width)) p.equal|=bit;
         }
@@ -139,7 +133,7 @@ struct Cache {
     void commit(const uint16_t* fb,const Plan& p,bool forceFull) {
         const bool retry=!primed || forceFull;
         for(unsigned i=0;i<Candidates;++i) {
-            const Mask bit=Mask(1)<<i;
+            const uint32_t bit=1u<<i;
             if(p.equal&bit) continue;
             const bool resident=(valid&bit)!=0;
             if(!resident && !retry) continue;
@@ -156,5 +150,5 @@ struct Cache {
         primed=true;
     }
 };
-static_assert(sizeof(Cache)<=2296,"bounded shared HUD row pool");
+static_assert(sizeof(Cache)==2284,"bounded shared HUD row pool");
 }

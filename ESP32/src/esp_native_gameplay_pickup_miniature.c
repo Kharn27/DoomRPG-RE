@@ -17,9 +17,9 @@
 /* HUD bottom starts at y=100. Retain the exact former bottom edge y=95:
  * growing the icon from 20 to 24 pixels expands UP, never into the HUD.
  * The 13px left inset avoids the directional player-damage cue. */
-#define MINI_X ESP_PICKUP_MINI_X
-#define MINI_BOTTOM_EXCLUSIVE ESP_PICKUP_MINI_BOTTOM_EXCLUSIVE
-#define MINI_Y ESP_PICKUP_MINI_Y
+#define MINI_X 13U
+#define MINI_BOTTOM_EXCLUSIVE 96U
+#define MINI_Y (MINI_BOTTOM_EXCLUSIVE - ESP_PICKUP_MINI_SIZE)
 
 _Static_assert(MINI_Y >= 20U && MINI_BOTTOM_EXCLUSIVE <= 100U,
                "Pickup miniature must stay inside the 3D viewport");
@@ -203,12 +203,8 @@ int EspPickupMini_due(uint32_t nowMs) {
     return litAt(nowMs - state.shownMs) != (state.lit != 0U);
 }
 
-int EspPickupMini_ownsIndicator(void) {
-    return state.active || state.count;
-}
-
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
 int EspPickupMini_moveFrameQuiet(void) {
-    return !EspPickupMini_ownsIndicator();
+    return !state.active && !state.count;
 }
 #endif

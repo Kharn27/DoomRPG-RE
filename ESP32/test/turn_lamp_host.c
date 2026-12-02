@@ -20,18 +20,6 @@ int main(void) {
     assert(EspTurnLamp_update(&s, 99U, 1) == -1);
     assert(EspTurnLamp_update(&s, 299U, 1) == 1);
     assert(EspTurnLamp_update(&s, 300U, 0) == -1);
-    EspTurnLamp_reset(&s);
-    assert(EspTurnLamp_updateShared(&s, 1000, 1, 0) == 1);
-    assert(EspTurnLamp_updateShared(&s, 1010, 1, 1) == -1);
-    assert(EspTurnLamp_updateShared(&s, 1200, 1, 1) == 0);
-    EspTurnLamp_replaced(&s);
-    assert(EspTurnLamp_updateShared(&s, 1499, 1, 1) == 0);
-    assert(EspTurnLamp_updateShared(&s, 1500, 1, 0) == 1);
-    assert(EspTurnLamp_updateShared(&s, 1699, 1, 0) == 0);
-    assert(EspTurnLamp_updateShared(&s, 1700, 1, 0) == -1);
-    assert(EspTurnLamp_updateShared(&s, 1800, 1, 1) == 0);
-    assert(EspTurnLamp_updateShared(&s, 1900, 0, 1) == 0);
-    assert(EspTurnLamp_updateShared(&s, 2300, 0, 0) == 0);
-    puts("PASS turn lamp blink/full present/release/wrap and pickup priority");
+    puts("PASS turn lamp blink/full present/release/wrap");
     return 0;
 }

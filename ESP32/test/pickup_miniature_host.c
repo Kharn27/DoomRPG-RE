@@ -128,11 +128,9 @@ int main(void) {
     fill(0x1234U);
     EspPickupMini_reset();
     assert(!EspPickupMini_due(100U));
-    assert(!EspPickupMini_ownsIndicator());
     EspPickupMini_enqueue(80U);
     /* Test the isolated 500ms stable icon first, then a separate backlog. */
     assert(state.count == 1U && !state.active);
-    assert(EspPickupMini_ownsIndicator());
     busyPak = 1U;
     EspPickupMini_beforePresent(100U);
     assert(state.count == 1U && !state.active && !decodeCount);
@@ -157,7 +155,6 @@ int main(void) {
     assert(EspPickupMini_due(205U));
     EspPickupMini_beforePresent(205U);
     assert(!state.lit && decodeCount == 1U);
-    assert(EspPickupMini_ownsIndicator());
     entireBackground(0x1234U);
     assert(!EspPickupMini_due(264U));
     assert(EspPickupMini_due(265U));
@@ -199,7 +196,6 @@ int main(void) {
     EspPickupMini_beforePresent(600U);
     EspPickupMini_afterPresent(600U);
     assert(!state.active && state.count == 0U);
-    assert(!EspPickupMini_ownsIndicator());
     assert(decodeCount == 1U);
     entireBackground(0x5678U);
     assert(!EspPickupMini_due(600U));
@@ -227,7 +223,6 @@ int main(void) {
     EspPickupMini_beforePresent(2160U);
     EspPickupMini_afterPresent(2160U);
     assert(state.active && state.count == 0U);
-    assert(EspPickupMini_ownsIndicator());
     assert(pixel(MINI_X, MINI_Y) == (uint16_t)(0x4000U | 121U));
     unchangedHudAndGuard(0x5678U);
     assert(!EspPickupMini_due(2161U));

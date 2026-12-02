@@ -30,10 +30,4 @@ static inline int EspTurnLamp_update(EspTurnLampState* s, uint32_t now,
     s->drawn = desired;
     return desired ? 1 : -1;
 }
-/* Pickup owns the complete animation lease, not merely its lit pixels.
- * Start a new visible lamp phase only if busy is still true on release. */
-static inline int EspTurnLamp_updateShared(EspTurnLampState* s, uint32_t now,
-                                          int busy, int pickupOwns) {
-    return EspTurnLamp_update(s, now, busy && !pickupOwns);
-}
 #endif
