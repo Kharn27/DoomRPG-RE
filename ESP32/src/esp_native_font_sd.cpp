@@ -58,6 +58,15 @@ extern "C" void EspNativeFontSd_suspend(void) {
     }
 }
 
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+extern "C" int EspNativeFontSd_cydTestIdle(void) {
+    for (FontSlot& slot : fonts) {
+        if (slot.state == 1U || slot.file || slot.size != 0U) return 0;
+    }
+    return 1;
+}
+#endif
+
 extern "C" uint8_t EspNativeFontSd_probe(const char* name, uint32_t* size) {
     if (size != nullptr) *size = 0U;
     const uint8_t source = sourceForName(name);

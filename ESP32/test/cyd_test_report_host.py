@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Synthetic schema-2 reports + adversarial mutations, no original assets."""
+import sys
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
+from cyd_test_report import parse
+
+sha="a"*40
+lines=[f"BOOT sha={sha} profile=inverted ready=1 saves=untouched gameplay=NOT_STARTED"]
+specs=[("bsp_catalog",13,"runtime-only"),("runtime_replay",13,"runtime-only"),("live_example",1,"live-gameplay")]
+for n,(s,count,mode) in enumerate(specs):
+    lines.append(f"REGISTRY index={n} suite={s} cases={count} mode={mode} timeoutMs=30000")
+lines.append(f"RUN BEGIN run=1 sha={sha} profile=inverted mode=mixed selection=255 expected=27 schema=2")
+for s,count,mode in specs:
+    for i in range(1,count+1):
+        lines.append(f"CASE BEGIN run=1 suite={s} id={i} mode={mode} heapBefore=208856")
+        if s!="live_example":
+            if i==1:
+                lines.append("PAK bytes=2457398 entries=241 dataOffset=4844 identity=structural")
+            lines.append(f"BSP id={i} path=/map{i}.bsp crc={i:08x} sourceFNV={i:08x} arena=1000 spawn=12 angle=64")
+            if s=="runtime_replay":
+                for j in range(2):
+                    if i in (3,6,7,8,10,12):
+                        lines.append(f"SCRIPT-SOURCE PASS map={i} replay={j} effects=NONE")
+                    lines.append(f"RUNTIME map={i} replay={j} arenaFNV={i:08x} heap8=200000 largest8=110580")
+            lines.append(f"OWNER map={i} idle=1")
+        lines.append(f"CLEAN suite={s} id={i} heapBefore=208856 heapAfter=208856 memory=1 stackHWM=5900")
+        lines.append(f"CASE run=1 suite={s} id={i} result=PASS reason=0 ms=100")
+lines.append("RUN PASS run=1 pass=27 fail=0 skip=0 expected=27 unsafe=0 heapMin=190728 largestMin=110580 stackMin=5900")
+def capture(seq):
+    return "\n".join("[CYDTEST] "+l for l in seq)
+good=capture(lines)
+assert parse(good,sha,"inverted",required=("live_example",))["cases"]==27
+def rejects(s,**kw):
+    try:
+        parse(s,sha,"inverted",**kw)
+    except ValueError:
+        return
+    raise AssertionError("accepted corrupt log")
+for old,new in [
+    ("pass=27 fail=0","pass=26 fail=0"),
+    ("unsafe=0","unsafe=1"),
+    ("result=PASS reason=0","result=SKIP reason=5"),
+    ("mode=mixed","mode=runtime-only"),
+    ("replay=1 arenaFNV=00000001","replay=0 arenaFNV=00000001"),
+    ("replay=1 arenaFNV=00000001","replay=1 arenaFNV=deadbeef"),
+    ("OWNER map=1 idle=1","OWNER map=1 idle=0"),
+    ("heapAfter=208856","heapAfter=207000"),
+    ("SCRIPT-SOURCE PASS map=3","SCRIPT-SOURCE FAIL map=3"),
+    ("suite=live_example cases=1","suite=live_example cases=2"),
+    ("schema=2","schema=1"),
+    ("sha="+sha,"sha="+"b"*40),
+]:
+    assert old in good
+    rejects(good.replace(old,new,1))
+for needle in ("BSP id=1 ","RUNTIME map=1 replay=0","SCRIPT-SOURCE PASS map=3 replay=0","OWNER map=1 ","CLEAN suite=bsp_catalog id=1 ","CASE run=1 suite=bsp_catalog id=1 ","CASE BEGIN run=1 suite=bsp_catalog id=1 "):
+    idx=next(i for i,l in enumerate(lines) if l.startswith(needle))
+    rejects(capture(lines[:idx]+lines[idx+1:]))
+rejects(capture(lines[:-1]))
+rejects(good+"\nrst:0x1")
+rejects(good+"\nGuru Meditation Error")
+rejects(good,min_full=2)
+rejects(good,required=("missing_suite",))
+print("CYD report schema 2 synthetic PASS and adversarial rejection PASS")
+
+# Verify resident-specific witness omission is not accepted. The real suite
+# is runtime-only; it must never be reported as live script dispatch.
+extra=["REGISTRY index=3 suite=resident_rollback cases=11 mode=runtime-only timeoutMs=30000"]
+base=lines[:4]+extra+lines[4:]
+base=[l.replace("expected=27","expected=38").replace("pass=27","pass=38") for l in base]
+resident=[]
+for i,m in enumerate([1,2,3,4,5,6,7,8,9,10,12],1):
+    resident += [f"CASE BEGIN run=1 suite=resident_rollback id={i} mode=runtime-only heapBefore=208856",
+                 f"RESIDENT map={m} arenaFNV={m:08x} payload=2000 entities=10 enemies=1 scriptBytes=20 session=NOT_STARTED",
+                 f"RESIDENT-ROLLBACK PASS map={m} exactScript=1 snapshot=1 rejectedForeign=1 effects=NONE",
+                 f"RESIDENT-OWNER map={m} idle=1",
+                 f"CLEAN suite=resident_rollback id={i} heapBefore=208856 heapAfter=208856 memory=1 stackHWM=5900",
+                 f"CASE run=1 suite=resident_rollback id={i} result=PASS reason=0 ms=100"]
+base=base[:-1]+resident+base[-1:]
+assert parse(capture(base),sha,"inverted",required=("resident_rollback",))["cases"]==38
+rejects(capture([l for l in base if not l.startswith("RESIDENT-ROLLBACK PASS map=12 ")]))
+rejects(capture(base).replace("exactScript=1","exactScript=0",1))
+print("CYD report resident owner and exact rollback witnesses PASS")
+
+# Save path isolation must have both witnesses for all ten slots.
+save_reg="REGISTRY index=4 suite=save_isolation cases=10 mode=runtime-only timeoutMs=30000"
+save_base=base[:5]+[save_reg]+base[5:]
+save_base=[l.replace("expected=38","expected=48").replace("pass=38","pass=48") for l in save_base]
+save_cases=[]
+for i in range(1,11):
+    save_cases += [f"CASE BEGIN run=1 suite=save_isolation id={i} mode=runtime-only heapBefore=208856",
+        f"SAVE-ISOLATION PASS slot={i} namespace=CYDTEST legacy=disabled preview=1 rename=1 marker=1 userIO=0",
+        f"SAVE-OWNER slot={i} idle=1",
+        f"CLEAN suite=save_isolation id={i} heapBefore=208856 heapAfter=208856 memory=1 stackHWM=5900",
+        f"CASE run=1 suite=save_isolation id={i} result=PASS reason=0 ms=100"]
+save_base=save_base[:-1]+save_cases+save_base[-1:]
+assert parse(capture(save_base),sha,"inverted",required=("save_isolation",))["cases"]==48
+rejects(capture(save_base).replace("userIO=0","userIO=1",1))
+rejects(capture([l for l in save_base if not l.startswith("SAVE-OWNER slot=10 ")]))
+rejects(capture([l for l in save_base if not l.startswith("SAVE-ISOLATION PASS slot=1 ")]))
+print("CYD report save isolation witnesses PASS")
+
+# Isolated live selection uses exact source fingerprints and real spawn.
+live_specs=lines[:3]+["REGISTRY index=2 suite=live_session cases=2 mode=live-gameplay timeoutMs=60000"]
+live_specs += [f"RUN BEGIN run=1 sha={sha} profile=inverted mode=live-gameplay selection=2 expected=2 schema=2"]
+for i,(m,tile,angle,fnv) in enumerate(((9,943,64,"bc432a0f"),(1,904,64,"c3882516")),1):
+    live_specs += [f"CASE BEGIN run=1 suite=live_session id={i} mode=live-gameplay heapBefore=208856",
+        f"LIVE-SPAWN map={m} tile={tile} angle={angle} arenaFNV={fnv} source=header entry=real checkpoint=none",
+        f"LIVE-ACTIVE PASS map={m} session=1 hud=1 resident=1 frameFNV=abcdef01 playerRollback=1 audio=not-serviced checkpoint=none",
+        f"LIVE-RECLAIM map={m} weaponIdle=1 fontIdle=1 heapBefore=201832 afterWeapon=204492 afterFont=208856",
+        f"LIVE-OWNER map={m} idle=1 root=retained",
+        f"CLEAN suite=live_session id={i} heapBefore=208856 heapAfter=208856 memory=1 stackHWM=5900",
+        f"CASE run=1 suite=live_session id={i} result=PASS reason=0 ms=100"]
+live_specs += ["RUN PASS run=1 pass=2 fail=0 skip=0 expected=2 unsafe=0 heapMin=100000 largestMin=65536 stackMin=5900"]
+assert parse(capture(live_specs),sha,"inverted",min_full=0,required=("live_session",))["cases"]==2
+for old,new in (("entry=real","entry=bypassed"),("session=1","session=0"),("playerRollback=1","playerRollback=0"),("arenaFNV=bc432a0f","arenaFNV=deadbeef"),("root=retained","root=lost")):
+    rejects(capture(live_specs).replace(old,new,1),min_full=0)
+rejects(capture([l for l in live_specs if not l.startswith("LIVE-ACTIVE PASS map=9 ")]),min_full=0)
+print("CYD report live session and exact rollback witnesses PASS")
+
+# P5a physical TNR: active frame + ordinary owner idle alone are insufficient.
+for old,new in (("weaponIdle=1","weaponIdle=0"),("fontIdle=1","fontIdle=0"),("afterWeapon=204492","afterWeapon=199000"),("heapAfter=208856","heapAfter=201832")):
+    rejects(capture(live_specs).replace(old,new,1),min_full=0)
+rejects(capture([l for l in live_specs if not l.startswith("LIVE-RECLAIM map=9 ")]),min_full=0)
+print("CYD report rejects P5a retained lazy owners and missing reclamation evidence")
+
+# P6 real-turn witness: no extra input may be queued or pose silently skipped.
+turn_case=[l.replace("live_session","live_turn").replace("cases=2","cases=1").replace("expected=2","expected=1").replace("pass=2","pass=1") for l in live_specs[:12]+live_specs[-1:]]
+# Insert before the lazy-owner reclaim record (only first Junction case).
+idx=next(i for i,l in enumerate(turn_case) if l.startswith("LIVE-RECLAIM "))
+turn_case[idx:idx]=["LIVE-TURN PASS map=9 step=1 seq=1 angle=128 frameFNV=abcdef02 position=stable player=exact immutable=1 queue=empty","LIVE-TURN PASS map=9 step=2 seq=2 angle=64 frameFNV=abcdef03 position=stable player=exact immutable=1 queue=empty"]
+assert parse(capture(turn_case),sha,"inverted",min_full=0,required=("live_turn",))["cases"]==1
+for old,new in (("angle=128","angle=64"),("seq=2","seq=3"),("queue=empty","queue=pending"),("player=exact","player=changed")):
+    rejects(capture(turn_case).replace(old,new,1),min_full=0)
+rejects(capture([l for l in turn_case if not l.startswith("LIVE-TURN PASS map=9 step=2 ")]),min_full=0)
+print("CYD report live turn witness PASS")
+
+# A required suite must actually have run, not merely appear in REGISTRY.
+rejects(capture(live_specs),min_full=0,required=("bsp_catalog",))
+assert parse(capture(live_specs),sha,"inverted",min_full=0,required=("live_session",))["cases"]==2
+print("CYD report rejects registered-only required-suite coverage")

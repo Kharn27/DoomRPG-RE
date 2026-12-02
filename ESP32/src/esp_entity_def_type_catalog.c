@@ -67,6 +67,14 @@ static void releaseCatalog(void) {
     clearCatalogFields();
 }
 
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+/* Test-only release of the process-lifetime catalog, after the diagnostic
+ * resident lease is gone. Caller must have acquired from an empty boundary. */
+void EspEntityDefTypeCatalog_cydTestRelease(void) {
+    releaseCatalog();
+}
+#endif
+
 static int ensureCatalogCapacity(uint16_t capacity) {
     EntityDefMetadata* next;
     size_t oldBytes;
