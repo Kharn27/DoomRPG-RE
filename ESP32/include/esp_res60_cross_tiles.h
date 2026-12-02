@@ -154,4 +154,54 @@ static inline int EspRes60Junction_plan(const EspMapRuntimeView* map,
     *outCount=count;
     return 1;
 }
+/* P65: Items and Endgame are small BSPs, not ordinary sectors. Use
+ * distinct clear cells within the raw line bounding box, with the full
+ * 16-unit camera offset strictly inside it. Farthest-first, lower tile
+ * wins ties, up to 8. This is diagnostic sampling, not walkability or
+ * proof that a rectangle is an interior polygon. Render guards still
+ * reject missing geometry. No heap, bitmap, or new resident owner. */
+static inline int EspRes60Small_plan(const EspMapRuntimeView* map,
+    uint16_t spawnTile,uint16_t tiles[ESP_RES60_CROSS_TILE_LIMIT],unsigned* outCount) {
+    if(!outCount)return 0;
+    *outCount=0;
+    if(!map||map!=EspMapRuntime_view()||!tiles||spawnTile>=1024U||
+       !map->lineCount||map->lineCount>28U)return 0;
+    unsigned minX=2048U,minY=2048U,maxX=0U,maxY=0U;
+    for(uint32_t i=0;i<map->lineCount;++i){
+        EspMapLine l;
+        if(!EspMapRuntime_getLineBase(i,&l)||l.x1>2048U||l.x2>2048U||
+           l.y1>2048U||l.y2>2048U)return 0;
+        if(l.x1<minX)minX=l.x1;
+        if(l.x2<minX)minX=l.x2;
+        if(l.y1<minY)minY=l.y1;
+        if(l.y2<minY)minY=l.y2;
+        if(l.x1>maxX)maxX=l.x1;
+        if(l.x2>maxX)maxX=l.x2;
+        if(l.y1>maxY)maxY=l.y1;
+        if(l.y2>maxY)maxY=l.y2;
+    }
+    unsigned count=0;
+    while(count<ESP_RES60_CROSS_TILE_LIMIT){
+        uint16_t best=1024U;
+        unsigned bestScore=0;
+        for(uint16_t tile=0;tile<1024U;++tile){
+            const unsigned x=(tile&31U)*64U+32U,y=(tile>>5U)*64U+32U;
+            if(x-16U<=minX||x+16U>=maxX||y-16U<=minY||y+16U>=maxY)continue;
+            unsigned score=EspRes60Coverage_distance(tile,spawnTile);
+            for(unsigned j=0;j<count;++j){
+                unsigned d=EspRes60Coverage_distance(tile,tiles[j]);
+                if(d<score)score=d;
+            }
+            if(!score||score<bestScore||(score==bestScore&&tile>=best))continue;
+            uint8_t flags=0;
+            if(!EspMapRuntime_getBlockCell(tile,&flags))return 0;
+            if(flags)continue;
+            best=tile;bestScore=score;
+        }
+        if(best>=1024U)break;
+        tiles[count++]=best;
+    }
+    *outCount=count;
+    return 1;
+}
 #endif

@@ -19,6 +19,12 @@ static EspMapRuntimeView tileMap;
 static EspMapSprite tileSprites[5];
 static uint8_t tileFlags[1024];
 static int tileFault;
+static EspMapLine tileLines[4];
+static int lineFault;
+int EspMapRuntime_getLineBase(uint32_t i,EspMapLine* l){
+    if(i>=tileMap.lineCount||i>=4U||!l||lineFault)return 0;
+    *l=tileLines[i];return 1;
+}
 const EspMapRuntimeView* EspMapRuntime_view(void){return &tileMap;}
 int EspMapRuntime_getMapSpriteBase(uint32_t i,EspMapSprite* s){
     if(i>=tileMap.mapSpriteCount||!s)return 0;
@@ -120,6 +126,31 @@ static void junctionPlanTest(void){
     tileSprites[0].x=2048U;
     assert(!EspRes60Junction_plan(&tileMap,0,tiles,&n)&&n==0);
     puts("RES60-P59 JUNCTION PLANNER PASS");
+}
+static void smallPlanTest(void){
+    uint16_t tiles[8],again[8];unsigned n=0,m=0;
+    tileMap.lineCount=4;
+    tileLines[0]=(EspMapLine){64,64,256,64,0,0};
+    tileLines[1]=(EspMapLine){256,64,256,192,0,0};
+    tileLines[2]=(EspMapLine){256,192,64,192,0,0};
+    tileLines[3]=(EspMapLine){64,192,64,64,0,0};
+    memset(tileFlags,0,sizeof(tileFlags));tileFlags[34]=1;
+    assert(EspRes60Small_plan(&tileMap,33,tiles,&n)&&n==4);
+    assert(EspRes60Small_plan(&tileMap,33,again,&m)&&n==m);
+    assert(!memcmp(tiles,again,n*sizeof(uint16_t)));
+    for(unsigned i=0;i<n;++i){
+        assert(tiles[i]==35||tiles[i]==65||tiles[i]==66||tiles[i]==67);
+        for(unsigned j=0;j<i;++j)assert(tiles[i]!=tiles[j]);
+    }
+    memset(tileFlags,1,sizeof(tileFlags));
+    assert(EspRes60Small_plan(&tileMap,33,tiles,&n)&&n==0);
+    tileFault=1;
+    assert(!EspRes60Small_plan(&tileMap,33,tiles,&n)&&n==0);
+    tileFault=0;lineFault=1;
+    assert(!EspRes60Small_plan(&tileMap,33,tiles,&n)&&n==0);
+    lineFault=0;tileMap.lineCount=29;
+    assert(!EspRes60Small_plan(&tileMap,33,tiles,&n)&&n==0);
+    puts("RES60-P65 SMALL MAP PLANNER PASS");
 }
 static uint16_t frame[192U*144U+2U];
 static uint16_t depths[192];
@@ -267,7 +298,7 @@ static void rankParity(void) {
 int main(void){
     tilePlanTest();
     coveragePlanTest();
-    junctionPlanTest();
+    junctionPlanTest();smallPlanTest();
     parity();
     edgeParity();
     rowParity();
