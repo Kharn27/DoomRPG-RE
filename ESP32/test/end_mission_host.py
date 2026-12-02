@@ -185,11 +185,11 @@ def run(lib,preview):
         assert generator["generate_sd_crc"](ROOT,Path(d)/"sd.h")==checks
     crc=(C.c_uint32*30)(*checks)
     class Stream:
-        def __init__(self,source=payload,read_fail=-1,present_fail=-1):
+        def __init__(self,source=payload,read_fail=-1,present_fail=-1,expected_name=b"end_mission_background"):
             self.source=source;self.opened=False;self.opens=0;self.closes=0
             self.offset=0;self.frame=[];self.services=0;self.errors=[]
             def op(_,name,size):
-                if self.opened or name!=b"end_mission_background":self.errors.append("open")
+                if self.opened or name!=expected_name:self.errors.append("open")
                 self.opens+=1
                 if self.source is None:return 0
                 self.opened=True;size[0]=len(self.source);return 1
@@ -236,12 +236,7 @@ def run(lib,preview):
     dp=(IMG/"player_death_background.rgb565").read_bytes()
     dc=(C.c_uint32*30)(*[zlib.crc32(dp[i:i+5120]) for i in range(0,len(dp),5120)])
     def deathdraw(lines,source=dp,load=1,retry=1):
-        b=Stream(source)
-        def op(_,name,size):
-            assert name==b"player_death_background"
-            return oldopen(None,b"end_mission_background",size)
-        oldopen=b.io.open
-        b.io.open=OPEN(op)
+        b=Stream(source,expected_name=b"player_death_background")
         dr=DeathReport((C.c_char_p*9)(*[x.encode() for x in lines]),load,retry)
         ok=lib.EspPlayerDeath_renderSd(C.byref(b.io),C.byref(dr),dc,30,strip,8*W,C.byref(res))
         assert not b.opened and not b.errors
@@ -262,7 +257,7 @@ def run(lib,preview):
     print("DEATHUI PASS: exact blank pixels, bounded report, disabled states, exhaustive physical hitboxes, corruption/invalid text")
     print("ENDMISSION SD PASS: exact pixels/text, one open, 30 reads, per-band corruption/read/LCD faults, close on all paths")
     print("ENDMISSION P2 PASS: generated flash image exact, dynamic text parity, 30 bounded bands, zero SD opens, invalid size and LCD faults rejected")
-    rgb=bytes(c for p in b.frame for c in (((p>>11)&31)*255//31,((p>>5)&63)*255//63,(p&31)*255//31))
+    rgb=bytes(c for p in fixture for c in (((p>>11)&31)*255//31,((p>>5)&63)*255//63,(p&31)*255//31))
     Image.frombytes("RGB",(W,H),rgb).save(preview)
     # Worst saved duration and uint32 balance; no label/value collision.
     b=Backend(data)
