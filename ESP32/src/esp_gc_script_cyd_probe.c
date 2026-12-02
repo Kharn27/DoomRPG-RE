@@ -392,10 +392,24 @@ static int p3eArrival(const EspScriptPoseTransaction* tx,
                                     ((uint32_t)tx->afterView.viewX >> 6U));
     const EspNativeGameplayPlayerState* player = EspNativeGameplayPlayerState_view();
     *eventIndex = UINT16_MAX; *eligible = 0U; *gate = 0U;
-    if (!player || !EspMapState_getTileFlags(tile, &flags)) return 0;
+    uint16_t expected=UINT16_MAX;
+    /* Independent target witnesses from the original PAK census (P3a). */
+    switch (tx->operand) {
+    case 0x00800109U: expected=0U; break;
+    case 0x00801c07U: expected=65U; break;
+    case 0x00800115U: expected=1U; break;
+    case 0x00401510U: expected=30U; break;
+    case 0x00401d1eU: expected=37U; break;
+    case 0x00400518U: expected=2U; break;
+    default: break;
+    }
+    if (!player || tx->intent.arrivalRunFlags !=
+        (tx->afterView.targetMapId==8U?0x8000040fU:0x1000040fU) ||
+        !EspMapState_getTileFlags(tile, &flags)) return 0;
     *gate = (flags & ESP_MAP_TILE_EVENTS) != 0U;
-    if (!EspMapEvents_findByTile(tile, &ref)) return !*gate;
+    if (!EspMapEvents_findByTile(tile, &ref)) return !*gate && expected==UINT16_MAX;
     *eventIndex = ref.index;
+    if (ref.index!=expected) return 0;
     if (!*gate) return 1;
     if (!EspMapEvents_describe(&ref,&descriptor) ||
         !EspMapScriptState_getEventState(ref.index,&state) ||
@@ -435,8 +449,8 @@ static int p3eFinish(int ok,const char* why) {
     EspNativeGameplayDispatch_reset();
     EspPlayerView_reset();
     if (EspAssetPack_isOpen()) { EspAssetPack_close(); ok=0; }
-    printf("[GC-SCRIPT-P3E] SUMMARY %s maps=%u/2 reason=%s realLCD=preview arrival=classified-only saveFileIO=none input=parked reboot-required\n",
-           ok?"PASS":"FAIL",(unsigned)p3eMapIndex,why);
+    printf("[GC-SCRIPT-P3E] SUMMARY %s maps=%u/2 reason=%s cursor=%u raw=%u destinations=%u realLCD=preview arrival=classified-only saveFileIO=none input=parked reboot-required\n",
+           ok?"PASS":"FAIL",(unsigned)p3eMapIndex,why,(unsigned)p3eCursor,(unsigned)p3eRaw,(unsigned)p3eFrames);
     p3eActive=0U;
     terminal=1U;
     return 1;
