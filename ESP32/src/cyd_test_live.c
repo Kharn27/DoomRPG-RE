@@ -15,6 +15,7 @@
 #include "esp_native_gameplay_session.h"
 #include "esp_native_resident_gameplay.h"
 #include "esp_native_gameplay_dispatch.h"
+#include "esp_native_gameplay_input.h"
 #include "esp_native_gameplay_player_state.h"
 #include "esp_native_gameplay_save_ui.h"
 #include "esp_native_gameplay_present_gate.h"
@@ -165,6 +166,19 @@ CydTestResult CydTestLive_service(CydTestLive* c){
     if(EspNativeGameplaySession_hasFailed())return CYD_TEST_FAIL;
     return EspNativeGameplaySession_isActive()?CYD_TEST_PASS:CYD_TEST_AGAIN;
 }
+int CydTestLive_queueWorldTap(CydTestLive* c,int x,int y,uint8_t expected,uint32_t* sequence){
+    EspNativeGameplayTouchHit hit={0};
+    if(sequence)*sequence=0;
+    if(!sequence||!c||lease!=c||!c->owns||!c->active||
+       !EspNativeGameplaySession_isActive()||!EspNativeResidentGameplay_turnLampWorld()||
+       EspNativeResidentGameplay_turnLampBusy()||EspAssetPack_isOpen()||
+       EspNativeGameplayInput_peek()->pending||
+       EspNativeGameplayInput_classify(x,y,&hit)!=ESP_NATIVE_GAMEPLAY_INPUT_OK||
+       hit.action!=expected||
+       EspNativeGameplayInput_route(&hit,x,y)!=ESP_NATIVE_GAMEPLAY_INPUT_OK)return 0;
+    *sequence=EspNativeGameplayInput_peek()->sequence;
+    return *sequence!=0;
+}
 CydTestResult CydTestLive_poll(CydTestLive* c){
     if(!c||lease!=c||!c->owns||!rootValid()||
        EspNativeGameplaySession_hasFailed()||!EspNativeGameplaySession_canService())
@@ -265,5 +279,70 @@ static int teardown(void* p,uint8_t id){
 const CydTestSuite cydTestLiveSuite={
     "live_session",sizeof(maps),60000U,setup,step,teardown,
     "LIVE SESSION",CYD_TEST_LIVE_GAMEPLAY,&suiteContext
+};
+/* Separate public action witness: use the real input queue and the same
+ * composed service, not a direct dispatch commit or synthetic pose. */
+typedef struct {
+    CydTestLive live;
+    EspNativeGameplayPlayerState player;
+    int32_t x,y;
+    uint32_t seq,frame;
+    uint8_t phase;
+} TurnCase;
+static TurnCase turnContext;
+static CydTestResult turnSetup(void* p,uint8_t id){
+    TurnCase* t=(TurnCase*)p;
+    if(id!=1U||t->live.owns)return CYD_TEST_FAIL;
+    t->phase=0;
+    return setup(&t->live,1U);
+}
+static CydTestResult turnStep(void* p,uint8_t id){
+    TurnCase* t=(TurnCase*)p;
+    if(id!=1U)return CYD_TEST_FAIL;
+    if(t->phase==0U){
+        const CydTestResult q=step(&t->live,1U);
+        if(q!=CYD_TEST_PASS)return q;
+        const EspPlayerViewState* v=EspPlayerView_view();
+        if(!v||!EspNativeGameplayPlayerState_snapshot(&t->player))return CYD_TEST_FAIL;
+        t->x=v->viewX;t->y=v->viewY;t->frame=framebufferFNV();
+        // Negative admission: mismatch may not queue anything.
+        uint32_t rejected=0;
+        if(CydTestLive_queueWorldTap(&t->live,26,59,ESP_NATIVE_GAMEPLAY_ACTION_TURN_RIGHT,&rejected)||
+           rejected||EspNativeGameplayInput_peek()->pending)return CYD_TEST_FAIL;
+        if(!CydTestLive_queueWorldTap(&t->live,26,59,ESP_NATIVE_GAMEPLAY_ACTION_TURN_LEFT,&t->seq))return CYD_TEST_FAIL;
+        if(CydTestLive_queueWorldTap(&t->live,133,59,ESP_NATIVE_GAMEPLAY_ACTION_TURN_RIGHT,&rejected)||
+           rejected||EspNativeGameplayInput_peek()->sequence!=t->seq)return CYD_TEST_FAIL;
+        t->phase=1U;
+        return CYD_TEST_AGAIN;
+    }
+    const CydTestResult q=CydTestLive_service(&t->live);
+    if(q!=CYD_TEST_PASS)return q;
+    const EspPlayerViewState* v=EspPlayerView_view();
+    const EspNativeGameplayTurnState* turn=EspNativeGameplayDispatch_view();
+    EspNativeGameplayPlayerState after={0};
+    const uint8_t angle=t->phase==1U?128U:64U;
+    const uint8_t action=t->phase==1U?ESP_NATIVE_GAMEPLAY_ACTION_TURN_LEFT:ESP_NATIVE_GAMEPLAY_ACTION_TURN_RIGHT;
+    const uint32_t frame=framebufferFNV();
+    if(!v||!turn||!frame||frame==t->frame||
+       v->targetMapId!=9U||v->viewX!=t->x||v->viewY!=t->y||
+       v->viewAngle!=angle||v->destAngle!=angle||turn->destAngle!=angle||
+       turn->sequence!=t->seq||turn->lastAction!=action||
+       EspNativeGameplayInput_peek()->pending||
+       !EspNativeGameplayPlayerState_snapshot(&after)||memcmp(&after,&t->player,sizeof(after))||
+       !CydTestFixture_matchesResidentRuntime(&t->live.source))return CYD_TEST_FAIL;
+    printf("[CYDTEST] LIVE-TURN PASS map=9 step=%u seq=%lu angle=%u frameFNV=%08lx position=stable player=exact immutable=1 queue=empty\n",
+        t->phase,(unsigned long)t->seq,angle,(unsigned long)frame);
+    if(t->phase==2U)return CYD_TEST_PASS;
+    t->frame=frame;
+    if(!CydTestLive_queueWorldTap(&t->live,133,59,ESP_NATIVE_GAMEPLAY_ACTION_TURN_RIGHT,&t->seq))return CYD_TEST_FAIL;
+    t->phase=2U;
+    return CYD_TEST_AGAIN;
+}
+static int turnTeardown(void* p,uint8_t id){
+    return teardown(&((TurnCase*)p)->live,id);
+}
+const CydTestSuite cydTestTurnSuite={
+    "live_turn",1U,60000U,turnSetup,turnStep,turnTeardown,
+    "LIVE TURN",CYD_TEST_LIVE_GAMEPLAY,&turnContext
 };
 #endif

@@ -14,7 +14,8 @@ const CydTestSuite cydTestSuites[]={
      "RUNTIME REPLAY",CYD_TEST_RUNTIME_ONLY,&context},
     cydTestResidentSuite,
     cydTestSaveSuite,
-    cydTestLiveSuite
+    cydTestLiveSuite,
+    cydTestTurnSuite
 };
 static_assert(sizeof(cydTestSuites)/sizeof(cydTestSuites[0])<CYD_TEST_ALL,"bounded registry");
 const uint8_t cydTestSuiteCount=sizeof(cydTestSuites)/sizeof(cydTestSuites[0]);

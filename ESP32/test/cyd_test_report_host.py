@@ -123,3 +123,14 @@ for old,new in (("weaponIdle=1","weaponIdle=0"),("fontIdle=1","fontIdle=0"),("af
     rejects(capture(live_specs).replace(old,new,1),min_full=0)
 rejects(capture([l for l in live_specs if not l.startswith("LIVE-RECLAIM map=9 ")]),min_full=0)
 print("CYD report rejects P5a retained lazy owners and missing reclamation evidence")
+
+# P6 real-turn witness: no extra input may be queued or pose silently skipped.
+turn_case=[l.replace("live_session","live_turn").replace("cases=2","cases=1").replace("expected=2","expected=1").replace("pass=2","pass=1") for l in live_specs[:12]+live_specs[-1:]]
+# Insert before the lazy-owner reclaim record (only first Junction case).
+idx=next(i for i,l in enumerate(turn_case) if l.startswith("LIVE-RECLAIM "))
+turn_case[idx:idx]=["LIVE-TURN PASS map=9 step=1 seq=1 angle=128 frameFNV=abcdef02 position=stable player=exact immutable=1 queue=empty","LIVE-TURN PASS map=9 step=2 seq=2 angle=64 frameFNV=abcdef03 position=stable player=exact immutable=1 queue=empty"]
+assert parse(capture(turn_case),sha,"inverted",min_full=0,required=("live_turn",))["cases"]==1
+for old,new in (("angle=128","angle=64"),("seq=2","seq=3"),("queue=empty","queue=pending"),("player=exact","player=changed")):
+    rejects(capture(turn_case).replace(old,new,1),min_full=0)
+rejects(capture([l for l in turn_case if not l.startswith("LIVE-TURN PASS map=9 step=2 ")]),min_full=0)
+print("CYD report live turn witness PASS")

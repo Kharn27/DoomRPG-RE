@@ -22,8 +22,14 @@ CydTestResult CydTestLive_poll(CydTestLive*);
 /* After activation, an adapter may explicitly advance the real coordinator
  * for a pending action/WAIT. Does not itself inject actions or service audio. */
 CydTestResult CydTestLive_service(CydTestLive*);
+/* World-only semantic injection using real classifier + one-slot queue.
+ * No modal routing, cosmetic tap feedback or direct dispatch bypass.
+ * Coordinates are logical pixels for the current renderer profile.
+ * Caller must service and assert semantic outcome; acceptance != commit. */
+int CydTestLive_queueWorldTap(CydTestLive*,int x,int y,uint8_t expected,uint32_t* sequence);
 int CydTestLive_release(CydTestLive*);
 extern const CydTestSuite cydTestLiveSuite;
+extern const CydTestSuite cydTestTurnSuite;
 #ifdef __cplusplus
 }
 #endif

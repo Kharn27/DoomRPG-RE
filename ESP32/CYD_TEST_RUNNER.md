@@ -1,7 +1,7 @@
-# CYD Test Runner — adapter contract (P2 candidate)
-Issue #500, PR #501. Do not copy temporary boot probes into production, or cross-merge RES60 and GAME-COMPLETE-SCRIPT. Wait for material P2 acceptance and CI before integrating this contract.
+# CYD Test Runner — integration contract (P6 candidate)
+Issue #500, PR #501. Do not copy temporary boot probes into production, or cross-merge RES60 and GAME-COMPLETE-SCRIPT. P1–P5b inverted hardware accepted; P5b CI historical weapon hash blocker corrected in P6 candidate. Wait for P6 CI + hardware before integration.
 ## Run
-Build/upload esp32-cyd-test-runner or esp32-cyd-test-runner-inverted (same suites; panel profile only). Original DoomRPG-ESP32.pak on SD. No checkpoint. Serial 115200. Tap named suite or FULL REGRESSION; currently 26 registered cases only. Return menu after safe cleanup, park/reset after unsafe cleanup. FULL never implies unregistered coverage.
+Build/upload esp32-cyd-test-runner or esp32-cyd-test-runner-inverted (same suites; panel profile only). Original DoomRPG-ESP32.pak on SD. No checkpoint. Serial 115200. Tap named suite or FULL REGRESSION; currently 50 registered cases only. Return menu after safe cleanup, park/reset after unsafe cleanup. FULL never implies unregistered coverage.
 Report:
 ```sh
 python ESP32/scripts/cyd_test_report.py capture.log --sha <full-clean-commit> --profile inverted --min-full 2
@@ -26,3 +26,6 @@ CydTestLive_boot uses the actual root/layout/prerender/render/mappings startup a
 P5a review: CydTestLive_service(ctx) exposes the same gated composed coordinator for adapter-owned actions after startup PASS; no duplicate coordinator callsite. It does not inject actions, service audio, or claim successful map transitions. Poll is startup-specific and retains its exact source witness. Dispatch adoption requires the exact OK enum, not truthiness.
 
 P5b TNR: the P5a Junction activation passed but retained 7024 B on return; diagnostic lease now explicitly frees the lazy weapon workspace (only if not busy) and suspends the optional read-only SD BMP handles. The ordinary production cache policy is unchanged. Global idle includes both owner predicates; LIVE-RECLAIM logs separate heap deltas, parser requires both idle witnesses, original memory limits unchanged.
+
+## P6 integration gate
+P5b: 100/100 real CYD inverted, six exact 7024B handbacks. P6 adds world-only semantic queueWorldTap(ctx,x,y,expected,&sequence); checks exclusive session, settled world admission, no busy/pending/PAK lease, exact classifier action, native single-slot queue. No direct dispatch or physical tap feedback. Service through CydTestLive_service; assert actual semantic effects, not merely queue acceptance. LIVE TURN (1) Junction left/right real rotations, exact position/player/immutable source and consumed sequence, frame changes, negative mismatch and busy queue. FULL 50. For profiles with modified resolution use actual classifier geometry; P6 witness is 160x120 only. Modal/script-specific entry remains adapter-owned. RNG still process-lifetime, not deterministic per case: don't assume identical enemy stats across independent sessions; deterministic seed/hidden-generator restoration is separate work. Normal profile hardware and exact production resource-cost comparison pending. Historical SDL-F18 weapon inverse exact, no expected blob/hash changes.
