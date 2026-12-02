@@ -139,6 +139,8 @@ def restore_pre_audio_r1(text: str) -> str:
     old = "EspNativeGameplaySession_service(doomRpg);"
     assert text.count(live) == 1, "RC9 main loop direct-call drift"
     text = text.replace(live, old, 1)
+    from cyd_test_runner_history import restore_pre_cyd_test_runner
+    text = restore_pre_cyd_test_runner(text)
     text = restore_pre_boot_legals(text)
     # MENU-M1 adds a bounded title prestart between model creation and first
     # dashboard present. Reverse ONLY that exact later insertion for Root-J2's

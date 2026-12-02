@@ -26,7 +26,8 @@ def main():
     assert {s for s in config if s.startswith("env:")} == {
         "env:esp32-cyd", "env:esp32-cyd-trace", "env:esp32-cyd-bringup",
         "env:esp-cyd-inverted", "env:esp32-cyd-res60",
-        "env:esp32-cyd-res60-inverted"}
+        "env:esp32-cyd-res60-inverted", "env:esp32-cyd-test-runner",
+        "env:esp32-cyd-test-runner-inverted"}
     # RES60-P1 adds an isolated LCD diagnostic only. It inherits the exact
     # production engine and must never enable TRACE/bringup/gameplay flags.
     pilot = config["env:esp32-cyd-res60"]
@@ -69,6 +70,16 @@ def main():
         "${env:esp32-cyd-res60.build_flags}",
         "-D", "DOOMRPG_CYD_ALTERNATE_PANEL_INVERSION=1",
         "-I.pio/libdeps/esp32-cyd-res60-inverted/TFT_eSPI"]
+    for profile, parent in (("esp32-cyd-test-runner", "esp32-cyd"),
+                            ("esp32-cyd-test-runner-inverted", "esp-cyd-inverted")):
+        diagnostic = config["env:"+profile]
+        assert diagnostic["extends"] == "env:"+parent
+        assert diagnostic["build_flags"].split() == [
+            "${env:"+parent+".build_flags}", "-D", "DOOMRPG_CYD_TEST_RUNNER=1",
+            "-I.pio/libdeps/"+profile+"/TFT_eSPI"]
+        assert "pre:scripts/cyd_test_sha.py" in diagnostic["extra_scripts"]
+    for profile in ("esp32-cyd", "esp-cyd-inverted", "esp32-cyd-bringup", "esp32-cyd-trace"):
+        assert "DOOMRPG_CYD_TEST_RUNNER" not in config["env:"+profile]["build_flags"]
     assert config["platformio"]["default_envs"] == "esp32-cyd"
     base = config["env:esp32-cyd"]
     assert base["build_type"] == "release"

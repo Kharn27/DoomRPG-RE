@@ -100,6 +100,9 @@ def original_body_parity() -> None:
             assert current.count(modern) == 1 and historical not in current, (
                 "P23 frame HUD constant drifted")
             current = current.replace(modern, historical, 1)
+        if filename == "esp_native_gameplay_weapon.c":
+            from cyd_test_runner_history import restore_pre_cyd_test_weapon
+            current = restore_pre_cyd_test_weapon(current.decode("utf-8")).encode("utf-8")
         # ARCH-RC24 has no GNU runtime alias; undo only public/physical
         # present spellings for the immutable pre-SDL-F27 source witnesses.
         if filename == "esp_native_gameplay_action_engine.c":

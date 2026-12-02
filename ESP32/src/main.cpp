@@ -24,6 +24,9 @@
 #include "platform_input.h"
 #include "platform_video.h"
 #include "platform_video_config.h"
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_app.h"
+#endif
 #if DOOMRPG_RES60_P6_MENU
 #include "esp_res60_menu.h"
 #include "platform_touch_events.h"
@@ -651,6 +654,11 @@ void setup()
     return;
 #endif
     initializeSdCard();
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    /* Exclusive diagnostic boot: no save/config/gameplay/audio owner is started. */
+    CydTestApp_begin(display,input,sdReady,videoReady);
+    return;
+#endif
     EspNativeConfig_loadAtBoot(sdReady ? 1 : 0);
     /* SOUND=ON by default: drive DAC2 at digital silence before menus/intro.
      * No timer, SD read, ring or audio allocation here. */
@@ -667,6 +675,11 @@ void setup()
 
 void loop()
 {
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    CydTestApp_service();
+    delay(5);
+    return;
+#endif
 #if DOOMRPG_RES60_P1_DIAGNOSTIC
 #if DOOMRPG_RES60_P5_TITLE
 #if DOOMRPG_RES60_P6_MENU
