@@ -39,23 +39,23 @@ uint16_t* framebuffer = nullptr;
 #if LCDREG2_ACTIVE
 static_assert(DOOMRPG_LOGICAL_WIDTH==160 && DOOMRPG_LOGICAL_HEIGHT==120 &&
               DOOMRPG_INTEGER_SCALE==2, "classic CYD only");
-LcdRegionExact::Cache regionExact={};
+LcdRegionPool::Cache regionExact={};
 struct Region2Stats {
     uint32_t frames, partial, bytes, windows, equalRows, cachedRows, forced,
              planUs, commitUs, lcdUs, totalUs, partialUs, fullUs,
-             invalid, lastReport, blockRows;
+             invalid, lastReport, topRows, topSkipped;
 } region2={};
 void region2Report() {
     const auto& a=region2;
     if(!a.frames || a.frames==a.lastReport) return;
     region2.lastReport=a.frames;
-    Serial.printf("[LCDREG3] frames=%u partial=%u full=%u bytes=%u saved=%u windows=%u equalRows=%u cachedRows=%u blockRows=%u force=%u planUs=%u commitUs=%u lcdUs=%u totalUs=%u partialUs=%u fullUs=%u invalid=%u valid=%05x blockMask=%05x stateB=%u heap8=%u largest8=%u stackHwm=%u\n",
+    Serial.printf("[LCDREG4] frames=%u partial=%u full=%u bytes=%u saved=%u windows=%u equalRows=%u cachedRows=%u topRows=%u topSkipped=%u force=%u planUs=%u commitUs=%u lcdUs=%u totalUs=%u partialUs=%u fullUs=%u invalid=%u valid=%08x used=%05x stateB=%u heap8=%u largest8=%u stackHwm=%u\n",
        (unsigned)a.frames,(unsigned)a.partial,(unsigned)(a.frames-a.partial),
        (unsigned)a.bytes,(unsigned)(a.frames*LcdRegionExact::FrameBytes-a.bytes),
-       (unsigned)a.windows,(unsigned)a.equalRows,(unsigned)a.cachedRows,(unsigned)a.blockRows,(unsigned)a.forced,
+       (unsigned)a.windows,(unsigned)a.equalRows,(unsigned)a.cachedRows,(unsigned)a.topRows,(unsigned)a.topSkipped,(unsigned)a.forced,
        (unsigned)a.planUs,(unsigned)a.commitUs,(unsigned)a.lcdUs,(unsigned)a.totalUs,
        (unsigned)a.partialUs,(unsigned)a.fullUs,(unsigned)a.invalid,
-       (unsigned)regionExact.valid,(unsigned)regionExact.blocks,(unsigned)(sizeof(regionExact)+sizeof(region2)),
+       (unsigned)regionExact.valid,(unsigned)regionExact.used,(unsigned)(sizeof(regionExact)+sizeof(region2)),
        (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
        (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
        (unsigned)uxTaskGetStackHighWaterMark(nullptr));
@@ -652,7 +652,7 @@ bool PlatformVideo_present() {
     platformDisplay->startWrite();
 #if LCDREG2_ACTIVE
     platformDisplay->setAddrWindow(0, 0, DOOMRPG_PHYSICAL_WIDTH,
-        LcdRegionExact::runEnd(region2Plan.skip,0)*DOOMRPG_INTEGER_SCALE);
+        LcdRegionPool::runEnd(region2Plan.skip,0)*DOOMRPG_INTEGER_SCALE);
 #else
     platformDisplay->setAddrWindow(0, 0, DOOMRPG_PHYSICAL_WIDTH,
                                    DOOMRPG_PHYSICAL_HEIGHT);
@@ -661,9 +661,9 @@ bool PlatformVideo_present() {
 
     for (int sourceY = 0; sourceY < DOOMRPG_LOGICAL_HEIGHT; ++sourceY) {
 #if LCDREG2_ACTIVE
-        if (LcdRegionExact::omitted(region2Plan.skip,sourceY)) continue;
-        if (sourceY>0 && LcdRegionExact::omitted(region2Plan.skip,sourceY-1)) {
-            const unsigned end=LcdRegionExact::runEnd(region2Plan.skip,sourceY);
+        if (LcdRegionPool::omitted(region2Plan.skip,sourceY)) continue;
+        if (sourceY>0 && LcdRegionPool::omitted(region2Plan.skip,sourceY-1)) {
+            const unsigned end=LcdRegionPool::runEnd(region2Plan.skip,sourceY);
             platformDisplay->setAddrWindow(0,sourceY*DOOMRPG_INTEGER_SCALE,
                 DOOMRPG_PHYSICAL_WIDTH,(end-sourceY)*DOOMRPG_INTEGER_SCALE);
         }
@@ -687,7 +687,7 @@ bool PlatformVideo_present() {
 #if LCDREG2_ACTIVE
     const uint32_t region2Lcd=micros()-region2LcdStart;
     const uint32_t region2CommitStart=micros();
-    if(region2Eligible) regionExact.commit(framebuffer,region2Plan);
+    if(region2Eligible) regionExact.commit(framebuffer,region2Plan,region2Force);
     const uint32_t region2Commit=micros()-region2CommitStart;
 #endif
 #if DOOMRPG_PERF_LCD_REGION_P1
@@ -733,7 +733,8 @@ bool PlatformVideo_present() {
         a.bytes+=region2Plan.bytes; a.windows+=region2Plan.windows;
         a.equalRows+=LcdRegionExact::count(region2Plan.equal);
         a.cachedRows+=LcdRegionExact::count(regionExact.valid);
-        a.blockRows+=LcdRegionExact::count(regionExact.blocks);
+        a.topRows+=LcdRegionExact::count(regionExact.valid&LcdRegionPool::UpperMask);
+        a.topSkipped+=LcdRegionExact::count(region2Plan.skip&LcdRegionPool::UpperMask);
         if(region2Force) ++a.forced;
         a.planUs+=region2Scan; a.commitUs+=region2Commit;
         a.lcdUs+=region2Lcd; a.totalUs+=total;
