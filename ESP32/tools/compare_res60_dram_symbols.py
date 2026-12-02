@@ -40,8 +40,10 @@ def main():
         print(f"[RES60-DRAM] symbol before={b[n]} after={c[n]} delta={d:+d} name={n}")
     # Aliases/alignment mean the sum of symbol deltas is not section accounting.
     print(f"[RES60-DRAM] symbolDelta={sum(d for d,_ in changes):+d} sectionDelta={delta:+d}")
-    # Temporary non-regression ceiling, NOT a recovery target.
-    if delta>54380: raise ValueError("P74 static DRAM regression grew beyond 256 B audit allowance")
+    # P75: both formerly static help caches must now be pointer-sized.
+    for name in ("helpWeaponMini","helpBottomHudMini"):
+        if c[name] > 4: raise ValueError("HELP miniature still statically resident: "+name)
+    if delta>33100: raise ValueError("P75 did not recover expected HELP static DRAM")
 
 if __name__=="__main__":
     main()

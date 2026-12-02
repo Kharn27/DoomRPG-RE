@@ -394,7 +394,9 @@ assert 'DoomRPG_esp32MainMenuReturnToMain(' in actions
 
 # Real HUD miniature is produced by gameplay's own 5-asset painter.
 # The real HUD source y100..119 is a temporary scratch before starfield repaint.
-assert 'static uint16_t helpBottomHudMini[MAIN_HELP_HUD_BAR_WIDTH *' in actions
+assert 'static uint16_t* helpBottomHudMini;' in actions
+assert 'malloc(HELP_BOTTOM_BYTES)' in actions
+assert 'helpReleaseBottomMini();' in actions
 assert 'helpBottomHudReady = 0U;' in actions
 assert 'EspNativeGameplayHud_paintHelpBottomBand(fb)' in actions
 assert 'static int helpPaintBottomHudIllustration(' in actions
@@ -494,7 +496,7 @@ assert 'const int wallTop = 19 * flank / 54;' in scene
 assert 'const int wallBottom = (PREVIEW_H - 1) - 17 * flank / 54;' in scene
 assert 'ink = sampleWall(u, v);' in scene
 assert '(int)sourceRow * 19' in scene and '(int)sourceRow * 23' in scene
-assert 'static uint16_t helpBottomHudMini[' in actions
+assert 'free(helpBottomHudMini);' in actions
 assert 'const int buttonLeft = MAIN_HELP_HUD_BAR_X +' in actions
 assert 'ESP_NATIVE_HUD_WEAPON_LEFT * MAIN_HELP_HUD_BAR_WIDTH /' in actions
 assert 'const int buttonRight = MAIN_HELP_HUD_BAR_X +' in actions
@@ -526,7 +528,7 @@ for color in ('NEON_GREEN_CORE  0x07e0U',
     assert color in controls
 
 # Weapon selector: exact existing PAK bitshapes/mappings 4x3 painter,
-# local demonstration player only, same 144x60 BSS stretched to 144x76
+# local demonstration player only, same page-owned 144x60 stretched to 144x76
 # inside the newly usable footer space.
 grid_c = (SRC / 'esp_native_gameplay_hub_weapon_grid.c').read_text()
 assert '#define MAIN_HELP_WEAPON_PAGE_SCROLL (11 * MAIN_HELP_VISIBLE_LINES)' in actions
@@ -537,7 +539,10 @@ assert '#define MAIN_HELP_WEAPON_MINI_H 60' in actions
 assert '#define MAIN_HELP_WEAPON_DRAW_H 76' in actions
 assert 'const int sourceY = y * MAIN_HELP_WEAPON_MINI_H /' in actions
 assert 'for (y = 0; y < MAIN_HELP_WEAPON_DRAW_H; ++y)' in actions
-assert 'static uint16_t helpWeaponMini[MAIN_HELP_WEAPON_MINI_W *' in actions
+assert 'static uint16_t* helpWeaponMini;' in actions
+assert 'malloc(HELP_WEAPON_BYTES)' in actions
+assert 'free(helpWeaponMini);' in actions
+assert 'helpReleaseWeaponMini();' in actions
 assert 'helpBuildWeaponGridMini(framebuffer)' in actions
 assert 'helpDrawWeaponGridMini(framebuffer);' in actions
 assert 'helpDrawWeaponButtonCue(framebuffer);' in actions
