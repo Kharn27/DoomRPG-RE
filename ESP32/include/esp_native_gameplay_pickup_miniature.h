@@ -8,6 +8,9 @@ extern "C" {
 #endif
 
 #define ESP_PICKUP_MINI_SIZE 24U
+#define ESP_PICKUP_MINI_X 13U
+#define ESP_PICKUP_MINI_BOTTOM_EXCLUSIVE 96U
+#define ESP_PICKUP_MINI_Y (ESP_PICKUP_MINI_BOTTOM_EXCLUSIVE - ESP_PICKUP_MINI_SIZE)
 #define ESP_PICKUP_MINI_PIXELS (ESP_PICKUP_MINI_SIZE * ESP_PICKUP_MINI_SIZE)
 #define ESP_PICKUP_MINI_MASK_BYTES ((ESP_PICKUP_MINI_PIXELS + 7U) / 8U)
 #define ESP_PICKUP_MINI_FIFO_CAP 16U
@@ -78,6 +81,8 @@ void EspPickupMini_markFreshFrame(void);
 void EspPickupMini_beforePresent(uint32_t nowMs);
 void EspPickupMini_afterPresent(uint32_t nowMs);
 int EspPickupMini_due(uint32_t nowMs);
+/* Full animation lease, including OFF phases and queued successors. */
+int EspPickupMini_ownsIndicator(void);
 
 /* Read-only admission for an invisible continuation frame reuse. */
 int EspPickupMini_moveFrameQuiet(void);

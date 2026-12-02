@@ -21,10 +21,10 @@ static void poolTest() {
         assert(windows==p.windows && windows<=4 && rows*RowBytes==p.bytes);
         assert(std::memcmp(panel,fb,sizeof(fb))==0);
         c.commit(fb,p,force);
-        assert(count(c.valid)==count(c.used) && count(c.valid)<=P::Slots);
+        assert(P::count(c.valid)==P::count(c.used) && P::count(c.valid)<=P::Slots);
         uint32_t seen=0;
         for(unsigned i=0;i<P::Candidates;++i) {
-            if(!(c.valid&(1u<<i))) { assert(c.slot[i]==0); continue; }
+            if(!(c.valid&(P::Mask(1)<<i))) { assert(c.slot[i]==0); continue; }
             assert(c.slot[i]>0 && c.slot[i]<=P::Slots);
             const uint32_t b=1u<<(c.slot[i]-1);
             assert(!(seen&b)); seen|=b;
@@ -36,17 +36,22 @@ static void poolTest() {
     for(unsigned y=0;y<Height;++y)
         for(unsigned x=0;x<Width;++x) fb[y*Width+x]=uint16_t(y>=Top ? x : y);
     auto p=frame(false); assert(!p.skip && c.valid==P::UpperMask);
-    p=frame(false); assert(p.skip==P::UpperMask && p.windows==2);
-    // Lamp physically changes rows 2..7 independently; next full-equivalent
-    // presentation must restore those rows, never rely on the cached HUD.
-    for(unsigned y=2;y<8;++y) panel[y*Width+5]=0xbeef;
+    p=frame(false); assert(p.skip==P::UpperMask && p.windows==1);
+    // Leading HUD rows all omitted: first window starts at y20, never y0.
+    assert(P::omitted(p.skip,0) && !P::omitted(p.skip,20));
+    // Lamp physically changes its viewport patch, always sent on the next frame.
+    for(unsigned y=81;y<87;++y)
+        for(unsigned x=22;x<28;++x) panel[y*Width+x]=0xbeef;
     p=frame(false); assert(p.skip==P::UpperMask);
     // Unknown bottom row becomes representable; no speculative omission,
     // retry on periodic full only, then exact retention.
     for(unsigned x=0;x<Width;++x) fb[Top*Width+x]=0xabcd;
     p=frame(false); assert(!(c.valid&1) && !(p.skip&1));
+    // Pool is full of upper rows: no eviction. Free one slot by overflow.
+    for(unsigned x=0;x<Width;++x) fb[x]=uint16_t(x);
+    p=frame(false); assert(P::count(c.used)==19);
     p=frame(true); assert(!p.skip && (c.valid&1));
-    p=frame(false); assert(p.skip==(P::UpperMask|1u));
+    p=frame(false); assert(p.skip==((P::UpperMask&~(P::Mask(1)<<20))|1u));
     fb[Top*Width+159]^=1;
     p=frame(false); assert(!(p.skip&1));
     // An independent owner invalidates all slots.
@@ -59,8 +64,8 @@ static void poolTest() {
     p=frame(false); assert(p.skip==P::BottomMask && p.windows==1);
     // Release a resident slot on overflow; unknown cannot reuse it until retry.
     for(unsigned x=0;x<Width;++x) fb[Top*Width+x]=uint16_t(x);
-    p=frame(false); assert(!(c.valid&1) && count(c.used)==19);
-    p=frame(true); assert(count(c.used)==20 && (c.valid&P::UpperMask));
+    p=frame(false); assert(!(c.valid&1) && P::count(c.used)==19);
+    p=frame(true); assert(P::count(c.used)==20 && (c.valid&P::UpperMask));
     // Varied physical changes with invalidations and periodic full refresh.
     uint32_t seed=0xabcdef01;
     for(unsigned i=0;i<256;++i) {
@@ -71,7 +76,7 @@ static void poolTest() {
         if(i%37==0) { c.invalidate(); std::memset(panel,0x55,sizeof(panel)); }
         frame(i%16==0); frame(false);
     }
-    std::printf("LCDREG4 pool host PASS cache=%zu\n",sizeof(c));
+    std::printf("LCDREG5 pool host PASS cache=%zu\n",sizeof(c));
 }
 int main() {
     Cache c={};

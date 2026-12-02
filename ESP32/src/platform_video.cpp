@@ -13,6 +13,7 @@
 #include "doomrpg_log.h"
 #include "esp_native_resident_gameplay.h"
 #include "esp_turn_lamp.h"
+#include "esp_native_gameplay_pickup_miniature.h"
 #include "esp_perf_dualcore.h"
 #if DOOMRPG_PERF_LCD_REGION_P2 && !DOOMRPG_ESP32_SCREEN_DIAGNOSTICS && !DOOMRPG_ESP32_TOUCH_HITBOX_OVERLAY
 #define LCDREG2_ACTIVE 1
@@ -49,13 +50,13 @@ void region2Report() {
     const auto& a=region2;
     if(!a.frames || a.frames==a.lastReport) return;
     region2.lastReport=a.frames;
-    Serial.printf("[LCDREG4] frames=%u partial=%u full=%u bytes=%u saved=%u windows=%u equalRows=%u cachedRows=%u topRows=%u topSkipped=%u force=%u planUs=%u commitUs=%u lcdUs=%u totalUs=%u partialUs=%u fullUs=%u invalid=%u valid=%08x used=%05x stateB=%u heap8=%u largest8=%u stackHwm=%u\n",
+    Serial.printf("[LCDREG5] frames=%u partial=%u full=%u bytes=%u saved=%u windows=%u equalRows=%u cachedRows=%u topRows=%u topSkipped=%u force=%u planUs=%u commitUs=%u lcdUs=%u totalUs=%u partialUs=%u fullUs=%u invalid=%u valid=%010llx used=%05x stateB=%u heap8=%u largest8=%u stackHwm=%u\n",
        (unsigned)a.frames,(unsigned)a.partial,(unsigned)(a.frames-a.partial),
        (unsigned)a.bytes,(unsigned)(a.frames*LcdRegionExact::FrameBytes-a.bytes),
        (unsigned)a.windows,(unsigned)a.equalRows,(unsigned)a.cachedRows,(unsigned)a.topRows,(unsigned)a.topSkipped,(unsigned)a.forced,
        (unsigned)a.planUs,(unsigned)a.commitUs,(unsigned)a.lcdUs,(unsigned)a.totalUs,
        (unsigned)a.partialUs,(unsigned)a.fullUs,(unsigned)a.invalid,
-       (unsigned)regionExact.valid,(unsigned)regionExact.used,(unsigned)(sizeof(regionExact)+sizeof(region2)),
+       (unsigned long long)regionExact.valid,(unsigned)regionExact.used,(unsigned)(sizeof(regionExact)+sizeof(region2)),
        (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
        (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
        (unsigned)uxTaskGetStackHighWaterMark(nullptr));
@@ -96,16 +97,19 @@ void regionReport() {
 }
 #endif
 
-/* Physical-only overlay: snapshot the exact last presented HUD patch, not
- * the potentially newer shared framebuffer. No owner edits, heap, PAK or
- * world redraw. 6x6 logical pixels inside the AUTOMAP touch zone (128..159). */
-constexpr int kLampLeft = 152, kLampTop = 2, kLampSize = 6;
-static_assert(kLampLeft + kLampSize <= DOOMRPG_LOGICAL_WIDTH &&
-              kLampTop + kLampSize <= 20 && DOOMRPG_INTEGER_SCALE == 2,
-              "turn lamp must fit classic CYD top HUD");
+/* Physical-only overlay: snapshot the exact last presented viewport patch,
+ * never the potentially newer framebuffer. Pickup owns the entire lease.
+ * The 6x6 lamp is centered in its 24x24 canvas; no HUD row is touched. */
+constexpr int kLampSize = 6;
+constexpr int kLampLeft = ESP_PICKUP_MINI_X + (ESP_PICKUP_MINI_SIZE-kLampSize)/2;
+constexpr int kLampTop = ESP_PICKUP_MINI_Y + (ESP_PICKUP_MINI_SIZE-kLampSize)/2;
+static_assert(kLampLeft >= 13 && kLampLeft+kLampSize <= DOOMRPG_LOGICAL_WIDTH &&
+              kLampTop >= 20 && kLampTop+kLampSize <= 100 && DOOMRPG_INTEGER_SCALE == 2,
+              "turn lamp must fit classic CYD pickup viewport");
 uint16_t lampUnderlay[kLampSize * kLampSize];
 EspTurnLampState lampState = {};
 bool lampWorldFrame = false;
+bool lampDeferred = false;
 
 void turnLampWrite(bool on) {
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
@@ -351,6 +355,8 @@ bool PlatformVideo_begin(TFT_eSPI* display) {
     EspRedrawAudit_event(ESP_REDRAW_DISPLAY);
 #endif
     platformDisplay = display;
+    lampWorldFrame = lampDeferred = false;
+    EspTurnLamp_reset(&lampState);
 #if LCDREG2_ACTIVE
     region2Invalidate();
 #endif
@@ -425,6 +431,8 @@ extern "C" int Esp32Orientation_set(uint8_t orientation) {
     }
     if (orientation == currentOrientation) return 1;
     const uint8_t before = currentOrientation;
+    lampWorldFrame = lampDeferred = false;
+    EspTurnLamp_reset(&lampState);
 #if LCDREG2_ACTIVE
     region2Invalidate();
 #endif
@@ -515,12 +523,15 @@ bool PlatformVideo_presentRegion(int logicalLeft, int logicalTop,
 #if LCDREG2_ACTIVE
     region2Invalidate(); // every independent regional transfer is a conservative boundary
 #endif
-    /* A regional owner can replace the patch independently of this lamp.
-     * Forget the old baseline on overlap; never restore stale HUD pixels. */
-    if (!EspNativeResidentGameplay_turnLampWorld() ||
-        (logicalLeft < kLampLeft+kLampSize && logicalLeft+logicalWidth > kLampLeft &&
-         logicalTop < kLampTop+kLampSize && logicalTop+logicalHeight > kLampTop)) {
-        lampWorldFrame = false;
+    /* A same-world regional owner may overlap only part of the lamp.
+     * Erase the previous physical overlay before writing that region; then
+     * discard the baseline. Modal/transition owners replace their screen. */
+    const bool world = EspNativeResidentGameplay_turnLampWorld()!=0;
+    const bool overlaps = logicalLeft < kLampLeft+kLampSize && logicalLeft+logicalWidth > kLampLeft &&
+                          logicalTop < kLampTop+kLampSize && logicalTop+logicalHeight > kLampTop;
+    if (!world || overlaps) {
+        if (world && lampWorldFrame && lampState.drawn) turnLampWrite(false);
+        lampWorldFrame = lampDeferred = false;
         EspTurnLamp_reset(&lampState);
     }
     uint16_t outputRow[DOOMRPG_PHYSICAL_WIDTH]; /* <=640B stack; no heap */
@@ -550,13 +561,21 @@ void PlatformVideo_serviceTurnLamp() {
     if (!lampWorldFrame || !EspNativeResidentGameplay_turnLampWorld()) {
         /* A modal/transition owns the next paint; never restore world HUD
          * over it. Its opaque presentation replaces the physical patch. */
-        lampWorldFrame = false;
+        lampWorldFrame = lampDeferred = false;
         EspTurnLamp_reset(&lampState);
         return;
     }
-    const int change = EspTurnLamp_update(&lampState, millis(),
-                         EspNativeResidentGameplay_turnLampBusy());
+    const bool busy = EspNativeResidentGameplay_turnLampBusy()!=0;
+    const bool pickup = EspPickupMini_ownsIndicator()!=0;
+    const bool deferred = busy && pickup;
+    const int change = EspTurnLamp_updateShared(&lampState, millis(), busy, pickup);
     if (change != 0) turnLampWrite(change > 0);
+    if (deferred != lampDeferred) {
+        Serial.printf("[LAMP5] deferred=%u busy=%u pickup=%u drawn=%u at=%d,%d\n",
+                      (unsigned)deferred,(unsigned)busy,(unsigned)pickup,
+                      (unsigned)lampState.drawn,kLampLeft,kLampTop);
+        lampDeferred = deferred;
+    }
 }
 
 /* WAIT_STATS is the only caller. The logical fallback remains untouched. */
@@ -640,7 +659,7 @@ bool PlatformVideo_present() {
         region2.frames<LcdRegionExact::Cap;
     const uint32_t region2Start=micros();
     const bool region2Force=region2Eligible && (region2.frames%16u==0u);
-    LcdRegionExact::Plan region2Plan={0,0,1,LcdRegionExact::FrameBytes};
+    LcdRegionPool::Plan region2Plan={0,0,1,LcdRegionExact::FrameBytes};
     if(region2Eligible) region2Plan=regionExact.plan(framebuffer,region2Force);
     else region2Invalidate();
     const uint32_t region2Scan=micros()-region2Start;
@@ -650,10 +669,7 @@ bool PlatformVideo_present() {
     const bool sampleLcd = EspPerfDualcore_lcdBegin(lcd);
     if (sampleLcd) lcd.last=micros();
     platformDisplay->startWrite();
-#if LCDREG2_ACTIVE
-    platformDisplay->setAddrWindow(0, 0, DOOMRPG_PHYSICAL_WIDTH,
-        LcdRegionPool::runEnd(region2Plan.skip,0)*DOOMRPG_INTEGER_SCALE);
-#else
+#if !LCDREG2_ACTIVE
     platformDisplay->setAddrWindow(0, 0, DOOMRPG_PHYSICAL_WIDTH,
                                    DOOMRPG_PHYSICAL_HEIGHT);
 #endif
@@ -662,7 +678,7 @@ bool PlatformVideo_present() {
     for (int sourceY = 0; sourceY < DOOMRPG_LOGICAL_HEIGHT; ++sourceY) {
 #if LCDREG2_ACTIVE
         if (LcdRegionPool::omitted(region2Plan.skip,sourceY)) continue;
-        if (sourceY>0 && LcdRegionPool::omitted(region2Plan.skip,sourceY-1)) {
+        if (sourceY==0 || LcdRegionPool::omitted(region2Plan.skip,sourceY-1)) {
             const unsigned end=LcdRegionPool::runEnd(region2Plan.skip,sourceY);
             platformDisplay->setAddrWindow(0,sourceY*DOOMRPG_INTEGER_SCALE,
                 DOOMRPG_PHYSICAL_WIDTH,(end-sourceY)*DOOMRPG_INTEGER_SCALE);
@@ -731,10 +747,10 @@ bool PlatformVideo_present() {
         if(region2Plan.skip) { ++a.partial; a.partialUs+=total; }
         else a.fullUs+=total;
         a.bytes+=region2Plan.bytes; a.windows+=region2Plan.windows;
-        a.equalRows+=LcdRegionExact::count(region2Plan.equal);
-        a.cachedRows+=LcdRegionExact::count(regionExact.valid);
-        a.topRows+=LcdRegionExact::count(regionExact.valid&LcdRegionPool::UpperMask);
-        a.topSkipped+=LcdRegionExact::count(region2Plan.skip&LcdRegionPool::UpperMask);
+        a.equalRows+=LcdRegionPool::count(region2Plan.equal);
+        a.cachedRows+=LcdRegionPool::count(regionExact.valid);
+        a.topRows+=LcdRegionPool::count(regionExact.valid&LcdRegionPool::UpperMask);
+        a.topSkipped+=LcdRegionPool::count(region2Plan.skip&LcdRegionPool::UpperMask);
         if(region2Force) ++a.forced;
         a.planUs+=region2Scan; a.commitUs+=region2Commit;
         a.lcdUs+=region2Lcd; a.totalUs+=total;
