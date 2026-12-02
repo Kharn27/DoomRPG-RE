@@ -203,14 +203,18 @@ def parse(log, sha, profile, min_full=1, required=(), resolution="160x120"):
                     case["hdOwner"]=True
                 elif suite=="res60_entry" and line.startswith("RES60-ENTRY "):
                     frames=d.get("frame","").split("/")
-                    require(resolution=="192x144" and i==1 and not case["hdEntry"] and line.startswith("RES60-ENTRY PASS ") and num(d,"map")==1 and d.get("source")=="header" and d.get("entry")=="real" and d.get("arenaFNV")=="c3882516" and num(d,"pending")==0 and d.get("turn")=="64/128/64" and d.get("move")=="904/872/904" and d.get("turnCamera")=="560,1824" and d.get("moveCamera")=="544,1776" and d.get("seq")=="1/2" and len(frames)==5 and all(HEX.fullmatch(v) and v!="00000000" for v in frames) and frames[0]==frames[2]==frames[4]=="8dad14a5" and frames[1]!=frames[0] and frames[3]!=frames[0] and d.get("owners")==d.get("rollback")=="exact" and num(d,"negative")==2 and d.get("gameplay")=="NOT_STARTED", "invalid HD entry/action witness")
+                    require(resolution=="192x144" and i==1 and not case["hdEntry"] and line.startswith("RES60-ENTRY PASS ") and num(d,"map")==1 and d.get("source")=="header" and d.get("entry")=="real" and d.get("arenaFNV")=="c3882516" and num(d,"pending")==0 and d.get("turn")=="64/128/64" and d.get("move")=="904/872/904" and d.get("turnCamera")=="560,1824" and d.get("moveCamera")=="544,1776" and d.get("seq")=="1/2" and len(frames)==5 and all(HEX.fullmatch(v) and v!="00000000" for v in frames) and frames[0]==frames[2]==frames[4]=="8dad14a5" and frames[1]=="4700f9f3" and frames[3]=="dbd82939" and d.get("owners")==d.get("rollback")=="exact" and num(d,"negative")==2 and d.get("gameplay")=="NOT_STARTED", "invalid HD entry/action witness")
                     case["hdEntry"]=True
                 elif suite=="res60_entry" and line.startswith("RES60-ENTRY-OWNER "):
                     require(case["hdEntry"] and not case["hdEntryOwner"] and num(d,"map")==1 and d.get("idle")=="1" and d.get("root")=="none", "unsafe HD entry handback")
+                    if sha!="9f96a7656090a2a6ea72bbafe7d2712130d6498a":
+                        require(d.get("crateIdle")=="1" and num(d,"heapBefore")==num(d,"heapAfter")==case["before"], "HD entry crate/heap handback not exact")
                     case["hdEntryOwner"]=True
                 elif line.startswith("CLEAN "):
                     require(not case["clean"] and d.get("suite")==suite and num(d,"id")==i and num(d,"heapBefore")==case["before"] and d.get("memory")=="1", "invalid cleanup")
                     require(num(d,"heapAfter")+512>=case["before"] and num(d,"stackHWM")>0, "memory guard violation")
+                    if suite=="res60_entry" and sha!="9f96a7656090a2a6ea72bbafe7d2712130d6498a":
+                        require(num(d,"heapAfter")==case["before"], "HD entry CLEAN heap not exact")
                     if not current["done"]:
                         current["heapStart"]=case["before"]
                     require(num(d,"heapAfter")+1024>=current["heapStart"], "cumulative memory guard violation")

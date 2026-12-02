@@ -74,15 +74,15 @@ print("P73 resident witness negative report PASS")
 entry=hd[:7]+["REGISTRY index=6 suite=res60_entry cases=1 mode=runtime-only timeoutMs=60000",
     f"RUN BEGIN run=1 sha={sha} profile=inverted mode=runtime-only selection=6 expected=1 schema=2 resolution=192x144",
     "CASE BEGIN run=1 suite=res60_entry id=1 mode=runtime-only heapBefore=140000",
-    "RES60-ENTRY PASS map=1 source=header entry=real arenaFNV=c3882516 pending=0 turn=64/128/64 move=904/872/904 turnCamera=560,1824 moveCamera=544,1776 seq=1/2 frame=8dad14a5/11111111/8dad14a5/22222222/8dad14a5 owners=exact rollback=exact negative=2 gameplay=NOT_STARTED",
-    "RES60-ENTRY-OWNER map=1 idle=1 root=none",
+    "RES60-ENTRY PASS map=1 source=header entry=real arenaFNV=c3882516 pending=0 turn=64/128/64 move=904/872/904 turnCamera=560,1824 moveCamera=544,1776 seq=1/2 frame=8dad14a5/4700f9f3/8dad14a5/dbd82939/8dad14a5 owners=exact rollback=exact negative=2 gameplay=NOT_STARTED",
+    "RES60-ENTRY-OWNER map=1 idle=1 root=none crateIdle=1 heapBefore=140000 heapAfter=140000",
     "CLEAN suite=res60_entry id=1 heapBefore=140000 heapAfter=140000 memory=1 stackHWM=3000",
     "CASE run=1 suite=res60_entry id=1 result=PASS reason=0 ms=100",
     "RUN PASS run=1 pass=1 fail=0 skip=0 expected=1 unsafe=0 heapMin=120000 largestMin=80000 stackMin=3000"]
 def check_entry(log):
     return parse(log,sha,"inverted",0,("res60_entry",),"192x144")
 assert check_entry(capture(entry))["cases"]==1
-for old,new in (("pending=0","pending=1"),("entry=real","entry=fake"),("64/128/64","64/128/128"),("904/872/904","904/873/904"),("544,1776","544,1775"),("seq=1/2","seq=1/1"),("11111111","8dad14a5"),("22222222","00000000"),("8dad14a5/22222222/8dad14a5","8dad14a5/22222222/8dad14a6"),("rollback=exact","rollback=changed"),("negative=2","negative=1"),("root=none","root=retained"),("gameplay=NOT_STARTED","gameplay=ST_PLAYING")):
+for old,new in (("pending=0","pending=1"),("entry=real","entry=fake"),("64/128/64","64/128/128"),("904/872/904","904/873/904"),("544,1776","544,1775"),("seq=1/2","seq=1/1"),("4700f9f3","8dad14a5"),("dbd82939","00000000"),("8dad14a5/dbd82939/8dad14a5","8dad14a5/dbd82939/8dad14a6"),("rollback=exact","rollback=changed"),("crateIdle=1","crateIdle=0"),("heapAfter=140000","heapAfter=139708"),("4700f9f3","4700f9f4"),("dbd82939","dbd82938"),("negative=2","negative=1"),("root=none","root=retained"),("gameplay=NOT_STARTED","gameplay=ST_PLAYING")):
     assert old in capture(entry)
     try: check_entry(capture(entry).replace(old,new,1))
     except ValueError: pass

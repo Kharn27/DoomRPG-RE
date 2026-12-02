@@ -1207,6 +1207,22 @@ jobs:
           print('CYD test runner ELF isolation PASS; RES60 rootless runner distinct')
           PY
 
+      - name: RES60 P74b — attribute static DRAM against P73
+        if: github.ref == 'refs/heads/agent/esp32-res60-p1' || github.head_ref == 'agent/esp32-res60-p1'
+        run: |
+          baseline="$RUNNER_TEMP/doomrpg-res60-p73"
+          git fetch --no-tags origin d212dc545df4d835fcb7960dd8d75eb1c07cc52e
+          git worktree add --detach "$baseline" d212dc545df4d835fcb7960dd8d75eb1c07cc52e
+          mkdir -p "$baseline/ESP32/.pio"
+          cp -a ESP32/.pio/libdeps "$baseline/ESP32/.pio/"
+          profile=esp32-cyd-res60-test-runner-inverted
+          pio run -d "$baseline/ESP32" -e "$profile" > "$RUNNER_TEMP/res60-p73.log" 2>&1 ||
+            { tail -n 100 "$RUNNER_TEMP/res60-p73.log"; exit 1; }
+          python ESP32/tools/compare_res60_dram_symbols.py \
+            "$baseline/ESP32/.pio/build/$profile/firmware.elf" \
+            "ESP32/.pio/build/$profile/firmware.elf"
+          git worktree remove --force "$baseline"
+
       - name: CYD runner delivery gate — isolate production cost from zero-string runtime fix
         if: github.ref == 'refs/heads/agent/esp32-cyd-test-runner' || github.head_ref == 'agent/esp32-cyd-test-runner'
         run: |

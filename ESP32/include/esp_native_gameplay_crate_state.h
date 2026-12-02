@@ -55,6 +55,10 @@ typedef struct EspNativeGameplayCrateStateView_s {
  * pickup consumers project that semantic state through their existing wrappers.
  */
 void EspNativeGameplayCrateState_reset(void);
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+/* Observe the actual lazy allocation without ensuring/creating it. */
+int EspNativeGameplayCrateState_cydTestIdle(void);
+#endif
 int EspNativeGameplayCrateState_ensure(void);
 const EspNativeGameplayCrateStateView* EspNativeGameplayCrateState_view(void);
 

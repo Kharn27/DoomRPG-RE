@@ -13,6 +13,8 @@
 #include "esp_map_runtime.h"
 #include "esp_entity_def_type_catalog.h"
 #include "esp_native_gameplay_dispatch.h"
+#include "esp_native_gameplay_crate_state.h"
+#include <esp_heap_caps.h>
 #include "esp_native_gameplay_session.h"
 #include "esp_native_gameplay_move_events.h"
 #include "esp_native_gameplay_player_resources.h"
@@ -23,6 +25,7 @@
 #include "esp_player_finish_rotation_tile.h"
 namespace {
 constexpr uint32_t spawnFrame=0x8dad14a5U; // independent P73 hardware
+constexpr uint32_t turnFrame=0x4700f9f3U, moveFrame=0xdbd82939U; // P74 CYD
 struct Context {
     CydTestFixture fixture;
     EspMapResidentSnapshot resident;
@@ -35,6 +38,7 @@ struct Context {
     uint16_t completion;
     bool owns;
     bool unsafe;
+    uint32_t heapBefore;
 };
 Context context{};
 static_assert(sizeof(Context)<=1536,"bounded HD entry witness");
@@ -71,7 +75,9 @@ bool exact(Context& c){
 }
 CydTestResult setup(void* p,uint8_t id){
     auto& c=*static_cast<Context*>(p);
+    c.heapBefore=heap_caps_get_free_size(MALLOC_CAP_8BIT);
     if(id!=1U||c.owns||!CydTestLive_unbootedIdle()||
+       !EspNativeGameplayCrateState_cydTestIdle()||
        !CydTestLive_spawnOwnersIdle()||!EspNativeGameplayMoveEvents_moveFrameQuiet()||
        !CydTestFixture_inventory(&c.fixture,ESP_MAP_ID_INTRO)||
        !CydTestLive_unbootedIdle())return CYD_TEST_FAIL;
@@ -189,9 +195,9 @@ CydTestResult step(void* p,uint8_t id){
     uint32_t f[5]={};
     if(id!=1U||!exact(c)||
        !compose(c,c.player,544,1840,64,f[0])||f[0]!=spawnFrame||
-       !turnAndRollback(c,f[1])||f[1]==f[0]||
+       !turnAndRollback(c,f[1])||f[1]!=turnFrame||
        !compose(c,c.player,544,1840,64,f[2])||f[2]!=f[0]||
-       !moveAndRollback(c,f[3])||f[3]==f[0]||
+       !moveAndRollback(c,f[3])||f[3]!=moveFrame||
        !compose(c,c.player,544,1840,64,f[4])||f[4]!=f[0]||!exact(c))
         return CYD_TEST_FAIL;
     Serial.printf("[CYDTEST] RES60-ENTRY PASS map=1 source=header entry=real arenaFNV=c3882516 pending=0 turn=64/128/64 move=904/872/904 turnCamera=560,1824 moveCamera=544,1776 seq=1/2 frame=%08lx/%08lx/%08lx/%08lx/%08lx owners=exact rollback=exact negative=2 gameplay=NOT_STARTED\n",
@@ -205,6 +211,7 @@ int teardown(void* p,uint8_t id){
     if(c.owns){
         EspRes60WorldProbe_releaseResidentRaster();
         EspNativeGameplayPlayerResources_reset();
+        EspNativeGameplayCrateState_reset();
         EspNativeGameplayInput_reset();
         EspNativeGameplayStatusMessage_reset();
         EspNativeAudioIntent_reset();
@@ -217,9 +224,11 @@ int teardown(void* p,uint8_t id){
         }
     }
     const auto* status=EspNativeGameplayStatusMessage_view();
-    const bool clean=!c.owns&&CydTestLive_unbootedIdle()&&CydTestLive_spawnOwnersIdle()&&
+    const uint32_t heapAfter=heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    const bool crateIdle=EspNativeGameplayCrateState_cydTestIdle();
+    const bool clean=!c.owns&&crateIdle&&heapAfter==c.heapBefore&&CydTestLive_unbootedIdle()&&CydTestLive_spawnOwnersIdle()&&
         noSession()&&!EspNativeGameplayInput_peek()->pending&&(!status||!status->active);
-    Serial.printf("[CYDTEST] RES60-ENTRY-OWNER map=%u idle=%u root=none\n",id,(unsigned)clean);
+    Serial.printf("[CYDTEST] RES60-ENTRY-OWNER map=%u idle=%u root=none crateIdle=%u heapBefore=%lu heapAfter=%lu\n",id,(unsigned)clean,(unsigned)crateIdle,(unsigned long)c.heapBefore,(unsigned long)heapAfter);
     return clean;
 }
 }

@@ -37,6 +37,9 @@ typedef struct CrateStateOwner_s {
  * the hardware-proven main DRAM boundary intact. This bounded owner exists only
  * while a native map/player context exists and is freed on map reset. */
 static CrateStateOwner* crateState;
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+int EspNativeGameplayCrateState_cydTestIdle(void) { return crateState == NULL; }
+#endif
 
 int EspMapRuntime_getMapSpriteBase(uint32_t index, EspMapSprite* outSprite);
 int EspMapSpriteTopology_getEntityBase(uint32_t spriteIndex,
