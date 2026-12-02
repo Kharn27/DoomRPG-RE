@@ -8,6 +8,7 @@
 #include "cyd_test_fixture.h"
 #include "cyd_test_runner.h"
 #include "cyd_test_registry.h"
+#include "cyd_test_live.h"
 #include "esp_map_catalog.h"
 #include "esp_map_runtime.h"
 #include "platform_input.h"
@@ -58,9 +59,11 @@ int afterCase(void* p,const CydTestSuite* suite,uint8_t id){
     sample(c);
     const uint32_t now=heap8();
     const bool memory=now+512U>=c.heapBefore && now+1024U>=c.heapRun;
+    const bool idle=CydTestLive_idle();
     Serial.printf("[CYDTEST] CLEAN suite=%s id=%u heapBefore=%lu heapAfter=%lu memory=%u stackHWM=%lu\n",
         suite->name,id,(unsigned long)c.heapBefore,(unsigned long)now,memory,(unsigned long)stackFree());
-    return memory;
+    if(!idle)Serial.println("[CYDTEST] ASSERT FAIL check=global_world_idle");
+    return memory&&idle;
 }
 const CydTestHooks hooks={beforeCase,afterCase};
 void report(void*,const char* suite,uint8_t id,CydTestResult result,CydTestReason reason,uint32_t elapsed){
@@ -76,7 +79,7 @@ void button(int y,const char* label){
 }
 void drawMenu(const char* status){
     screen->fillScreen(TFT_BLACK);screen->setTextSize(2);
-    screen->setTextColor(TFT_CYAN,TFT_BLACK);screen->setCursor(12,10);screen->print("UAC TEST CENTER / P4");
+    screen->setTextColor(TFT_CYAN,TFT_BLACK);screen->setCursor(12,10);screen->print("UAC TEST CENTER / P5");
     screen->setTextSize(1);screen->setCursor(12,34);screen->print(status);
     if(ready&&!runner.unsafe){
         for(unsigned i=0;i<perPage;++i){
@@ -122,7 +125,7 @@ void startRun(uint8_t choice){
 void CydTestApp_begin(TFT_eSPI& display,PlatformInput& input,bool sd,bool video){
     screen=&display;touch=&input;
     ready=sd&&video&&CydTestFixture_idle()&&display.width()==320&&display.height()==240&&
-        CydTestRunner_expected(cydTestSuites,cydTestSuiteCount,CYD_TEST_ALL)!=0;
+        CydTestRunner_expected(cydTestSuites,cydTestSuiteCount,CYD_TEST_ALL)!=0&&CydTestLive_boot();
     Serial.printf("[CYDTEST] BOOT sha=%s profile=%s ready=%u saves=untouched gameplay=NOT_STARTED\n",
         DOOMRPG_CYD_TEST_SHA,profile,ready);
     if(!ready)Serial.println("[CYDTEST] BOOT FAIL reason=prerequisite");

@@ -99,3 +99,20 @@ rejects(capture(save_base).replace("userIO=0","userIO=1",1))
 rejects(capture([l for l in save_base if not l.startswith("SAVE-OWNER slot=10 ")]))
 rejects(capture([l for l in save_base if not l.startswith("SAVE-ISOLATION PASS slot=1 ")]))
 print("CYD report save isolation witnesses PASS")
+
+# Isolated live selection uses exact source fingerprints and real spawn.
+live_specs=lines[:3]+["REGISTRY index=2 suite=live_session cases=2 mode=live-gameplay timeoutMs=60000"]
+live_specs += [f"RUN BEGIN run=1 sha={sha} profile=inverted mode=live-gameplay selection=2 expected=2 schema=2"]
+for i,(m,tile,angle,fnv) in enumerate(((9,943,64,"bc432a0f"),(1,904,64,"c3882516")),1):
+    live_specs += [f"CASE BEGIN run=1 suite=live_session id={i} mode=live-gameplay heapBefore=208856",
+        f"LIVE-SPAWN map={m} tile={tile} angle={angle} arenaFNV={fnv} source=header entry=real checkpoint=none",
+        f"LIVE-ACTIVE PASS map={m} session=1 hud=1 resident=1 frameFNV=abcdef01 playerRollback=1 audio=not-serviced checkpoint=none",
+        f"LIVE-OWNER map={m} idle=1 root=retained",
+        f"CLEAN suite=live_session id={i} heapBefore=208856 heapAfter=208856 memory=1 stackHWM=5900",
+        f"CASE run=1 suite=live_session id={i} result=PASS reason=0 ms=100"]
+live_specs += ["RUN PASS run=1 pass=2 fail=0 skip=0 expected=2 unsafe=0 heapMin=100000 largestMin=65536 stackMin=5900"]
+assert parse(capture(live_specs),sha,"inverted",min_full=0,required=("live_session",))["cases"]==2
+for old,new in (("entry=real","entry=bypassed"),("session=1","session=0"),("playerRollback=1","playerRollback=0"),("arenaFNV=bc432a0f","arenaFNV=deadbeef"),("root=retained","root=lost")):
+    rejects(capture(live_specs).replace(old,new,1),min_full=0)
+rejects(capture([l for l in live_specs if not l.startswith("LIVE-ACTIVE PASS map=9 ")]),min_full=0)
+print("CYD report live session and exact rollback witnesses PASS")
