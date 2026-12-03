@@ -201,7 +201,7 @@ def parse(log, sha, profile, min_full=1, required=()):
                 elif suite=="mission_reload" and line.startswith(("MISSION-RELOAD-SAVE ","MISSION-RELOAD-LOAD ","MISSION-RELOAD-ACTIVE ")):
                     stage=case["missionReloadStage"]
                     expected=[
-                        ("MISSION-RELOAD-SAVE PASS ",{"version":"12","bytes":"5604","slot":"10","picked":"1","dirtyPicked":"2","creditDelta":"9","namespace":"CYDTEST"}),
+                        ("MISSION-RELOAD-SAVE PASS ",{"version":"12","bytes":"5604","slot":"10","picked":"1","dirtyPicked":"2","savedSerial":"1","dirtySerial":"2","creditDelta":"9","namespace":"CYDTEST"}),
                         ("MISSION-RELOAD-LOAD PASS ",{"version":"12","picked":"1","player":"exact","drops":"exact","resume":"pending","removed":"1","userIO":"0"}),
                         ("MISSION-RELOAD-ACTIVE PASS ",{"map":"9","session":"1","loading":"0","picked":"1","bsp":"0","player":"exact","drops":"exact","pose":"exact","immutable":"1","queue":"empty"})]
                     require(case["liveSpawn"] and not case["liveReclaim"] and stage<len(expected) and line.startswith(expected[stage][0]) and all(d.get(k)==v for k,v in expected[stage][1].items()), "invalid mission reload witness")

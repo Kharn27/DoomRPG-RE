@@ -221,11 +221,11 @@ print("CYD mission storage repeated heap handback must be exact")
 reload_case=[l.replace("mission_stats","mission_reload") for l in mission_case]
 idx=next(i for i,l in enumerate(reload_case) if l.startswith("MISSION-RESOURCE "))
 reload_case[idx:idx+3]=[
-    "MISSION-RELOAD-SAVE PASS version=12 bytes=5604 slot=10 picked=1 dirtyPicked=2 creditDelta=9 namespace=CYDTEST",
+    "MISSION-RELOAD-SAVE PASS version=12 bytes=5604 slot=10 picked=1 dirtyPicked=2 savedSerial=1 dirtySerial=2 creditDelta=9 namespace=CYDTEST",
     "MISSION-RELOAD-LOAD PASS version=12 picked=1 player=exact drops=exact resume=pending removed=1 userIO=0",
     "MISSION-RELOAD-ACTIVE PASS map=9 session=1 loading=0 picked=1 bsp=0 player=exact drops=exact pose=exact immutable=1 queue=empty"]
 assert parse(capture(reload_case),sha,"inverted",min_full=0,required=("mission_reload",))["cases"]==1
-for old,new in (("dirtyPicked=2","dirtyPicked=1"),("creditDelta=9","creditDelta=0"),("resume=pending","resume=active"),("removed=1","removed=0"),("userIO=0","userIO=1"),("loading=0","loading=1"),("pose=exact","pose=changed"),("bsp=0","bsp=1")):
+for old,new in (("dirtyPicked=2","dirtyPicked=1"),("savedSerial=1","savedSerial=2"),("dirtySerial=2","dirtySerial=1"),("creditDelta=9","creditDelta=0"),("resume=pending","resume=active"),("removed=1","removed=0"),("userIO=0","userIO=1"),("loading=0","loading=1"),("pose=exact","pose=changed"),("bsp=0","bsp=1")):
     rejects(capture(reload_case).replace(old,new,1),min_full=0)
 for prefix in ("MISSION-RELOAD-SAVE ","MISSION-RELOAD-LOAD ","MISSION-RELOAD-ACTIVE ","LIVE-RECLAIM ","LIVE-OWNER "):
     rejects(capture([l for l in reload_case if not l.startswith(prefix)]),min_full=0)

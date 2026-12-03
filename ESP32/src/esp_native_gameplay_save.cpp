@@ -4088,22 +4088,27 @@ bool missionReadAndRestore(uint16_t version, bool known, uint32_t expectedCount,
     return actualKnown==known&&count==expectedCount&&
         EspNativeGameplayMonsterDrop_snapshot(&after)&&!memcmp(&after,&expected,sizeof after);
 }
-bool missionSeedDrop(const EspNativeGameplayMonsterDropSnapshot& before) {
+bool missionSpawnAndTake(const EspNativeGameplayMonsterDropSnapshot& before) {
     uint16_t def=0U;
-    if(before.spawnSerial||before.nextSlot||
+    if(before.spawnSerial==UINT32_MAX||
+       before.nextSlot!=before.spawnSerial%ESP_NATIVE_GAMEPLAY_MONSTER_DROP_SLOTS||
        !EspEntityDefTypeCatalog_findTileIndex(3U,22U,&def))return false;
     EspNativeGameplayMonsterDropSpawnPlan plan{};
     plan.sourceArenaFNV1a=before.sourceArenaFNV1a;
-    plan.slot=plan.nextSlotBefore=0U;
+    plan.spawnSerialBefore=before.spawnSerial;
+    plan.slot=plan.nextSlotBefore=before.nextSlot;
     plan.outcome=ESP_NATIVE_GAMEPLAY_MONSTER_DROP_SPAWN;
-    plan.record.spawnOrder=1U;
+    plan.record.spawnOrder=before.spawnSerial+1U;
     plan.record.worldX=plan.record.worldY=32U;
     plan.record.defTile=def;
     plan.record.type=3U;plan.record.subtype=22U;plan.record.active=1U;
     if(!EspNativeGameplayMonsterDrop_commit(&plan)||
-       !EspNativeGameplayMonsterDrop_setTaken(0U,1))return false;
+       !EspNativeGameplayMonsterDrop_setTaken(plan.slot,1))return false;
     EspNativeGameplayMonsterDrop_recordCommittedPickups(1U);
     return true;
+}
+bool missionSeedDrop(const EspNativeGameplayMonsterDropSnapshot& before) {
+    return !before.spawnSerial&&!before.nextSlot&&missionSpawnAndTake(before);
 }
 bool missionStorageExercise(const EspNativeGameplayMonsterDropSnapshot& original) {
     EspNativeGameplayMonsterDropSnapshot expected{};
@@ -4194,22 +4199,29 @@ extern "C" int EspNativeGameplaySave_cydTestMissionReload(
         EspNativeGameplayMonsterDrop_snapshot(expectedDrops)&&
         EspNativeGameplayMonsterDrop_pickupCount(original.sourceArenaFNV1a,&count)&&count==1U&&
         saveNow();
+    if(!ok)printf("[MISSION-RELOAD] FAIL stage=seed-save\n");
     if(ok){
-        // Establish a different live state. The restored values must come
-        // from the file, not from stale RAM or a no-op load.
-        EspNativeGameplayMonsterDrop_recordCommittedPickups(1U);
-        ok=EspNativeGameplayPlayerState_addCredits(9U)&&
-            EspNativeGameplayPlayerState_snapshot(&dirtyPlayer)&&
-            dirtyPlayer.credits==expectedPlayer->credits+9U&&
-            EspNativeGameplayMonsterDrop_snapshot(&dirtyDrops)&&
-            memcmp(&dirtyDrops,expectedDrops,sizeof dirtyDrops)!=0&&
-            EspNativeGameplayMonsterDrop_pickupCount(original.sourceArenaFNV1a,&count)&&count==2U;
+        // A second committed pickup must have a second actual pool spawn.
+        // Counting twice against serial=1 correctly invalidates history.
+        const bool spawned=missionSpawnAndTake(*expectedDrops);
+        const bool credited=spawned&&EspNativeGameplayPlayerState_addCredits(9U)&&
+            EspNativeGameplayPlayerState_snapshot(&dirtyPlayer);
+        const bool snap=credited&&EspNativeGameplayMonsterDrop_snapshot(&dirtyDrops);
+        const bool known=snap&&EspNativeGameplayMonsterDrop_pickupCount(original.sourceArenaFNV1a,&count);
+        ok=known&&count==2U&&dirtyPlayer.credits==expectedPlayer->credits+9U&&
+            expectedDrops->spawnSerial==1U&&dirtyDrops.spawnSerial==2U&&dirtyDrops.nextSlot==2U&&
+            dirtyDrops.records[0].taken==1U&&dirtyDrops.records[1].taken==1U&&
+            memcmp(&dirtyDrops,expectedDrops,sizeof dirtyDrops)!=0;
+        if(!ok)printf("[MISSION-RELOAD] FAIL stage=dirty spawned=%u credited=%u snapshot=%u known=%u count=%lu serial=%lu next=%u\n",
+            (unsigned)spawned,(unsigned)credited,(unsigned)snap,(unsigned)known,(unsigned long)count,
+            (unsigned long)dirtyDrops.spawnSerial,(unsigned)dirtyDrops.nextSlot);
     }
     if(ok){
-        printf("[CYDTEST] MISSION-RELOAD-SAVE PASS version=12 bytes=5604 slot=10 picked=1 dirtyPicked=2 creditDelta=9 namespace=CYDTEST\n");
+        printf("[CYDTEST] MISSION-RELOAD-SAVE PASS version=12 bytes=5604 slot=10 picked=1 dirtyPicked=2 savedSerial=1 dirtySerial=2 creditDelta=9 namespace=CYDTEST\n");
         slotMode=2U;
         slotFocus=10U;
         ok=EspNativeGameplaySave_loadCheckpoint()!=0;
+        if(!ok)printf("[MISSION-RELOAD] FAIL stage=load-checkpoint\n");
         slotMode=0U;
         slotFocus=previousFocus;
         slotArmed=0U;
@@ -4223,6 +4235,8 @@ extern "C" int EspNativeGameplaySave_cydTestMissionReload(
             !memcmp(&drops,expectedDrops,sizeof drops)&&
             EspNativeGameplayMonsterDrop_pickupCount(original.sourceArenaFNV1a,&count)&&count==1U&&
             EspNativeGameplaySession_canService()&&!EspNativeGameplaySession_isActive();
+        if(!ok)printf("[MISSION-RELOAD] FAIL stage=restore-before-reprime count=%lu serial=%lu\n",
+                      (unsigned long)count,(unsigned long)drops.spawnSerial);
     }
     // Reassert the acquired path after the replacement session reset.
     // Never let an unexpected selector change redirect deletion.
