@@ -36,6 +36,7 @@
 #include "esp_native_gameplay_player_state.h"
 #include "esp_native_gameplay_session.h"
 #include "esp_native_gameplay_save_ui.h"
+#include "esp_load_save_ui.h"
 #include "esp_native_transition_presentation.h"
 #include "esp_native_resident_gameplay.h"
 #include "esp_player_facing_state.h"
@@ -76,6 +77,8 @@ uint8_t slotMode = 0U; /* 0=system, 1=manual SAVE, 2=manual LOAD */
 uint8_t slotFocus = 1U;
 uint8_t slotArmed = 0U;
 uint8_t mainSlotReady = 0U;
+/* Presentation state only; slotFocus remains the sole selected slot. */
+static bool mainArtAllowed=false,mainArtVisible=false,mainArtCanLoad=false,mainArtRejected=false;
 const char* activeReadPath = kSavePath;
 void selectSaveSlot(uint8_t slot) {
     if (slot < 1U || slot > 10U) return;
@@ -3294,15 +3297,14 @@ const char* slotMapCaption(uint8_t mapId, char* sector, size_t capacity) {
     }
 }
 
-bool formatSlotCaption(uint8_t slot, bool armed, char* out, size_t capacity) {
+static uint8_t previewSlotCore(uint8_t slot, NativeSaveCore* outCore) {
     char path[48];
     char backup[52];
     char sector[12];
     NativeSaveCore core;
     bool occupied = false;
     const char* candidates[4];
-    if (out == nullptr || capacity == 0U || slot < 1U || slot > 10U)
-        return false;
+    if (!outCore || slot < 1U || slot > 10U) return ESP_LOAD_SAVE_EMPTY;
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
     snprintf(path, sizeof(path), "/CYDTEST-slot%02u.sav",
              (unsigned)slot);
@@ -3323,24 +3325,29 @@ bool formatSlotCaption(uint8_t slot, bool armed, char* out, size_t capacity) {
         if (candidate == nullptr || !SD.exists(candidate)) continue;
         occupied = true;
         if (!readSlotPreviewCore(candidate, &core)) continue;
-        const char* mapName =
-            slotMapCaption(core.targetMapId, sector, sizeof(sector));
-        if (mapName == nullptr) continue;
-        snprintf(out, capacity, "%02u %s LVL %u%s",
-                 (unsigned)slot, mapName, (unsigned)core.player.level,
-                 armed ? "?" : "");
-        /* 18 glyphs * 6px minus 1 = 107px: the exact slot card width.
-         * Keep the armed '?' and the map name readable at two/three digits. */
-        if (strlen(out) > 18U) {
-            snprintf(out, capacity, "%02u %s L%u%s",
-                     (unsigned)slot, mapName, (unsigned)core.player.level,
-                     armed ? "?" : "");
-        }
+        if (!slotMapCaption(core.targetMapId,sector,sizeof(sector))) continue;
+        *outCore=core;
+        return ESP_LOAD_SAVE_HEADER;
+    }
+    return occupied?ESP_LOAD_SAVE_UNKNOWN:ESP_LOAD_SAVE_EMPTY;
+}
+
+bool formatSlotCaption(uint8_t slot, bool armed, char* out, size_t capacity) {
+    if (!out || !capacity || slot<1U || slot>10U) return false;
+    NativeSaveCore core;
+    char sector[12];
+    const uint8_t status=previewSlotCore(slot,&core);
+    if(status==ESP_LOAD_SAVE_HEADER){
+        const char* mapName=slotMapCaption(core.targetMapId,sector,sizeof(sector));
+        snprintf(out,capacity,"%02u %s LVL %u%s",(unsigned)slot,mapName,
+                 (unsigned)core.player.level,armed?"?":"");
+        if(strlen(out)>18U)snprintf(out,capacity,"%02u %s L%u%s",
+                                    (unsigned)slot,mapName,(unsigned)core.player.level,armed?"?":"");
         return true;
     }
-    /* Unknown/corrupt headers keep their original occupied indicator. */
-    snprintf(out, capacity, "%02u %s%s", (unsigned)slot,
-             occupied ? "OCCUPIED" : "-- EMPTY --", armed ? "?" : "");
+    const bool occupied=status==ESP_LOAD_SAVE_UNKNOWN;
+    snprintf(out,capacity,"%02u %s%s",(unsigned)slot,
+             occupied?"OCCUPIED":"-- EMPTY --",armed?"?":"");
     return occupied;
 }
 
@@ -3503,8 +3510,43 @@ extern "C" int EspNativeGameplaySave_mainSelectorActive(void) { return slotMode 
 extern "C" int EspNativeGameplaySave_mainSelectorReady(void) { return slotMode == 3U && mainSlotReady != 0U; }
 extern "C" void EspNativeGameplaySave_mainSelectorFinish(void) {
     slotMode = 0U; slotArmed = 0U; mainSlotReady = 0U;
+    mainArtAllowed=mainArtVisible=mainArtCanLoad=mainArtRejected=false;
 }
 static void paintMainSlots(void) {
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32) && !(defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER)
+    if(mainArtAllowed){
+        EspLoadSaveReport report{};
+        report.page=(uint8_t)EspLoadSave_page(slotFocus);
+        report.focus=(uint8_t)((slotFocus-1U)%ESP_LOAD_SAVE_ROWS);
+        report.rejected=mainArtRejected?1U:0U;
+        for(unsigned i=0;i<ESP_LOAD_SAVE_ROWS;++i){
+            const unsigned slot=1U+report.page*ESP_LOAD_SAVE_ROWS+i;
+            if(slot>ESP_LOAD_SAVE_SLOTS)continue;
+            EspLoadSaveRow& row=report.rows[i];
+            row.slot=(uint8_t)slot;
+            NativeSaveCore core;
+            row.status=previewSlotCore(row.slot,&core);
+            if(row.status!=ESP_LOAD_SAVE_HEADER)continue;
+            char sector[12];
+            snprintf(row.map,sizeof(row.map),"%s",slotMapCaption(core.targetMapId,sector,sizeof(sector)));
+            row.level=core.player.level;
+            row.hp=(uint8_t)core.player.param1;
+            row.maxHp=(uint8_t)(core.player.param1>>8);
+            row.armor=(uint8_t)(core.player.param1>>16);
+            row.maxArmor=(uint8_t)(core.player.param1>>24);
+            row.credits=core.player.credits;
+        }
+        report.loadEnabled=report.rows[report.focus].status==ESP_LOAD_SAVE_HEADER && !mainArtRejected;
+        mainArtCanLoad=report.loadEnabled!=0;
+        mainArtVisible=EspLoadSave_present(&report)!=0;
+        if(mainArtVisible)return;
+        /* A partial physical draw is always replaced in full by classic.
+         * Latch classic for the lifetime of this modal; touch follows paint. */
+        mainArtAllowed=mainArtCanLoad=false;
+        slotArmed=0U;
+        printf("[LOADUI] CLASSIC fallback=latched slot=%u\n",(unsigned)slotFocus);
+    }
+#endif
     uint16_t* fb = static_cast<uint16_t*>(Esp32PlatformVideo_framebuffer());
     if (!fb || Esp32PlatformVideo_framebufferSizeBytes() != 38400U) return;
     const uint8_t first = slotFocus <= 5U ? 1U : 6U;
@@ -3557,9 +3599,10 @@ static void paintMainSlots(void) {
 }
 extern "C" int EspNativeGameplaySave_mainSelectorBegin(void) {
     slotMode = 3U; slotFocus = 1U; slotArmed = 0U; mainSlotReady = 0U;
+    mainArtAllowed=true;mainArtVisible=mainArtCanLoad=mainArtRejected=false;
     selectSaveSlot(1U);
     paintMainSlots();
-    printf("[SAVESLOTS] MAIN-OPEN slots=10 pages=2\n");
+    printf("[SAVESLOTS] MAIN-OPEN slots=10 pages=%u art=%u\n",mainArtVisible?3U:2U,mainArtVisible?1U:0U);
     return 1;
 }
 /* 0 stay, 1 confirmed, -1 back */
@@ -3610,6 +3653,53 @@ extern "C" int EspNativeGameplaySave_mainSelectorTap(int x, int y) {
     }
     paintMainSlots();
     return 0;
+}
+
+/* The physical gate uses the visible layout, never invisible classic zones. */
+extern "C" int EspNativeGameplaySave_mainSelectorTapPhysical(int x,int y) {
+    if(slotMode!=3U || x<0 || y<0 || x>=320 || y>=240)return 0;
+    if(!mainArtVisible)return EspNativeGameplaySave_mainSelectorTap(x/2,y/2);
+    const int hit=EspLoadSave_hit(x,y);
+    const unsigned page=EspLoadSave_page(slotFocus);
+    if(hit==ESP_LOAD_SAVE_BACK){
+        EspNativeGameplaySave_mainSelectorFinish();return -1;
+    }
+    if(hit==ESP_LOAD_SAVE_PREV || hit==ESP_LOAD_SAVE_NEXT){
+        if((hit==ESP_LOAD_SAVE_PREV && page==0U) ||
+           (hit==ESP_LOAD_SAVE_NEXT && page==ESP_LOAD_SAVE_PAGES-1))return 0;
+        const unsigned next=hit==ESP_LOAD_SAVE_PREV?page-1U:page+1U;
+        slotFocus=(uint8_t)(next*ESP_LOAD_SAVE_ROWS+1U);
+        slotArmed=mainSlotReady=0U;mainArtRejected=false;
+        selectSaveSlot(slotFocus);
+        printf("[LOADUI] PAGE %u slot=%u\n",next+1U,(unsigned)slotFocus);
+        paintMainSlots();return 0;
+    }
+    if(hit>=1 && hit<=ESP_LOAD_SAVE_ROWS){
+        const unsigned slot=page*ESP_LOAD_SAVE_ROWS+(unsigned)hit;
+        if(slot>ESP_LOAD_SAVE_SLOTS)return 0;
+        if(slot==slotFocus && !mainArtRejected)return 0;
+        slotFocus=(uint8_t)slot;slotArmed=mainSlotReady=0U;mainArtRejected=false;
+        selectSaveSlot(slotFocus);
+        printf("[LOADUI] SELECT slot=%u noRestore=yes\n",slot);
+        paintMainSlots();return 0;
+    }
+    if(hit==ESP_LOAD_SAVE_LOAD && mainArtCanLoad){
+        selectSaveSlot(slotFocus);
+        if(!readableSaveExists()){
+            printf("[LOADUI] REJECT slot=%u reason=full-validation\n",(unsigned)slotFocus);
+            mainArtRejected=true;mainSlotReady=0U;paintMainSlots();return 0;
+        }
+        mainSlotReady=1U;
+        printf("[SAVESLOTS] MAIN-CONFIRM slot=%u source=load-button\n",(unsigned)slotFocus);
+        return 1;
+    }
+    return 0;
+}
+extern "C" void EspNativeGameplaySave_mainSelectorReject(void) {
+    if(slotMode!=3U)return;
+    mainSlotReady=slotArmed=0U;
+    mainArtRejected=true;
+    paintMainSlots();
 }
 
 extern "C" int EspNativeGameplaySave_slotSelectorActive(void) { return slotMode != 0U; }

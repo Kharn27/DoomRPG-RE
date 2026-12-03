@@ -1409,7 +1409,7 @@ DoomRPG_esp32ActivateMainMenuLoad(struct DoomRPG_s* doomRpgBase) {
     }
     if (!EspNativeGameplaySave_hasReadableCheckpoint()) {
         printf("[MAINLOAD] NO-SAVE missing-or-invalid; MENU_MAIN remains active\n");
-        showNoSaveFeedback(doomRpg);
+        EspNativeGameplaySave_mainSelectorReject();
         return DOOMRPG_ESP32_MAIN_MENU_LOAD_NO_SAVE;
     }
 
