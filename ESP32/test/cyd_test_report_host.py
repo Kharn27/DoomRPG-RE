@@ -324,7 +324,7 @@ for i,(m,fnv,tile,angle,sound) in enumerate(((3,"e1cc1826",93,128,5071),(10,"ce8
         audio.append("SCRIPT-AUDIO RESERVE PASS map=6 guard=2 preHeap=62000 preLargest=30000 postHeap=45000 postLargest=17000 allocated=1 playback=no")
     else:
         audio.append(f"SCRIPT-AUDIO PASS map={m} kind={'heal' if i==4 else 'sight'} id={sound} elapsed=4000 consumed={2 if i==4 else 1} mixed={2 if i==4 else 1} non128=1234 reader=80000 fence=79000 discarded=0 drop=0 gap=0 overflow=0 pending=0 underruns=0 recoveries=0 preHeap=65000 preLargest=35000 postHeap=48000 postLargest=18000 sfxOnly={int(i!=4)} witness=mix-plus-reader-not-speaker")
-    audio += [f"SCRIPT-AUDIO OWNER map={m} idle=1 pending=0 discardDelta=0",
+    audio += [f"SCRIPT-AUDIO OWNER map={m} idle=1 pending=0 discardDelta=0 heapBefore=65000 heapAfter=65000 underruns=0 recoveries=0",
         f"LIVE-RECLAIM map={m} weaponIdle=1 fontIdle=1 heapBefore=201832 afterWeapon=204492 afterFont=208856",
         f"LIVE-OWNER map={m} idle=1 root=retained",
         f"CLEAN suite=scripts_audio id={i} heapBefore=208856 heapAfter=208856 memory=1 stackHWM=5900",

@@ -192,7 +192,8 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                         require(allocated in (0,1) and ((g==1 and not pre and not allocated and num(d,"postHeap")==num(d,"postLargest")==0) or (g==2 and pre and not post) or (g==3 and pre and post)) and d.get("playback")==("midpoint" if g==3 else "no"),"incorrect reserve decision")
                         case["audioPass"]=case["liveActive"]=True
                     elif line.startswith("SCRIPT-AUDIO OWNER "):
-                        require(case["audioPass"] and not case["audioOwner"] and d.get("idle")=="1" and num(d,"pending")==num(d,"discardDelta")==0,"unsafe audio handback")
+                        require(case["audioPass"] and not case["audioOwner"] and not case["liveReclaim"] and d.get("idle")=="1" and all(num(d,k)==0 for k in ("pending","discardDelta","underruns","recoveries")),"unsafe audio handback")
+                        require(num(d,"heapBefore")>0 and num(d,"heapAfter")>0,"missing audio heap handback measurement")
                         case["audioOwner"]=True
                     else:
                         raise ValueError("unexpected audio record")
@@ -371,6 +372,7 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                     require(case["liveActive"] and not case["liveReclaim"] and k<2 and line.startswith("LIVE-TURN PASS ") and num(d,"map")==9 and num(d,"step")==k+1 and num(d,"angle")==[128,64][k] and num(d,"seq")>0 and (k==0 or num(d,"seq")==case["turns"][-1]+1) and HEX.fullmatch(d.get("frameFNV","")) and d.get("frameFNV")!="00000000" and d.get("position")=="stable" and d.get("player")=="exact" and d.get("immutable")=="1" and d.get("queue")=="empty", "invalid live turn")
                     case["turns"].append(num(d,"seq"))
                 elif suite in ("live_session","live_turn","scripts_entry","scripts_sprite","scripts_preview","scripts_dialog","scripts_audio") and line.startswith("LIVE-RECLAIM "):
+                    require(suite!="scripts_audio" or case["audioOwner"],"audio must be released before map handback")
                     require(case["liveActive"] and not case["liveReclaim"] and num(d,"map")==(12 if suite=="scripts_entry" else 8 if suite=="scripts_sprite" else [8,12][i-1] if suite=="scripts_preview" else [9,3,6,10][i-1] if suite=="scripts_dialog" else [3,10,8,9,6][i-1] if suite=="scripts_audio" else [9,1][i-1]) and d.get("weaponIdle")=="1" and d.get("fontIdle")=="1", "missing clean lazy-owner handback")
                     require(0 < num(d,"heapBefore") <= num(d,"afterWeapon") <= num(d,"afterFont"), "invalid lazy-owner reclamation accounting")
                     case["liveReclaim"]=True

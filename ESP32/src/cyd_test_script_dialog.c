@@ -27,6 +27,7 @@
 #include "esp_player_view_state.h"
 #include "platform_video_c_bridge.h"
 #include <esp_timer.h>
+#include <esp_heap_caps.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -434,7 +435,7 @@ const CydTestSuite cydTestScriptDialogSuite={
  * on sight/reserve maps, no additional renderer or audio owner. */
 static const uint8_t audioMaps[]={3U,10U,8U,9U,6U};
 static struct {
-    uint32_t start,fence;
+    uint32_t start,fence,fenceSequence,heapBefore;
     uint8_t owned,fenceSet,started,passed;
 } audioCase;
 static int audioStatsClean(const EspNativeAudioIntentStats* a){
@@ -473,6 +474,7 @@ static CydTestResult audioStep(void* p,uint8_t id){
         audioCase.owned=1U;
         audioCase.started=1U;
         audioCase.start=probeMs();
+        audioCase.heapBefore=heap_caps_get_free_size(MALLOC_CAP_8BIT);
         printf("[CYDTEST] SCRIPT-AUDIO BEGIN map=%u owner=production checkpoint=none\n",map);
     }
     if(!audioCase.owned||EspAssetPack_isOpen())return failure("audio-lease");
@@ -513,7 +515,11 @@ static CydTestResult audioStep(void* p,uint8_t id){
         audioCase.fenceSet=0U;
         return elapsed<(id==4U?40000U:4000U)?CYD_TEST_AGAIN:failure("audio-drain-timeout");
     }
-    if(!audioCase.fenceSet){audioCase.fence=v.writer;audioCase.fenceSet=1U;}
+    if(!audioCase.fenceSet||audioCase.fenceSequence!=published){
+        audioCase.fence=v.writer;
+        audioCase.fenceSequence=published;
+        audioCase.fenceSet=1U;
+    }
     if(v.reader<audioCase.fence)
         return elapsed<(id==4U?40000U:4000U)?CYD_TEST_AGAIN:failure("audio-fence-timeout");
     if(id==4U&&phase<7U){
@@ -555,14 +561,14 @@ static CydTestResult audioStep(void* p,uint8_t id){
 static int audioTeardown(void* p,uint8_t id){
     DialogCase* c=(DialogCase*)p;
     EspNativeAudioIntentStats before={0},after={0};
+    EspEntranceMusicCydView lastView={0};
+    EspEntranceMusic_cydTestView(&lastView);
     EspNativeAudioIntent_getStats(&before);
     const int audioIdle=audioCase.owned?EspEntranceMusic_cydTestRelease():EspEntranceMusic_cydTestIdle();
     EspNativeAudioIntent_getStats(&after);
     const int clean=audioIdle&&(!audioCase.passed||
-        (audioStatsClean(&after)&&!after.pending&&after.consumed==before.consumed));
-    printf("[CYDTEST] SCRIPT-AUDIO OWNER map=%u idle=%u pending=%u discardDelta=%lu\n",
-        id&&id<=sizeof(audioMaps)?audioMaps[id-1U]:0U,(unsigned)audioIdle,
-        after.pending,(unsigned long)(after.handoffDiscarded-before.handoffDiscarded));
+        (audioStatsClean(&after)&&!after.pending&&after.consumed==before.consumed&&
+         !lastView.underruns&&!lastView.recoveries&&!lastView.rejected&&!lastView.voices));
     if(!audioIdle)return 0; /* never free map backing with a live audio owner */
     if(c->base&&captured){
         EspNativeGameplayDialog_reset();
@@ -571,6 +577,12 @@ static int audioTeardown(void* p,uint8_t id){
         EspNativeGameplayNotePrefix_reset();
     }
     free(c->base);c->base=NULL;
+    const uint32_t heapAfter=heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    printf("[CYDTEST] SCRIPT-AUDIO OWNER map=%u idle=%u pending=%u discardDelta=%lu heapBefore=%lu heapAfter=%lu underruns=%lu recoveries=%lu\n",
+        id&&id<=sizeof(audioMaps)?audioMaps[id-1U]:0U,(unsigned)audioIdle,
+        after.pending,(unsigned long)(after.handoffDiscarded-before.handoffDiscarded),
+        (unsigned long)audioCase.heapBefore,(unsigned long)heapAfter,
+        (unsigned long)lastView.underruns,(unsigned long)lastView.recoveries);
     const int ok=CydTestLive_release(&c->live);
     printf("[CYDTEST] LIVE-OWNER map=%u idle=%u root=retained\n",
         id&&id<=sizeof(audioMaps)?audioMaps[id-1U]:0U,(unsigned)ok);
