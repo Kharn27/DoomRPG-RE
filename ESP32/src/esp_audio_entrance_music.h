@@ -30,6 +30,7 @@ void EspEntranceMusic_stopBeforeLoading(void);
 int EspEntranceMusic_prestartIntermissionBeforeFirstFrame(void);
 /* Same INTER producer, only between completed asset/LCD operations. */
 uint32_t EspEntranceMusic_pumpIntermissionPreview(void);
+uint32_t EspEntranceMusic_pumpDeathPreview(void);
 void EspEntranceMusic_abortIntermissionPresent(void);
 /* Stats ACK: release the intermission reader/ring before BSP probes. */
 void EspEntranceMusic_stopIntermissionAtAck(void);

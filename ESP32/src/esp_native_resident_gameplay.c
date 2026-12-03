@@ -165,7 +165,11 @@ static void onGameplayTap(int16_t screenX,
     if (EspNativeGameplayPlayerDeath_isActive()) {
         ++gameplayState.taps;
         if (EspNativeGameplayPlayerDeath_isMenuReady()) {
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+            if (!EspNativeGameplayPlayerDeath_handlePhysicalTap(screenX,screenY)) {
+#else
             if (!EspNativeGameplayPlayerDeath_handleTap(logicalX, logicalY)) {
+#endif
                 printf("[DEATHMENU] TAP-IGNORED tap=%u logical=%d,%d queued=no\n",
                        (unsigned int)gameplayState.taps,
                        logicalX,
