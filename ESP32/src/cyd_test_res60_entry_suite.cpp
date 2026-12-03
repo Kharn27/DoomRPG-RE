@@ -10,6 +10,9 @@
 #include "esp_res60_layout.h"
 #include "esp_res60_hud.h"
 #include "esp_native_gameplay_weapon.h"
+#include "esp_native_gameplay_frame_hd.h"
+#include "esp_native_gameplay_present_gate.h"
+#include "esp_native_gameplay_pickup_miniature.h"
 #include "esp_hud_refresh_state.h"
 #include "esp_hud_post_load_clear_state.h"
 #include "esp_map_resident_lifecycle.h"
@@ -291,6 +294,7 @@ uint32_t bandFNV(const uint16_t* fb,unsigned y){
 struct WeaponWitness {
     EspNativeGameplayWeaponStats cold{},warm{};
     uint32_t world[2]{},frame[2]{};
+    uint32_t composeUs{},publishUs{},presentUs{};
 };
 bool weaponOverlay(Context& c,WeaponWitness& out){
     auto* fb=PlatformVideo_framebuffer();
@@ -333,21 +337,45 @@ bool weaponOverlay(Context& c,WeaponWitness& out){
     out.world[0]=hudWorldFNV(fb);out.frame[0]=EspRes60Layout_fnv(fb,bytes);
     if(!out.world[0]||out.world[0]==world||!out.frame[0]||out.frame[0]==base||
        !PlatformVideo_present())return false;
-    // Rebuild independently from the canonical resident view, not from an
-    // already-painted weapon. No additional framebuffer or presentation.
-    uint32_t rebuilt=0;
-    EspNativeGameplayHudStats repaint{};
-    if(!compose(c,c.player,544,1840,64,rebuilt,false)||rebuilt!=spawnFrame||
-       EspNativeGameplayHud_repaintLive(hud,player,(uint8_t)c.player.viewAngle,&repaint)!=ESP_NATIVE_GAMEPLAY_HUD_OK||
-       EspRes60Layout_fnv(fb,bytes)!=base||!stable()||
-       !EspNativeGameplayWeapon_renderHD(fb,bytes,weapon,present,&out.warm)||
-       !out.warm.drawn||out.warm.skipped||out.warm.animationFrame||
-       out.warm.logicalSprite!=out.cold.logicalSprite||out.warm.actualSprite!=out.cold.actualSprite||
-       out.warm.anchorX!=out.cold.anchorX||out.warm.anchorY!=out.cold.anchorY||
-       out.warm.activePixels!=out.cold.activePixels||out.warm.frameBytes!=out.cold.frameBytes||
-       out.warm.pixelsWritten!=out.cold.pixelsWritten||out.warm.packReads||!stable())return false;
+    // Frozen P78 physical oracle. Warm composition now uses the native
+    // HD gameplay frame backend, not a test-owned assembly of layers.
+    if(out.cold.actualSprite!=610U||out.cold.pixelsWritten!=213U||
+       out.cold.packReads!=10U||out.world[0]!=0xc883cc79U||
+       out.frame[0]!=0x7ecd9cedU)return false;
+    EspNativeGameplayFrameHDReport report{};
+    const unsigned suppressed=EspNativeGameplayPresentGate_suppressedCount();
+    if(EspNativeGameplayFrame_renderResidentHD(nullptr,1U,&report)||
+       EspRes60Layout_fnv(fb,bytes)!=out.frame[0]||
+       !EspNativeGameplayPresentGate_armOne())return false;
+    const bool rejected=!EspNativeGameplayFrame_renderResidentHD(&c.fixture.inventory,1U,&report)&&
+       EspNativeGameplayPresentGate_isArmed()&&
+       EspNativeGameplayPresentGate_suppressedCount()==suppressed&&
+       EspRes60Layout_fnv(fb,bytes)==out.frame[0];
+    EspNativeGameplayPresentGate_cancel();
+    if(!rejected||!stable())return false;
+    auto validFrame=[&](){
+        return report.rawFrameFNV==spawnFrame&&report.worldFNV==world&&
+           report.weaponWorldFNV==out.world[0]&&report.finalFNV==out.frame[0]&&
+           report.weapon.drawn&&!report.weapon.skipped&&!report.weapon.animationFrame&&
+           report.weapon.logicalSprite==out.cold.logicalSprite&&
+           report.weapon.actualSprite==out.cold.actualSprite&&
+           report.weapon.anchorX==out.cold.anchorX&&report.weapon.anchorY==out.cold.anchorY&&
+           report.weapon.activePixels==out.cold.activePixels&&
+           report.weapon.frameBytes==out.cold.frameBytes&&
+           report.weapon.pixelsWritten==out.cold.pixelsWritten&&!report.weapon.packReads&&
+           report.hud.packReads==72U&&stable()&&
+           EspNativeGameplayPresentGate_suppressedCount()==suppressed&&
+           !EspNativeGameplayPresentGate_isArmed();
+    };
+    if(!EspNativeGameplayFrame_renderResidentHD(&c.fixture.inventory,0U,&report)||
+       report.finalPresented||report.presentMicros||!validFrame())return false;
+    out.composeUs=report.totalMicros;
+    if(!EspNativeGameplayFrame_renderResidentHD(&c.fixture.inventory,1U,&report)||
+       report.finalPresented!=1U||!report.presentMicros||!validFrame())return false;
+    out.publishUs=report.totalMicros;out.presentUs=report.presentMicros;
+    out.warm=report.weapon;
     out.world[1]=hudWorldFNV(fb);out.frame[1]=EspRes60Layout_fnv(fb,bytes);
-    return out.world[0]==out.world[1]&&out.frame[0]==out.frame[1]&&PlatformVideo_present();
+    return out.world[0]==out.world[1]&&out.frame[0]==out.frame[1];
 }
 CydTestResult step(void* p,uint8_t id){
     auto& c=*static_cast<Context*>(p);
@@ -366,7 +394,7 @@ CydTestResult step(void* p,uint8_t id){
     const auto baseFrameAfter=EspRes60Layout_fnv(PlatformVideo_framebuffer(),PlatformVideo_framebufferSizeBytes());
     WeaponWitness weapon{};
     if(!weaponOverlay(c,weapon))return CYD_TEST_FAIL;
-    Serial.printf("[CYDTEST] RES60-ENTRY PASS map=1 source=header entry=real arenaFNV=c3882516 pending=0 turn=64/128/64 move=904/872/904 turnCamera=560,1824 moveCamera=544,1776 seq=1/2 frame=%08lx/%08lx/%08lx/%08lx/%08lx owners=exact rollback=exact negative=2 gameplay=NOT_STARTED hud=base hudWorld=%08lx/%08lx hudTop=%08lx hudBottom=%08lx hudFrame=%08lx/%08lx hudNegative=2 hudDirty=pending hudPack=closed hudReads=%lu hudOwner=retained hudPaint=consumed hudRepaint=exact hudOwnerNegative=2 weapon=idle weaponLogical=%u weaponActual=%u weaponAnchor=%d,%d weaponPixels=%lu weaponReads=%lu/%lu weaponWorld=%08lx/%08lx weaponFrame=%08lx/%08lx weaponHud=exact weaponNegative=2 weaponPack=closed\n",
+    Serial.printf("[CYDTEST] RES60-ENTRY PASS map=1 source=header entry=real arenaFNV=c3882516 pending=0 turn=64/128/64 move=904/872/904 turnCamera=560,1824 moveCamera=544,1776 seq=1/2 frame=%08lx/%08lx/%08lx/%08lx/%08lx owners=exact rollback=exact negative=2 gameplay=NOT_STARTED hud=base hudWorld=%08lx/%08lx hudTop=%08lx hudBottom=%08lx hudFrame=%08lx/%08lx hudNegative=2 hudDirty=pending hudPack=closed hudReads=%lu hudOwner=retained hudPaint=consumed hudRepaint=exact hudOwnerNegative=2 weapon=idle weaponLogical=%u weaponActual=%u weaponAnchor=%d,%d weaponPixels=%lu weaponReads=%lu/%lu weaponWorld=%08lx/%08lx weaponFrame=%08lx/%08lx weaponHud=exact weaponNegative=2 weaponPack=closed publishRoute=native publishCompose=0 publishCount=1 publishNegative=2 publishSuppressed=0 composeUs=%lu publishUs=%lu presentUs=%lu\n",
        (unsigned long)f[0],(unsigned long)f[1],(unsigned long)f[2],(unsigned long)f[3],(unsigned long)f[4],
        (unsigned long)world,(unsigned long)baseWorldAfter,
        (unsigned long)hud.topFNV,(unsigned long)hud.bottomFNV,(unsigned long)hudFrame,
@@ -376,7 +404,8 @@ CydTestResult step(void* p,uint8_t id){
        (int)weapon.cold.anchorX,(int)weapon.cold.anchorY,
        (unsigned long)weapon.cold.pixelsWritten,(unsigned long)weapon.cold.packReads,
        (unsigned long)weapon.warm.packReads,(unsigned long)weapon.world[0],
-       (unsigned long)weapon.world[1],(unsigned long)weapon.frame[0],(unsigned long)weapon.frame[1]);
+       (unsigned long)weapon.world[1],(unsigned long)weapon.frame[0],(unsigned long)weapon.frame[1],
+       (unsigned long)weapon.composeUs,(unsigned long)weapon.publishUs,(unsigned long)weapon.presentUs);
     return CYD_TEST_PASS;
 }
 int teardown(void* p,uint8_t id){
@@ -385,6 +414,8 @@ int teardown(void* p,uint8_t id){
     if(c.unsafe||!EspNativeGameplayMoveEvents_moveFrameQuiet())return 0;
     if(c.owns){
         if(!EspNativeGameplayWeapon_cydTestRelease())return 0;
+        // Rootless native public present invalidates only pickup pixels.
+        EspPickupMini_reset();
         EspNativeGameplayHud_reset();
         EspRes60WorldProbe_releaseResidentRaster();
         EspNativeGameplayPlayerResources_reset();

@@ -1,0 +1,37 @@
+#ifndef DOOMRPG_ESP32_NATIVE_GAMEPLAY_FRAME_HD_H
+#define DOOMRPG_ESP32_NATIVE_GAMEPLAY_FRAME_HD_H
+
+#if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
+#include <stdint.h>
+#include "esp_bsp_reader.h"
+#include "esp_native_gameplay_hud.h"
+#include "esp_native_gameplay_weapon.h"
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct EspNativeGameplayFrameHDReport_s {
+    EspNativeGameplayWeaponStats weapon;
+    EspNativeGameplayHudStats hud;
+    uint32_t rawFrameFNV;
+    uint32_t worldFNV;
+    uint32_t weaponWorldFNV;
+    uint32_t finalFNV;
+    uint32_t totalMicros;
+    uint32_t presentMicros;
+    uint8_t finalPresented;
+} EspNativeGameplayFrameHDReport;
+
+/* Native HD frame backend, borrowing the existing settled resident arena,
+ * current player and retained HUD. P79 admission remains rootless runner
+ * only; Classic world decorators and active session are not yet HD-ready.
+ * No owner transfer; failure may leave partial pixels, never publish them.
+ * publish=0 composes only; publish=1 uses the native public present facade. */
+int EspNativeGameplayFrame_renderResidentHD(const EspBspInventory* inventory,
+    uint8_t publish, EspNativeGameplayFrameHDReport* report);
+
+#ifdef __cplusplus
+}
+#endif
+#endif
+#endif
