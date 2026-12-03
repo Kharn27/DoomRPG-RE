@@ -39,6 +39,7 @@ def parse(log, sha, profile, min_full=1, required=()):
     storage_seen = False
     reload_seen = False
     pickup_seen = False
+    crate_seen = False
     pak = None
     bsp = {}
     arena = {}
@@ -92,9 +93,9 @@ def parse(log, sha, profile, min_full=1, required=()):
                 current["active"] = {"key":key, "before":num(d,"heapBefore"),"clean":False,
                                      "resident":False,"rollback":False,"residentOwner":False,
                                      "saveIsolation":False,"saveOwner":False,
-                                     "liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],"lcdRollover":False,"lcdDone":False,"lcdModal":False,"lcdReturn":False,"missionResource":False,"missionDynamic":False,"missionFinal":False,"missionStorageStage":0,"missionReloadStage":0,"pickupStage":0,"pickupTile":0,"pickupSeq":0,"pickupOrigin":0,
+                                     "liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],"lcdRollover":False,"lcdDone":False,"lcdModal":False,"lcdReturn":False,"missionResource":False,"missionDynamic":False,"missionFinal":False,"missionStorageStage":0,"missionReloadStage":0,"pickupStage":0,"pickupTile":0,"pickupSeq":0,"pickupOrigin":0,"crateSprite":-1,
                                      "owner":False,"bsp":False,"replays":[], "scripts":[], "pak":False}
-            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "LCD-BEGIN ", "LCD-ROLLOVER ",  "LCD-ENDURANCE ", "LCD-OWNER-BEGIN ", "LCD-OWNER-MODAL ", "LCD-OWNER-RETURN ", "MISSION-RESOURCE ", "MISSION-DYNAMIC ", "MISSION-FINAL ", "MISSION-V12 ", "MISSION-REJECT ", "MISSION-V11 ", "MISSION-UPGRADE ", "MISSION-STORAGE ", "MISSION-RELOAD-SAVE ", "MISSION-RELOAD-LOAD ",  "MISSION-RELOAD-ACTIVE ", "MISSION-PICKUP-SEED ", "MISSION-PICKUP-MOVE ", "CLEAN ", "CASE ")):
+            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "LCD-BEGIN ", "LCD-ROLLOVER ",  "LCD-ENDURANCE ", "LCD-OWNER-BEGIN ", "LCD-OWNER-MODAL ", "LCD-OWNER-RETURN ", "MISSION-RESOURCE ", "MISSION-DYNAMIC ", "MISSION-FINAL ", "MISSION-V12 ", "MISSION-REJECT ", "MISSION-V11 ", "MISSION-UPGRADE ", "MISSION-STORAGE ", "MISSION-RELOAD-SAVE ", "MISSION-RELOAD-LOAD ",  "MISSION-RELOAD-ACTIVE ", "MISSION-PICKUP-SEED ", MISSION-PICKUP-MOVE ", "MISSION-CRATE-ARM ", "MISSION-CRATE-HIT ", "MISSION-CRATE-MOVE ", "CLEAN ", "CASE ")):
                 require(current and current["active"], "case record outside case")
                 case = current["active"]
                 suite, i = case["key"]
@@ -147,17 +148,22 @@ def parse(log, sha, profile, min_full=1, required=()):
                 elif suite=="save_isolation" and line.startswith("SAVE-OWNER "):
                     require(case["saveIsolation"] and not case["saveOwner"] and num(d,"slot")==i and d.get("idle")=="1", "invalid save owner handback")
                     case["saveOwner"]=True
-                elif suite in ("live_session","live_turn","lcd_endurance","lcd_owners","mission_stats","mission_storage","mission_reload","mission_pickup") and line.startswith("LIVE-SPAWN "):
+                elif suite in ("live_session","live_turn","lcd_endurance","lcd_owners","mission_stats","mission_storage","mission_reload","mission_pickup","mission_crate") and line.startswith("LIVE-SPAWN "):
                     map_id, tile, angle = (9,943,64) if suite=="mission_reload" else [(9,943,64),(1,904,64)][i-1]
                     fnv=d.get("arenaFNV","")
                     source="header"
-                    if suite=="mission_pickup":
+                    if suite in ("mission_pickup","mission_crate"):
                         tile=num(d,"tile")
                         pair=num(d,"pairTile")
                         require(0<=tile<1024 and 0<=pair<1024 and abs(tile%32-pair%32)+abs(tile//32-pair//32)==1, "invalid pickup pair")
                         case["pickupOrigin"]=tile
                         case["pickupTile"]=pair
                         source="fixture-pair"
+                        if suite=="mission_crate":
+                            source="fixture-crate"
+                            angle=num(d,"angle")
+                            require(angle in (0,64,128,192) and pair-tile=={0:1,64:-32,128:-1,192:32}[angle] and num(d,"crateSprite")<48,"invalid crate placement")
+                            case["crateSprite"]=num(d,"crateSprite")
                     require(not case["liveSpawn"] and num(d,"map")==map_id and num(d,"tile")==tile and num(d,"angle")==angle and fnv=={9:"bc432a0f",1:"c3882516"}[map_id] and (map_id not in arena or arena[map_id]==fnv) and d.get("source")==source and d.get("entry")=="real" and d.get("checkpoint")=="none", "invalid real spawn witness")
                     case["liveSpawn"]=True
                 elif suite in ("live_session","live_turn") and line.startswith("LIVE-ACTIVE "):
@@ -217,6 +223,18 @@ def parse(log, sha, profile, min_full=1, required=()):
                     require(1<=stage<=3 and not case["liveReclaim"] and line.startswith("MISSION-PICKUP-MOVE PASS ") and num(d,"map")==9 and num(d,"step")==stage and num(d,"seq")==case["pickupSeq"]+stage-1 and num(d,"tile")== (case["pickupOrigin"] if stage==2 else case["pickupTile"]) and all(d.get(k)==v for k,v in {"picked":"1","bsp":"0","creditDelta":"5","serial":"1","taken":"1","immutable":"1","queue":"empty","script":"exact","sound":"off"}.items()), "invalid pickup move")
                     case["pickupStage"]+=1
                     if stage==3: case["liveActive"]=True
+                elif suite=="mission_crate" and line.startswith(("MISSION-CRATE-ARM ","MISSION-CRATE-HIT ","MISSION-CRATE-MOVE ")):
+                    stage=case["pickupStage"]
+                    require(case["liveSpawn"] and not case["liveReclaim"] and num(d,"map")==9 and num(d,"sprite")==case["crateSprite"],"invalid crate identity")
+                    if stage==0:
+                        require(line.startswith("MISSION-CRATE-ARM PASS ") and num(d,"tile")==case["pickupTile"] and num(d,"seq")>0 and all(d.get(k)==v for k,v in {"source":"bsp","rng":"fixture-no-refill","weapon":"2","bsp":"0","dynamic":"0"}.items()),"invalid crate arm")
+                        case["pickupSeq"]=num(d,"seq")
+                    elif stage==1:
+                        require(line.startswith("MISSION-CRATE-HIT PASS ") and num(d,"seq")==case["pickupSeq"] and num(d,"tile")==case["pickupOrigin"] and num(d,"def")==96 and all(d.get(k)==v for k,v in {"transformed":"1","bsp":"0","dynamic":"0","ammoDelta":"1","creditDelta":"0","rngBytes":"3","immutable":"1","script":"exact"}.items()),"invalid crate hit")
+                    else:
+                        require(2<=stage<=4 and line.startswith("MISSION-CRATE-MOVE PASS ") and num(d,"step")==stage-1 and num(d,"seq")==case["pickupSeq"]+stage-1 and num(d,"tile")== (case["pickupOrigin"] if stage==3 else case["pickupTile"]) and all(d.get(k)==v for k,v in {"bsp":"1","dynamic":"0","creditDelta":"5","ammoDelta":"1","consumed":"1","rngBytes":"3","immutable":"1","script":"exact","queue":"empty"}.items()),"invalid crate pickup")
+                        if stage==4: case["liveActive"]=True
+                    case["pickupStage"]+=1
                 elif suite=="mission_reload" and line.startswith(("MISSION-RELOAD-SAVE ","MISSION-RELOAD-LOAD ","MISSION-RELOAD-ACTIVE ")):
                     stage=case["missionReloadStage"]
                     version,picked=("12","1") if i==1 else ("11","unknown")
@@ -228,13 +246,15 @@ def parse(log, sha, profile, min_full=1, required=()):
                     case["missionReloadStage"]+=1
                     if stage==2:
                         case["liveActive"]=True
-                elif suite in ("live_session","live_turn","lcd_endurance","lcd_owners","mission_stats","mission_storage","mission_reload","mission_pickup") and line.startswith("LIVE-RECLAIM "):
+                elif suite in ("live_session","live_turn","lcd_endurance","lcd_owners","mission_stats","mission_storage","mission_reload","mission_pickup","mission_crate") and line.startswith("LIVE-RECLAIM "):
                     require(case["liveActive"] and not case["liveReclaim"] and num(d,"map")== (9 if suite=="mission_reload" else [9,1][i-1]) and d.get("weaponIdle")=="1" and d.get("fontIdle")=="1", "missing clean lazy-owner handback")
                     require(0 < num(d,"heapBefore") <= num(d,"afterWeapon") <= num(d,"afterFont"), "invalid lazy-owner reclamation accounting")
                     case["liveReclaim"]=True
-                elif suite in ("live_session","live_turn","lcd_endurance","lcd_owners","mission_stats","mission_storage","mission_reload","mission_pickup") and line.startswith("LIVE-OWNER "):
-                    if suite in ("mission_reload","mission_pickup"):
-                        require(d.get("soundRestored")=="1", "mission reload sound setting not restored")
+                elif suite in ("live_session","live_turn","lcd_endurance","lcd_owners","mission_stats","mission_storage","mission_reload","mission_pickup","mission_crate") and line.startswith("LIVE-OWNER "):
+                    if suite in ("mission_reload","mission_pickup","mission_crate"):
+                        require(d.get("soundRestored")=="1", "mission sound setting not restored")
+                    if suite=="mission_crate":
+                        require(d.get("rngRestored")=="1","mission crate RNG not restored")
                     require(case["liveReclaim"] and not case["liveOwner"] and num(d,"map")== (9 if suite=="mission_reload" else [9,1][i-1]) and d.get("idle")=="1" and d.get("root")=="retained", "invalid session handback")
                     case["liveOwner"]=True
                 elif line.startswith("CLEAN "):
@@ -249,6 +269,9 @@ def parse(log, sha, profile, min_full=1, required=()):
                     if suite=="mission_pickup":
                         require(not pickup_seen or num(d,"heapAfter")==case["before"], "mission pickup repeat must return exact heap")
                         pickup_seen=True
+                    if suite=="mission_crate":
+                        require(not crate_seen or num(d,"heapAfter")==case["before"],"mission crate repeat must return exact heap")
+                        crate_seen=True
                     if not current["done"]:
                         current["heapStart"]=case["before"]
                     require(num(d,"heapAfter")+1024>=current["heapStart"], "cumulative memory guard violation")
@@ -274,6 +297,8 @@ def parse(log, sha, profile, min_full=1, required=()):
                         require(registry[suite][:2] in ((1,"live-gameplay"),(2,"live-gameplay")) and case["liveSpawn"] and case["missionReloadStage"]==3 and case["liveReclaim"] and case["liveOwner"], "missing mission reload lifecycle witnesses")
                     if suite=="mission_storage":
                         require(registry[suite][:2]==(1,"live-gameplay") and case["liveSpawn"] and case["missionStorageStage"]==5 and case["liveReclaim"] and case["liveOwner"], "missing mission storage lifecycle witnesses")
+                    if suite=="mission_crate":
+                        require(registry[suite][:2]==(1,"live-gameplay") and case["pickupStage"]==5 and case["liveSpawn"] and case["liveReclaim"] and case["liveOwner"],"missing crate lifecycle witnesses")
                     if suite=="mission_pickup":
                         require(registry[suite][:2]==(1,"live-gameplay") and case["pickupStage"]==4 and case["liveSpawn"] and case["liveReclaim"] and case["liveOwner"], "missing live pickup lifecycle witnesses")
                     if suite=="mission_stats":

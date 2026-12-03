@@ -20,6 +20,8 @@ int CydTestLive_idle(void);
 int CydTestLive_begin(CydTestLive*,uint8_t map,uint32_t nowMs);
 /* Junction only: diagnostic pre-entry placement on a collision-checked empty pair. */
 int CydTestLive_beginPickupPair(CydTestLive*,uint32_t nowMs,uint16_t* target);
+/* Real Junction crate, adjacent empty firing cell, diagnostic placement. */
+int CydTestLive_beginCratePair(CydTestLive*,uint32_t nowMs,uint16_t* target,uint16_t* sprite);
 CydTestResult CydTestLive_poll(CydTestLive*);
 /* Same lease after actual checkpoint load; fresh first frame must be absent. */
 CydTestResult CydTestLive_pollResume(CydTestLive*);

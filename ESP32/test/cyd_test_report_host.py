@@ -271,3 +271,18 @@ for old,new in (("picked=1","picked=5"),("creditDelta=5","creditDelta=10"),("ste
 for prefix in ("MISSION-PICKUP-SEED ","MISSION-PICKUP-MOVE ","LIVE-RECLAIM ","LIVE-OWNER "):
     rejects(capture([l for l in pickup_case if not l.startswith(prefix)]),min_full=0)
 print("CYD report rejects missing live pickup or repeated count")
+
+# P2d2: actual crate transformed by combat, then counted as one BSP pickup.
+crate_case=[l.replace("mission_pickup","mission_crate") for l in pickup_case]
+crate_case=[l.replace("source=fixture-pair","source=fixture-crate").replace("angle=64","angle=0")+" crateSprite=7" if l.startswith("LIVE-SPAWN ") else l+" rngRestored=1" if l.startswith("LIVE-OWNER ") else l for l in crate_case]
+idx=next(i for i,l in enumerate(crate_case) if l.startswith("MISSION-PICKUP-SEED "))
+crate_case[idx:idx+4]=[
+    "MISSION-CRATE-ARM PASS map=9 sprite=7 tile=911 seq=1 source=bsp rng=fixture-no-refill weapon=2 bsp=0 dynamic=0",
+    "MISSION-CRATE-HIT PASS map=9 sprite=7 seq=1 tile=910 def=96 transformed=1 bsp=0 dynamic=0 ammoDelta=1 creditDelta=0 rngBytes=3 immutable=1 script=exact",
+    *[f"MISSION-CRATE-MOVE PASS map=9 sprite=7 step={i} seq={i+1} tile={910 if i==2 else 911} bsp=1 dynamic=0 creditDelta=5 ammoDelta=1 consumed=1 rngBytes=3 immutable=1 script=exact queue=empty" for i in (1,2,3)]]
+assert parse(capture(crate_case),sha,"inverted",min_full=0,required=("mission_crate",))["cases"]==1
+for old,new in (("transformed=1","transformed=0"),("def=96","def=95"),("bsp=1","bsp=0"),("dynamic=0","dynamic=1"),("rngBytes=3","rngBytes=4"),("rngRestored=1","rngRestored=0"),("creditDelta=5","creditDelta=10"),("sprite=7","sprite=8")):
+    rejects(capture(crate_case).replace(old,new,1),min_full=0)
+for prefix in ("MISSION-CRATE-ARM ","MISSION-CRATE-HIT ","MISSION-CRATE-MOVE ","LIVE-RECLAIM ","LIVE-OWNER "):
+    rejects(capture([l for l in crate_case if not l.startswith(prefix)]),min_full=0)
+print("CYD report rejects crate provenance/count and RNG restoration errors")
