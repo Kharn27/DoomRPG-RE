@@ -248,6 +248,13 @@ int EspMapEvents_getCommand(const EspMapEventDescriptor* desc,
     *out = liveCommand;
     return 1;
 }
+/* Snapshot restore now also validates any packed corpse against the
+ * original command corpus. These older fixtures have no such marker. */
+int EspMapRuntime_getByteCode(uint32_t index, EspMapByteCode* out) {
+    if (index != 0U || out == NULL) return 0;
+    *out = liveCommand;
+    return 1;
+}
 int EspMapRuntime_getMapSprite(uint32_t index, EspMapSprite* out) {
     if (index != 3U || out == NULL) return 0;
     memset(out, 0, sizeof(*out));

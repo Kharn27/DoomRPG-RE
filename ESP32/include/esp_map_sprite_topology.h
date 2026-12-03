@@ -12,6 +12,7 @@ extern "C" {
 
 #define ESP_MAP_OPCODE_SHOW 7U
 #define ESP_MAP_OPCODE_HIDE 18U
+#define ESP_MAP_OPCODE_CHANGE_SPRITE 34U
 #define ESP_MAP_SPRITE_TOPOLOGY_COMMAND_FLAG_REMOVE 0x00000200UL
 
 #define ESP_MAP_SPRITE_TOPOLOGY_NO_SPRITE 0xffffU
@@ -20,6 +21,11 @@ extern "C" {
 #define ESP_MAP_SPRITE_TOPOLOGY_HAS_SPRITE_ENT 0x0800U
 #define ESP_MAP_SPRITE_TOPOLOGY_ALIVE 0x1000U
 #define ESP_MAP_SPRITE_TOPOLOGY_EXISTS 0x2000U
+/* Original human corpse replacement tiles 17..19, encoded as 1..3.
+ * These formerly unused linkState bits are part of the topology FNV and
+ * human-inclusive V11 checkpoint. No extra per-sprite storage. */
+#define ESP_MAP_SPRITE_TOPOLOGY_CORPSE_MASK 0xc000U
+#define ESP_MAP_SPRITE_TOPOLOGY_CORPSE_SHIFT 14U
 
 #define ESP_MAP_SHOW_EFFECT_VISUAL_STATE 0x0001U
 #define ESP_MAP_SHOW_EFFECT_REMOVE_BLOCKER 0x0002U
@@ -141,6 +147,22 @@ typedef struct EspMapShowResult_s {
     uint8_t removeCommandIfHandled;
 } EspMapShowResult;
 
+/* Caller-owned compare-and-swap undo, one original linked NPC per command.
+ * The legacy successful empty-tile case uses spriteIndex=NO_SPRITE. */
+typedef struct EspMapChangeSpriteTransaction_s {
+    uint32_t arenaFNV;
+    uint32_t beforeFNV;
+    uint32_t afterFNV;
+    uint16_t spriteIndex;
+    uint16_t linkBefore;
+    uint16_t orderBefore;
+    uint16_t linkAfter;
+    uint8_t visualBefore;
+    uint8_t visualAfter;
+    uint8_t committed;
+    uint8_t reserved;
+} EspMapChangeSpriteTransaction;
+
 typedef struct EspMapHideResult_s {
     uint16_t sourceEventIndex;
     uint16_t globalCommandIndex;
@@ -217,7 +239,19 @@ int EspMapSpriteTopology_commitPreparedRelink(
 int EspMapSpriteTopology_rollbackPreparedRelink(
     const EspMapSpriteTopologyRelink* relink);
 
-/* Execute only the final MAP_INTRO sprite/entity-topology families. */
+/* Opcode 34: original human->corpse family (tile17..19, anim2).
+ * Preparation does not mutate, commit revalidates canonical command and
+ * exact topology, rollback rejects stale arena/state. Other families and
+ * multiple nonenemy targets fail closed. Script REMOVE belongs to caller. */
+int EspMapSpriteTopology_prepareChangeSprite(
+    const EspMapEventDescriptor* descriptor, uint32_t offset,
+    EspMapChangeSpriteTransaction* out);
+int EspMapSpriteTopology_commitChangeSprite(
+    const EspMapEventDescriptor* descriptor, uint32_t offset,
+    EspMapChangeSpriteTransaction* tx);
+int EspMapSpriteTopology_rollbackChangeSprite(EspMapChangeSpriteTransaction* tx);
+
+/* Execute the existing sprite/entity-topology families. */
 EspMapSpriteTopologyStatus EspMapSpriteTopology_applyShow(
     const EspMapEventDescriptor* descriptor,
     uint32_t commandOffset,

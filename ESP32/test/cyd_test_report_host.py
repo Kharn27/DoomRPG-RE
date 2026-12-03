@@ -140,6 +140,208 @@ rejects(capture(live_specs),min_full=0,required=("bsp_catalog",))
 assert parse(capture(live_specs),sha,"inverted",min_full=0,required=("live_session",))["cases"]==2
 print("CYD report rejects registered-only required-suite coverage")
 
+# P3h TNR: a live Reactor case needs the real original entry + session +
+# cleanup witnesses. A census, generic PASS, or pre-entry bypass is not enough.
+entry=lines[:3]+["REGISTRY index=2 suite=scripts_entry cases=1 mode=live-gameplay timeoutMs=60000",
+    f"RUN BEGIN run=1 sha={sha} profile=inverted mode=live-gameplay selection=2 expected=1 schema=2",
+    "CASE BEGIN run=1 suite=scripts_entry id=1 mode=live-gameplay heapBefore=208856",
+    "ENTRY-STATUS map=12 ready=1 active=0 stage=before-entry",
+    "SCRIPT-ENTRY PASS map=12 tile=229 angle=192 event=4 global=83 initial=1 rotation=1 flags=4000040f/40000400 string=2 empty=yes state=0 script=exact world=exact facing=real hudClear=real override=no",
+    "LIVE-SPAWN map=12 tile=229 angle=192 arenaFNV=1dfcf8c7 source=header entry=real checkpoint=none",
+    "SCRIPT-ACTIVE PASS map=12 session=1 immutable=1 framebuffer=38400 audio=not-serviced checkpoint=none",
+    "LIVE-RECLAIM map=12 weaponIdle=1 fontIdle=1 heapBefore=201832 afterWeapon=204492 afterFont=208856",
+    "LIVE-OWNER map=12 idle=1 root=retained",
+    "CLEAN suite=scripts_entry id=1 heapBefore=208856 heapAfter=208856 memory=1 stackHWM=5900",
+    "CASE run=1 suite=scripts_entry id=1 result=PASS reason=0 ms=100",
+    "RUN PASS run=1 pass=1 fail=0 skip=0 expected=1 unsafe=0 heapMin=100000 largestMin=65536 stackMin=5900"]
+assert parse(capture(entry),sha,"inverted",min_full=0,required=("scripts_entry",))["cases"]==1
+for old,new in (("global=83","global=82"),("initial=1","initial=0"),("rotation=1","rotation=0"),("string=2","string=1"),("empty=yes","empty=no"),("script=exact","script=changed"),("world=exact","world=changed"),("override=no","override=yes"),("entry=real","entry=bypassed"),("arenaFNV=1dfcf8c7","arenaFNV=deadbeef"),("immutable=1","immutable=0"),("weaponIdle=1","weaponIdle=0"),("idle=1","idle=0")):
+    rejects(capture(entry).replace(old,new,1),min_full=0)
+for needle in ("ENTRY-STATUS ","SCRIPT-ENTRY ","LIVE-SPAWN ","SCRIPT-ACTIVE ","LIVE-RECLAIM ","LIVE-OWNER "):
+    rejects(capture([line for line in entry if not line.startswith(needle)]),min_full=0)
+print("P3h Reactor report TNR PASS")
+
+# Cold-first P3h-R physical TNR: two later successes cannot conceal a failed
+# first run, and the fixture must log the initialized status before entry.
+assert parse(capture(entry),sha,"inverted",min_full=0,required=("scripts_entry",),first_suite="scripts_entry")["cases"]==1
+rejects(capture(entry),min_full=0,first_suite="live_turn")
+rejects(good,min_full=0,first_suite="scripts_entry")
+for old,new in (("ready=1 active=0 stage=before-entry","ready=0 active=0 stage=before-entry"),
+                ("ready=1 active=0 stage=before-entry","ready=1 active=1 stage=before-entry"),
+                ("stage=before-entry","stage=after-entry")):
+    rejects(capture(entry).replace(old,new,1),min_full=0)
+print("P3h-R cold-first status owner report TNR PASS")
+
+# P3g-R report TNR: require all twelve original identities and marker bits.
+sprite=[l.replace("scripts_entry","scripts_sprite").replace("map=12","map=8").replace("tile=229 angle=192","tile=764 angle=0").replace("arenaFNV=1dfcf8c7","arenaFNV=cec370dd") for l in entry if not l.startswith("SCRIPT-ENTRY ")]
+j=next(i for i,l in enumerate(sprite) if l.startswith("LIVE-SPAWN "))
+records=["SCRIPT-SPRITE BEFORE map=8 tile=764 angle=0 event=53 state=0 linked=214 override=no"]
+for k,(sp,g) in enumerate(zip([307,318,346,319,331,308,320,321,333,343,330,281],[17,18,19,17,19,17,18,17,19,17,18,17])):
+    tile=100+k # synthetic report only; firmware checks actual BSP tile and exact topology hash
+    records.append(f"SCRIPT-SPRITE CORPSE PASS event=53 offset={3+k} global={222+k} sprite={sp} tile={tile} graphic={g} info={0x80000400|g:08x} link={((g-16)<<14)|0x2800|tile:04x} order=0 visual=2")
+records.append("SCRIPT-SPRITE SPAWN PASS map=8 event=53 executed=14 corpse=12 state=0->1 linked=214->202 topology=19f40a1b checkpointMarkers=12 checkpointBytes=816 saveFileIO=none")
+sprite[j:j]=records
+assert parse(capture(sprite),sha,"inverted",min_full=0,required=("scripts_sprite",),first_suite="scripts_sprite")["cases"]==1
+for old,new in (("sprite=307","sprite=306"),("global=222","global=223"),("visual=2","visual=1"),("link=6864","link=2864"),("topology=19f40a1b","topology=deadbeef"),("checkpointMarkers=12","checkpointMarkers=11"),("linked=214->202","linked=214->203"),("state=0->1","state=0->0"),("saveFileIO=none","saveFileIO=write")):
+    assert old in capture(sprite)
+    rejects(capture(sprite).replace(old,new,1),min_full=0)
+for record in records:
+    rejects(capture([l for l in sprite if l!=record]),min_full=0)
+print("P3g-R Sector7 twelve-corpse report TNR PASS")
+
+# P3c-R: actual cursor record order, original counts and rollback, no effects.
+cursor=lines[:3]+["REGISTRY index=2 suite=scripts_cursor cases=3 mode=runtime-only timeoutMs=30000",
+    f"RUN BEGIN run=1 sha={sha} profile=inverted mode=runtime-only selection=2 expected=3 schema=2"]
+for i,(m,fnv,g,t,p,records) in enumerate((
+    (7,"b7bfe544",0,2,0,["NESTED PASS parent=36 child=4 commands=23 pauses=7 removed=0 frozen=yes","NESTED PASS parent=37 child=4 commands=22 pauses=7 removed=0 frozen=yes"]),
+    (8,"cec370dd",15,1,0,["NESTED PASS parent=15 child=0 commands=81 pauses=1 removed=67 frozen=no","FLOW PASS tile=53 cmds=29 goto=14 wait=13 portal=0 pauses=13 replaced=1","FLOW PASS tile=882 cmds=12 goto=1 wait=4 portal=0 pauses=4 replaced=0"]),
+    (12,"1dfcf8c7",45,0,1,["FLOW PASS tile=143 cmds=55 goto=22 wait=25 portal=0 pauses=25 replaced=0","FLOW PASS tile=688 cmds=10 goto=1 wait=1 portal=0 pauses=2 replaced=0","FLOW PASS tile=958 cmds=46 goto=22 wait=22 portal=0 pauses=22 replaced=0","FLOW PASS tile=622 cmds=21 goto=0 wait=5 portal=1 pauses=7 replaced=0"])
+),1):
+    cursor += [f"CASE BEGIN run=1 suite=scripts_cursor id={i} mode=runtime-only heapBefore=208856",
+        f"SCRIPT-CURSOR BEGIN map={m} arenaFNV={fnv} effects=modeled session=NOT_STARTED",
+        f"SCRIPT-CURSOR CORPUS map={m} goto={g} trigger={t} portal={p} cursorBytes=236"]
+    cursor += ["SCRIPT-CURSOR "+record+" rollback=exact" for record in records]
+    cursor += [f"SCRIPT-CURSOR PASS map={m} rollback=exact immutable=1 effects=not-dispatched",
+        f"SCRIPT-CURSOR OWNER map={m} idle=1",
+        f"CLEAN suite=scripts_cursor id={i} heapBefore=208856 heapAfter=208856 memory=1 stackHWM=5900",
+        f"CASE run=1 suite=scripts_cursor id={i} result=PASS reason=0 ms=100"]
+cursor += ["RUN PASS run=1 pass=3 fail=0 skip=0 expected=3 unsafe=0 heapMin=100000 largestMin=65536 stackMin=5900"]
+assert parse(capture(cursor),sha,"inverted",min_full=0,required=("scripts_cursor",),first_suite="scripts_cursor")["cases"]==3
+for old,new in (("parent=36","parent=35"),("removed=67","removed=66"),("replaced=1","replaced=0"),("effects=not-dispatched","effects=dispatched"),("rollback=exact","rollback=changed"),("portal=1 pauses=7","portal=0 pauses=7"),("immutable=1","immutable=0"),("idle=1","idle=0")):
+    assert old in capture(cursor)
+    rejects(capture(cursor).replace(old,new,1),min_full=0)
+for record in cursor:
+    if record.startswith("SCRIPT-CURSOR "):
+        rejects(capture([l for l in cursor if l!=record]),min_full=0)
+print("P3c-R cursor report TNR PASS")
+
+# P3d-R: strict actual native pose and rollback report.
+pose=lines[:3]+["REGISTRY index=2 suite=scripts_pose cases=2 mode=runtime-only timeoutMs=30000",
+    f"RUN BEGIN run=1 sha={sha} profile=inverted mode=runtime-only selection=2 expected=2 schema=2"]
+for i,(m,fnv,tile,angle,lm,n) in enumerate(((8,"cec370dd",764,0,9,15),(12,"1dfcf8c7",229,192,11,45)),1):
+    pose += [f"CASE BEGIN run=1 suite=scripts_pose id={i} mode=runtime-only heapBefore=208856",
+        f"SCRIPT-POSE BEGIN map={m} arenaFNV={fnv} tile={tile} angle={angle} loadMap={lm} session=NOT_STARTED",
+        f"SCRIPT-POSE PASS map={m} goto={n} rollback={n} rejected={5*n} txBytes=176 script=exact settledPose=real render=no arrival=no",
+        f"SCRIPT-POSE VERIFIED map={m} immutable=1 script=exact replacement={int(m==8)} viewIdle=1 turnIdle=1",
+        f"SCRIPT-POSE OWNER map={m} idle=1",
+        f"CLEAN suite=scripts_pose id={i} heapBefore=208856 heapAfter=208856 memory=1 stackHWM=5900",
+        f"CASE run=1 suite=scripts_pose id={i} result=PASS reason=0 ms=100"]
+pose += ["RUN PASS run=1 pass=2 fail=0 skip=0 expected=2 unsafe=0 heapMin=100000 largestMin=65536 stackMin=5900"]
+assert parse(capture(pose),sha,"inverted",min_full=0,required=("scripts_pose",),first_suite="scripts_pose")["cases"]==2
+for old,new in (("tile=764","tile=765"),("rejected=75","rejected=74"),("rollback=45","rollback=44"),("txBytes=176","txBytes=175"),("script=exact","script=changed"),("replacement=1","replacement=0"),("viewIdle=1","viewIdle=0"),("turnIdle=1","turnIdle=0"),("arrival=no","arrival=yes"),("idle=1","idle=0")):
+    assert old in capture(pose)
+    rejects(capture(pose).replace(old,new,1),min_full=0)
+for record in pose:
+    if record.startswith("SCRIPT-POSE "):
+        rejects(capture([l for l in pose if l!=record]),min_full=0)
+for old,new in (("cursorBytes=236","cursorBytes=235"),("portal=1 pauses=7","portal=1 pauses=6"),("tile=688 cmds=10 goto=1 wait=1 portal=0 pauses=2","tile=688 cmds=10 goto=1 wait=1 portal=0 pauses=1")):
+    assert old in capture(cursor)
+    rejects(capture(cursor).replace(old,new,1),min_full=0)
+print("P3d-R pose and exact cursor report TNR PASS")
+
+# P3e-R synthetic transcript (not physical operands beyond known targets).
+preview=lines[:3]+["REGISTRY index=2 suite=scripts_preview cases=2 mode=live-gameplay timeoutMs=60000",
+    f"RUN BEGIN run=1 sha={sha} profile=inverted mode=live-gameplay selection=2 expected=2 schema=2"]
+for i,(m,fnv,tile,angle,n,targets) in enumerate(((8,"cec370dd",764,0,14,{0x00800109:0,0x00801c07:65,0x00800115:1}),(12,"1dfcf8c7",229,192,45,{0x00401510:30,0x00401d1e:37,0x00400518:2})),1):
+    preview += [f"CASE BEGIN run=1 suite=scripts_preview id={i} mode=live-gameplay heapBefore=208856",
+        f"ENTRY-STATUS map={m} ready=1 active=0 stage=before-entry",
+        f"LIVE-SPAWN map={m} tile={tile} angle={angle} arenaFNV={fnv} source=header entry=real checkpoint=none",
+        f"SCRIPT-PREVIEW BEGIN map={m} session=1 framebuffer=38400 entry=real audio=not-serviced checkpoint=none baselineBytes=1280"]
+    ops=[(j,0x00000201+j%10) for j in range(n-3)]
+    ops += [(80+k if i==1 else 80+k,op) for k,op in enumerate(targets)]
+    if i==1: ops=[(g,o) for g,o in ops if o!=0x00801c07]+[(86,0x00801c07)]
+    for g,op in ops:
+        event=targets.get(op,65535)
+        preview.append(f"SCRIPT-PREVIEW FRAME map={m} global={g} operand={op:08x} tile={((op>>8)&255)*32+(op&255)} flags={'8000040f' if i==1 else '1000040f'} event={event} gate=0 eligible=0 viewport=11111111/22222222/33333333 poseRollback=exact")
+    preview += [f"SCRIPT-PREVIEW PASS map={m} raw={n+int(i==1)} destinations={n} replaced={int(i==1)} targetEvents=3 changedViews={n} presentations={3*n} owners=exact arrival=classified-only immutable=1",
+        f"LIVE-RECLAIM map={m} weaponIdle=1 fontIdle=1 heapBefore=201832 afterWeapon=204492 afterFont=208856",
+        f"LIVE-OWNER map={m} idle=1 root=retained",
+        f"CLEAN suite=scripts_preview id={i} heapBefore=208856 heapAfter=208856 memory=1 stackHWM=5900",
+        f"CASE run=1 suite=scripts_preview id={i} result=PASS reason=0 ms=100"]
+preview += ["RUN PASS run=1 pass=2 fail=0 skip=0 expected=2 unsafe=0 heapMin=100000 largestMin=65536 stackMin=5900"]
+assert parse(capture(preview),sha,"inverted",min_full=0,required=("scripts_preview",),first_suite="scripts_preview")["cases"]==2
+for old,new in (("global=86","global=87"),("event=65","event=64"),("poseRollback=exact","poseRollback=changed"),("presentations=42","presentations=41"),("arrival=classified-only","arrival=executed"),("viewport=11111111/22222222/33333333","viewport=11111111/00000000/33333333")):
+    assert old in capture(preview)
+    rejects(capture(preview).replace(old,new,1),min_full=0)
+for record in preview:
+    if record.startswith("SCRIPT-PREVIEW "):
+        rejects(capture([l for l in preview if l!=record]),min_full=0)
+print("P3e-R LCD report TNR PASS")
+
+# P1/P2-R synthetic modal witness, no physical evidence.
+modal=lines[:3]+["REGISTRY index=2 suite=scripts_dialog cases=4 mode=live-gameplay timeoutMs=60000",
+    f"RUN BEGIN run=1 sha={sha} profile=inverted mode=live-gameplay selection=2 expected=4 schema=2"]
+for i,(m,fnv,tile,angle,records) in enumerate((
+    (9,"bc432a0f",943,64,[("rollback-injured",0,18,0),("commit-injured",1,30,1),("dialog-state1",2,30,0),("dialog-state2",3,30,0),("dialog-state3",0,30,0),("heal-at-full",1,30,1),("store",1,30,0)]),
+    (3,"e1cc1826",93,128,[("sector2-intro",1,0,0,1000,29,[0,3]),("sector2-armor-refused",1,1,9,0,29,[0]),("sector2-armor-paid",2,1,5,0,29,[10])]),
+    (6,"3626820d",892,128,[("sector5-credit-refused",2,2,19,0,26,[0]),("sector5-credit-paid",3,2,11,0,26,[5]),("sector5-credit-grant",6,2,31,500,26,[12,15])]),
+    (10,"ce8d49c7",665,128,[("junction-destroyed-heal",2,3,30,300,44,[2,6])])
+),1):
+    modal += [f"CASE BEGIN run=1 suite=scripts_dialog id={i} mode=live-gameplay heapBefore=208856",
+        f"ENTRY-STATUS map={m} ready=1 active=0 stage=before-entry",
+        f"LIVE-SPAWN map={m} tile={tile} angle={angle} arenaFNV={fnv} source=header entry=real checkpoint=none",
+        f"SCRIPT-MODAL BEGIN map={m} cases={len(records)} session=1 audio=intents-only checkpoint=none baselineBytes=1800"]
+    for rec in records:
+        if i==1:
+            name,state,hp,delta=rec
+            modal.append(f"SCRIPT-DOCTOR PASS name={name} state={state} hp={hp} audioDelta={delta} rng=exact")
+        else:
+            name,state,res,value,wait,event,offsets=rec
+            modal.append(f"SCRIPT-DIALOG CASE name={name} map={m} event={event}")
+            for j,off in enumerate(offsets):
+                modal.append(f"SCRIPT-DIALOG CLOSE event={event} offset={off} input=3 expectedResume=1 packOpen=0")
+                if j==0 and wait:
+                    modal.append(f"SCRIPT-DIALOG WAIT minimum={wait} elapsed={wait+150}")
+            modal.append(f"SCRIPT-DIALOG PASS name={name} state={state} resource={res} value={value} noteBytes=0 rng=exact")
+    modal += [f"SCRIPT-MODAL PASS map={m} cases={len(records)} player=exact script=exact world=exact rng=exact immutable=1 audio=intents-only",
+        f"LIVE-RECLAIM map={m} weaponIdle=1 fontIdle=1 heapBefore=201832 afterWeapon=204492 afterFont=208856",
+        f"LIVE-OWNER map={m} idle=1 root=retained",
+        f"CLEAN suite=scripts_dialog id={i} heapBefore=208856 heapAfter=208856 memory=1 stackHWM=5900",
+        f"CASE run=1 suite=scripts_dialog id={i} result=PASS reason=0 ms=100"]
+modal += ["RUN PASS run=1 pass=4 fail=0 skip=0 expected=4 unsafe=0 heapMin=100000 largestMin=65536 stackMin=5900"]
+assert parse(capture(modal),sha,"inverted",min_full=0,required=("scripts_dialog",),first_suite="scripts_dialog")["cases"]==4
+for old,new in (("hp=18","hp=19"),("audioDelta=1","audioDelta=2"),("minimum=1000 elapsed=1150","minimum=1000 elapsed=999"),("value=31","value=30"),("script=exact","script=changed"),("audio=intents-only","audio=played")):
+    assert old in capture(modal)
+    rejects(capture(modal).replace(old,new,1),min_full=0)
+for record in modal:
+    if record.startswith(("SCRIPT-MODAL ","SCRIPT-DOCTOR ","SCRIPT-DIALOG ")):
+        rejects(capture([l for l in modal if l!=record]),min_full=0)
+print("P1/P2-R modal report TNR PASS")
+
+# P3f-R synthetic report: ACK-only, missing drain, wrong identity, losses,
+# under-reserve admission and missing owner must fail closed.
+audio=lines[:3]+["REGISTRY index=2 suite=scripts_audio cases=5 mode=live-gameplay timeoutMs=60000",
+    f"RUN BEGIN run=1 sha={sha} profile=inverted mode=live-gameplay selection=2 expected=5 schema=2"]
+for i,(m,fnv,tile,angle,sound) in enumerate(((3,"e1cc1826",93,128,5071),(10,"ce8d49c7",665,128,5125),(8,"cec370dd",764,0,5087),(9,"bc432a0f",943,64,5134),(6,"3626820d",892,128,0)),1):
+    audio += [f"CASE BEGIN run=1 suite=scripts_audio id={i} mode=live-gameplay heapBefore=208856",
+        f"ENTRY-STATUS map={m} ready=1 active=0 stage=before-entry",
+        f"LIVE-SPAWN map={m} tile={tile} angle={angle} arenaFNV={fnv} source=header entry=real checkpoint=none",
+        f"SCRIPT-AUDIO BEGIN map={m} owner=production checkpoint=none"]
+    if i==4:
+        for name,state,hp,delta in (("rollback-injured",0,18,0),("commit-injured",1,30,1),("dialog-state1",2,30,0),("dialog-state2",3,30,0),("dialog-state3",0,30,0),("heal-at-full",1,30,1),("store",1,30,0)):
+            audio.append(f"SCRIPT-DOCTOR PASS name={name} state={state} hp={hp} audioDelta={delta} rng=exact")
+    if i==5:
+        audio.append("SCRIPT-AUDIO RESERVE PASS map=6 guard=2 preHeap=62000 preLargest=30000 postHeap=45000 postLargest=17000 allocated=1 playback=no")
+    else:
+        audio.append(f"SCRIPT-AUDIO PASS map={m} kind={'heal' if i==4 else 'sight'} id={sound} elapsed=4000 consumed={2 if i==4 else 1} mixed={2 if i==4 else 1} non128=1234 reader=80000 fence=79000 discarded=0 drop=0 gap=0 overflow=0 pending=0 underruns=0 recoveries=0 preHeap=65000 preLargest=35000 postHeap=48000 postLargest=18000 sfxOnly={int(i not in (1,4))} track={'M_E2M2.wav' if i==1 else 'M_DEAD.wav' if i==4 else 'none'} musicReads={50 if i in (1,4) else 0} musicNon128={40000 if i in (1,4) else 0} witness=mix-plus-reader-not-speaker")
+    audio += [f"SCRIPT-AUDIO OWNER map={m} idle=1 pending=0 discardDelta=0 heapBefore=65000 heapAfter=65000 underruns=0 recoveries=0",
+        f"LIVE-RECLAIM map={m} weaponIdle=1 fontIdle=1 heapBefore=201832 afterWeapon=204492 afterFont=208856",
+        f"LIVE-OWNER map={m} idle=1 root=retained",
+        f"CLEAN suite=scripts_audio id={i} heapBefore=208856 heapAfter=208856 memory=1 stackHWM=5900",
+        f"CASE run=1 suite=scripts_audio id={i} result=PASS reason=0 ms=100"]
+audio += ["RUN PASS run=1 pass=5 fail=0 skip=0 expected=5 unsafe=0 heapMin=46080 largestMin=16384 stackMin=5900"]
+assert parse(capture(audio),sha,"inverted",min_full=0,required=("scripts_audio",),first_suite="scripts_audio")["cases"]==5
+for old,new in (("track=M_E2M2.wav","track=none"),("musicReads=50","musicReads=0"),("musicNon128=40000","musicNon128=0"),("sfxOnly=0 track=M_E2M2.wav","sfxOnly=1 track=M_E2M2.wav"),("id=5071 elapsed","id=5072 elapsed"),("mixed=1","mixed=0"),("non128=1234","non128=0"),("reader=80000","reader=78999"),("discarded=0","discarded=1"),("drop=0","drop=1"),("gap=0","gap=1"),("overflow=0","overflow=1"),("underruns=0","underruns=1"),("recoveries=0","recoveries=1"),("postHeap=48000","postHeap=46079"),("postLargest=18000","postLargest=16383"),("guard=2","guard=3"),("discardDelta=0","discardDelta=1"),("idle=1 pending","idle=0 pending"),("audioDelta=1","audioDelta=0")):
+    assert old in capture(audio)
+    rejects(capture(audio).replace(old,new,1),min_full=0)
+for record in audio:
+    if record.startswith(("SCRIPT-AUDIO ","SCRIPT-DOCTOR ")):
+        rejects(capture([l for l in audio if l!=record]),min_full=0)
+for replacement in ("guard=1 preHeap=60000 preLargest=30000 postHeap=0 postLargest=0 allocated=0 playback=no","guard=3 preHeap=65000 preLargest=35000 postHeap=48000 postLargest=18000 allocated=1 playback=midpoint"):
+    alt=capture(audio).replace("guard=2 preHeap=62000 preLargest=30000 postHeap=45000 postLargest=17000 allocated=1 playback=no",replacement)
+    assert parse(alt,sha,"inverted",min_full=0,required=("scripts_audio",),first_suite="scripts_audio")["cases"]==5
+print("P3f-R audio report TNR PASS")
+
 # LCD cap TNR: a generic PASS or only one batch cannot satisfy the adapter.
 lcd_case=[l.replace("live_session","lcd_endurance").replace("cases=2","cases=1").replace("expected=2","expected=1").replace("pass=2","pass=1").replace("timeoutMs=60000","timeoutMs=180000") for l in live_specs[:12]+live_specs[-1:]]
 idx=next(i for i,l in enumerate(lcd_case) if l.startswith("LIVE-ACTIVE "))
@@ -170,3 +372,34 @@ for old,new in (("valid=0","valid=1"),("world=0","world=1"),("invalid=1","invali
 for prefix in ("LCD-OWNER-BEGIN ","LCD-OWNER-MODAL ","LCD-OWNER-RETURN "):
     rejects(capture([l for l in owner_case if not l.startswith(prefix)]),min_full=0)
 print("CYD report rejects LCD modal ownership regressions")
+
+# AUDIO-MEMORY: measurement PASS is not a playback PASS on refusal.
+mem=lines[:3]+["REGISTRY index=2 suite=audio_memory cases=11 mode=live-gameplay timeoutMs=60000",
+    f"RUN BEGIN run=1 sha={sha} profile=inverted mode=live-gameplay selection=2 expected=11 schema=2"]
+for i,(m,fnv,tile,angle) in enumerate(((1,"c3882516",904,64),(2,"82d2ee25",477,192),(3,"e1cc1826",93,128),(4,"8ebd1b09",638,64),(5,"f674ae16",880,128),(6,"3626820d",892,128),(7,"b7bfe544",120,0),(8,"cec370dd",764,0),(9,"bc432a0f",943,64),(10,"ce8d49c7",665,128),(12,"1dfcf8c7",229,192)),1):
+    track={1:"M_STALKS.wav",2:"M_E1M3.wav",9:"M_DEAD.wav"}.get(m,"M_E2M2.wav")
+    route="assigned" if m in (1,2,3,9) else "test-only"
+    pre=60000 if m==6 else 70000
+    if m==6:
+        decision="result=pre-reject guard=1 wav=0 allocated=0 pre=60000 preLargest=30000 file=0 decode=0 post=0 postLargest=0 reader=0 fence=0 reads=0 musicNon128=0 non128=0 mixed=0 consumed=0"
+    elif m==8:
+        decision="result=post-reject guard=2 wav=1 allocated=1 pre=70000 preLargest=40000 file=65000 decode=62000 post=45600 postLargest=23000 reader=0 fence=0 reads=0 musicNon128=0 non128=0 mixed=0 consumed=0"
+    else:
+        decision="result=playing guard=3 wav=1 allocated=1 pre=70000 preLargest=40000 file=68000 decode=65000 post=48600 postLargest=23000 reader=80000 fence=79000 reads=50 musicNon128=40000 non128=40000 mixed=1 consumed=1"
+    mem += [f"CASE BEGIN run=1 suite=audio_memory id={i} mode=live-gameplay heapBefore=208856",
+        f"ENTRY-STATUS map={m} ready=1 active=0 stage=before-entry",
+        f"LIVE-SPAWN map={m} tile={tile} angle={angle} arenaFNV={fnv} source=header entry=real checkpoint=none",
+        f"AUDIO-MEMORY BEGIN map={m} track={track} route={route} heap={pre} checkpoint=none",
+        f"AUDIO-MEMORY MEASURE map={m} track={track} {decision} pending=0 drop=0 gap=0 overflow=0 discarded=0 underruns=0 recoveries=0 immutable=1",
+        f"AUDIO-MEMORY OWNER map={m} idle=1 before={pre} after={pre} pending=0 discardDelta=0",
+        f"LIVE-RECLAIM map={m} weaponIdle=1 fontIdle=1 heapBefore=201832 afterWeapon=204492 afterFont=208856",
+        f"LIVE-OWNER map={m} idle=1 root=retained",
+        f"CLEAN suite=audio_memory id={i} heapBefore=208856 heapAfter=208856 memory=1 stackHWM=5900",
+        f"CASE run=1 suite=audio_memory id={i} result=PASS reason=0 ms=100"]
+mem += ["RUN PASS run=1 pass=11 fail=0 skip=0 expected=11 unsafe=0 heapMin=45000 largestMin=23000 stackMin=5900"]
+assert parse(capture(mem),sha,"inverted",min_full=0,required=("audio_memory",),first_suite="audio_memory")["cases"]==11
+for old,new in (("result=post-reject","result=playing"),("result=pre-reject","result=playing"),("wav=1","wav=0"),("reads=50","reads=0"),("post=48600","post=46079"),("decode=65000","decode=69000"),("file=68000","file=71000"),("reader=80000","reader=78999"),("route=test-only","route=assigned"),("discardDelta=0","discardDelta=1"),("immutable=1","immutable=0")):
+    rejects(capture(mem).replace(old,new,1),min_full=0)
+for prefix in ("AUDIO-MEMORY BEGIN ","AUDIO-MEMORY MEASURE ","AUDIO-MEMORY OWNER "):
+    rejects(capture([l for l in mem if not l.startswith(prefix)]),min_full=0)
+print("CYD report AUDIO-MEMORY: 11 real-spawn fixtures, refusal classification and playback witnesses")

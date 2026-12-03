@@ -29,7 +29,18 @@ assert 'kSfxLeadFrames=1024U' in music
 # P7f: same PCM mix, atomic published-byte access across IRQ cores.
 assert '__atomic_store_n(&ring[slot],EspNativeSfxPcm_mixGain(' in music
 assert '__atomic_load_n(&ring[slot],__ATOMIC_RELAXED),pcm,id),__ATOMIC_RELAXED);' in music
-assert 'if (!activeIntroTrack && !activeMenuTrack) {\n            if (activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_M_INTER)\n                mixPendingSfx();' in music
+# P3f publishes sight inside the same two gates, immediately before mixing.
+# Keep the original exclusion contract and verify the actual enclosing block.
+assert 'if (!activeIntroTrack && !activeMenuTrack) {\n            if (activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_M_INTER) {' in music
+service_gate = music.split("void EspEntranceMusic_service(",1)[1].split(
+    "void EspEntranceMusic_pumpGameplay(",1)[0]
+mix_gate = service_gate.split(
+    "if (!activeIntroTrack && !activeMenuTrack) {",1)[1].split(
+    "const uint32_t frames=",1)[0]
+assert mix_gate.count("mixPendingSfx();")==1
+assert mix_gate.index("if (activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_M_INTER) {") < mix_gate.index(
+    "EspNativeMonsterAmbience_service(") < mix_gate.index("mixPendingSfx();")
+assert mix_gate.rstrip().endswith("}\n        }")
 # The refill producer now also observes phase==kPlay for bounded gap
 # telemetry. Scope the phase ordering assertion to the actual service function.
 service=music.split("void EspEntranceMusic_service(",1)[1]
