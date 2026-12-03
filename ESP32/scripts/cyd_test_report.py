@@ -204,6 +204,16 @@ def parse(log, sha, profile, min_full=1, required=(), resolution="160x120"):
                 elif suite=="res60_entry" and line.startswith("RES60-ENTRY "):
                     frames=d.get("frame","").split("/")
                     require(resolution=="192x144" and i==1 and not case["hdEntry"] and line.startswith("RES60-ENTRY PASS ") and num(d,"map")==1 and d.get("source")=="header" and d.get("entry")=="real" and d.get("arenaFNV")=="c3882516" and num(d,"pending")==0 and d.get("turn")=="64/128/64" and d.get("move")=="904/872/904" and d.get("turnCamera")=="560,1824" and d.get("moveCamera")=="544,1776" and d.get("seq")=="1/2" and len(frames)==5 and all(HEX.fullmatch(v) and v!="00000000" for v in frames) and frames[0]==frames[2]==frames[4]=="8dad14a5" and frames[1]=="4700f9f3" and frames[3]=="dbd82939" and d.get("owners")==d.get("rollback")=="exact" and num(d,"negative")==2 and d.get("gameplay")=="NOT_STARTED", "invalid HD entry/action witness")
+                    # Only exact historical firmware SHAs predate the base HUD witness.
+                    if sha not in ("9f96a7656090a2a6ea72bbafe7d2712130d6498a",
+                                   "3c71aaeabc3592eb02860e22fe4e7b50561f525f",
+                                   "a1141181890775fd1fadbc8e53eeb17d79ec47c5",
+                                   "f09ed7f0802bdabd980de9b8dae8f3c3c922efd0",
+                                   "7720daa18ba443fe0f58b6506f6e09209d74c0ff",
+                                   "92537972849abf673f2e14c8f334bfa2bdfd58e0"):
+                        world=d.get("hudWorld","").split("/")
+                        hudframe=d.get("hudFrame","").split("/")
+                        require(d.get("hud")=="base" and len(world)==2 and world[0]==world[1] and len(hudframe)==2 and hudframe[0]==hudframe[1] and hudframe[0]!="8dad14a5" and all(HEX.fullmatch(v) and v!="00000000" for v in (world[0],hudframe[0],d.get("hudTop",""),d.get("hudBottom",""))) and num(d,"hudNegative")==2 and d.get("hudDirty")=="pending" and d.get("hudPack")=="closed" and num(d,"hudReads")>0, "invalid HD base HUD witness")
                     case["hdEntry"]=True
                 elif suite=="res60_entry" and line.startswith("RES60-ENTRY-OWNER "):
                     require(case["hdEntry"] and not case["hdEntryOwner"] and num(d,"map")==1 and d.get("idle")=="1" and d.get("root")=="none", "unsafe HD entry handback")

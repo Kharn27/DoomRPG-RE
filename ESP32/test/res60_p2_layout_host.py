@@ -99,7 +99,26 @@ int main(void) {
     for (unsigned px = 0; px < 320U; ++px) {
         assert(EspVideoNearest_source(px, 192U, 320U) < 192U);
     }
-    puts("RES60-P2 C11 PASS 24/96/24, FNV, fail-closed, 320x240 mapping");
+    /* P76: independent oracle for every expanded pixel, both bands.
+     * Unique source values catch in-place aliasing and row-order mistakes.
+     * A sentinel-filled world and guard pixels must remain untouched. */
+    uint16_t bandSource[160U*20U];
+    for(size_t i=0;i<160U*20U;++i) bandSource[i]=(uint16_t)(i*17U+3U);
+    for(size_t i=0;i<count;++i)data[i+1U]=0xa55aU;
+    uint16_t* top=data+1U;
+    uint16_t* bottom=top+120U*192U;
+    for(size_t i=0;i<160U*20U;++i){top[i]=bandSource[i];bottom[i]=bandSource[i];}
+    assert(!EspRes60Layout_expandHudBandInPlace(top,9214U));
+    assert(top[3199]==bandSource[3199]);
+    assert(EspRes60Layout_expandHudBandInPlace(top,9216U));
+    assert(EspRes60Layout_expandHudBandInPlace(bottom,9216U));
+    for(unsigned y=0;y<24U;++y)for(unsigned x=0;x<192U;++x){
+        const uint16_t expected=bandSource[(y*5U/6U)*160U+x*5U/6U];
+        assert(top[y*192U+x]==expected && bottom[y*192U+x]==expected);
+    }
+    for(size_t i=24U*192U;i<120U*192U;++i)assert(top[i]==0xa55aU);
+    assert(data[0]==0xbabeU && data[count+1U]==0xbeefU);
+    puts("RES60-P2/P76 C11 PASS region mapping and exact in-place HUD band expansion");
     return 0;
 }
 """

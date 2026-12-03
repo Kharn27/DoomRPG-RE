@@ -8,6 +8,9 @@
 #include "esp_res60_world_probe.h"
 #include "esp_res60_map_lease.h"
 #include "esp_res60_layout.h"
+#include "esp_res60_hud.h"
+#include "esp_hud_refresh_state.h"
+#include "esp_hud_post_load_clear_state.h"
 #include "esp_map_resident_lifecycle.h"
 #include "esp_map_catalog.h"
 #include "esp_map_runtime.h"
@@ -190,6 +193,61 @@ bool moveAndRollback(Context& c,uint32_t& frame){
     if(!rolled||!EspNativeGameplayMoveEvents_moveFrameQuiet())c.unsafe=true;
     return rendered&&rolled&&result.rolledBack&&exact(c);
 }
+uint32_t hudWorldFNV(const uint16_t* fb){
+    uint32_t hash=2166136261U;
+    for(size_t i=ESP_RES60_WORLD_Y*ESP_RES60_WIDTH;i<ESP_RES60_HUD_BOTTOM_Y*ESP_RES60_WIDTH;++i){
+        const uint16_t pixel=fb[i];
+        hash=(hash^(uint8_t)pixel)*16777619U;
+        hash=(hash^(uint8_t)(pixel>>8U))*16777619U;
+    }
+    return hash;
+}
+bool baseHud(Context& c,EspRes60HudReport& out,uint32_t& world,uint32_t& frame){
+    auto* fb=PlatformVideo_framebuffer();
+    const auto bytes=PlatformVideo_framebufferSizeBytes();
+    const auto* dirty=EspHudRefresh_peek();
+    const auto* clear=EspHudPostLoadClear_view();
+    const auto* player=EspNativeGameplayPlayerState_view();
+    if(!fb||bytes!=ESP_RES60_FRAMEBUFFER_BYTES||!dirty||!clear||!player||
+       !dirty->refreshPending||EspHudRefresh_isPaintConsumed()||
+       EspNativeGameplayHud_isReady()||!exact(c))return false;
+    const EspHudRefreshState dirtyBefore=*dirty;
+    const EspHudPostLoadClearState clearBefore=*clear;
+    // Local map-context seed, not a retained HUD owner. Real player resources
+    // and angle are projected by the production snapshotLive function.
+    EspNativeGameplayHudState seed{},live{};
+    seed.active=seed.painted=1U;
+    seed.model.targetMapId=c.player.targetMapId;
+    seed.model.gameplayLoadMapId=c.player.gameplayLoadMapId;
+    seed.model.loadType=c.player.loadType;
+    if(!EspNativeGameplayHud_snapshotLive(&seed,player,(uint8_t)c.player.viewAngle,&live)||
+       live.model.health!=30U||live.model.maxHealth!=30U||live.model.armor!=0U||
+       live.model.maxArmor!=20U||live.model.weapon!=2U||live.model.ammo!=8U||
+       live.model.destAngle!=64U)return false;
+    const uint32_t before=EspRes60Layout_fnv(fb,bytes);
+    world=hudWorldFNV(fb);
+    EspRes60HudReport rejected{},again{};
+    auto invalid=live.model;
+    invalid.maxHealth=0U;
+    if(EspRes60Hud_composeBase(fb,bytes-2U,&live.model,&rejected)||
+       EspRes60Hud_composeBase(fb,bytes,&invalid,&rejected)||
+       EspRes60Layout_fnv(fb,bytes)!=before||
+       !EspRes60Hud_composeBase(fb,bytes,&live.model,&out)||
+       !out.topFNV||!out.bottomFNV||!out.source.packReads||
+       hudWorldFNV(fb)!=world||!exact(c))return false;
+    frame=EspRes60Layout_fnv(fb,bytes);
+    if(!frame||frame==before||
+       !EspRes60Hud_composeBase(fb,bytes,&live.model,&again)||
+       again.topFNV!=out.topFNV||again.bottomFNV!=out.bottomFNV||
+       EspRes60Layout_fnv(fb,bytes)!=frame||hudWorldFNV(fb)!=world||
+       EspAssetPack_isOpen()||EspNativeGameplayHud_isReady()||
+       EspHudRefresh_isPaintConsumed()||!EspHudRefresh_peek()||
+       !EspHudPostLoadClear_view()||
+       std::memcmp(EspHudRefresh_peek(),&dirtyBefore,sizeof(dirtyBefore))||
+       std::memcmp(EspHudPostLoadClear_view(),&clearBefore,sizeof(clearBefore))||
+       !exact(c)||!PlatformVideo_present())return false;
+    return true;
+}
 CydTestResult step(void* p,uint8_t id){
     auto& c=*static_cast<Context*>(p);
     uint32_t f[5]={};
@@ -200,8 +258,15 @@ CydTestResult step(void* p,uint8_t id){
        !moveAndRollback(c,f[3])||f[3]!=moveFrame||
        !compose(c,c.player,544,1840,64,f[4])||f[4]!=f[0]||!exact(c))
         return CYD_TEST_FAIL;
-    Serial.printf("[CYDTEST] RES60-ENTRY PASS map=1 source=header entry=real arenaFNV=c3882516 pending=0 turn=64/128/64 move=904/872/904 turnCamera=560,1824 moveCamera=544,1776 seq=1/2 frame=%08lx/%08lx/%08lx/%08lx/%08lx owners=exact rollback=exact negative=2 gameplay=NOT_STARTED\n",
-       (unsigned long)f[0],(unsigned long)f[1],(unsigned long)f[2],(unsigned long)f[3],(unsigned long)f[4]);
+    EspRes60HudReport hud{};
+    uint32_t world=0U,hudFrame=0U;
+    if(!baseHud(c,hud,world,hudFrame))return CYD_TEST_FAIL;
+    Serial.printf("[CYDTEST] RES60-ENTRY PASS map=1 source=header entry=real arenaFNV=c3882516 pending=0 turn=64/128/64 move=904/872/904 turnCamera=560,1824 moveCamera=544,1776 seq=1/2 frame=%08lx/%08lx/%08lx/%08lx/%08lx owners=exact rollback=exact negative=2 gameplay=NOT_STARTED hud=base hudWorld=%08lx/%08lx hudTop=%08lx hudBottom=%08lx hudFrame=%08lx/%08lx hudNegative=2 hudDirty=pending hudPack=closed hudReads=%lu\n",
+       (unsigned long)f[0],(unsigned long)f[1],(unsigned long)f[2],(unsigned long)f[3],(unsigned long)f[4],
+       (unsigned long)world,(unsigned long)hudWorldFNV(PlatformVideo_framebuffer()),
+       (unsigned long)hud.topFNV,(unsigned long)hud.bottomFNV,(unsigned long)hudFrame,
+       (unsigned long)EspRes60Layout_fnv(PlatformVideo_framebuffer(),PlatformVideo_framebufferSizeBytes()),
+       (unsigned long)hud.source.packReads);
     return CYD_TEST_PASS;
 }
 int teardown(void* p,uint8_t id){

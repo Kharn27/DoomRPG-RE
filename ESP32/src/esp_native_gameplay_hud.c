@@ -707,3 +707,79 @@ EspNativeGameplayHudStatus EspNativeGameplayHud_repaintLive(
     }
     return EspNativeGameplayHud_repaint(&live, outStats);
 }
+
+#if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
+#include "esp_res60_hud.h"
+#include "esp_res60_layout.h"
+
+/* In-place staging is entirely inside the final bands. For the canonical
+ * bottom painter, shift the base by 7040 pixels so its y100..119 maps
+ * onto the first 3200 pixels of the HD bottom band. The shifted virtual
+ * 160x120 surface itself fits inside the one real 192x144 allocation.
+ * No pointer before the allocation, no world write, no scratch lease. */
+static uint32_t res60HudBandFNV(const uint16_t* band, int packedSource) {
+    uint32_t hash=UINT32_C(2166136261);
+    for (unsigned y=0U; y<24U; ++y)
+        for (unsigned x=0U; x<192U; ++x) {
+            const uint16_t pixel=packedSource ?
+                band[(y*20U/24U)*160U+x*160U/192U] : band[y*192U+x];
+            hash=(hash^(uint8_t)pixel)*UINT32_C(16777619);
+            hash=(hash^(uint8_t)(pixel>>8U))*UINT32_C(16777619);
+        }
+    return hash;
+}
+
+int EspRes60Hud_composeBase(uint16_t* framebuffer,size_t bytes,
+    const EspNativeGameplayHudModel* model,EspRes60HudReport* report) {
+    EspNativeGameplayHudState prepared;
+    EspNativeIndexedBmp bmp;
+    EspNativeIndexedBmpStats local;
+    EspNativeGameplayHudStatus status;
+    const size_t bandBytes=ESP_RES60_WIDTH*ESP_RES60_HUD_TOP_ROWS*sizeof(uint16_t);
+    const size_t bottomStart=ESP_RES60_HUD_BOTTOM_Y*ESP_RES60_WIDTH;
+    uint16_t* bottom;
+    uint16_t* shifted;
+    uint32_t expectedTop,expectedBottom;
+    if (report) memset(report,0,sizeof(*report));
+    if (!report || !framebuffer || bytes!=ESP_RES60_FRAMEBUFFER_BYTES ||
+        framebuffer!=(uint16_t*)Esp32PlatformVideo_framebuffer() ||
+        bytes!=Esp32PlatformVideo_framebufferSizeBytes() ||
+        EspAssetPack_isOpen() || EspNativeTransitionPresentation_isLoadingActive() ||
+        EspNativeGameplayHud_prepareInitial(model,&prepared)!=ESP_NATIVE_GAMEPLAY_HUD_OK)
+        return 0;
+    bottom=framebuffer+bottomStart;
+    shifted=bottom-HUD_BOTTOM_Y*DOOMRPG_LOGICAL_WIDTH;
+    if (!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH)) return 0;
+    status=preflightResources(&report->source);
+    /* The canonical top base is k.bmp and the same two touch notches.
+     * Text/status/weapon overlays are separate future HD boundaries. */
+    if (status==ESP_NATIVE_GAMEPLAY_HUD_OK) {
+        status=openAsset("k.bmp",&bmp,&report->source);
+        if (status==ESP_NATIVE_GAMEPLAY_HUD_OK && validateStatusBar(&bmp)) {
+            memset(&local,0,sizeof(local));
+            if (EspNativeIndexedBmp_tile(&bmp,framebuffer,
+                    DOOMRPG_LOGICAL_WIDTH,DOOMRPG_LOGICAL_HEIGHT,
+                    0,0,DOOMRPG_LOGICAL_WIDTH,HUD_TOP_HEIGHT,
+                    HUD_OPAQUE,&local)!=ESP_NATIVE_INDEXED_BMP_OK)
+                status=ESP_NATIVE_GAMEPLAY_HUD_RESOURCE_FAILED;
+            mergeBmpStats(&report->source,&local);
+            if (status==ESP_NATIVE_GAMEPLAY_HUD_OK)
+                drawTopTouchNotches(framebuffer,&report->source);
+        } else status=ESP_NATIVE_GAMEPLAY_HUD_RESOURCE_FAILED;
+    }
+    if (status==ESP_NATIVE_GAMEPLAY_HUD_OK) {
+        status=paintPrepared(&prepared,shifted,&report->source,1);
+        if (status==ESP_NATIVE_GAMEPLAY_HUD_OK)
+            drawWeaponTouchCorners(shifted,&report->source);
+    }
+    EspAssetPack_close();
+    if (status!=ESP_NATIVE_GAMEPLAY_HUD_OK || EspAssetPack_isOpen()) return 0;
+    expectedTop=res60HudBandFNV(framebuffer,1);
+    expectedBottom=res60HudBandFNV(bottom,1);
+    if (!EspRes60Layout_expandHudBandInPlace(framebuffer,bandBytes) ||
+        !EspRes60Layout_expandHudBandInPlace(bottom,bandBytes)) return 0;
+    report->topFNV=res60HudBandFNV(framebuffer,0);
+    report->bottomFNV=res60HudBandFNV(bottom,0);
+    return report->topFNV==expectedTop && report->bottomFNV==expectedBottom;
+}
+#endif

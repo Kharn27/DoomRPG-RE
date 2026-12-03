@@ -64,6 +64,20 @@ static inline int EspRes60Layout_paintDiagnostic(uint16_t* framebuffer,
     return 1;
 }
 
+/* Expand one packed 160x20 canonical HUD band into its own 192x24 target
+ * region. Reverse traversal preserves all still-needed source pixels:
+ * every destination index is >= its nearest-neighbour source index.
+ * Never writes a world pixel, never borrows a second framebuffer. */
+static inline int EspRes60Layout_expandHudBandInPlace(uint16_t* band,
+                                                       size_t bytes) {
+    if (!band || bytes != ESP_RES60_WIDTH * ESP_RES60_HUD_TOP_ROWS * sizeof(uint16_t))
+        return 0;
+    for (unsigned y = ESP_RES60_HUD_TOP_ROWS; y-- > 0U;)
+        for (unsigned x = ESP_RES60_WIDTH; x-- > 0U;)
+            band[y * ESP_RES60_WIDTH + x] = band[(y * 20U / 24U) * 160U + x * 160U / 192U];
+    return 1;
+}
+
 /* Byte-order independent FNV-1a witness: low RGB565 byte before high byte. */
 static inline uint32_t EspRes60Layout_fnv(const uint16_t* framebuffer,
                                           size_t framebufferBytes) {
