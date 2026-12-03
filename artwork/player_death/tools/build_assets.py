@@ -7,14 +7,14 @@ A=Path(__file__).resolve().parents[1]; ROOT=A.parents[1]; SD=ROOT/'sdroot/doomrp
 W,H,S=320,240,4
 # x0,y0,x1,y1 (exclusive), on physical LCD; rectangular disjoint tiles.
 TILES=[('header_uac',0,0,85,39),('title_mort_du_joueur',85,0,238,39),('header_mars',238,0,320,39),
-('frame_scene_left',0,39,6,93),('scene_helmet_demon',6,39,314,93),('frame_scene_right',314,39,320,93),
-('warning_transmission',0,93,320,106),
-('frame_panels_left',0,106,9,194),('frame_panels_center',178,106,182,194),('frame_panels_right',312,106,320,194),
-('report_header',9,106,178,122),('report_cause',9,122,138,142),('report_location',9,142,138,162),('report_time',9,162,138,194),('report_uac_seal',138,122,178,194),
-('stats_header',182,106,312,122),('stats_enemies_icon',182,122,204,136),('stats_enemies_row',204,122,312,136),('stats_secrets_icon',182,136,204,150),('stats_secrets_row',204,136,312,150),('stats_items_icon',182,150,204,164),('stats_items_row',204,150,312,164),('stats_xp_icon',182,164,204,178),('stats_xp_row',204,164,312,178),('stats_bottom',182,178,312,194),
+('frame_scene_left',0,39,6,76),('scene_helmet_demon',6,39,314,76),('frame_scene_right',314,39,320,76),
+('warning_transmission',0,76,320,93),
+('frame_panels_left',0,93,9,194),('frame_panels_center',178,93,182,194),('frame_panels_right',312,93,320,194),
+('report_header',9,93,178,122),('report_cause',9,122,138,142),('report_location',9,142,138,162),('report_time',9,162,138,194),('report_uac_seal',138,122,178,194),
+('stats_header',182,93,312,122),('stats_enemies_icon',182,122,204,136),('stats_enemies_row',204,122,312,136),('stats_secrets_icon',182,136,204,150),('stats_secrets_row',204,136,312,150),('stats_items_icon',182,150,204,164),('stats_items_row',204,150,312,164),('stats_xp_icon',182,164,204,178),('stats_xp_row',204,164,312,178),('stats_bottom',182,178,312,194),
 ('footer_left',0,194,27,228),('button_restart',27,194,138,228),('button_load',138,194,222,228),('button_menu',222,194,296,228),('footer_right',296,194,320,228),('frame_bottom',0,228,320,240)]
 # field rectangle x,y,w,h, alignment, rows, example, color; fixed 5x7 cells advance 6.
-FIELDS=[('cause',60,123,75,16,'left',2,['TUE PAR UN','MALWRATH'],'#ff5949'),('location',60,143,75,16,'left',2,['SECTOR 1','LABORATOIRE'],'#f1dfca'),('elapsed',60,165,75,10,'left',1,['03:27:46'],'#f1dfca'),('enemies',263,125,43,9,'right',1,['134'],'#f1dfca'),('secrets',263,138,43,10,'right',1,['4/7'],'#f1dfca'),('items_used',263,152,43,10,'right',1,['28'],'#f1dfca'),('xp_gained',263,166,43,10,'right',1,['+4520'],'#f1dfca')]
+FIELDS=[('cause',60,123,75,16,'left',2,['KILLED BY','MALWRATH'],'#ff5949'),('location',60,143,75,16,'left',2,['ENTRANCE',''],'#f1dfca'),('elapsed',60,165,75,10,'left',1,['03:27:46'],'#f1dfca'),('enemies',263,125,43,9,'right',1,['134'],'#f1dfca'),('secrets',263,138,43,10,'right',1,['4/7'],'#f1dfca'),('items_used',263,152,43,10,'right',1,['28'],'#f1dfca'),('xp_gained',263,166,43,10,'right',1,['+4520'],'#f1dfca')]
 # Background reconstruction only inside these bounds, from original clean panel texture.
 # Dest and source use identical x. y wraps with mirrored repeating texture if necessary.
 PATCHES=[(59,122,136,139,174,184),(59,142,136,159,174,184),(59,164,136,175,175,184),(262,124,307,135,178,184),(262,137,307,149,178,184),(262,151,307,163,178,184),(262,165,307,176,178,184)]
@@ -51,9 +51,10 @@ def draw_text(im,fields):
     d=ImageDraw.Draw(im)
     for name,x,y,w,h,align,rows,example,color in fields:
         for i,t in enumerate(example):
+            if not t: continue
             width=len(t)*6-1;assert width<=w and 7+i*8<=h
             tx=x if align=='left' else x+w-width
-            ty=y+i*8+(0 if rows==2 else (h-7)//2)
+            ty=y+i*8+3
             for k,c in enumerate(t):
                 for j,v in enumerate(G[c]):
                     for q in range(5):
@@ -61,22 +62,8 @@ def draw_text(im,fields):
 
 def main():
     ap=argparse.ArgumentParser();ap.add_argument('--verify',action='store_true');args=ap.parse_args()
-    source=Image.open(A/'source.png').convert('RGBA');assert source.width*3==source.height*4
-    ref=source.resize((W*S,H*S),Image.Resampling.LANCZOS); master=ref.copy()
-    for x0,y0,x1,y1,s0,s1 in PATCHES:patch(master,ref,(x0,y0,x1,y1),(x0,s0,x1,s1))
-    patch(master,ref,VERSION,(271,8,283,12))
-    native=master.resize((W,H),Image.Resampling.LANCZOS)
-    # Keep untouched areas pixel-identical to the direct reference at LCD resolution.
-    # Filter halo is bounded to 3px; use it in the explicit mutable patch union only.
-    base=ref.resize((W,H),Image.Resampling.LANCZOS)
-    for b in [p[:4] for p in PATCHES]+[VERSION]:
-        x0,y0,x1,y1=b;base.paste(native.crop(b),(x0,y0))
-    native=base
-    reference_native=ref.resize((W,H),Image.Resampling.LANCZOS)
-    diff=ImageChops.difference(native.convert('RGB'),reference_native.convert('RGB'))
-    declared=Image.new('L',(W,H)); dd=ImageDraw.Draw(declared)
-    for x0,y0,x1,y1 in [p[:4] for p in PATCHES]+[VERSION]:dd.rectangle((x0,y0,x1-1,y1-1),fill=255)
-    assert ImageChops.multiply(diff,ImageChops.invert(declared).convert('RGB')).getbbox() is None
+    source=Image.open(A/'source.png').convert('RGBA');assert source.size==(W,H)
+    native=source.copy();master=native.resize((W*S,H*S),Image.Resampling.NEAREST)
     canvas=Image.new('RGBA',(W,H));cover=[0]*(W*H);m=[];sums=[]
     for name,x,y,x1,y1 in TILES:
         w,h=x1-x,y1-y; b=(x,y,x1,y1); im=native.crop(b); big=master.crop(box4(b));raw=bmp(im)
@@ -97,7 +84,7 @@ def main():
     assert all(c==1 for c in cover); assert canvas.tobytes()==native.tobytes()
     fields=[dict(id=n,x=x,y=y,w=w,h=h,align=al,max_lines=nr,max_chars_per_line=(w+1)//6,color=co,example_only=ex) for n,x,y,w,h,al,nr,ex,co in FIELDS]
     for f in fields: assert 0<=f['x']<f['x']+f['w']<=W and 0<=f['y']<f['y']+f['h']<=H
-    manifest=dict(schema=1,screen=dict(w=W,h=H,coordinates='physical LCD',pixel_format='RGB565 LE row-major'),source_sha256=sha((A/'source.png').read_bytes()),draw_order=[t[0] for t in TILES],assets=m,dynamic_fields=fields,hitboxes={'restart':[32,200,103,23],'load':[140,200,80,23],'menu':[224,200,69,23]},hitbox_format='x,y,w,h; half-open',fixed_text_locale='fr',version_caption='DOOM RPG only; sample version removed',texture_reconstruction_rects=[list(p[:4]) for p in PATCHES]+[list(VERSION)],texture_reconstruction_rect_format='x0,y0,x1,y1; half-open',font=dict(glyph_w=5,glyph_h=7,advance=6,line_advance=8),background_rgb565_sha256=sha(rgb565(native)),background_rgb565_bytes=W*H*2)
+    manifest=dict(schema=1,screen=dict(w=W,h=H,coordinates='physical LCD',pixel_format='RGB565 LE row-major'),source_sha256=sha((A/'source.png').read_bytes()),draw_order=[t[0] for t in TILES],assets=m,dynamic_fields=fields,hitboxes={'restart':[32,200,103,23],'load':[140,200,80,23],'menu':[224,200,69,23]},hitbox_format='x,y,w,h; half-open',fixed_text_locale='en',version_caption='MARS / DOOM RPG; no illustrative version',texture_reconstruction_rects=[],texture_reconstruction_rect_format='x0,y0,x1,y1; half-open',font=dict(glyph_w=5,glyph_h=7,advance=6,line_advance=8),background_rgb565_sha256=sha(rgb565(native)),background_rgb565_bytes=W*H*2)
     header=['#pragma once','#include <stdint.h>','/* Physical LCD coordinates; no firmware integration. */','typedef struct { uint16_t x,y,w,h; } PlayerDeathRect;']
     for a in m:header.append('static const PlayerDeathRect PD_ASSET_'+a['id'].upper()+' = {'+','.join(str(a[k]) for k in ('x','y','w','h'))+'};')
     for f in fields:header.append('static const PlayerDeathRect PD_FIELD_'+f['id'].upper()+' = {'+','.join(str(f[k]) for k in ('x','y','w','h'))+'};')

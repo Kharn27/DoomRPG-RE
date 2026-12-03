@@ -6,7 +6,7 @@
     "coordinates": "physical LCD",
     "pixel_format": "RGB565 LE row-major"
   },
-  "source_sha256": "b8c8ca980de55d3a788bc4178f4218670816bb3e81402f59d88ffe9ef2cb28da",
+  "source_sha256": "ea9a2e6ee1dc5adcdcabd2a5427ac27e3019f04deaf05f7b5a9ab924e02726ac",
   "draw_order": [
     "header_uac",
     "title_mort_du_joueur",
@@ -80,10 +80,10 @@
       "x": 0,
       "y": 39,
       "w": 6,
-      "h": 54,
+      "h": 37,
       "bmp": "player_death_frame_scene_left.bmp",
       "opaque": true,
-      "rgb565_bytes": 648
+      "rgb565_bytes": 444
     },
     {
       "id": "scene_helmet_demon",
@@ -91,10 +91,10 @@
       "x": 6,
       "y": 39,
       "w": 308,
-      "h": 54,
+      "h": 37,
       "bmp": "player_death_scene_helmet_demon.bmp",
       "opaque": true,
-      "rgb565_bytes": 33264
+      "rgb565_bytes": 22792
     },
     {
       "id": "frame_scene_right",
@@ -102,65 +102,65 @@
       "x": 314,
       "y": 39,
       "w": 6,
-      "h": 54,
+      "h": 37,
       "bmp": "player_death_frame_scene_right.bmp",
       "opaque": true,
-      "rgb565_bytes": 648
+      "rgb565_bytes": 444
     },
     {
       "id": "warning_transmission",
       "file": "warning_transmission.png",
       "x": 0,
-      "y": 93,
+      "y": 76,
       "w": 320,
-      "h": 13,
+      "h": 17,
       "bmp": "player_death_warning_transmission.bmp",
       "opaque": true,
-      "rgb565_bytes": 8320
+      "rgb565_bytes": 10880
     },
     {
       "id": "frame_panels_left",
       "file": "frame_panels_left.png",
       "x": 0,
-      "y": 106,
+      "y": 93,
       "w": 9,
-      "h": 88,
+      "h": 101,
       "bmp": "player_death_frame_panels_left.bmp",
       "opaque": true,
-      "rgb565_bytes": 1584
+      "rgb565_bytes": 1818
     },
     {
       "id": "frame_panels_center",
       "file": "frame_panels_center.png",
       "x": 178,
-      "y": 106,
+      "y": 93,
       "w": 4,
-      "h": 88,
+      "h": 101,
       "bmp": "player_death_frame_panels_center.bmp",
       "opaque": true,
-      "rgb565_bytes": 704
+      "rgb565_bytes": 808
     },
     {
       "id": "frame_panels_right",
       "file": "frame_panels_right.png",
       "x": 312,
-      "y": 106,
+      "y": 93,
       "w": 8,
-      "h": 88,
+      "h": 101,
       "bmp": "player_death_frame_panels_right.bmp",
       "opaque": true,
-      "rgb565_bytes": 1408
+      "rgb565_bytes": 1616
     },
     {
       "id": "report_header",
       "file": "report_header.png",
       "x": 9,
-      "y": 106,
+      "y": 93,
       "w": 169,
-      "h": 16,
+      "h": 29,
       "bmp": "player_death_report_header.bmp",
       "opaque": true,
-      "rgb565_bytes": 5408
+      "rgb565_bytes": 9802
     },
     {
       "id": "report_cause",
@@ -210,12 +210,12 @@
       "id": "stats_header",
       "file": "stats_header.png",
       "x": 182,
-      "y": 106,
+      "y": 93,
       "w": 130,
-      "h": 16,
+      "h": 29,
       "bmp": "player_death_stats_header.bmp",
       "opaque": true,
-      "rgb565_bytes": 4160
+      "rgb565_bytes": 7540
     },
     {
       "id": "stats_enemies_icon",
@@ -395,7 +395,7 @@
       "max_chars_per_line": 12,
       "color": "#ff5949",
       "example_only": [
-        "TUE PAR UN",
+        "KILLED BY",
         "MALWRATH"
       ]
     },
@@ -410,8 +410,8 @@
       "max_chars_per_line": 12,
       "color": "#f1dfca",
       "example_only": [
-        "SECTOR 1",
-        "LABORATOIRE"
+        "ENTRANCE",
+        ""
       ]
     },
     {
@@ -506,58 +506,9 @@
     ]
   },
   "hitbox_format": "x,y,w,h; half-open",
-  "fixed_text_locale": "fr",
-  "version_caption": "DOOM RPG only; sample version removed",
-  "texture_reconstruction_rects": [
-    [
-      59,
-      122,
-      136,
-      139
-    ],
-    [
-      59,
-      142,
-      136,
-      159
-    ],
-    [
-      59,
-      164,
-      136,
-      175
-    ],
-    [
-      262,
-      124,
-      307,
-      135
-    ],
-    [
-      262,
-      137,
-      307,
-      149
-    ],
-    [
-      262,
-      151,
-      307,
-      163
-    ],
-    [
-      262,
-      165,
-      307,
-      176
-    ],
-    [
-      271,
-      18,
-      283,
-      23
-    ]
-  ],
+  "fixed_text_locale": "en",
+  "version_caption": "MARS / DOOM RPG; no illustrative version",
+  "texture_reconstruction_rects": [],
   "texture_reconstruction_rect_format": "x0,y0,x1,y1; half-open",
   "font": {
     "glyph_w": 5,
@@ -565,6 +516,6 @@
     "advance": 6,
     "line_advance": 8
   },
-  "background_rgb565_sha256": "beaf184d5c3b7bd930a04d93a2d8707126c4a4bd72e7be609b239e01cf8c649d",
+  "background_rgb565_sha256": "a3ad14c30071b80d57a421835927357729b1197d656ae762137a1a0b8c595013",
   "background_rgb565_bytes": 153600
 }
