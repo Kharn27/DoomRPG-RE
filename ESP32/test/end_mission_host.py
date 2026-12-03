@@ -231,6 +231,21 @@ def run(lib,preview):
     lib.EspPlayerDeath_hitPhysical.restype=C.c_int
     lib.EspPlayerDeath_locationLine.argtypes=[C.c_uint8,C.c_uint]
     lib.EspPlayerDeath_locationLine.restype=C.c_char_p
+    lib.EspPlayerDeath_formatCause.argtypes=[C.c_uint,C.c_char_p,C.POINTER(C.c_char),C.POINTER(C.c_char)]
+    lib.EspPlayerDeath_formatCause.restype=None
+    for cause,name,want in [
+        (0,b"Imp",(b"UNKNOWN",b"")),
+        (1,b"Imp",(b"BARREL",b"EXPLOSION")),
+        (2,b"Malwrath",(b"KILLED BY",b"MALWRATH")),
+        (2,b"Hell Knight",(b"KILLED BY",b"HELL KNIGHT")),
+        (2,None,(b"KILLED BY",b"MONSTER")),
+        (2,b"X"*13,(b"KILLED BY",b"MONSTER")),
+        (2,b"bad?name",(b"KILLED BY",b"MONSTER")),
+        (255,b"Imp",(b"UNKNOWN",b"")),
+    ]:
+        first=C.create_string_buffer(13);second=C.create_string_buffer(13)
+        lib.EspPlayerDeath_formatCause(cause,name,first,second)
+        assert (first.value,second.value)==want
     locations=[("ENTRANCE","")]+[(f"SECTOR {i}","") for i in range(1,8)]+[("JUNCTION",""),("JUNCTION","DESTROYED"),("ITEMS",""),("REACTOR",""),("ENDGAME","")]
     for mid in range(1,14):
         assert tuple(lib.EspPlayerDeath_locationLine(mid,i).decode() for i in range(2))==locations[mid-1]
@@ -257,7 +272,7 @@ def run(lib,preview):
         return ok,b
     db=list(struct.unpack("<%dH"%(W*H),dp))
     ok,b=deathdraw([""]*9);assert ok and b.frame==db and res.bands==30 and b.closes==1
-    ok,b=deathdraw(["--","","ENTRANCE","","00:12:34","5","2/6","--","+12"])
+    ok,b=deathdraw(["BARREL","EXPLOSION","ENTRANCE","","00:12:34","5","2/6","--","+12"])
     assert ok and b.frame!=db
     fields=[(60,123,75,16),(60,143,75,16),(60,165,75,10),(263,125,43,9),(263,138,43,10),(263,152,43,10),(263,166,43,10)]
     assert all(any(x<=i%W<x+w and y<=i//W<y+h for x,y,w,h in fields)

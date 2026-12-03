@@ -15,6 +15,31 @@ def restore_pre_uac_sd_resident(source: str) -> str:
     return source
 
 def restore_pre_uac_sd_death(source: str) -> str:
+    # P3d cause-only changes: strict inverse before original P3a/P3b hunks.
+    for current, original in [
+        [
+            "    deathState.preDeathCaptured = 1U;\n#if defined(ARDUINO) && defined(DOOMRPG_ESP32)\n    deathState.reservedBarrelCause = useReservedRand ? 1U : 0U;\n#endif\n    deathState.phase",
+            "    deathState.preDeathCaptured = 1U;\n    deathState.phase"
+        ],
+        [
+            "    deathState.report[3][0]=0;\n    captureDeathCause();\n    if(!view||!EspMapCatalog_isValidId(view->targetMapId))return;",
+            "    deathState.report[3][0]=0;\n    if(!view||!EspMapCatalog_isValidId(view->targetMapId))return;"
+        ],
+        [
+            "/* The reserved-RNG death API is exclusively the barrel transaction's\n * admission boundary. Direct monster deaths must have the exact committed\n * retaliation witness, never a speculative probe or last nonlethal hit.\n * Name lookup is optional and may only use verified map-flash backing. */\nstatic void captureDeathCause(void) {\n    unsigned cause=ESP_PLAYER_DEATH_CAUSE_UNKNOWN;\n    uint16_t sprite=0xffffU, tile=0xffffU;\n    char name[17]={0};\n    if(deathState.reservedBarrelCause){\n        cause=ESP_PLAYER_DEATH_CAUSE_BARREL;\n    }else{\n        const EspNativeGameplayMonsterRetaliationView* ret=EspNativeGameplayMonsterRetaliation_view();\n        const EspNativeGameplayMonsterView* monsters=EspNativeGameplayMonsterState_view();\n        if(ret&&monsters&&ret->active&&ret->lethalCommitted==1U&&\n           ret->lastResolvedProbe==deathState.sequence&&\n           ret->observedAttackProbes==deathState.sequence&&\n           ret->sourceArenaFNV1a==monsters->sourceArenaFNV1a&&\n           ret->lastAttackerSpriteIndex!=0xffffU){\n            const EspNativeGameplayMonsterRecord* killer=\n                EspNativeGameplayMonsterState_find(ret->lastAttackerSpriteIndex);\n            if(killer&&killer->alive&&killer->subtype<14U){\n                cause=ESP_PLAYER_DEATH_CAUSE_MONSTER;\n                sprite=killer->spriteIndex;\n                tile=killer->defTile;\n                if(EspAssetPack_isMapFlashActive()&&!EspAssetPack_isOpen())\n                    (void)EspEntityDefTypeCatalog_readName(tile,name,sizeof(name));\n            }\n        }\n    }\n    EspPlayerDeath_formatCause(cause,name,deathState.report[0],deathState.report[1]);\n    printf(\"[DEATHCAUSE] SNAPSHOT seq=%u kind=%u sprite=%u defTile=%u line1=\\\"%s\\\" line2=\\\"%s\\\"\\n\",\n           (unsigned)deathState.sequence,cause,(unsigned)sprite,(unsigned)tile,\n           deathState.report[0],deathState.report[1]);\n}\n/* Snapshot only after the lethal transaction has committed, before the\n",
+            "/* Snapshot only after the lethal transaction has committed, before the\n"
+        ],
+        [
+            "    uint8_t graphical;\n    uint8_t reservedBarrelCause;\n    char report[9][13];",
+            "    uint8_t graphical;\n    char report[9][13];"
+        ],
+        [
+            "#include \"esp_map_level_exit_stats.h\"\n#include \"esp_native_gameplay_monster_retaliation.h\"\n#include \"esp_native_gameplay_monster_state.h\"\n#include \"esp_entity_def_type_catalog.h\"\n",
+            "#include \"esp_map_level_exit_stats.h\"\n"
+        ]
+    ]:
+        assert source.count(current) == 1, ("UAC P3d cause historical drift", current[:100])
+        source = source.replace(current, original, 1)
     edits = [
         [
             "#include \"esp_native_gameplay_save_ui.h\"\n#include \"esp_player_view_state.h\"\n#include \"platform_video_c_bridge.h\"\n#if defined(ARDUINO) && defined(DOOMRPG_ESP32)\n#include \"esp_end_mission.h\"\n#include \"esp_player_fresh_map_state.h\"\n#include \"esp_map_level_exit_stats.h\"\n#endif\n\n#define DEATH_FALL_MS 750U\n#define DEATH_MENU_READY_MS 3000U\n",

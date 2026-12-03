@@ -59,6 +59,12 @@ typedef struct {
     uint8_t loadEnabled,retryEnabled,mapId,junctionEnabled,junctionConfirm;
 } EspPlayerDeathReport;
 /* Valid catalog IDs share the same report; Entrance retains its three original buttons. */
+enum { ESP_PLAYER_DEATH_CAUSE_UNKNOWN=0, ESP_PLAYER_DEATH_CAUSE_BARREL=1,
+       ESP_PLAYER_DEATH_CAUSE_MONSTER=2 };
+/* Output buffers must each hold 13 bytes (12 glyphs plus NUL).
+ * Name is optional; unsupported/long names fall back to MONSTER. */
+void EspPlayerDeath_formatCause(unsigned cause,const char* name,
+                                char first[13],char second[13]);
 const char* EspPlayerDeath_locationLine(uint8_t mapId,unsigned line);
 int EspPlayerDeath_hitPhysical(int x,int y,uint8_t mapId);
 int EspPlayerDeath_renderSd(const EspEndMissionIo*,const EspPlayerDeathReport*,

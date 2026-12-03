@@ -28,6 +28,9 @@
 #include "esp_end_mission.h"
 #include "esp_player_fresh_map_state.h"
 #include "esp_map_level_exit_stats.h"
+#include "esp_native_gameplay_monster_retaliation.h"
+#include "esp_native_gameplay_monster_state.h"
+#include "esp_entity_def_type_catalog.h"
 #endif
 
 #define DEATH_FALL_MS 750U
@@ -70,6 +73,7 @@ typedef struct EspNativeGameplayPlayerDeathState_s {
     EspNativeGameplayPlayerState preDeathPlayer;
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
     uint8_t graphical;
+    uint8_t reservedBarrelCause;
     char report[9][13];
 #endif
 } EspNativeGameplayPlayerDeathState;
@@ -256,6 +260,40 @@ static int paintClassicDeathMenu(void) {
 }
 
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+/* The reserved-RNG death API is exclusively the barrel transaction's
+ * admission boundary. Direct monster deaths must have the exact committed
+ * retaliation witness, never a speculative probe or last nonlethal hit.
+ * Name lookup is optional and may only use verified map-flash backing. */
+static void captureDeathCause(void) {
+    unsigned cause=ESP_PLAYER_DEATH_CAUSE_UNKNOWN;
+    uint16_t sprite=0xffffU, tile=0xffffU;
+    char name[17]={0};
+    if(deathState.reservedBarrelCause){
+        cause=ESP_PLAYER_DEATH_CAUSE_BARREL;
+    }else{
+        const EspNativeGameplayMonsterRetaliationView* ret=EspNativeGameplayMonsterRetaliation_view();
+        const EspNativeGameplayMonsterView* monsters=EspNativeGameplayMonsterState_view();
+        if(ret&&monsters&&ret->active&&ret->lethalCommitted==1U&&
+           ret->lastResolvedProbe==deathState.sequence&&
+           ret->observedAttackProbes==deathState.sequence&&
+           ret->sourceArenaFNV1a==monsters->sourceArenaFNV1a&&
+           ret->lastAttackerSpriteIndex!=0xffffU){
+            const EspNativeGameplayMonsterRecord* killer=
+                EspNativeGameplayMonsterState_find(ret->lastAttackerSpriteIndex);
+            if(killer&&killer->alive&&killer->subtype<14U){
+                cause=ESP_PLAYER_DEATH_CAUSE_MONSTER;
+                sprite=killer->spriteIndex;
+                tile=killer->defTile;
+                if(EspAssetPack_isMapFlashActive()&&!EspAssetPack_isOpen())
+                    (void)EspEntityDefTypeCatalog_readName(tile,name,sizeof(name));
+            }
+        }
+    }
+    EspPlayerDeath_formatCause(cause,name,deathState.report[0],deathState.report[1]);
+    printf("[DEATHCAUSE] SNAPSHOT seq=%u kind=%u sprite=%u defTile=%u line1=\"%s\" line2=\"%s\"\n",
+           (unsigned)deathState.sequence,cause,(unsigned)sprite,(unsigned)tile,
+           deathState.report[0],deathState.report[1]);
+}
 /* Snapshot only after the lethal transaction has committed, before the
  * fade/selector/route can destroy the current world. No completion commit. */
 static void captureDeathReport(const EspPlayerViewState* view,uint32_t now,
@@ -266,6 +304,7 @@ static void captureDeathReport(const EspPlayerViewState* view,uint32_t now,
     for(i=0;i<9;++i)strcpy(deathState.report[i],"--");
     deathState.report[1][0]=0;
     deathState.report[3][0]=0;
+    captureDeathCause();
     if(!view||!EspMapCatalog_isValidId(view->targetMapId))return;
     strcpy(deathState.report[2],EspPlayerDeath_locationLine(view->targetMapId,0));
     strcpy(deathState.report[3],EspPlayerDeath_locationLine(view->targetMapId,1));
@@ -479,6 +518,9 @@ static int armDeath(struct DoomRPG_s* doomRpgBase,
         ? reservedRand : DoomRPG_randNextByte(EspNativeProcessRng_live());
     deathState.preDeathPlayer = playerBefore;
     deathState.preDeathCaptured = 1U;
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    deathState.reservedBarrelCause = useReservedRand ? 1U : 0U;
+#endif
     deathState.phase = ESP_NATIVE_GAMEPLAY_PLAYER_DEATH_FALL;
     deathState.active = 1U;
 

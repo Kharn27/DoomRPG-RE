@@ -285,6 +285,33 @@ static const char* const deathLocations[ESP_MAP_CATALOG_COUNT][2]={
     {"JUNCTION",""},{"JUNCTION","DESTROYED"},{"ITEMS",""},
     {"REACTOR",""},{"ENDGAME",""}
 };
+void EspPlayerDeath_formatCause(unsigned cause,const char* name,
+                                char first[13],char second[13]){
+    unsigned i;
+    if(!first||!second)return;
+    strcpy(first,"UNKNOWN");second[0]=0;
+    if(cause==ESP_PLAYER_DEATH_CAUSE_BARREL){
+        strcpy(first,"BARREL");
+        strcpy(second,"EXPLOSION");
+    }else if(cause==ESP_PLAYER_DEATH_CAUSE_MONSTER){
+        strcpy(first,"KILLED BY");
+        strcpy(second,"MONSTER");
+        if(!name||!name[0])return;
+        /* All accepted names fit the 12-glyph cause line. No guessed
+         * abbreviation or invalid glyph may make the screen fall back. */
+        for(i=0;i<13U&&name[i];++i){
+            char c=name[i];
+            if(c>='a'&&c<='z')c=(char)(c-'a'+'A');
+            if(!((c>='A'&&c<='Z')||(c>='0'&&c<='9')||c==' '||c=='-'))return;
+        }
+        if(i==0U||i>12U)return;
+        for(i=0;name[i];++i){
+            char c=name[i];
+            second[i]=(c>='a'&&c<='z')?(char)(c-'a'+'A'):c;
+        }
+        second[i]=0;
+    }
+}
 static int deathMapValid(uint8_t mapId){
     return mapId>=ESP_MAP_CATALOG_FIRST_ID&&mapId<=ESP_MAP_CATALOG_LAST_ID;
 }
