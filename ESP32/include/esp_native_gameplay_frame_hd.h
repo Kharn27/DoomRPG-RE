@@ -6,6 +6,8 @@
 #include "esp_bsp_reader.h"
 #include "esp_native_gameplay_hud.h"
 #include "esp_native_gameplay_weapon.h"
+#include "esp_native_gameplay_player_resources.h"
+#include "esp_player_view_state.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -29,6 +31,14 @@ typedef struct EspNativeGameplayFrameHDReport_s {
  * No owner transfer; failure may leave partial pixels, never publish them.
  * publish=0 composes only; publish=1 uses the native public present facade. */
 int EspNativeGameplayFrame_renderResidentHD(const EspBspInventory* inventory,
+    uint8_t publish, EspNativeGameplayFrameHDReport* report);
+
+/* Rootless MOVE publication with the exact existing resource rollback lease.
+ * An active event/UI lease remains rejected. Never services pickups or
+ * finalizes a turn; the caller must rollback or retain transaction ownership. */
+int EspNativeGameplayFrame_renderResidentMoveHD(const EspBspInventory* inventory,
+    const EspPlayerViewState* before, const EspPlayerViewState* after,
+    const EspNativeGameplayPlayerResourcesSnapshot* checkpoint,
     uint8_t publish, EspNativeGameplayFrameHDReport* report);
 
 #ifdef __cplusplus

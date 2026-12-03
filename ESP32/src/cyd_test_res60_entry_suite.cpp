@@ -61,7 +61,8 @@ bool arenaExact(Context& c){
         CydTestFixture_matchesRuntime(&c.fixture)&&noSession();
 }
 bool exact(Context& c,const EspNativeGameplayPlayerResourcesSnapshot* expectedResources=nullptr,
-           const EspPlayerViewState* expectedView=nullptr,const EspNativeGameplayTurnState* expectedTurn=nullptr){
+           const EspPlayerViewState* expectedView=nullptr,const EspNativeGameplayTurnState* expectedTurn=nullptr,
+           const EspPlayerViewState* moveBefore=nullptr){
     EspMapResidentSnapshot resident{};
     EspNativeGameplayPlayerState stats{};
     EspNativeGameplayPlayerResourcesSnapshot resources{};
@@ -77,8 +78,11 @@ bool exact(Context& c,const EspNativeGameplayPlayerResourcesSnapshot* expectedRe
         EspNativeGameplayPlayerState_snapshot(&stats)&&
         !std::memcmp(&stats,&c.stats,sizeof(stats))&&
         EspNativeGameplayPlayerState_completionCheckpoint()==c.completion&&
-        EspNativeGameplayPlayerResources_snapshot(&resources)&&
-        !std::memcmp(&resources,expectedResources?expectedResources:&c.resources,sizeof(resources))&&
+        (moveBefore?
+            EspNativeGameplayPlayerResources_matchesPendingMove(
+                moveBefore,expectedView,expectedResources?expectedResources:&c.resources):
+            (EspNativeGameplayPlayerResources_snapshot(&resources)&&
+             !std::memcmp(&resources,expectedResources?expectedResources:&c.resources,sizeof(resources))))&&
         EspNativeGameplayMoveEvents_moveFrameQuiet()&&
         !EspNativeGameplayInput_peek()->pending;
 }
@@ -558,6 +562,87 @@ __attribute__((noinline)) bool fullTurnProjection(Context& c,FullTurnWitness& ou
         bandFNV(fb,ESP_RES60_HUD_BOTTOM_Y)==0xfad33665U&&exact(c)&&
         EspNativeGameplayPresentGate_suppressedCount()==suppressed;
 }
+// Separate noinline witness: the live pickup lease is read only, never
+// finalized to manufacture a quiet state. The ordinary HD entry rejects it.
+__attribute__((noinline)) bool fullMoveProjection(Context& c){
+    auto* fb=PlatformVideo_framebuffer();
+    const auto bytes=PlatformVideo_framebufferSizeBytes();
+    const auto* retained=EspNativeGameplayHud_viewBase();
+    const auto* dirty=EspHudRefresh_peek();
+    const auto* clear=EspHudPostLoadClear_view();
+    if(!fb||bytes!=ESP_RES60_FRAMEBUFFER_BYTES||!retained||!dirty||!clear||
+       !exact(c)||EspRes60Layout_fnv(fb,bytes)!=0x7ecd9cedU)return false;
+    const auto retainedBefore=*retained;
+    const auto dirtyBefore=*dirty;
+    const auto clearBefore=*clear;
+    EspNativeGameplayInputState intent{};
+    EspPlayerViewState before{},after{};
+    EspNativeGameplayMoveResult result{};
+    EspNativeGameplayFrameHDReport report{};
+    int x=-1,y=-1;
+    if(!EspRes60Input_mapPanel(160,66,&x,&y)||x!=80||y!=32||
+       !intentFor(x,y,ESP_NATIVE_GAMEPLAY_ACTION_MOVE_FORWARD,4U,intent)||
+       EspNativeGameplayDispatch_prepareMove(&intent,&before,&after,&result)!=ESP_NATIVE_GAMEPLAY_DISPATCH_PREPARED||
+       std::memcmp(&before,&c.player,sizeof(before))||result.sequence!=4U||
+       result.sourceTile!=904U||result.destTile!=872U||result.deltaX!=0||result.deltaY!=-64||
+       after.viewX!=544||after.viewY!=1760||after.viewAngle!=64||after.destAngle!=64||
+       !exact(c))return false;
+    const unsigned suppressed=EspNativeGameplayPresentGate_suppressedCount();
+    auto unchanged=[&](uint32_t hash){
+        return !EspAssetPack_isOpen()&&!report.finalPresented&&!report.presentMicros&&
+            EspRes60Layout_fnv(fb,bytes)==hash&&
+            EspNativeGameplayPresentGate_suppressedCount()==suppressed;
+    };
+    auto stable=[&](){
+        return !EspAssetPack_isOpen()&&EspNativeGameplayHud_viewBase()&&
+            !std::memcmp(EspNativeGameplayHud_viewBase(),&retainedBefore,sizeof(retainedBefore))&&
+            EspHudRefresh_peek()&&!std::memcmp(EspHudRefresh_peek(),&dirtyBefore,sizeof(dirtyBefore))&&
+            EspHudPostLoadClear_view()&&!std::memcmp(EspHudPostLoadClear_view(),&clearBefore,sizeof(clearBefore))&&
+            bandFNV(fb,0)==0x40324299U&&bandFNV(fb,ESP_RES60_HUD_BOTTOM_Y)==0xfad33665U&&
+            EspNativeGameplayPresentGate_suppressedCount()==suppressed;
+    };
+    // Negative 1: a prepared MOVE is not an owned committed lease.
+    if(EspNativeGameplayFrame_renderResidentMoveHD(&c.fixture.inventory,&before,&after,&c.resources,1U,&report)||
+       !unchanged(0x7ecd9cedU)||!exact(c))return false;
+    if(EspNativeGameplayDispatch_commitMove(&before,&after,&result)!=ESP_NATIVE_GAMEPLAY_DISPATCH_OK){
+        if(!exact(c))c.unsafe=true;
+        return false;
+    }
+    // Always rollback after successful commit, even if a guard or raster fails.
+    const bool rendered=result.committed&&
+        exact(c,nullptr,&after,nullptr,&before)&&
+        !EspNativeGameplayPlayerResources_moveFrameQuiet()&&
+        // Negative 2: ordinary frame route cannot service a pending MOVE.
+        !EspNativeGameplayFrame_renderResidentHD(&c.fixture.inventory,1U,&report)&&
+        unchanged(0x7ecd9cedU)&&
+        // Negative 3: wrong before/after lease rejected before touching pixels.
+        !EspNativeGameplayFrame_renderResidentMoveHD(&c.fixture.inventory,&after,&before,&c.resources,1U,&report)&&
+        unchanged(0x7ecd9cedU)&&
+        EspNativeGameplayFrame_renderResidentMoveHD(&c.fixture.inventory,&before,&after,&c.resources,1U,&report)&&
+        report.finalPresented==1U&&report.rawFrameFNV==moveFrame&&
+        report.worldFNV==0x15333f39U&&report.weaponWorldFNV!=0U&&
+        report.weaponWorldFNV!=0xc883cc79U&&report.finalFNV!=0U&&report.finalFNV!=0x7ecd9cedU&&
+        report.weapon.drawn&&!report.weapon.animationFrame&&!report.weapon.packReads&&
+        report.weapon.actualSprite==610U&&report.weapon.pixelsWritten==213U&&
+        report.hudStats.packReads==72U&&!report.resourceHidden&&stable()&&
+        exact(c,nullptr,&after,nullptr,&before);
+    const uint32_t moved=report.finalFNV,weapon=report.weaponWorldFNV,elapsed=report.totalMicros;
+    if(EspNativeGameplayDispatch_rollbackMove(&after,&before,&result)!=ESP_NATIVE_GAMEPLAY_DISPATCH_ROLLED_BACK||
+       !result.rolledBack||!exact(c)||!EspNativeGameplayPlayerResources_moveFrameQuiet()){
+        c.unsafe=true;return false;
+    }
+    if(!rendered)return false;
+    // Negative 4: a rolled back lease cannot be replayed.
+    if(EspNativeGameplayFrame_renderResidentMoveHD(&c.fixture.inventory,&before,&after,&c.resources,1U,&report)||
+       !unchanged(moved)||!exact(c))return false;
+    if(!EspNativeGameplayFrame_renderResidentHD(&c.fixture.inventory,1U,&report)||
+       report.finalPresented!=1U||report.rawFrameFNV!=spawnFrame||
+       report.worldFNV!=0x3d3c7da5U||report.weaponWorldFNV!=0xc883cc79U||
+       report.finalFNV!=0x7ecd9cedU||report.resourceHidden||!stable()||!exact(c))return false;
+    Serial.printf("[CYDTEST] RES60-MOVE PASS hdMove=native hdMoveSeq=4 hdMovePanel=160,66 hdMoveLogical=80,32 hdMoveTile=904/872/904 hdMoveCamera=544,1776 hdMoveRaw=8dad14a5/dbd82939/8dad14a5 hdMoveWorld=3d3c7da5/15333f39/3d3c7da5 hdMoveWeapon=c883cc79/%08lx/c883cc79 hdMoveTop=40324299 hdMoveBottom=fad33665 hdMoveFrame=7ecd9ced/%08lx/7ecd9ced hdMoveOwners=exact hdMoveLease=1/0 hdMoveNegative=4 hdMovePresent=2 hdMoveUs=%lu\n",
+        (unsigned long)weapon,(unsigned long)moved,(unsigned long)elapsed);
+    return true;
+}
 CydTestResult step(void* p,uint8_t id){
     auto& c=*static_cast<Context*>(p);
     uint32_t f[5]={};
@@ -578,7 +663,7 @@ CydTestResult step(void* p,uint8_t id){
     ResourceWitness resource{};
     if(!resourceProjection(c,weapon,resource))return CYD_TEST_FAIL;
     FullTurnWitness hdTurn{};
-    if(!fullTurnProjection(c,hdTurn))return CYD_TEST_FAIL;
+    if(!fullTurnProjection(c,hdTurn)||!fullMoveProjection(c))return CYD_TEST_FAIL;
     Serial.printf("[CYDTEST] RES60-ENTRY PASS map=1 source=header entry=real arenaFNV=c3882516 pending=0 turn=64/128/64 move=904/872/904 turnCamera=560,1824 moveCamera=544,1776 seq=1/2 frame=%08lx/%08lx/%08lx/%08lx/%08lx owners=exact rollback=exact negative=2 gameplay=NOT_STARTED hud=base hudWorld=%08lx/%08lx hudTop=%08lx hudBottom=%08lx hudFrame=%08lx/%08lx hudNegative=2 hudDirty=pending hudPack=closed hudReads=%lu hudOwner=retained hudPaint=consumed hudRepaint=exact hudOwnerNegative=2 weapon=idle weaponLogical=%u weaponActual=%u weaponAnchor=%d,%d weaponPixels=%lu weaponReads=%lu/%lu weaponWorld=%08lx/%08lx weaponFrame=%08lx/%08lx weaponHud=exact weaponNegative=2 weaponPack=closed publishRoute=native publishCompose=0 publishCount=1 publishNegative=2 publishSuppressed=0 composeUs=%lu publishUs=%lu presentUs=%lu resourceProjection=consumed resourceIndex=%lu resourceType=%lu resourcePixels=%lu resourceHidden=0/1/0 resourceRaw=8dad14a5/%08lx/8dad14a5 resourceWorld=3d3c7da5/%08lx/3d3c7da5 resourceFrame=7ecd9ced/%08lx/7ecd9ced resourceHud=exact resourceOwners=exact resourcePresent=2 resourceNegative=1 hdTurn=native hdTurnSeq=3 hdTurnAngle=64/128/64 hdTurnRaw=8dad14a5/4700f9f3/8dad14a5 hdTurnWorld=3d3c7da5/e48151f3/3d3c7da5 hdTurnWeapon=c883cc79/%08lx/c883cc79 hdTurnBottom=fad33665/%08lx/fad33665 hdTurnTop=40324299 hdTurnFrame=7ecd9ced/%08lx/7ecd9ced hdTurnOwners=exact hdTurnPresent=2 hdTurnUs=%lu hdInput=panel-mapped hdInputPanel=54,119 hdInputLogical=26,59 hdInputZones=13 hdInputSamples=28 hdInputNegative=7 hdInputBusy=1\n",
        (unsigned long)f[0],(unsigned long)f[1],(unsigned long)f[2],(unsigned long)f[3],(unsigned long)f[4],
        (unsigned long)world,(unsigned long)baseWorldAfter,

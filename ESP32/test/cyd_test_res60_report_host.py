@@ -74,6 +74,7 @@ print("P73 resident witness negative report PASS")
 entry=hd[:7]+["REGISTRY index=6 suite=res60_entry cases=1 mode=runtime-only timeoutMs=60000",
     f"RUN BEGIN run=1 sha={sha} profile=inverted mode=runtime-only selection=6 expected=1 schema=2 resolution=192x144",
     "CASE BEGIN run=1 suite=res60_entry id=1 mode=runtime-only heapBefore=140000",
+    "RES60-MOVE PASS hdMove=native hdMoveSeq=4 hdMovePanel=160,66 hdMoveLogical=80,32 hdMoveTile=904/872/904 hdMoveCamera=544,1776 hdMoveRaw=8dad14a5/dbd82939/8dad14a5 hdMoveWorld=3d3c7da5/15333f39/3d3c7da5 hdMoveWeapon=c883cc79/12345678/c883cc79 hdMoveTop=40324299 hdMoveBottom=fad33665 hdMoveFrame=7ecd9ced/87654321/7ecd9ced hdMoveOwners=exact hdMoveLease=1/0 hdMoveNegative=4 hdMovePresent=2 hdMoveUs=1000000",
     "RES60-ENTRY PASS map=1 source=header entry=real arenaFNV=c3882516 pending=0 turn=64/128/64 move=904/872/904 turnCamera=560,1824 moveCamera=544,1776 seq=1/2 frame=8dad14a5/4700f9f3/8dad14a5/dbd82939/8dad14a5 owners=exact rollback=exact negative=2 gameplay=NOT_STARTED hud=base hudWorld=3d3c7da5/3d3c7da5 hudTop=40324299 hudBottom=fad33665 hudFrame=23cbc781/23cbc781 hudNegative=2 hudDirty=pending hudPack=closed hudReads=72 hudOwner=retained hudPaint=consumed hudRepaint=exact hudOwnerNegative=2 weapon=idle weaponLogical=242 weaponActual=610 weaponAnchor=48,22 weaponPixels=213 weaponReads=10/0 weaponWorld=c883cc79/c883cc79 weaponFrame=7ecd9ced/7ecd9ced weaponHud=exact weaponNegative=2 weaponPack=closed publishRoute=native publishCompose=0 publishCount=1 publishNegative=2 publishSuppressed=0 composeUs=1000000 publishUs=1040000 presentUs=37000 resourceProjection=consumed resourceIndex=99 resourceType=3 resourcePixels=133 resourceHidden=0/1/0 resourceRaw=8dad14a5/d22b3f57/8dad14a5 resourceWorld=3d3c7da5/e0243a57/3d3c7da5 resourceFrame=7ecd9ced/f92ebb33/7ecd9ced resourceHud=exact resourceOwners=exact resourcePresent=2 resourceNegative=1 hdTurn=native hdTurnSeq=3 hdTurnAngle=64/128/64 hdTurnRaw=8dad14a5/4700f9f3/8dad14a5 hdTurnWorld=3d3c7da5/e48151f3/3d3c7da5 hdTurnWeapon=c883cc79/f8121d4f/c883cc79 hdTurnBottom=fad33665/6475d944/fad33665 hdTurnTop=40324299 hdTurnFrame=7ecd9ced/990bf59e/7ecd9ced hdTurnOwners=exact hdTurnPresent=2 hdTurnUs=500000 hdInput=panel-mapped hdInputPanel=54,119 hdInputLogical=26,59 hdInputZones=13 hdInputSamples=28 hdInputNegative=7 hdInputBusy=1",
     "RES60-ENTRY-OWNER map=1 idle=1 root=none crateIdle=1 heapBefore=140000 heapAfter=140000 weaponIdle=1",
     "CLEAN suite=res60_entry id=1 heapBefore=140000 heapAfter=140000 memory=1 stackHWM=3000",
@@ -112,7 +113,14 @@ for old,new in (("hdInput=panel-mapped","hdInput=canonical"),("hdInputPanel=54,1
     try: check_entry(capture(entry).replace(old,new,1))
     except ValueError: pass
     else: raise AssertionError("corrupt P82 witness accepted: "+old)
-for prefix in ("RES60-ENTRY PASS ","RES60-ENTRY-OWNER "):
+# P83 moved weapon/final middle values above are synthetic parser fixtures,
+# NOT physical goldens. All other fields are fixed by prior hardware.
+for old,new in (("hdMove=native","hdMove=direct"),("hdMoveSeq=4","hdMoveSeq=3"),("hdMovePanel=160,66","hdMovePanel=160,65"),("hdMoveLogical=80,32","hdMoveLogical=79,32"),("hdMoveTile=904/872/904","hdMoveTile=904/872/872"),("hdMoveCamera=544,1776","hdMoveCamera=544,1760"),("hdMoveRaw=8dad14a5/dbd82939/8dad14a5","hdMoveRaw=8dad14a5/00000000/8dad14a5"),("hdMoveWorld=3d3c7da5/15333f39/3d3c7da5","hdMoveWorld=3d3c7da5/15333f38/3d3c7da5"),("hdMoveWeapon=c883cc79/12345678/c883cc79","hdMoveWeapon=c883cc79/c883cc79/c883cc79"),("hdMoveFrame=7ecd9ced/87654321/7ecd9ced","hdMoveFrame=7ecd9ced/00000000/7ecd9ced"),("hdMoveTop=40324299","hdMoveTop=00000000"),("hdMoveBottom=fad33665","hdMoveBottom=00000000"),("hdMoveOwners=exact","hdMoveOwners=changed"),("hdMoveLease=1/0","hdMoveLease=1/1"),("hdMoveNegative=4","hdMoveNegative=3"),("hdMovePresent=2","hdMovePresent=1"),("hdMoveUs=1000000","hdMoveUs=0")):
+    assert old in capture(entry)
+    try: check_entry(capture(entry).replace(old,new,1))
+    except ValueError: pass
+    else: raise AssertionError("corrupt P83 witness accepted: "+old)
+for prefix in ("RES60-MOVE PASS ","RES60-ENTRY PASS ","RES60-ENTRY-OWNER "):
     try: check_entry(capture([line for line in entry if not line.startswith(prefix)]))
     except ValueError: pass
     else: raise AssertionError("missing P74 witness accepted: "+prefix)

@@ -46,7 +46,17 @@ static int publicationReady(void) {
         EspNativeGameplayMoveEvents_moveFrameQuiet();
 }
 
-int EspNativeGameplayFrame_renderResidentHD(const EspBspInventory* inventory,
+static int resourceLeaseReady(const EspPlayerViewState* before,
+    const EspPlayerViewState* after,
+    const EspNativeGameplayPlayerResourcesSnapshot* checkpoint) {
+    if (!before && !after && !checkpoint)
+        return EspNativeGameplayPlayerResources_moveFrameQuiet();
+    return EspNativeGameplayPlayerResources_matchesPendingMove(before,after,checkpoint);
+}
+
+static int renderResidentHD(const EspBspInventory* inventory,
+    const EspPlayerViewState* before, const EspPlayerViewState* after,
+    const EspNativeGameplayPlayerResourcesSnapshot* checkpoint,
     uint8_t publish, EspNativeGameplayFrameHDReport* report) {
     uint16_t* fb=(uint16_t*)Esp32PlatformVideo_framebuffer();
     const size_t bytes=Esp32PlatformVideo_framebufferSizeBytes();
@@ -68,6 +78,7 @@ int EspNativeGameplayFrame_renderResidentHD(const EspBspInventory* inventory,
        !EspNativeGameplayDispatch_isReady()||!turn||turn->destAngle!=(uint8_t)view->viewAngle||
        !EspNativeGameplayHud_isReady()||!EspHudRefresh_isPaintConsumed()||
        EspAssetPack_isOpen()||!publicationReady()||
+       !resourceLeaseReady(before,after,checkpoint)||
        !EspNativeGameplayHud_snapshotLive(retained,player,
           (uint8_t)view->viewAngle,&live)||
        live.model.targetMapId!=view->targetMapId||
@@ -93,6 +104,7 @@ int EspNativeGameplayFrame_renderResidentHD(const EspBspInventory* inventory,
     if(EspNativeGameplayHud_repaintLive(retained,player,(uint8_t)view->viewAngle,
        &report->hudStats)!=ESP_NATIVE_GAMEPLAY_HUD_OK||EspAssetPack_isOpen()||
        worldFNV(fb)!=report->weaponWorldFNV||!publicationReady()||
+       !resourceLeaseReady(before,after,checkpoint)||
        EspNativeGameplayPresentGate_suppressedCount()!=suppressed)goto done;
     report->finalFNV=EspRes60Layout_fnv(fb,bytes);
     if(!report->finalFNV)goto done;
@@ -103,7 +115,8 @@ int EspNativeGameplayFrame_renderResidentHD(const EspBspInventory* inventory,
          * passes the completed framebuffer to the physical presenter. */
         if(!Esp32PlatformVideo_present()||
            EspNativeGameplayPresentGate_suppressedCount()!=suppressed||
-           EspRes60Layout_fnv(fb,bytes)!=report->finalFNV)goto done;
+           EspRes60Layout_fnv(fb,bytes)!=report->finalFNV||
+           !resourceLeaseReady(before,after,checkpoint))goto done;
         report->presentMicros=(uint32_t)(esp_timer_get_time()-presentStart);
         report->finalPresented=1U;
     }
@@ -112,5 +125,21 @@ done:
     report->totalMicros=(uint32_t)(esp_timer_get_time()-start);
     busy=0U;
     return ok;
+}
+
+int EspNativeGameplayFrame_renderResidentHD(const EspBspInventory* inventory,
+    uint8_t publish, EspNativeGameplayFrameHDReport* report) {
+    return renderResidentHD(inventory,NULL,NULL,NULL,publish,report);
+}
+
+int EspNativeGameplayFrame_renderResidentMoveHD(const EspBspInventory* inventory,
+    const EspPlayerViewState* before, const EspPlayerViewState* after,
+    const EspNativeGameplayPlayerResourcesSnapshot* checkpoint,
+    uint8_t publish, EspNativeGameplayFrameHDReport* report) {
+    if (!before || !after || !checkpoint) {
+        if (report) memset(report,0,sizeof(*report));
+        return 0;
+    }
+    return renderResidentHD(inventory,before,after,checkpoint,publish,report);
 }
 #endif
