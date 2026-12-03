@@ -9,6 +9,7 @@
 #include "esp_res60_map_lease.h"
 #include "esp_res60_layout.h"
 #include "esp_res60_hud.h"
+#include "esp_native_gameplay_weapon.h"
 #include "esp_hud_refresh_state.h"
 #include "esp_hud_post_load_clear_state.h"
 #include "esp_map_resident_lifecycle.h"
@@ -81,6 +82,7 @@ CydTestResult setup(void* p,uint8_t id){
     c.heapBefore=heap_caps_get_free_size(MALLOC_CAP_8BIT);
     if(id!=1U||c.owns||!CydTestLive_unbootedIdle()||
        !EspNativeGameplayCrateState_cydTestIdle()||
+       !EspNativeGameplayWeapon_cydTestIdle()||
        !CydTestLive_spawnOwnersIdle()||!EspNativeGameplayMoveEvents_moveFrameQuiet()||
        !CydTestFixture_inventory(&c.fixture,ESP_MAP_ID_INTRO)||
        !CydTestLive_unbootedIdle())return CYD_TEST_FAIL;
@@ -132,7 +134,7 @@ bool intentFor(int x,int y,uint8_t action,uint32_t sequence,EspNativeGameplayInp
         intent.pending&&intent.action==action&&intent.sequence==sequence&&
         !EspNativeGameplayInput_peek()->pending;
 }
-bool compose(Context& c,const EspPlayerViewState& expected,uint16_t x,uint16_t y,uint8_t angle,uint32_t& frame){
+bool compose(Context& c,const EspPlayerViewState& expected,uint16_t x,uint16_t y,uint8_t angle,uint32_t& frame,bool present=true){
     auto* fb=PlatformVideo_framebuffer();
     const size_t bytes=PlatformVideo_framebufferSizeBytes();
     EspMapResidentSnapshot before{},after{};
@@ -147,8 +149,8 @@ bool compose(Context& c,const EspPlayerViewState& expected,uint16_t x,uint16_t y
        std::memcmp(&before,&after,sizeof(before))||!EspPlayerView_view()||
        std::memcmp(EspPlayerView_view(),&expected,sizeof(expected)))return false;
     frame=EspRes60Layout_fnv(fb,bytes);
-    if(!frame||!PlatformVideo_present())return false;
-    delay(1);
+    if(!frame||(present&&!PlatformVideo_present()))return false;
+    if(present)delay(1);
     return true;
 }
 bool turnAndRollback(Context& c,uint32_t& frame){
@@ -277,6 +279,76 @@ bool baseHud(Context& c,EspRes60HudReport& out,uint32_t& world,uint32_t& frame){
        !PlatformVideo_present())return false;
     return true;
 }
+uint32_t bandFNV(const uint16_t* fb,unsigned y){
+    uint32_t hash=2166136261U;
+    for(size_t i=y*ESP_RES60_WIDTH;i<(y+ESP_RES60_HUD_TOP_ROWS)*ESP_RES60_WIDTH;++i){
+        const uint16_t pixel=fb[i];
+        hash=(hash^(uint8_t)pixel)*16777619U;
+        hash=(hash^(uint8_t)(pixel>>8U))*16777619U;
+    }
+    return hash;
+}
+struct WeaponWitness {
+    EspNativeGameplayWeaponStats cold{},warm{};
+    uint32_t world[2]{},frame[2]{};
+};
+bool weaponOverlay(Context& c,WeaponWitness& out){
+    auto* fb=PlatformVideo_framebuffer();
+    const auto bytes=PlatformVideo_framebufferSizeBytes();
+    const auto* hud=EspNativeGameplayHud_viewBase();
+    const auto* player=EspNativeGameplayPlayerState_view();
+    const auto* dirty=EspHudRefresh_peek();
+    const auto* clear=EspHudPostLoadClear_view();
+    if(!fb||bytes!=ESP_RES60_FRAMEBUFFER_BYTES||!hud||!player||!dirty||!clear||
+       !EspNativeGameplayWeapon_cydTestIdle()||!exact(c))return false;
+    const auto hudBefore=*hud;
+    const auto dirtyBefore=*dirty;
+    const auto clearBefore=*clear;
+    EspNativeGameplayHudState live{};
+    if(!EspNativeGameplayHud_snapshotLive(hud,player,(uint8_t)c.player.viewAngle,&live)||
+       live.model.weapon!=2U||!live.model.weaponsPresent)return false;
+    const auto weapon=live.model.weapon;
+    const auto present=live.model.weaponsPresent;
+    const auto base=EspRes60Layout_fnv(fb,bytes);
+    const auto world=hudWorldFNV(fb);
+    const auto top=bandFNV(fb,0),bottom=bandFNV(fb,ESP_RES60_HUD_BOTTOM_Y);
+    if(base!=0x23cbc781U||world!=0x3d3c7da5U||
+       top!=0x40324299U||bottom!=0xfad33665U)return false;
+    EspNativeGameplayWeaponStats negative{};
+    if(EspNativeGameplayWeapon_renderHD(fb,bytes-2U,weapon,present,&negative)||
+       EspNativeGameplayWeapon_renderHD(fb,bytes,255U,present,&negative)||
+       EspRes60Layout_fnv(fb,bytes)!=base||
+       !EspNativeGameplayWeapon_cydTestIdle()||EspAssetPack_isOpen())return false;
+    auto stable=[&](){
+        return exact(c)&&!EspAssetPack_isOpen()&&EspNativeGameplayHud_viewBase()&&
+            !std::memcmp(EspNativeGameplayHud_viewBase(),&hudBefore,sizeof(hudBefore))&&
+            EspHudRefresh_peek()&&!std::memcmp(EspHudRefresh_peek(),&dirtyBefore,sizeof(dirtyBefore))&&
+            EspHudPostLoadClear_view()&&!std::memcmp(EspHudPostLoadClear_view(),&clearBefore,sizeof(clearBefore))&&
+            bandFNV(fb,0)==top&&bandFNV(fb,ESP_RES60_HUD_BOTTOM_Y)==bottom;
+    };
+    if(!EspNativeGameplayWeapon_renderHD(fb,bytes,weapon,present,&out.cold)||
+       !out.cold.drawn||out.cold.skipped||out.cold.animationFrame||
+       out.cold.logicalSprite!=242U||out.cold.anchorX!=48||out.cold.anchorY!=22||
+       !out.cold.packReads||!out.cold.pixelsWritten||!out.cold.activePixels||!stable())return false;
+    out.world[0]=hudWorldFNV(fb);out.frame[0]=EspRes60Layout_fnv(fb,bytes);
+    if(!out.world[0]||out.world[0]==world||!out.frame[0]||out.frame[0]==base||
+       !PlatformVideo_present())return false;
+    // Rebuild independently from the canonical resident view, not from an
+    // already-painted weapon. No additional framebuffer or presentation.
+    uint32_t rebuilt=0;
+    EspNativeGameplayHudStats repaint{};
+    if(!compose(c,c.player,544,1840,64,rebuilt,false)||rebuilt!=spawnFrame||
+       EspNativeGameplayHud_repaintLive(hud,player,(uint8_t)c.player.viewAngle,&repaint)!=ESP_NATIVE_GAMEPLAY_HUD_OK||
+       EspRes60Layout_fnv(fb,bytes)!=base||!stable()||
+       !EspNativeGameplayWeapon_renderHD(fb,bytes,weapon,present,&out.warm)||
+       !out.warm.drawn||out.warm.skipped||out.warm.animationFrame||
+       out.warm.logicalSprite!=out.cold.logicalSprite||out.warm.actualSprite!=out.cold.actualSprite||
+       out.warm.anchorX!=out.cold.anchorX||out.warm.anchorY!=out.cold.anchorY||
+       out.warm.activePixels!=out.cold.activePixels||out.warm.frameBytes!=out.cold.frameBytes||
+       out.warm.pixelsWritten!=out.cold.pixelsWritten||out.warm.packReads||!stable())return false;
+    out.world[1]=hudWorldFNV(fb);out.frame[1]=EspRes60Layout_fnv(fb,bytes);
+    return out.world[0]==out.world[1]&&out.frame[0]==out.frame[1]&&PlatformVideo_present();
+}
 CydTestResult step(void* p,uint8_t id){
     auto& c=*static_cast<Context*>(p);
     uint32_t f[5]={};
@@ -290,12 +362,21 @@ CydTestResult step(void* p,uint8_t id){
     EspRes60HudReport hud{};
     uint32_t world=0U,hudFrame=0U;
     if(!baseHud(c,hud,world,hudFrame))return CYD_TEST_FAIL;
-    Serial.printf("[CYDTEST] RES60-ENTRY PASS map=1 source=header entry=real arenaFNV=c3882516 pending=0 turn=64/128/64 move=904/872/904 turnCamera=560,1824 moveCamera=544,1776 seq=1/2 frame=%08lx/%08lx/%08lx/%08lx/%08lx owners=exact rollback=exact negative=2 gameplay=NOT_STARTED hud=base hudWorld=%08lx/%08lx hudTop=%08lx hudBottom=%08lx hudFrame=%08lx/%08lx hudNegative=2 hudDirty=pending hudPack=closed hudReads=%lu hudOwner=retained hudPaint=consumed hudRepaint=exact hudOwnerNegative=2\n",
+    const auto baseWorldAfter=hudWorldFNV(PlatformVideo_framebuffer());
+    const auto baseFrameAfter=EspRes60Layout_fnv(PlatformVideo_framebuffer(),PlatformVideo_framebufferSizeBytes());
+    WeaponWitness weapon{};
+    if(!weaponOverlay(c,weapon))return CYD_TEST_FAIL;
+    Serial.printf("[CYDTEST] RES60-ENTRY PASS map=1 source=header entry=real arenaFNV=c3882516 pending=0 turn=64/128/64 move=904/872/904 turnCamera=560,1824 moveCamera=544,1776 seq=1/2 frame=%08lx/%08lx/%08lx/%08lx/%08lx owners=exact rollback=exact negative=2 gameplay=NOT_STARTED hud=base hudWorld=%08lx/%08lx hudTop=%08lx hudBottom=%08lx hudFrame=%08lx/%08lx hudNegative=2 hudDirty=pending hudPack=closed hudReads=%lu hudOwner=retained hudPaint=consumed hudRepaint=exact hudOwnerNegative=2 weapon=idle weaponLogical=%u weaponActual=%u weaponAnchor=%d,%d weaponPixels=%lu weaponReads=%lu/%lu weaponWorld=%08lx/%08lx weaponFrame=%08lx/%08lx weaponHud=exact weaponNegative=2 weaponPack=closed\n",
        (unsigned long)f[0],(unsigned long)f[1],(unsigned long)f[2],(unsigned long)f[3],(unsigned long)f[4],
-       (unsigned long)world,(unsigned long)hudWorldFNV(PlatformVideo_framebuffer()),
+       (unsigned long)world,(unsigned long)baseWorldAfter,
        (unsigned long)hud.topFNV,(unsigned long)hud.bottomFNV,(unsigned long)hudFrame,
-       (unsigned long)EspRes60Layout_fnv(PlatformVideo_framebuffer(),PlatformVideo_framebufferSizeBytes()),
-       (unsigned long)hud.source.packReads);
+       (unsigned long)baseFrameAfter,
+       (unsigned long)hud.source.packReads,
+       (unsigned)weapon.cold.logicalSprite,(unsigned)weapon.cold.actualSprite,
+       (int)weapon.cold.anchorX,(int)weapon.cold.anchorY,
+       (unsigned long)weapon.cold.pixelsWritten,(unsigned long)weapon.cold.packReads,
+       (unsigned long)weapon.warm.packReads,(unsigned long)weapon.world[0],
+       (unsigned long)weapon.world[1],(unsigned long)weapon.frame[0],(unsigned long)weapon.frame[1]);
     return CYD_TEST_PASS;
 }
 int teardown(void* p,uint8_t id){
@@ -303,6 +384,7 @@ int teardown(void* p,uint8_t id){
     // Never release a map underneath an unresolved native transaction.
     if(c.unsafe||!EspNativeGameplayMoveEvents_moveFrameQuiet())return 0;
     if(c.owns){
+        if(!EspNativeGameplayWeapon_cydTestRelease())return 0;
         EspNativeGameplayHud_reset();
         EspRes60WorldProbe_releaseResidentRaster();
         EspNativeGameplayPlayerResources_reset();
@@ -321,9 +403,10 @@ int teardown(void* p,uint8_t id){
     const auto* status=EspNativeGameplayStatusMessage_view();
     const uint32_t heapAfter=heap_caps_get_free_size(MALLOC_CAP_8BIT);
     const bool crateIdle=EspNativeGameplayCrateState_cydTestIdle();
-    const bool clean=!c.owns&&crateIdle&&heapAfter==c.heapBefore&&CydTestLive_unbootedIdle()&&CydTestLive_spawnOwnersIdle()&&
+    const bool weaponIdle=EspNativeGameplayWeapon_cydTestIdle();
+    const bool clean=!c.owns&&crateIdle&&weaponIdle&&heapAfter==c.heapBefore&&CydTestLive_unbootedIdle()&&CydTestLive_spawnOwnersIdle()&&
         noSession()&&!EspNativeGameplayInput_peek()->pending&&(!status||!status->active);
-    Serial.printf("[CYDTEST] RES60-ENTRY-OWNER map=%u idle=%u root=none crateIdle=%u heapBefore=%lu heapAfter=%lu\n",id,(unsigned)clean,(unsigned)crateIdle,(unsigned long)c.heapBefore,(unsigned long)heapAfter);
+    Serial.printf("[CYDTEST] RES60-ENTRY-OWNER map=%u idle=%u root=none crateIdle=%u heapBefore=%lu heapAfter=%lu weaponIdle=%u\n",id,(unsigned)clean,(unsigned)crateIdle,(unsigned long)c.heapBefore,(unsigned long)heapAfter,(unsigned)weaponIdle);
     return clean;
 }
 }

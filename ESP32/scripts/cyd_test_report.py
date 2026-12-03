@@ -244,11 +244,18 @@ def parse(log, sha, profile, min_full=1, required=(), resolution="160x120"):
                                    "66c9628016eaf543355d35747bc5b0a59d85c20c",
                                    "5c1d020fbda3e5c1c6bee8d84fabdb2d7655184c"):
                         require(d.get("hudOwner")=="retained" and d.get("hudPaint")=="consumed" and d.get("hudRepaint")=="exact" and num(d,"hudOwnerNegative")==2, "invalid HD retained HUD witness")
+                    if sha not in ("9f96a7656090a2a6ea72bbafe7d2712130d6498a","3c71aaeabc3592eb02860e22fe4e7b50561f525f","a1141181890775fd1fadbc8e53eeb17d79ec47c5","f09ed7f0802bdabd980de9b8dae8f3c3c922efd0","7720daa18ba443fe0f58b6506f6e09209d74c0ff","92537972849abf673f2e14c8f334bfa2bdfd58e0","1a94ba65694e2de279bb138377ebde04501bf549","66c9628016eaf543355d35747bc5b0a59d85c20c","5c1d020fbda3e5c1c6bee8d84fabdb2d7655184c","a8c91365d29f7942fbbd4e22dba49bf840c75288","24987c562fa18542197c94e9ea22c8f54b35de2f"):
+                        ww=d.get("weaponWorld","").split("/")
+                        wf=d.get("weaponFrame","").split("/")
+                        reads=d.get("weaponReads","").split("/")
+                        require(d.get("weapon")=="idle" and num(d,"weaponLogical")==242 and num(d,"weaponActual")>0 and d.get("weaponAnchor")=="48,22" and num(d,"weaponPixels")>0 and len(reads)==2 and reads[0].isdigit() and int(reads[0])>0 and reads[1]=="0" and len(ww)==len(wf)==2 and ww[0]==ww[1] and wf[0]==wf[1] and ww[0] not in ("00000000","3d3c7da5") and wf[0] not in ("00000000","23cbc781") and HEX.fullmatch(ww[0]) and HEX.fullmatch(wf[0]) and d.get("weaponHud")=="exact" and num(d,"weaponNegative")==2 and d.get("weaponPack")=="closed", "invalid HD native weapon witness")
                     case["hdEntry"]=True
                 elif suite=="res60_entry" and line.startswith("RES60-ENTRY-OWNER "):
                     require(case["hdEntry"] and not case["hdEntryOwner"] and num(d,"map")==1 and d.get("idle")=="1" and d.get("root")=="none", "unsafe HD entry handback")
                     if sha!="9f96a7656090a2a6ea72bbafe7d2712130d6498a":
                         require(d.get("crateIdle")=="1" and num(d,"heapBefore")==num(d,"heapAfter")==case["before"], "HD entry crate/heap handback not exact")
+                    if sha not in ("9f96a7656090a2a6ea72bbafe7d2712130d6498a","3c71aaeabc3592eb02860e22fe4e7b50561f525f","a1141181890775fd1fadbc8e53eeb17d79ec47c5","f09ed7f0802bdabd980de9b8dae8f3c3c922efd0","7720daa18ba443fe0f58b6506f6e09209d74c0ff","92537972849abf673f2e14c8f334bfa2bdfd58e0","1a94ba65694e2de279bb138377ebde04501bf549","66c9628016eaf543355d35747bc5b0a59d85c20c","5c1d020fbda3e5c1c6bee8d84fabdb2d7655184c","a8c91365d29f7942fbbd4e22dba49bf840c75288","24987c562fa18542197c94e9ea22c8f54b35de2f"):
+                        require(d.get("weaponIdle")=="1", "HD weapon owner retained")
                     case["hdEntryOwner"]=True
                 elif line.startswith("CLEAN "):
                     require(not case["clean"] and d.get("suite")==suite and num(d,"id")==i and num(d,"heapBefore")==case["before"] and d.get("memory")=="1", "invalid cleanup")

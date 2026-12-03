@@ -2,6 +2,7 @@
 #define DOOMRPG_ESP32_NATIVE_GAMEPLAY_WEAPON_H
 
 #include <stdint.h>
+#include <stddef.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -38,6 +39,13 @@ int EspNativeGameplayWeapon_render(
     uint8_t weapon,
     uint8_t weaponsPresent,
     EspNativeGameplayWeaponStats* outStats);
+
+#if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
+/* Same native decoder/pose cache, explicit 192x144 target, 192x96 clip.
+ * Does not present or install a gameplay owner. Caller owns the framebuffer. */
+int EspNativeGameplayWeapon_renderHD(uint16_t* framebuffer, size_t bytes,
+    uint8_t weapon, uint8_t weaponsPresent, EspNativeGameplayWeaponStats* outStats);
+#endif
 
 /* Arm the legacy frame-1 attack pose for exactly the next successful render of
  * this weapon. This is presentation state only: ammo, damage, sound and combat

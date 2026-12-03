@@ -74,8 +74,8 @@ print("P73 resident witness negative report PASS")
 entry=hd[:7]+["REGISTRY index=6 suite=res60_entry cases=1 mode=runtime-only timeoutMs=60000",
     f"RUN BEGIN run=1 sha={sha} profile=inverted mode=runtime-only selection=6 expected=1 schema=2 resolution=192x144",
     "CASE BEGIN run=1 suite=res60_entry id=1 mode=runtime-only heapBefore=140000",
-    "RES60-ENTRY PASS map=1 source=header entry=real arenaFNV=c3882516 pending=0 turn=64/128/64 move=904/872/904 turnCamera=560,1824 moveCamera=544,1776 seq=1/2 frame=8dad14a5/4700f9f3/8dad14a5/dbd82939/8dad14a5 owners=exact rollback=exact negative=2 gameplay=NOT_STARTED hud=base hudWorld=3d3c7da5/3d3c7da5 hudTop=40324299 hudBottom=fad33665 hudFrame=23cbc781/23cbc781 hudNegative=2 hudDirty=pending hudPack=closed hudReads=72 hudOwner=retained hudPaint=consumed hudRepaint=exact hudOwnerNegative=2",
-    "RES60-ENTRY-OWNER map=1 idle=1 root=none crateIdle=1 heapBefore=140000 heapAfter=140000",
+    "RES60-ENTRY PASS map=1 source=header entry=real arenaFNV=c3882516 pending=0 turn=64/128/64 move=904/872/904 turnCamera=560,1824 moveCamera=544,1776 seq=1/2 frame=8dad14a5/4700f9f3/8dad14a5/dbd82939/8dad14a5 owners=exact rollback=exact negative=2 gameplay=NOT_STARTED hud=base hudWorld=3d3c7da5/3d3c7da5 hudTop=40324299 hudBottom=fad33665 hudFrame=23cbc781/23cbc781 hudNegative=2 hudDirty=pending hudPack=closed hudReads=72 hudOwner=retained hudPaint=consumed hudRepaint=exact hudOwnerNegative=2 weapon=idle weaponLogical=242 weaponActual=242 weaponAnchor=48,22 weaponPixels=1000 weaponReads=12/0 weaponWorld=12345678/12345678 weaponFrame=87654321/87654321 weaponHud=exact weaponNegative=2 weaponPack=closed",
+    "RES60-ENTRY-OWNER map=1 idle=1 root=none crateIdle=1 heapBefore=140000 heapAfter=140000 weaponIdle=1",
     "CLEAN suite=res60_entry id=1 heapBefore=140000 heapAfter=140000 memory=1 stackHWM=3000",
     "CASE run=1 suite=res60_entry id=1 result=PASS reason=0 ms=100",
     "RUN PASS run=1 pass=1 fail=0 skip=0 expected=1 unsafe=0 heapMin=120000 largestMin=80000 stackMin=3000"]
@@ -87,6 +87,11 @@ for old,new in (("hudOwner=retained","hudOwner=none"),("hudPaint=consumed","hudP
     try: check_entry(capture(entry).replace(old,new,1))
     except ValueError: pass
     else: raise AssertionError("corrupt P74 entry witness accepted: "+old)
+for old,new in (("weapon=idle","weapon=attack"),("weaponLogical=242","weaponLogical=243"),("weaponAnchor=48,22","weaponAnchor=48,20"),("weaponPixels=1000","weaponPixels=0"),("weaponReads=12/0","weaponReads=12/1"),("weaponWorld=12345678/12345678","weaponWorld=12345678/12345679"),("weaponFrame=87654321/87654321","weaponFrame=23cbc781/23cbc781"),("weaponHud=exact","weaponHud=changed"),("weaponNegative=2","weaponNegative=1"),("weaponPack=closed","weaponPack=open"),("weaponIdle=1","weaponIdle=0")):
+    assert old in capture(entry)
+    try: check_entry(capture(entry).replace(old,new,1))
+    except ValueError: pass
+    else: raise AssertionError("corrupt P78 weapon witness accepted: "+old)
 for prefix in ("RES60-ENTRY PASS ","RES60-ENTRY-OWNER "):
     try: check_entry(capture([line for line in entry if not line.startswith(prefix)]))
     except ValueError: pass
