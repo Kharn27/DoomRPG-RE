@@ -323,7 +323,7 @@ for i,(m,fnv,tile,angle,sound) in enumerate(((3,"e1cc1826",93,128,5071),(10,"ce8
     if i==5:
         audio.append("SCRIPT-AUDIO RESERVE PASS map=6 guard=2 preHeap=62000 preLargest=30000 postHeap=45000 postLargest=17000 allocated=1 playback=no")
     else:
-        audio.append(f"SCRIPT-AUDIO PASS map={m} kind={'heal' if i==4 else 'sight'} id={sound} elapsed=4000 consumed={2 if i==4 else 1} mixed={2 if i==4 else 1} non128=1234 reader=80000 fence=79000 discarded=0 drop=0 gap=0 overflow=0 pending=0 underruns=0 recoveries=0 preHeap=65000 preLargest=35000 postHeap=48000 postLargest=18000 sfxOnly={int(i!=4)} witness=mix-plus-reader-not-speaker")
+        audio.append(f"SCRIPT-AUDIO PASS map={m} kind={'heal' if i==4 else 'sight'} id={sound} elapsed=4000 consumed={2 if i==4 else 1} mixed={2 if i==4 else 1} non128=1234 reader=80000 fence=79000 discarded=0 drop=0 gap=0 overflow=0 pending=0 underruns=0 recoveries=0 preHeap=65000 preLargest=35000 postHeap=48000 postLargest=18000 sfxOnly={int(i not in (1,4))} track={'M_E2M2.wav' if i==1 else 'M_DEAD.wav' if i==4 else 'none'} musicReads={50 if i in (1,4) else 0} musicNon128={40000 if i in (1,4) else 0} witness=mix-plus-reader-not-speaker")
     audio += [f"SCRIPT-AUDIO OWNER map={m} idle=1 pending=0 discardDelta=0 heapBefore=65000 heapAfter=65000 underruns=0 recoveries=0",
         f"LIVE-RECLAIM map={m} weaponIdle=1 fontIdle=1 heapBefore=201832 afterWeapon=204492 afterFont=208856",
         f"LIVE-OWNER map={m} idle=1 root=retained",
@@ -331,7 +331,7 @@ for i,(m,fnv,tile,angle,sound) in enumerate(((3,"e1cc1826",93,128,5071),(10,"ce8
         f"CASE run=1 suite=scripts_audio id={i} result=PASS reason=0 ms=100"]
 audio += ["RUN PASS run=1 pass=5 fail=0 skip=0 expected=5 unsafe=0 heapMin=46080 largestMin=16384 stackMin=5900"]
 assert parse(capture(audio),sha,"inverted",min_full=0,required=("scripts_audio",),first_suite="scripts_audio")["cases"]==5
-for old,new in (("id=5071 elapsed","id=5072 elapsed"),("mixed=1","mixed=0"),("non128=1234","non128=0"),("reader=80000","reader=78999"),("discarded=0","discarded=1"),("drop=0","drop=1"),("gap=0","gap=1"),("overflow=0","overflow=1"),("underruns=0","underruns=1"),("recoveries=0","recoveries=1"),("postHeap=48000","postHeap=46079"),("postLargest=18000","postLargest=16383"),("guard=2","guard=3"),("discardDelta=0","discardDelta=1"),("idle=1 pending","idle=0 pending"),("audioDelta=1","audioDelta=0")):
+for old,new in (("track=M_E2M2.wav","track=none"),("musicReads=50","musicReads=0"),("musicNon128=40000","musicNon128=0"),("sfxOnly=0 track=M_E2M2.wav","sfxOnly=1 track=M_E2M2.wav"),("id=5071 elapsed","id=5072 elapsed"),("mixed=1","mixed=0"),("non128=1234","non128=0"),("reader=80000","reader=78999"),("discarded=0","discarded=1"),("drop=0","drop=1"),("gap=0","gap=1"),("overflow=0","overflow=1"),("underruns=0","underruns=1"),("recoveries=0","recoveries=1"),("postHeap=48000","postHeap=46079"),("postLargest=18000","postLargest=16383"),("guard=2","guard=3"),("discardDelta=0","discardDelta=1"),("idle=1 pending","idle=0 pending"),("audioDelta=1","audioDelta=0")):
     assert old in capture(audio)
     rejects(capture(audio).replace(old,new,1),min_full=0)
 for record in audio:

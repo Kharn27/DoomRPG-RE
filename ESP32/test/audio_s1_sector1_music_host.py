@@ -42,6 +42,10 @@ static void wavFixture(uint8_t* w) {
 }
 int main(void) {
     assert(ESP_MAP_ID_SECTOR_1==2U);
+    assert(ESP_MAP_ID_SECTOR_2==3U);
+    assert(EspAudioLoadingRoute_forMap(3U)==ESP_AUDIO_LOADING_TRACK_M_E2M2);
+    assert(EspAudioLoadingRoute_forView(3U,4U)==ESP_AUDIO_LOADING_TRACK_M_E2M2);
+    assert(strcmp(EspAudioLoadingRoute_trackName(ESP_AUDIO_LOADING_TRACK_M_E2M2),"M_E2M2.wav")==0);
     assert(ESP_AUDIO_LOADING_TRACK_M_E1M3!=ESP_AUDIO_LOADING_TRACK_M_STALKS);
     assert(ESP_AUDIO_LOADING_TRACK_M_E1M3!=ESP_AUDIO_LOADING_TRACK_M_DEAD);
     assert(EspAudioLoadingRoute_forMap(2U)==ESP_AUDIO_LOADING_TRACK_M_E1M3);
@@ -53,6 +57,7 @@ int main(void) {
         const EspAudioLoadingTrack plan=
             map==1 ? ESP_AUDIO_LOADING_TRACK_M_STALKS :
             map==2 ? ESP_AUDIO_LOADING_TRACK_M_E1M3 :
+            map==3 ? ESP_AUDIO_LOADING_TRACK_M_E2M2 :
             map==9 ? ESP_AUDIO_LOADING_TRACK_M_DEAD :
             ESP_AUDIO_LOADING_TRACK_DEFERRED;
         assert(EspAudioLoadingRoute_forMap((uint8_t)map)==plan);
@@ -60,6 +65,7 @@ int main(void) {
             const EspAudioLoadingTrack route=
                 map==1 && bsp==1 ? ESP_AUDIO_LOADING_TRACK_M_STALKS :
                 map==2 && bsp==3 ? ESP_AUDIO_LOADING_TRACK_M_E1M3 :
+                map==3 && bsp==4 ? ESP_AUDIO_LOADING_TRACK_M_E2M2 :
                 map==9 && bsp==2 ? ESP_AUDIO_LOADING_TRACK_M_DEAD :
                 ESP_AUDIO_LOADING_TRACK_DEFERRED;
             assert(EspAudioLoadingRoute_forView(
@@ -77,6 +83,7 @@ int main(void) {
     assert(strcmp(EspAudioLoadingRoute_trackName(ESP_AUDIO_LOADING_TRACK_M_INTER),"M_INTER.wav")==0);
     for(unsigned v=0;v<=100;v++) {
         assert(EspAudioTrackVolume_effectivePercent(ESP_AUDIO_LOADING_TRACK_M_INTER,(uint8_t)v)==v);
+        assert(EspAudioTrackVolume_effectivePercent(ESP_AUDIO_LOADING_TRACK_M_E2M2,(uint8_t)v)==v);
         assert(EspAudioTrackVolume_effectivePercent(
             ESP_AUDIO_LOADING_TRACK_M_E1M3,(uint8_t)v)==v);
         assert(EspAudioTrackVolume_effectivePercent(
@@ -115,6 +122,10 @@ with tempfile.TemporaryDirectory(prefix="audio-s1-p1-") as td:
 # C++ music is compiled by PlatformIO builds; these guards check integration
 # and known fail-closed branches rather than claiming a mocked SD playback.
 assert 'kSector1Primary[]="/doomrpg/music/opl/M_E1M3.wav"' in music
+assert 'kSector2Primary[]="/doomrpg/music/opl/M_E2M2.wav"' in music
+assert 'kSector2Fallback[]="/M_E2M2.wav"' in music
+assert "requested=kSector2Primary;" in music and "fallback=kSector2Fallback;" in music
+assert "activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_E2M2" in music
 assert 'kSector1Fallback[]="/M_E1M3.wav"' in music
 assert "activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_E1M3" in music
 assert "requested=kSector1Primary;" in music and "fallback=kSector1Fallback;" in music

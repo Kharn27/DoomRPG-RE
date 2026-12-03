@@ -55,6 +55,8 @@ constexpr char kJunctionPrimary[]="/doomrpg/music/opl/M_DEAD.wav";
 constexpr char kJunctionFallback[]="/M_DEAD.wav";
 constexpr char kSector1Primary[]="/doomrpg/music/opl/M_E1M3.wav";
 constexpr char kSector1Fallback[]="/M_E1M3.wav";
+constexpr char kSector2Primary[]="/doomrpg/music/opl/M_E2M2.wav";
+constexpr char kSector2Fallback[]="/M_E2M2.wav";
 constexpr char kInterPrimary[]="/doomrpg/music/opl/M_INTER.wav";
 constexpr char kInterFallback[]="/M_INTER.wav";
 constexpr char kIntroPrimary[]="/doomrpg/music/opl/M_IN_CIT.wav";
@@ -296,6 +298,7 @@ static uint32_t queued() {
 static const char* activeTrackName() {
     if (activeSfxOnly) return "SFX_ONLY";
     if (activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER) return "INTERMISSION";
+    if (activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_E2M2) return "SECTOR2";
     return activeIntroTrack ? "INTRO" :
            (activeMenuTrack ? "MENU" :
             (activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_DEAD
@@ -1260,6 +1263,11 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
         fallback=kSector1Fallback;
     }
     if (!activeIntroTrack && !activeMenuTrack &&
+        activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_E2M2) {
+        requested=kSector2Primary;
+        fallback=kSector2Fallback;
+    }
+    if (!activeIntroTrack && !activeMenuTrack &&
         activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER) {
         requested=kInterPrimary;
         fallback=kInterFallback;
@@ -2081,6 +2089,10 @@ void EspEntranceMusic_cydTestView(EspEntranceMusicCydView* out) {
     out->transportPhase=(uint8_t)__atomic_load_n(&phase,__ATOMIC_ACQUIRE);
     out->sfxOnly=activeSfxOnly;
     if (out->transportPhase!=kPlay) return; /* never certify stale prior-track counters */
+    out->track=(uint8_t)activeGameplayTrack;
+    out->musicReads=reads;
+    out->musicNonMid=producedNonMid;
+    out->musicFileOpen=fileOpen;
     out->mixed=sfxPlayedCount;
     out->rejected=sfxRejectedCount;
     out->reader=__atomic_load_n(&rd,__ATOMIC_ACQUIRE);

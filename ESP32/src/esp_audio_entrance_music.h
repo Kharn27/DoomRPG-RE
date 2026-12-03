@@ -62,7 +62,8 @@ uint32_t EspEntranceMusic_pumpMenuPreview(void);
 typedef struct EspEntranceMusicCydView {
     uint32_t preHeap,preLargest,postHeap,postLargest;
     uint32_t mixed,rejected,reader,writer,nonMid,underruns,recoveries;
-    uint8_t guard,ringAllocated,transportPhase,sfxOnly,voices;
+    uint32_t musicReads,musicNonMid;
+    uint8_t guard,ringAllocated,transportPhase,sfxOnly,voices,track,musicFileOpen;
 } EspEntranceMusicCydView;
 void EspEntranceMusic_cydTestView(EspEntranceMusicCydView* out);
 int EspEntranceMusic_cydTestIdle(void);

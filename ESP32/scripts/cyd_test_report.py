@@ -180,7 +180,9 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                         require(case["audioBegin"] and not case["audioPass"] and i<=4,"unexpected audio pass")
                         require(d.get("kind")==("heal" if i==4 else "sight") and num(d,"id") in ((5070,5071),(5125,),(5087,),(5134,))[i-1],"invalid cue identity")
                         require(num(d,"consumed")==num(d,"mixed")==(2 if i==4 else 1) and num(d,"non128")>0 and num(d,"reader")>=num(d,"fence")>0 and num(d,"elapsed")>=(0 if i==4 else 4000),"missing actual mix/reader witness")
-                        require(all(num(d,k)==0 for k in ("discarded","drop","gap","overflow","pending","underruns","recoveries")) and d.get("witness")=="mix-plus-reader-not-speaker" and num(d,"sfxOnly")==int(i!=4),"invalid audio accounting")
+                        require(all(num(d,k)==0 for k in ("discarded","drop","gap","overflow","pending","underruns","recoveries")) and d.get("witness")=="mix-plus-reader-not-speaker" and num(d,"sfxOnly")==int(i not in (1,4)),"invalid audio accounting")
+                        require(d.get("track")==("M_E2M2.wav" if i==1 else "M_DEAD.wav" if i==4 else "none"),"invalid music route")
+                        require((num(d,"musicReads")>0 and num(d,"musicNon128")>0) if i in (1,4) else (num(d,"musicReads")==num(d,"musicNon128")==0),"missing actual music producer witness")
                         require(num(d,"preHeap")>=61440 and num(d,"preLargest")>=24576 and num(d,"postHeap")>=46080 and num(d,"postLargest")>=16384,"audio reserve violation")
                         require(len(case["audioDoctor"])==(7 if i==4 else 0),"missing doctor transactions")
                         case["audioPass"]=case["liveActive"]=True

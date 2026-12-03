@@ -13,6 +13,7 @@
 #include "esp_map_automap_state.h"
 #include "esp_native_audio_intent.h"
 #include "esp_audio_entrance_music.h"
+#include "esp_audio_loading_route.h"
 #include "esp_audio_entrance_heap_guard.h"
 #include "esp_native_gameplay_dialog.h"
 #include "esp_native_gameplay_event_chain.h"
@@ -501,7 +502,11 @@ static CydTestResult audioStep(void* p,uint8_t id){
     if(v.guard==1U||v.guard==2U||(v.guard==3U&&v.transportPhase==0U))
         return failure("audio-admission-or-transport");
     if(v.transportPhase!=3U)return elapsed<4000U?CYD_TEST_AGAIN:failure("audio-start-timeout");
-    if(v.guard!=3U||!admissionOk(&v)||v.sfxOnly!=(id!=4U))
+    const EspAudioLoadingTrack expectedTrack=EspAudioLoadingRoute_forMap(map);
+    const int expectsMusic=expectedTrack!=ESP_AUDIO_LOADING_TRACK_DEFERRED;
+    if(v.guard!=3U||!admissionOk(&v)||v.sfxOnly==expectsMusic||
+       v.track!=(uint8_t)expectedTrack||v.musicFileOpen!=expectsMusic||
+       (expectsMusic?(!v.musicReads||!v.musicNonMid):(v.musicReads||v.musicNonMid)))
         return failure("audio-route");
     if(id==4U&&!c->base){
         if(published||a.pending||a.consumed||v.mixed||!captureBaseline(c,1U))
@@ -545,7 +550,7 @@ static CydTestResult audioStep(void* p,uint8_t id){
             if(!restore())return failure("audio-doctor-restore");
             captured=0U;
         }
-        printf("[CYDTEST] SCRIPT-AUDIO PASS map=%u kind=%s id=%u elapsed=%lu consumed=%lu mixed=%lu non128=%lu reader=%lu fence=%lu discarded=%lu drop=%lu gap=%lu overflow=%lu pending=%u underruns=%lu recoveries=%lu preHeap=%lu preLargest=%lu postHeap=%lu postLargest=%lu sfxOnly=%u witness=mix-plus-reader-not-speaker\n",
+        printf("[CYDTEST] SCRIPT-AUDIO PASS map=%u kind=%s id=%u elapsed=%lu consumed=%lu mixed=%lu non128=%lu reader=%lu fence=%lu discarded=%lu drop=%lu gap=%lu overflow=%lu pending=%u underruns=%lu recoveries=%lu preHeap=%lu preLargest=%lu postHeap=%lu postLargest=%lu sfxOnly=%u track=%s musicReads=%lu musicNon128=%lu witness=mix-plus-reader-not-speaker\n",
             map,id==4U?"heal":"sight",sound,(unsigned long)elapsed,
             (unsigned long)a.consumed,(unsigned long)v.mixed,(unsigned long)v.nonMid,
             (unsigned long)v.reader,(unsigned long)audioCase.fence,
@@ -553,7 +558,9 @@ static CydTestResult audioStep(void* p,uint8_t id){
             (unsigned long)a.consumerCursorGap,(unsigned long)a.queueOverflow,a.pending,
             (unsigned long)v.underruns,(unsigned long)v.recoveries,
             (unsigned long)v.preHeap,(unsigned long)v.preLargest,
-            (unsigned long)v.postHeap,(unsigned long)v.postLargest,v.sfxOnly);
+            (unsigned long)v.postHeap,(unsigned long)v.postLargest,v.sfxOnly,
+            EspAudioLoadingRoute_trackName(expectedTrack),(unsigned long)v.musicReads,
+            (unsigned long)v.musicNonMid);
     }
     audioCase.passed=1U;
     return CYD_TEST_PASS;
