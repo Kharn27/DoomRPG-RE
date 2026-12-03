@@ -1,0 +1,528 @@
+{
+  "canvas": [
+    320,
+    240
+  ],
+  "pixel_format": "RGB565 little-endian row-major top-down no header",
+  "mask_format": "1 bit per pixel MSB-first continuous row-major; 1=draw; final byte padded with zero",
+  "assets": {
+    "frame": {
+      "width": 320,
+      "height": 240,
+      "kind": "opaque",
+      "png": "artwork/load_save/native_png/frame.png",
+      "rgb565": "frame.rgb565",
+      "bmp": "artwork/load_save/bmp24/frame.bmp",
+      "bytes": 153600,
+      "position": [
+        0,
+        0
+      ]
+    },
+    "header": {
+      "width": 320,
+      "height": 27,
+      "kind": "opaque",
+      "png": "artwork/load_save/native_png/header.png",
+      "rgb565": "header.rgb565",
+      "bmp": "artwork/load_save/bmp24/header.bmp",
+      "bytes": 17280,
+      "position": [
+        0,
+        0
+      ]
+    },
+    "title_fr": {
+      "width": 312,
+      "height": 25,
+      "kind": "opaque",
+      "png": "artwork/load_save/native_png/title_fr.png",
+      "rgb565": "title_fr.rgb565",
+      "bmp": "artwork/load_save/bmp24/title_fr.bmp",
+      "bytes": 15600,
+      "position": [
+        4,
+        28
+      ]
+    },
+    "slot_normal": {
+      "width": 185,
+      "height": 35,
+      "kind": "opaque",
+      "png": "artwork/load_save/native_png/slot_normal.png",
+      "rgb565": "slot_normal.rgb565",
+      "bmp": "artwork/load_save/bmp24/slot_normal.bmp",
+      "bytes": 12950
+    },
+    "slot_selected": {
+      "width": 185,
+      "height": 35,
+      "kind": "opaque",
+      "png": "artwork/load_save/native_png/slot_selected.png",
+      "rgb565": "slot_selected.rgb565",
+      "bmp": "artwork/load_save/bmp24/slot_selected.bmp",
+      "bytes": 12950
+    },
+    "floppy_normal": {
+      "width": 27,
+      "height": 25,
+      "kind": "masked",
+      "png": "artwork/load_save/native_png/floppy_normal.png",
+      "rgb565": "floppy_normal.rgb565",
+      "mask": "floppy_normal.mask",
+      "bytes": 1350,
+      "mask_bytes": 85
+    },
+    "floppy_selected": {
+      "width": 27,
+      "height": 25,
+      "kind": "masked",
+      "png": "artwork/load_save/native_png/floppy_selected.png",
+      "rgb565": "floppy_selected.rgb565",
+      "mask": "floppy_selected.mask",
+      "bytes": 1350,
+      "mask_bytes": 85
+    },
+    "cursor": {
+      "width": 8,
+      "height": 13,
+      "kind": "masked",
+      "png": "artwork/load_save/native_png/cursor.png",
+      "rgb565": "cursor.rgb565",
+      "mask": "cursor.mask",
+      "bytes": 208,
+      "mask_bytes": 13
+    },
+    "icon_map": {
+      "width": 12,
+      "height": 9,
+      "kind": "masked",
+      "png": "artwork/load_save/native_png/icon_map.png",
+      "rgb565": "icon_map.rgb565",
+      "mask": "icon_map.mask",
+      "bytes": 216,
+      "mask_bytes": 14
+    },
+    "icon_clock": {
+      "width": 10,
+      "height": 9,
+      "kind": "masked",
+      "png": "artwork/load_save/native_png/icon_clock.png",
+      "rgb565": "icon_clock.rgb565",
+      "mask": "icon_clock.mask",
+      "bytes": 180,
+      "mask_bytes": 12
+    },
+    "icon_mission": {
+      "width": 15,
+      "height": 15,
+      "kind": "masked",
+      "png": "artwork/load_save/native_png/icon_mission.png",
+      "rgb565": "icon_mission.rgb565",
+      "mask": "icon_mission.mask",
+      "bytes": 450,
+      "mask_bytes": 29
+    },
+    "icon_sector": {
+      "width": 15,
+      "height": 13,
+      "kind": "masked",
+      "png": "artwork/load_save/native_png/icon_sector.png",
+      "rgb565": "icon_sector.rgb565",
+      "mask": "icon_sector.mask",
+      "bytes": 390,
+      "mask_bytes": 25
+    },
+    "icon_health": {
+      "width": 13,
+      "height": 12,
+      "kind": "masked",
+      "png": "artwork/load_save/native_png/icon_health.png",
+      "rgb565": "icon_health.rgb565",
+      "mask": "icon_health.mask",
+      "bytes": 312,
+      "mask_bytes": 20
+    },
+    "icon_armor": {
+      "width": 13,
+      "height": 12,
+      "kind": "masked",
+      "png": "artwork/load_save/native_png/icon_armor.png",
+      "rgb565": "icon_armor.rgb565",
+      "mask": "icon_armor.mask",
+      "bytes": 312,
+      "mask_bytes": 20
+    },
+    "icon_credits": {
+      "width": 13,
+      "height": 12,
+      "kind": "masked",
+      "png": "artwork/load_save/native_png/icon_credits.png",
+      "rgb565": "icon_credits.rgb565",
+      "mask": "icon_credits.mask",
+      "bytes": 312,
+      "mask_bytes": 20
+    },
+    "stats_panel": {
+      "width": 112,
+      "height": 89,
+      "kind": "opaque",
+      "png": "artwork/load_save/native_png/stats_panel.png",
+      "rgb565": "stats_panel.rgb565",
+      "bmp": "artwork/load_save/bmp24/stats_panel.bmp",
+      "bytes": 19936,
+      "position": [
+        200,
+        107
+      ]
+    },
+    "label_mission": {
+      "width": 51,
+      "height": 8,
+      "kind": "masked",
+      "png": "artwork/load_save/native_png/label_mission.png",
+      "rgb565": "label_mission.rgb565",
+      "mask": "label_mission.mask",
+      "bytes": 816,
+      "mask_bytes": 51
+    },
+    "label_sector": {
+      "width": 50,
+      "height": 8,
+      "kind": "masked",
+      "png": "artwork/load_save/native_png/label_sector.png",
+      "rgb565": "label_sector.rgb565",
+      "mask": "label_sector.mask",
+      "bytes": 800,
+      "mask_bytes": 50
+    },
+    "label_health": {
+      "width": 35,
+      "height": 8,
+      "kind": "masked",
+      "png": "artwork/load_save/native_png/label_health.png",
+      "rgb565": "label_health.rgb565",
+      "mask": "label_health.mask",
+      "bytes": 560,
+      "mask_bytes": 35
+    },
+    "label_armor": {
+      "width": 39,
+      "height": 8,
+      "kind": "masked",
+      "png": "artwork/load_save/native_png/label_armor.png",
+      "rgb565": "label_armor.rgb565",
+      "mask": "label_armor.mask",
+      "bytes": 624,
+      "mask_bytes": 39
+    },
+    "label_credits": {
+      "width": 42,
+      "height": 9,
+      "kind": "masked",
+      "png": "artwork/load_save/native_png/label_credits.png",
+      "rgb565": "label_credits.rgb565",
+      "mask": "label_credits.mask",
+      "bytes": 756,
+      "mask_bytes": 48
+    },
+    "preview_frame": {
+      "width": 112,
+      "height": 48,
+      "kind": "opaque",
+      "png": "artwork/load_save/native_png/preview_frame.png",
+      "rgb565": "preview_frame.rgb565",
+      "bmp": "artwork/load_save/bmp24/preview_frame.bmp",
+      "bytes": 10752,
+      "position": [
+        200,
+        58
+      ]
+    },
+    "preview_example": {
+      "width": 100,
+      "height": 40,
+      "kind": "opaque",
+      "png": "artwork/load_save/native_png/preview_example.png",
+      "rgb565": "artwork/load_save/preview_example.rgb565",
+      "bmp": "artwork/load_save/bmp24/preview_example.bmp",
+      "bytes": 8000,
+      "position": [
+        206,
+        62
+      ],
+      "artwork_only": true
+    },
+    "button_prev": {
+      "width": 47,
+      "height": 28,
+      "kind": "opaque",
+      "png": "artwork/load_save/native_png/button_prev.png",
+      "rgb565": "button_prev.rgb565",
+      "bmp": "artwork/load_save/bmp24/button_prev.bmp",
+      "bytes": 2632,
+      "position": [
+        8,
+        201
+      ]
+    },
+    "button_prev_pressed": {
+      "width": 47,
+      "height": 28,
+      "kind": "opaque",
+      "png": "artwork/load_save/native_png/button_prev_pressed.png",
+      "rgb565": "button_prev_pressed.rgb565",
+      "bmp": "artwork/load_save/bmp24/button_prev_pressed.bmp",
+      "bytes": 2632,
+      "position": [
+        8,
+        201
+      ]
+    },
+    "button_prev_disabled": {
+      "width": 47,
+      "height": 28,
+      "kind": "opaque",
+      "png": "artwork/load_save/native_png/button_prev_disabled.png",
+      "rgb565": "button_prev_disabled.rgb565",
+      "bmp": "artwork/load_save/bmp24/button_prev_disabled.bmp",
+      "bytes": 2632,
+      "position": [
+        8,
+        201
+      ]
+    },
+    "button_load": {
+      "width": 106,
+      "height": 28,
+      "kind": "opaque",
+      "png": "artwork/load_save/native_png/button_load.png",
+      "rgb565": "button_load.rgb565",
+      "bmp": "artwork/load_save/bmp24/button_load.bmp",
+      "bytes": 5936,
+      "position": [
+        58,
+        201
+      ]
+    },
+    "button_load_pressed": {
+      "width": 106,
+      "height": 28,
+      "kind": "opaque",
+      "png": "artwork/load_save/native_png/button_load_pressed.png",
+      "rgb565": "button_load_pressed.rgb565",
+      "bmp": "artwork/load_save/bmp24/button_load_pressed.bmp",
+      "bytes": 5936,
+      "position": [
+        58,
+        201
+      ]
+    },
+    "button_load_disabled": {
+      "width": 106,
+      "height": 28,
+      "kind": "opaque",
+      "png": "artwork/load_save/native_png/button_load_disabled.png",
+      "rgb565": "button_load_disabled.rgb565",
+      "bmp": "artwork/load_save/bmp24/button_load_disabled.bmp",
+      "bytes": 5936,
+      "position": [
+        58,
+        201
+      ]
+    },
+    "button_back": {
+      "width": 98,
+      "height": 28,
+      "kind": "opaque",
+      "png": "artwork/load_save/native_png/button_back.png",
+      "rgb565": "button_back.rgb565",
+      "bmp": "artwork/load_save/bmp24/button_back.bmp",
+      "bytes": 5488,
+      "position": [
+        166,
+        201
+      ]
+    },
+    "button_back_pressed": {
+      "width": 98,
+      "height": 28,
+      "kind": "opaque",
+      "png": "artwork/load_save/native_png/button_back_pressed.png",
+      "rgb565": "button_back_pressed.rgb565",
+      "bmp": "artwork/load_save/bmp24/button_back_pressed.bmp",
+      "bytes": 5488,
+      "position": [
+        166,
+        201
+      ]
+    },
+    "button_next": {
+      "width": 47,
+      "height": 28,
+      "kind": "opaque",
+      "png": "artwork/load_save/native_png/button_next.png",
+      "rgb565": "button_next.rgb565",
+      "bmp": "artwork/load_save/bmp24/button_next.bmp",
+      "bytes": 2632,
+      "position": [
+        265,
+        201
+      ]
+    },
+    "button_next_pressed": {
+      "width": 47,
+      "height": 28,
+      "kind": "opaque",
+      "png": "artwork/load_save/native_png/button_next_pressed.png",
+      "rgb565": "button_next_pressed.rgb565",
+      "bmp": "artwork/load_save/bmp24/button_next_pressed.bmp",
+      "bytes": 2632,
+      "position": [
+        265,
+        201
+      ]
+    },
+    "button_next_disabled": {
+      "width": 47,
+      "height": 28,
+      "kind": "opaque",
+      "png": "artwork/load_save/native_png/button_next_disabled.png",
+      "rgb565": "button_next_disabled.rgb565",
+      "bmp": "artwork/load_save/bmp24/button_next_disabled.bmp",
+      "bytes": 2632,
+      "position": [
+        265,
+        201
+      ]
+    }
+  },
+  "rows": {
+    "positions": [
+      [
+        8,
+        58
+      ],
+      [
+        8,
+        93
+      ],
+      [
+        8,
+        128
+      ],
+      [
+        8,
+        163
+      ]
+    ],
+    "size": [
+      185,
+      35
+    ],
+    "relative": {
+      "floppy": [
+        15,
+        5
+      ],
+      "number_center": [
+        28,
+        20
+      ],
+      "cursor": [
+        4,
+        11
+      ],
+      "map_icon": [
+        48,
+        13
+      ],
+      "clock_icon": [
+        49,
+        23
+      ],
+      "name": [
+        47,
+        3
+      ],
+      "location": [
+        62,
+        13
+      ],
+      "time": [
+        62,
+        23
+      ]
+    }
+  },
+  "stats_fixed": {
+    "icon_mission": [
+      205,
+      109
+    ],
+    "label_mission": [
+      222,
+      109
+    ],
+    "icon_sector": [
+      205,
+      127
+    ],
+    "label_sector": [
+      222,
+      127
+    ],
+    "icon_health": [
+      207,
+      151
+    ],
+    "label_health": [
+      223,
+      152
+    ],
+    "icon_armor": [
+      207,
+      164
+    ],
+    "label_armor": [
+      223,
+      165
+    ],
+    "icon_credits": [
+      207,
+      177
+    ],
+    "label_credits": [
+      223,
+      178
+    ]
+  },
+  "stats_dynamic": {
+    "mission": [
+      222,
+      118
+    ],
+    "sector": [
+      222,
+      136
+    ],
+    "hp": [
+      267,
+      152
+    ],
+    "armor": [
+      267,
+      165
+    ],
+    "credits": [
+      267,
+      178
+    ]
+  },
+  "preview_example_only": true,
+  "base_320": {
+    "file": "base_320.rgb565",
+    "bytes": 153600,
+    "includes": "frame, header, title, preview frame, stats panel, fixed icons/captions, four buttons and four empty normal rows; no variable data or preview screenshot"
+  }
+}
