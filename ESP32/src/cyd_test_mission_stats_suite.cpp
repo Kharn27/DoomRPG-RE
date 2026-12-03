@@ -15,7 +15,7 @@
 #include "esp_audio_entrance_music.h"
 
 extern "C" int EspNativeGameplaySave_cydTestMissionStorage(int* clean);
-extern "C" int EspNativeGameplaySave_cydTestMissionReload(EspNativeGameplayPlayerState*,EspNativeGameplayMonsterDropSnapshot*,int*);
+extern "C" int EspNativeGameplaySave_cydTestMissionReload(EspNativeGameplayPlayerState*,EspNativeGameplayMonsterDropSnapshot*,int*,uint8_t);
 
 namespace {
 struct Context { CydTestLive live; bool unsafe; };
@@ -130,14 +130,15 @@ ReloadContext reloadContext{};
 bool reloadSeen=false;
 CydTestResult reloadSetup(void* p,uint8_t id){
     auto& c=*static_cast<ReloadContext*>(p);
-    if(c.base.live.owns||id!=1U)return CYD_TEST_FAIL;
+    if(c.base.live.owns||id<1U||id>2U)return CYD_TEST_FAIL;
     c=ReloadContext{};
     c.heapBefore=heap_caps_get_free_size(MALLOC_CAP_8BIT);
-    return setup(&c.base,id);
+    return setup(&c.base,1U);
 }
 CydTestResult reloadStep(void* p,uint8_t id){
     auto& c=*static_cast<ReloadContext*>(p);
-    if(id!=1U)return CYD_TEST_FAIL;
+    if(id<1U||id>2U)return CYD_TEST_FAIL;
+    const uint8_t version=id==1U?12U:11U;
     const auto status=c.phase==0U?CydTestLive_poll(&c.base.live):CydTestLive_pollResume(&c.base.live);
     if(status!=CYD_TEST_PASS)return status;
     const auto* v=EspPlayerView_view();
@@ -154,7 +155,7 @@ CydTestResult reloadStep(void* p,uint8_t id){
         if(!EspNativeAudioIntent_setSoundEnabled(0))return CYD_TEST_FAIL;
         EspEntranceMusic_stopBeforeLoading();
         int clean=0;
-        if(!EspNativeGameplaySave_cydTestMissionReload(&c.player,&c.drops,&clean)||!clean)
+        if(!EspNativeGameplaySave_cydTestMissionReload(&c.player,&c.drops,&clean,version)||!clean)
             return CYD_TEST_FAIL;
         // The same diagnostic lease owns the replacement session. Poll
         // must service the real resumed coordinator, not reuse active=1.
@@ -171,12 +172,12 @@ CydTestResult reloadStep(void* p,uint8_t id){
        EspNativeAudioIntent_isSoundEnabled()||
        !EspNativeGameplayPlayerState_snapshot(&player)||memcmp(&player,&c.player,sizeof player)||
        !EspNativeGameplayMonsterDrop_snapshot(&drops)||memcmp(&drops,&c.drops,sizeof drops)||
-       !EspNativeGameplayMonsterDrop_pickupCount(c.drops.sourceArenaFNV1a,&count)||count!=1U||
+       (EspNativeGameplayMonsterDrop_pickupCount(c.drops.sourceArenaFNV1a,&count)!=0)!=(version==12U)||count!=(version==12U?1U:0U)||
        !EspNativeGameplayPlayerResources_pickupCount(9U,&bsp)||bsp!=0U||
        !CydTestFixture_matchesResidentRuntime(&c.base.live.source))return CYD_TEST_FAIL;
     c.base.unsafe=false;
     c.phase=2U;
-    Serial.println("[CYDTEST] MISSION-RELOAD-ACTIVE PASS map=9 session=1 loading=0 picked=1 bsp=0 player=exact drops=exact pose=exact immutable=1 queue=empty freshFrame=skipped sound=off");
+    Serial.printf("[CYDTEST] MISSION-RELOAD-ACTIVE PASS map=9 session=1 loading=0 picked=%s bsp=0 player=exact drops=exact pose=exact immutable=1 queue=empty freshFrame=skipped sound=off\n",version==12U?"1":"unknown");
     return CYD_TEST_PASS;
 }
 int reloadTeardown(void* p,uint8_t){
@@ -210,7 +211,7 @@ extern const CydTestSuite cydTestMissionStorageSuite={
     "MISSION STORAGE",CYD_TEST_LIVE_GAMEPLAY,&storageContext
 };
 extern const CydTestSuite cydTestMissionReloadSuite={
-    "mission_reload",1U,60000U,reloadSetup,reloadStep,reloadTeardown,
+    "mission_reload",2U,60000U,reloadSetup,reloadStep,reloadTeardown,
     "MISSION RELOAD",CYD_TEST_LIVE_GAMEPLAY,&reloadContext
 };
 #endif

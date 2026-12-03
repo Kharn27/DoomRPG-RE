@@ -4175,10 +4175,10 @@ extern "C" int EspNativeGameplaySave_cydTestMissionStorage(int* clean) {
  * owns the replacement session lease until normal reprime and teardown. */
 extern "C" int EspNativeGameplaySave_cydTestMissionReload(
     EspNativeGameplayPlayerState* expectedPlayer,
-    EspNativeGameplayMonsterDropSnapshot* expectedDrops, int* clean) {
+    EspNativeGameplayMonsterDropSnapshot* expectedDrops, int* clean, uint8_t version) {
     if(!clean)return 0;
     *clean=0;
-    if(!expectedPlayer||!expectedDrops||slotMode||slotArmed||mainSlotReady||
+    if((version!=11U&&version!=12U)||!expectedPlayer||!expectedDrops||slotMode||slotArmed||mainSlotReady||
        activeSlot!=1U||activeReadPath!=kSavePath)return 0;
     const uint8_t previousFocus=slotFocus;
     selectSaveSlot(10U);
@@ -4199,6 +4199,22 @@ extern "C" int EspNativeGameplaySave_cydTestMissionReload(
         EspNativeGameplayMonsterDrop_snapshot(expectedDrops)&&
         EspNativeGameplayMonsterDrop_pickupCount(original.sourceArenaFNV1a,&count)&&count==1U&&
         saveNow();
+    if(ok&&version==11U){
+        // Generate a byte-compatible V11 file with zero historical padding.
+        // Keep the known V12 RAM state so dirty history can be proven before
+        // the actual V11 load makes it unknown.
+        const EspNativeGameplayMonsterDropSnapshot known=*expectedDrops;
+        EspNativeGameplayMonsterDrop_markPickupHistoryUnknown();
+        NativeSaveCore preview{};
+        ok=!EspNativeGameplayMonsterDrop_pickupCount(original.sourceArenaFNV1a,&count)&&
+            count==0U&&EspNativeGameplayMonsterDrop_snapshot(expectedDrops)&&
+            missionWriteVersionFixture(kVersionV11,false)&&
+            readSlotPreviewCore(kSavePath,&preview)&&preview.version==kVersionV11&&
+            preview.recordBytes==5604U;
+        const bool restored=EspNativeGameplayMonsterDrop_restore(&known)!=0;
+        ok=ok&&restored&&EspNativeGameplayMonsterDrop_pickupCount(original.sourceArenaFNV1a,&count)&&count==1U;
+        if(!ok)printf("[MISSION-RELOAD] FAIL stage=legacy-file\n");
+    }
     if(!ok)printf("[MISSION-RELOAD] FAIL stage=seed-save\n");
     if(ok){
         // A second committed pickup must have a second actual pool spawn.
@@ -4217,7 +4233,8 @@ extern "C" int EspNativeGameplaySave_cydTestMissionReload(
             (unsigned long)dirtyDrops.spawnSerial,(unsigned)dirtyDrops.nextSlot);
     }
     if(ok){
-        printf("[CYDTEST] MISSION-RELOAD-SAVE PASS version=12 bytes=5604 slot=10 picked=1 dirtyPicked=2 savedSerial=1 dirtySerial=2 creditDelta=9 namespace=CYDTEST\n");
+        if(version==12U)printf("[CYDTEST] MISSION-RELOAD-SAVE PASS version=12 bytes=5604 slot=10 picked=1 dirtyPicked=2 savedSerial=1 dirtySerial=2 creditDelta=9 namespace=CYDTEST\n");
+        else printf("[CYDTEST] MISSION-RELOAD-SAVE PASS version=11 bytes=5604 slot=10 picked=unknown dirtyPicked=2 savedSerial=1 dirtySerial=2 creditDelta=9 namespace=CYDTEST source=generated\n");
         slotMode=2U;
         slotFocus=10U;
         ok=EspNativeGameplaySave_loadCheckpoint()!=0;
@@ -4233,7 +4250,8 @@ extern "C" int EspNativeGameplaySave_cydTestMissionReload(
             !memcmp(&player,expectedPlayer,sizeof player)&&
             EspNativeGameplayMonsterDrop_snapshot(&drops)&&
             !memcmp(&drops,expectedDrops,sizeof drops)&&
-            EspNativeGameplayMonsterDrop_pickupCount(original.sourceArenaFNV1a,&count)&&count==1U&&
+            (EspNativeGameplayMonsterDrop_pickupCount(original.sourceArenaFNV1a,&count)!=0)==(version==12U)&&
+            count==(version==12U?1U:0U)&&
             EspNativeGameplaySession_canService()&&!EspNativeGameplaySession_isActive();
         if(!ok)printf("[MISSION-RELOAD] FAIL stage=restore-before-reprime count=%lu serial=%lu\n",
                       (unsigned long)count,(unsigned long)drops.spawnSerial);
@@ -4248,7 +4266,7 @@ extern "C" int EspNativeGameplaySave_cydTestMissionReload(
     *clean=!SD.exists(kTempPath)&&!SD.exists(kSavePath)&&!SD.exists(kBackupPath);
     selectSaveSlot(1U);
     activeReadPath=kSavePath;
-    if(ok&&*clean)printf("[CYDTEST] MISSION-RELOAD-LOAD PASS version=12 picked=1 player=exact drops=exact resume=pending removed=1 userIO=0\n");
+    if(ok&&*clean)printf("[CYDTEST] MISSION-RELOAD-LOAD PASS version=%u picked=%s player=exact drops=exact resume=pending removed=1 userIO=0\n",(unsigned)version,version==12U?"1":"unknown");
     return ok&&*clean;
 }
 #endif

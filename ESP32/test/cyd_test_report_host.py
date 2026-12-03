@@ -241,3 +241,19 @@ for i,l in enumerate(reload_second):
         break
 rejects(capture(reload_case+reload_second),min_full=0)
 print("CYD report rejects incomplete mission reload and repeat heap loss")
+
+# P2c: two cases in the same suite, second is generated V11, never known zero.
+start=next(i for i,l in enumerate(reload_case) if l.startswith("CASE BEGIN "))
+end=next(i for i,l in enumerate(reload_case) if l.startswith("RUN PASS "))
+v11=[]
+for l in reload_case[start:end]:
+    l=l.replace("id=1 ","id=2 ")
+    if l.startswith("MISSION-RELOAD-"):
+        l=l.replace("version=12","version=11").replace("picked=1","picked=unknown")
+        if l.startswith("MISSION-RELOAD-SAVE "): l+=" source=generated"
+    v11.append(l)
+dual=[l.replace("suite=mission_reload cases=1","suite=mission_reload cases=2").replace("expected=1 schema=2","expected=2 schema=2") for l in reload_case[:end]]+v11+[reload_case[end].replace("pass=1 ","pass=2 ").replace("expected=1 ","expected=2 ")]
+assert parse(capture(dual),sha,"inverted",min_full=0,required=("mission_reload",))["cases"]==2
+for old,new in (("picked=unknown","picked=0"),("picked=unknown","picked=1"),("version=11","version=12"),("source=generated","source=historical")):
+    rejects(capture(dual).replace(old,new,1),min_full=0)
+print("CYD report rejects invented V11 pickup history")
