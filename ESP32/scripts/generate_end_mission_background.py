@@ -68,7 +68,11 @@ def generate(root,out):
 def generate_sd_crc(root,out):
     """Build only a 120-byte table, independently from canonical BMPs."""
     import zlib
-    from compose_death_footer import compose_death_four_actions
+    # PlatformIO and the host oracle load this generator with runpy, so
+    # resolve its sibling explicitly rather than relying on sys.path.
+    import runpy
+    compose_death_four_actions=runpy.run_path(str(Path(__file__).with_name(
+        "compose_death_footer.py")))["compose_death_four_actions"]
     root=Path(root)
     frame=compose(root)
     payload=struct.pack("<%dH"%len(frame),*frame)
