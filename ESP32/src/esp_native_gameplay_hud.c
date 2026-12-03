@@ -14,6 +14,10 @@
 #include "esp_native_transition_presentation.h"
 #include "platform_video_c_bridge.h"
 #include "platform_video_config.h"
+#if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
+#include "esp_res60_hud.h"
+#include "esp_res60_layout.h"
+#endif
 
 #if DOOMRPG_LOGICAL_WIDTH != 160 || DOOMRPG_LOGICAL_HEIGHT != 120
 #error "The first native gameplay HUD contract is defined only for 160x120"
@@ -556,6 +560,15 @@ EspNativeGameplayHudStatus EspNativeGameplayHud_routeInitial(
 
     framebuffer = (uint16_t*)Esp32PlatformVideo_framebuffer();
     framebufferBytes = Esp32PlatformVideo_framebufferSizeBytes();
+#if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
+    if (framebufferBytes == ESP_RES60_FRAMEBUFFER_BYTES) {
+        EspRes60HudReport hd;
+        if (!EspRes60Hud_composeBase(framebuffer,framebufferBytes,&prepared.model,&hd))
+            return ESP_NATIVE_GAMEPLAY_HUD_RESOURCE_FAILED;
+        if (outStats) *outStats=hd.source;
+    } else
+#endif
+    {
     if (framebuffer == NULL ||
         framebufferBytes != (size_t)DOOMRPG_LOGICAL_WIDTH *
                                 (size_t)DOOMRPG_LOGICAL_HEIGHT *
@@ -573,6 +586,7 @@ EspNativeGameplayHudStatus EspNativeGameplayHud_routeInitial(
     }
     EspAssetPack_close();
     if (status != ESP_NATIVE_GAMEPLAY_HUD_OK) return status;
+    }
 
     if (!EspHudRefresh_consumePaint(model->targetMapId,
                                     model->gameplayLoadMapId,
@@ -657,6 +671,15 @@ EspNativeGameplayHudStatus EspNativeGameplayHud_repaint(
 
     framebuffer = (uint16_t*)Esp32PlatformVideo_framebuffer();
     framebufferBytes = Esp32PlatformVideo_framebufferSizeBytes();
+#if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
+    if (framebufferBytes == ESP_RES60_FRAMEBUFFER_BYTES) {
+        EspRes60HudReport hd;
+        if (!EspRes60Hud_composeBase(framebuffer,framebufferBytes,&prepared.model,&hd))
+            return ESP_NATIVE_GAMEPLAY_HUD_RESOURCE_FAILED;
+        if (outStats) *outStats=hd.source;
+    } else
+#endif
+    {
     if (framebuffer == NULL ||
         framebufferBytes != (size_t)DOOMRPG_LOGICAL_WIDTH *
                                 (size_t)DOOMRPG_LOGICAL_HEIGHT *
@@ -674,6 +697,7 @@ EspNativeGameplayHudStatus EspNativeGameplayHud_repaint(
     }
     EspAssetPack_close();
     if (status != ESP_NATIVE_GAMEPLAY_HUD_OK) return status;
+    }
 
     printf("[GAMEPLAYHUD] REPAINT health=%u/%u armor=%u/%u weapon=%u ammo=%u angle=%u pixels=%u reads=%u bytes=%u ownerMutation=no dirtyConsume=no\n",
            (unsigned int)prepared.model.health,

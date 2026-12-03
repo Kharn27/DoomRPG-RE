@@ -232,6 +232,18 @@ def parse(log, sha, profile, min_full=1, required=(), resolution="160x120"):
                         world=d.get("hudWorld","").split("/")
                         hudframe=d.get("hudFrame","").split("/")
                         require(d.get("hud")=="base" and len(world)==2 and world[0]==world[1] and len(hudframe)==2 and hudframe[0]==hudframe[1] and hudframe[0]!="8dad14a5" and all(HEX.fullmatch(v) and v!="00000000" for v in (world[0],hudframe[0],d.get("hudTop",""),d.get("hudBottom",""))) and num(d,"hudNegative")==2 and d.get("hudDirty")=="pending" and d.get("hudPack")=="closed" and num(d,"hudReads")>0, "invalid HD base HUD witness")
+                    if d.get("hud")=="base":
+                        require(d.get("hudWorld")=="3d3c7da5/3d3c7da5" and d.get("hudTop")=="40324299" and d.get("hudBottom")=="fad33665" and d.get("hudFrame")=="23cbc781/23cbc781" and num(d,"hudReads")==72, "P76 physical HUD golden drift")
+                    if sha not in ("9f96a7656090a2a6ea72bbafe7d2712130d6498a",
+                                   "3c71aaeabc3592eb02860e22fe4e7b50561f525f",
+                                   "a1141181890775fd1fadbc8e53eeb17d79ec47c5",
+                                   "f09ed7f0802bdabd980de9b8dae8f3c3c922efd0",
+                                   "7720daa18ba443fe0f58b6506f6e09209d74c0ff",
+                                   "92537972849abf673f2e14c8f334bfa2bdfd58e0",
+                                   "1a94ba65694e2de279bb138377ebde04501bf549",
+                                   "66c9628016eaf543355d35747bc5b0a59d85c20c",
+                                   "5c1d020fbda3e5c1c6bee8d84fabdb2d7655184c"):
+                        require(d.get("hudOwner")=="retained" and d.get("hudPaint")=="consumed" and d.get("hudRepaint")=="exact" and num(d,"hudOwnerNegative")==2, "invalid HD retained HUD witness")
                     case["hdEntry"]=True
                 elif suite=="res60_entry" and line.startswith("RES60-ENTRY-OWNER "):
                     require(case["hdEntry"] and not case["hdEntryOwner"] and num(d,"map")==1 and d.get("idle")=="1" and d.get("root")=="none", "unsafe HD entry handback")

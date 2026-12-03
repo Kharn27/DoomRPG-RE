@@ -246,6 +246,35 @@ bool baseHud(Context& c,EspRes60HudReport& out,uint32_t& world,uint32_t& frame){
        std::memcmp(EspHudRefresh_peek(),&dirtyBefore,sizeof(dirtyBefore))||
        std::memcmp(EspHudPostLoadClear_view(),&clearBefore,sizeof(clearBefore))||
        !exact(c)||!PlatformVideo_present())return false;
+    // Now exercise the real retained initial HUD route, not a local mock.
+    // Foreign identity must not consume the real map's paint request.
+    auto foreign=live.model;
+    foreign.gameplayLoadMapId=2U;
+    EspNativeGameplayHudStats initial{},repaint{};
+    if(EspNativeGameplayHud_routeInitial(&foreign,&initial)!=ESP_NATIVE_GAMEPLAY_HUD_DIRTY_NOT_READY||
+       EspHudRefresh_isPaintConsumed()||EspNativeGameplayHud_isReady()||
+       EspRes60Layout_fnv(fb,bytes)!=frame||
+       EspNativeGameplayHud_routeInitial(&live.model,&initial)!=ESP_NATIVE_GAMEPLAY_HUD_OK||
+       !EspHudRefresh_isPaintConsumed()||!EspNativeGameplayHud_isReady()||
+       !initial.packReads||EspRes60Layout_fnv(fb,bytes)!=frame||
+       hudWorldFNV(fb)!=world||!exact(c))return false;
+    const auto* retained=EspNativeGameplayHud_viewBase();
+    const auto* consumed=EspHudRefresh_peek();
+    if(!retained||!consumed||std::memcmp(retained,&live,sizeof(live)))return false;
+    const EspNativeGameplayHudState retainedBefore=*retained;
+    const EspHudRefreshState consumedBefore=*consumed;
+    if(EspNativeGameplayHud_routeInitial(&live.model,&initial)!=ESP_NATIVE_GAMEPLAY_HUD_ALREADY_ACTIVE||
+       !EspHudRefresh_peek()||
+       std::memcmp(EspHudRefresh_peek(),&consumedBefore,sizeof(consumedBefore))||
+       EspRes60Layout_fnv(fb,bytes)!=frame||
+       EspNativeGameplayHud_repaintLive(retained,player,(uint8_t)c.player.viewAngle,&repaint)!=ESP_NATIVE_GAMEPLAY_HUD_OK||
+       !repaint.packReads||!EspNativeGameplayHud_viewBase()||
+       std::memcmp(EspNativeGameplayHud_viewBase(),&retainedBefore,sizeof(retainedBefore))||
+       !EspHudRefresh_peek()||std::memcmp(EspHudRefresh_peek(),&consumedBefore,sizeof(consumedBefore))||
+       !EspHudPostLoadClear_view()||std::memcmp(EspHudPostLoadClear_view(),&clearBefore,sizeof(clearBefore))||
+       !EspHudRefresh_isPaintConsumed()||EspAssetPack_isOpen()||
+       EspRes60Layout_fnv(fb,bytes)!=frame||hudWorldFNV(fb)!=world||!exact(c)||
+       !PlatformVideo_present())return false;
     return true;
 }
 CydTestResult step(void* p,uint8_t id){
@@ -261,7 +290,7 @@ CydTestResult step(void* p,uint8_t id){
     EspRes60HudReport hud{};
     uint32_t world=0U,hudFrame=0U;
     if(!baseHud(c,hud,world,hudFrame))return CYD_TEST_FAIL;
-    Serial.printf("[CYDTEST] RES60-ENTRY PASS map=1 source=header entry=real arenaFNV=c3882516 pending=0 turn=64/128/64 move=904/872/904 turnCamera=560,1824 moveCamera=544,1776 seq=1/2 frame=%08lx/%08lx/%08lx/%08lx/%08lx owners=exact rollback=exact negative=2 gameplay=NOT_STARTED hud=base hudWorld=%08lx/%08lx hudTop=%08lx hudBottom=%08lx hudFrame=%08lx/%08lx hudNegative=2 hudDirty=pending hudPack=closed hudReads=%lu\n",
+    Serial.printf("[CYDTEST] RES60-ENTRY PASS map=1 source=header entry=real arenaFNV=c3882516 pending=0 turn=64/128/64 move=904/872/904 turnCamera=560,1824 moveCamera=544,1776 seq=1/2 frame=%08lx/%08lx/%08lx/%08lx/%08lx owners=exact rollback=exact negative=2 gameplay=NOT_STARTED hud=base hudWorld=%08lx/%08lx hudTop=%08lx hudBottom=%08lx hudFrame=%08lx/%08lx hudNegative=2 hudDirty=pending hudPack=closed hudReads=%lu hudOwner=retained hudPaint=consumed hudRepaint=exact hudOwnerNegative=2\n",
        (unsigned long)f[0],(unsigned long)f[1],(unsigned long)f[2],(unsigned long)f[3],(unsigned long)f[4],
        (unsigned long)world,(unsigned long)hudWorldFNV(PlatformVideo_framebuffer()),
        (unsigned long)hud.topFNV,(unsigned long)hud.bottomFNV,(unsigned long)hudFrame,
@@ -274,6 +303,7 @@ int teardown(void* p,uint8_t id){
     // Never release a map underneath an unresolved native transaction.
     if(c.unsafe||!EspNativeGameplayMoveEvents_moveFrameQuiet())return 0;
     if(c.owns){
+        EspNativeGameplayHud_reset();
         EspRes60WorldProbe_releaseResidentRaster();
         EspNativeGameplayPlayerResources_reset();
         EspNativeGameplayCrateState_reset();
