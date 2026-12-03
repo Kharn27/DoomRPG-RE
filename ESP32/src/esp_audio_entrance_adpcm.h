@@ -159,10 +159,19 @@ static inline uint8_t EspEntranceAdpcm_toDacGain(
 /* One complete mono block, <=1024 compressed bytes, <=2041 output samples.
  * caller output must have capacity >= samplesPerBlock.
  * All step/index updates and padding counts are explicit. */
-static inline int EspEntranceAdpcm_decodeBlockObservedGain(
+/* The linear oracle and ring producer share the same arithmetic. Ring
+ * writes use relaxed byte atomics; publication belongs exclusively to
+ * the caller after volume scaling. The ISR cannot read unpublished slots. */
+static inline void EspEntranceAdpcm_storeCode(uint8_t* out,uint32_t at,
+    uint32_t mask,uint8_t code) {
+    if (mask==UINT32_MAX) out[at]=code;
+    else __atomic_store_n(&out[at&mask],code,__ATOMIC_RELAXED);
+}
+static inline int EspEntranceAdpcm_decodeBlockTarget(
     const uint8_t* block,uint32_t n,uint16_t samplesPerBlock,
     uint8_t* out,uint32_t outCapacity,uint32_t firstFrame,
-    uint16_t gainDiv,EspEntranceAdpcmDecodeStats* stats) {
+    uint16_t gainDiv,EspEntranceAdpcmDecodeStats* stats,
+    uint32_t start,uint32_t mask) {
     if (gainDiv!=14U && gainDiv!=15U && gainDiv!=32U && gainDiv!=33U)
         return 0; /* no unsupported division */
     if (!block||!out||n<8U||n>1024U||samplesPerBlock!=1U+2U*(n-4U)||
@@ -191,7 +200,8 @@ static inline int EspEntranceAdpcm_decodeBlockObservedGain(
         stats->gainLimited=0U;
     }
     EspEntranceAdpcm_observePcmGain(stats,(int16_t)predictor,gainDiv);
-    out[0]=EspEntranceAdpcm_toDacGain((int16_t)predictor,firstFrame,gainDiv);
+    EspEntranceAdpcm_storeCode(out,start,mask,
+        EspEntranceAdpcm_toDacGain((int16_t)predictor,firstFrame,gainDiv));
     uint32_t produced=1U;
     for (uint32_t i=4U;i<n;i++) {
         const uint8_t packed=block[i];
@@ -207,12 +217,33 @@ static inline int EspEntranceAdpcm_decodeBlockObservedGain(
             index=EspEntranceAdpcm_clamp(index+offsets[nibble],0,88);
             EspEntranceAdpcm_observePcmGain(stats,(int16_t)predictor,gainDiv);
             if (produced>=outCapacity) return 0;
-            out[produced]=EspEntranceAdpcm_toDacGain(
-                (int16_t)predictor,firstFrame+produced,gainDiv);
+            EspEntranceAdpcm_storeCode(out,start+produced,mask,
+                EspEntranceAdpcm_toDacGain(
+                    (int16_t)predictor,firstFrame+produced,gainDiv));
             produced++;
         }
     }
     return produced==samplesPerBlock;
+}
+/* Original contiguous decoder ABI remains unchanged. */
+static inline int EspEntranceAdpcm_decodeBlockObservedGain(
+    const uint8_t* block,uint32_t n,uint16_t samplesPerBlock,
+    uint8_t* out,uint32_t outCapacity,uint32_t firstFrame,
+    uint16_t gainDiv,EspEntranceAdpcmDecodeStats* stats) {
+    return EspEntranceAdpcm_decodeBlockTarget(block,n,samplesPerBlock,
+        out,outCapacity,firstFrame,gainDiv,stats,0U,UINT32_MAX);
+}
+/* Decode a whole block into a proven FREE ring window, even across wrap.
+ * The caller reserves a full block (including final fact padding), but
+ * publishes only valid samples. No writer cursor is touched here. */
+static inline int EspEntranceAdpcm_decodeBlockRingObservedGain(
+    const uint8_t* block,uint32_t n,uint16_t samplesPerBlock,
+    uint8_t* ring,uint32_t capacity,uint32_t freeFrames,uint32_t start,
+    uint32_t firstFrame,uint16_t gainDiv,EspEntranceAdpcmDecodeStats* stats) {
+    if (!capacity || (capacity&(capacity-1U)) || freeFrames>capacity ||
+        freeFrames<samplesPerBlock) return 0;
+    return EspEntranceAdpcm_decodeBlockTarget(block,n,samplesPerBlock,
+        ring,freeFrames,firstFrame,gainDiv,stats,start,capacity-1U);
 }
 /* Preserve AUDIO-R2e original decoder + stats ABI for existing callers. */
 static inline int EspEntranceAdpcm_decodeBlockObserved(

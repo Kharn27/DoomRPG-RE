@@ -135,7 +135,7 @@ static uint8_t* ring;
  * ISR ring unchanged and charge both allocations to the post-ring guard. */
 struct MusicDecodeWorkspace {
     uint8_t raw[kMaxBlockBytes];
-    uint8_t decoded[kMaxBlockSamples];
+    /* PCM8 is decoded in the unpublished free ring window. */
 };
 static MusicDecodeWorkspace* musicDecode=nullptr;
 static bool acquireMusicDecode() {
@@ -489,6 +489,8 @@ static void closeMusic(const char* reason) {
 static bool refill() {
     const uint32_t q=queued();
     if (q>kRingCapacity) { failure="ring_bounds";return false; }
+    if (!ring) { failure="ring_missing";return false; }
+    const uint32_t start=__atomic_load_n(&wr,__ATOMIC_RELAXED);
     uint32_t samples;
     if (activeSfxOnly) {
         if (kRingCapacity-q<kMaxBlockSamples) return true;
@@ -499,7 +501,6 @@ static bool refill() {
     if (!fileOpen) { failure="music_source_closed";return false; }
     if (!musicDecode) { failure="music_decode_owner";return false; }
     uint8_t* const raw=musicDecode->raw;
-    uint8_t* const decoded=musicDecode->decoded;
     if (kRingCapacity-q<wav.samplesPerBlock) return true;
     if (producedInLoop==wav.sampleFrames) {
         /* Title has a finite end. Other music keeps its original loop. */
@@ -530,9 +531,9 @@ static bool refill() {
     const uint32_t fadeFrame=(loops==0U)?producedInLoop:4410U;
     EspEntranceAdpcmDecodeStats stats={};
     const uint16_t gainDiv=activeGainDiv();
-    if (!EspEntranceAdpcm_decodeBlockObservedGain(raw,wav.blockAlign,
-        wav.samplesPerBlock,decoded,kMaxBlockSamples,fadeFrame,
-        gainDiv,&stats)) {
+    if (!EspEntranceAdpcm_decodeBlockRingObservedGain(raw,wav.blockAlign,
+        wav.samplesPerBlock,ring,kRingCapacity,kRingCapacity-q,start,
+        fadeFrame,gainDiv,&stats)) {
         failure="adpcm_decode";return false;
     }
     if (stats.minPcm<pcmMin) pcmMin=stats.minPcm;
@@ -545,12 +546,12 @@ static bool refill() {
                "softKneeFrames=%u gainDiv=%u peakCodes=112 track=%s\n",
                (int)(int16_t)EspEntranceAdpcm_u16(raw),
                (unsigned)raw[2],(int)stats.minPcm,(int)stats.maxPcm,
-               (unsigned)decoded[0],(unsigned)decoded[samples-1U],
+               (unsigned)__atomic_load_n(&ring[start&kRingMask],__ATOMIC_RELAXED),
+               (unsigned)__atomic_load_n(&ring[(start+samples-1U)&kRingMask],__ATOMIC_RELAXED),
                (unsigned)stats.gainLimited,(unsigned)gainDiv,
                activeTrackName());
     }
     }
-    const uint32_t start=__atomic_load_n(&wr,__ATOMIC_RELAXED);
     const uint8_t masterVolume=EspNativeAudioIntent_musicVolumePercent();
     if (masterVolume>100U) {failure="invalid_volume";return false;}
     /* Track trim is composited with the user's global music volume once
@@ -560,7 +561,8 @@ static bool refill() {
         activeGameplayTrack,masterVolume);
     for (uint32_t i=0U;i<samples;i++) {
         /* Main-loop only: never run volume scaling in the 22050Hz ISR. */
-        const int32_t diff=activeSfxOnly?0:(int32_t)musicDecode->decoded[i]-128;
+        const int32_t diff=activeSfxOnly?0:
+            (int32_t)__atomic_load_n(&ring[(start+i)&kRingMask],__ATOMIC_RELAXED)-128;
         const uint8_t code=(uint8_t)(128+(diff*(int32_t)volume)/100);
         __atomic_store_n(&ring[(start+i)&kRingMask],code,__ATOMIC_RELAXED);
         if (code<producedDacMin) producedDacMin=code;
