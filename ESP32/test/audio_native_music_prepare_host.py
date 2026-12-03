@@ -31,25 +31,32 @@ def main():
         assert fact is not None
         struct.pack_into('<I',b,fact,6123); ref.write_bytes(b)
         args=['--reference',ref,'--master',master,'--output',out]
-        run(*args,ok=False)
-        assert not out.exists()
-        report=run(*args,'--pad-master-to-reference')
-        assert 'paddedFrames=1623' in report
+        report=run(*args)
+        assert 'ignoredReferenceFrames=1623' in report
         with wave.open(str(out),'rb') as w:
-            assert (w.getnchannels(),w.getsampwidth(),w.getframerate(),w.getnframes())==(1,1,22050,6123)
-            assert w.readframes(6123)[4500:]==bytes([128])*1623
-        run(*args,'--pad-master-to-reference',ok=False)
+            assert (w.getnchannels(),w.getsampwidth(),w.getframerate(),w.getnframes())==(1,1,22050,4500)
+            assert len(w.readframes(6123))==4500
+        run(*args,ok=False)
+        out.unlink()
+        report=run('--master',master,'--output',out)
+        assert 'deltaRmsDb=n/a' in report and 'gain=1.00000000' in report
+        with wave.open(str(out),'rb') as w:
+            assert w.getnframes()==4500
+        out.unlink()
+        run('--from-reference','--output',out,ok=False)
+        report=run('--from-reference','--reference',ref,'--output',out)
+        assert 'frames=6123' in report and 'ignoredReferenceFrames=0' in report
         out.unlink()
         struct.pack_into('<I',b,fact,6000); ref.write_bytes(b)
-        run(*args,'--pad-master-to-reference',ok=False)
+        run(*args,ok=False)
         assert not out.exists()
         struct.pack_into('<I',b,fact,6123); ref.write_bytes(b)
         with wave.open(str(master),'wb') as w:
             w.setparams((1,2,22050,0,'NONE','not compressed'))
             w.writeframes(struct.pack('<4000h',*([1200]*4000)))
-        run(*args,'--pad-master-to-reference',ok=False)
+        run(*args,ok=False)
         assert not out.exists()
-    print('native music final block padding PASS')
+    print('native music master duration and optional reference PASS')
 
 if __name__=='__main__':
     main()

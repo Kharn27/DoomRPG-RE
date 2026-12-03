@@ -90,58 +90,61 @@ def wav_bytes(data):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--reference', type=Path, required=True, help='existing IMA WAV (unchanged)')
+    p.add_argument('--reference', type=Path, help='optional IMA WAV for A/B level matching (unchanged)')
     group = p.add_mutually_exclusive_group(required=True)
-    group.add_argument('--master', type=Path, help='aligned original uncompressed recording')
+    group.add_argument('--master', type=Path, help='original uncompressed recording; authoritative duration')
     group.add_argument('--from-reference', action='store_true', help='codec-path control; no quality improvement claim')
-    alignment = p.add_mutually_exclusive_group()
-    alignment.add_argument('--trim-to-reference', action='store_true', help='explicitly discard master tail beyond fact frames')
-    alignment.add_argument('--pad-master-to-reference', action='store_true', help='explicitly permit a full final IMA block with less than one block of excess frames; pad master with silence')
     p.add_argument('--output', type=Path, required=True)
     p.add_argument('--divisor', type=int, choices=(15,33), default=15)
     a = p.parse_args()
-    if a.output.exists() or a.output.resolve() in (a.reference.resolve(), a.master.resolve() if a.master else None):
+    if a.from_reference and not a.reference:
+        p.error('--from-reference requires --reference')
+    inputs = [x.resolve() for x in (a.reference,a.master) if x is not None]
+    if a.output.exists() or a.output.resolve() in inputs:
         p.error('output must be a new distinct file')
-    if a.from_reference and (a.trim_to_reference or a.pad_master_to_reference):
-        p.error('alignment options require --master')
-    ref, block_frames, capacity = reference_pcm(a.reference)
+    ref, block_frames, capacity = reference_pcm(a.reference) if a.reference else (None,0,0)
     src = ref if a.from_reference else master_pcm(a.master)
-    master_frames = len(src)
-    padded_frames = 0
-    if master_frames != len(ref):
-        excess = len(ref) - master_frames
-        if a.pad_master_to_reference and len(ref) == capacity and 0 < excess < block_frames and master_frames > 0:
-            padded_frames = excess
-            src.extend(array.array('h', [0]) * excess)
-        elif a.trim_to_reference and excess < 0:
-            src = src[:len(ref)]
+    master_frames = len(src) if a.master else None
+    reference_frames = len(ref) if ref is not None else None
+    ignored_reference_frames = 0
+    if not src:
+        p.error('empty input')
+    if ref is not None and len(src) != len(ref):
+        excess = len(ref) - len(src)
+        if len(ref) == capacity and 0 < excess < block_frames:
+            # Only compare the common musical interval. Never extend the master.
+            ignored_reference_frames = excess
+            ref = ref[:len(src)]
         else:
-            p.error(f'frame mismatch master={master_frames} reference={len(ref)} blockFrames={block_frames} capacity={capacity}; align recordings first')
-    target = energy(collections.Counter(map(abs,ref)), a.divisor)
+            p.error(f'frame mismatch master={len(src)} reference={len(ref)} blockFrames={block_frames} capacity={capacity}; align recordings first')
     hist = collections.Counter(map(abs,src))
-    if not target or not energy(hist,a.divisor,4.0):
-        p.error('silent input/reference; cannot match level')
     gain = 1.0
-    if not a.from_reference:
-        lo, hi = 0.0, 4.0
-        for _ in range(24):
-            mid = (lo+hi)/2
-            if energy(hist,a.divisor,mid) < target:
-                lo = mid
-            else:
-                hi = mid
-        gain = min((lo,hi), key=lambda g: abs(energy(hist,a.divisor,g)-target))
-    actual = energy(hist,a.divisor,gain)
-    delta = 10*math.log10(actual/target) if actual else -math.inf
-    if abs(delta) > 0.1:
-        p.error(f'cannot match RMS within 0.1 dB: {delta:.3f} dB')
+    delta = None
+    if ref is not None:
+        target = energy(collections.Counter(map(abs,ref)), a.divisor)
+        if not target or not energy(hist,a.divisor,4.0):
+            p.error('silent input/reference; cannot match level')
+        if not a.from_reference:
+            lo, hi = 0.0, 4.0
+            for _ in range(24):
+                mid = (lo+hi)/2
+                if energy(hist,a.divisor,mid) < target:
+                    lo = mid
+                else:
+                    hi = mid
+            gain = min((lo,hi), key=lambda g: abs(energy(hist,a.divisor,g)-target))
+        actual = energy(hist,a.divisor,gain)
+        delta = 10*math.log10(actual/target) if actual else -math.inf
+        if abs(delta) > 0.1:
+            p.error(f'cannot match RMS within 0.1 dB: {delta:.3f} dB')
     lut = {x:magnitude(x,a.divisor,gain) for x in hist}
     data = bytes(128+(-lut[-x] if x<0 else lut[x]) for x in src)
     out = wav_bytes(data)
     a.output.parent.mkdir(parents=True,exist_ok=True)
     with a.output.open('xb') as f:
         f.write(out)
-    print(f'frames={len(data)} masterFrames={master_frames} referenceFrames={len(ref)} paddedFrames={padded_frames} rate={RATE} divisor={a.divisor} gain={gain:.8f} deltaRmsDb={delta:+.4f} range={min(data)}..{max(data)} sha256={hashlib.sha256(out).hexdigest()}')
+    delta_report = 'n/a' if delta is None else f'{delta:+.4f}'
+    print(f'frames={len(data)} masterFrames={master_frames} referenceFrames={reference_frames} ignoredReferenceFrames={ignored_reference_frames} rate={RATE} divisor={a.divisor} gain={gain:.8f} deltaRmsDb={delta_report} range={min(data)}..{max(data)} sha256={hashlib.sha256(out).hexdigest()}')
 
 
 if __name__ == '__main__':
