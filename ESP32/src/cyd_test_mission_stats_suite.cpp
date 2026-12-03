@@ -13,6 +13,9 @@
 #include "esp_native_transition_presentation.h"
 #include "esp_native_audio_intent.h"
 #include "esp_audio_entrance_music.h"
+#include "esp_native_gameplay_dispatch.h"
+#include "esp_entity_def_type_catalog.h"
+#include "esp_map_state.h"
 
 extern "C" int EspNativeGameplaySave_cydTestMissionStorage(int* clean);
 extern "C" int EspNativeGameplaySave_cydTestMissionReload(EspNativeGameplayPlayerState*,EspNativeGameplayMonsterDropSnapshot*,int*,uint8_t);
@@ -201,6 +204,118 @@ int reloadTeardown(void* p,uint8_t){
     Serial.printf("[CYDTEST] LIVE-OWNER map=9 idle=%u root=retained soundRestored=%u\n",(unsigned)ok,(unsigned)soundRestored);
     return ok;
 }
+
+/* P2d1: seed only the visible drop. The real input/dispatch/resource
+ * transaction owns consumption and all counter/player changes. */
+struct PickupContext {
+    Context base;
+    int32_t x,y,tx,ty;
+    uint32_t arena,credits,seq,heapBefore;
+    uint16_t tile;
+    uint8_t phase,choice;
+};
+PickupContext pickupContext{};
+bool pickupSeen=false;
+struct PickupMove { uint8_t action,x,y,reverse; };
+constexpr PickupMove pickupMoves[]={
+    {ESP_NATIVE_GAMEPLAY_ACTION_MOVE_FORWARD,80,32,1},
+    {ESP_NATIVE_GAMEPLAY_ACTION_MOVE_BACK,80,86,0},
+    {ESP_NATIVE_GAMEPLAY_ACTION_MOVE_LEFT,26,32,3},
+    {ESP_NATIVE_GAMEPLAY_ACTION_MOVE_RIGHT,133,32,2}
+};
+CydTestResult pickupSetup(void* p,uint8_t id){
+    auto& c=*static_cast<PickupContext*>(p);
+    if(id!=1U||c.base.live.owns)return CYD_TEST_FAIL;
+    c=PickupContext{};
+    c.heapBefore=heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    return setup(&c.base,1U);
+}
+bool pickupQueue(PickupContext& c,uint8_t choice){
+    const auto& m=pickupMoves[choice];
+    uint32_t seq=0U;
+    if(!CydTestLive_queueWorldTap(&c.base.live,m.x,m.y,m.action,&seq)||
+       (c.seq&&seq!=c.seq+1U))return false;
+    c.seq=seq;return true;
+}
+CydTestResult pickupStep(void* p,uint8_t id){
+    auto& c=*static_cast<PickupContext*>(p);
+    if(id!=1U)return CYD_TEST_FAIL;
+    if(!c.phase){
+        const auto status=CydTestLive_poll(&c.base.live);
+        if(status!=CYD_TEST_PASS)return status;
+        const auto* v=EspPlayerView_view();
+        EspNativeGameplayPlayerState player{};
+        EspNativeGameplayMonsterDropSnapshot drop{};
+        uint32_t count=0U,bsp=0U;
+        uint16_t def=0U;int32_t parm=0;
+        if(!v||v->targetMapId!=9U||v->viewAngle!=64U||
+           !EspNativeGameplayPlayerState_snapshot(&player)||player.credits>UINT32_MAX-5U||
+           !EspNativeGameplayMonsterDrop_snapshot(&drop)||drop.spawnSerial||drop.nextSlot||
+           !EspNativeGameplayMonsterDrop_pickupCount(drop.sourceArenaFNV1a,&count)||count||
+           !EspNativeGameplayPlayerResources_pickupCount(9U,&bsp)||bsp||
+           !EspEntityDefTypeCatalog_findTileIndex(3U,23U,&def)||
+           !EspEntityDefTypeCatalog_getParm(def,&parm)||parm!=5)return CYD_TEST_FAIL;
+        c.x=v->viewX;c.y=v->viewY;c.arena=drop.sourceArenaFNV1a;c.credits=player.credits;
+        bool found=false;
+        for(uint8_t i=0U;i<4U;++i){
+            EspNativeGameplayInputState intent{};
+            EspPlayerViewState before{},after{};
+            EspNativeGameplayMoveResult plan{};
+            intent.active=intent.pending=1U;intent.sequence=1U;intent.action=pickupMoves[i].action;
+            uint8_t flags=0U;
+            if(EspNativeGameplayDispatch_prepareMove(&intent,&before,&after,&plan)!=ESP_NATIVE_GAMEPLAY_DISPATCH_PREPARED||
+               !EspMapState_getTileFlags(plan.destTile,&flags)||
+               (flags&(ESP_MAP_TILE_WALL|ESP_MAP_TILE_SECRET|ESP_MAP_TILE_ENTRANCE|ESP_MAP_TILE_EVENTS)))continue;
+            c.choice=i;c.tile=plan.destTile;c.tx=after.viewX;c.ty=after.viewY;found=true;break;
+        }
+        if(!found){Serial.println("[CYDTEST] ASSERT FAIL check=pickup_neighbor");return CYD_TEST_FAIL;}
+        EspNativeGameplayMonsterDropSpawnPlan seed{};
+        seed.sourceArenaFNV1a=c.arena;seed.outcome=ESP_NATIVE_GAMEPLAY_MONSTER_DROP_SPAWN;
+        seed.record.spawnOrder=1U;seed.record.tileIndex=c.tile;seed.record.defTile=def;
+        seed.record.worldX=(uint16_t)c.tx;seed.record.worldY=(uint16_t)c.ty;
+        seed.record.type=3U;seed.record.subtype=23U;seed.record.active=1U;
+        c.base.unsafe=true;
+        if(!EspNativeGameplayMonsterDrop_commit(&seed)||
+           !EspNativeGameplayMonsterDrop_pickupCount(c.arena,&count)||count||
+           !pickupQueue(c,c.choice))return CYD_TEST_FAIL;
+        Serial.printf("[CYDTEST] MISSION-PICKUP-SEED PASS map=9 tile=%u serial=1 picked=0 credits=5 source=synthetic-drop seq=%lu\n",c.tile,(unsigned long)c.seq);
+        c.phase=1U;return CYD_TEST_AGAIN;
+    }
+    const auto status=CydTestLive_service(&c.base.live);
+    if(status!=CYD_TEST_PASS)return status;
+    if(EspNativeGameplayInput_peek()->pending||EspNativeResidentGameplay_turnLampBusy())return CYD_TEST_AGAIN;
+    const auto* v=EspPlayerView_view();
+    EspNativeGameplayPlayerState player{};
+    EspNativeGameplayMonsterDropSnapshot drop{};
+    uint32_t count=0U,bsp=0U;
+    if(!v||v->targetMapId!=9U||v->viewAngle!=64U||
+       !EspNativeResidentGameplay_turnLampWorld()||
+       v->viewX!=(c.phase==2U?c.x:c.tx)||v->viewY!=(c.phase==2U?c.y:c.ty)||
+       v->destX!=v->viewX||v->destY!=v->viewY||
+       !EspNativeGameplayPlayerState_snapshot(&player)||player.credits!=c.credits+5U||
+       !EspNativeGameplayMonsterDrop_snapshot(&drop)||drop.spawnSerial!=1U||
+       drop.records[0].active!=1U||drop.records[0].taken!=1U||
+       !EspNativeGameplayMonsterDrop_pickupCount(c.arena,&count)||count!=1U||
+       !EspNativeGameplayPlayerResources_pickupCount(9U,&bsp)||bsp||
+       !CydTestFixture_matchesResidentRuntime(&c.base.live.source)){
+        Serial.printf("[CYDTEST] ASSERT FAIL check=pickup_move phase=%u count=%lu bsp=%lu\n",c.phase,(unsigned long)count,(unsigned long)bsp);
+        return CYD_TEST_FAIL;
+    }
+    Serial.printf("[CYDTEST] MISSION-PICKUP-MOVE PASS map=9 step=%u seq=%lu tile=%u picked=1 bsp=0 creditDelta=5 serial=1 taken=1 immutable=1 queue=empty\n",
+                  c.phase,(unsigned long)c.seq,c.phase==2U?943U:c.tile);
+    if(c.phase==3U){c.phase=4U;c.base.unsafe=false;return CYD_TEST_PASS;}
+    if(!pickupQueue(c,c.phase==1U?pickupMoves[c.choice].reverse:c.choice))return CYD_TEST_FAIL;
+    ++c.phase;return CYD_TEST_AGAIN;
+}
+int pickupTeardown(void* p,uint8_t){
+    auto& c=*static_cast<PickupContext*>(p);
+    const int released=CydTestLive_release(&c.base.live);
+    const uint32_t after=heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    const int ok=released&&!c.base.unsafe&&(!pickupSeen||after==c.heapBefore);
+    if(ok&&c.phase==4U)pickupSeen=true;
+    Serial.printf("[CYDTEST] LIVE-OWNER map=9 idle=%u root=retained\n",(unsigned)ok);
+    return ok;
+}
 }
 extern const CydTestSuite cydTestMissionStatsSuite={
     "mission_stats",1U,60000U,setup,step,teardown,
@@ -213,5 +328,9 @@ extern const CydTestSuite cydTestMissionStorageSuite={
 extern const CydTestSuite cydTestMissionReloadSuite={
     "mission_reload",2U,60000U,reloadSetup,reloadStep,reloadTeardown,
     "MISSION RELOAD",CYD_TEST_LIVE_GAMEPLAY,&reloadContext
+};
+extern const CydTestSuite cydTestMissionPickupSuite={
+    "mission_pickup",1U,60000U,pickupSetup,pickupStep,pickupTeardown,
+    "MISSION PICKUP",CYD_TEST_LIVE_GAMEPLAY,&pickupContext
 };
 #endif
