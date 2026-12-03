@@ -128,9 +128,24 @@ static volatile uint32_t dacWrittenMin;
 static volatile uint32_t dacWrittenMax;
 static uint8_t* ring;
 
-/* Single game-loop owner. These buffers do NOT occupy the audio ISR stack. */
-static uint8_t raw[kMaxBlockBytes];
-static uint8_t decoded[kMaxBlockSamples];
+/* Main-task ADPCM scratch belongs only to a real WAV lifetime.
+ * SFX-only midpoint production needs neither buffer. Keep the 16 KiB
+ * ISR ring unchanged and charge both allocations to the post-ring guard. */
+struct MusicDecodeWorkspace {
+    uint8_t raw[kMaxBlockBytes];
+    uint8_t decoded[kMaxBlockSamples];
+};
+static MusicDecodeWorkspace* musicDecode=nullptr;
+static bool acquireMusicDecode() {
+    if (musicDecode) return false;
+    musicDecode=(MusicDecodeWorkspace*)heap_caps_malloc(
+        sizeof(MusicDecodeWorkspace),MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
+    return musicDecode!=nullptr;
+}
+static void releaseMusicDecode() {
+    if (musicDecode) heap_caps_free(musicDecode);
+    musicDecode=nullptr;
+}
 static File musicFile;
 static EspEntranceAdpcmWav wav={};
 static const char* path=nullptr;
@@ -429,6 +444,7 @@ static void closeMusic(const char* reason) {
     fileOpen=false;
     if (ring) heap_caps_free(ring);
     ring=nullptr;
+    releaseMusicDecode();
     printf("[ENTRANCEMUSIC] FINAL reason=%s path=%s frames=%u "
            "loops=%u underruns=%u maxGapCycles=%u gapsOver90us=%u "
            "maxIsrCycles=%u recoveries=%u maxSilentFrames=%u "
@@ -472,10 +488,13 @@ static bool refill() {
     if (activeSfxOnly) {
         if (kRingCapacity-q<kMaxBlockSamples) return true;
         samples=kMaxBlockSamples;
-        memset(decoded,128,samples);
+        /* Publish midpoint directly below; no ADPCM scratch or decoder. */
         pcmMin=0; pcmMax=0;
     } else {
     if (!fileOpen) { failure="music_source_closed";return false; }
+    if (!musicDecode) { failure="music_decode_owner";return false; }
+    uint8_t* const raw=musicDecode->raw;
+    uint8_t* const decoded=musicDecode->decoded;
     if (kRingCapacity-q<wav.samplesPerBlock) return true;
     if (producedInLoop==wav.sampleFrames) {
         /* Title has a finite end. Other music keeps its original loop. */
@@ -536,7 +555,7 @@ static bool refill() {
         activeGameplayTrack,masterVolume);
     for (uint32_t i=0U;i<samples;i++) {
         /* Main-loop only: never run volume scaling in the 22050Hz ISR. */
-        const int32_t diff=(int32_t)decoded[i]-128;
+        const int32_t diff=activeSfxOnly?0:(int32_t)musicDecode->decoded[i]-128;
         const uint8_t code=(uint8_t)(128+(diff*(int32_t)volume)/100);
         __atomic_store_n(&ring[(start+i)&kRingMask],code,__ATOMIC_RELAXED);
         if (code<producedDacMin) producedDacMin=code;
@@ -1294,6 +1313,13 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
         wav={};
     }
 
+    /* Missing/invalid gameplay WAV may have selected the midpoint route.
+     * Allocate decode scratch only after that final decision, and measure
+     * post admission AFTER both the scratch and ring allocations. */
+    if (!activeSfxOnly && !acquireMusicDecode()) {
+        closeMusic("FAIL-DECODE-WORKSPACE");
+        return;
+    }
     ring=(uint8_t*)heap_caps_malloc(
         kRingCapacity,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
     const uint32_t postRingHeap8=heap_caps_get_free_size(MALLOC_CAP_8BIT);
@@ -2067,7 +2093,7 @@ void EspEntranceMusic_cydTestView(EspEntranceMusicCydView* out) {
         if (genericSfx[i].active) ++out->voices;
 }
 int EspEntranceMusic_cydTestIdle(void) {
-    if (phase!=kSilent || ring || fileOpen || musicFile || timerInit ||
+    if (phase!=kSilent || ring || musicDecode || fileOpen || musicFile || timerInit ||
         callbackAdded || callbackCore!=-1 || dacEnabled || attempted ||
         activeIntroTrack || activeMenuTrack || activeSfxOnly ||
         activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_DEFERRED ||
@@ -2080,7 +2106,7 @@ int EspEntranceMusic_cydTestIdle(void) {
 int EspEntranceMusic_cydTestRelease(void) {
     /* Use the real stop: pause, IRQ uninstall, timer deinit, DAC off,
      * close SD and free ring. Do not rearm the menu idle DAC. */
-    if (phase!=kSilent || ring || fileOpen || timerInit || callbackAdded || dacEnabled)
+    if (phase!=kSilent || ring || musicDecode || fileOpen || timerInit || callbackAdded || dacEnabled)
         closeMusic("CYD_TEST_RELEASE");
     attempted=false;
     activeIntroTrack=false;
