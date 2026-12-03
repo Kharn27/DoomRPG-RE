@@ -8,6 +8,8 @@ from native_boot_legals_history import restore_pre_boot_legals
 
 
 def restore_pre_audio_r1(text: str) -> str:
+    from cyd_test_runner_history import restore_pre_cyd_test_runner
+    text = restore_pre_cyd_test_runner(text)
     # P7a: reverse only exact observer insertions; preserve historical SHA.
     assert text.count("input.touched() ? \"active\" : \"idle\");\n        EspPerfDualcore_report(EspNativeGameplaySession_isActive() != 0);\n") == 1, "P7a main observer drift"
     text = text.replace("input.touched() ? \"active\" : \"idle\");\n        EspPerfDualcore_report(EspNativeGameplaySession_isActive() != 0);\n", "input.touched() ? \"active\" : \"idle\");\n", 1)

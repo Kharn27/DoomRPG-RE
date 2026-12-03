@@ -48,14 +48,29 @@
 #include "platform_video_c_bridge.h"
 #include "platform_video_config.h"
 
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_storage.h"
+static const CydTestStorage::Guard cydTestSaveSD{};
+#define SD cydTestSaveSD
+#endif
+
 namespace {
 
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+constexpr const char* kLegacySavePath = nullptr;
+constexpr const char* kLegacyBackupPath = nullptr;
+char kSavePath[48] = "/CYDTEST-slot01.sav";
+char kTempPath[52] = "/CYDTEST-slot01.sav.tmp";
+char kBackupPath[52] = "/CYDTEST-slot01.sav.bak";
+char kLogPath[52] = "/sd/CYDTEST-slot01.sav";
+#else
 constexpr char kLegacySavePath[] = "/DoomRPG-ESP32.sav";
 constexpr char kLegacyBackupPath[] = "/DoomRPG-ESP32.sav.bak";
 char kSavePath[48] = "/DoomRPG-ESP32-slot01.sav";
 char kTempPath[52] = "/DoomRPG-ESP32-slot01.sav.tmp";
 char kBackupPath[52] = "/DoomRPG-ESP32-slot01.sav.bak";
 char kLogPath[52] = "/sd/DoomRPG-ESP32-slot01.sav";
+#endif
 uint8_t activeSlot = 1U;
 uint8_t slotMode = 0U; /* 0=system, 1=manual SAVE, 2=manual LOAD */
 uint8_t slotFocus = 1U;
@@ -65,10 +80,17 @@ const char* activeReadPath = kSavePath;
 void selectSaveSlot(uint8_t slot) {
     if (slot < 1U || slot > 10U) return;
     activeSlot = slot;
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    snprintf(kSavePath, sizeof(kSavePath), "/CYDTEST-slot%02u.sav", (unsigned)slot);
+    snprintf(kTempPath, sizeof(kTempPath), "/CYDTEST-slot%02u.sav.tmp", (unsigned)slot);
+    snprintf(kBackupPath, sizeof(kBackupPath), "/CYDTEST-slot%02u.sav.bak", (unsigned)slot);
+    snprintf(kLogPath, sizeof(kLogPath), "/sd/CYDTEST-slot%02u.sav", (unsigned)slot);
+#else
     snprintf(kSavePath, sizeof(kSavePath), "/DoomRPG-ESP32-slot%02u.sav", (unsigned)slot);
     snprintf(kTempPath, sizeof(kTempPath), "/DoomRPG-ESP32-slot%02u.sav.tmp", (unsigned)slot);
     snprintf(kBackupPath, sizeof(kBackupPath), "/DoomRPG-ESP32-slot%02u.sav.bak", (unsigned)slot);
     snprintf(kLogPath, sizeof(kLogPath), "/sd/DoomRPG-ESP32-slot%02u.sav", (unsigned)slot);
+#endif
 }
 
 constexpr uint8_t kMagicV1[8] = {'D', 'R', 'P', 'G', 'S', 'A', 'V', '1'};
@@ -3299,10 +3321,17 @@ bool formatSlotCaption(uint8_t slot, bool armed, char* out, size_t capacity) {
     const char* candidates[4];
     if (out == nullptr || capacity == 0U || slot < 1U || slot > 10U)
         return false;
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    snprintf(path, sizeof(path), "/CYDTEST-slot%02u.sav",
+             (unsigned)slot);
+    snprintf(backup, sizeof(backup), "/CYDTEST-slot%02u.sav.bak",
+             (unsigned)slot);
+#else
     snprintf(path, sizeof(path), "/DoomRPG-ESP32-slot%02u.sav",
              (unsigned)slot);
     snprintf(backup, sizeof(backup), "/DoomRPG-ESP32-slot%02u.sav.bak",
              (unsigned)slot);
+#endif
     candidates[0] = path;
     candidates[1] = backup;
     candidates[2] = slot == 1U ? kLegacySavePath : nullptr;
@@ -3920,3 +3949,77 @@ EspNativeGameplayHub_handleAction(uint8_t action) {
     }
     return status;
 }
+
+
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+// Actual native save owner paths, real SD transaction and preview decoder.
+// Not a valid checkpoint and never a gameplay load. Preserve preexisting
+// diagnostic files too; refuse to run if any of this slot's paths exist.
+extern "C" int EspNativeGameplaySave_cydTestSlot(uint8_t slot, int* clean) {
+    if(!clean)return 0;
+    *clean=0;
+    if(slot<1U||slot>10U||slotMode!=0U||mainSlotReady||slotArmed)return 0;
+    selectSaveSlot(slot);
+    const bool paths=CydTestStorage::allows(kSavePath)&&
+        CydTestStorage::allows(kTempPath)&&CydTestStorage::allows(kBackupPath)&&
+        !kLegacySavePath&&!kLegacyBackupPath;
+    if(!paths)return 0;
+    if(SD.exists(kSavePath)||SD.exists(kTempPath)||SD.exists(kBackupPath)){
+        // No ownership of any preexisting test file.
+        selectSaveSlot(1U);
+        *clean=1;
+        printf("[CYDTEST] ASSERT FAIL check=save_namespace_occupied slot=%u\n",slot);
+        return 0;
+    }
+    char caption[40]{};
+    NativeSaveCore core{};
+    const uint8_t marker[]={0x43,0x59,0x44,slot,0xa5,0x5a};
+    bool temp=false,primary=false,backup=false;
+    bool ok=!formatSlotCaption(slot,false,caption,sizeof(caption))&&
+            strstr(caption,"-- EMPTY --")!=nullptr;
+    if(ok){
+        // Claim only this previously absent temp path. If open creates a
+        // partial file and fails, still clean only this exact path.
+        temp=true;
+        File file=SD.open(kTempPath,FILE_WRITE);
+        ok=file&&file.write(marker,sizeof(marker))==sizeof(marker);
+        file.close();
+    }
+    if(ok){
+        ok=SD.rename(kTempPath,kSavePath);
+        if(ok){temp=false;primary=true;}
+    }
+    if(ok){
+        uint8_t readback[sizeof(marker)]{};
+        File file=SD.open(kSavePath,FILE_READ);
+        ok=file&&file.size()==sizeof(marker)&&
+            file.read(readback,sizeof(readback))==sizeof(readback)&&
+            !memcmp(marker,readback,sizeof(marker));
+        file.close();
+        ok=ok&&!readSlotPreviewCore(kSavePath,&core)&&
+            formatSlotCaption(slot,false,caption,sizeof(caption))&&
+            strstr(caption,"OCCUPIED")!=nullptr;
+    }
+    if(ok){
+        ok=SD.rename(kSavePath,kBackupPath);
+        if(ok){primary=false;backup=true;}
+    }
+    if(ok){
+        ok=!SD.exists(kSavePath)&&SD.exists(kBackupPath)&&
+            !readSlotPreviewCore(kBackupPath,&core)&&
+            formatSlotCaption(slot,false,caption,sizeof(caption))&&
+            strstr(caption,"OCCUPIED")!=nullptr;
+    }
+    // A rename failure can leave either side after a storage fault. Only
+    // these three paths were absent at acquisition; verify all are gone.
+    if(temp&&SD.exists(kTempPath))(void)SD.remove(kTempPath);
+    if(primary&&SD.exists(kSavePath))(void)SD.remove(kSavePath);
+    if(backup&&SD.exists(kBackupPath))(void)SD.remove(kBackupPath);
+    *clean=!SD.exists(kTempPath)&&!SD.exists(kSavePath)&&!SD.exists(kBackupPath);
+    if(ok&&*clean)ok=!formatSlotCaption(slot,false,caption,sizeof(caption))&&
+        strstr(caption,"-- EMPTY --")!=nullptr;
+    selectSaveSlot(1U);
+    activeReadPath=kSavePath;
+    return ok&&*clean;
+}
+#endif

@@ -75,6 +75,9 @@ def original_body_parity() -> None:
         current = (SOURCES / filename).read_bytes()
         from end_mission_stats_history import restore_pre_end_mission_stats
         current = restore_pre_end_mission_stats(filename, current)
+        if filename == "esp_native_gameplay_weapon.c":
+            from cyd_test_runner_history import restore_pre_cyd_test_weapon
+            current = restore_pre_cyd_test_weapon(current.decode("utf-8")).encode("utf-8")
         from game_ai14_enemy_barrel_history import restore_pre_enemy_barrel
         current = restore_pre_enemy_barrel(filename, current)
         from game_ai14_a2_blast_shake_history import restore_pre_ai14_blast_shake
