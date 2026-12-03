@@ -3,7 +3,7 @@
 
 Test the exact painted rectangles and input dispatch after compacting the
 heading, lifting all five slots and granting BACK a full 22-pixel chassis.
-The in-game HUB save/load overlay keeps its independent baseline geometry.
+The classic HUB fallback keeps its baseline geometry; P2 shares graphical navigation.
 """
 from pathlib import Path
 import re
@@ -56,6 +56,8 @@ finish = extract_function('extern "C" void EspNativeGameplaySave_mainSelectorFin
 tap = extract_function('extern "C" int EspNativeGameplaySave_mainSelectorTap(int x, int y) {')
 physical = extract_function('extern "C" int EspNativeGameplaySave_mainSelectorTapPhysical(int x,int y) {')
 reject = extract_function('extern "C" void EspNativeGameplaySave_mainSelectorReject(void) {')
+service = extract_function('extern "C" void EspNativeGameplaySave_serviceArt(uint32_t now) {')
+hubtap = extract_function('extern "C" int EspNativeGameplaySave_touchSlot(int x, int y) {')
 for snippet in (
     "const int y = kMainLoadFirstSlotTop + row * kMainLoadSlotPitch;",
     "drawSlotNav(fb, kMainLoadPreviousTop, kMainLoadPreviousBottom,",
@@ -66,7 +68,7 @@ for snippet in (
 ):
     assert snippet in paint, snippet
 
-# The HUB selector is deliberately NOT retimed or shifted.
+# The classic HUB fallback is deliberately NOT retimed or shifted.
 hub_start = source.index("bool paintSaveOverlay(void) {")
 hub_end = source.index("}  // namespace", hub_start)
 hub = source[hub_start:hub_end]
@@ -99,6 +101,13 @@ static bool artPresentOk=false;
 static EspLoadSaveReport artReport{};
 static uint32_t artPulseAt=0U;
 static uint32_t millis(){return 100U;}
+enum {ESP_NATIVE_GAMEPLAY_HUB_PAGE_SYSTEM=2};
+struct EspNativeGameplayHubView {uint8_t active,page;};
+static EspNativeGameplayHubView hub{};
+const EspNativeGameplayHubView* EspNativeGameplayHub_view(){return &hub;}
+static constexpr uint8_t kNoConfirmation=255U;
+static uint8_t confirmationTarget=kNoConfirmation;
+static bool paintSaveOverlay(void);
 static EspLoadSaveReport lastReport{};
 static unsigned artPresents=0, fullValidations=0;
 struct NativeSaveCore {
@@ -248,6 +257,14 @@ int main() {
     assert(lastReport.rows[3].hp==30 && lastReport.rows[3].maxHp==40);
     assert(lastReport.rows[3].armor==10 && lastReport.rows[3].maxArmor==20);
     assert(lastReport.rows[3].credits==1234);
+    const unsigned beforePulse=artPresents;
+    EspNativeGameplaySave_serviceArt(599U);
+    assert(artPresents==beforePulse);
+    EspNativeGameplaySave_serviceArt(600U);
+    assert(artPresents==beforePulse+1 && lastReport.pulseOnly && !lastReport.bright && lastReport.armed);
+    EspNativeGameplaySave_serviceArt(1100U);
+    assert(artPresents==beforePulse+2 && lastReport.bright);
+    assert(fullValidations==1);
     assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,163)==1);
     assert(fullValidations==2 && mainSlotReady==1);
     EspNativeGameplaySave_mainSelectorReject();
@@ -282,13 +299,34 @@ int main() {
     assert(slotFocus==6 && artPresents==attempts);
     assert(EspNativeGameplaySave_mainSelectorTapPhysical(120,194)==-1);
     assert(!mainArtVisible && !slotMode);
+
+    // Reuse actual HUB touch leaf; SYS remains sole owner of SELECT commit.
+    hub={1,ESP_NATIVE_GAMEPLAY_HUB_PAGE_SYSTEM};
+    artPresentOk=true; mainArtAllowed=true;
+    slotMode=1U;slotFocus=1U;slotArmed=0U;
+    assert(paintArtSlots() && lastReport.saving && !lastReport.armed);
+    assert(EspNativeGameplaySave_touchSlot(130,110)==1); // next
+    assert(slotFocus==5 && lastReport.page==1 && !lastReport.armed);
+    assert(EspNativeGameplaySave_touchSlot(130,110)==1);
+    assert(slotFocus==9 && lastReport.page==2);
+    assert(EspNativeGameplaySave_touchSlot(20,65)==1); // nonexistent slot 11
+    assert(slotFocus==9);
+    assert(EspNativeGameplaySave_touchSlot(20,47)==2);
+    assert(slotFocus==10 && slotArmed==0);
+    // Stub only SYS SELECT transaction; pulse does not dispatch anything.
+    slotArmed=slotFocus;
+    assert(paintArtSlots() && lastReport.saving && lastReport.armed);
+    assert(EspNativeGameplaySave_touchSlot(20,47)==2 && slotArmed==10);
+    assert(EspNativeGameplaySave_touchSlot(80,110)==1); // back to SYS
+    assert(!slotMode && !mainArtVisible && !slotArmed);
     return 0;
 }
 """
 
 consts = "\n".join(f"constexpr int {name} = {value};"
                    for name, value in constants.items()) + "\n"
-code = "\n".join([prelude, consts, art, paint, finish, begin, tap, physical, reject, cases])
+hubpaint_stub = "static bool paintSaveOverlay(void) { return slotMode ? paintArtSlots() : true; }"
+code = "\n".join([prelude, consts, art, hubpaint_stub, paint, finish, begin, tap, physical, reject, service, hubtap, cases])
 with tempfile.TemporaryDirectory(prefix="doom-main-load-layout-") as temp:
     path = Path(temp)
     cpp = path / "selector.cpp"
@@ -302,4 +340,4 @@ with tempfile.TemporaryDirectory(prefix="doom-main-load-layout-") as temp:
 
 print("[MAIN-LOAD-LAYOUT] PASS real C++ paint + taps: title compact, "
       "classic five rows + graphical four rows, double-tap LOAD, 3 pages, "
-      "failed validation, art-to-classic handoff, HUB unchanged")
+      "failed validation, pulse cadence, art-to-classic handoff, shared HUB taps")

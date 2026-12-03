@@ -603,7 +603,8 @@ extern "C" int EspPlayerDeath_present(const EspPlayerDeathReport* report) {
 /* Physical LOAD owner uses the same modal invalidation boundary as UAC.
  * Caller owns fallback: any failed strip causes a complete classic redraw. */
 extern "C" int EspLoadSave_present(const EspLoadSaveReport* report) {
-    if(!platformDisplay || !framebuffer)return 0;
+    if(!platformDisplay || !framebuffer || !report)return 0;
+    if(!report->pulseOnly){
     lampWorldFrame=false;
     EspTurnLamp_replaced(&lampState);
 #if DOOMRPG_PERF_LCD_REGION_P1
@@ -613,9 +614,13 @@ extern "C" int EspLoadSave_present(const EspLoadSaveReport* report) {
 #if LCDREG2_ACTIVE
     region2Invalidate();
 #endif
+    }
     const int ok=EspLoadSave_draw(platformDisplay,report);
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
-    if(ok){EspRedrawAudit_event(ESP_REDRAW_FULL);EspRedrawAudit_event(ESP_REDRAW_FULL_COMMIT);}
+    if(ok){
+        if(report->pulseOnly)EspRedrawAudit_event(ESP_REDRAW_REGION);
+        else{EspRedrawAudit_event(ESP_REDRAW_FULL);EspRedrawAudit_event(ESP_REDRAW_FULL_COMMIT);}
+    }
 #endif
     return ok;
 }
