@@ -4,6 +4,8 @@ This strips *only* the temporary measurement observer and restores the
 byte-identical pre-P1 resident source. Do not update historical Git hashes.
 """
 def restore_pre_perf_game_p1_resident(src: str) -> str:
+    from uac_sd_history import restore_pre_uac_sd_resident
+    src = restore_pre_uac_sd_resident(src)
     def undo(added: str, original: str) -> None:
         nonlocal src
         assert src.count(added) == 1, ("P1 historical reverse drift", added[:110], src.count(added))

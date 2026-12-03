@@ -64,3 +64,47 @@ def generate(root,out):
         out.write_text(content,encoding="ascii")
     print("[ENDMISSION-BUILD] assets=29 pixels=76800 flashBytes=153600 SHA256="+hashlib.sha256(payload).hexdigest())
     return frame
+
+def generate_sd_crc(root,out):
+    """Build only a 120-byte table, independently from canonical BMPs."""
+    import zlib
+    # PlatformIO and the host oracle load this generator with runpy, so
+    # resolve its sibling explicitly rather than relying on sys.path.
+    import runpy
+    compose_death_four_actions=runpy.run_path(str(Path(__file__).with_name(
+        "compose_death_footer.py")))["compose_death_four_actions"]
+    root=Path(root)
+    frame=compose(root)
+    payload=struct.pack("<%dH"%len(frame),*frame)
+    if (root/"sdroot/doomrpg/img/end_mission_background.rgb565").read_bytes()!=payload:
+        raise ValueError("ENDMISSION stale SD background: regenerate offline")
+    checks=[zlib.crc32(payload[i:i+5120]) for i in range(0,len(payload),5120)]
+    if len(checks)!=30:
+        raise ValueError("ENDMISSION invalid strip count")
+    content=("#pragma once\n#include <stdint.h>\n"
+             "static const uint32_t kEndMissionStripCrc[30] = {\n"
+             +",".join("0x%08xU"%v for v in checks)+"\n};\n")
+    # Death canonical payload is also independently verified by the offline
+    # exporter in CI. Build refuses stale or missing SD copies.
+    art=root/"artwork/player_death"
+    death=(root/"sdroot/doomrpg/img/player_death_background.rgb565").read_bytes()
+    m=json.loads((art/"manifest.json").read_text(encoding="utf-8"))
+    if (len(death)!=153600 or death!=(art/"background_320x240.rgb565").read_bytes()
+            or hashlib.sha256(death).hexdigest()!=m["background_rgb565_sha256"]):
+        raise ValueError("PLAYERDEATH stale SD background")
+    dchecks=[zlib.crc32(death[i:i+5120]) for i in range(0,len(death),5120)]
+    content+=("static const uint32_t kPlayerDeathStripCrc[30] = {\n"
+              +",".join("0x%08xU"%v for v in dchecks)+"\n};\n")
+    four=compose_death_four_actions(death)
+    if (root/"sdroot/doomrpg/img/player_death_four_actions.rgb565").read_bytes()!=four:
+        raise ValueError("PLAYERDEATH stale four-action SD background")
+    fchecks=[zlib.crc32(four[i:i+5120]) for i in range(0,len(four),5120)]
+    content+=("static const uint32_t kPlayerDeathFourStripCrc[30] = {\n"
+              +",".join("0x%08xU"%v for v in fchecks)+"\n};\n")
+    out=Path(out)
+    out.parent.mkdir(parents=True,exist_ok=True)
+    if not out.exists() or out.read_text(encoding="ascii")!=content:
+        out.write_text(content,encoding="ascii")
+    print("[ENDMISSION-BUILD] source=sd-rgb565 bytes=153600 crcTableBytes=120 SHA256="
+          +hashlib.sha256(payload).hexdigest())
+    return checks

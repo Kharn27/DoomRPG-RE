@@ -73,6 +73,9 @@ def original_body_parity() -> None:
     marker = GUARD.encode("ascii")
     for filename, blob in BEFORE.items():
         current = (SOURCES / filename).read_bytes()
+        if filename == "esp_native_gameplay_player_death.c":
+            from uac_sd_history import restore_pre_uac_sd_death
+            current = restore_pre_uac_sd_death(current.decode("utf-8")).encode("utf-8")
         from game_ai14_enemy_barrel_history import restore_pre_enemy_barrel
         current = restore_pre_enemy_barrel(filename, current)
         from game_ai14_a2_blast_shake_history import restore_pre_ai14_blast_shake
