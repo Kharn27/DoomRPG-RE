@@ -20,6 +20,9 @@
 #include <stdio.h>
 
 #include "esp_audio_entrance_adpcm.h"
+#if defined(DOOMRPG_AUDIO_NATIVE_AB) && DOOMRPG_AUDIO_NATIVE_AB == 2
+#include "esp_audio_native_pcm.h"
+#endif
 #include "esp_audio_entrance_heap_guard.h"
 #include "esp_audio_pickup_modal_gate.h"
 #include "esp_audio_clock_guard.h"
@@ -138,8 +141,17 @@ static const char* failure="none";
 static bool attempted;
 static bool activeIntroTrack;
 static bool activeSfxOnly; /* same ring, midpoint producer, no SD WAV */
+#if defined(DOOMRPG_AUDIO_NATIVE_AB) && DOOMRPG_AUDIO_NATIVE_AB
+static uint64_t nativeReadBytes,nativeReadUs,nativeProduceUs;
+static uint32_t nativeRefills,nativeMaxProduceUs,nativeLargestBefore;
+#endif
 static bool activeMenuTrack; /* same one SD File/ring, title session */
 static EspAudioLoadingTrack activeGameplayTrack=ESP_AUDIO_LOADING_TRACK_DEFERRED;
+#if defined(DOOMRPG_AUDIO_NATIVE_AB) && DOOMRPG_AUDIO_NATIVE_AB
+static bool nativeAbTrack() {
+    return activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_E2M2_AB;
+}
+#endif
 static bool menuSessionLatched; /* one attempt per title-session, survives submenus */
 static bool introPrestartWindow; /* main-task only, prior to ST_INTRO clock arm */
 static bool intermissionPrestartWindow; /* bounded synchronous stats pre-present */
@@ -454,12 +466,99 @@ static void closeMusic(const char* reason) {
            (unsigned)audit.consumed,(unsigned)audit.handoffDiscarded,
            (unsigned)audit.pending,(unsigned)sfxPlayedCount,
            (unsigned)sfxRejectedCount);
+#if defined(DOOMRPG_AUDIO_NATIVE_AB) && DOOMRPG_AUDIO_NATIVE_AB
+    if (nativeAbTrack()) {
+        printf("[AUDIO-NATIVE] FINAL mode=%u sfxOnly=%u bytes=%llu readUs=%llu produceUs=%llu refills=%u maxProduceUs=%u heapBefore=%u heapAfter=%u largestBefore=%u largestAfter=%u consumed=%u underruns=%u recoveries=%u sfx=%u\n",
+            (unsigned)DOOMRPG_AUDIO_NATIVE_AB,(unsigned)activeSfxOnly,
+            (unsigned long long)nativeReadBytes,(unsigned long long)nativeReadUs,
+            (unsigned long long)nativeProduceUs,(unsigned)nativeRefills,
+            (unsigned)nativeMaxProduceUs,(unsigned)heapBefore,
+            (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),(unsigned)nativeLargestBefore,
+            (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
+            (unsigned)ringConsumed,(unsigned)underruns,(unsigned)recoveryStarts,
+            (unsigned)sfxPlayedCount);
+    }
+#endif
     activeSfxOnly=false;
 }
 /* A single compressed block per main-loop iteration, <=1024 bytes.
  * One decoding operation yields at most 2041 DAC samples. The renderer,
  * PAK owner and SD music File all live on the SAME task. */
+#if defined(DOOMRPG_AUDIO_NATIVE_AB) && DOOMRPG_AUDIO_NATIVE_AB
+struct NativeAbRefillTimer {
+    const int64_t start;
+    const uint32_t before;
+    NativeAbRefillTimer():start(esp_timer_get_time()),before(producedFrames) {}
+    ~NativeAbRefillTimer() {
+        if (!nativeAbTrack() || before==producedFrames) return;
+        const uint32_t elapsed=(uint32_t)(esp_timer_get_time()-start);
+        nativeProduceUs+=elapsed;++nativeRefills;
+        if (elapsed>nativeMaxProduceUs) nativeMaxProduceUs=elapsed;
+    }
+};
+#endif
+#if defined(DOOMRPG_AUDIO_NATIVE_AB) && DOOMRPG_AUDIO_NATIVE_AB == 2
+static bool refillNativePcm() {
+    const uint32_t start=__atomic_load_n(&wr,__ATOMIC_RELAXED);
+    const uint32_t reader=__atomic_load_n(&rd,__ATOMIC_ACQUIRE);
+    const uint32_t q=start-reader;
+    if (!ring || !fileOpen || q>kRingCapacity || producedInLoop>wav.sampleFrames) {
+        failure="pcm_owner_bounds";return false;
+    }
+    if (kRingCapacity-q<kMaxBlockSamples) return true;
+    if (producedInLoop==wav.sampleFrames) {
+        if (activeMenuTrack) return true;
+        if (!musicFile.seek(wav.dataOffset)) {failure="pcm_rewind";return false;}
+        producedInLoop=0U;blocksRead=0U;++loops;
+    }
+    const uint32_t available=wav.sampleFrames-producedInLoop;
+    const uint32_t samples=available<kMaxBlockSamples?available:kMaxBlockSamples;
+    const uint8_t masterVolume=EspNativeAudioIntent_musicVolumePercent();
+    if (masterVolume>100U) {failure="invalid_volume";return false;}
+    const uint8_t volume=EspAudioTrackVolume_effectivePercent(activeGameplayTrack,masterVolume);
+    const int64_t beginUs=esp_timer_get_time();
+    const bool ok=EspNativeMusicPcm_readFree(musicFile,ring,kRingCapacity,start,samples);
+    const uint32_t elapsedUs=(uint32_t)(esp_timer_get_time()-beginUs);
+    ++reads;nativeReadUs+=elapsedUs;
+    if (elapsedUs>maxReadUs) maxReadUs=elapsedUs;
+    if (elapsedUs>20000U) ++slowReadCount;
+    if (!ok) {failure="pcm_sd_short_read";return false;}
+    nativeReadBytes+=samples;
+    for (uint32_t i=0;i<samples;++i) {
+        const uint32_t slot=(start+i)&kRingMask;
+        const uint32_t frame=loops==0U && producedInLoop<4410U?producedInLoop+i:4410U;
+        const uint8_t code=EspNativeMusicPcm_scale(ring[slot],frame,volume);
+        __atomic_store_n(&ring[slot],code,__ATOMIC_RELAXED);
+        if (code<producedDacMin) producedDacMin=code;
+        if (code>producedDacMax) producedDacMax=code;
+        if (code!=128U) ++producedNonMid;
+        if (producedFrames<kHashFrames)
+            publishedPrefixFnv=(publishedPrefixFnv^code)*16777619U;
+        ++producedFrames;
+    }
+    /* Both physical reads and all gain transforms completed; ISR can now
+     * acquire the new writer. No publication on a short second read. */
+    __atomic_store_n(&wr,start+samples,__ATOMIC_RELEASE);
+    producedInLoop+=samples;++blocksRead;
+    if (phase==kPlay) {
+        const uint32_t now=millis();
+        if (lastMusicPublishMs!=0U) {
+            const uint32_t gap=now-lastMusicPublishMs;
+            if (gap>maxMusicPublishGapMs) maxMusicPublishGapMs=gap;
+            if (gap>500U) ++publishGapsOver500Ms;
+        }
+        lastMusicPublishMs=now;
+    }
+    return true;
+}
+#endif
 static bool refill() {
+#if defined(DOOMRPG_AUDIO_NATIVE_AB) && DOOMRPG_AUDIO_NATIVE_AB
+    NativeAbRefillTimer nativeTimer;
+#endif
+#if defined(DOOMRPG_AUDIO_NATIVE_AB) && DOOMRPG_AUDIO_NATIVE_AB == 2
+    if (nativeAbTrack() && !activeSfxOnly) return refillNativePcm();
+#endif
     const uint32_t q=queued();
     if (q>kRingCapacity) { failure="ring_bounds";return false; }
     uint32_t samples;
@@ -491,6 +590,9 @@ static bool refill() {
     if (elapsedUs>(int64_t)maxReadUs) maxReadUs=(uint32_t)elapsedUs;
     if (elapsedUs>20000LL) ++slowReadCount;
     ++reads;
+#if defined(DOOMRPG_AUDIO_NATIVE_AB) && DOOMRPG_AUDIO_NATIVE_AB
+    if (nativeAbTrack()) {nativeReadUs+=(uint64_t)elapsedUs;if (got>0) nativeReadBytes+=(uint32_t)got;}
+#endif
     if (got!=(int)wav.blockAlign) {
         failure="sd_short_read";return false;
     }
@@ -1179,6 +1281,16 @@ static bool startPlaying() {
                (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
         return true;
     }
+#if defined(DOOMRPG_AUDIO_NATIVE_AB) && DOOMRPG_AUDIO_NATIVE_AB == 2
+    if (nativeAbTrack()) {
+        printf("[AUDIO-NATIVE] PLAY mode=PCM_U8 path=%s frames=%u ring=%u primed=%u heap8=%u largest8=%u masterVolume=%u pcm16Stats=unavailable\n",
+            path,(unsigned)wav.sampleFrames,(unsigned)kRingCapacity,(unsigned)queued(),
+            (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
+            (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
+            (unsigned)EspNativeAudioIntent_musicVolumePercent());
+        return true;
+    }
+#endif
     printf("[ENTRANCEMUSIC] PLAY path=%s backend=timer-DAC2 "
            "format=IMA-ADPCM monoHz=22050 ring=%u primed=%u "
            "dacPeakCodes=112 gainDiv=%u track=%s softKneeAt=96 masterVolume=%u witness=none source=SD-ring "
@@ -1205,6 +1317,12 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
     failure="none";
     heapBefore=heap_caps_get_free_size(MALLOC_CAP_8BIT);
     const uint32_t largest=heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
+#if defined(DOOMRPG_AUDIO_NATIVE_AB) && DOOMRPG_AUDIO_NATIVE_AB
+    nativeReadBytes=nativeReadUs=nativeProduceUs=0U;
+    nativeRefills=nativeMaxProduceUs=0U;nativeLargestBefore=largest;
+    if (nativeAbTrack()) printf("[AUDIO-NATIVE] ADMISSION mode=%u heap8=%u largest8=%u staticScratch=3065\n",
+        (unsigned)DOOMRPG_AUDIO_NATIVE_AB,(unsigned)heapBefore,(unsigned)largest);
+#endif
     if (!EspAudioMusic_heapBeforeRingOk(heapBefore,largest)) {
         printf("[ENTRANCEMUSIC] SILENT reason=heap_guard "
                "heap8=%u largest8=%u\n",
@@ -1233,9 +1351,20 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
         requested=kInterPrimary;
         fallback=kInterFallback;
     }
-    path=requested;
+#if defined(DOOMRPG_AUDIO_NATIVE_AB) && DOOMRPG_AUDIO_NATIVE_AB
+    if (nativeAbTrack()) {
+#if DOOMRPG_AUDIO_NATIVE_AB == 2
+        requested="/doomrpg/music/pcm/M_E2M2.wav";
+#else
+        requested="/doomrpg/music/opl/M_E2M2.wav";
+#endif
+        fallback=requested; // no cross-format fallback
+        printf("[AUDIO-NATIVE] OPEN mode=%u path=%s\n",(unsigned)DOOMRPG_AUDIO_NATIVE_AB,requested);
+    } else
+#endif
     printf("[ENTRANCEMUSIC] OPEN path=%s fallback=%s "
            "expected=WAV-IMA-ADPCM-mono-22050\n",requested,fallback);
+    path=requested;
     musicFile=SD.open(requested,FILE_READ);
     if (!musicFile) {
         path=fallback;
@@ -1252,6 +1381,21 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
     uint8_t header[kHeaderBytes];
     const uint32_t n=fileBytes<kHeaderBytes?fileBytes:kHeaderBytes;
     const int got=musicFile.read(header,n);
+#if defined(DOOMRPG_AUDIO_NATIVE_AB) && DOOMRPG_AUDIO_NATIVE_AB == 2
+    if (nativeAbTrack()) {
+        EspNativeMusicPcmWav pcm={};
+        if (got!=(int)n || !EspNativeMusicPcm_parse(header,n,fileBytes,&pcm) ||
+            !musicFile.seek(pcm.offset)) {
+            printf("[AUDIO-NATIVE] REJECT reason=invalid_pcm_wav path=%s\n",path);
+            musicFile.close();fileOpen=false;activeSfxOnly=true;
+        } else {
+            wav.dataOffset=pcm.offset;wav.dataBytes=pcm.frames;wav.sampleFrames=pcm.frames;
+            wav.blockAlign=1U;wav.samplesPerBlock=kMaxBlockSamples;
+            printf("[AUDIO-NATIVE] WAV_OK format=PCM_U8 frames=%u offset=%u\n",
+                (unsigned)pcm.frames,(unsigned)pcm.offset);
+        }
+    } else
+#endif
     if (got!=(int)n ||
         !EspEntranceAdpcm_parse(header,n,fileBytes,&wav) ||
         !musicFile.seek(wav.dataOffset)) {
@@ -1314,6 +1458,9 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
     minBuffered=kRingCapacity;
     pcmMin=32767;
     pcmMax=-32768;
+#if defined(DOOMRPG_AUDIO_NATIVE_AB) && DOOMRPG_AUDIO_NATIVE_AB == 2
+    if (nativeAbTrack() && !activeSfxOnly) {pcmMin=0;pcmMax=0;} /* PCM16 unavailable */
+#endif
     pcmNonZero=0U;
     gainLimited=0U;
     producedDacMin=255U;

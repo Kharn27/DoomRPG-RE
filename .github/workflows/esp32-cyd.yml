@@ -83,6 +83,12 @@ jobs:
 
       - name: AUDIO-427 SFX-only actual midpoint ring producer and ownership
         run: python ESP32/test/audio_sfx_only_host.py
+      - name: Native music PCM host parser and ring spans
+        run: |
+          g++ -std=c++11 -Wall -Wextra -Werror ESP32/test/audio_native_music_pcm_host.cpp -o /tmp/audio_native_music_pcm_host
+          /tmp/audio_native_music_pcm_host
+      - name: Native music offline preparation
+        run: python ESP32/test/audio_native_music_prepare_host.py
 
       - name: Test AUDIO-SFX-P1 short PCM16 native PAK overlay and real action intents (host C)
         run: python ESP32/test/audio_sfx_p1_pcm_overlay_host.py
@@ -1089,6 +1095,11 @@ jobs:
       - name: Build alternate classic CYD inverted panel standalone
         working-directory: ESP32
         run: pio run -e esp-cyd-inverted
+      - name: Build native music A/B diagnostic profiles
+        working-directory: ESP32
+        run: |
+          pio run -e esp32-cyd-music-ab-adpcm
+          pio run -e esp32-cyd-music-ab-pcm
 
       - name: Build classic CYD firmware
         working-directory: ESP32
