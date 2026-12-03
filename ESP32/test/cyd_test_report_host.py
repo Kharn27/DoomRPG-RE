@@ -200,3 +200,19 @@ for old,new in (("code=2","code=1"),("v11Padding=1","v11Padding=0"),("crc=1","cr
 for prefix in ("MISSION-V12 ","MISSION-REJECT ","MISSION-V11 ","MISSION-UPGRADE ","MISSION-STORAGE ","LIVE-OWNER "):
     rejects(capture([l for l in storage_case if not l.startswith(prefix)]),min_full=0)
 print("CYD report rejects incomplete mission storage evidence")
+
+# P2a-R1: a first cold acquisition can use the unchanged shared guard,
+# but a subsequent mission-storage case on the same boot must be exact.
+run_start=next(i for i,l in enumerate(storage_case) if l.startswith("RUN BEGIN "))
+storage_second=[l.replace("run=1 ","run=2 ") for l in storage_case[run_start:]]
+assert parse(capture(storage_case+storage_second),sha,"inverted",min_full=0,required=("mission_storage",))["cases"]==2
+for i,l in enumerate(storage_second):
+    if l.startswith("CLEAN "):
+        import re
+        before=int(re.search(r"heapBefore=(\d+)",l).group(1))
+        storage_second[i]=re.sub(r"heapAfter=\d+",f"heapAfter={before-4}",l)
+        break
+else:
+    raise AssertionError("missing storage cleanup")
+rejects(capture(storage_case+storage_second),min_full=0)
+print("CYD mission storage repeated heap handback must be exact")

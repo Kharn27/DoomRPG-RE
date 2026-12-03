@@ -1,6 +1,7 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
 #include <Arduino.h>
 #include <string.h>
+#include <esp_heap_caps.h>
 #include "cyd_test_live.h"
 #include "esp_native_gameplay_player_resources.h"
 #include "esp_native_gameplay_monster_drop.h"
@@ -53,6 +54,13 @@ CydTestResult step(void* p,uint8_t id){
     return CYD_TEST_PASS;
 }
 Context storageContext{};
+uint32_t storageBefore=0U;
+bool storageSeen=false,storagePassed=false;
+CydTestResult storageSetup(void* p,uint8_t id){
+    storageBefore=heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    storagePassed=false;
+    return setup(p,id);
+}
 CydTestResult storageStep(void* p,uint8_t id){
     auto& c=*static_cast<Context*>(p);
     if(id!=1U)return CYD_TEST_FAIL;
@@ -78,6 +86,7 @@ CydTestResult storageStep(void* p,uint8_t id){
     c.unsafe=false;
     if(!ok)return CYD_TEST_FAIL;
     Serial.println("[CYDTEST] MISSION-STORAGE PASS map=9 slot=10 namespace=CYDTEST player=exact drops=exact immutable=1 queue=empty removed=1 userIO=0 load=section-only");
+    storagePassed=true;
     return CYD_TEST_PASS;
 }
 int teardown(void* p,uint8_t){
@@ -87,13 +96,28 @@ int teardown(void* p,uint8_t){
     Serial.printf("[CYDTEST] LIVE-OWNER map=9 idle=%u root=retained\n",(unsigned)ok);
     return ok;
 }
+int storageTeardown(void* p,uint8_t id){
+    auto& c=*static_cast<Context*>(p);
+    const int released=CydTestLive_release(&c.live);
+    const uint32_t after=heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    // Cold first execution still uses the shared 512/1024-byte guards.
+    // Once exercised, any repeated retained byte fails closed.
+    const bool plateau=!storageSeen||after==storageBefore;
+    Serial.printf("[MISSION-HEAP] stage=world-release pass=%u before=%lu after=%lu repeat=%u exact=%u\n",
+                  (unsigned)storagePassed,(unsigned long)storageBefore,(unsigned long)after,
+                  (unsigned)storageSeen,(unsigned)(after==storageBefore));
+    const int ok=released&&!c.unsafe&&plateau;
+    if(ok&&storagePassed)storageSeen=true;
+    Serial.printf("[CYDTEST] LIVE-OWNER map=9 idle=%u root=retained\n",(unsigned)ok);
+    return ok;
+}
 }
 extern const CydTestSuite cydTestMissionStatsSuite={
     "mission_stats",1U,60000U,setup,step,teardown,
     "MISSION STATS",CYD_TEST_LIVE_GAMEPLAY,&context
 };
 extern const CydTestSuite cydTestMissionStorageSuite={
-    "mission_storage",1U,60000U,setup,storageStep,teardown,
+    "mission_storage",1U,60000U,storageSetup,storageStep,storageTeardown,
     "MISSION STORAGE",CYD_TEST_LIVE_GAMEPLAY,&storageContext
 };
 #endif

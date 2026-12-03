@@ -36,6 +36,7 @@ def parse(log, sha, profile, min_full=1, required=()):
     boot = False
     current = None
     runs = []
+    storage_seen = False
     pak = None
     bsp = {}
     arena = {}
@@ -206,6 +207,9 @@ def parse(log, sha, profile, min_full=1, required=()):
                 elif line.startswith("CLEAN "):
                     require(not case["clean"] and d.get("suite")==suite and num(d,"id")==i and num(d,"heapBefore")==case["before"] and d.get("memory")=="1", "invalid cleanup")
                     require(num(d,"heapAfter")+512>=case["before"] and num(d,"stackHWM")>0, "memory guard violation")
+                    if suite=="mission_storage":
+                        require(not storage_seen or num(d,"heapAfter")==case["before"], "mission storage repeat must return exact heap")
+                        storage_seen=True
                     if not current["done"]:
                         current["heapStart"]=case["before"]
                     require(num(d,"heapAfter")+1024>=current["heapStart"], "cumulative memory guard violation")

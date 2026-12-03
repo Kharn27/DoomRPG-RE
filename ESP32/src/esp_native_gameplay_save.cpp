@@ -51,7 +51,13 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
 #include "cyd_test_storage.h"
 #include "esp_entity_def_type_catalog.h"
+#include <esp_heap_caps.h>
 static const CydTestStorage::Guard cydTestSaveSD{};
+static void missionHeap(const char* stage) {
+    const auto h=heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    const auto l=heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
+    printf("[MISSION-HEAP] stage=%s heap8=%lu largest8=%lu\n",stage,(unsigned long)h,(unsigned long)l);
+}
 #define SD cydTestSaveSD
 #endif
 
@@ -2585,10 +2591,18 @@ bool saveNow(void) {
     memset(&monsterDrops, 0, sizeof(monsterDrops));
     memset(tail, 0, sizeof(*tail));
 
-    if (!captureRecord(&record, &crateTransforms, &automap, tail, &progress,
-                       &monsterDrops) ||
-        !commitRecordAtomicCurrent(record, crateTransforms, automap, *tail,
-                                   progress, monsterDrops)) {
+    const bool captured = captureRecord(&record, &crateTransforms, &automap, tail, &progress,
+                                       &monsterDrops);
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    if(activeSlot==10U)missionHeap("save-capture-tail-live");
+#endif
+    const bool committed = captured &&
+        commitRecordAtomicCurrent(record, crateTransforms, automap, *tail,
+                                  progress, monsterDrops);
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    if(activeSlot==10U)missionHeap("save-atomic-tail-live");
+#endif
+    if (!committed) {
         free(tail);
         printf("[NATIVESAVE] SAVE-FAILED path=%s version=12 sections=resources+script+lines+action-removals+crate-transforms+automap+monster-state+monster-topology+monster-position+monster-activation+monster-drops failClosed=yes\n",
                kLogPath);
@@ -2678,6 +2692,9 @@ bool saveNow(void) {
            (unsigned int)tail->monsterActivation.activeOrderCount,
            (unsigned long)tail->monsterActivation.stateFNV1a);
     free(tail);
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    if(activeSlot==10U)missionHeap("save-tail-freed");
+#endif
     return true;
 }
 
@@ -4056,11 +4073,15 @@ bool missionReadAndRestore(uint16_t version, bool known, uint32_t expectedCount,
     bool recovered=false;
     auto& loaded=saveWorkspace.loaded;
     if(!readSlotPreviewCore(kSavePath,&preview)||preview.version!=version||
-       preview.recordBytes!=5604U||!readBestRecord(&loaded,&recovered)||recovered||
+       preview.recordBytes!=5604U)return false;
+    missionHeap("preview-closed");
+    if(!readBestRecord(&loaded,&recovered)||recovered||
        activeReadPath!=kSavePath||loaded.core.version!=version||
        loaded.fileBytes!=5604U||!loaded.hasMonsterDrops)return false;
+    missionHeap("record-read-tail-freed");
     EspNativeGameplayMonsterDrop_reset();
     if(!restoreMonsterDropSection(kSavePath,loaded.core,nullptr,nullptr,nullptr,nullptr))return false;
+    missionHeap("section-restored");
     EspNativeGameplayMonsterDropSnapshot after{};
     uint32_t count=0U;
     const bool actualKnown=EspNativeGameplayMonsterDrop_pickupCount(expected.sourceArenaFNV1a,&count)!=0;
@@ -4089,8 +4110,9 @@ bool missionStorageExercise(const EspNativeGameplayMonsterDropSnapshot& original
     uint32_t count=0U;
     if(!missionSeedDrop(original)||
        !EspNativeGameplayMonsterDrop_pickupCount(original.sourceArenaFNV1a,&count)||count!=1U||
-       !EspNativeGameplayMonsterDrop_snapshot(&expected)||
-       !saveNow()||!missionReadAndRestore(kVersionV12,true,1U,expected))return false;
+       !EspNativeGameplayMonsterDrop_snapshot(&expected))return false;
+    missionHeap("seeded-before-save");
+    if(!saveNow()||!missionReadAndRestore(kVersionV12,true,1U,expected))return false;
     printf("[CYDTEST] MISSION-V12 PASS bytes=5604 picked=1 code=2 restore=exact atomic=1\n");
     // A V11-labelled record carrying nonzero old padding is invalid even
     // with an internally consistent V12 drop FNV and recomputed file CRC.
@@ -4124,8 +4146,10 @@ extern "C" int EspNativeGameplaySave_cydTestMissionStorage(int* clean) {
         return 0;
     }
     EspNativeGameplayMonsterDropSnapshot original{},after{};
+    missionHeap("fixture-entry");
     const bool captured=EspNativeGameplayMonsterDrop_snapshot(&original)!=0;
     const bool ok=captured&&missionStorageExercise(original);
+    missionHeap("fixture-exercise-return");
     const bool restored=!captured||(EspNativeGameplayMonsterDrop_restore(&original)&&
         EspNativeGameplayMonsterDrop_snapshot(&after)&&!memcmp(&original,&after,sizeof after));
     // All three paths were absent at acquisition. Own only these paths,
@@ -4137,6 +4161,7 @@ extern "C" int EspNativeGameplaySave_cydTestMissionStorage(int* clean) {
     selectSaveSlot(1U);
     activeReadPath=kSavePath;
     *clean=restored&&removed;
+    missionHeap("fixture-files-removed");
     return ok&&*clean;
 }
 #endif
