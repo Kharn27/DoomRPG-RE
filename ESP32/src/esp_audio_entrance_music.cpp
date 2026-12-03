@@ -144,6 +144,7 @@ static bool activeSfxOnly; /* same ring, midpoint producer, no SD WAV */
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
 static uint8_t nativeAbMode,nativeAbMap;
 static uint64_t nativeReadBytes,nativeReadUs,nativeProduceUs,nativeMusicEnergy;
+static uint64_t nativeMusicPositive,nativeMusicNegative;
 static uint32_t nativeRefills,nativeMaxProduceUs,nativeLargestBefore;
 #endif
 static bool activeMenuTrack; /* same one SD File/ring, title session */
@@ -557,6 +558,8 @@ static bool refillNativePcm() {
         const uint8_t code=EspNativeMusicPcm_scale(ring[slot],frame,volume);
         const int32_t centered=(int32_t)code-128;
         nativeMusicEnergy+=(uint32_t)(centered*centered);
+        if(centered>0) nativeMusicPositive+=(uint32_t)centered;
+        else nativeMusicNegative+=(uint32_t)(-centered);
         __atomic_store_n(&ring[slot],code,__ATOMIC_RELAXED);
         if (code<producedDacMin) producedDacMin=code;
         if (code>producedDacMax) producedDacMax=code;
@@ -670,6 +673,8 @@ static bool refill() {
         if (nativeAbTrack()) {
             const int32_t centered=(int32_t)code-128;
             nativeMusicEnergy+=(uint32_t)(centered*centered);
+            if(centered>0) nativeMusicPositive+=(uint32_t)centered;
+            else nativeMusicNegative+=(uint32_t)(-centered);
         }
 #endif
         __atomic_store_n(&ring[(start+i)&kRingMask],code,__ATOMIC_RELAXED);
@@ -1377,6 +1382,7 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
     const uint32_t largest=heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
     nativeReadBytes=nativeReadUs=nativeProduceUs=nativeMusicEnergy=0U;
+    nativeMusicPositive=nativeMusicNegative=0U;
     nativeRefills=nativeMaxProduceUs=0U;nativeLargestBefore=largest;
     if (nativeAbTrack()) printf("[AUDIO-NATIVE] ADMISSION mode=%u heap8=%u largest8=%u staticScratch=3065\n",
         (unsigned)nativeAbMode,(unsigned)heapBefore,(unsigned)largest);
@@ -2275,6 +2281,7 @@ int EspEntranceMusic_cydNativeSnapshot(EspNativeMusicCydView* out) {
     out->refills=nativeRefills;out->maxReadUs=maxReadUs;out->maxProduceUs=nativeMaxProduceUs;
     out->produced=producedFrames;out->loops=loops;
     out->musicEnergy=nativeMusicEnergy;out->musicMin=producedDacMin;out->musicMax=producedDacMax;
+    out->musicPositive=nativeMusicPositive;out->musicNegative=nativeMusicNegative;
     out->effectiveVolume=EspNativeAudioIntent_musicVolumePercent();
     return 1;
 }
