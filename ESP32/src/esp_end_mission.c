@@ -1,5 +1,6 @@
 #include "esp_end_mission.h"
 #include "esp_native_crisp_font.h"
+#include "esp_map_catalog.h"
 #include <string.h>
 
 /* Generated geometry/digests from artwork/end_mission/manifest.json and
@@ -275,20 +276,48 @@ int EspEndMission_renderSd(const EspEndMissionIo* io,const EspEndMissionReport* 
     return renderSd(io,"end_mission_background",report,paintEnd,ESP_EM_ASSETS,
                     crc,count,strip,capacity,r);
 }
-/* Physical half-open hitboxes from artwork/player_death/manifest.json.
- * Return existing native route IDs: LOAD=1, RETRY=3, MAIN=4. */
-int EspPlayerDeath_hitPhysical(int x,int y){
-    if(y<200||y>=223)return 0;
-    if(x>=32&&x<135)return 3;
-    if(x>=140&&x<220)return 1;
-    if(x>=224&&x<293)return 4;
+/* Catalog IDs, not the BSP gameplayLoadMapId. No map-specific image.
+ * The Entrance footer remains byte-identical to V2. Other maps use one
+ * four-action strip with identical geometry for painting and hit testing. */
+static const char* const deathLocations[ESP_MAP_CATALOG_COUNT][2]={
+    {"ENTRANCE",""},{"SECTOR 1",""},{"SECTOR 2",""},{"SECTOR 3",""},
+    {"SECTOR 4",""},{"SECTOR 5",""},{"SECTOR 6",""},{"SECTOR 7",""},
+    {"JUNCTION",""},{"JUNCTION","DESTROYED"},{"ITEMS",""},
+    {"REACTOR",""},{"ENDGAME",""}
+};
+static int deathMapValid(uint8_t mapId){
+    return mapId>=ESP_MAP_CATALOG_FIRST_ID&&mapId<=ESP_MAP_CATALOG_LAST_ID;
+}
+const char* EspPlayerDeath_locationLine(uint8_t mapId,unsigned line){
+    if(!deathMapValid(mapId)||line>1)return NULL;
+    return deathLocations[mapId-ESP_MAP_CATALOG_FIRST_ID][line];
+}
+enum { DEATH_FOOT_LEFT=16,DEATH_FOOT_RIGHT=304,DEATH_FOOT_TOP=194,
+       DEATH_FOOT_BOTTOM=228,DEATH_BUTTON_TOP=200,DEATH_BUTTON_BOTTOM=223 };
+static const struct { int left,right,action; const char* label; } deathButtons[4]={
+    {20,87,3,"RETRY"},{91,158,1,"LOAD"},{162,229,2,"JUNCTION"},{233,300,4,"MENU"}
+};
+int EspPlayerDeath_hitPhysical(int x,int y,uint8_t mapId){
+    unsigned i;
+    if(!deathMapValid(mapId)||y<DEATH_BUTTON_TOP||y>=DEATH_BUTTON_BOTTOM)return 0;
+    if(mapId==ESP_MAP_ID_INTRO){
+        if(x>=32&&x<135)return 3;
+        if(x>=140&&x<220)return 1;
+        if(x>=224&&x<293)return 4;
+        return 0;
+    }
+    for(i=0;i<4;++i)
+        if(x>=deathButtons[i].left&&x<deathButtons[i].right)return deathButtons[i].action;
     return 0;
 }
 static const int deathX[9]={60,60,60,60,60,263,263,263,263};
 static const int deathY[9]={123,131,143,151,165,125,138,152,166};
 static int deathValid(const EspPlayerDeathReport* r){
     int i;
-    if(!r||r->loadEnabled>1||r->retryEnabled>1)return 0;
+    if(!r||r->loadEnabled>1||r->retryEnabled>1||!deathMapValid(r->mapId)||
+       r->junctionEnabled>1||r->junctionConfirm>1||
+       (r->mapId==ESP_MAP_ID_INTRO&&r->junctionEnabled)||
+       (r->junctionConfirm&&(!r->junctionEnabled||r->mapId<10U)))return 0;
     for(i=0;i<9;++i){
         int n=textLength(r->lines[i]);
         if(n<0||n>(i<5?12:7))return 0;
@@ -303,6 +332,37 @@ static void dimButton(uint16_t* p,int top,int n,int left,int right){
             *q=(uint16_t)((*q>>1)&0x7befU);
         }
 }
+/* Strip-only footer: no new SD asset, no second framebuffer. Paint the
+ * entire old button row before drawing the four new physical touch plates. */
+static void paintDeathFooter(uint16_t* p,int top,int n,const EspPlayerDeathReport* r){
+    int y,x;
+    unsigned i;
+    for(y=top;y<top+n;++y)if(y>=DEATH_FOOT_TOP&&y<DEATH_FOOT_BOTTOM)
+        for(x=DEATH_FOOT_LEFT;x<DEATH_FOOT_RIGHT;++x)
+            p[(y-top)*ESP_EM_WIDTH+x]=0x18e3U;
+    for(i=0;i<4;++i){
+        const int left=deathButtons[i].left,right=deathButtons[i].right;
+        const int action=deathButtons[i].action;
+        const int enabled=action==1?r->loadEnabled:action==2?r->junctionEnabled:action==3?r->retryEnabled:1;
+        const int confirming=action==2&&r->junctionConfirm;
+        const uint16_t ink=enabled?(confirming?0xffffU:0xf6f9U):0x7befU;
+        for(y=top;y<top+n;++y)if(y>=DEATH_BUTTON_TOP&&y<DEATH_BUTTON_BOTTOM)
+            for(x=left;x<right;++x){
+                uint16_t color=confirming?0x7800U:0x2945U;
+                if(y==DEATH_BUTTON_TOP||x==left)color=enabled?0xc409U:0x52aaU;
+                else if(y==DEATH_BUTTON_BOTTOM-1||x==right-1)color=0x0841U;
+                else if(y==DEATH_BUTTON_TOP+1||y==DEATH_BUTTON_BOTTOM-2)color=0x6308U;
+                p[(y-top)*ESP_EM_WIDTH+x]=color;
+            }
+        if(confirming){
+            paintText(p,top,n,"CONFIRM",(left+right-width(7,6))/2,207,6,7,ink);
+            paintText(p,top,n,"JUNCTION",(left+right-width(8,6))/2,215,6,7,ink);
+        }else{
+            const char* label=deathButtons[i].label;
+            paintText(p,top,n,label,(left+right-width(textLength(label),6))/2,211,6,7,ink);
+        }
+    }
+}
 static void paintDeath(uint16_t* p,int top,int n,const void* report){
     const EspPlayerDeathReport* r=(const EspPlayerDeathReport*)report;
     int i;
@@ -311,8 +371,10 @@ static void paintDeath(uint16_t* p,int top,int n,const void* report){
         if(i>=5)x=306-width(textLength(r->lines[i]),6);
         paintText(p,top,n,r->lines[i],x,deathY[i]+3,6,7,i<2?0xfac9U:0xf6f9U);
     }
-    if(!r->retryEnabled)dimButton(p,top,n,32,135);
-    if(!r->loadEnabled)dimButton(p,top,n,140,220);
+    if(r->mapId==ESP_MAP_ID_INTRO){
+        if(!r->retryEnabled)dimButton(p,top,n,32,135);
+        if(!r->loadEnabled)dimButton(p,top,n,140,220);
+    }else if(top<DEATH_FOOT_BOTTOM&&top+n>DEATH_FOOT_TOP)paintDeathFooter(p,top,n,r);
 }
 int EspPlayerDeath_renderSd(const EspEndMissionIo* io,const EspPlayerDeathReport* report,
                             const uint32_t* crc,size_t count,uint16_t* strip,size_t capacity,

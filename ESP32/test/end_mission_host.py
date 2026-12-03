@@ -224,20 +224,29 @@ def run(lib,preview):
         bsd=Stream();assert bsd.draw(blank,count,capacity)==0 and res.error==1 and bsd.opens==0
     bsd=Stream();assert bsd.draw(report(["X"*16]*6,["0"]*6,"CONTINUER"))==0 and res.error==7 and bsd.opens==0
     class DeathReport(C.Structure):
-        _fields_=[("lines",C.c_char_p*9),("loadEnabled",C.c_uint8),("retryEnabled",C.c_uint8)]
+        _fields_=[("lines",C.c_char_p*9),("loadEnabled",C.c_uint8),("retryEnabled",C.c_uint8),("mapId",C.c_uint8),("junctionEnabled",C.c_uint8),("junctionConfirm",C.c_uint8)]
     lib.EspPlayerDeath_renderSd.argtypes=[C.POINTER(Io),C.POINTER(DeathReport),C.POINTER(C.c_uint32),C.c_size_t,C.POINTER(C.c_uint16),C.c_size_t,C.POINTER(Result)]
     lib.EspPlayerDeath_renderSd.restype=C.c_int
-    lib.EspPlayerDeath_hitPhysical.argtypes=[C.c_int,C.c_int]
+    lib.EspPlayerDeath_hitPhysical.argtypes=[C.c_int,C.c_int,C.c_uint8]
     lib.EspPlayerDeath_hitPhysical.restype=C.c_int
-    for y in range(-1,H+1):
-        for x in range(-1,W+1):
-            want=(3 if 32<=x<135 else 1 if 140<=x<220 else 4 if 224<=x<293 else 0) if 200<=y<223 else 0
-            assert lib.EspPlayerDeath_hitPhysical(x,y)==want
+    lib.EspPlayerDeath_locationLine.argtypes=[C.c_uint8,C.c_uint]
+    lib.EspPlayerDeath_locationLine.restype=C.c_char_p
+    locations=[("ENTRANCE","")]+[(f"SECTOR {i}","") for i in range(1,8)]+[("JUNCTION",""),("JUNCTION","DESTROYED"),("ITEMS",""),("REACTOR",""),("ENDGAME","")]
+    for mid in range(1,14):
+        assert tuple(lib.EspPlayerDeath_locationLine(mid,i).decode() for i in range(2))==locations[mid-1]
+        rects=[(32,135,3),(140,220,1),(224,293,4)] if mid==1 else [(20,87,3),(91,158,1),(162,229,2),(233,300,4)]
+        for y in range(-1,H+1):
+            for x in range(-1,W+1):
+                want=next((act for l,r,act in rects if l<=x<r),0) if 200<=y<223 else 0
+                assert lib.EspPlayerDeath_hitPhysical(x,y,mid)==want
+    for mid in (0,14,255):
+        assert lib.EspPlayerDeath_locationLine(mid,0) is None
+        assert lib.EspPlayerDeath_hitPhysical(50,210,mid)==0
     dp=(IMG/"player_death_background.rgb565").read_bytes()
     dc=(C.c_uint32*30)(*[zlib.crc32(dp[i:i+5120]) for i in range(0,len(dp),5120)])
-    def deathdraw(lines,source=dp,load=1,retry=1):
+    def deathdraw(lines,source=dp,load=1,retry=1,mid=1,junction=0,confirm=0):
         b=Stream(source,expected_name=b"player_death_background")
-        dr=DeathReport((C.c_char_p*9)(*[x.encode() for x in lines]),load,retry)
+        dr=DeathReport((C.c_char_p*9)(*[x.encode() for x in lines]),load,retry,mid,junction,confirm)
         ok=lib.EspPlayerDeath_renderSd(C.byref(b.io),C.byref(dr),dc,30,strip,8*W,C.byref(res))
         assert not b.opened and not b.errors
         return ok,b
@@ -251,6 +260,23 @@ def run(lib,preview):
     ok,b=deathdraw([""]*9,load=0,retry=0);assert ok and b.frame!=db
     assert all(200<=i//W<223 and (32<=i%W<135 or 140<=i%W<220)
                for i,(p,q) in enumerate(zip(db,b.frame)) if p!=q)
+    # Every map uses the same validated asset; only the four-action footer
+    # differs from the blank Entrance frame. Check late confirmation bounds.
+    for mid in range(2,14):
+        ok,b=deathdraw([""]*9,mid=mid,junction=1)
+        assert ok and res.bands==30 and b.frame!=db
+        assert all(194<=i//W<228 and 16<=i%W<304 for i,(p,q) in enumerate(zip(db,b.frame)) if p!=q)
+        nominal=b.frame[:]
+        ok,b=deathdraw([""]*9,mid=mid,junction=0)
+        assert ok and b.frame!=nominal
+        assert all(200<=i//W<223 and 162<=i%W<229 for i,(p,q) in enumerate(zip(nominal,b.frame)) if p!=q)
+        if mid>=10:
+            ok,b=deathdraw([""]*9,mid=mid,junction=1,confirm=1)
+            assert ok and b.frame!=nominal
+            assert all(200<=i//W<223 and 162<=i%W<229 for i,(p,q) in enumerate(zip(nominal,b.frame)) if p!=q)
+    for mid,junction,confirm in [(0,0,0),(14,0,0),(1,1,0),(2,1,1),(10,0,1)]:
+        ok,b=deathdraw([""]*9,mid=mid,junction=junction,confirm=confirm)
+        assert not ok and res.error==7 and b.opens==0
     bad=bytearray(dp);bad[5120]^=1
     ok,b=deathdraw([""]*9,bytes(bad));assert not ok and res.error==4 and res.bands==1 and b.closes==1
     ok,b=deathdraw(["X"*13]+[""]*8);assert not ok and res.error==7 and b.opens==0

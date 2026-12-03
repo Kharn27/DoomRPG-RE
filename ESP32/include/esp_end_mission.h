@@ -56,9 +56,11 @@ int EspEndMission_renderSd(const EspEndMissionIo*,const EspEndMissionReport*,
  * enemies, secrets, items used, XP. All strings are caller-owned ASCII. */
 typedef struct {
     const char* lines[9];
-    uint8_t loadEnabled,retryEnabled;
+    uint8_t loadEnabled,retryEnabled,mapId,junctionEnabled,junctionConfirm;
 } EspPlayerDeathReport;
-int EspPlayerDeath_hitPhysical(int x,int y);
+/* Valid catalog IDs share the same report; Entrance retains its three original buttons. */
+const char* EspPlayerDeath_locationLine(uint8_t mapId,unsigned line);
+int EspPlayerDeath_hitPhysical(int x,int y,uint8_t mapId);
 int EspPlayerDeath_renderSd(const EspEndMissionIo*,const EspPlayerDeathReport*,
     const uint32_t*,size_t,uint16_t*,size_t,EspEndMissionResult*);
 int EspPlayerDeath_present(const EspPlayerDeathReport*);

@@ -266,8 +266,9 @@ static void captureDeathReport(const EspPlayerViewState* view,uint32_t now,
     for(i=0;i<9;++i)strcpy(deathState.report[i],"--");
     deathState.report[1][0]=0;
     deathState.report[3][0]=0;
-    if(!view||view->targetMapId!=ESP_MAP_ID_INTRO)return;
-    strcpy(deathState.report[2],"ENTRANCE");
+    if(!view||!EspMapCatalog_isValidId(view->targetMapId))return;
+    strcpy(deathState.report[2],EspPlayerDeath_locationLine(view->targetMapId,0));
+    strcpy(deathState.report[3],EspPlayerDeath_locationLine(view->targetMapId,1));
     if(EspMapLevelExitStats_collect(view->gameplayLoadMapId,0,&stats)==ESP_MAP_LEVEL_EXIT_STATS_OK){
         snprintf(deathState.report[5],13,"%u",(unsigned)stats.monstersDead);
         snprintf(deathState.report[6],13,"%u/%u",(unsigned)stats.secretsFound,(unsigned)stats.secretsTotal);
@@ -285,19 +286,23 @@ static void captureDeathReport(const EspPlayerViewState* view,uint32_t now,
 static int paintDeathMenu(void){
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
     deathState.graphical=0;
-    /* Entrance has no legal Junction route. Preserve the full classic
-     * four-action menu everywhere else until its fourth graphic action exists. */
-    if(entryMapId==ESP_MAP_ID_INTRO){
+    /* One verified background for every catalog map. The footer preserves
+     * the existing three/four-action distinction and confirmation policy. */
+    if(EspMapCatalog_isValidId(entryMapId)){
         EspPlayerDeathReport report;
         int i;
         for(i=0;i<9;++i)report.lines[i]=deathState.report[i];
         report.loadEnabled=deathState.loadAvailable;
         report.retryEnabled=entryCaptured;
+        report.mapId=entryMapId;
+        report.junctionEnabled=entryMapId!=ESP_MAP_ID_INTRO&&deathState.preDeathCaptured;
+        report.junctionConfirm=deathState.junctionConfirm;
         deathState.graphical=EspPlayerDeath_present(&report)?1U:0U;
-        printf("[DEATHUI] REPORT mode=%s cause=%s location=%s time=%s enemies=%s secrets=%s itemsUsed=%s xp=%s load=%u retry=%u\n",
+        printf("[DEATHUI] REPORT mode=%s cause=%s location=%s time=%s enemies=%s secrets=%s itemsUsed=%s xp=%s load=%u retry=%u map=%u junction=%u confirm=%u\n",
                deathState.graphical?"physical":"classic",report.lines[0],report.lines[2],report.lines[4],
                report.lines[5],report.lines[6],report.lines[7],report.lines[8],
-               (unsigned)report.loadEnabled,(unsigned)report.retryEnabled);
+               (unsigned)report.loadEnabled,(unsigned)report.retryEnabled,
+               (unsigned)report.mapId,(unsigned)report.junctionEnabled,(unsigned)report.junctionConfirm);
         if(deathState.graphical)return 1;
     }
 #endif
@@ -370,7 +375,7 @@ static int handleDeathTap(int logicalX,int logicalY,int physicalX,int physicalY)
     }
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
     if(deathState.graphical){
-        action=EspPlayerDeath_hitPhysical(physicalX,physicalY);
+        action=EspPlayerDeath_hitPhysical(physicalX,physicalY,entryMapId);
         printf("[DEATHUI] TOUCH x=%d y=%d action=%d\n",physicalX,physicalY,action);
     }else
 #else
@@ -543,6 +548,7 @@ int EspNativeGameplayPlayerDeath_service(struct DoomRPG_s* doomRpgBase) {
                        (unsigned int)entryMapId);
             } else {
                 printf("[DEATHMENU] REFUSED action=RETRY reason=no-safe-native-entry menu=retained\n");
+                if (!paintDeathMenu()) return 0;
             }
             return 1;
         }
@@ -580,7 +586,7 @@ int EspNativeGameplayPlayerDeath_service(struct DoomRPG_s* doomRpgBase) {
                 return 1;
             }
             printf("[DEATHMENU] REFUSED action=MAIN reason=unsafe-teardown-boundary menu=retained\n");
-            return 1;
+            return paintDeathMenu();
         }
 
     }
