@@ -8,6 +8,7 @@
 #include "esp_res60_world_probe.h"
 #include "esp_res60_map_lease.h"
 #include "esp_res60_layout.h"
+#include "esp_res60_input.h"
 #include "esp_res60_hud.h"
 #include "esp_native_gameplay_weapon.h"
 #include "esp_native_gameplay_frame_hd.h"
@@ -452,6 +453,49 @@ __attribute__((noinline)) bool resourceProjection(Context& c,const WeaponWitness
         report.weaponWorldFNV==0xc883cc79U&&report.finalFNV==0x7ecd9cedU&&
         stable()&&exact(c)&&EspNativeGameplayPresentGate_suppressedCount()==suppressed;
 }
+// Synthetic panel samples after calibration/orientation; real classifier.
+bool panelInputProbe(){
+    struct Sample {int x,y;uint8_t action,zone;};
+    const Sample samples[]={
+        {54,66,9,1},{160,66,1,2},{266,66,10,3},
+        {54,119,3,4},{160,119,6,5},{266,119,4,6},
+        {54,174,11,7},{160,174,2,8},{266,174,12,9},
+        {30,20,5,10},{160,20,14,11},{290,20,7,12},
+        {250,220,15,13},{54,220,0,0},
+        {106,66,9,1},{107,66,1,2},{213,66,1,2},{214,66,10,3},
+        {54,39,5,10},{54,40,9,1},{54,93,9,1},{54,94,3,4},
+        {54,146,3,4},{54,147,11,7},{250,199,12,9},{250,200,15,13},
+        {199,220,0,0},{200,220,15,13}
+    };
+    const auto queueBefore=*EspNativeGameplayInput_peek();
+    for(const auto& sample:samples){
+        int x=-1,y=-1;EspNativeGameplayTouchHit hit{};
+        if(!EspRes60Input_mapPanel(sample.x,sample.y,&x,&y))return false;
+        const auto status=EspNativeGameplayInput_classify(x,y,&hit);
+        if(status!=(sample.action?ESP_NATIVE_GAMEPLAY_INPUT_OK:ESP_NATIVE_GAMEPLAY_INPUT_NO_HIT)||
+           hit.action!=sample.action||hit.zone!=sample.zone)return false;
+    }
+    int x=7,y=9;
+    if(EspRes60Input_mapPanel(-1,0,&x,&y)||EspRes60Input_mapPanel(320,0,&x,&y)||
+       EspRes60Input_mapPanel(0,-1,&x,&y)||EspRes60Input_mapPanel(0,240,&x,&y)||
+       EspRes60Input_mapPanel(0,0,nullptr,&y)||EspRes60Input_mapPanel(0,0,&x,nullptr)||
+       EspRes60Input_mapPanel(0,0,&x,&x)||x!=7||y!=9)return false;
+    return !std::memcmp(&queueBefore,EspNativeGameplayInput_peek(),sizeof(queueBefore));
+}
+bool panelTurnIntent(EspNativeGameplayInputState& intent){
+    int x=-1,y=-1;EspNativeGameplayTouchHit hit{};
+    if(!EspRes60Input_mapPanel(54,119,&x,&y)||x!=26||y!=59||
+       EspNativeGameplayInput_classify(x,y,&hit)!=ESP_NATIVE_GAMEPLAY_INPUT_OK||
+       hit.action!=ESP_NATIVE_GAMEPLAY_ACTION_TURN_LEFT||
+       EspNativeGameplayInput_route(&hit,x,y)!=ESP_NATIVE_GAMEPLAY_INPUT_OK)return false;
+    const auto pending=*EspNativeGameplayInput_peek();
+    if(EspNativeGameplayInput_route(&hit,x,y)!=ESP_NATIVE_GAMEPLAY_INPUT_BUSY||
+       std::memcmp(&pending,EspNativeGameplayInput_peek(),sizeof(pending)))return false;
+    return EspNativeGameplayInput_consume(&intent)==ESP_NATIVE_GAMEPLAY_INPUT_OK&&
+       intent.pending&&intent.action==ESP_NATIVE_GAMEPLAY_ACTION_TURN_LEFT&&
+       intent.logicalX==26&&intent.logicalY==59&&intent.sequence==3U&&
+       !EspNativeGameplayInput_peek()->pending;
+}
 struct FullTurnWitness {
     uint32_t full{},weaponWorld{},bottom{},elapsed{};
 };
@@ -473,7 +517,7 @@ __attribute__((noinline)) bool fullTurnProjection(Context& c,FullTurnWitness& ou
     EspPlayerViewState before{},after{};
     EspNativeGameplayTurnState turnBefore{},turnAfter{};
     EspNativeGameplayDispatchResult result{};
-    if(!intentFor(26,59,ESP_NATIVE_GAMEPLAY_ACTION_TURN_LEFT,3U,intent)||
+    if(!panelInputProbe()||!panelTurnIntent(intent)||
        EspNativeGameplayDispatch_prepareTurn(&intent,&before,&after,&turnBefore,&turnAfter,&result)!=ESP_NATIVE_GAMEPLAY_DISPATCH_PREPARED||
        std::memcmp(&before,&c.player,sizeof(before))||std::memcmp(&turnBefore,&c.turn,sizeof(turnBefore))||
        after.viewX!=544||after.viewY!=1824||after.viewAngle!=128||after.destAngle!=128||
@@ -491,12 +535,12 @@ __attribute__((noinline)) bool fullTurnProjection(Context& c,FullTurnWitness& ou
     const bool rendered=exact(c,nullptr,&after,&turnAfter)&&
         EspNativeGameplayFrame_renderResidentHD(&c.fixture.inventory,1U,&report)&&
         report.finalPresented==1U&&report.rawFrameFNV==turnFrame&&
-        report.worldFNV==0xe48151f3U&&report.finalFNV&&report.finalFNV!=0x7ecd9cedU&&
-        report.weaponWorldFNV&&report.weaponWorldFNV!=report.worldFNV&&
+        report.worldFNV==0xe48151f3U&&report.finalFNV==0x990bf59eU&&
+        report.weaponWorldFNV==0xf8121d4fU&&
         report.weapon.drawn&&!report.weapon.animationFrame&&!report.weapon.packReads&&
         report.weapon.actualSprite==610U&&report.weapon.pixelsWritten==213U&&
         report.hudStats.packReads==72U&&!report.resourceHidden&&
-        stable()&&bandFNV(fb,ESP_RES60_HUD_BOTTOM_Y)!=0xfad33665U&&
+        stable()&&bandFNV(fb,ESP_RES60_HUD_BOTTOM_Y)==0x6475d944U&&
         exact(c,nullptr,&after,&turnAfter)&&
         EspNativeGameplayPresentGate_suppressedCount()==suppressed;
     out.full=report.finalFNV;out.weaponWorld=report.weaponWorldFNV;
@@ -535,7 +579,7 @@ CydTestResult step(void* p,uint8_t id){
     if(!resourceProjection(c,weapon,resource))return CYD_TEST_FAIL;
     FullTurnWitness hdTurn{};
     if(!fullTurnProjection(c,hdTurn))return CYD_TEST_FAIL;
-    Serial.printf("[CYDTEST] RES60-ENTRY PASS map=1 source=header entry=real arenaFNV=c3882516 pending=0 turn=64/128/64 move=904/872/904 turnCamera=560,1824 moveCamera=544,1776 seq=1/2 frame=%08lx/%08lx/%08lx/%08lx/%08lx owners=exact rollback=exact negative=2 gameplay=NOT_STARTED hud=base hudWorld=%08lx/%08lx hudTop=%08lx hudBottom=%08lx hudFrame=%08lx/%08lx hudNegative=2 hudDirty=pending hudPack=closed hudReads=%lu hudOwner=retained hudPaint=consumed hudRepaint=exact hudOwnerNegative=2 weapon=idle weaponLogical=%u weaponActual=%u weaponAnchor=%d,%d weaponPixels=%lu weaponReads=%lu/%lu weaponWorld=%08lx/%08lx weaponFrame=%08lx/%08lx weaponHud=exact weaponNegative=2 weaponPack=closed publishRoute=native publishCompose=0 publishCount=1 publishNegative=2 publishSuppressed=0 composeUs=%lu publishUs=%lu presentUs=%lu resourceProjection=consumed resourceIndex=%lu resourceType=%lu resourcePixels=%lu resourceHidden=0/1/0 resourceRaw=8dad14a5/%08lx/8dad14a5 resourceWorld=3d3c7da5/%08lx/3d3c7da5 resourceFrame=7ecd9ced/%08lx/7ecd9ced resourceHud=exact resourceOwners=exact resourcePresent=2 resourceNegative=1 hdTurn=native hdTurnSeq=3 hdTurnAngle=64/128/64 hdTurnRaw=8dad14a5/4700f9f3/8dad14a5 hdTurnWorld=3d3c7da5/e48151f3/3d3c7da5 hdTurnWeapon=c883cc79/%08lx/c883cc79 hdTurnBottom=fad33665/%08lx/fad33665 hdTurnTop=40324299 hdTurnFrame=7ecd9ced/%08lx/7ecd9ced hdTurnOwners=exact hdTurnPresent=2 hdTurnUs=%lu\n",
+    Serial.printf("[CYDTEST] RES60-ENTRY PASS map=1 source=header entry=real arenaFNV=c3882516 pending=0 turn=64/128/64 move=904/872/904 turnCamera=560,1824 moveCamera=544,1776 seq=1/2 frame=%08lx/%08lx/%08lx/%08lx/%08lx owners=exact rollback=exact negative=2 gameplay=NOT_STARTED hud=base hudWorld=%08lx/%08lx hudTop=%08lx hudBottom=%08lx hudFrame=%08lx/%08lx hudNegative=2 hudDirty=pending hudPack=closed hudReads=%lu hudOwner=retained hudPaint=consumed hudRepaint=exact hudOwnerNegative=2 weapon=idle weaponLogical=%u weaponActual=%u weaponAnchor=%d,%d weaponPixels=%lu weaponReads=%lu/%lu weaponWorld=%08lx/%08lx weaponFrame=%08lx/%08lx weaponHud=exact weaponNegative=2 weaponPack=closed publishRoute=native publishCompose=0 publishCount=1 publishNegative=2 publishSuppressed=0 composeUs=%lu publishUs=%lu presentUs=%lu resourceProjection=consumed resourceIndex=%lu resourceType=%lu resourcePixels=%lu resourceHidden=0/1/0 resourceRaw=8dad14a5/%08lx/8dad14a5 resourceWorld=3d3c7da5/%08lx/3d3c7da5 resourceFrame=7ecd9ced/%08lx/7ecd9ced resourceHud=exact resourceOwners=exact resourcePresent=2 resourceNegative=1 hdTurn=native hdTurnSeq=3 hdTurnAngle=64/128/64 hdTurnRaw=8dad14a5/4700f9f3/8dad14a5 hdTurnWorld=3d3c7da5/e48151f3/3d3c7da5 hdTurnWeapon=c883cc79/%08lx/c883cc79 hdTurnBottom=fad33665/%08lx/fad33665 hdTurnTop=40324299 hdTurnFrame=7ecd9ced/%08lx/7ecd9ced hdTurnOwners=exact hdTurnPresent=2 hdTurnUs=%lu hdInput=panel-mapped hdInputPanel=54,119 hdInputLogical=26,59 hdInputZones=13 hdInputSamples=28 hdInputNegative=7 hdInputBusy=1\n",
        (unsigned long)f[0],(unsigned long)f[1],(unsigned long)f[2],(unsigned long)f[3],(unsigned long)f[4],
        (unsigned long)world,(unsigned long)baseWorldAfter,
        (unsigned long)hud.topFNV,(unsigned long)hud.bottomFNV,(unsigned long)hudFrame,

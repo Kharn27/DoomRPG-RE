@@ -74,7 +74,7 @@ print("P73 resident witness negative report PASS")
 entry=hd[:7]+["REGISTRY index=6 suite=res60_entry cases=1 mode=runtime-only timeoutMs=60000",
     f"RUN BEGIN run=1 sha={sha} profile=inverted mode=runtime-only selection=6 expected=1 schema=2 resolution=192x144",
     "CASE BEGIN run=1 suite=res60_entry id=1 mode=runtime-only heapBefore=140000",
-    "RES60-ENTRY PASS map=1 source=header entry=real arenaFNV=c3882516 pending=0 turn=64/128/64 move=904/872/904 turnCamera=560,1824 moveCamera=544,1776 seq=1/2 frame=8dad14a5/4700f9f3/8dad14a5/dbd82939/8dad14a5 owners=exact rollback=exact negative=2 gameplay=NOT_STARTED hud=base hudWorld=3d3c7da5/3d3c7da5 hudTop=40324299 hudBottom=fad33665 hudFrame=23cbc781/23cbc781 hudNegative=2 hudDirty=pending hudPack=closed hudReads=72 hudOwner=retained hudPaint=consumed hudRepaint=exact hudOwnerNegative=2 weapon=idle weaponLogical=242 weaponActual=610 weaponAnchor=48,22 weaponPixels=213 weaponReads=10/0 weaponWorld=c883cc79/c883cc79 weaponFrame=7ecd9ced/7ecd9ced weaponHud=exact weaponNegative=2 weaponPack=closed publishRoute=native publishCompose=0 publishCount=1 publishNegative=2 publishSuppressed=0 composeUs=1000000 publishUs=1040000 presentUs=37000 resourceProjection=consumed resourceIndex=99 resourceType=3 resourcePixels=133 resourceHidden=0/1/0 resourceRaw=8dad14a5/d22b3f57/8dad14a5 resourceWorld=3d3c7da5/e0243a57/3d3c7da5 resourceFrame=7ecd9ced/f92ebb33/7ecd9ced resourceHud=exact resourceOwners=exact resourcePresent=2 resourceNegative=1 hdTurn=native hdTurnSeq=3 hdTurnAngle=64/128/64 hdTurnRaw=8dad14a5/4700f9f3/8dad14a5 hdTurnWorld=3d3c7da5/e48151f3/3d3c7da5 hdTurnWeapon=c883cc79/abcdef01/c883cc79 hdTurnBottom=fad33665/abcdef02/fad33665 hdTurnTop=40324299 hdTurnFrame=7ecd9ced/abcdef03/7ecd9ced hdTurnOwners=exact hdTurnPresent=2 hdTurnUs=500000",
+    "RES60-ENTRY PASS map=1 source=header entry=real arenaFNV=c3882516 pending=0 turn=64/128/64 move=904/872/904 turnCamera=560,1824 moveCamera=544,1776 seq=1/2 frame=8dad14a5/4700f9f3/8dad14a5/dbd82939/8dad14a5 owners=exact rollback=exact negative=2 gameplay=NOT_STARTED hud=base hudWorld=3d3c7da5/3d3c7da5 hudTop=40324299 hudBottom=fad33665 hudFrame=23cbc781/23cbc781 hudNegative=2 hudDirty=pending hudPack=closed hudReads=72 hudOwner=retained hudPaint=consumed hudRepaint=exact hudOwnerNegative=2 weapon=idle weaponLogical=242 weaponActual=610 weaponAnchor=48,22 weaponPixels=213 weaponReads=10/0 weaponWorld=c883cc79/c883cc79 weaponFrame=7ecd9ced/7ecd9ced weaponHud=exact weaponNegative=2 weaponPack=closed publishRoute=native publishCompose=0 publishCount=1 publishNegative=2 publishSuppressed=0 composeUs=1000000 publishUs=1040000 presentUs=37000 resourceProjection=consumed resourceIndex=99 resourceType=3 resourcePixels=133 resourceHidden=0/1/0 resourceRaw=8dad14a5/d22b3f57/8dad14a5 resourceWorld=3d3c7da5/e0243a57/3d3c7da5 resourceFrame=7ecd9ced/f92ebb33/7ecd9ced resourceHud=exact resourceOwners=exact resourcePresent=2 resourceNegative=1 hdTurn=native hdTurnSeq=3 hdTurnAngle=64/128/64 hdTurnRaw=8dad14a5/4700f9f3/8dad14a5 hdTurnWorld=3d3c7da5/e48151f3/3d3c7da5 hdTurnWeapon=c883cc79/f8121d4f/c883cc79 hdTurnBottom=fad33665/6475d944/fad33665 hdTurnTop=40324299 hdTurnFrame=7ecd9ced/990bf59e/7ecd9ced hdTurnOwners=exact hdTurnPresent=2 hdTurnUs=500000 hdInput=panel-mapped hdInputPanel=54,119 hdInputLogical=26,59 hdInputZones=13 hdInputSamples=28 hdInputNegative=7 hdInputBusy=1",
     "RES60-ENTRY-OWNER map=1 idle=1 root=none crateIdle=1 heapBefore=140000 heapAfter=140000 weaponIdle=1",
     "CLEAN suite=res60_entry id=1 heapBefore=140000 heapAfter=140000 memory=1 stackHWM=3000",
     "CASE run=1 suite=res60_entry id=1 result=PASS reason=0 ms=100",
@@ -102,11 +102,16 @@ for old,new in (("resourceProjection=consumed","resourceProjection=static"),("re
     try: check_entry(capture(entry).replace(old,new,1))
     except ValueError: pass
     else: raise AssertionError("corrupt P80 witness accepted: "+old)
-for old,new in (("hdTurn=native","hdTurn=direct"),("hdTurnSeq=3","hdTurnSeq=2"),("hdTurnAngle=64/128/64","hdTurnAngle=64/128/128"),("hdTurnRaw=8dad14a5/4700f9f3/8dad14a5","hdTurnRaw=8dad14a5/4700f9f4/8dad14a5"),("hdTurnWorld=3d3c7da5/e48151f3/3d3c7da5","hdTurnWorld=3d3c7da5/e48151f4/3d3c7da5"),("hdTurnWeapon=c883cc79/abcdef01/c883cc79","hdTurnWeapon=c883cc79/c883cc79/c883cc79"),("hdTurnBottom=fad33665/abcdef02/fad33665","hdTurnBottom=fad33665/fad33665/fad33665"),("hdTurnTop=40324299","hdTurnTop=00000000"),("hdTurnFrame=7ecd9ced/abcdef03/7ecd9ced","hdTurnFrame=7ecd9ced/abcdef03/7ecd9cee"),("hdTurnOwners=exact","hdTurnOwners=changed"),("hdTurnPresent=2","hdTurnPresent=1"),("hdTurnUs=500000","hdTurnUs=0")):
+for old,new in (("hdTurn=native","hdTurn=direct"),("hdTurnSeq=3","hdTurnSeq=2"),("hdTurnAngle=64/128/64","hdTurnAngle=64/128/128"),("hdTurnRaw=8dad14a5/4700f9f3/8dad14a5","hdTurnRaw=8dad14a5/4700f9f4/8dad14a5"),("hdTurnWorld=3d3c7da5/e48151f3/3d3c7da5","hdTurnWorld=3d3c7da5/e48151f4/3d3c7da5"),("hdTurnWeapon=c883cc79/f8121d4f/c883cc79","hdTurnWeapon=c883cc79/c883cc79/c883cc79"),("hdTurnBottom=fad33665/6475d944/fad33665","hdTurnBottom=fad33665/fad33665/fad33665"),("hdTurnTop=40324299","hdTurnTop=00000000"),("hdTurnFrame=7ecd9ced/990bf59e/7ecd9ced","hdTurnFrame=7ecd9ced/990bf59e/7ecd9cee"),("hdTurnOwners=exact","hdTurnOwners=changed"),("hdTurnPresent=2","hdTurnPresent=1"),("hdTurnUs=500000","hdTurnUs=0")):
     assert old in capture(entry)
     try: check_entry(capture(entry).replace(old,new,1))
     except ValueError: pass
     else: raise AssertionError("corrupt P81 witness accepted: "+old)
+for old,new in (("hdInput=panel-mapped","hdInput=canonical"),("hdInputPanel=54,119","hdInputPanel=53,119"),("hdInputLogical=26,59","hdInputLogical=25,59"),("hdInputZones=13","hdInputZones=12"),("hdInputSamples=28","hdInputSamples=27"),("hdInputNegative=7","hdInputNegative=6"),("hdInputBusy=1","hdInputBusy=0")):
+    assert old in capture(entry)
+    try: check_entry(capture(entry).replace(old,new,1))
+    except ValueError: pass
+    else: raise AssertionError("corrupt P82 witness accepted: "+old)
 for prefix in ("RES60-ENTRY PASS ","RES60-ENTRY-OWNER "):
     try: check_entry(capture([line for line in entry if not line.startswith(prefix)]))
     except ValueError: pass
@@ -140,3 +145,40 @@ with tempfile.TemporaryDirectory(prefix="res60-p79-c11-") as _p79_tmp:
     subprocess.run(_p79_cmd + _p79_flags + ["-DDOOMRPG_CYD_TEST_RUNNER=1",
         "-DDOOMRPG_RES60_TEST_RUNNER=1", _p79_c], cwd=_p79_root, check=True)
 print("P79 actual C11 backend syntax: Classic excluded / HD derived guards PASS")
+
+# P82: exhaustive actual C mapping and inverse orientation parity.
+with tempfile.TemporaryDirectory(prefix="res60-p82-input-") as tmp:
+    source=Path(tmp,"input.c")
+    source.write_text(r'''
+#include <assert.h>
+#include "esp_res60_input.h"
+#include "esp_native_orientation.h"
+int main(void){
+    unsigned different=0;
+    for(int py=0;py<240;++py)for(int px=0;px<320;++px){
+        int x=-1,y=-1;
+        assert(EspRes60Input_mapPanel(px,py,&x,&y));
+        assert(x==(px*3/5)*5/6 && y==(py*3/5)*5/6);
+        assert(x>=0&&x<160&&y>=0&&y<120);
+        different+=(x!=px/2||y!=py/2);
+        int16_t ix=(int16_t)(319-px),iy=(int16_t)(239-py);
+        assert(Esp32Orientation_transformTouch(ESP32_ORIENTATION_INVERSE,&ix,&iy));
+        int a=-1,b=-1;
+        assert(EspRes60Input_mapPanel(ix,iy,&a,&b)&&a==x&&b==y);
+    }
+    assert(different>0);
+    int x=7,y=9;
+    assert(!EspRes60Input_mapPanel(-1,0,&x,&y)&&x==7&&y==9);
+    assert(!EspRes60Input_mapPanel(320,0,&x,&y)&&x==7&&y==9);
+    assert(!EspRes60Input_mapPanel(0,240,&x,&y)&&x==7&&y==9);
+    assert(!EspRes60Input_mapPanel(0,-1,&x,&y)&&x==7&&y==9);
+    assert(!EspRes60Input_mapPanel(0,0,0,&y)&&x==7&&y==9);
+    assert(!EspRes60Input_mapPanel(0,0,&x,0)&&x==7&&y==9);
+    assert(!EspRes60Input_mapPanel(0,0,&x,&x)&&x==7&&y==9);
+    return 0;
+}
+''')
+    exe=Path(tmp,"input")
+    subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-IESP32/include",str(source),"-o",str(exe)],cwd=_p79_root,check=True)
+    subprocess.run([str(exe)],check=True)
+print("P82 panel mapping exhaustive 76800 pixels x both orientations PASS")
