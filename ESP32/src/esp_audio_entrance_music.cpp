@@ -159,6 +159,12 @@ static uint32_t maxReadUs;
 static uint32_t slowReadCount;
 static uint32_t minBuffered;
 static uint32_t heapBefore;
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+static struct {
+    uint32_t preHeap,preLargest,postHeap,postLargest;
+    uint8_t guard,ringAllocated;
+} cydAdmission;
+#endif
 static int64_t clockStartUs;
 static uint32_t playStartMs;
 static uint32_t nextReportMs;
@@ -1205,7 +1211,13 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
     failure="none";
     heapBefore=heap_caps_get_free_size(MALLOC_CAP_8BIT);
     const uint32_t largest=heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    cydAdmission={heapBefore,largest,0U,0U,0U,0U};
+#endif
     if (!EspAudioMusic_heapBeforeRingOk(heapBefore,largest)) {
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+        cydAdmission.guard=1U;
+#endif
         printf("[ENTRANCEMUSIC] SILENT reason=heap_guard "
                "heap8=%u largest8=%u\n",
                (unsigned)heapBefore,(unsigned)largest);
@@ -1287,8 +1299,17 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
     const uint32_t postRingHeap8=heap_caps_get_free_size(MALLOC_CAP_8BIT);
     const uint32_t postRingLargest8=
         heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    cydAdmission.postHeap=postRingHeap8;
+    cydAdmission.postLargest=postRingLargest8;
+    cydAdmission.ringAllocated=ring!=nullptr;
+    cydAdmission.guard=3U;
+#endif
     if (!EspAudioMusic_heapAfterRingOk(ring!=nullptr,postRingHeap8,
                                       postRingLargest8)) {
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+        cydAdmission.guard=2U;
+#endif
         /* Keep the failure fail-closed, but expose whether the internal ring
          * allocation or the conservative post-ring reserve was rejected.
          * A restored V11 LOAD retains more memory than a fresh session. */
@@ -2020,3 +2041,57 @@ uint32_t EspEntranceMusic_pumpMenuPreview(void) {
     pumpBlockReads+=added;
     return added;
 }
+
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+void EspEntranceMusic_cydTestView(EspEntranceMusicCydView* out) {
+    if (!out) return;
+    *out={};
+    out->preHeap=cydAdmission.preHeap;
+    out->preLargest=cydAdmission.preLargest;
+    out->postHeap=cydAdmission.postHeap;
+    out->postLargest=cydAdmission.postLargest;
+    out->guard=cydAdmission.guard;
+    out->ringAllocated=cydAdmission.ringAllocated;
+    out->transportPhase=(uint8_t)__atomic_load_n(&phase,__ATOMIC_ACQUIRE);
+    out->sfxOnly=activeSfxOnly;
+    if (out->transportPhase!=kPlay) return; /* never certify stale prior-track counters */
+    out->mixed=sfxPlayedCount;
+    out->rejected=sfxRejectedCount;
+    out->reader=__atomic_load_n(&rd,__ATOMIC_ACQUIRE);
+    out->writer=__atomic_load_n(&wr,__ATOMIC_ACQUIRE);
+    out->nonMid=__atomic_load_n(&consumedNonMid,__ATOMIC_ACQUIRE);
+    out->underruns=__atomic_load_n(&underruns,__ATOMIC_ACQUIRE);
+    out->recoveries=__atomic_load_n(&recoveryStarts,__ATOMIC_ACQUIRE);
+    out->voices=fireSfx.active?1U:0U;
+    for (uint8_t i=0U;i<kGenericSfxVoiceCount;++i)
+        if (genericSfx[i].active) ++out->voices;
+}
+int EspEntranceMusic_cydTestIdle(void) {
+    if (phase!=kSilent || ring || fileOpen || musicFile || timerInit ||
+        callbackAdded || callbackCore!=-1 || dacEnabled || attempted ||
+        activeIntroTrack || activeMenuTrack || activeSfxOnly ||
+        activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_DEFERRED ||
+        menuSessionLatched || introPrestartWindow || intermissionPrestartWindow ||
+        fireSfx.active || sfxDeferredSequence) return 0;
+    for (uint8_t i=0U;i<kGenericSfxVoiceCount;++i)
+        if (genericSfx[i].active) return 0;
+    return 1;
+}
+int EspEntranceMusic_cydTestRelease(void) {
+    /* Use the real stop: pause, IRQ uninstall, timer deinit, DAC off,
+     * close SD and free ring. Do not rearm the menu idle DAC. */
+    if (phase!=kSilent || ring || fileOpen || timerInit || callbackAdded || dacEnabled)
+        closeMusic("CYD_TEST_RELEASE");
+    attempted=false;
+    activeIntroTrack=false;
+    activeMenuTrack=false;
+    activeSfxOnly=false;
+    activeGameplayTrack=ESP_AUDIO_LOADING_TRACK_DEFERRED;
+    menuSessionLatched=false;
+    introPrestartWindow=false;
+    intermissionPrestartWindow=false;
+    EspNativeMonsterAmbience_service(millis(),false,false);
+    cydAdmission={};
+    return EspEntranceMusic_cydTestIdle();
+}
+#endif

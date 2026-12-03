@@ -307,3 +307,37 @@ for record in modal:
     if record.startswith(("SCRIPT-MODAL ","SCRIPT-DOCTOR ","SCRIPT-DIALOG ")):
         rejects(capture([l for l in modal if l!=record]),min_full=0)
 print("P1/P2-R modal report TNR PASS")
+
+# P3f-R synthetic report: ACK-only, missing drain, wrong identity, losses,
+# under-reserve admission and missing owner must fail closed.
+audio=lines[:3]+["REGISTRY index=2 suite=scripts_audio cases=5 mode=live-gameplay timeoutMs=60000",
+    f"RUN BEGIN run=1 sha={sha} profile=inverted mode=live-gameplay selection=2 expected=5 schema=2"]
+for i,(m,fnv,tile,angle,sound) in enumerate(((3,"e1cc1826",93,128,5071),(10,"ce8d49c7",665,128,5125),(8,"cec370dd",764,0,5087),(9,"bc432a0f",943,64,5134),(6,"3626820d",892,128,0)),1):
+    audio += [f"CASE BEGIN run=1 suite=scripts_audio id={i} mode=live-gameplay heapBefore=208856",
+        f"ENTRY-STATUS map={m} ready=1 active=0 stage=before-entry",
+        f"LIVE-SPAWN map={m} tile={tile} angle={angle} arenaFNV={fnv} source=header entry=real checkpoint=none",
+        f"SCRIPT-AUDIO BEGIN map={m} owner=production checkpoint=none"]
+    if i==4:
+        for name,state,hp,delta in (("rollback-injured",0,18,0),("commit-injured",1,30,1),("dialog-state1",2,30,0),("dialog-state2",3,30,0),("dialog-state3",0,30,0),("heal-at-full",1,30,1),("store",1,30,0)):
+            audio.append(f"SCRIPT-DOCTOR PASS name={name} state={state} hp={hp} audioDelta={delta} rng=exact")
+    if i==5:
+        audio.append("SCRIPT-AUDIO RESERVE PASS map=6 guard=2 preHeap=62000 preLargest=30000 postHeap=45000 postLargest=17000 allocated=1 playback=no")
+    else:
+        audio.append(f"SCRIPT-AUDIO PASS map={m} kind={'heal' if i==4 else 'sight'} id={sound} elapsed=4000 consumed={2 if i==4 else 1} mixed={2 if i==4 else 1} non128=1234 reader=80000 fence=79000 discarded=0 drop=0 gap=0 overflow=0 pending=0 underruns=0 recoveries=0 preHeap=65000 preLargest=35000 postHeap=48000 postLargest=18000 sfxOnly={int(i!=4)} witness=mix-plus-reader-not-speaker")
+    audio += [f"SCRIPT-AUDIO OWNER map={m} idle=1 pending=0 discardDelta=0",
+        f"LIVE-RECLAIM map={m} weaponIdle=1 fontIdle=1 heapBefore=201832 afterWeapon=204492 afterFont=208856",
+        f"LIVE-OWNER map={m} idle=1 root=retained",
+        f"CLEAN suite=scripts_audio id={i} heapBefore=208856 heapAfter=208856 memory=1 stackHWM=5900",
+        f"CASE run=1 suite=scripts_audio id={i} result=PASS reason=0 ms=100"]
+audio += ["RUN PASS run=1 pass=5 fail=0 skip=0 expected=5 unsafe=0 heapMin=46080 largestMin=16384 stackMin=5900"]
+assert parse(capture(audio),sha,"inverted",min_full=0,required=("scripts_audio",),first_suite="scripts_audio")["cases"]==5
+for old,new in (("id=5071 elapsed","id=5072 elapsed"),("mixed=1","mixed=0"),("non128=1234","non128=0"),("reader=80000","reader=78999"),("discarded=0","discarded=1"),("drop=0","drop=1"),("gap=0","gap=1"),("overflow=0","overflow=1"),("underruns=0","underruns=1"),("recoveries=0","recoveries=1"),("postHeap=48000","postHeap=46079"),("postLargest=18000","postLargest=16383"),("guard=2","guard=3"),("discardDelta=0","discardDelta=1"),("idle=1 pending","idle=0 pending"),("audioDelta=1","audioDelta=0")):
+    assert old in capture(audio)
+    rejects(capture(audio).replace(old,new,1),min_full=0)
+for record in audio:
+    if record.startswith(("SCRIPT-AUDIO ","SCRIPT-DOCTOR ")):
+        rejects(capture([l for l in audio if l!=record]),min_full=0)
+for replacement in ("guard=1 preHeap=60000 preLargest=30000 postHeap=0 postLargest=0 allocated=0 playback=no","guard=3 preHeap=65000 preLargest=35000 postHeap=48000 postLargest=18000 allocated=1 playback=midpoint"):
+    alt=capture(audio).replace("guard=2 preHeap=62000 preLargest=30000 postHeap=45000 postLargest=17000 allocated=1 playback=no",replacement)
+    assert parse(alt,sha,"inverted",min_full=0,required=("scripts_audio",),first_suite="scripts_audio")["cases"]==5
+print("P3f-R audio report TNR PASS")
