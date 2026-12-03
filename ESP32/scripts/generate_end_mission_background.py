@@ -68,6 +68,7 @@ def generate(root,out):
 def generate_sd_crc(root,out):
     """Build only a 120-byte table, independently from canonical BMPs."""
     import zlib
+    from compose_death_footer import compose_death_four_actions
     root=Path(root)
     frame=compose(root)
     payload=struct.pack("<%dH"%len(frame),*frame)
@@ -90,6 +91,12 @@ def generate_sd_crc(root,out):
     dchecks=[zlib.crc32(death[i:i+5120]) for i in range(0,len(death),5120)]
     content+=("static const uint32_t kPlayerDeathStripCrc[30] = {\n"
               +",".join("0x%08xU"%v for v in dchecks)+"\n};\n")
+    four=compose_death_four_actions(death)
+    if (root/"sdroot/doomrpg/img/player_death_four_actions.rgb565").read_bytes()!=four:
+        raise ValueError("PLAYERDEATH stale four-action SD background")
+    fchecks=[zlib.crc32(four[i:i+5120]) for i in range(0,len(four),5120)]
+    content+=("static const uint32_t kPlayerDeathFourStripCrc[30] = {\n"
+              +",".join("0x%08xU"%v for v in fchecks)+"\n};\n")
     out=Path(out)
     out.parent.mkdir(parents=True,exist_ok=True)
     if not out.exists() or out.read_text(encoding="ascii")!=content:

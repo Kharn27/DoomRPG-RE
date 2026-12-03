@@ -244,10 +244,15 @@ def run(lib,preview):
         assert lib.EspPlayerDeath_hitPhysical(50,210,mid)==0
     dp=(IMG/"player_death_background.rgb565").read_bytes()
     dc=(C.c_uint32*30)(*[zlib.crc32(dp[i:i+5120]) for i in range(0,len(dp),5120)])
-    def deathdraw(lines,source=dp,load=1,retry=1,mid=1,junction=0,confirm=0):
-        b=Stream(source,expected_name=b"player_death_background")
+    four=(IMG/"player_death_four_actions.rgb565").read_bytes()
+    fc=(C.c_uint32*30)(*[zlib.crc32(four[i:i+5120]) for i in range(0,len(four),5120)])
+    fb=list(struct.unpack("<%dH"%(W*H),four))
+    assert len(four)==len(dp)==153600
+    def deathdraw(lines,source=None,load=1,retry=1,mid=1,junction=0,confirm=0):
+        if source is None:source=dp if mid==1 else four
+        b=Stream(source,expected_name=b"player_death_background" if mid==1 else b"player_death_four_actions")
         dr=DeathReport((C.c_char_p*9)(*[x.encode() for x in lines]),load,retry,mid,junction,confirm)
-        ok=lib.EspPlayerDeath_renderSd(C.byref(b.io),C.byref(dr),dc,30,strip,8*W,C.byref(res))
+        ok=lib.EspPlayerDeath_renderSd(C.byref(b.io),C.byref(dr),dc if mid==1 else fc,30,strip,8*W,C.byref(res))
         assert not b.opened and not b.errors
         return ok,b
     db=list(struct.unpack("<%dH"%(W*H),dp))
@@ -260,11 +265,11 @@ def run(lib,preview):
     ok,b=deathdraw([""]*9,load=0,retry=0);assert ok and b.frame!=db
     assert all(200<=i//W<223 and (32<=i%W<135 or 140<=i%W<220)
                for i,(p,q) in enumerate(zip(db,b.frame)) if p!=q)
-    # Every map uses the same validated asset; only the four-action footer
-    # differs from the blank Entrance frame. Check late confirmation bounds.
+    # Four-action variant is exact SD artwork, not a procedural footer.
+    # Only the four-action footer differs from the blank Entrance frame.
     for mid in range(2,14):
         ok,b=deathdraw([""]*9,mid=mid,junction=1)
-        assert ok and res.bands==30 and b.frame!=db
+        assert ok and res.bands==30 and b.frame==fb and b.frame!=db
         assert all(194<=i//W<228 and 16<=i%W<304 for i,(p,q) in enumerate(zip(db,b.frame)) if p!=q)
         nominal=b.frame[:]
         ok,b=deathdraw([""]*9,mid=mid,junction=0)
@@ -279,6 +284,11 @@ def run(lib,preview):
         assert not ok and res.error==7 and b.opens==0
     bad=bytearray(dp);bad[5120]^=1
     ok,b=deathdraw([""]*9,bytes(bad));assert not ok and res.error==4 and res.bands==1 and b.closes==1
+    bad4=bytearray(four);bad4[25*5120]^=1
+    ok,b=deathdraw([""]*9,bytes(bad4),mid=2,junction=1)
+    assert not ok and res.error==4 and res.bands==25 and b.closes==1
+    ok,b=deathdraw([""]*9,dp,mid=2,junction=1)
+    assert not ok and res.error==4 and res.bands==24 and b.closes==1
     ok,b=deathdraw(["X"*13]+[""]*8);assert not ok and res.error==7 and b.opens==0
     print("DEATHUI PASS: exact blank pixels, bounded report, disabled states, exhaustive physical hitboxes, corruption/invalid text")
     print("ENDMISSION SD PASS: exact pixels/text, one open, 30 reads, per-band corruption/read/LCD faults, close on all paths")

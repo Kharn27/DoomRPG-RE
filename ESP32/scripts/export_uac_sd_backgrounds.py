@@ -10,6 +10,7 @@ from pathlib import Path
 import struct
 
 from generate_end_mission_background import compose as compose_end_mission
+from compose_death_footer import compose_death_four_actions
 
 ROOT = Path(__file__).resolve().parents[2]
 W, H = 320, 240
@@ -78,9 +79,11 @@ def compose_player_death(root):
 
 def export(root, write=False):
     end = compose_end_mission(root)
+    death = compose_player_death(root)
     outputs = {
         "end_mission_background.rgb565": struct.pack("<%dH" % len(end), *end),
-        "player_death_background.rgb565": compose_player_death(root),
+        "player_death_background.rgb565": death,
+        "player_death_four_actions.rgb565": compose_death_four_actions(death),
     }
     # Both source inventories must pass before any output is written.
     for name, payload in outputs.items():

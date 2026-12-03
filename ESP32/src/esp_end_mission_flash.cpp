@@ -20,6 +20,7 @@ struct SdIo {
     TFT_eSPI* display=nullptr;
     File file;
     bool death=false;
+    bool fourActions=false;
     uint32_t lcdUs=0,pumps=0,blocks=0,firstBandUs=0,started=0;
     uint32_t opens=0,bytes=0,sdUs=0,readCalls=0;
 };
@@ -31,7 +32,8 @@ static int openBackground(void* context,const char*,uint32_t* size){
     EspNativeFontSd_suspend();
     const uint32_t start=micros();
     ++s.opens;
-    s.file=SD.open(s.death?"/doomrpg/img/player_death_background.rgb565":
+    s.file=SD.open(s.death?(s.fourActions?"/doomrpg/img/player_death_four_actions.rgb565":
+        "/doomrpg/img/player_death_background.rgb565"):
         "/doomrpg/img/end_mission_background.rgb565",FILE_READ);
     const bool ok=s.file && !s.file.isDirectory() && s.file.size()<=UINT32_MAX;
     if(ok)*size=static_cast<uint32_t>(s.file.size());
@@ -88,11 +90,12 @@ static int drawScreen(TFT_eSPI* display,const EspEndMissionReport* report,
     SdIo s;
     s.display=display;
     s.death=death!=nullptr;
+    s.fourActions=death&&death->mapId!=1U;
     const EspEndMissionIo io={&s,openBackground,readBackground,closeBackground,nullptr,presentBand,service};
     EspEndMissionResult result{};
     const unsigned during=heap8(),largestDuring=largest8();
     s.started=micros();
-    const bool ok=death?EspPlayerDeath_renderSd(&io,death,kPlayerDeathStripCrc,30,strip,kStripPixels,&result)!=0:
+    const bool ok=death?EspPlayerDeath_renderSd(&io,death,s.fourActions?kPlayerDeathFourStripCrc:kPlayerDeathStripCrc,30,strip,kStripPixels,&result)!=0:
         EspEndMission_renderSd(&io,report,kEndMissionStripCrc,30,strip,kStripPixels,&result)!=0;
     const uint32_t elapsed=micros()-s.started;
     heap_caps_free(strip);
@@ -104,6 +107,7 @@ static int drawScreen(TFT_eSPI* display,const EspEndMissionReport* report,
         (unsigned long)s.firstBandUs,(unsigned long)elapsed,(unsigned)kStripBytes,
         (unsigned long)s.pumps,(unsigned long)s.blocks,result.error,
         before,during,heap8(),largest,largestDuring,largest8());
+    if(death)Serial.printf("[DEATHUI] FOOTER variant=%s result=%s\n",s.fourActions?"art-four":"art-three",ok?"PASS":"FALLBACK");
     return ok?1:0;
 }
 int EspEndMission_draw(TFT_eSPI* display,const EspEndMissionReport* report){
