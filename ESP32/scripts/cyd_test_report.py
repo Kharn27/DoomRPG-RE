@@ -89,7 +89,7 @@ def parse(log, sha, profile, min_full=1, required=()):
                 current["active"] = {"key":key, "before":num(d,"heapBefore"),"clean":False,
                                      "resident":False,"rollback":False,"residentOwner":False,
                                      "saveIsolation":False,"saveOwner":False,
-                                     "liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],"lcdRollover":False,"lcdDone":False,"lcdModal":False,"lcdReturn":False,
+                                     "liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],"lcdRollover":False,"lcdDone":False,"lcdModal":False,"lcdReturn":False,"audioBegin":False,"audioStream":False,"audioClean":False,
                                      "owner":False,"bsp":False,"replays":[], "scripts":[], "pak":False}
             elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "LCD-BEGIN ", "LCD-ROLLOVER ",  "LCD-ENDURANCE ", "LCD-OWNER-BEGIN ", "LCD-OWNER-MODAL ", "LCD-OWNER-RETURN ", "CLEAN ", "CASE ")):
                 require(current and current["active"], "case record outside case")
@@ -165,6 +165,15 @@ def parse(log, sha, profile, min_full=1, required=()):
                 elif suite=="lcd_endurance" and line.startswith("LCD-ENDURANCE "):
                     require(case["lcdRollover"] and not case["lcdDone"] and not case["liveReclaim"] and line.startswith("LCD-ENDURANCE PASS ") and num(d,"frames")==1155 and num(d,"batch")==2 and num(d,"tail")==131 and num(d,"force")==9 and num(d,"invalid")==1 and 0<num(d,"partial")<=121 and num(d,"bytes")<131*153600 and (131*153600-num(d,"bytes"))%1280==0 and 4*num(d,"partial")<=(131*153600-num(d,"bytes"))//1280<=20*num(d,"partial") and all(d.get(k)=="1" for k in ("coldFull","partialAfter","immutable")) and d.get("player")=="exact" and d.get("position")=="stable", "invalid LCD endurance or invalidation witness")
                     case["lcdDone"]=True
+                elif suite=="audio_native" and line.startswith("AUDIO-NATIVE-BEGIN "):
+                    require(not case["audioBegin"] and line.startswith("AUDIO-NATIVE-BEGIN PASS ") and num(d,"map")== (9 if i<=2 else 3) and num(d,"mode")== (1 if i%2 else 2) and num(d,"sourceFrames")== (3353363 if i%2 else 3352576) and num(d,"volume")==100 and d.get("checkpoint")=="none" and num(d,"heapBefore")>=61440 and num(d,"heapPlay")>=46080 and num(d,"largestBefore")>=24576 and num(d,"largestPlay")>=16384, "invalid native audio admission")
+                    case["audioBegin"]=True
+                elif suite=="audio_native" and line.startswith("AUDIO-NATIVE-STREAM "):
+                    require(case["audioBegin"] and not case["audioStream"] and line.startswith("AUDIO-NATIVE-STREAM PASS ") and num(d,"map")== (9 if i<=2 else 3) and num(d,"mode")== (1 if i%2 else 2) and num(d,"frames")>=240000 and 0<num(d,"nonMid")<=num(d,"frames") and 0<=num(d,"produced")-num(d,"frames")<=16384 and 0<=num(d,"queued")<=16384 and num(d,"bytes")>0 and num(d,"refills")>0 and num(d,"underruns")==num(d,"recoveries")==0 and num(d,"mixed")>0 and d.get("immutable")=="1" and d.get("player")=="exact", "invalid native audio stream")
+                    case["audioStream"]=True
+                elif suite=="audio_native" and line.startswith("AUDIO-NATIVE-CLEAN "):
+                    require(case["audioStream"] and not case["audioClean"] and num(d,"map")== (9 if i<=2 else 3) and num(d,"mode")== (1 if i%2 else 2) and all(d.get(k)=="1" for k in ("audioIdle","worldIdle","exact")) and num(d,"heapBefore")==num(d,"heapAfter"), "invalid native audio cleanup")
+                    case["audioClean"]=True
                 elif suite=="lcd_owners" and line.startswith("LCD-OWNER-BEGIN "):
                     require(case["liveSpawn"] and not case["liveActive"] and line.startswith("LCD-OWNER-BEGIN PASS ") and num(d,"map")==9 and d.get("session")=="1" and d.get("cold")=="1" and d.get("source")=="real-frame" and d.get("audio")=="not-serviced" and d.get("checkpoint")=="none", "invalid LCD owner start")
                     case["liveActive"]=True
@@ -205,6 +214,8 @@ def parse(log, sha, profile, min_full=1, required=()):
                         require(registry[suite][:2]==(1,"live-gameplay") and case["liveSpawn"] and case["liveActive"] and case["liveReclaim"] and case["liveOwner"] and len(case["turns"])==2,"missing live turn witnesses")
                     if suite=="lcd_endurance":
                         require(registry[suite][:2]==(1,"live-gameplay") and case["liveSpawn"] and case["liveActive"] and case["lcdRollover"] and case["lcdDone"] and case["liveReclaim"] and case["liveOwner"], "missing LCD endurance lifecycle witnesses")
+                    if suite=="audio_native":
+                        require(registry[suite][:2]==(4,"live-gameplay") and case["audioBegin"] and case["audioStream"] and case["audioClean"], "missing native audio lifecycle witnesses")
                     if suite=="lcd_owners":
                         require(registry[suite][:2]==(1,"live-gameplay") and case["liveSpawn"] and case["liveActive"] and case["lcdModal"] and case["lcdReturn"] and case["liveReclaim"] and case["liveOwner"], "missing LCD owner lifecycle witnesses")
                     current["done"].append(case["key"])
