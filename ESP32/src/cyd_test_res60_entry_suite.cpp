@@ -363,7 +363,7 @@ bool weaponOverlay(Context& c,WeaponWitness& out){
            report.weapon.activePixels==out.cold.activePixels&&
            report.weapon.frameBytes==out.cold.frameBytes&&
            report.weapon.pixelsWritten==out.cold.pixelsWritten&&!report.weapon.packReads&&
-           report.hud.packReads==72U&&stable()&&
+           report.hudStats.packReads==72U&&stable()&&
            EspNativeGameplayPresentGate_suppressedCount()==suppressed&&
            !EspNativeGameplayPresentGate_isArmed();
     };

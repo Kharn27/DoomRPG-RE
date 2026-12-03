@@ -1,4 +1,5 @@
 #if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
+#include "platform_video_config.h"  /* Resolve all derived RES60 guards before any dependent type. */
 #include <string.h>
 #include <esp_timer.h>
 #include "esp_native_gameplay_frame_hd.h"
@@ -81,7 +82,7 @@ int EspNativeGameplayFrame_renderResidentHD(const EspBspInventory* inventory,
        (!live.model.weaponsPresent&&!report->weapon.skipped))goto done;
     report->weaponWorldFNV=worldFNV(fb);
     if(EspNativeGameplayHud_repaintLive(retained,player,(uint8_t)view->viewAngle,
-       &report->hud)!=ESP_NATIVE_GAMEPLAY_HUD_OK||EspAssetPack_isOpen()||
+       &report->hudStats)!=ESP_NATIVE_GAMEPLAY_HUD_OK||EspAssetPack_isOpen()||
        worldFNV(fb)!=report->weaponWorldFNV||!publicationReady()||
        EspNativeGameplayPresentGate_suppressedCount()!=suppressed)goto done;
     report->finalFNV=EspRes60Layout_fnv(fb,bytes);

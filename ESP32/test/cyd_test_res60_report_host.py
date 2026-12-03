@@ -102,3 +102,31 @@ for prefix in ("RES60-ENTRY PASS ","RES60-ENTRY-OWNER "):
     except ValueError: pass
     else: raise AssertionError("missing P74 witness accepted: "+prefix)
 print("P74 entry/dispatch rollback report negatives PASS")
+
+
+# P79: compile the actual C translation unit with the real RES60 profile
+# feature flags. Derived P37/P43 flags come from platform_video_config.h,
+# not a hand-maintained test define list. Only the SDK timer is stubbed.
+# An include-order regression must fail before PlatformIO's long builds.
+import re
+import subprocess
+import tempfile
+from pathlib import Path
+_p79_root = Path(__file__).resolve().parents[2]
+_p79_ini = (_p79_root / "ESP32/platformio.ini").read_text()
+_p79_profile = _p79_ini.split("[env:esp32-cyd-res60]", 1)[1].split("[env:", 1)[0]
+_p79_flags = ["-D" + flag for flag in re.findall(
+    r"(?m)^\s*-D\s+(DOOMRPG_RES60_[A-Z0-9_]+=1)\s*$", _p79_profile)]
+assert "-DDOOMRPG_RES60_P40_FULL_WALLS=1" in _p79_flags
+assert not any("P37_WALL_COVERAGE" in flag for flag in _p79_flags)
+with tempfile.TemporaryDirectory(prefix="res60-p79-c11-") as _p79_tmp:
+    Path(_p79_tmp, "esp_timer.h").write_text(
+        "#include <stdint.h>\nint64_t esp_timer_get_time(void);\n")
+    _p79_cmd = ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+        "-fsyntax-only", "-I" + _p79_tmp, "-IESP32/include", "-IESP32/src",
+        "-Isrc", "-DDOOMRPG_ESP32=1"]
+    _p79_c = "ESP32/src/esp_native_gameplay_frame_hd.c"
+    subprocess.run(_p79_cmd + [_p79_c], cwd=_p79_root, check=True)
+    subprocess.run(_p79_cmd + _p79_flags + ["-DDOOMRPG_CYD_TEST_RUNNER=1",
+        "-DDOOMRPG_RES60_TEST_RUNNER=1", _p79_c], cwd=_p79_root, check=True)
+print("P79 actual C11 backend syntax: Classic excluded / HD derived guards PASS")

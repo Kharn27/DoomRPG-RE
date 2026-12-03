@@ -12,7 +12,7 @@ extern "C" {
 
 typedef struct EspNativeGameplayFrameHDReport_s {
     EspNativeGameplayWeaponStats weapon;
-    EspNativeGameplayHudStats hud;
+    EspNativeGameplayHudStats hudStats;
     uint32_t rawFrameFNV;
     uint32_t worldFNV;
     uint32_t weaponWorldFNV;
