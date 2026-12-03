@@ -143,7 +143,7 @@ static bool activeIntroTrack;
 static bool activeSfxOnly; /* same ring, midpoint producer, no SD WAV */
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
 static uint8_t nativeAbMode,nativeAbMap;
-static uint64_t nativeReadBytes,nativeReadUs,nativeProduceUs;
+static uint64_t nativeReadBytes,nativeReadUs,nativeProduceUs,nativeMusicEnergy;
 static uint32_t nativeRefills,nativeMaxProduceUs,nativeLargestBefore;
 #endif
 static bool activeMenuTrack; /* same one SD File/ring, title session */
@@ -542,7 +542,7 @@ static bool refillNativePcm() {
     const uint32_t samples=available<kMaxBlockSamples?available:kMaxBlockSamples;
     const uint8_t masterVolume=EspNativeAudioIntent_musicVolumePercent();
     if (masterVolume>100U) {failure="invalid_volume";return false;}
-    const uint8_t volume=EspAudioTrackVolume_effectivePercent(activeGameplayTrack,masterVolume);
+    const uint8_t volume=masterVolume; // diagnostic A/B: same 100% as untrimmed track
     const int64_t beginUs=esp_timer_get_time();
     const bool ok=EspNativeMusicPcm_readFree(musicFile,ring,kRingCapacity,start,samples);
     const uint32_t elapsedUs=(uint32_t)(esp_timer_get_time()-beginUs);
@@ -555,6 +555,8 @@ static bool refillNativePcm() {
         const uint32_t slot=(start+i)&kRingMask;
         const uint32_t frame=loops==0U && producedInLoop<4410U?producedInLoop+i:4410U;
         const uint8_t code=EspNativeMusicPcm_scale(ring[slot],frame,volume);
+        const int32_t centered=(int32_t)code-128;
+        nativeMusicEnergy+=(uint32_t)(centered*centered);
         __atomic_store_n(&ring[slot],code,__ATOMIC_RELAXED);
         if (code<producedDacMin) producedDacMin=code;
         if (code>producedDacMax) producedDacMax=code;
@@ -655,12 +657,21 @@ static bool refill() {
     /* Track trim is composited with the user's global music volume once
      * per decoded block, not in the DAC ISR. Only Junction/M_DEAD gets 85%.
      * Intro, menu and Entrance retain byte-identical DAC output. */
-    const uint8_t volume=EspAudioTrackVolume_effectivePercent(
+    uint8_t volume=EspAudioTrackVolume_effectivePercent(
         activeGameplayTrack,masterVolume);
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    if (nativeAbTrack()) volume=masterVolume; // same transfer as PCM A/B
+#endif
     for (uint32_t i=0U;i<samples;i++) {
         /* Main-loop only: never run volume scaling in the 22050Hz ISR. */
         const int32_t diff=(int32_t)decoded[i]-128;
         const uint8_t code=(uint8_t)(128+(diff*(int32_t)volume)/100);
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+        if (nativeAbTrack()) {
+            const int32_t centered=(int32_t)code-128;
+            nativeMusicEnergy+=(uint32_t)(centered*centered);
+        }
+#endif
         __atomic_store_n(&ring[(start+i)&kRingMask],code,__ATOMIC_RELAXED);
         if (code<producedDacMin) producedDacMin=code;
         if (code>producedDacMax) producedDacMax=code;
@@ -1318,10 +1329,11 @@ static bool startPlaying() {
     }
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
     if (nativeAbTrack() && nativeAbMode==2U) {
-        printf("[AUDIO-NATIVE] PLAY mode=PCM_U8 path=%s frames=%u ring=%u primed=%u heap8=%u largest8=%u masterVolume=%u pcm16Stats=unavailable\n",
+        printf("[AUDIO-NATIVE] PLAY mode=PCM_U8 path=%s frames=%u ring=%u primed=%u heap8=%u largest8=%u masterVolume=%u effectiveVolumePct=%u pcm16Stats=unavailable\n",
             path,(unsigned)wav.sampleFrames,(unsigned)kRingCapacity,(unsigned)queued(),
             (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
+            (unsigned)EspNativeAudioIntent_musicVolumePercent(),
             (unsigned)EspNativeAudioIntent_musicVolumePercent());
         return true;
     }
@@ -1335,9 +1347,17 @@ static bool startPlaying() {
            (unsigned)activeGainDiv(),
            activeTrackName(),
            (unsigned)EspNativeAudioIntent_musicVolumePercent(),
-           (unsigned)EspAudioTrackVolume_trackPercent(activeGameplayTrack),
-           (unsigned)EspAudioTrackVolume_effectivePercent(
-               activeGameplayTrack,EspNativeAudioIntent_musicVolumePercent()));
+           (unsigned)(
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+               nativeAbTrack()?100U:
+#endif
+               EspAudioTrackVolume_trackPercent(activeGameplayTrack)),
+           (unsigned)(
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+               nativeAbTrack()?EspNativeAudioIntent_musicVolumePercent():
+#endif
+               EspAudioTrackVolume_effectivePercent(
+                   activeGameplayTrack,EspNativeAudioIntent_musicVolumePercent())));
     return true;
 }
 static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
@@ -1356,7 +1376,7 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
     heapBefore=heap_caps_get_free_size(MALLOC_CAP_8BIT);
     const uint32_t largest=heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-    nativeReadBytes=nativeReadUs=nativeProduceUs=0U;
+    nativeReadBytes=nativeReadUs=nativeProduceUs=nativeMusicEnergy=0U;
     nativeRefills=nativeMaxProduceUs=0U;nativeLargestBefore=largest;
     if (nativeAbTrack()) printf("[AUDIO-NATIVE] ADMISSION mode=%u heap8=%u largest8=%u staticScratch=3065\n",
         (unsigned)nativeAbMode,(unsigned)heapBefore,(unsigned)largest);
@@ -2254,6 +2274,8 @@ int EspEntranceMusic_cydNativeSnapshot(EspNativeMusicCydView* out) {
     out->bytes=nativeReadBytes;out->readUs=nativeReadUs;out->produceUs=nativeProduceUs;
     out->refills=nativeRefills;out->maxReadUs=maxReadUs;out->maxProduceUs=nativeMaxProduceUs;
     out->produced=producedFrames;out->loops=loops;
+    out->musicEnergy=nativeMusicEnergy;out->musicMin=producedDacMin;out->musicMax=producedDacMax;
+    out->effectiveVolume=EspNativeAudioIntent_musicVolumePercent();
     return 1;
 }
 int EspEntranceMusic_cydNativeRelease(void) {
