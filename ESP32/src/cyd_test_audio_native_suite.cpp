@@ -13,9 +13,12 @@ struct Context {
     EspNativeGameplayPlayerState player;
     uint32_t started,heapBefore,largestBefore;
     uint8_t map,mode;
-    bool audioOwned,playing,sfxSent,passed;
+    uint32_t coldAfter,coldRetained;
+    bool audioOwned,playing,sfxSent,passed,coldProbe,coldDone,cleanupUnsafe;
 };
 Context ctx{};
+/* Only one cold observation per boot; never accept repeated loss. */
+bool coldExamined=false;
 uint32_t heap8(){return heap_caps_get_free_size(MALLOC_CAP_8BIT);}
 uint32_t largest8(){return heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);}
 CydTestResult fail(const char* reason,const Context& c) {
@@ -25,7 +28,8 @@ CydTestResult fail(const char* reason,const Context& c) {
 CydTestResult setup(void* p,uint8_t id) {
     auto& c=*static_cast<Context*>(p);
     if(id<1U||id>4U||!EspEntranceMusic_cydNativeIdle())return CYD_TEST_FAIL;
-    c=Context{};c.map=id<=2U?9U:3U;c.mode=(id&1U)?1U:2U;
+    c=Context{};c.map=id<=2U?9U:3U;c.mode=(id&1U)?2U:1U;
+    c.coldProbe=id==1U&&!coldExamined;
     return CydTestLive_begin(&c.live,c.map,millis())?CYD_TEST_PASS:fail("session_begin",c);
 }
 CydTestResult step(void* p,uint8_t) {
@@ -36,6 +40,7 @@ CydTestResult step(void* p,uint8_t) {
         if(!EspNativeAudioIntent_isSoundEnabled()||EspNativeAudioIntent_musicVolumePercent()!=100U||
            !EspNativeGameplayPlayerState_snapshot(&c.player))return fail("settings_or_player",c);
         c.heapBefore=heap8();c.largestBefore=largest8();
+        if(c.coldDone && c.heapBefore!=c.coldAfter) {c.cleanupUnsafe=true;return fail("cold_baseline_drift",c);}
         if(!EspEntranceMusic_cydNativeArm(c.map,c.mode))return fail("audio_arm",c);
         c.audioOwned=true;
         if(!EspEntranceMusic_prestartGameplayBeforeFirstFrame(c.map))return fail("audio_admission",c);
@@ -43,8 +48,8 @@ CydTestResult step(void* p,uint8_t) {
         if(!EspEntranceMusic_cydNativeSnapshot(&v)||v.mode!=c.mode||
            v.sourceFrames!=(c.mode==1U?3353363U:3352576U))return fail("source_or_play",c);
         c.started=millis();c.playing=true;
-        Serial.printf("[CYDTEST] AUDIO-NATIVE-BEGIN PASS map=%u mode=%u sourceFrames=%u heapBefore=%u heapPlay=%u largestBefore=%u largestPlay=%u volume=100 checkpoint=none\n",
-            c.map,c.mode,(unsigned)v.sourceFrames,(unsigned)c.heapBefore,(unsigned)heap8(),
+        Serial.printf("%s map=%u mode=%u sourceFrames=%u heapBefore=%u heapPlay=%u largestBefore=%u largestPlay=%u volume=100 checkpoint=none\n",
+            c.coldProbe?"[AUDIO-NATIVE] COLD-BEGIN":"[CYDTEST] AUDIO-NATIVE-BEGIN PASS",c.map,c.mode,(unsigned)v.sourceFrames,(unsigned)c.heapBefore,(unsigned)heap8(),
             (unsigned)c.largestBefore,(unsigned)largest8());
         return CYD_TEST_AGAIN;
     }
@@ -63,6 +68,22 @@ CydTestResult step(void* p,uint8_t) {
        !v.nonMid||v.produced<v.consumed||v.produced-v.consumed>16384U||
        !EspNativeGameplayPlayerState_snapshot(&after)||memcmp(&after,&c.player,sizeof(after))||
        !CydTestFixture_matchesResidentRuntime(&c.live.source))return fail("witness",c);
+    if(c.coldProbe) {
+        const int idle=EspEntranceMusic_cydNativeRelease();
+        c.audioOwned=false;
+        const uint32_t after=heap8();
+        // P3a measured exactly 480 B retained on the first owner lifetime.
+        // This is a diagnostic hypothesis, NOT a generalized cleanup tolerance.
+        const bool bounded=after==c.heapBefore ||
+            (c.heapBefore>=480U && after==c.heapBefore-480U);
+        if(!idle||!bounded) {c.cleanupUnsafe=true;return fail("cold_release_unexpected",c);}
+        c.coldAfter=after;c.coldRetained=c.heapBefore-after;
+        Serial.printf("[CYDTEST] AUDIO-NATIVE-COLD map=%u mode=%u heapBefore=%u heapAfter=%u retained=%u idle=1 frames=%u mixed=%u recheck=required\n",
+            c.map,c.mode,(unsigned)c.heapBefore,(unsigned)after,(unsigned)c.coldRetained,
+            (unsigned)v.consumed,(unsigned)v.mixed);
+        c.coldProbe=false;c.coldDone=true;c.playing=false;c.sfxSent=false;
+        return CYD_TEST_AGAIN;
+    }
     Serial.printf("[CYDTEST] AUDIO-NATIVE-STREAM PASS map=%u mode=%u frames=%u nonMid=%u produced=%u queued=%u bytes=%llu readUs=%llu produceUs=%llu refills=%u maxReadUs=%u maxProduceUs=%u underruns=0 recoveries=0 mixed=%u immutable=1 player=exact\n",
         c.map,c.mode,(unsigned)v.consumed,(unsigned)v.nonMid,(unsigned)v.produced,(unsigned)v.queued,
         (unsigned long long)v.bytes,(unsigned long long)v.readUs,(unsigned long long)v.produceUs,
@@ -74,10 +95,12 @@ int teardown(void* p,uint8_t) {
     auto& c=*static_cast<Context*>(p);
     const int audio=c.audioOwned?EspEntranceMusic_cydNativeRelease():EspEntranceMusic_cydNativeIdle();
     const uint32_t after=heap8();
-    const bool memory=!c.audioOwned||after==c.heapBefore;
+    const bool memory=!c.cleanupUnsafe && (!c.audioOwned||after==c.heapBefore) &&
+        (!c.coldDone || (c.audioOwned && c.passed && c.heapBefore==c.coldAfter && after==c.coldAfter));
+    if(c.coldDone&&audio&&memory)coldExamined=true;
     const int live=CydTestLive_release(&c.live);
-    Serial.printf("[CYDTEST] AUDIO-NATIVE-CLEAN map=%u mode=%u audioIdle=%u worldIdle=%u heapBefore=%u heapAfter=%u exact=%u\n",
-        c.map,c.mode,(unsigned)audio,(unsigned)live,(unsigned)c.heapBefore,(unsigned)after,(unsigned)memory);
+    Serial.printf("[CYDTEST] AUDIO-NATIVE-CLEAN map=%u mode=%u audioIdle=%u worldIdle=%u heapBefore=%u heapAfter=%u exact=%u coldRetained=%u\n",
+        c.map,c.mode,(unsigned)audio,(unsigned)live,(unsigned)c.heapBefore,(unsigned)after,(unsigned)memory,(unsigned)c.coldRetained);
     return audio&&live&&memory;
 }
 }

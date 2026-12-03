@@ -355,7 +355,11 @@ static bool p7DacInstall() {
     int target=owner;
 #if DOOMRPG_PERF_DUALCORE_DAC
     if (owner==1 && !activeIntroTrack && !activeMenuTrack &&
-        (activeSfxOnly || activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_DEFERRED) &&
+        (activeSfxOnly || activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_DEFERRED
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+         || nativeAbTrack()
+#endif
+        ) &&
         activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_M_INTER)
         target=0;
 #endif
@@ -424,8 +428,18 @@ static void closeMusic(const char* reason) {
     EspNativeAudioIntent_discardThrough(sfxSeenSequence);
     if (timerInit && timer_pause(kGroup,kTimer)!=ESP_OK) abort();
     p7DacReport("FINAL");
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    const bool nativeTrace=nativeAbTrack();
+    const uint32_t closeHeap=nativeTrace?heap_caps_get_free_size(MALLOC_CAP_8BIT):0U;
+#endif
     p7DacUninstall();
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    const uint32_t irqHeap=nativeTrace?heap_caps_get_free_size(MALLOC_CAP_8BIT):0U;
+#endif
     if (timerInit) (void)timer_deinit(kGroup,kTimer);
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    const uint32_t timerHeap=nativeTrace?heap_caps_get_free_size(MALLOC_CAP_8BIT):0U;
+#endif
     timerInit=false;
     if (playedFrames>0U) signalReport("FINAL");
     if (dacEnabled) {
@@ -433,10 +447,21 @@ static void closeMusic(const char* reason) {
         (void)dac_output_disable(DAC_CHANNEL_2);
     }
     dacEnabled=false;
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    const uint32_t dacHeap=nativeTrace?heap_caps_get_free_size(MALLOC_CAP_8BIT):0U;
+#endif
     if (fileOpen) musicFile.close();
     fileOpen=false;
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    const uint32_t fileHeap=nativeTrace?heap_caps_get_free_size(MALLOC_CAP_8BIT):0U;
+#endif
     if (ring) heap_caps_free(ring);
     ring=nullptr;
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    if(nativeTrace) printf("[AUDIO-NATIVE] RELEASE-STAGES mode=%u before=%u irq=%u timer=%u dac=%u file=%u ring=%u admission=%u\n",
+        (unsigned)nativeAbMode,(unsigned)closeHeap,(unsigned)irqHeap,(unsigned)timerHeap,
+        (unsigned)dacHeap,(unsigned)fileHeap,(unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),(unsigned)heapBefore);
+#endif
     printf("[ENTRANCEMUSIC] FINAL reason=%s path=%s frames=%u "
            "loops=%u underruns=%u maxGapCycles=%u gapsOver90us=%u "
            "maxIsrCycles=%u recoveries=%u maxSilentFrames=%u "
@@ -1213,6 +1238,10 @@ static bool startClock() {
         failure="timer_init";return false;
     }
     timerInit=true;
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    if(nativeAbTrack()) printf("[AUDIO-NATIVE] ALLOC-STAGE timer heap8=%u\n",
+        (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
+#endif
     if (timer_set_counter_value(kGroup,kTimer,0ULL)!=ESP_OK ||
         timer_set_alarm_value(kGroup,kTimer,kTimerAlarm)!=ESP_OK ||
         timer_enable_intr(kGroup,kTimer)!=ESP_OK) {
@@ -1242,6 +1271,10 @@ static bool startPlaying() {
         failure="dac_enable";return false;
     }
     dacEnabled=true;
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    if(nativeAbTrack()) printf("[AUDIO-NATIVE] ALLOC-STAGE dac heap8=%u\n",
+        (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
+#endif
     if (dac_output_voltage(DAC_CHANNEL_2,128U)!=ESP_OK ||
         timer_set_counter_value(kGroup,kTimer,0ULL)!=ESP_OK) {
         failure="dac_midpoint";return false;
@@ -1378,6 +1411,10 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
         activeSfxOnly=true;
     } else {
     fileOpen=true;
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    if(nativeAbTrack()) printf("[AUDIO-NATIVE] ALLOC-STAGE file heap8=%u\n",
+        (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
+#endif
     const uint32_t fileBytes=(uint32_t)musicFile.size();
     uint8_t header[kHeaderBytes];
     const uint32_t n=fileBytes<kHeaderBytes?fileBytes:kHeaderBytes;
