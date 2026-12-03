@@ -9,6 +9,8 @@
 #include "esp_native_resident_gameplay.h"
 #include "esp_player_view_state.h"
 
+extern "C" int EspNativeGameplaySave_cydTestMissionStorage(int* clean);
+
 namespace {
 struct Context { CydTestLive live; bool unsafe; };
 Context context{};
@@ -50,6 +52,34 @@ CydTestResult step(void* p,uint8_t id){
     Serial.println("[CYDTEST] MISSION-FINAL PASS map=9 player=exact drops=exact immutable=1 queue=empty checkpoint=none");
     return CYD_TEST_PASS;
 }
+Context storageContext{};
+CydTestResult storageStep(void* p,uint8_t id){
+    auto& c=*static_cast<Context*>(p);
+    if(id!=1U)return CYD_TEST_FAIL;
+    const auto status=CydTestLive_poll(&c.live);
+    if(status!=CYD_TEST_PASS)return status;
+    const auto* v=EspPlayerView_view();
+    EspNativeGameplayPlayerState before{},after{};
+    EspNativeGameplayMonsterDropSnapshot dropsBefore{},dropsAfter{};
+    if(!v||v->targetMapId!=9U||v->viewAngle!=64U||
+       !EspNativeResidentGameplay_turnLampWorld()||EspNativeResidentGameplay_turnLampBusy()||
+       EspNativeGameplayInput_peek()->pending||!EspNativeGameplayPlayerState_snapshot(&before)||
+       !EspNativeGameplayMonsterDrop_snapshot(&dropsBefore))return CYD_TEST_FAIL;
+    const auto x=v->viewX,y=v->viewY;
+    c.unsafe=true;
+    int clean=0;
+    const int ok=EspNativeGameplaySave_cydTestMissionStorage(&clean);
+    v=EspPlayerView_view();
+    if(!clean||!v||v->viewX!=x||v->viewY!=y||v->viewAngle!=64U||v->destAngle!=64U||
+       EspNativeGameplayInput_peek()->pending||
+       !EspNativeGameplayPlayerState_snapshot(&after)||memcmp(&before,&after,sizeof before)||
+       !EspNativeGameplayMonsterDrop_snapshot(&dropsAfter)||memcmp(&dropsBefore,&dropsAfter,sizeof dropsBefore)||
+       !CydTestFixture_matchesResidentRuntime(&c.live.source))return CYD_TEST_FAIL;
+    c.unsafe=false;
+    if(!ok)return CYD_TEST_FAIL;
+    Serial.println("[CYDTEST] MISSION-STORAGE PASS map=9 slot=10 namespace=CYDTEST player=exact drops=exact immutable=1 queue=empty removed=1 userIO=0 load=section-only");
+    return CYD_TEST_PASS;
+}
 int teardown(void* p,uint8_t){
     auto& c=*static_cast<Context*>(p);
     const int released=CydTestLive_release(&c.live);
@@ -61,5 +91,9 @@ int teardown(void* p,uint8_t){
 extern const CydTestSuite cydTestMissionStatsSuite={
     "mission_stats",1U,60000U,setup,step,teardown,
     "MISSION STATS",CYD_TEST_LIVE_GAMEPLAY,&context
+};
+extern const CydTestSuite cydTestMissionStorageSuite={
+    "mission_storage",1U,60000U,setup,storageStep,teardown,
+    "MISSION STORAGE",CYD_TEST_LIVE_GAMEPLAY,&storageContext
 };
 #endif

@@ -184,3 +184,19 @@ for old,new in (("accepted=8","accepted=7"),("rollbackCount=6","rollbackCount=8"
 for prefix in ("MISSION-RESOURCE ","MISSION-DYNAMIC ","MISSION-FINAL ","LIVE-RECLAIM ","LIVE-OWNER "):
     rejects(capture([l for l in mission_case if not l.startswith(prefix)]),min_full=0)
 print("CYD report rejects incomplete mission stats evidence")
+
+# P2a real transport witness sequence, including negative validation.
+storage_case=[l.replace("mission_stats","mission_storage") for l in mission_case]
+idx=next(i for i,l in enumerate(storage_case) if l.startswith("MISSION-RESOURCE "))
+storage_case[idx:idx+3]=[
+    "MISSION-V12 PASS bytes=5604 picked=1 code=2 restore=exact atomic=1",
+    "MISSION-REJECT PASS v11Padding=1 crc=1",
+    "MISSION-V11 PASS bytes=5604 history=unknown restore=exact source=generated",
+    "MISSION-UPGRADE PASS version=12 bytes=5604 history=unknown restore=exact",
+    "MISSION-STORAGE PASS map=9 slot=10 namespace=CYDTEST player=exact drops=exact immutable=1 queue=empty removed=1 userIO=0 load=section-only"]
+assert parse(capture(storage_case),sha,"inverted",min_full=0,required=("mission_storage",))["cases"]==1
+for old,new in (("code=2","code=1"),("v11Padding=1","v11Padding=0"),("crc=1","crc=0"),("history=unknown","history=known"),("removed=1","removed=0"),("userIO=0","userIO=1"),("load=section-only","load=full")):
+    rejects(capture(storage_case).replace(old,new,1),min_full=0)
+for prefix in ("MISSION-V12 ","MISSION-REJECT ","MISSION-V11 ","MISSION-UPGRADE ","MISSION-STORAGE ","LIVE-OWNER "):
+    rejects(capture([l for l in storage_case if not l.startswith(prefix)]),min_full=0)
+print("CYD report rejects incomplete mission storage evidence")
