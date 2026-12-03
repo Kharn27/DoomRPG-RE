@@ -1,11 +1,7 @@
-# Player death UI V2 — legibility
+# Player death UI V2 — legibility and SD packaging
 
-Source: reference_v2.png (approved revised mock), source.png (clean 320×240 production composite, fixed labels in English). Dynamic fields are blank. Existing 31 asset IDs, field coordinates and physical half-open touch rectangles unchanged. The decorative scene is now 308×37 instead of 308×54; the panel area starts at y=93 instead of y=106.
+Editable source: `source.png` (clean physical 320x240, fixed English labels). `reference_v2.png` is the approved art reference. `preview_runtime_example.png` illustrates dynamic values only. The 31 canonical BMP V4 tiles live in `bmp/` for the independent offline composition oracle, not on the runtime SD. Derived per-tile PNG, 4x PNG and RGB565 copies are no longer tracked. The only death-screen file required on SD is `/doomrpg/img/player_death_background.rgb565` (153600 bytes).
 
-`python artwork/player_death/tools/build_assets.py --verify` verifies the canonical assets. To regenerate after editing source.png, run the same command without --verify, then copy artwork/player_death/background_320x240.rgb565 to sdroot/doomrpg/img/player_death_background.rgb565. Both source and SD files must be synchronized; the firmware build generates the strip CRC table from the new RGB565 background. Do not copy only to SD with an older firmware: the reader will reject the changed CRC.
+Regenerate after editing source.png: `python artwork/player_death/tools/build_assets.py`. Verify with the same command plus `--verify`, then `python ESP32/scripts/export_uac_sd_backgrounds.py`. The source and SD RGB565 are byte-identical; firmware build generates CRC32 for each strip. A changed background requires firmware rebuild. The P3b four-button footer is painted into the existing strip at runtime, so no additional artwork or SD file is needed. Entrance retains the original three graphic buttons and hitboxes.
 
-Preview values are illustrative; runtime remains unchanged. No ESP32 code changes, build or CYD validation performed in this asset package.
-
-Validated offline: 31 BMP V4, exact coverage 76800 pixels, canonical/SD RGB565 identical, 30 strips of 5120 bytes.
-
-RGB565 SHA256: a3ad14c30071b80d57a421835927357729b1197d656ae762137a1a0b8c595013
+V2 RGB565 SHA256: a3ad14c30071b80d57a421835927357729b1197d656ae762137a1a0b8c595013.

@@ -35,14 +35,18 @@ def compose_player_death(root):
             or set(order) != set(assets)
             or set(hashes) != {"player_death_" + k + ".bmp" for k in order}):
         raise ValueError("PLAYERDEATH invalid inventory")
+    if set(p.name for p in (art / "bmp").glob("*.bmp")) != set(hashes):
+        raise ValueError("PLAYERDEATH unexpected source BMP")
+    if list((root / DEST).glob("player_death_*.bmp")):
+        raise ValueError("PLAYERDEATH obsolete source BMP in SD staging")
     frame = bytearray(SIZE)
     covered = bytearray(W * H)
     for name in order:
         a = assets[name]
         x, y, w, h = (a[k] for k in ("x", "y", "w", "h"))
         fn = "player_death_" + name + ".bmp"
-        raw = (root / DEST / fn).read_bytes()
-        if not (a["bmp"] == fn and a["opaque"] is True
+        raw = (art / "bmp" / fn).read_bytes()
+        if not (a["bmp"] == fn and a["file"] == "bmp/" + fn and a["opaque"] is True
                 and w > 0 and h > 0 and 0 <= x <= W-w and 0 <= y <= H-h
                 and len(raw) == 122+w*h*4
                 and hashlib.sha256(raw).hexdigest() == hashes[fn]

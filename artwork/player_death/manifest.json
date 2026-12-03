@@ -43,7 +43,7 @@
   "assets": [
     {
       "id": "header_uac",
-      "file": "header_uac.png",
+      "file": "bmp/player_death_header_uac.bmp",
       "x": 0,
       "y": 0,
       "w": 85,
@@ -54,7 +54,7 @@
     },
     {
       "id": "title_mort_du_joueur",
-      "file": "title_mort_du_joueur.png",
+      "file": "bmp/player_death_title_mort_du_joueur.bmp",
       "x": 85,
       "y": 0,
       "w": 153,
@@ -65,7 +65,7 @@
     },
     {
       "id": "header_mars",
-      "file": "header_mars.png",
+      "file": "bmp/player_death_header_mars.bmp",
       "x": 238,
       "y": 0,
       "w": 82,
@@ -76,7 +76,7 @@
     },
     {
       "id": "frame_scene_left",
-      "file": "frame_scene_left.png",
+      "file": "bmp/player_death_frame_scene_left.bmp",
       "x": 0,
       "y": 39,
       "w": 6,
@@ -87,7 +87,7 @@
     },
     {
       "id": "scene_helmet_demon",
-      "file": "scene_helmet_demon.png",
+      "file": "bmp/player_death_scene_helmet_demon.bmp",
       "x": 6,
       "y": 39,
       "w": 308,
@@ -98,7 +98,7 @@
     },
     {
       "id": "frame_scene_right",
-      "file": "frame_scene_right.png",
+      "file": "bmp/player_death_frame_scene_right.bmp",
       "x": 314,
       "y": 39,
       "w": 6,
@@ -109,7 +109,7 @@
     },
     {
       "id": "warning_transmission",
-      "file": "warning_transmission.png",
+      "file": "bmp/player_death_warning_transmission.bmp",
       "x": 0,
       "y": 76,
       "w": 320,
@@ -120,7 +120,7 @@
     },
     {
       "id": "frame_panels_left",
-      "file": "frame_panels_left.png",
+      "file": "bmp/player_death_frame_panels_left.bmp",
       "x": 0,
       "y": 93,
       "w": 9,
@@ -131,7 +131,7 @@
     },
     {
       "id": "frame_panels_center",
-      "file": "frame_panels_center.png",
+      "file": "bmp/player_death_frame_panels_center.bmp",
       "x": 178,
       "y": 93,
       "w": 4,
@@ -142,7 +142,7 @@
     },
     {
       "id": "frame_panels_right",
-      "file": "frame_panels_right.png",
+      "file": "bmp/player_death_frame_panels_right.bmp",
       "x": 312,
       "y": 93,
       "w": 8,
@@ -153,7 +153,7 @@
     },
     {
       "id": "report_header",
-      "file": "report_header.png",
+      "file": "bmp/player_death_report_header.bmp",
       "x": 9,
       "y": 93,
       "w": 169,
@@ -164,7 +164,7 @@
     },
     {
       "id": "report_cause",
-      "file": "report_cause.png",
+      "file": "bmp/player_death_report_cause.bmp",
       "x": 9,
       "y": 122,
       "w": 129,
@@ -175,7 +175,7 @@
     },
     {
       "id": "report_location",
-      "file": "report_location.png",
+      "file": "bmp/player_death_report_location.bmp",
       "x": 9,
       "y": 142,
       "w": 129,
@@ -186,7 +186,7 @@
     },
     {
       "id": "report_time",
-      "file": "report_time.png",
+      "file": "bmp/player_death_report_time.bmp",
       "x": 9,
       "y": 162,
       "w": 129,
@@ -197,7 +197,7 @@
     },
     {
       "id": "report_uac_seal",
-      "file": "report_uac_seal.png",
+      "file": "bmp/player_death_report_uac_seal.bmp",
       "x": 138,
       "y": 122,
       "w": 40,
@@ -208,7 +208,7 @@
     },
     {
       "id": "stats_header",
-      "file": "stats_header.png",
+      "file": "bmp/player_death_stats_header.bmp",
       "x": 182,
       "y": 93,
       "w": 130,
@@ -219,7 +219,7 @@
     },
     {
       "id": "stats_enemies_icon",
-      "file": "stats_enemies_icon.png",
+      "file": "bmp/player_death_stats_enemies_icon.bmp",
       "x": 182,
       "y": 122,
       "w": 22,
@@ -230,7 +230,7 @@
     },
     {
       "id": "stats_enemies_row",
-      "file": "stats_enemies_row.png",
+      "file": "bmp/player_death_stats_enemies_row.bmp",
       "x": 204,
       "y": 122,
       "w": 108,
@@ -241,7 +241,7 @@
     },
     {
       "id": "stats_secrets_icon",
-      "file": "stats_secrets_icon.png",
+      "file": "bmp/player_death_stats_secrets_icon.bmp",
       "x": 182,
       "y": 136,
       "w": 22,
@@ -252,7 +252,7 @@
     },
     {
       "id": "stats_secrets_row",
-      "file": "stats_secrets_row.png",
+      "file": "bmp/player_death_stats_secrets_row.bmp",
       "x": 204,
       "y": 136,
       "w": 108,
@@ -263,7 +263,7 @@
     },
     {
       "id": "stats_items_icon",
-      "file": "stats_items_icon.png",
+      "file": "bmp/player_death_stats_items_icon.bmp",
       "x": 182,
       "y": 150,
       "w": 22,
@@ -274,7 +274,7 @@
     },
     {
       "id": "stats_items_row",
-      "file": "stats_items_row.png",
+      "file": "bmp/player_death_stats_items_row.bmp",
       "x": 204,
       "y": 150,
       "w": 108,
@@ -285,7 +285,7 @@
     },
     {
       "id": "stats_xp_icon",
-      "file": "stats_xp_icon.png",
+      "file": "bmp/player_death_stats_xp_icon.bmp",
       "x": 182,
       "y": 164,
       "w": 22,
@@ -296,7 +296,7 @@
     },
     {
       "id": "stats_xp_row",
-      "file": "stats_xp_row.png",
+      "file": "bmp/player_death_stats_xp_row.bmp",
       "x": 204,
       "y": 164,
       "w": 108,
@@ -307,7 +307,7 @@
     },
     {
       "id": "stats_bottom",
-      "file": "stats_bottom.png",
+      "file": "bmp/player_death_stats_bottom.bmp",
       "x": 182,
       "y": 178,
       "w": 130,
@@ -318,7 +318,7 @@
     },
     {
       "id": "footer_left",
-      "file": "footer_left.png",
+      "file": "bmp/player_death_footer_left.bmp",
       "x": 0,
       "y": 194,
       "w": 27,
@@ -329,7 +329,7 @@
     },
     {
       "id": "button_restart",
-      "file": "button_restart.png",
+      "file": "bmp/player_death_button_restart.bmp",
       "x": 27,
       "y": 194,
       "w": 111,
@@ -340,7 +340,7 @@
     },
     {
       "id": "button_load",
-      "file": "button_load.png",
+      "file": "bmp/player_death_button_load.bmp",
       "x": 138,
       "y": 194,
       "w": 84,
@@ -351,7 +351,7 @@
     },
     {
       "id": "button_menu",
-      "file": "button_menu.png",
+      "file": "bmp/player_death_button_menu.bmp",
       "x": 222,
       "y": 194,
       "w": 74,
@@ -362,7 +362,7 @@
     },
     {
       "id": "footer_right",
-      "file": "footer_right.png",
+      "file": "bmp/player_death_footer_right.bmp",
       "x": 296,
       "y": 194,
       "w": 24,
@@ -373,7 +373,7 @@
     },
     {
       "id": "frame_bottom",
-      "file": "frame_bottom.png",
+      "file": "bmp/player_death_frame_bottom.bmp",
       "x": 0,
       "y": 228,
       "w": 320,

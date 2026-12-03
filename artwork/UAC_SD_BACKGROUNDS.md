@@ -7,7 +7,7 @@ available in `sdroot/doomrpg/img`:
 | File | Bytes | SHA256 |
 | --- | ---: | --- |
 | end_mission_background.rgb565 | 153600 | db3de98c5fa91f80165ddffade0de94e51feedefdafb80601e66b379db9091c7 |
-| player_death_background.rgb565 | 153600 | beaf184d5c3b7bd930a04d93a2d8707126c4a4bd72e7be609b239e01cf8c649d |
+| player_death_background.rgb565 | 153600 | a3ad14c30071b80d57a421835927357729b1197d656ae762137a1a0b8c595013 |
 
 Format: 320x240 physical pixels, top-left origin, row-major, little-endian
 RGB565, 640 bytes/row, no header or padding. Dynamic text is not baked in.
@@ -28,12 +28,4 @@ than silently accepting a stale master.
 
 ## Runtime integration boundary
 
-This commit only adds SD-ready assets and an offline exporter; production
-still presents end-mission from app flash. No firmware behavior, PAK, partition
-table, test runner or existing asset source has been changed. No claim of
-SD latency or real-CYD validation. The next milestone should benchmark the
-SD route first for end-mission using the existing pixel/text oracle, 8-line
-(5120-byte) scratch, closed-file ownership, audio refill and fallback.
-Remove the app-flash background only after the SD implementation passes
-hardware and CI, not as part of this asset-only commit. Integrate death
-report snapshot and input separately, preserving existing semantics.
+P2/P3 use the two SD RGB565 files through the shared bounded strip reader; firmware contains only CRC tables, not complete backgrounds. Death canonical BMP sources are now under `artwork/player_death/bmp` and must not be copied to SD. End-mission BMP inventory is still retained for the existing independent host compositor. The V2 death background bytes are unchanged by this relocation. See ESP32/MILESTONE_UAC_SD_P3B_PENDING_CYD.md for hardware scope and pending all-map integration.
