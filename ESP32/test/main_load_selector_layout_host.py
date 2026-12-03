@@ -53,6 +53,8 @@ paint = extract_function("static void paintMainSlots(void) {")
 begin = extract_function('extern "C" int EspNativeGameplaySave_mainSelectorBegin(void) {')
 finish = extract_function('extern "C" void EspNativeGameplaySave_mainSelectorFinish(void) {')
 tap = extract_function('extern "C" int EspNativeGameplaySave_mainSelectorTap(int x, int y) {')
+physical = extract_function('extern "C" int EspNativeGameplaySave_mainSelectorTapPhysical(int x,int y) {')
+reject = extract_function('extern "C" void EspNativeGameplaySave_mainSelectorReject(void) {')
 for snippet in (
     "const int y = kMainLoadFirstSlotTop + row * kMainLoadSlotPitch;",
     "drawSlotNav(fb, kMainLoadPreviousTop, kMainLoadPreviousBottom,",
@@ -79,6 +81,7 @@ prelude = r"""
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include "esp_load_save_ui.h"
 #define DOOMRPG_LOGICAL_WIDTH 160
 #define DOOMRPG_LOGICAL_HEIGHT 120
 enum { ESP_MAIN_MENU_SKIN_IDLE = 0 };
@@ -90,6 +93,27 @@ constexpr uint16_t ESP_HUB_COLOR_GREEN = 0x5555;
 constexpr uint16_t ESP_HUB_COLOR_IVORY = 0x6666;
 static uint8_t slotMode = 0, slotFocus = 1, slotArmed = 0, mainSlotReady = 0;
 static uint8_t selectedSaveSlot = 1;
+static bool mainArtAllowed=false,mainArtVisible=false,mainArtCanLoad=false,mainArtRejected=false;
+static bool artPresentOk=false;
+static EspLoadSaveReport lastReport{};
+static unsigned artPresents=0, fullValidations=0;
+struct NativeSaveCore {
+    uint8_t targetMapId;
+    struct {uint8_t level;uint32_t param1, credits;} player;
+};
+uint8_t previewSlotCore(uint8_t slot,NativeSaveCore* core) {
+    if(slot==4 || slot==7 || slot==9) {
+        core->targetMapId=2;core->player.level=3;
+        core->player.param1=0x140a281e;core->player.credits=1234;
+        return ESP_LOAD_SAVE_HEADER;
+    }
+    return slot==10?ESP_LOAD_SAVE_UNKNOWN:ESP_LOAD_SAVE_EMPTY;
+}
+const char* slotMapCaption(uint8_t, char*, size_t) { return "SECTOR 1"; }
+extern "C" int EspLoadSave_present(const EspLoadSaveReport* report) {
+    lastReport=*report;++artPresents;
+    return artPresentOk?1:0;
+}
 static uint16_t frame[DOOMRPG_LOGICAL_WIDTH * DOOMRPG_LOGICAL_HEIGHT];
 static int slotY[5], slotCount = 0, navTop[2], navBottom[2], navCount = 0;
 static int backTop = -1, backBottom = -1, titleTop = -1, titleBottom = -1;
@@ -123,7 +147,7 @@ bool formatSlotCaption(uint8_t slot, bool, char* out, size_t capacity) {
     return slot == 4 || slot == 7;
 }
 void selectSaveSlot(uint8_t slot) { selectedSaveSlot = slot; }
-bool readableSaveExists(void) { return slotFocus == 4 || slotFocus == 7; }
+bool readableSaveExists(void) { ++fullValidations; return slotFocus == 4 || slotFocus == 7; }
 int EspMainMenuSkin_paintPlate(uint16_t*, int, int, int,
                                int l, int t, int r, int b, int state) {
     assert(l == 34 && r == 111 && state == ESP_MAIN_MENU_SKIN_IDLE);
@@ -204,21 +228,79 @@ int main() {
     assert(slotMode == 0 && mainSlotReady == 0);
     assert(EspNativeGameplaySave_mainSelectorTap(60, 97) == 0);
     assert(presentations >= 6);
+
+    // Graphical P1 uses real physical geometry and a separate LOAD action.
+    artPresentOk=true;
+    fullValidations=0;
+    assert(EspNativeGameplaySave_mainSelectorBegin()==1);
+    assert(mainArtVisible && lastReport.page==0 && lastReport.focus==0);
+    assert(lastReport.rows[0].slot==1 && lastReport.rows[3].slot==4);
+    assert(!lastReport.loadEnabled);
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,201)==0); // disabled prev
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(58,201)==0); // empty load
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(193,163)==0); // row edge
+    assert(fullValidations==0 && slotFocus==1);
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,163)==0);
+    assert(slotFocus==4 && lastReport.focus==3 && lastReport.loadEnabled);
+    assert(lastReport.rows[3].hp==30 && lastReport.rows[3].maxHp==40);
+    assert(lastReport.rows[3].armor==10 && lastReport.rows[3].maxArmor==20);
+    assert(lastReport.rows[3].credits==1234);
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,163)==0); // no double tap
+    assert(fullValidations==0 && mainSlotReady==0);
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(164,201)==0); // gap
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(58,201)==1);
+    assert(fullValidations==1 && mainSlotReady==1 && selectedSaveSlot==4);
+    EspNativeGameplaySave_mainSelectorReject();
+    assert(!lastReport.loadEnabled && lastReport.rejected && !mainSlotReady);
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,163)==0);
+    assert(lastReport.loadEnabled && !lastReport.rejected);
+
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(265,201)==0);
+    assert(slotFocus==5 && lastReport.page==1);
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(265,201)==0);
+    assert(slotFocus==9 && lastReport.page==2);
+    assert(lastReport.rows[2].slot==0 && lastReport.rows[3].slot==0);
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(312,201)==0);
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(265,201)==0);
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,128)==0);
+    assert(slotFocus==9); // phantom 11 cannot be selected
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(58,201)==0);
+    assert(lastReport.rejected && !lastReport.loadEnabled && !mainSlotReady);
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,93)==0);
+    assert(slotFocus==10 && lastReport.rows[1].status==ESP_LOAD_SAVE_UNKNOWN);
+    assert(!lastReport.loadEnabled);
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(166,201)==-1);
+    assert(slotMode==0 && !mainArtVisible);
+
+    // Later asset failure: current slot is kept but paint/touch atomically
+    // return to the proven classic five-row page and remain there.
+    assert(EspNativeGameplaySave_mainSelectorBegin()==1);
+    artPresentOk=false;
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(265,201)==0);
+    assert(slotFocus==5 && !mainArtAllowed && !mainArtVisible && slotCount==5);
+    unsigned attempts=artPresents;
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(274,140)==0);
+    assert(slotFocus==6 && artPresents==attempts);
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(120,194)==-1);
+    assert(!mainArtVisible && !slotMode);
     return 0;
 }
 """
 
 consts = "\n".join(f"constexpr int {name} = {value};"
                    for name, value in constants.items()) + "\n"
-code = "\n".join([prelude, consts, paint, finish, begin, tap, cases])
+code = "\n".join([prelude, consts, paint, finish, begin, tap, physical, reject, cases])
 with tempfile.TemporaryDirectory(prefix="doom-main-load-layout-") as temp:
     path = Path(temp)
     cpp = path / "selector.cpp"
     exe = path / "selector"
     cpp.write_text(code, encoding="utf-8")
     subprocess.run(["c++", "-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror",
+                    "-DARDUINO=1", "-DDOOMRPG_ESP32=1",
+                    "-I"+str(root/"ESP32/include"),
                     str(cpp), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
 
 print("[MAIN-LOAD-LAYOUT] PASS real C++ paint + taps: title compact, "
-      "five slots raised, BACK=22px, pagination aligned, HUB untouched")
+      "classic five rows + graphical four rows, explicit LOAD, 3 pages, "
+      "failed validation, art-to-classic handoff, HUB unchanged")

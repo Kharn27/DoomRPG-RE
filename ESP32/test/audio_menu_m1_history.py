@@ -14,6 +14,13 @@ def restore_pre_menu_audio_actions(text: str) -> str:
         "     * here, before checkpoint load and map/flash ownership. */\n"
         "    EspEntranceMusic_stopMenuBeforeAction();\n"
     )
+    # LOAD-SAVE-UI P1 redraws the same visible selector if the second
+    # validation fails. Reverse only that bounded delta for the old SHA.
+    load_reject = ('        if (EspNativeGameplaySave_mainSelectorActive())\n'
+                   '            EspNativeGameplaySave_mainSelectorReject();\n'
+                   '        else showNoSaveFeedback(doomRpg);')
+    assert text.count(load_reject) == 1, 'LOADUI reject delta drift'
+    text = text.replace(load_reject, '        showNoSaveFeedback(doomRpg);', 1)
     for delta in (include, dispatch, valid_load):
         assert text.count(delta) == 1, ("MENU-M1 action drift", delta)
         text = text.replace(delta, "", 1)
