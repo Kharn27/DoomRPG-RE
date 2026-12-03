@@ -64,6 +64,8 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                     require((count,mode)==(2,"live-gameplay"),"invalid live session registry")
                 if name=="live_turn":
                     require((count,mode)==(1,"live-gameplay"),"invalid live turn registry")
+                if name in ("lcd_endurance","lcd_owners"):
+                    require((count,mode)==(1,"live-gameplay"),"invalid LCD registry")
                 if name=="scripts_audio":
                     require((count,mode)==(5,"live-gameplay"),"invalid audio registry")
                 if name=="scripts_dialog":
@@ -105,9 +107,9 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                 current["active"] = {"key":key, "before":num(d,"heapBefore"),"clean":False,
                                      "resident":False,"rollback":False,"residentOwner":False,
                                      "saveIsolation":False,"saveOwner":False,
-                                     "audioBegin":False,"audioPass":False,"audioOwner":False,"audioDoctor":[],"modalRecords":[],"modalWait":[],"modalCase":None,"modalCloses":[],"previewFrames":[],"poseBegin":False,"posePass":False,"poseVerified":False,"poseOwner":False,"cursorBegin":False,"cursorCorpus":False,"cursorRecords":[],"cursorPass":False,"cursorOwner":False,"spriteBefore":False,"corpses":[],"entryStatus":False,"scriptEntry":False,"liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],
+                                     "audioBegin":False,"audioPass":False,"audioOwner":False,"audioDoctor":[],"modalRecords":[],"modalWait":[],"modalCase":None,"modalCloses":[],"previewFrames":[],"poseBegin":False,"posePass":False,"poseVerified":False,"poseOwner":False,"cursorBegin":False,"cursorCorpus":False,"cursorRecords":[],"cursorPass":False,"cursorOwner":False,"spriteBefore":False,"corpses":[],"entryStatus":False,"scriptEntry":False,"liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],"lcdRollover":False,"lcdDone":False,"lcdModal":False,"lcdReturn":False,
                                      "owner":False,"bsp":False,"replays":[], "scripts":[], "pak":False}
-            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "ENTRY-STATUS ", "SCRIPT-ENTRY ", "SCRIPT-SPRITE ", "SCRIPT-CURSOR ", "SCRIPT-POSE ", "SCRIPT-PREVIEW ", "SCRIPT-MODAL ", "SCRIPT-DOCTOR ", "SCRIPT-DIALOG ", "SCRIPT-AUDIO ", "SCRIPT-ACTIVE ", "CLEAN ", "CASE ")):
+            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "ENTRY-STATUS ", "SCRIPT-ENTRY ", "SCRIPT-SPRITE ", "SCRIPT-CURSOR ", "SCRIPT-POSE ", "SCRIPT-PREVIEW ", "SCRIPT-MODAL ", "SCRIPT-DOCTOR ", "SCRIPT-DIALOG ", "SCRIPT-AUDIO ", "SCRIPT-ACTIVE ", "LCD-BEGIN ", "LCD-ROLLOVER ", "LCD-ENDURANCE ", "LCD-OWNER-BEGIN ", "LCD-OWNER-MODAL ", "LCD-OWNER-RETURN ", "CLEAN ", "CASE ")):
                 require(current and current["active"], "case record outside case")
                 case = current["active"]
                 suite, i = case["key"]
@@ -328,7 +330,7 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                 elif suite=="save_isolation" and line.startswith("SAVE-OWNER "):
                     require(case["saveIsolation"] and not case["saveOwner"] and num(d,"slot")==i and d.get("idle")=="1", "invalid save owner handback")
                     case["saveOwner"]=True
-                elif suite in ("live_session","live_turn","scripts_entry","scripts_sprite","scripts_preview","scripts_dialog","scripts_audio") and line.startswith("ENTRY-STATUS "):
+                elif suite in ("live_session","live_turn","scripts_entry","scripts_sprite","scripts_preview","scripts_dialog","scripts_audio","lcd_endurance","lcd_owners") and line.startswith("ENTRY-STATUS "):
                     map_id=12 if suite=="scripts_entry" else 8 if suite=="scripts_sprite" else [8,12][i-1] if suite=="scripts_preview" else [9,3,6,10][i-1] if suite=="scripts_dialog" else [3,10,8,9,6][i-1] if suite=="scripts_audio" else [9,1][i-1]
                     require(not case["entryStatus"] and not case["liveSpawn"] and not case["scriptEntry"] and num(d,"map")==map_id and d.get("ready")=="1" and d.get("active")=="0" and d.get("stage")=="before-entry","invalid fresh status owner")
                     case["entryStatus"]=True
@@ -361,7 +363,7 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                 elif suite in ("scripts_entry","scripts_sprite") and line.startswith("SCRIPT-ACTIVE "):
                     require(case["liveSpawn"] and not case["liveActive"] and line.startswith("SCRIPT-ACTIVE PASS ") and num(d,"map")==(12 if suite=="scripts_entry" else 8) and d.get("session")=="1" and d.get("immutable")=="1" and num(d,"framebuffer")==38400 and d.get("audio")=="not-serviced" and d.get("checkpoint")=="none","invalid Reactor active session")
                     case["liveActive"]=True
-                elif suite in ("live_session","live_turn") and line.startswith("LIVE-SPAWN "):
+                elif suite in ("live_session","live_turn","lcd_endurance","lcd_owners") and line.startswith("LIVE-SPAWN "):
                     map_id, tile, angle = [(9,943,64),(1,904,64)][i-1]
                     fnv=d.get("arenaFNV","")
                     require(not case["liveSpawn"] and num(d,"map")==map_id and num(d,"tile")==tile and num(d,"angle")==angle and fnv=={9:"bc432a0f",1:"c3882516"}[map_id] and (map_id not in arena or arena[map_id]==fnv) and d.get("source")=="header" and d.get("entry")=="real" and d.get("checkpoint")=="none", "invalid real spawn witness")
@@ -373,12 +375,30 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                     k=len(case["turns"])
                     require(case["liveActive"] and not case["liveReclaim"] and k<2 and line.startswith("LIVE-TURN PASS ") and num(d,"map")==9 and num(d,"step")==k+1 and num(d,"angle")==[128,64][k] and num(d,"seq")>0 and (k==0 or num(d,"seq")==case["turns"][-1]+1) and HEX.fullmatch(d.get("frameFNV","")) and d.get("frameFNV")!="00000000" and d.get("position")=="stable" and d.get("player")=="exact" and d.get("immutable")=="1" and d.get("queue")=="empty", "invalid live turn")
                     case["turns"].append(num(d,"seq"))
-                elif suite in ("live_session","live_turn","scripts_entry","scripts_sprite","scripts_preview","scripts_dialog","scripts_audio") and line.startswith("LIVE-RECLAIM "):
+                elif suite=="lcd_endurance" and line.startswith("LCD-BEGIN "):
+                    require(case["liveSpawn"] and not case["liveActive"] and line.startswith("LCD-BEGIN PASS ") and num(d,"map")==9 and d.get("session")=="1" and d.get("cold")=="1" and d.get("source")=="real-frame" and d.get("audio")=="not-serviced" and d.get("checkpoint")=="none", "invalid LCD live start")
+                    case["liveActive"]=True
+                elif suite=="lcd_endurance" and line.startswith("LCD-ROLLOVER "):
+                    require(case["liveActive"] and not case["lcdRollover"] and not case["liveReclaim"] and line.startswith("LCD-ROLLOVER PASS ") and num(d,"frames")==1024 and num(d,"batch")==2 and 4<=num(d,"cached")<=20 and 0<num(d,"partialBeforeClose")<=959, "missing real LCD rollover")
+                    case["lcdRollover"]=True
+                elif suite=="lcd_endurance" and line.startswith("LCD-ENDURANCE "):
+                    require(case["lcdRollover"] and not case["lcdDone"] and not case["liveReclaim"] and line.startswith("LCD-ENDURANCE PASS ") and num(d,"frames")==1155 and num(d,"batch")==2 and num(d,"tail")==131 and num(d,"force")==9 and num(d,"invalid")==1 and 0<num(d,"partial")<=121 and num(d,"bytes")<131*153600 and (131*153600-num(d,"bytes"))%1280==0 and 4*num(d,"partial")<=(131*153600-num(d,"bytes"))//1280<=20*num(d,"partial") and all(d.get(k)=="1" for k in ("coldFull","partialAfter","immutable")) and d.get("player")=="exact" and d.get("position")=="stable", "invalid LCD endurance or invalidation witness")
+                    case["lcdDone"]=True
+                elif suite=="lcd_owners" and line.startswith("LCD-OWNER-BEGIN "):
+                    require(case["liveSpawn"] and not case["liveActive"] and line.startswith("LCD-OWNER-BEGIN PASS ") and num(d,"map")==9 and d.get("session")=="1" and d.get("cold")=="1" and d.get("source")=="real-frame" and d.get("audio")=="not-serviced" and d.get("checkpoint")=="none", "invalid LCD owner start")
+                    case["liveActive"]=True
+                elif suite=="lcd_owners" and line.startswith("LCD-OWNER-MODAL "):
+                    require(case["liveActive"] and not case["lcdModal"] and not case["liveReclaim"] and line.startswith("LCD-OWNER-MODAL PASS ") and num(d,"map")==9 and num(d,"frames")==2 and num(d,"invalid")==1 and d.get("valid")=="0" and d.get("world")=="0" and d.get("player")=="exact" and d.get("position")=="stable", "invalid LCD modal boundary")
+                    case["lcdModal"]=True
+                elif suite=="lcd_owners" and line.startswith("LCD-OWNER-RETURN "):
+                    require(case["lcdModal"] and not case["lcdReturn"] and not case["liveReclaim"] and line.startswith("LCD-OWNER-RETURN PASS ") and num(d,"map")==9 and num(d,"frames")==4 and all(d.get(k)=="1" for k in ("fullReturn","partialAfter","forceUnchanged","rejectedWorldTap","immutable")) and d.get("player")=="exact" and d.get("position")=="stable" and d.get("queue")=="empty", "invalid LCD world return")
+                    case["lcdReturn"]=True
+                elif suite in ("live_session","live_turn","scripts_entry","scripts_sprite","scripts_preview","scripts_dialog","scripts_audio","lcd_endurance","lcd_owners") and line.startswith("LIVE-RECLAIM "):
                     require(suite!="scripts_audio" or case["audioOwner"],"audio must be released before map handback")
                     require(case["liveActive"] and not case["liveReclaim"] and num(d,"map")==(12 if suite=="scripts_entry" else 8 if suite=="scripts_sprite" else [8,12][i-1] if suite=="scripts_preview" else [9,3,6,10][i-1] if suite=="scripts_dialog" else [3,10,8,9,6][i-1] if suite=="scripts_audio" else [9,1][i-1]) and d.get("weaponIdle")=="1" and d.get("fontIdle")=="1", "missing clean lazy-owner handback")
                     require(0 < num(d,"heapBefore") <= num(d,"afterWeapon") <= num(d,"afterFont"), "invalid lazy-owner reclamation accounting")
                     case["liveReclaim"]=True
-                elif suite in ("live_session","live_turn","scripts_entry","scripts_sprite","scripts_preview","scripts_dialog","scripts_audio") and line.startswith("LIVE-OWNER "):
+                elif suite in ("live_session","live_turn","scripts_entry","scripts_sprite","scripts_preview","scripts_dialog","scripts_audio","lcd_endurance","lcd_owners") and line.startswith("LIVE-OWNER "):
                     require(case["liveReclaim"] and not case["liveOwner"] and num(d,"map")==(12 if suite=="scripts_entry" else 8 if suite=="scripts_sprite" else [8,12][i-1] if suite=="scripts_preview" else [9,3,6,10][i-1] if suite=="scripts_dialog" else [3,10,8,9,6][i-1] if suite=="scripts_audio" else [9,1][i-1]) and d.get("idle")=="1" and d.get("root")=="retained", "invalid session handback")
                     case["liveOwner"]=True
                 elif line.startswith("CLEAN "):
@@ -417,6 +437,10 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                         require(case["spriteBefore"] and len(case["corpses"])==12 and case["scriptEntry"] and case["liveSpawn"] and case["liveActive"] and case["liveReclaim"] and case["liveOwner"],"missing Sector7 sprite/ownership witnesses")
                     if suite=="scripts_entry":
                         require(case["scriptEntry"] and case["liveSpawn"] and case["liveActive"] and case["liveReclaim"] and case["liveOwner"],"missing Reactor entry/ownership witnesses")
+                    if suite=="lcd_endurance":
+                        require(registry[suite][:2]==(1,"live-gameplay") and case["liveSpawn"] and case["liveActive"] and case["lcdRollover"] and case["lcdDone"] and case["liveReclaim"] and case["liveOwner"], "missing LCD endurance lifecycle witnesses")
+                    if suite=="lcd_owners":
+                        require(registry[suite][:2]==(1,"live-gameplay") and case["liveSpawn"] and case["liveActive"] and case["lcdModal"] and case["lcdReturn"] and case["liveReclaim"] and case["liveOwner"], "missing LCD owner lifecycle witnesses")
                     current["done"].append(case["key"])
                     current["elapsed"]+=num(d,"ms")
                     current["active"]=None
