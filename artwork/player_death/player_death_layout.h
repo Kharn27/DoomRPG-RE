@@ -1,0 +1,45 @@
+#pragma once
+#include <stdint.h>
+/* Physical LCD coordinates; no firmware integration. */
+typedef struct { uint16_t x,y,w,h; } PlayerDeathRect;
+static const PlayerDeathRect PD_ASSET_HEADER_UAC = {0,0,85,39};
+static const PlayerDeathRect PD_ASSET_TITLE_MORT_DU_JOUEUR = {85,0,153,39};
+static const PlayerDeathRect PD_ASSET_HEADER_MARS = {238,0,82,39};
+static const PlayerDeathRect PD_ASSET_FRAME_SCENE_LEFT = {0,39,6,37};
+static const PlayerDeathRect PD_ASSET_SCENE_HELMET_DEMON = {6,39,308,37};
+static const PlayerDeathRect PD_ASSET_FRAME_SCENE_RIGHT = {314,39,6,37};
+static const PlayerDeathRect PD_ASSET_WARNING_TRANSMISSION = {0,76,320,17};
+static const PlayerDeathRect PD_ASSET_FRAME_PANELS_LEFT = {0,93,9,101};
+static const PlayerDeathRect PD_ASSET_FRAME_PANELS_CENTER = {178,93,4,101};
+static const PlayerDeathRect PD_ASSET_FRAME_PANELS_RIGHT = {312,93,8,101};
+static const PlayerDeathRect PD_ASSET_REPORT_HEADER = {9,93,169,29};
+static const PlayerDeathRect PD_ASSET_REPORT_CAUSE = {9,122,129,20};
+static const PlayerDeathRect PD_ASSET_REPORT_LOCATION = {9,142,129,20};
+static const PlayerDeathRect PD_ASSET_REPORT_TIME = {9,162,129,32};
+static const PlayerDeathRect PD_ASSET_REPORT_UAC_SEAL = {138,122,40,72};
+static const PlayerDeathRect PD_ASSET_STATS_HEADER = {182,93,130,29};
+static const PlayerDeathRect PD_ASSET_STATS_ENEMIES_ICON = {182,122,22,14};
+static const PlayerDeathRect PD_ASSET_STATS_ENEMIES_ROW = {204,122,108,14};
+static const PlayerDeathRect PD_ASSET_STATS_SECRETS_ICON = {182,136,22,14};
+static const PlayerDeathRect PD_ASSET_STATS_SECRETS_ROW = {204,136,108,14};
+static const PlayerDeathRect PD_ASSET_STATS_ITEMS_ICON = {182,150,22,14};
+static const PlayerDeathRect PD_ASSET_STATS_ITEMS_ROW = {204,150,108,14};
+static const PlayerDeathRect PD_ASSET_STATS_XP_ICON = {182,164,22,14};
+static const PlayerDeathRect PD_ASSET_STATS_XP_ROW = {204,164,108,14};
+static const PlayerDeathRect PD_ASSET_STATS_BOTTOM = {182,178,130,16};
+static const PlayerDeathRect PD_ASSET_FOOTER_LEFT = {0,194,27,34};
+static const PlayerDeathRect PD_ASSET_BUTTON_RESTART = {27,194,111,34};
+static const PlayerDeathRect PD_ASSET_BUTTON_LOAD = {138,194,84,34};
+static const PlayerDeathRect PD_ASSET_BUTTON_MENU = {222,194,74,34};
+static const PlayerDeathRect PD_ASSET_FOOTER_RIGHT = {296,194,24,34};
+static const PlayerDeathRect PD_ASSET_FRAME_BOTTOM = {0,228,320,12};
+static const PlayerDeathRect PD_FIELD_CAUSE = {60,123,75,16};
+static const PlayerDeathRect PD_FIELD_LOCATION = {60,143,75,16};
+static const PlayerDeathRect PD_FIELD_ELAPSED = {60,165,75,10};
+static const PlayerDeathRect PD_FIELD_ENEMIES = {263,125,43,9};
+static const PlayerDeathRect PD_FIELD_SECRETS = {263,138,43,10};
+static const PlayerDeathRect PD_FIELD_ITEMS_USED = {263,152,43,10};
+static const PlayerDeathRect PD_FIELD_XP_GAINED = {263,166,43,10};
+static const PlayerDeathRect PD_HIT_RESTART = {32,200,103,23};
+static const PlayerDeathRect PD_HIT_LOAD = {140,200,80,23};
+static const PlayerDeathRect PD_HIT_MENU = {224,200,69,23};

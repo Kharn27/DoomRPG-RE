@@ -47,6 +47,29 @@ int EspEndMission_render(const EspEndMissionIo*,const EspEndMissionReport*,
 /* P2: caller-owned physical strip and immutable app-flash background. */
 int EspEndMission_renderFlash(const EspEndMissionIo*,const EspEndMissionReport*,
     const uint16_t*,size_t,uint16_t*,size_t,EspEndMissionResult*);
+/* P3 SD: one open, sequential bounded reads, CRC32 per physical strip.
+ * service is called only after present has finished; the file may remain
+ * open but idle. The caller owns the scratch and expected CRC table. */
+int EspEndMission_renderSd(const EspEndMissionIo*,const EspEndMissionReport*,
+    const uint32_t*,size_t,uint16_t*,size_t,EspEndMissionResult*);
+/* Graphical death report: two cause lines, two location lines, duration,
+ * enemies, secrets, items used, XP. All strings are caller-owned ASCII. */
+typedef struct {
+    const char* lines[9];
+    uint8_t loadEnabled,retryEnabled,mapId,junctionEnabled,junctionConfirm;
+} EspPlayerDeathReport;
+/* Valid catalog IDs share the same report; Entrance retains its three original buttons. */
+enum { ESP_PLAYER_DEATH_CAUSE_UNKNOWN=0, ESP_PLAYER_DEATH_CAUSE_BARREL=1,
+       ESP_PLAYER_DEATH_CAUSE_MONSTER=2 };
+/* Output buffers must each hold 13 bytes (12 glyphs plus NUL).
+ * Name is optional; unsupported/long names fall back to MONSTER. */
+void EspPlayerDeath_formatCause(unsigned cause,const char* name,
+                                char first[13],char second[13]);
+const char* EspPlayerDeath_locationLine(uint8_t mapId,unsigned line);
+int EspPlayerDeath_hitPhysical(int x,int y,uint8_t mapId);
+int EspPlayerDeath_renderSd(const EspEndMissionIo*,const EspPlayerDeathReport*,
+    const uint32_t*,size_t,uint16_t*,size_t,EspEndMissionResult*);
+int EspPlayerDeath_present(const EspPlayerDeathReport*);
 /* Arduino WAIT_STATS adapter. A failed presentation returns to classic. */
 int EspEndMission_present(const EspEndMissionReport*);
 int EspEndMission_isDisplayed(void);
@@ -55,5 +78,6 @@ void EspEndMission_clearDisplayed(void);
 }
 class TFT_eSPI;
 int EspEndMission_draw(TFT_eSPI*,const EspEndMissionReport*);
+int EspPlayerDeath_draw(TFT_eSPI*,const EspPlayerDeathReport*);
 #endif
 #endif

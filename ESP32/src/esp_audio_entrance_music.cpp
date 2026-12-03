@@ -2078,6 +2078,26 @@ uint32_t EspEntranceMusic_pumpIntermissionPreview(void) {
     return added;
 }
 
+/* Death modal: refill only, no ambient selection or gameplay/SFX dispatch. */
+uint32_t EspEntranceMusic_pumpDeathPreview(void) {
+    if (phase!=kPlay || activeMenuTrack || activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER ||
+        !fileOpen || ring==nullptr || !EspAssetPack_musicSdSafe() ||
+        !EspNativeAudioIntent_isSoundEnabled()) return 0U;
+    const uint32_t q=queued();
+    if (q>kRingCapacity || q>kRingCapacity-kMaxBlockSamples) return 0U;
+    const uint32_t before=reads;
+    const uint32_t limit=q<kPrimeFrames?kCatchUpRefillBlocks:kNormalRefillBlocks;
+    ++pumpCalls;
+    if(q<kPrimeFrames)++catchUpBursts;
+    for(uint32_t burst=0U;burst<limit;++burst){
+        if(!refill()){closeMusic(failure);break;}
+        if(queued()>kRingCapacity-kMaxBlockSamples)break;
+    }
+    const uint32_t added=reads-before;
+    pumpBlockReads+=added;
+    return added;
+}
+
 uint32_t EspEntranceMusic_pumpMenuPreview(void) {
     if (phase!=kPlay || !activeMenuTrack || !fileOpen ||
         ring==nullptr || !EspAssetPack_musicSdSafe()) return 0U;
