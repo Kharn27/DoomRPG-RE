@@ -203,7 +203,7 @@ def parse(log, sha, profile, min_full=1, required=()):
                     expected=[
                         ("MISSION-RELOAD-SAVE PASS ",{"version":"12","bytes":"5604","slot":"10","picked":"1","dirtyPicked":"2","savedSerial":"1","dirtySerial":"2","creditDelta":"9","namespace":"CYDTEST"}),
                         ("MISSION-RELOAD-LOAD PASS ",{"version":"12","picked":"1","player":"exact","drops":"exact","resume":"pending","removed":"1","userIO":"0"}),
-                        ("MISSION-RELOAD-ACTIVE PASS ",{"map":"9","session":"1","loading":"0","picked":"1","bsp":"0","player":"exact","drops":"exact","pose":"exact","immutable":"1","queue":"empty"})]
+                        ("MISSION-RELOAD-ACTIVE PASS ",{"map":"9","session":"1","loading":"0","picked":"1","bsp":"0","player":"exact","drops":"exact","pose":"exact","immutable":"1","queue":"empty","freshFrame":"skipped","sound":"off"})]
                     require(case["liveSpawn"] and not case["liveReclaim"] and stage<len(expected) and line.startswith(expected[stage][0]) and all(d.get(k)==v for k,v in expected[stage][1].items()), "invalid mission reload witness")
                     case["missionReloadStage"]+=1
                     if stage==2:
@@ -213,6 +213,8 @@ def parse(log, sha, profile, min_full=1, required=()):
                     require(0 < num(d,"heapBefore") <= num(d,"afterWeapon") <= num(d,"afterFont"), "invalid lazy-owner reclamation accounting")
                     case["liveReclaim"]=True
                 elif suite in ("live_session","live_turn","lcd_endurance","lcd_owners","mission_stats","mission_storage","mission_reload") and line.startswith("LIVE-OWNER "):
+                    if suite=="mission_reload":
+                        require(d.get("soundRestored")=="1", "mission reload sound setting not restored")
                     require(case["liveReclaim"] and not case["liveOwner"] and num(d,"map")==[9,1][i-1] and d.get("idle")=="1" and d.get("root")=="retained", "invalid session handback")
                     case["liveOwner"]=True
                 elif line.startswith("CLEAN "):

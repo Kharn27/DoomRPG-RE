@@ -19,6 +19,8 @@ int CydTestLive_boot(void);
 int CydTestLive_idle(void);
 int CydTestLive_begin(CydTestLive*,uint8_t map,uint32_t nowMs);
 CydTestResult CydTestLive_poll(CydTestLive*);
+/* Same lease after actual checkpoint load; fresh first frame must be absent. */
+CydTestResult CydTestLive_pollResume(CydTestLive*);
 /* After activation, an adapter may explicitly advance the real coordinator
  * for a pending action/WAIT. Does not itself inject actions or service audio. */
 CydTestResult CydTestLive_service(CydTestLive*);

@@ -11,6 +11,8 @@
 #include "esp_player_view_state.h"
 #include "esp_native_gameplay_session.h"
 #include "esp_native_transition_presentation.h"
+#include "esp_native_audio_intent.h"
+#include "esp_audio_entrance_music.h"
 
 extern "C" int EspNativeGameplaySave_cydTestMissionStorage(int* clean);
 extern "C" int EspNativeGameplaySave_cydTestMissionReload(EspNativeGameplayPlayerState*,EspNativeGameplayMonsterDropSnapshot*,int*);
@@ -121,6 +123,8 @@ struct ReloadContext {
     int32_t x,y;
     uint32_t heapBefore;
     uint8_t phase;
+    bool soundOwned;
+    int soundBefore;
 };
 ReloadContext reloadContext{};
 bool reloadSeen=false;
@@ -134,7 +138,7 @@ CydTestResult reloadSetup(void* p,uint8_t id){
 CydTestResult reloadStep(void* p,uint8_t id){
     auto& c=*static_cast<ReloadContext*>(p);
     if(id!=1U)return CYD_TEST_FAIL;
-    const auto status=CydTestLive_poll(&c.base.live);
+    const auto status=c.phase==0U?CydTestLive_poll(&c.base.live):CydTestLive_pollResume(&c.base.live);
     if(status!=CYD_TEST_PASS)return status;
     const auto* v=EspPlayerView_view();
     if(!v||v->targetMapId!=9U||v->viewAngle!=64U||v->destAngle!=64U||
@@ -143,6 +147,12 @@ CydTestResult reloadStep(void* p,uint8_t id){
     if(c.phase==0U){
         c.x=v->viewX;c.y=v->viewY;
         c.base.unsafe=true;
+        // Match other gameplay diagnostics: no actual audio consumer.
+        // Scope the real SOUND gate to the lease; no production bypass.
+        c.soundBefore=EspNativeAudioIntent_isSoundEnabled();
+        c.soundOwned=true;
+        if(!EspNativeAudioIntent_setSoundEnabled(0))return CYD_TEST_FAIL;
+        EspEntranceMusic_stopBeforeLoading();
         int clean=0;
         if(!EspNativeGameplaySave_cydTestMissionReload(&c.player,&c.drops,&clean)||!clean)
             return CYD_TEST_FAIL;
@@ -158,6 +168,7 @@ CydTestResult reloadStep(void* p,uint8_t id){
     if(v->viewX!=c.x||v->viewY!=c.y||
        !EspNativeGameplaySession_isActive()||
        EspNativeTransitionPresentation_isLoadingActive()||
+       EspNativeAudioIntent_isSoundEnabled()||
        !EspNativeGameplayPlayerState_snapshot(&player)||memcmp(&player,&c.player,sizeof player)||
        !EspNativeGameplayMonsterDrop_snapshot(&drops)||memcmp(&drops,&c.drops,sizeof drops)||
        !EspNativeGameplayMonsterDrop_pickupCount(c.drops.sourceArenaFNV1a,&count)||count!=1U||
@@ -165,19 +176,28 @@ CydTestResult reloadStep(void* p,uint8_t id){
        !CydTestFixture_matchesResidentRuntime(&c.base.live.source))return CYD_TEST_FAIL;
     c.base.unsafe=false;
     c.phase=2U;
-    Serial.println("[CYDTEST] MISSION-RELOAD-ACTIVE PASS map=9 session=1 loading=0 picked=1 bsp=0 player=exact drops=exact pose=exact immutable=1 queue=empty");
+    Serial.println("[CYDTEST] MISSION-RELOAD-ACTIVE PASS map=9 session=1 loading=0 picked=1 bsp=0 player=exact drops=exact pose=exact immutable=1 queue=empty freshFrame=skipped sound=off");
     return CYD_TEST_PASS;
 }
 int reloadTeardown(void* p,uint8_t){
     auto& c=*static_cast<ReloadContext*>(p);
+    // Close audio before map/PAK release even on failure. Restore runtime
+    // SOUND setting exactly, without any config write.
+    if(c.soundOwned)EspEntranceMusic_stopBeforeLoading();
     const int released=CydTestLive_release(&c.base.live);
+    bool soundRestored=true;
+    if(c.soundOwned){
+        soundRestored=EspNativeAudioIntent_setSoundEnabled(c.soundBefore)&&
+            EspNativeAudioIntent_isSoundEnabled()==c.soundBefore;
+        c.soundOwned=false;
+    }
     const uint32_t after=heap_caps_get_free_size(MALLOC_CAP_8BIT);
     const bool plateau=!reloadSeen||after==c.heapBefore;
     Serial.printf("[MISSION-HEAP] stage=reload-release before=%lu after=%lu repeat=%u exact=%u\n",
                   (unsigned long)c.heapBefore,(unsigned long)after,(unsigned)reloadSeen,(unsigned)(after==c.heapBefore));
-    const int ok=released&&!c.base.unsafe&&plateau;
+    const int ok=released&&!c.base.unsafe&&plateau&&soundRestored;
     if(ok&&c.phase==2U)reloadSeen=true;
-    Serial.printf("[CYDTEST] LIVE-OWNER map=9 idle=%u root=retained\n",(unsigned)ok);
+    Serial.printf("[CYDTEST] LIVE-OWNER map=9 idle=%u root=retained soundRestored=%u\n",(unsigned)ok,(unsigned)soundRestored);
     return ok;
 }
 }

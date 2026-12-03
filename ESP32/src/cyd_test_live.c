@@ -196,7 +196,7 @@ int CydTestLive_queueAutomapClose(CydTestLive* c,uint32_t* sequence){
     *sequence=EspNativeGameplayInput_peek()->sequence;
     return *sequence!=0;
 }
-CydTestResult CydTestLive_poll(CydTestLive* c){
+static CydTestResult pollMode(CydTestLive* c,int resume){
     if(!c||lease!=c||!c->owns||!rootValid()||
        EspNativeGameplaySession_hasFailed()||!EspNativeGameplaySession_canService())
         return CYD_TEST_FAIL;
@@ -208,13 +208,23 @@ CydTestResult CydTestLive_poll(CydTestLive* c){
     // No physical input poll or audio service is run in this fixture.
     // The test adapter owns actions; the user cannot alter the case.
     PlatformInput_setTapCallback(NULL);
+    const int first=EspNativeFirstFrame_isReady();
     if(!EspNativeResidentGameplay_isActive()||!EspNativeGameplayHud_isReady()||
-       !EspNativeFirstFrame_isReady()||!EspNativeGameplayDispatch_isReady()||
+       (resume?first:!first)||!EspNativeGameplayDispatch_isReady()||
        !EspNativeGraphicsCatalog_isReady()||!EspAssetPack_isResident()||
        EspAssetPack_isOpen()||!CydTestFixture_matchesResidentRuntime(&c->source)||
-       !rootValid())return CYD_TEST_FAIL;
+       (resume&&EspNativeTransitionPresentation_isLoadingActive())||
+       !rootValid()){
+        printf("[CYDTEST] ASSERT FAIL check=live_poll resume=%d first=%d resident=%d hud=%d dispatch=%d graphics=%d packResident=%d packOpen=%d loading=%d\n",
+            resume,first,EspNativeResidentGameplay_isActive(),EspNativeGameplayHud_isReady(),
+            EspNativeGameplayDispatch_isReady(),EspNativeGraphicsCatalog_isReady(),
+            EspAssetPack_isResident(),EspAssetPack_isOpen(),EspNativeTransitionPresentation_isLoadingActive());
+        return CYD_TEST_FAIL;
+    }
     return CYD_TEST_PASS;
 }
+CydTestResult CydTestLive_poll(CydTestLive* c){return pollMode(c,0);}
+CydTestResult CydTestLive_pollResume(CydTestLive* c){return pollMode(c,1);}
 int CydTestLive_release(CydTestLive* c){
     if(!c)return 0;
     if(lease!=c)return !c->owns&&CydTestLive_idle();
