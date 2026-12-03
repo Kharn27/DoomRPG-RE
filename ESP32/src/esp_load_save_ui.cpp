@@ -13,10 +13,10 @@
 
 namespace {
 constexpr int W=320,H=240,B=8;
-constexpr size_t kBandBytes=W*B*2, kOverlayBytes=185*B*2;
+constexpr size_t kBandBytes=W*B*2, kOverlayBytes=W*2;
 constexpr size_t kScratchBytes=kBandBytes+kOverlayBytes;
 constexpr uint32_t kBaseBytes=153600U,kPackBytes=37100U;
-static_assert(kScratchBytes==8080U,"bounded draw scratch");
+static_assert(kScratchBytes==5760U,"bounded draw scratch");
 struct Part {uint32_t offset;int w,h;const uint32_t* crc;};
 constexpr Part parts[]={
     {0,185,35,kLoadPart0Crc},{12950,185,35,kLoadPart1Crc},
@@ -46,14 +46,14 @@ bool overlay(File& pack,uint16_t* band,uint8_t* scratch,int top,
     const int first=top>y?top:y, last=top+B<y+p.h?top+B:y+p.h;
     if(first>=last)return true;
     const unsigned row=(unsigned)(first-y), count=(unsigned)(last-first);
-    const size_t stride=(size_t)p.w*2U, bytes=count*stride;
-    ++reads;
-    if(bytes>kOverlayBytes || !pack.seek(p.offset+row*stride) ||
-       pack.read(scratch,bytes)!=bytes)return false;
-    for(unsigned i=0;i<count;++i)
-        if(crc32(scratch+i*stride,stride)!=p.crc[row+i])return false;
-    for(unsigned i=0;i<count;++i)
-        memcpy(band+(first-top+i)*W+x,scratch+i*stride,stride);
+    const size_t stride=(size_t)p.w*2U;
+    if(stride>kOverlayBytes || !pack.seek(p.offset+row*stride))return false;
+    for(unsigned i=0;i<count;++i){
+        ++reads;
+        if(pack.read(scratch,stride)!=stride ||
+           crc32(scratch,stride)!=p.crc[row+i])return false;
+        memcpy(band+(first-top+i)*W+x,scratch,stride);
+    }
     return true;
 }
 /* Shared crisp font, bounded half-open text corridor. No dynamic atlas or
@@ -109,9 +109,9 @@ void paint(uint16_t* band,int top,const EspLoadSaveReport& r) {
     constexpr uint16_t white=0xffffU, green=0x77e0U, amber=0xfd20U, grey=0x9cd3U;
     char v[24];
     if(r.saving){
-        for(int y=0;y<B;++y)if(top+y>=33 && top+y<48)
-            for(int x=43;x<277;++x)band[y*W+x]=0x20a0U;
-        text(band,top,"SAUVEGARDER LA PARTIE",43,33,277,10,14,amber,true);
+        for(int y=0;y<B;++y)if(top+y>=33 && top+y<46)
+            for(int x=51;x<269;++x)band[y*W+x]=band[y*W+49];
+        text(band,top,"SAUVEGARDER LA PARTIE",45,33,275,10,13,amber,true);
     }
     for(unsigned i=0;i<ESP_LOAD_SAVE_ROWS;++i){
         const EspLoadSaveRow& row=r.rows[i];
@@ -134,7 +134,7 @@ void paint(uint16_t* band,int top,const EspLoadSaveReport& r) {
     const bool known=selected.status==ESP_LOAD_SAVE_HEADER;
     // Real checkpoint metadata in place of a permanently unavailable photo.
     snprintf(v,sizeof(v),"DOSSIER %02u",(unsigned)selected.slot);
-    text(band,top,r.armed?(r.saving?"CONFIRMER SAVE":"CONFIRMER LOAD"):v,206,64,306,6,8,amber,true);
+    text(band,top,r.armed?(r.saving?(selected.status==ESP_LOAD_SAVE_EMPTY?"CONFIRMER SAVE":"ECRASER SAVE"):"CONFIRMER LOAD"):v,206,64,306,6,8,amber,true);
     text(band,top,known?selected.map:(selected.status==ESP_LOAD_SAVE_EMPTY?"EMPLACEMENT VIDE":"DONNEES INVALIDES"),206,75,306,5,8,known?green:grey,true);
     snprintf(v,sizeof(v),"PAGE %u/3",(unsigned)r.page+1U);
     if(!r.rejected)text(band,top,v,206,92,306,6,7,amber,true);
@@ -172,27 +172,35 @@ int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
     unsigned bands=0,reads=0,pumps=0,blocks=0;
     EspNativeFontSd_suspend();
     File base,pack;
-    bool ok=openExact(base,"/doomrpg/img/load_save/base_320.rgb565",kBaseBytes) &&
+    bool ok=(r->pulseOnly || openExact(base,"/doomrpg/img/load_save/base_320.rgb565",kBaseBytes)) &&
             openExact(pack,"/doomrpg/img/load_save/overlays.rgb565",kPackBytes);
     const int rowTop=58+35*r->focus;
     const int first=r->pulseOnly?(rowTop/B)*B:0;
     const int end=r->pulseOnly?((rowTop+35+B-1)/B)*B:H;
-    if(ok && first)ok=base.seek(first*W*2);
     for(int top=first;ok && top<end;top+=B){
-        ++reads;
-        ok=base.read(scratch,kBandBytes)==kBandBytes &&
-           crc32(scratch,kBandBytes)==kLoadBaseCrc[top/B];
+        if(!r->pulseOnly){
+            ++reads;
+            ok=base.read(scratch,kBandBytes)==kBandBytes &&
+               crc32(scratch,kBandBytes)==kLoadBaseCrc[top/B];
+        }else memset(band,0,kBandBytes);
         for(unsigned row=0;ok && row<ESP_LOAD_SAVE_ROWS;++row)
-            if(r->rows[row].slot)
+            if(r->rows[row].slot && (!r->pulseOnly || row==r->focus))
                 ok=overlay(pack,band,overlayScratch,top,row==r->focus && r->armed && r->bright?1U:0U,8,58+35*row,reads);
-        if(ok && r->page==0U)ok=overlay(pack,band,overlayScratch,top,2,8,201,reads);
-        if(ok && r->page==ESP_LOAD_SAVE_PAGES-1)ok=overlay(pack,band,overlayScratch,top,4,265,201,reads);
+        if(ok && !r->pulseOnly && r->page==0U)ok=overlay(pack,band,overlayScratch,top,2,8,201,reads);
+        if(ok && !r->pulseOnly && r->page==ESP_LOAD_SAVE_PAGES-1)ok=overlay(pack,band,overlayScratch,top,4,265,201,reads);
         if(!ok)break;
-        nav(band,overlayScratch,top);
+        if(!r->pulseOnly)nav(band,overlayScratch,top);
         paint(band,top,*r);
         display->startWrite();
-        display->setAddrWindow(0,top,W,B);
-        display->pushPixels(band,W*B);
+        if(r->pulseOnly){
+            const int y0=top>rowTop?top:rowTop;
+            const int y1=top+B<rowTop+35?top+B:rowTop+35;
+            display->setAddrWindow(8,y0,185,y1-y0);
+            for(int y=y0;y<y1;++y)display->pushPixels(band+(y-top)*W+8,185);
+        }else{
+            display->setAddrWindow(0,top,W,B);
+            display->pushPixels(band,W*B);
+        }
         display->endWrite();
         ++bands;++pumps;blocks+=EspEntranceMusic_pumpMenuPreview();
         // Gameplay soundtrack also shares this main-task SD boundary.
@@ -201,8 +209,9 @@ int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
     if(base)base.close();
     if(pack)pack.close();
     heap_caps_free(scratch);
-    Serial.printf("[LOADUI] DRAW %s page=%u slot=%u load=%u bands=%u/%u reads=%u scratch=%u totalUs=%lu audioPumps=%u audioBlocks=%u heap8=%u->%u->%u largest8=%u->%u->%u file=NONE scratch=FREE\n",
-        ok?"PASS":"FALLBACK",(unsigned)r->page+1U,(unsigned)r->rows[r->focus].slot,
+    Serial.printf("[LOADUI] %s %s mode=%s page=%u slot=%u armed=%u load=%u bands=%u/%u reads=%u scratch=%u totalUs=%lu audioPumps=%u audioBlocks=%u heap8=%u->%u->%u largest8=%u->%u->%u file=NONE scratch=FREE\n",
+        r->pulseOnly?"PULSE":"DRAW",ok?"PASS":"FALLBACK",r->saving?"SAVE":"LOAD",
+        (unsigned)r->page+1U,(unsigned)r->rows[r->focus].slot,(unsigned)r->armed,
         (unsigned)r->loadEnabled,bands,(unsigned)((end-first)/B),reads,(unsigned)kScratchBytes,(unsigned long)(micros()-started),
         pumps,blocks,before,during,heap8(),largestBefore,largestDuring,largest8());
     return ok?1:0;

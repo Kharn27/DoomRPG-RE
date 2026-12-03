@@ -3719,11 +3719,16 @@ extern "C" int EspNativeGameplaySave_artSelectorActive(void) {
     return mainArtVisible && slotMode!=0U;
 }
 extern "C" void EspNativeGameplaySave_serviceArt(uint32_t now) {
-    if(!mainArtVisible || !slotMode || !slotArmed || slotArmed!=slotFocus)return;
+    if(!mainArtVisible || !slotMode)return;
     if(slotMode!=3U){
         const EspNativeGameplayHubView* hub=EspNativeGameplayHub_view();
-        if(!hub || !hub->active || hub->page!=ESP_NATIVE_GAMEPLAY_HUB_PAGE_SYSTEM)return;
+        if(!hub || !hub->active || hub->page!=ESP_NATIVE_GAMEPLAY_HUB_PAGE_SYSTEM){
+            slotMode=slotArmed=0U;
+            mainArtAllowed=mainArtVisible=mainArtCanLoad=mainArtRejected=false;
+            return;
+        }
     }
+    if(!slotArmed || slotArmed!=slotFocus)return;
     if((uint32_t)(now-artPulseAt)<500U)return;
     artPulseAt=now;
     artReport.bright=!artReport.bright;

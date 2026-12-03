@@ -21,7 +21,7 @@ def restore_pre_menu_audio_actions(text: str) -> str:
                    '        else showNoSaveFeedback(doomRpg);')
     assert text.count(load_reject) == 1, 'LOADUI reject delta drift'
     text = text.replace(load_reject, '        showNoSaveFeedback(doomRpg);', 1)
-    pulse = "    EspNativeGameplaySave_serviceArt(DoomRPG_GetUpTimeMS());\n"
+    pulse = "    EspNativeGameplaySave_serviceArt(DoomRPG_GetTimeMS());\n"
     assert text.count(pulse) == 1, "LOADUI pulse delta drift"
     text = text.replace(pulse, "", 1)
     for delta in (include, dispatch, valid_load):
