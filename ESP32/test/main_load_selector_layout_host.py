@@ -49,6 +49,7 @@ assert constants == {
     "kMainLoadBackTop": 97, "kMainLoadBackBottom": 118,
 }, constants
 
+art = extract_function("static bool paintArtSlots(void) {")
 paint = extract_function("static void paintMainSlots(void) {")
 begin = extract_function('extern "C" int EspNativeGameplaySave_mainSelectorBegin(void) {')
 finish = extract_function('extern "C" void EspNativeGameplaySave_mainSelectorFinish(void) {')
@@ -95,6 +96,9 @@ static uint8_t slotMode = 0, slotFocus = 1, slotArmed = 0, mainSlotReady = 0;
 static uint8_t selectedSaveSlot = 1;
 static bool mainArtAllowed=false,mainArtVisible=false,mainArtCanLoad=false,mainArtRejected=false;
 static bool artPresentOk=false;
+static EspLoadSaveReport artReport{};
+static uint32_t artPulseAt=0U;
+static uint32_t millis(){return 100U;}
 static EspLoadSaveReport lastReport{};
 static unsigned artPresents=0, fullValidations=0;
 struct NativeSaveCore {
@@ -229,47 +233,42 @@ int main() {
     assert(EspNativeGameplaySave_mainSelectorTap(60, 97) == 0);
     assert(presentations >= 6);
 
-    // Graphical P1 uses real physical geometry and a separate LOAD action.
+    // Graphical P2: no action button; first tap arms, second validates.
     artPresentOk=true;
     fullValidations=0;
     assert(EspNativeGameplaySave_mainSelectorBegin()==1);
     assert(mainArtVisible && lastReport.page==0 && lastReport.focus==0);
     assert(lastReport.rows[0].slot==1 && lastReport.rows[3].slot==4);
-    assert(!lastReport.loadEnabled);
-    assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,201)==0); // disabled prev
-    assert(EspNativeGameplaySave_mainSelectorTapPhysical(58,201)==0); // empty load
-    assert(EspNativeGameplaySave_mainSelectorTapPhysical(193,163)==0); // row edge
+    assert(!lastReport.armed);
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,201)==0);
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(193,163)==0);
     assert(fullValidations==0 && slotFocus==1);
     assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,163)==0);
-    assert(slotFocus==4 && lastReport.focus==3 && lastReport.loadEnabled);
+    assert(slotFocus==4 && lastReport.armed && lastReport.bright && !mainSlotReady);
     assert(lastReport.rows[3].hp==30 && lastReport.rows[3].maxHp==40);
     assert(lastReport.rows[3].armor==10 && lastReport.rows[3].maxArmor==20);
     assert(lastReport.rows[3].credits==1234);
-    assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,163)==0); // no double tap
-    assert(fullValidations==0 && mainSlotReady==0);
-    assert(EspNativeGameplaySave_mainSelectorTapPhysical(164,201)==0); // gap
-    assert(EspNativeGameplaySave_mainSelectorTapPhysical(58,201)==1);
-    assert(fullValidations==1 && mainSlotReady==1 && selectedSaveSlot==4);
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,163)==1);
+    assert(fullValidations==2 && mainSlotReady==1);
     EspNativeGameplaySave_mainSelectorReject();
-    assert(!lastReport.loadEnabled && lastReport.rejected && !mainSlotReady);
+    assert(lastReport.rejected && !lastReport.armed && !mainSlotReady);
     assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,163)==0);
-    assert(lastReport.loadEnabled && !lastReport.rejected);
-
-    assert(EspNativeGameplaySave_mainSelectorTapPhysical(265,201)==0);
-    assert(slotFocus==5 && lastReport.page==1);
-    assert(EspNativeGameplaySave_mainSelectorTapPhysical(265,201)==0);
+    assert(lastReport.armed && !lastReport.rejected);
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(232,201)==0);
+    assert(slotFocus==5 && lastReport.page==1 && !lastReport.armed);
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(232,201)==0);
     assert(slotFocus==9 && lastReport.page==2);
     assert(lastReport.rows[2].slot==0 && lastReport.rows[3].slot==0);
     assert(EspNativeGameplaySave_mainSelectorTapPhysical(312,201)==0);
-    assert(EspNativeGameplaySave_mainSelectorTapPhysical(265,201)==0);
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(232,201)==0);
     assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,128)==0);
-    assert(slotFocus==9); // phantom 11 cannot be selected
-    assert(EspNativeGameplaySave_mainSelectorTapPhysical(58,201)==0);
-    assert(lastReport.rejected && !lastReport.loadEnabled && !mainSlotReady);
+    assert(slotFocus==9);
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,58)==0);
+    assert(!lastReport.armed && !mainSlotReady);
     assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,93)==0);
     assert(slotFocus==10 && lastReport.rows[1].status==ESP_LOAD_SAVE_UNKNOWN);
-    assert(!lastReport.loadEnabled);
-    assert(EspNativeGameplaySave_mainSelectorTapPhysical(166,201)==-1);
+    assert(!lastReport.armed);
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(92,201)==-1);
     assert(slotMode==0 && !mainArtVisible);
 
     // Later asset failure: current slot is kept but paint/touch atomically
@@ -289,7 +288,7 @@ int main() {
 
 consts = "\n".join(f"constexpr int {name} = {value};"
                    for name, value in constants.items()) + "\n"
-code = "\n".join([prelude, consts, paint, finish, begin, tap, physical, reject, cases])
+code = "\n".join([prelude, consts, art, paint, finish, begin, tap, physical, reject, cases])
 with tempfile.TemporaryDirectory(prefix="doom-main-load-layout-") as temp:
     path = Path(temp)
     cpp = path / "selector.cpp"
@@ -302,5 +301,5 @@ with tempfile.TemporaryDirectory(prefix="doom-main-load-layout-") as temp:
     subprocess.run([str(exe)], check=True)
 
 print("[MAIN-LOAD-LAYOUT] PASS real C++ paint + taps: title compact, "
-      "classic five rows + graphical four rows, explicit LOAD, 3 pages, "
+      "classic five rows + graphical four rows, double-tap LOAD, 3 pages, "
       "failed validation, art-to-classic handoff, HUB unchanged")

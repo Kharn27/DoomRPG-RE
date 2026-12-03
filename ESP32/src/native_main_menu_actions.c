@@ -1044,6 +1044,7 @@ void DoomRPG_esp32MainMenuHelpService(void) {
     /* Already serviced each game-loop turn, including MENU_MAIN/OPTIONS.
      * Repaint only the selected native-120 physical label when its phase
      * changes; do not touch framebuffer, input state or gameplay scenes. */
+    EspNativeGameplaySave_serviceArt(DoomRPG_GetUpTimeMS());
     if (EspUacMenuPreview_needsBlink())
         (void)Esp32PlatformVideo_present();
     if (!helpSpaceActive) return;

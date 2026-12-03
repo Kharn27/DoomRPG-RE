@@ -14,17 +14,17 @@ typedef struct {
 typedef struct {
     EspLoadSaveRow rows[ESP_LOAD_SAVE_ROWS];
     uint8_t page, focus, loadEnabled, rejected;
+    uint8_t armed, bright, saving, pulseOnly;
 } EspLoadSaveReport;
-enum { ESP_LOAD_SAVE_MISS=0, ESP_LOAD_SAVE_PREV=5, ESP_LOAD_SAVE_LOAD=6,
+enum { ESP_LOAD_SAVE_MISS=0, ESP_LOAD_SAVE_PREV=5,
        ESP_LOAD_SAVE_BACK=7, ESP_LOAD_SAVE_NEXT=8 };
 /* Row hits 1..4. Coordinates are physical LCD pixels, half-open. */
 static inline int EspLoadSave_hit(int x,int y) {
     if(x>=8 && x<193 && y>=58 && y<198) return 1+(y-58)/35;
     if(y<201 || y>=229) return ESP_LOAD_SAVE_MISS;
-    if(x>=8 && x<55) return ESP_LOAD_SAVE_PREV;
-    if(x>=58 && x<164) return ESP_LOAD_SAVE_LOAD;
-    if(x>=166 && x<264) return ESP_LOAD_SAVE_BACK;
-    if(x>=265 && x<312) return ESP_LOAD_SAVE_NEXT;
+    if(x>=8 && x<88) return ESP_LOAD_SAVE_PREV;
+    if(x>=92 && x<228) return ESP_LOAD_SAVE_BACK;
+    if(x>=232 && x<312) return ESP_LOAD_SAVE_NEXT;
     return ESP_LOAD_SAVE_MISS;
 }
 static inline unsigned EspLoadSave_page(unsigned slot) {

@@ -77,15 +77,48 @@ void text(uint16_t* band,int top,const char* s,int x,int y,int right,
         }
     }
 }
+/* Extend the original asset horizontally, preserving the original center
+ * (including its glyph) and both bevel endcaps. Source row is immutable. */
+void widenButton(uint16_t* dst,const uint16_t* src,int sx,int sw,int dx,int dw) {
+    const int extra=dw-sw, left=extra/2, right=extra-left;
+    const int edge=7, middle=sw/2;
+    for(int x=0;x<dw;++x){
+        int from=x;
+        if(x>=edge && x<edge+left)from=edge;
+        else if(x>=edge+left && x<middle+left+1)from=x-left;
+        else if(x>=middle+left+1 && x<dw-edge-right)from=x-left;
+        else if(x>=dw-edge-right && x<dw-edge)from=sw-edge-1;
+        else if(x>=dw-edge)from=x-extra;
+        dst[dx+x]=src[sx+from];
+    }
+}
+void nav(uint16_t* band,uint8_t* scratch,int top) {
+    for(int y=0;y<B;++y){
+        if(top+y<201 || top+y>=229)continue;
+        uint16_t* dst=band+y*W;
+        uint16_t* src=reinterpret_cast<uint16_t*>(scratch);
+        memcpy(src,dst,W*2);
+        // Replace the complete old four-button rail; no residual LOAD text.
+        for(int x=8;x<312;++x)dst[x]=src[56];
+        widenButton(dst,src,8,47,8,80);
+        widenButton(dst,src,166,98,92,136);
+        widenButton(dst,src,265,47,232,80);
+    }
+}
 void paint(uint16_t* band,int top,const EspLoadSaveReport& r) {
     constexpr uint16_t white=0xffffU, green=0x77e0U, amber=0xfd20U, grey=0x9cd3U;
     char v[24];
+    if(r.saving){
+        for(int y=0;y<B;++y)if(top+y>=33 && top+y<48)
+            for(int x=43;x<277;++x)band[y*W+x]=0x20a0U;
+        text(band,top,"SAUVEGARDER LA PARTIE",43,33,277,10,14,amber,true);
+    }
     for(unsigned i=0;i<ESP_LOAD_SAVE_ROWS;++i){
         const EspLoadSaveRow& row=r.rows[i];
         const int y=58+35*i;
         if(!row.slot || top>=y+35 || top+B<=y)continue;
         snprintf(v,sizeof(v),"%02u",(unsigned)row.slot);
-        text(band,top,v,24,y+16,50,7,9,i==r.focus?amber:white,true);
+        text(band,top,v,24,y+16,50,7,9,i==r.focus && r.armed && r.bright?amber:white,true);
         if(row.status==ESP_LOAD_SAVE_HEADER){
             snprintf(v,sizeof(v),"NIVEAU %u",(unsigned)row.level);
             text(band,top,v,55,y+3,188,7,9,white);
@@ -98,11 +131,13 @@ void paint(uint16_t* band,int top,const EspLoadSaveReport& r) {
         text(band,top,"--:--:--",70,y+23,188,6,7,grey);
     }
     const EspLoadSaveRow& selected=r.rows[r.focus];
-    text(band,top,"APERCU",206,68,306,6,8,grey,true);
-    text(band,top,"INDISPONIBLE",206,79,306,6,7,grey,true);
+    const bool known=selected.status==ESP_LOAD_SAVE_HEADER;
+    // Real checkpoint metadata in place of a permanently unavailable photo.
+    snprintf(v,sizeof(v),"DOSSIER %02u",(unsigned)selected.slot);
+    text(band,top,r.armed?(r.saving?"CONFIRMER SAVE":"CONFIRMER LOAD"):v,206,64,306,6,8,amber,true);
+    text(band,top,known?selected.map:(selected.status==ESP_LOAD_SAVE_EMPTY?"EMPLACEMENT VIDE":"DONNEES INVALIDES"),206,75,306,5,8,known?green:grey,true);
     snprintf(v,sizeof(v),"PAGE %u/3",(unsigned)r.page+1U);
     if(!r.rejected)text(band,top,v,206,92,306,6,7,amber,true);
-    const bool known=selected.status==ESP_LOAD_SAVE_HEADER;
     text(band,top,known?selected.map:"--",222,118,307,6,7,green);
     text(band,top,known && !strncmp(selected.map,"SECTOR ",7)?selected.map:"--",
          222,136,307,6,7,green);
@@ -139,30 +174,36 @@ int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
     File base,pack;
     bool ok=openExact(base,"/doomrpg/img/load_save/base_320.rgb565",kBaseBytes) &&
             openExact(pack,"/doomrpg/img/load_save/overlays.rgb565",kPackBytes);
-    for(int top=0;ok && top<H;top+=B){
+    const int rowTop=58+35*r->focus;
+    const int first=r->pulseOnly?(rowTop/B)*B:0;
+    const int end=r->pulseOnly?((rowTop+35+B-1)/B)*B:H;
+    if(ok && first)ok=base.seek(first*W*2);
+    for(int top=first;ok && top<end;top+=B){
         ++reads;
         ok=base.read(scratch,kBandBytes)==kBandBytes &&
            crc32(scratch,kBandBytes)==kLoadBaseCrc[top/B];
         for(unsigned row=0;ok && row<ESP_LOAD_SAVE_ROWS;++row)
             if(r->rows[row].slot)
-                ok=overlay(pack,band,overlayScratch,top,row==r->focus?1U:0U,8,58+35*row,reads);
+                ok=overlay(pack,band,overlayScratch,top,row==r->focus && r->armed && r->bright?1U:0U,8,58+35*row,reads);
         if(ok && r->page==0U)ok=overlay(pack,band,overlayScratch,top,2,8,201,reads);
-        if(ok && !r->loadEnabled)ok=overlay(pack,band,overlayScratch,top,3,58,201,reads);
         if(ok && r->page==ESP_LOAD_SAVE_PAGES-1)ok=overlay(pack,band,overlayScratch,top,4,265,201,reads);
         if(!ok)break;
+        nav(band,overlayScratch,top);
         paint(band,top,*r);
         display->startWrite();
         display->setAddrWindow(0,top,W,B);
         display->pushPixels(band,W*B);
         display->endWrite();
         ++bands;++pumps;blocks+=EspEntranceMusic_pumpMenuPreview();
+        // Gameplay soundtrack also shares this main-task SD boundary.
+        EspEntranceMusic_pumpGameplay();
     }
     if(base)base.close();
     if(pack)pack.close();
     heap_caps_free(scratch);
-    Serial.printf("[LOADUI] DRAW %s page=%u slot=%u load=%u bands=%u/30 reads=%u scratch=%u totalUs=%lu audioPumps=%u audioBlocks=%u heap8=%u->%u->%u largest8=%u->%u->%u file=NONE scratch=FREE\n",
+    Serial.printf("[LOADUI] DRAW %s page=%u slot=%u load=%u bands=%u/%u reads=%u scratch=%u totalUs=%lu audioPumps=%u audioBlocks=%u heap8=%u->%u->%u largest8=%u->%u->%u file=NONE scratch=FREE\n",
         ok?"PASS":"FALLBACK",(unsigned)r->page+1U,(unsigned)r->rows[r->focus].slot,
-        (unsigned)r->loadEnabled,bands,reads,(unsigned)kScratchBytes,(unsigned long)(micros()-started),
+        (unsigned)r->loadEnabled,bands,(unsigned)((end-first)/B),reads,(unsigned)kScratchBytes,(unsigned long)(micros()-started),
         pumps,blocks,before,during,heap8(),largestBefore,largestDuring,largest8());
     return ok?1:0;
 }
