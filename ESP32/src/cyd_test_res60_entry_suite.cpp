@@ -59,7 +59,7 @@ bool arenaExact(Context& c){
     return c.owns&&map&&map->arena==c.arena&&
         CydTestFixture_matchesRuntime(&c.fixture)&&noSession();
 }
-bool exact(Context& c){
+bool exact(Context& c,const EspNativeGameplayPlayerResourcesSnapshot* expectedResources=nullptr){
     EspMapResidentSnapshot resident{};
     EspNativeGameplayPlayerState stats{};
     EspNativeGameplayPlayerResourcesSnapshot resources{};
@@ -76,7 +76,7 @@ bool exact(Context& c){
         !std::memcmp(&stats,&c.stats,sizeof(stats))&&
         EspNativeGameplayPlayerState_completionCheckpoint()==c.completion&&
         EspNativeGameplayPlayerResources_snapshot(&resources)&&
-        !std::memcmp(&resources,&c.resources,sizeof(resources))&&
+        !std::memcmp(&resources,expectedResources?expectedResources:&c.resources,sizeof(resources))&&
         EspNativeGameplayMoveEvents_moveFrameQuiet()&&
         !EspNativeGameplayInput_peek()->pending;
 }
@@ -295,6 +295,7 @@ struct WeaponWitness {
     EspNativeGameplayWeaponStats cold{},warm{};
     uint32_t world[2]{},frame[2]{};
     uint32_t composeUs{},publishUs{},presentUs{};
+    uint32_t resourceIndexPlusOne{},resourceType{},resourcePixels{};
 };
 bool weaponOverlay(Context& c,WeaponWitness& out){
     auto* fb=PlatformVideo_framebuffer();
@@ -373,9 +374,80 @@ bool weaponOverlay(Context& c,WeaponWitness& out){
     if(!EspNativeGameplayFrame_renderResidentHD(&c.fixture.inventory,1U,&report)||
        report.finalPresented!=1U||!report.presentMicros||!validFrame())return false;
     out.publishUs=report.totalMicros;out.presentUs=report.presentMicros;
+    if(report.resourceHidden)return false;
+    out.resourceIndexPlusOne=report.resourceIndexPlusOne;
+    out.resourceType=report.resourceType;
+    out.resourcePixels=report.resourcePixels;
     out.warm=report.weapon;
     out.world[1]=hudWorldFNV(fb);out.frame[1]=EspRes60Layout_fnv(fb,bytes);
     return out.world[0]==out.world[1]&&out.frame[0]==out.frame[1];
+}
+struct ResourceWitness {
+    uint32_t index{},type{},pixels{},raw{},world{},frame{};
+};
+bool resourceProjection(Context& c,const WeaponWitness& base,ResourceWitness& out){
+    auto* fb=PlatformVideo_framebuffer();
+    const auto bytes=PlatformVideo_framebufferSizeBytes();
+    const auto* retained=EspNativeGameplayHud_viewBase();
+    const auto* dirty=EspHudRefresh_peek();
+    const auto* clear=EspHudPostLoadClear_view();
+    if(!fb||!retained||!dirty||!clear||!exact(c)||c.resources.consumedCount||
+       !base.resourceIndexPlusOne||base.resourceIndexPlusOne>c.resources.spriteCount||
+       !base.resourcePixels){
+        Serial.printf("[CYDTEST] RES60-RESOURCE NO-VISIBLE-FIXTURE indexPlusOne=%lu pixels=%lu\n",
+            (unsigned long)base.resourceIndexPlusOne,(unsigned long)base.resourcePixels);
+        return false;
+    }
+    out.index=base.resourceIndexPlusOne-1U;out.type=base.resourceType;out.pixels=base.resourcePixels;
+    const auto retainedBefore=*retained;
+    const auto dirtyBefore=*dirty;
+    const auto clearBefore=*clear;
+    EspMapSprite immutable{},live{};
+    if(!EspMapRuntime_getMapSpriteBase(out.index,&immutable)||
+       !EspMapRuntime_getMapSprite(out.index,&live)||live.info!=immutable.info||
+       (immutable.info&0x00010000UL))return false;
+    EspNativeGameplayPlayerResourcesSnapshot changed=c.resources;
+    changed.consumedBits[out.index>>3U]|=(uint8_t)(1U<<(out.index&7U));
+    changed.consumedCount=1U;
+    auto foreign=changed;foreign.sourceArenaFNV1a^=1U;
+    if(EspNativeGameplayPlayerResources_restore(&foreign)||!exact(c)||
+       EspRes60Layout_fnv(fb,bytes)!=0x7ecd9cedU)return false;
+    auto stable=[&](){
+        return !EspAssetPack_isOpen()&&EspNativeGameplayHud_viewBase()&&
+            !std::memcmp(EspNativeGameplayHud_viewBase(),&retainedBefore,sizeof(retainedBefore))&&
+            EspHudRefresh_peek()&&!std::memcmp(EspHudRefresh_peek(),&dirtyBefore,sizeof(dirtyBefore))&&
+            EspHudPostLoadClear_view()&&!std::memcmp(EspHudPostLoadClear_view(),&clearBefore,sizeof(clearBefore))&&
+            bandFNV(fb,0)==0x40324299U&&bandFNV(fb,ESP_RES60_HUD_BOTTOM_Y)==0xfad33665U;
+    };
+    if(!EspNativeGameplayPlayerResources_restore(&changed))return false;
+    EspNativeGameplayFrameHDReport report{};
+    EspMapSprite immutableAfter{};
+    const unsigned suppressed=EspNativeGameplayPresentGate_suppressedCount();
+    const bool removed=EspNativeGameplayPlayerResources_isConsumed(out.index)&&
+        EspMapRuntime_getMapSpriteBase(out.index,&immutableAfter)&&
+        immutableAfter.info==immutable.info&&immutableAfter.x==immutable.x&&immutableAfter.y==immutable.y&&
+        EspMapRuntime_getMapSprite(out.index,&live)&&live.info==(immutable.info|0x00010000UL)&&
+        live.x==immutable.x&&live.y==immutable.y&&exact(c,&changed)&&
+        EspNativeGameplayFrame_renderResidentHD(&c.fixture.inventory,1U,&report)&&
+        report.finalPresented==1U&&report.resourceHidden==1U&&
+        report.rawFrameFNV!=spawnFrame&&report.worldFNV!=0x3d3c7da5U&&
+        report.finalFNV!=0x7ecd9cedU&&report.finalFNV&&
+        report.weapon.drawn&&!report.weapon.packReads&&stable()&&exact(c,&changed)&&
+        EspNativeGameplayPresentGate_suppressedCount()==suppressed;
+    out.raw=report.rawFrameFNV;out.world=report.worldFNV;out.frame=report.finalFNV;
+    // Unconditional handback, including failed renders.
+    if(!EspNativeGameplayPlayerResources_restore(&c.resources)||!exact(c)){
+        c.unsafe=true;return false;
+    }
+    if(!removed)return false;
+    return !EspNativeGameplayPlayerResources_isConsumed(out.index)&&
+        EspNativeGameplayFrame_renderResidentHD(&c.fixture.inventory,1U,&report)&&
+        report.finalPresented==1U&&!report.resourceHidden&&
+        report.resourceIndexPlusOne==base.resourceIndexPlusOne&&
+        report.resourcePixels==out.pixels&&report.resourceType==out.type&&
+        report.rawFrameFNV==spawnFrame&&report.worldFNV==0x3d3c7da5U&&
+        report.weaponWorldFNV==0xc883cc79U&&report.finalFNV==0x7ecd9cedU&&
+        stable()&&exact(c)&&EspNativeGameplayPresentGate_suppressedCount()==suppressed;
 }
 CydTestResult step(void* p,uint8_t id){
     auto& c=*static_cast<Context*>(p);
@@ -394,7 +466,9 @@ CydTestResult step(void* p,uint8_t id){
     const auto baseFrameAfter=EspRes60Layout_fnv(PlatformVideo_framebuffer(),PlatformVideo_framebufferSizeBytes());
     WeaponWitness weapon{};
     if(!weaponOverlay(c,weapon))return CYD_TEST_FAIL;
-    Serial.printf("[CYDTEST] RES60-ENTRY PASS map=1 source=header entry=real arenaFNV=c3882516 pending=0 turn=64/128/64 move=904/872/904 turnCamera=560,1824 moveCamera=544,1776 seq=1/2 frame=%08lx/%08lx/%08lx/%08lx/%08lx owners=exact rollback=exact negative=2 gameplay=NOT_STARTED hud=base hudWorld=%08lx/%08lx hudTop=%08lx hudBottom=%08lx hudFrame=%08lx/%08lx hudNegative=2 hudDirty=pending hudPack=closed hudReads=%lu hudOwner=retained hudPaint=consumed hudRepaint=exact hudOwnerNegative=2 weapon=idle weaponLogical=%u weaponActual=%u weaponAnchor=%d,%d weaponPixels=%lu weaponReads=%lu/%lu weaponWorld=%08lx/%08lx weaponFrame=%08lx/%08lx weaponHud=exact weaponNegative=2 weaponPack=closed publishRoute=native publishCompose=0 publishCount=1 publishNegative=2 publishSuppressed=0 composeUs=%lu publishUs=%lu presentUs=%lu\n",
+    ResourceWitness resource{};
+    if(!resourceProjection(c,weapon,resource))return CYD_TEST_FAIL;
+    Serial.printf("[CYDTEST] RES60-ENTRY PASS map=1 source=header entry=real arenaFNV=c3882516 pending=0 turn=64/128/64 move=904/872/904 turnCamera=560,1824 moveCamera=544,1776 seq=1/2 frame=%08lx/%08lx/%08lx/%08lx/%08lx owners=exact rollback=exact negative=2 gameplay=NOT_STARTED hud=base hudWorld=%08lx/%08lx hudTop=%08lx hudBottom=%08lx hudFrame=%08lx/%08lx hudNegative=2 hudDirty=pending hudPack=closed hudReads=%lu hudOwner=retained hudPaint=consumed hudRepaint=exact hudOwnerNegative=2 weapon=idle weaponLogical=%u weaponActual=%u weaponAnchor=%d,%d weaponPixels=%lu weaponReads=%lu/%lu weaponWorld=%08lx/%08lx weaponFrame=%08lx/%08lx weaponHud=exact weaponNegative=2 weaponPack=closed publishRoute=native publishCompose=0 publishCount=1 publishNegative=2 publishSuppressed=0 composeUs=%lu publishUs=%lu presentUs=%lu resourceProjection=consumed resourceIndex=%lu resourceType=%lu resourcePixels=%lu resourceHidden=0/1/0 resourceRaw=8dad14a5/%08lx/8dad14a5 resourceWorld=3d3c7da5/%08lx/3d3c7da5 resourceFrame=7ecd9ced/%08lx/7ecd9ced resourceHud=exact resourceOwners=exact resourcePresent=2 resourceNegative=1\n",
        (unsigned long)f[0],(unsigned long)f[1],(unsigned long)f[2],(unsigned long)f[3],(unsigned long)f[4],
        (unsigned long)world,(unsigned long)baseWorldAfter,
        (unsigned long)hud.topFNV,(unsigned long)hud.bottomFNV,(unsigned long)hudFrame,
@@ -405,7 +479,9 @@ CydTestResult step(void* p,uint8_t id){
        (unsigned long)weapon.cold.pixelsWritten,(unsigned long)weapon.cold.packReads,
        (unsigned long)weapon.warm.packReads,(unsigned long)weapon.world[0],
        (unsigned long)weapon.world[1],(unsigned long)weapon.frame[0],(unsigned long)weapon.frame[1],
-       (unsigned long)weapon.composeUs,(unsigned long)weapon.publishUs,(unsigned long)weapon.presentUs);
+       (unsigned long)weapon.composeUs,(unsigned long)weapon.publishUs,(unsigned long)weapon.presentUs,
+       (unsigned long)resource.index,(unsigned long)resource.type,(unsigned long)resource.pixels,
+       (unsigned long)resource.raw,(unsigned long)resource.world,(unsigned long)resource.frame);
     return CYD_TEST_PASS;
 }
 int teardown(void* p,uint8_t id){

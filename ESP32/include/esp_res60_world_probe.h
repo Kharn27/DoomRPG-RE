@@ -93,6 +93,8 @@ int EspRes60WorldProbe_renderIntroTile(uint16_t* framebuffer,size_t framebufferB
 /* Synchronous borrower of a real resident Entrance arena and canonical player
  * pose. No world load, owner transfer, event dispatch or physical present. */
 int EspRes60WorldProbe_renderResidentPlayer(uint16_t*,size_t,const EspBspInventory*,EspRes60WorldProbeReport*);
+/* P80: explicit projected native renderer; base reference above stays independent. */
+int EspRes60WorldProbe_renderResidentPlayerProjected(uint16_t*,size_t,const EspBspInventory*,EspRes60WorldProbeReport*);
 void EspRes60WorldProbe_releaseResidentRaster(void);
 #endif
 #ifdef __cplusplus

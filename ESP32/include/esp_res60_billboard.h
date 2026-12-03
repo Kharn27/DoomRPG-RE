@@ -11,6 +11,7 @@ extern "C" {
 #endif
 typedef struct EspRes60BillboardStats_s {
     uint32_t candidates, deferred, draws, pixels, occludedColumns, frameLoads, packReads;
+    uint32_t resourceHidden,resourceIndexPlusOne,resourceType,resourcePixels;
 #if DOOMRPG_RES60_P44_SHARED_SPRITES
     uint8_t sharedPak;
     uint32_t edgeCandidates,edgeDraws,edgePixels;
@@ -35,6 +36,12 @@ uint32_t EspRes60Billboard_targetPixels(void);
 int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scratchBytes,
     const EspMapRuntimeView* map,const EspRes60PreviewCamera* camera,
     EspRes60BillboardStats* out);
+#if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
+/* Same bounded queue/decoder, explicit native consumed-resource read. */
+int EspRes60Billboard_renderResident(uint16_t* fb,size_t bytes,void* scratch,size_t scratchBytes,
+    const EspMapRuntimeView* map,const EspRes60PreviewCamera* camera,
+    EspRes60BillboardStats* out);
+#endif
 #ifdef __cplusplus
 }
 #endif

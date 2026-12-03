@@ -38,6 +38,9 @@
 #if DOOMRPG_RES60_P43_BILLBOARDS
 #include "esp_res60_billboard.h"
 #include "esp_res60_billboard_raster.h"
+#if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
+#include "esp_native_gameplay_player_resources.h"
+#endif
 #include "esp_res60_oriented_raster.h"
 #endif
 
@@ -758,9 +761,43 @@ void EspRes60Billboard_setAddEnabled(int enabled) {
 void EspRes60Billboard_setCrossEnabled(int enabled) {
     res60CrossEnabled=(uint8_t)(enabled!=0);
 }
-int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scratchBytes,
+/* P80: explicit resident read of the same composed sprite API as Classic.
+ * Only consumed-resource HIDDEN differences are admitted; other mutable
+ * coordinates, replacement tiles and visual flags remain fail-closed. */
+static int res60ReadSprite(uint32_t index,EspMapSprite* sprite,int projected,
+    uint32_t* hiddenByResources) {
+    if(!EspMapRuntime_getMapSpriteBase(index,sprite))return 0;
+#if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
+    if(projected){
+        EspMapSprite live;
+        if(!EspMapRuntime_getMapSprite(index,&live)||
+           live.x!=sprite->x||live.y!=sprite->y)return 0;
+        if(live.info!=sprite->info){
+            if(live.info!=(sprite->info|HIDDEN)||
+               !EspNativeGameplayPlayerResources_isConsumed(index))return 0;
+            if(hiddenByResources)++*hiddenByResources;
+        }
+        *sprite=live;
+    }
+#else
+    (void)hiddenByResources;
+    if(projected)return 0;
+#endif
+    return 1;
+}
+#if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
+static unsigned res60ResourceType(uint32_t index) {
+    uint8_t type,subtype;
+    uint16_t link,order;
+    if(!EspMapSpriteTopology_getEntity(index,&type,&subtype,&link,&order)||
+       !(link&ESP_MAP_SPRITE_TOPOLOGY_EXISTS)||
+       !(link&ESP_MAP_SPRITE_TOPOLOGY_LINKED))return 0U;
+    return (type==3U||type==4U||type==5U||type==6U||type==16U)?type:0U;
+}
+#endif
+static int res60RenderBillboards(uint16_t* fb,size_t bytes,void* scratch,size_t scratchBytes,
     const EspMapRuntimeView* map,const EspRes60PreviewCamera* camera,
-    EspRes60BillboardStats* out) {
+    EspRes60BillboardStats* out,int projected) {
     EspRes60BillboardStats result={0};
     EspNativeSpriteStats decoded={0};
     Sources sources;
@@ -801,6 +838,7 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
     /* Admission is immutable; recount the same complete population on
      * each pass, but accumulate actual draws and decoded IO only once. */
     result.deferred=0;
+    result.resourceHidden=0;
     crossParents=crossCopies=0;
     deferredTile=deferredOrient=deferredCross=deferredSpecial=deferredOther=0;
     addParents=addCandidates=orientParents=orientCandidates=0;
@@ -817,7 +855,7 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
         int32_t depth,side;
         uint16_t wall,logical;
         uint8_t edge=0U;
-        if(!EspMapRuntime_getMapSpriteBase(i,&sprite))goto done;
+        if(!res60ReadSprite(i,&sprite,projected,&result.resourceHidden))goto done;
         logical=(uint16_t)(sprite.info&511U);
         if(sprite.info&(HIDDEN|SKIP_RESOURCE))continue;
         const int cross=isLegacyCrossLogical(logical);
@@ -996,7 +1034,7 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
         EspMapSprite sprite;
         EspRes60BillboardRaster raster;
         const Res60BillboardCandidate item=work->queue[i];
-        if(!EspMapRuntime_getMapSpriteBase(item.index,&sprite))goto done;
+        if(!res60ReadSprite(item.index,&sprite,projected,NULL))goto done;
         const uint16_t parentLogical=(uint16_t)(sprite.info&511U);
 #if DOOMRPG_RES60_P40_FULL_WALLS && DOOMRPG_RES60_P44_SHARED_SPRITES
         if(sprite.info&TILE){
@@ -1051,6 +1089,17 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
         result.occludedColumns+=raster.occludedColumns;
         result.pixels+=raster.pixels;
         if(raster.pixels)++result.draws;
+#if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
+        /* Actual raster writes; no guessed BSP index or second queue. */
+        if(projected&&raster.pixels>result.resourcePixels){
+            const unsigned type=res60ResourceType(item.index);
+            if(type){
+                result.resourceIndexPlusOne=(uint32_t)item.index+1U;
+                result.resourceType=type;
+                result.resourcePixels=raster.pixels;
+            }
+        }
+#endif
 #if DOOMRPG_RES60_P44_SHARED_SPRITES
         if(item.edge&1U){
             result.edgePixels+=raster.pixels;
@@ -1098,6 +1147,22 @@ done:
     *out=result;
     return 1;
 }
+int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scratchBytes,
+    const EspMapRuntimeView* map,const EspRes60PreviewCamera* camera,
+    EspRes60BillboardStats* out) {
+    return res60RenderBillboards(fb,bytes,scratch,scratchBytes,map,camera,out,0);
+}
+#if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
+int EspRes60Billboard_renderResident(uint16_t* fb,size_t bytes,void* scratch,size_t scratchBytes,
+    const EspMapRuntimeView* map,const EspRes60PreviewCamera* camera,
+    EspRes60BillboardStats* out) {
+    const EspNativeGameplayPlayerResourcesView* resources=EspNativeGameplayPlayerResources_view();
+    if(!map||!resources||!resources->active||resources->fatal||resources->pendingMove||
+       resources->sourceArenaFNV1a!=map->arenaFNV1a||
+       resources->spriteCount!=map->mapSpriteCount||!EspMapSpriteTopology_isReady())return 0;
+    return res60RenderBillboards(fb,bytes,scratch,scratchBytes,map,camera,out,1);
+}
+#endif
 #endif
 
 /* Original Combat_updateProjectile() impact: source sprite 180..190

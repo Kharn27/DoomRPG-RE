@@ -74,7 +74,7 @@ print("P73 resident witness negative report PASS")
 entry=hd[:7]+["REGISTRY index=6 suite=res60_entry cases=1 mode=runtime-only timeoutMs=60000",
     f"RUN BEGIN run=1 sha={sha} profile=inverted mode=runtime-only selection=6 expected=1 schema=2 resolution=192x144",
     "CASE BEGIN run=1 suite=res60_entry id=1 mode=runtime-only heapBefore=140000",
-    "RES60-ENTRY PASS map=1 source=header entry=real arenaFNV=c3882516 pending=0 turn=64/128/64 move=904/872/904 turnCamera=560,1824 moveCamera=544,1776 seq=1/2 frame=8dad14a5/4700f9f3/8dad14a5/dbd82939/8dad14a5 owners=exact rollback=exact negative=2 gameplay=NOT_STARTED hud=base hudWorld=3d3c7da5/3d3c7da5 hudTop=40324299 hudBottom=fad33665 hudFrame=23cbc781/23cbc781 hudNegative=2 hudDirty=pending hudPack=closed hudReads=72 hudOwner=retained hudPaint=consumed hudRepaint=exact hudOwnerNegative=2 weapon=idle weaponLogical=242 weaponActual=610 weaponAnchor=48,22 weaponPixels=213 weaponReads=10/0 weaponWorld=c883cc79/c883cc79 weaponFrame=7ecd9ced/7ecd9ced weaponHud=exact weaponNegative=2 weaponPack=closed publishRoute=native publishCompose=0 publishCount=1 publishNegative=2 publishSuppressed=0 composeUs=1000000 publishUs=1040000 presentUs=37000",
+    "RES60-ENTRY PASS map=1 source=header entry=real arenaFNV=c3882516 pending=0 turn=64/128/64 move=904/872/904 turnCamera=560,1824 moveCamera=544,1776 seq=1/2 frame=8dad14a5/4700f9f3/8dad14a5/dbd82939/8dad14a5 owners=exact rollback=exact negative=2 gameplay=NOT_STARTED hud=base hudWorld=3d3c7da5/3d3c7da5 hudTop=40324299 hudBottom=fad33665 hudFrame=23cbc781/23cbc781 hudNegative=2 hudDirty=pending hudPack=closed hudReads=72 hudOwner=retained hudPaint=consumed hudRepaint=exact hudOwnerNegative=2 weapon=idle weaponLogical=242 weaponActual=610 weaponAnchor=48,22 weaponPixels=213 weaponReads=10/0 weaponWorld=c883cc79/c883cc79 weaponFrame=7ecd9ced/7ecd9ced weaponHud=exact weaponNegative=2 weaponPack=closed publishRoute=native publishCompose=0 publishCount=1 publishNegative=2 publishSuppressed=0 composeUs=1000000 publishUs=1040000 presentUs=37000 resourceProjection=consumed resourceIndex=42 resourceType=6 resourcePixels=75 resourceHidden=0/1/0 resourceRaw=8dad14a5/11111111/8dad14a5 resourceWorld=3d3c7da5/22222222/3d3c7da5 resourceFrame=7ecd9ced/33333333/7ecd9ced resourceHud=exact resourceOwners=exact resourcePresent=2 resourceNegative=1",
     "RES60-ENTRY-OWNER map=1 idle=1 root=none crateIdle=1 heapBefore=140000 heapAfter=140000 weaponIdle=1",
     "CLEAN suite=res60_entry id=1 heapBefore=140000 heapAfter=140000 memory=1 stackHWM=3000",
     "CASE run=1 suite=res60_entry id=1 result=PASS reason=0 ms=100",
@@ -97,6 +97,11 @@ for old,new in (("publishRoute=native","publishRoute=direct"),("publishCompose=0
     try: check_entry(capture(entry).replace(old,new,1))
     except ValueError: pass
     else: raise AssertionError("corrupt P79 witness accepted: "+old)
+for old,new in (("resourceProjection=consumed","resourceProjection=static"),("resourceIndex=42","resourceIndex=344"),("resourceType=6","resourceType=1"),("resourcePixels=75","resourcePixels=0"),("resourceHidden=0/1/0","resourceHidden=0/0/0"),("resourceRaw=8dad14a5/11111111/8dad14a5","resourceRaw=8dad14a5/8dad14a5/8dad14a5"),("resourceWorld=3d3c7da5/22222222/3d3c7da5","resourceWorld=3d3c7da5/22222222/3d3c7da6"),("resourceFrame=7ecd9ced/33333333/7ecd9ced","resourceFrame=7ecd9ced/00000000/7ecd9ced"),("resourceHud=exact","resourceHud=changed"),("resourceOwners=exact","resourceOwners=changed"),("resourcePresent=2","resourcePresent=1"),("resourceNegative=1","resourceNegative=0")):
+    assert old in capture(entry)
+    try: check_entry(capture(entry).replace(old,new,1))
+    except ValueError: pass
+    else: raise AssertionError("corrupt P80 witness accepted: "+old)
 for prefix in ("RES60-ENTRY PASS ","RES60-ENTRY-OWNER "):
     try: check_entry(capture([line for line in entry if not line.startswith(prefix)]))
     except ValueError: pass

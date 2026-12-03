@@ -14,6 +14,7 @@
 #include "esp_native_transition_presentation.h"
 #include "esp_native_resident_gameplay.h"
 #include "esp_native_gameplay_pickup_miniature.h"
+#include "esp_native_gameplay_move_events.h"
 #include "esp_player_view_state.h"
 #include "platform_video_c_bridge.h"
 
@@ -40,7 +41,8 @@ static int publicationReady(void) {
         !EspNativeGameplaySession_canService() &&
         !EspNativeGameplaySession_isActive() &&
         !EspNativeGameplaySession_hasFailed() &&
-        EspPickupMini_moveFrameQuiet();
+        EspPickupMini_moveFrameQuiet() &&
+        EspNativeGameplayMoveEvents_moveFrameQuiet();
 }
 
 int EspNativeGameplayFrame_renderResidentHD(const EspBspInventory* inventory,
@@ -72,8 +74,12 @@ int EspNativeGameplayFrame_renderResidentHD(const EspBspInventory* inventory,
     start=esp_timer_get_time();
     suppressed=EspNativeGameplayPresentGate_suppressedCount();
     memset(&world,0,sizeof(world));
-    if(!EspRes60WorldProbe_renderResidentPlayer(fb,bytes,inventory,&world)||
+    if(!EspRes60WorldProbe_renderResidentPlayerProjected(fb,bytes,inventory,&world)||
        world.raster.visibleColumns!=ESP_RES60_WIDTH||EspAssetPack_isOpen())goto done;
+    report->resourceHidden=world.billboards.resourceHidden;
+    report->resourceIndexPlusOne=world.billboards.resourceIndexPlusOne;
+    report->resourceType=world.billboards.resourceType;
+    report->resourcePixels=world.billboards.resourcePixels;
     report->rawFrameFNV=EspRes60Layout_fnv(fb,bytes);
     report->worldFNV=worldFNV(fb);
     if(!EspNativeGameplayWeapon_renderHD(fb,bytes,live.model.weapon,
