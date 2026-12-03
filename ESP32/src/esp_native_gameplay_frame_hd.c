@@ -15,6 +15,7 @@
 #include "esp_native_resident_gameplay.h"
 #include "esp_native_gameplay_pickup_miniature.h"
 #include "esp_native_gameplay_move_events.h"
+#include "esp_native_gameplay_dispatch.h"
 #include "esp_player_view_state.h"
 #include "platform_video_c_bridge.h"
 
@@ -50,6 +51,7 @@ int EspNativeGameplayFrame_renderResidentHD(const EspBspInventory* inventory,
     uint16_t* fb=(uint16_t*)Esp32PlatformVideo_framebuffer();
     const size_t bytes=Esp32PlatformVideo_framebufferSizeBytes();
     const EspPlayerViewState* view=EspPlayerView_view();
+    const EspNativeGameplayTurnState* turn=EspNativeGameplayDispatch_view();
     const EspNativeGameplayPlayerState* player=EspNativeGameplayPlayerState_view();
     const EspNativeGameplayHudState* retained=EspNativeGameplayHud_viewBase();
     EspNativeGameplayHudState live;
@@ -63,6 +65,7 @@ int EspNativeGameplayFrame_renderResidentHD(const EspBspInventory* inventory,
        bytes!=ESP_RES60_FRAMEBUFFER_BYTES||!view||!player||!retained||
        view->viewAngle<0||view->viewAngle>255||
        view->viewAngle!=view->destAngle||(view->viewAngle&63)!=0||
+       !EspNativeGameplayDispatch_isReady()||!turn||turn->destAngle!=(uint8_t)view->viewAngle||
        !EspNativeGameplayHud_isReady()||!EspHudRefresh_isPaintConsumed()||
        EspAssetPack_isOpen()||!publicationReady()||
        !EspNativeGameplayHud_snapshotLive(retained,player,
