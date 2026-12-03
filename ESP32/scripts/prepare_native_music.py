@@ -59,7 +59,7 @@ def reference_pcm(path):
                 predictor = max(-32768, min(32767, predictor + (-delta if nib & 8 else delta)))
                 index = max(0, min(88, index + (-1,-1,-1,-1,2,4,6,8)[nib & 7]))
                 out.append(predictor)
-    return out[:count]
+    return out[:count], frames, blocks*frames
 
 
 def master_pcm(path):
@@ -94,18 +94,29 @@ def main():
     group = p.add_mutually_exclusive_group(required=True)
     group.add_argument('--master', type=Path, help='aligned original uncompressed recording')
     group.add_argument('--from-reference', action='store_true', help='codec-path control; no quality improvement claim')
-    p.add_argument('--trim-to-reference', action='store_true', help='explicitly discard master tail beyond fact frames; never pad')
+    alignment = p.add_mutually_exclusive_group()
+    alignment.add_argument('--trim-to-reference', action='store_true', help='explicitly discard master tail beyond fact frames')
+    alignment.add_argument('--pad-master-to-reference', action='store_true', help='explicitly permit a full final IMA block with less than one block of excess frames; pad master with silence')
     p.add_argument('--output', type=Path, required=True)
     p.add_argument('--divisor', type=int, choices=(15,33), default=15)
     a = p.parse_args()
     if a.output.exists() or a.output.resolve() in (a.reference.resolve(), a.master.resolve() if a.master else None):
         p.error('output must be a new distinct file')
-    ref = reference_pcm(a.reference)
+    if a.from_reference and (a.trim_to_reference or a.pad_master_to_reference):
+        p.error('alignment options require --master')
+    ref, block_frames, capacity = reference_pcm(a.reference)
     src = ref if a.from_reference else master_pcm(a.master)
-    if len(src) != len(ref):
-        if not a.trim_to_reference or len(src) < len(ref):
-            p.error(f'frame mismatch master={len(src)} reference={len(ref)}; align recordings first')
-        src = src[:len(ref)]
+    master_frames = len(src)
+    padded_frames = 0
+    if master_frames != len(ref):
+        excess = len(ref) - master_frames
+        if a.pad_master_to_reference and len(ref) == capacity and 0 < excess < block_frames and master_frames > 0:
+            padded_frames = excess
+            src.extend(array.array('h', [0]) * excess)
+        elif a.trim_to_reference and excess < 0:
+            src = src[:len(ref)]
+        else:
+            p.error(f'frame mismatch master={master_frames} reference={len(ref)} blockFrames={block_frames} capacity={capacity}; align recordings first')
     target = energy(collections.Counter(map(abs,ref)), a.divisor)
     hist = collections.Counter(map(abs,src))
     if not target or not energy(hist,a.divisor,4.0):
@@ -130,7 +141,7 @@ def main():
     a.output.parent.mkdir(parents=True,exist_ok=True)
     with a.output.open('xb') as f:
         f.write(out)
-    print(f'frames={len(data)} rate={RATE} divisor={a.divisor} gain={gain:.8f} deltaRmsDb={delta:+.4f} range={min(data)}..{max(data)} sha256={hashlib.sha256(out).hexdigest()}')
+    print(f'frames={len(data)} masterFrames={master_frames} referenceFrames={len(ref)} paddedFrames={padded_frames} rate={RATE} divisor={a.divisor} gain={gain:.8f} deltaRmsDb={delta:+.4f} range={min(data)}..{max(data)} sha256={hashlib.sha256(out).hexdigest()}')
 
 
 if __name__ == '__main__':
