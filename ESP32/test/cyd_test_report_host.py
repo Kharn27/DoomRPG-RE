@@ -372,3 +372,34 @@ for old,new in (("valid=0","valid=1"),("world=0","world=1"),("invalid=1","invali
 for prefix in ("LCD-OWNER-BEGIN ","LCD-OWNER-MODAL ","LCD-OWNER-RETURN "):
     rejects(capture([l for l in owner_case if not l.startswith(prefix)]),min_full=0)
 print("CYD report rejects LCD modal ownership regressions")
+
+# AUDIO-MEMORY: measurement PASS is not a playback PASS on refusal.
+mem=lines[:3]+["REGISTRY index=2 suite=audio_memory cases=11 mode=live-gameplay timeoutMs=60000",
+    f"RUN BEGIN run=1 sha={sha} profile=inverted mode=live-gameplay selection=2 expected=11 schema=2"]
+for i,(m,fnv,tile,angle) in enumerate(((1,"c3882516",904,64),(2,"82d2ee25",477,192),(3,"e1cc1826",93,128),(4,"8ebd1b09",638,64),(5,"f674ae16",880,128),(6,"3626820d",892,128),(7,"b7bfe544",120,0),(8,"cec370dd",764,0),(9,"bc432a0f",943,64),(10,"ce8d49c7",665,128),(12,"1dfcf8c7",229,192)),1):
+    track={1:"M_STALKS.wav",2:"M_E1M3.wav",9:"M_DEAD.wav"}.get(m,"M_E2M2.wav")
+    route="assigned" if m in (1,2,3,9) else "test-only"
+    pre=60000 if m==6 else 70000
+    if m==6:
+        decision="result=pre-reject guard=1 wav=0 allocated=0 pre=60000 preLargest=30000 file=0 decode=0 post=0 postLargest=0 reader=0 fence=0 reads=0 musicNon128=0 non128=0 mixed=0 consumed=0"
+    elif m==8:
+        decision="result=post-reject guard=2 wav=1 allocated=1 pre=70000 preLargest=40000 file=65000 decode=62000 post=45600 postLargest=23000 reader=0 fence=0 reads=0 musicNon128=0 non128=0 mixed=0 consumed=0"
+    else:
+        decision="result=playing guard=3 wav=1 allocated=1 pre=70000 preLargest=40000 file=68000 decode=65000 post=48600 postLargest=23000 reader=80000 fence=79000 reads=50 musicNon128=40000 non128=40000 mixed=1 consumed=1"
+    mem += [f"CASE BEGIN run=1 suite=audio_memory id={i} mode=live-gameplay heapBefore=208856",
+        f"ENTRY-STATUS map={m} ready=1 active=0 stage=before-entry",
+        f"LIVE-SPAWN map={m} tile={tile} angle={angle} arenaFNV={fnv} source=header entry=real checkpoint=none",
+        f"AUDIO-MEMORY BEGIN map={m} track={track} route={route} heap={pre} checkpoint=none",
+        f"AUDIO-MEMORY MEASURE map={m} track={track} {decision} pending=0 drop=0 gap=0 overflow=0 discarded=0 underruns=0 recoveries=0 immutable=1",
+        f"AUDIO-MEMORY OWNER map={m} idle=1 before={pre} after={pre} pending=0 discardDelta=0",
+        f"LIVE-RECLAIM map={m} weaponIdle=1 fontIdle=1 heapBefore=201832 afterWeapon=204492 afterFont=208856",
+        f"LIVE-OWNER map={m} idle=1 root=retained",
+        f"CLEAN suite=audio_memory id={i} heapBefore=208856 heapAfter=208856 memory=1 stackHWM=5900",
+        f"CASE run=1 suite=audio_memory id={i} result=PASS reason=0 ms=100"]
+mem += ["RUN PASS run=1 pass=11 fail=0 skip=0 expected=11 unsafe=0 heapMin=45000 largestMin=23000 stackMin=5900"]
+assert parse(capture(mem),sha,"inverted",min_full=0,required=("audio_memory",),first_suite="audio_memory")["cases"]==11
+for old,new in (("result=post-reject","result=playing"),("result=pre-reject","result=playing"),("wav=1","wav=0"),("reads=50","reads=0"),("post=48600","post=46079"),("decode=65000","decode=69000"),("file=68000","file=71000"),("reader=80000","reader=78999"),("route=test-only","route=assigned"),("discardDelta=0","discardDelta=1"),("immutable=1","immutable=0")):
+    rejects(capture(mem).replace(old,new,1),min_full=0)
+for prefix in ("AUDIO-MEMORY BEGIN ","AUDIO-MEMORY MEASURE ","AUDIO-MEMORY OWNER "):
+    rejects(capture([l for l in mem if not l.startswith(prefix)]),min_full=0)
+print("CYD report AUDIO-MEMORY: 11 real-spawn fixtures, refusal classification and playback witnesses")

@@ -40,6 +40,8 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
     bsp = {}
     arena = {}
     resident_maps = [1,2,3,4,5,6,7,8,9,10,12]
+    memory_spawns = [(1,"c3882516",904,64),(2,"82d2ee25",477,192),(3,"e1cc1826",93,128),(4,"8ebd1b09",638,64),(5,"f674ae16",880,128),(6,"3626820d",892,128),(7,"b7bfe544",120,0),(8,"cec370dd",764,0),(9,"bc432a0f",943,64),(10,"ce8d49c7",665,128),(12,"1dfcf8c7",229,192)]
+    memory_tracks = {1:"M_STALKS.wav",2:"M_E1M3.wav",3:"M_E2M2.wav",9:"M_DEAD.wav"}
     for n, line in enumerate(log.splitlines(), 1):
         try:
             require(not re.search(r"Guru Meditation|panic'ed|Brownout detector was triggered|Task watchdog got triggered", line, re.I), "hardware fault")
@@ -66,6 +68,8 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                     require((count,mode)==(1,"live-gameplay"),"invalid live turn registry")
                 if name in ("lcd_endurance","lcd_owners"):
                     require((count,mode)==(1,"live-gameplay"),"invalid LCD registry")
+                if name=="audio_memory":
+                    require((count,mode)==(11,"live-gameplay"),"invalid audio memory registry")
                 if name=="scripts_audio":
                     require((count,mode)==(5,"live-gameplay"),"invalid audio registry")
                 if name=="scripts_dialog":
@@ -107,9 +111,9 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                 current["active"] = {"key":key, "before":num(d,"heapBefore"),"clean":False,
                                      "resident":False,"rollback":False,"residentOwner":False,
                                      "saveIsolation":False,"saveOwner":False,
-                                     "audioBegin":False,"audioPass":False,"audioOwner":False,"audioDoctor":[],"modalRecords":[],"modalWait":[],"modalCase":None,"modalCloses":[],"previewFrames":[],"poseBegin":False,"posePass":False,"poseVerified":False,"poseOwner":False,"cursorBegin":False,"cursorCorpus":False,"cursorRecords":[],"cursorPass":False,"cursorOwner":False,"spriteBefore":False,"corpses":[],"entryStatus":False,"scriptEntry":False,"liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],"lcdRollover":False,"lcdDone":False,"lcdModal":False,"lcdReturn":False,
+                                     "audioBegin":False,"audioPass":False,"audioOwner":False,"audioDoctor":[],"modalRecords":[],"modalWait":[],"modalCase":None,"modalCloses":[],"previewFrames":[],"poseBegin":False,"posePass":False,"poseVerified":False,"poseOwner":False,"cursorBegin":False,"cursorCorpus":False,"cursorRecords":[],"cursorPass":False,"cursorOwner":False,"spriteBefore":False,"corpses":[],"entryStatus":False,"scriptEntry":False,"liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],"lcdRollover":False,"lcdDone":False,"lcdModal":False,"lcdReturn":False,"memoryBegin":False,"memoryMeasured":False,"memoryOwner":False,"memoryPre":0,
                                      "owner":False,"bsp":False,"replays":[], "scripts":[], "pak":False}
-            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "ENTRY-STATUS ", "SCRIPT-ENTRY ", "SCRIPT-SPRITE ", "SCRIPT-CURSOR ", "SCRIPT-POSE ", "SCRIPT-PREVIEW ", "SCRIPT-MODAL ", "SCRIPT-DOCTOR ", "SCRIPT-DIALOG ", "SCRIPT-AUDIO ", "SCRIPT-ACTIVE ", "LCD-BEGIN ", "LCD-ROLLOVER ", "LCD-ENDURANCE ", "LCD-OWNER-BEGIN ", "LCD-OWNER-MODAL ", "LCD-OWNER-RETURN ", "CLEAN ", "CASE ")):
+            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "ENTRY-STATUS ", "SCRIPT-ENTRY ", "SCRIPT-SPRITE ", "SCRIPT-CURSOR ", "SCRIPT-POSE ", "SCRIPT-PREVIEW ", "SCRIPT-MODAL ", "SCRIPT-DOCTOR ", "SCRIPT-DIALOG ", "SCRIPT-AUDIO ", "AUDIO-MEMORY ", "SCRIPT-ACTIVE ", "LCD-BEGIN ", "LCD-ROLLOVER ", "LCD-ENDURANCE ", "LCD-OWNER-BEGIN ", "LCD-OWNER-MODAL ", "LCD-OWNER-RETURN ", "CLEAN ", "CASE ")):
                 require(current and current["active"], "case record outside case")
                 case = current["active"]
                 suite, i = case["key"]
@@ -159,6 +163,39 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                         case["poseOwner"]=True
                     else:
                         raise ValueError("unexpected pose record")
+                elif suite=="audio_memory" and line.startswith("LIVE-SPAWN "):
+                    map_id,fnv,tile,angle=memory_spawns[i-1]
+                    require(case["entryStatus"] and not case["liveSpawn"] and num(d,"map")==map_id and num(d,"tile")==tile and num(d,"angle")==angle and d.get("arenaFNV")==fnv and (map_id not in arena or arena[map_id]==fnv) and d.get("source")=="header" and d.get("entry")=="real" and d.get("checkpoint")=="none","invalid memory spawn")
+                    case["liveSpawn"]=True
+                elif suite=="audio_memory" and line.startswith("AUDIO-MEMORY "):
+                    map_id=memory_spawns[i-1][0]
+                    track=memory_tracks.get(map_id,"M_E2M2.wav")
+                    require(num(d,"map")==map_id,"invalid memory map")
+                    if line.startswith("AUDIO-MEMORY BEGIN "):
+                        require(case["liveSpawn"] and not case["memoryBegin"] and d.get("track")==track and d.get("route")==("assigned" if map_id in memory_tracks else "test-only") and num(d,"heap")>0 and d.get("checkpoint")=="none","invalid memory lease")
+                        case["memoryBegin"]=True
+                        case["memoryPre"]=num(d,"heap")
+                    elif line.startswith("AUDIO-MEMORY MEASURE "):
+                        require(case["memoryBegin"] and not case["memoryMeasured"] and d.get("track")==track and num(d,"pre")==case["memoryPre"] and d.get("immutable")=="1","invalid memory measurement")
+                        g=num(d,"guard"); allocated=num(d,"allocated"); valid=num(d,"wav")
+                        pre=num(d,"pre")>=61440 and num(d,"preLargest")>=24576
+                        post=allocated==1 and num(d,"post")>=46080 and num(d,"postLargest")>=16384
+                        require(allocated in (0,1) and valid in (0,1) and all(num(d,k)==0 for k in ("pending","drop","gap","overflow","discarded","underruns","recoveries")),"memory transport loss")
+                        if g==1:
+                            require(not pre and d.get("result")=="pre-reject" and not allocated and not valid and all(num(d,k)==0 for k in ("file","decode","post","postLargest")),"invalid memory pre rejection")
+                        else:
+                            require(pre and valid==1 and 0<num(d,"post")<=num(d,"decode")<=num(d,"file")<=num(d,"pre") and num(d,"postLargest")>0,"invalid memory cost accounting")
+                            require((g==2 and not post and d.get("result")=="post-reject") or (g==3 and post and d.get("result")=="playing"),"invalid memory post decision")
+                        if g==3:
+                            require(num(d,"reader")>=num(d,"fence")>0 and num(d,"reader")>=44000 and all(num(d,k)>0 for k in ("reads","musicNon128","non128")) and num(d,"mixed")==num(d,"consumed"),"missing memory playback witness")
+                        else:
+                            require(all(num(d,k)==0 for k in ("reader","fence","reads","musicNon128","non128","mixed","consumed")),"refusal cannot certify playback")
+                        case["memoryMeasured"]=case["liveActive"]=True
+                    elif line.startswith("AUDIO-MEMORY OWNER "):
+                        require(case["memoryMeasured"] and not case["memoryOwner"] and not case["liveReclaim"] and d.get("idle")=="1" and num(d,"before")==case["memoryPre"] and num(d,"after")>0 and num(d,"pending")==num(d,"discardDelta")==0,"invalid memory audio handback")
+                        case["memoryOwner"]=True
+                    else:
+                        raise ValueError("unexpected memory record")
                 elif suite=="scripts_audio" and line.startswith("LIVE-SPAWN "):
                     map_id,fnv,tile,angle=[(3,"e1cc1826",93,128),(10,"ce8d49c7",665,128),(8,"cec370dd",764,0),(9,"bc432a0f",943,64),(6,"3626820d",892,128)][i-1]
                     require(case["entryStatus"] and not case["liveSpawn"] and num(d,"map")==map_id and num(d,"tile")==tile and num(d,"angle")==angle and d.get("arenaFNV")==fnv and (map_id not in arena or arena[map_id]==fnv) and d.get("source")=="header" and d.get("entry")=="real" and d.get("checkpoint")=="none","invalid audio spawn")
@@ -330,8 +367,8 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                 elif suite=="save_isolation" and line.startswith("SAVE-OWNER "):
                     require(case["saveIsolation"] and not case["saveOwner"] and num(d,"slot")==i and d.get("idle")=="1", "invalid save owner handback")
                     case["saveOwner"]=True
-                elif suite in ("live_session","live_turn","scripts_entry","scripts_sprite","scripts_preview","scripts_dialog","scripts_audio","lcd_endurance","lcd_owners") and line.startswith("ENTRY-STATUS "):
-                    map_id=12 if suite=="scripts_entry" else 8 if suite=="scripts_sprite" else [8,12][i-1] if suite=="scripts_preview" else [9,3,6,10][i-1] if suite=="scripts_dialog" else [3,10,8,9,6][i-1] if suite=="scripts_audio" else [9,1][i-1]
+                elif suite in ("live_session","live_turn","scripts_entry","scripts_sprite","scripts_preview","scripts_dialog","scripts_audio","lcd_endurance","lcd_owners","audio_memory") and line.startswith("ENTRY-STATUS "):
+                    map_id=12 if suite=="scripts_entry" else 8 if suite=="scripts_sprite" else [8,12][i-1] if suite=="scripts_preview" else [9,3,6,10][i-1] if suite=="scripts_dialog" else [3,10,8,9,6][i-1] if suite=="scripts_audio" else memory_spawns[i-1][0] if suite=="audio_memory" else [9,1][i-1]
                     require(not case["entryStatus"] and not case["liveSpawn"] and not case["scriptEntry"] and num(d,"map")==map_id and d.get("ready")=="1" and d.get("active")=="0" and d.get("stage")=="before-entry","invalid fresh status owner")
                     case["entryStatus"]=True
                 elif suite=="scripts_sprite" and line.startswith("SCRIPT-SPRITE BEFORE "):
@@ -393,13 +430,14 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                 elif suite=="lcd_owners" and line.startswith("LCD-OWNER-RETURN "):
                     require(case["lcdModal"] and not case["lcdReturn"] and not case["liveReclaim"] and line.startswith("LCD-OWNER-RETURN PASS ") and num(d,"map")==9 and num(d,"frames")==4 and all(d.get(k)=="1" for k in ("fullReturn","partialAfter","forceUnchanged","rejectedWorldTap","immutable")) and d.get("player")=="exact" and d.get("position")=="stable" and d.get("queue")=="empty", "invalid LCD world return")
                     case["lcdReturn"]=True
-                elif suite in ("live_session","live_turn","scripts_entry","scripts_sprite","scripts_preview","scripts_dialog","scripts_audio","lcd_endurance","lcd_owners") and line.startswith("LIVE-RECLAIM "):
+                elif suite in ("live_session","live_turn","scripts_entry","scripts_sprite","scripts_preview","scripts_dialog","scripts_audio","lcd_endurance","lcd_owners","audio_memory") and line.startswith("LIVE-RECLAIM "):
                     require(suite!="scripts_audio" or case["audioOwner"],"audio must be released before map handback")
-                    require(case["liveActive"] and not case["liveReclaim"] and num(d,"map")==(12 if suite=="scripts_entry" else 8 if suite=="scripts_sprite" else [8,12][i-1] if suite=="scripts_preview" else [9,3,6,10][i-1] if suite=="scripts_dialog" else [3,10,8,9,6][i-1] if suite=="scripts_audio" else [9,1][i-1]) and d.get("weaponIdle")=="1" and d.get("fontIdle")=="1", "missing clean lazy-owner handback")
+                    require(suite!="audio_memory" or case["memoryOwner"],"memory audio must be released before map handback")
+                    require(case["liveActive"] and not case["liveReclaim"] and num(d,"map")==(12 if suite=="scripts_entry" else 8 if suite=="scripts_sprite" else [8,12][i-1] if suite=="scripts_preview" else [9,3,6,10][i-1] if suite=="scripts_dialog" else [3,10,8,9,6][i-1] if suite=="scripts_audio" else memory_spawns[i-1][0] if suite=="audio_memory" else [9,1][i-1]) and d.get("weaponIdle")=="1" and d.get("fontIdle")=="1", "missing clean lazy-owner handback")
                     require(0 < num(d,"heapBefore") <= num(d,"afterWeapon") <= num(d,"afterFont"), "invalid lazy-owner reclamation accounting")
                     case["liveReclaim"]=True
-                elif suite in ("live_session","live_turn","scripts_entry","scripts_sprite","scripts_preview","scripts_dialog","scripts_audio","lcd_endurance","lcd_owners") and line.startswith("LIVE-OWNER "):
-                    require(case["liveReclaim"] and not case["liveOwner"] and num(d,"map")==(12 if suite=="scripts_entry" else 8 if suite=="scripts_sprite" else [8,12][i-1] if suite=="scripts_preview" else [9,3,6,10][i-1] if suite=="scripts_dialog" else [3,10,8,9,6][i-1] if suite=="scripts_audio" else [9,1][i-1]) and d.get("idle")=="1" and d.get("root")=="retained", "invalid session handback")
+                elif suite in ("live_session","live_turn","scripts_entry","scripts_sprite","scripts_preview","scripts_dialog","scripts_audio","lcd_endurance","lcd_owners","audio_memory") and line.startswith("LIVE-OWNER "):
+                    require(case["liveReclaim"] and not case["liveOwner"] and num(d,"map")==(12 if suite=="scripts_entry" else 8 if suite=="scripts_sprite" else [8,12][i-1] if suite=="scripts_preview" else [9,3,6,10][i-1] if suite=="scripts_dialog" else [3,10,8,9,6][i-1] if suite=="scripts_audio" else memory_spawns[i-1][0] if suite=="audio_memory" else [9,1][i-1]) and d.get("idle")=="1" and d.get("root")=="retained", "invalid session handback")
                     case["liveOwner"]=True
                 elif line.startswith("CLEAN "):
                     require(not case["clean"] and d.get("suite")==suite and num(d,"id")==i and num(d,"heapBefore")==case["before"] and d.get("memory")=="1", "invalid cleanup")
@@ -423,6 +461,8 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                         require(registry[suite][:2]==(2,"live-gameplay") and case["liveSpawn"] and case["liveActive"] and case["liveReclaim"] and case["liveOwner"], "missing live session witnesses")
                     if suite=="live_turn":
                         require(registry[suite][:2]==(1,"live-gameplay") and case["liveSpawn"] and case["liveActive"] and case["liveReclaim"] and case["liveOwner"] and len(case["turns"])==2,"missing live turn witnesses")
+                    if suite=="audio_memory":
+                        require(case["liveSpawn"] and case["memoryBegin"] and case["memoryMeasured"] and case["memoryOwner"] and case["liveReclaim"] and case["liveOwner"],"missing memory witnesses")
                     if suite=="scripts_audio":
                         require(case["liveSpawn"] and case["audioBegin"] and case["audioPass"] and case["audioOwner"] and case["liveReclaim"] and case["liveOwner"],"missing audio lease witnesses")
                     if suite=="scripts_dialog":

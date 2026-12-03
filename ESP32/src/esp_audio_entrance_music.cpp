@@ -179,8 +179,10 @@ static uint32_t heapBefore;
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
 static struct {
     uint32_t preHeap,preLargest,postHeap,postLargest;
-    uint8_t guard,ringAllocated;
+    uint32_t fileHeap,decodeHeap;
+    uint8_t guard,ringAllocated,wavValid,requestedTrack;
 } cydAdmission;
+static uint8_t cydMemoryMap;
 #endif
 static int64_t clockStartUs;
 static uint32_t playStartMs;
@@ -1234,7 +1236,10 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
     heapBefore=heap_caps_get_free_size(MALLOC_CAP_8BIT);
     const uint32_t largest=heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-    cydAdmission={heapBefore,largest,0U,0U,0U,0U};
+    cydAdmission={};
+    cydAdmission.preHeap=heapBefore;
+    cydAdmission.preLargest=largest;
+    cydAdmission.requestedTrack=(uint8_t)gameplayTrack;
 #endif
     if (!EspAudioMusic_heapBeforeRingOk(heapBefore,largest)) {
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
@@ -1303,6 +1308,10 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
         if (!allowSfxOnly) return;
         activeSfxOnly=true;
     } else {
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    cydAdmission.wavValid=1U;
+    cydAdmission.fileHeap=heap_caps_get_free_size(MALLOC_CAP_8BIT);
+#endif
     printf("[ENTRANCEMUSIC] WAV_OK path=%s frames=%u "
            "durationMs=%u dataBytes=%u dataOffset=%u "
            "blockAlign=%u samplesPerBlock=%u\n",
@@ -1328,6 +1337,9 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
         closeMusic("FAIL-DECODE-WORKSPACE");
         return;
     }
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    cydAdmission.decodeHeap=heap_caps_get_free_size(MALLOC_CAP_8BIT);
+#endif
     ring=(uint8_t*)heap_caps_malloc(
         kRingCapacity,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
     const uint32_t postRingHeap8=heap_caps_get_free_size(MALLOC_CAP_8BIT);
@@ -1686,11 +1698,20 @@ void EspEntranceMusic_service(bool gameplayActive,bool sdReady) {
      * before selecting playback, including after a checkpoint LOAD. */
     const bool statsPresented=EspNativeGameplayTransitionHandoff_isStatsPresented()!=0;
     const bool statsAudioOwner=statsPresented||intermissionPrestartWindow;
-    const EspAudioLoadingTrack mapTrack=
+    EspAudioLoadingTrack mapTrack=
         gameplayActive&&sdReady&&view
             ? EspAudioLoadingRoute_forView(view->targetMapId,
                                            view->gameplayLoadMapId)
             : ESP_AUDIO_LOADING_TRACK_DEFERRED;
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    /* Only the exclusive audio-memory fixture may assign a temporary
+     * existing WAV to a currently unassigned map. No production route. */
+    if (cydMemoryMap && gameplayActive && sdReady && view &&
+        view->targetMapId==cydMemoryMap &&
+        EspAudioLoadingRoute_forMap(cydMemoryMap)==ESP_AUDIO_LOADING_TRACK_DEFERRED &&
+        mapTrack==ESP_AUDIO_LOADING_TRACK_DEFERRED)
+        mapTrack=ESP_AUDIO_LOADING_TRACK_M_E2M2;
+#endif
     const EspAudioLoadingTrack gameplayTrack=EspAudioLoadingRoute_forPresentation(
         mapTrack, (uint8_t)(statsAudioOwner&&sdReady));
     const bool configuredGameplay=
@@ -2080,6 +2101,10 @@ uint32_t EspEntranceMusic_pumpMenuPreview(void) {
 void EspEntranceMusic_cydTestView(EspEntranceMusicCydView* out) {
     if (!out) return;
     *out={};
+    out->fileHeap=cydAdmission.fileHeap;
+    out->decodeHeap=cydAdmission.decodeHeap;
+    out->wavValid=cydAdmission.wavValid;
+    out->requestedTrack=cydAdmission.requestedTrack;
     out->preHeap=cydAdmission.preHeap;
     out->preLargest=cydAdmission.preLargest;
     out->postHeap=cydAdmission.postHeap;
@@ -2104,8 +2129,18 @@ void EspEntranceMusic_cydTestView(EspEntranceMusicCydView* out) {
     for (uint8_t i=0U;i<kGenericSfxVoiceCount;++i)
         if (genericSfx[i].active) ++out->voices;
 }
+int EspEntranceMusic_cydTestArmMemory(uint8_t map) {
+    const EspPlayerViewState* v=EspPlayerView_view();
+    if (!EspEntranceMusic_cydTestIdle() || !v || !map ||
+        v->targetMapId!=map || !EspMapCatalog_isValidId(map) ||
+        map==11U || map==13U || !EspAssetPack_isResident() ||
+        !EspAssetPack_isMapFlashActive() || EspAssetPack_isOpen() ||
+        EspAudioLoadingRoute_forView(map,v->gameplayLoadMapId)!=EspAudioLoadingRoute_forMap(map)) return 0;
+    cydMemoryMap=map;
+    return 1;
+}
 int EspEntranceMusic_cydTestIdle(void) {
-    if (phase!=kSilent || ring || musicDecode || fileOpen || musicFile || timerInit ||
+    if (cydMemoryMap || phase!=kSilent || ring || musicDecode || fileOpen || musicFile || timerInit ||
         callbackAdded || callbackCore!=-1 || dacEnabled || attempted ||
         activeIntroTrack || activeMenuTrack || activeSfxOnly ||
         activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_DEFERRED ||
@@ -2130,6 +2165,7 @@ int EspEntranceMusic_cydTestRelease(void) {
     intermissionPrestartWindow=false;
     EspNativeMonsterAmbience_service(millis(),false,false);
     cydAdmission={};
+    cydMemoryMap=0U;
     return EspEntranceMusic_cydTestIdle();
 }
 #endif

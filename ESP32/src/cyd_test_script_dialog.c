@@ -600,4 +600,123 @@ const CydTestSuite cydTestScriptAudioSuite={
     "scripts_audio",5U,60000U,audioSetup,audioStep,audioTeardown,
     "SCRIPTS AUDIO",CYD_TEST_LIVE_GAMEPLAY,&context
 };
+
+/* AUDIO-MEMORY P1: measure real admission, not a playback acceptance gate.
+ * Reuse existing exclusive live/dialog/audio contexts, no new map snapshot. */
+static const uint8_t memoryMaps[]={1U,2U,3U,4U,5U,6U,7U,8U,9U,10U,12U};
+static CydTestResult memorySetup(void* p,uint8_t id){
+    DialogCase* c=(DialogCase*)p;
+    if(c!=&context||!id||id>sizeof(memoryMaps)||c->base||c->live.owns||
+       audioCase.owned||!EspEntranceMusic_cydTestIdle()||
+       !EspNativeAudioIntent_isSoundEnabled())return CYD_TEST_FAIL;
+    memset(&audioCase,0,sizeof(audioCase));
+    return CydTestLive_begin(&c->live,memoryMaps[id-1U],probeMs())?CYD_TEST_PASS:CYD_TEST_FAIL;
+}
+static CydTestResult memoryStep(void* p,uint8_t id){
+    DialogCase* c=(DialogCase*)p;
+    if(c!=&context||!id||id>sizeof(memoryMaps))return CYD_TEST_FAIL;
+    const uint8_t map=memoryMaps[id-1U];
+    const EspAudioLoadingTrack assigned=EspAudioLoadingRoute_forMap(map);
+    const EspAudioLoadingTrack track=assigned==ESP_AUDIO_LOADING_TRACK_DEFERRED?
+        ESP_AUDIO_LOADING_TRACK_M_E2M2:assigned;
+    EspEntranceMusicCydView v={0};
+    EspNativeAudioIntentStats a={0};
+    if(!audioCase.started){
+        const CydTestResult q=CydTestLive_poll(&c->live);
+        if(q!=CYD_TEST_PASS)return q;
+        EspNativeAudioIntent_getStats(&a);
+        if(!audioStatsClean(&a)||a.pending||a.consumed||EspNativeAudioIntent_count()||
+           !EspEntranceMusic_cydTestArmMemory(map))return failure("memory-admission-baseline");
+        audioCase.owned=audioCase.started=1U;
+        audioCase.start=probeMs();
+        audioCase.heapBefore=heap_caps_get_free_size(MALLOC_CAP_8BIT);
+        printf("[CYDTEST] AUDIO-MEMORY BEGIN map=%u track=%s route=%s heap=%lu checkpoint=none\n",
+            map,EspAudioLoadingRoute_trackName(track),assigned?"assigned":"test-only",
+            (unsigned long)audioCase.heapBefore);
+    }
+    if(EspAssetPack_isOpen())return failure("memory-pack-open");
+    EspEntranceMusic_service(true,true);
+    EspEntranceMusic_cydTestView(&v);
+    EspNativeAudioIntent_getStats(&a);
+    const uint32_t elapsed=probeMs()-audioCase.start;
+    const uint32_t published=EspNativeAudioIntent_count();
+    if(!audioStatsClean(&a)||v.rejected||v.underruns||v.recoveries)
+        return failure("memory-audio-loss");
+    if(v.requestedTrack!=(uint8_t)track||v.preHeap!=audioCase.heapBefore)
+        return failure("memory-route-or-heap");
+    const char* decision=NULL;
+    if(v.guard==1U){
+        if(v.transportPhase||v.wavValid||v.ringAllocated||v.fileHeap||v.decodeHeap||
+           v.postHeap||v.postLargest||published||a.pending||a.consumed||
+           EspAudioMusic_heapBeforeRingOk(v.preHeap,v.preLargest))
+            return failure("memory-pre-guard");
+        decision="pre-reject";
+    }else if(v.guard==2U){
+        if(v.transportPhase||!v.wavValid||!v.fileHeap||!v.decodeHeap||
+           v.fileHeap>v.preHeap||v.decodeHeap>v.fileHeap||v.postHeap>v.decodeHeap||
+           published||a.pending||a.consumed||
+           !EspAudioMusic_heapBeforeRingOk(v.preHeap,v.preLargest)||
+           EspAudioMusic_heapAfterRingOk(v.ringAllocated,v.postHeap,v.postLargest))
+            return failure("memory-post-guard");
+        decision="post-reject";
+    }else if(v.guard==3U){
+        if(!v.wavValid||!v.fileHeap||!v.decodeHeap||v.fileHeap>v.preHeap||
+           v.decodeHeap>v.fileHeap||v.postHeap>v.decodeHeap||
+           !admissionOk(&v)||!v.transportPhase)return failure("memory-wav-or-transport");
+        if(v.transportPhase!=3U)return elapsed<6000U?CYD_TEST_AGAIN:failure("memory-clock");
+        if(v.sfxOnly||!v.musicFileOpen||v.track!=(uint8_t)track||
+           !v.musicReads||!v.musicNonMid)return failure("memory-real-wav");
+        if(elapsed<4000U||a.pending||v.voices||a.consumed!=published||v.mixed!=published){
+            audioCase.fenceSet=0U;
+            return elapsed<7000U?CYD_TEST_AGAIN:failure("memory-drain");
+        }
+        if(!audioCase.fenceSet||audioCase.fenceSequence!=published){
+            audioCase.fence=v.writer;
+            audioCase.fenceSequence=published;
+            audioCase.fenceSet=1U;
+        }
+        if(v.reader<audioCase.fence)
+            return elapsed<7500U?CYD_TEST_AGAIN:failure("memory-fence");
+        if(v.reader<44000U||!v.nonMid)return failure("memory-signal");
+        decision="playing";
+    }else return failure("memory-no-decision");
+    if(!CydTestFixture_matchesResidentRuntime(&c->live.source))
+        return failure("memory-immutable");
+    printf("[CYDTEST] AUDIO-MEMORY MEASURE map=%u track=%s result=%s guard=%u wav=%u allocated=%u pre=%lu preLargest=%lu file=%lu decode=%lu post=%lu postLargest=%lu reader=%lu fence=%lu reads=%lu musicNon128=%lu non128=%lu mixed=%lu consumed=%lu pending=%u drop=%lu gap=%lu overflow=%lu discarded=%lu underruns=%lu recoveries=%lu immutable=1\n",
+        map,EspAudioLoadingRoute_trackName(track),decision,v.guard,v.wavValid,v.ringAllocated,
+        (unsigned long)v.preHeap,(unsigned long)v.preLargest,(unsigned long)v.fileHeap,
+        (unsigned long)v.decodeHeap,(unsigned long)v.postHeap,(unsigned long)v.postLargest,
+        (unsigned long)v.reader,(unsigned long)audioCase.fence,(unsigned long)v.musicReads,
+        (unsigned long)v.musicNonMid,(unsigned long)v.nonMid,(unsigned long)v.mixed,
+        (unsigned long)a.consumed,a.pending,(unsigned long)a.audibleSfxDropped,
+        (unsigned long)a.consumerCursorGap,(unsigned long)a.queueOverflow,
+        (unsigned long)a.handoffDiscarded,(unsigned long)v.underruns,(unsigned long)v.recoveries);
+    audioCase.passed=1U;
+    return CYD_TEST_PASS;
+}
+static int memoryTeardown(void* p,uint8_t id){
+    DialogCase* c=(DialogCase*)p;
+    EspNativeAudioIntentStats before={0},after={0};
+    EspEntranceMusicCydView last={0};
+    EspEntranceMusic_cydTestView(&last);
+    EspNativeAudioIntent_getStats(&before);
+    const int idle=audioCase.owned?EspEntranceMusic_cydTestRelease():EspEntranceMusic_cydTestIdle();
+    EspNativeAudioIntent_getStats(&after);
+    if(!idle)return 0;
+    const int clean=!audioCase.passed||(audioStatsClean(&after)&&!after.pending&&
+        before.consumed==after.consumed&&!last.voices&&!last.rejected&&!last.underruns&&!last.recoveries);
+    const uint8_t map=id&&id<=sizeof(memoryMaps)?memoryMaps[id-1U]:0U;
+    printf("[CYDTEST] AUDIO-MEMORY OWNER map=%u idle=%u before=%lu after=%lu pending=%u discardDelta=%lu\n",
+        map,(unsigned)idle,(unsigned long)audioCase.heapBefore,
+        (unsigned long)heap_caps_get_free_size(MALLOC_CAP_8BIT),after.pending,
+        (unsigned long)(after.handoffDiscarded-before.handoffDiscarded));
+    const int ok=CydTestLive_release(&c->live);
+    printf("[CYDTEST] LIVE-OWNER map=%u idle=%u root=retained\n",map,(unsigned)ok);
+    memset(&audioCase,0,sizeof(audioCase));
+    return clean&&ok;
+}
+const CydTestSuite cydTestAudioMemorySuite={
+    "audio_memory",sizeof(memoryMaps),60000U,memorySetup,memoryStep,memoryTeardown,
+    "AUDIO MEMORY",CYD_TEST_LIVE_GAMEPLAY,&context
+};
 #endif
