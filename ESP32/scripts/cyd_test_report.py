@@ -37,6 +37,7 @@ def parse(log, sha, profile, min_full=1, required=()):
     current = None
     runs = []
     storage_seen = False
+    reload_seen = False
     pak = None
     bsp = {}
     arena = {}
@@ -90,9 +91,9 @@ def parse(log, sha, profile, min_full=1, required=()):
                 current["active"] = {"key":key, "before":num(d,"heapBefore"),"clean":False,
                                      "resident":False,"rollback":False,"residentOwner":False,
                                      "saveIsolation":False,"saveOwner":False,
-                                     "liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],"lcdRollover":False,"lcdDone":False,"lcdModal":False,"lcdReturn":False,"missionResource":False,"missionDynamic":False,"missionFinal":False,"missionStorageStage":0,
+                                     "liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],"lcdRollover":False,"lcdDone":False,"lcdModal":False,"lcdReturn":False,"missionResource":False,"missionDynamic":False,"missionFinal":False,"missionStorageStage":0,"missionReloadStage":0,
                                      "owner":False,"bsp":False,"replays":[], "scripts":[], "pak":False}
-            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "LCD-BEGIN ", "LCD-ROLLOVER ",  "LCD-ENDURANCE ", "LCD-OWNER-BEGIN ", "LCD-OWNER-MODAL ", "LCD-OWNER-RETURN ", "MISSION-RESOURCE ", "MISSION-DYNAMIC ", "MISSION-FINAL ", "MISSION-V12 ", "MISSION-REJECT ", "MISSION-V11 ", "MISSION-UPGRADE ", "MISSION-STORAGE ", "CLEAN ", "CASE ")):
+            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "LCD-BEGIN ", "LCD-ROLLOVER ",  "LCD-ENDURANCE ", "LCD-OWNER-BEGIN ", "LCD-OWNER-MODAL ", "LCD-OWNER-RETURN ", "MISSION-RESOURCE ", "MISSION-DYNAMIC ", "MISSION-FINAL ", "MISSION-V12 ", "MISSION-REJECT ", "MISSION-V11 ", "MISSION-UPGRADE ", "MISSION-STORAGE ", "MISSION-RELOAD-SAVE ", "MISSION-RELOAD-LOAD ", "MISSION-RELOAD-ACTIVE ", "CLEAN ", "CASE ")):
                 require(current and current["active"], "case record outside case")
                 case = current["active"]
                 suite, i = case["key"]
@@ -145,7 +146,7 @@ def parse(log, sha, profile, min_full=1, required=()):
                 elif suite=="save_isolation" and line.startswith("SAVE-OWNER "):
                     require(case["saveIsolation"] and not case["saveOwner"] and num(d,"slot")==i and d.get("idle")=="1", "invalid save owner handback")
                     case["saveOwner"]=True
-                elif suite in ("live_session","live_turn","lcd_endurance","lcd_owners","mission_stats","mission_storage") and line.startswith("LIVE-SPAWN "):
+                elif suite in ("live_session","live_turn","lcd_endurance","lcd_owners","mission_stats","mission_storage","mission_reload") and line.startswith("LIVE-SPAWN "):
                     map_id, tile, angle = [(9,943,64),(1,904,64)][i-1]
                     fnv=d.get("arenaFNV","")
                     require(not case["liveSpawn"] and num(d,"map")==map_id and num(d,"tile")==tile and num(d,"angle")==angle and fnv=={9:"bc432a0f",1:"c3882516"}[map_id] and (map_id not in arena or arena[map_id]==fnv) and d.get("source")=="header" and d.get("entry")=="real" and d.get("checkpoint")=="none", "invalid real spawn witness")
@@ -197,11 +198,21 @@ def parse(log, sha, profile, min_full=1, required=()):
                     case["missionStorageStage"]+=1
                     if stage==4:
                         case["liveActive"]=True
-                elif suite in ("live_session","live_turn","lcd_endurance","lcd_owners","mission_stats","mission_storage") and line.startswith("LIVE-RECLAIM "):
+                elif suite=="mission_reload" and line.startswith(("MISSION-RELOAD-SAVE ","MISSION-RELOAD-LOAD ","MISSION-RELOAD-ACTIVE ")):
+                    stage=case["missionReloadStage"]
+                    expected=[
+                        ("MISSION-RELOAD-SAVE PASS ",{"version":"12","bytes":"5604","slot":"10","picked":"1","dirtyPicked":"2","creditDelta":"9","namespace":"CYDTEST"}),
+                        ("MISSION-RELOAD-LOAD PASS ",{"version":"12","picked":"1","player":"exact","drops":"exact","resume":"pending","removed":"1","userIO":"0"}),
+                        ("MISSION-RELOAD-ACTIVE PASS ",{"map":"9","session":"1","loading":"0","picked":"1","bsp":"0","player":"exact","drops":"exact","pose":"exact","immutable":"1","queue":"empty"})]
+                    require(case["liveSpawn"] and not case["liveReclaim"] and stage<len(expected) and line.startswith(expected[stage][0]) and all(d.get(k)==v for k,v in expected[stage][1].items()), "invalid mission reload witness")
+                    case["missionReloadStage"]+=1
+                    if stage==2:
+                        case["liveActive"]=True
+                elif suite in ("live_session","live_turn","lcd_endurance","lcd_owners","mission_stats","mission_storage","mission_reload") and line.startswith("LIVE-RECLAIM "):
                     require(case["liveActive"] and not case["liveReclaim"] and num(d,"map")==[9,1][i-1] and d.get("weaponIdle")=="1" and d.get("fontIdle")=="1", "missing clean lazy-owner handback")
                     require(0 < num(d,"heapBefore") <= num(d,"afterWeapon") <= num(d,"afterFont"), "invalid lazy-owner reclamation accounting")
                     case["liveReclaim"]=True
-                elif suite in ("live_session","live_turn","lcd_endurance","lcd_owners","mission_stats","mission_storage") and line.startswith("LIVE-OWNER "):
+                elif suite in ("live_session","live_turn","lcd_endurance","lcd_owners","mission_stats","mission_storage","mission_reload") and line.startswith("LIVE-OWNER "):
                     require(case["liveReclaim"] and not case["liveOwner"] and num(d,"map")==[9,1][i-1] and d.get("idle")=="1" and d.get("root")=="retained", "invalid session handback")
                     case["liveOwner"]=True
                 elif line.startswith("CLEAN "):
@@ -210,6 +221,9 @@ def parse(log, sha, profile, min_full=1, required=()):
                     if suite=="mission_storage":
                         require(not storage_seen or num(d,"heapAfter")==case["before"], "mission storage repeat must return exact heap")
                         storage_seen=True
+                    if suite=="mission_reload":
+                        require(not reload_seen or num(d,"heapAfter")==case["before"], "mission reload repeat must return exact heap")
+                        reload_seen=True
                     if not current["done"]:
                         current["heapStart"]=case["before"]
                     require(num(d,"heapAfter")+1024>=current["heapStart"], "cumulative memory guard violation")
@@ -231,6 +245,8 @@ def parse(log, sha, profile, min_full=1, required=()):
                         require(registry[suite][:2]==(1,"live-gameplay") and case["liveSpawn"] and case["liveActive"] and case["liveReclaim"] and case["liveOwner"] and len(case["turns"])==2,"missing live turn witnesses")
                     if suite=="lcd_endurance":
                         require(registry[suite][:2]==(1,"live-gameplay") and case["liveSpawn"] and case["liveActive"] and case["lcdRollover"] and case["lcdDone"] and case["liveReclaim"] and case["liveOwner"], "missing LCD endurance lifecycle witnesses")
+                    if suite=="mission_reload":
+                        require(registry[suite][:2]==(1,"live-gameplay") and case["liveSpawn"] and case["missionReloadStage"]==3 and case["liveReclaim"] and case["liveOwner"], "missing mission reload lifecycle witnesses")
                     if suite=="mission_storage":
                         require(registry[suite][:2]==(1,"live-gameplay") and case["liveSpawn"] and case["missionStorageStage"]==5 and case["liveReclaim"] and case["liveOwner"], "missing mission storage lifecycle witnesses")
                     if suite=="mission_stats":

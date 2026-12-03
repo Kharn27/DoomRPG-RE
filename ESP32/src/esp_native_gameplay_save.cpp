@@ -4164,4 +4164,73 @@ extern "C" int EspNativeGameplaySave_cydTestMissionStorage(int* clean) {
     missionHeap("fixture-files-removed");
     return ok&&*clean;
 }
+
+/* P2b: use the real public checkpoint load, explicitly selecting only the
+ * acquired diagnostic slot (never scan/select another slot). The caller
+ * owns the replacement session lease until normal reprime and teardown. */
+extern "C" int EspNativeGameplaySave_cydTestMissionReload(
+    EspNativeGameplayPlayerState* expectedPlayer,
+    EspNativeGameplayMonsterDropSnapshot* expectedDrops, int* clean) {
+    if(!clean)return 0;
+    *clean=0;
+    if(!expectedPlayer||!expectedDrops||slotMode||slotArmed||mainSlotReady||
+       activeSlot!=1U||activeReadPath!=kSavePath)return 0;
+    const uint8_t previousFocus=slotFocus;
+    selectSaveSlot(10U);
+    const bool paths=CydTestStorage::allows(kSavePath)&&CydTestStorage::allows(kTempPath)&&
+        CydTestStorage::allows(kBackupPath)&&!kLegacySavePath&&!kLegacyBackupPath;
+    if(!paths||SD.exists(kSavePath)||SD.exists(kTempPath)||SD.exists(kBackupPath)){
+        selectSaveSlot(1U);
+        activeReadPath=kSavePath;
+        *clean=paths?1:0;
+        return 0;
+    }
+    EspNativeGameplayMonsterDropSnapshot original{},dirtyDrops{};
+    EspNativeGameplayPlayerState dirtyPlayer{};
+    uint32_t count=0U;
+    bool ok=EspNativeGameplayMonsterDrop_snapshot(&original)&&missionSeedDrop(original)&&
+        EspNativeGameplayPlayerState_addCredits(7U)&&
+        EspNativeGameplayPlayerState_snapshot(expectedPlayer)&&
+        EspNativeGameplayMonsterDrop_snapshot(expectedDrops)&&
+        EspNativeGameplayMonsterDrop_pickupCount(original.sourceArenaFNV1a,&count)&&count==1U&&
+        saveNow();
+    if(ok){
+        // Establish a different live state. The restored values must come
+        // from the file, not from stale RAM or a no-op load.
+        EspNativeGameplayMonsterDrop_recordCommittedPickups(1U);
+        ok=EspNativeGameplayPlayerState_addCredits(9U)&&
+            EspNativeGameplayPlayerState_snapshot(&dirtyPlayer)&&
+            dirtyPlayer.credits==expectedPlayer->credits+9U&&
+            EspNativeGameplayMonsterDrop_snapshot(&dirtyDrops)&&
+            memcmp(&dirtyDrops,expectedDrops,sizeof dirtyDrops)!=0&&
+            EspNativeGameplayMonsterDrop_pickupCount(original.sourceArenaFNV1a,&count)&&count==2U;
+    }
+    if(ok){
+        printf("[CYDTEST] MISSION-RELOAD-SAVE PASS version=12 bytes=5604 slot=10 picked=1 dirtyPicked=2 creditDelta=9 namespace=CYDTEST\n");
+        slotMode=2U;
+        slotFocus=10U;
+        ok=EspNativeGameplaySave_loadCheckpoint()!=0;
+        slotMode=0U;
+        slotFocus=previousFocus;
+        slotArmed=0U;
+    }
+    if(ok){
+        EspNativeGameplayPlayerState player{};
+        EspNativeGameplayMonsterDropSnapshot drops{};
+        ok=EspNativeGameplayPlayerState_snapshot(&player)&&
+            !memcmp(&player,expectedPlayer,sizeof player)&&
+            EspNativeGameplayMonsterDrop_snapshot(&drops)&&
+            !memcmp(&drops,expectedDrops,sizeof drops)&&
+            EspNativeGameplayMonsterDrop_pickupCount(original.sourceArenaFNV1a,&count)&&count==1U&&
+            EspNativeGameplaySession_canService()&&!EspNativeGameplaySession_isActive();
+    }
+    if(SD.exists(kTempPath))(void)SD.remove(kTempPath);
+    if(SD.exists(kSavePath))(void)SD.remove(kSavePath);
+    if(SD.exists(kBackupPath))(void)SD.remove(kBackupPath);
+    *clean=!SD.exists(kTempPath)&&!SD.exists(kSavePath)&&!SD.exists(kBackupPath);
+    selectSaveSlot(1U);
+    activeReadPath=kSavePath;
+    if(ok&&*clean)printf("[CYDTEST] MISSION-RELOAD-LOAD PASS version=12 picked=1 player=exact drops=exact resume=pending removed=1 userIO=0\n");
+    return ok&&*clean;
+}
 #endif

@@ -9,8 +9,11 @@
 #include "esp_native_gameplay_input.h"
 #include "esp_native_resident_gameplay.h"
 #include "esp_player_view_state.h"
+#include "esp_native_gameplay_session.h"
+#include "esp_native_transition_presentation.h"
 
 extern "C" int EspNativeGameplaySave_cydTestMissionStorage(int* clean);
+extern "C" int EspNativeGameplaySave_cydTestMissionReload(EspNativeGameplayPlayerState*,EspNativeGameplayMonsterDropSnapshot*,int*);
 
 namespace {
 struct Context { CydTestLive live; bool unsafe; };
@@ -111,6 +114,72 @@ int storageTeardown(void* p,uint8_t id){
     Serial.printf("[CYDTEST] LIVE-OWNER map=9 idle=%u root=retained\n",(unsigned)ok);
     return ok;
 }
+struct ReloadContext {
+    Context base;
+    EspNativeGameplayPlayerState player;
+    EspNativeGameplayMonsterDropSnapshot drops;
+    int32_t x,y;
+    uint32_t heapBefore;
+    uint8_t phase;
+};
+ReloadContext reloadContext{};
+bool reloadSeen=false;
+CydTestResult reloadSetup(void* p,uint8_t id){
+    auto& c=*static_cast<ReloadContext*>(p);
+    if(c.base.live.owns||id!=1U)return CYD_TEST_FAIL;
+    c=ReloadContext{};
+    c.heapBefore=heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    return setup(&c.base,id);
+}
+CydTestResult reloadStep(void* p,uint8_t id){
+    auto& c=*static_cast<ReloadContext*>(p);
+    if(id!=1U)return CYD_TEST_FAIL;
+    const auto status=CydTestLive_poll(&c.base.live);
+    if(status!=CYD_TEST_PASS)return status;
+    const auto* v=EspPlayerView_view();
+    if(!v||v->targetMapId!=9U||v->viewAngle!=64U||v->destAngle!=64U||
+       !EspNativeResidentGameplay_turnLampWorld()||EspNativeResidentGameplay_turnLampBusy()||
+       EspNativeGameplayInput_peek()->pending)return CYD_TEST_FAIL;
+    if(c.phase==0U){
+        c.x=v->viewX;c.y=v->viewY;
+        c.base.unsafe=true;
+        int clean=0;
+        if(!EspNativeGameplaySave_cydTestMissionReload(&c.player,&c.drops,&clean)||!clean)
+            return CYD_TEST_FAIL;
+        // The same diagnostic lease owns the replacement session. Poll
+        // must service the real resumed coordinator, not reuse active=1.
+        c.base.live.active=0U;
+        c.phase=1U;
+        return CYD_TEST_AGAIN;
+    }
+    EspNativeGameplayPlayerState player{};
+    EspNativeGameplayMonsterDropSnapshot drops{};
+    uint32_t count=0U,bsp=0U;
+    if(v->viewX!=c.x||v->viewY!=c.y||
+       !EspNativeGameplaySession_isActive()||
+       EspNativeTransitionPresentation_isLoadingActive()||
+       !EspNativeGameplayPlayerState_snapshot(&player)||memcmp(&player,&c.player,sizeof player)||
+       !EspNativeGameplayMonsterDrop_snapshot(&drops)||memcmp(&drops,&c.drops,sizeof drops)||
+       !EspNativeGameplayMonsterDrop_pickupCount(c.drops.sourceArenaFNV1a,&count)||count!=1U||
+       !EspNativeGameplayPlayerResources_pickupCount(9U,&bsp)||bsp!=0U||
+       !CydTestFixture_matchesResidentRuntime(&c.base.live.source))return CYD_TEST_FAIL;
+    c.base.unsafe=false;
+    c.phase=2U;
+    Serial.println("[CYDTEST] MISSION-RELOAD-ACTIVE PASS map=9 session=1 loading=0 picked=1 bsp=0 player=exact drops=exact pose=exact immutable=1 queue=empty");
+    return CYD_TEST_PASS;
+}
+int reloadTeardown(void* p,uint8_t){
+    auto& c=*static_cast<ReloadContext*>(p);
+    const int released=CydTestLive_release(&c.base.live);
+    const uint32_t after=heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    const bool plateau=!reloadSeen||after==c.heapBefore;
+    Serial.printf("[MISSION-HEAP] stage=reload-release before=%lu after=%lu repeat=%u exact=%u\n",
+                  (unsigned long)c.heapBefore,(unsigned long)after,(unsigned)reloadSeen,(unsigned)(after==c.heapBefore));
+    const int ok=released&&!c.base.unsafe&&plateau;
+    if(ok&&c.phase==2U)reloadSeen=true;
+    Serial.printf("[CYDTEST] LIVE-OWNER map=9 idle=%u root=retained\n",(unsigned)ok);
+    return ok;
+}
 }
 extern const CydTestSuite cydTestMissionStatsSuite={
     "mission_stats",1U,60000U,setup,step,teardown,
@@ -119,5 +188,9 @@ extern const CydTestSuite cydTestMissionStatsSuite={
 extern const CydTestSuite cydTestMissionStorageSuite={
     "mission_storage",1U,60000U,storageSetup,storageStep,storageTeardown,
     "MISSION STORAGE",CYD_TEST_LIVE_GAMEPLAY,&storageContext
+};
+extern const CydTestSuite cydTestMissionReloadSuite={
+    "mission_reload",1U,60000U,reloadSetup,reloadStep,reloadTeardown,
+    "MISSION RELOAD",CYD_TEST_LIVE_GAMEPLAY,&reloadContext
 };
 #endif

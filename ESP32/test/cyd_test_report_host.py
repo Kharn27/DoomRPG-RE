@@ -216,3 +216,27 @@ else:
     raise AssertionError("missing storage cleanup")
 rejects(capture(storage_case+storage_second),min_full=0)
 print("CYD mission storage repeated heap handback must be exact")
+
+# P2b: exact dirty -> saved -> resumed owner witnesses.
+reload_case=[l.replace("mission_stats","mission_reload") for l in mission_case]
+idx=next(i for i,l in enumerate(reload_case) if l.startswith("MISSION-RESOURCE "))
+reload_case[idx:idx+3]=[
+    "MISSION-RELOAD-SAVE PASS version=12 bytes=5604 slot=10 picked=1 dirtyPicked=2 creditDelta=9 namespace=CYDTEST",
+    "MISSION-RELOAD-LOAD PASS version=12 picked=1 player=exact drops=exact resume=pending removed=1 userIO=0",
+    "MISSION-RELOAD-ACTIVE PASS map=9 session=1 loading=0 picked=1 bsp=0 player=exact drops=exact pose=exact immutable=1 queue=empty"]
+assert parse(capture(reload_case),sha,"inverted",min_full=0,required=("mission_reload",))["cases"]==1
+for old,new in (("dirtyPicked=2","dirtyPicked=1"),("creditDelta=9","creditDelta=0"),("resume=pending","resume=active"),("removed=1","removed=0"),("userIO=0","userIO=1"),("loading=0","loading=1"),("pose=exact","pose=changed"),("bsp=0","bsp=1")):
+    rejects(capture(reload_case).replace(old,new,1),min_full=0)
+for prefix in ("MISSION-RELOAD-SAVE ","MISSION-RELOAD-LOAD ","MISSION-RELOAD-ACTIVE ","LIVE-RECLAIM ","LIVE-OWNER "):
+    rejects(capture([l for l in reload_case if not l.startswith(prefix)]),min_full=0)
+run_start=next(i for i,l in enumerate(reload_case) if l.startswith("RUN BEGIN "))
+reload_second=[l.replace("run=1 ","run=2 ") for l in reload_case[run_start:]]
+assert parse(capture(reload_case+reload_second),sha,"inverted",min_full=0,required=("mission_reload",))["cases"]==2
+for i,l in enumerate(reload_second):
+    if l.startswith("CLEAN "):
+        import re
+        before=int(re.search(r"heapBefore=(\d+)",l).group(1))
+        reload_second[i]=re.sub(r"heapAfter=\d+",f"heapAfter={before-4}",l)
+        break
+rejects(capture(reload_case+reload_second),min_full=0)
+print("CYD report rejects incomplete mission reload and repeat heap loss")
