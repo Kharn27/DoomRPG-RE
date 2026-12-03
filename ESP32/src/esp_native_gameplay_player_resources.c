@@ -699,8 +699,9 @@ static int rollbackAppliedWorld(ResourceApplied* applied, uint8_t count) {
 }
 
 
+#if !defined(ARDUINO) || (defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER)
 /* Real applyCandidate/markCandidateTaken/rollbackAppliedWorld fixture.
- * Called once before first frame, on the gameplay core. The synthetic bitset
+ * Called only by the diagnostic runner or host, on the gameplay core. The synthetic bitset
  * is two stack bytes; no allocation, IO, gameplay RNG or presentation. */
 int EspNativeGameplayPlayerResources_probeMissionStats(void) {
     static const struct {
@@ -781,6 +782,7 @@ done:
            ok && restored ? "PASS" : "FAIL", (unsigned)restored);
     return ok && restored;
 }
+#endif
 
 static const char* firstWeaponDialogText(uint8_t subtype) {
     /* Exact legacy Entity_touched() first-acquisition help family. */

@@ -170,3 +170,17 @@ for old,new in (("valid=0","valid=1"),("world=0","world=1"),("invalid=1","invali
 for prefix in ("LCD-OWNER-BEGIN ","LCD-OWNER-MODAL ","LCD-OWNER-RETURN "):
     rejects(capture([l for l in owner_case if not l.startswith(prefix)]),min_full=0)
 print("CYD report rejects LCD modal ownership regressions")
+
+# P1-R: both exact production-owner fixtures and real session handback.
+mission_case=[l.replace("lcd_owners","mission_stats") for l in owner_case]
+idx=next(i for i,l in enumerate(mission_case) if l.startswith("LCD-OWNER-BEGIN "))
+mission_case[idx:idx+3]=[
+    "MISSION-RESOURCE PASS accepted=8 refused=4 rollbackCount=6 restored=1",
+    "MISSION-DYNAMIC PASS spawned=12 picked=11 slots=8 legacyUnknown=1 restored=1",
+    "MISSION-FINAL PASS map=9 player=exact drops=exact immutable=1 queue=empty checkpoint=none"]
+assert parse(capture(mission_case),sha,"inverted",min_full=0,required=("mission_stats",))["cases"]==1
+for old,new in (("accepted=8","accepted=7"),("rollbackCount=6","rollbackCount=8"),("picked=11","picked=8"),("legacyUnknown=1","legacyUnknown=0"),("restored=1","restored=0"),("drops=exact","drops=changed"),("checkpoint=none","checkpoint=user")):
+    rejects(capture(mission_case).replace(old,new,1),min_full=0)
+for prefix in ("MISSION-RESOURCE ","MISSION-DYNAMIC ","MISSION-FINAL ","LIVE-RECLAIM ","LIVE-OWNER "):
+    rejects(capture([l for l in mission_case if not l.startswith(prefix)]),min_full=0)
+print("CYD report rejects incomplete mission stats evidence")

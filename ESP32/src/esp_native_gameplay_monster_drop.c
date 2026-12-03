@@ -15,7 +15,9 @@ typedef struct MonsterDropOwner_s {
 } MonsterDropOwner;
 
 static MonsterDropOwner drops;
+#if !defined(ARDUINO) || (defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER)
 static uint8_t missionProbeRunning;
+#endif
 #define PICKUP_CODE_MAX 0xffffffU
 
 static uint32_t pickupCode(const EspNativeGameplayMonsterDropSnapshot* s) {
@@ -329,7 +331,10 @@ int EspNativeGameplayMonsterDrop_commit(
         ++drops.view.visibleCount;
     }
 
-    if (!missionProbeRunning) printf("[MONSTERDROP] COMMIT roll=%08x slot=%u overwriteVisible=%u type=%u subtype=%u def=%u tile=%u pos=%u,%u visible=%u next=%u ownerBytes=%u persistence=map-session-live/V11-checkpoint corpse=%s\n",
+#if !defined(ARDUINO) || (defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER)
+    if (!missionProbeRunning)
+#endif
+    printf("[MONSTERDROP] COMMIT roll=%08x slot=%u overwriteVisible=%u type=%u subtype=%u def=%u tile=%u pos=%u,%u visible=%u next=%u ownerBytes=%u persistence=map-session-live/V11-checkpoint corpse=%s\n",
            (unsigned int)plan->dropRoll,
            (unsigned int)plan->slot,
            (unsigned int)wasVisible,
@@ -509,7 +514,8 @@ uint32_t EspNativeGameplayMonsterDrop_fingerprint(void) {
     return snapshot.stateFNV1a;
 }
 
-/* Isolated real-owner fixture, before first frame. Restore all bytes on every
+#if !defined(ARDUINO) || (defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER)
+/* Isolated real-owner fixture, in the diagnostic session. Restore all bytes on every
  * path. No synthetic world publication, RNG, player, SD or renderer calls. */
 int EspNativeGameplayMonsterDrop_probeMissionStats(void) {
     const EspMapRuntimeView* runtime = EspMapRuntime_view();
@@ -578,10 +584,13 @@ int EspNativeGameplayMonsterDrop_probeMissionStats(void) {
 done:
     memcpy(&drops, &before, sizeof drops);
     missionProbeRunning = 0U;
+    ok = ok && memcmp(&drops, &before, sizeof drops) == 0;
     printf("[MISSIONSTATS] FINAL %s scope=dynamic-pickup fixtureRestored=%u legacyUnknown=%u saveIO=0 rng=untouched\n",
            ok ? "PASS" : "FAIL", (unsigned)(memcmp(&drops, &before, sizeof drops) == 0), (unsigned)ok);
     return ok;
 }
+
+#endif
 
 const char* EspNativeGameplayMonsterDrop_outcomeName(uint8_t outcome) {
     switch ((EspNativeGameplayMonsterDropOutcome)outcome) {
