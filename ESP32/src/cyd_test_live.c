@@ -201,6 +201,23 @@ int CydTestLive_queueWorldTap(CydTestLive* c,int x,int y,uint8_t expected,uint32
     *sequence=EspNativeGameplayInput_peek()->sequence;
     return *sequence!=0;
 }
+/* Narrow modal adapter: only the real Automap close action is admitted.
+ * Do not weaken the world-only queue or expose a general modal bypass. */
+int CydTestLive_queueAutomapClose(CydTestLive* c,uint32_t* sequence){
+    EspNativeGameplayTouchHit hit={0};
+    if(sequence)*sequence=0;
+    if(!sequence||!c||lease!=c||!c->owns||!c->active||
+       !EspNativeGameplaySession_isActive()||
+       !EspNativeResidentGameplay_isAutomapActive()||
+       EspNativeResidentGameplay_turnLampWorld()||
+       EspNativeResidentGameplay_turnLampBusy()||EspAssetPack_isOpen()||
+       EspNativeGameplayInput_peek()->pending||
+       EspNativeGameplayInput_classify(144,10,&hit)!=ESP_NATIVE_GAMEPLAY_INPUT_OK||
+       hit.action!=ESP_NATIVE_GAMEPLAY_ACTION_AUTOMAP||
+       EspNativeGameplayInput_route(&hit,144,10)!=ESP_NATIVE_GAMEPLAY_INPUT_OK)return 0;
+    *sequence=EspNativeGameplayInput_peek()->sequence;
+    return *sequence!=0;
+}
 CydTestResult CydTestLive_poll(CydTestLive* c){
     if(!c||lease!=c||!c->owns||!rootValid()||
        EspNativeGameplaySession_hasFailed()||!EspNativeGameplaySession_canService())

@@ -721,6 +721,14 @@ jobs:
         run: |
           cc -std=c11 -Wall -Wextra -Werror -ffunction-sections -fdata-sections -DARDUINO=1 -DDOOMRPG_ESP32=1 -IESP32/test/host_include -IESP32/test/oracles -IESP32/include ESP32/src/esp_map_state.c ESP32/src/esp_map_automap_state.c ESP32/src/esp_native_gameplay_monster_activation_gate.c ESP32/test/perf_game_redraw_owner_host.c -Wl,--gc-sections -o /tmp/doomrpg-redraw-owners
           /tmp/doomrpg-redraw-owners
+      - name: PERF-LCD-REGION P2 exact retained-row oracle
+        run: |
+          c++ -O2 -std=c++11 -Wall -Wextra -Werror -IESP32/include ESP32/test/perf_lcd_region_exact_host.cpp -o /tmp/doomrpg-lcd-region-exact
+          /tmp/doomrpg-lcd-region-exact
+      - name: PERF-LCD-REGION P1 observation oracle
+        run: |
+          c++ -O2 -std=c++11 -Wall -Wextra -Werror -IESP32/include ESP32/test/perf_lcd_region_host.cpp -o /tmp/doomrpg-lcd-region
+          /tmp/doomrpg-lcd-region
       - name: PERF-GAME-P5a redraw invalidation shadow (real C)
         run: |
           cc -std=c11 -Wall -Wextra -Werror -IESP32/include ESP32/src/esp_redraw_audit.c ESP32/test/perf_game_redraw_audit_host.c -o /tmp/doomrpg-perf-redraw
@@ -1189,9 +1197,11 @@ jobs:
                                   ('esp32-cyd-test-runner',True),('esp32-cyd-test-runner-inverted',True)):
               elf = Path('ESP32/.pio/build')/env/'firmware.elf'
               symbols = subprocess.check_output([str(nm),'-C',str(elf)],text=True)
-              for marker in ('CydTestRunner_start','CydTestFixture_acquire','CydTestApp_service','cydTestSuites','CydTestRuntimeSuite::setupCase','cydTestResidentSuite','EspEntityDefTypeCatalog_cydTestRelease','EspNativeGameplaySave_cydTestSlot','cydTestSaveSuite','CydTestLive_boot','CydTestLive_begin','CydTestLive_poll','CydTestLive_release','cydTestLiveSuite','CydTestLive_queueWorldTap','cydTestTurnSuite','EspNativeGameplayWeapon_cydTestIdle','EspNativeGameplayWeapon_cydTestRelease','EspNativeFontSd_cydTestIdle'):
+              for marker in ('CydTestRunner_start','CydTestFixture_acquire','CydTestApp_service','cydTestSuites','CydTestRuntimeSuite::setupCase','cydTestResidentSuite','EspEntityDefTypeCatalog_cydTestRelease','EspNativeGameplaySave_cydTestSlot','cydTestSaveSuite','CydTestLive_boot','CydTestLive_begin','CydTestLive_poll','CydTestLive_release','cydTestLiveSuite','CydTestLive_queueWorldTap','cydTestTurnSuite','cydTestLcdSuite','cydTestLcdOwnersSuite','CydTestLive_queueAutomapClose','CydTestLcd_snapshot','CydTestLcd_reset','EspNativeGameplayWeapon_cydTestIdle','EspNativeGameplayWeapon_cydTestRelease','EspNativeFontSd_cydTestIdle'):
                   assert (marker in symbols)==diagnostic,(env,marker)
               assert (b'[CYDTEST] RUN BEGIN' in elf.read_bytes())==diagnostic,env
+              assert (b'[CYDTEST] LCD-ENDURANCE PASS' in elf.read_bytes())==diagnostic,env
+              assert (b'[CYDTEST] LCD-OWNER-RETURN PASS' in elf.read_bytes())==diagnostic,env
               assert (b'/CYDTEST-slot' in elf.read_bytes())==diagnostic,env
           for env in ('esp32-cyd-res60-test-runner','esp32-cyd-res60-test-runner-inverted'):
               elf=Path('ESP32/.pio/build')/env/'firmware.elf'
@@ -1200,7 +1210,7 @@ jobs:
                              'cydTestRes60DoorSuite','PlatformVideo_cydTestRes60Door','CydTestLive_unbootedIdle',
                              'cydTestRes60ResidentSuite','EspRes60WorldProbe_renderResidentPlayer','cydTestRes60EntrySuite','CydTestLive_settleEntry'):
                   assert marker in symbols,(env,marker)
-              for marker in ('CydTestLive_boot','CydTestLive_begin','CydTestLiveSuite','cydTestTurnSuite','CydTestLive_queueWorldTap'):
+              for marker in ('CydTestLive_boot','CydTestLive_begin','CydTestLiveSuite','cydTestTurnSuite','CydTestLive_queueWorldTap','cydTestLcdSuite','cydTestLcdOwnersSuite','CydTestLive_queueAutomapClose'):
                   assert marker not in symbols,(env,marker)
               assert b'[CYDTEST] RES60-DOOR PASS' in elf.read_bytes(),env
               assert b'/CYDTEST-slot' in elf.read_bytes(),env

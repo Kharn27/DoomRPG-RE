@@ -3,6 +3,7 @@
 #include "cyd_test_runtime_suite.h"
 #include "cyd_test_resident_suite.h"
 #include "cyd_test_live.h"
+#include "cyd_test_lcd.h"
 #include "cyd_test_res60.h"
 #include "esp_map_catalog.h"
 extern const CydTestSuite cydTestSaveSuite;
@@ -21,7 +22,9 @@ const CydTestSuite cydTestSuites[]={
     cydTestRes60EntrySuite
 #else
     cydTestLiveSuite,
-    cydTestTurnSuite
+    cydTestTurnSuite,
+    cydTestLcdSuite,
+    cydTestLcdOwnersSuite
 #endif
 };
 static_assert(sizeof(cydTestSuites)/sizeof(cydTestSuites[0])<CYD_TEST_ALL,"bounded registry");

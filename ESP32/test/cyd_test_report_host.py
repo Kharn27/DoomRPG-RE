@@ -139,3 +139,34 @@ print("CYD report live turn witness PASS")
 rejects(capture(live_specs),min_full=0,required=("bsp_catalog",))
 assert parse(capture(live_specs),sha,"inverted",min_full=0,required=("live_session",))["cases"]==2
 print("CYD report rejects registered-only required-suite coverage")
+
+# LCD cap TNR: a generic PASS or only one batch cannot satisfy the adapter.
+lcd_case=[l.replace("live_session","lcd_endurance").replace("cases=2","cases=1").replace("expected=2","expected=1").replace("pass=2","pass=1").replace("timeoutMs=60000","timeoutMs=180000") for l in live_specs[:12]+live_specs[-1:]]
+idx=next(i for i,l in enumerate(lcd_case) if l.startswith("LIVE-ACTIVE "))
+lcd_case[idx:idx+1]=[
+    "LCD-BEGIN PASS map=9 session=1 cold=1 source=real-frame audio=not-serviced checkpoint=none",
+    "LCD-ROLLOVER PASS frames=1024 batch=2 cached=20 partialBeforeClose=959",
+    "LCD-ENDURANCE PASS frames=1155 batch=2 tail=131 partial=121 force=9 bytes=17024000 invalid=1 coldFull=1 partialAfter=1 player=exact position=stable immutable=1"]
+# 121 partial frames * 20 rows * 1280 bytes saved from 131 full frames.
+lcd_case=[l.replace("bytes=17024000","bytes="+str(131*153600-121*20*1280)) for l in lcd_case]
+assert parse(capture(lcd_case),sha,"inverted",min_full=0,required=("lcd_endurance",))["cases"]==1
+for old,new in (("frames=1024","frames=976"),("batch=2","batch=1"),("coldFull=1","coldFull=0"),("partialAfter=1","partialAfter=0"),("invalid=1","invalid=0"),("player=exact","player=changed"),("partial=121","partial=0")):
+    rejects(capture(lcd_case).replace(old,new,1),min_full=0)
+for prefix in ("LCD-BEGIN ","LCD-ROLLOVER ","LCD-ENDURANCE ","LIVE-RECLAIM ","LIVE-OWNER "):
+    rejects(capture([l for l in lcd_case if not l.startswith(prefix)]),min_full=0)
+print("CYD report rejects LCD rollover/invalidation witness omissions")
+
+# Real Automap ownership transition TNR: no PASS from a missing modal,
+# periodic refresh or admission bypass.
+owner_case=[l.replace("lcd_endurance","lcd_owners").replace("timeoutMs=180000","timeoutMs=60000") for l in lcd_case]
+idx=next(i for i,l in enumerate(owner_case) if l.startswith("LCD-BEGIN "))
+owner_case[idx:idx+3]=[
+    "LCD-OWNER-BEGIN PASS map=9 session=1 cold=1 source=real-frame audio=not-serviced checkpoint=none",
+    "LCD-OWNER-MODAL PASS map=9 frames=2 invalid=1 valid=0 world=0 player=exact position=stable",
+    "LCD-OWNER-RETURN PASS map=9 frames=4 fullReturn=1 partialAfter=1 forceUnchanged=1 rejectedWorldTap=1 player=exact position=stable immutable=1 queue=empty"]
+assert parse(capture(owner_case),sha,"inverted",min_full=0,required=("lcd_owners",))["cases"]==1
+for old,new in (("valid=0","valid=1"),("world=0","world=1"),("invalid=1","invalid=0"),("fullReturn=1","fullReturn=0"),("forceUnchanged=1","forceUnchanged=0"),("rejectedWorldTap=1","rejectedWorldTap=0"),("partialAfter=1","partialAfter=0")):
+    rejects(capture(owner_case).replace(old,new,1),min_full=0)
+for prefix in ("LCD-OWNER-BEGIN ","LCD-OWNER-MODAL ","LCD-OWNER-RETURN "):
+    rejects(capture([l for l in owner_case if not l.startswith(prefix)]),min_full=0)
+print("CYD report rejects LCD modal ownership regressions")
