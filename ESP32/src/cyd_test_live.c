@@ -12,6 +12,10 @@
 #include "native_main_menu_start_action.h"
 #include "esp_map_catalog.h"
 #include "esp_map_resident_lifecycle.h"
+#include "esp_map_state.h"
+#include "esp_map_events.h"
+#include "esp_map_sprite_topology.h"
+#include "esp_native_gameplay_collision.h"
 #include "esp_native_gameplay_session.h"
 #include "esp_native_resident_gameplay.h"
 #include "esp_native_gameplay_dispatch.h"
@@ -113,7 +117,56 @@ static void resetSpawnOwners(void){
     EspHudPostLoadClear_reset();
     EspNativeGameplayDispatch_reset();
 }
-int CydTestLive_begin(CydTestLive* c,uint8_t map,uint32_t nowMs){
+/* Diagnostic-only placement: pick two empty event-free cells from the real
+ * resident BSP. The ordinary header entry remains unchanged for every other
+ * suite. Never alter map flags, line state, topology or script state. */
+static int pickupCell(uint16_t tile){
+    uint8_t flags=0;
+    EspMapEventRef event={0};
+    const EspMapSpriteTopologyView* topology=EspMapSpriteTopology_view();
+    if(!topology||!EspMapState_getTileFlags(tile,&flags)||
+       (flags&(ESP_MAP_TILE_WALL|ESP_MAP_TILE_SECRET|ESP_MAP_TILE_ENTRANCE|ESP_MAP_TILE_EVENTS))||
+       EspMapEvents_findByTile(tile,&event))return 0;
+    for(uint32_t i=0;i<topology->spriteCount;++i){
+        uint8_t type,subtype;
+        uint16_t link,order;
+        if(!EspMapSpriteTopology_getEntity(i,&type,&subtype,&link,&order)||
+           ((link&ESP_MAP_SPRITE_TOPOLOGY_LINKED)&&
+            (link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK)==tile))return 0;
+    }
+    return 1;
+}
+static int pickupPair(EspPlayerSpawnState* spawn,uint16_t* target){
+    uint16_t best=1024U,bestTarget=1024U;
+    int bestDistance=65;
+    const int hx=spawn->tileX,hy=spawn->tileY;
+    static const int dx[]={0,0,-1,1},dy[]={-1,1,0,0};
+    for(uint16_t tile=0;tile<1024U;++tile){
+        const int x=tile%32U,y=tile/32U;
+        const int distance=(x>hx?x-hx:hx-x)+(y>hy?y-hy:hy-y);
+        if(distance>=bestDistance||!pickupCell(tile))continue;
+        for(unsigned j=0;j<4U;++j){
+            const int nx=x+dx[j],ny=y+dy[j];
+            if(nx<0||nx>=32||ny<0||ny>=32)continue;
+            const uint16_t dest=(uint16_t)(ny*32+nx);
+            if(!pickupCell(dest))continue;
+            EspNativeGameplayCollisionResult forward={0},back={0};
+            if(EspNativeGameplayCollision_traceCardinalStep(x*64+32,y*64+32,nx*64+32,ny*64+32,&forward)!=ESP_NATIVE_GAMEPLAY_COLLISION_CLEAR||
+               EspNativeGameplayCollision_traceCardinalStep(nx*64+32,ny*64+32,x*64+32,y*64+32,&back)!=ESP_NATIVE_GAMEPLAY_COLLISION_CLEAR)continue;
+            best=tile;bestTarget=dest;bestDistance=distance;break;
+        }
+    }
+    if(best>=1024U){printf("[CYDTEST] ASSERT FAIL check=pickup_pair none=1\n");return 0;}
+    /* Shape the already identity-checked initial spawn as an explicit test
+     * override BEFORE publishing it through the ordinary view/spawn routes. */
+    spawn->tileIndex=best;spawn->tileX=best%32U;spawn->tileY=best/32U;
+    spawn->worldX=spawn->tileX*64U+32U;spawn->worldY=spawn->tileY*64U+32U;
+    spawn->angle=64U;spawn->sourceSpawnParam=(uint32_t)best|(64UL<<10);
+    spawn->spawnSource=ESP_PLAYER_SPAWN_SOURCE_OVERRIDE;spawn->overrideUsed=1U;
+    *target=bestTarget;
+    return 1;
+}
+static int beginMode(CydTestLive* c,uint8_t map,uint32_t nowMs,uint16_t* pickupTarget){
     EspMapResidentSnapshot resident={0};
     EspPlayerSpawnState spawn={0};
     const EspNativeGameplaySessionConfig config={30,30,0,20,8,2,1,1};
@@ -136,6 +189,7 @@ int CydTestLive_begin(CydTestLive* c,uint8_t map,uint32_t nowMs){
        resident.runtimeFNV1a!=w->fnv||
        EspPlayerSpawn_prepareInitial(map,&c->source.inventory,0U,0U,&spawn)!=ESP_PLAYER_SPAWN_OK||
        spawn.tileIndex!=w->spawn||spawn.angle!=w->angle||spawn.overrideUsed||
+       (pickupTarget&&!pickupPair(&spawn,pickupTarget))||
        EspPlayerView_applySpawn(&spawn)!=ESP_PLAYER_VIEW_APPLY_OK||
        EspHudRefresh_routePostSpawn()!=ESP_HUD_REFRESH_OK||
        EspPlayerFreshMap_route(nowMs,0U)!=ESP_PLAYER_FRESH_MAP_OK){
@@ -154,9 +208,21 @@ int CydTestLive_begin(CydTestLive* c,uint8_t map,uint32_t nowMs){
         printf("[CYDTEST] ASSERT FAIL check=live_entry map=%u opcode=%u offset=%u\n",map,opcode,offset);
         return 0;
     }
-    printf("[CYDTEST] LIVE-SPAWN map=%u tile=%u angle=%u arenaFNV=%08lx source=header entry=real checkpoint=none\n",
-        map,spawn.tileIndex,spawn.angle,(unsigned long)w->fnv);
+    if(pickupTarget)
+        printf("[CYDTEST] LIVE-SPAWN map=%u tile=%u angle=%u arenaFNV=%08lx source=fixture-pair entry=real checkpoint=none pairTile=%u\n",
+            map,spawn.tileIndex,spawn.angle,(unsigned long)w->fnv,*pickupTarget);
+    else
+        printf("[CYDTEST] LIVE-SPAWN map=%u tile=%u angle=%u arenaFNV=%08lx source=header entry=real checkpoint=none\n",
+            map,spawn.tileIndex,spawn.angle,(unsigned long)w->fnv);
     return 1;
+}
+int CydTestLive_begin(CydTestLive* c,uint8_t map,uint32_t nowMs){
+    return beginMode(c,map,nowMs,NULL);
+}
+int CydTestLive_beginPickupPair(CydTestLive* c,uint32_t nowMs,uint16_t* target){
+    if(!target)return 0;
+    *target=1024U;
+    return beginMode(c,9U,nowMs,target);
 }
 CydTestResult CydTestLive_service(CydTestLive* c){
     if(!c||lease!=c||!c->owns||!rootValid()||

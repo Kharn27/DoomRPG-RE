@@ -16,6 +16,7 @@
 #include "esp_native_gameplay_dispatch.h"
 #include "esp_entity_def_type_catalog.h"
 #include "esp_map_state.h"
+#include "esp_map_script_state.h"
 
 extern "C" int EspNativeGameplaySave_cydTestMissionStorage(int* clean);
 extern "C" int EspNativeGameplaySave_cydTestMissionReload(EspNativeGameplayPlayerState*,EspNativeGameplayMonsterDropSnapshot*,int*,uint8_t);
@@ -210,9 +211,11 @@ int reloadTeardown(void* p,uint8_t){
 struct PickupContext {
     Context base;
     int32_t x,y,tx,ty;
-    uint32_t arena,credits,seq,heapBefore;
-    uint16_t tile;
+    uint32_t arena,credits,seq,heapBefore,script;
+    uint16_t tile,origin,plannedTile;
     uint8_t phase,choice;
+    bool soundOwned;
+    int soundBefore;
 };
 PickupContext pickupContext{};
 bool pickupSeen=false;
@@ -228,7 +231,7 @@ CydTestResult pickupSetup(void* p,uint8_t id){
     if(id!=1U||c.base.live.owns)return CYD_TEST_FAIL;
     c=PickupContext{};
     c.heapBefore=heap_caps_get_free_size(MALLOC_CAP_8BIT);
-    return setup(&c.base,1U);
+    return CydTestLive_beginPickupPair(&c.base.live,millis(),&c.plannedTile)?CYD_TEST_PASS:CYD_TEST_FAIL;
 }
 bool pickupQueue(PickupContext& c,uint8_t choice){
     const auto& m=pickupMoves[choice];
@@ -256,6 +259,9 @@ CydTestResult pickupStep(void* p,uint8_t id){
            !EspEntityDefTypeCatalog_findTileIndex(3U,23U,&def)||
            !EspEntityDefTypeCatalog_getParm(def,&parm)||parm!=5)return CYD_TEST_FAIL;
         c.x=v->viewX;c.y=v->viewY;c.arena=drop.sourceArenaFNV1a;c.credits=player.credits;
+        c.origin=(uint16_t)((c.y>>6)*32+(c.x>>6));
+        c.script=EspMapScriptState_fingerprint();
+        if(!EspMapScriptState_isReady())return CYD_TEST_FAIL;
         bool found=false;
         for(uint8_t i=0U;i<4U;++i){
             EspNativeGameplayInputState intent{};
@@ -263,7 +269,8 @@ CydTestResult pickupStep(void* p,uint8_t id){
             EspNativeGameplayMoveResult plan{};
             intent.active=intent.pending=1U;intent.sequence=1U;intent.action=pickupMoves[i].action;
             uint8_t flags=0U;
-            if(EspNativeGameplayDispatch_prepareMove(&intent,&before,&after,&plan)!=ESP_NATIVE_GAMEPLAY_DISPATCH_PREPARED||
+            const auto planned=EspNativeGameplayDispatch_prepareMove(&intent,&before,&after,&plan);
+            if(planned!=ESP_NATIVE_GAMEPLAY_DISPATCH_PREPARED||plan.destTile!=c.plannedTile||
                !EspMapState_getTileFlags(plan.destTile,&flags)||
                (flags&(ESP_MAP_TILE_WALL|ESP_MAP_TILE_SECRET|ESP_MAP_TILE_ENTRANCE|ESP_MAP_TILE_EVENTS)))continue;
             c.choice=i;c.tile=plan.destTile;c.tx=after.viewX;c.ty=after.viewY;found=true;break;
@@ -275,6 +282,10 @@ CydTestResult pickupStep(void* p,uint8_t id){
         seed.record.worldX=(uint16_t)c.tx;seed.record.worldY=(uint16_t)c.ty;
         seed.record.type=3U;seed.record.subtype=23U;seed.record.active=1U;
         c.base.unsafe=true;
+        c.soundBefore=EspNativeAudioIntent_isSoundEnabled();
+        c.soundOwned=true;
+        if(!EspNativeAudioIntent_setSoundEnabled(0))return CYD_TEST_FAIL;
+        EspEntranceMusic_stopBeforeLoading();
         if(!EspNativeGameplayMonsterDrop_commit(&seed)||
            !EspNativeGameplayMonsterDrop_pickupCount(c.arena,&count)||count||
            !pickupQueue(c,c.choice))return CYD_TEST_FAIL;
@@ -297,23 +308,31 @@ CydTestResult pickupStep(void* p,uint8_t id){
        drop.records[0].active!=1U||drop.records[0].taken!=1U||
        !EspNativeGameplayMonsterDrop_pickupCount(c.arena,&count)||count!=1U||
        !EspNativeGameplayPlayerResources_pickupCount(9U,&bsp)||bsp||
+       EspMapScriptState_fingerprint()!=c.script||EspNativeAudioIntent_isSoundEnabled()||
        !CydTestFixture_matchesResidentRuntime(&c.base.live.source)){
         Serial.printf("[CYDTEST] ASSERT FAIL check=pickup_move phase=%u count=%lu bsp=%lu\n",c.phase,(unsigned long)count,(unsigned long)bsp);
         return CYD_TEST_FAIL;
     }
-    Serial.printf("[CYDTEST] MISSION-PICKUP-MOVE PASS map=9 step=%u seq=%lu tile=%u picked=1 bsp=0 creditDelta=5 serial=1 taken=1 immutable=1 queue=empty\n",
-                  c.phase,(unsigned long)c.seq,c.phase==2U?943U:c.tile);
+    Serial.printf("[CYDTEST] MISSION-PICKUP-MOVE PASS map=9 step=%u seq=%lu tile=%u picked=1 bsp=0 creditDelta=5 serial=1 taken=1 immutable=1 queue=empty script=exact sound=off\n",
+                  c.phase,(unsigned long)c.seq,c.phase==2U?c.origin:c.tile);
     if(c.phase==3U){c.phase=4U;c.base.unsafe=false;return CYD_TEST_PASS;}
     if(!pickupQueue(c,c.phase==1U?pickupMoves[c.choice].reverse:c.choice))return CYD_TEST_FAIL;
     ++c.phase;return CYD_TEST_AGAIN;
 }
 int pickupTeardown(void* p,uint8_t){
     auto& c=*static_cast<PickupContext*>(p);
+    if(c.soundOwned)EspEntranceMusic_stopBeforeLoading();
     const int released=CydTestLive_release(&c.base.live);
+    bool soundRestored=true;
+    if(c.soundOwned){
+        soundRestored=EspNativeAudioIntent_setSoundEnabled(c.soundBefore)&&
+            EspNativeAudioIntent_isSoundEnabled()==c.soundBefore;
+        c.soundOwned=false;
+    }
     const uint32_t after=heap_caps_get_free_size(MALLOC_CAP_8BIT);
-    const int ok=released&&!c.base.unsafe&&(!pickupSeen||after==c.heapBefore);
+    const int ok=released&&!c.base.unsafe&&(!pickupSeen||after==c.heapBefore)&&soundRestored;
     if(ok&&c.phase==4U)pickupSeen=true;
-    Serial.printf("[CYDTEST] LIVE-OWNER map=9 idle=%u root=retained\n",(unsigned)ok);
+    Serial.printf("[CYDTEST] LIVE-OWNER map=9 idle=%u root=retained soundRestored=%u\n",(unsigned)ok,(unsigned)soundRestored);
     return ok;
 }
 }

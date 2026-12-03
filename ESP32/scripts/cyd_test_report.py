@@ -92,7 +92,7 @@ def parse(log, sha, profile, min_full=1, required=()):
                 current["active"] = {"key":key, "before":num(d,"heapBefore"),"clean":False,
                                      "resident":False,"rollback":False,"residentOwner":False,
                                      "saveIsolation":False,"saveOwner":False,
-                                     "liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],"lcdRollover":False,"lcdDone":False,"lcdModal":False,"lcdReturn":False,"missionResource":False,"missionDynamic":False,"missionFinal":False,"missionStorageStage":0,"missionReloadStage":0,"pickupStage":0,"pickupTile":0,"pickupSeq":0,
+                                     "liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],"lcdRollover":False,"lcdDone":False,"lcdModal":False,"lcdReturn":False,"missionResource":False,"missionDynamic":False,"missionFinal":False,"missionStorageStage":0,"missionReloadStage":0,"pickupStage":0,"pickupTile":0,"pickupSeq":0,"pickupOrigin":0,
                                      "owner":False,"bsp":False,"replays":[], "scripts":[], "pak":False}
             elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "LCD-BEGIN ", "LCD-ROLLOVER ",  "LCD-ENDURANCE ", "LCD-OWNER-BEGIN ", "LCD-OWNER-MODAL ", "LCD-OWNER-RETURN ", "MISSION-RESOURCE ", "MISSION-DYNAMIC ", "MISSION-FINAL ", "MISSION-V12 ", "MISSION-REJECT ", "MISSION-V11 ", "MISSION-UPGRADE ", "MISSION-STORAGE ", "MISSION-RELOAD-SAVE ", "MISSION-RELOAD-LOAD ",  "MISSION-RELOAD-ACTIVE ", "MISSION-PICKUP-SEED ", "MISSION-PICKUP-MOVE ", "CLEAN ", "CASE ")):
                 require(current and current["active"], "case record outside case")
@@ -150,7 +150,15 @@ def parse(log, sha, profile, min_full=1, required=()):
                 elif suite in ("live_session","live_turn","lcd_endurance","lcd_owners","mission_stats","mission_storage","mission_reload","mission_pickup") and line.startswith("LIVE-SPAWN "):
                     map_id, tile, angle = (9,943,64) if suite=="mission_reload" else [(9,943,64),(1,904,64)][i-1]
                     fnv=d.get("arenaFNV","")
-                    require(not case["liveSpawn"] and num(d,"map")==map_id and num(d,"tile")==tile and num(d,"angle")==angle and fnv=={9:"bc432a0f",1:"c3882516"}[map_id] and (map_id not in arena or arena[map_id]==fnv) and d.get("source")=="header" and d.get("entry")=="real" and d.get("checkpoint")=="none", "invalid real spawn witness")
+                    source="header"
+                    if suite=="mission_pickup":
+                        tile=num(d,"tile")
+                        pair=num(d,"pairTile")
+                        require(0<=tile<1024 and 0<=pair<1024 and abs(tile%32-pair%32)+abs(tile//32-pair//32)==1, "invalid pickup pair")
+                        case["pickupOrigin"]=tile
+                        case["pickupTile"]=pair
+                        source="fixture-pair"
+                    require(not case["liveSpawn"] and num(d,"map")==map_id and num(d,"tile")==tile and num(d,"angle")==angle and fnv=={9:"bc432a0f",1:"c3882516"}[map_id] and (map_id not in arena or arena[map_id]==fnv) and d.get("source")==source and d.get("entry")=="real" and d.get("checkpoint")=="none", "invalid real spawn witness")
                     case["liveSpawn"]=True
                 elif suite in ("live_session","live_turn") and line.startswith("LIVE-ACTIVE "):
                     require(case["liveSpawn"] and not case["liveActive"] and line.startswith("LIVE-ACTIVE PASS ") and num(d,"map")== (9 if suite=="mission_reload" else [9,1][i-1]) and all(d.get(k)=="1" for k in ("session","hud","resident","playerRollback")) and HEX.fullmatch(d.get("frameFNV","")) and d.get("frameFNV")!="00000000" and d.get("audio")=="not-serviced" and d.get("checkpoint")=="none", "invalid active session witness")
@@ -200,13 +208,13 @@ def parse(log, sha, profile, min_full=1, required=()):
                     if stage==4:
                         case["liveActive"]=True
                 elif suite=="mission_pickup" and line.startswith("MISSION-PICKUP-SEED "):
-                    require(case["liveSpawn"] and case["pickupStage"]==0 and line.startswith("MISSION-PICKUP-SEED PASS ") and num(d,"map")==9 and num(d,"tile") in (911,975,942,944) and num(d,"seq")>0 and d.get("serial")=="1" and d.get("picked")=="0" and d.get("credits")=="5" and d.get("source")=="synthetic-drop", "invalid pickup seed")
+                    require(case["liveSpawn"] and case["pickupStage"]==0 and line.startswith("MISSION-PICKUP-SEED PASS ") and num(d,"map")==9 and num(d,"tile")==case["pickupTile"] and num(d,"seq")>0 and d.get("serial")=="1" and d.get("picked")=="0" and d.get("credits")=="5" and d.get("source")=="synthetic-drop", "invalid pickup seed")
                     case["pickupTile"]=num(d,"tile")
                     case["pickupSeq"]=num(d,"seq")
                     case["pickupStage"]=1
                 elif suite=="mission_pickup" and line.startswith("MISSION-PICKUP-MOVE "):
                     stage=case["pickupStage"]
-                    require(1<=stage<=3 and not case["liveReclaim"] and line.startswith("MISSION-PICKUP-MOVE PASS ") and num(d,"map")==9 and num(d,"step")==stage and num(d,"seq")==case["pickupSeq"]+stage-1 and num(d,"tile")== (943 if stage==2 else case["pickupTile"]) and all(d.get(k)==v for k,v in {"picked":"1","bsp":"0","creditDelta":"5","serial":"1","taken":"1","immutable":"1","queue":"empty"}.items()), "invalid pickup move")
+                    require(1<=stage<=3 and not case["liveReclaim"] and line.startswith("MISSION-PICKUP-MOVE PASS ") and num(d,"map")==9 and num(d,"step")==stage and num(d,"seq")==case["pickupSeq"]+stage-1 and num(d,"tile")== (case["pickupOrigin"] if stage==2 else case["pickupTile"]) and all(d.get(k)==v for k,v in {"picked":"1","bsp":"0","creditDelta":"5","serial":"1","taken":"1","immutable":"1","queue":"empty","script":"exact","sound":"off"}.items()), "invalid pickup move")
                     case["pickupStage"]+=1
                     if stage==3: case["liveActive"]=True
                 elif suite=="mission_reload" and line.startswith(("MISSION-RELOAD-SAVE ","MISSION-RELOAD-LOAD ","MISSION-RELOAD-ACTIVE ")):
@@ -225,7 +233,7 @@ def parse(log, sha, profile, min_full=1, required=()):
                     require(0 < num(d,"heapBefore") <= num(d,"afterWeapon") <= num(d,"afterFont"), "invalid lazy-owner reclamation accounting")
                     case["liveReclaim"]=True
                 elif suite in ("live_session","live_turn","lcd_endurance","lcd_owners","mission_stats","mission_storage","mission_reload","mission_pickup") and line.startswith("LIVE-OWNER "):
-                    if suite=="mission_reload":
+                    if suite in ("mission_reload","mission_pickup"):
                         require(d.get("soundRestored")=="1", "mission reload sound setting not restored")
                     require(case["liveReclaim"] and not case["liveOwner"] and num(d,"map")== (9 if suite=="mission_reload" else [9,1][i-1]) and d.get("idle")=="1" and d.get("root")=="retained", "invalid session handback")
                     case["liveOwner"]=True

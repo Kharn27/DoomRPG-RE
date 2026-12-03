@@ -18,6 +18,8 @@ typedef struct CydTestLive {
 int CydTestLive_boot(void);
 int CydTestLive_idle(void);
 int CydTestLive_begin(CydTestLive*,uint8_t map,uint32_t nowMs);
+/* Junction only: diagnostic pre-entry placement on a collision-checked empty pair. */
+int CydTestLive_beginPickupPair(CydTestLive*,uint32_t nowMs,uint16_t* target);
 CydTestResult CydTestLive_poll(CydTestLive*);
 /* Same lease after actual checkpoint load; fresh first frame must be absent. */
 CydTestResult CydTestLive_pollResume(CydTestLive*);

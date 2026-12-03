@@ -260,12 +260,13 @@ print("CYD report rejects invented V11 pickup history")
 
 # P2d1: seed visible credits only; three real moves, no double count.
 pickup_case=[l.replace("mission_stats","mission_pickup") for l in mission_case]
+pickup_case=[l.replace("source=header","source=fixture-pair").replace("tile=943","tile=910")+" pairTile=911" if l.startswith("LIVE-SPAWN ") else l+" soundRestored=1" if l.startswith("LIVE-OWNER ") else l for l in pickup_case]
 idx=next(i for i,l in enumerate(pickup_case) if l.startswith("MISSION-RESOURCE "))
 pickup_case[idx:idx+3]=[
     "MISSION-PICKUP-SEED PASS map=9 tile=911 serial=1 picked=0 credits=5 source=synthetic-drop seq=1",
-    *[f"MISSION-PICKUP-MOVE PASS map=9 step={i} seq={i} tile={943 if i==2 else 911} picked=1 bsp=0 creditDelta=5 serial=1 taken=1 immutable=1 queue=empty" for i in (1,2,3)]]
+    *[f"MISSION-PICKUP-MOVE PASS map=9 step={i} seq={i} tile={910 if i==2 else 911} picked=1 bsp=0 creditDelta=5 serial=1 taken=1 immutable=1 queue=empty script=exact sound=off" for i in (1,2,3)]]
 assert parse(capture(pickup_case),sha,"inverted",min_full=0,required=("mission_pickup",))["cases"]==1
-for old,new in (("picked=1","picked=5"),("creditDelta=5","creditDelta=10"),("step=3","step=2"),("tile=943","tile=911"),("taken=1","taken=0"),("seq=3","seq=4")):
+for old,new in (("picked=1","picked=5"),("creditDelta=5","creditDelta=10"),("step=3","step=2"),("tile=910","tile=911"),("taken=1","taken=0"),("seq=3","seq=4"),("pairTile=911","pairTile=912"),("script=exact","script=changed"),("soundRestored=1","soundRestored=0")):
     rejects(capture(pickup_case).replace(old,new,1),min_full=0)
 for prefix in ("MISSION-PICKUP-SEED ","MISSION-PICKUP-MOVE ","LIVE-RECLAIM ","LIVE-OWNER "):
     rejects(capture([l for l in pickup_case if not l.startswith(prefix)]),min_full=0)
