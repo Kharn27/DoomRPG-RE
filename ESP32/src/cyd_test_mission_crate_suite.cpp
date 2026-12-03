@@ -14,7 +14,7 @@
 #include "esp_entity_def_type_catalog.h"
 #include "esp_map_script_state.h"
 #include "esp_native_gameplay_crate_state.h"
-#include "esp_native_process_rng_owner.h"
+#include "cyd_test_crate_rng.h"
 
 namespace {
 /* The real combat consumes three fixture bytes; the actual process RNG
@@ -22,7 +22,6 @@ namespace {
  * is admitted. No crate or consumed-bit seed. */
 struct CrateContext {
     CydTestLive live;
-    Random_t rngBefore;
     EspNativeGameplayPlayerState expected;
     uint32_t heapBefore,seq,script,arena,started;
     uint16_t tile,sprite,origin,def;
@@ -32,12 +31,6 @@ struct CrateContext {
 };
 CrateContext context{};
 bool seen=false;
-bool rngExact(int next){
-    const auto* rng=EspNativeProcessRng_live();
-    if(!rng||rng->nextRand!=next)return false;
-    for(unsigned i=0;i<RANDTABLESIZE;++i)if(rng->randTable[i]!=2U)return false;
-    return true;
-}
 bool queue(CrateContext& c,uint8_t action,int y){
     uint32_t seq=0;
     if(!CydTestLive_queueWorldTap(&c.live,80,y,action,&seq)||
@@ -78,10 +71,8 @@ CydTestResult step(void* p,uint8_t id){
         c.soundBefore=EspNativeAudioIntent_isSoundEnabled();c.soundOwned=true;
         if(!EspNativeAudioIntent_setSoundEnabled(0))return CYD_TEST_FAIL;
         EspEntranceMusic_stopBeforeLoading();
-        auto* rng=EspNativeProcessRng_live();
-        if(!rng)return CYD_TEST_FAIL;
-        c.rngBefore=*rng;c.rngOwned=true;
-        memset(rng->randTable,2,sizeof rng->randTable);rng->nextRand=0;
+        if(!CydTestCrateRng_begin())return CYD_TEST_FAIL;
+        c.rngOwned=true;
         if(!queue(c,ESP_NATIVE_GAMEPLAY_ACTION_SELECT,59))return CYD_TEST_FAIL;
         --c.expected.ammo[1];
         c.started=millis();c.phase=1;
@@ -112,9 +103,9 @@ CydTestResult step(void* p,uint8_t id){
        !EspNativeGameplayPlayerResources_pickupCount(9U,&bsp)||bsp!=(c.phase==1U?0U:1U)||
        (EspNativeGameplayPlayerResources_isConsumed(c.sprite)!=0)!=(c.phase!=1U)||
        !EspNativeGameplayMonsterDrop_pickupCount(c.arena,&dynamic)||dynamic||
-       !rngExact(3)||EspNativeAudioIntent_isSoundEnabled()||
+       !CydTestCrateRng_exact(3)||EspNativeAudioIntent_isSoundEnabled()||
        EspMapScriptState_fingerprint()!=c.script||!CydTestFixture_matchesResidentRuntime(&c.live.source)){
-        Serial.printf("[CYDTEST] ASSERT FAIL check=crate_phase phase=%u bsp=%lu dynamic=%lu rngNext=%d\n",c.phase,(unsigned long)bsp,(unsigned long)dynamic,EspNativeProcessRng_live()->nextRand);
+        Serial.printf("[CYDTEST] ASSERT FAIL check=crate_phase phase=%u bsp=%lu dynamic=%lu rngNext=%d\n",c.phase,(unsigned long)bsp,(unsigned long)dynamic,CydTestCrateRng_next());
         return CYD_TEST_FAIL;
     }
     if(c.phase==1U){
@@ -133,9 +124,7 @@ int teardown(void* p,uint8_t){
     const int released=CydTestLive_release(&c.live);
     bool rngRestored=true,soundRestored=true;
     if(c.rngOwned){
-        auto* rng=EspNativeProcessRng_live();
-        rngRestored=rng&&rng->nextRand>=0&&rng->nextRand<127&&rngExact(rng->nextRand);
-        if(rngRestored){*rng=c.rngBefore;rngRestored=memcmp(rng,&c.rngBefore,sizeof *rng)==0;}
+        rngRestored=CydTestCrateRng_restore()!=0;
         c.rngOwned=false;
     }
     if(c.soundOwned){
