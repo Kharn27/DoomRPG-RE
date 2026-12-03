@@ -9,6 +9,7 @@
 #include "cyd_test_runner.h"
 #include "cyd_test_registry.h"
 #include "cyd_test_live.h"
+#include "cyd_test_lcd.h"
 #include "esp_map_catalog.h"
 #include "esp_map_runtime.h"
 #include "platform_input.h"
@@ -49,6 +50,7 @@ void sample(Context& c){
 }
 void beforeCase(void* p,const CydTestSuite* suite,uint8_t id){
     auto& c=*static_cast<Context*>(p);
+    CydTestLcd_reset(); // previous case/menu may have overwritten physical GRAM
     c.heapBefore=heap8();
     sample(c);
     Serial.printf("[CYDTEST] CASE BEGIN run=%lu suite=%s id=%u mode=%s heapBefore=%lu\n",
@@ -78,6 +80,7 @@ void button(int y,const char* label){
     screen->setCursor(26,y+11);screen->print(label);
 }
 void drawMenu(const char* status){
+    CydTestLcd_reset(); // independent diagnostic TFT owner
     screen->fillScreen(TFT_BLACK);screen->setTextSize(2);
     screen->setTextColor(TFT_CYAN,TFT_BLACK);screen->setCursor(12,10);screen->print("UAC TEST CENTER / P6");
     screen->setTextSize(1);screen->setCursor(12,34);screen->print(status);
