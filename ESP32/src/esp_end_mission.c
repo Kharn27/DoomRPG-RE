@@ -1,5 +1,6 @@
 #include "esp_end_mission.h"
 #include "esp_native_crisp_font.h"
+#include "esp_map_catalog.h"
 #include <string.h>
 
 /* Generated geometry/digests from artwork/end_mission/manifest.json and
@@ -212,4 +213,190 @@ int EspEndMission_renderFlash(const EspEndMissionIo* io,
     }
     if(r)r->drawnMask=(1UL<<ESP_EM_ASSETS)-1UL;
     return 1;
+}
+
+/* Canonical little-endian bytes on ESP32 (and the little-endian host oracle).
+ * CRC before text mutation: reject stale/damaged bands before sending them. */
+static uint32_t stripCrc(const uint8_t* bytes,size_t count) {
+    uint32_t crc=0xffffffffU;
+    size_t i;
+    for(i=0;i<count;++i){
+        unsigned j;
+        crc^=bytes[i];
+        for(j=0;j<8;++j)
+            crc=(crc>>1)^(0xedb88320U & (0U-(crc&1U)));
+    }
+    return crc^0xffffffffU;
+}
+typedef void (*StripPaint)(uint16_t*,int,int,const void*);
+static int renderSd(const EspEndMissionIo* io,const char* name,
+                           const void* report,StripPaint paint,unsigned assetsCount,
+                           const uint32_t* crc,size_t crcCount,
+                           uint16_t* strip,size_t stripPixels,
+                           EspEndMissionResult* r) {
+    uint32_t size=0;
+    int top,error=ESP_EM_OK;
+    resetResult(r);
+    if(!io||!io->open||!io->read||!io->close||!io->present||!crc||!strip||
+       crcCount!=ESP_EM_HEIGHT/ESP_EM_ROWS||
+       stripPixels<(size_t)ESP_EM_WIDTH*ESP_EM_ROWS)
+        return fail(r,ESP_EM_INVALID,-1);
+    if(!io->open(io->context,name,&size))error=ESP_EM_OPEN;
+    else if(size!=(uint32_t)ESP_EM_WIDTH*ESP_EM_HEIGHT*2U)error=ESP_EM_HEADER;
+    if(error==ESP_EM_OK){
+        for(top=0;top<ESP_EM_HEIGHT;top+=ESP_EM_ROWS){
+            const size_t bytes=(size_t)ESP_EM_ROWS*ESP_EM_WIDTH*2U;
+            if(!io->read(io->context,(uint32_t)top*ESP_EM_WIDTH*2U,strip,bytes)){
+                error=ESP_EM_READ;break;
+            }
+            if(stripCrc((const uint8_t*)strip,bytes)!=crc[top/ESP_EM_ROWS]){
+                error=ESP_EM_HASH;break;
+            }
+            paint(strip,top,ESP_EM_ROWS,report);
+            if(!io->present(io->context,(uint16_t)top,ESP_EM_ROWS,strip)){
+                error=ESP_EM_PRESENT;break;
+            }
+            if(r)++r->bands;
+            service(io);
+        }
+    }
+    io->close(io->context);
+    if(error!=ESP_EM_OK)return fail(r,error,-1);
+    if(r)r->drawnMask=(1UL<<assetsCount)-1UL;
+    return 1;
+}
+
+static void paintEnd(uint16_t* p,int y,int n,const void* report){
+    paintReport(p,y,n,(const EspEndMissionReport*)report);
+}
+int EspEndMission_renderSd(const EspEndMissionIo* io,const EspEndMissionReport* report,
+                           const uint32_t* crc,size_t count,uint16_t* strip,size_t capacity,
+                           EspEndMissionResult* r){
+    if(!reportValid(report)){resetResult(r);return fail(r,ESP_EM_TEXT,-1);}
+    return renderSd(io,"end_mission_background",report,paintEnd,ESP_EM_ASSETS,
+                    crc,count,strip,capacity,r);
+}
+/* Catalog IDs, not the BSP gameplayLoadMapId. No map-specific image.
+ * The Entrance footer remains byte-identical to V2. Other maps use one
+ * four-action strip with identical geometry for painting and hit testing. */
+static const char* const deathLocations[ESP_MAP_CATALOG_COUNT][2]={
+    {"ENTRANCE",""},{"SECTOR 1",""},{"SECTOR 2",""},{"SECTOR 3",""},
+    {"SECTOR 4",""},{"SECTOR 5",""},{"SECTOR 6",""},{"SECTOR 7",""},
+    {"JUNCTION",""},{"JUNCTION","DESTROYED"},{"ITEMS",""},
+    {"REACTOR",""},{"ENDGAME",""}
+};
+void EspPlayerDeath_formatCause(unsigned cause,const char* name,
+                                char first[13],char second[13]){
+    unsigned i;
+    if(!first||!second)return;
+    strcpy(first,"UNKNOWN");second[0]=0;
+    if(cause==ESP_PLAYER_DEATH_CAUSE_BARREL){
+        strcpy(first,"BARREL");
+        strcpy(second,"EXPLOSION");
+    }else if(cause==ESP_PLAYER_DEATH_CAUSE_MONSTER){
+        strcpy(first,"KILLED BY");
+        strcpy(second,"MONSTER");
+        if(!name||!name[0])return;
+        /* All accepted names fit the 12-glyph cause line. No guessed
+         * abbreviation or invalid glyph may make the screen fall back. */
+        for(i=0;i<13U&&name[i];++i){
+            char c=name[i];
+            if(c>='a'&&c<='z')c=(char)(c-'a'+'A');
+            if(!((c>='A'&&c<='Z')||(c>='0'&&c<='9')||c==' '||c=='-'))return;
+        }
+        if(i==0U||i>12U)return;
+        for(i=0;name[i];++i){
+            char c=name[i];
+            second[i]=(c>='a'&&c<='z')?(char)(c-'a'+'A'):c;
+        }
+        second[i]=0;
+    }
+}
+static int deathMapValid(uint8_t mapId){
+    return mapId>=ESP_MAP_CATALOG_FIRST_ID&&mapId<=ESP_MAP_CATALOG_LAST_ID;
+}
+const char* EspPlayerDeath_locationLine(uint8_t mapId,unsigned line){
+    if(!deathMapValid(mapId)||line>1)return NULL;
+    return deathLocations[mapId-ESP_MAP_CATALOG_FIRST_ID][line];
+}
+enum { DEATH_FOOT_LEFT=16,DEATH_FOOT_RIGHT=304,DEATH_FOOT_TOP=194,
+       DEATH_FOOT_BOTTOM=228,DEATH_BUTTON_TOP=200,DEATH_BUTTON_BOTTOM=223 };
+static const struct { int left,right,action; } deathButtons[4]={
+    {20,87,3},{91,158,1},{162,229,2},{233,300,4}
+};
+int EspPlayerDeath_hitPhysical(int x,int y,uint8_t mapId){
+    unsigned i;
+    if(!deathMapValid(mapId)||y<DEATH_BUTTON_TOP||y>=DEATH_BUTTON_BOTTOM)return 0;
+    if(mapId==ESP_MAP_ID_INTRO){
+        if(x>=32&&x<135)return 3;
+        if(x>=140&&x<220)return 1;
+        if(x>=224&&x<293)return 4;
+        return 0;
+    }
+    for(i=0;i<4;++i)
+        if(x>=deathButtons[i].left&&x<deathButtons[i].right)return deathButtons[i].action;
+    return 0;
+}
+static const int deathX[9]={60,60,60,60,60,263,263,263,263};
+static const int deathY[9]={123,131,143,151,165,125,138,152,166};
+static int deathValid(const EspPlayerDeathReport* r){
+    int i;
+    if(!r||r->loadEnabled>1||r->retryEnabled>1||!deathMapValid(r->mapId)||
+       r->junctionEnabled>1||r->junctionConfirm>1||
+       (r->mapId==ESP_MAP_ID_INTRO&&r->junctionEnabled)||
+       (r->junctionConfirm&&(!r->junctionEnabled||r->mapId<10U)))return 0;
+    for(i=0;i<9;++i){
+        int n=textLength(r->lines[i]);
+        if(n<0||n>(i<5?12:7))return 0;
+    }
+    return 1;
+}
+static void dimButton(uint16_t* p,int top,int n,int left,int right){
+    int y,x;
+    for(y=top;y<top+n;++y)if(y>=200&&y<223)
+        for(x=left;x<right;++x){
+            uint16_t* q=p+(y-top)*ESP_EM_WIDTH+x;
+            *q=(uint16_t)((*q>>1)&0x7befU);
+        }
+}
+/* Four-action plates are precomposed on SD. Only availability and the
+ * late-Junction confirmation may modify the baked pixels. */
+static void paintDeathFooter(uint16_t* p,int top,int n,const EspPlayerDeathReport* r){
+    int y,x;
+    if(!r->retryEnabled)dimButton(p,top,n,20,87);
+    if(!r->loadEnabled)dimButton(p,top,n,91,158);
+    if(!r->junctionEnabled)dimButton(p,top,n,162,229);
+    if(r->junctionConfirm){
+        for(y=top;y<top+n;++y)if(y>=200&&y<223)
+            for(x=162;x<229;++x){
+                uint16_t* q=p+(y-top)*ESP_EM_WIDTH+x;
+                const uint16_t v=*q;
+                /* Red highlight, preserving original plate texture and
+                 * keeping its white JUNCTION lettering readable. */
+                if((v&0xf800U)<0xc000U)
+                    *q=(uint16_t)(((v>>1)&0x7befU)|0x7800U);
+            }
+        paintText(p,top,n,"CONFIRM",(162+229-width(7,6))/2,203,6,7,0xffffU);
+    }
+}
+static void paintDeath(uint16_t* p,int top,int n,const void* report){
+    const EspPlayerDeathReport* r=(const EspPlayerDeathReport*)report;
+    int i;
+    for(i=0;i<9;++i){
+        int x=deathX[i];
+        if(i>=5)x=306-width(textLength(r->lines[i]),6);
+        paintText(p,top,n,r->lines[i],x,deathY[i]+3,6,7,i<2?0xfac9U:0xf6f9U);
+    }
+    if(r->mapId==ESP_MAP_ID_INTRO){
+        if(!r->retryEnabled)dimButton(p,top,n,32,135);
+        if(!r->loadEnabled)dimButton(p,top,n,140,220);
+    }else if(top<DEATH_FOOT_BOTTOM&&top+n>DEATH_FOOT_TOP)paintDeathFooter(p,top,n,r);
+}
+int EspPlayerDeath_renderSd(const EspEndMissionIo* io,const EspPlayerDeathReport* report,
+                            const uint32_t* crc,size_t count,uint16_t* strip,size_t capacity,
+                            EspEndMissionResult* r){
+    if(!deathValid(report)){resetResult(r);return fail(r,ESP_EM_TEXT,-1);}
+    return renderSd(io,report->mapId==ESP_MAP_ID_INTRO?"player_death_background":
+                    "player_death_four_actions",report,paintDeath,31,
+                    crc,count,strip,capacity,r);
 }

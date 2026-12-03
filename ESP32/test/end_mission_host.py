@@ -8,6 +8,7 @@ from pathlib import Path
 import struct
 import runpy
 import re
+import zlib
 import subprocess
 import tempfile
 from PIL import Image
@@ -50,6 +51,8 @@ def run(lib,preview):
     lib.EspEndMission_render.argtypes=[C.POINTER(Io),C.POINTER(Report),C.POINTER(Work),C.POINTER(Result)]
     lib.EspEndMission_renderFlash.argtypes=[C.POINTER(Io),C.POINTER(Report),C.POINTER(C.c_uint16),C.c_size_t,C.POINTER(C.c_uint16),C.c_size_t,C.POINTER(Result)]
     lib.EspEndMission_renderFlash.restype=C.c_int
+    lib.EspEndMission_renderSd.argtypes=[C.POINTER(Io),C.POINTER(Report),C.POINTER(C.c_uint32),C.c_size_t,C.POINTER(C.c_uint16),C.c_size_t,C.POINTER(Result)]
+    lib.EspEndMission_renderSd.restype=C.c_int
     lib.EspEndMission_preflight.restype=lib.EspEndMission_render.restype=C.c_int
     data={}
     assets={a["id"]:a for a in MAN["assets"]}
@@ -173,8 +176,139 @@ def run(lib,preview):
     fixture=b.frame
     b=Backend({})
     assert flashdraw(b,report(labels,values,"CONTINUER"))==1 and b.frame==fixture
+    # SD candidate: compare all pixels including dynamic text; one file,
+    # ordered 5120-byte reads, no active transfer during present/service.
+    payload=(IMG/"end_mission_background.rgb565").read_bytes()
+    assert payload==struct.pack("<%dH"%(W*H),*base)
+    checks=[zlib.crc32(payload[i:i+5120]) for i in range(0,len(payload),5120)]
+    with tempfile.TemporaryDirectory() as d:
+        assert generator["generate_sd_crc"](ROOT,Path(d)/"sd.h")==checks
+    crc=(C.c_uint32*30)(*checks)
+    class Stream:
+        def __init__(self,source=payload,read_fail=-1,present_fail=-1,expected_name=b"end_mission_background"):
+            self.source=source;self.opened=False;self.opens=0;self.closes=0
+            self.offset=0;self.frame=[];self.services=0;self.errors=[]
+            def op(_,name,size):
+                if self.opened or name!=expected_name:self.errors.append("open")
+                self.opens+=1
+                if self.source is None:return 0
+                self.opened=True;size[0]=len(self.source);return 1
+            def rd(_,offset,dst,n):
+                if not self.opened or offset!=self.offset or n!=5120:
+                    self.errors.append("read");return 0
+                if offset//5120==read_fail:return 0
+                C.memmove(dst,self.source[offset:offset+n],n);self.offset+=n;return 1
+            def cl(_):self.opened=False;self.closes+=1
+            def pr(_,y,n,pixels):
+                if not self.opened or y*W!=len(self.frame) or n!=8 or self.offset!=(y+n)*W*2:
+                    self.errors.append("present");return 0
+                if y//8==present_fail:return 0
+                self.frame.extend(pixels[:n*W]);return 1
+            def se(_):self.services+=1
+            self.io=Io(None,OPEN(op),READ(rd),CLOSE(cl),VERIFY(),PRESENT(pr),SERVICE(se))
+        def draw(self,r,count=30,capacity=8*W):
+            ok=lib.EspEndMission_renderSd(C.byref(self.io),C.byref(r),crc,count,strip,capacity,C.byref(res))
+            assert not self.opened and not self.errors
+            return ok
+    bsd=Stream();assert bsd.draw(blank)==1 and bsd.frame==base
+    assert (bsd.opens,bsd.closes,bsd.offset,bsd.services,res.bands)==(1,1,153600,30,30)
+    bsd=Stream();assert bsd.draw(report(labels,values,"CONTINUER"))==1 and bsd.frame==fixture
+    for source,error in [(None,2),(payload[:-1],3),(payload+b"X",3)]:
+        bsd=Stream(source);assert bsd.draw(blank)==0 and res.error==error and not bsd.frame and bsd.closes==1
+    for band in range(30):
+        bad=bytearray(payload);bad[band*5120]^=1
+        for bsd,error in [(Stream(bytes(bad)),4),(Stream(read_fail=band),5),(Stream(present_fail=band),6)]:
+            assert bsd.draw(blank)==0 and res.error==error and res.bands==band and bsd.closes==1
+            assert len(bsd.frame)==band*8*W and bsd.services==band
+    for count,capacity in [(29,8*W),(30,8*W-1)]:
+        bsd=Stream();assert bsd.draw(blank,count,capacity)==0 and res.error==1 and bsd.opens==0
+    bsd=Stream();assert bsd.draw(report(["X"*16]*6,["0"]*6,"CONTINUER"))==0 and res.error==7 and bsd.opens==0
+    class DeathReport(C.Structure):
+        _fields_=[("lines",C.c_char_p*9),("loadEnabled",C.c_uint8),("retryEnabled",C.c_uint8),("mapId",C.c_uint8),("junctionEnabled",C.c_uint8),("junctionConfirm",C.c_uint8)]
+    lib.EspPlayerDeath_renderSd.argtypes=[C.POINTER(Io),C.POINTER(DeathReport),C.POINTER(C.c_uint32),C.c_size_t,C.POINTER(C.c_uint16),C.c_size_t,C.POINTER(Result)]
+    lib.EspPlayerDeath_renderSd.restype=C.c_int
+    lib.EspPlayerDeath_hitPhysical.argtypes=[C.c_int,C.c_int,C.c_uint8]
+    lib.EspPlayerDeath_hitPhysical.restype=C.c_int
+    lib.EspPlayerDeath_locationLine.argtypes=[C.c_uint8,C.c_uint]
+    lib.EspPlayerDeath_locationLine.restype=C.c_char_p
+    lib.EspPlayerDeath_formatCause.argtypes=[C.c_uint,C.c_char_p,C.POINTER(C.c_char),C.POINTER(C.c_char)]
+    lib.EspPlayerDeath_formatCause.restype=None
+    for cause,name,want in [
+        (0,b"Imp",(b"UNKNOWN",b"")),
+        (1,b"Imp",(b"BARREL",b"EXPLOSION")),
+        (2,b"Malwrath",(b"KILLED BY",b"MALWRATH")),
+        (2,b"Hell Knight",(b"KILLED BY",b"HELL KNIGHT")),
+        (2,None,(b"KILLED BY",b"MONSTER")),
+        (2,b"X"*13,(b"KILLED BY",b"MONSTER")),
+        (2,b"bad?name",(b"KILLED BY",b"MONSTER")),
+        (255,b"Imp",(b"UNKNOWN",b"")),
+    ]:
+        first=C.create_string_buffer(13);second=C.create_string_buffer(13)
+        lib.EspPlayerDeath_formatCause(cause,name,first,second)
+        assert (first.value,second.value)==want
+    locations=[("ENTRANCE","")]+[(f"SECTOR {i}","") for i in range(1,8)]+[("JUNCTION",""),("JUNCTION","DESTROYED"),("ITEMS",""),("REACTOR",""),("ENDGAME","")]
+    for mid in range(1,14):
+        assert tuple(lib.EspPlayerDeath_locationLine(mid,i).decode() for i in range(2))==locations[mid-1]
+        rects=[(32,135,3),(140,220,1),(224,293,4)] if mid==1 else [(20,87,3),(91,158,1),(162,229,2),(233,300,4)]
+        for y in range(-1,H+1):
+            for x in range(-1,W+1):
+                want=next((act for l,r,act in rects if l<=x<r),0) if 200<=y<223 else 0
+                assert lib.EspPlayerDeath_hitPhysical(x,y,mid)==want
+    for mid in (0,14,255):
+        assert lib.EspPlayerDeath_locationLine(mid,0) is None
+        assert lib.EspPlayerDeath_hitPhysical(50,210,mid)==0
+    dp=(IMG/"player_death_background.rgb565").read_bytes()
+    dc=(C.c_uint32*30)(*[zlib.crc32(dp[i:i+5120]) for i in range(0,len(dp),5120)])
+    four=(IMG/"player_death_four_actions.rgb565").read_bytes()
+    fc=(C.c_uint32*30)(*[zlib.crc32(four[i:i+5120]) for i in range(0,len(four),5120)])
+    fb=list(struct.unpack("<%dH"%(W*H),four))
+    assert len(four)==len(dp)==153600
+    def deathdraw(lines,source=None,load=1,retry=1,mid=1,junction=0,confirm=0):
+        if source is None:source=dp if mid==1 else four
+        b=Stream(source,expected_name=b"player_death_background" if mid==1 else b"player_death_four_actions")
+        dr=DeathReport((C.c_char_p*9)(*[x.encode() for x in lines]),load,retry,mid,junction,confirm)
+        ok=lib.EspPlayerDeath_renderSd(C.byref(b.io),C.byref(dr),dc if mid==1 else fc,30,strip,8*W,C.byref(res))
+        assert not b.opened and not b.errors
+        return ok,b
+    db=list(struct.unpack("<%dH"%(W*H),dp))
+    ok,b=deathdraw([""]*9);assert ok and b.frame==db and res.bands==30 and b.closes==1
+    ok,b=deathdraw(["BARREL","EXPLOSION","ENTRANCE","","00:12:34","5","2/6","--","+12"])
+    assert ok and b.frame!=db
+    fields=[(60,123,75,16),(60,143,75,16),(60,165,75,10),(263,125,43,9),(263,138,43,10),(263,152,43,10),(263,166,43,10)]
+    assert all(any(x<=i%W<x+w and y<=i//W<y+h for x,y,w,h in fields)
+               for i,(p,q) in enumerate(zip(db,b.frame)) if p!=q)
+    ok,b=deathdraw([""]*9,load=0,retry=0);assert ok and b.frame!=db
+    assert all(200<=i//W<223 and (32<=i%W<135 or 140<=i%W<220)
+               for i,(p,q) in enumerate(zip(db,b.frame)) if p!=q)
+    # Four-action variant is exact SD artwork, not a procedural footer.
+    # Only the four-action footer differs from the blank Entrance frame.
+    for mid in range(2,14):
+        ok,b=deathdraw([""]*9,mid=mid,junction=1)
+        assert ok and res.bands==30 and b.frame==fb and b.frame!=db
+        assert all(194<=i//W<228 and 16<=i%W<304 for i,(p,q) in enumerate(zip(db,b.frame)) if p!=q)
+        nominal=b.frame[:]
+        ok,b=deathdraw([""]*9,mid=mid,junction=0)
+        assert ok and b.frame!=nominal
+        assert all(200<=i//W<223 and 162<=i%W<229 for i,(p,q) in enumerate(zip(nominal,b.frame)) if p!=q)
+        if mid>=10:
+            ok,b=deathdraw([""]*9,mid=mid,junction=1,confirm=1)
+            assert ok and b.frame!=nominal
+            assert all(200<=i//W<223 and 162<=i%W<229 for i,(p,q) in enumerate(zip(nominal,b.frame)) if p!=q)
+    for mid,junction,confirm in [(0,0,0),(14,0,0),(1,1,0),(2,1,1),(10,0,1)]:
+        ok,b=deathdraw([""]*9,mid=mid,junction=junction,confirm=confirm)
+        assert not ok and res.error==7 and b.opens==0
+    bad=bytearray(dp);bad[5120]^=1
+    ok,b=deathdraw([""]*9,bytes(bad));assert not ok and res.error==4 and res.bands==1 and b.closes==1
+    bad4=bytearray(four);bad4[25*5120]^=1
+    ok,b=deathdraw([""]*9,bytes(bad4),mid=2,junction=1)
+    assert not ok and res.error==4 and res.bands==25 and b.closes==1
+    ok,b=deathdraw([""]*9,dp,mid=2,junction=1)
+    assert not ok and res.error==4 and res.bands==24 and b.closes==1
+    ok,b=deathdraw(["X"*13]+[""]*8);assert not ok and res.error==7 and b.opens==0
+    print("DEATHUI PASS: exact blank pixels, bounded report, disabled states, exhaustive physical hitboxes, corruption/invalid text")
+    print("ENDMISSION SD PASS: exact pixels/text, one open, 30 reads, per-band corruption/read/LCD faults, close on all paths")
     print("ENDMISSION P2 PASS: generated flash image exact, dynamic text parity, 30 bounded bands, zero SD opens, invalid size and LCD faults rejected")
-    rgb=bytes(c for p in b.frame for c in (((p>>11)&31)*255//31,((p>>5)&63)*255//63,(p&31)*255//31))
+    rgb=bytes(c for p in fixture for c in (((p>>11)&31)*255//31,((p>>5)&63)*255//63,(p&31)*255//31))
     Image.frombytes("RGB",(W,H),rgb).save(preview)
     # Worst saved duration and uint32 balance; no label/value collision.
     b=Backend(data)
