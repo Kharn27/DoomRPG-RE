@@ -4224,6 +4224,10 @@ extern "C" int EspNativeGameplaySave_cydTestMissionReload(
             EspNativeGameplayMonsterDrop_pickupCount(original.sourceArenaFNV1a,&count)&&count==1U&&
             EspNativeGameplaySession_canService()&&!EspNativeGameplaySession_isActive();
     }
+    // Reassert the acquired path after the replacement session reset.
+    // Never let an unexpected selector change redirect deletion.
+    if(activeSlot!=10U)ok=false;
+    selectSaveSlot(10U);
     if(SD.exists(kTempPath))(void)SD.remove(kTempPath);
     if(SD.exists(kSavePath))(void)SD.remove(kSavePath);
     if(SD.exists(kBackupPath))(void)SD.remove(kBackupPath);
