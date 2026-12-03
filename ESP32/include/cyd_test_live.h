@@ -27,6 +27,8 @@ CydTestResult CydTestLive_service(CydTestLive*);
  * Coordinates are logical pixels for the current renderer profile.
  * Caller must service and assert semantic outcome; acceptance != commit. */
 int CydTestLive_queueWorldTap(CydTestLive*,int x,int y,uint8_t expected,uint32_t* sequence);
+/* Narrow real Automap close action; no general modal admission. */
+int CydTestLive_queueAutomapClose(CydTestLive*,uint32_t* sequence);
 int CydTestLive_release(CydTestLive*);
 extern const CydTestSuite cydTestLiveSuite;
 extern const CydTestSuite cydTestTurnSuite;
