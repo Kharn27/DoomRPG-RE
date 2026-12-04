@@ -1,8 +1,25 @@
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
+#include <initializer_list>
 #include "../src/esp_audio_pdm_mix.h"
+#include "../src/esp_audio_pdm_budget.h"
 int main(){
+ assert(EspPdmBudget_count(63808)==16);
+ assert(EspPdmBudget_count(65535)==16);
+ assert(EspPdmBudget_count(65536)==18);
+ assert(EspPdmBudget_count(65812)==18);
+ for(uint32_t count: {16U,18U}) {
+   uint32_t c=0;
+   for(uint32_t n=0;n<40;++n)c=EspPdmBudget_credit(c,count,false);
+   assert(c==count-1U);
+   assert(EspPdmBudget_credit(0,count,true)==count-1U);
+   assert(!EspPdmBudget_urgent(count/2U-1U,count));
+   assert(EspPdmBudget_urgent(count/2U,count));
+   assert(EspPdmBudget_limit(count,false)==8U);
+   assert(EspPdmBudget_limit(count,true)==count-1U);
+ }
+ assert(EspPdmBudget_us(false)==12000U&&EspPdmBudget_us(true)==24000U);
  uint8_t b[24]={};
  for(int v=-32768;v<=32767;++v){
    EspPdmMix_put(b,(int16_t)v);assert(EspPdmMix_get(b)==v);
