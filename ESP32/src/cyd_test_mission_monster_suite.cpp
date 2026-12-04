@@ -56,13 +56,15 @@ bool collect(Context& c, EspMapLevelExitStats& s, unsigned dead) {
  * before any input, render or session service. No monster HP/state mutation. */
 uint32_t topologySnapshotFNV(const EspMapSpriteTopologyMonsterSnapshot& s) {
     uint32_t h=2166136261U;
-    const auto byte=[&h](uint8_t v){h=(h^v)*16777619U;};
-    const auto word=[&byte](uint16_t v){byte((uint8_t)v);byte((uint8_t)(v>>8));};
+    // Arduino.h defines word(...) as makeWord(...): never use it as
+    // a local callable name, even though its declaration compiles.
+    const auto hashU8=[&h](uint8_t v){h=(h^v)*16777619U;};
+    const auto hashLE16=[&hashU8](uint16_t v){hashU8((uint8_t)v);hashU8((uint8_t)(v>>8));};
     for(unsigned i=0;i<s.count;++i){
         const auto& m=s.records[i];
-        word(m.spriteIndex);word(m.linkState);word(m.linkOrder);byte(m.visualState);
+        hashLE16(m.spriteIndex);hashLE16(m.linkState);hashLE16(m.linkOrder);hashU8(m.visualState);
     }
-    word(s.nextLinkOrder);return h;
+    hashLE16(s.nextLinkOrder);return h;
 }
 bool projection(uint16_t sprite,bool alive,bool linked,bool hidden) {
     uint8_t type=0,subtype=0,visual=0;
@@ -93,6 +95,12 @@ bool visibilityFixture(Context& c) {
     if(!snapshots)return false;
     auto& original=snapshots[0];auto& fixture=snapshots[1];
     if(!EspMapSpriteTopology_snapshotMonsters(&original)||original.count!=58U){free(snapshots);return false;}
+    const uint32_t recomputed=topologySnapshotFNV(original);
+    if(recomputed!=original.stateFNV1a){
+        Serial.printf("[CYDTEST] MISSION-MONSTER-VISIBILITY FAIL stage=original-fnv expected=%08lx got=%08lx\n",
+            (unsigned long)original.stateFNV1a,(unsigned long)recomputed);
+        free(snapshots);return false;
+    }
     memcpy(c.savedMonsters,monsters->records,sizeof c.savedMonsters);
     fixture=original;
     EspMapSpriteTopologyMonsterRecord* target=nullptr;
@@ -103,10 +111,16 @@ bool visibilityFixture(Context& c) {
     target->linkState&=(uint16_t)~ESP_MAP_SPRITE_TOPOLOGY_LINKED;
     target->linkOrder=0U;
     fixture.stateFNV1a=topologySnapshotFNV(fixture);
+    if(!EspMapSpriteTopology_monsterSnapshotShapeValid(&fixture,original.sourceArenaFNV1a)){
+        Serial.printf("[CYDTEST] MISSION-MONSTER-VISIBILITY FAIL stage=fixture-shape fnv=%08lx\n",
+            (unsigned long)fixture.stateFNV1a);
+        free(snapshots);return false;
+    }
     EspMapLevelExitStats hiddenStats{};
     const bool applied=EspMapSpriteTopology_restoreMonsterSnapshot(&fixture)!=0;
-    const bool hiddenOk=applied&&projection(c.sprite,true,false,true)&&
-        collect(c,hiddenStats,0U)&&hiddenStats.secretsFound==c.initial.secretsFound&&
+    const bool projected=applied&&projection(c.sprite,true,false,true);
+    const bool collected=projected&&collect(c,hiddenStats,0U);
+    const bool hiddenOk=collected&&hiddenStats.secretsFound==c.initial.secretsFound&&
         hiddenStats.secretsTotal==c.initial.secretsTotal;
     // Attempt exact rollback even if admission or the witness failed.
     const bool restored=EspMapSpriteTopology_restoreMonsterSnapshot(&original)&&
@@ -123,7 +137,12 @@ bool visibilityFixture(Context& c) {
         EspMapScriptState_fingerprint()==scriptBefore&&projection(c.sprite,true,true,false)&&
         collect(c,restoredStats,0U)&&restoredStats.secretsFound==c.initial.secretsFound&&
         restoredStats.secretsTotal==c.initial.secretsTotal;
-    if(!hiddenOk||!exact)return false;
+    if(!hiddenOk||!exact){
+        Serial.printf("[CYDTEST] MISSION-MONSTER-VISIBILITY FAIL stage=transaction applied=%u projected=%u collected=%u hiddenOk=%u restored=%u exact=%u total=%u dead=%u\n",
+            (unsigned)applied,(unsigned)projected,(unsigned)collected,(unsigned)hiddenOk,
+            (unsigned)restored,(unsigned)exact,hiddenStats.monstersTotal,hiddenStats.monstersDead);
+        return false;
+    }
     Serial.printf("[CYDTEST] MISSION-MONSTER-VISIBILITY PASS map=1 sprite=%u total=30 dead=0 hidden=1 alive=1 linked=0 source=topology-fixture rollback=exact records=exact player=exact script=exact immutable=1\n",c.sprite);
     return true;
 }

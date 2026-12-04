@@ -1068,6 +1068,7 @@ jobs:
           /tmp/cyd-test-fixture-host
           python ESP32/test/cyd_test_empty_string_runtime_host.py
           python ESP32/test/cyd_test_report_host.py
+          python ESP32/test/cyd_test_mission_monster_hash_host.py
           python ESP32/test/cyd_test_storage_host.py
           python ESP32/test/cyd_test_live_lazy_owners_host.py
           python ESP32/test/cyd_test_runner_history_host.py
