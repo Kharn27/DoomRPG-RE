@@ -143,7 +143,7 @@ static bool activeIntroTrack;
 static bool activeSfxOnly; /* same ring, midpoint producer, no SD WAV */
 static bool activePcm16;
 static uint64_t pcm16ReadUs,pcm16ProduceUs,pcm16Bytes;
-static uint32_t pcm16MaxProduceUs,pcm16Refills;
+static uint32_t pcm16MaxProduceUs,pcm16Refills,pcm16Clipped;
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
 static uint8_t nativeAbMode,nativeAbMap;
 static uint64_t nativeReadBytes,nativeReadUs,nativeProduceUs,nativeMusicEnergy;
@@ -331,6 +331,8 @@ static void signalReport(const char* at) {
            (unsigned)queued(),(unsigned)underruns,
            (unsigned)recoveryStarts,(unsigned)recovering,
            (unsigned)maxSilentStreak);
+    if (activePcm16) printf("[PCM16] LEVEL at=%s gainPct=175 clipped=%u produced=%u\n",
+        at,(unsigned)pcm16Clipped,(unsigned)producedFrames);
 }
 /* Allocate/free the *existing* TG1T1 interrupt on the chosen CPU. IDF
  * v4.4.7 timer_isr_callback_add registers on the current CPU; remove
@@ -510,10 +512,10 @@ static void closeMusic(const char* reason) {
             (unsigned)sfxPlayedCount);
     }
 #endif
-    if (activePcm16) printf("[PCM16] FINAL bytes=%llu readUs=%llu produceUs=%llu refills=%u maxProduceUs=%u consumed=%u\n",
+    if (activePcm16) printf("[PCM16] FINAL bytes=%llu readUs=%llu produceUs=%llu refills=%u maxProduceUs=%u consumed=%u gainPct=175 clipped=%u produced=%u\n",
         (unsigned long long)pcm16Bytes,(unsigned long long)pcm16ReadUs,
         (unsigned long long)pcm16ProduceUs,(unsigned)pcm16Refills,
-        (unsigned)pcm16MaxProduceUs,(unsigned)ringConsumed);
+        (unsigned)pcm16MaxProduceUs,(unsigned)ringConsumed,(unsigned)pcm16Clipped,(unsigned)producedFrames);
     activePcm16=false;
     activeSfxOnly=false;
 }
@@ -555,6 +557,7 @@ static bool refillNativePcm16() {
     if (nativeAbTrack()) volume=masterVolume;
 #endif
     const int64_t refillStart=esp_timer_get_time();
+    uint32_t clipped=0U;
     for (uint32_t done=0;done<samples;) {
         const uint32_t left=samples-done;
         const uint32_t count=left<kPcm16ChunkFrames?left:kPcm16ChunkFrames;
@@ -575,12 +578,13 @@ static bool refillNativePcm16() {
             if (pcm>pcmMax) pcmMax=pcm;
             if (pcm!=0) ++pcmNonZero;
             const uint32_t frame=loops==0U && producedInLoop<4410U?producedInLoop+done+i:4410U;
-            const uint8_t code=EspNativeMusicPcm_scale16(pcm,frame,volume);
+            const uint8_t code=EspNativeMusicPcm_scale16(pcm,frame,volume,&clipped);
             __atomic_store_n(&ring[(start+done+i)&kRingMask],code,__ATOMIC_RELAXED);
         }
         done+=count;
     }
     // Both exact reads succeeded; only now count and publish the free window.
+    pcm16Clipped+=clipped;
     for (uint32_t i=0;i<samples;++i) {
         const uint8_t code=ring[(start+i)&kRingMask];
         if (code<producedDacMin) producedDacMin=code;
@@ -1361,7 +1365,7 @@ static bool startPlaying() {
         return true;
     }
     if (activePcm16) {
-        printf("[ENTRANCEMUSIC] PLAY path=%s backend=timer-DAC2 format=PCM_S16LE monoHz=22050 ring=%u primed=%u dacPeakCodes=112 quantizer=linear-rounded track=%s masterVolume=%u heap8=%u largest8=%u scratchReuse=2040\n",
+        printf("[ENTRANCEMUSIC] PLAY path=%s backend=timer-DAC2 format=PCM_S16LE monoHz=22050 ring=%u primed=%u dacPeakCodes=112 quantizer=linear-rounded-clamped gainPct=175 track=%s masterVolume=%u heap8=%u largest8=%u scratchReuse=2040\n",
             path,(unsigned)kRingCapacity,(unsigned)queued(),activeTrackName(),
             (unsigned)EspNativeAudioIntent_musicVolumePercent(),
             (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
@@ -1404,7 +1408,7 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
 #endif
     activePcm16=false;
     pcm16ReadUs=pcm16ProduceUs=pcm16Bytes=0U;
-    pcm16MaxProduceUs=pcm16Refills=0U;
+    pcm16MaxProduceUs=pcm16Refills=pcm16Clipped=0U;
     failure="none";
     heapBefore=heap_caps_get_free_size(MALLOC_CAP_8BIT);
     const uint32_t largest=heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);

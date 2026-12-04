@@ -42,8 +42,15 @@ int main() {
     }
     assert(EspNativeMusicPcm_scale16(-32768,4410,100)==16);
     assert(EspNativeMusicPcm_scale16(32767,4410,100)==240);
-    assert(EspNativeMusicPcm_scale16(16384,4410,50)==156);
-    assert(EspNativeMusicPcm_scale16(32767,2205,100)==184);
+    assert(EspNativeMusicPcm_scale16(16384,4410,50)==177);
+    assert(EspNativeMusicPcm_scale16(16384,4410,50,nullptr,112)==156);
+    assert(EspNativeMusicPcm_scale16(32767,2205,100)==226);
+    uint32_t clipped=0;
+    assert(EspNativeMusicPcm_scale16(18641,4410,100,&clipped)==240 && clipped==0);
+    assert(EspNativeMusicPcm_scale16(32767,4410,100,&clipped)==240 && clipped==1);
+    assert(EspNativeMusicPcm_scale16(-32768,4410,100,&clipped)==16 && clipped==2);
+    assert(EspNativeMusicPcm_scale16(32767,4410,0,&clipped)==128 && clipped==2);
+    assert(EspNativeMusicPcm_scale16(-15323,4410,100,&clipped)==36 && clipped==2);
     assert(EspNativeMusicPcm_scale(240,0,100)==128);
     assert(EspNativeMusicPcm_scale(16,2205,100)==72);
     assert(EspNativeMusicPcm_scale(240,4410,50)==184);

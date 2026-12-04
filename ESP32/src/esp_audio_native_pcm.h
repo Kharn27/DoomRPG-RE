@@ -56,13 +56,17 @@ static inline uint8_t EspNativeMusicPcm_scale(uint8_t code,uint32_t frame,uint8_
 /* Linear PCM16 conversion. No legacy gain divisor or soft knee. Scale
  * volume and startup fade before symmetric rounding; reserve DAC rails.
  * This is still a DAC8 output, not a 16-bit hardware mixer. */
-static inline uint8_t EspNativeMusicPcm_scale16(int16_t sample,uint32_t frame,uint8_t volume) {
-    if (volume>100U) return 128U;
+/* Gain coefficient 196/112 = 1.75 (+4.86dB). Clamp only if rounded
+ * output exceeds the reserved rails; count those samples at caller. */
+static inline uint8_t EspNativeMusicPcm_scale16(int16_t sample,uint32_t frame,uint8_t volume,
+        uint32_t* clipped=nullptr,uint16_t gainCodes=196U) {
+    if (volume>100U || (gainCodes!=112U && gainCodes!=196U)) return 128U;
     int32_t x=sample;
     if (volume!=100U) x=x*volume/100;
     if (frame<4410U) x=x*(int32_t)frame/4410;
     const int32_t a=x<0?-x:x;
-    const int32_t code=(a*112+16384)/32768;
+    int32_t code=(a*gainCodes+16384)/32768;
+    if (code>112) {code=112;if (clipped) ++*clipped;}
     return (uint8_t)(128+(x<0?-code:code));
 }
 /* Only write into the caller's reserved free SPSC window. Reader returns
