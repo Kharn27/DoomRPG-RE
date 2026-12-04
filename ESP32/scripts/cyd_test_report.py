@@ -94,9 +94,9 @@ def parse(log, sha, profile, min_full=1, required=()):
                 current["active"] = {"key":key, "before":num(d,"heapBefore"),"clean":False,
                                      "resident":False,"rollback":False,"residentOwner":False,
                                      "saveIsolation":False,"saveOwner":False,
-                                     "liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],"lcdRollover":False,"lcdDone":False,"lcdModal":False,"lcdReturn":False,"missionResource":False,"missionDynamic":False,"missionFinal":False,"missionStorageStage":0,"missionReloadStage":0,"pickupStage":0,"pickupTile":0,"pickupSeq":0,"pickupOrigin":0,"crateSprite":-1,"monsterHp":0,"monsterShots":0,"monsterRng":0,
+                                     "liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],"lcdRollover":False,"lcdDone":False,"lcdModal":False,"lcdReturn":False,"missionResource":False,"missionDynamic":False,"missionFinal":False,"missionStorageStage":0,"missionReloadStage":0,"pickupStage":0,"pickupTile":0,"pickupSeq":0,"pickupOrigin":0,"crateSprite":-1,"monsterVisibility":False,"monsterHp":0,"monsterShots":0,"monsterRng":0,
                                      "owner":False,"bsp":False,"replays":[], "scripts":[], "pak":False}
-            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "LCD-BEGIN ", "LCD-ROLLOVER ",  "LCD-ENDURANCE ", "LCD-OWNER-BEGIN ", "LCD-OWNER-MODAL ", "LCD-OWNER-RETURN ", "MISSION-RESOURCE ", "MISSION-DYNAMIC ", "MISSION-FINAL ", "MISSION-V12 ", "MISSION-REJECT ", "MISSION-V11 ", "MISSION-UPGRADE ", "MISSION-STORAGE ", "MISSION-RELOAD-SAVE ", "MISSION-RELOAD-LOAD ",  "MISSION-RELOAD-ACTIVE ", "MISSION-PICKUP-SEED ", "MISSION-PICKUP-MOVE ", "MISSION-CRATE-ARM ", "MISSION-CRATE-HIT ",  "MISSION-CRATE-MOVE ", "MISSION-MONSTER-ARM ", "MISSION-MONSTER-HIT ",  "MISSION-MONSTER-FINAL ", "MISSION-MONSTER-SAVE ", "MISSION-MONSTER-LOAD ", "MISSION-MONSTER-RESUME ", "CLEAN ", "CASE ")):
+            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "LCD-BEGIN ", "LCD-ROLLOVER ",  "LCD-ENDURANCE ", "LCD-OWNER-BEGIN ", "LCD-OWNER-MODAL ", "LCD-OWNER-RETURN ", "MISSION-RESOURCE ", "MISSION-DYNAMIC ", "MISSION-FINAL ", "MISSION-V12 ", "MISSION-REJECT ", "MISSION-V11 ", "MISSION-UPGRADE ", "MISSION-STORAGE ", "MISSION-RELOAD-SAVE ", "MISSION-RELOAD-LOAD ",  "MISSION-RELOAD-ACTIVE ", "MISSION-PICKUP-SEED ", "MISSION-PICKUP-MOVE ", "MISSION-CRATE-ARM ", "MISSION-CRATE-HIT ",  "MISSION-CRATE-MOVE ", "MISSION-MONSTER-VISIBILITY ", "MISSION-MONSTER-ARM ", "MISSION-MONSTER-HIT ",  "MISSION-MONSTER-FINAL ", "MISSION-MONSTER-SAVE ", "MISSION-MONSTER-LOAD ", "MISSION-MONSTER-RESUME ", "CLEAN ", "CASE ")):
                 require(current and current["active"], "case record outside case")
                 case = current["active"]
                 suite, i = case["key"]
@@ -243,11 +243,14 @@ def parse(log, sha, profile, min_full=1, required=()):
                         require(2<=stage<=4 and line.startswith("MISSION-CRATE-MOVE PASS ") and num(d,"step")==stage-1 and num(d,"seq")==case["pickupSeq"]+stage-1 and num(d,"tile")== (case["pickupOrigin"] if stage==3 else case["pickupTile"]) and all(d.get(k)==v for k,v in {"bsp":"1","dynamic":"0","creditDelta":"5","ammoDelta":"1","consumed":"1","rngBytes":"3","immutable":"1","script":"exact","queue":"empty"}.items()),"invalid crate pickup")
                         if stage==4: case["liveActive"]=True
                     case["pickupStage"]+=1
+                elif suite=="mission_monster" and line.startswith("MISSION-MONSTER-VISIBILITY "):
+                    require(case["liveSpawn"] and not case["monsterVisibility"] and case["pickupStage"]==0 and not case["liveReclaim"] and line.startswith("MISSION-MONSTER-VISIBILITY PASS ") and num(d,"sprite")==case["crateSprite"] and all(d.get(k)==v for k,v in {"map":"1","total":"30","dead":"0","hidden":"1","alive":"1","linked":"0","source":"topology-fixture","rollback":"exact","records":"exact","player":"exact","script":"exact","immutable":"1"}.items()),"invalid monster visibility witness")
+                    case["monsterVisibility"]=True
                 elif suite=="mission_monster" and line.startswith(("MISSION-MONSTER-ARM ","MISSION-MONSTER-HIT ","MISSION-MONSTER-FINAL ")):
                     stage=case["pickupStage"]
                     require(case["liveSpawn"] and not case["liveReclaim"] and num(d,"map")==1 and num(d,"sprite")==case["crateSprite"] and num(d,"total")==30,"invalid monster identity")
                     if stage==0:
-                        require(line.startswith("MISSION-MONSTER-ARM PASS ") and num(d,"tile")==case["pickupTile"] and num(d,"seq")>0 and 0<num(d,"hp")<=255 and all(d.get(k)==v for k,v in {"dead":"0","ammo":"8","source":"bsp","rng":"fixture-no-refill"}.items()),"invalid monster arm")
+                        require(case["monsterVisibility"] and line.startswith("MISSION-MONSTER-ARM PASS ") and num(d,"tile")==case["pickupTile"] and num(d,"seq")>0 and 0<num(d,"hp")<=255 and all(d.get(k)==v for k,v in {"dead":"0","ammo":"8","source":"bsp","rng":"fixture-no-refill"}.items()),"invalid monster arm")
                         case["monsterHp"]=num(d,"hp")
                         case["pickupSeq"]=num(d,"seq")
                         case["pickupStage"]=1
@@ -260,14 +263,14 @@ def parse(log, sha, profile, min_full=1, required=()):
                         case["monsterRng"]=num(d,"rngBytes")
                         if hp==0: case["pickupStage"]=2
                     else:
-                        require(stage==2 and line.startswith("MISSION-MONSTER-FINAL PASS ") and num(d,"shots")==case["monsterShots"] and all(d.get(k)==v for k,v in {"dead":"1","repeat":"exact","immutable":"1","script":"exact","queue":"empty"}.items()),"invalid monster final")
+                        require(stage==2 and line.startswith("MISSION-MONSTER-FINAL PASS ") and num(d,"shots")==case["monsterShots"] and d.get("visual") in ("corpse","hidden") and all(d.get(k)==v for k,v in {"dead":"1","repeat":"exact","immutable":"1","script":"exact","queue":"empty","alive":"0","linked":"0"}.items()),"invalid monster final")
                         case["pickupStage"]=3
                 elif suite=="mission_monster" and line.startswith(("MISSION-MONSTER-SAVE ","MISSION-MONSTER-LOAD ","MISSION-MONSTER-RESUME ")):
                     stage=case["pickupStage"]-3
                     expected=[
                         ("MISSION-MONSTER-SAVE PASS ",{"map":"1","version":"12","bytes":"5604","slot":"10","dirtyCredits":"7","namespace":"CYDTEST"}),
                         ("MISSION-MONSTER-LOAD PASS ",{"map":"1","version":"12","player":"exact","resume":"pending","removed":"1","userIO":"0"}),
-                        ("MISSION-MONSTER-RESUME PASS ",{"map":"1","sprite":str(case["crateSprite"]),"total":"30","dead":"1","records":"exact","player":"exact","pose":"exact","script":"exact","immutable":"1","repeat":"exact","queue":"empty","freshFrame":"skipped","sound":"off"})]
+                        ("MISSION-MONSTER-RESUME PASS ",{"map":"1","sprite":str(case["crateSprite"]),"total":"30","dead":"1","records":"exact","player":"exact","pose":"exact","script":"exact","immutable":"1","repeat":"exact","queue":"empty","freshFrame":"skipped","sound":"off","visual":"corpse","alive":"0","linked":"0"})]
                     require(case["liveSpawn"] and not case["liveReclaim"] and 0<=stage<len(expected) and line.startswith(expected[stage][0]) and all(d.get(k)==v for k,v in expected[stage][1].items()),"invalid monster reload witness")
                     case["pickupStage"]+=1
                     if stage==2: case["liveActive"]=True

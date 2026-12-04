@@ -1,6 +1,7 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
 #include <Arduino.h>
 #include <string.h>
+#include <stdlib.h>
 #include "esp_native_gameplay_session.h"
 #include "esp_native_transition_presentation.h"
 #include <esp_heap_caps.h>
@@ -50,6 +51,82 @@ bool collect(Context& c, EspMapLevelExitStats& s, unsigned dead) {
     }
     return logicalDead==dead;
 }
+/* P3c: visibility is not death. Exercise the real checkpoint topology
+ * owner with one deliberately hidden/unlinked ALIVE monster, then roll back
+ * before any input, render or session service. No monster HP/state mutation. */
+uint32_t topologySnapshotFNV(const EspMapSpriteTopologyMonsterSnapshot& s) {
+    uint32_t h=2166136261U;
+    const auto byte=[&h](uint8_t v){h=(h^v)*16777619U;};
+    const auto word=[&byte](uint16_t v){byte((uint8_t)v);byte((uint8_t)(v>>8));};
+    for(unsigned i=0;i<s.count;++i){
+        const auto& m=s.records[i];
+        word(m.spriteIndex);word(m.linkState);word(m.linkOrder);byte(m.visualState);
+    }
+    word(s.nextLinkOrder);return h;
+}
+bool projection(uint16_t sprite,bool alive,bool linked,bool hidden) {
+    uint8_t type=0,subtype=0,visual=0;
+    uint16_t state=0,order=0;
+    return EspMapSpriteTopology_getEntity(sprite,&type,&subtype,&state,&order)&&
+        EspMapSpriteTopology_getVisualState(sprite,&visual)&&type==ESP_MAP_ENTITY_TYPE_ENEMY&&
+        (state&ESP_MAP_SPRITE_TOPOLOGY_EXISTS)&&
+        bool(state&ESP_MAP_SPRITE_TOPOLOGY_ALIVE)==alive&&
+        bool(state&ESP_MAP_SPRITE_TOPOLOGY_LINKED)==linked&&
+        bool(order)==linked&&bool(visual&0x80U)==hidden;
+}
+const char* deadProjection(uint16_t sprite) {
+    uint8_t visual=0;
+    if(!EspMapSpriteTopology_getVisualState(sprite,&visual))return nullptr;
+    const bool hidden=(visual&0x80U)!=0U;
+    if(!projection(sprite,false,false,hidden))return nullptr;
+    return hidden?"hidden":(visual&15U)==2U?"corpse":nullptr;
+}
+bool visibilityFixture(Context& c) {
+    const auto* monsters=EspNativeGameplayMonsterState_view();
+    const auto* topology=EspMapSpriteTopology_view();
+    if(!monsters||!monsters->records||monsters->count!=30U||!topology||
+       !projection(c.sprite,true,true,false))return false;
+    const uint32_t topologyBefore=topology->stateFNV1a;
+    const uint32_t playerBefore=EspNativeGameplayPlayerState_fingerprint();
+    const uint32_t scriptBefore=EspMapScriptState_fingerprint();
+    auto* snapshots=static_cast<EspMapSpriteTopologyMonsterSnapshot*>(malloc(2U*sizeof(EspMapSpriteTopologyMonsterSnapshot)));
+    if(!snapshots)return false;
+    auto& original=snapshots[0];auto& fixture=snapshots[1];
+    if(!EspMapSpriteTopology_snapshotMonsters(&original)||original.count!=58U){free(snapshots);return false;}
+    memcpy(c.savedMonsters,monsters->records,sizeof c.savedMonsters);
+    fixture=original;
+    EspMapSpriteTopologyMonsterRecord* target=nullptr;
+    for(unsigned i=0;i<fixture.count;++i)
+        if(fixture.records[i].spriteIndex==c.sprite)target=&fixture.records[i];
+    if(!target){free(snapshots);return false;}
+    target->visualState|=0x80U;
+    target->linkState&=(uint16_t)~ESP_MAP_SPRITE_TOPOLOGY_LINKED;
+    target->linkOrder=0U;
+    fixture.stateFNV1a=topologySnapshotFNV(fixture);
+    EspMapLevelExitStats hiddenStats{};
+    const bool applied=EspMapSpriteTopology_restoreMonsterSnapshot(&fixture)!=0;
+    const bool hiddenOk=applied&&projection(c.sprite,true,false,true)&&
+        collect(c,hiddenStats,0U)&&hiddenStats.secretsFound==c.initial.secretsFound&&
+        hiddenStats.secretsTotal==c.initial.secretsTotal;
+    // Attempt exact rollback even if admission or the witness failed.
+    const bool restored=EspMapSpriteTopology_restoreMonsterSnapshot(&original)&&
+        EspMapSpriteTopology_snapshotMonsters(&fixture)&&
+        !memcmp(&original,&fixture,sizeof original);
+    free(snapshots);
+    const auto* after=EspNativeGameplayMonsterState_view();
+    const auto* topoAfter=EspMapSpriteTopology_view();
+    EspMapLevelExitStats restoredStats{};
+    const bool exact=restored&&after&&after->records&&after->count==30U&&topoAfter&&
+        topoAfter->stateFNV1a==topologyBefore&&
+        !memcmp(after->records,c.savedMonsters,sizeof c.savedMonsters)&&
+        EspNativeGameplayPlayerState_fingerprint()==playerBefore&&
+        EspMapScriptState_fingerprint()==scriptBefore&&projection(c.sprite,true,true,false)&&
+        collect(c,restoredStats,0U)&&restoredStats.secretsFound==c.initial.secretsFound&&
+        restoredStats.secretsTotal==c.initial.secretsTotal;
+    if(!hiddenOk||!exact)return false;
+    Serial.printf("[CYDTEST] MISSION-MONSTER-VISIBILITY PASS map=1 sprite=%u total=30 dead=0 hidden=1 alive=1 linked=0 source=topology-fixture rollback=exact records=exact player=exact script=exact immutable=1\n",c.sprite);
+    return true;
+}
 bool shoot(Context& c) {
     uint32_t seq=0;
     if(!CydTestLive_queueWorldTap(&c.live,80,59,ESP_NATIVE_GAMEPLAY_ACTION_SELECT,&seq)||
@@ -81,7 +158,9 @@ CydTestResult step(void* p,uint8_t id) {
         c.origin=(uint16_t)((v->viewY>>6)*32+(v->viewX>>6));
         c.angle=(uint8_t)v->viewAngle;c.hp=(uint8_t)target->param1;c.ammo=player->ammo[1];
         c.script=EspMapScriptState_fingerprint();
-        c.unsafe=true;c.soundBefore=EspNativeAudioIntent_isSoundEnabled();c.soundOwned=true;
+        c.unsafe=true;
+        if(!visibilityFixture(c))return CYD_TEST_FAIL;
+        c.soundBefore=EspNativeAudioIntent_isSoundEnabled();c.soundOwned=true;
         if(!EspNativeAudioIntent_setSoundEnabled(0))return CYD_TEST_FAIL;
         EspEntranceMusic_stopBeforeLoading();
         if(!CydTestCrateRng_begin())return CYD_TEST_FAIL;
@@ -110,8 +189,11 @@ CydTestResult step(void* p,uint8_t id) {
            !target||target->alive||(target->param1&255U)||
            stats.secretsFound!=c.initial.secretsFound||stats.secretsTotal!=c.initial.secretsTotal||
            !EspNativeGameplayPlayerState_snapshot(&player)||memcmp(&player,&c.savedPlayer,sizeof player))return CYD_TEST_FAIL;
+        const char* visual=deadProjection(c.sprite);
+        // Ordinary enemies normalize to a corpse on resume, not exact gib replay.
+        if(!visual||strcmp(visual,"corpse"))return CYD_TEST_FAIL;
         if(c.phase==3U){c.phase=4U;return CYD_TEST_AGAIN;}
-        Serial.printf("[CYDTEST] MISSION-MONSTER-RESUME PASS map=1 sprite=%u total=30 dead=1 records=exact player=exact pose=exact script=exact immutable=1 repeat=exact queue=empty freshFrame=skipped sound=off\n",c.sprite);
+        Serial.printf("[CYDTEST] MISSION-MONSTER-RESUME PASS map=1 sprite=%u total=30 dead=1 records=exact player=exact pose=exact script=exact immutable=1 repeat=exact queue=empty freshFrame=skipped sound=off visual=corpse alive=0 linked=0\n",c.sprite);
         c.phase=5U;c.unsafe=false;return CYD_TEST_PASS;
     }
     const auto status=CydTestLive_service(&c.live);
@@ -133,7 +215,9 @@ CydTestResult step(void* p,uint8_t id) {
        stats.secretsTotal!=c.initial.secretsTotal||combat->kills!=dead)return CYD_TEST_FAIL;
     if(c.phase==2U){
         if(!dead||hp||player->ammo[1]!=c.ammo-c.shots)return CYD_TEST_FAIL;
-        Serial.printf("[CYDTEST] MISSION-MONSTER-FINAL PASS map=1 sprite=%u shots=%u total=30 dead=1 repeat=exact immutable=1 script=exact queue=empty\n",c.sprite,c.shots);
+        const char* visual=deadProjection(c.sprite);
+        if(!visual)return CYD_TEST_FAIL;
+        Serial.printf("[CYDTEST] MISSION-MONSTER-FINAL PASS map=1 sprite=%u shots=%u total=30 dead=1 repeat=exact immutable=1 script=exact queue=empty visual=%s alive=0 linked=0\n",c.sprite,c.shots,visual);
         const auto* monsters=EspNativeGameplayMonsterState_view();
         if(!monsters||!monsters->records||monsters->count!=30U||
            !EspNativeGameplayPlayerState_snapshot(&c.savedPlayer))return CYD_TEST_FAIL;

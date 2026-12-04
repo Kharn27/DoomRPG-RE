@@ -292,19 +292,24 @@ monster_case=[l.replace("mission_stats","mission_monster") for l in mission_case
 monster_case=[l.replace("map=9 tile=943 angle=64 arenaFNV=bc432a0f source=header","map=1 tile=646 angle=0 arenaFNV=c3882516 source=fixture-monster")+" pairTile=647 monsterSprite=179" if l.startswith("LIVE-SPAWN ") else l.replace("map=9","map=1")+" soundRestored=1 rngRestored=1" if l.startswith("LIVE-OWNER ") else l.replace("map=9","map=1") if l.startswith("LIVE-RECLAIM ") else l for l in monster_case]
 idx=next(i for i,l in enumerate(monster_case) if l.startswith("MISSION-RESOURCE "))
 monster_case[idx:idx+3]=[
+    "MISSION-MONSTER-VISIBILITY PASS map=1 sprite=179 total=30 dead=0 hidden=1 alive=1 linked=0 source=topology-fixture rollback=exact records=exact player=exact script=exact immutable=1",
     "MISSION-MONSTER-ARM PASS map=1 sprite=179 tile=647 seq=1 hp=9 total=30 dead=0 ammo=8 source=bsp rng=fixture-no-refill",
     "MISSION-MONSTER-HIT PASS map=1 sprite=179 seq=1 shot=1 hpBefore=9 hpAfter=0 dead=1 total=30 ammo=7 rngBytes=7 immutable=1 script=exact",
-    "MISSION-MONSTER-FINAL PASS map=1 sprite=179 shots=1 total=30 dead=1 repeat=exact immutable=1 script=exact queue=empty",
+    "MISSION-MONSTER-FINAL PASS map=1 sprite=179 shots=1 total=30 dead=1 repeat=exact immutable=1 script=exact queue=empty visual=hidden alive=0 linked=0",
     "MISSION-MONSTER-SAVE PASS map=1 version=12 bytes=5604 slot=10 dirtyCredits=7 namespace=CYDTEST",
     "MISSION-MONSTER-LOAD PASS map=1 version=12 player=exact resume=pending removed=1 userIO=0",
-    "MISSION-MONSTER-RESUME PASS map=1 sprite=179 total=30 dead=1 records=exact player=exact pose=exact script=exact immutable=1 repeat=exact queue=empty freshFrame=skipped sound=off"]
+    "MISSION-MONSTER-RESUME PASS map=1 sprite=179 total=30 dead=1 records=exact player=exact pose=exact script=exact immutable=1 repeat=exact queue=empty freshFrame=skipped sound=off visual=corpse alive=0 linked=0"]
 assert parse(capture(monster_case),sha,"inverted",min_full=0,required=("mission_monster",))["cases"]==1
 for old,new in (("hpAfter=0","hpAfter=1"),("total=30","total=29"),("ammo=7","ammo=8"),("dead=1","dead=0"),("repeat=exact","repeat=changed"),("rngRestored=1","rngRestored=0")):
     rejects(capture(monster_case).replace(old,new,1),min_full=0)
-for prefix in ("MISSION-MONSTER-ARM ","MISSION-MONSTER-HIT ","MISSION-MONSTER-FINAL ","MISSION-MONSTER-SAVE ","MISSION-MONSTER-LOAD ","MISSION-MONSTER-RESUME ","LIVE-OWNER "):
+for prefix in ("MISSION-MONSTER-VISIBILITY ","MISSION-MONSTER-ARM ","MISSION-MONSTER-HIT ","MISSION-MONSTER-FINAL ","MISSION-MONSTER-SAVE ","MISSION-MONSTER-LOAD ","MISSION-MONSTER-RESUME ","LIVE-OWNER "):
     rejects(capture([l for l in monster_case if not l.startswith(prefix)]),min_full=0)
 print("CYD report rejects invented or incomplete monster kill witnesses")
 
 for old,new in (("records=exact","records=changed"),("dirtyCredits=7","dirtyCredits=0"),("freshFrame=skipped","freshFrame=present"),("removed=1","removed=0"),("userIO=0","userIO=1")):
     rejects(capture(monster_case).replace(old,new,1),min_full=0)
 print("CYD report rejects incomplete real monster checkpoint witnesses")
+
+for old,new in (("hidden=1 alive=1","hidden=1 alive=0"),("source=topology-fixture","source=real-script"),("rollback=exact records=exact","rollback=changed records=exact"),("visual=hidden alive=0 linked=0","visual=hidden alive=1 linked=0"),("visual=corpse alive=0","visual=hidden alive=0")):
+    rejects(capture(monster_case).replace(old,new,1),min_full=0)
+print("CYD report rejects conflated visibility and death evidence")
