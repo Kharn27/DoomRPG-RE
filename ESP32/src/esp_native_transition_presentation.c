@@ -20,6 +20,7 @@
 #include "esp_native_font_tint.h"
 #include "esp_uac_font_theme.h"
 #include "esp_native_loading_progress_scale.h"
+#include "esp_loading_art.h"
 #include "esp_native_transition_presentation.h"
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
 #include "esp_end_mission.h"
@@ -89,6 +90,7 @@ typedef struct EspNativeTransitionPresentationState_s {
     uint8_t flashDeferred;
     uint8_t backgroundSd; /* pin the first-frame wallpaper source */
     EspNativeLoadingTitleFont titleFont;
+    uint16_t* artStrip; /* owned only until loading teardown */
     /* LOAD-L0: static timing witnesses only, no playback or ring ownership. */
     uint8_t audioRoute;
     uint32_t audioLastPresentMs;
@@ -108,6 +110,7 @@ typedef struct EspNativeTransitionPaintScratch_s {
 static EspNativeTransitionPresentationState presentation;
 
 static void clearPresentation(void) {
+    EspLoadingArt_release(presentation.artStrip);
     memset(&presentation, 0, sizeof(presentation));
 }
 
@@ -677,21 +680,27 @@ static int paintProgressBar(uint8_t percent) {
 
 /* Keep the physical wallpaper and title unchanged in ILI9341 GRAM.
  * A map-load may overwrite all 38 400 B of our SHARED logical framebuffer.
- * Repaint just the 128x18 fully-opaque gauge and publish ONLY that LCD window;
+ * Repaint just the fully-opaque gauge (or lit artwork prefix) and publish ONLY that LCD window;
  * never read c.bmp/PAK, reconstruct a background, or allocate 9 600 B. */
 static void presentOverall(uint8_t percent,
                            const char* stage,
                            const char* source) {
     uint32_t fnv = 2166136261U;
     const uint16_t* fb = framebuffer();
+    int left = TRANSITION_PROGRESS_LEFT, top = TRANSITION_PROGRESS_TOP;
+    int width = TRANSITION_PROGRESS_WIDTH, height = TRANSITION_PROGRESS_HEIGHT;
 
     if (!presentation.loadingActive || fb == NULL) return;
     if (percent > 100U) percent = 100U;
     if (percent < presentation.lastPercent) percent = presentation.lastPercent;
-    if (!paintProgressBar(percent)) return;
-    if (!Esp32PlatformVideo_presentRegionBase(
-            TRANSITION_PROGRESS_LEFT, TRANSITION_PROGRESS_TOP,
-            TRANSITION_PROGRESS_WIDTH, TRANSITION_PROGRESS_HEIGHT)) {
+    if (presentation.artStrip) {
+        left = ESP_LOADING_ART_X;
+        top = ESP_LOADING_ART_Y;
+        width = (int)EspLoadingArt_paint(framebuffer(), presentation.artStrip, percent);
+        height = ESP_LOADING_ART_BAR_H;
+        if (!width) return; /* initial frame already contains all dark cells */
+    } else if (!paintProgressBar(percent)) return;
+    if (!Esp32PlatformVideo_presentRegionBase(left, top, width, height)) {
         printf("[TRANSITIONLOAD] FRAME-DEFER stage=%s overall=%u reason=region-present-failed\n",
                stage != NULL ? stage : "LOAD", (unsigned int)percent);
         return;
@@ -705,21 +714,19 @@ static void presentOverall(uint8_t percent,
     }
     presentation.lastPercent = percent;
     ++presentation.frames;
-    /* Hash ONLY the 128x18 fully-owned region; the other shared framebuffer
+    /* Hash ONLY the fully-owned gauge region; the other shared framebuffer
      * pixels can be unrelated target-world render work during loading. */
-    for (int y = TRANSITION_PROGRESS_TOP;
-         y < TRANSITION_PROGRESS_TOP + TRANSITION_PROGRESS_HEIGHT; ++y) {
-        for (int x = TRANSITION_PROGRESS_LEFT;
-             x < TRANSITION_PROGRESS_LEFT + TRANSITION_PROGRESS_WIDTH; ++x) {
+    for (int y = top; y < top + height; ++y) {
+        for (int x = left; x < left + width; ++x) {
             const uint16_t c = fb[y * DOOMRPG_LOGICAL_WIDTH + x];
             fnv = (fnv ^ (uint8_t)c) * 16777619U;
             fnv = (fnv ^ (uint8_t)(c >> 8U)) * 16777619U;
         }
     }
-    printf("[TRANSITIONLOAD] FRAME n=%u stage=%s overall=%u present=region-128x18 background=lcd-retained backgroundSource=%s assetReads=%u source=%s regionFNV=%08x\n",
+    printf("[TRANSITIONLOAD] FRAME n=%u stage=%s overall=%u present=region-%dx%d background=lcd-retained backgroundSource=%s assetReads=%u source=%s regionFNV=%08x\n",
            (unsigned int)presentation.frames,
            stage != NULL ? stage : "LOAD", (unsigned int)percent,
-           presentation.backgroundSd ? "SD" : "PAK",
+           width, height, presentation.backgroundSd ? "SD" : "PAK",
            0U, source != NULL ? source : "generic", (unsigned int)fnv);
 }
 
@@ -899,7 +906,23 @@ int EspNativeTransitionPresentation_beginLoading(uint8_t targetMapId) {
     if (!EspAssetPack_isOpen()) prepareLoadingFontSd();
     if (!drawFixedStarfield(&scratch.star, &scratch.stats, &openedHere))
         goto done;
-    if (!presentation.titleFont.ready) {
+    /* If the wallpaper required a PAK lease opened HERE, return it before
+     * optional SD art. Never close a caller-owned lease. */
+    if (openedHere && !EspAssetPack_musicSdSafe()) {
+        EspAssetPack_close();
+        openedHere = 0;
+    }
+    {
+        const int art = EspLoadingArt_begin(framebuffer(), &presentation.artStrip);
+        if (art < 0) {
+            /* Partial/corrupt artwork has never reached LCD. Restore original
+             * background first; never publish mixed software/asset UI. */
+            memset(&scratch, 0, sizeof(scratch));
+            if (!drawFixedStarfield(&scratch.star, &scratch.stats, &openedHere))
+                goto done;
+        }
+    }
+    if (!presentation.artStrip && !presentation.titleFont.ready) {
         if (!EspAssetPack_isOpen()) {
             if (!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH)) goto done;
             openedHere = 1;
@@ -910,9 +933,15 @@ int EspNativeTransitionPresentation_beginLoading(uint8_t targetMapId) {
     formatMapLabel(targetMapId, target, sizeof(target));
 
     /* One full wallpaper+title+gauge present; subsequent steps are TFT regions. */
-    if (!paintLoadingCard(target)) goto done;
-
-    if (!paintProgressBar(0U)) goto done;
+    if (presentation.artStrip) {
+        /* Text rectangle [27,133) x [38,77), target remains variable.
+         * The existing 24-byte target buffer bounds the mini-font width. */
+        drawMiniTextCentered("ENTERING", 80, 46, 1, 0xd5a8U);
+        drawMiniTextCentered(target, 80, 57, 1, COLOR_IVORY);
+    } else {
+        if (!paintLoadingCard(target)) goto done;
+        if (!paintProgressBar(0U)) goto done;
+    }
 
     presentation.targetMapId = targetMapId;
     presentation.lastPercent = 0U;
@@ -930,7 +959,8 @@ int EspNativeTransitionPresentation_beginLoading(uint8_t targetMapId) {
            (unsigned int)targetMapId,
            TRANSITION_STAR_NAME,
            presentation.backgroundSd ? "SD" : "PAK",
-           presentation.titleFont.ready ? "a.bmp-themed" : "mini-hub-fallback",
+           presentation.artStrip ? "asset" :
+               (presentation.titleFont.ready ? "a.bmp-themed" : "mini-hub-fallback"),
            (unsigned int)EspMainMenuSkin_getTheme(),
            target,
            (unsigned int)scratch.stats.packReads,
