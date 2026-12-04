@@ -286,3 +286,18 @@ for old,new in (("transformed=1","transformed=0"),("def=96","def=95"),("bsp=1","
 for prefix in ("MISSION-CRATE-ARM ","MISSION-CRATE-HIT ","MISSION-CRATE-MOVE ","LIVE-RECLAIM ","LIVE-OWNER "):
     rejects(capture([l for l in crate_case if not l.startswith(prefix)]),min_full=0)
 print("CYD report rejects crate provenance/count and RNG restoration errors")
+
+# P3a: ordinary real combat evidence must include an actual lethal transition.
+monster_case=[l.replace("mission_stats","mission_monster") for l in mission_case]
+monster_case=[l.replace("map=9 tile=943 angle=64 arenaFNV=bc432a0f source=header","map=1 tile=646 angle=0 arenaFNV=c3882516 source=fixture-monster")+" pairTile=647 monsterSprite=179" if l.startswith("LIVE-SPAWN ") else l.replace("map=9","map=1")+" soundRestored=1 rngRestored=1" if l.startswith("LIVE-OWNER ") else l.replace("map=9","map=1") if l.startswith("LIVE-RECLAIM ") else l for l in monster_case]
+idx=next(i for i,l in enumerate(monster_case) if l.startswith("MISSION-RESOURCE "))
+monster_case[idx:idx+3]=[
+    "MISSION-MONSTER-ARM PASS map=1 sprite=179 tile=647 seq=1 hp=9 total=30 dead=0 ammo=8 source=bsp rng=fixture-no-refill",
+    "MISSION-MONSTER-HIT PASS map=1 sprite=179 seq=1 shot=1 hpBefore=9 hpAfter=0 dead=1 total=30 ammo=7 rngBytes=7 immutable=1 script=exact",
+    "MISSION-MONSTER-FINAL PASS map=1 sprite=179 shots=1 total=30 dead=1 repeat=exact immutable=1 script=exact queue=empty"]
+assert parse(capture(monster_case),sha,"inverted",min_full=0,required=("mission_monster",))["cases"]==1
+for old,new in (("hpAfter=0","hpAfter=1"),("total=30","total=29"),("ammo=7","ammo=8"),("dead=1","dead=0"),("repeat=exact","repeat=changed"),("rngRestored=1","rngRestored=0")):
+    rejects(capture(monster_case).replace(old,new,1),min_full=0)
+for prefix in ("MISSION-MONSTER-ARM ","MISSION-MONSTER-HIT ","MISSION-MONSTER-FINAL ","LIVE-OWNER "):
+    rejects(capture([l for l in monster_case if not l.startswith(prefix)]),min_full=0)
+print("CYD report rejects invented or incomplete monster kill witnesses")

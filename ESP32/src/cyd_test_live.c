@@ -170,22 +170,23 @@ static int pickupPair(EspPlayerSpawnState* spawn,uint16_t* target){
 /* Find a real linked pistol-breakable crate, sole entity on its cell,
  * with an empty adjacent firing cell. Collision must identify that very
  * crate, not a wall/door/other blocker. No world mutation during selection. */
-static int cratePair(EspPlayerSpawnState* spawn,uint16_t* target,uint16_t* crate){
+static int attackPair(EspPlayerSpawnState* spawn,uint16_t* target,uint16_t* spriteIndex,int monster){
     const EspMapSpriteTopologyView* topology=EspMapSpriteTopology_view();
     static const int dx[]={0,1,0,-1},dy[]={-1,0,1,0};
     static const uint8_t angles[]={64,0,192,128};
-    if(!topology||topology->enemyCount!=0U)return 0;
+    if(!topology||(monster?topology->enemyCount!=30U:topology->enemyCount!=0U))return 0;
     for(uint32_t i=0;i<topology->spriteCount;++i){
         uint8_t type,subtype;
         uint16_t link,order;
         EspMapSprite sprite={0};
         int32_t parm=0;
         if(!EspMapSpriteTopology_getEntity(i,&type,&subtype,&link,&order))return 0;
-        if(type!=12U||subtype!=2U||!(link&ESP_MAP_SPRITE_TOPOLOGY_LINKED))continue;
+        if(!(link&ESP_MAP_SPRITE_TOPOLOGY_LINKED)||
+           (monster?(type!=1U||subtype>3U):(type!=12U||subtype!=2U)))continue;
         if(!EspMapRuntime_getMapSpriteBase(i,&sprite))return 0;
         const uint16_t tile=link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK;
         const uint16_t def=(uint16_t)((sprite.info&511U)+((sprite.info&0x00040000UL)?305U:0U));
-        if(!EspEntityDefTypeCatalog_getParm(def,&parm)||!((uint32_t)parm&(1UL<<2))||
+        if((!monster&&(!EspEntityDefTypeCatalog_getParm(def,&parm)||!((uint32_t)parm&(1UL<<2))))||
            !pickupCellExcept(tile,i))continue;
         const int tx=tile%32U,ty=tile/32U;
         for(unsigned j=0;j<4U;++j){
@@ -193,16 +194,16 @@ static int cratePair(EspPlayerSpawnState* spawn,uint16_t* target,uint16_t* crate
             if(x<0||x>=32||y<0||y>=32||!pickupCell((uint16_t)(y*32+x)))continue;
             EspNativeGameplayCollisionResult hit={0};
             if(EspNativeGameplayCollision_traceCardinalStep(x*64+32,y*64+32,tx*64+32,ty*64+32,&hit)!=ESP_NATIVE_GAMEPLAY_COLLISION_BLOCKED_ENTITY||
-               hit.blockerSpriteIndex!=i||hit.blockerType!=12U||hit.blockerSubType!=2U||hit.linkedBlockers!=1U)continue;
+               hit.blockerSpriteIndex!=i||hit.blockerType!=type||hit.blockerSubType!=subtype||hit.linkedBlockers!=1U)continue;
             spawn->tileIndex=(uint16_t)(y*32+x);spawn->tileX=x;spawn->tileY=y;
             spawn->worldX=x*64+32;spawn->worldY=y*64+32;spawn->angle=angles[j];
             spawn->sourceSpawnParam=(uint32_t)spawn->tileIndex|((uint32_t)spawn->angle<<10);
             if(!spawn->sourceSpawnParam)continue;
             spawn->spawnSource=ESP_PLAYER_SPAWN_SOURCE_OVERRIDE;spawn->overrideUsed=1U;
-            *target=tile;*crate=(uint16_t)i;return 1;
+            *target=tile;*spriteIndex=(uint16_t)i;return 1;
         }
     }
-    printf("[CYDTEST] ASSERT FAIL check=crate_pair none=1\n");return 0;
+    printf("[CYDTEST] ASSERT FAIL check=%s_pair none=1\n",monster?"monster":"crate");return 0;
 }
 static int beginMode(CydTestLive* c,uint8_t map,uint32_t nowMs,uint16_t* pickupTarget,uint16_t* crateSprite){
     EspMapResidentSnapshot resident={0};
@@ -227,7 +228,7 @@ static int beginMode(CydTestLive* c,uint8_t map,uint32_t nowMs,uint16_t* pickupT
        resident.runtimeFNV1a!=w->fnv||
        EspPlayerSpawn_prepareInitial(map,&c->source.inventory,0U,0U,&spawn)!=ESP_PLAYER_SPAWN_OK||
        spawn.tileIndex!=w->spawn||spawn.angle!=w->angle||spawn.overrideUsed||
-       (pickupTarget&&!(crateSprite?cratePair(&spawn,pickupTarget,crateSprite):pickupPair(&spawn,pickupTarget)))||
+       (pickupTarget&&!(crateSprite?attackPair(&spawn,pickupTarget,crateSprite,map==1U):pickupPair(&spawn,pickupTarget)))||
        EspPlayerView_applySpawn(&spawn)!=ESP_PLAYER_VIEW_APPLY_OK||
        EspHudRefresh_routePostSpawn()!=ESP_HUD_REFRESH_OK||
        EspPlayerFreshMap_route(nowMs,0U)!=ESP_PLAYER_FRESH_MAP_OK){
@@ -246,7 +247,10 @@ static int beginMode(CydTestLive* c,uint8_t map,uint32_t nowMs,uint16_t* pickupT
         printf("[CYDTEST] ASSERT FAIL check=live_entry map=%u opcode=%u offset=%u\n",map,opcode,offset);
         return 0;
     }
-    if(crateSprite)
+    if(crateSprite&&map==1U)
+        printf("[CYDTEST] LIVE-SPAWN map=%u tile=%u angle=%u arenaFNV=%08lx source=fixture-monster entry=real checkpoint=none pairTile=%u monsterSprite=%u\n",
+            map,spawn.tileIndex,spawn.angle,(unsigned long)w->fnv,*pickupTarget,*crateSprite);
+    else if(crateSprite)
         printf("[CYDTEST] LIVE-SPAWN map=%u tile=%u angle=%u arenaFNV=%08lx source=fixture-crate entry=real checkpoint=none pairTile=%u crateSprite=%u\n",
             map,spawn.tileIndex,spawn.angle,(unsigned long)w->fnv,*pickupTarget,*crateSprite);
     else if(pickupTarget)
@@ -269,6 +273,11 @@ int CydTestLive_beginCratePair(CydTestLive* c,uint32_t nowMs,uint16_t* target,ui
     if(!target||!sprite)return 0;
     *target=1024U;*sprite=UINT16_MAX;
     return beginMode(c,9U,nowMs,target,sprite);
+}
+int CydTestLive_beginMonsterPair(CydTestLive* c,uint32_t nowMs,uint16_t* target,uint16_t* sprite){
+    if(!target||!sprite)return 0;
+    *target=1024U;*sprite=UINT16_MAX;
+    return beginMode(c,1U,nowMs,target,sprite);
 }
 CydTestResult CydTestLive_service(CydTestLive* c){
     if(!c||lease!=c||!c->owns||!rootValid()||
