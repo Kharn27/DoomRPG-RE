@@ -95,6 +95,9 @@ int EspRes60WorldProbe_renderIntroTile(uint16_t* framebuffer,size_t framebufferB
 int EspRes60WorldProbe_renderResidentPlayer(uint16_t*,size_t,const EspBspInventory*,EspRes60WorldProbeReport*);
 /* P80: explicit projected native renderer; base reference above stays independent. */
 int EspRes60WorldProbe_renderResidentPlayerProjected(uint16_t*,size_t,const EspBspInventory*,EspRes60WorldProbeReport*);
+struct EspNativeGameplayResourceMoveLease_s;
+int EspRes60WorldProbe_renderResidentPlayerMove(uint16_t*,size_t,const EspBspInventory*,
+    const struct EspNativeGameplayResourceMoveLease_s*,EspRes60WorldProbeReport*);
 void EspRes60WorldProbe_releaseResidentRaster(void);
 #endif
 #ifdef __cplusplus

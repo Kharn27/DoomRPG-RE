@@ -1153,14 +1153,29 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
     return res60RenderBillboards(fb,bytes,scratch,scratchBytes,map,camera,out,0);
 }
 #if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
+static int res60RenderResidentLease(uint16_t* fb,size_t bytes,void* scratch,size_t scratchBytes,
+    const EspMapRuntimeView* map,const EspRes60PreviewCamera* camera,
+    const EspNativeGameplayResourceMoveLease* lease,EspRes60BillboardStats* out) {
+    const EspNativeGameplayPlayerResourcesView* resources=EspNativeGameplayPlayerResources_view();
+    if(!map||!resources||!resources->active||resources->fatal||
+       resources->sourceArenaFNV1a!=map->arenaFNV1a||
+       resources->spriteCount!=map->mapSpriteCount||!EspMapSpriteTopology_isReady())return 0;
+    if(lease){
+        if(!EspNativeGameplayPlayerResources_matchesPendingMove(
+           lease->before,lease->after,lease->checkpoint))return 0;
+    }else if(resources->pendingMove)return 0;
+    return res60RenderBillboards(fb,bytes,scratch,scratchBytes,map,camera,out,1);
+}
 int EspRes60Billboard_renderResident(uint16_t* fb,size_t bytes,void* scratch,size_t scratchBytes,
     const EspMapRuntimeView* map,const EspRes60PreviewCamera* camera,
     EspRes60BillboardStats* out) {
-    const EspNativeGameplayPlayerResourcesView* resources=EspNativeGameplayPlayerResources_view();
-    if(!map||!resources||!resources->active||resources->fatal||resources->pendingMove||
-       resources->sourceArenaFNV1a!=map->arenaFNV1a||
-       resources->spriteCount!=map->mapSpriteCount||!EspMapSpriteTopology_isReady())return 0;
-    return res60RenderBillboards(fb,bytes,scratch,scratchBytes,map,camera,out,1);
+    return res60RenderResidentLease(fb,bytes,scratch,scratchBytes,map,camera,NULL,out);
+}
+int EspRes60Billboard_renderResidentMove(uint16_t* fb,size_t bytes,void* scratch,size_t scratchBytes,
+    const EspMapRuntimeView* map,const EspRes60PreviewCamera* camera,
+    const EspNativeGameplayResourceMoveLease* lease,EspRes60BillboardStats* out) {
+    if(!lease)return 0;
+    return res60RenderResidentLease(fb,bytes,scratch,scratchBytes,map,camera,lease,out);
 }
 #endif
 #endif

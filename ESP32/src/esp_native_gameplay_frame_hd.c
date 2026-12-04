@@ -88,7 +88,9 @@ static int renderResidentHD(const EspBspInventory* inventory,
     start=esp_timer_get_time();
     suppressed=EspNativeGameplayPresentGate_suppressedCount();
     memset(&world,0,sizeof(world));
-    if(!EspRes60WorldProbe_renderResidentPlayerProjected(fb,bytes,inventory,&world)||
+    const EspNativeGameplayResourceMoveLease moveLease={before,after,checkpoint};
+    if(!(before?EspRes60WorldProbe_renderResidentPlayerMove(fb,bytes,inventory,&moveLease,&world):
+                EspRes60WorldProbe_renderResidentPlayerProjected(fb,bytes,inventory,&world))||
        world.raster.visibleColumns!=ESP_RES60_WIDTH||EspAssetPack_isOpen())goto done;
     report->resourceHidden=world.billboards.resourceHidden;
     report->resourceIndexPlusOne=world.billboards.resourceIndexPlusOne;

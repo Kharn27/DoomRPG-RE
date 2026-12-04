@@ -69,6 +69,13 @@ int EspNativeGameplayPlayerResources_matchesPendingMove(
     const struct EspPlayerViewState_s* after,
     const EspNativeGameplayPlayerResourcesSnapshot* checkpoint);
 
+/* Borrowed immutable proof for synchronous HD projection; never stored. */
+typedef struct EspNativeGameplayResourceMoveLease_s {
+    const struct EspPlayerViewState_s* before;
+    const struct EspPlayerViewState_s* after;
+    const EspNativeGameplayPlayerResourcesSnapshot* checkpoint;
+} EspNativeGameplayResourceMoveLease;
+
 /*
  * Native resource/action/session leaves. The explicit session coordinator
  * calls these exactly once; no GNU __wrap macro aliases remain.

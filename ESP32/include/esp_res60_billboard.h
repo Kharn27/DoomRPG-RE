@@ -37,10 +37,14 @@ int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scra
     const EspMapRuntimeView* map,const EspRes60PreviewCamera* camera,
     EspRes60BillboardStats* out);
 #if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
+struct EspNativeGameplayResourceMoveLease_s;
 /* Same bounded queue/decoder, explicit native consumed-resource read. */
 int EspRes60Billboard_renderResident(uint16_t* fb,size_t bytes,void* scratch,size_t scratchBytes,
     const EspMapRuntimeView* map,const EspRes60PreviewCamera* camera,
     EspRes60BillboardStats* out);
+int EspRes60Billboard_renderResidentMove(uint16_t* fb,size_t bytes,void* scratch,size_t scratchBytes,
+    const EspMapRuntimeView* map,const EspRes60PreviewCamera* camera,
+    const struct EspNativeGameplayResourceMoveLease_s* lease,EspRes60BillboardStats* out);
 #endif
 #ifdef __cplusplus
 }
