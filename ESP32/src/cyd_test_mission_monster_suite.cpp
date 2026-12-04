@@ -1,5 +1,8 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
 #include <Arduino.h>
+#include <string.h>
+#include "esp_native_gameplay_session.h"
+#include "esp_native_transition_presentation.h"
 #include <esp_heap_caps.h>
 #include "cyd_test_live.h"
 #include "cyd_test_crate_rng.h"
@@ -15,10 +18,14 @@
 #include "esp_native_resident_gameplay.h"
 #include "esp_player_view_state.h"
 
+extern "C" int EspNativeGameplaySave_cydTestMonsterReload(const EspNativeGameplayPlayerState*,int*);
+
 namespace {
 struct Context {
     CydTestLive live;
     EspMapLevelExitStats initial;
+    EspNativeGameplayPlayerState savedPlayer;
+    EspNativeGameplayMonsterRecord savedMonsters[30];
     uint32_t heapBefore,seq,script,started;
     uint16_t tile,sprite,origin;
     uint8_t phase,shots,ammo,hp,angle;
@@ -84,6 +91,29 @@ CydTestResult step(void* p,uint8_t id) {
         Serial.printf("[CYDTEST] MISSION-MONSTER-ARM PASS map=1 sprite=%u tile=%u seq=%lu hp=%u total=30 dead=0 ammo=8 source=bsp rng=fixture-no-refill\n",c.sprite,c.tile,(unsigned long)c.seq,c.hp);
         return CYD_TEST_AGAIN;
     }
+    if(c.phase==3U||c.phase==4U){
+        const auto resumed=c.phase==3U?CydTestLive_pollResume(&c.live):CydTestLive_service(&c.live);
+        if(resumed!=CYD_TEST_PASS)return resumed;
+        if(EspNativeResidentGameplay_turnLampBusy())return CYD_TEST_AGAIN;
+        const auto* v=EspPlayerView_view();
+        const auto* monsters=EspNativeGameplayMonsterState_view();
+        const auto* target=EspNativeGameplayMonsterState_find(c.sprite);
+        EspNativeGameplayPlayerState player{};
+        EspMapLevelExitStats stats{};
+        if(!v||v->targetMapId!=1U||v->viewAngle!=c.angle||v->destAngle!=c.angle||
+           v->viewX!=(int32_t)(c.origin%32U*64U+32U)||v->viewY!=(int32_t)(c.origin/32U*64U+32U)||
+           !EspNativeGameplaySession_isActive()||EspNativeTransitionPresentation_isLoadingActive()||
+           !EspNativeResidentGameplay_turnLampWorld()||EspNativeGameplayInput_peek()->pending||
+           EspNativeAudioIntent_isSoundEnabled()||EspMapScriptState_fingerprint()!=c.script||
+           !collect(c,stats,1U)||!monsters||!monsters->records||
+           memcmp(monsters->records,c.savedMonsters,sizeof c.savedMonsters)||
+           !target||target->alive||(target->param1&255U)||
+           stats.secretsFound!=c.initial.secretsFound||stats.secretsTotal!=c.initial.secretsTotal||
+           !EspNativeGameplayPlayerState_snapshot(&player)||memcmp(&player,&c.savedPlayer,sizeof player))return CYD_TEST_FAIL;
+        if(c.phase==3U){c.phase=4U;return CYD_TEST_AGAIN;}
+        Serial.printf("[CYDTEST] MISSION-MONSTER-RESUME PASS map=1 sprite=%u total=30 dead=1 records=exact player=exact pose=exact script=exact immutable=1 repeat=exact queue=empty freshFrame=skipped sound=off\n",c.sprite);
+        c.phase=5U;c.unsafe=false;return CYD_TEST_PASS;
+    }
     const auto status=CydTestLive_service(&c.live);
     if(status!=CYD_TEST_PASS)return status;
     const auto* combat=EspNativeGameplayMonsterCombat_view();
@@ -104,7 +134,16 @@ CydTestResult step(void* p,uint8_t id) {
     if(c.phase==2U){
         if(!dead||hp||player->ammo[1]!=c.ammo-c.shots)return CYD_TEST_FAIL;
         Serial.printf("[CYDTEST] MISSION-MONSTER-FINAL PASS map=1 sprite=%u shots=%u total=30 dead=1 repeat=exact immutable=1 script=exact queue=empty\n",c.sprite,c.shots);
-        c.phase=3;c.unsafe=false;return CYD_TEST_PASS;
+        const auto* monsters=EspNativeGameplayMonsterState_view();
+        if(!monsters||!monsters->records||monsters->count!=30U||
+           !EspNativeGameplayPlayerState_snapshot(&c.savedPlayer))return CYD_TEST_FAIL;
+        memcpy(c.savedMonsters,monsters->records,sizeof c.savedMonsters);
+        // Restore the diagnostic attack RNG before entering the real checkpoint path.
+        if(!CydTestCrateRng_restore())return CYD_TEST_FAIL;
+        c.rngOwned=false;
+        int clean=0;
+        if(!EspNativeGameplaySave_cydTestMonsterReload(&c.savedPlayer,&clean)||!clean)return CYD_TEST_FAIL;
+        c.live.active=0U;c.phase=3U;return CYD_TEST_AGAIN;
     }
     if(player->ammo[1]!=c.ammo-c.shots){
         return (uint32_t)(millis()-c.started)<5000U?CYD_TEST_AGAIN:CYD_TEST_FAIL;
@@ -125,7 +164,7 @@ int teardown(void* p,uint8_t) {
     if(c.soundOwned){soundRestored=EspNativeAudioIntent_setSoundEnabled(c.soundBefore)&&EspNativeAudioIntent_isSoundEnabled()==c.soundBefore;c.soundOwned=false;}
     const uint32_t after=heap_caps_get_free_size(MALLOC_CAP_8BIT);
     const int ok=released&&!c.unsafe&&rngRestored&&soundRestored&&(!seen||after==c.heapBefore);
-    if(ok&&c.phase==3U)seen=true;
+    if(ok&&c.phase==5U)seen=true;
     Serial.printf("[CYDTEST] LIVE-OWNER map=1 idle=%u root=retained soundRestored=%u rngRestored=%u\n",(unsigned)ok,(unsigned)soundRestored,(unsigned)rngRestored);
     return ok;
 }

@@ -4464,4 +4464,55 @@ extern "C" int EspNativeGameplaySave_cydTestMissionReload(
     if(ok&&*clean)printf("[CYDTEST] MISSION-RELOAD-LOAD PASS version=%u picked=%s player=exact drops=exact resume=pending removed=1 userIO=0\n",(unsigned)version,version==12U?"1":"unknown");
     return ok&&*clean;
 }
+
+/* P3b: actual V12 save/load of a real combat result. The runner owns
+ * the lease, and verifies all monster records after real coordinator reprime.
+ * Only player credits are dirtied as a transport witness; no monster is edited. */
+extern "C" int EspNativeGameplaySave_cydTestMonsterReload(
+    const EspNativeGameplayPlayerState* expectedPlayer, int* clean) {
+    if(!clean)return 0;
+    *clean=0;
+    if(!expectedPlayer||slotMode||slotArmed||mainSlotReady||
+       activeSlot!=1U||activeReadPath!=kSavePath)return 0;
+    const uint8_t previousFocus=slotFocus;
+    selectSaveSlot(10U);
+    const bool paths=CydTestStorage::allows(kSavePath)&&CydTestStorage::allows(kTempPath)&&
+        CydTestStorage::allows(kBackupPath)&&!kLegacySavePath&&!kLegacyBackupPath;
+    if(!paths||SD.exists(kSavePath)||SD.exists(kTempPath)||SD.exists(kBackupPath)){
+        selectSaveSlot(1U);
+        activeReadPath=kSavePath;
+        *clean=paths?1:0;
+        return 0;
+    }
+    NativeSaveCore preview{};
+    EspNativeGameplayPlayerState player{};
+    bool ok=EspNativeGameplayPlayerState_snapshot(&player)&&
+        !memcmp(&player,expectedPlayer,sizeof player)&&saveNow()&&
+        readSlotPreviewCore(kSavePath,&preview)&&preview.version==kVersionV12&&
+        preview.recordBytes==5604U&&preview.targetMapId==1U&&
+        EspNativeGameplayPlayerState_addCredits(7U)&&
+        EspNativeGameplayPlayerState_snapshot(&player)&&player.credits==expectedPlayer->credits+7U;
+    if(ok){
+        printf("[CYDTEST] MISSION-MONSTER-SAVE PASS map=1 version=12 bytes=5604 slot=10 dirtyCredits=7 namespace=CYDTEST\n");
+        slotMode=2U;
+        slotFocus=10U;
+        ok=EspNativeGameplaySave_loadCheckpoint()!=0;
+        slotMode=0U;
+        slotFocus=previousFocus;
+        slotArmed=0U;
+    }
+    if(ok)ok=EspNativeGameplayPlayerState_snapshot(&player)&&
+        !memcmp(&player,expectedPlayer,sizeof player)&&
+        EspNativeGameplaySession_canService()&&!EspNativeGameplaySession_isActive();
+    if(activeSlot!=10U)ok=false;
+    selectSaveSlot(10U);
+    if(SD.exists(kTempPath))(void)SD.remove(kTempPath);
+    if(SD.exists(kSavePath))(void)SD.remove(kSavePath);
+    if(SD.exists(kBackupPath))(void)SD.remove(kBackupPath);
+    *clean=!SD.exists(kTempPath)&&!SD.exists(kSavePath)&&!SD.exists(kBackupPath);
+    selectSaveSlot(1U);
+    activeReadPath=kSavePath;
+    if(ok&&*clean)printf("[CYDTEST] MISSION-MONSTER-LOAD PASS map=1 version=12 player=exact resume=pending removed=1 userIO=0\n");
+    return ok&&*clean;
+}
 #endif
