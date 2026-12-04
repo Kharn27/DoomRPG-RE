@@ -224,6 +224,7 @@ worker_lines=lines[:3]+["REGISTRY index=2 suite=audio_pdm_worker cases=1 mode=ru
     f"RUN BEGIN run=1 sha={sha} profile=inverted mode=runtime-only selection=2 expected=1 schema=2",
     "CASE BEGIN run=1 suite=audio_pdm_worker id=1 mode=runtime-only heapBefore=113000",
     "PDM-WORKER-BEGIN PASS core=0 rate=22050 gain=100 dmaCount=10 dmaFrames=480 stackBytes=4096 heapBefore=113000 heapTask=108400 heapOpen=104000 heapDriver=93000 largest8=75000 largestDMA=75000 sourceFrames=4390302",
+    "PDM-WORKER-SFX PASS sent=2 started=2 completed=2 matched=2 mixed=10000 clipped=0 flashReads=20 mainFlashReads=24 musicPeak=20000 mainFlashFNV=12345678",
     "PDM-WORKER-STREAM PASS submitted=264000 txEvents=555 txBytes=532800 overflow=0 dmaErrors=0 shortWrites=0 elapsedMs=12200 maxGapUs=40000 stackHwm=1000 mainBursts=24 mainReads=24 mainMaxBusyUs=450001 mainMaxLockUs=5000 maxReadUs=4500 maxLockUs=12000 maxWriteUs=30000 sourceFNV=abcdef01 mainFNV=abcdef02",
     "PDM-WORKER-CLEAN idle=1 heapBefore=113000 heapAfter=112980",
     "CLEAN suite=audio_pdm_worker id=1 heapBefore=113000 heapAfter=112980 memory=1 stackHWM=2716",
@@ -234,8 +235,10 @@ assert parse(worker_log,sha,"inverted",min_full=0,required=("audio_pdm_worker",)
 for pcm_frames in (264000, 6455296):
     assert parse(worker_log.replace("sourceFrames=4390302", f"sourceFrames={pcm_frames}"),sha,"inverted",min_full=0,required=("audio_pdm_worker",))["cases"]==1
 rejects(worker_log.replace("sourceFrames=4390302","sourceFrames=263999"),min_full=0)
-for prefix in ("PDM-WORKER-BEGIN ","PDM-WORKER-STREAM ","PDM-WORKER-CLEAN "):
+for prefix in ("PDM-WORKER-BEGIN ","PDM-WORKER-SFX ","PDM-WORKER-STREAM ","PDM-WORKER-CLEAN "):
     rejects(capture([l for l in worker_lines if not l.startswith(prefix)]),min_full=0)
 for old,new in (("core=0","core=1"),("dmaCount=10","dmaCount=16"),("overflow=0","overflow=1"),("shortWrites=0","shortWrites=1"),("dmaErrors=0","dmaErrors=1"),("mainBursts=24","mainBursts=0"),("mainReads=24","mainReads=23"),("mainMaxBusyUs=450001","mainMaxBusyUs=300000"),("stackHwm=1000","stackHwm=200"),("maxGapUs=40000","maxGapUs=200000"),("heapAfter=112980","heapAfter=107000")):
+    rejects(worker_log.replace(old,new,1),min_full=0)
+for old,new in (("matched=2","matched=1"),("mixed=10000","mixed=0"),("mainFlashReads=24","mainFlashReads=23"),("musicPeak=20000","musicPeak=0")):
     rejects(worker_log.replace(old,new,1),min_full=0)
 print("CYD report PDM worker isolation and continuity witnesses PASS")

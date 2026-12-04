@@ -2650,3 +2650,22 @@ int EspAssetPack_readRange(const EspAssetPackEntry* entry,
 #endif
     return result;
 }
+
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "esp_audio_pdm_flash_range.h"
+bool EspAssetPack_cydPdmFlashRange(const char* name,uint32_t relative,
+                                  uint32_t length,EspPdmFlashRange* out)
+{
+    if(!out)return false;
+    *out=EspPdmFlashRange{};
+    EspAssetPackEntry entry{};
+    uint32_t offset=0;
+    if(!name||!length||!EspAssetPack_verifiedFlashLeaseEpoch()||
+       !EspAssetPack_findEntry(name,&entry)||(entry.flags&ESP_ASSET_PACK_FLAG_DIRECTORY)||
+       relative>entry.size||length>entry.size-relative||
+       !mapFlashTranslate(entry.offset+relative,length,&offset)||
+       offset>mapFlash.partition->size||length>mapFlash.partition->size-offset)return false;
+    *out=EspPdmFlashRange{mapFlash.partition,offset,length};
+    return true;
+}
+#endif

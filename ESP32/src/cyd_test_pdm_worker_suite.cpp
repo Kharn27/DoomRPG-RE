@@ -20,6 +20,9 @@
 #include "esp_audio_native_pcm.h"
 #include "esp_audio_pdm_mix.h"
 #include "esp_asset_pack.h"
+#include "esp_audio_pdm_flash_range.h"
+#include "esp_native_sfx_wav.h"
+#include "esp_native_sfx_pcm_mix.h"
 
 namespace {
 constexpr i2s_port_t port=I2S_NUM_0;
@@ -32,16 +35,23 @@ std::atomic<unsigned> state{Idle};
 std::atomic<bool> stop{false};
 TaskHandle_t task=nullptr;
 SemaphoreHandle_t sdLock=nullptr;
+QueueHandle_t mailbox=nullptr;
+struct Cue { EspPdmFlashRange pcm; uint32_t frames,hash; uint16_t id,index; };
+struct Voice { Cue cue; uint32_t source,phase,next,output,cacheAt,cacheCount,hash; bool active; };
 struct Context {
     uint32_t heapBefore,heapTask,heapOpen,heapDriver,largest8,largestDMA;
     uint32_t sourceFrames,submitted,txEvents,txBytes,overflow,errors,shortWrites;
     uint32_t maxGapUs,maxReadUs,maxLockUs,maxWriteUs,stackHwm,elapsedMs,workerCore;
     uint32_t mainBursts,mainReads,mainMaxBusyUs,mainMaxLockUs,mainFNV,fnv;
-    bool mainOK,workerOK;
+    Cue cues[2];
+    EspAssetPackEntry mainEntry;
+    uint32_t queued,started,completed,matched,mixed,clipped,flashReads,mainFlashReads,mainFlashFNV,musicPeak;
+    bool mainOK,workerOK,flashOwned,leaseOpen;
+    alignas(4) uint8_t sfx[512];
     alignas(4) uint8_t block[bytes];
 };
 Context ctx{};
-static_assert(sizeof(Context)<1200U,"runner-only bounded workspace");
+static_assert(sizeof(Context)<2048U,"runner-only bounded workspace");
 uint32_t heap8(){return heap_caps_get_free_size(MALLOC_CAP_8BIT);}
 uint32_t larger8(){return heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);}
 uint32_t largerDMA(){return heap_caps_get_largest_free_block(MALLOC_CAP_DMA);}
@@ -73,6 +83,68 @@ bool writeBlock() {
     maxOf(ctx.maxWriteUs,(uint32_t)(esp_timer_get_time()-t));
     if(written!=bytes)++ctx.shortWrites;
     return e==ESP_OK&&written==bytes;
+}
+uint32_t hashBytes(uint32_t hash,const uint8_t* p,uint32_t n) {
+    for(uint32_t i=0;i<n;++i)hash=(hash^p[i])*16777619U;
+    return hash;
+}
+// Main only: validate real PAK PCM header and independently hash full payload.
+bool makeCue(const char* name,uint16_t id,uint16_t index,Cue& cue) {
+    EspAssetPackEntry e{};EspNativeSfxWavInfo w{};
+    uint8_t scratch[512];
+    if(!EspAssetPack_findEntry(name,&e)||e.size<44U||
+       (e.flags&ESP_ASSET_PACK_FLAG_DIRECTORY))return false;
+    const uint32_t n=e.size<sizeof(scratch)?e.size:sizeof(scratch);
+    if(!EspAssetPack_readRange(&e,0,scratch,n)||
+       EspNativeSfxWav_probe(scratch,n,e.size,&w)!=ESP_NATIVE_SFX_WAV_PCM||
+       w.formatTag!=1U||w.channels!=1U||w.sampleRate!=8000U||w.bitsPerSample!=16U||
+       w.blockAlign!=2U||!w.sampleFrames||w.sampleFrames>32000U||
+       w.dataBytes!=w.sampleFrames*2U||
+       !EspAssetPack_cydPdmFlashRange(name,w.dataOffset,w.dataBytes,&cue.pcm))return false;
+    cue.frames=w.sampleFrames;cue.id=id;cue.index=index;cue.hash=2166136261U;
+    for(uint32_t at=0;at<w.dataBytes;) {
+        const uint32_t left=w.dataBytes-at, len=left<sizeof(scratch)?left:sizeof(scratch);
+        if(!EspAssetPack_readRange(&e,w.dataOffset+at,scratch,len))return false;
+        cue.hash=hashBytes(cue.hash,scratch,len);at+=len;
+    }
+    if(index==0U)ctx.mainEntry=e;
+    return true;
+}
+// Worker only: one bounded voice, persistent 512-byte range window,
+// nearest-neighbor 8k -> 22050; each source byte hashed exactly once.
+bool mixVoice(Voice& v) {
+    if(!v.active) {
+        Cue c{};
+        if(xQueueReceive(mailbox,&c,0)!=pdTRUE)return true;
+        if(c.index!=ctx.started||c.index>=2U||!c.frames||c.frames>32000U||
+           c.pcm.bytes!=c.frames*2U)return false;
+        v=Voice{};v.cue=c;v.output=EspNativeSfxPcm_outputFrames(c.frames,rate);
+        if(!v.output)return false;
+        v.hash=2166136261U;v.active=true;++ctx.started;
+    }
+    for(uint32_t i=0;i<frames&&v.next<v.output;++i) {
+        if(v.source>=v.cue.frames)return false;
+        if(!v.cacheCount||v.source-v.cacheAt>=v.cacheCount) {
+            v.cacheAt=v.source;
+            const uint32_t left=v.cue.frames-v.source;
+            v.cacheCount=left<256U?left:256U;
+            if(!EspPdmFlash_read(v.cue.pcm,v.cacheAt*2U,ctx.sfx,v.cacheCount*2U))return false;
+            v.hash=hashBytes(v.hash,ctx.sfx,v.cacheCount*2U);++ctx.flashReads;
+        }
+        uint8_t* p=ctx.block+i*2U;
+        const int16_t original=EspPdmMix_get(p);
+        const int16_t result=EspPdmMix_add(original,
+            EspPdmMix_get(ctx.sfx+(v.source-v.cacheAt)*2U),
+            EspNativeSfxPcm_gainDiv(v.cue.id),&ctx.clipped);
+        EspPdmMix_put(p,result);if(original!=result)++ctx.mixed;
+        ++v.next;v.phase+=8000U;
+        if(v.phase>=rate){v.phase-=rate;++v.source;}
+    }
+    if(v.next==v.output) {
+        if(v.hash!=v.cue.hash)return false;
+        ++ctx.matched;++ctx.completed;v.active=false;
+    }
+    return true;
 }
 // All music File, I2S install/write/uninstall and PCM scratch ownership
 // are on core0. No native PAK, intent, renderer or gameplay calls here.
@@ -136,6 +208,7 @@ void worker(void*) {
         state.store(Playing,std::memory_order_release);
         reason="stream";
         bool stream=true;
+        Voice voice{};
         for(unsigned b=0;b<blocks;++b) {
             if(stop.load(std::memory_order_acquire)||!drainEvents(q,true)||
                !lockSD(ctx.maxLockUs)){stream=false;break;}
@@ -151,14 +224,16 @@ void worker(void*) {
                 int16_t v=EspPdmMix_music(EspPdmMix_get(p),f,100U);
                 if(left<2205U)v=(int16_t)((int32_t)v*(int32_t)left/2205);
                 EspPdmMix_put(p,v);
+                maxOf(ctx.musicPeak,(uint32_t)(v<0?-(int32_t)v:v));
             }
+            if(!mixVoice(voice)){stream=false;break;}
             EspPdmMix_monoPairs(ctx.block,frames);
             if(!writeBlock()||!drainEvents(q,true)){stream=false;break;}
             ctx.submitted+=frames;
             const int64_t now=esp_timer_get_time();
             maxOf(ctx.maxGapUs,(uint32_t)(now-prior));prior=now;
         }
-        if(!stream)break;
+        if(!stream||voice.active||ctx.completed!=2U||ctx.matched!=2U||!ctx.mixed)break;
         reason="drain";
         memset(ctx.block,0,bytes);
         bool tail=true;
@@ -187,12 +262,20 @@ void worker(void*) {
     abort();
 }
 CydTestResult setup(void*,uint8_t id) {
-    if(id!=1U||task||sdLock||state.load()!=Idle||xPortGetCoreID()!=1||
+    if(id!=1U||task||sdLock||mailbox||state.load()!=Idle||xPortGetCoreID()!=1||
        !CydTestLive_idle()||!EspEntranceMusic_cydNativeIdle()||EspAssetPack_isOpen()||
-       EspAssetPack_isSourceProbeActive())return CYD_TEST_FAIL;
+       EspAssetPack_isSourceProbeActive()||EspAssetPack_isResident()||EspAssetPack_isMapFlashActive())return CYD_TEST_FAIL;
     ctx=Context{};ctx.mainOK=true;ctx.heapBefore=heap8();
     if(ctx.heapBefore<61440U||largerDMA()<24576U)return CYD_TEST_FAIL;
+    // All flash staging and PAK lookup precede worker creation; no erase or
+    // lease closure until join. No resident cache allocation in this probe.
+    ctx.flashOwned=true;
+    if(!EspAssetPack_mapFlashPrepare(1U)||!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH))return CYD_TEST_FAIL;
+    ctx.leaseOpen=true;
+    if(!makeCue("5063.wav",5063U,0U,ctx.cues[0])||!makeCue("5045.wav",5045U,1U,ctx.cues[1]))return CYD_TEST_FAIL;
     stop.store(false);state.store(Starting);
+    mailbox=xQueueCreate(2U,sizeof(Cue));
+    if(!mailbox)return CYD_TEST_FAIL;
     sdLock=xSemaphoreCreateMutex();
     if(!sdLock)return CYD_TEST_FAIL;
     if(xTaskCreatePinnedToCore(worker,"pdm_probe",stackBytes,nullptr,2,&task,0)!=pdPASS)
@@ -205,8 +288,14 @@ CydTestResult step(void*,uint8_t) {
     const unsigned s=state.load(std::memory_order_acquire);
     if(s==Failed)return CYD_TEST_FAIL;
     if(s==Done) {
-        if(!ctx.workerOK||!ctx.mainOK||ctx.mainBursts<15U||ctx.mainReads!=ctx.mainBursts)
+        if(!ctx.workerOK||!ctx.mainOK||ctx.mainBursts<15U||ctx.mainReads!=ctx.mainBursts||
+           ctx.queued!=2U||ctx.started!=2U||ctx.completed!=2U||ctx.matched!=2U||
+           ctx.mainFlashReads!=ctx.mainBursts||!ctx.mixed||!ctx.musicPeak||uxQueueMessagesWaiting(mailbox))
             return CYD_TEST_FAIL;
+        Serial.printf("[CYDTEST] PDM-WORKER-SFX PASS sent=%u started=%u completed=%u matched=%u mixed=%u clipped=%u flashReads=%u mainFlashReads=%u musicPeak=%u mainFlashFNV=%08x\n",
+            (unsigned)ctx.queued,(unsigned)ctx.started,(unsigned)ctx.completed,(unsigned)ctx.matched,
+            (unsigned)ctx.mixed,(unsigned)ctx.clipped,(unsigned)ctx.flashReads,(unsigned)ctx.mainFlashReads,
+            (unsigned)ctx.musicPeak,(unsigned)ctx.mainFlashFNV);
         Serial.printf("[CYDTEST] PDM-WORKER-STREAM PASS submitted=%u txEvents=%u txBytes=%u overflow=%u dmaErrors=%u shortWrites=%u elapsedMs=%u maxGapUs=%u stackHwm=%u mainBursts=%u mainReads=%u mainMaxBusyUs=%u mainMaxLockUs=%u maxReadUs=%u maxLockUs=%u maxWriteUs=%u sourceFNV=%08x mainFNV=%08x\n",
             (unsigned)ctx.submitted,(unsigned)ctx.txEvents,(unsigned)ctx.txBytes,(unsigned)ctx.overflow,
             (unsigned)ctx.errors,(unsigned)ctx.shortWrites,(unsigned)ctx.elapsedMs,(unsigned)ctx.maxGapUs,
@@ -229,6 +318,15 @@ CydTestResult step(void*,uint8_t) {
     for(uint8_t v:data)hash=(hash^v)*16777619U;
     if(ctx.mainReads&&hash!=ctx.mainFNV){ctx.mainOK=false;return CYD_TEST_FAIL;}
     ctx.mainFNV=hash;++ctx.mainReads;
+    // Concurrent main-side logical flash read, distinct from worker raw range.
+    if(!EspAssetPack_readRange(&ctx.mainEntry,0U,data,64U)){ctx.mainOK=false;return CYD_TEST_FAIL;}
+    hash=hashBytes(2166136261U,data,64U);
+    if(ctx.mainFlashReads&&hash!=ctx.mainFlashFNV){ctx.mainOK=false;return CYD_TEST_FAIL;}
+    ctx.mainFlashFNV=hash;++ctx.mainFlashReads;
+    if(ctx.mainBursts==1U||ctx.mainBursts==12U) {
+        if(ctx.queued>=2U||xQueueSend(mailbox,&ctx.cues[ctx.queued],0)!=pdTRUE){ctx.mainOK=false;return CYD_TEST_FAIL;}
+        ++ctx.queued;
+    }
     const int64_t t=esp_timer_get_time();
     while(esp_timer_get_time()-t<burstUs) { asm volatile("nop"); }
     maxOf(ctx.mainMaxBusyUs,(uint32_t)(esp_timer_get_time()-t));++ctx.mainBursts;
@@ -251,11 +349,14 @@ int teardown(void*,uint8_t) {
         vTaskDelete(task);task=nullptr;
     }
     if(sdLock){vSemaphoreDelete(sdLock);sdLock=nullptr;}
+    if(mailbox){vQueueDelete(mailbox);mailbox=nullptr;}
+    if(ctx.leaseOpen){EspAssetPack_close();ctx.leaseOpen=false;}
+    if(ctx.flashOwned){EspAssetPack_mapFlashDeactivate();ctx.flashOwned=false;}
     const uint32_t t=millis();
     while(ctx.heapBefore&&heap8()+512U<ctx.heapBefore&&millis()-t<500U)vTaskDelay(1);
     const uint32_t after=heap8();
     const bool idle=CydTestLive_idle()&&EspEntranceMusic_cydNativeIdle()&&!EspAssetPack_isOpen()&&
-        !EspAssetPack_isSourceProbeActive()&&!task&&!sdLock;
+        !EspAssetPack_isSourceProbeActive()&&!EspAssetPack_isMapFlashActive()&&!task&&!sdLock&&!mailbox;
     state.store(Idle);
     Serial.printf("[CYDTEST] PDM-WORKER-CLEAN idle=%u heapBefore=%u heapAfter=%u\n",
         (unsigned)idle,(unsigned)ctx.heapBefore,(unsigned)after);
