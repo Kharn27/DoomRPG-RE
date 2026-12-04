@@ -112,9 +112,9 @@ def parse(log, sha, profile, min_full=1, required=(), resolution="160x120"):
                                      "resident":False,"rollback":False,"residentOwner":False,
                                      "saveIsolation":False,"saveOwner":False,
                                      "liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],"lcdRollover":False,"lcdDone":False,"lcdModal":False,"lcdReturn":False,
-                                     "res60Door":False,"res60Owner":False,"hdResident":False,"hdOwner":False,"hdEntry":False,"hdMove":False,"hdEntryOwner":False,
+                                     "res60Door":False,"res60Owner":False,"hdResident":False,"hdOwner":False,"hdEntry":False,"hdMove":False,"hdCache":False,"hdEntryOwner":False,
                                      "owner":False,"bsp":False,"replays":[], "scripts":[], "pak":False}
-            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ",  "LIVE-OWNER ", "LCD-BEGIN ", "LCD-ROLLOVER ", "LCD-ENDURANCE ", "LCD-OWNER-BEGIN ", "LCD-OWNER-MODAL ", "LCD-OWNER-RETURN ", "RES60-DOOR ", "RES60-OWNER ", "RES60-RESIDENT ", "RES60-RESIDENT-OWNER ", "RES60-ENTRY ", "RES60-MOVE ", "RES60-ENTRY-OWNER ", "CLEAN ", "CASE ")):
+            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ",  "LIVE-OWNER ", "LCD-BEGIN ", "LCD-ROLLOVER ", "LCD-ENDURANCE ", "LCD-OWNER-BEGIN ", "LCD-OWNER-MODAL ", "LCD-OWNER-RETURN ", "RES60-DOOR ", "RES60-OWNER ", "RES60-RESIDENT ", "RES60-RESIDENT-OWNER ", "RES60-ENTRY ", "RES60-MOVE ", "RES60-CACHE ", "RES60-ENTRY-OWNER ", "CLEAN ", "CASE ")):
                 require(current and current["active"], "case record outside case")
                 case = current["active"]
                 suite, i = case["key"]
@@ -271,6 +271,8 @@ def parse(log, sha, profile, min_full=1, required=(), resolution="160x120"):
                         require(d.get("hdInput")=="panel-mapped" and d.get("hdInputPanel")=="54,119" and d.get("hdInputLogical")=="26,59" and num(d,"hdInputZones")==13 and num(d,"hdInputSamples")==28 and num(d,"hdInputNegative")==7 and num(d,"hdInputBusy")==1, "invalid HD panel input witness")
                     if sha not in ("9f96a7656090a2a6ea72bbafe7d2712130d6498a","3c71aaeabc3592eb02860e22fe4e7b50561f525f","a1141181890775fd1fadbc8e53eeb17d79ec47c5","f09ed7f0802bdabd980de9b8dae8f3c3c922efd0","7720daa18ba443fe0f58b6506f6e09209d74c0ff","92537972849abf673f2e14c8f334bfa2bdfd58e0","1a94ba65694e2de279bb138377ebde04501bf549","66c9628016eaf543355d35747bc5b0a59d85c20c","5c1d020fbda3e5c1c6bee8d84fabdb2d7655184c","a8c91365d29f7942fbbd4e22dba49bf840c75288","24987c562fa18542197c94e9ea22c8f54b35de2f","3818402622966f81316c1544f5e4a2b652803f59","8109c958f4ec601eb0255ce6aa453c874c94cc0b","8f5bbd3dcd43f86a322bca45da97a0f2d98b517f","6aaa427938ed9219b32167e6c490b0c605e2c10e","07850a2b34003a49ffafdc8957076a2e3b73495a","6bcaf4673b1d7ae98c040f51b1490af1e0af136b","1396b7a3b55d531c762564518d986cf2fb66bdf7","7b0212644079c62c3affc17bec38a67a3af71d7e","04ed928a3f7ad957645589f6b04819d862d27a4f","b1b55092c9322f4f786c9da65dde8cd2316d9396","a62ed6fa32a4824880e7d946246a702b086f1097","d7afd8f321a3ea8bd24d22ba80e5937e2a381fe3","35c87dc65f490afd358026a7d66e85e78b87ab09","9f5d768b285b0a2dcedf0f9df1c83f6465ea3890"):
                         require(case.get("hdMove"), "missing HD full native MOVE witness")
+                    if sha not in ("9f96a7656090a2a6ea72bbafe7d2712130d6498a","3c71aaeabc3592eb02860e22fe4e7b50561f525f","a1141181890775fd1fadbc8e53eeb17d79ec47c5","f09ed7f0802bdabd980de9b8dae8f3c3c922efd0","7720daa18ba443fe0f58b6506f6e09209d74c0ff","92537972849abf673f2e14c8f334bfa2bdfd58e0","1a94ba65694e2de279bb138377ebde04501bf549","66c9628016eaf543355d35747bc5b0a59d85c20c","5c1d020fbda3e5c1c6bee8d84fabdb2d7655184c","a8c91365d29f7942fbbd4e22dba49bf840c75288","24987c562fa18542197c94e9ea22c8f54b35de2f","3818402622966f81316c1544f5e4a2b652803f59","8109c958f4ec601eb0255ce6aa453c874c94cc0b","8f5bbd3dcd43f86a322bca45da97a0f2d98b517f","6aaa427938ed9219b32167e6c490b0c605e2c10e","07850a2b34003a49ffafdc8957076a2e3b73495a","6bcaf4673b1d7ae98c040f51b1490af1e0af136b","1396b7a3b55d531c762564518d986cf2fb66bdf7","7b0212644079c62c3affc17bec38a67a3af71d7e","04ed928a3f7ad957645589f6b04819d862d27a4f","b1b55092c9322f4f786c9da65dde8cd2316d9396","a62ed6fa32a4824880e7d946246a702b086f1097","d7afd8f321a3ea8bd24d22ba80e5937e2a381fe3","35c87dc65f490afd358026a7d66e85e78b87ab09","9f5d768b285b0a2dcedf0f9df1c83f6465ea3890","f07e73e9584c5405a9d5fff2faba571a1cdc0801","e9640dff53ec48ca047dc082903f89ca09c2ccb5","1e02b3177b32f0e61b91ff999bae7ebe62b6f23c","0dda7f7c4a43e1242d1a22012a9c2afab36f95a4","83202ed7e096b452117f3f70e648730ed1a4319a","ea162080c0ad8a6afc03ee446064e06256bc7fbc"):
+                        require(case.get("hdCache"), "missing HD flash resident cache witness")
                     case["hdEntry"]=True
                 elif suite=="res60_entry" and line.startswith("RES60-MOVE "):
                     require(not case.get("hdMove") and not case["hdEntry"] and line.startswith("RES60-MOVE PASS "), "duplicate or invalid HD MOVE witness")
@@ -278,7 +280,22 @@ def parse(log, sha, profile, min_full=1, required=(), resolution="160x120"):
                     for key,baseline in (("hdMoveWeapon","c883cc79"),("hdMoveFrame","7ecd9ced")):
                         values=d.get(key,"").split("/")
                         require(len(values)==3 and values[0]==values[2]==baseline and HEX.fullmatch(values[1]) and values[1] not in ("00000000",baseline), "invalid HD full MOVE "+key)
+                    require(d.get("hdMoveWeapon")=="c883cc79/a374253d/c883cc79" and d.get("hdMoveFrame")=="7ecd9ced/94556239/7ecd9ced", "P83a physical MOVE golden drift")
                     case["hdMove"]=True
+                elif suite=="res60_entry" and line.startswith("RES60-CACHE "):
+                    require(case.get("hdMove") and not case.get("hdCache") and not case["hdEntry"] and line.startswith("RES60-CACHE PASS "), "invalid HD cache witness order")
+                    require(d.get("hdCache")=="flash-resident" and num(d,"hdCachePhases")==4 and d.get("hdCacheFrame")=="7ecd9ced" and num(d,"hdCacheLargeDelta")==0 and num(d,"hdCachePresent")==0 and num(d,"hdCacheReleased")==1, "invalid HD cache contract")
+                    def cache_values(key,count):
+                        values=d.get(key,"").split("/")
+                        require(len(values)==count and all(x.isdigit() for x in values), "invalid HD cache "+key)
+                        return [int(x) for x in values]
+                    heap=cache_values("hdCacheHeap",3)
+                    require(num(d,"hdCacheOwner")>0 and heap[0]==heap[2] and heap[0]-heap[1]>=num(d,"hdCacheOwner"), "HD cache heap drift")
+                    require(all(x>0 for x in cache_values("hdCacheUs",4)), "HD cache phase timings")
+                    cache_values("hdCacheReads",4)
+                    hits=cache_values("hdCacheHits",4)
+                    require(hits[1]>0 and hits[3]>0 and num(d,"hdCacheColdStores")>0 and all(x>0 for x in cache_values("hdCacheWarmEntry",2)), "HD cache reuse missing")
+                    case["hdCache"]=True
                 elif suite=="res60_entry" and line.startswith("RES60-ENTRY-OWNER "):
                     require(case["hdEntry"] and not case["hdEntryOwner"] and num(d,"map")==1 and d.get("idle")=="1" and d.get("root")=="none", "unsafe HD entry handback")
                     if sha!="9f96a7656090a2a6ea72bbafe7d2712130d6498a":

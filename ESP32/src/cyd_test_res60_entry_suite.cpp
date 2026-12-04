@@ -620,8 +620,8 @@ __attribute__((noinline)) bool fullMoveProjection(Context& c){
         unchanged(0x7ecd9cedU)&&
         EspNativeGameplayFrame_renderResidentMoveHD(&c.fixture.inventory,&before,&after,&c.resources,1U,&report)&&
         report.finalPresented==1U&&report.rawFrameFNV==moveFrame&&
-        report.worldFNV==0x15333f39U&&report.weaponWorldFNV!=0U&&
-        report.weaponWorldFNV!=0xc883cc79U&&report.finalFNV!=0U&&report.finalFNV!=0x7ecd9cedU&&
+        report.worldFNV==0x15333f39U&&report.weaponWorldFNV==0xa374253dU&&
+        report.finalFNV==0x94556239U&&
         report.weapon.drawn&&!report.weapon.animationFrame&&!report.weapon.packReads&&
         report.weapon.actualSprite==610U&&report.weapon.pixelsWritten==213U&&
         report.hudStats.packReads==72U&&!report.resourceHidden&&stable()&&
@@ -641,6 +641,76 @@ __attribute__((noinline)) bool fullMoveProjection(Context& c){
        report.finalFNV!=0x7ecd9cedU||report.resourceHidden||!stable()||!exact(c))return false;
     Serial.printf("[CYDTEST] RES60-MOVE PASS hdMove=native hdMoveSeq=4 hdMovePanel=160,66 hdMoveLogical=80,32 hdMoveTile=904/872/904 hdMoveCamera=544,1776 hdMoveRaw=8dad14a5/dbd82939/8dad14a5 hdMoveWorld=3d3c7da5/15333f39/3d3c7da5 hdMoveWeapon=c883cc79/%08lx/c883cc79 hdMoveTop=40324299 hdMoveBottom=fad33665 hdMoveFrame=7ecd9ced/%08lx/7ecd9ced hdMoveOwners=exact hdMoveLease=1/0 hdMoveNegative=4 hdMovePresent=2 hdMoveUs=%lu\n",
         (unsigned long)weapon,(unsigned long)moved,(unsigned long)elapsed);
+    return true;
+}
+// P84: exercise the exact production PAK startup owner, not a second cache.
+struct CacheWitness {
+    uint32_t us, reads, hits, stores, entryHits;
+};
+__attribute__((noinline)) bool cacheFrame(Context& c, CacheWitness& sample){
+    EspNativeGameplayFrameHDReport report{};
+    EspAssetPackResidentStats pack{};
+    EspAssetPack_residentResetStats();
+    if(!EspNativeGameplayFrame_renderResidentHD(&c.fixture.inventory,0U,&report)||
+       report.finalPresented||report.presentMicros||!report.totalMicros||
+       report.rawFrameFNV!=spawnFrame||report.worldFNV!=0x3d3c7da5U||
+       report.weaponWorldFNV!=0xc883cc79U||report.finalFNV!=0x7ecd9cedU||
+       report.resourceHidden||EspAssetPack_isOpen()||!EspAssetPack_isResident()||
+       !EspAssetPack_isMapFlashActive()||!exact(c))return false;
+    EspAssetPack_residentGetStats(&pack);
+    if(!pack.ready||!pack.enabled||!pack.logicalOpens||
+       !pack.residentReuses||pack.physicalOpens||pack.validationPasses)return false;
+    sample={report.totalMicros,pack.physicalReads,pack.rangeCacheHits,
+        pack.rangeCacheStores,pack.entryCacheHits};
+    return true;
+}
+__attribute__((noinline)) bool cacheAdmission(Context& c){
+    if(!exact(c)||EspAssetPack_isOpen()||EspAssetPack_isResident()||
+       EspAssetPack_isMapFlashActive()||EspAssetPack_isSourceProbeActive())return false;
+    const auto heapBefore=heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    const auto suppressed=EspNativeGameplayPresentGate_suppressedCount();
+    CacheWitness phases[4]{};
+    EspAssetPackResidentStats owner{};
+    EspAssetPackMapFlashStats flash{};
+    const bool began=EspAssetPack_residentBegin()!=0;
+    EspAssetPack_residentGetStats(&owner);
+    EspAssetPack_mapFlashGetStats(&flash);
+    const auto heapOwned=heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    bool ok=began&&owner.ready&&owner.ownerBytes>0U&&
+        heapBefore>=heapOwned&&heapBefore-heapOwned>=owner.ownerBytes&&
+        flash.active&&flash.verified&&flash.currentMapId==ESP_MAP_ID_INTRO&&
+        !EspAssetPack_isOpen()&&!EspAssetPack_isResidentLargeRangeEnabled();
+    if(ok)ok=cacheFrame(c,phases[0])&&phases[0].stores>0U&&
+        cacheFrame(c,phases[1])&&phases[1].hits>0U&&phases[1].entryHits>0U&&
+        !EspAssetPack_isResidentLargeRangeEnabled();
+    if(ok){
+        const auto beforeLarge=heap_caps_get_free_size(MALLOC_CAP_8BIT);
+        ok=EspAssetPack_residentLargeRangeBegin()&&EspAssetPack_isResidentLargeRangeEnabled()&&
+            !EspAssetPack_isOpen()&&heap_caps_get_free_size(MALLOC_CAP_8BIT)==beforeLarge&&
+            cacheFrame(c,phases[2])&&cacheFrame(c,phases[3])&&
+            phases[3].hits>0U&&phases[3].entryHits>0U&&EspAssetPack_isResidentLargeRangeEnabled();
+    }
+    // Always return the real owner, even on a failed render/guard.
+    if(EspAssetPack_isOpen())EspAssetPack_close();
+    const bool ended=EspAssetPack_residentEnd()!=0;
+    const auto heapAfter=heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    if(!ended||EspAssetPack_isOpen()||EspAssetPack_isResident()||
+       EspAssetPack_isMapFlashActive()||EspAssetPack_isResidentLargeRangeEnabled()||
+       heapAfter!=heapBefore||!exact(c)){
+        c.unsafe=true;
+        Serial.printf("[CYDTEST] RES60-CACHE-RELEASE FAIL heap=%lu/%lu/%lu ended=%u\n",
+            (unsigned long)heapBefore,(unsigned long)heapOwned,(unsigned long)heapAfter,(unsigned)ended);
+        return false;
+    }
+    if(!ok||EspNativeGameplayPresentGate_suppressedCount()!=suppressed||
+       EspRes60Layout_fnv(PlatformVideo_framebuffer(),PlatformVideo_framebufferSizeBytes())!=0x7ecd9cedU)
+        return false;
+    Serial.printf("[CYDTEST] RES60-CACHE PASS hdCache=flash-resident hdCachePhases=4 hdCacheFrame=7ecd9ced hdCacheOwner=%lu hdCacheHeap=%lu/%lu/%lu hdCacheUs=%lu/%lu/%lu/%lu hdCacheReads=%lu/%lu/%lu/%lu hdCacheHits=%lu/%lu/%lu/%lu hdCacheColdStores=%lu hdCacheWarmEntry=%lu/%lu hdCacheLargeDelta=0 hdCachePresent=0 hdCacheReleased=1\n",
+        (unsigned long)owner.ownerBytes,(unsigned long)heapBefore,(unsigned long)heapOwned,(unsigned long)heapAfter,
+        (unsigned long)phases[0].us,(unsigned long)phases[1].us,(unsigned long)phases[2].us,(unsigned long)phases[3].us,
+        (unsigned long)phases[0].reads,(unsigned long)phases[1].reads,(unsigned long)phases[2].reads,(unsigned long)phases[3].reads,
+        (unsigned long)phases[0].hits,(unsigned long)phases[1].hits,(unsigned long)phases[2].hits,(unsigned long)phases[3].hits,
+        (unsigned long)phases[0].stores,(unsigned long)phases[1].entryHits,(unsigned long)phases[3].entryHits);
     return true;
 }
 CydTestResult step(void* p,uint8_t id){
@@ -663,7 +733,7 @@ CydTestResult step(void* p,uint8_t id){
     ResourceWitness resource{};
     if(!resourceProjection(c,weapon,resource))return CYD_TEST_FAIL;
     FullTurnWitness hdTurn{};
-    if(!fullTurnProjection(c,hdTurn)||!fullMoveProjection(c))return CYD_TEST_FAIL;
+    if(!fullTurnProjection(c,hdTurn)||!fullMoveProjection(c)||!cacheAdmission(c))return CYD_TEST_FAIL;
     Serial.printf("[CYDTEST] RES60-ENTRY PASS map=1 source=header entry=real arenaFNV=c3882516 pending=0 turn=64/128/64 move=904/872/904 turnCamera=560,1824 moveCamera=544,1776 seq=1/2 frame=%08lx/%08lx/%08lx/%08lx/%08lx owners=exact rollback=exact negative=2 gameplay=NOT_STARTED hud=base hudWorld=%08lx/%08lx hudTop=%08lx hudBottom=%08lx hudFrame=%08lx/%08lx hudNegative=2 hudDirty=pending hudPack=closed hudReads=%lu hudOwner=retained hudPaint=consumed hudRepaint=exact hudOwnerNegative=2 weapon=idle weaponLogical=%u weaponActual=%u weaponAnchor=%d,%d weaponPixels=%lu weaponReads=%lu/%lu weaponWorld=%08lx/%08lx weaponFrame=%08lx/%08lx weaponHud=exact weaponNegative=2 weaponPack=closed publishRoute=native publishCompose=0 publishCount=1 publishNegative=2 publishSuppressed=0 composeUs=%lu publishUs=%lu presentUs=%lu resourceProjection=consumed resourceIndex=%lu resourceType=%lu resourcePixels=%lu resourceHidden=0/1/0 resourceRaw=8dad14a5/%08lx/8dad14a5 resourceWorld=3d3c7da5/%08lx/3d3c7da5 resourceFrame=7ecd9ced/%08lx/7ecd9ced resourceHud=exact resourceOwners=exact resourcePresent=2 resourceNegative=1 hdTurn=native hdTurnSeq=3 hdTurnAngle=64/128/64 hdTurnRaw=8dad14a5/4700f9f3/8dad14a5 hdTurnWorld=3d3c7da5/e48151f3/3d3c7da5 hdTurnWeapon=c883cc79/%08lx/c883cc79 hdTurnBottom=fad33665/%08lx/fad33665 hdTurnTop=40324299 hdTurnFrame=7ecd9ced/%08lx/7ecd9ced hdTurnOwners=exact hdTurnPresent=2 hdTurnUs=%lu hdInput=panel-mapped hdInputPanel=54,119 hdInputLogical=26,59 hdInputZones=13 hdInputSamples=28 hdInputNegative=7 hdInputBusy=1\n",
        (unsigned long)f[0],(unsigned long)f[1],(unsigned long)f[2],(unsigned long)f[3],(unsigned long)f[4],
        (unsigned long)world,(unsigned long)baseWorldAfter,
