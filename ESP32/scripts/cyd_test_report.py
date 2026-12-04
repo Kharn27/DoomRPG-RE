@@ -284,7 +284,14 @@ def parse(log, sha, profile, min_full=1, required=(), resolution="160x120"):
                     case["hdMove"]=True
                 elif suite=="res60_entry" and line.startswith("RES60-CACHE "):
                     require(case.get("hdMove") and not case.get("hdCache") and not case["hdEntry"] and line.startswith("RES60-CACHE PASS "), "invalid HD cache witness order")
-                    require(d.get("hdCache")=="flash-resident" and num(d,"hdCachePhases")==4 and d.get("hdCacheFrame")=="7ecd9ced" and num(d,"hdCacheLargeDelta")==0 and num(d,"hdCachePresent")==0 and num(d,"hdCacheReleased")==1, "invalid HD cache contract")
+                    require(d.get("hdCache")=="flash-resident" and num(d,"hdCachePhases")==4 and num(d,"hdCacheLargeDelta")==0 and num(d,"hdCachePresent")==0 and num(d,"hdCacheReleased")==1, "invalid HD cache contract")
+                    font=d.get("hdCacheFont")
+                    frame=d.get("hdCacheFrame","")
+                    bottom=d.get("hdCacheBottom","")
+                    require(font in ("SD","PAK") and d.get("hdCacheTop")=="40324299" and HEX.fullmatch(frame) and frame!="00000000" and HEX.fullmatch(bottom) and bottom!="00000000", "HD font-dependent pixels")
+                    require(d.get("hdCacheFrameRepeat")=="/".join([frame]*4) and d.get("hdCacheRestore")=="7ecd9ced" and num(d,"hdCacheFontIdle")==1, "HD cache font/frame handback")
+                    if font=="PAK":
+                        require(frame=="7ecd9ced" and bottom=="fad33665", "HD cache PAK golden drift")
                     def cache_values(key,count):
                         values=d.get(key,"").split("/")
                         require(len(values)==count and all(x.isdigit() for x in values), "invalid HD cache "+key)

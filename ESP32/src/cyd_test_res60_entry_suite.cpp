@@ -5,6 +5,7 @@
 #include "cyd_test_live.h"
 #include "platform_video.h"
 #include "esp_asset_pack.h"
+#include "esp_native_font_sd.h"
 #include "esp_res60_world_probe.h"
 #include "esp_res60_map_lease.h"
 #include "esp_res60_layout.h"
@@ -645,28 +646,45 @@ __attribute__((noinline)) bool fullMoveProjection(Context& c){
 }
 // P84: exercise the exact production PAK startup owner, not a second cache.
 struct CacheWitness {
-    uint32_t us, reads, hits, stores, entryHits;
+    uint32_t us, reads, hits, stores, entryHits, frame, bottom;
+    bool sdFont;
 };
-__attribute__((noinline)) bool cacheFrame(Context& c, CacheWitness& sample){
+__attribute__((noinline)) bool cacheFrame(Context& c, CacheWitness& sample, unsigned phase){
     EspNativeGameplayFrameHDReport report{};
     EspAssetPackResidentStats pack{};
     EspAssetPack_residentResetStats();
-    if(!EspNativeGameplayFrame_renderResidentHD(&c.fixture.inventory,0U,&report)||
-       report.finalPresented||report.presentMicros||!report.totalMicros||
-       report.rawFrameFNV!=spawnFrame||report.worldFNV!=0x3d3c7da5U||
-       report.weaponWorldFNV!=0xc883cc79U||report.finalFNV!=0x7ecd9cedU||
-       report.resourceHidden||EspAssetPack_isOpen()||!EspAssetPack_isResident()||
-       !EspAssetPack_isMapFlashActive()||!exact(c))return false;
+    const bool rendered=EspNativeGameplayFrame_renderResidentHD(&c.fixture.inventory,0U,&report)!=0;
+    const auto* fb=PlatformVideo_framebuffer();
+    const bool sdFont=!EspNativeFontSd_cydTestIdle();
+    const uint32_t top=fb?bandFNV(fb,0):0U;
+    const uint32_t bottom=fb?bandFNV(fb,ESP_RES60_HUD_BOTTOM_Y):0U;
     EspAssetPack_residentGetStats(&pack);
-    if(!pack.ready||!pack.enabled||!pack.logicalOpens||
+    Serial.printf("[RES60P84] PHASE id=%u rendered=%u font=%s raw=%08lx world=%08lx weapon=%08lx top=%08lx bottom=%08lx final=%08lx us=%lu reads=%lu hits=%lu stores=%lu entryHits=%lu\n",
+        phase,(unsigned)rendered,sdFont?"SD":"PAK",(unsigned long)report.rawFrameFNV,
+        (unsigned long)report.worldFNV,(unsigned long)report.weaponWorldFNV,(unsigned long)top,
+        (unsigned long)bottom,(unsigned long)report.finalFNV,(unsigned long)report.totalMicros,
+        (unsigned long)pack.physicalReads,(unsigned long)pack.rangeCacheHits,
+        (unsigned long)pack.rangeCacheStores,(unsigned long)pack.entryCacheHits);
+    if(!rendered||report.finalPresented||report.presentMicros||!report.totalMicros||
+       report.rawFrameFNV!=spawnFrame||report.worldFNV!=0x3d3c7da5U||
+       report.weaponWorldFNV!=0xc883cc79U||top!=0x40324299U||!bottom||!report.finalFNV||
+       (!sdFont&&(bottom!=0xfad33665U||report.finalFNV!=0x7ecd9cedU))||
+       report.hudStats.packReads!=72U||report.resourceHidden||
+       EspAssetPack_isOpen()||!EspAssetPack_isResident()||
+       !EspAssetPack_isMapFlashActive()||!exact(c)||
+       !pack.ready||!pack.enabled||!pack.logicalOpens||
        !pack.residentReuses||pack.physicalOpens||pack.validationPasses)return false;
     sample={report.totalMicros,pack.physicalReads,pack.rangeCacheHits,
-        pack.rangeCacheStores,pack.entryCacheHits};
+        pack.rangeCacheStores,pack.entryCacheHits,report.finalFNV,bottom,sdFont};
     return true;
+}
+bool sameCachePixels(const CacheWitness& a,const CacheWitness& b){
+    return a.frame==b.frame&&a.bottom==b.bottom&&a.sdFont==b.sdFont;
 }
 __attribute__((noinline)) bool cacheAdmission(Context& c){
     if(!exact(c)||EspAssetPack_isOpen()||EspAssetPack_isResident()||
-       EspAssetPack_isMapFlashActive()||EspAssetPack_isSourceProbeActive())return false;
+       EspAssetPack_isMapFlashActive()||EspAssetPack_isSourceProbeActive()||
+       !EspNativeFontSd_cydTestIdle())return false;
     const auto heapBefore=heap_caps_get_free_size(MALLOC_CAP_8BIT);
     const auto suppressed=EspNativeGameplayPresentGate_suppressedCount();
     CacheWitness phases[4]{};
@@ -680,32 +698,55 @@ __attribute__((noinline)) bool cacheAdmission(Context& c){
         heapBefore>=heapOwned&&heapBefore-heapOwned>=owner.ownerBytes&&
         flash.active&&flash.verified&&flash.currentMapId==ESP_MAP_ID_INTRO&&
         !EspAssetPack_isOpen()&&!EspAssetPack_isResidentLargeRangeEnabled();
-    if(ok)ok=cacheFrame(c,phases[0])&&phases[0].stores>0U&&
-        cacheFrame(c,phases[1])&&phases[1].hits>0U&&phases[1].entryHits>0U&&
-        !EspAssetPack_isResidentLargeRangeEnabled();
+    if(ok)ok=cacheFrame(c,phases[0],0U)&&phases[0].stores>0U&&
+        cacheFrame(c,phases[1],1U)&&phases[1].hits>0U&&phases[1].entryHits>0U&&
+        sameCachePixels(phases[0],phases[1])&&!EspAssetPack_isResidentLargeRangeEnabled();
     if(ok){
         const auto beforeLarge=heap_caps_get_free_size(MALLOC_CAP_8BIT);
         ok=EspAssetPack_residentLargeRangeBegin()&&EspAssetPack_isResidentLargeRangeEnabled()&&
             !EspAssetPack_isOpen()&&heap_caps_get_free_size(MALLOC_CAP_8BIT)==beforeLarge&&
-            cacheFrame(c,phases[2])&&cacheFrame(c,phases[3])&&
+            cacheFrame(c,phases[2],2U)&&cacheFrame(c,phases[3],3U)&&
+            sameCachePixels(phases[0],phases[2])&&sameCachePixels(phases[0],phases[3])&&
             phases[3].hits>0U&&phases[3].entryHits>0U&&EspAssetPack_isResidentLargeRangeEnabled();
     }
-    // Always return the real owner, even on a failed render/guard.
+    // Flash admits the production SD font override; it owns a separate File.
+    // Always return BOTH owners, even on a failed render/guard.
     if(EspAssetPack_isOpen())EspAssetPack_close();
+    const auto heapFontLive=heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    EspNativeFontSd_suspend();
+    const auto heapFontClosed=heap_caps_get_free_size(MALLOC_CAP_8BIT);
     const bool ended=EspAssetPack_residentEnd()!=0;
     const auto heapAfter=heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    Serial.printf("[RES60P84] RELEASE fontIdle=%u heapFont=%lu/%lu cacheEnded=%u heap=%lu/%lu/%lu\n",
+        (unsigned)EspNativeFontSd_cydTestIdle(),(unsigned long)heapFontLive,(unsigned long)heapFontClosed,
+        (unsigned)ended,(unsigned long)heapBefore,(unsigned long)heapOwned,(unsigned long)heapAfter);
     if(!ended||EspAssetPack_isOpen()||EspAssetPack_isResident()||
        EspAssetPack_isMapFlashActive()||EspAssetPack_isResidentLargeRangeEnabled()||
-       heapAfter!=heapBefore||!exact(c)){
+       !EspNativeFontSd_cydTestIdle()||heapAfter!=heapBefore||!exact(c)){
         c.unsafe=true;
         Serial.printf("[CYDTEST] RES60-CACHE-RELEASE FAIL heap=%lu/%lu/%lu ended=%u\n",
             (unsigned long)heapBefore,(unsigned long)heapOwned,(unsigned long)heapAfter,(unsigned)ended);
         return false;
     }
     if(!ok||EspNativeGameplayPresentGate_suppressedCount()!=suppressed||
-       EspRes60Layout_fnv(PlatformVideo_framebuffer(),PlatformVideo_framebufferSizeBytes())!=0x7ecd9cedU)
+       EspRes60Layout_fnv(PlatformVideo_framebuffer(),PlatformVideo_framebufferSizeBytes())!=phases[0].frame)
         return false;
-    Serial.printf("[CYDTEST] RES60-CACHE PASS hdCache=flash-resident hdCachePhases=4 hdCacheFrame=7ecd9ced hdCacheOwner=%lu hdCacheHeap=%lu/%lu/%lu hdCacheUs=%lu/%lu/%lu/%lu hdCacheReads=%lu/%lu/%lu/%lu hdCacheHits=%lu/%lu/%lu/%lu hdCacheColdStores=%lu hdCacheWarmEntry=%lu/%lu hdCacheLargeDelta=0 hdCachePresent=0 hdCacheReleased=1\n",
+    // Restore the independently measured PAK-font baseline after returning
+    // to the original SD backing. Compose only, never touch the physical LCD.
+    EspNativeGameplayFrameHDReport restored{};
+    if(!EspNativeGameplayFrame_renderResidentHD(&c.fixture.inventory,0U,&restored)||
+       restored.finalPresented||restored.presentMicros||
+       restored.rawFrameFNV!=spawnFrame||restored.worldFNV!=0x3d3c7da5U||
+       restored.weaponWorldFNV!=0xc883cc79U||restored.finalFNV!=0x7ecd9cedU||
+       bandFNV(PlatformVideo_framebuffer(),0)!=0x40324299U||
+       bandFNV(PlatformVideo_framebuffer(),ESP_RES60_HUD_BOTTOM_Y)!=0xfad33665U||
+       !EspNativeFontSd_cydTestIdle()||EspAssetPack_isOpen()||EspAssetPack_isResident()||
+       EspAssetPack_isMapFlashActive()||!exact(c)||
+       heap_caps_get_free_size(MALLOC_CAP_8BIT)!=heapBefore||
+       EspNativeGameplayPresentGate_suppressedCount()!=suppressed)return false;
+    Serial.printf("[CYDTEST] RES60-CACHE PASS hdCache=flash-resident hdCachePhases=4 hdCacheFont=%s hdCacheTop=40324299 hdCacheBottom=%08lx hdCacheFrame=%08lx hdCacheFrameRepeat=%08lx/%08lx/%08lx/%08lx hdCacheRestore=7ecd9ced hdCacheFontIdle=1 hdCacheOwner=%lu hdCacheHeap=%lu/%lu/%lu hdCacheUs=%lu/%lu/%lu/%lu hdCacheReads=%lu/%lu/%lu/%lu hdCacheHits=%lu/%lu/%lu/%lu hdCacheColdStores=%lu hdCacheWarmEntry=%lu/%lu hdCacheLargeDelta=0 hdCachePresent=0 hdCacheReleased=1\n",
+        phases[0].sdFont?"SD":"PAK",(unsigned long)phases[0].bottom,(unsigned long)phases[0].frame,
+        (unsigned long)phases[0].frame,(unsigned long)phases[1].frame,(unsigned long)phases[2].frame,(unsigned long)phases[3].frame,
         (unsigned long)owner.ownerBytes,(unsigned long)heapBefore,(unsigned long)heapOwned,(unsigned long)heapAfter,
         (unsigned long)phases[0].us,(unsigned long)phases[1].us,(unsigned long)phases[2].us,(unsigned long)phases[3].us,
         (unsigned long)phases[0].reads,(unsigned long)phases[1].reads,(unsigned long)phases[2].reads,(unsigned long)phases[3].reads,
