@@ -56,21 +56,27 @@ bool noSession(){
     return !EspNativeGameplaySession_canService()&&!EspNativeGameplaySession_isActive()&&
         !EspNativeGameplaySession_hasFailed()&&!EspRes60MapLease_isReady();
 }
-bool arenaExact(Context& c){
+// The rootless map stays owned by this fixture in both modes. Only the
+// PAK lifetime differs; never infer permission from the current backing.
+enum class PackExpectation { Idle, FlashResident };
+bool arenaExact(Context& c,PackExpectation pack=PackExpectation::Idle){
     const auto* map=EspMapRuntime_view();
-    return c.owns&&map&&map->arena==c.arena&&
-        CydTestFixture_matchesRuntime(&c.fixture)&&noSession();
+    const bool packExact=pack==PackExpectation::FlashResident?
+        (EspAssetPack_isMapFlashActive()&&CydTestFixture_matchesResidentRuntime(&c.fixture)):
+        CydTestFixture_matchesRuntime(&c.fixture);
+    return c.owns&&map&&map->arena==c.arena&&packExact&&noSession();
 }
 bool exact(Context& c,const EspNativeGameplayPlayerResourcesSnapshot* expectedResources=nullptr,
            const EspPlayerViewState* expectedView=nullptr,const EspNativeGameplayTurnState* expectedTurn=nullptr,
-           const EspPlayerViewState* moveBefore=nullptr){
+           const EspPlayerViewState* moveBefore=nullptr,
+           PackExpectation pack=PackExpectation::Idle){
     EspMapResidentSnapshot resident{};
     EspNativeGameplayPlayerState stats{};
     EspNativeGameplayPlayerResourcesSnapshot resources{};
     const auto* v=EspPlayerView_view();
     const auto* turn=EspNativeGameplayDispatch_view();
     const auto* status=EspNativeGameplayStatusMessage_view();
-    return arenaExact(c)&&v&&turn&&status&&
+    return arenaExact(c,pack)&&v&&turn&&status&&
         EspMapResidentLifecycle_capture(&resident)&&
         !std::memcmp(&resident,&c.resident,sizeof(resident))&&
         !std::memcmp(v,expectedView?expectedView:&c.player,sizeof(c.player))&&
@@ -645,6 +651,9 @@ __attribute__((noinline)) bool fullMoveProjection(Context& c){
     return true;
 }
 // P84: exercise the exact production PAK startup owner, not a second cache.
+bool exactCache(Context& c){
+    return exact(c,nullptr,nullptr,nullptr,nullptr,PackExpectation::FlashResident);
+}
 struct CacheWitness {
     uint32_t us, reads, hits, stores, entryHits, frame, bottom;
     bool sdFont;
@@ -659,6 +668,13 @@ __attribute__((noinline)) bool cacheFrame(Context& c, CacheWitness& sample, unsi
     const uint32_t top=fb?bandFNV(fb,0):0U;
     const uint32_t bottom=fb?bandFNV(fb,ESP_RES60_HUD_BOTTOM_Y):0U;
     EspAssetPack_residentGetStats(&pack);
+    const bool ownersExact=exactCache(c);
+    Serial.printf("[RES60P84] GUARDS id=%u owners=%u ready=%u enabled=%u logical=%lu reuses=%lu opens=%lu validations=%lu hudReads=%lu present=%u large=%u\n",
+        phase,(unsigned)ownersExact,(unsigned)pack.ready,(unsigned)pack.enabled,
+        (unsigned long)pack.logicalOpens,(unsigned long)pack.residentReuses,
+        (unsigned long)pack.physicalOpens,(unsigned long)pack.validationPasses,
+        (unsigned long)report.hudStats.packReads,(unsigned)report.finalPresented,
+        (unsigned)pack.largeRangeEnabled);
     Serial.printf("[RES60P84] PHASE id=%u rendered=%u font=%s raw=%08lx world=%08lx weapon=%08lx top=%08lx bottom=%08lx final=%08lx us=%lu reads=%lu hits=%lu stores=%lu entryHits=%lu\n",
         phase,(unsigned)rendered,sdFont?"SD":"PAK",(unsigned long)report.rawFrameFNV,
         (unsigned long)report.worldFNV,(unsigned long)report.weaponWorldFNV,(unsigned long)top,
@@ -671,7 +687,7 @@ __attribute__((noinline)) bool cacheFrame(Context& c, CacheWitness& sample, unsi
        (!sdFont&&(bottom!=0xfad33665U||report.finalFNV!=0x7ecd9cedU))||
        report.hudStats.packReads!=72U||report.resourceHidden||
        EspAssetPack_isOpen()||!EspAssetPack_isResident()||
-       !EspAssetPack_isMapFlashActive()||!exact(c)||
+       !EspAssetPack_isMapFlashActive()||!ownersExact||
        !pack.ready||!pack.enabled||!pack.logicalOpens||
        !pack.residentReuses||pack.physicalOpens||pack.validationPasses)return false;
     sample={report.totalMicros,pack.physicalReads,pack.rangeCacheHits,
@@ -682,7 +698,7 @@ bool sameCachePixels(const CacheWitness& a,const CacheWitness& b){
     return a.frame==b.frame&&a.bottom==b.bottom&&a.sdFont==b.sdFont;
 }
 __attribute__((noinline)) bool cacheAdmission(Context& c){
-    if(!exact(c)||EspAssetPack_isOpen()||EspAssetPack_isResident()||
+    if(!exact(c)||exactCache(c)||EspAssetPack_isOpen()||EspAssetPack_isResident()||
        EspAssetPack_isMapFlashActive()||EspAssetPack_isSourceProbeActive()||
        !EspNativeFontSd_cydTestIdle())return false;
     const auto heapBefore=heap_caps_get_free_size(MALLOC_CAP_8BIT);
@@ -697,7 +713,8 @@ __attribute__((noinline)) bool cacheAdmission(Context& c){
     bool ok=began&&owner.ready&&owner.ownerBytes>0U&&
         heapBefore>=heapOwned&&heapBefore-heapOwned>=owner.ownerBytes&&
         flash.active&&flash.verified&&flash.currentMapId==ESP_MAP_ID_INTRO&&
-        !EspAssetPack_isOpen()&&!EspAssetPack_isResidentLargeRangeEnabled();
+        !EspAssetPack_isOpen()&&!EspAssetPack_isResidentLargeRangeEnabled()&&
+        exactCache(c)&&!exact(c); // the idle oracle must reject this active owner
     if(ok)ok=cacheFrame(c,phases[0],0U)&&phases[0].stores>0U&&
         cacheFrame(c,phases[1],1U)&&phases[1].hits>0U&&phases[1].entryHits>0U&&
         sameCachePixels(phases[0],phases[1])&&!EspAssetPack_isResidentLargeRangeEnabled();
@@ -722,7 +739,7 @@ __attribute__((noinline)) bool cacheAdmission(Context& c){
         (unsigned)ended,(unsigned long)heapBefore,(unsigned long)heapOwned,(unsigned long)heapAfter);
     if(!ended||EspAssetPack_isOpen()||EspAssetPack_isResident()||
        EspAssetPack_isMapFlashActive()||EspAssetPack_isResidentLargeRangeEnabled()||
-       !EspNativeFontSd_cydTestIdle()||heapAfter!=heapBefore||!exact(c)){
+       !EspNativeFontSd_cydTestIdle()||heapAfter!=heapBefore||!exact(c)||exactCache(c)){
         c.unsafe=true;
         Serial.printf("[CYDTEST] RES60-CACHE-RELEASE FAIL heap=%lu/%lu/%lu ended=%u\n",
             (unsigned long)heapBefore,(unsigned long)heapOwned,(unsigned long)heapAfter,(unsigned)ended);
