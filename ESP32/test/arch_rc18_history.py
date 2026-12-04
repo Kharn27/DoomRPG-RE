@@ -15,6 +15,9 @@ def restore_pre_uac_p1_menu_touch(source: str) -> str:
         assert source.count(new) == 1, ("UAC-P1 menu delta drift", new[:90])
         source = source.replace(new, old, 1)
 
+    # LOAD-SAVE-UI P1 forwards exact physical coordinates to its modal owner.
+    undo('EspNativeGameplaySave_mainSelectorTapPhysical(screenX, screenY)',
+         'EspNativeGameplaySave_mainSelectorTap(screenX / 2, screenY / 2)')
     undo(
         '#include "native_main_menu_touch_layout.h"\n'
         '#include "esp_uac_menu_preview.h"\n'

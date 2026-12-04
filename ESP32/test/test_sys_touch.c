@@ -22,7 +22,9 @@ static int slotX, slotY;
 
 const EspNativeGameplayHubView* EspNativeGameplayHub_view(void) { return &hub; }
 uint8_t EspNativeGameplaySave_statusCursor(void) { return cursor; }
+static int artSelector;
 int EspNativeGameplaySave_slotSelectorActive(void) { return slotSelector; }
+int EspNativeGameplaySave_artSelectorActive(void) { return artSelector; }
 int EspNativeGameplaySave_touchSlot(int x, int y) {
     ++slotCalls;
     slotX = x; slotY = y;
@@ -156,6 +158,12 @@ int main(void) {
     consumeStatus = ESP_NATIVE_GAMEPLAY_INPUT_EMPTY;
     assert(EspNativeGameplayInput_consume(&intent) == ESP_NATIVE_GAMEPLAY_INPUT_EMPTY);
     assert(slotCalls == 0);
+    artSelector=1;
+    for(int y=0;y<120;++y)for(int x=0;x<160;++x){
+        assert(EspNativeGameplayHubTouchUi_classify(x,y,&hit)==1);
+        assert(hit.action==ESP_NATIVE_GAMEPLAY_ACTION_SELECT);
+    }
+    artSelector=0;
     slotSelector = 0;
     hub.page = ESP_NATIVE_GAMEPLAY_HUB_PAGE_STATUS;
     assert(EspNativeGameplayHubTouchUi_classify(80, rowTop(2), &hit) == 0);

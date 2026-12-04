@@ -21,8 +21,12 @@ int EspNativeGameplaySave_mainSelectorActive(void);
 int EspNativeGameplaySave_mainSelectorReady(void);
 int EspNativeGameplaySave_mainSelectorBegin(void);
 int EspNativeGameplaySave_mainSelectorTap(int logicalX, int logicalY);
+int EspNativeGameplaySave_mainSelectorTapPhysical(int physicalX,int physicalY);
+void EspNativeGameplaySave_mainSelectorReject(void);
 void EspNativeGameplaySave_mainSelectorFinish(void);
 int EspNativeGameplaySave_slotSelectorActive(void);
+int EspNativeGameplaySave_artSelectorActive(void);
+void EspNativeGameplaySave_serviceArt(uint32_t now);
 /* Returns 0=not claimed, 1=consumed, 2=dispatch SELECT. */
 int EspNativeGameplaySave_touchSlot(int logicalX, int logicalY);
 

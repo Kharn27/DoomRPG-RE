@@ -20,6 +20,7 @@
 #include "esp_native_help_scene.h"
 #include "esp_native_help_nav.h"
 #include "esp_native_gameplay_hud.h"
+#include "esp_native_gameplay_save_ui.h"
 #include "esp_native_gameplay_hud_weapon_button.h"
 #include "esp_native_gameplay_hub_weapon_grid.h"
 #include "esp_native_gameplay_player_state.h"
@@ -1046,6 +1047,7 @@ void DoomRPG_esp32MainMenuHelpService(void) {
      * changes; do not touch framebuffer, input state or gameplay scenes. */
     if (EspUacMenuPreview_needsBlink())
         (void)Esp32PlatformVideo_present();
+    EspNativeGameplaySave_serviceArt(DoomRPG_GetTimeMS());
     if (!helpSpaceActive) return;
     if (helpDoomRpg == NULL || helpDoomRpg != helpSpaceOwner ||
         EspNativeRootOwners_live()->menuSystem == NULL ||
@@ -1316,7 +1318,6 @@ DoomRPG_esp32MainMenuDispatchConfirmed(struct DoomRPG_s* doomRpgBase,
 #include "Render.h"
 
 #include "esp_asset_pack.h"
-#include "esp_native_gameplay_save_ui.h"
 #include "esp_native_transition_presentation.h"
 #include "native_main_menu_160x120_layout.h"
 #include "native_main_menu_load_action.h"
@@ -1409,7 +1410,9 @@ DoomRPG_esp32ActivateMainMenuLoad(struct DoomRPG_s* doomRpgBase) {
     }
     if (!EspNativeGameplaySave_hasReadableCheckpoint()) {
         printf("[MAINLOAD] NO-SAVE missing-or-invalid; MENU_MAIN remains active\n");
-        showNoSaveFeedback(doomRpg);
+        if (EspNativeGameplaySave_mainSelectorActive())
+            EspNativeGameplaySave_mainSelectorReject();
+        else showNoSaveFeedback(doomRpg);
         return DOOMRPG_ESP32_MAIN_MENU_LOAD_NO_SAVE;
     }
 
