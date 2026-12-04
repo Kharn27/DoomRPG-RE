@@ -170,3 +170,46 @@ for old,new in (("valid=0","valid=1"),("world=0","world=1"),("invalid=1","invali
 for prefix in ("LCD-OWNER-BEGIN ","LCD-OWNER-MODAL ","LCD-OWNER-RETURN "):
     rejects(capture([l for l in owner_case if not l.startswith(prefix)]),min_full=0)
 print("CYD report rejects LCD modal ownership regressions")
+
+# Native audio: cold observation is not a pass; same-map exact recheck mandatory.
+audio_lines=lines[:3]+["REGISTRY index=2 suite=audio_native cases=4 mode=live-gameplay timeoutMs=60000",
+    f"RUN BEGIN run=1 sha={sha} profile=inverted mode=live-gameplay selection=2 expected=4 schema=2"]
+for i in range(1,5):
+    m=9 if i<=2 else 3
+    mode=2 if i%2 else 1
+    frames=4454100 if mode==2 else 3353363
+    audio_lines.append(f"CASE BEGIN run=1 suite=audio_native id={i} mode=live-gameplay heapBefore=113000")
+    if i==1:
+        audio_lines.append("AUDIO-NATIVE-COLD map=9 mode=2 heapBefore=74188 heapAfter=73708 retained=480 idle=1 frames=440000 mixed=1 listenMs=20000 recheck=required")
+    audio_lines += [
+        f"AUDIO-NATIVE-BEGIN PASS map={m} mode={mode} sourceFrames={frames} heapBefore=73708 heapPlay=52388 largestBefore=55284 largestPlay=38900 volume=100 effectiveVolume=100 checkpoint=none",
+        f"AUDIO-NATIVE-STREAM PASS map={m} mode={mode} frames=440000 nonMid=120000 produced=454000 queued=14000 bytes=280000 readUs=120000 produceUs=200000 refills=137 maxReadUs=3000 maxProduceUs=4000 underruns=0 recoveries=0 mixed=1 immutable=1 player=exact musicEnergy=300000000 musicMin=32 musicMax=236 effectiveVolume=100 musicPositive=10000000 musicNegative=5000000 listenMs=20000",
+        f"AUDIO-NATIVE-CLEAN map={m} mode={mode} audioIdle=1 worldIdle=1 heapBefore=73708 heapAfter=73708 exact=1 coldRetained={480 if i==1 else 0}",
+        f"CLEAN suite=audio_native id={i} heapBefore=113000 heapAfter=112520 memory=1 stackHWM=2716",
+        f"CASE run=1 suite=audio_native id={i} result=PASS reason=0 ms=47000"]
+audio_lines.append("RUN PASS run=1 pass=4 fail=0 skip=0 expected=4 unsafe=0 heapMin=52388 largestMin=38900 stackMin=2716")
+audio_log=capture(audio_lines)
+assert parse(audio_log,sha,"inverted",min_full=0,required=("audio_native",))["cases"]==4
+for prefix in ("AUDIO-NATIVE-COLD ","AUDIO-NATIVE-BEGIN ","AUDIO-NATIVE-STREAM ","AUDIO-NATIVE-CLEAN "):
+    rejects(capture([l for l in audio_lines if not l.startswith(prefix)]),min_full=0)
+for old,new in (("retained=480","retained=481"),("recheck=required","recheck=none"),("coldRetained=480","coldRetained=0"),("underruns=0","underruns=1"),("effectiveVolume=100","effectiveVolume=75"),("musicEnergy=300000000","musicEnergy=0"),("listenMs=20000","listenMs=19999"),("frames=440000","frames=419999"),("musicPositive=10000000","musicPositive=1000000000"),("musicMin=32","musicMin=15"),("sourceFrames=4454100","sourceFrames=3353363"),("heapBefore=73708 heapAfter=73708 exact=1","heapBefore=73708 heapAfter=73228 exact=1")):
+    rejects(audio_log.replace(old,new,1),min_full=0)
+print("CYD report native audio cold/recheck witnesses PASS")
+
+# Standalone PDM transport (not an acoustic quality oracle).
+pdm_lines=lines[:3]+["REGISTRY index=2 suite=audio_pdm cases=1 mode=runtime-only timeoutMs=20000",
+    f"RUN BEGIN run=1 sha={sha} profile=inverted mode=runtime-only selection=2 expected=1 schema=2",
+    "CASE BEGIN run=1 suite=audio_pdm id=1 mode=runtime-only heapBefore=113000",
+    "PDM-BEGIN PASS sourceFrames=4390302 rate=22050 gain=100 gpio=26 slots=2 dmaCount=4 dmaFrames=256 heapBefore=113000 heapOpen=108624 heapDriver=103000 dmaBefore=113000 dmaDriver=103000 largestDMA=75000 driver=legacy-idf44",
+    "PDM-STREAM PASS submitted=264704 sourceBytes=529408 sourceFNV=abcdef01 txEvents=1035 txBytes=1059840 elapsedMs=12050 overflow=0 dmaErrors=0 nonzero=200000 min=-13000 max=12000 readUs=800000 prepareUs=250000 writeUs=11000000 maxReadUs=4000 maxWriteUs=12000 drain=5",
+    "PDM-CLEAN idle=1 ok=1 heapBefore=113000 heapAfter=112980 dmaBefore=113000 dmaAfter=112980",
+    "CLEAN suite=audio_pdm id=1 heapBefore=113000 heapAfter=112980 memory=1 stackHWM=2716",
+    "CASE run=1 suite=audio_pdm id=1 result=PASS reason=0 ms=12200",
+    "RUN PASS run=1 pass=1 fail=0 skip=0 expected=1 unsafe=0 heapMin=103000 largestMin=75000 stackMin=2716"]
+pdm_log=capture(pdm_lines)
+assert parse(pdm_log,sha,"inverted",min_full=0,required=("audio_pdm",))["cases"]==1
+for prefix in ("PDM-BEGIN ","PDM-STREAM ","PDM-CLEAN "):
+    rejects(capture([l for l in pdm_lines if not l.startswith(prefix)]),min_full=0)
+for old,new in (("overflow=0","overflow=1"),("dmaErrors=0","dmaErrors=1"),("gpio=26","gpio=25"),("gain=100","gain=75"),("elapsedMs=12050","elapsedMs=6000"),("txBytes=1059840","txBytes=1024"),("dmaAfter=112980","dmaAfter=100000")):
+    rejects(pdm_log.replace(old,new,1),min_full=0)
+print("CYD report standalone PDM transport witnesses PASS")

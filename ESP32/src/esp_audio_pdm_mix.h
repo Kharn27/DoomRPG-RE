@@ -1,0 +1,32 @@
+#ifndef ESP_AUDIO_PDM_MIX_H
+#define ESP_AUDIO_PDM_MIX_H
+#include <stdint.h>
+static inline int16_t EspPdmMix_get(const uint8_t* p) {
+    return (int16_t)((uint16_t)p[0]|((uint16_t)p[1]<<8));
+}
+static inline void EspPdmMix_put(uint8_t* p,int16_t sample) {
+    const uint16_t u=(uint16_t)sample;
+    p[0]=(uint8_t)u;p[1]=(uint8_t)(u>>8);
+}
+static inline int16_t EspPdmMix_music(int16_t sample,uint32_t frame,uint8_t volume) {
+    if(volume>100U)return 0;
+    int32_t x=sample;
+    if(volume!=100U)x=x*volume/100;
+    if(frame<2205U)x=x*(int32_t)frame/2205;
+    return (int16_t)x;
+}
+static inline int16_t EspPdmMix_add(int16_t music,int16_t sfx,uint16_t divisor,uint32_t* clipped) {
+    if(!divisor)return music;
+    int32_t sum=(int32_t)music+(int32_t)sfx*256/divisor;
+    if(sum>32767){sum=32767;if(clipped)++*clipped;}
+    if(sum<-32768){sum=-32768;if(clipped)++*clipped;}
+    return (int16_t)sum;
+}
+static inline void EspPdmMix_stereo(uint8_t* block,uint32_t frames) {
+    for(uint32_t i=frames;i>0U;--i) {
+        const uint32_t n=i-1U;
+        const int16_t v=EspPdmMix_get(block+n*2U);
+        EspPdmMix_put(block+n*4U,v);EspPdmMix_put(block+n*4U+2U,v);
+    }
+}
+#endif
