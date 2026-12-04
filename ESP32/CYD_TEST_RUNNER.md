@@ -84,3 +84,6 @@ P4 capture platformio-device-monitor-261204-022547.log: intro and Entrance actua
 
 ## AUDIO-PDM P1 — standalone listening (pending CYD)
 New final-page AUDIO PDM (1), runtime-only, 12 seconds Entrance PCM16 via legacy I2S0 hardware PDM on GPIO26; existing test profile, no gameplay changes. FULL now 57. See [milestone](MILESTONE_AUDIO_PDM_P1_PENDING_CYD.md). Select this suite alone first, not FULL. Serial PDM-BEGIN/STREAM/CLEAN attest transport only, not acoustic quality. Existing analog filter unverified; stop/reset if severe noise or heat.
+
+## AUDIO-PDM P5 — isolated Core0 producer (pending CYD)
+New final-page AUDIO PDM CORE0 (1), FULL now 58. Select this suite alone first, twice in the same boot. Existing AUDIO PDM unchanged. No production runtime changes. Core0 owns music File, PCM block and I2S0, while core1 runs 450ms CPU bursts and serialized read-only SD PAK-header checks. See [P5 milestone](MILESTONE_AUDIO_PDM_P5_PENDING_CYD.md). No gameplay/SFX or global SD arbitration claim.

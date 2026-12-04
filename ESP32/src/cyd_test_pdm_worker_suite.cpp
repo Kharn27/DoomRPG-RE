@@ -1,0 +1,268 @@
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include <Arduino.h>
+#include <SD.h>
+#include <driver/i2s.h>
+#include <driver/dac.h>
+#include <driver/gpio.h>
+#include <driver/rtc_io.h>
+#include <esp_heap_caps.h>
+#include <esp_timer.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include <freertos/queue.h>
+#include <freertos/semphr.h>
+#include <atomic>
+#include <cstdlib>
+#include <cstring>
+#include "cyd_test_runner.h"
+#include "cyd_test_live.h"
+#include "esp_audio_entrance_music.h"
+#include "esp_audio_native_pcm.h"
+#include "esp_audio_pdm_mix.h"
+#include "esp_asset_pack.h"
+
+namespace {
+constexpr i2s_port_t port=I2S_NUM_0;
+constexpr gpio_num_t pin=GPIO_NUM_26;
+constexpr uint32_t rate=22050U, frames=480U, bytes=960U, count=10U;
+constexpr uint32_t blocks=550U, stackBytes=4096U, burstUs=450000U;
+constexpr char track[]="/doomrpg/music/pcm/M_STALKS.wav";
+enum State : unsigned { Idle, Starting, Playing, Done, Failed };
+std::atomic<unsigned> state{Idle};
+std::atomic<bool> stop{false};
+TaskHandle_t task=nullptr;
+SemaphoreHandle_t sdLock=nullptr;
+struct Context {
+    uint32_t heapBefore,heapTask,heapOpen,heapDriver,largest8,largestDMA;
+    uint32_t sourceFrames,submitted,txEvents,txBytes,overflow,errors,shortWrites;
+    uint32_t maxGapUs,maxReadUs,maxLockUs,maxWriteUs,stackHwm,elapsedMs,workerCore;
+    uint32_t mainBursts,mainReads,mainMaxBusyUs,mainMaxLockUs,mainFNV,fnv;
+    bool mainOK,workerOK;
+    alignas(4) uint8_t block[bytes];
+};
+Context ctx{};
+static_assert(sizeof(Context)<1200U,"runner-only bounded workspace");
+uint32_t heap8(){return heap_caps_get_free_size(MALLOC_CAP_8BIT);}
+uint32_t larger8(){return heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);}
+uint32_t largerDMA(){return heap_caps_get_largest_free_block(MALLOC_CAP_DMA);}
+void maxOf(uint32_t& v,uint32_t n){if(n>v)v=n;}
+bool lockSD(uint32_t& maxWait) {
+    const int64_t t=esp_timer_get_time();
+    const bool ok=xSemaphoreTake(sdLock,pdMS_TO_TICKS(40))==pdTRUE;
+    maxOf(maxWait,(uint32_t)(esp_timer_get_time()-t));
+    return ok;
+}
+void unlockSD(){if(xSemaphoreGive(sdLock)!=pdTRUE)abort();}
+bool drainEvents(QueueHandle_t q,bool measured) {
+    i2s_event_t e{};
+    for(unsigned n=0;n<40U&&xQueueReceive(q,&e,0)==pdTRUE;++n) {
+        if(e.type==I2S_EVENT_DMA_ERROR)++ctx.errors;
+        if(!measured)continue;
+        if(e.type==I2S_EVENT_TX_Q_OVF)++ctx.overflow;
+        if(e.type==I2S_EVENT_TX_DONE) {
+            if(e.size!=bytes)++ctx.errors;
+            ++ctx.txEvents;ctx.txBytes+=(uint32_t)e.size;
+        }
+    }
+    return !ctx.errors&&!ctx.overflow;
+}
+bool writeBlock() {
+    size_t written=0;
+    const int64_t t=esp_timer_get_time();
+    const esp_err_t e=i2s_write(port,ctx.block,bytes,&written,pdMS_TO_TICKS(40));
+    maxOf(ctx.maxWriteUs,(uint32_t)(esp_timer_get_time()-t));
+    if(written!=bytes)++ctx.shortWrites;
+    return e==ESP_OK&&written==bytes;
+}
+// All music File, I2S install/write/uninstall and PCM scratch ownership
+// are on core0. No native PAK, intent, renderer or gameplay calls here.
+void worker(void*) {
+    ulTaskNotifyTake(pdTRUE,portMAX_DELAY);
+    const char* reason="open";
+    bool installed=false,routed=false,ok=false;
+    QueueHandle_t q=nullptr;
+    {
+    File music;
+    EspNativeMusicPcmWav wav{};
+    ctx.workerCore=(uint32_t)xPortGetCoreID();
+    do {
+        if(ctx.workerCore!=0U||stop.load(std::memory_order_acquire))break;
+        if(!lockSD(ctx.maxLockUs))break;
+        music=SD.open(track,FILE_READ);
+        bool valid=false;
+        if(music) {
+            const uint32_t size=(uint32_t)music.size();
+            const uint32_t n=size<512U?size:512U;
+            valid=music.read(ctx.block,n)==n&&
+                EspNativeMusicPcm_parse(ctx.block,n,size,&wav,16U)&&
+                wav.frames>=blocks*frames&&music.seek(wav.offset);
+        }
+        unlockSD();
+        if(!valid)break;
+        ctx.sourceFrames=wav.frames;
+        ctx.heapOpen=heap8();
+        reason="install";
+        i2s_config_t cfg{};
+        cfg.mode=(i2s_mode_t)(I2S_MODE_MASTER|I2S_MODE_TX|I2S_MODE_PDM);
+        cfg.sample_rate=rate;cfg.bits_per_sample=I2S_BITS_PER_SAMPLE_16BIT;
+        cfg.channel_format=I2S_CHANNEL_FMT_ONLY_LEFT;
+        cfg.communication_format=I2S_COMM_FORMAT_STAND_I2S;
+        cfg.dma_buf_count=count;cfg.dma_buf_len=frames;
+        cfg.tx_desc_auto_clear=true;cfg.use_apll=false;
+        if(dac_output_disable(DAC_CHANNEL_2)!=ESP_OK||rtc_gpio_deinit(pin)!=ESP_OK)break;
+        if(i2s_driver_install(port,&cfg,40,&q)!=ESP_OK)break;
+        installed=true;
+        ctx.heapDriver=heap8();ctx.largest8=larger8();ctx.largestDMA=largerDMA();
+        reason="heap_guard";
+        if(!q||ctx.heapDriver<46080U||ctx.largest8<16384U||ctx.largestDMA<16384U)break;
+        reason="prime";
+        memset(ctx.block,0,bytes);
+        bool prime=true;
+        for(unsigned n=0;n<count;++n)
+            if(!writeBlock()||!drainEvents(q,false)){prime=false;break;}
+        if(!prime||!drainEvents(q,false))break;
+        i2s_pin_config_t pins{};
+        pins.mck_io_num=I2S_PIN_NO_CHANGE;pins.bck_io_num=I2S_PIN_NO_CHANGE;
+        pins.ws_io_num=I2S_PIN_NO_CHANGE;pins.data_in_num=I2S_PIN_NO_CHANGE;pins.data_out_num=pin;
+        routed=true;
+        if(i2s_set_pin(port,&pins)!=ESP_OK)break;
+        ctx.maxWriteUs=0;ctx.fnv=2166136261U;
+        Serial.printf("[CYDTEST] PDM-WORKER-BEGIN PASS core=%u rate=22050 gain=100 dmaCount=10 dmaFrames=480 stackBytes=4096 heapBefore=%u heapTask=%u heapOpen=%u heapDriver=%u largest8=%u largestDMA=%u sourceFrames=%u\n",
+            (unsigned)ctx.workerCore,(unsigned)ctx.heapBefore,(unsigned)ctx.heapTask,
+            (unsigned)ctx.heapOpen,(unsigned)ctx.heapDriver,(unsigned)ctx.largest8,
+            (unsigned)ctx.largestDMA,(unsigned)ctx.sourceFrames);
+        const uint32_t start=millis();
+        int64_t prior=esp_timer_get_time();
+        state.store(Playing,std::memory_order_release);
+        reason="stream";
+        bool stream=true;
+        for(unsigned b=0;b<blocks;++b) {
+            if(stop.load(std::memory_order_acquire)||!drainEvents(q,true)||
+               !lockSD(ctx.maxLockUs)){stream=false;break;}
+            const int64_t t=esp_timer_get_time();
+            const bool read=music.read(ctx.block,bytes)==bytes;
+            maxOf(ctx.maxReadUs,(uint32_t)(esp_timer_get_time()-t));
+            unlockSD();
+            if(!read){stream=false;break;}
+            for(unsigned n=0;n<bytes;++n)ctx.fnv=(ctx.fnv^ctx.block[n])*16777619U;
+            for(unsigned n=0;n<frames;++n) {
+                uint8_t* p=ctx.block+n*2U;
+                const uint32_t f=ctx.submitted+n, left=blocks*frames-1U-f;
+                int16_t v=EspPdmMix_music(EspPdmMix_get(p),f,100U);
+                if(left<2205U)v=(int16_t)((int32_t)v*(int32_t)left/2205);
+                EspPdmMix_put(p,v);
+            }
+            EspPdmMix_monoPairs(ctx.block,frames);
+            if(!writeBlock()||!drainEvents(q,true)){stream=false;break;}
+            ctx.submitted+=frames;
+            const int64_t now=esp_timer_get_time();
+            maxOf(ctx.maxGapUs,(uint32_t)(now-prior));prior=now;
+        }
+        if(!stream)break;
+        reason="drain";
+        memset(ctx.block,0,bytes);
+        bool tail=true;
+        for(unsigned n=0;n<count+1U;++n) {
+            if(stop.load(std::memory_order_acquire)||!writeBlock()||!drainEvents(q,true)){tail=false;break;}
+        }
+        ctx.elapsedMs=millis()-start;
+        if(!tail||ctx.submitted!=blocks*frames||ctx.txBytes<ctx.submitted*2U||
+           ctx.elapsedMs<11700U||ctx.elapsedMs>13500U||ctx.maxGapUs>=195918U)break;
+        ok=true;
+    } while(false);
+    if(routed && (gpio_reset_pin(pin)!=ESP_OK||gpio_set_direction(pin,GPIO_MODE_INPUT)!=ESP_OK||
+       gpio_set_pull_mode(pin,GPIO_FLOATING)!=ESP_OK))abort();
+    if(installed&&i2s_driver_uninstall(port)!=ESP_OK)abort();
+    if(music) {
+        if(xSemaphoreTake(sdLock,pdMS_TO_TICKS(1500))!=pdTRUE)abort();
+        music.close();unlockSD();
+    }
+    } // destroy local File before signaling completion
+    if(!ok)Serial.printf("[CYDTEST] PDM-WORKER-FAIL reason=%s overflow=%u dmaErrors=%u shortWrites=%u\n",
+        reason,(unsigned)ctx.overflow,(unsigned)ctx.errors,(unsigned)ctx.shortWrites);
+    ctx.stackHwm=(uint32_t)uxTaskGetStackHighWaterMark(nullptr);
+    ctx.workerOK=ok&&ctx.stackHwm>=512U;
+    state.store(ctx.workerOK?Done:Failed,std::memory_order_release);
+    vTaskSuspend(nullptr);
+    abort();
+}
+CydTestResult setup(void*,uint8_t id) {
+    if(id!=1U||task||sdLock||state.load()!=Idle||xPortGetCoreID()!=1||
+       !CydTestLive_idle()||!EspEntranceMusic_cydNativeIdle()||EspAssetPack_isOpen()||
+       EspAssetPack_isSourceProbeActive())return CYD_TEST_FAIL;
+    ctx=Context{};ctx.mainOK=true;ctx.heapBefore=heap8();
+    if(ctx.heapBefore<61440U||largerDMA()<24576U)return CYD_TEST_FAIL;
+    stop.store(false);state.store(Starting);
+    sdLock=xSemaphoreCreateMutex();
+    if(!sdLock)return CYD_TEST_FAIL;
+    if(xTaskCreatePinnedToCore(worker,"pdm_probe",stackBytes,nullptr,2,&task,0)!=pdPASS)
+        return CYD_TEST_FAIL;
+    ctx.heapTask=heap8();
+    xTaskNotifyGive(task);
+    return CYD_TEST_PASS;
+}
+CydTestResult step(void*,uint8_t) {
+    const unsigned s=state.load(std::memory_order_acquire);
+    if(s==Failed)return CYD_TEST_FAIL;
+    if(s==Done) {
+        if(!ctx.workerOK||!ctx.mainOK||ctx.mainBursts<15U||ctx.mainReads!=ctx.mainBursts)
+            return CYD_TEST_FAIL;
+        Serial.printf("[CYDTEST] PDM-WORKER-STREAM PASS submitted=%u txEvents=%u txBytes=%u overflow=%u dmaErrors=%u shortWrites=%u elapsedMs=%u maxGapUs=%u stackHwm=%u mainBursts=%u mainReads=%u mainMaxBusyUs=%u mainMaxLockUs=%u maxReadUs=%u maxLockUs=%u maxWriteUs=%u sourceFNV=%08x mainFNV=%08x\n",
+            (unsigned)ctx.submitted,(unsigned)ctx.txEvents,(unsigned)ctx.txBytes,(unsigned)ctx.overflow,
+            (unsigned)ctx.errors,(unsigned)ctx.shortWrites,(unsigned)ctx.elapsedMs,(unsigned)ctx.maxGapUs,
+            (unsigned)ctx.stackHwm,(unsigned)ctx.mainBursts,(unsigned)ctx.mainReads,(unsigned)ctx.mainMaxBusyUs,
+            (unsigned)ctx.mainMaxLockUs,(unsigned)ctx.maxReadUs,(unsigned)ctx.maxLockUs,(unsigned)ctx.maxWriteUs,
+            (unsigned)ctx.fnv,(unsigned)ctx.mainFNV);
+        return CYD_TEST_PASS;
+    }
+    if(s!=Playing){vTaskDelay(1);return CYD_TEST_AGAIN;}
+    if(!lockSD(ctx.mainMaxLockUs)){ctx.mainOK=false;return CYD_TEST_FAIL;}
+    uint8_t data[512];
+    bool good=false;
+    {
+        File f=SD.open(ESP_ASSET_PACK_DEFAULT_PATH,FILE_READ);
+        if(f) {good=f.read(data,sizeof(data))==sizeof(data);f.close();}
+    }
+    unlockSD();
+    if(!good){ctx.mainOK=false;return CYD_TEST_FAIL;}
+    uint32_t hash=2166136261U;
+    for(uint8_t v:data)hash=(hash^v)*16777619U;
+    if(ctx.mainReads&&hash!=ctx.mainFNV){ctx.mainOK=false;return CYD_TEST_FAIL;}
+    ctx.mainFNV=hash;++ctx.mainReads;
+    const int64_t t=esp_timer_get_time();
+    while(esp_timer_get_time()-t<burstUs) { asm volatile("nop"); }
+    maxOf(ctx.mainMaxBusyUs,(uint32_t)(esp_timer_get_time()-t));++ctx.mainBursts;
+    vTaskDelay(1);
+    return CYD_TEST_AGAIN;
+}
+int teardown(void*,uint8_t) {
+    stop.store(true,std::memory_order_release);
+    if(task) {
+        const uint32_t t=millis();
+        // An indefinitely blocked task can also appear suspended. Require
+        // the terminal publication before checking the actual parked state.
+        while(millis()-t<2500U) {
+            const unsigned s=state.load(std::memory_order_acquire);
+            if((s==Done||s==Failed)&&eTaskGetState(task)==eSuspended)break;
+            vTaskDelay(1);
+        }
+        const unsigned s=state.load(std::memory_order_acquire);
+        if((s!=Done&&s!=Failed)||eTaskGetState(task)!=eSuspended)abort();
+        vTaskDelete(task);task=nullptr;
+    }
+    if(sdLock){vSemaphoreDelete(sdLock);sdLock=nullptr;}
+    const uint32_t t=millis();
+    while(ctx.heapBefore&&heap8()+512U<ctx.heapBefore&&millis()-t<500U)vTaskDelay(1);
+    const uint32_t after=heap8();
+    const bool idle=CydTestLive_idle()&&EspEntranceMusic_cydNativeIdle()&&!EspAssetPack_isOpen()&&
+        !EspAssetPack_isSourceProbeActive()&&!task&&!sdLock;
+    state.store(Idle);
+    Serial.printf("[CYDTEST] PDM-WORKER-CLEAN idle=%u heapBefore=%u heapAfter=%u\n",
+        (unsigned)idle,(unsigned)ctx.heapBefore,(unsigned)after);
+    return idle&&(!ctx.heapBefore||after+512U>=ctx.heapBefore);
+}
+}
+extern const CydTestSuite cydTestPdmWorkerSuite={
+    "audio_pdm_worker",1U,25000U,setup,step,teardown,"AUDIO PDM CORE0",CYD_TEST_RUNTIME_ONLY,&ctx
+};
+#endif

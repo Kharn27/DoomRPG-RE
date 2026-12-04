@@ -213,3 +213,21 @@ for prefix in ("PDM-BEGIN ","PDM-STREAM ","PDM-CLEAN "):
 for old,new in (("overflow=0","overflow=1"),("dmaErrors=0","dmaErrors=1"),("gpio=26","gpio=25"),("gain=100","gain=75"),("elapsedMs=12050","elapsedMs=6000"),("txBytes=1059840","txBytes=1024"),("dmaAfter=112980","dmaAfter=100000")):
     rejects(pdm_log.replace(old,new,1),min_full=0)
 print("CYD report standalone PDM transport witnesses PASS")
+
+# P5 separate core producer, actual hardware witnesses remain mandatory.
+worker_lines=lines[:3]+["REGISTRY index=2 suite=audio_pdm_worker cases=1 mode=runtime-only timeoutMs=25000",
+    f"RUN BEGIN run=1 sha={sha} profile=inverted mode=runtime-only selection=2 expected=1 schema=2",
+    "CASE BEGIN run=1 suite=audio_pdm_worker id=1 mode=runtime-only heapBefore=113000",
+    "PDM-WORKER-BEGIN PASS core=0 rate=22050 gain=100 dmaCount=10 dmaFrames=480 stackBytes=4096 heapBefore=113000 heapTask=108400 heapOpen=104000 heapDriver=93000 largest8=75000 largestDMA=75000 sourceFrames=4390302",
+    "PDM-WORKER-STREAM PASS submitted=264000 txEvents=555 txBytes=532800 overflow=0 dmaErrors=0 shortWrites=0 elapsedMs=12200 maxGapUs=40000 stackHwm=1000 mainBursts=24 mainReads=24 mainMaxBusyUs=450001 mainMaxLockUs=5000 maxReadUs=4500 maxLockUs=12000 maxWriteUs=30000 sourceFNV=abcdef01 mainFNV=abcdef02",
+    "PDM-WORKER-CLEAN idle=1 heapBefore=113000 heapAfter=112980",
+    "CLEAN suite=audio_pdm_worker id=1 heapBefore=113000 heapAfter=112980 memory=1 stackHWM=2716",
+    "CASE run=1 suite=audio_pdm_worker id=1 result=PASS reason=0 ms=12600",
+    "RUN PASS run=1 pass=1 fail=0 skip=0 expected=1 unsafe=0 heapMin=93000 largestMin=75000 stackMin=2716"]
+worker_log=capture(worker_lines)
+assert parse(worker_log,sha,"inverted",min_full=0,required=("audio_pdm_worker",))["cases"]==1
+for prefix in ("PDM-WORKER-BEGIN ","PDM-WORKER-STREAM ","PDM-WORKER-CLEAN "):
+    rejects(capture([l for l in worker_lines if not l.startswith(prefix)]),min_full=0)
+for old,new in (("core=0","core=1"),("dmaCount=10","dmaCount=16"),("overflow=0","overflow=1"),("shortWrites=0","shortWrites=1"),("dmaErrors=0","dmaErrors=1"),("mainBursts=24","mainBursts=0"),("mainReads=24","mainReads=23"),("mainMaxBusyUs=450001","mainMaxBusyUs=300000"),("stackHwm=1000","stackHwm=200"),("maxGapUs=40000","maxGapUs=200000"),("heapAfter=112980","heapAfter=107000")):
+    rejects(worker_log.replace(old,new,1),min_full=0)
+print("CYD report PDM worker isolation and continuity witnesses PASS")
