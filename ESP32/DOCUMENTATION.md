@@ -1,3 +1,7 @@
+## END-MISSION-STATS P4a — CYD PASS (4 December 2026)
+
+[PR #499](https://github.com/Kharn27/DoomRPG-RE/pull/499), [evidence](MILESTONE_END_MISSION_STATS_P4A_CYD_PASS.md). Exact firmware `a9b56ea44306f982dfa2497c4fc347f19685b2c3`, CI 47423389134 SUCCESS. Serial 261204-221710: 130/130 PASS (10+1+1+59+59), zero fail/skip/unsafe. Four exact real Entrance line-overlay fixtures: 6 BSP secret lines, witness39, ordinary0; counts 0/0/1/1/0/1/6 then exact rollback0, SHOWSTATS0 suppresses marks, locks/player/script/topology/BSP exact. Four actual monster kills and V12 reloads unchanged. 128/130 exact heap handbacks, cold -200/-444 only, stable109156 B, sampled min60724 largest40948 stack1724. No live secret interaction or nonzero secret checkpoint yet; P4b next; no merge.
+
 ## END-MISSION-STATS P3c1 — CYD PASS (4 December 2026)
 
 [PR #499](https://github.com/Kharn27/DoomRPG-RE/pull/499), [evidence](MILESTONE_END_MISSION_STATS_P3C1_CYD_PASS.md). Exact firmware `23a669d8eea7c1ed796af3ec0b94281b3a363fb1`, CI 47374185078 SUCCESS. 141/141 PASS (10+10+1+1+1+59+59), zero fail/skip/unsafe. Five real Entrance visibility fixtures (58 topology records restored exactly; 30 logical records unchanged), hidden/unlinked ALIVE remains 0/30, five real kills (three gib-hidden, two corpse), V12 5604 B reloads 1/30 with normalized corpse, all records/player/pose/script/BSP exact. 139/141 exact heap handbacks, cold -200/-444 only, stable109156 B, sampled min60724 largest40948 stack1612. P4 secret line semantics next; no audio/optical or special-death parity claim, no merge.
