@@ -73,6 +73,16 @@ def original_body_parity() -> None:
     marker = GUARD.encode("ascii")
     for filename, blob in BEFORE.items():
         current = (SOURCES / filename).read_bytes()
+        if filename == "esp_native_gameplay_action_engine.c":
+            # P6c protects physical WAIT_STATS. Undo only the exact additions
+            # before comparing the unchanged historical pre-F27 blob.
+            for block in (
+                "#if defined(ARDUINO) && defined(DOOMRPG_ESP32)\n#include \"esp_native_gameplay_transition_handoff.h\"\n#endif\n".encode("ascii"),
+                "#if defined(ARDUINO) && defined(DOOMRPG_ESP32)\n    // The physical stats renderer does not copy its pixels into the logical\n    // world framebuffer. A pass-through present would overwrite its LCD.\n    if (EspNativeGameplayTransitionHandoff_isStatsPresented()) return 1;\n#endif\n\n".encode("ascii"),
+                "#if defined(ARDUINO) && defined(DOOMRPG_ESP32)\n    // Resident input pauses at WAIT_STATS, but the outer coordinator still\n    // visits this action service. Do not expire/repaint source-world feedback.\n    if (EspNativeGameplayTransitionHandoff_isStatsPresented()) return 1;\n#endif\n".encode("ascii"),
+            ):
+                assert current.count(block) == 1, "P6c stats ownership drift"
+                current = current.replace(block, b"", 1)
         if filename == "esp_native_gameplay_player_death.c":
             from uac_sd_history import restore_pre_uac_sd_death
             current = restore_pre_uac_sd_death(current.decode("utf-8")).encode("utf-8")

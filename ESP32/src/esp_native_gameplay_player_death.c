@@ -403,7 +403,13 @@ static int handleDeathTap(int logicalX,int logicalY,int physicalX,int physicalY)
         return 0;
     }
     if (EspNativeGameplaySave_mainSelectorActive()) {
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+        // The shared selector owns its actual physical art/fallback hitboxes.
+        const int result = EspNativeGameplaySave_mainSelectorTapPhysical(physicalX, physicalY);
+        printf("[DEATHMENU] SLOT-TOUCH x=%d y=%d result=%d\n",physicalX,physicalY,result);
+#else
         const int result = EspNativeGameplaySave_mainSelectorTap(logicalX, logicalY);
+#endif
         if (result == -1) {
             if (!paintDeathMenu()) return 0;
             printf("[DEATHMENU] SLOT-BACK return=death-menu\n");
