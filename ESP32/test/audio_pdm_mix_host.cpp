@@ -20,5 +20,10 @@ int main(){
  for(unsigned i=0;i<6;++i)EspPdmMix_put(b+i*2,expected[i]);
  EspPdmMix_stereo(b,6);
  for(unsigned i=0;i<6;++i){assert(EspPdmMix_get(b+i*4)==expected[i]);assert(EspPdmMix_get(b+i*4+2)==expected[i]);}
- puts("PASS PDM PCM16 unity, fade, saturation and stereo expansion");
+ for(unsigned i=0;i<6;++i)EspPdmMix_put(b+i*2,expected[i]);
+ EspPdmMix_monoPairs(b,6);
+ for(unsigned i=0;i<6;++i)assert(EspPdmMix_get(b+i*2)==expected[i^1U]);
+ EspPdmMix_monoPairs(b,6);
+ for(unsigned i=0;i<6;++i)assert(EspPdmMix_get(b+i*2)==expected[i]);
+ puts("PASS PDM PCM16 unity, fade, saturation, stereo expansion and mono FIFO pair ordering");
 }

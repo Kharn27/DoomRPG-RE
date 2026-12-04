@@ -1,7 +1,8 @@
 /* Internal implementation included once by esp_audio_entrance_music.cpp
  * inside its anonymous namespace. The existing main task remains the
  * sole SD/PAK/intent owner. No extra task, PCM ring or ISR callback. */
-constexpr uint32_t kPdmFrames=480U,kPdmDmaCount=8U,kPdmBytes=kPdmFrames*4U;
+constexpr uint32_t kPdmFrames=480U,kPdmDmaCount=16U,kPdmBytes=kPdmFrames*2U;
+static_assert((kPdmFrames&1U)==0U,"classic mono FIFO sample pairs");
 constexpr i2s_port_t kPdmPort=I2S_NUM_0;
 constexpr gpio_num_t kPdmPin=GPIO_NUM_26;
 static_assert(kPdmBytes<=sizeof(decoded),"reuse existing audio scratch");
@@ -10,6 +11,7 @@ struct GameplayPdm {
     QueueHandle_t events;
     bool installed,routed;
     uint32_t credits,pending,submitted,txEvents,overflows,dmaErrors,shortWrites;
+    uint32_t catchUps,maxCredits,gapsOverReserve;
     uint32_t startMs,lastPumpMs,maxPumpGapMs,reportMs,maxReadUs,maxPumpUs,clipped;
     uint32_t heapOpen,heapDriver,largestDriver;
     uint64_t readUs,prepareUs,writeUs;
@@ -31,13 +33,14 @@ static bool pdmEvents(bool measured) {
     return pdm.dmaErrors==0U;
 }
 static void pdmReport(const char* at) {
-    printf("[PDM-GAME] %s path=%s elapsedMs=%u submitted=%u txEvents=%u overflow=%u dmaErrors=%u shortWrites=%u pending=%u loops=%u maxPumpGapMs=%u maxPumpUs=%u maxReadUs=%u readUs=%llu prepareUs=%llu writeUs=%llu clippedMix=%u sfx=%u rejected=%u heap8=%u largest8=%u\n",
+    printf("[PDM-GAME] %s path=%s elapsedMs=%u submitted=%u txEvents=%u overflow=%u dmaErrors=%u shortWrites=%u pending=%u loops=%u maxPumpGapMs=%u maxPumpUs=%u maxReadUs=%u readUs=%llu prepareUs=%llu writeUs=%llu clippedMix=%u sfx=%u rejected=%u heap8=%u largest8=%u catchUps=%u maxCredits=%u gapsOverReserve=%u\n",
         at,path?path:"none",(unsigned)(millis()-pdm.startMs),(unsigned)pdm.submitted,
         (unsigned)pdm.txEvents,(unsigned)pdm.overflows,(unsigned)pdm.dmaErrors,(unsigned)pdm.shortWrites,
         (unsigned)pdm.pending,(unsigned)loops,(unsigned)pdm.maxPumpGapMs,(unsigned)pdm.maxPumpUs,
         (unsigned)pdm.maxReadUs,(unsigned long long)pdm.readUs,(unsigned long long)pdm.prepareUs,
         (unsigned long long)pdm.writeUs,(unsigned)pdm.clipped,(unsigned)sfxPlayedCount,(unsigned)sfxRejectedCount,
-        (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),(unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
+        (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),(unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
+        (unsigned)pdm.catchUps,(unsigned)pdm.maxCredits,(unsigned)pdm.gapsOverReserve);
 }
 static void pdmStop() {
     if(pdm.routed) {
@@ -61,12 +64,13 @@ static bool pdmBegin() {
     config.mode=(i2s_mode_t)(I2S_MODE_MASTER|I2S_MODE_TX|I2S_MODE_PDM);
     config.sample_rate=kRate;
     config.bits_per_sample=I2S_BITS_PER_SAMPLE_16BIT;
-    config.channel_format=I2S_CHANNEL_FMT_RIGHT_LEFT;
+    // Classic ESP32 mono TX FIFO uses swapped 16-bit sample pairs.
+    config.channel_format=I2S_CHANNEL_FMT_ONLY_LEFT;
     config.communication_format=I2S_COMM_FORMAT_STAND_I2S;
     config.dma_buf_count=kPdmDmaCount;config.dma_buf_len=kPdmFrames;
     config.tx_desc_auto_clear=true;config.use_apll=false;
     // IDF 4.4.7 default PDM conversion; avoid broken TX-only upsample setter.
-    if(i2s_driver_install(kPdmPort,&config,24,&pdm.events)!=ESP_OK)return false;
+    if(i2s_driver_install(kPdmPort,&config,40,&pdm.events)!=ESP_OK)return false;
     pdm.installed=true;
     pdm.heapDriver=heap_caps_get_free_size(MALLOC_CAP_8BIT);
     pdm.largestDriver=heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
@@ -85,7 +89,7 @@ static bool pdmBegin() {
     pdm.routed=true;
     if(i2s_set_pin(kPdmPort,&pins)!=ESP_OK)return false;
     pdm.startMs=millis();pdm.lastPumpMs=pdm.startMs;pdm.reportMs=pdm.startMs+10000U;
-    printf("[PDM-GAME] PLAY path=%s format=PCM_S16LE rate=%u gain=100 dmaFrames=%u dmaCount=%u dmaBytes=%u heapBefore=%u heapOpen=%u heapDriver=%u largest8=%u timer=OFF ring=NONE\n",
+    printf("[PDM-GAME] PLAY path=%s format=PCM_S16LE rate=%u gain=100 slots=1 pairSwap=1 dmaFrames=%u dmaCount=%u dmaBytes=%u heapBefore=%u heapOpen=%u heapDriver=%u largest8=%u timer=OFF ring=NONE\n",
         path,(unsigned)kRate,(unsigned)kPdmFrames,(unsigned)kPdmDmaCount,(unsigned)(kPdmBytes*kPdmDmaCount),
         (unsigned)heapBefore,(unsigned)pdm.heapOpen,(unsigned)pdm.heapDriver,(unsigned)pdm.largestDriver);
     return true;
@@ -200,7 +204,7 @@ static bool pdmPrepare() {
     }
     const int64_t prep=esp_timer_get_time();
     pdmMixVoices();
-    EspPdmMix_stereo(decoded,kPdmFrames);
+    EspPdmMix_monoPairs(decoded,kPdmFrames);
     pdm.prepareUs+=(uint64_t)(esp_timer_get_time()-prep);
     pdm.pending=kPdmBytes;
     return true;
@@ -211,11 +215,17 @@ static bool pdmPump(bool effects) {
     const uint32_t now=millis(),gap=now-pdm.lastPumpMs;
     pdm.lastPumpMs=now;if(gap>pdm.maxPumpGapMs)pdm.maxPumpGapMs=gap;
     if(!pdmEvents(true))return false;
+    if(gap>(kPdmDmaCount-1U)*kPdmFrames*1000U/kRate)++pdm.gapsOverReserve;
+    if(pdm.credits>pdm.maxCredits)pdm.maxCredits=pdm.credits;
     if(effects)pdmIntents();
+    if(pdm.credits>4U)++pdm.catchUps;
     // Never wait for a DMA descriptor in normal gameplay. Each EOF grants
     // one credit, cap to the legacy driver's actual free queue capacity.
     // A partial copy retains its exact offset until a later credit.
-    for(unsigned i=0;i<4U&&pdm.credits;++i) {
+    // Catch up at most eight descriptors, yielding after a 12ms soft budget.
+    // A single SD read may exceed that budget; no artificial DMA wait.
+    for(unsigned i=0;i<8U&&pdm.credits;++i) {
+        if(i && esp_timer_get_time()-started>=12000)break;
         if(!pdm.pending&&!pdmPrepare())return false;
         size_t written=0;
         const int64_t before=esp_timer_get_time();

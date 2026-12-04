@@ -22,6 +22,16 @@ static inline int16_t EspPdmMix_add(int16_t music,int16_t sfx,uint16_t divisor,u
     if(sum<-32768){sum=-32768;if(clipped)++*clipped;}
     return (int16_t)sum;
 }
+/* ESP32 legacy 16-bit mono TX FIFO reverses adjacent samples.
+ * Keep pairs inside a single aligned DMA block. No conversion loss. */
+static inline void EspPdmMix_monoPairs(uint8_t* block,uint32_t frames) {
+    for(uint32_t i=0;i+1U<frames;i+=2U) {
+        const int16_t a=EspPdmMix_get(block+i*2U);
+        const int16_t b=EspPdmMix_get(block+(i+1U)*2U);
+        EspPdmMix_put(block+i*2U,b);
+        EspPdmMix_put(block+(i+1U)*2U,a);
+    }
+}
 static inline void EspPdmMix_stereo(uint8_t* block,uint32_t frames) {
     for(uint32_t i=frames;i>0U;--i) {
         const uint32_t n=i-1U;
