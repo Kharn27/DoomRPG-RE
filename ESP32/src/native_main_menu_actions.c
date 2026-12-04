@@ -20,6 +20,7 @@
 #include "esp_native_help_scene.h"
 #include "esp_native_help_nav.h"
 #include "esp_native_gameplay_hud.h"
+#include "esp_native_gameplay_save_ui.h"
 #include "esp_native_gameplay_hud_weapon_button.h"
 #include "esp_native_gameplay_hub_weapon_grid.h"
 #include "esp_native_gameplay_player_state.h"
@@ -1317,7 +1318,6 @@ DoomRPG_esp32MainMenuDispatchConfirmed(struct DoomRPG_s* doomRpgBase,
 #include "Render.h"
 
 #include "esp_asset_pack.h"
-#include "esp_native_gameplay_save_ui.h"
 #include "esp_native_transition_presentation.h"
 #include "native_main_menu_160x120_layout.h"
 #include "native_main_menu_load_action.h"
