@@ -87,3 +87,6 @@ New final-page AUDIO PDM (1), runtime-only, 12 seconds Entrance PCM16 via legacy
 
 ## AUDIO-PDM P5 — isolated Core0 producer (pending CYD)
 New final-page AUDIO PDM CORE0 (1), FULL now 58. Select this suite alone first, twice in the same boot. Existing AUDIO PDM unchanged. No production runtime changes. Core0 owns music File, PCM block and I2S0, while core1 runs 450ms CPU bursts and serialized read-only SD PAK-header checks. See [P5 milestone](MILESTONE_AUDIO_PDM_P5_PENDING_CYD.md). No gameplay/SFX or global SD arbitration claim.
+
+## AUDIO-PDM P5a — replaceable PCM masters (pending CYD)
+Following user asset commit `5002308e1d893f5b289153037648b11f74d315fd`, AUDIO PDM accepts any valid mono PCM16/22050 M_STALKS with at least 264704 frames; CORE0 already accepts at least 264000. AUDIO NATIVE mode 2 accepts valid M_E2M2 PCM16 with at least 457384 frames (20s plus ring capacity), while unchanged IMA mode 1 retains its exact historical length. Report validation matches these minimums; host positive boundary/replacement and negative short-source fixtures cover all three paths. Source fingerprints remain measured, not fixed to a master. No asset, production audio, DMA, timing or heap guard changes. FULL stays 58. Test AUDIO PDM CORE0 twice on page 6; PDM baseline on page 5 is separate.

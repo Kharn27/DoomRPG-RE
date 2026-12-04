@@ -20,6 +20,8 @@ Context ctx{};
 /* Only one cold observation per boot; never accept repeated loss. */
 bool coldExamined=false;
 constexpr uint32_t kListenMs=20000U, kCueMs=15000U, kMinFrames=420000U;
+// PCM masters can be replaced; reserve the full listening interval plus ring.
+constexpr uint32_t kMinPcmSourceFrames=22050U*(kListenMs/1000U)+16384U;
 uint32_t heap8(){return heap_caps_get_free_size(MALLOC_CAP_8BIT);}
 uint32_t largest8(){return heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);}
 CydTestResult fail(const char* reason,const Context& c) {
@@ -47,7 +49,7 @@ CydTestResult step(void* p,uint8_t) {
         if(!EspEntranceMusic_prestartGameplayBeforeFirstFrame(c.map))return fail("audio_admission",c);
         EspNativeMusicCydView v{};
         if(!EspEntranceMusic_cydNativeSnapshot(&v)||v.mode!=c.mode||v.effectiveVolume!=100U||
-           v.sourceFrames!=(c.mode==1U?3353363U:4454100U))return fail("source_or_play",c);
+           (c.mode==1U?v.sourceFrames!=3353363U:v.sourceFrames<kMinPcmSourceFrames))return fail("source_or_play",c);
         c.started=millis();c.playing=true;
         Serial.printf("[AUDIO-NATIVE] LISTEN format=%s phase=%s durationMs=%u cueMs=%u\n",
             c.mode==2U?"PCM_S16LE":"IMA_ADPCM",c.coldProbe?"cold":"comparison",

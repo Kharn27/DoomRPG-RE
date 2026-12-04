@@ -192,8 +192,10 @@ audio_log=capture(audio_lines)
 assert parse(audio_log,sha,"inverted",min_full=0,required=("audio_native",))["cases"]==4
 for prefix in ("AUDIO-NATIVE-COLD ","AUDIO-NATIVE-BEGIN ","AUDIO-NATIVE-STREAM ","AUDIO-NATIVE-CLEAN "):
     rejects(capture([l for l in audio_lines if not l.startswith(prefix)]),min_full=0)
-for old,new in (("retained=480","retained=481"),("recheck=required","recheck=none"),("coldRetained=480","coldRetained=0"),("underruns=0","underruns=1"),("effectiveVolume=100","effectiveVolume=75"),("musicEnergy=300000000","musicEnergy=0"),("listenMs=20000","listenMs=19999"),("frames=440000","frames=419999"),("musicPositive=10000000","musicPositive=1000000000"),("musicMin=32","musicMin=15"),("sourceFrames=4454100","sourceFrames=3353363"),("heapBefore=73708 heapAfter=73708 exact=1","heapBefore=73708 heapAfter=73228 exact=1")):
+for old,new in (("retained=480","retained=481"),("recheck=required","recheck=none"),("coldRetained=480","coldRetained=0"),("underruns=0","underruns=1"),("effectiveVolume=100","effectiveVolume=75"),("musicEnergy=300000000","musicEnergy=0"),("listenMs=20000","listenMs=19999"),("frames=440000","frames=419999"),("musicPositive=10000000","musicPositive=1000000000"),("musicMin=32","musicMin=15"),("sourceFrames=4454100","sourceFrames=457383"),("sourceFrames=3353363","sourceFrames=3353362"),("heapBefore=73708 heapAfter=73708 exact=1","heapBefore=73708 heapAfter=73228 exact=1")):
     rejects(audio_log.replace(old,new,1),min_full=0)
+for pcm_frames in (457384, 3403776, 6455296):
+    assert parse(audio_log.replace("sourceFrames=4454100", f"sourceFrames={pcm_frames}"),sha,"inverted",min_full=0,required=("audio_native",))["cases"]==4
 print("CYD report native audio cold/recheck witnesses PASS")
 
 # Standalone PDM transport (not an acoustic quality oracle).
@@ -208,6 +210,9 @@ pdm_lines=lines[:3]+["REGISTRY index=2 suite=audio_pdm cases=1 mode=runtime-only
     "RUN PASS run=1 pass=1 fail=0 skip=0 expected=1 unsafe=0 heapMin=103000 largestMin=75000 stackMin=2716"]
 pdm_log=capture(pdm_lines)
 assert parse(pdm_log,sha,"inverted",min_full=0,required=("audio_pdm",))["cases"]==1
+for pcm_frames in (264704, 6455296):
+    assert parse(pdm_log.replace("sourceFrames=4390302", f"sourceFrames={pcm_frames}"),sha,"inverted",min_full=0,required=("audio_pdm",))["cases"]==1
+rejects(pdm_log.replace("sourceFrames=4390302","sourceFrames=264703"),min_full=0)
 for prefix in ("PDM-BEGIN ","PDM-STREAM ","PDM-CLEAN "):
     rejects(capture([l for l in pdm_lines if not l.startswith(prefix)]),min_full=0)
 for old,new in (("overflow=0","overflow=1"),("dmaErrors=0","dmaErrors=1"),("gpio=26","gpio=25"),("gain=100","gain=75"),("elapsedMs=12050","elapsedMs=6000"),("txBytes=1059840","txBytes=1024"),("dmaAfter=112980","dmaAfter=100000")):
@@ -226,6 +231,9 @@ worker_lines=lines[:3]+["REGISTRY index=2 suite=audio_pdm_worker cases=1 mode=ru
     "RUN PASS run=1 pass=1 fail=0 skip=0 expected=1 unsafe=0 heapMin=93000 largestMin=75000 stackMin=2716"]
 worker_log=capture(worker_lines)
 assert parse(worker_log,sha,"inverted",min_full=0,required=("audio_pdm_worker",))["cases"]==1
+for pcm_frames in (264000, 6455296):
+    assert parse(worker_log.replace("sourceFrames=4390302", f"sourceFrames={pcm_frames}"),sha,"inverted",min_full=0,required=("audio_pdm_worker",))["cases"]==1
+rejects(worker_log.replace("sourceFrames=4390302","sourceFrames=263999"),min_full=0)
 for prefix in ("PDM-WORKER-BEGIN ","PDM-WORKER-STREAM ","PDM-WORKER-CLEAN "):
     rejects(capture([l for l in worker_lines if not l.startswith(prefix)]),min_full=0)
 for old,new in (("core=0","core=1"),("dmaCount=10","dmaCount=16"),("overflow=0","overflow=1"),("shortWrites=0","shortWrites=1"),("dmaErrors=0","dmaErrors=1"),("mainBursts=24","mainBursts=0"),("mainReads=24","mainReads=23"),("mainMaxBusyUs=450001","mainMaxBusyUs=300000"),("stackHwm=1000","stackHwm=200"),("maxGapUs=40000","maxGapUs=200000"),("heapAfter=112980","heapAfter=107000")):

@@ -22,7 +22,6 @@ constexpr gpio_num_t kPin=GPIO_NUM_26;
 constexpr uint32_t kRate=22050U,kBlock=256U,kDmaCount=4U;
 constexpr uint32_t kMusicBlocks=1034U,kFrames=kMusicBlocks*kBlock;
 constexpr uint32_t kRamp=2205U,kGain=100U;
-constexpr uint32_t kSourceFrames=4390302U;
 constexpr uint32_t kBytes=kBlock*4U;
 constexpr char kPath[]="/doomrpg/music/pcm/M_STALKS.wav";
 struct Context {
@@ -80,7 +79,7 @@ CydTestResult setup(void* p,uint8_t id) {
     const uint32_t n=size<sizeof(header)?size:sizeof(header);
     EspNativeMusicPcmWav wav{};
     if(c.file.read(header,n)!=(int)n||!EspNativeMusicPcm_parse(header,n,size,&wav,16U)||
-       wav.frames!=kSourceFrames||!c.file.seek(wav.offset))
+       wav.frames<kFrames||!c.file.seek(wav.offset))
         return fail("source_format");
     c.heapOpen=heap8();
     i2s_config_t config{};
