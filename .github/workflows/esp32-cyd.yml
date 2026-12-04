@@ -87,6 +87,8 @@ jobs:
         run: |
           g++ -std=c++11 -Wall -Wextra -Werror ESP32/test/audio_native_music_pcm_host.cpp -o /tmp/audio_native_music_pcm_host
           /tmp/audio_native_music_pcm_host
+          g++ -std=c++11 -Wall -Wextra -Werror ESP32/test/audio_pdm_mix_host.cpp -o /tmp/audio_pdm_mix_host
+          /tmp/audio_pdm_mix_host
       - name: Native music offline preparation
         run: |
           sudo apt-get update -qq
