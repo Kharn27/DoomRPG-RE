@@ -1,3 +1,7 @@
+## END-MISSION-STATS P3a — CYD PASS (4 December 2026)
+
+[PR #499](https://github.com/Kharn27/DoomRPG-RE/pull/499), [evidence](MILESTONE_END_MISSION_STATS_P3A_CYD_PASS.md). Exact firmware `b58cc33a4a9f5e2548c047c2389616c3a8599369`, CI 47328389525 SUCCESS. 120/120 PASS (1+1+59+59), zero fail/skip/unsafe. Four actual Entrance pistol kills sprite89 tile263 from231 angle192, HP7/8/6/8 ->0, ammo8->7, logical and exit projection 0/30->1/30, stable after death animation, BSP/script exact, scoped RNG/sound restored. 118/120 exact heap handbacks, cold -200/-444 only, stable109684 B, sampled min61292 largest40948 stack1868. P3b checkpoint persistence next; no audio/optical validation or main merge.
+
 ## END-MISSION-STATS P2d2-SYNC — CYD PASS (4 December 2026)
 
 [PR #499](https://github.com/Kharn27/DoomRPG-RE/pull/499), [evidence](MILESTONE_END_MISSION_STATS_P2D2_SYNC_CYD_PASS.md). Exact firmware `437b77b438eaba25ae1ea2d366adf9b894d6ecfe`, CI 47320025029 SUCCESS, 131/131 PASS, 15/15 real V11/V12 previews, 5604 B unchanged, four real BSP crate attacks/transforms and pickups, two full regressions. 129/131 exact heap handbacks, stable110196 B, sampled min61804 largest40948 stack1788. No audio/optical validation or user save IO. P3 monster/secret provenance next; no merge.
