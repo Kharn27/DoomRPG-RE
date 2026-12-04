@@ -21,7 +21,7 @@
 #include "esp_native_resident_gameplay.h"
 #include "esp_player_view_state.h"
 
-extern "C" int EspNativeGameplaySave_cydTestMonsterReload(const EspNativeGameplayPlayerState*,int*);
+extern "C" int EspNativeGameplaySave_cydTestMonsterReload(const EspNativeGameplayPlayerState*,int*,uint16_t);
 
 namespace {
 struct Context {
@@ -30,7 +30,9 @@ struct Context {
     EspNativeGameplayPlayerState savedPlayer;
     EspNativeGameplayMonsterRecord savedMonsters[30];
     uint32_t heapBefore,seq,script,started;
-    uint16_t tile,sprite,origin;
+    uint16_t tile,sprite,origin,secretLine;
+    uint32_t secretFNV;
+    uint8_t savedOpen[60],savedLocked[60];
     uint8_t phase,shots,ammo,hp,angle;
     int soundBefore;
     bool unsafe,soundOwned,rngOwned;
@@ -126,6 +128,78 @@ bool secretFixture(Context& c) {
     Serial.printf("[CYDTEST] MISSION-SECRET PASS map=1 total=%u line=%u ordinary=%u initial=0 ordinaryOnly=0 opened=1 duplicate=1 closed=0 reopened=1 all=%u markAll=1 suppressed=1 rollback=exact locked=exact player=exact script=exact topology=exact immutable=1 source=line-fixture\n",
         total,secretLine,ordinaryLine,total);
     return true;
+}
+/* P4b: select an actual immutable door command referencing a flag8
+ * line. Exercise the canonical Base owner, not a fabricated descriptor.
+ * This intentionally bypasses the outer event filter/animation/XP route.
+ * Save the resulting nonzero line overlay in the existing real checkpoint. */
+bool openSecretForCheckpoint(Context& c) {
+    const auto* rt=EspMapRuntime_view();
+    const auto* lines=EspMapLineState_viewBase();
+    if(!rt||rt->arenaFNV1a!=0xc3882516U||rt->lineCount!=480U||
+       !lines||lines->bitsetBytes!=60U||lines->openCount!=0U||
+       c.initial.secretsTotal!=6U||c.initial.secretsFound!=0U)return false;
+    const uint32_t originalFNV=lines->stateFNV1a;
+    const uint32_t playerFNV=EspNativeGameplayPlayerState_fingerprint();
+    const uint32_t scriptFNV=EspMapScriptState_fingerprint();
+    const auto* topo=EspMapSpriteTopology_view();
+    if(!topo)return false;
+    const uint32_t topologyFNV=topo->stateFNV1a;
+    memcpy(c.savedLocked,lines->lockedBits,sizeof c.savedLocked);
+    EspMapEventDescriptor selected{};
+    unsigned offset=0U;
+    EspMapLineDoorResult preview{};
+    bool found=false;
+    for(unsigned i=0;i<rt->eventCount&&!found;++i){
+        uint32_t value=0;
+        EspMapEventDescriptor d{};
+        if(!EspMapRuntime_getEvent(i,&value))return false;
+        EspMapEventRef ref{};
+        ref.index=(uint16_t)i;ref.tileIndex=(uint16_t)(value&ESP_MAP_EVENT_TILE_MASK);ref.value=value;
+        if(!EspMapEvents_describe(&ref,&d))return false;
+        for(unsigned j=0;j<d.commandCount;++j){
+            EspMapByteCode cmd{};
+            EspMapLine line{};
+            if(!EspMapEvents_getCommand(&d,j,&cmd))return false;
+            if(cmd.id!=ESP_MAP_OPCODE_MOVELINE&&cmd.id!=ESP_MAP_OPCODE_OPENLINE&&cmd.id!=ESP_MAP_OPCODE_MOVELINE2)continue;
+            if(cmd.arg1>=rt->lineCount||!EspMapRuntime_getLineBase(cmd.arg1,&line))return false;
+            if(!(line.flags&ESP_MAP_LEVEL_EXIT_LINE_FLAG_SECRET))continue;
+            EspMapLineDoorResult candidate{};
+            if(EspMapLineState_previewDoorCommand(&d,j,&candidate)!=ESP_MAP_LINE_DOOR_OK||
+               candidate.openBefore||!candidate.openAfter||candidate.locked)continue;
+            selected=d;offset=j;preview=candidate;found=true;break;
+        }
+    }
+    if(!found){Serial.println("[CYDTEST] MISSION-SECRET-COMMAND FAIL stage=no-canonical-open");return false;}
+    lines=EspMapLineState_viewBase();
+    if(!lines||lines->stateFNV1a!=originalFNV)return false;
+    EspMapLineDoorResult applied{};
+    EspMapLevelExitStats stats{};
+    if(EspMapLineState_applyDoorCommandBase(&selected,offset,&applied)!=ESP_MAP_LINE_DOOR_OK||
+       !applied.mutated||applied.lineIndex!=preview.lineIndex||
+       applied.globalCommandIndex!=preview.globalCommandIndex||
+       applied.codeId!=preview.codeId||applied.openBefore||!applied.openAfter||
+       !collect(c,stats,1U)||stats.secretsFound!=1U||stats.secretsTotal!=6U||
+       EspNativeGameplayPlayerState_fingerprint()!=playerFNV||
+       EspMapScriptState_fingerprint()!=scriptFNV)return false;
+    lines=EspMapLineState_viewBase();topo=EspMapSpriteTopology_view();
+    if(!lines||!topo||topo->stateFNV1a!=topologyFNV||
+       lines->openCount!=1U||lines->stateFNV1a==originalFNV||
+       memcmp(lines->lockedBits,c.savedLocked,sizeof c.savedLocked))return false;
+    c.secretLine=applied.lineIndex;c.secretFNV=lines->stateFNV1a;
+    memcpy(c.savedOpen,lines->openBits,sizeof c.savedOpen);
+    for(unsigned i=0;i<480U;++i)
+        if(bool(c.savedOpen[i>>3]&(1U<<(i&7U)))!=(i==c.secretLine))return false;
+    Serial.printf("[CYDTEST] MISSION-SECRET-COMMAND PASS map=1 line=%u event=%u command=%u opcode=%u before=0 after=1 found=1 total=6 source=bsp-command-base player=exact script=exact locks=exact immutable=1 fnv=%08lx\n",
+        c.secretLine,selected.eventIndex,applied.globalCommandIndex,applied.codeId,(unsigned long)c.secretFNV);
+    return true;
+}
+bool secretCheckpointExact(const Context& c) {
+    const auto* lines=EspMapLineState_viewBase();
+    return lines&&lines->bitsetBytes==60U&&lines->openCount==1U&&
+        lines->stateFNV1a==c.secretFNV&&
+        !memcmp(lines->openBits,c.savedOpen,sizeof c.savedOpen)&&
+        !memcmp(lines->lockedBits,c.savedLocked,sizeof c.savedLocked);
 }
 /* P3c: visibility is not death. Exercise the real checkpoint topology
  * owner with one deliberately hidden/unlinked ALIVE monster, then roll back
@@ -282,13 +356,13 @@ CydTestResult step(void* p,uint8_t id) {
            !collect(c,stats,1U)||!monsters||!monsters->records||
            memcmp(monsters->records,c.savedMonsters,sizeof c.savedMonsters)||
            !target||target->alive||(target->param1&255U)||
-           stats.secretsFound!=c.initial.secretsFound||stats.secretsTotal!=c.initial.secretsTotal||
+           stats.secretsFound!=1U||stats.secretsTotal!=6U||!secretCheckpointExact(c)||
            !EspNativeGameplayPlayerState_snapshot(&player)||memcmp(&player,&c.savedPlayer,sizeof player))return CYD_TEST_FAIL;
         const char* visual=deadProjection(c.sprite);
         // Ordinary enemies normalize to a corpse on resume, not exact gib replay.
         if(!visual||strcmp(visual,"corpse"))return CYD_TEST_FAIL;
         if(c.phase==3U){c.phase=4U;return CYD_TEST_AGAIN;}
-        Serial.printf("[CYDTEST] MISSION-MONSTER-RESUME PASS map=1 sprite=%u total=30 dead=1 records=exact player=exact pose=exact script=exact immutable=1 repeat=exact queue=empty freshFrame=skipped sound=off visual=corpse alive=0 linked=0\n",c.sprite);
+        Serial.printf("[CYDTEST] MISSION-MONSTER-RESUME PASS map=1 sprite=%u total=30 dead=1 records=exact player=exact pose=exact script=exact immutable=1 repeat=exact queue=empty freshFrame=skipped sound=off visual=corpse alive=0 linked=0 secrets=1 secretTotal=6 lines=exact secretLine=%u lineFNV=%08lx\n",c.sprite,c.secretLine,(unsigned long)c.secretFNV);
         c.phase=5U;c.unsafe=false;return CYD_TEST_PASS;
     }
     const auto status=CydTestLive_service(&c.live);
@@ -320,8 +394,9 @@ CydTestResult step(void* p,uint8_t id) {
         // Restore the diagnostic attack RNG before entering the real checkpoint path.
         if(!CydTestCrateRng_restore())return CYD_TEST_FAIL;
         c.rngOwned=false;
+        if(!openSecretForCheckpoint(c))return CYD_TEST_FAIL;
         int clean=0;
-        if(!EspNativeGameplaySave_cydTestMonsterReload(&c.savedPlayer,&clean)||!clean)return CYD_TEST_FAIL;
+        if(!EspNativeGameplaySave_cydTestMonsterReload(&c.savedPlayer,&clean,c.secretLine)||!clean)return CYD_TEST_FAIL;
         c.live.active=0U;c.phase=3U;return CYD_TEST_AGAIN;
     }
     if(player->ammo[1]!=c.ammo-c.shots){

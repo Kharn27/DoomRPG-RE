@@ -1126,6 +1126,7 @@ jobs:
               assert (b'[CYDTEST] MISSION-MONSTER-RESUME PASS' in elf.read_bytes())==diagnostic,env
               assert (b'[CYDTEST] MISSION-MONSTER-VISIBILITY PASS' in elf.read_bytes())==diagnostic,env
               assert (b'[CYDTEST] MISSION-SECRET PASS' in elf.read_bytes())==diagnostic,env
+              assert (b'[CYDTEST] MISSION-SECRET-COMMAND PASS' in elf.read_bytes())==diagnostic,env
               assert (b'/CYDTEST-slot' in elf.read_bytes())==diagnostic,env
           print('CYD test runner ELF isolation PASS')
           PY

@@ -297,13 +297,14 @@ monster_case[idx:idx+3]=[
     "MISSION-MONSTER-ARM PASS map=1 sprite=179 tile=647 seq=1 hp=9 total=30 dead=0 ammo=8 source=bsp rng=fixture-no-refill",
     "MISSION-MONSTER-HIT PASS map=1 sprite=179 seq=1 shot=1 hpBefore=9 hpAfter=0 dead=1 total=30 ammo=7 rngBytes=7 immutable=1 script=exact",
     "MISSION-MONSTER-FINAL PASS map=1 sprite=179 shots=1 total=30 dead=1 repeat=exact immutable=1 script=exact queue=empty visual=hidden alive=0 linked=0",
-    "MISSION-MONSTER-SAVE PASS map=1 version=12 bytes=5604 slot=10 dirtyCredits=7 namespace=CYDTEST",
-    "MISSION-MONSTER-LOAD PASS map=1 version=12 player=exact resume=pending removed=1 userIO=0",
-    "MISSION-MONSTER-RESUME PASS map=1 sprite=179 total=30 dead=1 records=exact player=exact pose=exact script=exact immutable=1 repeat=exact queue=empty freshFrame=skipped sound=off visual=corpse alive=0 linked=0"]
+    "MISSION-SECRET-COMMAND PASS map=1 line=39 event=5 command=12 opcode=15 before=0 after=1 found=1 total=6 source=bsp-command-base player=exact script=exact locks=exact immutable=1 fnv=12345678",
+    "MISSION-MONSTER-SAVE PASS map=1 version=12 bytes=5604 slot=10 dirtyCredits=7 namespace=CYDTEST secretLine=39 savedSecrets=1 dirtySecrets=0",
+    "MISSION-MONSTER-LOAD PASS map=1 version=12 player=exact resume=pending removed=1 userIO=0 secretLine=39 open=1",
+    "MISSION-MONSTER-RESUME PASS map=1 sprite=179 total=30 dead=1 records=exact player=exact pose=exact script=exact immutable=1 repeat=exact queue=empty freshFrame=skipped sound=off visual=corpse alive=0 linked=0 secrets=1 secretTotal=6 lines=exact secretLine=39 lineFNV=12345678"]
 assert parse(capture(monster_case),sha,"inverted",min_full=0,required=("mission_monster",))["cases"]==1
 for old,new in (("hpAfter=0","hpAfter=1"),("total=30","total=29"),("ammo=7","ammo=8"),("dead=1","dead=0"),("repeat=exact","repeat=changed"),("rngRestored=1","rngRestored=0")):
     rejects(capture(monster_case).replace(old,new,1),min_full=0)
-for prefix in ("MISSION-SECRET ","MISSION-MONSTER-VISIBILITY ","MISSION-MONSTER-ARM ","MISSION-MONSTER-HIT ","MISSION-MONSTER-FINAL ","MISSION-MONSTER-SAVE ","MISSION-MONSTER-LOAD ","MISSION-MONSTER-RESUME ","LIVE-OWNER "):
+for prefix in ("MISSION-SECRET ","MISSION-SECRET-COMMAND ","MISSION-MONSTER-VISIBILITY ","MISSION-MONSTER-ARM ","MISSION-MONSTER-HIT ","MISSION-MONSTER-FINAL ","MISSION-MONSTER-SAVE ","MISSION-MONSTER-LOAD ","MISSION-MONSTER-RESUME ","LIVE-OWNER "):
     rejects(capture([l for l in monster_case if not l.startswith(prefix)]),min_full=0)
 print("CYD report rejects invented or incomplete monster kill witnesses")
 
@@ -318,3 +319,7 @@ print("CYD report rejects conflated visibility and death evidence")
 for old,new in (("ordinaryOnly=0","ordinaryOnly=1"),("duplicate=1","duplicate=2"),("closed=0","closed=1"),("all=3 markAll=1","all=2 markAll=1"),("suppressed=1","suppressed=0"),("locked=exact","locked=changed"),("line=10 ordinary=11","line=10 ordinary=10")):
     rejects(capture(monster_case).replace(old,new,1),min_full=0)
 print("CYD report rejects incorrect current-open secret semantics")
+
+for old,new in (("opcode=15","opcode=16"),("dirtySecrets=0","dirtySecrets=1"),("savedSecrets=1","savedSecrets=0"),("secretLine=39 open=1","secretLine=39 open=0"),("lines=exact","lines=changed"),("lineFNV=12345678","lineFNV=87654321"),("secretLine=39","secretLine=40")):
+    rejects(capture(monster_case).replace(old,new,1),min_full=0)
+print("CYD report rejects inconsistent secret command/checkpoint evidence")

@@ -51,6 +51,8 @@
 
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
 #include "cyd_test_storage.h"
+#include "esp_map_line_state.h"
+#include "esp_map_level_exit_stats.h"
 #include "esp_entity_def_type_catalog.h"
 #include <esp_heap_caps.h>
 static const CydTestStorage::Guard cydTestSaveSD{};
@@ -4469,7 +4471,7 @@ extern "C" int EspNativeGameplaySave_cydTestMissionReload(
  * the lease, and verifies all monster records after real coordinator reprime.
  * Only player credits are dirtied as a transport witness; no monster is edited. */
 extern "C" int EspNativeGameplaySave_cydTestMonsterReload(
-    const EspNativeGameplayPlayerState* expectedPlayer, int* clean) {
+    const EspNativeGameplayPlayerState* expectedPlayer, int* clean, uint16_t secretLine) {
     if(!clean)return 0;
     *clean=0;
     if(!expectedPlayer||slotMode||slotArmed||mainSlotReady||
@@ -4486,14 +4488,24 @@ extern "C" int EspNativeGameplaySave_cydTestMonsterReload(
     }
     NativeSaveCore preview{};
     EspNativeGameplayPlayerState player{};
-    bool ok=EspNativeGameplayPlayerState_snapshot(&player)&&
+    uint8_t secretOpen=0U;
+    EspMapLine sourceLine{};
+    EspMapLevelExitStats dirtyStats{};
+    bool ok=EspMapRuntime_getLineBase(secretLine,&sourceLine)&&
+        (sourceLine.flags&ESP_MAP_LEVEL_EXIT_LINE_FLAG_SECRET)&&
+        EspMapLineState_getOpen(secretLine,&secretOpen)&&secretOpen==1U&&
+        EspNativeGameplayPlayerState_snapshot(&player)&&
         !memcmp(&player,expectedPlayer,sizeof player)&&saveNow()&&
         readSlotPreviewCore(kSavePath,&preview)&&preview.version==kVersionV12&&
         preview.recordBytes==5604U&&preview.targetMapId==1U&&
         EspNativeGameplayPlayerState_addCredits(7U)&&
-        EspNativeGameplayPlayerState_snapshot(&player)&&player.credits==expectedPlayer->credits+7U;
+        EspNativeGameplayPlayerState_snapshot(&player)&&player.credits==expectedPlayer->credits+7U&&
+        EspMapLineState_setOpen(secretLine,0U)&&
+        EspMapLineState_getOpen(secretLine,&secretOpen)&&secretOpen==0U&&
+        EspMapLevelExitStats_collect(1U,1U,&dirtyStats)==ESP_MAP_LEVEL_EXIT_STATS_OK&&
+        dirtyStats.secretsFound==0U&&dirtyStats.secretsTotal==6U;
     if(ok){
-        printf("[CYDTEST] MISSION-MONSTER-SAVE PASS map=1 version=12 bytes=5604 slot=10 dirtyCredits=7 namespace=CYDTEST\n");
+        printf("[CYDTEST] MISSION-MONSTER-SAVE PASS map=1 version=12 bytes=5604 slot=10 dirtyCredits=7 namespace=CYDTEST secretLine=%u savedSecrets=1 dirtySecrets=0\n",secretLine);
         slotMode=2U;
         slotFocus=10U;
         ok=EspNativeGameplaySave_loadCheckpoint()!=0;
@@ -4501,7 +4513,8 @@ extern "C" int EspNativeGameplaySave_cydTestMonsterReload(
         slotFocus=previousFocus;
         slotArmed=0U;
     }
-    if(ok)ok=EspNativeGameplayPlayerState_snapshot(&player)&&
+    if(ok)ok=EspMapLineState_getOpen(secretLine,&secretOpen)&&secretOpen==1U&&
+        EspNativeGameplayPlayerState_snapshot(&player)&&
         !memcmp(&player,expectedPlayer,sizeof player)&&
         EspNativeGameplaySession_canService()&&!EspNativeGameplaySession_isActive();
     if(activeSlot!=10U)ok=false;
@@ -4512,7 +4525,7 @@ extern "C" int EspNativeGameplaySave_cydTestMonsterReload(
     *clean=!SD.exists(kTempPath)&&!SD.exists(kSavePath)&&!SD.exists(kBackupPath);
     selectSaveSlot(1U);
     activeReadPath=kSavePath;
-    if(ok&&*clean)printf("[CYDTEST] MISSION-MONSTER-LOAD PASS map=1 version=12 player=exact resume=pending removed=1 userIO=0\n");
+    if(ok&&*clean)printf("[CYDTEST] MISSION-MONSTER-LOAD PASS map=1 version=12 player=exact resume=pending removed=1 userIO=0 secretLine=%u open=1\n",secretLine);
     return ok&&*clean;
 }
 #endif
