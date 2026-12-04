@@ -3,7 +3,11 @@
 #include <stdint.h>
 /* Based on the actual P3 driver delta (~17116B). The expanded reserve
  * is optional; the live heap/contiguity guard remains authoritative. */
-constexpr uint32_t kPdmBaseCount=16U,kPdmExpandedCount=18U;
+constexpr uint32_t kPdmMinCount=12U,kPdmBaseCount=16U,kPdmExpandedCount=18U;
+// Only retry an admission rejected by the unchanged measured heap guard.
+static inline uint32_t EspPdmBudget_smaller(uint32_t count) {
+    return count>kPdmMinCount ? count-2U : 0U;
+}
 constexpr uint32_t kPdmExpandedMinOpen=65536U;
 static inline uint32_t EspPdmBudget_count(uint32_t heapOpen) {
     return heapOpen>=kPdmExpandedMinOpen?kPdmExpandedCount:kPdmBaseCount;

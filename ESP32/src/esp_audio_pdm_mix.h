@@ -25,6 +25,23 @@ static inline int16_t EspPdmMix_music(int16_t sample,uint32_t frame,uint8_t volu
     if(frame<2205U)x=x*(int32_t)frame/2205;
     return (int16_t)x;
 }
+// Optional track gain, monotonic soft knee before user volume/fade. Unity
+// is bit exact and SFX never pass here. Products fit signed 32 bits at <=300%.
+static inline int16_t EspPdmMix_musicGain(int16_t sample,uint32_t frame,uint8_t volume,
+        uint16_t gainPct,uint32_t* limited) {
+    if(gainPct==100U)return EspPdmMix_music(sample,frame,volume);
+    if(gainPct>300U||volume>100U)return 0;
+    int32_t x=(int32_t)sample*gainPct/100;
+    const bool neg=x<0;
+    uint32_t mag=(uint32_t)(neg?-x:x);
+    constexpr uint32_t knee=24576U,span=8191U;
+    if(mag>knee) {
+        const uint32_t over=mag-knee;
+        mag=knee+over*span/(over+span);
+        if(limited)++*limited;
+    }
+    return EspPdmMix_music((int16_t)(neg?-(int32_t)mag:(int32_t)mag),frame,volume);
+}
 static inline int16_t EspPdmMix_add(int16_t music,int16_t sfx,uint16_t divisor,uint32_t* clipped) {
     if(!divisor)return music;
     int32_t sum=(int32_t)music+(int32_t)sfx*256/divisor;

@@ -16,7 +16,8 @@ struct GameplayPdm {
     uint32_t catchUps,maxCredits,gapsOverReserve;
     uint32_t startMs,lastPumpMs,maxPumpGapMs,reportMs,maxReadUs,maxPumpUs,clipped;
     uint32_t heapOpen,heapDriver,largestDriver;
-    uint32_t rawPeak,musicPeak,prefixFrames,prefixFNV;
+    uint32_t rawPeak,musicPeak,prefixFrames,prefixFNV,musicLimited;
+    uint16_t musicGainPct;
     uint8_t effectiveVolume;
     uint64_t readUs,prepareUs,writeUs;
 };
@@ -44,7 +45,7 @@ static bool pdmEvents(bool measured) {
     return pdm.dmaErrors==0U;
 }
 static void pdmReport(const char* at) {
-    printf("[PDM-GAME] %s path=%s elapsedMs=%u submitted=%u txEvents=%u overflow=%u dmaErrors=%u shortWrites=%u pending=%u loops=%u maxPumpGapMs=%u maxPumpUs=%u maxReadUs=%u readUs=%llu prepareUs=%llu writeUs=%llu clippedMix=%u sfx=%u rejected=%u heap8=%u largest8=%u catchUps=%u maxCredits=%u gapsOverReserve=%u dmaCount=%u urgentPumps=%u budgetHits=%u maxDebtAfter=%u fullRefills=%u rawPeak=%u musicPeak=%u effectiveVolume=%u prefixFrames=%u prefixFNV=%08x\n",
+    printf("[PDM-GAME] %s path=%s elapsedMs=%u submitted=%u txEvents=%u overflow=%u dmaErrors=%u shortWrites=%u pending=%u loops=%u maxPumpGapMs=%u maxPumpUs=%u maxReadUs=%u readUs=%llu prepareUs=%llu writeUs=%llu clippedMix=%u sfx=%u rejected=%u heap8=%u largest8=%u catchUps=%u maxCredits=%u gapsOverReserve=%u dmaCount=%u urgentPumps=%u budgetHits=%u maxDebtAfter=%u fullRefills=%u rawPeak=%u musicPeak=%u effectiveVolume=%u prefixFrames=%u prefixFNV=%08x musicGainPct=%u musicLimited=%u\n",
         at,path?path:"none",(unsigned)(millis()-pdm.startMs),(unsigned)pdm.submitted,
         (unsigned)pdm.txEvents,(unsigned)pdm.overflows,(unsigned)pdm.dmaErrors,(unsigned)pdm.shortWrites,
         (unsigned)pdm.pending,(unsigned)loops,(unsigned)pdm.maxPumpGapMs,(unsigned)pdm.maxPumpUs,
@@ -55,7 +56,8 @@ static void pdmReport(const char* at) {
         (unsigned)pdm.dmaCount,(unsigned)pdm.urgentPumps,(unsigned)pdm.budgetHits,
         (unsigned)pdm.maxDebtAfter,(unsigned)pdm.fullRefills,
         (unsigned)pdm.rawPeak,(unsigned)pdm.musicPeak,(unsigned)pdm.effectiveVolume,
-        (unsigned)pdm.prefixFrames,(unsigned)pdm.prefixFNV);
+        (unsigned)pdm.prefixFrames,(unsigned)pdm.prefixFNV,
+        (unsigned)pdm.musicGainPct,(unsigned)pdm.musicLimited);
 }
 static void pdmStop() {
     if(pdm.routed) {
@@ -70,7 +72,10 @@ static void pdmStop() {
     }
 }
 static bool pdmBegin() {
-    pdm=GameplayPdm{};pdm.prefixFNV=2166136261U;
+    pdm=GameplayPdm{};pdm.prefixFNV=2166136261U;pdm.startMs=millis();
+    // Listening trial: only the two measured quiet tracks, not SFX/title/Junction.
+    pdm.musicGainPct=activeIntroTrack?300U:
+        (!activeMenuTrack&&activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_STALKS?200U:100U);
     pdm.heapOpen=heap_caps_get_free_size(MALLOC_CAP_8BIT);
     if(dac_output_disable(DAC_CHANNEL_2)!=ESP_OK)return false;
     dacEnabled=false;
@@ -93,12 +98,13 @@ static bool pdmBegin() {
         pdm.heapDriver=heap_caps_get_free_size(MALLOC_CAP_8BIT);
         pdm.largestDriver=heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
         if(pdm.events&&EspAudioMusic_heapAfterRingOk(pdm.installed,pdm.heapDriver,pdm.largestDriver))break;
-        if(pdm.dmaCount==kPdmBaseCount)return false;
+        const uint32_t smaller=EspPdmBudget_smaller(pdm.dmaCount);
+        if(!smaller)return false;
         // Never keep an expanded allocation that violates the existing guard.
         printf("[PDM-GAME] RESERVE-FALLBACK count=%u heap8=%u largest8=%u\n",
             (unsigned)pdm.dmaCount,(unsigned)pdm.heapDriver,(unsigned)pdm.largestDriver);
         pdmStop();
-        pdm.dmaCount=kPdmBaseCount;
+        pdm.dmaCount=smaller;
     }
     memset(decoded,0,kPdmBytes);
     for(unsigned i=0;i<pdm.dmaCount;++i) {
@@ -114,8 +120,8 @@ static bool pdmBegin() {
     pdm.routed=true;
     if(i2s_set_pin(kPdmPort,&pins)!=ESP_OK)return false;
     pdm.startMs=millis();pdm.lastPumpMs=pdm.startMs;pdm.reportMs=pdm.startMs+10000U;
-    printf("[PDM-GAME] PLAY path=%s format=PCM_S16LE rate=%u gain=100 slots=1 pairSwap=1 dmaFrames=%u dmaCount=%u dmaBytes=%u heapBefore=%u heapOpen=%u heapDriver=%u largest8=%u timer=OFF ring=NONE\n",
-        path,(unsigned)kRate,(unsigned)kPdmFrames,(unsigned)pdm.dmaCount,(unsigned)(kPdmBytes*pdm.dmaCount),
+    printf("[PDM-GAME] PLAY path=%s format=PCM_S16LE rate=%u gain=%u slots=1 pairSwap=1 dmaFrames=%u dmaCount=%u dmaBytes=%u heapBefore=%u heapOpen=%u heapDriver=%u largest8=%u timer=OFF ring=NONE\n",
+        path,(unsigned)kRate,(unsigned)pdm.musicGainPct,(unsigned)kPdmFrames,(unsigned)pdm.dmaCount,(unsigned)(kPdmBytes*pdm.dmaCount),
         (unsigned)heapBefore,(unsigned)pdm.heapOpen,(unsigned)pdm.heapDriver,(unsigned)pdm.largestDriver);
     return true;
 }
@@ -233,7 +239,8 @@ static bool pdmPrepare() {
             }
             const uint32_t rawPeak=EspPdmMix_abs(source);
             if(rawPeak>pdm.rawPeak)pdm.rawPeak=rawPeak;
-            const int16_t scaled=EspPdmMix_music(source,loops?2205U:producedInLoop+i,volume);
+            const int16_t scaled=EspPdmMix_musicGain(source,loops?2205U:producedInLoop+i,volume,
+                pdm.musicGainPct,&pdm.musicLimited);
             const uint32_t musicPeak=EspPdmMix_abs(scaled);
             if(musicPeak>pdm.musicPeak)pdm.musicPeak=musicPeak;
             EspPdmMix_put(out,scaled);
