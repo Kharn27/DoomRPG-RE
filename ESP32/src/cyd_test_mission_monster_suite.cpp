@@ -9,6 +9,8 @@
 #include "cyd_test_crate_rng.h"
 #include "esp_audio_entrance_music.h"
 #include "esp_map_level_exit_stats.h"
+#include "esp_map_line_state.h"
+#include "esp_map_runtime.h"
 #include "esp_map_script_state.h"
 #include "esp_map_sprite_topology.h"
 #include "esp_native_audio_intent.h"
@@ -50,6 +52,80 @@ bool collect(Context& c, EspMapLevelExitStats& s, unsigned dead) {
         if(!m.alive){if(m.param1&255U)return false;++logicalDead;}
     }
     return logicalDead==dead;
+}
+/* P4a: legacy Player_fillSecretStats counts flag8 + CURRENT open64,
+ * not ever-opened history. Exercise real map line owner and collector
+ * without rendering or script/input dispatch during the fixture. */
+bool secretFixture(Context& c) {
+    const auto* runtime=EspMapRuntime_view();
+    const auto* lines=EspMapLineState_viewBase();
+    const auto* topology=EspMapSpriteTopology_view();
+    if(!runtime||runtime->arenaFNV1a!=0xc3882516U||runtime->lineCount!=480U||
+       !lines||lines->lineCount!=480U||lines->bitsetBytes!=60U||lines->storageBytes!=120U||
+       !lines->openBits||!lines->lockedBits||lines->openCount!=0U||!topology)return false;
+    uint8_t openBefore[60],lockedBefore[60];
+    memcpy(openBefore,lines->openBits,sizeof openBefore);
+    memcpy(lockedBefore,lines->lockedBits,sizeof lockedBefore);
+    const uint32_t lineFNV=lines->stateFNV1a,topoFNV=topology->stateFNV1a;
+    const uint32_t playerFNV=EspNativeGameplayPlayerState_fingerprint();
+    const uint32_t scriptFNV=EspMapScriptState_fingerprint();
+    unsigned total=0U,secretLine=480U,ordinaryLine=480U;
+    for(unsigned i=0;i<480U;++i){
+        EspMapLine line{};
+        if(!EspMapRuntime_getLineBase(i,&line))return false;
+        if(line.flags&8U){++total;if(secretLine==480U)secretLine=i;}
+        else if(ordinaryLine==480U)ordinaryLine=i;
+    }
+    if(!total||secretLine==480U||ordinaryLine==480U||
+       c.initial.secretsTotal!=total||c.initial.secretsFound!=0U||
+       c.initial.markAllSecrets)return false;
+    const auto verify=[&](unsigned expected) {
+        EspMapLevelExitStats stats{},suppressed{};
+        return collect(c,stats,0U)&&stats.secretsTotal==total&&
+            stats.secretsFound==expected&&bool(stats.markAllSecrets)==(expected==total)&&
+            bool(stats.effectFlags&ESP_MAP_LEVEL_EXIT_EFFECT_MARK_ALL_SECRETS)==(expected==total)&&
+            stats.markCompleted&&
+            EspMapLevelExitStats_collect(1U,0U,&suppressed)==ESP_MAP_LEVEL_EXIT_STATS_OK&&
+            suppressed.secretsTotal==total&&suppressed.secretsFound==expected&&
+            !suppressed.markCompleted&&!suppressed.markAllSecrets&&
+            !(suppressed.effectFlags&ESP_MAP_LEVEL_EXIT_EFFECT_MARK_ALL_SECRETS);
+    };
+    unsigned stage=0U;
+    bool ok=verify(0U);
+    if(ok){stage=1U;ok=EspMapLineState_setOpen(ordinaryLine,1U)&&verify(0U);}
+    if(ok){stage=2U;ok=EspMapLineState_setOpen(secretLine,1U)&&verify(1U);}
+    if(ok){stage=3U;ok=EspMapLineState_setOpen(secretLine,1U)&&verify(1U);}
+    if(ok){stage=4U;ok=EspMapLineState_setOpen(secretLine,0U)&&verify(0U);}
+    if(ok){stage=5U;ok=EspMapLineState_setOpen(secretLine,1U)&&verify(1U);}
+    if(ok){
+        stage=6U;
+        for(unsigned i=0;i<480U&&ok;++i){
+            EspMapLine line{};
+            ok=EspMapRuntime_getLineBase(i,&line)&&
+               (!(line.flags&8U)||EspMapLineState_setOpen(i,1U));
+        }
+        ok=ok&&verify(total);
+    }
+    // Always restore each original OPEN bit, even after an assertion fails.
+    bool restored=true;
+    for(unsigned i=0;i<480U;++i)
+        if(!EspMapLineState_setOpen(i,(openBefore[i>>3]>>(i&7U))&1U))restored=false;
+    lines=EspMapLineState_viewBase();topology=EspMapSpriteTopology_view();
+    restored=restored&&lines&&topology&&lines->stateFNV1a==lineFNV&&
+        lines->openCount==0U&&
+        !memcmp(lines->openBits,openBefore,sizeof openBefore)&&
+        !memcmp(lines->lockedBits,lockedBefore,sizeof lockedBefore)&&
+        topology->stateFNV1a==topoFNV&&
+        EspNativeGameplayPlayerState_fingerprint()==playerFNV&&
+        EspMapScriptState_fingerprint()==scriptFNV&&verify(0U);
+    if(!ok||!restored){
+        Serial.printf("[CYDTEST] MISSION-SECRET FAIL stage=%u restored=%u total=%u line=%u ordinary=%u\n",
+            stage,(unsigned)restored,total,secretLine,ordinaryLine);
+        return false;
+    }
+    Serial.printf("[CYDTEST] MISSION-SECRET PASS map=1 total=%u line=%u ordinary=%u initial=0 ordinaryOnly=0 opened=1 duplicate=1 closed=0 reopened=1 all=%u markAll=1 suppressed=1 rollback=exact locked=exact player=exact script=exact topology=exact immutable=1 source=line-fixture\n",
+        total,secretLine,ordinaryLine,total);
+    return true;
 }
 /* P3c: visibility is not death. Exercise the real checkpoint topology
  * owner with one deliberately hidden/unlinked ALIVE monster, then roll back
@@ -178,7 +254,7 @@ CydTestResult step(void* p,uint8_t id) {
         c.angle=(uint8_t)v->viewAngle;c.hp=(uint8_t)target->param1;c.ammo=player->ammo[1];
         c.script=EspMapScriptState_fingerprint();
         c.unsafe=true;
-        if(!visibilityFixture(c))return CYD_TEST_FAIL;
+        if(!secretFixture(c)||!visibilityFixture(c))return CYD_TEST_FAIL;
         c.soundBefore=EspNativeAudioIntent_isSoundEnabled();c.soundOwned=true;
         if(!EspNativeAudioIntent_setSoundEnabled(0))return CYD_TEST_FAIL;
         EspEntranceMusic_stopBeforeLoading();
