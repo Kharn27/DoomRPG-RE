@@ -3613,7 +3613,7 @@ extern "C" int EspNativeGameplaySave_mainSelectorBegin(void) {
     mainArtAllowed=true;mainArtVisible=mainArtCanLoad=mainArtRejected=false;
     selectSaveSlot(1U);
     paintMainSlots();
-    printf("[SAVESLOTS] MAIN-OPEN slots=10 pages=%u art=%u\n",mainArtVisible?3U:2U,mainArtVisible?1U:0U);
+    printf("[SAVESLOTS] MAIN-OPEN slots=10 pages=%u art=%u\n",mainArtVisible?(unsigned)ESP_LOAD_SAVE_PAGES:2U,mainArtVisible?1U:0U);
     return 1;
 }
 /* 0 stay, 1 confirmed, -1 back */

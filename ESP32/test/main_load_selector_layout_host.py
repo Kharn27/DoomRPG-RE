@@ -192,6 +192,17 @@ void EspNativeGameplayHubTouchUi_drawMiniText(uint16_t*, const char* text,
 
 cases = r"""
 int main() {
+    for(int y=0;y<240;++y)for(int x=0;x<320;++x){
+        int expected=0;
+        if(x>=8 && x<193 && y>=58 && y<194 && (y-58)%46<44)
+            expected=1+(y-58)/46;
+        else if(y>=201 && y<229){
+            if(x>=8 && x<88)expected=ESP_LOAD_SAVE_PREV;
+            else if(x>=92 && x<228)expected=ESP_LOAD_SAVE_BACK;
+            else if(x>=232 && x<312)expected=ESP_LOAD_SAVE_NEXT;
+        }
+        assert(EspLoadSave_hit(x,y)==expected);
+    }
     assert(EspNativeGameplaySave_mainSelectorBegin() == 1);
     assert(slotMode == 3 && slotFocus == 1 && slotArmed == 0);
     assert(selectedSaveSlot == 1);
@@ -242,21 +253,24 @@ int main() {
     assert(EspNativeGameplaySave_mainSelectorTap(60, 97) == 0);
     assert(presentations >= 6);
 
-    // Graphical P2: no action button; first tap arms, second validates.
+    // P3: exactly three physical rows, two-pixel gutters, four pages.
     artPresentOk=true;
     fullValidations=0;
     assert(EspNativeGameplaySave_mainSelectorBegin()==1);
     assert(mainArtVisible && lastReport.page==0 && lastReport.focus==0);
-    assert(lastReport.rows[0].slot==1 && lastReport.rows[3].slot==4);
+    assert(lastReport.rows[0].slot==1 && lastReport.rows[2].slot==3);
     assert(!lastReport.armed);
     assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,201)==0);
-    assert(EspNativeGameplaySave_mainSelectorTapPhysical(193,163)==0);
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(193,104)==0);
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,102)==0);
     assert(fullValidations==0 && slotFocus==1);
-    assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,163)==0);
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(232,201)==0);
+    assert(slotFocus==4 && lastReport.page==1 && !lastReport.armed);
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,58)==0);
     assert(slotFocus==4 && lastReport.armed && lastReport.bright && !mainSlotReady);
-    assert(lastReport.rows[3].hp==30 && lastReport.rows[3].maxHp==40);
-    assert(lastReport.rows[3].armor==10 && lastReport.rows[3].maxArmor==20);
-    assert(lastReport.rows[3].credits==1234);
+    assert(lastReport.rows[0].hp==30 && lastReport.rows[0].maxHp==40);
+    assert(lastReport.rows[0].armor==10 && lastReport.rows[0].maxArmor==20);
+    assert(lastReport.rows[0].credits==1234);
     const unsigned beforePulse=artPresents;
     EspNativeGameplaySave_serviceArt(599U);
     assert(artPresents==beforePulse);
@@ -265,26 +279,23 @@ int main() {
     EspNativeGameplaySave_serviceArt(1100U);
     assert(artPresents==beforePulse+2 && lastReport.bright);
     assert(fullValidations==1);
-    assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,163)==1);
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,58)==1);
     assert(fullValidations==2 && mainSlotReady==1);
     EspNativeGameplaySave_mainSelectorReject();
     assert(lastReport.rejected && !lastReport.armed && !mainSlotReady);
-    assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,163)==0);
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,58)==0);
     assert(lastReport.armed && !lastReport.rejected);
     assert(EspNativeGameplaySave_mainSelectorTapPhysical(232,201)==0);
-    assert(slotFocus==5 && lastReport.page==1 && !lastReport.armed);
+    assert(slotFocus==7 && lastReport.page==2 && !lastReport.armed);
     assert(EspNativeGameplaySave_mainSelectorTapPhysical(232,201)==0);
-    assert(slotFocus==9 && lastReport.page==2);
-    assert(lastReport.rows[2].slot==0 && lastReport.rows[3].slot==0);
+    assert(slotFocus==10 && lastReport.page==3);
+    assert(lastReport.rows[0].slot==10 && !lastReport.rows[1].slot && !lastReport.rows[2].slot);
     assert(EspNativeGameplaySave_mainSelectorTapPhysical(312,201)==0);
     assert(EspNativeGameplaySave_mainSelectorTapPhysical(232,201)==0);
-    assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,128)==0);
-    assert(slotFocus==9);
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,104)==0);
+    assert(slotFocus==10);
     assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,58)==0);
-    assert(!lastReport.armed && !mainSlotReady);
-    assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,93)==0);
-    assert(slotFocus==10 && lastReport.rows[1].status==ESP_LOAD_SAVE_UNKNOWN);
-    assert(!lastReport.armed);
+    assert(lastReport.rows[0].status==ESP_LOAD_SAVE_UNKNOWN && !lastReport.armed && !mainSlotReady);
     assert(EspNativeGameplaySave_mainSelectorTapPhysical(92,201)==-1);
     assert(slotMode==0 && !mainArtVisible);
 
@@ -293,7 +304,7 @@ int main() {
     assert(EspNativeGameplaySave_mainSelectorBegin()==1);
     artPresentOk=false;
     assert(EspNativeGameplaySave_mainSelectorTapPhysical(265,201)==0);
-    assert(slotFocus==5 && !mainArtAllowed && !mainArtVisible && slotCount==5);
+    assert(slotFocus==4 && !mainArtAllowed && !mainArtVisible && slotCount==5);
     unsigned attempts=artPresents;
     assert(EspNativeGameplaySave_mainSelectorTapPhysical(274,140)==0);
     assert(slotFocus==6 && artPresents==attempts);
@@ -306,17 +317,19 @@ int main() {
     slotMode=1U;slotFocus=1U;slotArmed=0U;
     assert(paintArtSlots() && lastReport.saving && !lastReport.armed);
     assert(EspNativeGameplaySave_touchSlot(130,110)==1); // next
-    assert(slotFocus==5 && lastReport.page==1 && !lastReport.armed);
+    assert(slotFocus==4 && lastReport.page==1 && !lastReport.armed);
     assert(EspNativeGameplaySave_touchSlot(130,110)==1);
-    assert(slotFocus==9 && lastReport.page==2);
-    assert(EspNativeGameplaySave_touchSlot(20,65)==1); // nonexistent slot 11
-    assert(slotFocus==9);
-    assert(EspNativeGameplaySave_touchSlot(20,47)==2);
+    assert(slotFocus==7 && lastReport.page==2);
+    assert(EspNativeGameplaySave_touchSlot(130,110)==1);
+    assert(slotFocus==10 && lastReport.page==3);
+    assert(EspNativeGameplaySave_touchSlot(20,52)==1); // nonexistent slot 11
+    assert(slotFocus==10);
+    assert(EspNativeGameplaySave_touchSlot(20,29)==2);
     assert(slotFocus==10 && slotArmed==0);
     // Stub only SYS SELECT transaction; pulse does not dispatch anything.
     slotArmed=slotFocus;
     assert(paintArtSlots() && lastReport.saving && lastReport.armed);
-    assert(EspNativeGameplaySave_touchSlot(20,47)==2 && slotArmed==10);
+    assert(EspNativeGameplaySave_touchSlot(20,29)==2 && slotArmed==10);
     assert(EspNativeGameplaySave_touchSlot(80,110)==1); // back to SYS
     assert(!slotMode && !mainArtVisible && !slotArmed);
     return 0;
@@ -339,5 +352,5 @@ with tempfile.TemporaryDirectory(prefix="doom-main-load-layout-") as temp:
     subprocess.run([str(exe)], check=True)
 
 print("[MAIN-LOAD-LAYOUT] PASS real C++ paint + taps: title compact, "
-      "classic five rows + graphical four rows, double-tap LOAD, 3 pages, "
+      "classic five rows + graphical three rows, double-tap LOAD, 4 pages, "
       "failed validation, pulse cadence, art-to-classic handoff, shared HUB taps")

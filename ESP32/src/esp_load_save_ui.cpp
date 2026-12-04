@@ -15,20 +15,18 @@ namespace {
 constexpr int W=320,H=240,B=8;
 constexpr size_t kBandBytes=W*B*2, kOverlayBytes=W*2;
 constexpr size_t kScratchBytes=kBandBytes+kOverlayBytes;
-constexpr uint32_t kBaseBytes=153600U,kPackBytes=37100U;
+constexpr uint32_t kBaseBytes=153600U,kPackBytes=41520U;
 static_assert(kScratchBytes==5760U,"bounded draw scratch");
 struct Part {uint32_t offset;int w,h;const uint32_t* crc;};
 constexpr Part parts[]={
-    {0,185,35,kLoadPart0Crc},{12950,185,35,kLoadPart1Crc},
-    {25900,47,28,kLoadPart2Crc},{28532,106,28,kLoadPart3Crc},
-    {34468,47,28,kLoadPart4Crc}
+    {0,185,ESP_LOAD_SAVE_ROW_H,kLoadPart0Crc},{16280,185,ESP_LOAD_SAVE_ROW_H,kLoadPart1Crc},
+    {32560,80,28,kLoadPart2Crc},{37040,80,28,kLoadPart3Crc}
 };
 static_assert(sizeof(kLoadBaseCrc)/sizeof(uint32_t)==30,"base band CRC count");
-static_assert(sizeof(kLoadPart0Crc)/sizeof(uint32_t)==35 &&
-              sizeof(kLoadPart1Crc)/sizeof(uint32_t)==35 &&
+static_assert(sizeof(kLoadPart0Crc)/sizeof(uint32_t)==ESP_LOAD_SAVE_ROW_H &&
+              sizeof(kLoadPart1Crc)/sizeof(uint32_t)==ESP_LOAD_SAVE_ROW_H &&
               sizeof(kLoadPart2Crc)/sizeof(uint32_t)==28 &&
-              sizeof(kLoadPart3Crc)/sizeof(uint32_t)==28 &&
-              sizeof(kLoadPart4Crc)/sizeof(uint32_t)==28,"overlay row CRC counts");
+              sizeof(kLoadPart3Crc)/sizeof(uint32_t)==28,"overlay row CRC counts");
 uint32_t crc32(const uint8_t* p,size_t n) {
     uint32_t c=0xffffffffU;
     while(n--){c^=*p++;for(int i=0;i<8;++i)c=(c>>1)^(0xedb88320U&(0U-(c&1U)));}
@@ -77,34 +75,6 @@ void text(uint16_t* band,int top,const char* s,int x,int y,int right,
         }
     }
 }
-/* Extend the original asset horizontally, preserving the original center
- * (including its glyph) and both bevel endcaps. Source row is immutable. */
-void widenButton(uint16_t* dst,const uint16_t* src,int sx,int sw,int dx,int dw) {
-    const int extra=dw-sw, left=extra/2, right=extra-left;
-    const int edge=7, middle=sw/2;
-    for(int x=0;x<dw;++x){
-        int from=x;
-        if(x>=edge && x<edge+left)from=edge;
-        else if(x>=edge+left && x<middle+left+1)from=x-left;
-        else if(x>=middle+left+1 && x<dw-edge-right)from=x-left;
-        else if(x>=dw-edge-right && x<dw-edge)from=sw-edge-1;
-        else if(x>=dw-edge)from=x-extra;
-        dst[dx+x]=src[sx+from];
-    }
-}
-void nav(uint16_t* band,uint8_t* scratch,int top) {
-    for(int y=0;y<B;++y){
-        if(top+y<201 || top+y>=229)continue;
-        uint16_t* dst=band+y*W;
-        uint16_t* src=reinterpret_cast<uint16_t*>(scratch);
-        memcpy(src,dst,W*2);
-        // Replace the complete old four-button rail; no residual LOAD text.
-        for(int x=8;x<312;++x)dst[x]=src[56];
-        widenButton(dst,src,8,47,8,80);
-        widenButton(dst,src,166,98,92,136);
-        widenButton(dst,src,265,47,232,80);
-    }
-}
 void paint(uint16_t* band,int top,const EspLoadSaveReport& r) {
     constexpr uint16_t white=0xffffU, green=0x77e0U, amber=0xfd20U, grey=0x9cd3U;
     char v[24];
@@ -115,41 +85,41 @@ void paint(uint16_t* band,int top,const EspLoadSaveReport& r) {
     }
     for(unsigned i=0;i<ESP_LOAD_SAVE_ROWS;++i){
         const EspLoadSaveRow& row=r.rows[i];
-        const int y=58+35*i;
-        if(!row.slot || top>=y+35 || top+B<=y)continue;
+        const int y=ESP_LOAD_SAVE_ROW_TOP+ESP_LOAD_SAVE_ROW_PITCH*i;
+        if(!row.slot || top>=y+ESP_LOAD_SAVE_ROW_H || top+B<=y)continue;
         snprintf(v,sizeof(v),"%02u",(unsigned)row.slot);
-        text(band,top,v,24,y+16,50,7,9,i==r.focus && r.armed && r.bright?amber:white,true);
+        text(band,top,v,24,y+20,50,8,11,i==r.focus && r.armed && r.bright?amber:white,true);
         if(row.status==ESP_LOAD_SAVE_HEADER){
             snprintf(v,sizeof(v),"NIVEAU %u",(unsigned)row.level);
-            text(band,top,v,55,y+3,188,7,9,white);
-            text(band,top,row.map,70,y+13,188,6,7,green);
+            text(band,top,v,55,y+4,188,9,12,white);
+            text(band,top,row.map,70,y+20,188,8,11,green);
         }else{
-            text(band,top,row.status==ESP_LOAD_SAVE_EMPTY?"VIDE":"EN-TETE INVALIDE",
-                 55,y+3,188,6,9,grey);
-            text(band,top,"--",70,y+13,188,6,7,grey);
+            text(band,top,row.status==ESP_LOAD_SAVE_EMPTY?"VIDE":"INVALIDE",
+                 55,y+4,188,9,12,grey);
+            text(band,top,"--",70,y+20,188,8,11,grey);
         }
-        text(band,top,"--:--:--",70,y+23,188,6,7,grey);
     }
     const EspLoadSaveRow& selected=r.rows[r.focus];
     const bool known=selected.status==ESP_LOAD_SAVE_HEADER;
-    // Real checkpoint metadata in place of a permanently unavailable photo.
-    snprintf(v,sizeof(v),"DOSSIER %02u",(unsigned)selected.slot);
-    text(band,top,r.armed?(r.saving?(selected.status==ESP_LOAD_SAVE_EMPTY?"CONFIRMER SAVE":"ECRASER SAVE"):"CONFIRMER LOAD"):v,206,64,306,6,8,amber,true);
-    text(band,top,known?selected.map:(selected.status==ESP_LOAD_SAVE_EMPTY?"EMPLACEMENT VIDE":"DONNEES INVALIDES"),206,75,306,5,8,known?green:grey,true);
-    snprintf(v,sizeof(v),"PAGE %u/3",(unsigned)r.page+1U);
-    if(!r.rejected)text(band,top,v,206,92,306,6,7,amber,true);
-    text(band,top,known?selected.map:"--",222,118,307,6,7,green);
-    text(band,top,known && !strncmp(selected.map,"SECTOR ",7)?selected.map:"--",
-         222,136,307,6,7,green);
+    snprintf(v,sizeof(v),"SLOT %02u",(unsigned)selected.slot);
+    text(band,top,v,206,64,306,8,10,amber,true);
+    text(band,top,known?selected.map:(selected.status==ESP_LOAD_SAVE_EMPTY?"VIDE":"INVALIDE"),
+         206,80,306,8,11,known?green:grey,true);
+    const char* labels[]={"SANTE","ARMURE","CREDITS"};
     for(int i=0;i<3;++i){
         if(!known)strcpy(v,"--");
         else if(i==0)snprintf(v,sizeof(v),"%u/%u",(unsigned)selected.hp,(unsigned)selected.maxHp);
         else if(i==1)snprintf(v,sizeof(v),"%u/%u",(unsigned)selected.armor,(unsigned)selected.maxArmor);
         else snprintf(v,sizeof(v),"%lu",(unsigned long)selected.credits);
+        text(band,top,labels[i],222,104+14*i,265,6,9,white);
         const int a=strlen(v)>7?4:6;
-        text(band,top,v,267,152+13*i,311,a,7,green);
+        text(band,top,v,267,104+14*i,309,a,9,known?green:grey,true);
     }
-    if(r.rejected)text(band,top,"SAVE INVALIDE",205,92,308,6,7,amber,true);
+    const char* prompt=r.rejected?"SAVE INVALIDE":!r.armed?"CHOISIR SLOT":
+        !r.saving?"CONFIRMER LOAD":selected.status==ESP_LOAD_SAVE_EMPTY?"CONFIRMER SAVE":"ECRASER SAVE";
+    text(band,top,prompt,204,160,308,7,10,amber,true);
+    snprintf(v,sizeof(v),"PAGE %u/%u",(unsigned)r.page+1U,(unsigned)ESP_LOAD_SAVE_PAGES);
+    text(band,top,v,206,180,306,8,10,white,true);
 }
 }
 
@@ -172,11 +142,11 @@ int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
     unsigned bands=0,reads=0,pumps=0,blocks=0;
     EspNativeFontSd_suspend();
     File base,pack;
-    bool ok=(r->pulseOnly || openExact(base,"/doomrpg/img/load_save/base_320.rgb565",kBaseBytes)) &&
-            openExact(pack,"/doomrpg/img/load_save/overlays.rgb565",kPackBytes);
-    const int rowTop=58+35*r->focus;
+    bool ok=(r->pulseOnly || openExact(base,"/doomrpg/img/load_save/base_p3.rgb565",kBaseBytes)) &&
+            openExact(pack,"/doomrpg/img/load_save/overlays_p3.rgb565",kPackBytes);
+    const int rowTop=ESP_LOAD_SAVE_ROW_TOP+ESP_LOAD_SAVE_ROW_PITCH*r->focus;
     const int first=r->pulseOnly?(rowTop/B)*B:0;
-    const int end=r->pulseOnly?((rowTop+35+B-1)/B)*B:H;
+    const int end=r->pulseOnly?((rowTop+ESP_LOAD_SAVE_ROW_H+B-1)/B)*B:H;
     for(int top=first;ok && top<end;top+=B){
         if(!r->pulseOnly){
             ++reads;
@@ -185,16 +155,15 @@ int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
         }else memset(band,0,kBandBytes);
         for(unsigned row=0;ok && row<ESP_LOAD_SAVE_ROWS;++row)
             if(r->rows[row].slot && (!r->pulseOnly || row==r->focus))
-                ok=overlay(pack,band,overlayScratch,top,row==r->focus && r->armed && r->bright?1U:0U,8,58+35*row,reads);
+                ok=overlay(pack,band,overlayScratch,top,row==r->focus && r->armed && r->bright?1U:0U,8,ESP_LOAD_SAVE_ROW_TOP+ESP_LOAD_SAVE_ROW_PITCH*row,reads);
         if(ok && !r->pulseOnly && r->page==0U)ok=overlay(pack,band,overlayScratch,top,2,8,201,reads);
-        if(ok && !r->pulseOnly && r->page==ESP_LOAD_SAVE_PAGES-1)ok=overlay(pack,band,overlayScratch,top,4,265,201,reads);
+        if(ok && !r->pulseOnly && r->page==ESP_LOAD_SAVE_PAGES-1)ok=overlay(pack,band,overlayScratch,top,3,232,201,reads);
         if(!ok)break;
-        if(!r->pulseOnly)nav(band,overlayScratch,top);
         paint(band,top,*r);
         display->startWrite();
         if(r->pulseOnly){
             const int y0=top>rowTop?top:rowTop;
-            const int y1=top+B<rowTop+35?top+B:rowTop+35;
+            const int y1=top+B<rowTop+ESP_LOAD_SAVE_ROW_H?top+B:rowTop+ESP_LOAD_SAVE_ROW_H;
             display->setAddrWindow(8,y0,185,y1-y0);
             for(int y=y0;y<y1;++y)display->pushPixels(band+(y-top)*W+8,185);
         }else{
