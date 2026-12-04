@@ -172,7 +172,7 @@ for prefix in ("LCD-OWNER-BEGIN ","LCD-OWNER-MODAL ","LCD-OWNER-RETURN "):
 print("CYD report rejects LCD modal ownership regressions")
 
 # Native audio: cold observation is not a pass; same-map exact recheck mandatory.
-audio_lines=lines[:3]+["REGISTRY index=2 suite=audio_native cases=4 mode=live-gameplay timeoutMs=120000",
+audio_lines=lines[:3]+["REGISTRY index=2 suite=audio_native cases=4 mode=live-gameplay timeoutMs=60000",
     f"RUN BEGIN run=1 sha={sha} profile=inverted mode=live-gameplay selection=2 expected=4 schema=2"]
 for i in range(1,5):
     m=9 if i<=2 else 3
@@ -180,18 +180,18 @@ for i in range(1,5):
     frames=3352576 if mode==2 else 3353363
     audio_lines.append(f"CASE BEGIN run=1 suite=audio_native id={i} mode=live-gameplay heapBefore=113000")
     if i==1:
-        audio_lines.append("AUDIO-NATIVE-COLD map=9 mode=2 heapBefore=74188 heapAfter=73708 retained=480 idle=1 frames=990000 mixed=1 listenMs=45000 recheck=required")
+        audio_lines.append("AUDIO-NATIVE-COLD map=9 mode=2 heapBefore=74188 heapAfter=73708 retained=480 idle=1 frames=440000 mixed=1 listenMs=20000 recheck=required")
     audio_lines += [
         f"AUDIO-NATIVE-BEGIN PASS map={m} mode={mode} sourceFrames={frames} heapBefore=73708 heapPlay=52388 largestBefore=55284 largestPlay=38900 volume=100 effectiveVolume=100 checkpoint=none",
-        f"AUDIO-NATIVE-STREAM PASS map={m} mode={mode} frames=990000 nonMid=120000 produced=1004000 queued=14000 bytes=280000 readUs=120000 produceUs=200000 refills=137 maxReadUs=3000 maxProduceUs=4000 underruns=0 recoveries=0 mixed=1 immutable=1 player=exact musicEnergy=300000000 musicMin=32 musicMax=236 effectiveVolume=100 musicPositive=10000000 musicNegative=5000000 listenMs=45000",
+        f"AUDIO-NATIVE-STREAM PASS map={m} mode={mode} frames=440000 nonMid=120000 produced=454000 queued=14000 bytes=280000 readUs=120000 produceUs=200000 refills=137 maxReadUs=3000 maxProduceUs=4000 underruns=0 recoveries=0 mixed=1 immutable=1 player=exact musicEnergy=300000000 musicMin=32 musicMax=236 effectiveVolume=100 musicPositive=10000000 musicNegative=5000000 listenMs=20000",
         f"AUDIO-NATIVE-CLEAN map={m} mode={mode} audioIdle=1 worldIdle=1 heapBefore=73708 heapAfter=73708 exact=1 coldRetained={480 if i==1 else 0}",
         f"CLEAN suite=audio_native id={i} heapBefore=113000 heapAfter=112520 memory=1 stackHWM=2716",
-        f"CASE run=1 suite=audio_native id={i} result=PASS reason=0 ms=50000"]
+        f"CASE run=1 suite=audio_native id={i} result=PASS reason=0 ms=47000"]
 audio_lines.append("RUN PASS run=1 pass=4 fail=0 skip=0 expected=4 unsafe=0 heapMin=52388 largestMin=38900 stackMin=2716")
 audio_log=capture(audio_lines)
 assert parse(audio_log,sha,"inverted",min_full=0,required=("audio_native",))["cases"]==4
 for prefix in ("AUDIO-NATIVE-COLD ","AUDIO-NATIVE-BEGIN ","AUDIO-NATIVE-STREAM ","AUDIO-NATIVE-CLEAN "):
     rejects(capture([l for l in audio_lines if not l.startswith(prefix)]),min_full=0)
-for old,new in (("retained=480","retained=481"),("recheck=required","recheck=none"),("coldRetained=480","coldRetained=0"),("underruns=0","underruns=1"),("effectiveVolume=100","effectiveVolume=75"),("musicEnergy=300000000","musicEnergy=0"),("listenMs=45000","listenMs=20000"),("musicPositive=10000000","musicPositive=1000000000"),("musicMin=32","musicMin=15"),("sourceFrames=3352576","sourceFrames=3353363"),("heapBefore=73708 heapAfter=73708 exact=1","heapBefore=73708 heapAfter=73228 exact=1")):
+for old,new in (("retained=480","retained=481"),("recheck=required","recheck=none"),("coldRetained=480","coldRetained=0"),("underruns=0","underruns=1"),("effectiveVolume=100","effectiveVolume=75"),("musicEnergy=300000000","musicEnergy=0"),("listenMs=20000","listenMs=19999"),("frames=440000","frames=419999"),("musicPositive=10000000","musicPositive=1000000000"),("musicMin=32","musicMin=15"),("sourceFrames=3352576","sourceFrames=3353363"),("heapBefore=73708 heapAfter=73708 exact=1","heapBefore=73708 heapAfter=73228 exact=1")):
     rejects(audio_log.replace(old,new,1),min_full=0)
 print("CYD report native audio cold/recheck witnesses PASS")

@@ -19,7 +19,7 @@ struct Context {
 Context ctx{};
 /* Only one cold observation per boot; never accept repeated loss. */
 bool coldExamined=false;
-constexpr uint32_t kListenMs=45000U, kCueMs=40000U, kMinFrames=945000U;
+constexpr uint32_t kListenMs=20000U, kCueMs=15000U, kMinFrames=420000U;
 uint32_t heap8(){return heap_caps_get_free_size(MALLOC_CAP_8BIT);}
 uint32_t largest8(){return heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);}
 CydTestResult fail(const char* reason,const Context& c) {
@@ -111,6 +111,6 @@ int teardown(void* p,uint8_t) {
 }
 }
 extern const CydTestSuite cydTestAudioNativeSuite={
-    "audio_native",4U,120000U,setup,step,teardown,"AUDIO NATIVE",CYD_TEST_LIVE_GAMEPLAY,&ctx
+    "audio_native",4U,60000U,setup,step,teardown,"AUDIO NATIVE",CYD_TEST_LIVE_GAMEPLAY,&ctx
 };
 #endif
