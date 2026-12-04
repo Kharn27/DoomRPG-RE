@@ -59,6 +59,7 @@ extern "C" uint32_t EspRes60Profile_nowUs(void) {
 #include "esp_native_orientation.h"
 #include "esp_uac_menu_preview.h"
 #include "esp_end_mission.h"
+#include "esp_load_save_ui.h"
 #include "doomrpg_log.h"
 #include "esp_native_resident_gameplay.h"
 #include "esp_turn_lamp.h"
@@ -731,6 +732,31 @@ extern "C" int EspPlayerDeath_present(const EspPlayerDeathReport* report) {
     const int ok=EspPlayerDeath_draw(platformDisplay,report);
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
     if(ok){EspRedrawAudit_event(ESP_REDRAW_FULL);EspRedrawAudit_event(ESP_REDRAW_FULL_COMMIT);}
+#endif
+    return ok;
+}
+
+/* Physical LOAD owner uses the same modal invalidation boundary as UAC.
+ * Caller owns fallback: any failed strip causes a complete classic redraw. */
+extern "C" int EspLoadSave_present(const EspLoadSaveReport* report) {
+    if(!platformDisplay || !framebuffer || !report)return 0;
+    if(!report->pulseOnly){
+    lampWorldFrame=false;
+    EspTurnLamp_replaced(&lampState);
+#if DOOMRPG_PERF_LCD_REGION_P1
+    regionAudit.invalidate(LcdRegionAudit::Uac);
+    regionReport();
+#endif
+#if LCDREG2_ACTIVE
+    region2Invalidate();
+#endif
+    }
+    const int ok=EspLoadSave_draw(platformDisplay,report);
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    if(ok){
+        if(report->pulseOnly)EspRedrawAudit_event(ESP_REDRAW_REGION);
+        else{EspRedrawAudit_event(ESP_REDRAW_FULL);EspRedrawAudit_event(ESP_REDRAW_FULL_COMMIT);}
+    }
 #endif
     return ok;
 }
