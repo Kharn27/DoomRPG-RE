@@ -4250,15 +4250,30 @@ bool missionWriteVersionFixture(uint16_t version, bool corruptCrc) {
 bool missionReadAndRestore(uint16_t version, bool known, uint32_t expectedCount,
                            const EspNativeGameplayMonsterDropSnapshot& expected) {
     NativeSaveCore preview{};
+    EspLoadSaveRow row{};
     bool recovered=false;
     auto& loaded=saveWorkspace.loaded;
-    if(!readSlotPreviewCore(kSavePath,&preview)||preview.version!=version||
-       preview.recordBytes!=5604U)return false;
+    // Use the real UI preview route, including the same candidate and suffix
+    // read as the new LOAD/SAVE art. Diagnostic slot10 is already owned.
+    if(previewSlotCore(10U,&preview,&row)!=ESP_LOAD_SAVE_HEADER||
+       preview.version!=version||preview.recordBytes!=5604U)return false;
     missionHeap("preview-closed");
     if(!readBestRecord(&loaded,&recovered)||recovered||
        activeReadPath!=kSavePath||loaded.core.version!=version||
        loaded.fileBytes!=5604U||!loaded.hasMonsterDrops)return false;
     missionHeap("record-read-tail-freed");
+    const unsigned expectedTime=loaded.levelProgress.complete?
+        ESP_LOAD_SAVE_TIME_COMPLETE:ESP_LOAD_SAVE_TIME_PARTIAL;
+    if(row.elapsedStatus!=expectedTime||
+       row.elapsedMs!=loaded.levelProgress.elapsedMs||
+       memcmp(&preview,&loaded.core,sizeof preview)!=0){
+        printf("[CYDTEST] ASSERT FAIL check=mission_preview_time version=%u status=%u expected=%u elapsed=%lu expectedElapsed=%lu\n",
+               (unsigned)version,(unsigned)row.elapsedStatus,expectedTime,
+               (unsigned long)row.elapsedMs,(unsigned long)loaded.levelProgress.elapsedMs);
+        return false;
+    }
+    printf("[MISSION-PREVIEW] PASS version=%u slot=10 bytes=5604 elapsedMs=%lu timeStatus=%u header=exact suffix=exact namespace=CYDTEST\n",
+           (unsigned)version,(unsigned long)row.elapsedMs,(unsigned)row.elapsedStatus);
     EspNativeGameplayMonsterDrop_reset();
     if(!restoreMonsterDropSection(kSavePath,loaded.core,nullptr,nullptr,nullptr,nullptr))return false;
     missionHeap("section-restored");
