@@ -75,6 +75,17 @@ void text(uint16_t* band,int top,const char* s,int x,int y,int right,
         }
     }
 }
+void formatSlotDuration(const EspLoadSaveRow& row,char* out,size_t capacity) {
+    if(row.elapsedStatus!=ESP_LOAD_SAVE_TIME_COMPLETE &&
+       row.elapsedStatus!=ESP_LOAD_SAVE_TIME_PARTIAL){
+        snprintf(out,capacity,"--:--:--");
+        return;
+    }
+    const unsigned long seconds=row.elapsedMs/1000UL;
+    snprintf(out,capacity,"%02lu:%02lu:%02lu%s",seconds/3600UL,
+             (seconds/60UL)%60UL,seconds%60UL,
+             row.elapsedStatus==ESP_LOAD_SAVE_TIME_PARTIAL?"+":"");
+}
 void paint(uint16_t* band,int top,const EspLoadSaveReport& r) {
     constexpr uint16_t white=0xffffU, green=0x77e0U, amber=0xfd20U, grey=0x9cd3U;
     char v[24];
@@ -103,8 +114,10 @@ void paint(uint16_t* band,int top,const EspLoadSaveReport& r) {
     const bool known=selected.status==ESP_LOAD_SAVE_HEADER;
     snprintf(v,sizeof(v),"SLOT %02u",(unsigned)selected.slot);
     text(band,top,v,206,64,306,8,10,amber,true);
-    text(band,top,known?selected.map:(selected.status==ESP_LOAD_SAVE_EMPTY?"VIDE":"INVALIDE"),
-         206,80,306,8,11,known?green:grey,true);
+    if(known)formatSlotDuration(selected,v,sizeof(v));
+    else strcpy(v,selected.status==ESP_LOAD_SAVE_EMPTY?"VIDE":"INVALIDE");
+    text(band,top,v,206,80,306,8,11,
+         known && selected.elapsedStatus!=ESP_LOAD_SAVE_TIME_UNKNOWN?green:grey,true);
     const char* labels[]={"SANTE","ARMURE","CREDITS"};
     for(int i=0;i<3;++i){
         if(!known)strcpy(v,"--");

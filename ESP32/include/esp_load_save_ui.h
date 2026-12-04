@@ -7,10 +7,12 @@ extern "C" {
 enum { ESP_LOAD_SAVE_SLOTS=10, ESP_LOAD_SAVE_ROWS=3, ESP_LOAD_SAVE_PAGES=4 };
 enum { ESP_LOAD_SAVE_ROW_TOP=58, ESP_LOAD_SAVE_ROW_H=44, ESP_LOAD_SAVE_ROW_PITCH=46 };
 enum { ESP_LOAD_SAVE_EMPTY=0, ESP_LOAD_SAVE_HEADER=1, ESP_LOAD_SAVE_UNKNOWN=2 };
+enum { ESP_LOAD_SAVE_TIME_UNKNOWN=0, ESP_LOAD_SAVE_TIME_COMPLETE=1,
+       ESP_LOAD_SAVE_TIME_PARTIAL=2 };
 typedef struct {
     char map[12];
-    uint32_t credits;
-    uint8_t slot, status, level, hp, maxHp, armor, maxArmor;
+    uint32_t credits, elapsedMs;
+    uint8_t slot, status, level, hp, maxHp, armor, maxArmor, elapsedStatus;
 } EspLoadSaveRow;
 typedef struct {
     EspLoadSaveRow rows[ESP_LOAD_SAVE_ROWS];

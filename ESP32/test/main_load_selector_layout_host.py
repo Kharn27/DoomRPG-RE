@@ -12,19 +12,20 @@ import tempfile
 
 root = Path(__file__).resolve().parents[2]
 source = (root / "ESP32/src/esp_native_gameplay_save.cpp").read_text(encoding="utf-8")
+renderer = (root / "ESP32/src/esp_load_save_ui.cpp").read_text(encoding="utf-8")
 
 
-def extract_function(marker: str) -> str:
-    start = source.index(marker)
-    first = source.index("{", start)
+def extract_function(marker: str, content: str = source) -> str:
+    start = content.index(marker)
+    first = content.index("{", start)
     depth = 0
-    for pos in range(first, len(source)):
-        if source[pos] == "{":
+    for pos in range(first, len(content)):
+        if content[pos] == "{":
             depth += 1
-        elif source[pos] == "}":
+        elif content[pos] == "}":
             depth -= 1
             if depth == 0:
-                return source[start:pos + 1]
+                return content[start:pos + 1]
     raise AssertionError("unbalanced C++ function: " + marker)
 
 
@@ -50,6 +51,7 @@ assert constants == {
 }, constants
 
 art = extract_function("static bool paintArtSlots(void) {")
+duration = extract_function("void formatSlotDuration(", renderer)
 paint = extract_function("static void paintMainSlots(void) {")
 begin = extract_function('extern "C" int EspNativeGameplaySave_mainSelectorBegin(void) {')
 finish = extract_function('extern "C" void EspNativeGameplaySave_mainSelectorFinish(void) {')
@@ -114,10 +116,14 @@ struct NativeSaveCore {
     uint8_t targetMapId;
     struct {uint8_t level;uint32_t param1, credits;} player;
 };
-uint8_t previewSlotCore(uint8_t slot,NativeSaveCore* core) {
+uint8_t previewSlotCore(uint8_t slot,NativeSaveCore* core,EspLoadSaveRow* preview) {
     if(slot==4 || slot==7 || slot==9) {
         core->targetMapId=2;core->player.level=3;
         core->player.param1=0x140a281e;core->player.credits=1234;
+        if(slot==4 || slot==7){
+            preview->elapsedMs=1477000U;
+            preview->elapsedStatus=slot==4?ESP_LOAD_SAVE_TIME_COMPLETE:ESP_LOAD_SAVE_TIME_PARTIAL;
+        }
         return ESP_LOAD_SAVE_HEADER;
     }
     return slot==10?ESP_LOAD_SAVE_UNKNOWN:ESP_LOAD_SAVE_EMPTY;
@@ -192,6 +198,20 @@ void EspNativeGameplayHubTouchUi_drawMiniText(uint16_t*, const char* text,
 
 cases = r"""
 int main() {
+    char time[24];
+    EspLoadSaveRow timed{};
+    formatSlotDuration(timed,time,sizeof(time));
+    assert(!std::strcmp(time,"--:--:--"));
+    timed.elapsedStatus=ESP_LOAD_SAVE_TIME_COMPLETE;
+    formatSlotDuration(timed,time,sizeof(time));
+    assert(!std::strcmp(time,"00:00:00"));
+    timed.elapsedMs=1477999U;
+    formatSlotDuration(timed,time,sizeof(time));
+    assert(!std::strcmp(time,"00:24:37"));
+    timed.elapsedStatus=ESP_LOAD_SAVE_TIME_PARTIAL;
+    timed.elapsedMs=UINT32_MAX;
+    formatSlotDuration(timed,time,sizeof(time));
+    assert(!std::strcmp(time,"1193:02:47+"));
     for(int y=0;y<240;++y)for(int x=0;x<320;++x){
         int expected=0;
         if(x>=8 && x<193 && y>=58 && y<194 && (y-58)%46<44)
@@ -271,11 +291,15 @@ int main() {
     assert(lastReport.rows[0].hp==30 && lastReport.rows[0].maxHp==40);
     assert(lastReport.rows[0].armor==10 && lastReport.rows[0].maxArmor==20);
     assert(lastReport.rows[0].credits==1234);
+    assert(lastReport.rows[0].elapsedMs==1477000U &&
+           lastReport.rows[0].elapsedStatus==ESP_LOAD_SAVE_TIME_COMPLETE);
     const unsigned beforePulse=artPresents;
     EspNativeGameplaySave_serviceArt(599U);
     assert(artPresents==beforePulse);
     EspNativeGameplaySave_serviceArt(600U);
     assert(artPresents==beforePulse+1 && lastReport.pulseOnly && !lastReport.bright && lastReport.armed);
+    assert(lastReport.rows[0].elapsedMs==1477000U &&
+           lastReport.rows[0].elapsedStatus==ESP_LOAD_SAVE_TIME_COMPLETE);
     EspNativeGameplaySave_serviceArt(1100U);
     assert(artPresents==beforePulse+2 && lastReport.bright);
     assert(fullValidations==1);
@@ -287,6 +311,8 @@ int main() {
     assert(lastReport.armed && !lastReport.rejected);
     assert(EspNativeGameplaySave_mainSelectorTapPhysical(232,201)==0);
     assert(slotFocus==7 && lastReport.page==2 && !lastReport.armed);
+    assert(lastReport.rows[0].elapsedStatus==ESP_LOAD_SAVE_TIME_PARTIAL);
+    assert(lastReport.rows[2].elapsedStatus==ESP_LOAD_SAVE_TIME_UNKNOWN);
     assert(EspNativeGameplaySave_mainSelectorTapPhysical(232,201)==0);
     assert(slotFocus==10 && lastReport.page==3);
     assert(lastReport.rows[0].slot==10 && !lastReport.rows[1].slot && !lastReport.rows[2].slot);
@@ -339,7 +365,7 @@ int main() {
 consts = "\n".join(f"constexpr int {name} = {value};"
                    for name, value in constants.items()) + "\n"
 hubpaint_stub = "static bool paintSaveOverlay(void) { return slotMode ? paintArtSlots() : true; }"
-code = "\n".join([prelude, consts, art, hubpaint_stub, paint, finish, begin, tap, physical, reject, service, hubtap, cases])
+code = "\n".join([prelude, consts, duration, art, hubpaint_stub, paint, finish, begin, tap, physical, reject, service, hubtap, cases])
 with tempfile.TemporaryDirectory(prefix="doom-main-load-layout-") as temp:
     path = Path(temp)
     cpp = path / "selector.cpp"

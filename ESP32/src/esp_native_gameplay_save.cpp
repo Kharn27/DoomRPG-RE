@@ -3236,11 +3236,17 @@ bool loadNow(void) {
 
 /*
  * V1..V11 all start with the identical on-disk NativeSaveCore prefix.
- * Inspect only that small header to paint the menu; full CRC and complete
- * structural validation still belong exclusively to readBestRecord() on LOAD.
+ * Inspect the small header and optionally the V10/V11 progress suffix from
+ * the same candidate. Full CRC and structural validation still belong to
+ * readBestRecord() on LOAD. A missing/invalid suffix only hides the duration.
  * No checkpoint rewrite, full-save read, heap allocation or live-player query.
  */
-bool readSlotPreviewCore(const char* path, NativeSaveCore* outCore) {
+bool readSlotPreviewCore(const char* path, NativeSaveCore* outCore,
+                         EspLoadSaveRow* preview = nullptr) {
+    if (preview) {
+        preview->elapsedMs = 0U;
+        preview->elapsedStatus = ESP_LOAD_SAVE_TIME_UNKNOWN;
+    }
     File file;
     NativeSaveCore core;
     const uint8_t* expectedMagic = nullptr;
@@ -3256,7 +3262,6 @@ bool readSlotPreviewCore(const char* path, NativeSaveCore* outCore) {
         file.close();
         return false;
     }
-    file.close();
     switch (core.version) {
     case kVersionV1: expectedMagic = kMagicV1; expectedBytes = sizeof(NativeSaveCore); break;
     case kVersionV2: expectedMagic = kMagicV2; expectedBytes = sizeof(NativeSaveRecordV2); break;
@@ -3269,12 +3274,26 @@ bool readSlotPreviewCore(const char* path, NativeSaveCore* outCore) {
     case kVersionV9: expectedMagic = kMagicV9; expectedBytes = kRecordBytesV9; break;
     case kVersionV10: expectedMagic = kMagicV10; expectedBytes = kRecordBytesV10; break;
     case kVersionV11: expectedMagic = kMagicV11; expectedBytes = kRecordBytesV11; break;
-    default: return false;
+    default: file.close(); return false;
     }
     if (actualBytes != expectedBytes ||
         !coreShapeValid(core, expectedMagic, core.version,
                         (uint16_t)expectedBytes) ||
-        core.player.level == 0U) return false;
+        core.player.level == 0U) {
+        file.close();
+        return false;
+    }
+    if (preview && (core.version == kVersionV10 || core.version == kVersionV11)) {
+        EspPlayerLevelProgress progress{};
+        if (file.seek(kRecordBytesV9) &&
+            file.read(reinterpret_cast<uint8_t*>(&progress), sizeof(progress)) == sizeof(progress) &&
+            levelProgressShapeValid(progress, core)) {
+            preview->elapsedMs = progress.elapsedMs;
+            preview->elapsedStatus = progress.complete ? ESP_LOAD_SAVE_TIME_COMPLETE :
+                                                        ESP_LOAD_SAVE_TIME_PARTIAL;
+        }
+    }
+    file.close();
     *outCore = core;
     return true;
 }
@@ -3299,7 +3318,8 @@ const char* slotMapCaption(uint8_t mapId, char* sector, size_t capacity) {
     }
 }
 
-static uint8_t previewSlotCore(uint8_t slot, NativeSaveCore* outCore) {
+static uint8_t previewSlotCore(uint8_t slot, NativeSaveCore* outCore,
+                               EspLoadSaveRow* preview = nullptr) {
     char path[48];
     char backup[52];
     char sector[12];
@@ -3326,7 +3346,7 @@ static uint8_t previewSlotCore(uint8_t slot, NativeSaveCore* outCore) {
         const char* candidate = candidates[i];
         if (candidate == nullptr || !SD.exists(candidate)) continue;
         occupied = true;
-        if (!readSlotPreviewCore(candidate, &core)) continue;
+        if (!readSlotPreviewCore(candidate, &core, preview)) continue;
         if (!slotMapCaption(core.targetMapId,sector,sizeof(sector))) continue;
         *outCore=core;
         return ESP_LOAD_SAVE_HEADER;
@@ -3419,7 +3439,7 @@ static bool paintArtSlots(void) {
             EspLoadSaveRow& row=report.rows[i];
             row.slot=(uint8_t)slot;
             NativeSaveCore core;
-            row.status=previewSlotCore(row.slot,&core);
+            row.status=previewSlotCore(row.slot,&core,&row);
             if(row.status!=ESP_LOAD_SAVE_HEADER)continue;
             char sector[12];
             snprintf(row.map,sizeof(row.map),"%s",slotMapCaption(core.targetMapId,sector,sizeof(sector)));
