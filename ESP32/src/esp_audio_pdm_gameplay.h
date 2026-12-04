@@ -70,7 +70,7 @@ static bool pdmBegin() {
     pdm.installed=true;
     pdm.heapDriver=heap_caps_get_free_size(MALLOC_CAP_8BIT);
     pdm.largestDriver=heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
-    if(!pdm.events||!EspAudioMusic_heapAfterRingOk(pdm.heapDriver,pdm.largestDriver))return false;
+    if(!pdm.events||!EspAudioMusic_heapAfterRingOk(pdm.installed,pdm.heapDriver,pdm.largestDriver))return false;
     memset(decoded,0,kPdmBytes);
     for(unsigned i=0;i<kPdmDmaCount;++i) {
         size_t written=0;
