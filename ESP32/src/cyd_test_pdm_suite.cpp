@@ -21,7 +21,7 @@ constexpr i2s_port_t kPort=I2S_NUM_0;
 constexpr gpio_num_t kPin=GPIO_NUM_26;
 constexpr uint32_t kRate=22050U,kBlock=256U,kDmaCount=4U;
 constexpr uint32_t kMusicBlocks=1034U,kFrames=kMusicBlocks*kBlock;
-constexpr uint32_t kRamp=2205U,kGain=75U;
+constexpr uint32_t kRamp=2205U,kGain=100U;
 constexpr uint32_t kSourceFrames=4390302U;
 constexpr uint32_t kBytes=kBlock*4U;
 constexpr char kPath[]="/doomrpg/music/pcm/M_STALKS.wav";

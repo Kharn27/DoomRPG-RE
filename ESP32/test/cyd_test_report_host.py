@@ -200,7 +200,7 @@ print("CYD report native audio cold/recheck witnesses PASS")
 pdm_lines=lines[:3]+["REGISTRY index=2 suite=audio_pdm cases=1 mode=runtime-only timeoutMs=20000",
     f"RUN BEGIN run=1 sha={sha} profile=inverted mode=runtime-only selection=2 expected=1 schema=2",
     "CASE BEGIN run=1 suite=audio_pdm id=1 mode=runtime-only heapBefore=113000",
-    "PDM-BEGIN PASS sourceFrames=4390302 rate=22050 gain=75 gpio=26 slots=2 dmaCount=4 dmaFrames=256 heapBefore=113000 heapOpen=108624 heapDriver=103000 dmaBefore=113000 dmaDriver=103000 largestDMA=75000 driver=legacy-idf44",
+    "PDM-BEGIN PASS sourceFrames=4390302 rate=22050 gain=100 gpio=26 slots=2 dmaCount=4 dmaFrames=256 heapBefore=113000 heapOpen=108624 heapDriver=103000 dmaBefore=113000 dmaDriver=103000 largestDMA=75000 driver=legacy-idf44",
     "PDM-STREAM PASS submitted=264704 sourceBytes=529408 sourceFNV=abcdef01 txEvents=1035 txBytes=1059840 elapsedMs=12050 overflow=0 dmaErrors=0 nonzero=200000 min=-13000 max=12000 readUs=800000 prepareUs=250000 writeUs=11000000 maxReadUs=4000 maxWriteUs=12000 drain=5",
     "PDM-CLEAN idle=1 ok=1 heapBefore=113000 heapAfter=112980 dmaBefore=113000 dmaAfter=112980",
     "CLEAN suite=audio_pdm id=1 heapBefore=113000 heapAfter=112980 memory=1 stackHWM=2716",
@@ -210,6 +210,6 @@ pdm_log=capture(pdm_lines)
 assert parse(pdm_log,sha,"inverted",min_full=0,required=("audio_pdm",))["cases"]==1
 for prefix in ("PDM-BEGIN ","PDM-STREAM ","PDM-CLEAN "):
     rejects(capture([l for l in pdm_lines if not l.startswith(prefix)]),min_full=0)
-for old,new in (("overflow=0","overflow=1"),("dmaErrors=0","dmaErrors=1"),("gpio=26","gpio=25"),("elapsedMs=12050","elapsedMs=6000"),("txBytes=1059840","txBytes=1024"),("dmaAfter=112980","dmaAfter=100000")):
+for old,new in (("overflow=0","overflow=1"),("dmaErrors=0","dmaErrors=1"),("gpio=26","gpio=25"),("gain=100","gain=75"),("elapsedMs=12050","elapsedMs=6000"),("txBytes=1059840","txBytes=1024"),("dmaAfter=112980","dmaAfter=100000")):
     rejects(pdm_log.replace(old,new,1),min_full=0)
 print("CYD report standalone PDM transport witnesses PASS")
