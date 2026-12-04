@@ -1,0 +1,22 @@
+# LOADING UI — industrial Mars
+
+Artwork extraction from the user-approved mockup. Base checked: `54b9a05d6e71df8826cf6f5669539c637aa2fb37`.
+
+## Runtime assets (160×120 logical CYD)
+
+The `sdroot/doomrpg/img/` folder contains exactly two files:
+
+- `loading_160_frame.rgb565`: 160×120, 38,400 bytes on disk; full logical canvas, title baked, empty text region and unlit bar. Pixels equal to `0xF81F` are transparent (all opaque magenta collisions remapped).
+- `loading_160_bar_on.rgb565`: 100×10, 2,000 bytes on disk; fully lit strip. Destination `(30,86)`.
+
+Raw RGB565 little-endian, top-down, tightly packed, no header or row padding. Sizes and SHA-256 are in `manifest.json`. The 320×240 variants in `optional_320/` are artwork/reference options, not production SD files.
+
+## Proposed compositor contract (not implemented)
+
+Keep the existing `c.bmp` loading background and existing `EspNativeTransitionPresentation_beginLoading` / `presentOverall` semantics. Draw the background, stream the frame row by row to the existing logical framebuffer, skipping key pixels. Render the current variable text inside the exclusive rectangle `(27,38)-(133,77)`, using the game's own font and line layout with bounds checks. No static sample text or fake progress. Paint the bar from the left to the edge of segment `n = floor(clamp(overall,0,100)*21/100)`, using `segment_edges` in the manifest. At 0% there are no lit pixels; at 100% all 21 segments are lit. Repaint the empty base if the percentage decreases or loading resets. Read only the required part of each row. A reusable 320-byte row buffer suffices for either asset at logical resolution, excluding filesystem/transport overhead. No permanent full-frame allocation. Validate expected length, handle short reads, and fall back to the existing software UI if the art is absent or unreadable. Do not mix the legacy title/bar with the new frame. No change to loading checkpoints, audio, map state or framebuffer ownership.
+
+The previews use the approved concept's corridor background for illustration; the actual game continues using the existing `c.bmp`.
+
+## Rebuild on host
+
+`python3 artwork/loading/build_assets.py` (Pillow + NumPy). The original image is retained as `reference.png`. The generator extracts/cleans artwork and writes both resolutions; no generative reinterpretation. Artwork uses the fixed colors from the chosen mockup, not current menu theme colors. Runtime integration, CI and physical CYD visual acceptance remain pending.
