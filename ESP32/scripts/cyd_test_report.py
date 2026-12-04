@@ -171,7 +171,7 @@ def parse(log, sha, profile, min_full=1, required=()):
                     case["audioCold"]=(num(d,"heapAfter"),num(d,"retained"))
                     audio_cold_seen=True
                 elif suite=="audio_native" and line.startswith("AUDIO-NATIVE-BEGIN "):
-                    require(not case["audioBegin"] and line.startswith("AUDIO-NATIVE-BEGIN PASS ") and num(d,"map")== (9 if i<=2 else 3) and num(d,"mode")== (2 if i%2 else 1) and num(d,"sourceFrames")== (3352576 if i%2 else 3353363) and num(d,"volume")==100 and num(d,"effectiveVolume")==100 and d.get("checkpoint")=="none" and num(d,"heapBefore")>=61440 and num(d,"heapPlay")>=46080 and num(d,"largestBefore")>=24576 and num(d,"largestPlay")>=16384, "invalid native audio admission")
+                    require(not case["audioBegin"] and line.startswith("AUDIO-NATIVE-BEGIN PASS ") and num(d,"map")== (9 if i<=2 else 3) and num(d,"mode")== (2 if i%2 else 1) and num(d,"sourceFrames")== (4454100 if i%2 else 3353363) and num(d,"volume")==100 and num(d,"effectiveVolume")==100 and d.get("checkpoint")=="none" and num(d,"heapBefore")>=61440 and num(d,"heapPlay")>=46080 and num(d,"largestBefore")>=24576 and num(d,"largestPlay")>=16384, "invalid native audio admission")
                     require(audio_cold_seen and (case["audioCold"] is None or num(d,"heapBefore")==case["audioCold"][0]), "cold audio baseline not rechecked")
                     case["audioBegin"]=True
                 elif suite=="audio_native" and line.startswith("AUDIO-NATIVE-STREAM "):

@@ -47,10 +47,10 @@ CydTestResult step(void* p,uint8_t) {
         if(!EspEntranceMusic_prestartGameplayBeforeFirstFrame(c.map))return fail("audio_admission",c);
         EspNativeMusicCydView v{};
         if(!EspEntranceMusic_cydNativeSnapshot(&v)||v.mode!=c.mode||v.effectiveVolume!=100U||
-           v.sourceFrames!=(c.mode==1U?3353363U:3352576U))return fail("source_or_play",c);
+           v.sourceFrames!=(c.mode==1U?3353363U:4454100U))return fail("source_or_play",c);
         c.started=millis();c.playing=true;
         Serial.printf("[AUDIO-NATIVE] LISTEN format=%s phase=%s durationMs=%u cueMs=%u\n",
-            c.mode==2U?"PCM_U8":"IMA_ADPCM",c.coldProbe?"cold":"comparison",
+            c.mode==2U?"PCM_S16LE":"IMA_ADPCM",c.coldProbe?"cold":"comparison",
             (unsigned)kListenMs,(unsigned)kCueMs);
         Serial.printf("%s map=%u mode=%u sourceFrames=%u heapBefore=%u heapPlay=%u largestBefore=%u largestPlay=%u volume=100 effectiveVolume=%u checkpoint=none\n",
             c.coldProbe?"[AUDIO-NATIVE] COLD-BEGIN":"[CYDTEST] AUDIO-NATIVE-BEGIN PASS",c.map,c.mode,(unsigned)v.sourceFrames,(unsigned)c.heapBefore,(unsigned)heap8(),

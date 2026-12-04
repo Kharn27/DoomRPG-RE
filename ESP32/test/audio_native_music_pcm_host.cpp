@@ -27,6 +27,23 @@ int main() {
         assert(!EspNativeMusicPcm_parse(wav,sizeof(wav),sizeof(wav),&info));
         wav[offset]=old;
     }
+    uint8_t wav16[]={ 'R','I','F','F',40,0,0,0,'W','A','V','E','f','m','t',' ',16,0,0,0,
+        1,0,1,0,34,86,0,0,68,172,0,0,2,0,16,0,'d','a','t','a',4,0,0,0,0,128,255,127};
+    assert(EspNativeMusicPcm_parse(wav16,44,sizeof(wav16),&info,16));
+    assert(info.frames==2 && info.offset==44);
+    assert(!EspNativeMusicPcm_parse(wav16,44,sizeof(wav16),&info));
+    wav16[40]=3;assert(!EspNativeMusicPcm_parse(wav16,44,sizeof(wav16),&info,16));wav16[40]=4;
+    for(int v=-32768;v<=32767;++v) {
+        const auto code=EspNativeMusicPcm_scale16((int16_t)v,4410,100);
+        assert(code>=16 && code<=240);
+        assert(EspNativeMusicPcm_scale16((int16_t)v,0,100)==128);
+        assert(EspNativeMusicPcm_scale16((int16_t)v,4410,0)==128);
+        if(v<32767) assert(code<=EspNativeMusicPcm_scale16((int16_t)(v+1),4410,100));
+    }
+    assert(EspNativeMusicPcm_scale16(-32768,4410,100)==16);
+    assert(EspNativeMusicPcm_scale16(32767,4410,100)==240);
+    assert(EspNativeMusicPcm_scale16(16384,4410,50)==156);
+    assert(EspNativeMusicPcm_scale16(32767,2205,100)==184);
     assert(EspNativeMusicPcm_scale(240,0,100)==128);
     assert(EspNativeMusicPcm_scale(16,2205,100)==72);
     assert(EspNativeMusicPcm_scale(240,4410,50)==184);

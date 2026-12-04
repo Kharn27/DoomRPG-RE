@@ -3,7 +3,7 @@
 #include <stdint.h>
 #include <stddef.h>
 
-/* Bounded parser for the offline-produced mono 8-bit 22050 Hz RIFF PCM.
+/* Bounded parser for the offline-produced mono 8/16-bit 22050 Hz RIFF PCM.
  * Metadata before data is permitted within the 512-byte header budget.
  * Require one terminal data chunk, including odd RIFF padding. */
 struct EspNativeMusicPcmWav { uint32_t offset, frames; };
@@ -18,10 +18,11 @@ static inline bool EspNativeMusicPcm_tag(const uint8_t* p,const char* s) {
     return p[0]==s[0] && p[1]==s[1] && p[2]==s[2] && p[3]==s[3];
 }
 static inline bool EspNativeMusicPcm_parse(const uint8_t* p,uint32_t n,
-        uint32_t size,EspNativeMusicPcmWav* out) {
-    if (!p || !out || n<44U || n>512U || n>size ||
+        uint32_t size,EspNativeMusicPcmWav* out,uint16_t bits=8U) {
+    if ((bits!=8U && bits!=16U) || !p || !out || n<44U || n>512U || n>size ||
         !EspNativeMusicPcm_tag(p,"RIFF") || !EspNativeMusicPcm_tag(p+8,"WAVE") ||
         EspNativeMusicPcm_u32(p+4)!=size-8U) return false;
+    const uint16_t align=bits/8U;
     bool fmt=false;
     uint32_t at=12U;
     for (unsigned i=0;i<24U;++i) {
@@ -34,12 +35,12 @@ static inline bool EspNativeMusicPcm_parse(const uint8_t* p,uint32_t n,
             if (fmt || bytes!=16U || n-payload<16U) return false;
             const uint8_t* f=p+payload;
             if (EspNativeMusicPcm_u16(f)!=1U || EspNativeMusicPcm_u16(f+2)!=1U ||
-                EspNativeMusicPcm_u32(f+4)!=22050U || EspNativeMusicPcm_u32(f+8)!=22050U ||
-                EspNativeMusicPcm_u16(f+12)!=1U || EspNativeMusicPcm_u16(f+14)!=8U) return false;
+                EspNativeMusicPcm_u32(f+4)!=22050U || EspNativeMusicPcm_u32(f+8)!=22050U*align ||
+                EspNativeMusicPcm_u16(f+12)!=align || EspNativeMusicPcm_u16(f+14)!=bits) return false;
             fmt=true;
         } else if (EspNativeMusicPcm_tag(c,"data")) {
-            if (!fmt || !bytes || padded!=size-payload) return false;
-            out->offset=payload;out->frames=bytes;return true;
+            if (!fmt || !bytes || bytes%align || padded!=size-payload) return false;
+            out->offset=payload;out->frames=bytes/align;return true;
         } else if (EspNativeMusicPcm_tag(c,"fact")) {
             return false; // canonical PCM does not carry an IMA fact count
         }
@@ -51,6 +52,18 @@ static inline uint8_t EspNativeMusicPcm_scale(uint8_t code,uint32_t frame,uint8_
     const int32_t fade=(int32_t)(frame<4410U?frame:4410U);
     const int32_t diff=((int32_t)code-128)*fade/4410;
     return (uint8_t)(128+diff*(int32_t)volume/100);
+}
+/* Linear PCM16 conversion. No legacy gain divisor or soft knee. Scale
+ * volume and startup fade before symmetric rounding; reserve DAC rails.
+ * This is still a DAC8 output, not a 16-bit hardware mixer. */
+static inline uint8_t EspNativeMusicPcm_scale16(int16_t sample,uint32_t frame,uint8_t volume) {
+    if (volume>100U) return 128U;
+    int32_t x=sample;
+    if (volume!=100U) x=x*volume/100;
+    if (frame<4410U) x=x*(int32_t)frame/4410;
+    const int32_t a=x<0?-x:x;
+    const int32_t code=(a*112+16384)/32768;
+    return (uint8_t)(128+(x<0?-code:code));
 }
 /* Only write into the caller's reserved free SPSC window. Reader returns
  * exact byte count; even if second span fails, caller MUST NOT publish wr. */
