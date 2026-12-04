@@ -16,10 +16,14 @@ struct GameplayPdm {
     uint32_t catchUps,maxCredits,gapsOverReserve;
     uint32_t startMs,lastPumpMs,maxPumpGapMs,reportMs,maxReadUs,maxPumpUs,clipped;
     uint32_t heapOpen,heapDriver,largestDriver;
+    uint32_t rawPeak,musicPeak,prefixFrames,prefixFNV;
+    uint8_t effectiveVolume;
     uint64_t readUs,prepareUs,writeUs;
 };
 static GameplayPdm pdm{};
 static bool pdmLive(){return pdm.installed && pdm.routed;}
+static bool pdmMenuDone(){return activeMenuTrack && !pdm.pending &&
+    EspPdmMix_titleDrained(wav.sampleFrames,pdm.submitted,kPdmFrames,pdm.dmaCount); }
 static bool pdmEvents(bool measured) {
     i2s_event_t event{};
     for(unsigned i=0;i<32U && xQueueReceive(pdm.events,&event,0)==pdTRUE;++i) {
@@ -40,7 +44,7 @@ static bool pdmEvents(bool measured) {
     return pdm.dmaErrors==0U;
 }
 static void pdmReport(const char* at) {
-    printf("[PDM-GAME] %s path=%s elapsedMs=%u submitted=%u txEvents=%u overflow=%u dmaErrors=%u shortWrites=%u pending=%u loops=%u maxPumpGapMs=%u maxPumpUs=%u maxReadUs=%u readUs=%llu prepareUs=%llu writeUs=%llu clippedMix=%u sfx=%u rejected=%u heap8=%u largest8=%u catchUps=%u maxCredits=%u gapsOverReserve=%u dmaCount=%u urgentPumps=%u budgetHits=%u maxDebtAfter=%u fullRefills=%u\n",
+    printf("[PDM-GAME] %s path=%s elapsedMs=%u submitted=%u txEvents=%u overflow=%u dmaErrors=%u shortWrites=%u pending=%u loops=%u maxPumpGapMs=%u maxPumpUs=%u maxReadUs=%u readUs=%llu prepareUs=%llu writeUs=%llu clippedMix=%u sfx=%u rejected=%u heap8=%u largest8=%u catchUps=%u maxCredits=%u gapsOverReserve=%u dmaCount=%u urgentPumps=%u budgetHits=%u maxDebtAfter=%u fullRefills=%u rawPeak=%u musicPeak=%u effectiveVolume=%u prefixFrames=%u prefixFNV=%08x\n",
         at,path?path:"none",(unsigned)(millis()-pdm.startMs),(unsigned)pdm.submitted,
         (unsigned)pdm.txEvents,(unsigned)pdm.overflows,(unsigned)pdm.dmaErrors,(unsigned)pdm.shortWrites,
         (unsigned)pdm.pending,(unsigned)loops,(unsigned)pdm.maxPumpGapMs,(unsigned)pdm.maxPumpUs,
@@ -49,7 +53,9 @@ static void pdmReport(const char* at) {
         (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),(unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
         (unsigned)pdm.catchUps,(unsigned)pdm.maxCredits,(unsigned)pdm.gapsOverReserve,
         (unsigned)pdm.dmaCount,(unsigned)pdm.urgentPumps,(unsigned)pdm.budgetHits,
-        (unsigned)pdm.maxDebtAfter,(unsigned)pdm.fullRefills);
+        (unsigned)pdm.maxDebtAfter,(unsigned)pdm.fullRefills,
+        (unsigned)pdm.rawPeak,(unsigned)pdm.musicPeak,(unsigned)pdm.effectiveVolume,
+        (unsigned)pdm.prefixFrames,(unsigned)pdm.prefixFNV);
 }
 static void pdmStop() {
     if(pdm.routed) {
@@ -64,7 +70,7 @@ static void pdmStop() {
     }
 }
 static bool pdmBegin() {
-    pdm=GameplayPdm{};
+    pdm=GameplayPdm{};pdm.prefixFNV=2166136261U;
     pdm.heapOpen=heap_caps_get_free_size(MALLOC_CAP_8BIT);
     if(dac_output_disable(DAC_CHANNEL_2)!=ESP_OK)return false;
     dacEnabled=false;
@@ -200,8 +206,11 @@ static void pdmMixVoices() {
 static bool pdmPrepare() {
     const uint8_t volume=EspAudioTrackVolume_effectivePercent(activeGameplayTrack,EspNativeAudioIntent_musicVolumePercent());
     if(volume>100U||!fileOpen||!wav.sampleFrames)return false;
+    pdm.effectiveVolume=volume;
     for(uint32_t done=0;done<kPdmFrames;) {
         if(producedInLoop==wav.sampleFrames) {
+            // Title is finite; pad final partial block, then drain the DMA.
+            if(activeMenuTrack){memset(decoded+done*2U,0,(kPdmFrames-done)*2U);break;}
             if(!musicFile.seek(wav.dataOffset))return false;
             producedInLoop=0U;++loops;
         }
@@ -216,7 +225,18 @@ static bool pdmPrepare() {
         const int64_t prep=esp_timer_get_time();
         for(uint32_t i=0;i<n;++i) {
             uint8_t* out=decoded+(done+i)*2U;
-            EspPdmMix_put(out,EspPdmMix_music(EspPdmMix_get(out),loops?2205U:producedInLoop+i,volume));
+            const int16_t source=EspPdmMix_get(out);
+            if(pdm.prefixFrames<264000U) {
+                pdm.prefixFNV=(pdm.prefixFNV^out[0])*16777619U;
+                pdm.prefixFNV=(pdm.prefixFNV^out[1])*16777619U;
+                ++pdm.prefixFrames;
+            }
+            const uint32_t rawPeak=EspPdmMix_abs(source);
+            if(rawPeak>pdm.rawPeak)pdm.rawPeak=rawPeak;
+            const int16_t scaled=EspPdmMix_music(source,loops?2205U:producedInLoop+i,volume);
+            const uint32_t musicPeak=EspPdmMix_abs(scaled);
+            if(musicPeak>pdm.musicPeak)pdm.musicPeak=musicPeak;
+            EspPdmMix_put(out,scaled);
         }
         pdm.prepareUs+=(uint64_t)(esp_timer_get_time()-prep);
         producedInLoop+=n;done+=n;
@@ -246,7 +266,7 @@ static bool pdmPump(bool effects) {
     // Same nonblocking write ownership. Only a critically depleted reserve
     // gets a 24ms soft catch-up budget; normal service remains at 12ms.
     // One SD read/mix can exceed the budget, measured at the next boundary.
-    for(unsigned i=0;i<limit&&pdm.credits;++i) {
+    for(unsigned i=0;i<limit&&pdm.credits&&!pdmMenuDone();++i) {
         if(i && esp_timer_get_time()-started>=budget){++pdm.budgetHits;break;}
         if(!pdm.pending&&!pdmPrepare())return false;
         size_t written=0;

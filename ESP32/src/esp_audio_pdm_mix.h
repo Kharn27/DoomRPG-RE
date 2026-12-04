@@ -1,6 +1,16 @@
 #ifndef ESP_AUDIO_PDM_MIX_H
 #define ESP_AUDIO_PDM_MIX_H
 #include <stdint.h>
+static inline uint32_t EspPdmMix_abs(int16_t sample) {
+    return (uint32_t)(sample<0?-(int32_t)sample:sample);
+}
+// Finite title: last padded data block plus a complete DMA reserve of zeros.
+static inline bool EspPdmMix_titleDrained(uint32_t source,uint32_t submitted,
+        uint32_t block,uint32_t dmaCount) {
+    if(!source||!block||!dmaCount)return false;
+    const uint64_t dataBlocks=((uint64_t)source+block-1U)/block;
+    return (uint64_t)submitted>=(dataBlocks+dmaCount)*block;
+}
 static inline int16_t EspPdmMix_get(const uint8_t* p) {
     return (int16_t)((uint16_t)p[0]|((uint16_t)p[1]<<8));
 }

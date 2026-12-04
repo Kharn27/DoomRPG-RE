@@ -1472,6 +1472,15 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
     } else if (!activeMenuTrack && activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_E1M3) {
         requested="/doomrpg/music/pcm/M_E1M3.wav";activePcm16=true;
     }
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
+    // Remaining explicitly assigned music owners now have PCM16 masters.
+    if (activeMenuTrack) {requested="/doomrpg/music/pcm/M_DM2TTL.wav";activePcm16=true;}
+    else if (!activeIntroTrack && activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_DEAD) {
+        requested="/doomrpg/music/pcm/M_DEAD.wav";activePcm16=true;
+    } else if (!activeIntroTrack && activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER) {
+        requested="/doomrpg/music/pcm/M_INTER.wav";activePcm16=true;
+    }
+#endif
     if (activePcm16) fallback=requested; // no implicit cross-codec fallback
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
     if (nativeAbTrack()) {
@@ -1972,6 +1981,12 @@ void EspEntranceMusic_service(bool gameplayActive,bool sdReady) {
 #if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
     if(pdmLive()) {
         if(!pdmPump(!activeIntroTrack&&!activeMenuTrack))closeMusic("FAIL-PDM-STREAM");
+        else if(pdmMenuDone()) {
+            printf("[MENUMUSIC] END_ONCE backend=PDM sourceFrames=%u loops=0 submitted=%u\n",
+                (unsigned)wav.sampleFrames,(unsigned)pdm.submitted);
+            closeMusic("MENU_END_ONCE");
+            EspEntranceMusic_syncIdleOutput();
+        }
         return;
     }
 #endif

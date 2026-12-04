@@ -5,6 +5,14 @@
 #include "../src/esp_audio_pdm_mix.h"
 #include "../src/esp_audio_pdm_budget.h"
 int main(){
+ assert(EspPdmMix_abs(-32768)==32768U&&EspPdmMix_abs(32767)==32767U);
+ assert(!EspPdmMix_titleDrained(481,480*17,480,16));
+ assert(EspPdmMix_titleDrained(481,480*18,480,16));
+ assert(!EspPdmMix_titleDrained(480,480*16,480,16));
+ assert(EspPdmMix_titleDrained(480,480*17,480,16));
+ assert(!EspPdmMix_titleDrained(0,480*18,480,16));
+ assert(!EspPdmMix_titleDrained(100,480*18,0,16));
+ assert(!EspPdmMix_titleDrained(UINT32_MAX,UINT32_MAX,480,18));
  assert(EspPdmBudget_count(63808)==16);
  assert(EspPdmBudget_count(65535)==16);
  assert(EspPdmBudget_count(65536)==18);
