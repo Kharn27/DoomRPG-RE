@@ -1,3 +1,7 @@
+## END-MISSION-STATS P3b-R — CYD PASS (4 December 2026)
+
+[PR #499](https://github.com/Kharn27/DoomRPG-RE/pull/499), [evidence](MILESTONE_END_MISSION_STATS_P3B_CYD_PASS.md). Exact firmware `4cbb7cdcca0a033840694181f586626bc8a5dc2e`, CI 47352152494 SUCCESS. First cold direct monster case functional PASS / cleanup FAIL (-644 B >512). Same binary retest isolation first: 71/71 PASS (10+1+1+59), one rather than two full regressions; zero fail/skip/unsafe. Three real kills and atomic V12 5604 B checkpoint reloads (two ordinary gib-hidden deaths, one corpse), all 30 logical records byte-exact, dead1/30, player/pose/script/BSP exact. Cold costs -200 then -444, 69/71 exact handbacks, stable109156 B, sampled min60724 largest40948 stack1724. No guard change, no exact gib visual replay claim. P3c visibility/liveness distinction next; no merge.
+
 ## END-MISSION-STATS P3a — CYD PASS (4 December 2026)
 
 [PR #499](https://github.com/Kharn27/DoomRPG-RE/pull/499), [evidence](MILESTONE_END_MISSION_STATS_P3A_CYD_PASS.md). Exact firmware `b58cc33a4a9f5e2548c047c2389616c3a8599369`, CI 47328389525 SUCCESS. 120/120 PASS (1+1+59+59), zero fail/skip/unsafe. Four actual Entrance pistol kills sprite89 tile263 from231 angle192, HP7/8/6/8 ->0, ammo8->7, logical and exit projection 0/30->1/30, stable after death animation, BSP/script exact, scoped RNG/sound restored. 118/120 exact heap handbacks, cold -200/-444 only, stable109684 B, sampled min61292 largest40948 stack1868. P3b checkpoint persistence next; no audio/optical validation or main merge.
