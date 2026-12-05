@@ -73,6 +73,8 @@ assert 'if (firstWeaponDialog != NULL && pickupCuePublished)' in pickup
 assert 'ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_OK' in pickup
 
 prefix = r"""
+// This historical extracted-function fixture tests the DAC8 branch.
+#define DOOMRPG_CYD_TEST_RUNNER 1
 #include <cassert>
 #include <cstdint>
 #include <cstdio>

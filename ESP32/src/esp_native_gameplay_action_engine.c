@@ -50,6 +50,9 @@
 #include "esp_native_resident_gameplay.h"
 #include "esp_native_rng_replay_guard.h"
 #include "esp_native_gameplay_status_message.h"
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+#include "esp_native_gameplay_transition_handoff.h"
+#endif
 #include "esp_native_gameplay_weapon.h"
 #include "esp_native_indexed_bmp.h"
 #include "esp_native_sprite_renderer.h"
@@ -2239,6 +2242,12 @@ int EspNativeGameplayActionEngine_presentBase(void) {
     int ok;
     uint32_t physicalPresentedAtMs;
 
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    // The physical stats renderer does not copy its pixels into the logical
+    // world framebuffer. A pass-through present would overwrite its LCD.
+    if (EspNativeGameplayTransitionHandoff_isStatsPresented()) return 1;
+#endif
+
     /*
      * The gameplay compositor never owns MENU_MAIN, SAVESLOTS, INTRO or the
      * transition presentation. In particular, resetting the facing-label
@@ -3044,6 +3053,11 @@ int EspNativeGameplayActionEngine_service(struct DoomRPG_s* doomRpgBase) {
     const EspPlayerViewState* view = EspPlayerView_view();
     ActionPending pending;
 
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    // Resident input pauses at WAIT_STATS, but the outer coordinator still
+    // visits this action service. Do not expire/repaint source-world feedback.
+    if (EspNativeGameplayTransitionHandoff_isStatsPresented()) return 1;
+#endif
     if (EspNativeResidentGameplay_isAutomapActive()) {
         EspPickupMini_markFreshFrame();
         muteAutomapVisuals();

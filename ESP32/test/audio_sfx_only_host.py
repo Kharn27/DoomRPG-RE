@@ -10,7 +10,7 @@ assert s.count("static File musicFile;")==1
 assert s.count("ring=(uint8_t*)heap_caps_malloc(")==1
 assert "static bool activeSfxOnly;" in s
 assert 'activeSfxOnly=allowSfxOnly && gameplayTrack==ESP_AUDIO_LOADING_TRACK_DEFERRED;' in s
-assert s.count("if (!allowSfxOnly) return;")==2
+assert s.count("if (!allowSfxOnly) return;")==3 # missing file, invalid IMA, invalid PCM16
 assert 'source=midpoint-ring file=CLOSED' in s
 assert '(!fileOpen && !activeSfxOnly)' in s
 assert '(fileOpen || activeSfxOnly)' in s
@@ -34,7 +34,8 @@ constexpr uint32_t kRingCapacity=16384,kRingMask=16383,kMaxBlockSamples=2041,kHa
 static uint8_t bytes[kRingCapacity],*ring=bytes,raw[1024],decoded[kMaxBlockSamples];
 static uint32_t rd,wr,phase=kPlay,loops,reads,blocksRead,producedInLoop,maxReadUs,slowReadCount,pcmNonZero,gainLimited,producedDacMin=255,producedDacMax,producedNonMid,producedFrames,publishedPrefixFnv=kFnvBasis,lastMusicPublishMs,maxMusicPublishGapMs,publishGapsOver500Ms;
 static int16_t pcmMin=32767,pcmMax=-32768;
-static bool activeSfxOnly=true,fileOpen=false,activeMenuTrack=false;
+static bool activeSfxOnly=true,fileOpen=false,activeMenuTrack=false,activePcm16=false;
+static bool refillNativePcm16(){assert(false);return false;} // this fixture exercises IMA/SFX-only
 static int activeGameplayTrack=0;
 static uint8_t volume=100;
 static const char* failure="none";

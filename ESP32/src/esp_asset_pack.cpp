@@ -165,6 +165,11 @@ MapFlashState mapFlash = {};
 /* Never reuse a memo across deactivation, re-stage or verify failure.
  * Saturation disables the optimization instead of recycling a generation. */
 uint32_t verifiedFlashEpoch = 1U;
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+// Core1-only lifetime pin, never read by the audio task. Independent of
+// the renderer's short logical open/close windows.
+uint32_t cydPdmPinnedEpoch = 0U;
+#endif
 EspAssetPackMapFlashProgressCallback mapFlashProgressCallback = nullptr;
 
 void notifyMapFlashProgress(uint8_t phase, uint32_t completed, uint32_t total)
@@ -1406,6 +1411,13 @@ bool mapFlashTryBootVerified(const MapFlashPlan& plan)
 
 int EspAssetPack_open(const char* path)
 {
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    if (cydPdmPinnedEpoch &&
+        (!path || !isDefaultPath(path) || openReady ||
+         !residentEnabled || !physicalReady || !physicalIsDefault ||
+         !physicalUsesMapFlash || !mapFlash.active ||
+         verifiedFlashEpoch != cydPdmPinnedEpoch)) return 0;
+#endif
     uint8_t header[kHeaderBytes];
 
     if (path == nullptr || path[0] == '\0') {
@@ -1573,6 +1585,9 @@ uint32_t EspAssetPack_dataOffset(void)
 
 int EspAssetPack_sourceProbeBegin(const char* resourceName)
 {
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    if (cydPdmPinnedEpoch) return 0;
+#endif
     uint8_t header[kHeaderBytes];
     constexpr uint32_t batchEntries = 25U;
     uint8_t window[batchEntries * kEntryBytes];
@@ -1749,6 +1764,9 @@ int EspAssetPack_isSourceProbeActive(void)
 
 int EspAssetPack_mapFlashPrepare(uint8_t targetMapId)
 {
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    if (cydPdmPinnedEpoch) return 0;
+#endif
     MapFlashPlan plan = {};
     MapFlashHeader cached = {};
     const esp_partition_t* partition = nullptr;
@@ -1942,6 +1960,9 @@ int EspAssetPack_mapFlashPrepare(uint8_t targetMapId)
 
 int EspAssetPack_mapFlashStage(uint8_t currentMapId)
 {
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    if (cydPdmPinnedEpoch) return 0;
+#endif
     uint8_t* buffer = nullptr;
     MapFlashPlan plan = {};
     const char* planReason = nullptr;
@@ -2235,6 +2256,9 @@ void EspAssetPack_mapFlashSetProgressCallback(
 
 void EspAssetPack_mapFlashDeactivate(void)
 {
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    if (cydPdmPinnedEpoch) return;
+#endif
     if (openReady || residentEnabled) {
         mapFlash.bootProofEligible = 0U;
         return;
@@ -2323,6 +2347,9 @@ extern "C" int EspAssetPack_residentBeginBase(void)
 
 int EspAssetPack_residentEnd(void)
 {
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    if (cydPdmPinnedEpoch) return 0;
+#endif
     /* ARCH-RC3 preserves the old --wrap preflight even when openReady rejects
      * residentEnd: report pending TRACE I/O and invalidate the baseline before
      * any owner-side close, cache release or flash deactivation. */
@@ -2650,3 +2677,42 @@ int EspAssetPack_readRange(const EspAssetPackEntry* entry,
 #endif
     return result;
 }
+
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "esp_audio_pdm_flash_range.h"
+bool EspAssetPack_cydPdmPinValid(uint32_t epoch)
+{
+    return epoch && epoch==cydPdmPinnedEpoch &&
+        epoch==verifiedFlashEpoch && EspAssetPack_isResident() &&
+        physicalUsesMapFlash && mapFlash.active && mapFlash.partition &&
+        mapFlash.stats.verified && !sourceProbeReady;
+}
+uint32_t EspAssetPack_cydPdmPin()
+{
+    const uint32_t epoch=EspAssetPack_verifiedFlashLeaseEpoch();
+    if(cydPdmPinnedEpoch||!epoch||!EspAssetPack_isResident())return 0U;
+    cydPdmPinnedEpoch=epoch;
+    return epoch;
+}
+bool EspAssetPack_cydPdmUnpin(uint32_t epoch)
+{
+    if(openReady||!EspAssetPack_cydPdmPinValid(epoch))return false;
+    cydPdmPinnedEpoch=0U;
+    return true;
+}
+bool EspAssetPack_cydPdmFlashRange(const char* name,uint32_t relative,
+                                  uint32_t length,EspPdmFlashRange* out)
+{
+    if(!out)return false;
+    *out=EspPdmFlashRange{};
+    EspAssetPackEntry entry{};
+    uint32_t offset=0;
+    if(!name||!length||!EspAssetPack_verifiedFlashLeaseEpoch()||
+       !EspAssetPack_findEntry(name,&entry)||(entry.flags&ESP_ASSET_PACK_FLAG_DIRECTORY)||
+       relative>entry.size||length>entry.size-relative||
+       !mapFlashTranslate(entry.offset+relative,length,&offset)||
+       offset>mapFlash.partition->size||length>mapFlash.partition->size-offset)return false;
+    *out=EspPdmFlashRange{mapFlash.partition,offset,length};
+    return true;
+}
+#endif

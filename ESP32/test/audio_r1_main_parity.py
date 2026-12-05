@@ -8,6 +8,10 @@ from native_boot_legals_history import restore_pre_boot_legals
 
 
 def restore_pre_audio_r1(text: str) -> str:
+    # P6d boot provenance: undo exactly the additive Serial-only witness.
+    provenance = "#if defined(DOOMRPG_FIRMWARE_SHA) && defined(DOOMRPG_FIRMWARE_ENV)\n        Serial.printf(\"[FIRMWARE] sha=%s env=%s\\n\",DOOMRPG_FIRMWARE_SHA,DOOMRPG_FIRMWARE_ENV);\n#endif\n#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER\n        Serial.println(\"[AUDIO-BACKEND] profile=test-runner\");\n#else\n        Serial.println(\"[AUDIO-BACKEND] profile=gameplay PCM16=PDM legacyFallback=DAC2\");\n#endif\n"
+    assert text.count(provenance) == 1, "P6d boot provenance drift"
+    text = text.replace(provenance, "", 1)
     from cyd_test_runner_history import restore_pre_cyd_test_runner
     text = restore_pre_cyd_test_runner(text)
     # P7a: reverse only exact observer insertions; preserve historical SHA.

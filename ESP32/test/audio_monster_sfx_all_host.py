@@ -47,7 +47,14 @@ assert "return !openReady || (physicalUsesMapFlash && !sourceProbeReady);" in pa
 assert "retainIntent();" in intent
 # AUDIO #377: real producer/consumer ownership is distinct from PCM mixing.
 assert music.count("EspNativeAudioIntent_acknowledgeThrough(sfxSeenSequence);") == 3
-assert music.count("EspNativeAudioIntent_discardThrough(sfxSeenSequence);") == 2
+# Two legacy lifetime boundaries plus the exclusive PDM begin boundary.
+assert music.count("EspNativeAudioIntent_discardThrough(sfxSeenSequence);") == 3
+pdm_begin=music.split("if(activePcm16&&fileOpen) {",1)[1].split("#endif",1)[0]
+assert pdm_begin.count("EspNativeAudioIntent_discardThrough(sfxSeenSequence);")==1
+assert pdm_begin.index("EspNativeAudioIntent_discardThrough")<pdm_begin.index("pdmBegin()")
+pdm=(root / "ESP32/src/esp_audio_pdm_gameplay.h").read_text()
+assert pdm.count("EspNativeAudioIntent_acknowledgeThrough(sfxSeenSequence);")==1
+assert pdm.index("EspNativeAudioIntent_noteConsumerGap(sfxSeenSequence,next.sequence)")<pdm.index("EspNativeAudioIntent_acknowledgeThrough(sfxSeenSequence);")
 assert music.count("EspNativeAudioIntent_noteConsumerGap(sfxSeenSequence,intent->sequence);") == 3
 assert "EspNativeAudioIntent_notePlaybackDrop();" in music
 assert "[AUDIOINTENT] AUDIT reason=%s queueOverflow=%u" in music
@@ -78,7 +85,10 @@ assert "if (phase==kPlay) mixPendingSfx();" in music
 # animation, rather than after its final frame and the monster-turn batch.
 pump=music.split("void EspEntranceMusic_pumpGameplay(void) {",1)[1]
 assert pump.index("EspNativeMonsterAmbience_service(millis(),true,false);") < pump.index("if (phase==kPlay) mixPendingSfx();"), "Late sight after audio mix"
-assert pump.index("if (!EspAssetPack_musicSdSafe()) return;") < pump.index("EspNativeMonsterAmbience_service(millis(),true,false);")
+legacy_pump=pump.split("#endif",1)[1]
+assert legacy_pump.index("if (!EspAssetPack_musicSdSafe()) return;") < legacy_pump.index("EspNativeMonsterAmbience_service(millis(),true,false);")
+pdm_pump=pump.split("#endif",1)[0]
+assert pdm_pump.index("EspAssetPack_musicSdSafe()")<pdm_pump.index("EspNativeMonsterAmbience_service(millis(),true,false);")
 assert "EspNativeMonsterAmbience_service(millis()," in music # main-loop fallback remains
 
 with tempfile.TemporaryDirectory(prefix="doomrpg-monster-sfx-") as d:
