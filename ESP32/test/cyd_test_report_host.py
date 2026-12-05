@@ -315,3 +315,24 @@ for old,new in (("cycles=24","cycles=23"),("refusals=6","refusals=5"),("closed=1
     rejects(capture([l.replace(old,new) if l.startswith("PDM-LEASE ") else l for l in pinned]),min_full=0)
 rejects(capture([l for l in pinned if not l.startswith("PDM-LEASE ")]),min_full=0)
 print("CYD report P7g pinned generation and logical lease cycles PASS")
+
+# P7h gain listening adjustment retains P7f/P7g historical reports.
+gain250=[l.replace("gain=300","gain=250").replace("musicPeak=29000","musicPeak=27978") for l in pinned]
+assert parse(capture(gain250),sha,"inverted",min_full=0,required=("audio_pdm_resident",))["cases"]==3
+for old,new in (("gain=250","gain=251"),("rawPeak=12158","rawPeak=30000"),("fontReads=24","fontReads=23")):
+    rejects(capture([l.replace(old,new) for l in gain250]),min_full=0)
+print("CYD report P7h 250% music gain and pin witnesses PASS")
+
+# P7i actual rotations during compact pinned playback, historical captures remain valid.
+turn_pair=[]
+for line in gain250:
+    if line.startswith("PDM-RESIDENT-READY ") and "lease=pinned" in line:
+        line+=" workload=turn-pair"
+    if line.startswith("PDM-LEASE "):
+        turn_pair.extend(["PDM-LIVE-TURN PASS step=1 seq=7 angle=128 frameFNV=abcdef12 beforeFNV=12345678 us=190000 heap=53000 epoch=3 playing=1 position=stable player=exact immutable=1 queue=empty closed=1","PDM-LIVE-TURN PASS step=2 seq=8 angle=64 frameFNV=12345678 beforeFNV=abcdef12 us=190000 heap=53000 epoch=3 playing=1 position=stable player=exact immutable=1 queue=empty closed=1"])
+    turn_pair.append(line)
+assert parse(capture(turn_pair),sha,"inverted",min_full=0,required=("audio_pdm_resident",))["cases"]==3
+for old,new in (("angle=128","angle=192"),("playing=1","playing=0"),("closed=1","closed=0"),("seq=8","seq=7"),("heap=53000","heap=46079"),("player=exact","player=changed")):
+    rejects(capture([l.replace(old,new) if l.startswith("PDM-LIVE-TURN ") else l for l in turn_pair]),min_full=0)
+rejects(capture([l for l in turn_pair if not l.startswith("PDM-LIVE-TURN ")]),min_full=0)
+print("CYD report P7i concurrent rotation witnesses PASS")

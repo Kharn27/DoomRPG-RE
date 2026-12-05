@@ -92,7 +92,7 @@ def parse(log, sha, profile, min_full=1, required=()):
                                      "saveIsolation":False,"saveOwner":False,
                                      "liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],"lcdRollover":False,"lcdDone":False,"lcdModal":False,"lcdReturn":False,"audioBegin":False,"audioStream":False,"audioClean":False,"audioCold":None,"pdmBegin":False,"pdmStream":False,"pdmClean":False,"pdmSfx":False,"pdmResidentReady":False,"pdmResidentClean":False,
                                      "owner":False,"bsp":False,"replays":[], "scripts":[], "pak":False}
-            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "LCD-BEGIN ", "LCD-ROLLOVER ",  "LCD-ENDURANCE ", "LCD-OWNER-BEGIN ", "LCD-OWNER-MODAL ", "LCD-OWNER-RETURN ", "AUDIO-NATIVE-COLD ", "AUDIO-NATIVE-BEGIN ", "AUDIO-NATIVE-STREAM ", "AUDIO-NATIVE-CLEAN ", "PDM-BEGIN ", "PDM-STREAM ",  "PDM-CLEAN ", "PDM-WORKER-BEGIN ", "PDM-LEASE ", "PDM-WORKER-SFX ", "PDM-WORKER-STREAM ", "PDM-WORKER-CLEAN ", "PDM-RESIDENT-READY ", "PDM-RESIDENT-CLEAN ", "CLEAN ", "CASE ")):
+            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "LCD-BEGIN ", "LCD-ROLLOVER ",  "LCD-ENDURANCE ", "LCD-OWNER-BEGIN ", "LCD-OWNER-MODAL ", "LCD-OWNER-RETURN ", "AUDIO-NATIVE-COLD ", "AUDIO-NATIVE-BEGIN ", "AUDIO-NATIVE-STREAM ", "AUDIO-NATIVE-CLEAN ", "PDM-BEGIN ", "PDM-STREAM ",  "PDM-CLEAN ", "PDM-WORKER-BEGIN ", "PDM-LEASE ", "PDM-LIVE-TURN ", "PDM-WORKER-SFX ", "PDM-WORKER-STREAM ", "PDM-WORKER-CLEAN ", "PDM-RESIDENT-READY ", "PDM-RESIDENT-CLEAN ", "CLEAN ", "CASE ")):
                 require(current and current["active"], "case record outside case")
                 case = current["active"]
                 suite, i = case["key"]
@@ -173,24 +173,32 @@ def parse(log, sha, profile, min_full=1, required=()):
                     case["pdmPinned"]=d.get("lease","logical")=="pinned"
                     require(d.get("lease","logical") in ("logical","pinned") and (not case["pdmPinned"] or case["key"][1]==2),"invalid resident pin mode")
                     case["pdmEpoch"]=num(d,"epoch")
+                    case["pdmWorkload"]=d.get("workload","synthetic")
+                    case["pdmTurns"]=[]
+                    require(case["pdmWorkload"] in ("synthetic","turn-pair") and (case["pdmWorkload"]!="turn-pair" or case["pdmPinned"]),"invalid PDM workload")
                 elif suite in ("audio_pdm_worker","audio_pdm_resident") and line.startswith("PDM-WORKER-BEGIN "):
                     if suite=="audio_pdm_resident":
                         require(case["pdmResidentReady"] and num(d,"heapBefore")==case["pdmResidentHeap"],"worker not charged to resident heap")
-                    require(not case["pdmBegin"] and line.startswith("PDM-WORKER-BEGIN PASS ") and num(d,"core")==0 and num(d,"rate")==22050 and num(d,"gain") in ((100,300) if suite=="audio_pdm_resident" and case["key"][1] in (2,3) else (100,)) and num(d,"dmaCount")== (4 if suite=="audio_pdm_resident" and case["key"][1] in (2,3) else 10) and num(d,"dmaFrames")==480 and num(d,"stackBytes")==4096 and num(d,"heapBefore")>=61440 and num(d,"heapBefore")>num(d,"heapTask")>num(d,"heapOpen")>num(d,"heapDriver")>=46080 and num(d,"largest8")>=16384 and num(d,"largestDMA")>=16384 and num(d,"sourceFrames")>=264000,"bad PDM worker admission")
+                    require(not case["pdmBegin"] and line.startswith("PDM-WORKER-BEGIN PASS ") and num(d,"core")==0 and num(d,"rate")==22050 and num(d,"gain") in ((100,250,300) if suite=="audio_pdm_resident" and case["key"][1] in (2,3) else (100,)) and num(d,"dmaCount")== (4 if suite=="audio_pdm_resident" and case["key"][1] in (2,3) else 10) and num(d,"dmaFrames")==480 and num(d,"stackBytes")==4096 and num(d,"heapBefore")>=61440 and num(d,"heapBefore")>num(d,"heapTask")>num(d,"heapOpen")>num(d,"heapDriver")>=46080 and num(d,"largest8")>=16384 and num(d,"largestDMA")>=16384 and num(d,"sourceFrames")>=264000,"bad PDM worker admission")
                     case["pdmBegin"]=True
                     case["pdmHeap"]=num(d,"heapBefore")
                     case["pdmCount"]=num(d,"dmaCount")
                     case["pdmGain"]=num(d,"gain")
+                elif suite=="audio_pdm_resident" and line.startswith("PDM-LIVE-TURN "):
+                    turns=case["pdmTurns"]
+                    require(case["pdmWorkload"]=="turn-pair" and case["pdmBegin"] and not case["pdmSfx"] and "pdmLeaseCycles" not in case and len(turns)<2 and line.startswith("PDM-LIVE-TURN PASS ") and num(d,"step")==len(turns)+1 and num(d,"angle")== (128 if not turns else 64) and num(d,"seq")> (turns[-1] if turns else 0) and num(d,"epoch")==case["pdmEpoch"] and 0<num(d,"us")<=2000000 and num(d,"heap")>=46080 and HEX.fullmatch(d.get("frameFNV","")) and HEX.fullmatch(d.get("beforeFNV","")) and d["frameFNV"]!=d["beforeFNV"] and all(d.get(k)=="1" for k in ("playing","immutable","closed")) and d.get("position")=="stable" and d.get("player")=="exact" and d.get("queue")=="empty","invalid PDM concurrent turn")
+                    turns.append(num(d,"seq"))
                 elif suite=="audio_pdm_resident" and line.startswith("PDM-LEASE "):
                     require(case.get("pdmPinned") and case["pdmBegin"] and not case["pdmSfx"] and "pdmLeaseCycles" not in case and line.startswith("PDM-LEASE PASS ") and num(d,"epoch")==case["pdmEpoch"] and num(d,"cycles")>=15 and num(d,"refusals")==6 and num(d,"closed")==num(d,"valid")==1,"bad PDM generation pin witness")
+                    require(case["pdmWorkload"]!="turn-pair" or len(case["pdmTurns"])==2,"missing concurrent turn pair")
                     case["pdmLeaseCycles"]=num(d,"cycles")
                 elif suite in ("audio_pdm_worker","audio_pdm_resident") and line.startswith("PDM-WORKER-SFX "):
                     require(case["pdmBegin"] and not case["pdmSfx"] and line.startswith("PDM-WORKER-SFX PASS ") and num(d,"sent")==num(d,"started")==num(d,"completed")==num(d,"matched")==2 and num(d,"mixed")>0 and num(d,"flashReads")>=2 and num(d,"mainFlashReads")>=15 and 0<num(d,"musicPeak")<=32768 and HEX.fullmatch(d.get("mainFlashFNV","")),"bad PDM worker SFX isolation")
-                    if case["pdmGain"]==300:
+                    if case["pdmGain"] in (250,300):
                         require(0<num(d,"rawPeak")<=32768 and num(d,"musicPeak")>num(d,"rawPeak") and 0<=num(d,"musicLimited")<=264000,"bad boosted music witness")
                         require(num(d,"fontReads")== (num(d,"mainFlashReads") if case["key"][1]==2 else 0) and HEX.fullmatch(d.get("fontFNV","")) and (d.get("fontFNV")!="00000000" if case["key"][1]==2 else d.get("fontFNV")=="00000000"),"bad shared font SD witness")
                     if case.get("pdmPinned"):
-                        require(case["pdmGain"]==300 and case.get("pdmLeaseCycles")==num(d,"mainFlashReads"),"missing pin cycles")
+                        require(case["pdmGain"] in (250,300) and case.get("pdmLeaseCycles")==num(d,"mainFlashReads"),"missing pin cycles")
                     case["pdmSfx"]=True
                     case["pdmMainFlash"]=num(d,"mainFlashReads")
                 elif suite in ("audio_pdm_worker","audio_pdm_resident") and line.startswith("PDM-WORKER-STREAM "):

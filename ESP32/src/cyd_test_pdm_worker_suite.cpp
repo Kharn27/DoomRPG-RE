@@ -17,6 +17,8 @@
 #include "cyd_test_runner.h"
 #include "cyd_test_live.h"
 #include "esp_native_gameplay_player_state.h"
+#include "esp_native_gameplay_dispatch.h"
+#include "platform_video_c_bridge.h"
 #include "esp_audio_entrance_music.h"
 #include "esp_audio_native_pcm.h"
 #include "esp_audio_pdm_mix.h"
@@ -50,14 +52,15 @@ struct Context {
     EspAssetPackEntry mainEntry;
     uint32_t queued,started,completed,matched,mixed,clipped,flashReads,mainFlashReads,mainFlashFNV,musicPeak;
     uint32_t musicLimited,rawPeak,fontReads,fontFNV;
-    uint32_t pinEpoch,leaseCycles,pinRefusals;
+    uint32_t pinEpoch,leaseCycles,pinRefusals,liveTurns;
     uint16_t gainPct;
     uint8_t fontSource;
     bool mainOK,workerOK,flashOwned,leaseOpen;
     alignas(4) uint8_t block[bytes];
 };
 Context ctx{};
-// Separate runner-only resident lease. No actual world service while worker is live.
+// Separate runner-only resident lease. Only two explicitly queued rotations
+// in pinned Junction are serviced while the worker is live.
 struct ResidentContext { CydTestLive live; uint32_t playerFNV,epoch,rootHeap; uint8_t map; bool started,baseline; };
 ResidentContext resident{};
 static_assert(sizeof(Context)<2048U,"runner-only bounded workspace");
@@ -302,6 +305,47 @@ CydTestResult setup(void*,uint8_t id) {
     if(!makeCue("5063.wav",5063U,0U,ctx.cues[0])||!makeCue("5045.wav",5045U,1U,ctx.cues[1]))return CYD_TEST_FAIL;
     return startWorker();
 }
+// Core1 only: actual input classifier, dispatcher and rendered rotation.
+ // No movement, menus, physical input or gameplay audio service admitted.
+bool liveTurn() {
+    if(!ctx.pinEpoch||resident.map!=9U||ctx.liveTurns>=2U||
+       state.load(std::memory_order_acquire)!=Playing||
+       EspAssetPack_isOpen()||!EspAssetPack_cydPdmPinValid(ctx.pinEpoch))return false;
+    const auto* v=EspPlayerView_view();
+    const bool left=ctx.liveTurns==0U;
+    const uint8_t from=left?64U:128U,to=left?128U:64U;
+    const uint8_t action=left?ESP_NATIVE_GAMEPLAY_ACTION_TURN_LEFT:ESP_NATIVE_GAMEPLAY_ACTION_TURN_RIGHT;
+    EspNativeGameplayPlayerState before{},after{};
+    if(!v||v->targetMapId!=9U||v->viewAngle!=from||v->destAngle!=from||
+       !EspNativeGameplayPlayerState_snapshot(&before))return false;
+    const int32_t x=v->viewX,y=v->viewY;
+    const auto* fb=static_cast<const uint8_t*>(Esp32PlatformVideo_framebuffer());
+    const size_t size=Esp32PlatformVideo_framebufferSizeBytes();
+    if(!fb||size!=38400U)return false;
+    const uint32_t previous=hashBytes(2166136261U,fb,(uint32_t)size);
+    uint32_t seq=0;
+    const int64_t start=esp_timer_get_time();
+    if(!CydTestLive_queueWorldTap(&resident.live,left?26:133,59,action,&seq)||
+       CydTestLive_service(&resident.live)!=CYD_TEST_PASS)return false;
+    const uint32_t us=(uint32_t)(esp_timer_get_time()-start);
+    v=EspPlayerView_view();
+    const auto* turn=EspNativeGameplayDispatch_view();
+    const uint32_t frame=hashBytes(2166136261U,fb,(uint32_t)size);
+    if(state.load(std::memory_order_acquire)!=Playing||!v||!turn||
+       v->targetMapId!=9U||v->viewX!=x||v->viewY!=y||
+       v->viewAngle!=to||v->destAngle!=to||turn->destAngle!=to||
+       turn->sequence!=seq||turn->lastAction!=action||
+       EspNativeGameplayInput_peek()->pending||frame==previous||
+       !EspNativeGameplayPlayerState_snapshot(&after)||memcmp(&before,&after,sizeof(before))||
+       !CydTestFixture_matchesResidentRuntime(&resident.live.source)||
+       EspAssetPack_isOpen()||!EspAssetPack_cydPdmPinValid(ctx.pinEpoch)||
+       !EspEntranceMusic_cydNativeIdle()||heap8()<46080U||largerDMA()<16384U)return false;
+    ++ctx.liveTurns;
+    Serial.printf("[CYDTEST] PDM-LIVE-TURN PASS step=%u seq=%u angle=%u frameFNV=%08x beforeFNV=%08x us=%u heap=%u epoch=%u playing=1 position=stable player=exact immutable=1 queue=empty closed=1\n",
+        (unsigned)ctx.liveTurns,(unsigned)seq,(unsigned)to,(unsigned)frame,(unsigned)previous,
+        (unsigned)us,(unsigned)heap8(),(unsigned)ctx.pinEpoch);
+    return true;
+}
 CydTestResult step(void*,uint8_t) {
     const unsigned s=state.load(std::memory_order_acquire);
     if(s==Failed)return CYD_TEST_FAIL;
@@ -310,7 +354,7 @@ CydTestResult step(void*,uint8_t) {
            ctx.queued!=2U||ctx.started!=2U||ctx.completed!=2U||ctx.matched!=2U||
            ctx.mainFlashReads!=ctx.mainBursts||!ctx.mixed||!ctx.musicPeak||
            (ctx.fontSource&&ctx.fontReads!=ctx.mainBursts)||
-           (ctx.pinEpoch&&(ctx.leaseCycles!=ctx.mainBursts||ctx.pinRefusals!=6U||
+           (ctx.pinEpoch&&(ctx.liveTurns!=2U||ctx.leaseCycles!=ctx.mainBursts||ctx.pinRefusals!=6U||
              EspAssetPack_isOpen()||!EspAssetPack_cydPdmPinValid(ctx.pinEpoch)))||
            uxQueueMessagesWaiting(mailbox))
             return CYD_TEST_FAIL;
@@ -384,6 +428,10 @@ CydTestResult step(void*,uint8_t) {
         ++ctx.queued;
     }
     const int64_t t=esp_timer_get_time();
+    // Two actual render transactions replace part of the existing 450ms
+    // CPU burst, rather than adding an unbounded competing workload.
+    if(ctx.pinEpoch&&(ctx.mainBursts==3U||ctx.mainBursts==14U)&&!liveTurn())
+        return CYD_TEST_FAIL;
     while(esp_timer_get_time()-t<burstUs) { asm volatile("nop"); }
     maxOf(ctx.mainMaxBusyUs,(uint32_t)(esp_timer_get_time()-t));++ctx.mainBursts;
     vTaskDelay(1);
@@ -471,7 +519,8 @@ CydTestResult residentStep(void*,uint8_t) {
             return CYD_TEST_FAIL;
         }
         // Open a read-only logical lease on the actual resident flash cache.
-        // Neither world service nor flash staging is allowed until join.
+        // No world service under this logical lease; only the pinned case
+        // later admits two bounded rotations. Flash staging stays forbidden.
         if(!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH))return CYD_TEST_FAIL;
         ctx.leaseOpen=true;
         resident.epoch=EspAssetPack_verifiedFlashLeaseEpoch();
@@ -485,9 +534,9 @@ CydTestResult residentStep(void*,uint8_t) {
             EspAssetPack_close();ctx.leaseOpen=false;
             if(!EspAssetPack_cydPdmPinValid(ctx.pinEpoch))return CYD_TEST_FAIL;
         }
-        Serial.printf("[CYDTEST] PDM-RESIDENT-READY PASS map=%u arenaFNV=%08lx playerFNV=%08lx epoch=%lu heapBefore=%u largest8=%u largestDMA=%u rootHeap=%u resident=1 gameplayService=paused checkpoint=none lease=%s\n",
+        Serial.printf("[CYDTEST] PDM-RESIDENT-READY PASS map=%u arenaFNV=%08lx playerFNV=%08lx epoch=%lu heapBefore=%u largest8=%u largestDMA=%u rootHeap=%u resident=1 gameplayService=paused checkpoint=none lease=%s workload=%s\n",
             (unsigned)resident.map,(unsigned long)CydTestFixture_witness(resident.map)->fnv,(unsigned long)resident.playerFNV,
-            (unsigned long)resident.epoch,(unsigned)ctx.heapBefore,(unsigned)largest,(unsigned)dma,(unsigned)resident.rootHeap,ctx.pinEpoch?"pinned":"logical");
+            (unsigned long)resident.epoch,(unsigned)ctx.heapBefore,(unsigned)largest,(unsigned)dma,(unsigned)resident.rootHeap,ctx.pinEpoch?"pinned":"logical",ctx.pinEpoch?"turn-pair":"synthetic");
         const auto launch=startWorker();
         if(launch!=CYD_TEST_PASS)return launch;
         resident.started=true;
