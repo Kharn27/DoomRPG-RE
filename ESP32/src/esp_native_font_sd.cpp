@@ -1,10 +1,12 @@
 #include "esp_native_font_sd.h"
 #include "esp_asset_pack.h"
+#include "esp_sd_audio_gate.h"
 
 #include <Arduino.h>
 #include <SD.h>
 #include <stdint.h>
 #include <string.h>
+#include <cstdlib>
 
 namespace {
 
@@ -49,6 +51,9 @@ FontSlot* slotFor(uint8_t source) {
 /* The PAK owner calls this BEFORE opening any physical SD PAK/probe file.
  * Keep the reusable read-only font handles exclusive to safe SD windows. */
 extern "C" void EspNativeFontSd_suspend(void) {
+    EspSdAudioGate::Guard guard;
+    // A close must not be skipped while a caller assumes the lease ended.
+    if(!guard)abort();
     for (FontSlot& slot : fonts) {
         if (slot.state == 1U) {
             if (slot.file) slot.file.close();
@@ -78,6 +83,8 @@ extern "C" uint8_t EspNativeFontSd_probe(const char* name, uint32_t* size) {
     }
 
     if (slot->state == 0U) {
+        EspSdAudioGate::Guard guard;
+        if(!guard)return 0U; // contention is not permanent asset corruption
         slot->state = 2U; /* Fail closed, including missing SD or bad metadata. */
         slot->file = SD.open(kPaths[source - 1U], FILE_READ);
         if (slot->file && !slot->file.isDirectory()) {
@@ -89,6 +96,7 @@ extern "C" uint8_t EspNativeFontSd_probe(const char* name, uint32_t* size) {
         }
         if (slot->state != 1U) {
             if (slot->file) slot->file.close();
+            guard.release();
             Serial.printf("[%s] FALLBACK name=%s reason=missing-or-size backing=PAK\n",
                           EspNativeBmpSd_isFont(source) ? "FONTSD" : "WALLSD", name);
         }
@@ -110,9 +118,15 @@ extern "C" int EspNativeFontSd_read(uint8_t source, uint32_t offset,
         offset > slot->size || bytes > slot->size - offset) {
         return 0;
     }
-    if (!slot->file.seek(offset) ||
-        slot->file.read(static_cast<uint8_t*>(destination),
-                        static_cast<size_t>(bytes)) != bytes) {
+    bool readOK=false;
+    {
+        EspSdAudioGate::Guard guard;
+        if(!guard)return 0;
+        readOK=slot->file.seek(offset)&&
+            slot->file.read(static_cast<uint8_t*>(destination),
+                            static_cast<size_t>(bytes))==bytes;
+    }
+    if(!readOK) {
         EspNativeFontSd_reject(source);
         return 0;
     }
@@ -122,9 +136,13 @@ extern "C" int EspNativeFontSd_read(uint8_t source, uint32_t offset,
 extern "C" void EspNativeFontSd_reject(uint8_t source) {
     FontSlot* const slot = slotFor(source);
     if (slot == nullptr || slot->state == 2U) return;
-    if (slot->file) slot->file.close();
-    slot->size = 0U;
-    slot->state = 2U;
+    {
+        EspSdAudioGate::Guard guard;
+        if(!guard)abort();
+        if (slot->file) slot->file.close();
+        slot->size = 0U;
+        slot->state = 2U;
+    }
     Serial.printf("[%s] FALLBACK name=%s reason=invalid-or-io backing=PAK\n",
                   EspNativeBmpSd_isFont(source) ? "FONTSD" : "WALLSD", kPaths[source - 1U]);
 }

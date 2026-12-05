@@ -173,12 +173,16 @@ def parse(log, sha, profile, min_full=1, required=()):
                 elif suite in ("audio_pdm_worker","audio_pdm_resident") and line.startswith("PDM-WORKER-BEGIN "):
                     if suite=="audio_pdm_resident":
                         require(case["pdmResidentReady"] and num(d,"heapBefore")==case["pdmResidentHeap"],"worker not charged to resident heap")
-                    require(not case["pdmBegin"] and line.startswith("PDM-WORKER-BEGIN PASS ") and num(d,"core")==0 and num(d,"rate")==22050 and num(d,"gain")==100 and num(d,"dmaCount")== (4 if suite=="audio_pdm_resident" and case["key"][1] in (2,3) else 10) and num(d,"dmaFrames")==480 and num(d,"stackBytes")==4096 and num(d,"heapBefore")>=61440 and num(d,"heapBefore")>num(d,"heapTask")>num(d,"heapOpen")>num(d,"heapDriver")>=46080 and num(d,"largest8")>=16384 and num(d,"largestDMA")>=16384 and num(d,"sourceFrames")>=264000,"bad PDM worker admission")
+                    require(not case["pdmBegin"] and line.startswith("PDM-WORKER-BEGIN PASS ") and num(d,"core")==0 and num(d,"rate")==22050 and num(d,"gain") in ((100,300) if suite=="audio_pdm_resident" and case["key"][1] in (2,3) else (100,)) and num(d,"dmaCount")== (4 if suite=="audio_pdm_resident" and case["key"][1] in (2,3) else 10) and num(d,"dmaFrames")==480 and num(d,"stackBytes")==4096 and num(d,"heapBefore")>=61440 and num(d,"heapBefore")>num(d,"heapTask")>num(d,"heapOpen")>num(d,"heapDriver")>=46080 and num(d,"largest8")>=16384 and num(d,"largestDMA")>=16384 and num(d,"sourceFrames")>=264000,"bad PDM worker admission")
                     case["pdmBegin"]=True
                     case["pdmHeap"]=num(d,"heapBefore")
                     case["pdmCount"]=num(d,"dmaCount")
+                    case["pdmGain"]=num(d,"gain")
                 elif suite in ("audio_pdm_worker","audio_pdm_resident") and line.startswith("PDM-WORKER-SFX "):
                     require(case["pdmBegin"] and not case["pdmSfx"] and line.startswith("PDM-WORKER-SFX PASS ") and num(d,"sent")==num(d,"started")==num(d,"completed")==num(d,"matched")==2 and num(d,"mixed")>0 and num(d,"flashReads")>=2 and num(d,"mainFlashReads")>=15 and 0<num(d,"musicPeak")<=32768 and HEX.fullmatch(d.get("mainFlashFNV","")),"bad PDM worker SFX isolation")
+                    if case["pdmGain"]==300:
+                        require(0<num(d,"rawPeak")<=32768 and num(d,"musicPeak")>num(d,"rawPeak") and 0<=num(d,"musicLimited")<=264000,"bad boosted music witness")
+                        require(num(d,"fontReads")== (num(d,"mainFlashReads") if case["key"][1]==2 else 0) and HEX.fullmatch(d.get("fontFNV","")) and (d.get("fontFNV")!="00000000" if case["key"][1]==2 else d.get("fontFNV")=="00000000"),"bad shared font SD witness")
                     case["pdmSfx"]=True
                     case["pdmMainFlash"]=num(d,"mainFlashReads")
                 elif suite in ("audio_pdm_worker","audio_pdm_resident") and line.startswith("PDM-WORKER-STREAM "):
@@ -259,7 +263,7 @@ def parse(log, sha, profile, min_full=1, required=()):
                     if suite=="audio_pdm_worker":
                         require(registry[suite][:2]==(1,"runtime-only") and case["pdmBegin"] and case["pdmStream"] and case["pdmClean"],"missing PDM worker lifecycle witnesses")
                     if suite=="audio_pdm_resident":
-                        require(registry[suite][:2]==(2,"live-gameplay") and case["pdmResidentReady"] and case["pdmBegin"] and case["pdmSfx"] and case["pdmStream"] and case["pdmClean"] and case["pdmResidentClean"],"missing resident worker lifecycle witnesses")
+                        require(registry[suite][:2] in ((2,"live-gameplay"),(3,"live-gameplay")) and case["pdmResidentReady"] and case["pdmBegin"] and case["pdmSfx"] and case["pdmStream"] and case["pdmClean"] and case["pdmResidentClean"],"missing resident worker lifecycle witnesses")
                     if suite=="audio_pdm":
                         require(registry[suite][:2]==(1,"runtime-only") and case["pdmBegin"] and case["pdmStream"] and case["pdmClean"],"missing PDM lifecycle witnesses")
                     if suite=="audio_native":

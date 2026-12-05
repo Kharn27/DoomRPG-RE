@@ -37,10 +37,14 @@ int main(){
    assert(EspPdmMix_music((int16_t)v,0,100)==0);
    assert(EspPdmMix_music((int16_t)v,2205,0)==0);
  }
+ assert(kPdmMusicBoostPct==300U);
  uint32_t limited=0;
  assert(EspPdmMix_musicGain(6046,2205,100,300,&limited)==18138);
  assert(EspPdmMix_musicGain(-12158,2205,100,200,&limited)==-24316);
  assert(limited==0);
+ const int boosted=EspPdmMix_musicGain(12158,2205,100,kPdmMusicBoostPct,&limited);
+ assert(boosted>24316&&boosted<32767&&limited==1);
+ assert(EspPdmMix_musicGain(-12158,2205,100,kPdmMusicBoostPct,nullptr)==-boosted);
  for(uint16_t gain: {200U,300U}) {
    int last=-32768;
    for(int v=-32768;v<=32767;++v){

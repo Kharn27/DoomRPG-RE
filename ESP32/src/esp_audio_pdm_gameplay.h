@@ -73,9 +73,9 @@ static void pdmStop() {
 }
 static bool pdmBegin() {
     pdm=GameplayPdm{};pdm.prefixFNV=2166136261U;pdm.startMs=millis();
-    // Listening trial: only the two measured quiet tracks, not SFX/title/Junction.
-    pdm.musicGainPct=activeIntroTrack?300U:
-        (!activeMenuTrack&&activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_STALKS?200U:100U);
+    // P7f: raise all PCM music routes, leaving the SFX gains untouched.
+    // The existing bounded soft knee limits peaks before the mix.
+    pdm.musicGainPct=kPdmMusicBoostPct;
     pdm.heapOpen=heap_caps_get_free_size(MALLOC_CAP_8BIT);
     if(dac_output_disable(DAC_CHANNEL_2)!=ESP_OK)return false;
     dacEnabled=false;

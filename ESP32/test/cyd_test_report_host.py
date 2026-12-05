@@ -281,3 +281,20 @@ for old,new in (("arenaFNV=c3882516","arenaFNV=bc432a0f"),("PDM-RESIDENT-READY P
 for old,new in (("dmaCount=4","dmaCount=10"),("heapBefore=68868","heapBefore=61439")):
     rejects(capture(p7e_lines[:-len(entrance)-1]+[l.replace(old,new) for l in entrance]+p7e_lines[-1:]),min_full=0)
 print("CYD report P7e compact Entrance identity and admission witnesses PASS")
+
+# P7f preserves historical unity reports; only compact resident cases may
+# advertise boosted music and must include the new gain/font witnesses.
+boosted=[]
+case_id=0
+for line in p7e_lines:
+    if line.startswith("CASE BEGIN "):
+        case_id=int(line.split("id=")[1].split()[0])
+    if case_id in (2,3) and line.startswith("PDM-WORKER-BEGIN "):
+        line=line.replace("gain=100","gain=300")
+    if case_id in (2,3) and line.startswith("PDM-WORKER-SFX "):
+        line=line.replace("musicPeak=20000","musicPeak=29000")+(" rawPeak=12158 musicLimited=100 fontReads=24 fontFNV=12345678" if case_id==2 else " rawPeak=12158 musicLimited=100 fontReads=0 fontFNV=00000000")
+    boosted.append(line)
+assert parse(capture(boosted),sha,"inverted",min_full=0,required=("audio_pdm_resident",))["cases"]==3
+for old,new in (("fontReads=24","fontReads=23"),("rawPeak=12158","rawPeak=30000"),("gain=300","gain=301"),("fontFNV=12345678","fontFNV=00000000")):
+    rejects(capture([l.replace(old,new) for l in boosted]),min_full=0)
+print("CYD report P7f music boost and shared SD font witnesses PASS")

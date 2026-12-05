@@ -20,6 +20,8 @@
 #include "esp_audio_entrance_music.h"
 #include "esp_audio_native_pcm.h"
 #include "esp_audio_pdm_mix.h"
+#include "esp_sd_audio_gate.h"
+#include "esp_native_font_sd.h"
 #include "esp_asset_pack.h"
 #include "esp_audio_pdm_flash_range.h"
 #include "esp_native_sfx_wav.h"
@@ -36,7 +38,6 @@ enum State : unsigned { Idle, Starting, Playing, Done, Failed };
 std::atomic<unsigned> state{Idle};
 std::atomic<bool> stop{false};
 TaskHandle_t task=nullptr;
-SemaphoreHandle_t sdLock=nullptr;
 QueueHandle_t mailbox=nullptr;
 struct Cue { EspPdmFlashRange pcm; uint32_t frames,hash; uint16_t id,index; };
 struct Voice { Cue cue; uint32_t source,phase,next,output,cacheAt,cacheCount,hash; bool active; };
@@ -48,6 +49,9 @@ struct Context {
     Cue cues[2];
     EspAssetPackEntry mainEntry;
     uint32_t queued,started,completed,matched,mixed,clipped,flashReads,mainFlashReads,mainFlashFNV,musicPeak;
+    uint32_t musicLimited,rawPeak,fontReads,fontFNV;
+    uint16_t gainPct;
+    uint8_t fontSource;
     bool mainOK,workerOK,flashOwned,leaseOpen;
     alignas(4) uint8_t block[bytes];
 };
@@ -62,11 +66,11 @@ uint32_t largerDMA(){return heap_caps_get_largest_free_block(MALLOC_CAP_DMA);}
 void maxOf(uint32_t& v,uint32_t n){if(n>v)v=n;}
 bool lockSD(uint32_t& maxWait) {
     const int64_t t=esp_timer_get_time();
-    const bool ok=xSemaphoreTake(sdLock,pdMS_TO_TICKS(40))==pdTRUE;
+    const bool ok=EspSdAudioGate::take(40U);
     maxOf(maxWait,(uint32_t)(esp_timer_get_time()-t));
     return ok;
 }
-void unlockSD(){if(xSemaphoreGive(sdLock)!=pdTRUE)abort();}
+void unlockSD(){EspSdAudioGate::give();}
 bool drainEvents(QueueHandle_t q,bool measured) {
     i2s_event_t e{};
     for(unsigned n=0;n<40U&&xQueueReceive(q,&e,0)==pdTRUE;++n) {
@@ -203,8 +207,8 @@ void worker(void*) {
         routed=true;
         if(i2s_set_pin(port,&pins)!=ESP_OK)break;
         ctx.maxWriteUs=0;ctx.fnv=2166136261U;
-        Serial.printf("[CYDTEST] PDM-WORKER-BEGIN PASS core=%u rate=22050 gain=100 dmaCount=%u dmaFrames=480 stackBytes=4096 heapBefore=%u heapTask=%u heapOpen=%u heapDriver=%u largest8=%u largestDMA=%u sourceFrames=%u\n",
-            (unsigned)ctx.workerCore,(unsigned)ctx.dmaCount,(unsigned)ctx.heapBefore,(unsigned)ctx.heapTask,
+        Serial.printf("[CYDTEST] PDM-WORKER-BEGIN PASS core=%u rate=22050 gain=%u dmaCount=%u dmaFrames=480 stackBytes=4096 heapBefore=%u heapTask=%u heapOpen=%u heapDriver=%u largest8=%u largestDMA=%u sourceFrames=%u\n",
+            (unsigned)ctx.workerCore,(unsigned)ctx.gainPct,(unsigned)ctx.dmaCount,(unsigned)ctx.heapBefore,(unsigned)ctx.heapTask,
             (unsigned)ctx.heapOpen,(unsigned)ctx.heapDriver,(unsigned)ctx.largest8,
             (unsigned)ctx.largestDMA,(unsigned)ctx.sourceFrames);
         const uint32_t start=millis();
@@ -227,7 +231,9 @@ void worker(void*) {
             for(unsigned n=0;n<frames;++n) {
                 uint8_t* p=ctx.block+n*2U;
                 const uint32_t f=ctx.submitted+n, left=blocks*frames-1U-f;
-                int16_t v=EspPdmMix_music(EspPdmMix_get(p),f,100U);
+                const int16_t raw=EspPdmMix_get(p);
+                maxOf(ctx.rawPeak,EspPdmMix_abs(raw));
+                int16_t v=EspPdmMix_musicGain(raw,f,100U,ctx.gainPct,&ctx.musicLimited);
                 if(left<2205U)v=(int16_t)((int32_t)v*(int32_t)left/2205);
                 EspPdmMix_put(p,v);
                 maxOf(ctx.musicPeak,(uint32_t)(v<0?-(int32_t)v:v));
@@ -255,7 +261,7 @@ void worker(void*) {
        gpio_set_pull_mode(pin,GPIO_FLOATING)!=ESP_OK))abort();
     if(installed&&i2s_driver_uninstall(port)!=ESP_OK)abort();
     if(music) {
-        if(xSemaphoreTake(sdLock,pdMS_TO_TICKS(1500))!=pdTRUE)abort();
+        if(!EspSdAudioGate::take(1500U))abort();
         music.close();unlockSD();
     }
     } // destroy local File before signaling completion
@@ -274,8 +280,7 @@ CydTestResult startWorker() {
     stop.store(false);state.store(Starting);
     mailbox=xQueueCreate(2U,sizeof(Cue));
     if(!mailbox)return CYD_TEST_FAIL;
-    sdLock=xSemaphoreCreateMutex();
-    if(!sdLock)return CYD_TEST_FAIL;
+    if(!EspSdAudioGate::start())return CYD_TEST_FAIL;
     if(xTaskCreatePinnedToCore(worker,"pdm_probe",stackBytes,nullptr,2,&task,0)!=pdPASS)
         return CYD_TEST_FAIL;
     ctx.heapTask=heap8();
@@ -283,10 +288,10 @@ CydTestResult startWorker() {
     return CYD_TEST_PASS;
 }
 CydTestResult setup(void*,uint8_t id) {
-    if(id!=1U||task||sdLock||mailbox||state.load()!=Idle||xPortGetCoreID()!=1||
+    if(id!=1U||task||EspSdAudioGate::active()||mailbox||state.load()!=Idle||xPortGetCoreID()!=1||
        !CydTestLive_idle()||!EspEntranceMusic_cydNativeIdle()||EspAssetPack_isOpen()||
        EspAssetPack_isSourceProbeActive()||EspAssetPack_isResident()||EspAssetPack_isMapFlashActive())return CYD_TEST_FAIL;
-    ctx=Context{};ctx.mainOK=true;ctx.dmaCount=baselineCount;ctx.heapBefore=heap8();
+    ctx=Context{};ctx.mainOK=true;ctx.dmaCount=baselineCount;ctx.gainPct=100U;ctx.heapBefore=heap8();
     if(ctx.heapBefore<61440U||largerDMA()<24576U)return CYD_TEST_FAIL;
     // All flash staging and PAK lookup precede worker creation; no erase or
     // lease closure until join. No resident cache allocation in this probe.
@@ -302,12 +307,14 @@ CydTestResult step(void*,uint8_t) {
     if(s==Done) {
         if(!ctx.workerOK||!ctx.mainOK||ctx.mainBursts<15U||ctx.mainReads!=ctx.mainBursts||
            ctx.queued!=2U||ctx.started!=2U||ctx.completed!=2U||ctx.matched!=2U||
-           ctx.mainFlashReads!=ctx.mainBursts||!ctx.mixed||!ctx.musicPeak||uxQueueMessagesWaiting(mailbox))
+           ctx.mainFlashReads!=ctx.mainBursts||!ctx.mixed||!ctx.musicPeak||
+           (ctx.fontSource&&ctx.fontReads!=ctx.mainBursts)||uxQueueMessagesWaiting(mailbox))
             return CYD_TEST_FAIL;
-        Serial.printf("[CYDTEST] PDM-WORKER-SFX PASS sent=%u started=%u completed=%u matched=%u mixed=%u clipped=%u flashReads=%u mainFlashReads=%u musicPeak=%u mainFlashFNV=%08x\n",
+        Serial.printf("[CYDTEST] PDM-WORKER-SFX PASS sent=%u started=%u completed=%u matched=%u mixed=%u clipped=%u flashReads=%u mainFlashReads=%u musicPeak=%u mainFlashFNV=%08x rawPeak=%u musicLimited=%u fontReads=%u fontFNV=%08x\n",
             (unsigned)ctx.queued,(unsigned)ctx.started,(unsigned)ctx.completed,(unsigned)ctx.matched,
             (unsigned)ctx.mixed,(unsigned)ctx.clipped,(unsigned)ctx.flashReads,(unsigned)ctx.mainFlashReads,
-            (unsigned)ctx.musicPeak,(unsigned)ctx.mainFlashFNV);
+            (unsigned)ctx.musicPeak,(unsigned)ctx.mainFlashFNV,(unsigned)ctx.rawPeak,
+            (unsigned)ctx.musicLimited,(unsigned)ctx.fontReads,(unsigned)ctx.fontFNV);
         Serial.printf("[CYDTEST] PDM-WORKER-STREAM PASS submitted=%u txEvents=%u txBytes=%u overflow=%u dmaErrors=%u shortWrites=%u elapsedMs=%u maxGapUs=%u stackHwm=%u mainBursts=%u mainReads=%u mainMaxBusyUs=%u mainMaxLockUs=%u maxReadUs=%u maxLockUs=%u maxWriteUs=%u sourceFNV=%08x mainFNV=%08x\n",
             (unsigned)ctx.submitted,(unsigned)ctx.txEvents,(unsigned)ctx.txBytes,(unsigned)ctx.overflow,
             (unsigned)ctx.errors,(unsigned)ctx.shortWrites,(unsigned)ctx.elapsedMs,(unsigned)ctx.maxGapUs,
@@ -335,6 +342,13 @@ CydTestResult step(void*,uint8_t) {
     hash=hashBytes(2166136261U,data,64U);
     if(ctx.mainFlashReads&&hash!=ctx.mainFlashFNV){ctx.mainOK=false;return CYD_TEST_FAIL;}
     ctx.mainFlashFNV=hash;++ctx.mainFlashReads;
+    // Real font owner, not a second raw SD probe. Its seek/read uses the
+    // same gate as the music worker; hash and gameplay work stay outside it.
+    if(ctx.fontSource) {
+        if(!EspNativeFontSd_read(ctx.fontSource,0,data,54U)||
+           hashBytes(2166136261U,data,54U)!=ctx.fontFNV){ctx.mainOK=false;return CYD_TEST_FAIL;}
+        ++ctx.fontReads;
+    }
     if(ctx.mainBursts==1U||ctx.mainBursts==12U) {
         if(ctx.queued>=2U||xQueueSend(mailbox,&ctx.cues[ctx.queued],0)!=pdTRUE){ctx.mainOK=false;return CYD_TEST_FAIL;}
         ++ctx.queued;
@@ -360,7 +374,7 @@ int stopWorker(bool withResident) {
         if((s!=Done&&s!=Failed)||eTaskGetState(task)!=eSuspended)abort();
         vTaskDelete(task);task=nullptr;
     }
-    if(sdLock){vSemaphoreDelete(sdLock);sdLock=nullptr;}
+    EspSdAudioGate::stop();
     if(mailbox){vQueueDelete(mailbox);mailbox=nullptr;}
     if(ctx.leaseOpen){EspAssetPack_close();ctx.leaseOpen=false;}
     if(ctx.flashOwned){EspAssetPack_mapFlashDeactivate();ctx.flashOwned=false;}
@@ -370,7 +384,7 @@ int stopWorker(bool withResident) {
     const bool owner=withResident ? (EspAssetPack_isResident()&&EspAssetPack_isMapFlashActive()) :
         (CydTestLive_idle()&&!EspAssetPack_isMapFlashActive());
     const bool idle=owner&&EspEntranceMusic_cydNativeIdle()&&!EspAssetPack_isOpen()&&
-        !EspAssetPack_isSourceProbeActive()&&!task&&!sdLock&&!mailbox;
+        !EspAssetPack_isSourceProbeActive()&&!task&&!EspSdAudioGate::active()&&!mailbox;
     state.store(Idle);
     Serial.printf("[CYDTEST] PDM-WORKER-CLEAN idle=%u heapBefore=%u heapAfter=%u\n",
         (unsigned)idle,(unsigned)ctx.heapBefore,(unsigned)after);
@@ -379,9 +393,10 @@ int stopWorker(bool withResident) {
 // Historical nonresident P6 case retains its original guards and protocol.
 int teardown(void*,uint8_t) { return stopWorker(false); }
 CydTestResult residentSetup(void*,uint8_t id) {
-    if((id<1U||id>3U)||task||sdLock||mailbox||state.load()!=Idle||xPortGetCoreID()!=1||
+    if((id<1U||id>3U)||task||EspSdAudioGate::active()||mailbox||state.load()!=Idle||xPortGetCoreID()!=1||
        resident.live.owns||!CydTestLive_idle()||!EspEntranceMusic_cydNativeIdle())return CYD_TEST_FAIL;
     ctx=Context{};ctx.mainOK=true;ctx.dmaCount=id==1U?baselineCount:compactCount;
+    ctx.gainPct=id==1U?100U:kPdmMusicBoostPct;
     resident=ResidentContext{};resident.rootHeap=heap8();
     resident.map=id==3U?1U:9U;
     return CydTestLive_begin(&resident.live,resident.map,millis())?CYD_TEST_PASS:CYD_TEST_FAIL;
@@ -400,6 +415,19 @@ CydTestResult residentStep(void*,uint8_t) {
         // Capture the immutable witness even if memory admission refuses.
         resident.playerFNV=EspNativeGameplayPlayerState_fingerprint();
         resident.baseline=true;
+        // First real engine SD owner witness: only Junction compact, with
+        // a pre-validated font lease. Entrance keeps its tight P7e budget.
+        if(resident.map==9U&&ctx.dmaCount==compactCount) {
+            uint8_t header[54];uint32_t size=0;
+            const uint32_t before=heap8();
+            ctx.fontSource=EspNativeFontSd_probe("a.bmp",&size);
+            if(ctx.fontSource!=ESP_NATIVE_FONT_SD_STANDARD||size<sizeof(header)||
+               !EspNativeFontSd_read(ctx.fontSource,0,header,sizeof(header)))return CYD_TEST_FAIL;
+            ctx.fontFNV=hashBytes(2166136261U,header,sizeof(header));
+            ctx.heapBefore=heap8();
+            Serial.printf("[CYDTEST] PDM-FONT-BASELINE source=%u bytes=54 fnv=%08x heapBefore=%u heapAfter=%u\n",
+                (unsigned)ctx.fontSource,(unsigned)ctx.fontFNV,(unsigned)before,(unsigned)ctx.heapBefore);
+        }
         const uint32_t dma=largerDMA(),largest=larger8();
         if(ctx.heapBefore<61440U||dma<24576U) {
             Serial.printf("[CYDTEST] PDM-RESIDENT-REFUSED map=%u reason=preheap heapBefore=%u largest8=%u largestDMA=%u minHeap=61440 minDMA=24576\n",
@@ -429,7 +457,7 @@ int residentTeardown(void*,uint8_t) {
     // Join and close the logical lease BEFORE checking or releasing the live
     // resident fixture. On partial setup failure, still release our owner.
     const bool workerClean=resident.live.active ? stopWorker(true) :
-        (!task&&!sdLock&&!mailbox&&!ctx.leaseOpen&&!ctx.flashOwned&&
+        (!task&&!EspSdAudioGate::active()&&!mailbox&&!ctx.leaseOpen&&!ctx.flashOwned&&
          state.load()==Idle&&EspEntranceMusic_cydNativeIdle());
     const bool immutable=resident.baseline&&resident.live.active&&
         CydTestFixture_matchesResidentRuntime(&resident.live.source)&&
