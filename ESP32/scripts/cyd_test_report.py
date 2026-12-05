@@ -173,15 +173,16 @@ def parse(log, sha, profile, min_full=1, required=()):
                 elif suite in ("audio_pdm_worker","audio_pdm_resident") and line.startswith("PDM-WORKER-BEGIN "):
                     if suite=="audio_pdm_resident":
                         require(case["pdmResidentReady"] and num(d,"heapBefore")==case["pdmResidentHeap"],"worker not charged to resident heap")
-                    require(not case["pdmBegin"] and line.startswith("PDM-WORKER-BEGIN PASS ") and num(d,"core")==0 and num(d,"rate")==22050 and num(d,"gain")==100 and num(d,"dmaCount")==10 and num(d,"dmaFrames")==480 and num(d,"stackBytes")==4096 and num(d,"heapBefore")>=61440 and num(d,"heapBefore")>num(d,"heapTask")>num(d,"heapOpen")>num(d,"heapDriver")>=46080 and num(d,"largest8")>=16384 and num(d,"largestDMA")>=16384 and num(d,"sourceFrames")>=264000,"bad PDM worker admission")
+                    require(not case["pdmBegin"] and line.startswith("PDM-WORKER-BEGIN PASS ") and num(d,"core")==0 and num(d,"rate")==22050 and num(d,"gain")==100 and num(d,"dmaCount")== (4 if suite=="audio_pdm_resident" and case["key"][1]==2 else 10) and num(d,"dmaFrames")==480 and num(d,"stackBytes")==4096 and num(d,"heapBefore")>=61440 and num(d,"heapBefore")>num(d,"heapTask")>num(d,"heapOpen")>num(d,"heapDriver")>=46080 and num(d,"largest8")>=16384 and num(d,"largestDMA")>=16384 and num(d,"sourceFrames")>=264000,"bad PDM worker admission")
                     case["pdmBegin"]=True
                     case["pdmHeap"]=num(d,"heapBefore")
+                    case["pdmCount"]=num(d,"dmaCount")
                 elif suite in ("audio_pdm_worker","audio_pdm_resident") and line.startswith("PDM-WORKER-SFX "):
                     require(case["pdmBegin"] and not case["pdmSfx"] and line.startswith("PDM-WORKER-SFX PASS ") and num(d,"sent")==num(d,"started")==num(d,"completed")==num(d,"matched")==2 and num(d,"mixed")>0 and num(d,"flashReads")>=2 and num(d,"mainFlashReads")>=15 and 0<num(d,"musicPeak")<=32768 and HEX.fullmatch(d.get("mainFlashFNV","")),"bad PDM worker SFX isolation")
                     case["pdmSfx"]=True
                     case["pdmMainFlash"]=num(d,"mainFlashReads")
                 elif suite in ("audio_pdm_worker","audio_pdm_resident") and line.startswith("PDM-WORKER-STREAM "):
-                    require(case["pdmBegin"] and case["pdmSfx"] and not case["pdmStream"] and num(d,"mainReads")==case["pdmMainFlash"] and line.startswith("PDM-WORKER-STREAM PASS ") and num(d,"submitted")==264000 and num(d,"txBytes")==num(d,"txEvents")*960 and num(d,"txBytes")>=528000 and num(d,"overflow")==num(d,"dmaErrors")==num(d,"shortWrites")==0 and 11700<=num(d,"elapsedMs")<=13500 and 0<num(d,"maxGapUs")<195918 and num(d,"stackHwm")>=512 and num(d,"mainBursts")==num(d,"mainReads")>=15 and num(d,"mainMaxBusyUs")>=450000 and HEX.fullmatch(d.get("sourceFNV","")) and HEX.fullmatch(d.get("mainFNV","")),"bad PDM worker continuity")
+                    require(case["pdmBegin"] and case["pdmSfx"] and not case["pdmStream"] and num(d,"mainReads")==case["pdmMainFlash"] and line.startswith("PDM-WORKER-STREAM PASS ") and num(d,"submitted")==264000 and num(d,"txBytes")==num(d,"txEvents")*960 and num(d,"txBytes")>=528000 and num(d,"overflow")==num(d,"dmaErrors")==num(d,"shortWrites")==0 and 11700<=num(d,"elapsedMs")<=13500 and 0<num(d,"maxGapUs")<(case["pdmCount"]-1)*480*1000000//22050 and num(d,"stackHwm")>=512 and num(d,"mainBursts")==num(d,"mainReads")>=15 and num(d,"mainMaxBusyUs")>=450000 and HEX.fullmatch(d.get("sourceFNV","")) and HEX.fullmatch(d.get("mainFNV","")),"bad PDM worker continuity")
                     case["pdmStream"]=True
                 elif suite in ("audio_pdm_worker","audio_pdm_resident") and line.startswith("PDM-WORKER-CLEAN "):
                     require(case["pdmBegin"] and case["pdmStream"] and not case["pdmClean"] and num(d,"idle")==1 and num(d,"heapBefore")==case["pdmHeap"] and num(d,"heapAfter")+512>=case["pdmHeap"],"bad PDM worker cleanup")
@@ -258,7 +259,7 @@ def parse(log, sha, profile, min_full=1, required=()):
                     if suite=="audio_pdm_worker":
                         require(registry[suite][:2]==(1,"runtime-only") and case["pdmBegin"] and case["pdmStream"] and case["pdmClean"],"missing PDM worker lifecycle witnesses")
                     if suite=="audio_pdm_resident":
-                        require(registry[suite][:2]==(1,"live-gameplay") and case["pdmResidentReady"] and case["pdmBegin"] and case["pdmSfx"] and case["pdmStream"] and case["pdmClean"] and case["pdmResidentClean"],"missing resident worker lifecycle witnesses")
+                        require(registry[suite][:2]==(2,"live-gameplay") and case["pdmResidentReady"] and case["pdmBegin"] and case["pdmSfx"] and case["pdmStream"] and case["pdmClean"] and case["pdmResidentClean"],"missing resident worker lifecycle witnesses")
                     if suite=="audio_pdm":
                         require(registry[suite][:2]==(1,"runtime-only") and case["pdmBegin"] and case["pdmStream"] and case["pdmClean"],"missing PDM lifecycle witnesses")
                     if suite=="audio_native":

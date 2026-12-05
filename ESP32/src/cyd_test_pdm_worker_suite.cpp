@@ -28,7 +28,8 @@
 namespace {
 constexpr i2s_port_t port=I2S_NUM_0;
 constexpr gpio_num_t pin=GPIO_NUM_26;
-constexpr uint32_t rate=22050U, frames=480U, bytes=960U, count=10U;
+constexpr uint32_t rate=22050U, frames=480U, bytes=960U, baselineCount=10U, compactCount=4U;
+constexpr uint32_t gapLimit(uint32_t count) { return (count-1U)*frames*1000000ULL/rate; }
 constexpr uint32_t blocks=550U, stackBytes=4096U, burstUs=450000U;
 constexpr char track[]="/doomrpg/music/pcm/M_STALKS.wav";
 enum State : unsigned { Idle, Starting, Playing, Done, Failed };
@@ -41,7 +42,7 @@ struct Cue { EspPdmFlashRange pcm; uint32_t frames,hash; uint16_t id,index; };
 struct Voice { Cue cue; uint32_t source,phase,next,output,cacheAt,cacheCount,hash; bool active; };
 struct Context {
     uint32_t heapBefore,heapTask,heapOpen,heapDriver,largest8,largestDMA;
-    uint32_t sourceFrames,submitted,txEvents,txBytes,overflow,errors,shortWrites;
+    uint32_t sourceFrames,submitted,txEvents,txBytes,overflow,errors,shortWrites,dmaCount;
     uint32_t maxGapUs,maxReadUs,maxLockUs,maxWriteUs,stackHwm,elapsedMs,workerCore;
     uint32_t mainBursts,mainReads,mainMaxBusyUs,mainMaxLockUs,mainFNV,fnv;
     Cue cues[2];
@@ -184,7 +185,7 @@ void worker(void*) {
         cfg.sample_rate=rate;cfg.bits_per_sample=I2S_BITS_PER_SAMPLE_16BIT;
         cfg.channel_format=I2S_CHANNEL_FMT_ONLY_LEFT;
         cfg.communication_format=I2S_COMM_FORMAT_STAND_I2S;
-        cfg.dma_buf_count=count;cfg.dma_buf_len=frames;
+        cfg.dma_buf_count=ctx.dmaCount;cfg.dma_buf_len=frames;
         cfg.tx_desc_auto_clear=true;cfg.use_apll=false;
         if(dac_output_disable(DAC_CHANNEL_2)!=ESP_OK||rtc_gpio_deinit(pin)!=ESP_OK)break;
         if(i2s_driver_install(port,&cfg,40,&q)!=ESP_OK)break;
@@ -195,7 +196,7 @@ void worker(void*) {
         reason="prime";
         memset(ctx.block,0,bytes);
         bool prime=true;
-        for(unsigned n=0;n<count;++n)
+        for(unsigned n=0;n<ctx.dmaCount;++n)
             if(!writeBlock()||!drainEvents(q,false)){prime=false;break;}
         if(!prime||!drainEvents(q,false))break;
         i2s_pin_config_t pins{};
@@ -204,8 +205,8 @@ void worker(void*) {
         routed=true;
         if(i2s_set_pin(port,&pins)!=ESP_OK)break;
         ctx.maxWriteUs=0;ctx.fnv=2166136261U;
-        Serial.printf("[CYDTEST] PDM-WORKER-BEGIN PASS core=%u rate=22050 gain=100 dmaCount=10 dmaFrames=480 stackBytes=4096 heapBefore=%u heapTask=%u heapOpen=%u heapDriver=%u largest8=%u largestDMA=%u sourceFrames=%u\n",
-            (unsigned)ctx.workerCore,(unsigned)ctx.heapBefore,(unsigned)ctx.heapTask,
+        Serial.printf("[CYDTEST] PDM-WORKER-BEGIN PASS core=%u rate=22050 gain=100 dmaCount=%u dmaFrames=480 stackBytes=4096 heapBefore=%u heapTask=%u heapOpen=%u heapDriver=%u largest8=%u largestDMA=%u sourceFrames=%u\n",
+            (unsigned)ctx.workerCore,(unsigned)ctx.dmaCount,(unsigned)ctx.heapBefore,(unsigned)ctx.heapTask,
             (unsigned)ctx.heapOpen,(unsigned)ctx.heapDriver,(unsigned)ctx.largest8,
             (unsigned)ctx.largestDMA,(unsigned)ctx.sourceFrames);
         const uint32_t start=millis();
@@ -242,12 +243,12 @@ void worker(void*) {
         reason="drain";
         memset(ctx.block,0,bytes);
         bool tail=true;
-        for(unsigned n=0;n<count+1U;++n) {
+        for(unsigned n=0;n<ctx.dmaCount+1U;++n) {
             if(stop.load(std::memory_order_acquire)||!writeBlock()||!drainEvents(q,true)){tail=false;break;}
         }
         ctx.elapsedMs=millis()-start;
         if(!tail||ctx.submitted!=blocks*frames||ctx.txBytes<ctx.submitted*2U||
-           ctx.elapsedMs<11700U||ctx.elapsedMs>13500U||ctx.maxGapUs>=195918U)break;
+           ctx.elapsedMs<11700U||ctx.elapsedMs>13500U||ctx.maxGapUs>=gapLimit(ctx.dmaCount))break;
         ok=true;
     } while(false);
     if(routed && (gpio_reset_pin(pin)!=ESP_OK||gpio_set_direction(pin,GPIO_MODE_INPUT)!=ESP_OK||
@@ -267,6 +268,7 @@ void worker(void*) {
     abort();
 }
 CydTestResult startWorker() {
+    if(ctx.dmaCount!=baselineCount&&ctx.dmaCount!=compactCount)return CYD_TEST_FAIL;
     stop.store(false);state.store(Starting);
     mailbox=xQueueCreate(2U,sizeof(Cue));
     if(!mailbox)return CYD_TEST_FAIL;
@@ -282,7 +284,7 @@ CydTestResult setup(void*,uint8_t id) {
     if(id!=1U||task||sdLock||mailbox||state.load()!=Idle||xPortGetCoreID()!=1||
        !CydTestLive_idle()||!EspEntranceMusic_cydNativeIdle()||EspAssetPack_isOpen()||
        EspAssetPack_isSourceProbeActive()||EspAssetPack_isResident()||EspAssetPack_isMapFlashActive())return CYD_TEST_FAIL;
-    ctx=Context{};ctx.mainOK=true;ctx.heapBefore=heap8();
+    ctx=Context{};ctx.mainOK=true;ctx.dmaCount=baselineCount;ctx.heapBefore=heap8();
     if(ctx.heapBefore<61440U||largerDMA()<24576U)return CYD_TEST_FAIL;
     // All flash staging and PAK lookup precede worker creation; no erase or
     // lease closure until join. No resident cache allocation in this probe.
@@ -375,9 +377,9 @@ int stopWorker(bool withResident) {
 // Historical nonresident P6 case retains its original guards and protocol.
 int teardown(void*,uint8_t) { return stopWorker(false); }
 CydTestResult residentSetup(void*,uint8_t id) {
-    if(id!=1U||task||sdLock||mailbox||state.load()!=Idle||xPortGetCoreID()!=1||
+    if((id!=1U&&id!=2U)||task||sdLock||mailbox||state.load()!=Idle||xPortGetCoreID()!=1||
        resident.live.owns||!CydTestLive_idle()||!EspEntranceMusic_cydNativeIdle())return CYD_TEST_FAIL;
-    ctx=Context{};ctx.mainOK=true;
+    ctx=Context{};ctx.mainOK=true;ctx.dmaCount=id==1U?baselineCount:compactCount;
     resident=ResidentContext{};resident.rootHeap=heap8();
     return CydTestLive_begin(&resident.live,residentMap,millis())?CYD_TEST_PASS:CYD_TEST_FAIL;
 }
@@ -444,7 +446,7 @@ extern const CydTestSuite cydTestPdmWorkerSuite={
     "audio_pdm_worker",1U,25000U,setup,step,teardown,"AUDIO PDM CORE0",CYD_TEST_RUNTIME_ONLY,&ctx
 };
 extern const CydTestSuite cydTestPdmResidentSuite={
-    "audio_pdm_resident",1U,60000U,residentSetup,residentStep,residentTeardown,
+    "audio_pdm_resident",2U,60000U,residentSetup,residentStep,residentTeardown,
     "PDM RESIDENT",CYD_TEST_LIVE_GAMEPLAY,&resident
 };
 #endif

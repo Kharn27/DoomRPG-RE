@@ -251,8 +251,20 @@ at=next(i for i,l in enumerate(resident_worker_lines) if l.startswith("PDM-WORKE
 resident_worker_lines.insert(at,"PDM-RESIDENT-READY PASS map=9 arenaFNV=bc432a0f playerFNV=12345678 epoch=2 heapBefore=68868 largest8=55284 largestDMA=55284 rootHeap=113000 resident=1 gameplayService=paused checkpoint=none")
 at=next(i for i,l in enumerate(resident_worker_lines) if l.startswith("CLEAN "))
 resident_worker_lines.insert(at,"PDM-RESIDENT-CLEAN map=9 workerIdle=1 worldIdle=1 baseline=1 immutable=1 rootHeap=113000 heapAfter=112980")
+# P7d selection contains a baseline and a compact resident case, in order.
+# Reuse the same synthetic PCM witness; charge the smaller driver separately.
+resident_worker_lines=[l.replace("suite=audio_pdm_resident cases=1","suite=audio_pdm_resident cases=2").replace("expected=1","expected=2").replace("RUN PASS run=1 pass=1","RUN PASS run=1 pass=2") for l in resident_worker_lines]
+compact=[l.replace("id=1 ","id=2 ").replace("dmaCount=10","dmaCount=4").replace("heapDriver=48868","heapDriver=54868").replace("epoch=2","epoch=3") for l in resident_worker_lines[5:-1]]
+resident_worker_lines=resident_worker_lines[:-1]+compact+resident_worker_lines[-1:]
 resident_worker_log=capture(resident_worker_lines)
-assert parse(resident_worker_log,sha,"inverted",min_full=0,required=("audio_pdm_resident",))["cases"]==1
+assert parse(resident_worker_log,sha,"inverted",min_full=0,required=("audio_pdm_resident",))["cases"]==2
+for old,new in (("dmaCount=4","dmaCount=10"),("dmaCount=4","dmaCount=3")):
+    rejects(resident_worker_log.replace(old,new,1),min_full=0)
+# 65.306ms is the compact 3-buffer service limit; baseline may tolerate it.
+compact_bad=resident_worker_lines.copy()
+idx=max(i for i,l in enumerate(compact_bad) if l.startswith("PDM-WORKER-STREAM "))
+compact_bad[idx]=compact_bad[idx].replace("maxGapUs=40000","maxGapUs=65306")
+rejects(capture(compact_bad),min_full=0)
 for prefix in ("PDM-RESIDENT-READY ","PDM-WORKER-BEGIN ","PDM-WORKER-SFX ","PDM-WORKER-STREAM ","PDM-WORKER-CLEAN ","PDM-RESIDENT-CLEAN "):
     rejects(capture([l for l in resident_worker_lines if not l.startswith(prefix)]),min_full=0)
 for old,new in (("arenaFNV=bc432a0f","arenaFNV=12345678"),("PDM-RESIDENT-READY PASS map=9","PDM-RESIDENT-READY PASS map=1"),("largestDMA=55284","largestDMA=24575"),("baseline=1","baseline=0"),("gameplayService=paused","gameplayService=running"),("epoch=2","epoch=0"),("resident=1","resident=0"),("heapBefore=68868 heapTask","heapBefore=70000 heapTask"),("workerIdle=1","workerIdle=0"),("worldIdle=1","worldIdle=0"),("immutable=1","immutable=0")):
