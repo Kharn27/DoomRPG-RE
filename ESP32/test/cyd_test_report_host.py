@@ -323,3 +323,17 @@ print("CYD report rejects incorrect current-open secret semantics")
 for old,new in (("opcode=15","opcode=16"),("dirtySecrets=0","dirtySecrets=1"),("savedSecrets=1","savedSecrets=0"),("secretLine=39 open=1","secretLine=39 open=0"),("lines=exact","lines=changed"),("lineFNV=12345678","lineFNV=87654321"),("secretLine=39","secretLine=40")):
     rejects(capture(monster_case).replace(old,new,1),min_full=0)
 print("CYD report rejects inconsistent secret command/checkpoint evidence")
+
+# P4c: separate real SELECT route, not a fixture changing OPEN bits.
+secret_case=[l.replace("mission_stats","mission_secret") for l in mission_case]
+secret_case=[l.replace("map=9 tile=943 angle=64 arenaFNV=bc432a0f source=header","map=1 tile=231 angle=192 arenaFNV=c3882516 source=fixture-secret")+" pairTile=263 event=10 doors=2 secrets=2" if l.startswith("LIVE-SPAWN ") else l.replace("map=9","map=1")+" soundRestored=1" if l.startswith("LIVE-OWNER ") else l.replace("map=9","map=1") if l.startswith("LIVE-RECLAIM ") else l for l in secret_case]
+idx=next(i for i,l in enumerate(secret_case) if l.startswith("MISSION-RESOURCE "))
+secret_case[idx:idx+3]=[
+    "MISSION-SECRET-LIVE-ARM PASS map=1 event=10 tile=263 doors=2 secrets=2 total=6 initial=0 seq=1 source=filtered-bsp-select",
+    "MISSION-SECRET-LIVE PASS map=1 event=10 tile=263 doors=2 found=2 total=6 seq=1 xpDelta=5 lines=exact script=expected locks=exact pose=exact ammo=exact repeat=exact queue=empty animation=settled immutable=1 fnv=12345678"]
+assert parse(capture(secret_case),sha,"inverted",min_full=0,required=("mission_secret",))["cases"]==1
+for old,new in (("xpDelta=5","xpDelta=10"),("found=2","found=1"),("script=expected","script=changed"),("animation=settled","animation=pending"),("soundRestored=1","soundRestored=0"),("source=filtered-bsp-select","source=fixture")):
+    rejects(capture(secret_case).replace(old,new,1),min_full=0)
+for prefix in ("MISSION-SECRET-LIVE-ARM ","MISSION-SECRET-LIVE ","LIVE-RECLAIM ","LIVE-OWNER "):
+    rejects(capture([l for l in secret_case if not l.startswith(prefix)]),min_full=0)
+print("CYD report rejects incomplete live secret SELECT evidence")

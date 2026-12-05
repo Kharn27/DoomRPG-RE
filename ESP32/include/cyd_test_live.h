@@ -24,6 +24,14 @@ int CydTestLive_beginPickupPair(CydTestLive*,uint32_t nowMs,uint16_t* target);
 int CydTestLive_beginCratePair(CydTestLive*,uint32_t nowMs,uint16_t* target,uint16_t* sprite);
 /* Entrance only: real ordinary enemy, collision-checked firing cell. */
 int CydTestLive_beginMonsterPair(CydTestLive*,uint32_t nowMs,uint16_t* target,uint16_t* sprite);
+/* Real SELECT-only door batch, chosen without mutating map state. */
+typedef struct CydTestSecretPlan {
+    uint16_t tile,event;
+    uint16_t lines[8],commands[8];
+    uint8_t remove[8],count,secrets;
+} CydTestSecretPlan;
+int CydTestLive_beginSecretPair(CydTestLive*,uint32_t nowMs,CydTestSecretPlan*);
+int CydTestLive_secretPlan(uint16_t tile,CydTestSecretPlan*);
 CydTestResult CydTestLive_poll(CydTestLive*);
 /* Same lease after actual checkpoint load; fresh first frame must be absent. */
 CydTestResult CydTestLive_pollResume(CydTestLive*);
