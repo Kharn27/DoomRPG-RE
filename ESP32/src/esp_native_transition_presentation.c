@@ -339,6 +339,18 @@ static void drawMiniTextCentered(const char* text,
                    top, scale, color, 0);
 }
 
+/* P2: centered text within the authored [27,133) x [38,77) box.
+ * Scale 2 fits up to 13 characters; longer labels retain scale 1.
+ * formatMapLabel's 24-byte buffer guarantees even the fallback fits. */
+static void paintLoadingArtText(const char* target) {
+    const int scale = miniTextWidth(target, 2) <= 106 ? 2 : 1;
+    drawMiniTextCentered("ENTERING", 80, 42, 2, 0xd5a8U);
+    drawMiniTextCentered(target, 80, scale == 2 ? 55 : 58,
+                         scale, COLOR_IVORY);
+    printf("[LOADART] TEXT enteringScale=2 targetScale=%d targetWidth=%d\n",
+           scale, miniTextWidth(target, scale));
+}
+
 /* No PAK/SD reads while painting progress: seven original 9x12 glyphs,
  * cached as palette indices (420 B) once, tinted from the CURRENT theme on
  * every repaint. Uses the exact UAC neutral/colored-atlas tint policy. */
@@ -934,10 +946,7 @@ int EspNativeTransitionPresentation_beginLoading(uint8_t targetMapId) {
 
     /* One full wallpaper+title+gauge present; subsequent steps are TFT regions. */
     if (presentation.artStrip) {
-        /* Text rectangle [27,133) x [38,77), target remains variable.
-         * The existing 24-byte target buffer bounds the mini-font width. */
-        drawMiniTextCentered("ENTERING", 80, 46, 1, 0xd5a8U);
-        drawMiniTextCentered(target, 80, 57, 1, COLOR_IVORY);
+        paintLoadingArtText(target);
     } else {
         if (!paintLoadingCard(target)) goto done;
         if (!paintProgressBar(0U)) goto done;

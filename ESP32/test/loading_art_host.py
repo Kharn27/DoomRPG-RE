@@ -125,3 +125,59 @@ int main(int argc,char** argv){
     exe=d/"test"
     subprocess.run(["c++","-std=c++11","-Wall","-Wextra","-Werror","-I",str(d),"-I",str(ROOT/"ESP32/include"),str(ROOT/"ESP32/src/esp_loading_art.cpp"),str(d/"main.cpp"),"-o",str(exe)],check=True)
     subprocess.run([str(exe),str(ROOT)],check=True)
+
+
+# Exercise the exact production mini-font width and P2 layout helper.
+def body(signature):
+    start=source.index(signature)
+    depth=0
+    for i in range(source.index("{",start),len(source)):
+        if source[i]=="{": depth+=1
+        elif source[i]=="}":
+            depth-=1
+            if depth==0: return source[start:i+1]
+    raise AssertionError(signature)
+
+assert "paintLoadingArtText(target);" in source
+with tempfile.TemporaryDirectory() as d:
+    d=Path(d)
+    c=d/"layout.c"
+    c.write_text(r"""
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#define COLOR_IVORY 0xffffU
+""" + body("static int miniTextWidth(") + r"""
+static int calls, expectedScale;
+static void drawMiniTextCentered(const char* text, int centerX, int top,
+                                 int scale, uint16_t color) {
+    const int width=miniTextWidth(text,scale);
+    const int left=centerX-width/2;
+    assert(centerX==80 && left>=27 && left+width<=133);
+    assert(top>=38 && top+5*scale<=77);
+    if(calls++==0){
+        assert(strcmp(text,"ENTERING")==0 && scale==2 && top==42);
+        assert(color==0xd5a8U);
+    }else{
+        assert(scale==expectedScale && top==(scale==2?55:58));
+        assert(color==COLOR_IVORY);
+        assert(top>=52);
+    }
+}
+""" + body("static void paintLoadingArtText(") + r"""
+int main(void){
+    const char* labels[]={"ENTRANCE","SECTOR 1","JUNCTION","JUNCTION RUINS",
+                          "ABCDEFGHIJKLM","ABCDEFGHIJKLMN","ABCDEFGHIJKLMNOPQRSTUVW"};
+    for(unsigned i=0;i<sizeof(labels)/sizeof(labels[0]);++i){
+        calls=0;
+        expectedScale=strlen(labels[i])<=13?2:1;
+        paintLoadingArtText(labels[i]);
+        assert(calls==2);
+    }
+    puts("PASS LOADING ART P2: scale 2, long-label fallback and authored bounds");
+}
+""")
+    exe=d/"layout"
+    subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror",str(c),"-o",str(exe)],check=True)
+    subprocess.run([str(exe)],check=True)

@@ -6,3 +6,12 @@ Keep c.bmp and existing ENTERING/map label, stage scaling and music route. Read 
 
 ## CYD gate
 Copy both files from sdroot/doomrpg/img/ onto SD. Build the production esp-cyd-inverted or esp32-cyd profile for the physical panel. Test START/LOAD and at least one mission transition; verify correct map label, fixed art/c.bmp and all 21 cells at READY. Logs: LOADART ACTIVE rows=120 bytes=40400 scratch=320 retained=2000; TRANSITIONLOAD BEGIN font=asset; FRAME region varies up to 100x10 with assetReads=0; original READY/release/music handoff and heap guards. Separately remove one asset and verify clean software fallback. No additional framebuffer, no PSRAM, no gameplay/audio changes. CI/real CYD acceptance pending.
+
+
+## P1 CYD evidence — 5 December 2026
+
+Capture `platformio-device-monitor-261205-090303.log` SHA256 `e88d002fb17d97bf73f5a8fc0cf3515efe9a0349f4f38dddfdfa1aca751f389f`, 311770 bytes. Contextual firmware `5decc118e108932f725130721f8ed0947eb5dd5b` (Serial does not identify commit). PR CI run 47364498517 SUCCESS. One boot, six art lifetimes (Sector 1 twice, Entrance twice, Junction twice), six READY 100 / RELEASE / visible session handoffs, 34 region updates, all assetReads=0 and final 100x10 FNV 37ffac11. Every art read rows=120 bytes=40400 scratch=320 retained=2000, observed heap delta 2016 B each; six HEADROOM_OK, minimum sampled ALIVE heap8 51108 B. Missing music files, SFX-only, no musical playback claim. No observed reboot or abort. User accepts art but requests larger dynamic text. No missing-asset fallback hardware witness or all-map proof. Log ends in gameplay, not menu exit.
+
+## P2 candidate — text only, pending CYD
+
+ENTERING at y42 scale2, target y55 scale2 when width <=106 logical pixels, otherwise y58 scale1. Real mini-font width and layout helper exercised by added host fixture, CI pending. Same artwork, bar, allocation, SD ownership and gameplay. New LOADART TEXT logs scales and target width. Retest short labels and JUNCTION RUINS (or other >13 character label); fallback art missing still pending. No merge authorization.
