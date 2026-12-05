@@ -3426,6 +3426,7 @@ void drawSlotNav(uint16_t* fb, int top, int bottom, bool next, bool enabled) {
 static bool paintArtSlots(void) {
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32) && !(defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER)
     if(mainArtAllowed){
+        const uint32_t metadataStart=micros();
         EspLoadSaveReport report{};
         report.page=(uint8_t)EspLoadSave_page(slotFocus);
         report.focus=(uint8_t)((slotFocus-1U)%ESP_LOAD_SAVE_ROWS);
@@ -3452,7 +3453,14 @@ static bool paintArtSlots(void) {
         }
         report.loadEnabled=report.rows[report.focus].status==ESP_LOAD_SAVE_HEADER && !mainArtRejected;
         mainArtCanLoad=report.loadEnabled!=0;
+        const uint32_t metadataUs=micros()-metadataStart;
+        const uint32_t presentStart=micros();
         mainArtVisible=EspLoadSave_present(&report)!=0;
+        const uint32_t presentUs=micros()-presentStart;
+        printf("[LOADUI-META] %s owner=%s page=%u slot=%u armed=%u metadataUs=%lu presentUs=%lu\\n",
+               mainArtVisible?"PASS":"FALLBACK",slotMode==3U?"MAIN":slotMode==1U?"SYS_SAVE":"SYS_LOAD",
+               (unsigned)report.page+1U,(unsigned)slotFocus,(unsigned)report.armed,
+               (unsigned long)metadataUs,(unsigned long)presentUs);
         if(mainArtVisible){artReport=report;artPulseAt=millis();return true;}
         /* A partial physical draw is always replaced in full by classic.
          * Latch classic for the lifetime of this modal; touch follows paint. */

@@ -7,6 +7,7 @@
 #include <string.h>
 #include "esp_asset_pack.h"
 #include "esp_audio_entrance_music.h"
+#include "esp_native_audio_intent.h"
 #include "esp_native_crisp_font.h"
 #include "esp_native_font_sd.h"
 #include "esp_load_save_assets.generated.h"
@@ -38,19 +39,38 @@ bool openExact(File& f,const char* path,uint32_t bytes) {
     f=SD.open(path,FILE_READ);
     return f && !f.isDirectory() && f.size()==bytes;
 }
+// P7a: wall-clock phases on the existing single Arduino owner. No new I/O.
+struct DrawTiming {
+    uint32_t sd=0, crc=0, compose=0, lcd=0, audio=0, maxAudio=0;
+};
+bool readChecked(File& file,uint8_t* dst,size_t n,uint32_t expected,DrawTiming& t) {
+    uint32_t at=micros();
+    const bool full=file.read(dst,n)==n;
+    t.sd+=micros()-at;
+    if(!full)return false;
+    at=micros();
+    const bool valid=crc32(dst,n)==expected;
+    t.crc+=micros()-at;
+    return valid;
+}
 bool overlay(File& pack,uint16_t* band,uint8_t* scratch,int top,
-             unsigned id,int x,int y,unsigned& reads) {
+             unsigned id,int x,int y,unsigned& reads,DrawTiming& t) {
     const Part& p=parts[id];
     const int first=top>y?top:y, last=top+B<y+p.h?top+B:y+p.h;
     if(first>=last)return true;
     const unsigned row=(unsigned)(first-y), count=(unsigned)(last-first);
     const size_t stride=(size_t)p.w*2U;
-    if(stride>kOverlayBytes || !pack.seek(p.offset+row*stride))return false;
+    if(stride>kOverlayBytes)return false;
+    uint32_t at=micros();
+    const bool seekOK=pack.seek(p.offset+row*stride);
+    t.sd+=micros()-at;
+    if(!seekOK)return false;
     for(unsigned i=0;i<count;++i){
         ++reads;
-        if(pack.read(scratch,stride)!=stride ||
-           crc32(scratch,stride)!=p.crc[row+i])return false;
+        if(!readChecked(pack,scratch,stride,p.crc[row+i],t))return false;
+        at=micros();
         memcpy(band+(first-top+i)*W+x,scratch,stride);
+        t.compose+=micros()-at;
     }
     return true;
 }
@@ -150,29 +170,39 @@ int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
     }
     const unsigned during=heap8(),largestDuring=largest8();
     const uint32_t started=micros();
+    const unsigned sound=EspNativeAudioIntent_isSoundEnabled()?1U:0U;
+    DrawTiming timing;
     uint16_t* band=reinterpret_cast<uint16_t*>(scratch);
     uint8_t* overlayScratch=scratch+kBandBytes;
     unsigned bands=0,reads=0,pumps=0,blocks=0;
     EspNativeFontSd_suspend();
     File base,pack;
+    uint32_t at=micros();
     bool ok=(r->pulseOnly || openExact(base,"/doomrpg/img/load_save/base_p3.rgb565",kBaseBytes)) &&
             openExact(pack,"/doomrpg/img/load_save/overlays_p3.rgb565",kPackBytes);
+    timing.sd+=micros()-at;
     const int rowTop=ESP_LOAD_SAVE_ROW_TOP+ESP_LOAD_SAVE_ROW_PITCH*r->focus;
     const int first=r->pulseOnly?(rowTop/B)*B:0;
     const int end=r->pulseOnly?((rowTop+ESP_LOAD_SAVE_ROW_H+B-1)/B)*B:H;
     for(int top=first;ok && top<end;top+=B){
         if(!r->pulseOnly){
             ++reads;
-            ok=base.read(scratch,kBandBytes)==kBandBytes &&
-               crc32(scratch,kBandBytes)==kLoadBaseCrc[top/B];
-        }else memset(band,0,kBandBytes);
+            ok=readChecked(base,scratch,kBandBytes,kLoadBaseCrc[top/B],timing);
+        }else {
+            at=micros();
+            memset(band,0,kBandBytes);
+            timing.compose+=micros()-at;
+        }
         for(unsigned row=0;ok && row<ESP_LOAD_SAVE_ROWS;++row)
             if(r->rows[row].slot && (!r->pulseOnly || row==r->focus))
-                ok=overlay(pack,band,overlayScratch,top,row==r->focus && r->armed && r->bright?1U:0U,8,ESP_LOAD_SAVE_ROW_TOP+ESP_LOAD_SAVE_ROW_PITCH*row,reads);
-        if(ok && !r->pulseOnly && r->page==0U)ok=overlay(pack,band,overlayScratch,top,2,8,201,reads);
-        if(ok && !r->pulseOnly && r->page==ESP_LOAD_SAVE_PAGES-1)ok=overlay(pack,band,overlayScratch,top,3,232,201,reads);
+                ok=overlay(pack,band,overlayScratch,top,row==r->focus && r->armed && r->bright?1U:0U,8,ESP_LOAD_SAVE_ROW_TOP+ESP_LOAD_SAVE_ROW_PITCH*row,reads,timing);
+        if(ok && !r->pulseOnly && r->page==0U)ok=overlay(pack,band,overlayScratch,top,2,8,201,reads,timing);
+        if(ok && !r->pulseOnly && r->page==ESP_LOAD_SAVE_PAGES-1)ok=overlay(pack,band,overlayScratch,top,3,232,201,reads,timing);
         if(!ok)break;
+        at=micros();
         paint(band,top,*r);
+        timing.compose+=micros()-at;
+        at=micros();
         display->startWrite();
         if(r->pulseOnly){
             const int y0=top>rowTop?top:rowTop;
@@ -184,17 +214,33 @@ int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
             display->pushPixels(band,W*B);
         }
         display->endWrite();
+        timing.lcd+=micros()-at;
+        at=micros();
         ++bands;++pumps;blocks+=EspEntranceMusic_pumpMenuPreview();
         // Gameplay soundtrack also shares this main-task SD boundary.
         EspEntranceMusic_pumpGameplay();
+        const uint32_t audioUs=micros()-at;
+        timing.audio+=audioUs;
+        if(audioUs>timing.maxAudio)timing.maxAudio=audioUs;
     }
+    at=micros();
     if(base)base.close();
     if(pack)pack.close();
+    timing.sd+=micros()-at;
     heap_caps_free(scratch);
+    const uint32_t elapsed=micros()-started;
+    const uint32_t accounted=timing.sd+timing.crc+timing.compose+timing.lcd+timing.audio;
+    const uint32_t other=elapsed>=accounted?elapsed-accounted:0U;
     Serial.printf("[LOADUI] %s %s mode=%s page=%u slot=%u armed=%u load=%u bands=%u/%u reads=%u scratch=%u totalUs=%lu audioPumps=%u audioBlocks=%u heap8=%u->%u->%u largest8=%u->%u->%u file=NONE scratch=FREE\n",
         r->pulseOnly?"PULSE":"DRAW",ok?"PASS":"FALLBACK",r->saving?"SAVE":"LOAD",
         (unsigned)r->page+1U,(unsigned)r->rows[r->focus].slot,(unsigned)r->armed,
-        (unsigned)r->loadEnabled,bands,(unsigned)((end-first)/B),reads,(unsigned)kScratchBytes,(unsigned long)(micros()-started),
+        (unsigned)r->loadEnabled,bands,(unsigned)((end-first)/B),reads,(unsigned)kScratchBytes,(unsigned long)elapsed,
         pumps,blocks,before,during,heap8(),largestBefore,largestDuring,largest8());
+    Serial.printf("[LOADUI-PERF] %s %s sound=%u mode=%s page=%u slot=%u armed=%u bright=%u bands=%u reads=%u totalUs=%lu sdUs=%lu crcUs=%lu composeUs=%lu lcdUs=%lu audioUs=%lu maxAudioUs=%lu otherUs=%lu\\n",
+        r->pulseOnly?"PULSE":"DRAW",ok?"PASS":"FALLBACK",sound,r->saving?"SAVE":"LOAD",
+        (unsigned)r->page+1U,(unsigned)r->rows[r->focus].slot,(unsigned)r->armed,
+        (unsigned)r->bright,bands,reads,(unsigned long)elapsed,(unsigned long)timing.sd,
+        (unsigned long)timing.crc,(unsigned long)timing.compose,(unsigned long)timing.lcd,
+        (unsigned long)timing.audio,(unsigned long)timing.maxAudio,(unsigned long)other);
     return ok?1:0;
 }
