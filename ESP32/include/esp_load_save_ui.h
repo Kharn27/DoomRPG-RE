@@ -37,6 +37,9 @@ static inline int EspLoadSave_hit(int x,int y) {
 static inline unsigned EspLoadSave_page(unsigned slot) {
     return (slot-1U)/ESP_LOAD_SAVE_ROWS;
 }
+/* Read-only overlay lease; caller owns exact selector lifetime. */
+void EspLoadSave_begin(void);
+void EspLoadSave_release(void);
 int EspLoadSave_present(const EspLoadSaveReport*);
 #ifdef __cplusplus
 }
