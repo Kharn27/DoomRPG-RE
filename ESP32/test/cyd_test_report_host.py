@@ -298,3 +298,20 @@ assert parse(capture(boosted),sha,"inverted",min_full=0,required=("audio_pdm_res
 for old,new in (("fontReads=24","fontReads=23"),("rawPeak=12158","rawPeak=30000"),("gain=300","gain=301"),("fontFNV=12345678","fontFNV=00000000")):
     rejects(capture([l.replace(old,new) for l in boosted]),min_full=0)
 print("CYD report P7f music boost and shared SD font witnesses PASS")
+
+# P7g pinned generation: logical closes are independent of the worker lease.
+pinned=[]
+case_id=0
+for line in boosted:
+    if line.startswith("CASE BEGIN "):
+        case_id=int(line.split("id=")[1].split()[0])
+    if line.startswith("PDM-RESIDENT-READY "):
+        line+=" lease="+("pinned" if case_id==2 else "logical")
+    if case_id==2 and line.startswith("PDM-WORKER-SFX "):
+        pinned.append("PDM-LEASE PASS epoch=3 cycles=24 refusals=6 closed=1 valid=1")
+    pinned.append(line)
+assert parse(capture(pinned),sha,"inverted",min_full=0,required=("audio_pdm_resident",))["cases"]==3
+for old,new in (("cycles=24","cycles=23"),("refusals=6","refusals=5"),("closed=1","closed=0"),("valid=1","valid=0"),("PDM-LEASE PASS epoch=3","PDM-LEASE PASS epoch=2")):
+    rejects(capture([l.replace(old,new) if l.startswith("PDM-LEASE ") else l for l in pinned]),min_full=0)
+rejects(capture([l for l in pinned if not l.startswith("PDM-LEASE ")]),min_full=0)
+print("CYD report P7g pinned generation and logical lease cycles PASS")

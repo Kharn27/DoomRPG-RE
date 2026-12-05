@@ -50,6 +50,7 @@ struct Context {
     EspAssetPackEntry mainEntry;
     uint32_t queued,started,completed,matched,mixed,clipped,flashReads,mainFlashReads,mainFlashFNV,musicPeak;
     uint32_t musicLimited,rawPeak,fontReads,fontFNV;
+    uint32_t pinEpoch,leaseCycles,pinRefusals;
     uint16_t gainPct;
     uint8_t fontSource;
     bool mainOK,workerOK,flashOwned,leaseOpen;
@@ -308,8 +309,13 @@ CydTestResult step(void*,uint8_t) {
         if(!ctx.workerOK||!ctx.mainOK||ctx.mainBursts<15U||ctx.mainReads!=ctx.mainBursts||
            ctx.queued!=2U||ctx.started!=2U||ctx.completed!=2U||ctx.matched!=2U||
            ctx.mainFlashReads!=ctx.mainBursts||!ctx.mixed||!ctx.musicPeak||
-           (ctx.fontSource&&ctx.fontReads!=ctx.mainBursts)||uxQueueMessagesWaiting(mailbox))
+           (ctx.fontSource&&ctx.fontReads!=ctx.mainBursts)||
+           (ctx.pinEpoch&&(ctx.leaseCycles!=ctx.mainBursts||ctx.pinRefusals!=6U||
+             EspAssetPack_isOpen()||!EspAssetPack_cydPdmPinValid(ctx.pinEpoch)))||
+           uxQueueMessagesWaiting(mailbox))
             return CYD_TEST_FAIL;
+        if(ctx.pinEpoch)Serial.printf("[CYDTEST] PDM-LEASE PASS epoch=%u cycles=%u refusals=%u closed=1 valid=1\n",
+            (unsigned)ctx.pinEpoch,(unsigned)ctx.leaseCycles,(unsigned)ctx.pinRefusals);
         Serial.printf("[CYDTEST] PDM-WORKER-SFX PASS sent=%u started=%u completed=%u matched=%u mixed=%u clipped=%u flashReads=%u mainFlashReads=%u musicPeak=%u mainFlashFNV=%08x rawPeak=%u musicLimited=%u fontReads=%u fontFNV=%08x\n",
             (unsigned)ctx.queued,(unsigned)ctx.started,(unsigned)ctx.completed,(unsigned)ctx.matched,
             (unsigned)ctx.mixed,(unsigned)ctx.clipped,(unsigned)ctx.flashReads,(unsigned)ctx.mainFlashReads,
@@ -338,7 +344,31 @@ CydTestResult step(void*,uint8_t) {
     if(ctx.mainReads&&hash!=ctx.mainFNV){ctx.mainOK=false;return CYD_TEST_FAIL;}
     ctx.mainFNV=hash;++ctx.mainReads;
     // Concurrent main-side logical flash read, distinct from worker raw range.
-    if(!EspAssetPack_readRange(&ctx.mainEntry,0U,data,64U)){ctx.mainOK=false;return CYD_TEST_FAIL;}
+    // In the pinned case exercise real open/read/close ownership without
+    // lending the worker a mutable PAK handle.
+    if(ctx.pinEpoch) {
+        if(EspAssetPack_isOpen()||!EspAssetPack_cydPdmPinValid(ctx.pinEpoch))return CYD_TEST_FAIL;
+        if(!ctx.pinRefusals) {
+            if(EspAssetPack_open("/pdm-pin-negative.pak")||
+               EspAssetPack_sourceProbeBegin("/junction.bsp")||
+               EspAssetPack_mapFlashPrepare(9U)||
+               EspAssetPack_mapFlashStage(9U)||
+               EspAssetPack_residentEnd())return CYD_TEST_FAIL;
+            EspAssetPack_mapFlashDeactivate();
+            if(!EspAssetPack_cydPdmPinValid(ctx.pinEpoch)||
+               EspAssetPack_isOpen()||EspAssetPack_isSourceProbeActive())return CYD_TEST_FAIL;
+            ctx.pinRefusals=6U;
+        }
+        if(!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH))return CYD_TEST_FAIL;
+        ctx.leaseOpen=true;
+    }
+    const bool flashOK=EspAssetPack_readRange(&ctx.mainEntry,0U,data,64U)!=0;
+    if(ctx.pinEpoch) {
+        EspAssetPack_close();ctx.leaseOpen=false;
+        if(!EspAssetPack_cydPdmPinValid(ctx.pinEpoch)||EspAssetPack_isOpen())return CYD_TEST_FAIL;
+        ++ctx.leaseCycles;
+    }
+    if(!flashOK){ctx.mainOK=false;return CYD_TEST_FAIL;}
     hash=hashBytes(2166136261U,data,64U);
     if(ctx.mainFlashReads&&hash!=ctx.mainFlashFNV){ctx.mainOK=false;return CYD_TEST_FAIL;}
     ctx.mainFlashFNV=hash;++ctx.mainFlashReads;
@@ -377,6 +407,12 @@ int stopWorker(bool withResident) {
     EspSdAudioGate::stop();
     if(mailbox){vQueueDelete(mailbox);mailbox=nullptr;}
     if(ctx.leaseOpen){EspAssetPack_close();ctx.leaseOpen=false;}
+    if(ctx.pinEpoch) {
+        // Worker is already joined. Never release the resident owner on a
+        // failed pin handback.
+        if(!EspAssetPack_cydPdmUnpin(ctx.pinEpoch))abort();
+        ctx.pinEpoch=0U;
+    }
     if(ctx.flashOwned){EspAssetPack_mapFlashDeactivate();ctx.flashOwned=false;}
     const uint32_t t=millis();
     while(ctx.heapBefore&&heap8()+512U<ctx.heapBefore&&millis()-t<500U)vTaskDelay(1);
@@ -441,15 +477,25 @@ CydTestResult residentStep(void*,uint8_t) {
         resident.epoch=EspAssetPack_verifiedFlashLeaseEpoch();
         if(!resident.epoch||!makeCue("5063.wav",5063U,0U,ctx.cues[0])||
            !makeCue("5045.wav",5045U,1U,ctx.cues[1]))return CYD_TEST_FAIL;
-        Serial.printf("[CYDTEST] PDM-RESIDENT-READY PASS map=%u arenaFNV=%08lx playerFNV=%08lx epoch=%lu heapBefore=%u largest8=%u largestDMA=%u rootHeap=%u resident=1 gameplayService=paused checkpoint=none\n",
+        // P7g: Junction compact only. Keep the immutable generation alive,
+        // but hand the logical PAK lease back before the worker starts.
+        if(ctx.fontSource) {
+            ctx.pinEpoch=EspAssetPack_cydPdmPin();
+            if(!ctx.pinEpoch)return CYD_TEST_FAIL;
+            EspAssetPack_close();ctx.leaseOpen=false;
+            if(!EspAssetPack_cydPdmPinValid(ctx.pinEpoch))return CYD_TEST_FAIL;
+        }
+        Serial.printf("[CYDTEST] PDM-RESIDENT-READY PASS map=%u arenaFNV=%08lx playerFNV=%08lx epoch=%lu heapBefore=%u largest8=%u largestDMA=%u rootHeap=%u resident=1 gameplayService=paused checkpoint=none lease=%s\n",
             (unsigned)resident.map,(unsigned long)CydTestFixture_witness(resident.map)->fnv,(unsigned long)resident.playerFNV,
-            (unsigned long)resident.epoch,(unsigned)ctx.heapBefore,(unsigned)largest,(unsigned)dma,(unsigned)resident.rootHeap);
+            (unsigned long)resident.epoch,(unsigned)ctx.heapBefore,(unsigned)largest,(unsigned)dma,(unsigned)resident.rootHeap,ctx.pinEpoch?"pinned":"logical");
         const auto launch=startWorker();
         if(launch!=CYD_TEST_PASS)return launch;
         resident.started=true;
         return CYD_TEST_AGAIN;
     }
-    if(!EspAssetPack_isResident()||EspAssetPack_verifiedFlashLeaseEpoch()!=resident.epoch||
+    if(!EspAssetPack_isResident()||
+       (ctx.pinEpoch ? !EspAssetPack_cydPdmPinValid(resident.epoch) :
+        EspAssetPack_verifiedFlashLeaseEpoch()!=resident.epoch)||
        EspNativeGameplayPlayerState_fingerprint()!=resident.playerFNV)return CYD_TEST_FAIL;
     return step(nullptr,1U);
 }
