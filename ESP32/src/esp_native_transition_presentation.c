@@ -848,6 +848,20 @@ int EspNativeTransitionPresentation_showStats(
             itemLabel = "OBJETS CARTE";
             snprintf(items,sizeof(items),"%lu",(unsigned long)bsp);
         } else snprintf(items,sizeof(items),"--");
+        /* P5: one source-side observation at the actual report boundary,
+         * before the synchronous physical compositor or any destructive ACK. */
+        printf("[MISSIONSTATS] SOURCE map=%u target=%u seq=%u arena=%08x playerFNV=%08x completion=%04x timeKnown=%u full=%u elapsedMs=%lu xpBaseline=%lu xpTotal=%lu credits=%lu\n",
+               (unsigned)transition->committed.sourceMapId,
+               (unsigned)transition->committed.targetMapId,
+               (unsigned)transition->sequence,
+               (unsigned)(runtime ? runtime->arenaFNV1a : 0U),
+               (unsigned)EspNativeGameplayPlayerState_fingerprint(),
+               (unsigned)EspNativeGameplayPlayerState_completionCheckpoint(),
+               (unsigned)hasProgress, (unsigned)(hasProgress && progress.complete),
+               (unsigned long)(hasProgress ? progress.elapsedMs : 0U),
+               (unsigned long)(hasProgress ? progress.xpBaseline : 0U),
+               (unsigned long)(player ? player->xpGained : 0U),
+               (unsigned long)(player ? player->credits : 0U));
         printf("[MISSIONSTATS] REPORT bsp=%lu bspKnown=%u dynamic=%lu dynamicKnown=%u label=%s value=%s\n",
                (unsigned long)bsp,(unsigned)bspKnown,(unsigned long)dynamic,
                (unsigned)dynamicKnown,itemLabel,items);
@@ -864,6 +878,12 @@ int EspNativeTransitionPresentation_showStats(
             {duration,enemies,secrets,items,experience,credits},"CONTINUER"
         };
         graphical=EspEndMission_present(&report);
+        printf("[MISSIONSTATS] PAINT map=%u seq=%u physical=%u playerFNV=%08x completion=%04x displayed=%u\n",
+               (unsigned)transition->committed.sourceMapId,
+               (unsigned)transition->sequence, (unsigned)graphical,
+               (unsigned)EspNativeGameplayPlayerState_fingerprint(),
+               (unsigned)EspNativeGameplayPlayerState_completionCheckpoint(),
+               (unsigned)EspEndMission_isDisplayed());
         printf("[ENDMISSION] STATS mode=%s time=%s enemies=%s secrets=%s items=%s xp=%s creditBalance=%s counters=%s\n",
                graphical?"physical":"classic",duration,enemies,secrets,items,experience,credits,
                !hasProgress?"unavailable":progress.complete?"full-level":"since-load");
