@@ -53,6 +53,17 @@ bool openExact(File& f,const char* path,uint32_t bytes) {
     f=SD.open(path,FILE_READ);
     return f && !f.isDirectory() && f.size()==bytes;
 }
+// P1b: at most one read-only handle lives between selector draws.
+// The base remains draw-local; no pixel cache, no worker or SD lock change.
+File retainedOverlay;
+bool retainOverlay=false;
+void releaseOverlay(const char* reason){
+    const bool wasOpen=(bool)retainedOverlay;
+    if(wasOpen){retainedOverlay.close();}
+    if(retainOverlay || wasOpen)
+        Serial.printf("[LOADUI-LEASE] CLOSE reason=%s hadFile=%u open=0 heap8=%u largest8=%u\n",reason,wasOpen?1U:0U,heap8(),largest8());
+    retainOverlay=false;
+}
 // P7a wall-clock observation, split by operation. One Arduino SD owner.
 struct DrawTiming {
     uint32_t open=0, seek=0, read=0, close=0, crc=0, compose=0, lcd=0, audio=0, maxAudio=0;
@@ -207,11 +218,19 @@ void paint(uint16_t* band,int top,const EspLoadSaveReport& r) {
 }
 }
 
+extern "C" void EspLoadSave_release(void){releaseOverlay("owner-release");}
+extern "C" void EspLoadSave_begin(void){
+    releaseOverlay("owner-rebegin");
+    retainOverlay=true;
+}
+
 int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
     if(!display || !r || r->page>=ESP_LOAD_SAVE_PAGES ||
        r->focus>=ESP_LOAD_SAVE_ROWS || !r->rows[r->focus].slot ||
        display->width()!=W || display->height()!=H ||
-       !display->getSwapBytes() || !EspAssetPack_musicSdSafe())return 0;
+       !display->getSwapBytes() || !EspAssetPack_musicSdSafe()){
+        releaseOverlay("draw-guard");return 0;
+    }
     const unsigned before=heap8(), largestBefore=largest8();
     // Temporary only: +2320 B when the existing post-allocation floors
     // permit it. Otherwise retain the original one-row allocation.
@@ -225,7 +244,7 @@ int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
     if(!scratch || heap8()<32768U || largest8()<16384U){
         if(scratch)heap_caps_free(scratch);
         Serial.printf("[LOADUI] FALLBACK reason=heap heap8=%u largest8=%u\n",before,largestBefore);
-        return 0;
+        releaseOverlay("scratch-floor");return 0;
     }
     const unsigned during=heap8(),largestDuring=largest8();
     const uint32_t started=micros();
@@ -237,11 +256,17 @@ int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
     uint32_t cursor=UINT32_MAX;
     const size_t overlayCapacity=scratchBytes-kBandBytes;
     EspNativeFontSd_suspend();
-    File base,pack;
+    File base,localPack;
+    File& pack=retainOverlay?retainedOverlay:localPack;
+    const bool reused=retainOverlay && (bool)retainedOverlay;
+    const bool wasRetained=retainOverlay;
     uint32_t at=micros();
     bool ok=(r->pulseOnly || openExact(base,"/doomrpg/img/load_save/base_p3.rgb565",kBaseBytes)) &&
-            openExact(pack,"/doomrpg/img/load_save/overlays_p3.rgb565",kPackBytes);
+            (reused || openExact(pack,"/doomrpg/img/load_save/overlays_p3.rgb565",kPackBytes));
     timing.open+=micros()-at;
+    // The historical scratch floor is checked before I/O; check again
+    // before retaining an additional filesystem buffer across calls.
+    if(wasRetained && ok && (heap8()<32768U || largest8()<16384U))ok=false;
     const int rowTop=ESP_LOAD_SAVE_ROW_TOP+ESP_LOAD_SAVE_ROW_PITCH*r->focus;
     const int first=r->pulseOnly?(rowTop/B)*B:0;
     const int end=r->pulseOnly?((rowTop+ESP_LOAD_SAVE_ROW_H+B-1)/B)*B:H;
@@ -282,17 +307,19 @@ int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
     }
     at=micros();
     if(base)base.close();
-    if(pack)pack.close();
-    timing.close+=micros()-at;
+    if(!wasRetained && pack)pack.close();
     heap_caps_free(scratch);
+    if(wasRetained && (!ok || heap8()<40960U || largest8()<16384U))
+        releaseOverlay(ok?"retain-floor":"draw-failed");
+    timing.close+=micros()-at;
     const uint32_t elapsed=micros()-started;
     const uint32_t accounted=timing.sd()+timing.crc+timing.compose+timing.lcd+timing.audio;
     const uint32_t other=elapsed>=accounted?elapsed-accounted:0U;
-    Serial.printf("[LOADUI] %s %s mode=%s page=%u slot=%u armed=%u load=%u bands=%u/%u reads=%u scratch=%u totalUs=%lu audioPumps=%u audioBlocks=%u heap8=%u->%u->%u largest8=%u->%u->%u file=NONE scratch=FREE\n",
+    Serial.printf("[LOADUI] %s %s mode=%s page=%u slot=%u armed=%u load=%u bands=%u/%u reads=%u scratch=%u totalUs=%lu audioPumps=%u audioBlocks=%u heap8=%u->%u->%u largest8=%u->%u->%u file=%s scratch=FREE\n",
         r->pulseOnly?"PULSE":"DRAW",ok?"PASS":"FALLBACK",r->saving?"SAVE":"LOAD",
         (unsigned)r->page+1U,(unsigned)r->rows[r->focus].slot,(unsigned)r->armed,
         (unsigned)r->loadEnabled,bands,(unsigned)((end-first)/B),reads,(unsigned)scratchBytes,(unsigned long)elapsed,
-        pumps,blocks,before,during,heap8(),largestBefore,largestDuring,largest8());
+        pumps,blocks,before,during,heap8(),largestBefore,largestDuring,largest8(),retainedOverlay?"OVERLAY":"NONE");
     Serial.printf("[LOADUI-PERF] %s %s sound=%u mode=%s page=%u slot=%u armed=%u bright=%u bands=%u reads=%u totalUs=%lu sdUs=%lu crcUs=%lu composeUs=%lu lcdUs=%lu audioUs=%lu maxAudioUs=%lu otherUs=%lu\n",
         r->pulseOnly?"PULSE":"DRAW",ok?"PASS":"FALLBACK",sound,r->saving?"SAVE":"LOAD",
         (unsigned)r->page+1U,(unsigned)r->rows[r->focus].slot,(unsigned)r->armed,
@@ -304,6 +331,8 @@ int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
         (unsigned long)timing.open,(unsigned long)timing.seek,(unsigned long)timing.read,
         (unsigned long)timing.close,timing.seeks,reads,timing.bytesRead,timing.maxRead,
         (unsigned long)uxTaskGetStackHighWaterMark(nullptr));
+    Serial.printf("[LOADUI-LEASE] DRAW reused=%u retained=%u enabled=%u heap8=%u largest8=%u\n",
+        reused?1U:0U,retainedOverlay?1U:0U,retainOverlay?1U:0U,heap8(),largest8());
     return ok?1:0;
 }
 
@@ -417,6 +446,19 @@ CydTestResult stepUi(void*,uint8_t id){
         r.bright=0U;
         ok=ok && compareDraw(r,fast,slow,kBatchOverlayBytes);
     }
+    // Exercise the real read-only lease twice across explicit offset changes.
+    if(ok){
+        EspLoadSave_begin();
+        unsigned reads=0;DrawTiming lt;
+        ok=retainOverlay && openExact(retainedOverlay,"/doomrpg/img/load_save/overlays_p3.rgb565",kPackBytes) &&
+           readRaw(retainedOverlay,fast,370U,reads,lt) && checkCrc(fast,370U,kLoadPart0Crc[0],lt) &&
+           retainedOverlay.seek(parts[1].offset) && readRaw(retainedOverlay,fast,370U,reads,lt) &&
+           checkCrc(fast,370U,kLoadPart1Crc[0],lt) && retainedOverlay.seek(0U) &&
+           readRaw(retainedOverlay,fast,370U,reads,lt) && checkCrc(fast,370U,kLoadPart0Crc[0],lt);
+        EspLoadSave_release();
+        ok=ok && !retainedOverlay && !retainOverlay;
+        Serial.printf("[CYDTEST] LOADUI-LEASE %s reads=%u open=0 userIO=0\n",ok?"PASS":"FAIL",reads);
+    }
     // Real read-only negative witnesses: a wrong row CRC and a short read at EOF.
     if(ok){
         File pack;
@@ -435,7 +477,7 @@ CydTestResult stepUi(void*,uint8_t id){
     if(slow)heap_caps_free(slow);
     return ok?CYD_TEST_PASS:CYD_TEST_FAIL;
 }
-int teardownUi(void*,uint8_t){return CydTestFixture_idle();}
+int teardownUi(void*,uint8_t){EspLoadSave_release();return !retainedOverlay && !retainOverlay && CydTestFixture_idle();}
 }
 extern const CydTestSuite cydTestLoadUiSuite={
     "load_ui_rgb",8,30000U,setupUi,stepUi,teardownUi,

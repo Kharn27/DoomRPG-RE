@@ -114,6 +114,9 @@ static uint8_t confirmationTarget=kNoConfirmation;
 static bool paintSaveOverlay(void);
 static EspLoadSaveReport lastReport{};
 static unsigned artPresents=0, fullValidations=0;
+static bool artLease=false;
+extern "C" void EspLoadSave_begin(void){artLease=true;}
+extern "C" void EspLoadSave_release(void){artLease=false;}
 struct NativeSaveCore {
     uint8_t targetMapId;
     struct {uint8_t level;uint32_t param1, credits;} player;
@@ -325,7 +328,7 @@ int main() {
     assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,58)==0);
     assert(lastReport.rows[0].status==ESP_LOAD_SAVE_UNKNOWN && !lastReport.armed && !mainSlotReady);
     assert(EspNativeGameplaySave_mainSelectorTapPhysical(92,201)==-1);
-    assert(slotMode==0 && !mainArtVisible);
+    assert(slotMode==0 && !mainArtVisible && !artLease);
 
     // Later asset failure: current slot is kept but paint/touch atomically
     // return to the proven classic five-row page and remain there.
@@ -337,7 +340,7 @@ int main() {
     assert(EspNativeGameplaySave_mainSelectorTapPhysical(274,140)==0);
     assert(slotFocus==6 && artPresents==attempts);
     assert(EspNativeGameplaySave_mainSelectorTapPhysical(120,194)==-1);
-    assert(!mainArtVisible && !slotMode);
+    assert(!mainArtVisible && !slotMode && !artLease);
 
     // Reuse actual HUB touch leaf; SYS remains sole owner of SELECT commit.
     hub={1,ESP_NATIVE_GAMEPLAY_HUB_PAGE_SYSTEM};
@@ -359,7 +362,7 @@ int main() {
     assert(paintArtSlots() && lastReport.saving && lastReport.armed);
     assert(EspNativeGameplaySave_touchSlot(20,29)==2 && slotArmed==10);
     assert(EspNativeGameplaySave_touchSlot(80,110)==1); // back to SYS
-    assert(!slotMode && !mainArtVisible && !slotArmed);
+    assert(!slotMode && !mainArtVisible && !slotArmed && !artLease);
     return 0;
 }
 """
