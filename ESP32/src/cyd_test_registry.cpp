@@ -6,6 +6,7 @@
 #include "cyd_test_lcd.h"
 #include "esp_map_catalog.h"
 extern const CydTestSuite cydTestSaveSuite;
+extern const CydTestSuite cydTestLoadUiSuite;
 extern const CydTestSuite cydTestAudioNativeSuite;
 extern const CydTestSuite cydTestPdmSuite;
 extern const CydTestSuite cydTestPdmWorkerSuite;
@@ -23,6 +24,7 @@ const CydTestSuite cydTestSuites[]={
     cydTestTurnSuite,
     cydTestLcdSuite,
     cydTestLcdOwnersSuite,
+    cydTestLoadUiSuite,
     cydTestAudioNativeSuite,
     cydTestPdmSuite,
     cydTestPdmWorkerSuite,
