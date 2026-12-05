@@ -276,3 +276,12 @@ if os.path.isfile(join(project_src_dir, "esp_end_mission_flash.cpp")):
     generator["generate_sd_crc"](join(project_dir, ".."),
                           join(artwork_include_dir, "esp_end_mission_sd.generated.h"))
     env.Append(CPPPATH=[artwork_include_dir])
+
+# PERF-UI P1f: exact immutable RGB565 assets in the existing application partition.
+if os.path.isfile(join(project_src_dir, "esp_load_save_ui.cpp")):
+    import runpy
+    loadui_generator = runpy.run_path(join(project_dir, "scripts", "generate_load_save_rom.py"))
+    loadui_include_dir = join(build_dir, "load_save_generated")
+    loadui_generator["generate"](join(project_dir, ".."),
+                                 join(loadui_include_dir, "esp_load_save_rom.generated.h"))
+    env.Append(CPPPATH=[loadui_include_dir])
