@@ -315,3 +315,10 @@ for old,new in (("cycles=24","cycles=23"),("refusals=6","refusals=5"),("closed=1
     rejects(capture([l.replace(old,new) if l.startswith("PDM-LEASE ") else l for l in pinned]),min_full=0)
 rejects(capture([l for l in pinned if not l.startswith("PDM-LEASE ")]),min_full=0)
 print("CYD report P7g pinned generation and logical lease cycles PASS")
+
+# P7h gain listening adjustment retains P7f/P7g historical reports.
+gain250=[l.replace("gain=300","gain=250").replace("musicPeak=29000","musicPeak=27978") for l in pinned]
+assert parse(capture(gain250),sha,"inverted",min_full=0,required=("audio_pdm_resident",))["cases"]==3
+for old,new in (("gain=250","gain=251"),("rawPeak=12158","rawPeak=30000"),("fontReads=24","fontReads=23")):
+    rejects(capture([l.replace(old,new) for l in gain250]),min_full=0)
+print("CYD report P7h 250% music gain and pin witnesses PASS")

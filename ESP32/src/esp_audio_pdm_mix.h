@@ -1,8 +1,8 @@
 #ifndef ESP_AUDIO_PDM_MIX_H
 #define ESP_AUDIO_PDM_MIX_H
 #include <stdint.h>
-// P7f listening trial: boost music independently of the SFX gain table.
-constexpr uint16_t kPdmMusicBoostPct=300U;
+// P7h CYD listening adjustment; preserve SFX gain and the 300% supported ceiling.
+constexpr uint16_t kPdmMusicBoostPct=250U;
 static inline uint32_t EspPdmMix_abs(int16_t sample) {
     return (uint32_t)(sample<0?-(int32_t)sample:sample);
 }
