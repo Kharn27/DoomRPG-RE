@@ -18,6 +18,53 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  gc-script-p3-original-corpus:
+    name: GC-SCRIPT P3 original PAK witness extraction
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify original PAK and extract control-flow witnesses
+        run: |
+          set -eu
+          # Use the already supplied original fixture from its pinned historical commit.
+          # Keep the PAK out of the delivery tree and firmware artifacts.
+          git fetch --no-tags --depth=1 origin 465333b0753462dfb36438e8a45e19a2450d6d24
+          git show FETCH_HEAD:DoomRPG-ESP32.pak > /tmp/gc-script-original.pak
+          echo 'cd60f352962531cda0c3b6ffc08a0e02bb5d4a028ac5ab957f063b9c43952464  /tmp/gc-script-original.pak' | sha256sum -c -
+          python3 ESP32/tools/game_complete_script_p3_inventory.py --self-test
+          python3 ESP32/tools/game_complete_script_p3_inventory.py --pak /tmp/gc-script-original.pak --output /tmp/gc-script-p3.json
+          python3 ESP32/test/game_complete_script_p3_control_flow_oracle.py --pak /tmp/gc-script-original.pak
+          python3 ESP32/test/game_complete_script_p3_cursor_host.py --pak /tmp/gc-script-original.pak
+          python3 ESP32/test/game_complete_script_p3g_host.py --pak /tmp/gc-script-original.pak
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path('/tmp/gc-script-p3.json').read_text())
+          print('[GC-P3] VERIFIED SHA256=' + report['pak_sha256'], 'entries=' + str(report['entries']))
+          for m in report['maps']:
+              cases = m['witnesses']
+              if not cases:
+                  continue
+              print('[GC-P3] MAP', m['map_id'], m['resource'], m['crc32'], 'occurrences', len(cases))
+              events = {}
+              for w in cases:
+                  e = w['source']
+                  events[e['index']] = e
+                  if w.get('target') is not None:
+                      t = w['target']
+                      events[t['index']] = t
+                  c = w['command']
+                  print('[GC-P3] W', e['index'], c['offset'], w['kind'],
+                        format(c['arg1'], '08x'), format(c['arg2'], '08x'),
+                        'target', w.get('target', {}).get('index') if w.get('target') else None,
+                        'portals', json.dumps(w.get('initial_portal_candidates', []), separators=(',', ':')))
+              for i, e in sorted(events.items()):
+                  print('[GC-P3] E', i, 'tile', e['tile'], 'state', e['state'],
+                        'flags', e['flags'], 'first', e['first'],
+                        'cmds', ' '.join(f"{c['opcode']}:{c['arg1']:08x}:{c['arg2']:08x}" for c in e['commands']))
+          PY
+
   build:
     name: PlatformIO esp32-cyd
     runs-on: ubuntu-latest
@@ -1025,11 +1072,15 @@ jobs:
           cc -std=c11 -Wall -Wextra -Werror -ffunction-sections -fdata-sections -IESP32/test/oracles -IESP32/include -Isrc ESP32/test/test_death_menu.c ESP32/src/esp_native_gameplay_player_death.c ESP32/src/esp_native_gameplay_hub_touch_ui.c ESP32/src/esp_main_menu_skin.c ESP32/src/esp_map_catalog.c -Wl,--gc-sections -o /tmp/doomrpg-death-menu-test
           /tmp/doomrpg-death-menu-test
 
-      - name: Test credit-gated script with dialog and WAIT (host C)
+      - name: Test credit-gated script and INCSTAT continuation (host C)
         run: |
+          python3 ESP32/test/game_complete_script_credit_oracle.py /tmp/doomrpg-script-credit-oracle.c
+          python3 ESP32/tools/game_complete_script_inventory.py --self-test
+          python3 ESP32/tools/game_complete_script_p3_inventory.py --self-test
           cc -std=c11 -Wall -Wextra -Werror -ffunction-sections -fdata-sections \
             -IESP32/test/host_include -IESP32/test/oracles -IESP32/include -Isrc \
             ESP32/test/paid_interaction_host.c ESP32/src/esp_native_gameplay_event_chain.c \
+            ESP32/src/esp_native_gameplay_player_state.c /tmp/doomrpg-script-credit-oracle.c \
             ESP32/src/esp_map_events.c ESP32/src/esp_map_event_filter.c \
             ESP32/src/esp_map_opcode_executor.c ESP32/src/esp_map_catalog.c \
             ESP32/src/esp_native_gameplay_gib_fx.c ESP32/src/esp_native_gameplay_frame.c \
@@ -1038,6 +1089,7 @@ jobs:
             ESP32/src/esp_native_dynamic_line_render.c ESP32/src/esp_native_gameplay_present_gate.c \
             -Wl,--gc-sections -Wl,--wrap=EspNativeGameplayActionEngine_present -o /tmp/doomrpg-paid-interaction-test
           /tmp/doomrpg-paid-interaction-test
+          python3 ESP32/test/game_complete_script_credit_mutants.py
 
       - name: Test native dialog BACK touch and cancel semantics (host C)
         run: |
@@ -1074,6 +1126,7 @@ jobs:
           python ESP32/test/cyd_test_mission_monster_hash_host.py
           python ESP32/test/cyd_test_storage_host.py
           python ESP32/test/cyd_test_live_lazy_owners_host.py
+          python ESP32/test/cyd_test_entry_status_host.py
           python ESP32/test/cyd_test_runner_history_host.py
           python ESP32/tools/compare_cyd_runner_cost.py --self-test
 
@@ -1115,11 +1168,12 @@ jobs:
                                   ('esp32-cyd-test-runner',True),('esp32-cyd-test-runner-inverted',True)):
               elf = Path('ESP32/.pio/build')/env/'firmware.elf'
               symbols = subprocess.check_output([str(nm),'-C',str(elf)],text=True)
-              for marker in ('CydTestRunner_start','CydTestFixture_acquire','CydTestApp_service','cydTestSuites','CydTestRuntimeSuite::setupCase','cydTestResidentSuite','EspEntityDefTypeCatalog_cydTestRelease','EspNativeGameplaySave_cydTestSlot','cydTestSaveSuite','CydTestLive_boot','CydTestLive_begin','CydTestLive_beginPickupPair','CydTestLive_poll','CydTestLive_release','cydTestLiveSuite','CydTestLive_queueWorldTap','cydTestTurnSuite','cydTestLcdSuite','cydTestLcdOwnersSuite','cydTestMissionStatsSuite','cydTestMissionStorageSuite','cydTestMissionReloadSuite','cydTestMissionPickupSuite','cydTestMissionCrateSuite','cydTestMissionMonsterSuite','cydTestMissionSecretSuite','CydTestLive_beginSecretPair','CydTestLive_secretPlan','CydTestLive_beginMonsterPair','CydTestLive_beginCratePair','CydTestCrateRng_begin','CydTestCrateRng_restore','EspNativeGameplaySave_cydTestMonsterReload','EspNativeGameplaySave_cydTestMissionReload','EspNativeGameplaySave_cydTestMissionStorage','EspNativeGameplayPlayerResources_probeMissionStats','EspNativeGameplayMonsterDrop_probeMissionStats','CydTestLive_queueAutomapClose','CydTestLcd_snapshot','CydTestLcd_reset','EspNativeGameplayWeapon_cydTestIdle','EspNativeGameplayWeapon_cydTestRelease','EspNativeFontSd_cydTestIdle'):
+              for marker in ('CydTestRunner_start','CydTestFixture_acquire','CydTestApp_service','cydTestSuites','CydTestRuntimeSuite::setupCase','cydTestResidentSuite','EspEntityDefTypeCatalog_cydTestRelease','EspNativeGameplaySave_cydTestSlot','cydTestSaveSuite','CydTestLive_boot','CydTestLive_begin','CydTestLive_poll','CydTestLive_release','cydTestLiveSuite','CydTestLive_queueWorldTap','cydTestTurnSuite','cydTestLcdSuite','cydTestLcdOwnersSuite','CydTestLive_queueAutomapClose','CydTestLcd_snapshot','CydTestLcd_reset','EspNativeGameplayWeapon_cydTestIdle','EspNativeGameplayWeapon_cydTestRelease','EspNativeFontSd_cydTestIdle','CydTestLive_beginObserved','cydTestScriptEntrySuite','EspGcScriptEntry_validateReactor','EspGcScriptEntry_validateSector7','cydTestScriptSpriteSuite','cydTestScriptCursorSuite','EspGcScriptP3_cases','cydTestScriptPoseSuite','EspGcScriptP3_pose','cydTestScriptPreviewSuite','cydTestScriptDialogSuite','CydTestLive_beginPickupPair','cydTestMissionStatsSuite','cydTestMissionStorageSuite','cydTestMissionReloadSuite','cydTestMissionPickupSuite','cydTestMissionCrateSuite','cydTestMissionMonsterSuite','cydTestMissionSecretSuite','CydTestLive_beginSecretPair','CydTestLive_secretPlan','CydTestLive_beginMonsterPair','CydTestLive_beginCratePair','CydTestCrateRng_begin','CydTestCrateRng_restore','EspNativeGameplaySave_cydTestMonsterReload','EspNativeGameplaySave_cydTestMissionReload','EspNativeGameplaySave_cydTestMissionStorage','EspNativeGameplayPlayerResources_probeMissionStats','EspNativeGameplayMonsterDrop_probeMissionStats'):
                   assert (marker in symbols)==diagnostic,(env,marker)
               assert (b'[CYDTEST] RUN BEGIN' in elf.read_bytes())==diagnostic,env
               assert (b'[CYDTEST] LCD-ENDURANCE PASS' in elf.read_bytes())==diagnostic,env
               assert (b'[CYDTEST] LCD-OWNER-RETURN PASS' in elf.read_bytes())==diagnostic,env
+              assert b'[CYDTEST] AUDIO-MEMORY MEASURE' not in elf.read_bytes(),env
               assert (b'[CYDTEST] MISSION-FINAL PASS' in elf.read_bytes())==diagnostic,env
               assert (b'[CYDTEST] MISSION-STORAGE PASS' in elf.read_bytes())==diagnostic,env
               assert (b'[CYDTEST] MISSION-RELOAD-ACTIVE PASS' in elf.read_bytes())==diagnostic,env
@@ -1179,6 +1233,12 @@ jobs:
       - name: Build production-path CYD trace firmware
         working-directory: ESP32
         run: pio run -e esp32-cyd-trace
+
+      - name: Build opt-in GAME-COMPLETE-SCRIPT physical regression firmware
+        working-directory: ESP32
+        env:
+          PLATFORMIO_BUILD_DIR: ${{ github.workspace }}/ESP32/.pio/script-test-build
+        run: pio run -c platformio-script-test.ini -e esp32-cyd-script-test
 
       - name: SDL-F13 reject dormant controller and mode globals in all three linked ELF
         run: python ESP32/test/sdl_f13_dead_input_mode_host.py --elf
@@ -1340,6 +1400,8 @@ jobs:
             ESP32/.pio/build/esp32-cyd-bringup/*.bin
             ESP32/.pio/build/esp32-cyd-bringup/firmware.elf
             ESP32/.pio/build/esp32-cyd-bringup/sdl_a_elf_report.json
+            ESP32/.pio/script-test-build/esp32-cyd-script-test/*.bin
+            ESP32/.pio/script-test-build/esp32-cyd-script-test/firmware.elf
           if-no-files-found: error
           include-hidden-files: true
           retention-days: 14

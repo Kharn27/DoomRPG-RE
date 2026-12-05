@@ -3,6 +3,7 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
 #include "cyd_test_fixture.h"
 #include "cyd_test_runner.h"
+#include "esp_player_spawn_state.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -18,6 +19,11 @@ typedef struct CydTestLive {
 int CydTestLive_boot(void);
 int CydTestLive_idle(void);
 int CydTestLive_begin(CydTestLive*,uint8_t map,uint32_t nowMs);
+/* Optional paired read-only entry witnesses; synchronous, no retained spawn
+ * pointer, no ownership transfer. Failure still requires release(ctx). */
+typedef int (*CydTestLiveEntryWitness)(void*,const EspPlayerSpawnState*);
+int CydTestLive_beginObserved(CydTestLive*,uint8_t map,uint32_t nowMs,
+    CydTestLiveEntryWitness before,CydTestLiveEntryWitness after,void* context);
 /* Junction only: diagnostic pre-entry placement on a collision-checked empty pair. */
 int CydTestLive_beginPickupPair(CydTestLive*,uint32_t nowMs,uint16_t* target);
 /* Real Junction crate, adjacent empty firing cell, diagnostic placement. */

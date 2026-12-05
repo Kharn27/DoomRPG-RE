@@ -4,6 +4,8 @@
 
 #include "esp_native_gameplay_collision.h"
 #include "esp_native_gameplay_dispatch.h"
+#include "esp_script_pose.h"
+#include "esp_map_runtime.h"
 
 #define FIXED_ONE 65536L
 #define STEP_SIZE 64L
@@ -448,4 +450,90 @@ EspNativeGameplayDispatchStatus EspNativeGameplayDispatch_rollbackMoveBase(
     ioResult->committed = 0U;
     ioResult->rolledBack = 1U;
     return ESP_NATIVE_GAMEPLAY_DISPATCH_ROLLED_BACK;
+}
+
+/* Script-only settled relocation transaction. All ownership checks happen
+ * before writing either live owner. No input sequence is invented. */
+static int scriptPoseIdentity(const EspScriptPoseTransaction* tx) {
+    const EspMapRuntimeView* runtime = EspMapRuntime_view();
+    return tx && runtime && tx->arenaFNV && runtime->arenaFNV1a == tx->arenaFNV &&
+           runtime->sourceCrc32 == tx->sourceCrc;
+}
+static int scriptPoseLive(const EspPlayerViewState* view,
+                          const EspNativeGameplayTurnState* turn) {
+    const EspPlayerViewState* live = EspPlayerView_view();
+    return live && EspNativeGameplayDispatch_isReady() &&
+           memcmp(live,view,sizeof(*view)) == 0 &&
+           memcmp(&turnState,turn,sizeof(*turn)) == 0;
+}
+static int scriptPoseCandidate(const EspScriptPoseTransaction* tx, uint32_t operand,
+                               EspPlayerViewState* view,
+                               EspNativeGameplayTurnState* turn,
+                               EspMapGotoIntent* intent) {
+    if (!EspMapControlFlow_buildGoto(operand,tx->beforeTurn.viewSin,
+                                   tx->beforeTurn.viewCos,intent)) return 0;
+    *view = tx->beforeView;
+    view->viewX = view->destX = intent->destX;
+    view->viewY = view->destY = intent->destY;
+    view->viewAngle = view->destAngle = intent->angle;
+    return deriveOrientation(intent->angle,tx->beforeTurn.sequence,
+                             tx->beforeTurn.lastAction,turn);
+}
+int EspScriptPose_begin(EspScriptPoseTransaction* tx) {
+    const EspMapRuntimeView* runtime = EspMapRuntime_view();
+    const EspPlayerViewState* view = EspPlayerView_view();
+    EspNativeGameplayTurnState expected;
+    if (!tx) return 0;
+    memset(tx,0,sizeof(*tx));
+    if (!runtime || !runtime->arenaFNV1a || !settledView(view) ||
+        !EspNativeGameplayDispatch_isReady() ||
+        !deriveOrientation((uint8_t)view->destAngle,turnState.sequence,
+                           turnState.lastAction,&expected) ||
+        memcmp(&expected,&turnState,sizeof(expected)) != 0) return 0;
+    tx->beforeView = *view;
+    tx->beforeTurn = turnState;
+    tx->arenaFNV = runtime->arenaFNV1a;
+    tx->sourceCrc = runtime->sourceCrc32;
+    tx->phase = 1U;
+    return 1;
+}
+int EspScriptPose_stage(EspScriptPoseTransaction* tx, uint32_t operand) {
+    EspPlayerViewState view;
+    EspNativeGameplayTurnState turn;
+    EspMapGotoIntent intent;
+    if (!scriptPoseIdentity(tx) || (tx->phase != 1U && tx->phase != 2U) ||
+        !scriptPoseLive(&tx->beforeView,&tx->beforeTurn) ||
+        !scriptPoseCandidate(tx,operand,&view,&turn,&intent)) return 0;
+    tx->operand = operand;
+    tx->afterView = view;
+    tx->afterTurn = turn;
+    tx->intent = intent;
+    tx->phase = 2U;
+    return 1;
+}
+static int scriptPoseValid(const EspScriptPoseTransaction* tx) {
+    EspPlayerViewState view;
+    EspNativeGameplayTurnState turn;
+    EspMapGotoIntent intent;
+    return scriptPoseIdentity(tx) &&
+           scriptPoseCandidate(tx,tx->operand,&view,&turn,&intent) &&
+           memcmp(&view,&tx->afterView,sizeof(view)) == 0 &&
+           memcmp(&turn,&tx->afterTurn,sizeof(turn)) == 0 &&
+           memcmp(&intent,&tx->intent,sizeof(intent)) == 0;
+}
+int EspScriptPose_commit(EspScriptPoseTransaction* tx) {
+    if (!scriptPoseIdentity(tx) || tx->phase != 2U ||
+        !scriptPoseValid(tx) || !scriptPoseLive(&tx->beforeView,&tx->beforeTurn) ||
+        !EspPlayerView_commitScriptPoseBase(&tx->beforeView,&tx->afterView)) return 0;
+    turnState = tx->afterTurn;
+    tx->phase = 3U;
+    return 1;
+}
+int EspScriptPose_rollback(EspScriptPoseTransaction* tx) {
+    if (!scriptPoseIdentity(tx) || tx->phase != 3U ||
+        !scriptPoseValid(tx) || !scriptPoseLive(&tx->afterView,&tx->afterTurn) ||
+        !EspPlayerView_commitScriptPoseBase(&tx->afterView,&tx->beforeView)) return 0;
+    turnState = tx->beforeTurn;
+    tx->phase = 4U;
+    return 1;
 }

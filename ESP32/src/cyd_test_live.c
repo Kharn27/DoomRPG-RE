@@ -12,14 +12,14 @@
 #include "native_main_menu_start_action.h"
 #include "esp_map_catalog.h"
 #include "esp_map_resident_lifecycle.h"
-#include "esp_map_state.h"
-#include "esp_map_events.h"
-#include "esp_map_event_filter.h"
-#include "esp_map_script_state.h"
-#include "esp_map_line_state.h"
-#include "esp_native_gameplay_select.h"
-#include "esp_map_sprite_topology.h"
 #include "esp_native_gameplay_collision.h"
+#include "esp_map_sprite_topology.h"
+#include "esp_native_gameplay_select.h"
+#include "esp_map_line_state.h"
+#include "esp_map_script_state.h"
+#include "esp_map_event_filter.h"
+#include "esp_map_events.h"
+#include "esp_map_state.h"
 #include "esp_native_gameplay_session.h"
 #include "esp_native_resident_gameplay.h"
 #include "esp_native_gameplay_dispatch.h"
@@ -28,6 +28,7 @@
 #include "esp_native_gameplay_save_ui.h"
 #include "esp_native_gameplay_present_gate.h"
 #include "esp_native_gameplay_hud.h"
+#include "esp_native_gameplay_status_message.h"
 #include "esp_native_gameplay_weapon.h"
 #include "esp_native_font_sd.h"
 #include "esp_native_graphics_catalog.h"
@@ -109,6 +110,14 @@ int CydTestLive_boot(void){
         (unsigned long)before,(unsigned long)heap_caps_get_free_size(MALLOC_CAP_8BIT),
         (unsigned long)entries);
     return 1;
+}
+/* A fresh fixture can execute FORCE_MESSAGE before the first session reset.
+ * Reset the real owner at every acquisition, not after entry or on retry. */
+static int resetEntryStatus(void){
+    EspNativeGameplayStatusMessage_reset();
+    const EspMapStatusMessageState* status=EspNativeGameplayStatusMessage_view();
+    return EspNativeGameplayStatusMessage_isReady()&&status&&
+        !EspMapStatusMessage_isActive(status);
 }
 static void resetSpawnOwners(void){
     EspPlayerView_reset();
@@ -261,13 +270,15 @@ static int secretPair(EspPlayerSpawnState* spawn,CydTestSecretPlan* plan){
     }
     printf("[CYDTEST] ASSERT FAIL check=secret_pair none=1\n");return 0;
 }
-static int beginMode(CydTestLive* c,uint8_t map,uint32_t nowMs,uint16_t* pickupTarget,uint16_t* crateSprite,CydTestSecretPlan* secret){
+static int beginMode(CydTestLive* c,uint8_t map,uint32_t nowMs,uint16_t* pickupTarget,uint16_t* crateSprite,CydTestSecretPlan* secret,
+    CydTestLiveEntryWitness before,CydTestLiveEntryWitness after,void* context){
     EspMapResidentSnapshot resident={0};
     EspPlayerSpawnState spawn={0};
     const EspNativeGameplaySessionConfig config={30,30,0,20,8,2,1,1};
     const CydTestMapWitness* w=CydTestFixture_witness(map);
     uint8_t opcode=0,offset=0;
-    if(!c||c->owns||!CydTestLive_idle()||!w||map==11U||map==13U)return 0;
+    if(!c||c->owns||!CydTestLive_idle()||!w||map==11U||map==13U||
+       ((before==NULL)!=(after==NULL)))return 0;
     if(!CydTestFixture_inventory(&c->source,map)||!CydTestLive_idle())return 0;
     if(heap_caps_get_free_size(MALLOC_CAP_8BIT)<w->arena+65536U||
        heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)<w->arena+8192U)return 0;
@@ -277,6 +288,11 @@ static int beginMode(CydTestLive* c,uint8_t map,uint32_t nowMs,uint16_t* pickupT
     // Reset player and intent owners but not the process RNG identity.
     EspNativeAudioIntent_reset();
     EspNativeGameplayPlayerState_resetFresh();
+    if(!resetEntryStatus()){
+        printf("[CYDTEST] ASSERT FAIL check=live_status_init map=%u\n",map);
+        return 0;
+    }
+    printf("[CYDTEST] ENTRY-STATUS map=%u ready=1 active=0 stage=before-entry\n",map);
     if(EspMapResidentLifecycle_loadFromEmpty(EspMapCatalog_nameForId(map),
         &c->source.inventory,&resident)!=ESP_MAP_RESIDENT_OK||
        !CydTestFixture_matchesRuntime(&c->source)||
@@ -292,18 +308,33 @@ static int beginMode(CydTestLive* c,uint8_t map,uint32_t nowMs,uint16_t* pickupT
         printf("[CYDTEST] ASSERT FAIL check=live_resident_spawn map=%u\n",map);
         return 0;
     }
-    // Actual fresh-map routes from #496, without Reactor preview bypass
-    // or Sector7-specific mutations from the parallel script branch.
-    if(EspPlayerInitialTile_route(0U,0U,&opcode,&offset)!=ESP_PLAYER_INITIAL_TILE_OK||
-       EspPlayerOrientation_route()!=ESP_PLAYER_ORIENTATION_OK||
-       EspPlayerFinishRotationTile_route(0U,0U,&opcode,&offset)!=ESP_PLAYER_FINISH_ROTATION_TILE_OK||
-       EspPlayerFacing_route()!=ESP_PLAYER_FACING_OK||
-       EspHudPostLoadClear_route()!=ESP_HUD_POST_LOAD_CLEAR_OK||
-       EspNativeGameplayDispatch_adoptView()!=ESP_NATIVE_GAMEPLAY_DISPATCH_OK||
-       !EspNativeGameplaySession_configure(&config)){
-        printf("[CYDTEST] ASSERT FAIL check=live_entry map=%u opcode=%u offset=%u\n",map,opcode,offset);
-        return 0;
-    }
+    // Real entry, with optional read-only witnesses at the exact boundary.
+    if(before&&!before(context,&spawn))return 0;
+    /* Keep exact stage and enum in Serial; no ambiguous opcode=0 failure. */
+    const char* stage="initial_tile";
+    int result=EspPlayerInitialTile_route(0U,0U,&opcode,&offset);
+    if(result!=ESP_PLAYER_INITIAL_TILE_OK)goto entryFailed;
+    stage="orientation";
+    result=EspPlayerOrientation_route();
+    if(result!=ESP_PLAYER_ORIENTATION_OK)goto entryFailed;
+    stage="finish_rotation";
+    result=EspPlayerFinishRotationTile_route(0U,0U,&opcode,&offset);
+    if(result!=ESP_PLAYER_FINISH_ROTATION_TILE_OK)goto entryFailed;
+    stage="facing";
+    result=EspPlayerFacing_route();
+    if(result!=ESP_PLAYER_FACING_OK)goto entryFailed;
+    stage="hud_clear";
+    result=EspHudPostLoadClear_route();
+    if(result!=ESP_HUD_POST_LOAD_CLEAR_OK)goto entryFailed;
+    stage="after_witness";
+    result=after?after(context,&spawn):1;
+    if(!result)goto entryFailed;
+    stage="dispatch";
+    result=EspNativeGameplayDispatch_adoptView();
+    if(result!=ESP_NATIVE_GAMEPLAY_DISPATCH_OK)goto entryFailed;
+    stage="configure";
+    result=EspNativeGameplaySession_configure(&config);
+    if(!result)goto entryFailed;
     if(secret)
         printf("[CYDTEST] LIVE-SPAWN map=1 tile=%u angle=%u arenaFNV=%08lx source=fixture-secret entry=real checkpoint=none pairTile=%u event=%u doors=%u secrets=%u\n",spawn.tileIndex,spawn.angle,(unsigned long)w->fnv,secret->tile,secret->event,secret->count,secret->secrets);
     else if(crateSprite&&map==1U)
@@ -319,27 +350,35 @@ static int beginMode(CydTestLive* c,uint8_t map,uint32_t nowMs,uint16_t* pickupT
         printf("[CYDTEST] LIVE-SPAWN map=%u tile=%u angle=%u arenaFNV=%08lx source=header entry=real checkpoint=none\n",
             map,spawn.tileIndex,spawn.angle,(unsigned long)w->fnv);
     return 1;
+entryFailed:
+    printf("[CYDTEST] ASSERT FAIL check=live_entry map=%u stage=%s status=%d opcode=%u offset=%u statusReady=%u\n",
+        map,stage,result,opcode,offset,(unsigned)EspNativeGameplayStatusMessage_isReady());
+    return 0;
 }
 int CydTestLive_begin(CydTestLive* c,uint8_t map,uint32_t nowMs){
-    return beginMode(c,map,nowMs,NULL,NULL,NULL);
+    return beginMode(c,map,nowMs,NULL,NULL,NULL,NULL,NULL,NULL);
 }
 int CydTestLive_beginPickupPair(CydTestLive* c,uint32_t nowMs,uint16_t* target){
     if(!target)return 0;
     *target=1024U;
-    return beginMode(c,9U,nowMs,target,NULL,NULL);
+    return beginMode(c,9U,nowMs,target,NULL,NULL,NULL,NULL,NULL);
 }
 int CydTestLive_beginCratePair(CydTestLive* c,uint32_t nowMs,uint16_t* target,uint16_t* sprite){
     if(!target||!sprite)return 0;
     *target=1024U;*sprite=UINT16_MAX;
-    return beginMode(c,9U,nowMs,target,sprite,NULL);
+    return beginMode(c,9U,nowMs,target,sprite,NULL,NULL,NULL,NULL);
 }
 int CydTestLive_beginMonsterPair(CydTestLive* c,uint32_t nowMs,uint16_t* target,uint16_t* sprite){
     if(!target||!sprite)return 0;
     *target=1024U;*sprite=UINT16_MAX;
-    return beginMode(c,1U,nowMs,target,sprite,NULL);
+    return beginMode(c,1U,nowMs,target,sprite,NULL,NULL,NULL,NULL);
 }
 int CydTestLive_beginSecretPair(CydTestLive* c,uint32_t nowMs,CydTestSecretPlan* plan){
-    return plan&&beginMode(c,1U,nowMs,NULL,NULL,plan);
+    return plan&&beginMode(c,1U,nowMs,NULL,NULL,plan,NULL,NULL,NULL);
+}
+int CydTestLive_beginObserved(CydTestLive* c,uint8_t map,uint32_t nowMs,
+    CydTestLiveEntryWitness before,CydTestLiveEntryWitness after,void* context){
+    return beginMode(c,map,nowMs,NULL,NULL,NULL,before,after,context);
 }
 CydTestResult CydTestLive_service(CydTestLive* c){
     if(!c||lease!=c||!c->owns||!rootValid()||

@@ -6,6 +6,7 @@
 #include "cyd_test_lcd.h"
 #include "esp_map_catalog.h"
 extern const CydTestSuite cydTestSaveSuite;
+extern const CydTestSuite cydTestLoadUiSuite;
 extern const CydTestSuite cydTestMissionStatsSuite;
 extern const CydTestSuite cydTestMissionStorageSuite;
 extern const CydTestSuite cydTestMissionReloadSuite;
@@ -13,6 +14,12 @@ extern const CydTestSuite cydTestMissionPickupSuite;
 extern const CydTestSuite cydTestMissionCrateSuite;
 extern const CydTestSuite cydTestMissionMonsterSuite;
 extern const CydTestSuite cydTestMissionSecretSuite;
+extern "C" const CydTestSuite cydTestScriptEntrySuite;
+extern "C" const CydTestSuite cydTestScriptSpriteSuite;
+extern "C" const CydTestSuite cydTestScriptCursorSuite;
+extern "C" const CydTestSuite cydTestScriptPoseSuite;
+extern "C" const CydTestSuite cydTestScriptPreviewSuite;
+extern "C" const CydTestSuite cydTestScriptDialogSuite;
 // Adapter registration lives here. No menu/runner changes for a new suite.
 using namespace CydTestRuntimeSuite;
 const CydTestSuite cydTestSuites[]={
@@ -24,8 +31,15 @@ const CydTestSuite cydTestSuites[]={
     cydTestSaveSuite,
     cydTestLiveSuite,
     cydTestTurnSuite,
+    cydTestScriptEntrySuite,
+    cydTestScriptSpriteSuite,
+    cydTestScriptCursorSuite,
+    cydTestScriptPoseSuite,
+    cydTestScriptPreviewSuite,
+    cydTestScriptDialogSuite,
     cydTestLcdSuite,
     cydTestLcdOwnersSuite,
+    cydTestLoadUiSuite,
     cydTestMissionStatsSuite,
     cydTestMissionStorageSuite,
     cydTestMissionReloadSuite,

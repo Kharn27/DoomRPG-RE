@@ -31,6 +31,9 @@
 #endif
 
 extern struct DoomRPG_s* doomRpg;
+#if defined(DOOMRPG_GC_SCRIPT_TEST)
+extern "C" int EspGcScriptTest_service(void);
+#endif
 
 #ifndef DOOMRPG_ESP32_SCREEN_DIAGNOSTICS
 #define DOOMRPG_ESP32_SCREEN_DIAGNOSTICS 0
@@ -591,6 +594,12 @@ void loop()
     EspPerfDualcore_phase(P7Phase::Help);
     DoomRPG_esp32MainMenuHelpService();
     EspPerfDualcore_phase(P7Phase::Game);
+#if defined(DOOMRPG_GC_SCRIPT_TEST)
+    /* The isolated probe takes ownership before another gameplay dispatch.
+     * Main-loop audio and heartbeat still run; no save or touch gameplay after
+     * the first loaded resident session has been handed to the test. */
+    if (!EspGcScriptTest_service())
+#endif
     if (EspNativeGameplaySession_canService())
     {
         EspNativeGameplaySessionCoordinator_service(doomRpg);
