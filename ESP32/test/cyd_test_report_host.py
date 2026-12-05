@@ -368,3 +368,23 @@ for old,new in (("from=904","from=905"),("to=904","to=905"),("action=2","action=
     rejects(capture([l.replace(old,new) if l.startswith("PDM-LIVE-MOVE ") else l for l in move_pair]),min_full=0)
 rejects(capture([l for l in move_pair if not l.startswith("PDM-LIVE-MOVE ")]),min_full=0)
 print("CYD report P7k concurrent event-free move pair PASS")
+
+# P7l: physical header-spawn preparation precedes worker admission; no
+# concurrent event exception, exact 872/840 edge and independent negative gates.
+fixture_pair=[]
+for line in move_pair:
+    if line.startswith("PDM-RESIDENT-READY ") and "map=1 " in line:
+        fixture_pair.append("PDM-FIXTURE PASS map=1 seq=6 from=904 to=872 next=840 angle=64 worker=idle sourceCommand=262 opcode=16 line=258 lineStable=1 player=exact monsterStable=1 active=0 preflight=1 closed=1 us=190000 heap=62224")
+        line+=" fixture=872"
+    if line.startswith("PDM-LIVE-TURN ") and "map=1 " in line:
+        line=line.replace("activeBefore=1","activeBefore=0").replace("activeAfter=1","activeAfter=0")
+    if line.startswith("PDM-LIVE-MOVE ") and "step=1 " in line:
+        line=line.replace("action=1 from=904 to=903 x=480 y=1824","action=10 from=872 to=840 x=544 y=1696")+" lineStable=1"
+    if line.startswith("PDM-LIVE-MOVE ") and "step=2 " in line:
+        line=line.replace("action=2 from=903 to=904 x=544 y=1824","action=9 from=840 to=872 x=544 y=1760")+" lineStable=1"
+    fixture_pair.append(line)
+assert parse(capture(fixture_pair),sha,"inverted",min_full=0,required=("audio_pdm_resident",))["cases"]==3
+for prefix,old,new in (("PDM-FIXTURE ","worker=idle","worker=playing"),("PDM-FIXTURE ","sourceCommand=262","sourceCommand=261"),("PDM-FIXTURE ","seq=6","seq=7"),("PDM-RESIDENT-READY ","fixture=872","fixture=904"),("PDM-LIVE-MOVE ","lineStable=1","lineStable=0"),("PDM-LIVE-MOVE ","action=10","action=1"),("PDM-LIVE-MOVE ","to=840","to=841")):
+    rejects(capture([l.replace(old,new) if l.startswith(prefix) else l for l in fixture_pair]),min_full=0)
+rejects(capture([l for l in fixture_pair if not l.startswith("PDM-FIXTURE ")]),min_full=0)
+print("CYD report P7l real fixture preparation and exact concurrent edge PASS")

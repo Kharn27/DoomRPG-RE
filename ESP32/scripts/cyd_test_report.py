@@ -92,7 +92,7 @@ def parse(log, sha, profile, min_full=1, required=()):
                                      "saveIsolation":False,"saveOwner":False,
                                      "liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],"lcdRollover":False,"lcdDone":False,"lcdModal":False,"lcdReturn":False,"audioBegin":False,"audioStream":False,"audioClean":False,"audioCold":None,"pdmBegin":False,"pdmStream":False,"pdmClean":False,"pdmSfx":False,"pdmResidentReady":False,"pdmResidentClean":False,
                                      "owner":False,"bsp":False,"replays":[], "scripts":[], "pak":False}
-            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "LCD-BEGIN ", "LCD-ROLLOVER ",  "LCD-ENDURANCE ", "LCD-OWNER-BEGIN ", "LCD-OWNER-MODAL ", "LCD-OWNER-RETURN ", "AUDIO-NATIVE-COLD ", "AUDIO-NATIVE-BEGIN ", "AUDIO-NATIVE-STREAM ", "AUDIO-NATIVE-CLEAN ", "PDM-BEGIN ", "PDM-STREAM ",  "PDM-CLEAN ", "PDM-WORKER-BEGIN ", "PDM-LEASE ", "PDM-LIVE-TURN ", "PDM-LIVE-MOVE ", "PDM-WORKER-SFX ", "PDM-WORKER-STREAM ", "PDM-WORKER-CLEAN ", "PDM-RESIDENT-READY ", "PDM-RESIDENT-CLEAN ", "CLEAN ", "CASE ")):
+            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "LCD-BEGIN ", "LCD-ROLLOVER ",  "LCD-ENDURANCE ", "LCD-OWNER-BEGIN ", "LCD-OWNER-MODAL ", "LCD-OWNER-RETURN ", "AUDIO-NATIVE-COLD ", "AUDIO-NATIVE-BEGIN ", "AUDIO-NATIVE-STREAM ", "AUDIO-NATIVE-CLEAN ", "PDM-BEGIN ", "PDM-STREAM ",  "PDM-CLEAN ", "PDM-WORKER-BEGIN ", "PDM-LEASE ", "PDM-FIXTURE ", "PDM-LIVE-TURN ", "PDM-LIVE-MOVE ", "PDM-WORKER-SFX ", "PDM-WORKER-STREAM ", "PDM-WORKER-CLEAN ", "PDM-RESIDENT-READY ", "PDM-RESIDENT-CLEAN ", "CLEAN ", "CASE ")):
                 require(current and current["active"], "case record outside case")
                 case = current["active"]
                 suite, i = case["key"]
@@ -166,6 +166,9 @@ def parse(log, sha, profile, min_full=1, required=()):
                 elif suite=="lcd_endurance" and line.startswith("LCD-ENDURANCE "):
                     require(case["lcdRollover"] and not case["lcdDone"] and not case["liveReclaim"] and line.startswith("LCD-ENDURANCE PASS ") and num(d,"frames")==1155 and num(d,"batch")==2 and num(d,"tail")==131 and num(d,"force")==9 and num(d,"invalid")==1 and 0<num(d,"partial")<=121 and num(d,"bytes")<131*153600 and (131*153600-num(d,"bytes"))%1280==0 and 4*num(d,"partial")<=(131*153600-num(d,"bytes"))//1280<=20*num(d,"partial") and all(d.get(k)=="1" for k in ("coldFull","partialAfter","immutable")) and d.get("player")=="exact" and d.get("position")=="stable", "invalid LCD endurance or invalidation witness")
                     case["lcdDone"]=True
+                elif suite=="audio_pdm_resident" and line.startswith("PDM-FIXTURE "):
+                    require(i==3 and not case.get("pdmFixture") and not case["pdmResidentReady"] and not case["pdmBegin"] and line.startswith("PDM-FIXTURE PASS ") and num(d,"map")==1 and num(d,"seq")>0 and num(d,"from")==904 and num(d,"to")==872 and num(d,"next")==840 and num(d,"angle")==64 and d.get("worker")=="idle" and num(d,"sourceCommand")==262 and num(d,"opcode")==16 and num(d,"line")==258 and all(num(d,k)==1 for k in ("lineStable","monsterStable","preflight","closed")) and d.get("player")=="exact" and num(d,"active")==0 and 0<num(d,"us")<=2000000 and num(d,"heap")>=61440,"invalid PDM pre-worker fixture")
+                    case["pdmFixture"]=num(d,"seq")
                 elif suite=="audio_pdm_resident" and line.startswith("PDM-RESIDENT-READY "):
                     require(not case["pdmResidentReady"] and not case["pdmBegin"] and line.startswith("PDM-RESIDENT-READY PASS ") and num(d,"map")== (1 if case["key"][1]==3 else 9) and d.get("arenaFNV")== ("c3882516" if case["key"][1]==3 else "bc432a0f") and HEX.fullmatch(d.get("playerFNV","")) and num(d,"epoch")>0 and num(d,"resident")==1 and d.get("gameplayService")=="paused" and d.get("checkpoint")=="none" and num(d,"rootHeap")==case["before"] and 61440<=num(d,"heapBefore")<num(d,"rootHeap") and num(d,"largest8")>=24576 and num(d,"largestDMA")>=24576,"invalid resident worker admission")
                     case["pdmResidentReady"]=True
@@ -176,6 +179,8 @@ def parse(log, sha, profile, min_full=1, required=()):
                     case["pdmWorkload"]=d.get("workload","synthetic")
                     case["pdmTurns"]=[]
                     case["pdmMoves"]=[]
+                    case["pdmOrigin"]=int(d.get("fixture","904" if i==3 else "943"))
+                    require(case["pdmOrigin"]==(872 if case.get("pdmFixture") else (904 if i==3 else 943)) and (not case.get("pdmFixture") or case["pdmWorkload"]=="turn-move-pair"),"missing or mismatched PDM fixture")
                     require(case["pdmWorkload"] in ("synthetic","turn-pair","turn-move-pair") and (case["pdmWorkload"]=="synthetic" or case["pdmPinned"]) and (not case["pdmPinned"] or case["key"][1]!=3 or case["pdmWorkload"] in ("turn-pair","turn-move-pair")) and (case["pdmWorkload"]!="turn-move-pair" or case["key"][1]==3),"invalid PDM workload")
                 elif suite in ("audio_pdm_worker","audio_pdm_resident") and line.startswith("PDM-WORKER-BEGIN "):
                     if suite=="audio_pdm_resident":
@@ -192,12 +197,16 @@ def parse(log, sha, profile, min_full=1, required=()):
                         count=30 if case["key"][1]==3 else 0
                         require(num(d,"map")== (1 if count else 9) and num(d,"monsters")==count and num(d,"monsterStable")==1 and 0<=num(d,"activeBefore")<=num(d,"activeAfter")<=count,"bad resident monster rotation witness")
                     require(case["pdmWorkload"]!="turn-move-pair" or not turns or (len(case["pdmMoves"])==2 and num(d,"seq")>case["pdmMoves"][-1][0]),"concurrent move order")
+                    if case.get("pdmFixture"):
+                        require(num(d,"seq")>case["pdmFixture"] and num(d,"activeBefore")==num(d,"activeAfter")==0,"PDM fixture rotation not isolated")
                     turns.append(num(d,"seq"))
                 elif suite=="audio_pdm_resident" and line.startswith("PDM-LIVE-MOVE "):
                     moves=case["pdmMoves"]
                     seq,action,src,dst=num(d,"seq"),num(d,"action"),num(d,"from"),num(d,"to")
                     require(case["pdmWorkload"]=="turn-move-pair" and case["pdmBegin"] and not case["pdmSfx"] and "pdmLeaseCycles" not in case and len(case["pdmTurns"])==1 and len(moves)<2 and line.startswith("PDM-LIVE-MOVE PASS ") and num(d,"step")==len(moves)+1 and num(d,"map")==1 and action in (1,2,9,10) and 0<=src<1024 and 0<=dst<1024 and (abs(src%32-dst%32)+abs(src//32-dst//32))==1 and num(d,"x")==dst%32*64+32 and num(d,"y")==dst//32*64+32 and seq>(moves[-1][0] if moves else case["pdmTurns"][0]) and num(d,"epoch")==case["pdmEpoch"] and 0<num(d,"us")<=2000000 and num(d,"heap")>=46080 and all(d.get(k)=="1" for k in ("playing","monsterStable","empty","closed")) and d.get("player")=="exact" and num(d,"active")==num(d,"events")==0,"invalid concurrent move")
-                    require((not moves and src==904) or (len(moves)==1 and src==moves[0][3] and dst==moves[0][2] and action=={1:2,2:1,9:10,10:9}[moves[0][1]]),"invalid concurrent move return")
+                    require((not moves and src==case["pdmOrigin"]) or (len(moves)==1 and src==moves[0][3] and dst==moves[0][2] and action=={1:2,2:1,9:10,10:9}[moves[0][1]]),"invalid concurrent move return")
+                    if case.get("pdmFixture"):
+                        require((src,dst,action)==((872,840,10) if not moves else (840,872,9)) and num(d,"lineStable")==1,"wrong PDM reviewed fixture edge")
                     moves.append((seq,action,src,dst))
                 elif suite=="audio_pdm_resident" and line.startswith("PDM-LEASE "):
                     require(case.get("pdmPinned") and case["pdmBegin"] and not case["pdmSfx"] and "pdmLeaseCycles" not in case and line.startswith("PDM-LEASE PASS ") and num(d,"epoch")==case["pdmEpoch"] and num(d,"cycles")>=15 and num(d,"refusals")==6 and num(d,"closed")==num(d,"valid")==1,"bad PDM generation pin witness")
