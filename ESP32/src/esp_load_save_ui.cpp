@@ -236,7 +236,7 @@ int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
         (unsigned)r->page+1U,(unsigned)r->rows[r->focus].slot,(unsigned)r->armed,
         (unsigned)r->loadEnabled,bands,(unsigned)((end-first)/B),reads,(unsigned)kScratchBytes,(unsigned long)elapsed,
         pumps,blocks,before,during,heap8(),largestBefore,largestDuring,largest8());
-    Serial.printf("[LOADUI-PERF] %s %s sound=%u mode=%s page=%u slot=%u armed=%u bright=%u bands=%u reads=%u totalUs=%lu sdUs=%lu crcUs=%lu composeUs=%lu lcdUs=%lu audioUs=%lu maxAudioUs=%lu otherUs=%lu\\n",
+    Serial.printf("[LOADUI-PERF] %s %s sound=%u mode=%s page=%u slot=%u armed=%u bright=%u bands=%u reads=%u totalUs=%lu sdUs=%lu crcUs=%lu composeUs=%lu lcdUs=%lu audioUs=%lu maxAudioUs=%lu otherUs=%lu\n",
         r->pulseOnly?"PULSE":"DRAW",ok?"PASS":"FALLBACK",sound,r->saving?"SAVE":"LOAD",
         (unsigned)r->page+1U,(unsigned)r->rows[r->focus].slot,(unsigned)r->armed,
         (unsigned)r->bright,bands,reads,(unsigned long)elapsed,(unsigned long)timing.sd,

@@ -3457,7 +3457,7 @@ static bool paintArtSlots(void) {
         const uint32_t presentStart=micros();
         mainArtVisible=EspLoadSave_present(&report)!=0;
         const uint32_t presentUs=micros()-presentStart;
-        printf("[LOADUI-META] %s owner=%s page=%u slot=%u armed=%u metadataUs=%lu presentUs=%lu\\n",
+        printf("[LOADUI-META] %s owner=%s page=%u slot=%u armed=%u metadataUs=%lu presentUs=%lu\n",
                mainArtVisible?"PASS":"FALLBACK",slotMode==3U?"MAIN":slotMode==1U?"SYS_SAVE":"SYS_LOAD",
                (unsigned)report.page+1U,(unsigned)slotFocus,(unsigned)report.armed,
                (unsigned long)metadataUs,(unsigned long)presentUs);
