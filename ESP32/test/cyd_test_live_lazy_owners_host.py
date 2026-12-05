@@ -63,6 +63,8 @@ int main(void){
 cpp=r"""
 #include <cassert>
 #include <cstdint>
+#include <cstdlib>
+"""+(root/"src/esp_sd_audio_gate.h").read_text().split("#else\n",1)[1].split("#endif",1)[0]+r"""
 static unsigned closes;
 struct File {
     bool open=false;
