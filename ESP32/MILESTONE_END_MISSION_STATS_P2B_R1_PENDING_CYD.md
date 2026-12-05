@@ -1,0 +1,7 @@
+# END-MISSION-STATS P2b-R1 — fix invalid dirty pickup fixture
+
+P2b 409fba80a1a916a6fb5e3cd9ab4898c4aaa76017, push CI 47112467058 SUCCESS, main 7f830b2fcc274e96eb8ae52878aa4c63ca30632a. CYD log platformio-device-monitor-261203-141757.log: SAVE ISOLATION 10/10 PASS; MISSION STORAGE 1/1 PASS; MISSION RELOAD failed before loadCheckpoint (no MISSION-RELOAD-SAVE or LOAD witness). V12 actual save 5604B dynamicCode2 serial1 next1, playerFNV86f27cce. The fixture called recordCommittedPickups(1) with already-counted 1, spawnSerial1, so the existing overflow/serial bound correctly invalidated history (pickupCode0). This is a fixture defect, not evidence of a load defect. Teardown heap exact 111356->111356, memory1, idle=0 from explicit unsafe flag; reason4 unsafe1. No panic or reboot. Known first SD -200 and atomic -444 reproduced.
+
+R1 uses native pool commit + setTaken + committed count for a second drop, verifies savedSerial1 dirtySerial2 next2 both taken and known count2, exact credits delta9. Shared helper retains P2a initial spawn semantics. Strict host parser requires both serial witnesses and rejects invalid substitutions. Stage-specific failure diagnostics added. No production change, no relaxation of the pickup-history invariant, no memory guard change, no full reload PASS claim.
+
+Same test after green CI: esp32-cyd-test-runner-inverted, one boot, SAVE ISOLATION once (10), MISSION STORAGE once (1), MISSION RELOAD twice (2), FULL REGRESSION twice (55+55), total123. On park send log. No personal save IO. Draft only.
