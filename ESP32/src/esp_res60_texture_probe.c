@@ -20,6 +20,9 @@
 #include "esp_asset_pack.h"
 #include "esp_map_runtime.h"
 #include "esp_native_graphics_catalog.h"
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+#include "esp_native_gameplay_session.h"
+#endif
 
 #if !DOOMRPG_RES60_P40_FULL_WALLS
 /* Exactly one 2 KiB packed source tile; never a map-wide texture buffer. */
@@ -464,6 +467,22 @@ done:
 static EspNativeGraphicsCatalogRecord* fullRecords;
 static uint16_t fullCount;
 static uint32_t fullCrc,fullArena,fullBytes,fullCatalogFNV;
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+/* Borrow the live immutable texture generation, never a pointer across frames.
+ * Sprite-only catalog expansion can relocate records without changing the epoch. */
+static uint32_t fullCatalogEpoch;
+#endif
+static const EspNativeGraphicsCatalogRecord* fullWallRecords(void) {
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+    if(fullCatalogEpoch) {
+        const EspNativeGraphicsCatalogView* catalog=EspNativeGraphicsCatalog_view();
+        if(!catalog || EspNativeGraphicsCatalog_textureEpoch()!=fullCatalogEpoch ||
+           catalog->textureCount!=fullCount || !catalog->textures)return NULL;
+        return catalog->textures;
+    }
+#endif
+    return fullRecords;
+}
 static EspAssetPackEntry fullEntry;
 static uint8_t fullAdmission[ESP_RES60_WALL_ADMISSION_BYTES];
 
@@ -473,6 +492,9 @@ void EspRes60TextureProbe_reset(void) {
     fullRecords=NULL;
     fullCount=0U;
     fullCrc=fullArena=fullBytes=fullCatalogFNV=0U;
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+    fullCatalogEpoch=0U;
+#endif
     memset(&fullEntry,0,sizeof(fullEntry));
     memset(fullAdmission,0,sizeof(fullAdmission));
 }
@@ -496,13 +518,19 @@ static int renderFullWallsCore(uint16_t* fb,size_t fbBytes,
     uint32_t hash=2166136261U;
     int opened=0,catalogOwned=0,ok=0;
     const char* stage="map-or-plan";
+    const int liveCatalog=EspNativeGraphicsCatalog_isReady()!=0;
+    const EspNativeGraphicsCatalogRecord* records;
     if(out)memset(out,0,sizeof(*out));
     if(!out || !fb || fbBytes!=ESP_RES60_FRAMEBUFFER_BYTES ||
        !scratch || scratchBytes<ESP_RES60_TEXTURE_BYTES ||
        !EspMapRuntime_isLoaded() ||
        (EspAssetPack_isOpen()!=0)!=borrowedPak ||
-       (borrowedPak && !fullRecords) ||
-       EspNativeGraphicsCatalog_isReady())return 0;
+       (borrowedPak && !fullCrc))return 0;
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+    if(liveCatalog && !EspNativeGameplaySession_isHDPriming())return 0;
+#else
+    if(liveCatalog)return 0;
+#endif
     const uintptr_t a=(uintptr_t)scratch,b=(uintptr_t)fb;
     if((a>=b && a-b<fbBytes) || (b>=a && b-a<ESP_RES60_TEXTURE_BYTES))return 0;
     map=EspMapRuntime_view();
@@ -514,7 +542,11 @@ static int renderFullWallsCore(uint16_t* fb,size_t fbBytes,
     uint32_t phase=start;
 #endif
     stage="map-identity";
-    if(fullRecords) {
+    if(fullCrc) {
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+        if((fullCatalogEpoch!=0U)!=liveCatalog)goto done;
+#endif
+        if(!fullWallRecords())goto done;
         /* Do not reset the just-published ray plan on an identity mismatch.
          * Reject this frame and invalidate the lease through the failure path. */
         if(fullCrc!=map->sourceCrc32 || fullArena!=map->arenaFNV1a ||
@@ -522,27 +554,39 @@ static int renderFullWallsCore(uint16_t* fb,size_t fbBytes,
         report.cacheHit=1U;
     } else {
         stage="catalog-build";
-        catalogOwned=1;
+        if(!liveCatalog) {
+            catalogOwned=1;
 #if DOOMRPG_RES60_P34_CATALOG_WINDOWS
-        if(EspNativeGraphicsCatalog_buildFromRuntimeWithScratch(scratch,ESP_RES60_TEXTURE_BYTES)
-           !=ESP_NATIVE_GRAPHICS_CATALOG_OK)goto done;
+            if(EspNativeGraphicsCatalog_buildFromRuntimeWithScratch(scratch,ESP_RES60_TEXTURE_BYTES)
+               !=ESP_NATIVE_GRAPHICS_CATALOG_OK)goto done;
 #else
-        if(EspNativeGraphicsCatalog_buildFromRuntime()!=ESP_NATIVE_GRAPHICS_CATALOG_OK)goto done;
+            if(EspNativeGraphicsCatalog_buildFromRuntime()!=ESP_NATIVE_GRAPHICS_CATALOG_OK)goto done;
 #endif
+        }
         stage="catalog-view-or-copy";
         catalog=EspNativeGraphicsCatalog_view();
         if(!catalog || !catalog->textures || !catalog->textureCount ||
            catalog->textureCount>256U)goto done;
         fullCount=catalog->textureCount;
-        fullRecords=(EspNativeGraphicsCatalogRecord*)malloc(
-                    (size_t)fullCount*sizeof(*fullRecords));
-        if(!fullRecords)goto done;
-        memcpy(fullRecords,catalog->textures,(size_t)fullCount*sizeof(*fullRecords));
         fullCatalogFNV=catalog->stateFNV1a;
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+        if(liveCatalog) {
+            fullCatalogEpoch=EspNativeGraphicsCatalog_textureEpoch();
+            if(!fullCatalogEpoch)goto done;
+            printf("[RES60P85] WALL-CATALOG owner=borrowed textures=%u epoch=%lu copyBytes=0\n",
+                   (unsigned)fullCount,(unsigned long)fullCatalogEpoch);
+        } else
+#endif
+        {
+            fullRecords=(EspNativeGraphicsCatalogRecord*)malloc(
+                        (size_t)fullCount*sizeof(*fullRecords));
+            if(!fullRecords)goto done;
+            memcpy(fullRecords,catalog->textures,(size_t)fullCount*sizeof(*fullRecords));
+            EspNativeGraphicsCatalog_reset();
+            catalogOwned=0;
+        }
         fullCrc=map->sourceCrc32;fullArena=map->arenaFNV1a;fullBytes=map->sourceBytes;
-        EspNativeGraphicsCatalog_reset();
-        catalogOwned=0;
-        if(EspNativeGraphicsCatalog_isReady() || EspAssetPack_isOpen())goto done;
+        if((EspNativeGraphicsCatalog_isReady()!=0)!=liveCatalog || EspAssetPack_isOpen())goto done;
 #if DOOMRPG_RES60_P11_PROFILE
         report.profileCatalogUs=EspRes60Profile_nowUs()-phase;
 #endif
@@ -550,6 +594,8 @@ static int renderFullWallsCore(uint16_t* fb,size_t fbBytes,
 #if DOOMRPG_RES60_P11_PROFILE
     phase=EspRes60Profile_nowUs();
 #endif
+    records=fullWallRecords();
+    if(!records)goto done;
     stage="pak-open";
     if(!borrowedPak) {
         if(!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH))goto done;
@@ -571,7 +617,7 @@ static int renderFullWallsCore(uint16_t* fb,size_t fbBytes,
         fullEntry=entry;
         report.readBytes=4U;
         for(uint16_t i=0U;i<fullCount;++i) {
-            const EspNativeGraphicsCatalogRecord* rec=&fullRecords[i];
+            const EspNativeGraphicsCatalogRecord* rec=&records[i];
             const uint16_t id=rec->resourceId;
             if(id>255U || (rec->sourceOffset&1U) ||
                (uint64_t)rec->sourceOffset/2U+ESP_RES60_TEXTURE_BYTES>bytes)continue;
@@ -586,12 +632,12 @@ static int renderFullWallsCore(uint16_t* fb,size_t fbBytes,
     report.admittedWallIds=admitted;
     report.catalogCount=fullCount;
     report.catalogFNV=fullCatalogFNV;
-    report.streamMetadataBytes=(uint16_t)((size_t)fullCount*sizeof(*fullRecords));
+    report.streamMetadataBytes=liveCatalog?0U:(uint16_t)((size_t)fullCount*sizeof(*fullRecords));
 #if DOOMRPG_RES60_P11_PROFILE
     report.profilePackUs=EspRes60Profile_nowUs()-phase;
 #endif
     for(uint16_t i=0U;i<fullCount;++i) {
-        const EspNativeGraphicsCatalogRecord* rec=&fullRecords[i];
+        const EspNativeGraphicsCatalogRecord* rec=&records[i];
         const uint16_t id=rec->resourceId;
         const uint32_t columns=EspRes60WallMaterial_visibleColumns(id);
         EspRes60WallMaterialStats material;
@@ -637,7 +683,7 @@ done:
     if(opened)EspAssetPack_close();
     if(catalogOwned)EspNativeGraphicsCatalog_reset();
     if(!ok || (EspAssetPack_isOpen()!=0)!=borrowedPak ||
-       EspNativeGraphicsCatalog_isReady()) {
+       (EspNativeGraphicsCatalog_isReady()!=0)!=liveCatalog || !fullWallRecords()) {
         EspRes60TextureProbe_reset();
         printf("[RES60P40] FAIL CLOSED stage=full-wall-stream detail=%s\n",stage);
         return 0;
@@ -653,13 +699,14 @@ int EspRes60TextureProbe_describeTexture(uint16_t logical,uint32_t* sourceOffset
     const EspMapRuntimeView* map=EspMapRuntime_view();
     if(!sourceOffset||!paletteOffset)return 0;
     *sourceOffset=0U;*paletteOffset=0U;
-    if(!map||!fullRecords||map->sourceCrc32!=fullCrc||
+    const EspNativeGraphicsCatalogRecord* records=fullWallRecords();
+    if(!map||!records||map->sourceCrc32!=fullCrc||
        map->arenaFNV1a!=fullArena||map->sourceBytes!=fullBytes||logical>255U||
        !(fullAdmission[logical>>3U]&(uint8_t)(1U<<(logical&7U))))return 0;
     for(uint16_t i=0;i<fullCount;++i){
-        if(fullRecords[i].resourceId==logical){
-            *sourceOffset=fullRecords[i].sourceOffset;
-            *paletteOffset=fullRecords[i].paletteSourceOffset;
+        if(records[i].resourceId==logical){
+            *sourceOffset=records[i].sourceOffset;
+            *paletteOffset=records[i].paletteSourceOffset;
             return 1;
         }
     }
@@ -668,13 +715,14 @@ int EspRes60TextureProbe_describeTexture(uint16_t logical,uint32_t* sourceOffset
 int EspRes60TextureProbe_readTile(uint16_t logical,uint8_t* packed,
     size_t packedBytes,uint16_t rawPalette[16]) {
     uint32_t offset;uint16_t paletteOffset;EspAssetPackEntry entry;
-    if(!packed||packedBytes!=ESP_RES60_TEXTURE_BYTES||!rawPalette||
+    const EspNativeGraphicsCatalogRecord* records=fullWallRecords();
+    if(!records||!packed||packedBytes!=ESP_RES60_TEXTURE_BYTES||!rawPalette||
        !EspAssetPack_isOpen()||
        !EspRes60TextureProbe_describeTexture(logical,&offset,&paletteOffset)||
        !EspAssetPack_findEntry("wtexels.bin",&entry)||!sameWallEntry(&entry,&fullEntry)||
        (offset&1U)||(uint64_t)offset/2U+4U+packedBytes>entry.size)return 0;
     for(uint16_t i=0;i<fullCount;++i){
-        const EspNativeGraphicsCatalogRecord* rec=&fullRecords[i];
+        const EspNativeGraphicsCatalogRecord* rec=&records[i];
         if(rec->resourceId!=logical)continue;
         if(rec->sourceOffset!=offset||rec->paletteSourceOffset!=paletteOffset||
            !EspAssetPack_readRange(&entry,4U+offset/2U,packed,ESP_RES60_TEXTURE_BYTES))return 0;

@@ -1188,8 +1188,9 @@ jobs:
           pio run -e esp32-cyd-test-runner
           pio run -e esp32-cyd-test-runner-inverted
           pio run -e esp32-cyd-res60-test-runner
+          # Build the live-root opt-in on the existing env; keep its ELF separate.
+          PLATFORMIO_BUILD_DIR="$RUNNER_TEMP/res60-prime-build" PLATFORMIO_BUILD_SRC_FLAGS="-DDOOMRPG_RES60_LIVE_PRIME=1" pio run -e esp32-cyd-res60-test-runner-inverted
           pio run -e esp32-cyd-res60-test-runner-inverted
-          pio run -e esp32-cyd-res60-prime-inverted
 
       - name: Assert CYD runner symbols and reports are absent from both production ELFs
         run: |

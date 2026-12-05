@@ -724,6 +724,9 @@ static int loadFrame(const Sources* sources,
  * The existing 6144B snapshot loan owns the packed frame and sorted queue.
  * No gameplay topology, Render_t, map mutation or persistent sprite atlas. */
 #include "esp_res60_billboard_queue.h"
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+#include "esp_native_gameplay_session.h"
+#endif
 #if DOOMRPG_RES60_P40_FULL_WALLS && DOOMRPG_RES60_P44_SHARED_SPRITES
 #include "esp_res60_tile_raster.h"
 #include "esp_res60_texture_probe.h"
@@ -813,6 +816,12 @@ static int res60RenderBillboards(uint16_t* fb,size_t bytes,void* scratch,size_t 
     res60TileTargetPixels=0U;
 #endif
     int opened=0,catalogOwned=0,ok=0;
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+    const int liveCatalog=projected && EspNativeGameplaySession_isHDPriming() &&
+        EspNativeGraphicsCatalog_isReady();
+    const uint32_t catalogEpoch=liveCatalog?EspNativeGraphicsCatalog_textureEpoch():0U;
+    if(liveCatalog && !catalogEpoch)return 0;
+#endif
 #if DOOMRPG_RES60_P44_SHARED_SPRITES
     const int borrowed=EspAssetPack_isOpen()!=0;
     result.sharedPak=(uint8_t)borrowed;
@@ -827,7 +836,11 @@ static int res60RenderBillboards(uint16_t* fb,size_t bytes,void* scratch,size_t 
 #if !DOOMRPG_RES60_P44_SHARED_SPRITES
        EspAssetPack_isOpen()||
 #endif
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+       (EspNativeGraphicsCatalog_isReady()!=0)!=liveCatalog||
+#else
        EspNativeGraphicsCatalog_isReady()||
+#endif
        map->mapSpriteCount>UINT16_MAX)return 0;
     const uintptr_t a=(uintptr_t)scratch,b=(uintptr_t)fb;
     if((a>=b&&a-b<bytes)||(b>=a&&b-a<6144U))return 0;
@@ -1008,7 +1021,11 @@ static int res60RenderBillboards(uint16_t* fb,size_t bytes,void* scratch,size_t 
     result.candidates+=count;
 #if !DOOMRPG_RES60_P44_SHARED_SPRITES
     stage="catalog";
-    if(!catalogOwned){
+    if(!catalogOwned
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+       && !liveCatalog
+#endif
+    ){
     catalogOwned=1;
 #if DOOMRPG_RES60_P34_CATALOG_WINDOWS
     if(EspNativeGraphicsCatalog_buildFromRuntimeWithScratch(scratch,2048U)
@@ -1123,7 +1140,12 @@ done:
 #else
        EspAssetPack_isOpen()||
 #endif
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+       (EspNativeGraphicsCatalog_isReady()!=0)!=liveCatalog ||
+       (liveCatalog && EspNativeGraphicsCatalog_textureEpoch()!=catalogEpoch)){
+#else
        EspNativeGraphicsCatalog_isReady()){
+#endif
         printf("[RES60P43] FAIL CLOSED stage=%s\n",stage);
         return 0;
     }
