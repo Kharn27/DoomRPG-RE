@@ -57,6 +57,12 @@ bool openExact(File& f,const char* path,uint32_t bytes) {
 // The base remains draw-local; no pixel cache, no worker or SD lock change.
 File retainedOverlay;
 bool retainOverlay=false;
+// Reserve room for the NEXT full draw, not just the current idle lease.
+// The CYD P1b resident PDM capture had 47292/20468 after page 1:
+// retaining there made the next 8080 B scratch + base open fail.
+bool overlayRetentionFits(unsigned free8,unsigned block8){
+    return free8>=49152U && block8>=32768U;
+}
 void releaseOverlay(const char* reason){
     const bool wasOpen=(bool)retainedOverlay;
     if(wasOpen){retainedOverlay.close();}
@@ -232,41 +238,68 @@ int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
         releaseOverlay("draw-guard");return 0;
     }
     const unsigned before=heap8(), largestBefore=largest8();
-    // Temporary only: +2320 B when the existing post-allocation floors
-    // permit it. Otherwise retain the original one-row allocation.
-    size_t scratchBytes=kBatchScratchBytes;
-    uint8_t* scratch=(uint8_t*)heap_caps_malloc(scratchBytes,MALLOC_CAP_8BIT|MALLOC_CAP_INTERNAL);
-    if(!scratch || heap8()<32768U || largest8()<16384U){
-        if(scratch)heap_caps_free(scratch);
-        scratchBytes=kScratchBytes;
-        scratch=(uint8_t*)heap_caps_malloc(scratchBytes,MALLOC_CAP_8BIT|MALLOC_CAP_INTERNAL);
-    }
-    if(!scratch || heap8()<32768U || largest8()<16384U){
-        if(scratch)heap_caps_free(scratch);
-        Serial.printf("[LOADUI] FALLBACK reason=heap heap8=%u largest8=%u\n",before,largestBefore);
-        releaseOverlay("scratch-floor");return 0;
-    }
-    const unsigned during=heap8(),largestDuring=largest8();
     const uint32_t started=micros();
     const unsigned sound=EspNativeAudioIntent_isSoundEnabled()?1U:0U;
     DrawTiming timing;
-    uint16_t* band=reinterpret_cast<uint16_t*>(scratch);
-    uint8_t* overlayScratch=scratch+kBandBytes;
+    size_t scratchBytes=0;
+    uint8_t* scratch=nullptr;
+    unsigned during=0,largestDuring=0;
     unsigned bands=0,reads=0,pumps=0,blocks=0;
     uint32_t cursor=UINT32_MAX;
-    const size_t overlayCapacity=scratchBytes-kBandBytes;
-    EspNativeFontSd_suspend();
     File base,localPack;
-    File& pack=retainOverlay?retainedOverlay:localPack;
-    const bool reused=retainOverlay && (bool)retainedOverlay;
-    const bool wasRetained=retainOverlay;
+    File* pack=&localPack;
+    bool reused=false,wasRetained=false,ok=false;
+    // A speculative lease is never a prerequisite for graphical UI.
+    if(retainOverlay && !overlayRetentionFits(before,largestBefore))
+        releaseOverlay("next-draw-floor");
+    for(unsigned attempt=0;attempt<2U;++attempt){
+        wasRetained=retainOverlay;
+        reused=wasRetained && (bool)retainedOverlay;
+        pack=wasRetained?&retainedOverlay:&localPack;
+        // Keep both historical scratch paths and their original floors.
+        scratchBytes=kBatchScratchBytes;
+        scratch=(uint8_t*)heap_caps_malloc(scratchBytes,MALLOC_CAP_8BIT|MALLOC_CAP_INTERNAL);
+        if(!scratch || heap8()<32768U || largest8()<16384U){
+            if(scratch)heap_caps_free(scratch);
+            scratchBytes=kScratchBytes;
+            scratch=(uint8_t*)heap_caps_malloc(scratchBytes,MALLOC_CAP_8BIT|MALLOC_CAP_INTERNAL);
+        }
+        if(!scratch || heap8()<32768U || largest8()<16384U){
+            if(scratch)heap_caps_free(scratch);
+            scratch=nullptr;
+            if(wasRetained){
+                Serial.printf("[LOADUI-LEASE] RETRY local reason=scratch reused=%u heap8=%u largest8=%u\n",
+                              reused?1U:0U,heap8(),largest8());
+                releaseOverlay("retry-scratch");continue;
+            }
+            Serial.printf("[LOADUI] FALLBACK reason=heap heap8=%u largest8=%u\n",before,largestBefore);
+            return 0;
+        }
+        during=heap8();largestDuring=largest8();
+        EspNativeFontSd_suspend();
+        uint32_t at=micros();
+        ok=(r->pulseOnly || openExact(base,"/doomrpg/img/load_save/base_p3.rgb565",kBaseBytes)) &&
+           (reused || openExact(*pack,"/doomrpg/img/load_save/overlays_p3.rgb565",kPackBytes));
+        timing.open+=micros()-at;
+        // Retry only before any read/CRC/LCD band. A local draw uses the
+        // original P1 admission; never retry a corrupt or partial paint.
+        if(wasRetained && (!ok || heap8()<32768U || largest8()<16384U)){
+            Serial.printf("[LOADUI-LEASE] RETRY local reason=%s reused=%u heap8=%u largest8=%u\n",
+                          ok?"io-floor":"open",reused?1U:0U,heap8(),largest8());
+            at=micros();
+            if(base)base.close();
+            heap_caps_free(scratch);scratch=nullptr;
+            releaseOverlay("retry-prepaint");
+            timing.close+=micros()-at;
+            continue;
+        }
+        break;
+    }
+    if(!scratch)return 0;
+    uint16_t* band=reinterpret_cast<uint16_t*>(scratch);
+    uint8_t* overlayScratch=scratch+kBandBytes;
+    const size_t overlayCapacity=scratchBytes-kBandBytes;
     uint32_t at=micros();
-    bool ok=(r->pulseOnly || openExact(base,"/doomrpg/img/load_save/base_p3.rgb565",kBaseBytes)) &&
-            (reused || openExact(pack,"/doomrpg/img/load_save/overlays_p3.rgb565",kPackBytes));
-    timing.open+=micros()-at;
-    // The historical scratch floor is checked before I/O; check again
-    // before retaining an additional filesystem buffer across calls.
-    if(wasRetained && ok && (heap8()<32768U || largest8()<16384U))ok=false;
     const int rowTop=ESP_LOAD_SAVE_ROW_TOP+ESP_LOAD_SAVE_ROW_PITCH*r->focus;
     const int first=r->pulseOnly?(rowTop/B)*B:0;
     const int end=r->pulseOnly?((rowTop+ESP_LOAD_SAVE_ROW_H+B-1)/B)*B:H;
@@ -279,7 +312,7 @@ int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
             memset(band,0,kBandBytes);
             timing.compose+=micros()-at;
         }
-        if(ok)ok=composeOverlays(pack,band,overlayScratch,overlayCapacity,cursor,top,*r,reads,timing);
+        if(ok)ok=composeOverlays(*pack,band,overlayScratch,overlayCapacity,cursor,top,*r,reads,timing);
         if(!ok)break;
         at=micros();
         paint(band,top,*r);
@@ -307,9 +340,9 @@ int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
     }
     at=micros();
     if(base)base.close();
-    if(!wasRetained && pack)pack.close();
+    if(!wasRetained && *pack)pack->close();
     heap_caps_free(scratch);
-    if(wasRetained && (!ok || heap8()<40960U || largest8()<16384U))
+    if(wasRetained && (!ok || !overlayRetentionFits(heap8(),largest8())))
         releaseOverlay(ok?"retain-floor":"draw-failed");
     timing.close+=micros()-at;
     const uint32_t elapsed=micros()-started;
@@ -446,6 +479,13 @@ CydTestResult stepUi(void*,uint8_t id){
         r.bright=0U;
         ok=ok && compareDraw(r,fast,slow,kBatchOverlayBytes);
     }
+    // Regression witness for the actual resident PDM page-1 handback.
+    // These are policy inputs, not simulated hardware allocations.
+    ok=ok && !overlayRetentionFits(47292U,20468U) &&
+       !overlayRetentionFits(49151U,32768U) &&
+       !overlayRetentionFits(49152U,32767U) &&
+       overlayRetentionFits(49152U,32768U) &&
+       overlayRetentionFits(79360U,59380U);
     // Exercise the real read-only lease twice across explicit offset changes.
     if(ok){
         EspLoadSave_begin();
