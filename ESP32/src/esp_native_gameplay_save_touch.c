@@ -62,6 +62,17 @@ int EspNativeGameplayHubTouchUi_classify(
     }
 
     if (EspNativeGameplaySave_slotSelectorActive()) {
+        if (EspNativeGameplaySave_artSelectorActive()) {
+            // Full-screen physical modal: no invisible HUB tabs or SYS controls.
+            if(logicalX<0 || logicalX>=160 || logicalY<0 || logicalY>=120)return -1;
+            if(outHit != NULL){
+                memset(outHit,0,sizeof(*outHit));
+                outHit->action=ESP_NATIVE_GAMEPLAY_ACTION_SELECT;
+                outHit->zone=ESP_NATIVE_GAMEPLAY_ZONE_SELECT;
+                outHit->left=0;outHit->top=0;outHit->right=159;outHit->bottom=119;
+            }
+            return 1;
+        }
         if (logicalY >= 47 && logicalY <= 116) {
             if (outHit != NULL) {
                 memset(outHit, 0, sizeof(*outHit));

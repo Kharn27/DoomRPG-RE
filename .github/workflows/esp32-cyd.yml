@@ -20,7 +20,6 @@ concurrency:
 jobs:
   gc-script-p3-original-corpus:
     name: GC-SCRIPT P3 original PAK witness extraction
-    if: github.ref_name == 'agent/esp32-game-complete-script-p1' || github.head_ref == 'agent/esp32-game-complete-script-p1'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -28,11 +27,16 @@ jobs:
       - name: Verify original PAK and extract control-flow witnesses
         run: |
           set -eu
+          # Use the already supplied original fixture from its pinned historical commit.
+          # Keep the PAK out of the delivery tree and firmware artifacts.
+          git fetch --no-tags --depth=1 origin 465333b0753462dfb36438e8a45e19a2450d6d24
+          git show FETCH_HEAD:DoomRPG-ESP32.pak > /tmp/gc-script-original.pak
+          echo 'cd60f352962531cda0c3b6ffc08a0e02bb5d4a028ac5ab957f063b9c43952464  /tmp/gc-script-original.pak' | sha256sum -c -
           python3 ESP32/tools/game_complete_script_p3_inventory.py --self-test
-          python3 ESP32/tools/game_complete_script_p3_inventory.py --pak DoomRPG-ESP32.pak --output /tmp/gc-script-p3.json
-          python3 ESP32/test/game_complete_script_p3_control_flow_oracle.py --pak DoomRPG-ESP32.pak
-          python3 ESP32/test/game_complete_script_p3_cursor_host.py --pak DoomRPG-ESP32.pak
-          python3 ESP32/test/game_complete_script_p3g_host.py --pak DoomRPG-ESP32.pak
+          python3 ESP32/tools/game_complete_script_p3_inventory.py --pak /tmp/gc-script-original.pak --output /tmp/gc-script-p3.json
+          python3 ESP32/test/game_complete_script_p3_control_flow_oracle.py --pak /tmp/gc-script-original.pak
+          python3 ESP32/test/game_complete_script_p3_cursor_host.py --pak /tmp/gc-script-original.pak
+          python3 ESP32/test/game_complete_script_p3g_host.py --pak /tmp/gc-script-original.pak
           python3 - <<'PY'
           import json
           from pathlib import Path
@@ -983,6 +987,7 @@ jobs:
             -o /tmp/doomrpg-menu-skin-test
           /tmp/doomrpg-menu-skin-test
           python ESP32/test/main_menu_skin_integration_host.py
+          python ESP32/scripts/generate_load_save_overlays.py --check
           python ESP32/test/main_load_selector_layout_host.py
           python ESP32/test/native_modal_theme_host.py
 
@@ -1047,6 +1052,9 @@ jobs:
 
       - name: Test themed Doom a.bmp LOADING title and fallback (real C11 painter)
         run: python ESP32/test/loading_doom_title_host.py
+
+      - name: LOADING-UI P1 SD art and retained prefix (real C++ host)
+        run: python ESP32/test/loading_art_host.py
 
       - name: Test loading bar flash scales and cache boundary (host C11)
         run: |
@@ -1159,12 +1167,12 @@ jobs:
                                   ('esp32-cyd-test-runner',True),('esp32-cyd-test-runner-inverted',True)):
               elf = Path('ESP32/.pio/build')/env/'firmware.elf'
               symbols = subprocess.check_output([str(nm),'-C',str(elf)],text=True)
-              for marker in ('CydTestRunner_start','CydTestFixture_acquire','CydTestApp_service','cydTestSuites','CydTestRuntimeSuite::setupCase','cydTestResidentSuite','EspEntityDefTypeCatalog_cydTestRelease','EspNativeGameplaySave_cydTestSlot','cydTestSaveSuite','CydTestLive_boot','CydTestLive_begin','CydTestLive_poll','CydTestLive_release','cydTestLiveSuite','CydTestLive_queueWorldTap','cydTestTurnSuite','cydTestLcdSuite','cydTestLcdOwnersSuite','CydTestLive_queueAutomapClose','CydTestLcd_snapshot','CydTestLcd_reset','EspNativeGameplayWeapon_cydTestIdle','EspNativeGameplayWeapon_cydTestRelease','EspNativeFontSd_cydTestIdle','CydTestLive_beginObserved','cydTestScriptEntrySuite','EspGcScriptEntry_validateReactor','EspGcScriptEntry_validateSector7','cydTestScriptSpriteSuite','cydTestScriptCursorSuite','EspGcScriptP3_cases','cydTestScriptPoseSuite','EspGcScriptP3_pose','cydTestScriptPreviewSuite','cydTestScriptDialogSuite','cydTestScriptAudioSuite','EspEntranceMusic_cydTestView','EspEntranceMusic_cydTestIdle','EspEntranceMusic_cydTestRelease','EspEntranceMusic_cydTestArmMemory','cydTestAudioMemorySuite'):
+              for marker in ('CydTestRunner_start','CydTestFixture_acquire','CydTestApp_service','cydTestSuites','CydTestRuntimeSuite::setupCase','cydTestResidentSuite','EspEntityDefTypeCatalog_cydTestRelease','EspNativeGameplaySave_cydTestSlot','cydTestSaveSuite','CydTestLive_boot','CydTestLive_begin','CydTestLive_poll','CydTestLive_release','cydTestLiveSuite','CydTestLive_queueWorldTap','cydTestTurnSuite','cydTestLcdSuite','cydTestLcdOwnersSuite','CydTestLive_queueAutomapClose','CydTestLcd_snapshot','CydTestLcd_reset','EspNativeGameplayWeapon_cydTestIdle','EspNativeGameplayWeapon_cydTestRelease','EspNativeFontSd_cydTestIdle','CydTestLive_beginObserved','cydTestScriptEntrySuite','EspGcScriptEntry_validateReactor','EspGcScriptEntry_validateSector7','cydTestScriptSpriteSuite','cydTestScriptCursorSuite','EspGcScriptP3_cases','cydTestScriptPoseSuite','EspGcScriptP3_pose','cydTestScriptPreviewSuite','cydTestScriptDialogSuite'):
                   assert (marker in symbols)==diagnostic,(env,marker)
               assert (b'[CYDTEST] RUN BEGIN' in elf.read_bytes())==diagnostic,env
               assert (b'[CYDTEST] LCD-ENDURANCE PASS' in elf.read_bytes())==diagnostic,env
               assert (b'[CYDTEST] LCD-OWNER-RETURN PASS' in elf.read_bytes())==diagnostic,env
-              assert (b'[CYDTEST] AUDIO-MEMORY MEASURE' in elf.read_bytes())==diagnostic,env
+              assert b'[CYDTEST] AUDIO-MEMORY MEASURE' not in elf.read_bytes(),env
               assert (b'/CYDTEST-slot' in elf.read_bytes())==diagnostic,env
           print('CYD test runner ELF isolation PASS')
           PY

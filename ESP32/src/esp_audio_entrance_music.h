@@ -57,20 +57,6 @@ int EspEntranceMusic_handoffPickupBeforeModal(uint32_t pickupSequence);
  * No bus lock, ISR I/O, SFX, gameplay owner or new audio buffer.
  * Returns count of bounded ADPCM blocks published (0 when not playing). */
 uint32_t EspEntranceMusic_pumpMenuPreview(void);
-#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-/* Test-only observations of the existing producer and physical ISR.
- * guard: 1=pre reject, 2=post reject, 3=admitted; counters valid in PLAY. */
-typedef struct EspEntranceMusicCydView {
-    uint32_t preHeap,preLargest,postHeap,postLargest;
-    uint32_t mixed,rejected,reader,writer,nonMid,underruns,recoveries;
-    uint32_t musicReads,musicNonMid,fileHeap,decodeHeap;
-    uint8_t guard,ringAllocated,transportPhase,sfxOnly,voices,track,musicFileOpen,wavValid,requestedTrack;
-} EspEntranceMusicCydView;
-void EspEntranceMusic_cydTestView(EspEntranceMusicCydView* out);
-int EspEntranceMusic_cydTestArmMemory(uint8_t map);
-int EspEntranceMusic_cydTestIdle(void);
-int EspEntranceMusic_cydTestRelease(void);
-#endif
 #ifdef __cplusplus
 }
 #endif

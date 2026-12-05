@@ -507,7 +507,7 @@ static void gatedTap(int16_t screenX,
 
     gateTapCount++;
     if (EspNativeGameplaySave_mainSelectorActive()) {
-        const int result = EspNativeGameplaySave_mainSelectorTap(screenX / 2, screenY / 2);
+        const int result = EspNativeGameplaySave_mainSelectorTapPhysical(screenX, screenY);
         if (result == 1) executeConfirmedAction(DOOMRPG_ESP32_MAIN_MENU_ACTION_LOAD);
         else if (result == -1 && touchActive && touchDoomRpg != NULL)
             (void)DoomRPG_esp32MainMenuRecover(touchDoomRpg, "slot-selector-back");

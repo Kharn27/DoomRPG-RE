@@ -27,7 +27,6 @@
 #include "esp_native_first_frame.h"
 #include "esp_native_transition_presentation.h"
 #include "esp_native_audio_intent.h"
-#include "esp_audio_entrance_music.h"
 #include "esp_player_spawn_state.h"
 #include "esp_player_view_state.h"
 #include "esp_player_fresh_map_state.h"
@@ -68,8 +67,7 @@ static int worldIdle(void){
         !EspNativeSpriteCache_isActive()&&!EspPlayerView_isReady()&&
         !EspNativeGameplayDispatch_isReady()&&!EspNativeGameplayPresentGate_isArmed()&&
         !EspNativeTransitionPresentation_isLoadingActive()&&
-        EspNativeGameplayWeapon_cydTestIdle()&&EspNativeFontSd_cydTestIdle()&&
-        EspEntranceMusic_cydTestIdle();
+        EspNativeGameplayWeapon_cydTestIdle()&&EspNativeFontSd_cydTestIdle();
 }
 int CydTestLive_idle(void){
     return rootReady&&!lease&&rootValid()&&worldIdle();

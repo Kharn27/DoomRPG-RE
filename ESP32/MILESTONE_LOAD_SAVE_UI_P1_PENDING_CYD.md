@@ -1,0 +1,9 @@
+# LOAD-SAVE-UI P1 — pending CYD
+Base main 7f830b2fcc274e96eb8ae52878aa4c63ca30632a; artwork parent fe10bdea141b6ea617cf99c976b4ab427d56d42b.
+
+Scope: MENU_MAIN -> LOAD only, no HUB/death selector or checkpoint format changes. Four rows per page, 10 slots, 3 pages; 11/12 cannot be selected. Physical hitboxes follow the layout. Row tap selects only; LOAD performs existing full validation and existing dispatch; BACK recovers MENU_MAIN. A preview is the bounded V1..V11 header, not proof of full CRC validity. Map, level, HP/max, armor/max and credits are from that header. No fake screenshot or invented time/name. Header-invalid files are indicated separately. Duration and authentic thumbnails deferred.
+
+SD: deploy sdroot/doomrpg/img/load_save/base_320.rgb565 and overlays.rgb565. Both little-endian; base bands and overlay rows checked against generated CRC32. 8-row strip + overlay scratch = 8080 bytes, freed on each draw; two handles closed; no 320x240 allocation or new resident cache. Menu audio service after each TFT band. Existing display-owner invalidation and swap convention. Failed open/read/CRC/heap latches classic for this modal, including touch geometry; next entry retries. Test-runner build retains classic until a dedicated asset fixture is registered.
+
+Regenerate/check: python3 ESP32/scripts/generate_load_save_overlays.py [--check].
+CYD: two taps MAIN LOAD; verify 3 pages and slots 1..10, disabled edges, blank slots 11/12, row selection does not restore, explicit Charger valid/empty/corrupt, Retour, re-entry and normal gameplay; test absent/truncated asset with fallback and restore original files. Use copies for fault tests, not valuable saves. Serial [LOADUI] DRAW PASS 30/30, scratch=FREE/file=NONE, heap and audio counters, [SAVESLOTS] MAIN-CONFIRM only on explicit LOAD, [MAINLOAD] READY and normal invariants. No hardware or firmware-build result claimed.
