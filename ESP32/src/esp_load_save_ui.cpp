@@ -11,6 +11,7 @@
 #include "esp_native_crisp_font.h"
 #include "esp_native_font_sd.h"
 #include "esp_load_save_assets.generated.h"
+#include "esp_load_save_rom.generated.h"
 
 namespace {
 constexpr int W=320,H=240,B=8;
@@ -49,7 +50,7 @@ uint32_t crc32(const uint8_t* p,size_t n) {
 }
 unsigned heap8(){return (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT);}
 unsigned largest8(){return (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);}
-bool openExact(File& f,const char* path,uint32_t bytes) {
+[[maybe_unused]] bool openExact(File& f,const char* path,uint32_t bytes) {
     f=SD.open(path,FILE_READ);
     return f && !f.isDirectory() && f.size()==bytes;
 }
@@ -93,7 +94,7 @@ uint32_t selectionBands(const EspLoadSaveReport& old,const EspLoadSaveReport& ne
 // Reserve room for the NEXT full draw, not just the current idle lease.
 // The CYD P1b resident PDM capture had 47292/20468 after page 1:
 // retaining there made the next 8080 B scratch + base open fail.
-bool overlayRetentionFits(unsigned free8,unsigned block8){
+[[maybe_unused]] bool overlayRetentionFits(unsigned free8,unsigned block8){
     return free8>=49152U && block8>=32768U;
 }
 void releaseOverlay(const char* reason){
@@ -109,7 +110,24 @@ struct DrawTiming {
     unsigned seeks=0, bytesRead=0, maxRead=0;
     uint32_t sd() const {return open+seek+read+close;}
 };
-bool readRaw(File& file,uint8_t* dst,size_t n,unsigned& reads,DrawTiming& t) {
+// Immutable, memory-mapped app flash; no handle, allocation, or raw PAK lease.
+struct RomReader {
+    const uint8_t* data;
+    size_t size;
+    size_t position;
+    bool seek(uint32_t offset) {
+        if(offset>size)return false;
+        position=offset;return true;
+    }
+    size_t read(uint8_t* dst,size_t count) {
+        if(!dst || position>size || count>size-position)return 0;
+        memcpy(dst,data+position,count);
+        position+=count;return count;
+    }
+};
+static_assert(sizeof(kLoadBaseRom)==kBaseBytes && sizeof(kLoadPackRom)==kPackBytes,"exact ROM asset size");
+template<class Reader>
+bool readRaw(Reader& file,uint8_t* dst,size_t n,unsigned& reads,DrawTiming& t) {
     const uint32_t at=micros();
     const size_t got=file.read(dst,n);
     t.read+=micros()-at;
@@ -124,7 +142,8 @@ bool checkCrc(const uint8_t* dst,size_t n,uint32_t expected,DrawTiming& t) {
     t.crc+=micros()-at;
     return valid;
 }
-bool readBaseBand(File& base,uint8_t* scratch,int top,uint32_t& cursor,
+template<class Reader>
+bool readBaseBand(Reader& base,uint8_t* scratch,int top,uint32_t& cursor,
                   unsigned& reads,DrawTiming& t){
     const uint32_t offset=(uint32_t)(top/B)*kBandBytes;
     if(cursor!=offset){
@@ -138,7 +157,8 @@ bool readBaseBand(File& base,uint8_t* scratch,int top,uint32_t& cursor,
     cursor=offset+kBandBytes;
     return true;
 }
-bool overlay(File& pack,uint16_t* band,uint8_t* scratch,size_t capacity,
+template<class Reader>
+bool overlay(Reader& pack,uint16_t* band,uint8_t* scratch,size_t capacity,
              uint32_t& cursor,int top,unsigned id,int x,int y,unsigned& reads,DrawTiming& t) {
     const Part& p=parts[id];
     const int first=top>y?top:y, last=top+B<y+p.h?top+B:y+p.h;
@@ -175,7 +195,8 @@ bool overlay(File& pack,uint16_t* band,uint8_t* scratch,size_t capacity,
     }
     return true;
 }
-bool composeOverlays(File& pack,uint16_t* band,uint8_t* scratch,size_t capacity,
+template<class Reader>
+bool composeOverlays(Reader& pack,uint16_t* band,uint8_t* scratch,size_t capacity,
                      uint32_t& cursor,int top,const EspLoadSaveReport& r,
                      unsigned& reads,DrawTiming& t) {
     for(unsigned row=0;row<ESP_LOAD_SAVE_ROWS;++row)
@@ -278,7 +299,10 @@ extern "C" void EspLoadSave_release(void){
 extern "C" void EspLoadSave_begin(void){
     releaseOverlay("owner-rebegin");
     selectorOwner=true;priorValid=false;
+    // Legacy SD lease is retained solely for the Runner regression oracle.
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
     retainOverlay=true;
+#endif
 }
 
 int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
@@ -300,56 +324,27 @@ int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
     unsigned during=0,largestDuring=0;
     unsigned bands=0,reads=0,pumps=0,blocks=0;
     uint32_t cursor=UINT32_MAX;
-    File base,localPack;
-    File* pack=&localPack;
-    bool reused=false,wasRetained=false,ok=false;
-    // A speculative lease is never a prerequisite for graphical UI.
-    if(retainOverlay && !overlayRetentionFits(before,largestBefore))
-        releaseOverlay("next-draw-floor");
-    for(unsigned attempt=0;attempt<2U;++attempt){
-        wasRetained=retainOverlay;
-        reused=wasRetained && (bool)retainedOverlay;
-        pack=wasRetained?&retainedOverlay:&localPack;
-        // Keep both historical scratch paths and their original floors.
-        scratchBytes=kBatchScratchBytes;
+    RomReader base{kLoadBaseRom,sizeof(kLoadBaseRom),0};
+    RomReader pack{kLoadPackRom,sizeof(kLoadPackRom),0};
+    bool ok=true;
+    // Keep font/audio ownership and scratch floors. No UI SD file is opened.
+    releaseOverlay("rom-draw");
+    const uint32_t fontStart=micros();
+    EspNativeFontSd_suspend();
+    const uint32_t fontUs=micros()-fontStart;
+    scratchBytes=kBatchScratchBytes;
+    scratch=(uint8_t*)heap_caps_malloc(scratchBytes,MALLOC_CAP_8BIT|MALLOC_CAP_INTERNAL);
+    if(!scratch || heap8()<32768U || largest8()<16384U){
+        if(scratch)heap_caps_free(scratch);
+        scratchBytes=kScratchBytes;
         scratch=(uint8_t*)heap_caps_malloc(scratchBytes,MALLOC_CAP_8BIT|MALLOC_CAP_INTERNAL);
-        if(!scratch || heap8()<32768U || largest8()<16384U){
-            if(scratch)heap_caps_free(scratch);
-            scratchBytes=kScratchBytes;
-            scratch=(uint8_t*)heap_caps_malloc(scratchBytes,MALLOC_CAP_8BIT|MALLOC_CAP_INTERNAL);
-        }
-        if(!scratch || heap8()<32768U || largest8()<16384U){
-            if(scratch)heap_caps_free(scratch);
-            scratch=nullptr;
-            if(wasRetained){
-                Serial.printf("[LOADUI-LEASE] RETRY local reason=scratch reused=%u heap8=%u largest8=%u\n",
-                              reused?1U:0U,heap8(),largest8());
-                releaseOverlay("retry-scratch");continue;
-            }
-            Serial.printf("[LOADUI] FALLBACK reason=heap heap8=%u largest8=%u\n",before,largestBefore);
-            priorValid=false;return 0;
-        }
-        during=heap8();largestDuring=largest8();
-        EspNativeFontSd_suspend();
-        uint32_t at=micros();
-        ok=(r->pulseOnly || openExact(base,"/doomrpg/img/load_save/base_p3.rgb565",kBaseBytes)) &&
-           (reused || openExact(*pack,"/doomrpg/img/load_save/overlays_p3.rgb565",kPackBytes));
-        timing.open+=micros()-at;
-        // Retry only before any read/CRC/LCD band. A local draw uses the
-        // original P1 admission; never retry a corrupt or partial paint.
-        if(wasRetained && (!ok || heap8()<32768U || largest8()<16384U)){
-            Serial.printf("[LOADUI-LEASE] RETRY local reason=%s reused=%u heap8=%u largest8=%u\n",
-                          ok?"io-floor":"open",reused?1U:0U,heap8(),largest8());
-            at=micros();
-            if(base)base.close();
-            heap_caps_free(scratch);scratch=nullptr;
-            releaseOverlay("retry-prepaint");
-            timing.close+=micros()-at;
-            continue;
-        }
-        break;
     }
-    if(!scratch){priorValid=false;return 0;}
+    if(!scratch || heap8()<32768U || largest8()<16384U){
+        if(scratch)heap_caps_free(scratch);
+        Serial.printf("[LOADUI] FALLBACK reason=heap heap8=%u largest8=%u\n",before,largestBefore);
+        priorValid=false;return 0;
+    }
+    during=heap8();largestDuring=largest8();
     uint16_t* band=reinterpret_cast<uint16_t*>(scratch);
     uint8_t* overlayScratch=scratch+kBandBytes;
     const size_t overlayCapacity=scratchBytes-kBandBytes;
@@ -369,7 +364,7 @@ int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
             memset(band,0,kBandBytes);
             timing.compose+=micros()-at;
         }
-        if(ok)ok=composeOverlays(*pack,band,overlayScratch,overlayCapacity,cursor,top,*r,reads,timing);
+        if(ok)ok=composeOverlays(pack,band,overlayScratch,overlayCapacity,cursor,top,*r,reads,timing);
         if(!ok)break;
         at=micros();
         paint(band,top,*r);
@@ -395,25 +390,19 @@ int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
         timing.audio+=audioUs;
         if(audioUs>timing.maxAudio)timing.maxAudio=audioUs;
     }
-    at=micros();
-    if(base)base.close();
-    if(!wasRetained && *pack)pack->close();
     heap_caps_free(scratch);
-    if(wasRetained && (!ok || !overlayRetentionFits(heap8(),largest8())))
-        releaseOverlay(ok?"retain-floor":"draw-failed");
-    timing.close+=micros()-at;
     const uint32_t elapsed=micros()-started;
-    const uint32_t accounted=timing.sd()+timing.crc+timing.compose+timing.lcd+timing.audio;
+    const uint32_t accounted=fontUs+timing.sd()+timing.crc+timing.compose+timing.lcd+timing.audio;
     const uint32_t other=elapsed>=accounted?elapsed-accounted:0U;
     Serial.printf("[LOADUI] %s %s mode=%s page=%u slot=%u armed=%u load=%u bands=%u/%u reads=%u scratch=%u totalUs=%lu audioPumps=%u audioBlocks=%u heap8=%u->%u->%u largest8=%u->%u->%u file=%s scratch=FREE\n",
         r->pulseOnly?"PULSE":"DRAW",ok?"PASS":"FALLBACK",r->saving?"SAVE":"LOAD",
         (unsigned)r->page+1U,(unsigned)r->rows[r->focus].slot,(unsigned)r->armed,
         (unsigned)r->loadEnabled,bands,expected,reads,(unsigned)scratchBytes,(unsigned long)elapsed,
         pumps,blocks,before,during,heap8(),largestBefore,largestDuring,largest8(),retainedOverlay?"OVERLAY":"NONE");
-    Serial.printf("[LOADUI-PERF] %s %s sound=%u mode=%s page=%u slot=%u armed=%u bright=%u bands=%u reads=%u totalUs=%lu sdUs=%lu crcUs=%lu composeUs=%lu lcdUs=%lu audioUs=%lu maxAudioUs=%lu otherUs=%lu\n",
+    Serial.printf("[LOADUI-PERF] %s %s sound=%u mode=%s page=%u slot=%u armed=%u bright=%u bands=%u reads=%u totalUs=%lu sdUs=%lu flashUs=%lu fontUs=%lu crcUs=%lu composeUs=%lu lcdUs=%lu audioUs=%lu maxAudioUs=%lu otherUs=%lu\n",
         r->pulseOnly?"PULSE":"DRAW",ok?"PASS":"FALLBACK",sound,r->saving?"SAVE":"LOAD",
         (unsigned)r->page+1U,(unsigned)r->rows[r->focus].slot,(unsigned)r->armed,
-        (unsigned)r->bright,bands,reads,(unsigned long)elapsed,(unsigned long)timing.sd(),
+        (unsigned)r->bright,bands,reads,(unsigned long)elapsed,0UL,(unsigned long)(timing.read+timing.seek),(unsigned long)fontUs,
         (unsigned long)timing.crc,(unsigned long)timing.compose,(unsigned long)timing.lcd,
         (unsigned long)timing.audio,(unsigned long)timing.maxAudio,(unsigned long)other);
     Serial.printf("[LOADUI-IO] %s path=%s openUs=%lu seekUs=%lu readUs=%lu closeUs=%lu seeks=%u reads=%u bytes=%u maxRead=%u stackHWM=%lu\n",
@@ -421,8 +410,8 @@ int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
         (unsigned long)timing.open,(unsigned long)timing.seek,(unsigned long)timing.read,
         (unsigned long)timing.close,timing.seeks,reads,timing.bytesRead,timing.maxRead,
         (unsigned long)uxTaskGetStackHighWaterMark(nullptr));
-    Serial.printf("[LOADUI-LEASE] DRAW reused=%u retained=%u enabled=%u heap8=%u largest8=%u\n",
-        reused?1U:0U,retainedOverlay?1U:0U,retainOverlay?1U:0U,heap8(),largest8());
+    Serial.printf("[LOADUI-ROM] %s source=app-flash bytes=%u assetSdOpens=0 assetSdReads=0 residentRam=0 fontUs=%lu\n",
+        ok?"PASS":"FAIL",timing.bytesRead,(unsigned long)fontUs);
     if(!ok || !selectorOwner)priorValid=false;
     else if(!r->pulseOnly){priorReport=*r;priorValid=true;}
     else if(priorValid && priorReport.page==r->page &&
@@ -475,9 +464,10 @@ bool referenceOverlays(File& pack,uint16_t* band,uint8_t* scratch,int top,
     return true;
 }
 bool compareDraw(const EspLoadSaveReport& r,uint8_t* fast,uint8_t* slow,size_t capacity) {
-    File base,pack,reference;
-    bool ok=(r.pulseOnly || openExact(base,"/doomrpg/img/load_save/base_p3.rgb565",kBaseBytes)) &&
-        openExact(pack,"/doomrpg/img/load_save/overlays_p3.rgb565",kPackBytes) &&
+    RomReader base{kLoadBaseRom,sizeof(kLoadBaseRom),0};
+    RomReader pack{kLoadPackRom,sizeof(kLoadPackRom),0};
+    File referenceBase,reference;
+    bool ok=(r.pulseOnly || openExact(referenceBase,"/doomrpg/img/load_save/base_p3.rgb565",kBaseBytes)) &&
         openExact(reference,"/doomrpg/img/load_save/overlays_p3.rgb565",kPackBytes);
     unsigned fastReads=0,slowReads=0,bands=0;
     uint32_t cursor=UINT32_MAX;
@@ -496,7 +486,11 @@ bool compareDraw(const EspLoadSaveReport& r,uint8_t* fast,uint8_t* slow,size_t c
             ++slowReads; // same base bytes, one logical read per path
         }
         if(!ok)break;
-        memcpy(slow,fast,kBandBytes);
+        if(r.pulseOnly)memset(slow,0,kBandBytes);
+        else ok=referenceBase.read(slow,kBandBytes)==kBandBytes &&
+            referenceCrc(slow,kBandBytes)==kLoadBaseCrc[top/B] &&
+            memcmp(fast,slow,kBandBytes)==0;
+        if(!ok)break;
         ok=composeOverlays(pack,a,fast+kBandBytes,capacity,cursor,top,r,fastReads,t) &&
            referenceOverlays(reference,b,slow+kBandBytes,top,r,slowReads);
         if(!ok)break;
@@ -504,12 +498,11 @@ bool compareDraw(const EspLoadSaveReport& r,uint8_t* fast,uint8_t* slow,size_t c
         ok=memcmp(fast,slow,kBandBytes)==0;
         if(ok)++bands;
     }
-    if(base)base.close();
-    if(pack)pack.close();
+    if(referenceBase)referenceBase.close();
     if(reference)reference.close();
     ok=ok && bands==(unsigned)((end-first)/B) &&
         (capacity==kOverlayBytes?fastReads==slowReads:fastReads<slowReads);
-    Serial.printf("[CYDTEST] LOADUI-RGB %s page=%u mode=%s pulse=%u bright=%u bands=%u fastReads=%u rowReads=%u capacity=%u userIO=0\n",
+    Serial.printf("[CYDTEST] LOADUI-RGB %s page=%u mode=%s pulse=%u bright=%u bands=%u fastReads=%u rowReads=%u capacity=%u fastSource=ROM referenceSource=SD userIO=0\n",
         ok?"PASS":"FAIL",(unsigned)r.page+1U,r.saving?"SAVE":"LOAD",(unsigned)r.pulseOnly,
         (unsigned)r.bright,bands,fastReads,slowReads,(unsigned)capacity);
     return ok;
@@ -519,9 +512,10 @@ bool compareDraw(const EspLoadSaveReport& r,uint8_t* fast,uint8_t* slow,size_t c
 bool compareSelection(const EspLoadSaveReport& old,const EspLoadSaveReport& next,
                       uint8_t* fast,uint8_t* slow){
     const uint32_t mask=selectionBands(old,next);
-    File base,pack,reference;
-    bool ok=mask!=kAllBands && openExact(base,"/doomrpg/img/load_save/base_p3.rgb565",kBaseBytes) &&
-        openExact(pack,"/doomrpg/img/load_save/overlays_p3.rgb565",kPackBytes) &&
+    RomReader base{kLoadBaseRom,sizeof(kLoadBaseRom),0};
+    RomReader pack{kLoadPackRom,sizeof(kLoadPackRom),0};
+    File referenceBase,reference;
+    bool ok=mask!=kAllBands && openExact(referenceBase,"/doomrpg/img/load_save/base_p3.rgb565",kBaseBytes) &&
         openExact(reference,"/doomrpg/img/load_save/overlays_p3.rgb565",kPackBytes);
     unsigned reads=0,refReads=0,bands=0,skips=0;
     uint32_t cursor=UINT32_MAX,baseCursor=0;
@@ -530,7 +524,10 @@ bool compareSelection(const EspLoadSaveReport& old,const EspLoadSaveReport& next
         const bool dirty=(mask&(1U<<(top/B)))!=0;
         ok=readBaseBand(base,fast,top,baseCursor,reads,t);
         if(!ok)break;
-        memcpy(slow,fast,kBandBytes);
+        ok=referenceBase.read(slow,kBandBytes)==kBandBytes &&
+           referenceCrc(slow,kBandBytes)==kLoadBaseCrc[top/B] &&
+           memcmp(fast,slow,kBandBytes)==0;
+        if(!ok)break;
         // Actual regional reader must also cope with gaps in the base.
         if(dirty){baseCursor=UINT32_MAX;ok=readBaseBand(base,fast,top,baseCursor,reads,t);}
         const EspLoadSaveReport& retained=dirty?next:old;
@@ -544,11 +541,10 @@ bool compareSelection(const EspLoadSaveReport& old,const EspLoadSaveReport& next
         ok=memcmp(fast,slow,kBandBytes)==0;
         if(dirty)++bands;else ++skips;
     }
-    if(base)base.close();
-    if(pack)pack.close();
+    if(referenceBase)referenceBase.close();
     if(reference)reference.close();
     ok=ok && bands+skips==30U && skips>0U;
-    Serial.printf("[CYDTEST] LOADUI-REGION %s page=%u mode=%s mask=%08lx bands=%u skipped=%u userIO=0\n",
+    Serial.printf("[CYDTEST] LOADUI-REGION %s page=%u mode=%s mask=%08lx bands=%u skipped=%u fastSource=ROM referenceSource=SD userIO=0\n",
                   ok?"PASS":"FAIL",(unsigned)next.page+1U,next.saving?"SAVE":"LOAD",
                   (unsigned long)mask,bands,skips);
     return ok;
@@ -574,8 +570,11 @@ CydTestResult stepUi(void*,uint8_t id){
         row.credits=1234;row.elapsedMs=12345678U;row.elapsedStatus=r.saving?ESP_LOAD_SAVE_TIME_PARTIAL:ESP_LOAD_SAVE_TIME_COMPLETE;
     }
     if(ok){
+        RomReader bounds{kLoadPackRom,sizeof(kLoadPackRom),0};
+        ok=!bounds.seek(kPackBytes+1U) && bounds.seek(kPackBytes-1U) &&
+            bounds.read(fast,2U)==0U && bounds.read(fast,1U)==1U && bounds.read(fast,1U)==0U;
         const uint8_t sample[]="123456789";
-        ok=crc32(sample,9)==0xcbf43926U && referenceCrc(sample,9)==crc32(sample,9) &&
+        ok=ok && crc32(sample,9)==0xcbf43926U && referenceCrc(sample,9)==crc32(sample,9) &&
            crc32(sample,8)!=0xcbf43926U &&
            compareDraw(r,fast,slow,kBatchOverlayBytes) &&
            compareDraw(r,fast,slow,kOverlayBytes);
