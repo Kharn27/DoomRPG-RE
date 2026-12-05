@@ -2254,21 +2254,35 @@ int EspNativeGameplayMoveEvents_moveFrameQuiet(void) {
 #endif
 
 #if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
-/* P86: only the existing native filter can admit an effect-free step.
- * No pending journal or modal can escape to the Classic publisher. */
+/* P86: use the same read-only filter as inspectPhase, but stop before
+ * opcode-specific preview/journal allocation or other side effects. */
+static int hdPhaseQuiet(uint16_t tile,uint32_t flags) {
+    EspMapEventRef ref={0};
+    EspMapEventDescriptor descriptor;
+    EspMapEventFilterPlan plan;
+    uint8_t state;
+    if(tile>=1024U||!EspMapRuntime_isLoaded()||!EspMapScriptState_isReady()||
+       !EspMapLineState_isReady())return 0;
+    if(!EspMapEvents_findByTile(tile,&ref))return 1;
+    if(!EspMapEvents_describe(&ref,&descriptor)||
+       !EspMapScriptState_getEventState(descriptor.eventIndex,&state)||
+       !EspMapEventFilter_prepare(&descriptor,state,0U,flags,0U,&plan))return 0;
+    for(uint32_t offset=0U;offset<descriptor.commandCount;++offset){
+        const uint32_t global=(uint32_t)descriptor.firstCommandIndex+offset;
+        uint8_t removed;
+        EspMapEventCommandFilterResult filtered;
+        if(global>UINT16_MAX||!EspMapScriptState_isCommandRemoved(global,&removed)||
+           !EspMapEventFilter_evaluate(&descriptor,&plan,offset,removed,&filtered)||
+           filtered.decision==ESP_MAP_EVENT_COMMAND_ELIGIBLE)return 0;
+    }
+    return 1;
+}
 int EspNativeGameplayMoveEvents_hdQuietStep(
     const EspNativeGameplayMoveResult* move,const EspPlayerViewState* after) {
-    EspNativeGameplayMoveEventResult checked;
     uint32_t exitFlags,enterFlags;
-    if(transaction.active||showBatchOwner.active||mixedBatchOwner.active||
-       !move||!move->prepared||move->committed||
-       !movementFlags(move,after,&exitFlags,&enterFlags))return 0;
-    EspNativeGameplayMoveEventStatus s=inspectPhase(move->sourceTile,exitFlags,&checked);
-    if(s!=ESP_NATIVE_GAMEPLAY_MOVE_EVENT_NO_EVENT&&
-       s!=ESP_NATIVE_GAMEPLAY_MOVE_EVENT_NO_ELIGIBLE)return 0;
-    s=inspectPhase(move->destTile,enterFlags,&checked);
     return !transaction.active&&!showBatchOwner.active&&!mixedBatchOwner.active&&
-        (s==ESP_NATIVE_GAMEPLAY_MOVE_EVENT_NO_EVENT||
-         s==ESP_NATIVE_GAMEPLAY_MOVE_EVENT_NO_ELIGIBLE);
+       move&&move->prepared&&!move->committed&&
+       movementFlags(move,after,&exitFlags,&enterFlags)&&
+       hdPhaseQuiet(move->sourceTile,exitFlags)&&hdPhaseQuiet(move->destTile,enterFlags);
 }
 #endif

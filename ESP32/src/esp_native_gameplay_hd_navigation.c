@@ -25,7 +25,7 @@ static void onHDTap(int16_t px,int16_t py,uint16_t pressure,uint16_t rawX,uint16
     if(!EspNativeGameplaySession_isHDPrimed()||
        !EspRes60Input_mapPanel(px,py,&x,&y)||
        EspNativeGameplayInput_classify(x,y,&hit)!=ESP_NATIVE_GAMEPLAY_INPUT_OK)return;
-    if(!allowed(hit.action)&&hit.action!=ESP_NATIVE_GAMEPLAY_ACTION_MENU){
+    if(!allowed(hit.action)&&hit.action!=ESP_NATIVE_GAMEPLAY_ACTION_MENU_OPEN){
         printf("[RES60P86] INPUT-DEFER action=%s mutation=no\n",EspNativeGameplayInput_actionName(hit.action));
         return;
     }
@@ -63,7 +63,7 @@ int EspNativeHDNavigation_service(const CydTestLive* session) {
     const EspNativeGameplayInputStatus input=EspNativeGameplayInput_consume(&intent);
     if(input==ESP_NATIVE_GAMEPLAY_INPUT_EMPTY)return 1;
     if(input!=ESP_NATIVE_GAMEPLAY_INPUT_OK)return 0;
-    if(intent.action==ESP_NATIVE_GAMEPLAY_ACTION_MENU)return 2;
+    if(intent.action==ESP_NATIVE_GAMEPLAY_ACTION_MENU_OPEN)return 2;
     if(intent.action==ESP_NATIVE_GAMEPLAY_ACTION_TURN_LEFT||
        intent.action==ESP_NATIVE_GAMEPLAY_ACTION_TURN_RIGHT){
         EspNativeGameplayTurnState turnBefore,turnAfter;

@@ -53,6 +53,7 @@ constexpr const char* resolution="192x144";
 #if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
 CydTestLive hdSession{};
 bool hdPlaying=false;
+uint32_t hdHeapBefore=0U;
 bool diagnosticIdle(){return CydTestLive_idle();}
 bool diagnosticBoot(){return PlatformVideo_framebufferSizeBytes()==55296U&&CydTestLive_boot();}
 #else
@@ -176,10 +177,12 @@ void CydTestApp_service(){
         const int result=EspNativeHDNavigation_service(&hdSession);
         if(result!=1){
             EspNativeHDNavigation_stop();
-            const bool released=CydTestLive_release(&hdSession)&&diagnosticIdle();
+            const bool idle=CydTestLive_release(&hdSession)&&diagnosticIdle();
+            const uint32_t after=heap8();
+            const bool released=idle&&after==hdHeapBefore;
             hdPlaying=false;ready=ready&&released;
-            Serial.printf("[RES60P86] NAV-END result=%d idle=%u heap=%lu\n",
-                result,released,(unsigned long)heap8());
+            Serial.printf("[RES60P86] NAV-END result=%d idle=%u heapBefore=%lu heapAfter=%lu exact=%u\n",
+                result,idle,(unsigned long)hdHeapBefore,(unsigned long)after,released);
             drawMenu(result==2&&released?"HD navigation ended":"HD navigation stopped");
             armed=false;releaseSince=0;
         }
@@ -218,13 +221,14 @@ void CydTestApp_service(){
     if(p.y>=52&&p.y<90)startRun(page*perPage);
 #if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
     else if(p.y>=100&&p.y<138){
+        hdHeapBefore=heap8();
         if(CydTestLive_begin(&hdSession,1U,millis())&&
            CydTestLive_service(&hdSession)==CYD_TEST_PASS&&
            EspNativeHDNavigation_start()){
             hdPlaying=true;
         }else{
             EspNativeHDNavigation_stop();
-            ready=ready&&CydTestLive_release(&hdSession)&&diagnosticIdle();
+            ready=ready&&CydTestLive_release(&hdSession)&&diagnosticIdle()&&heap8()==hdHeapBefore;
             drawMenu("HD navigation admission failed");
         }
     }
