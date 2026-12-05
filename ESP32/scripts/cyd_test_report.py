@@ -171,11 +171,11 @@ def parse(log, sha, profile, min_full=1, required=()):
                     case["pdmResidentReady"]=True
                     case["pdmResidentHeap"]=num(d,"heapBefore")
                     case["pdmPinned"]=d.get("lease","logical")=="pinned"
-                    require(d.get("lease","logical") in ("logical","pinned") and (not case["pdmPinned"] or case["key"][1]==2),"invalid resident pin mode")
+                    require(d.get("lease","logical") in ("logical","pinned") and (not case["pdmPinned"] or case["key"][1] in (2,3)),"invalid resident pin mode")
                     case["pdmEpoch"]=num(d,"epoch")
                     case["pdmWorkload"]=d.get("workload","synthetic")
                     case["pdmTurns"]=[]
-                    require(case["pdmWorkload"] in ("synthetic","turn-pair") and (case["pdmWorkload"]!="turn-pair" or case["pdmPinned"]),"invalid PDM workload")
+                    require(case["pdmWorkload"] in ("synthetic","turn-pair") and (case["pdmWorkload"]!="turn-pair" or case["pdmPinned"]) and (not case["pdmPinned"] or case["key"][1]!=3 or case["pdmWorkload"]=="turn-pair"),"invalid PDM workload")
                 elif suite in ("audio_pdm_worker","audio_pdm_resident") and line.startswith("PDM-WORKER-BEGIN "):
                     if suite=="audio_pdm_resident":
                         require(case["pdmResidentReady"] and num(d,"heapBefore")==case["pdmResidentHeap"],"worker not charged to resident heap")
@@ -187,6 +187,9 @@ def parse(log, sha, profile, min_full=1, required=()):
                 elif suite=="audio_pdm_resident" and line.startswith("PDM-LIVE-TURN "):
                     turns=case["pdmTurns"]
                     require(case["pdmWorkload"]=="turn-pair" and case["pdmBegin"] and not case["pdmSfx"] and "pdmLeaseCycles" not in case and len(turns)<2 and line.startswith("PDM-LIVE-TURN PASS ") and num(d,"step")==len(turns)+1 and num(d,"angle")== (128 if not turns else 64) and num(d,"seq")> (turns[-1] if turns else 0) and num(d,"epoch")==case["pdmEpoch"] and 0<num(d,"us")<=2000000 and num(d,"heap")>=46080 and HEX.fullmatch(d.get("frameFNV","")) and HEX.fullmatch(d.get("beforeFNV","")) and d["frameFNV"]!=d["beforeFNV"] and all(d.get(k)=="1" for k in ("playing","immutable","closed")) and d.get("position")=="stable" and d.get("player")=="exact" and d.get("queue")=="empty","invalid PDM concurrent turn")
+                    if case["key"][1]==3 or "map" in d:
+                        count=30 if case["key"][1]==3 else 0
+                        require(num(d,"map")== (1 if count else 9) and num(d,"monsters")==count and num(d,"monsterStable")==1 and 0<=num(d,"activeBefore")<=num(d,"activeAfter")<=count,"bad resident monster rotation witness")
                     turns.append(num(d,"seq"))
                 elif suite=="audio_pdm_resident" and line.startswith("PDM-LEASE "):
                     require(case.get("pdmPinned") and case["pdmBegin"] and not case["pdmSfx"] and "pdmLeaseCycles" not in case and line.startswith("PDM-LEASE PASS ") and num(d,"epoch")==case["pdmEpoch"] and num(d,"cycles")>=15 and num(d,"refusals")==6 and num(d,"closed")==num(d,"valid")==1,"bad PDM generation pin witness")

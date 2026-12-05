@@ -336,3 +336,20 @@ for old,new in (("angle=128","angle=192"),("playing=1","playing=0"),("closed=1",
     rejects(capture([l.replace(old,new) if l.startswith("PDM-LIVE-TURN ") else l for l in turn_pair]),min_full=0)
 rejects(capture([l for l in turn_pair if not l.startswith("PDM-LIVE-TURN ")]),min_full=0)
 print("CYD report P7i concurrent rotation witnesses PASS")
+
+# P7j: pin and render Entrance as well, without extra synthetic font reads.
+entrance_turns=[]
+case_id=0
+for line in turn_pair:
+    if line.startswith("CASE BEGIN "):
+        case_id=int(line.split("id=")[1].split()[0])
+    if case_id==3 and line.startswith("PDM-RESIDENT-READY "):
+        line=line.replace("lease=logical","lease=pinned workload=turn-pair")
+    if case_id==3 and line.startswith("PDM-WORKER-SFX "):
+        entrance_turns.extend(["PDM-LIVE-TURN PASS step=1 seq=7 angle=128 frameFNV=abcdef12 beforeFNV=12345678 us=190000 heap=48000 epoch=4 playing=1 position=stable player=exact immutable=1 queue=empty closed=1 map=1 monsters=30 monsterStable=1 activeBefore=0 activeAfter=1","PDM-LIVE-TURN PASS step=2 seq=8 angle=64 frameFNV=12345678 beforeFNV=abcdef12 us=190000 heap=48000 epoch=4 playing=1 position=stable player=exact immutable=1 queue=empty closed=1 map=1 monsters=30 monsterStable=1 activeBefore=1 activeAfter=1","PDM-LEASE PASS epoch=4 cycles=24 refusals=6 closed=1 valid=1"])
+    entrance_turns.append(line)
+assert parse(capture(entrance_turns),sha,"inverted",min_full=0,required=("audio_pdm_resident",))["cases"]==3
+for old,new in (("monsters=30","monsters=29"),("monsterStable=1","monsterStable=0"),("activeAfter=1","activeAfter=31"),("activeBefore=1","activeBefore=2"),("map=1 monsters=","map=9 monsters=")):
+    rejects(capture([l.replace(old,new) if l.startswith("PDM-LIVE-TURN ") else l for l in entrance_turns]),min_full=0)
+rejects(capture([l for l in entrance_turns if not(l.startswith("PDM-LIVE-TURN ") and "map=1" in l)]),min_full=0)
+print("CYD report P7j Entrance concurrent rotation and monster-owner witnesses PASS")

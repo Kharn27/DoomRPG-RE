@@ -18,6 +18,9 @@
 #include "cyd_test_live.h"
 #include "esp_native_gameplay_player_state.h"
 #include "esp_native_gameplay_dispatch.h"
+#include "esp_native_gameplay_monster_state.h"
+#include "esp_native_gameplay_monster_position.h"
+#include "esp_native_gameplay_monster_activation.h"
 #include "platform_video_c_bridge.h"
 #include "esp_audio_entrance_music.h"
 #include "esp_audio_native_pcm.h"
@@ -60,7 +63,7 @@ struct Context {
 };
 Context ctx{};
 // Separate runner-only resident lease. Only two explicitly queued rotations
-// in pinned Junction are serviced while the worker is live.
+// in each pinned Junction/Entrance case are serviced while the worker is live.
 struct ResidentContext { CydTestLive live; uint32_t playerFNV,epoch,rootHeap; uint8_t map; bool started,baseline; };
 ResidentContext resident{};
 static_assert(sizeof(Context)<2048U,"runner-only bounded workspace");
@@ -308,7 +311,7 @@ CydTestResult setup(void*,uint8_t id) {
 // Core1 only: actual input classifier, dispatcher and rendered rotation.
  // No movement, menus, physical input or gameplay audio service admitted.
 bool liveTurn() {
-    if(!ctx.pinEpoch||resident.map!=9U||ctx.liveTurns>=2U||
+    if(!ctx.pinEpoch||(resident.map!=9U&&resident.map!=1U)||ctx.liveTurns>=2U||
        state.load(std::memory_order_acquire)!=Playing||
        EspAssetPack_isOpen()||!EspAssetPack_cydPdmPinValid(ctx.pinEpoch))return false;
     const auto* v=EspPlayerView_view();
@@ -316,9 +319,20 @@ bool liveTurn() {
     const uint8_t from=left?64U:128U,to=left?128U:64U;
     const uint8_t action=left?ESP_NATIVE_GAMEPLAY_ACTION_TURN_LEFT:ESP_NATIVE_GAMEPLAY_ACTION_TURN_RIGHT;
     EspNativeGameplayPlayerState before{},after{};
-    if(!v||v->targetMapId!=9U||v->viewAngle!=from||v->destAngle!=from||
+    if(!v||v->targetMapId!=resident.map||v->viewAngle!=from||v->destAngle!=from||
        !EspNativeGameplayPlayerState_snapshot(&before))return false;
     const int32_t x=v->viewX,y=v->viewY;
+    // No additional monster snapshot allocation; hash actual records on Core1.
+    const auto* monsters=EspNativeGameplayMonsterState_view();
+    const uint32_t count=resident.map==1U?30U:0U;
+    if(count&&(!monsters||monsters->count!=count||!monsters->records))return false;
+    const uint32_t recordsBefore=count?hashBytes(2166136261U,
+        reinterpret_cast<const uint8_t*>(monsters->records),
+        count*sizeof(*monsters->records)):0U;
+    const uint32_t posBefore=count?EspNativeGameplayMonsterPosition_fingerprint():0U;
+    if(count&&!posBefore)return false;
+    const uint32_t activeBefore=EspNativeGameplayMonsterActivation_count();
+    if(activeBefore>count)return false;
     const auto* fb=static_cast<const uint8_t*>(Esp32PlatformVideo_framebuffer());
     const size_t size=Esp32PlatformVideo_framebufferSizeBytes();
     if(!fb||size!=38400U)return false;
@@ -332,7 +346,7 @@ bool liveTurn() {
     const auto* turn=EspNativeGameplayDispatch_view();
     const uint32_t frame=hashBytes(2166136261U,fb,(uint32_t)size);
     if(state.load(std::memory_order_acquire)!=Playing||!v||!turn||
-       v->targetMapId!=9U||v->viewX!=x||v->viewY!=y||
+       v->targetMapId!=resident.map||v->viewX!=x||v->viewY!=y||
        v->viewAngle!=to||v->destAngle!=to||turn->destAngle!=to||
        turn->sequence!=seq||turn->lastAction!=action||
        EspNativeGameplayInput_peek()->pending||frame==previous||
@@ -340,10 +354,18 @@ bool liveTurn() {
        !CydTestFixture_matchesResidentRuntime(&resident.live.source)||
        EspAssetPack_isOpen()||!EspAssetPack_cydPdmPinValid(ctx.pinEpoch)||
        !EspEntranceMusic_cydNativeIdle()||heap8()<46080U||largerDMA()<16384U)return false;
+    monsters=EspNativeGameplayMonsterState_view();
+    const uint32_t activeAfter=EspNativeGameplayMonsterActivation_count();
+    if(activeAfter<activeBefore||activeAfter>count||
+       (count&&(!monsters||monsters->count!=count||!monsters->records||
+          hashBytes(2166136261U,reinterpret_cast<const uint8_t*>(monsters->records),
+          count*sizeof(*monsters->records))!=recordsBefore||
+          EspNativeGameplayMonsterPosition_fingerprint()!=posBefore)))return false;
     ++ctx.liveTurns;
-    Serial.printf("[CYDTEST] PDM-LIVE-TURN PASS step=%u seq=%u angle=%u frameFNV=%08x beforeFNV=%08x us=%u heap=%u epoch=%u playing=1 position=stable player=exact immutable=1 queue=empty closed=1\n",
+    Serial.printf("[CYDTEST] PDM-LIVE-TURN PASS step=%u seq=%u angle=%u frameFNV=%08x beforeFNV=%08x us=%u heap=%u epoch=%u playing=1 position=stable player=exact immutable=1 queue=empty closed=1 map=%u monsters=%u monsterStable=1 activeBefore=%u activeAfter=%u\n",
         (unsigned)ctx.liveTurns,(unsigned)seq,(unsigned)to,(unsigned)frame,(unsigned)previous,
-        (unsigned)us,(unsigned)heap8(),(unsigned)ctx.pinEpoch);
+        (unsigned)us,(unsigned)heap8(),(unsigned)ctx.pinEpoch,
+        (unsigned)resident.map,(unsigned)count,(unsigned)activeBefore,(unsigned)activeAfter);
     return true;
 }
 CydTestResult step(void*,uint8_t) {
@@ -526,9 +548,9 @@ CydTestResult residentStep(void*,uint8_t) {
         resident.epoch=EspAssetPack_verifiedFlashLeaseEpoch();
         if(!resident.epoch||!makeCue("5063.wav",5063U,0U,ctx.cues[0])||
            !makeCue("5045.wav",5045U,1U,ctx.cues[1]))return CYD_TEST_FAIL;
-        // P7g: Junction compact only. Keep the immutable generation alive,
-        // but hand the logical PAK lease back before the worker starts.
-        if(ctx.fontSource) {
+        // P7j: both compact maps use the pin, independent of the optional
+        // synthetic font witness. Entrance does not pre-open another font.
+        if(ctx.dmaCount==compactCount) {
             ctx.pinEpoch=EspAssetPack_cydPdmPin();
             if(!ctx.pinEpoch)return CYD_TEST_FAIL;
             EspAssetPack_close();ctx.leaseOpen=false;
