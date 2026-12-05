@@ -103,6 +103,7 @@ static bool artPresentOk=false;
 static EspLoadSaveReport artReport{};
 static uint32_t artPulseAt=0U;
 static uint32_t millis(){return 100U;}
+static uint32_t micros(){return 100000U;}
 enum {ESP_NATIVE_GAMEPLAY_HUB_PAGE_SYSTEM=2};
 struct EspNativeGameplayHubView {uint8_t active,page;};
 static EspNativeGameplayHubView hub{};
