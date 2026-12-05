@@ -33,6 +33,11 @@ typedef struct EspNativeGameplayFrameHDReport_s {
 int EspNativeGameplayFrame_renderResidentHD(const EspBspInventory* inventory,
     uint8_t publish, EspNativeGameplayFrameHDReport* report);
 
+/* Dedicated real-session priming, never grants a world-present or input
+ * lease. Only the session's cache stages can call this compose-only route. */
+int EspNativeGameplayFrame_primeSessionHD(const EspBspInventory* inventory,
+    EspNativeGameplayFrameHDReport* report);
+
 /* Rootless MOVE publication with the exact existing resource rollback lease.
  * An active event/UI lease remains rejected. Never services pickups or
  * finalizes a turn; the caller must rollback or retain transaction ownership. */

@@ -39,6 +39,7 @@ int CydTestLive_queueAutomapClose(CydTestLive*,uint32_t* sequence);
 int CydTestLive_release(CydTestLive*);
 extern const CydTestSuite cydTestLiveSuite;
 extern const CydTestSuite cydTestTurnSuite;
+extern const CydTestSuite cydTestHDPrimeSuite;
 #ifdef __cplusplus
 }
 #endif

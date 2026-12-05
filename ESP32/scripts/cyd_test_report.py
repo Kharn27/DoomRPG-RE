@@ -86,6 +86,10 @@ def parse(log, sha, profile, min_full=1, required=(), resolution="160x120"):
                 if "res60_entry" in registry:
                     require("res60_resident" in registry, "HD entry requires resident baseline")
                     hd_base["res60_entry"]=(1,"runtime-only")
+                if resolution=="192x144" and "res60_prime" in registry:
+                    require("res60_prime" in required and set(registry)=={"res60_prime"},
+                            "HD prime requires explicit isolated suite selection")
+                    hd_base={"res60_prime":(1,"runtime-only")}
                 if resolution=="192x144":
                     require(set(registry)==set(hd_base), "RES60 registered-only coverage mismatch")
                 else:
@@ -114,7 +118,7 @@ def parse(log, sha, profile, min_full=1, required=(), resolution="160x120"):
                                      "liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],"lcdRollover":False,"lcdDone":False,"lcdModal":False,"lcdReturn":False,
                                      "res60Door":False,"res60Owner":False,"hdResident":False,"hdOwner":False,"hdEntry":False,"hdMove":False,"hdCache":False,"hdEntryOwner":False,
                                      "owner":False,"bsp":False,"replays":[], "scripts":[], "pak":False}
-            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ",  "LIVE-OWNER ", "LCD-BEGIN ", "LCD-ROLLOVER ", "LCD-ENDURANCE ", "LCD-OWNER-BEGIN ", "LCD-OWNER-MODAL ", "LCD-OWNER-RETURN ", "RES60-DOOR ", "RES60-OWNER ", "RES60-RESIDENT ", "RES60-RESIDENT-OWNER ", "RES60-ENTRY ", "RES60-MOVE ", "RES60-CACHE ", "RES60-ENTRY-OWNER ", "CLEAN ", "CASE ")):
+            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ",  "LIVE-OWNER ", "LCD-BEGIN ", "LCD-ROLLOVER ", "LCD-ENDURANCE ", "LCD-OWNER-BEGIN ", "LCD-OWNER-MODAL ", "LCD-OWNER-RETURN ", "RES60-DOOR ", "RES60-OWNER ", "RES60-RESIDENT ", "RES60-RESIDENT-OWNER ", "RES60-ENTRY ", "RES60-MOVE ", "RES60-CACHE ", "RES60-ENTRY-OWNER ", "RES60-PRIME ", "RES60-PRIME-OWNER ", "CLEAN ", "CASE ")):
                 require(current and current["active"], "case record outside case")
                 case = current["active"]
                 suite, i = case["key"]
@@ -167,6 +171,34 @@ def parse(log, sha, profile, min_full=1, required=(), resolution="160x120"):
                 elif suite=="save_isolation" and line.startswith("SAVE-OWNER "):
                     require(case["saveIsolation"] and not case["saveOwner"] and num(d,"slot")==i and d.get("idle")=="1", "invalid save owner handback")
                     case["saveOwner"]=True
+                elif suite=="res60_prime" and line.startswith("LIVE-SPAWN "):
+                    require(not case["liveSpawn"] and num(d,"map")==1 and num(d,"tile")==904 and
+                            num(d,"angle")==64 and d.get("arenaFNV")=="c3882516" and
+                            d.get("source")=="header" and d.get("entry")=="real" and
+                            d.get("checkpoint")=="none", "invalid HD session spawn")
+                    case["liveSpawn"]=True
+                elif suite=="res60_prime" and line.startswith("RES60-PRIME "):
+                    require(case["liveSpawn"] and not case.get("hdPrime") and
+                            line.startswith("RES60-PRIME PASS ") and num(d,"map")==1 and
+                            d.get("root")==d.get("coordinator")=="real" and d.get("session")=="primed" and
+                            d.get("gameplay")=="NOT_STARTED" and num(d,"classicFrame")==0 and
+                            d.get("input")=="empty" and d.get("player")=="exact" and
+                            num(d,"immutable")==num(d,"idleRepeat")==1 and
+                            HEX.fullmatch(d.get("frame","")) and d.get("frame")!="00000000" and
+                            num(d,"heap")>0, "invalid HD session priming witness")
+                    case["hdPrime"]=True
+                elif suite=="res60_prime" and line.startswith("LIVE-RECLAIM "):
+                    require(case.get("hdPrime") and not case["liveReclaim"] and num(d,"map")==1 and
+                            d.get("weaponIdle")==d.get("fontIdle")=="1" and
+                            0<num(d,"heapBefore")<=num(d,"afterWeapon")<=num(d,"afterFont"),
+                            "invalid HD prime lazy-owner release")
+                    case["liveReclaim"]=True
+                elif suite=="res60_prime" and line.startswith("RES60-PRIME-OWNER "):
+                    require(case["liveReclaim"] and not case.get("hdPrimeOwner") and num(d,"map")==1 and
+                            d.get("root")=="retained" and d.get("idle")=="1" and
+                            num(d,"heapBefore")==num(d,"heapAfter")==case["before"],
+                            "invalid HD prime owner handback")
+                    case["hdPrimeOwner"]=True
                 elif suite in ("live_session","live_turn","lcd_endurance","lcd_owners") and line.startswith("LIVE-SPAWN "):
                     map_id, tile, angle = [(9,943,64),(1,904,64)][i-1]
                     fnv=d.get("arenaFNV","")
@@ -344,6 +376,9 @@ def parse(log, sha, profile, min_full=1, required=(), resolution="160x120"):
                         require(case["hdResident"] and case["hdOwner"], "missing HD resident witnesses")
                     if suite=="res60_entry":
                         require(case["hdEntry"] and case["hdEntryOwner"], "missing HD entry witnesses")
+                    if suite=="res60_prime":
+                        require(case.get("hdPrime") and case.get("hdPrimeOwner"),
+                                "missing HD prime witnesses")
                     current["done"].append(case["key"])
                     current["elapsed"]+=num(d,"ms")
                     current["active"]=None

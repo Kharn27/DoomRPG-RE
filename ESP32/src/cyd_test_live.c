@@ -186,7 +186,8 @@ CydTestResult CydTestLive_service(CydTestLive* c){
         return CYD_TEST_FAIL;
     EspNativeGameplaySessionCoordinator_service(doomRpg);
     if(EspNativeGameplaySession_hasFailed())return CYD_TEST_FAIL;
-    return EspNativeGameplaySession_isActive()?CYD_TEST_PASS:CYD_TEST_AGAIN;
+    return (EspNativeGameplaySession_isActive()||EspNativeGameplaySession_isHDPrimed())?
+        CYD_TEST_PASS:CYD_TEST_AGAIN;
 }
 int CydTestLive_queueWorldTap(CydTestLive* c,int x,int y,uint8_t expected,uint32_t* sequence){
     EspNativeGameplayTouchHit hit={0};
@@ -383,5 +384,64 @@ static int turnTeardown(void* p,uint8_t id){
 const CydTestSuite cydTestTurnSuite={
     "live_turn",1U,60000U,turnSetup,turnStep,turnTeardown,
     "LIVE TURN",CYD_TEST_LIVE_GAMEPLAY,&turnContext
+};
+
+/* Separate runner profile: the process root is retained for the whole boot.
+ * Real session coordinator, not a second gameplay owner. Prime-only mode
+ * must not activate resident gameplay or install a gameplay tap callback. */
+typedef struct {
+    CydTestLive live;
+    EspNativeGameplayPlayerState player;
+    uint32_t heapBefore;
+} HDPrimeCase;
+static HDPrimeCase hdPrimeContext;
+static CydTestResult hdPrimeSetup(void* p,uint8_t id){
+    HDPrimeCase* t=(HDPrimeCase*)p;
+    t->heapBefore=heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    if(id!=1U||Esp32PlatformVideo_framebufferSizeBytes()!=55296U||
+       !CydTestLive_begin(&t->live,1U,(uint32_t)(esp_timer_get_time()/1000LL))||
+       !EspNativeGameplayPlayerState_snapshot(&t->player))return CYD_TEST_FAIL;
+    return CYD_TEST_PASS;
+}
+static CydTestResult hdPrimeStep(void* p,uint8_t id){
+    HDPrimeCase* t=(HDPrimeCase*)p;
+    if(id!=1U)return CYD_TEST_FAIL;
+    const CydTestResult q=CydTestLive_service(&t->live);
+    if(q!=CYD_TEST_PASS)return q;
+    EspNativeGameplayPlayerState after={0};
+    const EspPlayerViewState* v=EspPlayerView_view();
+    const uint32_t frame=framebufferFNV();
+    const uint32_t heap=heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    if(!EspNativeGameplaySession_isHDPrimed()||
+       EspNativeGameplaySession_isActive()||EspNativeResidentGameplay_isActive()||
+       EspNativeResidentGameplay_ownsWorldPresent()||EspNativeFirstFrame_isReady()||
+       !EspNativeGameplayHud_isReady()||!EspNativeGraphicsCatalog_isReady()||
+       !EspNativeGameplayDispatch_isReady()||!EspHudRefresh_isPaintConsumed()||
+       !CydTestFixture_matchesResidentRuntime(&t->live.source)||!rootValid()||
+       !v||v->targetMapId!=1U||v->viewX!=544||v->viewY!=1824||v->viewAngle!=64||
+       !EspNativeGameplayPlayerState_snapshot(&after)||memcmp(&after,&t->player,sizeof(after))||
+       EspNativeGameplayInput_peek()->pending||!frame||!heap)return CYD_TEST_FAIL;
+    /* Another real coordinator service must be completely idle. */
+    if(CydTestLive_service(&t->live)!=CYD_TEST_PASS||framebufferFNV()!=frame||
+       heap_caps_get_free_size(MALLOC_CAP_8BIT)!=heap||
+       EspNativeGameplayInput_peek()->pending||!EspNativeGameplaySession_isHDPrimed())
+        return CYD_TEST_FAIL;
+    printf("[CYDTEST] RES60-PRIME PASS map=1 root=real coordinator=real session=primed gameplay=NOT_STARTED classicFrame=0 input=empty frame=%08lx player=exact immutable=1 idleRepeat=1 heap=%lu\n",
+        (unsigned long)frame,(unsigned long)heap);
+    return CYD_TEST_PASS;
+}
+static int hdPrimeTeardown(void* p,uint8_t id){
+    HDPrimeCase* t=(HDPrimeCase*)p;
+    const int released=CydTestLive_release(&t->live);
+    const uint32_t after=heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    const int clean=id==1U&&released&&after==t->heapBefore&&
+        !EspNativeGameplaySession_isHDPrimed()&&CydTestLive_idle();
+    printf("[CYDTEST] RES60-PRIME-OWNER map=1 root=retained idle=%u heapBefore=%lu heapAfter=%lu\n",
+        (unsigned)clean,(unsigned long)t->heapBefore,(unsigned long)after);
+    return clean;
+}
+const CydTestSuite cydTestHDPrimeSuite={
+    "res60_prime",1U,90000U,hdPrimeSetup,hdPrimeStep,hdPrimeTeardown,
+    "RES60 PRIME",CYD_TEST_RUNTIME_ONLY,&hdPrimeContext
 };
 #endif

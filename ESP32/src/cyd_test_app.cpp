@@ -47,12 +47,17 @@ uint32_t stackFree(){return uxTaskGetStackHighWaterMark(nullptr);}
 uint32_t clockMs(){return millis();}
 #if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
 constexpr const char* resolution="192x144";
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+bool diagnosticIdle(){return CydTestLive_idle();}
+bool diagnosticBoot(){return PlatformVideo_framebufferSizeBytes()==55296U&&CydTestLive_boot();}
+#else
 bool diagnosticIdle(){return CydTestLive_unbootedIdle();}
 bool diagnosticBoot(){
     CydTestFixture source{};
     return PlatformVideo_framebufferSizeBytes()==55296U&&diagnosticIdle()&&
         CydTestFixture_inventory(&source,9U)&&CydTestFixture_release(&source)&&diagnosticIdle();
 }
+#endif
 #else
 constexpr const char* resolution="160x120";
 bool diagnosticIdle(){return CydTestLive_idle();}

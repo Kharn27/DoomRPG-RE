@@ -1189,6 +1189,7 @@ jobs:
           pio run -e esp32-cyd-test-runner-inverted
           pio run -e esp32-cyd-res60-test-runner
           pio run -e esp32-cyd-res60-test-runner-inverted
+          pio run -e esp32-cyd-res60-prime-inverted
 
       - name: Assert CYD runner symbols and reports are absent from both production ELFs
         run: |

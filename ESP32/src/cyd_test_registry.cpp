@@ -10,6 +10,9 @@ extern const CydTestSuite cydTestSaveSuite;
 // Adapter registration lives here. No menu/runner changes for a new suite.
 using namespace CydTestRuntimeSuite;
 const CydTestSuite cydTestSuites[]={
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+    cydTestHDPrimeSuite
+#else
     {"bsp_catalog",ESP_MAP_CATALOG_COUNT,30000U,setupCase,inventoryStep,teardownCase,
      "BSP CATALOG",CYD_TEST_RUNTIME_ONLY,&context},
     {"runtime_replay",ESP_MAP_CATALOG_COUNT,30000U,setupCase,runtimeStep,teardownCase,
@@ -25,6 +28,7 @@ const CydTestSuite cydTestSuites[]={
     cydTestTurnSuite,
     cydTestLcdSuite,
     cydTestLcdOwnersSuite
+#endif
 #endif
 };
 static_assert(sizeof(cydTestSuites)/sizeof(cydTestSuites[0])<CYD_TEST_ALL,"bounded registry");
