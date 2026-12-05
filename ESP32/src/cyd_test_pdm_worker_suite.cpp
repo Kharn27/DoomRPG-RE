@@ -21,6 +21,10 @@
 #include "esp_native_gameplay_monster_state.h"
 #include "esp_native_gameplay_monster_position.h"
 #include "esp_native_gameplay_monster_activation.h"
+#include "esp_native_gameplay_player_resources.h"
+#include "esp_native_resident_gameplay.h"
+#include "esp_map_events.h"
+#include "esp_map_topology_query.h"
 #include "platform_video_c_bridge.h"
 #include "esp_audio_entrance_music.h"
 #include "esp_audio_native_pcm.h"
@@ -55,7 +59,8 @@ struct Context {
     EspAssetPackEntry mainEntry;
     uint32_t queued,started,completed,matched,mixed,clipped,flashReads,mainFlashReads,mainFlashFNV,musicPeak;
     uint32_t musicLimited,rawPeak,fontReads,fontFNV;
-    uint32_t pinEpoch,leaseCycles,pinRefusals,liveTurns;
+    uint32_t pinEpoch,leaseCycles,pinRefusals,liveTurns,liveMoves;
+    uint8_t moveAction;
     uint16_t gainPct;
     uint8_t fontSource;
     bool mainOK,workerOK,flashOwned,leaseOpen;
@@ -368,6 +373,82 @@ bool liveTurn() {
         (unsigned)resident.map,(unsigned)count,(unsigned)activeBefore,(unsigned)activeAfter);
     return true;
 }
+// P7k: choose only a real collision-clear, event-free, empty tile pair.
+// Never call the coordinator with an unsupported or unexamined move.
+bool emptyMoveTile(uint16_t tile) {
+    EspMapEventRef event{};
+    EspMapTopologyEntityRef entity{};
+    return tile<1024U&&!EspMapEvents_findByTile(tile,&event)&&
+        EspMapTopologyQuery_findLinkedOnTile(tile,0xffffU,&entity)==0;
+}
+bool liveMove() {
+    if(resident.map!=1U||!ctx.pinEpoch||ctx.liveMoves>=2U||
+       state.load(std::memory_order_acquire)!=Playing||
+       EspAssetPack_isOpen()||!EspAssetPack_cydPdmPinValid(ctx.pinEpoch)||
+       !EspNativeResidentGameplay_turnLampWorld()||
+       EspNativeResidentGameplay_turnLampBusy()||
+       EspNativeGameplayMonsterActivation_count()!=0U)return false;
+    const auto* v=EspPlayerView_view();
+    const auto* resources=EspNativeGameplayPlayerResources_view();
+    if(!v||v->viewAngle!=128||v->destAngle!=128||!resources||
+       resources->fatal||resources->pendingMove)return false;
+    const uint32_t consumed=resources->consumedCount;
+    const uint32_t player=EspNativeGameplayPlayerState_fingerprint();
+    const uint32_t monsterPos=EspNativeGameplayMonsterPosition_fingerprint();
+    const auto* monsters=EspNativeGameplayMonsterState_view();
+    if(!monsterPos||!monsters||monsters->count!=30U||!monsters->records)return false;
+    const uint32_t monsterRecords=hashBytes(2166136261U,
+        reinterpret_cast<const uint8_t*>(monsters->records),
+        monsters->count*sizeof(*monsters->records));
+    const uint8_t actions[]={ESP_NATIVE_GAMEPLAY_ACTION_MOVE_FORWARD,
+        ESP_NATIVE_GAMEPLAY_ACTION_MOVE_BACK,ESP_NATIVE_GAMEPLAY_ACTION_MOVE_LEFT,
+        ESP_NATIVE_GAMEPLAY_ACTION_MOVE_RIGHT};
+    const int xs[]={79,79,26,133},ys[]={32,86,32,32};
+    EspNativeGameplayMoveResult plan{};
+    EspPlayerViewState before{},after{};
+    unsigned choice=4U;
+    for(unsigned i=0;i<4U;++i) {
+        if(ctx.liveMoves&&actions[i]!=ctx.moveAction)continue;
+        EspNativeGameplayInputState probe{};
+        probe.action=actions[i];probe.active=1;probe.pending=1;probe.sequence=1;
+        if(EspNativeGameplayDispatch_prepareMove(&probe,&before,&after,&plan)==ESP_NATIVE_GAMEPLAY_DISPATCH_PREPARED&&
+           emptyMoveTile(plan.sourceTile)&&emptyMoveTile(plan.destTile)) {choice=i;break;}
+    }
+    if(choice==4U) {
+        Serial.printf("[CYDTEST] PDM-LIVE-MOVE-REFUSED map=1 step=%u reason=no-clear-empty-eventfree-neighbor\n",
+            (unsigned)ctx.liveMoves+1U);
+        return false;
+    }
+    if(ctx.liveMoves==1U&&(after.viewX!=544||after.viewY!=1824))return false;
+    const int64_t start=esp_timer_get_time();
+    uint32_t seq=0;
+    if(!CydTestLive_queueWorldTap(&resident.live,xs[choice],ys[choice],actions[choice],&seq)||
+       CydTestLive_service(&resident.live)!=CYD_TEST_PASS)return false;
+    const uint32_t us=(uint32_t)(esp_timer_get_time()-start);
+    v=EspPlayerView_view();resources=EspNativeGameplayPlayerResources_view();
+    monsters=EspNativeGameplayMonsterState_view();
+    if(!v||v->targetMapId!=1U||v->viewAngle!=128||v->destAngle!=128||
+       v->viewX!=after.viewX||v->viewY!=after.viewY||
+       v->destX!=after.destX||v->destY!=after.destY||
+       !resources||resources->pendingMove||resources->fatal||resources->consumedCount!=consumed||
+       EspNativeGameplayPlayerState_fingerprint()!=player||
+       !monsters||monsters->count!=30U||!monsters->records||
+       hashBytes(2166136261U,reinterpret_cast<const uint8_t*>(monsters->records),
+          monsters->count*sizeof(*monsters->records))!=monsterRecords||
+       EspNativeGameplayMonsterPosition_fingerprint()!=monsterPos||
+       EspNativeGameplayMonsterActivation_count()!=0U||
+       !EspNativeResidentGameplay_turnLampWorld()||EspNativeResidentGameplay_turnLampBusy()||
+       EspNativeGameplayInput_peek()->pending||!CydTestFixture_matchesResidentRuntime(&resident.live.source)||
+       EspAssetPack_isOpen()||!EspAssetPack_cydPdmPinValid(ctx.pinEpoch)||
+       !EspEntranceMusic_cydNativeIdle()||state.load(std::memory_order_acquire)!=Playing||
+       heap8()<46080U||largerDMA()<16384U)return false;
+    ctx.moveAction=actions[choice^1U];++ctx.liveMoves;
+    Serial.printf("[CYDTEST] PDM-LIVE-MOVE PASS step=%u seq=%u map=1 action=%u from=%u to=%u x=%d y=%d us=%u heap=%u epoch=%u playing=1 player=exact monsterStable=1 active=0 empty=1 events=0 closed=1\n",
+        (unsigned)ctx.liveMoves,(unsigned)seq,(unsigned)actions[choice],
+        (unsigned)plan.sourceTile,(unsigned)plan.destTile,(int)v->viewX,(int)v->viewY,
+        (unsigned)us,(unsigned)heap8(),(unsigned)ctx.pinEpoch);
+    return true;
+}
 CydTestResult step(void*,uint8_t) {
     const unsigned s=state.load(std::memory_order_acquire);
     if(s==Failed)return CYD_TEST_FAIL;
@@ -376,7 +457,7 @@ CydTestResult step(void*,uint8_t) {
            ctx.queued!=2U||ctx.started!=2U||ctx.completed!=2U||ctx.matched!=2U||
            ctx.mainFlashReads!=ctx.mainBursts||!ctx.mixed||!ctx.musicPeak||
            (ctx.fontSource&&ctx.fontReads!=ctx.mainBursts)||
-           (ctx.pinEpoch&&(ctx.liveTurns!=2U||ctx.leaseCycles!=ctx.mainBursts||ctx.pinRefusals!=6U||
+           (ctx.pinEpoch&&(ctx.liveTurns!=2U||(resident.map==1U&&ctx.liveMoves!=2U)||ctx.leaseCycles!=ctx.mainBursts||ctx.pinRefusals!=6U||
              EspAssetPack_isOpen()||!EspAssetPack_cydPdmPinValid(ctx.pinEpoch)))||
            uxQueueMessagesWaiting(mailbox))
             return CYD_TEST_FAIL;
@@ -453,6 +534,8 @@ CydTestResult step(void*,uint8_t) {
     // Two actual render transactions replace part of the existing 450ms
     // CPU burst, rather than adding an unbounded competing workload.
     if(ctx.pinEpoch&&(ctx.mainBursts==3U||ctx.mainBursts==14U)&&!liveTurn())
+        return CYD_TEST_FAIL;
+    if(ctx.pinEpoch&&resident.map==1U&&(ctx.mainBursts==6U||ctx.mainBursts==9U)&&!liveMove())
         return CYD_TEST_FAIL;
     while(esp_timer_get_time()-t<burstUs) { asm volatile("nop"); }
     maxOf(ctx.mainMaxBusyUs,(uint32_t)(esp_timer_get_time()-t));++ctx.mainBursts;
@@ -558,7 +641,7 @@ CydTestResult residentStep(void*,uint8_t) {
         }
         Serial.printf("[CYDTEST] PDM-RESIDENT-READY PASS map=%u arenaFNV=%08lx playerFNV=%08lx epoch=%lu heapBefore=%u largest8=%u largestDMA=%u rootHeap=%u resident=1 gameplayService=paused checkpoint=none lease=%s workload=%s\n",
             (unsigned)resident.map,(unsigned long)CydTestFixture_witness(resident.map)->fnv,(unsigned long)resident.playerFNV,
-            (unsigned long)resident.epoch,(unsigned)ctx.heapBefore,(unsigned)largest,(unsigned)dma,(unsigned)resident.rootHeap,ctx.pinEpoch?"pinned":"logical",ctx.pinEpoch?"turn-pair":"synthetic");
+            (unsigned long)resident.epoch,(unsigned)ctx.heapBefore,(unsigned)largest,(unsigned)dma,(unsigned)resident.rootHeap,ctx.pinEpoch?"pinned":"logical",ctx.pinEpoch?(resident.map==1U?"turn-move-pair":"turn-pair"):"synthetic");
         const auto launch=startWorker();
         if(launch!=CYD_TEST_PASS)return launch;
         resident.started=true;

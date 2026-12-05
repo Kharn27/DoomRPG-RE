@@ -353,3 +353,18 @@ for old,new in (("monsters=30","monsters=29"),("monsterStable=1","monsterStable=
     rejects(capture([l.replace(old,new) if l.startswith("PDM-LIVE-TURN ") else l for l in entrance_turns]),min_full=0)
 rejects(capture([l for l in entrance_turns if not(l.startswith("PDM-LIVE-TURN ") and "map=1" in l)]),min_full=0)
 print("CYD report P7j Entrance concurrent rotation and monster-owner witnesses PASS")
+
+# P7k: real event-free Entrance round trip between the two rotations.
+move_pair=[]
+for line in entrance_turns:
+    if line.startswith("PDM-RESIDENT-READY ") and "map=1 " in line:
+        line=line.replace("workload=turn-pair","workload=turn-move-pair")
+    if line.startswith("PDM-LIVE-TURN ") and "map=1 " in line and "step=2 " in line:
+        move_pair.extend(["PDM-LIVE-MOVE PASS step=1 seq=8 map=1 action=1 from=904 to=903 x=480 y=1824 us=190000 heap=48000 epoch=4 playing=1 player=exact monsterStable=1 active=0 empty=1 events=0 closed=1","PDM-LIVE-MOVE PASS step=2 seq=9 map=1 action=2 from=903 to=904 x=544 y=1824 us=190000 heap=48000 epoch=4 playing=1 player=exact monsterStable=1 active=0 empty=1 events=0 closed=1"])
+        line=line.replace("seq=8","seq=10")
+    move_pair.append(line)
+assert parse(capture(move_pair),sha,"inverted",min_full=0,required=("audio_pdm_resident",))["cases"]==3
+for old,new in (("from=904","from=905"),("to=904","to=905"),("action=2","action=9"),("active=0","active=1"),("events=0","events=1"),("heap=48000","heap=46079")):
+    rejects(capture([l.replace(old,new) if l.startswith("PDM-LIVE-MOVE ") else l for l in move_pair]),min_full=0)
+rejects(capture([l for l in move_pair if not l.startswith("PDM-LIVE-MOVE ")]),min_full=0)
+print("CYD report P7k concurrent event-free move pair PASS")
