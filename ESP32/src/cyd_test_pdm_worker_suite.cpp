@@ -16,6 +16,7 @@
 #include <cstring>
 #include "cyd_test_runner.h"
 #include "cyd_test_live.h"
+#include "esp_native_gameplay_player_state.h"
 #include "esp_audio_entrance_music.h"
 #include "esp_audio_native_pcm.h"
 #include "esp_audio_pdm_mix.h"
@@ -51,6 +52,9 @@ struct Context {
     alignas(4) uint8_t block[bytes];
 };
 Context ctx{};
+// Separate runner-only resident lease. No actual world service while worker is live.
+struct ResidentContext { CydTestLive live; uint32_t playerFNV,epoch,rootHeap; bool started,passed; };
+ResidentContext resident{};
 static_assert(sizeof(Context)<2048U,"runner-only bounded workspace");
 uint32_t heap8(){return heap_caps_get_free_size(MALLOC_CAP_8BIT);}
 uint32_t larger8(){return heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);}
@@ -261,6 +265,18 @@ void worker(void*) {
     vTaskSuspend(nullptr);
     abort();
 }
+CydTestResult startWorker() {
+    stop.store(false);state.store(Starting);
+    mailbox=xQueueCreate(2U,sizeof(Cue));
+    if(!mailbox)return CYD_TEST_FAIL;
+    sdLock=xSemaphoreCreateMutex();
+    if(!sdLock)return CYD_TEST_FAIL;
+    if(xTaskCreatePinnedToCore(worker,"pdm_probe",stackBytes,nullptr,2,&task,0)!=pdPASS)
+        return CYD_TEST_FAIL;
+    ctx.heapTask=heap8();
+    xTaskNotifyGive(task);
+    return CYD_TEST_PASS;
+}
 CydTestResult setup(void*,uint8_t id) {
     if(id!=1U||task||sdLock||mailbox||state.load()!=Idle||xPortGetCoreID()!=1||
        !CydTestLive_idle()||!EspEntranceMusic_cydNativeIdle()||EspAssetPack_isOpen()||
@@ -273,16 +289,7 @@ CydTestResult setup(void*,uint8_t id) {
     if(!EspAssetPack_mapFlashPrepare(1U)||!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH))return CYD_TEST_FAIL;
     ctx.leaseOpen=true;
     if(!makeCue("5063.wav",5063U,0U,ctx.cues[0])||!makeCue("5045.wav",5045U,1U,ctx.cues[1]))return CYD_TEST_FAIL;
-    stop.store(false);state.store(Starting);
-    mailbox=xQueueCreate(2U,sizeof(Cue));
-    if(!mailbox)return CYD_TEST_FAIL;
-    sdLock=xSemaphoreCreateMutex();
-    if(!sdLock)return CYD_TEST_FAIL;
-    if(xTaskCreatePinnedToCore(worker,"pdm_probe",stackBytes,nullptr,2,&task,0)!=pdPASS)
-        return CYD_TEST_FAIL;
-    ctx.heapTask=heap8();
-    xTaskNotifyGive(task);
-    return CYD_TEST_PASS;
+    return startWorker();
 }
 CydTestResult step(void*,uint8_t) {
     const unsigned s=state.load(std::memory_order_acquire);
@@ -333,7 +340,7 @@ CydTestResult step(void*,uint8_t) {
     vTaskDelay(1);
     return CYD_TEST_AGAIN;
 }
-int teardown(void*,uint8_t) {
+int stopWorker(bool withResident) {
     stop.store(true,std::memory_order_release);
     if(task) {
         const uint32_t t=millis();
@@ -355,15 +362,77 @@ int teardown(void*,uint8_t) {
     const uint32_t t=millis();
     while(ctx.heapBefore&&heap8()+512U<ctx.heapBefore&&millis()-t<500U)vTaskDelay(1);
     const uint32_t after=heap8();
-    const bool idle=CydTestLive_idle()&&EspEntranceMusic_cydNativeIdle()&&!EspAssetPack_isOpen()&&
-        !EspAssetPack_isSourceProbeActive()&&!EspAssetPack_isMapFlashActive()&&!task&&!sdLock&&!mailbox;
+    const bool owner=withResident ? (EspAssetPack_isResident()&&EspAssetPack_isMapFlashActive()) :
+        (CydTestLive_idle()&&!EspAssetPack_isMapFlashActive());
+    const bool idle=owner&&EspEntranceMusic_cydNativeIdle()&&!EspAssetPack_isOpen()&&
+        !EspAssetPack_isSourceProbeActive()&&!task&&!sdLock&&!mailbox;
     state.store(Idle);
     Serial.printf("[CYDTEST] PDM-WORKER-CLEAN idle=%u heapBefore=%u heapAfter=%u\n",
         (unsigned)idle,(unsigned)ctx.heapBefore,(unsigned)after);
     return idle&&(!ctx.heapBefore||after+512U>=ctx.heapBefore);
 }
+// Historical nonresident P6 case retains its original guards and protocol.
+int teardown(void*,uint8_t) { return stopWorker(false); }
+CydTestResult residentSetup(void*,uint8_t id) {
+    if(id!=1U||task||sdLock||mailbox||state.load()!=Idle||xPortGetCoreID()!=1||
+       resident.live.owns||!CydTestLive_idle()||!EspEntranceMusic_cydNativeIdle())return CYD_TEST_FAIL;
+    ctx=Context{};ctx.mainOK=true;
+    resident=ResidentContext{};resident.rootHeap=heap8();
+    return CydTestLive_begin(&resident.live,1U,millis())?CYD_TEST_PASS:CYD_TEST_FAIL;
+}
+CydTestResult residentStep(void*,uint8_t) {
+    if(!resident.started) {
+        const auto s=CydTestLive_poll(&resident.live);
+        if(s!=CYD_TEST_PASS)return s;
+        ctx.heapBefore=heap8();
+        if(ctx.heapBefore<61440U||largerDMA()<24576U||
+           !EspEntranceMusic_cydNativeIdle()||!EspAssetPack_isMapFlashActive()||
+           !CydTestFixture_matchesResidentRuntime(&resident.live.source))return CYD_TEST_FAIL;
+        resident.playerFNV=EspNativeGameplayPlayerState_fingerprint();
+        // Open a read-only logical lease on the actual resident flash cache.
+        // Neither world service nor flash staging is allowed until join.
+        if(!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH))return CYD_TEST_FAIL;
+        ctx.leaseOpen=true;
+        resident.epoch=EspAssetPack_verifiedFlashLeaseEpoch();
+        if(!resident.epoch||!makeCue("5063.wav",5063U,0U,ctx.cues[0])||
+           !makeCue("5045.wav",5045U,1U,ctx.cues[1]))return CYD_TEST_FAIL;
+        Serial.printf("[CYDTEST] PDM-RESIDENT-READY PASS map=1 arenaFNV=%08lx playerFNV=%08lx epoch=%lu heapBefore=%u rootHeap=%u resident=1 gameplayService=paused checkpoint=none\n",
+            (unsigned long)CydTestFixture_witness(1U)->fnv,(unsigned long)resident.playerFNV,
+            (unsigned long)resident.epoch,(unsigned)ctx.heapBefore,(unsigned)resident.rootHeap);
+        const auto launch=startWorker();
+        if(launch!=CYD_TEST_PASS)return launch;
+        resident.started=true;
+        return CYD_TEST_AGAIN;
+    }
+    if(!EspAssetPack_isResident()||EspAssetPack_verifiedFlashLeaseEpoch()!=resident.epoch||
+       EspNativeGameplayPlayerState_fingerprint()!=resident.playerFNV)return CYD_TEST_FAIL;
+    const auto s=step(nullptr,1U);
+    resident.passed=s==CYD_TEST_PASS;
+    return s;
+}
+int residentTeardown(void*,uint8_t) {
+    // Join and close the logical lease BEFORE checking or releasing the live
+    // resident fixture. On partial setup failure, still release our owner.
+    const bool workerClean=stopWorker(resident.live.active!=0U);
+    const bool immutable=resident.live.active&&
+        CydTestFixture_matchesResidentRuntime(&resident.live.source)&&
+        EspNativeGameplayPlayerState_fingerprint()==resident.playerFNV;
+    const bool worldClean=CydTestLive_release(&resident.live)!=0;
+    const uint32_t after=heap8();
+    const bool memory=resident.rootHeap&&after+512U>=resident.rootHeap;
+    Serial.printf("[CYDTEST] PDM-RESIDENT-CLEAN map=1 workerIdle=%u worldIdle=%u immutable=%u rootHeap=%u heapAfter=%u\n",
+        (unsigned)workerClean,(unsigned)worldClean,(unsigned)immutable,
+        (unsigned)resident.rootHeap,(unsigned)after);
+    // A setup/stream failure remains FAIL; cleanup success is independent of
+    // whether the probe reached its final assertion.
+    return workerClean&&worldClean&&memory&&(!resident.passed||immutable);
+}
 }
 extern const CydTestSuite cydTestPdmWorkerSuite={
     "audio_pdm_worker",1U,25000U,setup,step,teardown,"AUDIO PDM CORE0",CYD_TEST_RUNTIME_ONLY,&ctx
+};
+extern const CydTestSuite cydTestPdmResidentSuite={
+    "audio_pdm_resident",1U,60000U,residentSetup,residentStep,residentTeardown,
+    "PDM RESIDENT",CYD_TEST_LIVE_GAMEPLAY,&resident
 };
 #endif
