@@ -4129,7 +4129,7 @@ EspNativeGameplayHub_handleAction(uint8_t action) {
                 statusCursor = kStatusSave;
                 lastOperation = 0U;
                 confirmationTarget = kNoConfirmation;
-                printf("[NATIVESAVE] UI page=system rows=SAVE/LOAD/EXIT path=%s confirmation=double-select saveVersion=11 worldScope=resources+script+lines+action-removals+crate-transforms+automap+monster-state+topology+position+activation+monster-drops-v11 legacyV1..V10=read-compatible exitSave=no\n",
+                printf("[NATIVESAVE] UI page=system rows=SAVE/LOAD/EXIT path=%s confirmation=double-select saveVersion=12 worldScope=resources+script+lines+action-removals+crate-transforms+automap+monster-state+topology+position+activation+monster-drops+mission-stats-v12 legacyV1..V11=read-compatible exitSave=no\n",
                        kLogPath);
             }
             if ((status == ESP_NATIVE_GAMEPLAY_HUB_REDRAWN ||

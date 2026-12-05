@@ -537,7 +537,7 @@ static void performHandoff(uint8_t acknowledgeStats) {
         failHandoff("LEVEL_EXIT_COMMIT", (unsigned int)levelCommitStatus);
         return;
     }
-    printf("[NATIVECHANGEMAP] LEVEL-EXIT sourceMap=%u gameplayLoadMapId=%u showStats=%u completionBit=%08x commit=%s checkpoint=V11-native\n",
+    printf("[NATIVECHANGEMAP] LEVEL-EXIT sourceMap=%u gameplayLoadMapId=%u showStats=%u completionBit=%08x commit=%s checkpoint=V12-native\n",
            (unsigned int)sourceMapId,
            (unsigned int)handoff.sourceGameplayLoadId,
            (unsigned int)handoff.showStats,

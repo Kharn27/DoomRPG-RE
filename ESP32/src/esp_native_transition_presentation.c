@@ -3,6 +3,13 @@
 #include <stdio.h>
 #include <string.h>
 
+/* DoomRPG.h declares the historical boolean enum: include it before
+ * ESP-IDF headers introduce the stdbool true/false macros. */
+#include "esp_native_texture.h"
+#include "DoomRPG.h"
+#include "DoomCanvas.h"
+#include "esp_native_root_state.h"
+
 #include <esp_timer.h>
 
 #include "esp_asset_pack.h"
@@ -20,6 +27,7 @@
 #include "esp_native_font_tint.h"
 #include "esp_uac_font_theme.h"
 #include "esp_native_loading_progress_scale.h"
+#include "esp_loading_art.h"
 #include "esp_native_transition_presentation.h"
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
 #include "esp_end_mission.h"
@@ -92,6 +100,7 @@ typedef struct EspNativeTransitionPresentationState_s {
     uint8_t flashDeferred;
     uint8_t backgroundSd; /* pin the first-frame wallpaper source */
     EspNativeLoadingTitleFont titleFont;
+    uint16_t* artStrip; /* owned only until loading teardown */
     /* LOAD-L0: static timing witnesses only, no playback or ring ownership. */
     uint8_t audioRoute;
     uint32_t audioLastPresentMs;
@@ -111,6 +120,7 @@ typedef struct EspNativeTransitionPaintScratch_s {
 static EspNativeTransitionPresentationState presentation;
 
 static void clearPresentation(void) {
+    EspLoadingArt_release(presentation.artStrip);
     memset(&presentation, 0, sizeof(presentation));
 }
 
@@ -337,6 +347,98 @@ static void drawMiniTextCentered(const char* text,
                                  uint16_t color) {
     drawMiniTextAt(text, centerX - miniTextWidth(text, scale) / 2,
                    top, scale, color, 0);
+}
+
+/* P3: reuse the process-owned a.bmp atlas, exactly HELP's 9x12 cells
+ * and 7px advance. Read-only sampling avoids changing Canvas color/clip
+ * or texture modulation while transitioning away from a live session. */
+static int loadingDoomWidth(const char* text) {
+    const int n = (int)strlen(text);
+    return n ? n * 7 + 2 : 0;
+}
+
+static int paintLoadingDoomLine(const EspNativeTexture* font,
+                                const char* text, int top, int themed) {
+    const int width = loadingDoomWidth(text);
+    const int left = 80 - width / 2;
+    int x, y;
+    const unsigned char* ch;
+    if (!font || !font->indexed || font->indexedBitsPerPixel != 4 ||
+        font->width != 144 || font->height != 72 || font->pitch != 72 ||
+        !font->indexedPixels || !font->palette ||
+        font->paletteSize < 2 || font->paletteSize > 16 ||
+        !font->hasColorKey || font->colorKey != 0xf81fU ||
+        width <= 0 || left < 27 || left + width > 133 ||
+        top < 38 || top + 12 > 77) return 0;
+    for (ch = (const unsigned char*)text; *ch; ++ch)
+        if (*ch < 32U || *ch > 126U) return 0;
+    /* Validate all palette indices before writing any glyphs. */
+    for (ch = (const unsigned char*)text; *ch; ++ch) {
+        if (*ch == ' ') continue;
+        const unsigned cell = *ch - 33U;
+        for (y = 0; y < 12; ++y) {
+            const uint8_t* row = font->indexedPixels +
+                ((cell >> 4U) * 12U + (unsigned)y) * 72U;
+            for (x = 0; x < 9; ++x) {
+                const unsigned sx = (cell & 15U) * 9U + (unsigned)x;
+                const unsigned index = (sx & 1U) ? row[sx/2U] & 15U :
+                                                      row[sx/2U] >> 4U;
+                if (index >= (unsigned)font->paletteSize) return 0;
+            }
+        }
+    }
+    for (ch = (const unsigned char*)text; *ch; ++ch) {
+        if (*ch == ' ') continue;
+        const unsigned cell = *ch - 33U;
+        const int dx = left + (int)(ch - (const unsigned char*)text) * 7;
+        for (y = 0; y < 12; ++y) {
+            const uint8_t* row = font->indexedPixels +
+                ((cell >> 4U) * 12U + (unsigned)y) * 72U;
+            /* Same 3 bands and theme stops as helpDrawThemedPageTitle. */
+            const uint16_t tone = themed ?
+                EspMainMenuSkin_letterTone((y / 4) * 3 + 1, 9) : 0xffffU;
+            const uint8_t red = (uint8_t)(((tone >> 11U) & 31U) * 255U / 31U);
+            const uint8_t green = (uint8_t)(((tone >> 5U) & 63U) * 255U / 63U);
+            const uint8_t blue = (uint8_t)((tone & 31U) * 255U / 31U);
+            for (x = 0; x < 9; ++x) {
+                const unsigned sx = (cell & 15U) * 9U + (unsigned)x;
+                const unsigned index = (sx & 1U) ? row[sx/2U] & 15U :
+                                                      row[sx/2U] >> 4U;
+                const EspNativeImageColor c = font->palette[index];
+                const uint16_t src = (uint16_t)(((c.r >> 3U) << 11U) |
+                                               ((c.g >> 2U) << 5U) | (c.b >> 3U));
+                if (src == font->colorKey) continue;
+                /* Neutral SD atlas uses HELP's modulation/lift; a colored
+                 * original PAK atlas is remapped to the requested ink hue. */
+                const uint16_t ink = EspUacFontTheme_isGrayRgb565(src) ?
+                    EspNativeFontTint_apply(src, red, green, blue, font->sdFont) :
+                    EspUacFontTheme_tintColor(src, tone);
+                pixel(dx + x, top + y, ink);
+            }
+        }
+    }
+    return 1;
+}
+
+static void paintLoadingArtText(const char* target) {
+    const EspNativeRootOwners_t* owners = EspNativeRootOwners_live();
+    const EspNativeTexture* font = owners && owners->doomCanvas ?
+        owners->doomCanvas->imgFont.imgBitmap : NULL;
+    const int enteringDoom = paintLoadingDoomLine(font, "ENTERING", 42, 1);
+    const int targetDoom = paintLoadingDoomLine(font, target, 57, 0);
+    if (!enteringDoom)
+        drawMiniTextCentered("ENTERING", 80, 42, 2,
+                             EspMainMenuSkin_letterTone(4, 9));
+    if (!targetDoom) {
+        const int scale = miniTextWidth(target, 2) <= 106 ? 2 : 1;
+        drawMiniTextCentered(target, 80, scale == 2 ? 58 : 60,
+                             scale, COLOR_IVORY);
+    }
+    printf("[LOADART] TEXT font=a.bmp entering=%s target=%s targetWidth=%d theme=%u advance=7 height=12\n",
+           enteringDoom ? "doom" : "mini", targetDoom ? "doom" : "mini",
+           targetDoom ? loadingDoomWidth(target) :
+               miniTextWidth(target, miniTextWidth(target, 2) <= 106 ? 2 : 1),
+           (unsigned)EspMainMenuSkin_getTheme());
 }
 
 /* No PAK/SD reads while painting progress: seven original 9x12 glyphs,
@@ -680,21 +782,27 @@ static int paintProgressBar(uint8_t percent) {
 
 /* Keep the physical wallpaper and title unchanged in ILI9341 GRAM.
  * A map-load may overwrite all 38 400 B of our SHARED logical framebuffer.
- * Repaint just the 128x18 fully-opaque gauge and publish ONLY that LCD window;
+ * Repaint just the fully-opaque gauge (or lit artwork prefix) and publish ONLY that LCD window;
  * never read c.bmp/PAK, reconstruct a background, or allocate 9 600 B. */
 static void presentOverall(uint8_t percent,
                            const char* stage,
                            const char* source) {
     uint32_t fnv = 2166136261U;
     const uint16_t* fb = framebuffer();
+    int left = TRANSITION_PROGRESS_LEFT, top = TRANSITION_PROGRESS_TOP;
+    int width = TRANSITION_PROGRESS_WIDTH, height = TRANSITION_PROGRESS_HEIGHT;
 
     if (!presentation.loadingActive || fb == NULL) return;
     if (percent > 100U) percent = 100U;
     if (percent < presentation.lastPercent) percent = presentation.lastPercent;
-    if (!paintProgressBar(percent)) return;
-    if (!Esp32PlatformVideo_presentRegionBase(
-            TRANSITION_PROGRESS_LEFT, TRANSITION_PROGRESS_TOP,
-            TRANSITION_PROGRESS_WIDTH, TRANSITION_PROGRESS_HEIGHT)) {
+    if (presentation.artStrip) {
+        left = ESP_LOADING_ART_X;
+        top = ESP_LOADING_ART_Y;
+        width = (int)EspLoadingArt_paint(framebuffer(), presentation.artStrip, percent);
+        height = ESP_LOADING_ART_BAR_H;
+        if (!width) return; /* initial frame already contains all dark cells */
+    } else if (!paintProgressBar(percent)) return;
+    if (!Esp32PlatformVideo_presentRegionBase(left, top, width, height)) {
         printf("[TRANSITIONLOAD] FRAME-DEFER stage=%s overall=%u reason=region-present-failed\n",
                stage != NULL ? stage : "LOAD", (unsigned int)percent);
         return;
@@ -708,21 +816,19 @@ static void presentOverall(uint8_t percent,
     }
     presentation.lastPercent = percent;
     ++presentation.frames;
-    /* Hash ONLY the 128x18 fully-owned region; the other shared framebuffer
+    /* Hash ONLY the fully-owned gauge region; the other shared framebuffer
      * pixels can be unrelated target-world render work during loading. */
-    for (int y = TRANSITION_PROGRESS_TOP;
-         y < TRANSITION_PROGRESS_TOP + TRANSITION_PROGRESS_HEIGHT; ++y) {
-        for (int x = TRANSITION_PROGRESS_LEFT;
-             x < TRANSITION_PROGRESS_LEFT + TRANSITION_PROGRESS_WIDTH; ++x) {
+    for (int y = top; y < top + height; ++y) {
+        for (int x = left; x < left + width; ++x) {
             const uint16_t c = fb[y * DOOMRPG_LOGICAL_WIDTH + x];
             fnv = (fnv ^ (uint8_t)c) * 16777619U;
             fnv = (fnv ^ (uint8_t)(c >> 8U)) * 16777619U;
         }
     }
-    printf("[TRANSITIONLOAD] FRAME n=%u stage=%s overall=%u present=region-128x18 background=lcd-retained backgroundSource=%s assetReads=%u source=%s regionFNV=%08x\n",
+    printf("[TRANSITIONLOAD] FRAME n=%u stage=%s overall=%u present=region-%dx%d background=lcd-retained backgroundSource=%s assetReads=%u source=%s regionFNV=%08x\n",
            (unsigned int)presentation.frames,
            stage != NULL ? stage : "LOAD", (unsigned int)percent,
-           presentation.backgroundSd ? "SD" : "PAK",
+           width, height, presentation.backgroundSd ? "SD" : "PAK",
            0U, source != NULL ? source : "generic", (unsigned int)fnv);
 }
 
@@ -939,7 +1045,23 @@ int EspNativeTransitionPresentation_beginLoading(uint8_t targetMapId) {
     if (!EspAssetPack_isOpen()) prepareLoadingFontSd();
     if (!drawFixedStarfield(&scratch.star, &scratch.stats, &openedHere))
         goto done;
-    if (!presentation.titleFont.ready) {
+    /* If the wallpaper required a PAK lease opened HERE, return it before
+     * optional SD art. Never close a caller-owned lease. */
+    if (openedHere && !EspAssetPack_musicSdSafe()) {
+        EspAssetPack_close();
+        openedHere = 0;
+    }
+    {
+        const int art = EspLoadingArt_begin(framebuffer(), &presentation.artStrip);
+        if (art < 0) {
+            /* Partial/corrupt artwork has never reached LCD. Restore original
+             * background first; never publish mixed software/asset UI. */
+            memset(&scratch, 0, sizeof(scratch));
+            if (!drawFixedStarfield(&scratch.star, &scratch.stats, &openedHere))
+                goto done;
+        }
+    }
+    if (!presentation.artStrip && !presentation.titleFont.ready) {
         if (!EspAssetPack_isOpen()) {
             if (!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH)) goto done;
             openedHere = 1;
@@ -950,9 +1072,12 @@ int EspNativeTransitionPresentation_beginLoading(uint8_t targetMapId) {
     formatMapLabel(targetMapId, target, sizeof(target));
 
     /* One full wallpaper+title+gauge present; subsequent steps are TFT regions. */
-    if (!paintLoadingCard(target)) goto done;
-
-    if (!paintProgressBar(0U)) goto done;
+    if (presentation.artStrip) {
+        paintLoadingArtText(target);
+    } else {
+        if (!paintLoadingCard(target)) goto done;
+        if (!paintProgressBar(0U)) goto done;
+    }
 
     presentation.targetMapId = targetMapId;
     presentation.lastPercent = 0U;
@@ -970,7 +1095,8 @@ int EspNativeTransitionPresentation_beginLoading(uint8_t targetMapId) {
            (unsigned int)targetMapId,
            TRANSITION_STAR_NAME,
            presentation.backgroundSd ? "SD" : "PAK",
-           presentation.titleFont.ready ? "a.bmp-themed" : "mini-hub-fallback",
+           presentation.artStrip ? "asset" :
+               (presentation.titleFont.ready ? "a.bmp-themed" : "mini-hub-fallback"),
            (unsigned int)EspMainMenuSkin_getTheme(),
            target,
            (unsigned int)scratch.stats.packReads,
