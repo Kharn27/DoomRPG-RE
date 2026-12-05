@@ -245,7 +245,7 @@ print("CYD report PDM worker isolation and continuity witnesses PASS")
 
 # Resident worker: same transport gates but charge real session heap, freeze
 # gameplay service, verify immutable arena/player, release only after join.
-resident_worker_lines=[l.replace("audio_pdm_worker","audio_pdm_resident").replace("mode=runtime-only","mode=live-gameplay").replace("timeoutMs=25000","timeoutMs=60000") for l in worker_lines]
+resident_worker_lines=worker_lines[:3]+[l.replace("audio_pdm_worker","audio_pdm_resident").replace("mode=runtime-only","mode=live-gameplay").replace("timeoutMs=25000","timeoutMs=60000") for l in worker_lines[3:]]
 resident_worker_lines=[l.replace("heapBefore=113000 heapTask=108400 heapOpen=104000 heapDriver=93000","heapBefore=68868 heapTask=64268 heapOpen=59868 heapDriver=48868").replace("largest8=75000 largestDMA=75000","largest8=38900 largestDMA=38900").replace("PDM-WORKER-CLEAN idle=1 heapBefore=113000 heapAfter=112980","PDM-WORKER-CLEAN idle=1 heapBefore=68868 heapAfter=68848").replace("heapMin=93000 largestMin=75000","heapMin=48868 largestMin=38900") for l in resident_worker_lines]
 at=next(i for i,l in enumerate(resident_worker_lines) if l.startswith("PDM-WORKER-BEGIN "))
 resident_worker_lines.insert(at,"PDM-RESIDENT-READY PASS map=1 arenaFNV=c3882516 playerFNV=12345678 epoch=2 heapBefore=68868 rootHeap=113000 resident=1 gameplayService=paused checkpoint=none")
