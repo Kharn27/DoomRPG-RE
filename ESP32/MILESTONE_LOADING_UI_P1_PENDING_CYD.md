@@ -1,4 +1,4 @@
-# LOADING-UI P1 — industrial SD art (pending CYD)
+# LOADING-UI P1–P3a — industrial SD art (CYD accepted)
 
 Branch: `agent/esp32-loading-ui`; base main `54b9a05d6e71df8826cf6f5669539c637aa2fb37`, artwork commit `f72318cb24ac5de46e4ba2b4f1a91706e44dbff8`. No changes to the supplied binary assets.
 
@@ -19,3 +19,9 @@ ENTERING at y42 scale2, target y55 scale2 when width <=106 logical pixels, other
 ## P2 CYD / P3 candidate
 
 Capture platformio-device-monitor-261205-091751.log: two completed loading lifetimes (Entrance checkpoint, Entrance -> Junction fresh transition), both targetScale=2 targetWidth=62, READY 100 FNV 37ffac11, RELEASE and visible gameplay, HEADROOM_OK. User requests the HELP font instead of mini-font. P3 uses read-only sampling of the process-owned a.bmp atlas, HELP's 9x12 cells/7px advance and 3-band theme stops 1/4/7 for ENTERING; neutral white/gray for destination. JUNCTION RUINS fits (100 logical pixels). Existing mini fallback for invalid/unavailable atlas or oversized text. No SD/progress/asset changes, no new buffer or clip/modulation mutation. Pending CI and CYD visual acceptance.
+
+## LOADING-UI P3a — CYD visual acceptance (5 December 2026)
+
+PR [#510](https://github.com/Kharn27/DoomRPG-RE/pull/510), [P1–P3a evidence](MILESTONE_LOADING_UI_P1_PENDING_CYD.md). Contextual tested head `49cfd3889902e8184c1e04350154d97eb73483ce` (Serial has no firmware SHA), base main `54b9a05d6e71df8826cf6f5669539c637aa2fb37`. User accepts final appearance and authorizes merge. Two fresh Entrance sessions in CLASSIC/INFERNO, both real a.bmp glyphs 9x12 advance7, themed ENTERING and neutral destination, first-frame FNV 40126b8b/94ddcb19; two READY100 and RELEASE, 14 region updates all assetReads=0, final FNV 37ffac11. Two clean menu exits. SD art 40400 B, 320 B row, temporary 2000 B strip (2016 B observed heap delta), no extra framebuffer or font allocation. Two HEADROOM_OK, sampled ALIVE minimum heap8 50888 B. P3a CI 47510460834 both production profiles SUCCESS; remaining CI gates not yet confirmed at documentation time. Second loading elapsed 13460ms vs first 1411ms, long visible gap 11778ms unexplained, no causality assigned; performance follow-up separate. Missing music files/SFX-only; slot01 invalid CRC rejected, slot02 readable (no LOAD in this capture). Earlier P1/P2 map transitions and checkpoint evidence retained. PHOSPHORE, long labels and missing-asset fallback not witnessed on final hardware; host fixture covers fallback and bounds. No gameplay/audio changes.
+
+Final capture `platformio-device-monitor-261205-113947.log`, 151689 bytes, SHA256 `7b130d9ce1c3229ab8a10839208e6a52af5fc6cea7aa4d71c57fb8900e3cc6f6`. P3 initial CI failed on ESP-IDF stdbool include order; P3a fixes that order without changing rendering. The final tested capture has one power-on boot and ends at MENU_MAIN. No additional code or asset changes after tested head.
