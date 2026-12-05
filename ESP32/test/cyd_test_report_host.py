@@ -270,3 +270,14 @@ for prefix in ("PDM-RESIDENT-READY ","PDM-WORKER-BEGIN ","PDM-WORKER-SFX ","PDM-
 for old,new in (("arenaFNV=bc432a0f","arenaFNV=12345678"),("PDM-RESIDENT-READY PASS map=9","PDM-RESIDENT-READY PASS map=1"),("largestDMA=55284","largestDMA=24575"),("baseline=1","baseline=0"),("gameplayService=paused","gameplayService=running"),("epoch=2","epoch=0"),("resident=1","resident=0"),("heapBefore=68868 heapTask","heapBefore=70000 heapTask"),("workerIdle=1","workerIdle=0"),("worldIdle=1","worldIdle=0"),("immutable=1","immutable=0")):
     rejects(resident_worker_log.replace(old,new,1),min_full=0)
 print("CYD report resident worker admission and ordered handback witnesses PASS")
+
+# P7e adds compact Entrance as case 3; retain P7d historical report support.
+entrance=[l.replace("id=2 ","id=3 ").replace("map=9 ","map=1 ").replace("arenaFNV=bc432a0f","arenaFNV=c3882516").replace("epoch=3","epoch=4") for l in compact]
+p7e_lines=[l.replace("suite=audio_pdm_resident cases=2","suite=audio_pdm_resident cases=3").replace("expected=2","expected=3") for l in resident_worker_lines[:-1]]+entrance+[resident_worker_lines[-1].replace("pass=2","pass=3").replace("expected=2","expected=3")]
+assert parse(capture(p7e_lines),sha,"inverted",min_full=0,required=("audio_pdm_resident",))["cases"]==3
+for old,new in (("arenaFNV=c3882516","arenaFNV=bc432a0f"),("PDM-RESIDENT-READY PASS map=1","PDM-RESIDENT-READY PASS map=9"),("PDM-RESIDENT-CLEAN map=1","PDM-RESIDENT-CLEAN map=9")):
+    rejects(capture([l.replace(old,new) for l in p7e_lines]),min_full=0)
+# Wrong DMA configuration and refusal of the unchanged pre-admission floor.
+for old,new in (("dmaCount=4","dmaCount=10"),("heapBefore=68868","heapBefore=61439")):
+    rejects(capture(p7e_lines[:-len(entrance)-1]+[l.replace(old,new) for l in entrance]+p7e_lines[-1:]),min_full=0)
+print("CYD report P7e compact Entrance identity and admission witnesses PASS")

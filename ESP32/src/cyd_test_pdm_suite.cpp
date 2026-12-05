@@ -10,6 +10,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 #include <cstring>
+#include <new>
 #include "cyd_test_runner.h"
 #include "cyd_test_live.h"
 #include "esp_audio_entrance_music.h"
@@ -35,7 +36,9 @@ struct Context {
     uint64_t readUs,writeUs,prepareUs;
     alignas(4) int16_t block[kBlock*2U];
 };
-Context ctx{};
+// This independent test runs sequentially. Do not retain its 1KiB PCM
+// workspace in BSS during resident worker cases.
+Context* ctx=nullptr;
 static_assert(sizeof(Context)<1536U,"bounded test workspace");
 uint32_t heap8(){return heap_caps_get_free_size(MALLOC_CAP_8BIT);}
 uint32_t dma(){return heap_caps_get_free_size(MALLOC_CAP_DMA);}
@@ -63,12 +66,15 @@ bool writeBlock(Context& c) {
     if(us>c.maxWriteUs)c.maxWriteUs=us;
     return err==ESP_OK && written==kBytes;
 }
-CydTestResult setup(void* p,uint8_t id) {
-    auto& c=*static_cast<Context*>(p);
-    if(id!=1U||c.installed||c.fileOpen||c.pinRouted||
+CydTestResult setup(void*,uint8_t id) {
+    if(id!=1U||ctx||
        !CydTestLive_idle()||!EspEntranceMusic_cydNativeIdle()||EspAssetPack_isOpen())
         return fail("owner_busy");
-    c=Context{};c.heapBefore=heap8();c.dmaBefore=dma();
+    ctx=new(std::nothrow) Context{};
+    if(!ctx)return fail("workspace_alloc");
+    auto& c=*ctx;
+    Serial.printf("[CYDTEST] PDM-WORKSPACE bytes=%u lifetime=case\n",(unsigned)sizeof(Context));
+    c.heapBefore=heap8();c.dmaBefore=dma();
     c.sourceFnv=2166136261U;c.minSample=32767;c.maxSample=-32768;
     if(c.heapBefore<61440U||c.dmaBefore<24576U)return fail("heap_pre");
     c.file=SD.open(kPath,FILE_READ);
@@ -122,8 +128,9 @@ CydTestResult setup(void* p,uint8_t id) {
         (unsigned)c.heapBefore,(unsigned)c.heapOpen,(unsigned)c.heapDriver,(unsigned)c.dmaBefore,(unsigned)c.dmaDriver,(unsigned)c.largestDriver);
     return CYD_TEST_PASS;
 }
-CydTestResult step(void* p,uint8_t) {
-    auto& c=*static_cast<Context*>(p);
+CydTestResult step(void*,uint8_t) {
+    if(!ctx)return fail("workspace_missing");
+    auto& c=*ctx;
     if(!c.installed||!c.pinRouted||!c.fileOpen||!events(c,true))return fail("dma_event_or_owner");
     if(c.submitted<kFrames) {
         const int64_t r=esp_timer_get_time();
@@ -170,8 +177,9 @@ CydTestResult step(void* p,uint8_t) {
     c.passed=true;
     return CYD_TEST_PASS;
 }
-int teardown(void* p,uint8_t) {
-    auto& c=*static_cast<Context*>(p);
+int teardown(void*,uint8_t) {
+    if(!ctx)return EspEntranceMusic_cydNativeIdle()&&CydTestLive_idle()&&!EspAssetPack_isOpen();
+    auto& c=*ctx;
     bool ok=true;
     // Stop physical switching before reclaiming DMA. Return pin to
     // high impedance, never route any clocks or DAC1 to touch GPIO25.
@@ -194,10 +202,14 @@ int teardown(void* p,uint8_t) {
     Serial.printf("[CYDTEST] PDM-CLEAN idle=%u ok=%u heapBefore=%u heapAfter=%u dmaBefore=%u dmaAfter=%u\n",
         (unsigned)idle,(unsigned)ok,(unsigned)c.heapBefore,(unsigned)after,(unsigned)c.dmaBefore,(unsigned)dmaAfter);
     // Global runner retains its existing heap guard; exact deltas reported.
-    return ok&&idle&&(!c.heapBefore||after+512U>=c.heapBefore)&&(!c.dmaBefore||dmaAfter+512U>=c.dmaBefore);
+    const bool memory=(!c.heapBefore||after+512U>=c.heapBefore)&&(!c.dmaBefore||dmaAfter+512U>=c.dmaBefore);
+    // Keep an unsafe owner intact for the runner's fail-closed parked state.
+    if(!ok||!idle)return 0;
+    delete ctx;ctx=nullptr;
+    return memory;
 }
 }
 extern const CydTestSuite cydTestPdmSuite={
-    "audio_pdm",1U,20000U,setup,step,teardown,"AUDIO PDM",CYD_TEST_RUNTIME_ONLY,&ctx
+    "audio_pdm",1U,20000U,setup,step,teardown,"AUDIO PDM",CYD_TEST_RUNTIME_ONLY,nullptr
 };
 #endif

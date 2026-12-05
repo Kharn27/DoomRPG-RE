@@ -49,13 +49,11 @@ struct Context {
     EspAssetPackEntry mainEntry;
     uint32_t queued,started,completed,matched,mixed,clipped,flashReads,mainFlashReads,mainFlashFNV,musicPeak;
     bool mainOK,workerOK,flashOwned,leaseOpen;
-    alignas(4) uint8_t sfx[512];
     alignas(4) uint8_t block[bytes];
 };
 Context ctx{};
 // Separate runner-only resident lease. No actual world service while worker is live.
-constexpr uint8_t residentMap=9U; // Junction, not the failed Entrance admission.
-struct ResidentContext { CydTestLive live; uint32_t playerFNV,epoch,rootHeap; bool started,baseline; };
+struct ResidentContext { CydTestLive live; uint32_t playerFNV,epoch,rootHeap; uint8_t map; bool started,baseline; };
 ResidentContext resident{};
 static_assert(sizeof(Context)<2048U,"runner-only bounded workspace");
 uint32_t heap8(){return heap_caps_get_free_size(MALLOC_CAP_8BIT);}
@@ -118,7 +116,7 @@ bool makeCue(const char* name,uint16_t id,uint16_t index,Cue& cue) {
 }
 // Worker only: one bounded voice, persistent 512-byte range window,
 // nearest-neighbor 8k -> 22050; each source byte hashed exactly once.
-bool mixVoice(Voice& v) {
+bool mixVoice(Voice& v,uint8_t* sfx) {
     if(!v.active) {
         Cue c{};
         if(xQueueReceive(mailbox,&c,0)!=pdTRUE)return true;
@@ -134,13 +132,13 @@ bool mixVoice(Voice& v) {
             v.cacheAt=v.source;
             const uint32_t left=v.cue.frames-v.source;
             v.cacheCount=left<256U?left:256U;
-            if(!EspPdmFlash_read(v.cue.pcm,v.cacheAt*2U,ctx.sfx,v.cacheCount*2U))return false;
-            v.hash=hashBytes(v.hash,ctx.sfx,v.cacheCount*2U);++ctx.flashReads;
+            if(!EspPdmFlash_read(v.cue.pcm,v.cacheAt*2U,sfx,v.cacheCount*2U))return false;
+            v.hash=hashBytes(v.hash,sfx,v.cacheCount*2U);++ctx.flashReads;
         }
         uint8_t* p=ctx.block+i*2U;
         const int16_t original=EspPdmMix_get(p);
         const int16_t result=EspPdmMix_add(original,
-            EspPdmMix_get(ctx.sfx+(v.source-v.cacheAt)*2U),
+            EspPdmMix_get(sfx+(v.source-v.cacheAt)*2U),
             EspNativeSfxPcm_gainDiv(v.cue.id),&ctx.clipped);
         EspPdmMix_put(p,result);if(original!=result)++ctx.mixed;
         ++v.next;v.phase+=8000U;
@@ -215,6 +213,8 @@ void worker(void*) {
         reason="stream";
         bool stream=true;
         Voice voice{};
+        // Use the existing worker stack headroom, not permanent runner BSS.
+        alignas(4) uint8_t sfx[512];
         for(unsigned b=0;b<blocks;++b) {
             if(stop.load(std::memory_order_acquire)||!drainEvents(q,true)||
                !lockSD(ctx.maxLockUs)){stream=false;break;}
@@ -232,7 +232,7 @@ void worker(void*) {
                 EspPdmMix_put(p,v);
                 maxOf(ctx.musicPeak,(uint32_t)(v<0?-(int32_t)v:v));
             }
-            if(!mixVoice(voice)){stream=false;break;}
+            if(!mixVoice(voice,sfx)){stream=false;break;}
             EspPdmMix_monoPairs(ctx.block,frames);
             if(!writeBlock()||!drainEvents(q,true)){stream=false;break;}
             ctx.submitted+=frames;
@@ -259,8 +259,10 @@ void worker(void*) {
         music.close();unlockSD();
     }
     } // destroy local File before signaling completion
-    if(!ok)Serial.printf("[CYDTEST] PDM-WORKER-FAIL reason=%s overflow=%u dmaErrors=%u shortWrites=%u\n",
-        reason,(unsigned)ctx.overflow,(unsigned)ctx.errors,(unsigned)ctx.shortWrites);
+    if(!ok)Serial.printf("[CYDTEST] PDM-WORKER-FAIL reason=%s overflow=%u dmaErrors=%u shortWrites=%u heapBefore=%u heapTask=%u heapOpen=%u heapDriver=%u largest8=%u largestDMA=%u\n",
+        reason,(unsigned)ctx.overflow,(unsigned)ctx.errors,(unsigned)ctx.shortWrites,
+        (unsigned)ctx.heapBefore,(unsigned)ctx.heapTask,(unsigned)ctx.heapOpen,(unsigned)ctx.heapDriver,
+        (unsigned)ctx.largest8,(unsigned)ctx.largestDMA);
     ctx.stackHwm=(uint32_t)uxTaskGetStackHighWaterMark(nullptr);
     ctx.workerOK=ok&&ctx.stackHwm>=512U;
     state.store(ctx.workerOK?Done:Failed,std::memory_order_release);
@@ -377,11 +379,12 @@ int stopWorker(bool withResident) {
 // Historical nonresident P6 case retains its original guards and protocol.
 int teardown(void*,uint8_t) { return stopWorker(false); }
 CydTestResult residentSetup(void*,uint8_t id) {
-    if((id!=1U&&id!=2U)||task||sdLock||mailbox||state.load()!=Idle||xPortGetCoreID()!=1||
+    if((id<1U||id>3U)||task||sdLock||mailbox||state.load()!=Idle||xPortGetCoreID()!=1||
        resident.live.owns||!CydTestLive_idle()||!EspEntranceMusic_cydNativeIdle())return CYD_TEST_FAIL;
     ctx=Context{};ctx.mainOK=true;ctx.dmaCount=id==1U?baselineCount:compactCount;
     resident=ResidentContext{};resident.rootHeap=heap8();
-    return CydTestLive_begin(&resident.live,residentMap,millis())?CYD_TEST_PASS:CYD_TEST_FAIL;
+    resident.map=id==3U?1U:9U;
+    return CydTestLive_begin(&resident.live,resident.map,millis())?CYD_TEST_PASS:CYD_TEST_FAIL;
 }
 CydTestResult residentStep(void*,uint8_t) {
     if(!resident.started) {
@@ -391,7 +394,7 @@ CydTestResult residentStep(void*,uint8_t) {
         if(!EspEntranceMusic_cydNativeIdle()||!EspAssetPack_isMapFlashActive()||
            !CydTestFixture_matchesResidentRuntime(&resident.live.source)) {
             Serial.printf("[CYDTEST] PDM-RESIDENT-REFUSED map=%u reason=owner heapBefore=%u\n",
-                (unsigned)residentMap,(unsigned)ctx.heapBefore);
+                (unsigned)resident.map,(unsigned)ctx.heapBefore);
             return CYD_TEST_FAIL;
         }
         // Capture the immutable witness even if memory admission refuses.
@@ -400,7 +403,7 @@ CydTestResult residentStep(void*,uint8_t) {
         const uint32_t dma=largerDMA(),largest=larger8();
         if(ctx.heapBefore<61440U||dma<24576U) {
             Serial.printf("[CYDTEST] PDM-RESIDENT-REFUSED map=%u reason=preheap heapBefore=%u largest8=%u largestDMA=%u minHeap=61440 minDMA=24576\n",
-                (unsigned)residentMap,(unsigned)ctx.heapBefore,(unsigned)largest,(unsigned)dma);
+                (unsigned)resident.map,(unsigned)ctx.heapBefore,(unsigned)largest,(unsigned)dma);
             return CYD_TEST_FAIL;
         }
         // Open a read-only logical lease on the actual resident flash cache.
@@ -411,7 +414,7 @@ CydTestResult residentStep(void*,uint8_t) {
         if(!resident.epoch||!makeCue("5063.wav",5063U,0U,ctx.cues[0])||
            !makeCue("5045.wav",5045U,1U,ctx.cues[1]))return CYD_TEST_FAIL;
         Serial.printf("[CYDTEST] PDM-RESIDENT-READY PASS map=%u arenaFNV=%08lx playerFNV=%08lx epoch=%lu heapBefore=%u largest8=%u largestDMA=%u rootHeap=%u resident=1 gameplayService=paused checkpoint=none\n",
-            (unsigned)residentMap,(unsigned long)CydTestFixture_witness(residentMap)->fnv,(unsigned long)resident.playerFNV,
+            (unsigned)resident.map,(unsigned long)CydTestFixture_witness(resident.map)->fnv,(unsigned long)resident.playerFNV,
             (unsigned long)resident.epoch,(unsigned)ctx.heapBefore,(unsigned)largest,(unsigned)dma,(unsigned)resident.rootHeap);
         const auto launch=startWorker();
         if(launch!=CYD_TEST_PASS)return launch;
@@ -435,7 +438,7 @@ int residentTeardown(void*,uint8_t) {
     const uint32_t after=heap8();
     const bool memory=resident.rootHeap&&after+512U>=resident.rootHeap;
     Serial.printf("[CYDTEST] PDM-RESIDENT-CLEAN map=%u workerIdle=%u worldIdle=%u baseline=%u immutable=%u rootHeap=%u heapAfter=%u\n",
-        (unsigned)residentMap,(unsigned)workerClean,(unsigned)worldClean,(unsigned)resident.baseline,(unsigned)immutable,
+        (unsigned)resident.map,(unsigned)workerClean,(unsigned)worldClean,(unsigned)resident.baseline,(unsigned)immutable,
         (unsigned)resident.rootHeap,(unsigned)after);
     // A setup/stream failure remains FAIL; cleanup success is independent of
     // whether the probe reached its final assertion.
@@ -446,7 +449,7 @@ extern const CydTestSuite cydTestPdmWorkerSuite={
     "audio_pdm_worker",1U,25000U,setup,step,teardown,"AUDIO PDM CORE0",CYD_TEST_RUNTIME_ONLY,&ctx
 };
 extern const CydTestSuite cydTestPdmResidentSuite={
-    "audio_pdm_resident",2U,60000U,residentSetup,residentStep,residentTeardown,
+    "audio_pdm_resident",3U,60000U,residentSetup,residentStep,residentTeardown,
     "PDM RESIDENT",CYD_TEST_LIVE_GAMEPLAY,&resident
 };
 #endif
