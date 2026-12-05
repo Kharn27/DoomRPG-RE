@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 
 #include "DoomRPG.h"
 #include "esp_native_root_state.h"
@@ -96,21 +97,35 @@ static int helpLoggedScroll = -1;
 static int helpHudBreathStep = -1;
 static int helpSceneBreathStep = -1;
 /* Cached 128x16 RGB565 downsample of the *real* gameplay HUD (k/m/l/o/a).
- * One 4096-byte bounded BSS miniature, built only on first visit to page 10.
+ * A bounded 4096-byte lazy HELP owner, never resident during gameplay.
  * Never stores a second full framebuffer or a world/gameplay state owner. */
-static uint16_t helpBottomHudMini[MAIN_HELP_HUD_BAR_WIDTH *
-                                  MAIN_HELP_HUD_BAR_HEIGHT];
+#define HELP_BOTTOM_BYTES (MAIN_HELP_HUD_BAR_WIDTH * MAIN_HELP_HUD_BAR_HEIGHT * sizeof(uint16_t))
+static uint16_t* helpBottomHudMini;
 static uint8_t helpBottomHudReady;
 /* The exact 4x3 native weapon-selector grid is sampled once from its PAK
- * icons, before repainting the HELP background. 144x60x2=17280 B BSS.
+ * icons, before repainting the HELP background. 144x60x2=17280 B,
+ * owned only while the weapon HELP page is selected.
  * Enlarged into the former bottom-caption space, not a second framebuffer.
  * No active PlayerState is created. */
-static uint16_t helpWeaponMini[MAIN_HELP_WEAPON_MINI_W *
-                               MAIN_HELP_WEAPON_MINI_H];
+#define HELP_WEAPON_BYTES (MAIN_HELP_WEAPON_MINI_W * MAIN_HELP_WEAPON_MINI_H * sizeof(uint16_t))
+static uint16_t* helpWeaponMini;
 static uint8_t helpWeaponMiniReady;
 static uint8_t helpWeaponMiniAttempted;
 
+static void helpReleaseWeaponMini(void) {
+    free(helpWeaponMini);
+    helpWeaponMini = NULL;
+    helpWeaponMiniReady = 0U;
+    helpWeaponMiniAttempted = 0U;
+}
+static void helpReleaseBottomMini(void) {
+    free(helpBottomHudMini);
+    helpBottomHudMini = NULL;
+    helpBottomHudReady = 0U;
+}
 static void helpStop(void) {
+    helpReleaseWeaponMini();
+    helpReleaseBottomMini();
     if (helpSpaceOwner != NULL) {
         if (helpHudBarBG.imgBitmap != NULL)
             DoomRPG_freeImage(helpSpaceOwner, &helpHudBarBG);
@@ -132,7 +147,8 @@ static void helpStop(void) {
 }
 
 static int helpStart(DoomRPG_t* doomRpg) {
-    if (doomRpg == NULL || helpSpaceOwner != NULL || helpSpaceActive)
+    if (doomRpg == NULL || helpSpaceOwner != NULL || helpSpaceActive ||
+        helpBottomHudMini != NULL || helpWeaponMini != NULL)
         return 0;
     /* Uses the same native PAK-backed c.bmp as ST_INTRO, but does not
      * enter ST_INTRO or own any intro story/animation state. */
@@ -588,7 +604,14 @@ static int helpPaintBottomHudIllustration(uint16_t* fb) {
     int x, y;
     if (fb == NULL) return 0;
     if (!helpBottomHudReady) {
+        if (helpBottomHudMini == NULL)
+            helpBottomHudMini = (uint16_t*)malloc(HELP_BOTTOM_BYTES);
+        if (helpBottomHudMini == NULL) {
+            printf("[MAINHELP] BOTTOM-HUD OOM bytes=%u\n", (unsigned int)HELP_BOTTOM_BYTES);
+            return 0;
+        }
         if (!EspNativeGameplayHud_paintHelpBottomBand(fb)) {
+            helpReleaseBottomMini();
             printf("[MAINHELP] BOTTOM-HUD FAIL native k/m/l/o/a ownership\n");
             return 0;
         }
@@ -683,6 +706,8 @@ static int helpBuildWeaponGridMini(uint16_t* framebuffer) {
         EspAssetPack_isOpen()) return 0;
     helpWeaponMiniAttempted = 1U;
     if (!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH)) return 0;
+    helpWeaponMini = (uint16_t*)malloc(HELP_WEAPON_BYTES);
+    if (helpWeaponMini == NULL) goto done;
     if (!EspEntityDefTypeCatalog_isReady() &&
         (!EspAssetPack_findEntry("/entities.db", &entities) ||
          !EspEntityDefTypeCatalog_buildFromPackEntry(&entities)))
@@ -696,7 +721,7 @@ static int helpBuildWeaponGridMini(uint16_t* framebuffer) {
     /* Source grid has EXACT native bounds x2..157 / y35..118.
      * Downsample nearest-neighbour over the FULL closed source rectangle
      * (including right and bottom borders) to x8..151 / y39..98.
-     * Retain just one bounded static RGB565 miniature (17,280 B). */
+     * Retain just one bounded page-owned RGB565 miniature (17,280 B). */
     for (y = 0; y < MAIN_HELP_WEAPON_MINI_H; ++y) {
         const int sy = 35 + y * 83 / (MAIN_HELP_WEAPON_MINI_H - 1);
         for (x = 0; x < MAIN_HELP_WEAPON_MINI_W; ++x) {
@@ -712,11 +737,15 @@ static int helpBuildWeaponGridMini(uint16_t* framebuffer) {
     ok = 1;
 done:
     EspAssetPack_close();
+    if (!ok) {
+        free(helpWeaponMini);
+        helpWeaponMini = NULL;
+    }
     printf("[MAINHELP] WEAPON-PREVIEW ready=%u source=real-native-grid/PAK icons=12 layout=4x3 mini=%ux%u bytes=%u world=no playerMutation=no packClosed=%u\n",
            ok ? 1U : 0U,
            (unsigned int)MAIN_HELP_WEAPON_MINI_W,
            (unsigned int)MAIN_HELP_WEAPON_MINI_H,
-           (unsigned int)sizeof(helpWeaponMini),
+           (unsigned int)HELP_WEAPON_BYTES,
            EspAssetPack_isOpen() ? 0U : 1U);
     return ok;
 }
@@ -826,6 +855,14 @@ static int paintHelp(DoomRPG_t* doomRpg, uint32_t* outFrameFNV) {
     if (visible > menuSystem->maxItems) visible = menuSystem->maxItems;
     end = menuSystem->scrollIndex + visible;
 
+    if (menuSystem->scrollIndex != MAIN_HELP_WEAPON_PAGE_SCROLL &&
+        (helpWeaponMini != NULL || helpWeaponMiniAttempted))
+        helpReleaseWeaponMini();
+    if (menuSystem->scrollIndex != MAIN_HELP_GAMEPLAY_PAGE_SCROLL &&
+        menuSystem->scrollIndex != MAIN_HELP_WEAPON_PAGE_SCROLL &&
+        menuSystem->scrollIndex != MAIN_HELP_BOTTOM_HUD_PAGE_SCROLL &&
+        helpBottomHudMini != NULL)
+        helpReleaseBottomMini();
     if ((menuSystem->scrollIndex == MAIN_HELP_GAMEPLAY_PAGE_SCROLL ||
          menuSystem->scrollIndex == MAIN_HELP_WEAPON_PAGE_SCROLL) &&
         !helpBottomHudReady)

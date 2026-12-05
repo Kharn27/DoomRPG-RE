@@ -73,12 +73,14 @@ def original_body_parity() -> None:
     marker = GUARD.encode("ascii")
     for filename, blob in BEFORE.items():
         current = (SOURCES / filename).read_bytes()
+        if filename == "esp_native_gameplay_player_resources.c" and b"int EspNativeGameplayPlayerResources_matchesPendingMove(" in current:
+            # P83: remove exactly the new read-only admission leaves.
+            added = "int EspNativeGameplayPlayerResources_moveFrameQuiet(void) {\n    return resources.view.pendingMove == 0U && resources.view.fatal == 0U;\n}\n\nint EspNativeGameplayPlayerResources_matchesPendingMove(\n    const EspPlayerViewState* before,\n    const EspPlayerViewState* after,\n    const EspNativeGameplayPlayerResourcesSnapshot* checkpoint) {\n    const EspPlayerViewState* live = EspPlayerView_view();\n    const EspMapRuntimeView* runtime = EspMapRuntime_view();\n\n    if (!before || !after || !checkpoint || !live || !runtime ||\n        resources.view.active != 1U || resources.view.fatal != 0U ||\n        resources.view.pendingMove != 1U || !resources.consumedBits ||\n        !resources.view.sourceArenaFNV1a ||\n        resources.view.sourceArenaFNV1a != runtime->arenaFNV1a ||\n        checkpoint->sourceArenaFNV1a != runtime->arenaFNV1a ||\n        checkpoint->targetMapId != resources.view.targetMapId ||\n        before->targetMapId != checkpoint->targetMapId ||\n        after->targetMapId != checkpoint->targetMapId ||\n        checkpoint->spriteCount != runtime->mapSpriteCount ||\n        checkpoint->spriteCount != resources.view.spriteCount ||\n        !checkpoint->consumedBytes ||\n        checkpoint->consumedBytes > sizeof(checkpoint->consumedBits) ||\n        checkpoint->consumedBytes != resources.view.consumedBytes ||\n        checkpoint->consumedCount != resources.view.consumedCount ||\n        memcmp(before, after, sizeof(*before)) == 0 ||\n        memcmp(before, &resources.pendingBefore, sizeof(*before)) ||\n        memcmp(after, &resources.pendingAfter, sizeof(*after)) ||\n        memcmp(after, live, sizeof(*after))) return 0;\n\n    return memcmp(checkpoint->consumedBits, resources.consumedBits,\n                  checkpoint->consumedBytes) == 0 &&\n           countConsumedBits(resources.consumedBits, checkpoint->consumedBytes) ==\n               checkpoint->consumedCount;\n}\n\n".encode("utf-8")
+            assert current.count(added) == 1, "P83 resource inverse drift"
+            current = current.replace(added, b"", 1)
         if filename == "esp_native_gameplay_player_death.c":
             from uac_sd_history import restore_pre_uac_sd_death
             current = restore_pre_uac_sd_death(current.decode("utf-8")).encode("utf-8")
-        if filename == "esp_native_gameplay_weapon.c":
-            from cyd_test_runner_history import restore_pre_cyd_test_weapon
-            current = restore_pre_cyd_test_weapon(current.decode("utf-8")).encode("utf-8")
         from game_ai14_enemy_barrel_history import restore_pre_enemy_barrel
         current = restore_pre_enemy_barrel(filename, current)
         from game_ai14_a2_blast_shake_history import restore_pre_ai14_blast_shake
@@ -94,6 +96,21 @@ def original_body_parity() -> None:
             from perf_game_p1_history import restore_pre_perf_game_p1_resident
             current = restore_pre_perf_game_p1_resident(
                 current.decode("utf-8")).encode("utf-8")
+        if filename == "esp_native_gameplay_frame.c":
+            # RES60-P23 changes ONLY the constant's spelling and adds ONE
+            # permanent layout header. Strictly invert both before restoring
+            # the original ten complete pre-F27 Git blobs.
+            added = b'#include "esp_native_raster_contract.h"\n'
+            modern = b"#define HUD_ROWS ESP_NATIVE_RASTER_CLASSIC_HUD_ROWS"
+            historical = b"#define HUD_ROWS 20U"
+            assert current.count(added) == 1, "P23 frame header drifted"
+            current = current.replace(added, b"", 1)
+            assert current.count(modern) == 1 and historical not in current, (
+                "P23 frame HUD constant drifted")
+            current = current.replace(modern, historical, 1)
+        if filename == "esp_native_gameplay_weapon.c":
+            from cyd_test_runner_history import restore_pre_cyd_test_weapon
+            current = restore_pre_cyd_test_weapon(current.decode("utf-8")).encode("utf-8")
         # ARCH-RC24 has no GNU runtime alias; undo only public/physical
         # present spellings for the immutable pre-SDL-F27 source witnesses.
         if filename == "esp_native_gameplay_action_engine.c":

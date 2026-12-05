@@ -13,6 +13,9 @@
 #include "esp_map_catalog.h"
 #include "esp_map_runtime.h"
 #include "platform_input.h"
+#include "platform_video.h"
+#include "platform_video_config.h"
+#include "cyd_test_res60.h"
 #ifndef DOOMRPG_CYD_TEST_SHA
 #error "runner must embed actual build SHA"
 #endif
@@ -42,6 +45,24 @@ uint32_t heap8(){return heap_caps_get_free_size(MALLOC_CAP_8BIT);}
 uint32_t largest8(){return heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);}
 uint32_t stackFree(){return uxTaskGetStackHighWaterMark(nullptr);}
 uint32_t clockMs(){return millis();}
+#if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
+constexpr const char* resolution="192x144";
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+bool diagnosticIdle(){return CydTestLive_idle();}
+bool diagnosticBoot(){return PlatformVideo_framebufferSizeBytes()==55296U&&CydTestLive_boot();}
+#else
+bool diagnosticIdle(){return CydTestLive_unbootedIdle();}
+bool diagnosticBoot(){
+    CydTestFixture source{};
+    return PlatformVideo_framebufferSizeBytes()==55296U&&diagnosticIdle()&&
+        CydTestFixture_inventory(&source,9U)&&CydTestFixture_release(&source)&&diagnosticIdle();
+}
+#endif
+#else
+constexpr const char* resolution="160x120";
+bool diagnosticIdle(){return CydTestLive_idle();}
+bool diagnosticBoot(){return PlatformVideo_framebufferSizeBytes()==38400U&&CydTestLive_boot();}
+#endif
 void sample(Context& c){
     uint32_t h=heap8(),l=largest8(),s=stackFree();
     if(h<c.heapMin)c.heapMin=h;
@@ -61,7 +82,7 @@ int afterCase(void* p,const CydTestSuite* suite,uint8_t id){
     sample(c);
     const uint32_t now=heap8();
     const bool memory=now+512U>=c.heapBefore && now+1024U>=c.heapRun;
-    const bool idle=CydTestLive_idle();
+    const bool idle=diagnosticIdle();
     Serial.printf("[CYDTEST] CLEAN suite=%s id=%u heapBefore=%lu heapAfter=%lu memory=%u stackHWM=%lu\n",
         suite->name,id,(unsigned long)c.heapBefore,(unsigned long)now,memory,(unsigned long)stackFree());
     if(!idle)Serial.println("[CYDTEST] ASSERT FAIL check=global_world_idle");
@@ -121,16 +142,16 @@ void startRun(uint8_t choice){
     const unsigned end=choice==CYD_TEST_ALL?cydTestSuiteCount:choice+1U;
     const char* mode=CydTestRunner_modeName(cydTestSuites[first].mode);
     for(unsigned i=first;i<end;++i)if(cydTestSuites[i].mode!=cydTestSuites[first].mode)mode="mixed";
-    Serial.printf("[CYDTEST] RUN BEGIN run=%lu sha=%s profile=%s mode=%s selection=%u expected=%u schema=2\n",
-        (unsigned long)runId,DOOMRPG_CYD_TEST_SHA,profile,mode,choice,ctx.expected);
+    Serial.printf("[CYDTEST] RUN BEGIN run=%lu sha=%s profile=%s mode=%s selection=%u expected=%u schema=2 resolution=%s\n",
+        (unsigned long)runId,DOOMRPG_CYD_TEST_SHA,profile,mode,choice,ctx.expected,resolution);
 }
 }
 void CydTestApp_begin(TFT_eSPI& display,PlatformInput& input,bool sd,bool video){
     screen=&display;touch=&input;
     ready=sd&&video&&CydTestFixture_idle()&&display.width()==320&&display.height()==240&&
-        CydTestRunner_expected(cydTestSuites,cydTestSuiteCount,CYD_TEST_ALL)!=0&&CydTestLive_boot();
-    Serial.printf("[CYDTEST] BOOT sha=%s profile=%s ready=%u saves=untouched gameplay=NOT_STARTED\n",
-        DOOMRPG_CYD_TEST_SHA,profile,ready);
+        CydTestRunner_expected(cydTestSuites,cydTestSuiteCount,CYD_TEST_ALL)!=0&&diagnosticBoot();
+    Serial.printf("[CYDTEST] BOOT sha=%s profile=%s ready=%u saves=untouched gameplay=NOT_STARTED resolution=%s\n",
+        DOOMRPG_CYD_TEST_SHA,profile,ready,resolution);
     if(!ready)Serial.println("[CYDTEST] BOOT FAIL reason=prerequisite");
     if(ready)for(unsigned i=0;i<cydTestSuiteCount;++i){
         const auto& s=cydTestSuites[i];

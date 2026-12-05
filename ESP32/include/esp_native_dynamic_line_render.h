@@ -38,6 +38,13 @@ int EspNativeDynamicLineRender_renderVisualMove(
     uint8_t denominator,
     EspNativeGameplayFrameStats* outStats);
 
+#if defined(DOOMRPG_RES60_P1_DIAGNOSTIC) && DOOMRPG_RES60_P1_DIAGNOSTIC
+/* Alternate renderer, synchronous settled read scope. No turn, animation,
+ * input or presentation ownership transferred; callback must not mutate
+ * the map or any of its owners. Uses the same getLine adapter as gameplay. */
+int EspNativeDynamicLineRender_runSettledReadScope(int (*compose)(void*),void* context);
+#endif
+
 #ifdef __cplusplus
 }
 #endif

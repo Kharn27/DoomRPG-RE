@@ -47,6 +47,11 @@ int EspNativeGameplaySession_canService(void);
 void EspNativeGameplaySession_service(struct DoomRPG_s* doomRpg);
 int EspNativeGameplaySession_isActive(void);
 int EspNativeGameplaySession_hasFailed(void);
+/* RES60-P85: compose-only stage of the real session coordinator. The
+ * dedicated HD profile stops before Classic world/controls activation.
+ * Both predicates are false in every Classic and rootless profile. */
+int EspNativeGameplaySession_isHDPriming(void);
+int EspNativeGameplaySession_isHDPrimed(void);
 
 #ifdef __cplusplus
 }
