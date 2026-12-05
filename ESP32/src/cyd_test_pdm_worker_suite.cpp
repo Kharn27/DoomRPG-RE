@@ -53,7 +53,8 @@ struct Context {
 };
 Context ctx{};
 // Separate runner-only resident lease. No actual world service while worker is live.
-struct ResidentContext { CydTestLive live; uint32_t playerFNV,epoch,rootHeap; bool started,passed; };
+constexpr uint8_t residentMap=9U; // Junction, not the failed Entrance admission.
+struct ResidentContext { CydTestLive live; uint32_t playerFNV,epoch,rootHeap; bool started,baseline; };
 ResidentContext resident{};
 static_assert(sizeof(Context)<2048U,"runner-only bounded workspace");
 uint32_t heap8(){return heap_caps_get_free_size(MALLOC_CAP_8BIT);}
@@ -378,17 +379,28 @@ CydTestResult residentSetup(void*,uint8_t id) {
        resident.live.owns||!CydTestLive_idle()||!EspEntranceMusic_cydNativeIdle())return CYD_TEST_FAIL;
     ctx=Context{};ctx.mainOK=true;
     resident=ResidentContext{};resident.rootHeap=heap8();
-    return CydTestLive_begin(&resident.live,1U,millis())?CYD_TEST_PASS:CYD_TEST_FAIL;
+    return CydTestLive_begin(&resident.live,residentMap,millis())?CYD_TEST_PASS:CYD_TEST_FAIL;
 }
 CydTestResult residentStep(void*,uint8_t) {
     if(!resident.started) {
         const auto s=CydTestLive_poll(&resident.live);
         if(s!=CYD_TEST_PASS)return s;
         ctx.heapBefore=heap8();
-        if(ctx.heapBefore<61440U||largerDMA()<24576U||
-           !EspEntranceMusic_cydNativeIdle()||!EspAssetPack_isMapFlashActive()||
-           !CydTestFixture_matchesResidentRuntime(&resident.live.source))return CYD_TEST_FAIL;
+        if(!EspEntranceMusic_cydNativeIdle()||!EspAssetPack_isMapFlashActive()||
+           !CydTestFixture_matchesResidentRuntime(&resident.live.source)) {
+            Serial.printf("[CYDTEST] PDM-RESIDENT-REFUSED map=%u reason=owner heapBefore=%u\n",
+                (unsigned)residentMap,(unsigned)ctx.heapBefore);
+            return CYD_TEST_FAIL;
+        }
+        // Capture the immutable witness even if memory admission refuses.
         resident.playerFNV=EspNativeGameplayPlayerState_fingerprint();
+        resident.baseline=true;
+        const uint32_t dma=largerDMA(),largest=larger8();
+        if(ctx.heapBefore<61440U||dma<24576U) {
+            Serial.printf("[CYDTEST] PDM-RESIDENT-REFUSED map=%u reason=preheap heapBefore=%u largest8=%u largestDMA=%u minHeap=61440 minDMA=24576\n",
+                (unsigned)residentMap,(unsigned)ctx.heapBefore,(unsigned)largest,(unsigned)dma);
+            return CYD_TEST_FAIL;
+        }
         // Open a read-only logical lease on the actual resident flash cache.
         // Neither world service nor flash staging is allowed until join.
         if(!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH))return CYD_TEST_FAIL;
@@ -396,9 +408,9 @@ CydTestResult residentStep(void*,uint8_t) {
         resident.epoch=EspAssetPack_verifiedFlashLeaseEpoch();
         if(!resident.epoch||!makeCue("5063.wav",5063U,0U,ctx.cues[0])||
            !makeCue("5045.wav",5045U,1U,ctx.cues[1]))return CYD_TEST_FAIL;
-        Serial.printf("[CYDTEST] PDM-RESIDENT-READY PASS map=1 arenaFNV=%08lx playerFNV=%08lx epoch=%lu heapBefore=%u rootHeap=%u resident=1 gameplayService=paused checkpoint=none\n",
-            (unsigned long)CydTestFixture_witness(1U)->fnv,(unsigned long)resident.playerFNV,
-            (unsigned long)resident.epoch,(unsigned)ctx.heapBefore,(unsigned)resident.rootHeap);
+        Serial.printf("[CYDTEST] PDM-RESIDENT-READY PASS map=%u arenaFNV=%08lx playerFNV=%08lx epoch=%lu heapBefore=%u largest8=%u largestDMA=%u rootHeap=%u resident=1 gameplayService=paused checkpoint=none\n",
+            (unsigned)residentMap,(unsigned long)CydTestFixture_witness(residentMap)->fnv,(unsigned long)resident.playerFNV,
+            (unsigned long)resident.epoch,(unsigned)ctx.heapBefore,(unsigned)largest,(unsigned)dma,(unsigned)resident.rootHeap);
         const auto launch=startWorker();
         if(launch!=CYD_TEST_PASS)return launch;
         resident.started=true;
@@ -406,26 +418,26 @@ CydTestResult residentStep(void*,uint8_t) {
     }
     if(!EspAssetPack_isResident()||EspAssetPack_verifiedFlashLeaseEpoch()!=resident.epoch||
        EspNativeGameplayPlayerState_fingerprint()!=resident.playerFNV)return CYD_TEST_FAIL;
-    const auto s=step(nullptr,1U);
-    resident.passed=s==CYD_TEST_PASS;
-    return s;
+    return step(nullptr,1U);
 }
 int residentTeardown(void*,uint8_t) {
     // Join and close the logical lease BEFORE checking or releasing the live
     // resident fixture. On partial setup failure, still release our owner.
-    const bool workerClean=stopWorker(resident.live.active!=0U);
-    const bool immutable=resident.live.active&&
+    const bool workerClean=resident.live.active ? stopWorker(true) :
+        (!task&&!sdLock&&!mailbox&&!ctx.leaseOpen&&!ctx.flashOwned&&
+         state.load()==Idle&&EspEntranceMusic_cydNativeIdle());
+    const bool immutable=resident.baseline&&resident.live.active&&
         CydTestFixture_matchesResidentRuntime(&resident.live.source)&&
         EspNativeGameplayPlayerState_fingerprint()==resident.playerFNV;
     const bool worldClean=CydTestLive_release(&resident.live)!=0;
     const uint32_t after=heap8();
     const bool memory=resident.rootHeap&&after+512U>=resident.rootHeap;
-    Serial.printf("[CYDTEST] PDM-RESIDENT-CLEAN map=1 workerIdle=%u worldIdle=%u immutable=%u rootHeap=%u heapAfter=%u\n",
-        (unsigned)workerClean,(unsigned)worldClean,(unsigned)immutable,
+    Serial.printf("[CYDTEST] PDM-RESIDENT-CLEAN map=%u workerIdle=%u worldIdle=%u baseline=%u immutable=%u rootHeap=%u heapAfter=%u\n",
+        (unsigned)residentMap,(unsigned)workerClean,(unsigned)worldClean,(unsigned)resident.baseline,(unsigned)immutable,
         (unsigned)resident.rootHeap,(unsigned)after);
     // A setup/stream failure remains FAIL; cleanup success is independent of
     // whether the probe reached its final assertion.
-    return workerClean&&worldClean&&memory&&(!resident.passed||immutable);
+    return workerClean&&worldClean&&memory&&(!resident.baseline||immutable);
 }
 }
 extern const CydTestSuite cydTestPdmWorkerSuite={

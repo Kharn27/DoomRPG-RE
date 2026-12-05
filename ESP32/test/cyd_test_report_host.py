@@ -245,16 +245,16 @@ print("CYD report PDM worker isolation and continuity witnesses PASS")
 
 # Resident worker: same transport gates but charge real session heap, freeze
 # gameplay service, verify immutable arena/player, release only after join.
-resident_worker_lines=[l.replace("audio_pdm_worker","audio_pdm_resident").replace("mode=runtime-only","mode=live-gameplay").replace("timeoutMs=25000","timeoutMs=60000") for l in worker_lines]
+resident_worker_lines=worker_lines[:3]+[l.replace("audio_pdm_worker","audio_pdm_resident").replace("mode=runtime-only","mode=live-gameplay").replace("timeoutMs=25000","timeoutMs=60000") for l in worker_lines[3:]]
 resident_worker_lines=[l.replace("heapBefore=113000 heapTask=108400 heapOpen=104000 heapDriver=93000","heapBefore=68868 heapTask=64268 heapOpen=59868 heapDriver=48868").replace("largest8=75000 largestDMA=75000","largest8=38900 largestDMA=38900").replace("PDM-WORKER-CLEAN idle=1 heapBefore=113000 heapAfter=112980","PDM-WORKER-CLEAN idle=1 heapBefore=68868 heapAfter=68848").replace("heapMin=93000 largestMin=75000","heapMin=48868 largestMin=38900") for l in resident_worker_lines]
 at=next(i for i,l in enumerate(resident_worker_lines) if l.startswith("PDM-WORKER-BEGIN "))
-resident_worker_lines.insert(at,"PDM-RESIDENT-READY PASS map=1 arenaFNV=c3882516 playerFNV=12345678 epoch=2 heapBefore=68868 rootHeap=113000 resident=1 gameplayService=paused checkpoint=none")
+resident_worker_lines.insert(at,"PDM-RESIDENT-READY PASS map=9 arenaFNV=bc432a0f playerFNV=12345678 epoch=2 heapBefore=68868 largest8=55284 largestDMA=55284 rootHeap=113000 resident=1 gameplayService=paused checkpoint=none")
 at=next(i for i,l in enumerate(resident_worker_lines) if l.startswith("CLEAN "))
-resident_worker_lines.insert(at,"PDM-RESIDENT-CLEAN map=1 workerIdle=1 worldIdle=1 immutable=1 rootHeap=113000 heapAfter=112980")
+resident_worker_lines.insert(at,"PDM-RESIDENT-CLEAN map=9 workerIdle=1 worldIdle=1 baseline=1 immutable=1 rootHeap=113000 heapAfter=112980")
 resident_worker_log=capture(resident_worker_lines)
 assert parse(resident_worker_log,sha,"inverted",min_full=0,required=("audio_pdm_resident",))["cases"]==1
 for prefix in ("PDM-RESIDENT-READY ","PDM-WORKER-BEGIN ","PDM-WORKER-SFX ","PDM-WORKER-STREAM ","PDM-WORKER-CLEAN ","PDM-RESIDENT-CLEAN "):
     rejects(capture([l for l in resident_worker_lines if not l.startswith(prefix)]),min_full=0)
-for old,new in (("arenaFNV=c3882516","arenaFNV=12345678"),("gameplayService=paused","gameplayService=running"),("epoch=2","epoch=0"),("resident=1","resident=0"),("heapBefore=68868 heapTask","heapBefore=70000 heapTask"),("workerIdle=1","workerIdle=0"),("worldIdle=1","worldIdle=0"),("immutable=1","immutable=0")):
+for old,new in (("arenaFNV=bc432a0f","arenaFNV=12345678"),("PDM-RESIDENT-READY PASS map=9","PDM-RESIDENT-READY PASS map=1"),("largestDMA=55284","largestDMA=24575"),("baseline=1","baseline=0"),("gameplayService=paused","gameplayService=running"),("epoch=2","epoch=0"),("resident=1","resident=0"),("heapBefore=68868 heapTask","heapBefore=70000 heapTask"),("workerIdle=1","workerIdle=0"),("worldIdle=1","worldIdle=0"),("immutable=1","immutable=0")):
     rejects(resident_worker_log.replace(old,new,1),min_full=0)
 print("CYD report resident worker admission and ordered handback witnesses PASS")
