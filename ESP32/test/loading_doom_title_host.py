@@ -180,6 +180,8 @@ assert begin_loader.index("drawFixedStarfield(") < begin_loader.index(
     "paintLoadingCard(target)") < begin_loader.index("paintProgressBar(0U)")
 assert "Esp32PlatformVideo_presentBase()" in begin_loader
 assert "paintProgressBar(percent)" in progress_painter
+assert "EspLoadingArt_paint(" in progress_painter
+assert "EspLoadingArt_begin(" not in progress_painter
 assert "Esp32PlatformVideo_presentRegionBase(" in progress_painter
 assert "paintLoadingCard(" not in progress_painter
 assert "drawFixedStarfield(" not in progress_painter
