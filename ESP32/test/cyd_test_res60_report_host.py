@@ -204,3 +204,38 @@ int main(void){
     subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-IESP32/include",str(source),"-o",str(exe)],cwd=_p79_root,check=True)
     subprocess.run([str(exe)],check=True)
 print("P82 panel mapping exhaustive 76800 pixels x both orientations PASS")
+
+# P85 isolated real-root prime: four ordered cache witnesses, exactly one LCD
+# present, exact native owner return. A FULL1 cannot satisfy the FULL53 gate.
+prime=[f"BOOT sha={sha} profile=inverted ready=1 saves=untouched gameplay=NOT_STARTED resolution=192x144",
+       "REGISTRY index=0 suite=res60_prime cases=1 mode=runtime-only timeoutMs=90000",
+       f"RUN BEGIN run=1 sha={sha} profile=inverted mode=runtime-only selection=255 expected=1 schema=2 resolution=192x144",
+       "CASE BEGIN run=1 suite=res60_prime id=1 mode=runtime-only heapBefore=140000",
+       "LIVE-SPAWN map=1 tile=904 angle=64 arenaFNV=c3882516 source=header entry=real checkpoint=none"]
+for i,phase in enumerate(("SMALL-COLD","SMALL-WARM","LARGE-LEARN","LARGE-WARM")):
+    prime.append(f"RES60-PRIME-PHASE phase={phase} raw=8dad14a5 world=3d3c7da5 weapon=c883cc79 top=40324299 bottom=fad33665 final=7ecd9ced font=PAK us=174000 present=0 reads=20 hits=175 stores={88 if i==0 else 0} entryHits=18 opens=0 validations=0 large={int(i>=2)}")
+prime += ["RES60-PRIME-PRESENT map=1 frame=7ecd9ced present=1 root=real gameplay=NOT_STARTED heap8=96000 largest8=64000",
+          "RES60-PRIME PASS map=1 root=real coordinator=real session=primed gameplay=NOT_STARTED classicFrame=0 input=empty frame=7ecd9ced player=exact immutable=1 idleRepeat=1 heap=96000",
+          "LIVE-RECLAIM map=1 weaponIdle=1 fontIdle=1 heapBefore=130000 afterWeapon=134000 afterFont=140000",
+          "RES60-PRIME-OWNER map=1 root=retained idle=1 heapBefore=140000 heapAfter=140000",
+          "CLEAN suite=res60_prime id=1 heapBefore=140000 heapAfter=140000 memory=1 stackHWM=3000",
+          "CASE run=1 suite=res60_prime id=1 result=PASS reason=0 ms=100",
+          "RUN PASS run=1 pass=1 fail=0 skip=0 expected=1 unsafe=0 heapMin=96000 largestMin=64000 stackMin=3000"]
+lcd="[RES60P1] PRESENT src=192x144 dst=320x240 method=floor-nearest lineBytes=640 us=37000\n"
+primeLog=capture(prime).replace("[CYDTEST] RES60-PRIME-PRESENT ",lcd+"[CYDTEST] RES60-PRIME-PRESENT ")
+def check_prime(log,required=("res60_prime",)):
+    return parse(log,sha,"inverted",1,required,"192x144")
+assert check_prime(primeLog)["cases"]==1
+for bad in (primeLog.replace(lcd,""),primeLog.replace(lcd,lcd+lcd),
+            primeLog.replace("phase=SMALL-WARM","phase=LARGE-LEARN",1),
+            primeLog.replace("opens=0","opens=1",1),
+            primeLog.replace("final=7ecd9ced","final=7ecd9cee",1),
+            primeLog.replace("classicFrame=0","classicFrame=1",1),
+            primeLog.replace("heapAfter=140000","heapAfter=139996",1)):
+    try: check_prime(bad)
+    except ValueError: pass
+    else: raise AssertionError("corrupt HD prime accepted")
+try: check_prime(primeLog,())
+except ValueError: pass
+else: raise AssertionError("HD prime accepted as general full regression")
+print("P85 isolated session prime strict witnesses PASS")

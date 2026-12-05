@@ -110,6 +110,16 @@ static EspNativeGameplaySessionState sessionState;
  * Retained only by the isolated HD priming profile, not by Classic. */
 static EspBspInventory hdInventory;
 static uint32_t hdPrimeFNV;
+static uint32_t hdPrimeBottom;
+static uint8_t hdPrimeSdFont;
+static uint32_t hdBandFNV(const uint16_t* fb, size_t first, size_t end) {
+    uint32_t hash=2166136261U;
+    for(size_t i=first;i<end;++i){
+        hash=(hash^(uint8_t)fb[i])*16777619U;
+        hash=(hash^(uint8_t)(fb[i]>>8U))*16777619U;
+    }
+    return hash;
+}
 _Static_assert(sizeof(EspBspInventory)<=512U,"bounded HD session source");
 #endif
 
@@ -227,19 +237,37 @@ static int renderCacheWitness(struct DoomRPG_s* doomRpgBase,
             !EspAssetPack_isResident() || EspAssetPack_isOpen() ||
             hd.rawFrameFNV!=0x8dad14a5U || hd.worldFNV!=0x3d3c7da5U ||
             hd.weaponWorldFNV!=0xc883cc79U) return 0;
-        if (!hdPrimeFNV) hdPrimeFNV=hd.finalFNV;
-        if (hdPrimeFNV!=hd.finalFNV) return 0;
+        const uint16_t* fb=(const uint16_t*)Esp32PlatformVideo_framebuffer();
+        const uint32_t top=hdBandFNV(fb,0,ESP_RES60_WORLD_Y*ESP_RES60_WIDTH);
+        const uint32_t bottom=hdBandFNV(fb,ESP_RES60_HUD_BOTTOM_Y*ESP_RES60_WIDTH,
+                                         Esp32PlatformVideo_framebufferSizeBytes()/sizeof(*fb));
+        const uint8_t sdFont=!EspNativeFontSd_cydTestIdle();
+        if (top!=0x40324299U || !bottom || !hd.totalMicros ||
+            hd.hudStats.packReads!=72U ||
+            (!sdFont && (bottom!=0xfad33665U || hd.finalFNV!=0x7ecd9cedU))) return 0;
+        if (!hdPrimeFNV) {
+            hdPrimeFNV=hd.finalFNV;
+            hdPrimeBottom=bottom;
+            hdPrimeSdFont=sdFont;
+        }
+        if (hdPrimeFNV!=hd.finalFNV || hdPrimeBottom!=bottom ||
+            hdPrimeSdFont!=sdFont) return 0;
         outFrame->active=1U;
         outFrame->frameAfterFNV=hd.finalFNV;
         outFrame->totalMicros=hd.totalMicros;
         outFrame->hudPackReads=hd.hudStats.packReads;
         EspAssetPack_residentGetStats(outPack);
         printPackFrame(label,outFrame,outPack);
-        printf("[RES60P85] PRIME phase=%s raw=%08x world=%08x weapon=%08x final=%08x us=%u present=0 reads=%u hits=%u\n",
+        if (outPack->physicalOpens || outPack->validationPasses ||
+            !EspAssetPack_isMapFlashActive()) return 0;
+        printf("[CYDTEST] RES60-PRIME-PHASE phase=%s raw=%08x world=%08x weapon=%08x top=%08x bottom=%08x final=%08x font=%s us=%u present=0 reads=%u hits=%u stores=%u entryHits=%u opens=%u validations=%u large=%u\n",
                label,(unsigned)hd.rawFrameFNV,(unsigned)hd.worldFNV,
-               (unsigned)hd.weaponWorldFNV,(unsigned)hd.finalFNV,
+               (unsigned)hd.weaponWorldFNV,(unsigned)top,(unsigned)bottom,
+               (unsigned)hd.finalFNV,sdFont?"SD":"PAK",
                (unsigned)hd.totalMicros,(unsigned)outPack->physicalReads,
-               (unsigned)outPack->rangeCacheHits);
+               (unsigned)outPack->rangeCacheHits,(unsigned)outPack->rangeCacheStores,
+               (unsigned)outPack->entryCacheHits,(unsigned)outPack->physicalOpens,
+               (unsigned)outPack->validationPasses,(unsigned)EspAssetPack_isResidentLargeRangeEnabled());
         return 1;
     }
 #endif
@@ -282,14 +310,18 @@ void EspNativeGameplaySession_reset(void) {
     EspNativeGraphicsCatalog_reset();
 
     if (EspAssetPack_isOpen()) EspAssetPack_close();
+    #if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+    EspRes60WorldProbe_releaseResidentRaster();
+    EspNativeFontSd_suspend();
+#endif
     if (!EspAssetPack_isOpen() && EspAssetPack_isResident()) {
         (void)EspAssetPack_residentEnd();
     }
 #if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
-    EspRes60WorldProbe_releaseResidentRaster();
-    EspNativeFontSd_suspend();
     memset(&hdInventory,0,sizeof(hdInventory));
     hdPrimeFNV=0U;
+    hdPrimeBottom=0U;
+    hdPrimeSdFont=0U;
 #endif
     memset(&sessionState, 0, sizeof(sessionState));
 }
@@ -835,12 +867,14 @@ void EspNativeGameplaySession_service(struct DoomRPG_s* doomRpgBase) {
                 EspNativeResidentGameplay_ownsWorldPresent() ||
                 EspRes60Layout_fnv((const uint16_t*)Esp32PlatformVideo_framebuffer(),
                     Esp32PlatformVideo_framebufferSizeBytes())!=hdPrimeFNV ||
-                !Esp32PlatformVideo_present()) {
+                !Esp32PlatformVideo_present() ||
+                EspRes60Layout_fnv((const uint16_t*)Esp32PlatformVideo_framebuffer(),
+                    Esp32PlatformVideo_framebufferSizeBytes())!=hdPrimeFNV) {
                 failSession("HD final publication");
                 return;
             }
             sessionState.stage=SESSION_STAGE_HD_PRIMED;
-            printf("[RES60P85] PRIMED map=%u frame=%08x present=1 root=real gameplay=NOT_STARTED heap8=%u largest8=%u\n",
+            printf("[CYDTEST] RES60-PRIME-PRESENT map=%u frame=%08x present=1 root=real gameplay=NOT_STARTED heap8=%u largest8=%u\n",
                    (unsigned)view->targetMapId,(unsigned)hdPrimeFNV,
                    (unsigned)heap8(),(unsigned)largest8());
             return;

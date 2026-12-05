@@ -54,6 +54,9 @@ def parse(log, sha, profile, min_full=1, required=(), resolution="160x120"):
         try:
             require(not re.search(r"Guru Meditation|panic'ed|Brownout detector was triggered|Task watchdog got triggered", line, re.I), "hardware fault")
             if PREFIX not in line:
+                if current and current["active"] and current["active"]["key"][0]=="res60_prime" and "[RES60P1] PRESENT " in line:
+                    case=current["active"]
+                    case["primeLcd"]=case.get("primeLcd",0)+1
                 if boot:
                     require(not re.search(r"\brst:0x|ets Jul 29 2019", line), "unexpected reboot")
                 continue
@@ -93,7 +96,7 @@ def parse(log, sha, profile, min_full=1, required=(), resolution="160x120"):
                 if resolution=="192x144":
                     require(set(registry)==set(hd_base), "RES60 registered-only coverage mismatch")
                 else:
-                    require("res60_doors" not in registry and "res60_resident" not in registry and "res60_entry" not in registry, "RES60 suite on Classic")
+                    require("res60_doors" not in registry and "res60_resident" not in registry and "res60_entry" not in registry and "res60_prime" not in registry, "RES60 suite on Classic")
                 for name, spec in (hd_base if resolution=="192x144" else BASE).items():
                     require(name in registry and registry[name][:2] == spec, "missing or changed baseline suite: " + name)
                 require(all(name in registry for name in required), "required suite absent")
@@ -118,7 +121,7 @@ def parse(log, sha, profile, min_full=1, required=(), resolution="160x120"):
                                      "liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],"lcdRollover":False,"lcdDone":False,"lcdModal":False,"lcdReturn":False,
                                      "res60Door":False,"res60Owner":False,"hdResident":False,"hdOwner":False,"hdEntry":False,"hdMove":False,"hdCache":False,"hdEntryOwner":False,
                                      "owner":False,"bsp":False,"replays":[], "scripts":[], "pak":False}
-            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ",  "LIVE-OWNER ", "LCD-BEGIN ", "LCD-ROLLOVER ", "LCD-ENDURANCE ", "LCD-OWNER-BEGIN ", "LCD-OWNER-MODAL ", "LCD-OWNER-RETURN ", "RES60-DOOR ", "RES60-OWNER ", "RES60-RESIDENT ", "RES60-RESIDENT-OWNER ", "RES60-ENTRY ", "RES60-MOVE ", "RES60-CACHE ", "RES60-ENTRY-OWNER ", "RES60-PRIME ", "RES60-PRIME-OWNER ", "CLEAN ", "CASE ")):
+            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ",  "LIVE-OWNER ", "LCD-BEGIN ", "LCD-ROLLOVER ", "LCD-ENDURANCE ", "LCD-OWNER-BEGIN ", "LCD-OWNER-MODAL ", "LCD-OWNER-RETURN ", "RES60-DOOR ", "RES60-OWNER ", "RES60-RESIDENT ", "RES60-RESIDENT-OWNER ", "RES60-ENTRY ", "RES60-MOVE ", "RES60-CACHE ", "RES60-ENTRY-OWNER ", "RES60-PRIME ", "RES60-PRIME-PHASE ", "RES60-PRIME-PRESENT ", "RES60-PRIME-OWNER ", "CLEAN ", "CASE ")):
                 require(current and current["active"], "case record outside case")
                 case = current["active"]
                 suite, i = case["key"]
@@ -177,8 +180,38 @@ def parse(log, sha, profile, min_full=1, required=(), resolution="160x120"):
                             d.get("source")=="header" and d.get("entry")=="real" and
                             d.get("checkpoint")=="none", "invalid HD session spawn")
                     case["liveSpawn"]=True
+                elif suite=="res60_prime" and line.startswith("RES60-PRIME-PHASE "):
+                    phases=case.setdefault("primePhases",[])
+                    require(case["liveSpawn"] and not case.get("primePublished") and
+                            len(phases)<4 and d.get("phase")==("SMALL-COLD","SMALL-WARM","LARGE-LEARN","LARGE-WARM")[len(phases)] and
+                            d.get("raw")=="8dad14a5" and d.get("world")=="3d3c7da5" and
+                            d.get("weapon")=="c883cc79" and d.get("top")=="40324299" and
+                            all(HEX.fullmatch(d.get(k,"")) and d[k]!="00000000" for k in ("bottom","final")) and
+                            d.get("font") in ("PAK","SD") and num(d,"us")>0 and
+                            num(d,"present")==num(d,"opens")==num(d,"validations")==0 and
+                            case.get("primeLcd",0)==0 and num(d,"large")==int(len(phases)>=2),
+                            "invalid HD session cache phase")
+                    if d["font"]=="PAK":
+                        require(d["bottom"]=="fad33665" and d["final"]=="7ecd9ced","HD PAK frame mismatch")
+                    if phases:
+                        require(all(d[k]==phases[0][k] for k in ("font","bottom","final")),"HD cache frame drift")
+                    if not phases:
+                        require(num(d,"stores")>0,"HD cold cache did not learn")
+                    if len(phases) in (1,3):
+                        require(num(d,"hits")>0 and num(d,"entryHits")>0,"HD warm cache did not reuse")
+                    num(d,"reads")
+                    phases.append(d)
+                elif suite=="res60_prime" and line.startswith("RES60-PRIME-PRESENT "):
+                    phases=case.get("primePhases",[])
+                    require(len(phases)==4 and not case.get("primePublished") and
+                            case.get("primeLcd")==1 and num(d,"map")==1 and num(d,"present")==1 and
+                            d.get("frame")==phases[0]["final"] and d.get("root")=="real" and
+                            d.get("gameplay")=="NOT_STARTED" and num(d,"heap8")>0 and num(d,"largest8")>0,
+                            "invalid final HD publication")
+                    case["primePublished"]=True
                 elif suite=="res60_prime" and line.startswith("RES60-PRIME "):
-                    require(case["liveSpawn"] and not case.get("hdPrime") and
+                    require(case["liveSpawn"] and case.get("primePublished") and case.get("primeLcd")==1 and
+                            d.get("frame")==case["primePhases"][0]["final"] and not case.get("hdPrime") and
                             line.startswith("RES60-PRIME PASS ") and num(d,"map")==1 and
                             d.get("root")==d.get("coordinator")=="real" and d.get("session")=="primed" and
                             d.get("gameplay")=="NOT_STARTED" and num(d,"classicFrame")==0 and
@@ -377,7 +410,7 @@ def parse(log, sha, profile, min_full=1, required=(), resolution="160x120"):
                     if suite=="res60_entry":
                         require(case["hdEntry"] and case["hdEntryOwner"], "missing HD entry witnesses")
                     if suite=="res60_prime":
-                        require(case.get("hdPrime") and case.get("hdPrimeOwner"),
+                        require(case.get("hdPrime") and case.get("hdPrimeOwner") and case.get("primeLcd")==1,
                                 "missing HD prime witnesses")
                     current["done"].append(case["key"])
                     current["elapsed"]+=num(d,"ms")
