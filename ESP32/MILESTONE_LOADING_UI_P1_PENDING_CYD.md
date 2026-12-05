@@ -15,3 +15,7 @@ Capture `platformio-device-monitor-261205-090303.log` SHA256 `e88d002fb17d97bf73
 ## P2 candidate — text only, pending CYD
 
 ENTERING at y42 scale2, target y55 scale2 when width <=106 logical pixels, otherwise y58 scale1. Real mini-font width and layout helper exercised by added host fixture, CI pending. Same artwork, bar, allocation, SD ownership and gameplay. New LOADART TEXT logs scales and target width. Retest short labels and JUNCTION RUINS (or other >13 character label); fallback art missing still pending. No merge authorization.
+
+## P2 CYD / P3 candidate
+
+Capture platformio-device-monitor-261205-091751.log: two completed loading lifetimes (Entrance checkpoint, Entrance -> Junction fresh transition), both targetScale=2 targetWidth=62, READY 100 FNV 37ffac11, RELEASE and visible gameplay, HEADROOM_OK. User requests the HELP font instead of mini-font. P3 uses read-only sampling of the process-owned a.bmp atlas, HELP's 9x12 cells/7px advance and 3-band theme stops 1/4/7 for ENTERING; neutral white/gray for destination. JUNCTION RUINS fits (100 logical pixels). Existing mini fallback for invalid/unavailable atlas or oversized text. No SD/progress/asset changes, no new buffer or clip/modulation mutation. Pending CI and CYD visual acceptance.

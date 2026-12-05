@@ -21,6 +21,10 @@
 #include "esp_uac_font_theme.h"
 #include "esp_native_loading_progress_scale.h"
 #include "esp_loading_art.h"
+#include "esp_native_texture.h"
+#include "DoomRPG.h"
+#include "DoomCanvas.h"
+#include "esp_native_root_state.h"
 #include "esp_native_transition_presentation.h"
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
 #include "esp_end_mission.h"
@@ -339,16 +343,96 @@ static void drawMiniTextCentered(const char* text,
                    top, scale, color, 0);
 }
 
-/* P2: centered text within the authored [27,133) x [38,77) box.
- * Scale 2 fits up to 13 characters; longer labels retain scale 1.
- * formatMapLabel's 24-byte buffer guarantees even the fallback fits. */
+/* P3: reuse the process-owned a.bmp atlas, exactly HELP's 9x12 cells
+ * and 7px advance. Read-only sampling avoids changing Canvas color/clip
+ * or texture modulation while transitioning away from a live session. */
+static int loadingDoomWidth(const char* text) {
+    const int n = (int)strlen(text);
+    return n ? n * 7 + 2 : 0;
+}
+
+static int paintLoadingDoomLine(const EspNativeTexture* font,
+                                const char* text, int top, int themed) {
+    const int width = loadingDoomWidth(text);
+    const int left = 80 - width / 2;
+    int x, y;
+    const unsigned char* ch;
+    if (!font || !font->indexed || font->indexedBitsPerPixel != 4 ||
+        font->width != 144 || font->height != 72 || font->pitch != 72 ||
+        !font->indexedPixels || !font->palette ||
+        font->paletteSize < 2 || font->paletteSize > 16 ||
+        !font->hasColorKey || font->colorKey != 0xf81fU ||
+        width <= 0 || left < 27 || left + width > 133 ||
+        top < 38 || top + 12 > 77) return 0;
+    for (ch = (const unsigned char*)text; *ch; ++ch)
+        if (*ch < 32U || *ch > 126U) return 0;
+    /* Validate all palette indices before writing any glyphs. */
+    for (ch = (const unsigned char*)text; *ch; ++ch) {
+        if (*ch == ' ') continue;
+        const unsigned cell = *ch - 33U;
+        for (y = 0; y < 12; ++y) {
+            const uint8_t* row = font->indexedPixels +
+                ((cell >> 4U) * 12U + (unsigned)y) * 72U;
+            for (x = 0; x < 9; ++x) {
+                const unsigned sx = (cell & 15U) * 9U + (unsigned)x;
+                const unsigned index = (sx & 1U) ? row[sx/2U] & 15U :
+                                                      row[sx/2U] >> 4U;
+                if (index >= (unsigned)font->paletteSize) return 0;
+            }
+        }
+    }
+    for (ch = (const unsigned char*)text; *ch; ++ch) {
+        if (*ch == ' ') continue;
+        const unsigned cell = *ch - 33U;
+        const int dx = left + (int)(ch - (const unsigned char*)text) * 7;
+        for (y = 0; y < 12; ++y) {
+            const uint8_t* row = font->indexedPixels +
+                ((cell >> 4U) * 12U + (unsigned)y) * 72U;
+            /* Same 3 bands and theme stops as helpDrawThemedPageTitle. */
+            const uint16_t tone = themed ?
+                EspMainMenuSkin_letterTone((y / 4) * 3 + 1, 9) : 0xffffU;
+            const uint8_t red = (uint8_t)(((tone >> 11U) & 31U) * 255U / 31U);
+            const uint8_t green = (uint8_t)(((tone >> 5U) & 63U) * 255U / 63U);
+            const uint8_t blue = (uint8_t)((tone & 31U) * 255U / 31U);
+            for (x = 0; x < 9; ++x) {
+                const unsigned sx = (cell & 15U) * 9U + (unsigned)x;
+                const unsigned index = (sx & 1U) ? row[sx/2U] & 15U :
+                                                      row[sx/2U] >> 4U;
+                const EspNativeImageColor c = font->palette[index];
+                const uint16_t src = (uint16_t)(((c.r >> 3U) << 11U) |
+                                               ((c.g >> 2U) << 5U) | (c.b >> 3U));
+                if (src == font->colorKey) continue;
+                /* Neutral SD atlas uses HELP's modulation/lift; a colored
+                 * original PAK atlas is remapped to the requested ink hue. */
+                const uint16_t ink = EspUacFontTheme_isGrayRgb565(src) ?
+                    EspNativeFontTint_apply(src, red, green, blue, font->sdFont) :
+                    EspUacFontTheme_tintColor(src, tone);
+                pixel(dx + x, top + y, ink);
+            }
+        }
+    }
+    return 1;
+}
+
 static void paintLoadingArtText(const char* target) {
-    const int scale = miniTextWidth(target, 2) <= 106 ? 2 : 1;
-    drawMiniTextCentered("ENTERING", 80, 42, 2, 0xd5a8U);
-    drawMiniTextCentered(target, 80, scale == 2 ? 55 : 58,
-                         scale, COLOR_IVORY);
-    printf("[LOADART] TEXT enteringScale=2 targetScale=%d targetWidth=%d\n",
-           scale, miniTextWidth(target, scale));
+    const EspNativeRootOwners_t* owners = EspNativeRootOwners_live();
+    const EspNativeTexture* font = owners && owners->doomCanvas ?
+        owners->doomCanvas->imgFont.imgBitmap : NULL;
+    const int enteringDoom = paintLoadingDoomLine(font, "ENTERING", 42, 1);
+    const int targetDoom = paintLoadingDoomLine(font, target, 57, 0);
+    if (!enteringDoom)
+        drawMiniTextCentered("ENTERING", 80, 42, 2,
+                             EspMainMenuSkin_letterTone(4, 9));
+    if (!targetDoom) {
+        const int scale = miniTextWidth(target, 2) <= 106 ? 2 : 1;
+        drawMiniTextCentered(target, 80, scale == 2 ? 58 : 60,
+                             scale, COLOR_IVORY);
+    }
+    printf("[LOADART] TEXT font=a.bmp entering=%s target=%s targetWidth=%d theme=%u advance=7 height=12\n",
+           enteringDoom ? "doom" : "mini", targetDoom ? "doom" : "mini",
+           targetDoom ? loadingDoomWidth(target) :
+               miniTextWidth(target, miniTextWidth(target, 2) <= 106 ? 2 : 1),
+           (unsigned)EspMainMenuSkin_getTheme());
 }
 
 /* No PAK/SD reads while painting progress: seven original 9x12 glyphs,

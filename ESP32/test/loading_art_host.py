@@ -127,7 +127,7 @@ int main(int argc,char** argv){
     subprocess.run([str(exe),str(ROOT)],check=True)
 
 
-# Exercise the exact production mini-font width and P2 layout helper.
+# Compile the production P3 painter with the real texture/palette definitions.
 def body(signature):
     start=source.index(signature)
     depth=0
@@ -147,37 +147,56 @@ with tempfile.TemporaryDirectory() as d:
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#define COLOR_IVORY 0xffffU
-""" + body("static int miniTextWidth(") + r"""
-static int calls, expectedScale;
-static void drawMiniTextCentered(const char* text, int centerX, int top,
-                                 int scale, uint16_t color) {
-    const int width=miniTextWidth(text,scale);
-    const int left=centerX-width/2;
-    assert(centerX==80 && left>=27 && left+width<=133);
-    assert(top>=38 && top+5*scale<=77);
-    if(calls++==0){
-        assert(strcmp(text,"ENTERING")==0 && scale==2 && top==42);
-        assert(color==0xd5a8U);
-    }else{
-        assert(scale==expectedScale && top==(scale==2?55:58));
-        assert(color==COLOR_IVORY);
-        assert(top>=52);
-    }
+#include "esp_native_texture.h"
+#include "esp_native_font_tint.h"
+#include "esp_uac_font_theme.h"
+static uint16_t fb[160*120];
+static unsigned writes;
+static int theme;
+static void pixel(int x,int y,uint16_t ink){
+    assert(x>=27 && x<133 && y>=38 && y<77);
+    fb[y*160+x]=ink;++writes;
 }
-""" + body("static void paintLoadingArtText(") + r"""
+static uint16_t EspMainMenuSkin_letterTone(int row,int rows){
+    assert(rows==9 && (row==1 || row==4 || row==7));
+    return theme ? 0x07e0U : (row==1?0x7800U:row==4?0xf800U:0xffe0U);
+}
+""" + body("static int loadingDoomWidth(") +
+    "\n" + body("static int paintLoadingDoomLine(") + r"""
 int main(void){
-    const char* labels[]={"ENTRANCE","SECTOR 1","JUNCTION","JUNCTION RUINS",
-                          "ABCDEFGHIJKLM","ABCDEFGHIJKLMN","ABCDEFGHIJKLMNOPQRSTUVW"};
-    for(unsigned i=0;i<sizeof(labels)/sizeof(labels[0]);++i){
-        calls=0;
-        expectedScale=strlen(labels[i])<=13?2:1;
-        paintLoadingArtText(labels[i]);
-        assert(calls==2);
-    }
-    puts("PASS LOADING ART P2: scale 2, long-label fallback and authored bounds");
+    static uint8_t ink[72*72];
+    static EspNativeImageColor palette[2]={{255,0,255,255},{255,255,255,255}};
+    EspNativeTexture font={0};
+    font.width=144;font.height=72;font.pitch=72;
+    font.indexed=1;font.indexedBitsPerPixel=4;
+    font.indexedPixels=ink;font.palette=palette;font.paletteSize=2;
+    font.hasColorKey=1;font.colorKey=0xf81fU;font.sdFont=1;
+    font.red=17;font.green=23;font.blue=29;
+    memset(ink,0x11,sizeof(ink));
+    assert(loadingDoomWidth("JUNCTION RUINS")==100);
+    assert(paintLoadingDoomLine(&font,"ENTERING",42,1));
+    assert(writes==8*9*12);
+    assert(fb[42*160+51]!=fb[46*160+51]);
+    const uint16_t classic=fb[42*160+51];
+    theme=1;
+    assert(paintLoadingDoomLine(&font,"ENTERING",42,1));
+    assert(fb[42*160+51]!=classic);
+    assert(paintLoadingDoomLine(&font,"JUNCTION RUINS",57,0));
+    assert(fb[57*160+30]==0xffffU);
+    assert(font.red==17 && font.green==23 && font.blue==29);
+    const unsigned before=writes;
+    assert(!paintLoadingDoomLine(&font,"ABCDEFGHIJKLMNO",57,0));
+    assert(!paintLoadingDoomLine(0,"ENTRANCE",57,0));
+    assert(!paintLoadingDoomLine(&font,"ENTRANCE",66,0));
+    assert(writes==before);
+    memset(ink,0,sizeof(ink));
+    assert(paintLoadingDoomLine(&font,"ENTRANCE",57,0) && writes==before);
+    memset(ink,0x22,sizeof(ink));
+    assert(!paintLoadingDoomLine(&font,"ENTRANCE",57,0) && writes==before);
+    puts("PASS LOADING ART P3: help geometry, theme, neutral ink, transparency, bounds, no atlas mutation");
 }
 """)
     exe=d/"layout"
-    subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror",str(c),"-o",str(exe)],check=True)
+    subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror",
+                    "-I",str(ROOT/"ESP32/include"),str(c),"-o",str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
