@@ -4101,8 +4101,14 @@ EspNativeGameplayHub_handleAction(uint8_t action) {
         if (!paintSaveOverlay()) return ESP_NATIVE_GAMEPLAY_HUB_IO_FAILED;
         return ESP_NATIVE_GAMEPLAY_HUB_REDRAWN;
     }
-    // Any unhandled action may change HUB ownership; hand back the file first.
-    if(slotMode!=0U)EspLoadSave_release();
+    // A selector touch already consumed by touchSlot() is forwarded as
+    // ACTION_NONE. The base HUB ignores NONE without painting or mutation.
+    // Keep LCD authority only for this exact active graphical SYS no-op.
+    // Every other unhandled action may change HUB ownership.
+    const bool consumedArtTouch=action==ESP_NATIVE_GAMEPLAY_ACTION_NONE &&
+        slotMode!=0U && mainArtVisible && before!=nullptr &&
+        before->active==1U && beforePage==ESP_NATIVE_GAMEPLAY_HUB_PAGE_SYSTEM;
+    if(slotMode!=0U && !consumedArtTouch)EspLoadSave_release();
     status = EspNativeGameplayHub_handleActionBase(action);
     {
         const EspNativeGameplayHubView* after = EspNativeGameplayHub_view();
