@@ -1354,28 +1354,76 @@ void EspNativeGameplayPlayerResources_sessionService(struct DoomRPG_s* doomRpg) 
 }
 
 #if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
-/* P86: do not skip a pickup/hazard/monster interaction. Until those
- * presentation paths are HD-safe, admit only an empty destination tile. */
-int EspNativeGameplayPlayerResources_hdQuietTile(uint16_t tile) {
+/* P86b: use actual contact semantics (hazard + resource owners), not
+ * blanket occupancy. Collision admission still belongs to native dispatch.
+ * Static non-weapon pickups reuse collect/apply/mark; all other effects defer. */
+int EspNativeGameplayPlayerResources_hdAdmitTile(uint16_t tile) {
     const EspMapSpriteTopologyView* topology=EspMapSpriteTopology_view();
     const EspNativeGameplayMonsterDropView* drops=EspNativeGameplayMonsterDrop_view();
-    if(!EspNativeGameplaySession_isHDPrimed()||!topology||tile>=1024U||
-       (drops&&drops->active))return 0;
+    if(!EspNativeGameplaySession_isHDPrimed()||!topology||tile>=1024U)return 0;
     for(uint32_t i=0U;i<topology->spriteCount;++i){
         uint8_t type,subtype;
         uint16_t link,order;
         if(!EspMapSpriteTopology_getEntity(i,&type,&subtype,&link,&order))return 0;
-        if((link&(ESP_MAP_SPRITE_TOPOLOGY_EXISTS|ESP_MAP_SPRITE_TOPOLOGY_LINKED))==
-                  (ESP_MAP_SPRITE_TOPOLOGY_EXISTS|ESP_MAP_SPRITE_TOPOLOGY_LINKED)&&
-           (link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK)==tile)return 0;
+        if((link&(ESP_MAP_SPRITE_TOPOLOGY_EXISTS|ESP_MAP_SPRITE_TOPOLOGY_LINKED))!=
+                  (ESP_MAP_SPRITE_TOPOLOGY_EXISTS|ESP_MAP_SPRITE_TOPOLOGY_LINKED)||
+           (link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK)!=tile)continue;
+        /* HazardTouch scans types 10/11; first weapon may open a Classic
+         * help modal. Living enemies/humans/destructibles remain unadmitted. */
+        if(type==10U||type==11U||type==RESOURCE_TYPE_WEAPON||
+           type==ESP_MAP_ENTITY_TYPE_ENEMY||type==ESP_MAP_ENTITY_TYPE_HUMAN||
+           type==ESP_MAP_ENTITY_TYPE_DESTRUCTIBLE){
+            printf("[RES60P86] CONTACT-DEFER tile=%u sprite=%lu type=%u subtype=%u\n",
+                tile,(unsigned long)i,type,subtype);
+            return 0;
+        }
+    }
+    if(drops&&drops->active){
+        for(uint32_t i=0U;i<ESP_NATIVE_GAMEPLAY_MONSTER_DROP_SLOTS;++i){
+            const EspNativeGameplayMonsterDropRecord* d=&drops->records[i];
+            if(d->active&&!d->taken&&d->tileIndex==tile){
+                printf("[RES60P86] CONTACT-DEFER tile=%u drop=%lu type=%u\n",
+                    tile,(unsigned long)i,d->type);
+                return 0;
+            }
+        }
     }
     return 1;
 }
-int EspNativeGameplayPlayerResources_finishHDQuietMove(
+/* Caller holds exact pending move + pre-move snapshots; owns rollback of
+ * player, consumed bits and native MOVE if this synchronous leaf fails.
+ * Keep the pending lease armed through rendering; revalidate current bits
+ * via the returned checkpoint, not a bypass of the original lease. */
+int EspNativeGameplayPlayerResources_applyHDMove(
     const EspPlayerViewState* before,const EspPlayerViewState* after,
-    const EspNativeGameplayPlayerResourcesSnapshot* checkpoint) {
-    if(!before||!after||!EspNativeGameplayPlayerResources_matchesPendingMove(before,after,checkpoint)||
-       !EspNativeGameplayPlayerResources_hdQuietTile(tileForView(after)))return 0;
+    const EspNativeGameplayPlayerResourcesSnapshot* checkpoint,
+    EspNativeGameplayPlayerResourcesSnapshot* projected) {
+    ResourceCandidate candidates[RESOURCE_MAX_TOUCHES_PER_TILE];
+    ResourceApplied applied;
+    uint8_t count=0U;
+    uint16_t tile=tileForView(after);
+    if(!projected||projected==checkpoint||
+       !EspNativeGameplayPlayerResources_matchesPendingMove(before,after,checkpoint)||
+       !EspNativeGameplayPlayerResources_hdAdmitTile(tile)||
+       !collectCandidates(tile,candidates,&count))return 0;
+    for(uint8_t i=0U;i<count;++i){
+        if(candidates[i].dynamicDrop||candidates[i].type==RESOURCE_TYPE_WEAPON)return 0;
+        const int take=applyCandidate(&candidates[i],&applied);
+        if(take<0||(take>0&&!markCandidateTaken(&candidates[i])))return 0;
+        if(take>0)printf("[RES60P86] PICKUP-PREPARE tile=%u sprite=%u type=%u action=%s value=%lu->%lu\n",
+            tile,candidates[i].spriteIndex,candidates[i].type,actionName(applied.action),
+            (unsigned long)applied.beforeValue,(unsigned long)applied.afterValue);
+    }
+    *projected=*checkpoint;
+    projected->consumedCount=resources.view.consumedCount;
+    memcpy(projected->consumedBits,resources.consumedBits,projected->consumedBytes);
+    return EspNativeGameplayPlayerResources_matchesPendingMove(before,after,projected);
+}
+int EspNativeGameplayPlayerResources_finishHDMove(
+    const EspPlayerViewState* before,const EspPlayerViewState* after,
+    const EspNativeGameplayPlayerResourcesSnapshot* projected) {
+    if(!EspNativeGameplayPlayerResources_matchesPendingMove(before,after,projected))return 0;
+    resources.view.playerFNV1a=EspNativeGameplayPlayerState_fingerprint();
     clearPending();
     return 1;
 }

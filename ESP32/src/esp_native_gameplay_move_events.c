@@ -2272,8 +2272,12 @@ static int hdPhaseQuiet(uint16_t tile,uint32_t flags) {
         uint8_t removed;
         EspMapEventCommandFilterResult filtered;
         if(global>UINT16_MAX||!EspMapScriptState_isCommandRemoved(global,&removed)||
-           !EspMapEventFilter_evaluate(&descriptor,&plan,offset,removed,&filtered)||
-           filtered.decision==ESP_MAP_EVENT_COMMAND_ELIGIBLE)return 0;
+           !EspMapEventFilter_evaluate(&descriptor,&plan,offset,removed,&filtered))return 0;
+        if(filtered.decision==ESP_MAP_EVENT_COMMAND_ELIGIBLE){
+            printf("[RES60P86] EVENT-DEFER tile=%u event=%u opcode=%u flags=%08lx\n",
+                tile,descriptor.eventIndex,filtered.codeId,(unsigned long)flags);
+            return 0;
+        }
     }
     return 1;
 }
