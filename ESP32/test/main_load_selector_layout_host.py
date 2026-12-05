@@ -103,6 +103,8 @@ static bool artPresentOk=false;
 static EspLoadSaveReport artReport{};
 static uint32_t artPulseAt=0U;
 static uint32_t millis(){return 100U;}
+// Deterministic host clock for observation-only LOADUI-META timing.
+static uint32_t micros(){static uint32_t now=100000U;return now+=100U;}
 enum {ESP_NATIVE_GAMEPLAY_HUB_PAGE_SYSTEM=2};
 struct EspNativeGameplayHubView {uint8_t active,page;};
 static EspNativeGameplayHubView hub{};
