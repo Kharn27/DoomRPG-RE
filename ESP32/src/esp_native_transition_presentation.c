@@ -3,6 +3,13 @@
 #include <stdio.h>
 #include <string.h>
 
+/* DoomRPG.h declares the historical boolean enum: include it before
+ * ESP-IDF headers introduce the stdbool true/false macros. */
+#include "esp_native_texture.h"
+#include "DoomRPG.h"
+#include "DoomCanvas.h"
+#include "esp_native_root_state.h"
+
 #include <esp_timer.h>
 
 #include "esp_asset_pack.h"
@@ -21,10 +28,6 @@
 #include "esp_uac_font_theme.h"
 #include "esp_native_loading_progress_scale.h"
 #include "esp_loading_art.h"
-#include "esp_native_texture.h"
-#include "DoomRPG.h"
-#include "DoomCanvas.h"
-#include "esp_native_root_state.h"
 #include "esp_native_transition_presentation.h"
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
 #include "esp_end_mission.h"

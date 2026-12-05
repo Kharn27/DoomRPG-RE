@@ -139,6 +139,8 @@ def body(signature):
     raise AssertionError(signature)
 
 assert "paintLoadingArtText(target);" in source
+# ESP-IDF esp_timer.h includes stdbool.h in the production toolchain.
+assert source.index('#include "DoomRPG.h"') < source.index("#include <esp_timer.h>")
 with tempfile.TemporaryDirectory() as d:
     d=Path(d)
     c=d/"layout.c"
