@@ -57,6 +57,39 @@ bool openExact(File& f,const char* path,uint32_t bytes) {
 // The base remains draw-local; no pixel cache, no worker or SD lock change.
 File retainedOverlay;
 bool retainOverlay=false;
+// Physical LCD authority is separate from the optional filesystem lease.
+// No pixel cache: one exact prior report, only during the selector lifetime.
+bool selectorOwner=false, priorValid=false;
+EspLoadSaveReport priorReport{};
+constexpr uint32_t kAllBands=(1U<<(H/B))-1U;
+uint32_t bandsFor(int first,int end){
+    uint32_t mask=0;
+    for(int y=first/B;y<(end+B-1)/B;++y)mask|=1U<<y;
+    return mask;
+}
+bool sameRow(const EspLoadSaveRow& a,const EspLoadSaveRow& b){
+    return memcmp(a.map,b.map,sizeof(a.map))==0 &&
+        a.credits==b.credits && a.elapsedMs==b.elapsedMs &&
+        a.slot==b.slot && a.status==b.status && a.level==b.level &&
+        a.hp==b.hp && a.maxHp==b.maxHp && a.armor==b.armor &&
+        a.maxArmor==b.maxArmor && a.elapsedStatus==b.elapsedStatus;
+}
+uint32_t selectionBands(const EspLoadSaveReport& old,const EspLoadSaveReport& next){
+    if(old.page!=next.page || old.saving!=next.saving ||
+       old.focus>=ESP_LOAD_SAVE_ROWS || next.focus>=ESP_LOAD_SAVE_ROWS)
+        return kAllBands;
+    for(unsigned i=0;i<ESP_LOAD_SAVE_ROWS;++i)
+        if(!sameRow(old.rows[i],next.rows[i]))return kAllBands;
+    // Only the two focus rows, the right-hand selected data and prompt
+    // can differ. Whole 320px bands preserve all original CRC witnesses.
+    const int oldY=ESP_LOAD_SAVE_ROW_TOP+ESP_LOAD_SAVE_ROW_PITCH*old.focus;
+    const int newY=ESP_LOAD_SAVE_ROW_TOP+ESP_LOAD_SAVE_ROW_PITCH*next.focus;
+    uint32_t mask=bandsFor(oldY,oldY+ESP_LOAD_SAVE_ROW_H) |
+                  bandsFor(newY,newY+ESP_LOAD_SAVE_ROW_H);
+    if(old.focus!=next.focus)mask|=bandsFor(64,170);
+    else mask|=bandsFor(160,170);
+    return mask;
+}
 // Reserve room for the NEXT full draw, not just the current idle lease.
 // The CYD P1b resident PDM capture had 47292/20468 after page 1:
 // retaining there made the next 8080 B scratch + base open fail.
@@ -90,6 +123,20 @@ bool checkCrc(const uint8_t* dst,size_t n,uint32_t expected,DrawTiming& t) {
     const bool valid=crc32(dst,n)==expected;
     t.crc+=micros()-at;
     return valid;
+}
+bool readBaseBand(File& base,uint8_t* scratch,int top,uint32_t& cursor,
+                  unsigned& reads,DrawTiming& t){
+    const uint32_t offset=(uint32_t)(top/B)*kBandBytes;
+    if(cursor!=offset){
+        const uint32_t at=micros();
+        const bool ok=base.seek(offset);
+        t.seek+=micros()-at;++t.seeks;
+        if(!ok)return false;
+    }
+    if(!readRaw(base,scratch,kBandBytes,reads,t) ||
+       !checkCrc(scratch,kBandBytes,kLoadBaseCrc[top/B],t))return false;
+    cursor=offset+kBandBytes;
+    return true;
 }
 bool overlay(File& pack,uint16_t* band,uint8_t* scratch,size_t capacity,
              uint32_t& cursor,int top,unsigned id,int x,int y,unsigned& reads,DrawTiming& t) {
@@ -224,9 +271,13 @@ void paint(uint16_t* band,int top,const EspLoadSaveReport& r) {
 }
 }
 
-extern "C" void EspLoadSave_release(void){releaseOverlay("owner-release");}
+extern "C" void EspLoadSave_release(void){
+    selectorOwner=false;priorValid=false;
+    releaseOverlay("owner-release");
+}
 extern "C" void EspLoadSave_begin(void){
     releaseOverlay("owner-rebegin");
+    selectorOwner=true;priorValid=false;
     retainOverlay=true;
 }
 
@@ -235,8 +286,11 @@ int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
        r->focus>=ESP_LOAD_SAVE_ROWS || !r->rows[r->focus].slot ||
        display->width()!=W || display->height()!=H ||
        !display->getSwapBytes() || !EspAssetPack_musicSdSafe()){
-        releaseOverlay("draw-guard");return 0;
+        priorValid=false;releaseOverlay("draw-guard");return 0;
     }
+    const uint32_t dirty=!r->pulseOnly && selectorOwner && priorValid?
+        selectionBands(priorReport,*r):kAllBands;
+    const bool regional=!r->pulseOnly && dirty!=kAllBands;
     const unsigned before=heap8(), largestBefore=largest8();
     const uint32_t started=micros();
     const unsigned sound=EspNativeAudioIntent_isSoundEnabled()?1U:0U;
@@ -273,7 +327,7 @@ int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
                 releaseOverlay("retry-scratch");continue;
             }
             Serial.printf("[LOADUI] FALLBACK reason=heap heap8=%u largest8=%u\n",before,largestBefore);
-            return 0;
+            priorValid=false;return 0;
         }
         during=heap8();largestDuring=largest8();
         EspNativeFontSd_suspend();
@@ -295,7 +349,7 @@ int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
         }
         break;
     }
-    if(!scratch)return 0;
+    if(!scratch){priorValid=false;return 0;}
     uint16_t* band=reinterpret_cast<uint16_t*>(scratch);
     uint8_t* overlayScratch=scratch+kBandBytes;
     const size_t overlayCapacity=scratchBytes-kBandBytes;
@@ -303,10 +357,13 @@ int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
     const int rowTop=ESP_LOAD_SAVE_ROW_TOP+ESP_LOAD_SAVE_ROW_PITCH*r->focus;
     const int first=r->pulseOnly?(rowTop/B)*B:0;
     const int end=r->pulseOnly?((rowTop+ESP_LOAD_SAVE_ROW_H+B-1)/B)*B:H;
+    uint32_t baseCursor=0;
+    unsigned expected=0;
+    for(int top=first;top<end;top+=B)if(dirty&(1U<<(top/B)))++expected;
     for(int top=first;ok && top<end;top+=B){
+        if(!(dirty&(1U<<(top/B))))continue;
         if(!r->pulseOnly){
-            ok=readRaw(base,scratch,kBandBytes,reads,timing) &&
-               checkCrc(scratch,kBandBytes,kLoadBaseCrc[top/B],timing);
+            ok=readBaseBand(base,scratch,top,baseCursor,reads,timing);
         }else {
             at=micros();
             memset(band,0,kBandBytes);
@@ -351,7 +408,7 @@ int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
     Serial.printf("[LOADUI] %s %s mode=%s page=%u slot=%u armed=%u load=%u bands=%u/%u reads=%u scratch=%u totalUs=%lu audioPumps=%u audioBlocks=%u heap8=%u->%u->%u largest8=%u->%u->%u file=%s scratch=FREE\n",
         r->pulseOnly?"PULSE":"DRAW",ok?"PASS":"FALLBACK",r->saving?"SAVE":"LOAD",
         (unsigned)r->page+1U,(unsigned)r->rows[r->focus].slot,(unsigned)r->armed,
-        (unsigned)r->loadEnabled,bands,(unsigned)((end-first)/B),reads,(unsigned)scratchBytes,(unsigned long)elapsed,
+        (unsigned)r->loadEnabled,bands,expected,reads,(unsigned)scratchBytes,(unsigned long)elapsed,
         pumps,blocks,before,during,heap8(),largestBefore,largestDuring,largest8(),retainedOverlay?"OVERLAY":"NONE");
     Serial.printf("[LOADUI-PERF] %s %s sound=%u mode=%s page=%u slot=%u armed=%u bright=%u bands=%u reads=%u totalUs=%lu sdUs=%lu crcUs=%lu composeUs=%lu lcdUs=%lu audioUs=%lu maxAudioUs=%lu otherUs=%lu\n",
         r->pulseOnly?"PULSE":"DRAW",ok?"PASS":"FALLBACK",sound,r->saving?"SAVE":"LOAD",
@@ -366,6 +423,15 @@ int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
         (unsigned long)uxTaskGetStackHighWaterMark(nullptr));
     Serial.printf("[LOADUI-LEASE] DRAW reused=%u retained=%u enabled=%u heap8=%u largest8=%u\n",
         reused?1U:0U,retainedOverlay?1U:0U,retainOverlay?1U:0U,heap8(),largest8());
+    if(!ok || !selectorOwner)priorValid=false;
+    else if(!r->pulseOnly){priorReport=*r;priorValid=true;}
+    else if(priorValid && priorReport.page==r->page &&
+            priorReport.focus==r->focus && priorReport.saving==r->saving)
+        priorReport.bright=r->bright;
+    else priorValid=false;
+    if(!r->pulseOnly)
+        Serial.printf("[LOADUI-REGION] %s mask=%08lx bands=%u/%u fullBands=30 bytes=%u owner=%u\n",
+                      regional?"REGION":"FULL",(unsigned long)dirty,bands,expected,timing.bytesRead,selectorOwner?1U:0U);
     return ok?1:0;
 }
 
@@ -448,6 +514,45 @@ bool compareDraw(const EspLoadSaveReport& r,uint8_t* fast,uint8_t* slow,size_t c
         (unsigned)r.bright,bands,fastReads,slowReads,(unsigned)capacity);
     return ok;
 }
+// Bytewise old/new oracle: reconstruct the new screen using only the
+// planned dirty bands; every omitted band must equal the previous image.
+bool compareSelection(const EspLoadSaveReport& old,const EspLoadSaveReport& next,
+                      uint8_t* fast,uint8_t* slow){
+    const uint32_t mask=selectionBands(old,next);
+    File base,pack,reference;
+    bool ok=mask!=kAllBands && openExact(base,"/doomrpg/img/load_save/base_p3.rgb565",kBaseBytes) &&
+        openExact(pack,"/doomrpg/img/load_save/overlays_p3.rgb565",kPackBytes) &&
+        openExact(reference,"/doomrpg/img/load_save/overlays_p3.rgb565",kPackBytes);
+    unsigned reads=0,refReads=0,bands=0,skips=0;
+    uint32_t cursor=UINT32_MAX,baseCursor=0;
+    DrawTiming t;
+    for(int top=0;ok && top<H;top+=B){
+        const bool dirty=(mask&(1U<<(top/B)))!=0;
+        ok=readBaseBand(base,fast,top,baseCursor,reads,t);
+        if(!ok)break;
+        memcpy(slow,fast,kBandBytes);
+        // Actual regional reader must also cope with gaps in the base.
+        if(dirty){baseCursor=UINT32_MAX;ok=readBaseBand(base,fast,top,baseCursor,reads,t);}
+        const EspLoadSaveReport& retained=dirty?next:old;
+        ok=ok && composeOverlays(pack,reinterpret_cast<uint16_t*>(fast),fast+kBandBytes,
+                   kBatchOverlayBytes,cursor,top,next,reads,t) &&
+           referenceOverlays(reference,reinterpret_cast<uint16_t*>(slow),slow+kBandBytes,
+                   top,retained,refReads);
+        if(!ok)break;
+        paint(reinterpret_cast<uint16_t*>(fast),top,next);
+        paint(reinterpret_cast<uint16_t*>(slow),top,retained);
+        ok=memcmp(fast,slow,kBandBytes)==0;
+        if(dirty)++bands;else ++skips;
+    }
+    if(base)base.close();
+    if(pack)pack.close();
+    if(reference)reference.close();
+    ok=ok && bands+skips==30U && skips>0U;
+    Serial.printf("[CYDTEST] LOADUI-REGION %s page=%u mode=%s mask=%08lx bands=%u skipped=%u userIO=0\n",
+                  ok?"PASS":"FAIL",(unsigned)next.page+1U,next.saving?"SAVE":"LOAD",
+                  (unsigned long)mask,bands,skips);
+    return ok;
+}
 CydTestResult setupUi(void*,uint8_t id){
     return id>=1U && id<=8U && CydTestFixture_idle()?CYD_TEST_PASS:CYD_TEST_FAIL;
 }
@@ -478,6 +583,22 @@ CydTestResult stepUi(void*,uint8_t id){
         ok=ok && compareDraw(r,fast,slow,kBatchOverlayBytes);
         r.bright=0U;
         ok=ok && compareDraw(r,fast,slow,kBatchOverlayBytes);
+    }
+    if(ok){
+        r.pulseOnly=0U;r.armed=0U;r.bright=0U;
+        EspLoadSaveReport next=r;
+        next.armed=1U;next.bright=1U;
+        ok=compareSelection(r,next,fast,slow);
+        r=next;
+        if(r.page!=3U)next.focus=(r.focus+1U)%ESP_LOAD_SAVE_ROWS;
+        next.rejected=1U;next.armed=0U;next.bright=0U;
+        ok=ok && compareSelection(r,next,fast,slow);
+        next.rows[next.focus].credits++;
+        ok=ok && selectionBands(r,next)==kAllBands;
+        next=r;next.page=(r.page+1U)%ESP_LOAD_SAVE_PAGES;
+        ok=ok && selectionBands(r,next)==kAllBands;
+        next=r;next.saving=!r.saving;
+        ok=ok && selectionBands(r,next)==kAllBands;
     }
     // Regression witness for the actual resident PDM page-1 handback.
     // These are policy inputs, not simulated hardware allocations.
@@ -517,7 +638,7 @@ CydTestResult stepUi(void*,uint8_t id){
     if(slow)heap_caps_free(slow);
     return ok?CYD_TEST_PASS:CYD_TEST_FAIL;
 }
-int teardownUi(void*,uint8_t){EspLoadSave_release();return !retainedOverlay && !retainOverlay && CydTestFixture_idle();}
+int teardownUi(void*,uint8_t){EspLoadSave_release();return !retainedOverlay && !retainOverlay && !selectorOwner && !priorValid && CydTestFixture_idle();}
 }
 extern const CydTestSuite cydTestLoadUiSuite={
     "load_ui_rgb",8,30000U,setupUi,stepUi,teardownUi,
