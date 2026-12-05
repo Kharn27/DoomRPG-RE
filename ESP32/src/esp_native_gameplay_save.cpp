@@ -3434,7 +3434,14 @@ static bool paintArtSlots(void) {
         report.armed=slotArmed==slotFocus;
         report.bright=report.armed;
         report.saving=slotMode==1U;
-        for(unsigned i=0;i<ESP_LOAD_SAVE_ROWS;++i){
+        // Presentation-only snapshot: no new storage, no cached load authorization.
+        // Re-read on page entry, rejection, failed validation or owner change.
+        const bool cacheHit=mainArtVisible && artReport.page==report.page &&
+            artReport.saving==report.saving && !artReport.rejected && !report.rejected &&
+            (report.saving || (report.armed &&
+             artReport.rows[report.focus].status==ESP_LOAD_SAVE_HEADER));
+        if(cacheHit)memcpy(report.rows,artReport.rows,sizeof(report.rows));
+        else for(unsigned i=0;i<ESP_LOAD_SAVE_ROWS;++i){
             const unsigned slot=1U+report.page*ESP_LOAD_SAVE_ROWS+i;
             if(slot>ESP_LOAD_SAVE_SLOTS)continue;
             EspLoadSaveRow& row=report.rows[i];
@@ -3457,10 +3464,10 @@ static bool paintArtSlots(void) {
         const uint32_t presentStart=micros();
         mainArtVisible=EspLoadSave_present(&report)!=0;
         const uint32_t presentUs=micros()-presentStart;
-        printf("[LOADUI-META] %s owner=%s page=%u slot=%u armed=%u metadataUs=%lu presentUs=%lu\n",
+        printf("[LOADUI-META] %s owner=%s page=%u slot=%u armed=%u metadataUs=%lu presentUs=%lu cache=%s\n",
                mainArtVisible?"PASS":"FALLBACK",slotMode==3U?"MAIN":slotMode==1U?"SYS_SAVE":"SYS_LOAD",
                (unsigned)report.page+1U,(unsigned)slotFocus,(unsigned)report.armed,
-               (unsigned long)metadataUs,(unsigned long)presentUs);
+               (unsigned long)metadataUs,(unsigned long)presentUs,cacheHit?"HIT":"MISS");
         if(mainArtVisible){artReport=report;artPulseAt=millis();return true;}
         /* A partial physical draw is always replaced in full by classic.
          * Latch classic for the lifetime of this modal; touch follows paint. */
@@ -4028,6 +4035,7 @@ EspNativeGameplayHub_handleAction(uint8_t action) {
                 EspLoadSave_release(); // before any save write/rename
                 lastOperationOk = saveNow() ? 1U : 0U;
                 if (!lastOperationOk) {
+                    mainArtVisible=false; // any failed write may alter preview files
                     if (!paintSaveOverlay()) {
                         return ESP_NATIVE_GAMEPLAY_HUB_IO_FAILED;
                     }

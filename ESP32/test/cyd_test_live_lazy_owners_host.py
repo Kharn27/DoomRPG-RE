@@ -64,7 +64,10 @@ cpp=r"""
 #include <cassert>
 #include <cstdint>
 #include <cstdlib>
-"""+(root/"src/esp_sd_audio_gate.h").read_text().split("#else\n",1)[1].split("#endif",1)[0]+r"""
+// Extracted owner test has no RTOS; use the actual inactive gate branch.
+#undef DOOMRPG_CYD_TEST_RUNNER
+#include "esp_sd_audio_gate.h"
+#define DOOMRPG_CYD_TEST_RUNNER 1
 static unsigned closes;
 struct File {
     bool open=false;
@@ -92,6 +95,6 @@ with tempfile.TemporaryDirectory() as tmp:
         path=Path(tmp)/("test."+ext)
         binary=Path(tmp)/"test"
         path.write_text(source)
-        subprocess.run([cc,"-std="+std,"-Wall","-Wextra","-Werror","-DDOOMRPG_CYD_TEST_RUNNER=1",str(path),"-o",str(binary)],check=True)
+        subprocess.run([cc,"-std="+std,"-Wall","-Wextra","-Werror","-DDOOMRPG_CYD_TEST_RUNNER=1","-I"+str(root/"src"),str(path),"-o",str(binary)],check=True)
         subprocess.run([str(binary)],check=True)
 print("P5a TNR PASS: 100 independent weapon/font handbacks, busy refusal, idempotence and foreign handle detection")
