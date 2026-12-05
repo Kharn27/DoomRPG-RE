@@ -842,7 +842,10 @@ int teardown(void* p,uint8_t id){
     return clean;
 }
 }
+// P84b CYD: the complete SD-backed regression plus cache/restore took
+// 62.710..62.815 s with all functional and cleanup witnesses passing.
+// Keep a bounded 90 s diagnostic budget only for this cumulative suite.
 extern const CydTestSuite cydTestRes60EntrySuite={
-    "res60_entry",1,60000U,setup,step,teardown,"RES60 ENTRY",CYD_TEST_RUNTIME_ONLY,&context
+    "res60_entry",1,90000U,setup,step,teardown,"RES60 ENTRY",CYD_TEST_RUNTIME_ONLY,&context
 };
 #endif
