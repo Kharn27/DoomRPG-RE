@@ -40,7 +40,8 @@ static int publicationReady(uint8_t priming) {
         !EspNativeResidentGameplay_ownsWorldPresent() &&
         !EspNativeResidentGameplay_isAutomapActive() &&
         (priming ? EspNativeGameplaySession_isHDPriming() :
-                   !EspNativeGameplaySession_canService()) &&
+                   (!EspNativeGameplaySession_canService() ||
+                    EspNativeGameplaySession_isHDPrimed())) &&
         !EspNativeGameplaySession_isActive() &&
         !EspNativeGameplaySession_hasFailed() &&
         EspPickupMini_moveFrameQuiet() &&

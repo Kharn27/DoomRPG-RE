@@ -86,6 +86,12 @@ int EspNativeGameplayPlayerResources_redrawDue(uint32_t nowMs);
 int EspNativeGameplayPlayerResources_flushIdle(struct DoomRPG_s* doomRpg,
                                                uint32_t nowMs);
 
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+int EspNativeGameplayPlayerResources_hdQuietTile(uint16_t tile);
+int EspNativeGameplayPlayerResources_finishHDQuietMove(
+    const struct EspPlayerViewState_s* before,const struct EspPlayerViewState_s* after,
+    const EspNativeGameplayPlayerResourcesSnapshot* checkpoint);
+#endif
 void EspNativeGameplayPlayerResources_sessionReset(void);
 void EspNativeGameplayPlayerResources_sessionService(struct DoomRPG_s* doomRpg);
 

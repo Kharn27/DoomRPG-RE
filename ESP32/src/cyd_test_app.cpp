@@ -16,6 +16,9 @@
 #include "platform_video.h"
 #include "platform_video_config.h"
 #include "cyd_test_res60.h"
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+#include "esp_native_gameplay_hd_navigation.h"
+#endif
 #ifndef DOOMRPG_CYD_TEST_SHA
 #error "runner must embed actual build SHA"
 #endif
@@ -48,6 +51,8 @@ uint32_t clockMs(){return millis();}
 #if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
 constexpr const char* resolution="192x144";
 #if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+CydTestLive hdSession{};
+bool hdPlaying=false;
 bool diagnosticIdle(){return CydTestLive_idle();}
 bool diagnosticBoot(){return PlatformVideo_framebufferSizeBytes()==55296U&&CydTestLive_boot();}
 #else
@@ -112,6 +117,9 @@ void drawMenu(const char* status){
             char label[32];snprintf(label,sizeof(label),"%s (%u)",cydTestSuites[index].label,cydTestSuites[index].cases);
             button(52+48*i,label);
         }
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+        button(100,"PLAY HD / MENU EXIT");
+#endif
         char label[32];snprintf(label,sizeof(label),"FULL REGRESSION (%u)",
             CydTestRunner_expected(cydTestSuites,cydTestSuiteCount,CYD_TEST_ALL));
         button(148,label);
@@ -162,6 +170,22 @@ void CydTestApp_begin(TFT_eSPI& display,PlatformInput& input,bool sd,bool video)
 }
 void CydTestApp_service(){
     if(!screen||!touch)return;
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+    if(hdPlaying){
+        (void)touch->touched(); // normal calibrated physical callback, one edge
+        const int result=EspNativeHDNavigation_service(&hdSession);
+        if(result!=1){
+            EspNativeHDNavigation_stop();
+            const bool released=CydTestLive_release(&hdSession)&&diagnosticIdle();
+            hdPlaying=false;ready=ready&&released;
+            Serial.printf("[RES60P86] NAV-END result=%d idle=%u heap=%lu\n",
+                result,released,(unsigned long)heap8());
+            drawMenu(result==2&&released?"HD navigation ended":"HD navigation stopped");
+            armed=false;releaseSince=0;
+        }
+        return;
+    }
+#endif
     if(runner.running){
         CydTestRunner_tick(&runner);
         sample(ctx);
@@ -192,7 +216,21 @@ void CydTestApp_service(){
     Serial.printf("[CYDTEST] TOUCH x=%d y=%d profile=%s\n",p.x,p.y,profile);
     if(p.x<16||p.x>=304)return;
     if(p.y>=52&&p.y<90)startRun(page*perPage);
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+    else if(p.y>=100&&p.y<138){
+        if(CydTestLive_begin(&hdSession,1U,millis())&&
+           CydTestLive_service(&hdSession)==CYD_TEST_PASS&&
+           EspNativeHDNavigation_start()){
+            hdPlaying=true;
+        }else{
+            EspNativeHDNavigation_stop();
+            ready=ready&&CydTestLive_release(&hdSession)&&diagnosticIdle();
+            drawMenu("HD navigation admission failed");
+        }
+    }
+#else
     else if(p.y>=100&&p.y<138&&page*perPage+1U<cydTestSuiteCount)startRun(page*perPage+1U);
+#endif
     else if(p.y>=148&&p.y<186)startRun(CYD_TEST_ALL);
     else if(p.y>=198&&p.y<228){
         if(p.x<100&&page){--page;drawMenu("Select a suite");}

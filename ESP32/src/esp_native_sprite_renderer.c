@@ -817,8 +817,8 @@ static int res60RenderBillboards(uint16_t* fb,size_t bytes,void* scratch,size_t 
 #endif
     int opened=0,catalogOwned=0,ok=0;
 #if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
-    const int liveCatalog=projected && EspNativeGameplaySession_isHDPriming() &&
-        EspNativeGraphicsCatalog_isReady();
+    const int liveCatalog=projected && (EspNativeGameplaySession_isHDPriming() ||
+        EspNativeGameplaySession_isHDPrimed()) && EspNativeGraphicsCatalog_isReady();
     const uint32_t catalogEpoch=liveCatalog?EspNativeGraphicsCatalog_textureEpoch():0U;
     if(liveCatalog && !catalogEpoch)return 0;
 #endif

@@ -2252,3 +2252,23 @@ int EspNativeGameplayMoveEvents_moveFrameQuiet(void) {
     return !transaction.active;
 }
 #endif
+
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+/* P86: only the existing native filter can admit an effect-free step.
+ * No pending journal or modal can escape to the Classic publisher. */
+int EspNativeGameplayMoveEvents_hdQuietStep(
+    const EspNativeGameplayMoveResult* move,const EspPlayerViewState* after) {
+    EspNativeGameplayMoveEventResult checked;
+    uint32_t exitFlags,enterFlags;
+    if(transaction.active||showBatchOwner.active||mixedBatchOwner.active||
+       !move||!move->prepared||move->committed||
+       !movementFlags(move,after,&exitFlags,&enterFlags))return 0;
+    EspNativeGameplayMoveEventStatus s=inspectPhase(move->sourceTile,exitFlags,&checked);
+    if(s!=ESP_NATIVE_GAMEPLAY_MOVE_EVENT_NO_EVENT&&
+       s!=ESP_NATIVE_GAMEPLAY_MOVE_EVENT_NO_ELIGIBLE)return 0;
+    s=inspectPhase(move->destTile,enterFlags,&checked);
+    return !transaction.active&&!showBatchOwner.active&&!mixedBatchOwner.active&&
+        (s==ESP_NATIVE_GAMEPLAY_MOVE_EVENT_NO_EVENT||
+         s==ESP_NATIVE_GAMEPLAY_MOVE_EVENT_NO_ELIGIBLE);
+}
+#endif

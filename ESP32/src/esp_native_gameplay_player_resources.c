@@ -1352,3 +1352,31 @@ void EspNativeGameplayPlayerResources_sessionService(struct DoomRPG_s* doomRpg) 
         resources.view.fatal = 1U;
     }
 }
+
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+/* P86: do not skip a pickup/hazard/monster interaction. Until those
+ * presentation paths are HD-safe, admit only an empty destination tile. */
+int EspNativeGameplayPlayerResources_hdQuietTile(uint16_t tile) {
+    const EspMapSpriteTopologyView* topology=EspMapSpriteTopology_view();
+    const EspNativeGameplayMonsterDropView* drops=EspNativeGameplayMonsterDrop_view();
+    if(!EspNativeGameplaySession_isHDPrimed()||!topology||tile>=1024U||
+       (drops&&drops->active))return 0;
+    for(uint32_t i=0U;i<topology->spriteCount;++i){
+        uint8_t type,subtype;
+        uint16_t link,order;
+        if(!EspMapSpriteTopology_getEntity(i,&type,&subtype,&link,&order))return 0;
+        if((link&(ESP_MAP_SPRITE_TOPOLOGY_EXISTS|ESP_MAP_SPRITE_TOPOLOGY_LINKED))==
+                  (ESP_MAP_SPRITE_TOPOLOGY_EXISTS|ESP_MAP_SPRITE_TOPOLOGY_LINKED)&&
+           (link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK)==tile)return 0;
+    }
+    return 1;
+}
+int EspNativeGameplayPlayerResources_finishHDQuietMove(
+    const EspPlayerViewState* before,const EspPlayerViewState* after,
+    const EspNativeGameplayPlayerResourcesSnapshot* checkpoint) {
+    if(!before||!after||!EspNativeGameplayPlayerResources_matchesPendingMove(before,after,checkpoint)||
+       !EspNativeGameplayPlayerResources_hdQuietTile(tileForView(after)))return 0;
+    clearPending();
+    return 1;
+}
+#endif

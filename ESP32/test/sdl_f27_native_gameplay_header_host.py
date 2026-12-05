@@ -96,6 +96,11 @@ def original_body_parity() -> None:
     marker = GUARD.encode("ascii")
     for filename, blob in BEFORE.items():
         current = (SOURCES / filename).read_bytes()
+        if filename == "esp_native_gameplay_player_resources.c":
+            nav = "\n#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME\n/* P86: do not skip a pickup/hazard/monster interaction. Until those\n * presentation paths are HD-safe, admit only an empty destination tile. */\nint EspNativeGameplayPlayerResources_hdQuietTile(uint16_t tile) {\n    const EspMapSpriteTopologyView* topology=EspMapSpriteTopology_view();\n    const EspNativeGameplayMonsterDropView* drops=EspNativeGameplayMonsterDrop_view();\n    if(!EspNativeGameplaySession_isHDPrimed()||!topology||tile>=1024U||\n       (drops&&drops->active))return 0;\n    for(uint32_t i=0U;i<topology->spriteCount;++i){\n        uint8_t type,subtype;\n        uint16_t link,order;\n        if(!EspMapSpriteTopology_getEntity(i,&type,&subtype,&link,&order))return 0;\n        if((link&(ESP_MAP_SPRITE_TOPOLOGY_EXISTS|ESP_MAP_SPRITE_TOPOLOGY_LINKED))==\n                  (ESP_MAP_SPRITE_TOPOLOGY_EXISTS|ESP_MAP_SPRITE_TOPOLOGY_LINKED)&&\n           (link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK)==tile)return 0;\n    }\n    return 1;\n}\nint EspNativeGameplayPlayerResources_finishHDQuietMove(\n    const EspPlayerViewState* before,const EspPlayerViewState* after,\n    const EspNativeGameplayPlayerResourcesSnapshot* checkpoint) {\n    if(!before||!after||!EspNativeGameplayPlayerResources_matchesPendingMove(before,after,checkpoint)||\n       !EspNativeGameplayPlayerResources_hdQuietTile(tileForView(after)))return 0;\n    clearPending();\n    return 1;\n}\n#endif\n".encode("utf-8")
+            if nav in current:
+                assert current.count(nav)==1, "P86 resource leaf inverse drift"
+                current=current.replace(nav,b"",1)
         for new, old in p85_inverse.get(filename, ()):
             assert current.count(new)==1, "P85 exact inverse drift: " + filename
             current=current.replace(new,old,1)

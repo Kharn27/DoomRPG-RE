@@ -1,5 +1,10 @@
 """Exact inverse of isolated P43/P44 sprite preview before frozen SDL-F28."""
 def restore_pre_res60_sprite(value: bytes) -> bytes:
+    # P86: reverse the exact live navigation admission, then the P85b inverse.
+    nav = "    const int liveCatalog=projected && (EspNativeGameplaySession_isHDPriming() ||\n        EspNativeGameplaySession_isHDPrimed()) && EspNativeGraphicsCatalog_isReady();".encode("utf-8")
+    if nav in value:
+        assert value.count(nav)==1
+        value=value.replace(nav,"    const int liveCatalog=projected && EspNativeGameplaySession_isHDPriming() &&\n        EspNativeGraphicsCatalog_isReady();".encode("utf-8"),1)
     # P85b: exact live-catalog admission delta, before all older inverses.
     if b"const uint32_t catalogEpoch=liveCatalog?" in value:
         for new, old in (
