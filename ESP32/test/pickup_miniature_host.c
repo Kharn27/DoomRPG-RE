@@ -154,11 +154,13 @@ int main(void) {
     assert(!EspPickupMini_due(204U));
     assert(EspPickupMini_due(205U));
     EspPickupMini_beforePresent(205U);
+    EspPickupMini_afterPresent(205U);
     assert(!state.lit && decodeCount == 1U);
     entireBackground(0x1234U);
     assert(!EspPickupMini_due(264U));
     assert(EspPickupMini_due(265U));
     EspPickupMini_beforePresent(265U);
+    EspPickupMini_afterPresent(265U);
     assert(state.lit);
     assert(pixel(MINI_X, MINI_Y) == (uint16_t)(0x4000U | 80U));
 
@@ -172,15 +174,18 @@ int main(void) {
     assert(decodeCount == 1U);
     assert(EspPickupMini_due(370U));
     EspPickupMini_beforePresent(370U);
+    EspPickupMini_afterPresent(370U);
     assert(!state.lit);
     entireBackground(0x5678U);
     assert(!EspPickupMini_due(429U));
     assert(EspPickupMini_due(430U));
     EspPickupMini_beforePresent(430U);
+    EspPickupMini_afterPresent(430U);
     assert(state.lit);
     assert(pixel(MINI_X, MINI_Y) == (uint16_t)(0x4000U | 80U));
     assert(EspPickupMini_due(535U));
     EspPickupMini_beforePresent(535U);
+    EspPickupMini_afterPresent(535U);
     assert(!state.lit);
     entireBackground(0x5678U);
 
@@ -214,6 +219,7 @@ int main(void) {
     assert(!EspPickupMini_due(2104U));
     assert(EspPickupMini_due(2105U));
     EspPickupMini_beforePresent(2105U);
+    EspPickupMini_afterPresent(2105U);
     assert(!state.lit);
     entireBackground(0x5678U);
     assert(!EspPickupMini_due(2159U));
@@ -226,7 +232,17 @@ int main(void) {
     assert(pixel(MINI_X, MINI_Y) == (uint16_t)(0x4000U | 121U));
     unchangedHudAndGuard(0x5678U);
     assert(!EspPickupMini_due(2161U));
+    /* A large jump must advance one edge, never expire a visible icon. */
     EspPickupMini_beforePresent(2660U);
+    assert(state.active && state.phase == 1U && !state.lit && state.awaiting);
+    EspPickupMini_afterPresent(2660U);
+    for (unsigned p = 2U; p <= 5U; ++p) {
+        uint32_t now = 2660U + (p - 1U) * 500U;
+        EspPickupMini_beforePresent(now);
+        assert(state.phase == p && state.active && state.awaiting);
+        EspPickupMini_afterPresent(now);
+    }
+    EspPickupMini_beforePresent(5160U);
     assert(!state.active);
     entireBackground(0x5678U);
 
@@ -253,6 +269,59 @@ int main(void) {
     assert(state.active && state.count == ESP_PICKUP_MINI_FIFO_CAP - 1U);
     assert(pixel(MINI_X, MINI_Y) == (uint16_t)(0x4000U | 101U));
     unchangedHudAndGuard(0x2222U);
+
+    /* Delayed/failed transport, duplicate acknowledgements and a fresh
+     * world composition before the first actual present. */
+    EspPickupMini_reset();
+    fill(0x3333U);
+    EspPickupMini_enqueue(80U);
+    EspPickupMini_beforePresent(10U);
+    assert(state.phase == 0U && state.awaiting && state.lit);
+    EspPickupMini_beforePresent(900U);
+    assert(state.phase == 0U && state.awaiting && state.lit);
+    fill(0x4444U);
+    EspPickupMini_markFreshFrame();
+    EspPickupMini_afterPresent(950U); /* no valid composition */
+    assert(state.awaiting);
+    EspPickupMini_beforePresent(1000U);
+    EspPickupMini_afterPresent(1100U);
+    EspPickupMini_afterPresent(1190U); /* duplicate must not restart clock */
+    assert(state.phaseAtMs == 1100U && !state.awaiting);
+    assert(!EspPickupMini_due(1204U));
+    assert(EspPickupMini_due(1205U));
+    EspPickupMini_beforePresent(1900U);
+    assert(state.phase == 1U && state.awaiting && !state.lit);
+    entireBackground(0x4444U);
+    EspPickupMini_beforePresent(3000U);
+    assert(state.phase == 1U && state.awaiting);
+    EspPickupMini_afterPresent(3100U);
+    assert(!EspPickupMini_due(3159U) && EspPickupMini_due(3160U));
+    /* Modal hides the screen: resume OFF, never skip its visible dwell. */
+    EspPickupMini_suspend();
+    fill(0x5555U);
+    EspPickupMini_beforePresent(9000U);
+    assert(state.phase == 1U && state.awaiting && !state.lit);
+    EspPickupMini_afterPresent(9050U);
+    assert(!EspPickupMini_due(9109U) && EspPickupMini_due(9110U));
+    EspPickupMini_beforePresent(9110U);
+    EspPickupMini_afterPresent(9120U);
+    assert(state.phase == 2U && state.lit);
+    /* 32-bit wrap and pending input priority. */
+    EspPickupMini_reset();
+    fill(0x6666U);
+    EspPickupMini_enqueue(83U);
+    EspPickupMini_beforePresent(UINT32_MAX-50U);
+    EspPickupMini_afterPresent(UINT32_MAX-50U);
+    assert(!EspPickupMini_due(53U) && EspPickupMini_due(54U));
+    testInput.pending = 1U;
+    assert(!EspPickupMini_due(500U));
+    testInput.pending = 0U;
+    EspPickupMini_beforePresent(500U);
+    EspPickupMini_afterPresent(530U);
+    assert(state.phase == 1U && !state.lit);
+    entireBackground(0x6666U);
+    EspPickupMini_reset();
+    assert(!state.active && !state.count && !state.prepared);
 
     puts("pickup_miniature_host: PASS 24px actual up/downscale, aspect-safe, bottom-anchored, full HUD/world guards, exact underlay restore, crate-loot, CROSS, RGB565, FIFO, original 3x105ms blink/500ms, 160ms backlog, priority input, PAK lease, cosmetic-only");
     return 0;

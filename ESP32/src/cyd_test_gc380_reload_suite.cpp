@@ -1,5 +1,6 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
 #include <Arduino.h>
+#include "cyd_test_lazy_case.h"
 #include <esp_heap_caps.h>
 #include <string.h>
 #include "cyd_test_live.h"
@@ -26,7 +27,7 @@ struct Context {
     uint8_t phase;
     bool soundOwned,unsafe;
 };
-Context context{};
+static Context* contextOwner;
 CydTestResult setup(void* p,uint8_t id){
     auto& c=*static_cast<Context*>(p);
     if(id!=1U||c.live.owns)return CYD_TEST_FAIL;
@@ -97,8 +98,9 @@ int teardown(void* p,uint8_t){
     return ok;
 }
 }
+CYD_TEST_LAZY_CALLBACKS(gc380ReloadLazy, Context, contextOwner, setup, step, teardown)
 extern const CydTestSuite cydTestGc380ReloadSuite={
-    "save_topology_reload",1U,60000U,setup,step,teardown,
-    "SAVE TOPO RELOAD",CYD_TEST_LIVE_GAMEPLAY,&context
+    "save_topology_reload",1U,60000U,gc380ReloadLazy_setup,gc380ReloadLazy_step,gc380ReloadLazy_teardown,
+    "SAVE TOPO RELOAD",CYD_TEST_LIVE_GAMEPLAY,NULL
 };
 #endif

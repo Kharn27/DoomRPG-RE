@@ -16,12 +16,18 @@ extern const CydTestSuite cydTestMissionPickupSuite;
 extern const CydTestSuite cydTestMissionCrateSuite;
 extern const CydTestSuite cydTestMissionMonsterSuite;
 extern const CydTestSuite cydTestMissionSecretSuite;
+extern const CydTestSuite cydTestPickupBlinkSuite;
 extern "C" const CydTestSuite cydTestScriptEntrySuite;
 extern "C" const CydTestSuite cydTestScriptSpriteSuite;
 extern "C" const CydTestSuite cydTestScriptCursorSuite;
 extern "C" const CydTestSuite cydTestScriptPoseSuite;
 extern "C" const CydTestSuite cydTestScriptPreviewSuite;
 extern "C" const CydTestSuite cydTestScriptDialogSuite;
+extern const CydTestSuite cydTestAudioNativeSuite;
+extern const CydTestSuite cydTestPdmSuite;
+extern const CydTestSuite cydTestPdmWorkerSuite;
+extern const CydTestSuite cydTestPdmResidentSuite;
+extern const CydTestSuite cydTestAudioSdGateSuite;
 // Adapter registration lives here. No menu/runner changes for a new suite.
 using namespace CydTestRuntimeSuite;
 const CydTestSuite cydTestSuites[]={
@@ -50,6 +56,12 @@ const CydTestSuite cydTestSuites[]={
     cydTestMissionCrateSuite,
     cydTestMissionMonsterSuite,
     cydTestMissionSecretSuite,
+    cydTestPickupBlinkSuite,
+    cydTestAudioNativeSuite,
+    cydTestPdmSuite,
+    cydTestPdmWorkerSuite,
+    cydTestPdmResidentSuite,
+    cydTestAudioSdGateSuite,
     cydTestGc380ReloadSuite
 };
 static_assert(sizeof(cydTestSuites)/sizeof(cydTestSuites[0])<CYD_TEST_ALL,"bounded registry");

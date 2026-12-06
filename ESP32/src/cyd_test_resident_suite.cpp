@@ -1,4 +1,5 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_lazy_case.h"
 #include <Arduino.h>
 #include <esp_heap_caps.h>
 #include <string.h>
@@ -18,8 +19,8 @@ struct Context {
     EspMapResidentSnapshot before;
     bool owns;
 };
-Context context{};
-Context gc380Context{};
+static Context* contextOwner;
+static Context* gc380Context;
 static_assert(sizeof(Context)<=1024,"bounded resident diagnostic context");
 bool idle(){
     return CydTestFixture_idle()&&EspMapResidentLifecycle_isEmpty()&&
@@ -141,12 +142,14 @@ int teardown(void* p,uint8_t id){
 }
 int gc380Teardown(void* p,uint8_t id){return teardown(p,id+4U);}
 }
+CYD_TEST_LAZY_CALLBACKS(contextLazy, Context, contextOwner, setup, step, teardown)
+CYD_TEST_LAZY_CALLBACKS(gc380Lazy, Context, gc380Context, gc380Setup, gc380Step, gc380Teardown)
 extern const CydTestSuite cydTestGc380Suite={
-    "save_topology",2U,30000U,gc380Setup,gc380Step,gc380Teardown,
-    "SAVE TOPOLOGY",CYD_TEST_RUNTIME_ONLY,&gc380Context
+    "save_topology",2U,30000U,gc380Lazy_setup,gc380Lazy_step,gc380Lazy_teardown,
+    "SAVE TOPOLOGY",CYD_TEST_RUNTIME_ONLY,NULL
 };
 const CydTestSuite cydTestResidentSuite={
-    "resident_rollback",sizeof(maps),30000U,setup,step,teardown,
-    "RESIDENT ROLLBACK",CYD_TEST_RUNTIME_ONLY,&context
+    "resident_rollback",sizeof(maps),30000U,contextLazy_setup,contextLazy_step,contextLazy_teardown,
+    "RESIDENT ROLLBACK",CYD_TEST_RUNTIME_ONLY,NULL
 };
 #endif

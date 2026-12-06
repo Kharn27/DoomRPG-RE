@@ -14,7 +14,7 @@ struct FakeSD {
     unsigned calls=0;
     bool exists(const char*) {++calls;return true;}
     bool mkdir(const char*) {++calls;return true;}
-    File open(const char*,const char*) {++calls;File f;f.valid=true;return f;}
+    File open(const char*,const char* = FILE_READ) {++calls;File f;f.valid=true;return f;}
     bool remove(const char*) {++calls;return true;}
     bool rename(const char*,const char*) {++calls;return true;}
 };

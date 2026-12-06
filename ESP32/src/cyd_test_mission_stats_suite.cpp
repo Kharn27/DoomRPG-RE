@@ -1,4 +1,5 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_lazy_case.h"
 #include <Arduino.h>
 #include <string.h>
 #include <esp_heap_caps.h>
@@ -23,7 +24,7 @@ extern "C" int EspNativeGameplaySave_cydTestMissionReload(EspNativeGameplayPlaye
 
 namespace {
 struct Context { CydTestLive live; bool unsafe; };
-Context context{};
+static Context* contextOwner;
 CydTestResult setup(void* p,uint8_t id){
     auto& c=*static_cast<Context*>(p);
     if(id!=1U||c.live.owns)return CYD_TEST_FAIL;
@@ -62,7 +63,7 @@ CydTestResult step(void* p,uint8_t id){
     Serial.println("[CYDTEST] MISSION-FINAL PASS map=9 player=exact drops=exact immutable=1 queue=empty checkpoint=none");
     return CYD_TEST_PASS;
 }
-Context storageContext{};
+static Context* storageContextOwner;
 uint32_t storageBefore=0U;
 bool storageSeen=false,storagePassed=false;
 CydTestResult storageSetup(void* p,uint8_t id){
@@ -130,7 +131,7 @@ struct ReloadContext {
     bool soundOwned;
     int soundBefore;
 };
-ReloadContext reloadContext{};
+static ReloadContext* reloadContextOwner;
 bool reloadSeen=false;
 CydTestResult reloadSetup(void* p,uint8_t id){
     auto& c=*static_cast<ReloadContext*>(p);
@@ -217,7 +218,7 @@ struct PickupContext {
     bool soundOwned;
     int soundBefore;
 };
-PickupContext pickupContext{};
+static PickupContext* pickupContextOwner;
 bool pickupSeen=false;
 struct PickupMove { uint8_t action,x,y,reverse; };
 constexpr PickupMove pickupMoves[]={
@@ -336,20 +337,24 @@ int pickupTeardown(void* p,uint8_t){
     return ok;
 }
 }
+CYD_TEST_LAZY_CALLBACKS(contextLazy, Context, contextOwner, setup, step, teardown)
 extern const CydTestSuite cydTestMissionStatsSuite={
-    "mission_stats",1U,60000U,setup,step,teardown,
-    "MISSION STATS",CYD_TEST_LIVE_GAMEPLAY,&context
+    "mission_stats",1U,60000U,contextLazy_setup,contextLazy_step,contextLazy_teardown,
+    "MISSION STATS",CYD_TEST_LIVE_GAMEPLAY,NULL
 };
+CYD_TEST_LAZY_CALLBACKS(storageContextLazy, Context, storageContextOwner, storageSetup, storageStep, storageTeardown)
 extern const CydTestSuite cydTestMissionStorageSuite={
-    "mission_storage",1U,60000U,storageSetup,storageStep,storageTeardown,
-    "MISSION STORAGE",CYD_TEST_LIVE_GAMEPLAY,&storageContext
+    "mission_storage",1U,60000U,storageContextLazy_setup,storageContextLazy_step,storageContextLazy_teardown,
+    "MISSION STORAGE",CYD_TEST_LIVE_GAMEPLAY,NULL
 };
+CYD_TEST_LAZY_CALLBACKS(reloadContextLazy, ReloadContext, reloadContextOwner, reloadSetup, reloadStep, reloadTeardown)
 extern const CydTestSuite cydTestMissionReloadSuite={
-    "mission_reload",2U,60000U,reloadSetup,reloadStep,reloadTeardown,
-    "MISSION RELOAD",CYD_TEST_LIVE_GAMEPLAY,&reloadContext
+    "mission_reload",2U,60000U,reloadContextLazy_setup,reloadContextLazy_step,reloadContextLazy_teardown,
+    "MISSION RELOAD",CYD_TEST_LIVE_GAMEPLAY,NULL
 };
+CYD_TEST_LAZY_CALLBACKS(pickupContextLazy, PickupContext, pickupContextOwner, pickupSetup, pickupStep, pickupTeardown)
 extern const CydTestSuite cydTestMissionPickupSuite={
-    "mission_pickup",1U,60000U,pickupSetup,pickupStep,pickupTeardown,
-    "MISSION PICKUP",CYD_TEST_LIVE_GAMEPLAY,&pickupContext
+    "mission_pickup",1U,60000U,pickupContextLazy_setup,pickupContextLazy_step,pickupContextLazy_teardown,
+    "MISSION PICKUP",CYD_TEST_LIVE_GAMEPLAY,NULL
 };
 #endif

@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <SD.h>
+#include "esp_sd_audio_gate.h"
 #include <stdlib.h>
 #include <stddef.h>
 #include <string.h>
@@ -165,6 +166,11 @@ MapFlashState mapFlash = {};
 /* Never reuse a memo across deactivation, re-stage or verify failure.
  * Saturation disables the optimization instead of recycling a generation. */
 uint32_t verifiedFlashEpoch = 1U;
+#if defined(ARDUINO_ARCH_ESP32) || (defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER)
+// Core1-only lifetime pin, never read by the audio task. Independent of
+// the renderer's short logical open/close windows.
+uint32_t pdmPinnedEpoch = 0U;
+#endif
 EspAssetPackMapFlashProgressCallback mapFlashProgressCallback = nullptr;
 
 void notifyMapFlashProgress(uint8_t phase, uint32_t completed, uint32_t total)
@@ -231,6 +237,9 @@ bool readSdExact(void* destination, size_t length)
 void clearSourceProbe()
 {
     if (sourceProbeFile) {
+#if defined(ARDUINO_ARCH_ESP32)
+    EspSdAudioGate::MainGuard sdTransaction;
+#endif
         sourceProbeFile.close();
     }
     memset(&sourceProbeEntry, 0, sizeof(sourceProbeEntry));
@@ -1316,6 +1325,10 @@ bool readSourceProbePayload(uint32_t absoluteOffset, void* destination,
         }
         return true;
     }
+
+#if defined(ARDUINO_ARCH_ESP32)
+    EspSdAudioGate::MainGuard sdTransaction;
+#endif
     return sourceProbeFile.seek(absoluteOffset) &&
            sourceProbeFile.read(static_cast<uint8_t*>(destination), length) == length;
 }
@@ -1406,6 +1419,13 @@ bool mapFlashTryBootVerified(const MapFlashPlan& plan)
 
 int EspAssetPack_open(const char* path)
 {
+#if defined(ARDUINO_ARCH_ESP32) || (defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER)
+    if (pdmPinnedEpoch &&
+        (!path || !isDefaultPath(path) || openReady ||
+         !residentEnabled || !physicalReady || !physicalIsDefault ||
+         !physicalUsesMapFlash || !mapFlash.active ||
+         verifiedFlashEpoch != pdmPinnedEpoch)) return 0;
+#endif
     uint8_t header[kHeaderBytes];
 
     if (path == nullptr || path[0] == '\0') {
@@ -1573,6 +1593,9 @@ uint32_t EspAssetPack_dataOffset(void)
 
 int EspAssetPack_sourceProbeBegin(const char* resourceName)
 {
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    if (pdmPinnedEpoch) return 0;
+#endif
     uint8_t header[kHeaderBytes];
     constexpr uint32_t batchEntries = 25U;
     uint8_t window[batchEntries * kEntryBytes];
@@ -1595,6 +1618,9 @@ int EspAssetPack_sourceProbeBegin(const char* resourceName)
 
     clearSourceProbe();
     suspendFontSdBeforePackOpen();
+#if defined(ARDUINO_ARCH_ESP32)
+    EspSdAudioGate::MainGuard sdTransaction;
+#endif
     sourceProbeFile = SD.open(ESP_ASSET_PACK_DEFAULT_PATH, FILE_READ);
     if (!sourceProbeFile) {
         return 0;
@@ -1749,6 +1775,9 @@ int EspAssetPack_isSourceProbeActive(void)
 
 int EspAssetPack_mapFlashPrepare(uint8_t targetMapId)
 {
+#if defined(ARDUINO_ARCH_ESP32) || (defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER)
+    if (pdmPinnedEpoch) return 0;
+#endif
     MapFlashPlan plan = {};
     MapFlashHeader cached = {};
     const esp_partition_t* partition = nullptr;
@@ -1942,6 +1971,9 @@ int EspAssetPack_mapFlashPrepare(uint8_t targetMapId)
 
 int EspAssetPack_mapFlashStage(uint8_t currentMapId)
 {
+#if defined(ARDUINO_ARCH_ESP32) || (defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER)
+    if (pdmPinnedEpoch) return 0;
+#endif
     uint8_t* buffer = nullptr;
     MapFlashPlan plan = {};
     const char* planReason = nullptr;
@@ -2235,6 +2267,9 @@ void EspAssetPack_mapFlashSetProgressCallback(
 
 void EspAssetPack_mapFlashDeactivate(void)
 {
+#if defined(ARDUINO_ARCH_ESP32) || (defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER)
+    if (pdmPinnedEpoch) return;
+#endif
     if (openReady || residentEnabled) {
         mapFlash.bootProofEligible = 0U;
         return;
@@ -2323,6 +2358,9 @@ extern "C" int EspAssetPack_residentBeginBase(void)
 
 int EspAssetPack_residentEnd(void)
 {
+#if defined(ARDUINO_ARCH_ESP32) || (defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER)
+    if (pdmPinnedEpoch) return 0;
+#endif
     /* ARCH-RC3 preserves the old --wrap preflight even when openReady rejects
      * residentEnd: report pending TRACE I/O and invalidate the baseline before
      * any owner-side close, cache release or flash deactivation. */
@@ -2650,3 +2688,47 @@ int EspAssetPack_readRange(const EspAssetPackEntry* entry,
 #endif
     return result;
 }
+
+#include "esp_audio_pdm_flash_range.h"
+bool EspAssetPack_pdmPinValid(uint32_t epoch)
+{
+    return epoch && epoch==pdmPinnedEpoch &&
+        epoch==verifiedFlashEpoch && EspAssetPack_isResident() &&
+        physicalUsesMapFlash && mapFlash.active && mapFlash.partition &&
+        mapFlash.stats.verified;
+}
+uint32_t EspAssetPack_pdmPin()
+{
+    const uint32_t epoch=EspAssetPack_verifiedFlashLeaseEpoch();
+    if(pdmPinnedEpoch||!epoch||!EspAssetPack_isResident())return 0U;
+    pdmPinnedEpoch=epoch;
+    return epoch;
+}
+bool EspAssetPack_pdmUnpin(uint32_t epoch)
+{
+    if(!EspAssetPack_pdmPinValid(epoch))return false;
+    pdmPinnedEpoch=0U;
+    return true;
+}
+bool EspAssetPack_pdmFlashRange(const char* name,uint32_t relative,
+                                  uint32_t length,EspPdmFlashRange* out)
+{
+    if(!out)return false;
+    *out=EspPdmFlashRange{};
+    EspAssetPackEntry entry{};
+    uint32_t offset=0;
+    if(!name||!length||!EspAssetPack_verifiedFlashLeaseEpoch()||
+       !EspAssetPack_findEntry(name,&entry)||(entry.flags&ESP_ASSET_PACK_FLAG_DIRECTORY)||
+       relative>entry.size||length>entry.size-relative||
+       !mapFlashTranslate(entry.offset+relative,length,&offset)||
+       offset>mapFlash.partition->size||length>mapFlash.partition->size-offset)return false;
+    *out=EspPdmFlashRange{mapFlash.partition,offset,length};
+    return true;
+}
+
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+bool EspAssetPack_cydPdmPinValid(uint32_t epoch){return !sourceProbeReady&&EspAssetPack_pdmPinValid(epoch);}
+uint32_t EspAssetPack_cydPdmPin(){return EspAssetPack_pdmPin();}
+bool EspAssetPack_cydPdmUnpin(uint32_t epoch){return !EspAssetPack_isOpen()&&EspAssetPack_cydPdmPinValid(epoch)&&EspAssetPack_pdmUnpin(epoch);}
+bool EspAssetPack_cydPdmFlashRange(const char* name,uint32_t relative,uint32_t length,EspPdmFlashRange* out){return EspAssetPack_pdmFlashRange(name,relative,length,out);}
+#endif
