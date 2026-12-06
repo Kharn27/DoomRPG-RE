@@ -112,7 +112,7 @@ static int preflightSdOverride(uint32_t* outOffset) {
     return ok;
 }
 
-int EspNativeBootLegals_begin(uint32_t nowMs) {
+static int beginLegals(uint32_t nowMs, int allowSdOverride) {
     EspAssetPackEntry entry;
     uint8_t header[54];
     uint8_t colors[64];
@@ -164,7 +164,7 @@ int EspNativeBootLegals_begin(uint32_t nowMs) {
     legals.panel = 0;
     legals.active = 1;
     EspAssetPack_close();
-    legals.sdCustom = (uint8_t)preflightSdOverride(&legals.sdPixelOffset);
+    legals.sdCustom = (uint8_t)(allowSdOverride && preflightSdOverride(&legals.sdPixelOffset));
     printf("[BOOTLEGALS] OVERRIDE path=%s status=%s fallback=g.bmp panels=4 format=bmp24 pack=closed\n",
            ESP_NATIVE_BOOT_LEGALS_SD_PATH,
            legals.sdCustom ? "valid" : "missing-or-invalid");
@@ -178,6 +178,9 @@ fail:
     EspNativeBootLegals_cancel();
     return 0;
 }
+
+int EspNativeBootLegals_begin(uint32_t nowMs) { return beginLegals(nowMs, 1); }
+int EspNativeBootLegals_beginPak(uint32_t nowMs) { return beginLegals(nowMs, 0); }
 
 /* Every panel is independent: open SD, seek/read four bottom-up rows,
  * paint into the borrowed framebuffer, close SD. No resident image buffer.

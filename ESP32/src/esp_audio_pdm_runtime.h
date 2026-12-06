@@ -235,7 +235,7 @@ static void runtimeWorker(void*) {
         why="stream";
         while(!runtimeStopRequested.load(std::memory_order_acquire)) {
             if(!runtimeEvents(q,true)||!runtimeMusic(reserve))break;
-            runtimeMix(voices);
+            if (!bootCreditsAudio) runtimeMix(voices);
             EspPdmMix_monoPairs(decoded,kPdmFrames);
             if(!runtimeWrite()||!runtimeEvents(q,true))break;
             runtimeStats.submitted+=kPdmFrames;
@@ -288,12 +288,14 @@ static void runtimeJoin() {
 }
 static bool runtimeBegin() {
     if(runtimeTask||runtimePin||runtimeGate||runtimeMailbox||xPortGetCoreID()!=1||
-       !fileOpen||!wav.sampleFrames||!EspAssetPack_isResident()||EspAssetPack_isOpen()||
+       !fileOpen||!wav.sampleFrames||(!bootCreditsAudio&&!EspAssetPack_isResident())||EspAssetPack_isOpen()||
        heap_caps_get_largest_free_block(MALLOC_CAP_DMA)<24576U)return false;
-    if(!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH))return false;
-    runtimePin=EspAssetPack_pdmPin();
-    EspAssetPack_close();
-    if(!runtimePin)return false;
+    if (!bootCreditsAudio) {
+        if(!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH))return false;
+        runtimePin=EspAssetPack_pdmPin();
+        EspAssetPack_close();
+        if(!runtimePin)return false;
+    }
     runtimeStats=PdmRuntimeStats{};
     runtimeFinished.store(0);runtimeRejected.store(0);
     runtimeVolume.store(EspAudioTrackVolume_effectivePercent(activeGameplayTrack,EspNativeAudioIntent_musicVolumePercent()));
@@ -333,10 +335,10 @@ static bool runtimeCue(uint16_t id,PdmRuntimeCue& cue) {
 static bool runtimePoll(bool effects) {
     runtimeCollect();
     if(runtimeState.load(std::memory_order_acquire)!=RuntimePlaying||
-       !EspAssetPack_pdmPinValid(runtimePin))return false;
+       (!bootCreditsAudio&&!EspAssetPack_pdmPinValid(runtimePin)))return false;
     runtimeVolume.store(EspAudioTrackVolume_effectivePercent(activeGameplayTrack,EspNativeAudioIntent_musicVolumePercent()),
         std::memory_order_release);
-    if(!effects||EspAssetPack_isSourceProbeActive())return true;
+    if(bootCreditsAudio||!effects||EspAssetPack_isSourceProbeActive())return true;
     for(unsigned n=0;n<4U&&uxQueueSpacesAvailable(runtimeMailbox);++n) {
         EspNativeAudioIntent next{};
         if(!EspNativeAudioIntent_nextAfter(sfxSeenSequence,&next))break;
