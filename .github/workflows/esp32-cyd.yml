@@ -1060,6 +1060,9 @@ jobs:
       - name: Test non-world SAVE slots presentation ownership after SYS EXIT (host C)
         run: python ESP32/test/native_nonworld_present_owner_host.py
 
+      - name: Test RES60 reversible touch feedback (Classic and HD host C)
+        run: python ESP32/test/res60_p89_touch_feedback_host.py
+
       - name: Test final Canvas native teardown and exact release order (host C)
         run: python ESP32/test/native_canvas_release_host.py
 

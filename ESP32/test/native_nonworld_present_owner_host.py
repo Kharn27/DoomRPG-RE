@@ -36,7 +36,15 @@ assert "int EspNativeResidentGameplay_ownsWorldPresent(void)" in resident
 assert "gameplayState.active != 0U ||" in resident
 assert "gameplayState.firstWorldPresentArmed != 0U" in resident
 assert re.search(r"gameplayState.firstWorldPresentArmed = 1U;\s*"
-                 r"if \(!Esp32PlatformVideo_present\(\)\) \{\s*"
+                 r"int presentOk;\s*"
+                 r"#if defined\(DOOMRPG_RES60_LIVE_PRIME\) && DOOMRPG_RES60_LIVE_PRIME\s*"
+                 r"if\(EspNativeGameplaySession_hdGameplayInventory\(\)\)\{\s*"
+                 r"EspNativeGameplayFrameStats initial;\s*"
+                 r"presentOk=EspNativeGameplayFrame_renderTurn\(\s*"
+                 r"EspNativeRootOwners_live\(\)->render,\(uint8_t\)view->viewAngle,&initial\);\s*"
+                 r"\}else\s*#endif\s*"
+                 r"presentOk=Esp32PlatformVideo_present\(\);\s*"
+                 r"if \(!presentOk\) \{\s*"
                  r"gameplayState.firstWorldPresentArmed = 0U;.*?"
                  r"return;\s*\}\s*"
                  r"gameplayState.firstWorldPresentArmed = 0U;\s*"
