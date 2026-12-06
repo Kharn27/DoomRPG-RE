@@ -1,5 +1,8 @@
 """Exact inverse of isolated P43/P44 sprite preview before frozen SDL-F28."""
 def restore_pre_res60_sprite(value: bytes) -> bytes:
+    from res60_p87_history import restore_pre_res60_p87
+    if b'EspNativeGameplaySession_hdGameplayInventory()' in value:
+        value = restore_pre_res60_p87('esp_native_sprite_renderer.c', value)
     # P86: reverse the exact live navigation admission, then the P85b inverse.
     nav = "    const int liveCatalog=projected && (EspNativeGameplaySession_isHDPriming() ||\n        EspNativeGameplaySession_isHDPrimed()) && EspNativeGraphicsCatalog_isReady();".encode("utf-8")
     if nav in value:

@@ -153,7 +153,7 @@ def main():
         "void EspNativeGameplayMonsterTurn_afterPlayerResourcesService(")
     service = extract(fx, "void EspNativeGameplaySessionCoordinator_service(")
     # P85b: exact compile-only guard inverse for Classic's existing C mutants.
-    hd = "#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME\n    /* No active HD world yet: never run Classic combat/presentation tails. */\n    return;\n#endif\n"
+    hd = "#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME\n    /* The prime-only regression does not run the real turn coordinator. */\n    if (!EspNativeGameplaySession_isActive()) return;\n#endif\n"
     if hd in service:
         require(service.count(hd)==1, "HD early return drift")
         service=service.replace(hd,"",1)
