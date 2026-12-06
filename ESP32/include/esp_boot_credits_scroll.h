@@ -6,6 +6,8 @@
 namespace EspBootCredits {
 constexpr unsigned width=320U, height=240U, pages=4U, sheet=height*pages;
 constexpr unsigned rowBytes=width*2U, pixelBytes=rowBytes*sheet;
+constexpr unsigned stripRows=60U;
+static_assert(stripRows*rowBytes==38400U && height%stripRows==0U,"reuse logical framebuffer in four full strips");
 constexpr uint32_t holdMs=3000U, moveMs=2000U;
 inline uint32_t le32(const uint8_t* p) {
     return uint32_t(p[0])|(uint32_t(p[1])<<8)|(uint32_t(p[2])<<16)|(uint32_t(p[3])<<24);

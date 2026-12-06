@@ -13,3 +13,5 @@ Un toucher passe toute la séquence HD. P1b : générique silencieux, indépenda
 Missing/invalid BMP or read failure: original four g.bmp PAK panels, timing
 and touch behavior unchanged, no boot music on fallback. No ZIP runtime or
 additional framebuffer. See MILESTONE_CREDITS_SCROLL_P1_PENDING_CYD.md.
+
+P1c : lecture séquentielle en quatre bandes de 60 lignes, emprunt des 38 400 octets du framebuffer logique au démarrage, aucun buffer image supplémentaire. Générique toujours silencieux. Les compteurs `sdReads`, `sdUs`, `lcdUs` et `frames` permettent de comparer avec P1b.

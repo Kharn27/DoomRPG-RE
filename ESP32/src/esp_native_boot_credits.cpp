@@ -11,12 +11,12 @@ namespace {
 using namespace EspBootCredits;
 Clock clockState;
 uint32_t pixelOffset=0, frames=0, maxFrameUs=0, lastFrameMs=0;
-uint32_t totalFrameUs=0, totalSdUs=0, totalLcdUs=0;
+uint32_t totalFrameUs=0, totalSdUs=0, totalLcdUs=0, sdReads=0;
 uint32_t lastPageFrames=0, lastPageAt=0;
 bool active=false;
-constexpr unsigned rows=8U;
-// Borrow only the first 5120 bytes of the idle logical framebuffer.
-// No second framebuffer, image-wide allocation or extra image heap.
+constexpr unsigned rows=stripRows;
+// Borrow the entire existing idle 38400B logical framebuffer, four
+// sequential 60-row strips per physical frame. No extra image heap.
 bool draw(TFT_eSPI& lcd,unsigned sourceY) {
     if(sourceY>sheet-height||EspAssetPack_isOpen()||
        lcd.width()!=int(width)||lcd.height()!=int(height)||
@@ -32,6 +32,7 @@ bool draw(TFT_eSPI& lcd,unsigned sourceY) {
                 pixelOffset+(sourceY+y)*rowBytes,scratch,rowBytes*rows))return false;
         } // release SD before touching LCD, always
         totalSdUs+=micros()-sdStart;
+        ++sdReads;
         const uint32_t lcdStart=micros();
         lcd.startWrite();
         lcd.setAddrWindow(0,y,width,rows);
@@ -47,9 +48,10 @@ bool draw(TFT_eSPI& lcd,unsigned sourceY) {
 }
 void finish(const char* reason) {
     EspNativeBootLegalsSd_close();
-    Serial.printf("[CREDITSSCROLL] END reason=%s frames=%u maxFrameUs=%u sd=closed audio=off frameUs=%u sdUs=%u lcdUs=%u bytes=%u\n",
+    Serial.printf("[CREDITSSCROLL] END reason=%s frames=%u maxFrameUs=%u sd=closed audio=off frameUs=%u sdUs=%u lcdUs=%u bytes=%u sdReads=%u stripRows=%u\n",
                   reason,(unsigned)frames,(unsigned)maxFrameUs,(unsigned)totalFrameUs,
-                  (unsigned)totalSdUs,(unsigned)totalLcdUs,(unsigned)(frames*height*rowBytes));
+                  (unsigned)totalSdUs,(unsigned)totalLcdUs,(unsigned)(frames*height*rowBytes),
+                  (unsigned)sdReads,rows);
     active=false;
 }
 void pageLog() {
@@ -67,7 +69,7 @@ bool EspNativeBootCredits_active(){return active;}
 bool EspNativeBootCredits_begin(TFT_eSPI& lcd) {
     if(active||EspAssetPack_isOpen())return false;
     uint8_t header[66];uint32_t size=0;
-    frames=maxFrameUs=totalFrameUs=totalSdUs=totalLcdUs=0;
+    frames=maxFrameUs=totalFrameUs=totalSdUs=totalLcdUs=sdReads=0;
     lastPageFrames=lastPageAt=0;
     if(EspSdAudioGate::active())return false;
     if(!EspNativeBootLegalsSd_open(&size)||
@@ -79,7 +81,7 @@ bool EspNativeBootCredits_begin(TFT_eSPI& lcd) {
     }
     active=true;
     // P1b: isolate the physical renderer. No credits soundtrack or worker.
-    Serial.println("[CREDITSSCROLL] BEGIN audio=off stripRows=8 source=sd-rgb565");
+    Serial.printf("[CREDITSSCROLL] BEGIN audio=off stripRows=%u scratch=%u source=sd-rgb565\n",rows,rows*rowBytes);
     if(!draw(lcd,0)){finish("first-read-failed");return false;}
     clockState.reset(millis());
     pageLog();
