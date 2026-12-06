@@ -15,6 +15,10 @@
 #include "esp_native_plane_renderer.h"
 #include "esp_render_geometry_primitives.h"
 #include "esp_native_raster_contract.h"
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+#include "esp_native_trig.h"
+#include "esp_res60_angle_geometry.h"
+#endif
 #if DOOMRPG_RES60_P27_METADATA_WINDOWS && defined(ARDUINO)
 #include "esp_res60_profile.h"
 #endif
@@ -857,7 +861,11 @@ static int renderRes60Core(uint16_t* framebuffer, size_t bytes,
     EspNativePlaneRenderer_reset();
     if (framebuffer == NULL || x < 0 || x >= 2048 ||
         y < 0 || y >= 2048 || viewZ < 0 || viewZ > 64 ||
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+        (angle < 0 || angle > 255) ||
+#else
         (angle != 0 && angle != 64 && angle != 128 && angle != 192) ||
+#endif
         !EspNativeRasterContract_prepareWorld(
             ESP_NATIVE_RASTER_RES60, bytes, 384, 192, 96,
             ESP_NATIVE_RASTER_COLUMN_CAPACITY, &viewport)) return 0;
@@ -872,6 +880,13 @@ static int renderRes60Core(uint16_t* framebuffer, size_t bytes,
     render.viewZ = viewZ;
     render.viewCos = angle == 0 ? 65536 : angle == 128 ? -65536 : 0;
     render.viewSin = angle == 64 ? 65536 : angle == 192 ? -65536 : 0;
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+    if(angle&63){
+        EspRes60AngleBasis basis;
+        if(!EspRes60Angle_basis(EspNativeTrig_view(),(uint8_t)angle,&basis))return 0;
+        render.viewSin=basis.sin;render.viewCos=basis.cos;
+    }
+#endif
 #if DOOMRPG_RES60_P28_DESCRIPTOR_LEASE
     const int ok=renderPlanes(&render, 1, scratch, scratchBytes);
     if (!ok) EspNativePlaneRenderer_resetRes60Metadata();

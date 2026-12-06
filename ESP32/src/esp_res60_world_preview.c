@@ -8,6 +8,10 @@
 #endif
 
 #include "esp_res60_world_preview.h"
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+#include "esp_native_trig.h"
+#include "esp_res60_angle_geometry.h"
+#endif
 #if DOOMRPG_RES60_P62_WIDE_SNAPSHOT
 #include "esp_res60_wide_snapshot.h"
 #endif
@@ -280,8 +284,15 @@ static int renderPreview(uint16_t* framebuffer, size_t framebufferBytes,
         lineCount == 0U || lineCount > ESP_RES60_PREVIEW_MAX_LINES ||
         camera->worldX >= PREVIEW_MAP_SIZE ||
         camera->worldY >= PREVIEW_MAP_SIZE ||
-        camera->viewZ != 36U ||
-        (camera->angle & 63U) != 0U) return 0;
+        camera->viewZ != 36U
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+        ) return 0;
+    const int rotated=(camera->angle&63U)!=0U;
+    EspRes60AngleBasis angleBasis;
+    if(rotated&&!EspRes60Angle_basis(EspNativeTrig_view(),camera->angle,&angleBasis))return 0;
+#else
+        || (camera->angle & 63U) != 0U) return 0;
+#endif
 #if DOOMRPG_RES60_P9_WEDGE
     /* P9 only admits MAP_INTRO-scale maps; no 8KiB stack/heap index array. */
     if(lineCount>ESP_RES60_SNAPSHOT_LINE_LIMIT) return 0;
@@ -311,7 +322,14 @@ static int renderPreview(uint16_t* framebuffer, size_t framebufferBytes,
         /* Every source, including culled lines, must fit the exact codec. */
         if(wide && line.texture>255U)return 0;
 #endif
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+        if(rotated ? EspRes60Angle_wedge(&angleBasis,
+               (int32_t)line.x1-camera->worldX,(int32_t)line.y1-camera->worldY,
+               (int32_t)line.x2-camera->worldX,(int32_t)line.y2-camera->worldY)
+                   : insideCardinalWedge(camera,&line)) {
+#else
         if(insideCardinalWedge(camera,&line)) {
+#endif
 #if DOOMRPG_RES60_P15_COMPACT_SNAPSHOT
 #if DOOMRPG_RES60_P62_WIDE_SNAPSHOT
             if(wide){
@@ -370,6 +388,12 @@ static int renderPreview(uint16_t* framebuffer, size_t framebufferBytes,
 #if DOOMRPG_RES60_P10_WALL_MATERIAL
         EspRes60PreviewLine nearestLine = {0};
         int64_t bestSegmentParamNum=0;
+#endif
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+        EspRes60AngleRay angleRay={0,0};
+        if(rotated) {
+            if(!EspRes60Angle_ray(&angleBasis,column,&angleRay))return 0;
+        }else
 #endif
         rayForColumn(camera->angle, column, &rayX, &rayY);
 #if DOOMRPG_RES60_P11_PROFILE
@@ -438,6 +462,17 @@ static int renderPreview(uint16_t* framebuffer, size_t framebufferBytes,
                 ++stats.skippedSpecialLines;
                 continue;
             }
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+            if(rotated){
+                EspRes60AngleHit h;
+                if(!EspRes60Angle_hit(&angleRay,camera->worldX,camera->worldY,
+                     line.x1,line.y1,line.x2,line.y2,&h))continue;
+                num=h.numerator;den=h.denominator;
+#if DOOMRPG_RES60_P10_WALL_MATERIAL
+                paramNum=h.u;
+#endif
+            }else
+#endif
             if (!rayHit(camera, &line, rayX, rayY, &num, &den
 #if DOOMRPG_RES60_P10_WALL_MATERIAL
                         , &paramNum
@@ -463,6 +498,10 @@ static int renderPreview(uint16_t* framebuffer, size_t framebufferBytes,
 #endif
         if (hit) {
             ++stats.visibleColumns;
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+            if(rotated)depth=(uint32_t)(bestNum*INT64_C(12582912)/bestDen);
+            else
+#endif
             depth = (uint32_t)((bestNum * 192) / bestDen);
             if (depth == 0U) depth = PREVIEW_NEAR;
             if (depth > stats.maxDepth) stats.maxDepth = depth;

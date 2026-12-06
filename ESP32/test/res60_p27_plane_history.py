@@ -1,6 +1,14 @@
 """Strict inverse of P25/P27 native plane additions; frozen Git SHA stays unchanged."""
 
 def restore_pre_res60_planes(source: bytes) -> bytes:
+    # Undo the exact P91b arbitrary-angle additions before all historical inverses.
+    for new, old in (
+        ("    render.viewSin = angle == 64 ? 65536 : angle == 192 ? -65536 : 0;\n#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME\n    if(angle&63){\n        EspRes60AngleBasis basis;\n        if(!EspRes60Angle_basis(EspNativeTrig_view(),(uint8_t)angle,&basis))return 0;\n        render.viewSin=basis.sin;render.viewCos=basis.cos;\n    }\n#endif".encode("utf-8"), "    render.viewSin = angle == 64 ? 65536 : angle == 192 ? -65536 : 0;".encode("utf-8")),
+        ("#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME\n        (angle < 0 || angle > 255) ||\n#else\n        (angle != 0 && angle != 64 && angle != 128 && angle != 192) ||\n#endif".encode("utf-8"), "        (angle != 0 && angle != 64 && angle != 128 && angle != 192) ||".encode("utf-8")),
+        ("#include \"esp_native_raster_contract.h\"\n#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME\n#include \"esp_native_trig.h\"\n#include \"esp_res60_angle_geometry.h\"\n#endif\n".encode("utf-8"), "#include \"esp_native_raster_contract.h\"\n".encode("utf-8")),
+    ):
+        assert source.count(new) == 1, 'P91b plane historical inverse drift'
+        source = source.replace(new, old, 1)
     # Undo P30 exactly before the frozen P29/P28/P27 inverses.
     p30 = [
         [
