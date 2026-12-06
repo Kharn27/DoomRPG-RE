@@ -597,6 +597,15 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                 elif suite=="audio_pdm_resident" and line.startswith("PDM-RESIDENT-CLEAN "):
                     require(case["pdmClean"] and not case["pdmResidentClean"] and num(d,"map")==case["pdmMap"] and all(num(d,k)==1 for k in ("workerIdle","worldIdle","baseline","immutable")) and num(d,"rootHeap")==case["before"] and num(d,"heapAfter")+512>=case["before"],"invalid resident worker handback")
                     case["pdmResidentClean"]=True
+                elif suite=="credits_scroll" and line.startswith("CREDITS-SCROLL "):
+                    require(not case.get("creditsScroll") and line.startswith("CREDITS-SCROLL PASS ") and num(d,"case")==i, "invalid credits contract witness")
+                    if i==1:
+                        require(num(d,"header")==1 and num(d,"negative")==14,"invalid BMP witness")
+                    elif i==2:
+                        require(num(d,"holds")==4 and num(d,"transitions")==3 and num(d,"wrap")==1 and num(d,"delayedPresent")==1,"invalid clock witness")
+                    else:
+                        require(False,"invalid credits case")
+                    case["creditsScroll"]=i
                 elif suite=="audio_sd_gate" and line.startswith("AUDIO-SD-GATE "):
                     require(not case.get("sdGate") and line.startswith("AUDIO-SD-GATE PASS ") and num(d,"core")==0 and all(num(d,k)==1 for k in ("blocked","granted","outerHeld","depthRestored","joined","gateIdle","prefill")),"invalid SD checkpoint handoff")
                     case["sdGate"]=True
@@ -836,6 +845,8 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                         require(registry[suite][:2]==(1,"live-gameplay") and case["pickupStage"]==4 and case["liveSpawn"] and case["liveReclaim"] and case["liveOwner"], "missing live pickup lifecycle witnesses")
                     if suite=="mission_stats":
                         require(registry[suite][:2]==(1,"live-gameplay") and case["liveSpawn"] and case["missionResource"] and case["missionDynamic"] and case["missionFinal"] and case["liveReclaim"] and case["liveOwner"], "missing mission fixture lifecycle witnesses")
+                    if suite=="credits_scroll":
+                        require(registry[suite][:2]==(2,"runtime-only") and case.get("creditsScroll")==i,"missing credits contract witness")
                     if suite=="audio_sd_gate":
                         require(registry[suite][:2]==(1,"runtime-only") and case.get("sdGate"),"missing SD checkpoint handoff witness")
                     if suite=="audio_pdm_worker":

@@ -383,6 +383,26 @@ namespace
     /* Original 1994-2005 legal logos, before MENU_MAIN.  Keep bringup in its
      * existing diagnostic path, and fail open to the title if g.bmp is absent
      * or malformed. The native PAK lease is closed for every visible frame. */
+    // HD credits own a temporary physical window before the engine allocates
+    // its font, renderer and mapping state. All exits release the cache.
+    bool runHdBootCredits()
+    {
+#if DOOMRPG_ESP32_BRINGUP_PROBES
+        return false;
+#else
+        if (!sdReady || !videoReady || !EspNativeBootCredits_begin(display))
+            return false;
+        bool down = input.touched();
+        for (;;) {
+            const bool nowDown = input.touched();
+            const int status = EspNativeBootCredits_service(display, nowDown && !down);
+            down = nowDown;
+            if (status != 1) return status == 2;
+            delay(5);
+        }
+#endif
+    }
+
     bool initializeBootLegals()
     {
 #if DOOMRPG_ESP32_BRINGUP_PROBES
@@ -390,7 +410,7 @@ namespace
 #else
         if (!engineConfigMappingsReady || !assetPackReady || !videoReady)
             return false;
-        if (!EspNativeBootLegals_begin(millis()))
+        if (!EspNativeBootLegals_beginPak(millis()))
             return false;
         if (!EspNativeBootLegals_draw(PlatformVideo_framebuffer(),
                                      PlatformVideo_framebufferSizeBytes() /
@@ -411,9 +431,9 @@ namespace
     void serviceBootLegals()
     {
         const bool isDown = input.touched();
-        const int next = EspNativeBootLegals_advance(
-            millis(), isDown && !bootLegalsTouchDown ? 1 : 0);
+        const bool edge = isDown && !bootLegalsTouchDown;
         bootLegalsTouchDown = isDown;
+        const int next = EspNativeBootLegals_advance(millis(), edge ? 1 : 0);
         if (next == 0)
             return;
         if (next == 1 &&
@@ -566,12 +586,13 @@ void setup()
     /* SOUND=ON by default: drive DAC2 at digital silence before menus/intro.
      * No timer, SD read, ring or audio allocation here. */
     EspEntranceMusic_syncIdleOutput();
+    const bool hdCreditsShown = runHdBootCredits();
     initializeGameAssets();
     initializeEngineCore();
     initializeEngineLayout();
     initializeRenderStartup();
     initializeConfigMappings();
-    if (!initializeBootLegals())
+    if (hdCreditsShown || !initializeBootLegals())
         initializeMainMenu();
     Serial.println("[READY] Bring-up alive; touch diagnostics are serial-only and TFT is reserved for the game framebuffer.");
 }

@@ -1,34 +1,21 @@
-# Crédits de démarrage — classic CYD
+# Crédits de démarrage — classic CYD (CREDITS-SCROLL P1b, pending CYD)
 
-Le firmware essaie de lire **`/doomrpg/img/credits.bmp`** sur la carte
-microSD au démarrage. Copier le fichier de ce dépôt :
+Le nouveau propriétaire boot HD lit **/doomrpg/img/credits.bmp** sur la microSD.
+Le fichier de remplacement est désormais dans `sdroot/doomrpg/img/credits.bmp` (commit utilisateur ddb1017). Copier au chemin exact ci-dessus (sans préfixe sdroot/).
 
-`sdroot/doomrpg/img/credits.bmp`
+Format strict : BMP 320x960, top-down (hauteur -960), DIB40, 16 bits
+BI_BITFIELDS RGB565 (F800/07E0/001F), 614466 octets.
+SHA256 dcee6b2046c0745e033ea413ea0bc9df73993b23567d6f8e20dfae1f4f809f8b.
+Quatre pages physiques 320x240 ; pause de 3000ms après présentation complète,
+transition verticale de 2000ms nominale (cadence selon SD/LCD), puis menu.
+Un toucher passe toute la séquence HD. P1b : générique silencieux, indépendamment de SOUND ON/OFF. La musique normale du menu et du gameplay est inchangée.
 
-vers le dossier `doomrpg/img/` **à la racine** de la carte SD
-(sans dossier `sdroot/` sur la carte).
+Missing/invalid BMP or read failure: original four g.bmp PAK panels, timing
+and touch behavior unchanged, no boot music on fallback. No ZIP runtime or
+additional framebuffer. See MILESTONE_CREDITS_SCROLL_P1_PENDING_CYD.md.
 
-Le fichier fourni fait **128 × 640 pixels**, BMP **RGB 24 bits sans
-compression**, en-tête Windows V5 (DIB 124 octets), **245 898 octets**.
-SHA-256 : `d1fe400eb1d7200da604fc1315a43ce1fb6fbc63493768de6b4f730719912c43`.
+P1c : lecture séquentielle en quatre bandes de 60 lignes, emprunt des 38 400 octets du framebuffer logique au démarrage, aucun buffer image supplémentaire. Générique toujours silencieux. Les compteurs `sdReads`, `sdUs`, `lcdUs` et `frames` permettent de comparer avec P1b.
 
-Il contient cinq panneaux de 128 × 128 pixels empilés de haut en bas.
-Chaque panneau s'affiche **3 secondes**, avec possibilité de passer par
-un toucher, comme avant.
+P1d : générique HD avant les allocations du moteur, cache circulaire RGB565 de 153 600 octets (38 400 empruntés + 115 200 temporaires). Lecture des seules nouvelles lignes, libération intégrale avant l'initialisation PAK/moteur. En cas d'admission RAM refusée, fallback original g.bmp. BMP et timings inchangés.
 
-La carte SD reste facultative pour ces crédits : en l'absence du fichier,
-avec un BMP invalide, ou en cas de lecture SD interrompue, le firmware
-retrace automatiquement les **4 panneaux originaux de `g.bmp` (PAK)**,
-sans cinquième écran. L’ancien écran « ESP32 CYD PORT » reste supprimé. Le PAK reste intact ; aucune
-allocation image complète ni décodeur PNG n'est ajouté au CYD sans PSRAM.
-
-Test matériel de référence : `esp32-cyd`, attendre les cinq panneaux
-sans toucher, puis refaire le démarrage après renommage de
-`credits.bmp` pour vérifier le fallback. Les logs `[BOOTLEGALS]`
-permettent de distinguer `source=sd-bmp24` et le fallback `g.bmp`.
-
-Le PNG de travail ne fait plus partie de la branche : le dépôt contient
-uniquement le BMP final fourni par l'utilisateur. La validation sur vrai CYD
-a été effectuée par l’utilisateur avant la fusion demandée. La mise à jour
-sur le dernier `main` respecte la suppression récente du cinquième écran
-par défaut.
+P1e : cache adaptatif 240 à 300 lignes (si admission possible), IRAM temporaire exclusivement par mots 32 bits et bande DRAM de transit. Préchargement jusqu'à 60 lignes suivantes durant les pauses. Si le cache complet ne tient pas, conserve le nouveau BMP en rendu par bandes HD ; g.bmp seulement si source absente/invalide ou lecture impossible. Aucune modification du BMP ou du moteur audio.

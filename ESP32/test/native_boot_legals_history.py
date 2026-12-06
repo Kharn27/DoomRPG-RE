@@ -30,6 +30,12 @@ def restore_pre_boot_legals(text: str) -> str:
     assert block.endswith("    }\n\n")
     text = text[:a] + text[b:]
 
+    # HD credits run before engine allocation; restore only the exact
+    # independent boot additions before the frozen historical comparison.
+    if "    const bool hdCreditsShown = runHdBootCredits();\n" in text:
+        undo_once("    const bool hdCreditsShown = runHdBootCredits();\n", "")
+        undo_once("    if (hdCreditsShown || !initializeBootLegals())\n",
+                  "    if (!initializeBootLegals())\n")
     undo_once(
         "    initializeConfigMappings();\n"
         "    if (!initializeBootLegals())\n"
