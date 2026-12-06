@@ -74,7 +74,7 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                 if name in ("lcd_endurance","lcd_owners"):
                     require((count,mode)==(1,"live-gameplay"),"invalid LCD registry")
                 if name=="pickup_blink":
-                    require((count,mode)==(4,"live-gameplay"),"invalid pickup blink registry")
+                    require((count,mode)==(5,"live-gameplay"),"invalid pickup blink registry")
                 if name=="audio_memory":
                     require((count,mode)==(11,"live-gameplay"),"invalid audio memory registry")
                 if name=="scripts_audio":
@@ -118,7 +118,7 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                 current["active"] = {"key":key, "before":num(d,"heapBefore"),"clean":False,
                                      "resident":False,"rollback":False,"residentOwner":False,
                                      "saveIsolation":False,"saveOwner":False,
-                                     "audioBegin":False,"audioPass":False,"audioOwner":False,"audioDoctor":[],"modalRecords":[],"modalWait":[],"modalCase":None,"modalCloses":[],"previewFrames":[],"poseBegin":False,"posePass":False,"poseVerified":False,"poseOwner":False,"cursorBegin":False,"cursorCorpus":False,"cursorRecords":[],"cursorPass":False,"cursorOwner":False,"spriteBefore":False,"corpses":[],"entryStatus":False,"scriptEntry":False,"liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],"blinkEdges":[],"blinkDelay":False,"blinkModal":False,"blinkAt":0,"blinkLcd":1,"lcdRollover":False,"lcdDone":False,"lcdModal":False,"lcdReturn":False,"missionResource":False,"missionDynamic":False,"missionFinal":False,"missionStorageStage":0,"missionReloadStage":0,"pickupStage":0,"pickupTile":0,"pickupSeq":0,"pickupOrigin":0,"crateSprite":-1,"secretFixture":False,"secretCommand":False,"secretLine":-1,"secretFNV":"","monsterVisibility":False,"monsterHp":0,"monsterShots":0,"monsterRng":0,"memoryBegin":False,"memoryMeasured":False,"memoryOwner":False,"memoryPre":0,
+                                     "audioBegin":False,"audioPass":False,"audioOwner":False,"audioDoctor":[],"modalRecords":[],"modalWait":[],"modalCase":None,"modalCloses":[],"previewFrames":[],"poseBegin":False,"posePass":False,"poseVerified":False,"poseOwner":False,"cursorBegin":False,"cursorCorpus":False,"cursorRecords":[],"cursorPass":False,"cursorOwner":False,"spriteBefore":False,"corpses":[],"entryStatus":False,"scriptEntry":False,"liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],"blinkEdges":[],"blinkReal":False,"blinkLogical":-1,"blinkDelay":False,"blinkModal":False,"blinkAt":0,"blinkLcd":1,"lcdRollover":False,"lcdDone":False,"lcdModal":False,"lcdReturn":False,"missionResource":False,"missionDynamic":False,"missionFinal":False,"missionStorageStage":0,"missionReloadStage":0,"pickupStage":0,"pickupTile":0,"pickupSeq":0,"pickupOrigin":0,"crateSprite":-1,"secretFixture":False,"secretCommand":False,"secretLine":-1,"secretFNV":"","monsterVisibility":False,"monsterHp":0,"monsterShots":0,"monsterRng":0,"memoryBegin":False,"memoryMeasured":False,"memoryOwner":False,"memoryPre":0,
                                      "owner":False,"bsp":False,"replays":[], "scripts":[], "pak":False}
             elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "ENTRY-STATUS ", "SCRIPT-ENTRY ", "SCRIPT-SPRITE ", "SCRIPT-CURSOR ", "SCRIPT-POSE ", "SCRIPT-PREVIEW ", "SCRIPT-MODAL ", "SCRIPT-DOCTOR ", "SCRIPT-DIALOG ", "SCRIPT-AUDIO ", "AUDIO-MEMORY ", "SCRIPT-ACTIVE ", "LCD-BEGIN ", "LCD-ROLLOVER ", "LCD-ENDURANCE ", "LCD-OWNER-BEGIN ", "LCD-OWNER-MODAL ", "LCD-OWNER-RETURN ", "PICKUP-BLINK ", "MISSION-RESOURCE ", "MISSION-DYNAMIC ", "MISSION-FINAL ", "MISSION-V12 ", "MISSION-REJECT ", "MISSION-V11 ", "MISSION-UPGRADE ", "MISSION-STORAGE ", "MISSION-RELOAD-SAVE ", "MISSION-RELOAD-LOAD ",  "MISSION-RELOAD-ACTIVE ", "MISSION-PICKUP-SEED ", "MISSION-PICKUP-MOVE ", "MISSION-CRATE-ARM ", "MISSION-CRATE-HIT ",  "MISSION-CRATE-MOVE ",   "MISSION-SECRET ", "MISSION-SECRET-COMMAND ", "MISSION-SECRET-LIVE-ARM ", "MISSION-SECRET-LIVE ", "MISSION-MONSTER-VISIBILITY ", "MISSION-MONSTER-ARM ", "MISSION-MONSTER-HIT ",  "MISSION-MONSTER-FINAL ", "MISSION-MONSTER-SAVE ", "MISSION-MONSTER-LOAD ", "MISSION-MONSTER-RESUME ", "CLEAN ", "CASE ")):
                 require(current and current["active"], "case record outside case")
@@ -445,7 +445,13 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                     require(not case["liveSpawn"] and num(d,"map")==map_id and num(d,"tile")==tile and num(d,"angle")==angle and fnv=={9:"bc432a0f",1:"c3882516"}[map_id] and (map_id not in arena or arena[map_id]==fnv) and d.get("source")==source and d.get("entry")=="real" and d.get("checkpoint")=="none", "invalid real spawn witness")
                     case["liveSpawn"]=True
                 elif suite=="pickup_blink" and line.startswith("LIVE-SPAWN "):
-                    require(case["entryStatus"] and not case["liveSpawn"] and num(d,"map")==9 and num(d,"tile")==943 and num(d,"angle")==64 and d.get("arenaFNV")=="bc432a0f" and (9 not in arena or arena[9]=="bc432a0f") and d.get("source")=="header" and d.get("entry")=="real" and d.get("checkpoint")=="none","invalid blink spawn")
+                    require(case["entryStatus"] and not case["liveSpawn"] and num(d,"map")==9 and num(d,"angle")==64 and d.get("arenaFNV")=="bc432a0f" and (9 not in arena or arena[9]=="bc432a0f") and d.get("entry")=="real" and d.get("checkpoint")=="none","invalid blink spawn")
+                    if i==5:
+                        origin,pair=num(d,"tile"),num(d,"pairTile")
+                        require(d.get("source")=="fixture-pair" and 0<=origin<1024 and 0<=pair<1024 and abs(origin%32-pair%32)+abs(origin//32-pair//32)==1,"invalid real blink pickup placement")
+                        case["pickupTile"]=pair
+                    else:
+                        require(d.get("source")=="header" and num(d,"tile")==943,"invalid blink header spawn")
                     case["liveSpawn"]=True
                 elif suite in ("live_session","live_turn","lcd_endurance","lcd_owners") and line.startswith("LIVE-SPAWN "):
                     map_id, tile, angle = [(9,943,64),(1,904,64)][i-1]
@@ -463,7 +469,12 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                     require(case["liveSpawn"] and not case["liveActive"] and not case["liveReclaim"] and num(d,"case")==i,"unexpected blink record")
                     edges=case["blinkEdges"]
                     expected=[(0,0),(0,1),(1,0),(1,1)]+[(2,q) for q in range(6)] if i==2 else [(0,q) for q in range(6)]
-                    if line.startswith("PICKUP-BLINK DELAY PASS "):
+                    if line.startswith("PICKUP-BLINK REAL PASS "):
+                        logical=num(d,"logical")
+                        require(i==5 and not edges and not case["blinkReal"] and num(d,"tile")==case["pickupTile"] and num(d,"seq")>0 and 0<=logical<256 and all(d.get(k)==v for k,v in {"picked":"1","creditDelta":"5","serial":"1","taken":"1","source":"synthetic-drop","script":"exact"}.items()),"missing actual pickup transaction")
+                        case["blinkReal"]=True
+                        case["blinkLogical"]=logical
+                    elif line.startswith("PICKUP-BLINK DELAY PASS "):
                         require(i==3 and not edges and not case["blinkDelay"] and num(d,"phase")==num(d,"acks")==0 and num(d,"lcd")==1 and num(d,"wait")>=500 and d.get("suppressed")=="1","missing unacknowledged composition")
                         case["blinkDelay"]=True
                     elif line.startswith("PICKUP-BLINK MODAL PASS "):
@@ -473,18 +484,18 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                         case["blinkAt"]=at
                         case["blinkLcd"]+=1
                     elif line.startswith("PICKUP-BLINK EDGE PASS "):
-                        require(len(edges)<len(expected) and (i!=3 or case["blinkDelay"]) and (i!=4 or not edges or case["blinkModal"]),"unexpected phase or missing delay/modal witness")
+                        require(len(edges)<len(expected) and (i!=3 or case["blinkDelay"]) and (i!=4 or not edges or case["blinkModal"]) and (i!=5 or case["blinkReal"]),"unexpected phase or missing delay/modal/pickup witness")
                         item,phase=expected[len(edges)]
                         at=num(d,"at")
                         dt=num(d,"dt")
                         minimum=0 if not edges else 55 if phase==0 else 105 if phase&1 else 60
-                        require(num(d,"item")==item and num(d,"phase")==phase and num(d,"logical")==[81,83,85][item] and num(d,"lit")==1-(phase&1) and num(d,"mask")==((1<<(phase+1))-1) and num(d,"acks")==phase+1+int(case["blinkModal"]) and num(d,"pending")==(2-item if i==2 else 0) and d.get("pixels")=="exact","invalid blink phase identity/composition")
-                        require(0<=at<2**32 and dt==(((at-case["blinkAt"])&0xffffffff) if edges else 0) and dt>=minimum and (i!=3 or not edges or dt>=500) and num(d,"lcd")==case["blinkLcd"]+1,"invalid physical edge/dwell")
+                        require(num(d,"item")==item and num(d,"phase")==phase and num(d,"logical")== (case["blinkLogical"] if i==5 else [81,83,85][item]) and num(d,"lit")==1-(phase&1) and num(d,"mask")==((1<<(phase+1))-1) and num(d,"acks")==phase+1+int(case["blinkModal"]) and num(d,"pending")==(2-item if i==2 else 0) and (d.get("pixels")=="exact" or (i==5 and phase&1 and d.get("pixels")=="fresh")),"invalid blink phase identity/composition")
+                        require(0<=at<2**32 and dt==(((at-case["blinkAt"])&0xffffffff) if edges else 0) and dt>=minimum and (i!=3 or not edges or dt>=500) and (num(d,"lcd")>case["blinkLcd"] if i==5 else num(d,"lcd")==case["blinkLcd"]+1),"invalid physical edge/dwell")
                         edges.append((item,phase))
                         case["blinkAt"]=at
-                        case["blinkLcd"]+=1
+                        case["blinkLcd"]=num(d,"lcd")
                     elif line.startswith("PICKUP-BLINK DONE PASS "):
-                        require(edges==expected and num(d,"edges")==len(expected) and num(d,"lcd")==case["blinkLcd"]+1 and case["blinkDelay"]==(i==3) and case["blinkModal"]==(i==4) and all(d.get(k)==v for k,v in {"player":"exact","turns":"exact","immutable":"1","fifo":"empty","restored":"1","source":"visual-fixture","checkpoint":"none"}.items()),"incomplete blink/restore witness")
+                        require(edges==expected and num(d,"edges")==len(expected) and (num(d,"lcd")>=case["blinkLcd"] if i==5 else num(d,"lcd")==case["blinkLcd"]+1) and case["blinkDelay"]==(i==3) and case["blinkModal"]==(i==4) and case["blinkReal"]==(i==5) and all(d.get(k)==v for k,v in {"player":"exact","turns":"exact","rng":"exact","immutable":"1","fifo":"empty","restored":"1","source":"real-pickup" if i==5 else "visual-fixture","checkpoint":"none"}.items()),"incomplete blink/restore witness")
                         case["liveActive"]=True
                     else:
                         raise ValueError("unexpected blink witness")
@@ -630,6 +641,8 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                     require(0 < num(d,"heapBefore") <= num(d,"afterWeapon") <= num(d,"afterFont"), "invalid lazy-owner reclamation accounting")
                     case["liveReclaim"]=True
                 elif suite in ("live_session","live_turn","scripts_entry","scripts_sprite","scripts_preview","scripts_dialog","scripts_audio","lcd_endurance","lcd_owners","audio_memory","pickup_blink") and line.startswith("LIVE-OWNER "):
+                    if suite=="pickup_blink":
+                        require(d.get("soundRestored")=="1","blink audio setting not restored")
                     require(case["liveReclaim"] and not case["liveOwner"] and num(d,"map")==(12 if suite=="scripts_entry" else 8 if suite=="scripts_sprite" else [8,12][i-1] if suite=="scripts_preview" else [9,3,6,10][i-1] if suite=="scripts_dialog" else [3,10,8,9,6][i-1] if suite=="scripts_audio" else memory_spawns[i-1][0] if suite=="audio_memory" else 9 if suite=="pickup_blink" else [9,1][i-1]) and d.get("idle")=="1" and d.get("root")=="retained", "invalid session handback")
                     case["liveOwner"]=True
                 elif line.startswith("CLEAN "):

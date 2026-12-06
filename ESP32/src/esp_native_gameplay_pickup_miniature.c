@@ -270,13 +270,14 @@ int EspPickupMini_due(uint32_t nowMs) {
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
 static uint8_t pixelsExact(void) {
     uint8_t exact = 0U;
-    if (state.captured && fb() != NULL) {
+    const uint16_t* dst = fb();
+    if (state.captured && dst != NULL) {
         uint32_t i;
         exact = 1U;
         for (i = 0; i < ESP_PICKUP_MINI_PIXELS; ++i) {
             uint16_t expected = state.background[i];
             if (state.lit && (state.mask[i >> 3] & (1U << (i & 7U)))) expected = state.colors[i];
-            if (fb()[(MINI_Y + i / ESP_PICKUP_MINI_SIZE) * DOOMRPG_LOGICAL_WIDTH + MINI_X + i % ESP_PICKUP_MINI_SIZE] != expected) { exact = 0U; break; }
+            if (dst[(MINI_Y + i / ESP_PICKUP_MINI_SIZE) * DOOMRPG_LOGICAL_WIDTH + MINI_X + i % ESP_PICKUP_MINI_SIZE] != expected) { exact = 0U; break; }
         }
     }
     return exact;
