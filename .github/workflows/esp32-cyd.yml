@@ -131,6 +131,19 @@ jobs:
 
       - name: AUDIO-427 SFX-only actual midpoint ring producer and ownership
         run: python ESP32/test/audio_sfx_only_host.py
+      - name: Test P8a production PDM ownership boundaries
+        run: python ESP32/test/audio_pdm_runtime_host.py
+      - name: Native music PCM host parser and ring spans
+        run: |
+          g++ -std=c++11 -Wall -Wextra -Werror ESP32/test/audio_native_music_pcm_host.cpp -o /tmp/audio_native_music_pcm_host
+          /tmp/audio_native_music_pcm_host
+          g++ -std=c++11 -Wall -Wextra -Werror ESP32/test/audio_pdm_mix_host.cpp -o /tmp/audio_pdm_mix_host
+          /tmp/audio_pdm_mix_host
+      - name: Native music offline preparation
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          python ESP32/test/audio_native_music_prepare_host.py
 
       - name: Test AUDIO-SFX-P1 short PCM16 native PAK overlay and real action intents (host C)
         run: python ESP32/test/audio_sfx_p1_pcm_overlay_host.py
@@ -1120,6 +1133,10 @@ jobs:
         run: |
           cc -std=c11 -Wall -Wextra -Werror -DDOOMRPG_CYD_TEST_RUNNER=1 -IESP32/include ESP32/src/cyd_test_runner.c ESP32/test/cyd_test_runner_host.c -o /tmp/cyd-test-runner-host
           /tmp/cyd-test-runner-host
+          cc -std=c11 -Wall -Wextra -Werror -IESP32/include ESP32/test/cyd_test_lazy_case_host.c -o /tmp/cyd-lazy-c
+          /tmp/cyd-lazy-c
+          c++ -x c++ -std=c++11 -Wall -Wextra -Werror -IESP32/include ESP32/test/cyd_test_lazy_case_host.c -o /tmp/cyd-lazy-cpp
+          /tmp/cyd-lazy-cpp
           cc -std=c11 -Wall -Wextra -Werror -DDOOMRPG_CYD_TEST_RUNNER=1 -IESP32/include ESP32/src/cyd_test_fixture.c ESP32/src/esp_map_catalog.c ESP32/test/cyd_test_fixture_host.c -o /tmp/cyd-test-fixture-host
           /tmp/cyd-test-fixture-host
           python ESP32/test/cyd_test_empty_string_runtime_host.py
@@ -1169,11 +1186,12 @@ jobs:
                                   ('esp32-cyd-test-runner',True),('esp32-cyd-test-runner-inverted',True)):
               elf = Path('ESP32/.pio/build')/env/'firmware.elf'
               symbols = subprocess.check_output([str(nm),'-C',str(elf)],text=True)
-              for marker in ('CydTestRunner_start','CydTestFixture_acquire','CydTestApp_service','cydTestSuites','CydTestRuntimeSuite::setupCase','cydTestResidentSuite','EspEntityDefTypeCatalog_cydTestRelease','EspNativeGameplaySave_cydTestSlot','cydTestSaveSuite','CydTestLive_boot','CydTestLive_begin','CydTestLive_poll','CydTestLive_release','cydTestLiveSuite','CydTestLive_queueWorldTap','cydTestTurnSuite','cydTestLcdSuite','cydTestLcdOwnersSuite','CydTestLive_queueAutomapClose','CydTestLcd_snapshot','CydTestLcd_reset','EspNativeGameplayWeapon_cydTestIdle','EspNativeGameplayWeapon_cydTestRelease','EspNativeFontSd_cydTestIdle','CydTestLive_beginObserved','cydTestScriptEntrySuite','EspGcScriptEntry_validateReactor','EspGcScriptEntry_validateSector7','cydTestScriptSpriteSuite','cydTestScriptCursorSuite','EspGcScriptP3_cases','cydTestScriptPoseSuite','EspGcScriptP3_pose','cydTestScriptPreviewSuite','cydTestScriptDialogSuite','CydTestLive_beginPickupPair','cydTestMissionStatsSuite','cydTestMissionStorageSuite','cydTestMissionReloadSuite','cydTestMissionPickupSuite','cydTestMissionCrateSuite','cydTestMissionMonsterSuite','cydTestMissionSecretSuite','CydTestLive_beginSecretPair','CydTestLive_secretPlan','CydTestLive_beginMonsterPair','CydTestLive_beginCratePair','CydTestCrateRng_begin','CydTestCrateRng_restore','EspNativeGameplaySave_cydTestMonsterReload','EspNativeGameplaySave_cydTestMissionReload','EspNativeGameplaySave_cydTestMissionStorage','EspNativeGameplayPlayerResources_probeMissionStats','EspNativeGameplayMonsterDrop_probeMissionStats'):
+              for marker in ('CydTestRunner_start','CydTestFixture_acquire','CydTestApp_service','cydTestSuites','CydTestRuntimeSuite::setupCase','cydTestResidentSuite','EspEntityDefTypeCatalog_cydTestRelease','EspNativeGameplaySave_cydTestSlot','cydTestSaveSuite','CydTestLive_boot','CydTestLive_begin','CydTestLive_poll','CydTestLive_release','cydTestLiveSuite','CydTestLive_queueWorldTap','cydTestTurnSuite','cydTestLcdSuite','cydTestLcdOwnersSuite','CydTestLive_queueAutomapClose','CydTestLcd_snapshot','CydTestLcd_reset','EspNativeGameplayWeapon_cydTestIdle','EspNativeGameplayWeapon_cydTestRelease','EspNativeFontSd_cydTestIdle','CydTestLive_beginObserved','cydTestScriptEntrySuite','EspGcScriptEntry_validateReactor','EspGcScriptEntry_validateSector7','cydTestScriptSpriteSuite','cydTestScriptCursorSuite','EspGcScriptP3_cases','cydTestScriptPoseSuite','EspGcScriptP3_pose','cydTestScriptPreviewSuite','cydTestScriptDialogSuite','CydTestLive_beginPickupPair','cydTestMissionStatsSuite','cydTestMissionStorageSuite','cydTestMissionReloadSuite','cydTestMissionPickupSuite','cydTestMissionCrateSuite','cydTestMissionMonsterSuite','cydTestMissionSecretSuite','cydTestPickupBlinkSuite','EspPickupMini_cydTestSnapshot','EspPickupMini_cydTestLcdFrame','CydTestPickupBlink_rngBytes','CydTestLive_beginSecretPair','CydTestLive_secretPlan','CydTestLive_beginMonsterPair','CydTestLive_beginCratePair','CydTestCrateRng_begin','CydTestCrateRng_restore','EspNativeGameplaySave_cydTestMonsterReload','EspNativeGameplaySave_cydTestMissionReload','EspNativeGameplaySave_cydTestMissionStorage','EspNativeGameplayPlayerResources_probeMissionStats','EspNativeGameplayMonsterDrop_probeMissionStats','cydTestAudioNativeSuite','EspEntranceMusic_cydNativeArm','EspEntranceMusic_cydNativeRelease','cydTestPdmSuite','cydTestPdmWorkerSuite','cydTestPdmResidentSuite','cydTestAudioSdGateSuite'):
                   assert (marker in symbols)==diagnostic,(env,marker)
               assert (b'[CYDTEST] RUN BEGIN' in elf.read_bytes())==diagnostic,env
               assert (b'[CYDTEST] LCD-ENDURANCE PASS' in elf.read_bytes())==diagnostic,env
               assert (b'[CYDTEST] LCD-OWNER-RETURN PASS' in elf.read_bytes())==diagnostic,env
+              assert (b'[CYDTEST] PICKUP-BLINK EDGE PASS' in elf.read_bytes())==diagnostic,env
               assert b'[CYDTEST] AUDIO-MEMORY MEASURE' not in elf.read_bytes(),env
               assert (b'[CYDTEST] MISSION-FINAL PASS' in elf.read_bytes())==diagnostic,env
               assert (b'[CYDTEST] MISSION-STORAGE PASS' in elf.read_bytes())==diagnostic,env

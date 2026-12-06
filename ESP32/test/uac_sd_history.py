@@ -15,6 +15,11 @@ def restore_pre_uac_sd_resident(source: str) -> str:
     return source
 
 def restore_pre_uac_sd_death(source: str) -> str:
+    # P6d shared physical selector route: exact inverse, no SHA changes.
+    current = "#if defined(ARDUINO) && defined(DOOMRPG_ESP32)\n        // The shared selector owns its actual physical art/fallback hitboxes.\n        const int result = EspNativeGameplaySave_mainSelectorTapPhysical(physicalX, physicalY);\n        printf(\"[DEATHMENU] SLOT-TOUCH x=%d y=%d result=%d\\n\",physicalX,physicalY,result);\n#else\n        const int result = EspNativeGameplaySave_mainSelectorTap(logicalX, logicalY);\n#endif\n"
+    original = "        const int result = EspNativeGameplaySave_mainSelectorTap(logicalX, logicalY);\n"
+    assert source.count(current) == 1, "death selector physical route drift"
+    source = source.replace(current, original, 1)
     # P3d cause-only changes: strict inverse before original P3a/P3b hunks.
     for current, original in [
         [

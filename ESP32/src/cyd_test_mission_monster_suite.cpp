@@ -1,4 +1,5 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_lazy_case.h"
 #include <Arduino.h>
 #include <string.h>
 #include <stdlib.h>
@@ -37,7 +38,7 @@ struct Context {
     int soundBefore;
     bool unsafe,soundOwned,rngOwned;
 };
-Context context{};
+static Context* contextOwner;
 bool seen=false;
 
 bool collect(Context& c, EspMapLevelExitStats& s, unsigned dead) {
@@ -423,8 +424,9 @@ int teardown(void* p,uint8_t) {
     return ok;
 }
 }
+CYD_TEST_LAZY_CALLBACKS(contextLazy, Context, contextOwner, setup, step, teardown)
 extern const CydTestSuite cydTestMissionMonsterSuite={
-    "mission_monster",1U,60000U,setup,step,teardown,
-    "MISSION MONSTER",CYD_TEST_LIVE_GAMEPLAY,&context
+    "mission_monster",1U,60000U,contextLazy_setup,contextLazy_step,contextLazy_teardown,
+    "MISSION MONSTER",CYD_TEST_LIVE_GAMEPLAY,NULL
 };
 #endif

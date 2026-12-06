@@ -44,6 +44,7 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
     pak = None
     bsp = {}
     arena = {}
+    audio_cold_seen = False
     resident_maps = [1,2,3,4,5,6,7,8,9,10,12]
     memory_spawns = [(1,"c3882516",904,64),(2,"82d2ee25",477,192),(3,"e1cc1826",93,128),(4,"8ebd1b09",638,64),(5,"f674ae16",880,128),(6,"3626820d",892,128),(7,"b7bfe544",120,0),(8,"cec370dd",764,0),(9,"bc432a0f",943,64),(10,"ce8d49c7",665,128),(12,"1dfcf8c7",229,192)]
     memory_tracks = {1:"M_STALKS.wav",2:"M_E1M3.wav",3:"M_E2M2.wav",9:"M_DEAD.wav"}
@@ -73,6 +74,8 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                     require((count,mode)==(1,"live-gameplay"),"invalid live turn registry")
                 if name in ("lcd_endurance","lcd_owners"):
                     require((count,mode)==(1,"live-gameplay"),"invalid LCD registry")
+                if name=="pickup_blink":
+                    require((count,mode)==(5,"live-gameplay"),"invalid pickup blink registry")
                 if name=="audio_memory":
                     require((count,mode)==(11,"live-gameplay"),"invalid audio memory registry")
                 if name=="scripts_audio":
@@ -116,9 +119,9 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                 current["active"] = {"key":key, "before":num(d,"heapBefore"),"clean":False,
                                      "resident":False,"rollback":False,"residentOwner":False,
                                      "saveIsolation":False,"saveOwner":False,
-                                     "audioBegin":False,"audioPass":False,"audioOwner":False,"audioDoctor":[],"modalRecords":[],"modalWait":[],"modalCase":None,"modalCloses":[],"previewFrames":[],"poseBegin":False,"posePass":False,"poseVerified":False,"poseOwner":False,"cursorBegin":False,"cursorCorpus":False,"cursorRecords":[],"cursorPass":False,"cursorOwner":False,"spriteBefore":False,"corpses":[],"entryStatus":False,"scriptEntry":False,"liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],"lcdRollover":False,"lcdDone":False,"lcdModal":False,"lcdReturn":False,"missionResource":False,"missionDynamic":False,"missionFinal":False,"missionStorageStage":0,"missionReloadStage":0,"pickupStage":0,"pickupTile":0,"pickupSeq":0,"pickupOrigin":0,"crateSprite":-1,"secretFixture":False,"secretCommand":False,"secretLine":-1,"secretFNV":"","monsterVisibility":False,"monsterHp":0,"monsterShots":0,"monsterRng":0,"memoryBegin":False,"memoryMeasured":False,"memoryOwner":False,"memoryPre":0,
+                                     "audioBegin":False,"audioPass":False,"audioOwner":False,"audioDoctor":[],"modalRecords":[],"modalWait":[],"modalCase":None,"modalCloses":[],"previewFrames":[],"poseBegin":False,"posePass":False,"poseVerified":False,"poseOwner":False,"cursorBegin":False,"cursorCorpus":False,"cursorRecords":[],"cursorPass":False,"cursorOwner":False,"spriteBefore":False,"corpses":[],"entryStatus":False,"scriptEntry":False,"liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],"blinkEdges":[],"blinkReal":False,"blinkLogical":-1,"blinkDelay":False,"blinkModal":False,"blinkAt":0,"blinkLcd":1,"lcdRollover":False,"lcdDone":False,"lcdModal":False,"lcdReturn":False,"missionResource":False,"missionDynamic":False,"missionFinal":False,"missionStorageStage":0,"missionReloadStage":0,"pickupStage":0,"pickupTile":0,"pickupSeq":0,"pickupOrigin":0,"crateSprite":-1,"secretFixture":False,"secretCommand":False,"secretLine":-1,"secretFNV":"","monsterVisibility":False,"monsterHp":0,"monsterShots":0,"monsterRng":0,"memoryBegin":False,"memoryMeasured":False,"memoryOwner":False,"memoryPre":0,"audioStream":False,"audioClean":False,"audioCold":None,"pdmBegin":False,"pdmStream":False,"pdmClean":False,"pdmSfx":False,"pdmResidentReady":False,"pdmResidentClean":False,
                                      "owner":False,"bsp":False,"replays":[], "scripts":[], "pak":False}
-            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "ENTRY-STATUS ", "SCRIPT-ENTRY ", "SCRIPT-SPRITE ", "SCRIPT-CURSOR ", "SCRIPT-POSE ", "SCRIPT-PREVIEW ", "SCRIPT-MODAL ", "SCRIPT-DOCTOR ", "SCRIPT-DIALOG ", "SCRIPT-AUDIO ", "AUDIO-MEMORY ", "SCRIPT-ACTIVE ", "LCD-BEGIN ", "LCD-ROLLOVER ", "LCD-ENDURANCE ", "LCD-OWNER-BEGIN ", "LCD-OWNER-MODAL ", "LCD-OWNER-RETURN ", "MISSION-RESOURCE ", "MISSION-DYNAMIC ", "MISSION-FINAL ", "MISSION-V12 ", "MISSION-REJECT ", "MISSION-V11 ", "MISSION-UPGRADE ", "MISSION-STORAGE ", "MISSION-RELOAD-SAVE ", "MISSION-RELOAD-LOAD ",  "MISSION-RELOAD-ACTIVE ", "MISSION-PICKUP-SEED ", "MISSION-PICKUP-MOVE ", "MISSION-CRATE-ARM ", "MISSION-CRATE-HIT ",  "MISSION-CRATE-MOVE ",   "MISSION-SECRET ", "MISSION-SECRET-COMMAND ", "MISSION-SECRET-LIVE-ARM ", "MISSION-SECRET-LIVE ", "MISSION-MONSTER-VISIBILITY ", "MISSION-MONSTER-ARM ", "MISSION-MONSTER-HIT ",  "MISSION-MONSTER-FINAL ", "MISSION-MONSTER-SAVE ", "MISSION-MONSTER-LOAD ", "MISSION-MONSTER-RESUME ", "CLEAN ", "CASE ")):
+            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "ENTRY-STATUS ", "SCRIPT-ENTRY ", "SCRIPT-SPRITE ", "SCRIPT-CURSOR ", "SCRIPT-POSE ", "SCRIPT-PREVIEW ", "SCRIPT-MODAL ", "SCRIPT-DOCTOR ", "SCRIPT-DIALOG ", "SCRIPT-AUDIO ", "AUDIO-MEMORY ", "SCRIPT-ACTIVE ", "LCD-BEGIN ", "LCD-ROLLOVER ", "LCD-ENDURANCE ", "LCD-OWNER-BEGIN ", "LCD-OWNER-MODAL ", "LCD-OWNER-RETURN ", "PICKUP-BLINK ", "MISSION-RESOURCE ", "MISSION-DYNAMIC ", "MISSION-FINAL ", "MISSION-V12 ", "MISSION-REJECT ", "MISSION-V11 ", "MISSION-UPGRADE ", "MISSION-STORAGE ", "MISSION-RELOAD-SAVE ", "MISSION-RELOAD-LOAD ",  "MISSION-RELOAD-ACTIVE ", "MISSION-PICKUP-SEED ", "MISSION-PICKUP-MOVE ", "MISSION-CRATE-ARM ", "MISSION-CRATE-HIT ",  "MISSION-CRATE-MOVE ",   "MISSION-SECRET ", "MISSION-SECRET-COMMAND ", "MISSION-SECRET-LIVE-ARM ", "MISSION-SECRET-LIVE ", "MISSION-MONSTER-VISIBILITY ", "MISSION-MONSTER-ARM ", "MISSION-MONSTER-HIT ",  "MISSION-MONSTER-FINAL ", "MISSION-MONSTER-SAVE ", "MISSION-MONSTER-LOAD ", "MISSION-MONSTER-RESUME ", "AUDIO-NATIVE-COLD ", "AUDIO-NATIVE-BEGIN ", "AUDIO-NATIVE-STREAM ", "AUDIO-NATIVE-CLEAN ", "PDM-BEGIN ", "PDM-STREAM ", "PDM-CLEAN ", "PDM-WORKER-BEGIN ", "PDM-LEASE ", "PDM-FIXTURE ", "PDM-ACTIVE-FIXTURE ", "PDM-ACTIVE-TURN ", "PDM-LIVE-TURN ", "PDM-LIVE-MOVE ", "PDM-WORKER-SFX ", "PDM-WORKER-STREAM ", "PDM-WORKER-CLEAN ", "PDM-RESIDENT-READY ", "PDM-RESIDENT-CLEAN ", "AUDIO-SD-GATE ", "CLEAN ", "CASE ")):
                 require(current and current["active"], "case record outside case")
                 case = current["active"]
                 suite, i = case["key"]
@@ -376,8 +379,8 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                     map_id=1 if suite in ("mission_monster","mission_secret") else 9
                     require(not case["entryStatus"] and not case["liveSpawn"] and num(d,"map")==map_id and d.get("ready")=="1" and d.get("active")=="0" and d.get("stage")=="before-entry","invalid mission fresh status owner")
                     case["entryStatus"]=True
-                elif suite in ("live_session","live_turn","scripts_entry","scripts_sprite","scripts_preview","scripts_dialog","scripts_audio","lcd_endurance","lcd_owners","audio_memory") and line.startswith("ENTRY-STATUS "):
-                    map_id=12 if suite=="scripts_entry" else 8 if suite=="scripts_sprite" else [8,12][i-1] if suite=="scripts_preview" else [9,3,6,10][i-1] if suite=="scripts_dialog" else [3,10,8,9,6][i-1] if suite=="scripts_audio" else memory_spawns[i-1][0] if suite=="audio_memory" else [9,1][i-1]
+                elif suite in ("live_session","live_turn","scripts_entry","scripts_sprite","scripts_preview","scripts_dialog","scripts_audio","lcd_endurance","lcd_owners","audio_memory","pickup_blink") and line.startswith("ENTRY-STATUS "):
+                    map_id=12 if suite=="scripts_entry" else 8 if suite=="scripts_sprite" else [8,12][i-1] if suite=="scripts_preview" else [9,3,6,10][i-1] if suite=="scripts_dialog" else [3,10,8,9,6][i-1] if suite=="scripts_audio" else memory_spawns[i-1][0] if suite=="audio_memory" else 9 if suite=="pickup_blink" else [9,1][i-1]
                     require(not case["entryStatus"] and not case["liveSpawn"] and not case["scriptEntry"] and num(d,"map")==map_id and d.get("ready")=="1" and d.get("active")=="0" and d.get("stage")=="before-entry","invalid fresh status owner")
                     case["entryStatus"]=True
                 elif suite=="scripts_sprite" and line.startswith("SCRIPT-SPRITE BEFORE "):
@@ -442,6 +445,15 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                         case["secretCount"]=num(d,"secrets")
                     require(not case["liveSpawn"] and num(d,"map")==map_id and num(d,"tile")==tile and num(d,"angle")==angle and fnv=={9:"bc432a0f",1:"c3882516"}[map_id] and (map_id not in arena or arena[map_id]==fnv) and d.get("source")==source and d.get("entry")=="real" and d.get("checkpoint")=="none", "invalid real spawn witness")
                     case["liveSpawn"]=True
+                elif suite=="pickup_blink" and line.startswith("LIVE-SPAWN "):
+                    require(case["entryStatus"] and not case["liveSpawn"] and num(d,"map")==9 and num(d,"angle")==64 and d.get("arenaFNV")=="bc432a0f" and (9 not in arena or arena[9]=="bc432a0f") and d.get("entry")=="real" and d.get("checkpoint")=="none","invalid blink spawn")
+                    if i==5:
+                        origin,pair=num(d,"tile"),num(d,"pairTile")
+                        require(d.get("source")=="fixture-pair" and 0<=origin<1024 and 0<=pair<1024 and abs(origin%32-pair%32)+abs(origin//32-pair//32)==1,"invalid real blink pickup placement")
+                        case["pickupTile"]=pair
+                    else:
+                        require(d.get("source")=="header" and num(d,"tile")==943,"invalid blink header spawn")
+                    case["liveSpawn"]=True
                 elif suite in ("live_session","live_turn","lcd_endurance","lcd_owners") and line.startswith("LIVE-SPAWN "):
                     map_id, tile, angle = [(9,943,64),(1,904,64)][i-1]
                     fnv=d.get("arenaFNV","")
@@ -454,6 +466,40 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                     k=len(case["turns"])
                     require(case["liveActive"] and not case["liveReclaim"] and k<2 and line.startswith("LIVE-TURN PASS ") and num(d,"map")==9 and num(d,"step")==k+1 and num(d,"angle")==[128,64][k] and num(d,"seq")>0 and (k==0 or num(d,"seq")==case["turns"][-1]+1) and HEX.fullmatch(d.get("frameFNV","")) and d.get("frameFNV")!="00000000" and d.get("position")=="stable" and d.get("player")=="exact" and d.get("immutable")=="1" and d.get("queue")=="empty", "invalid live turn")
                     case["turns"].append(num(d,"seq"))
+                elif suite=="pickup_blink" and line.startswith("PICKUP-BLINK "):
+                    require(case["liveSpawn"] and not case["liveActive"] and not case["liveReclaim"] and num(d,"case")==i,"unexpected blink record")
+                    edges=case["blinkEdges"]
+                    expected=[(0,0),(0,1),(1,0),(1,1)]+[(2,q) for q in range(6)] if i==2 else [(0,q) for q in range(6)]
+                    if line.startswith("PICKUP-BLINK REAL PASS "):
+                        logical=num(d,"logical")
+                        require(i==5 and not edges and not case["blinkReal"] and num(d,"tile")==case["pickupTile"] and num(d,"seq")>0 and 0<=logical<256 and all(d.get(k)==v for k,v in {"picked":"1","creditDelta":"5","serial":"1","taken":"1","source":"synthetic-drop","script":"exact"}.items()),"missing actual pickup transaction")
+                        case["blinkReal"]=True
+                        case["blinkLogical"]=logical
+                    elif line.startswith("PICKUP-BLINK DELAY PASS "):
+                        require(i==3 and not edges and not case["blinkDelay"] and num(d,"phase")==num(d,"acks")==0 and num(d,"lcd")==1 and num(d,"wait")>=500 and d.get("suppressed")=="1","missing unacknowledged composition")
+                        case["blinkDelay"]=True
+                    elif line.startswith("PICKUP-BLINK MODAL PASS "):
+                        at=num(d,"at")
+                        require(i==4 and len(edges)==1 and not case["blinkModal"] and num(d,"phase")==0 and num(d,"mask")==1 and num(d,"acks")==2 and num(d,"lcd")==case["blinkLcd"]+1 and 0<=at<2**32 and num(d,"dt")==((at-case["blinkAt"])&0xffffffff) and num(d,"dt")>=num(d,"hidden")>=500 and d.get("pixels")=="exact","invalid modal replay")
+                        case["blinkModal"]=True
+                        case["blinkAt"]=at
+                        case["blinkLcd"]+=1
+                    elif line.startswith("PICKUP-BLINK EDGE PASS "):
+                        require(len(edges)<len(expected) and (i!=3 or case["blinkDelay"]) and (i!=4 or not edges or case["blinkModal"]) and (i!=5 or case["blinkReal"]),"unexpected phase or missing delay/modal/pickup witness")
+                        item,phase=expected[len(edges)]
+                        at=num(d,"at")
+                        dt=num(d,"dt")
+                        minimum=0 if not edges else 55 if phase==0 else 105 if phase&1 else 60
+                        require(num(d,"item")==item and num(d,"phase")==phase and num(d,"logical")== (case["blinkLogical"] if i==5 else [81,83,85][item]) and num(d,"lit")==1-(phase&1) and num(d,"mask")==((1<<(phase+1))-1) and num(d,"acks")==phase+1+int(case["blinkModal"]) and num(d,"pending")==(2-item if i==2 else 0) and (d.get("pixels")=="exact" or (i==5 and phase&1 and d.get("pixels")=="fresh")),"invalid blink phase identity/composition")
+                        require(0<=at<2**32 and dt==(((at-case["blinkAt"])&0xffffffff) if edges else 0) and dt>=minimum and (i!=3 or not edges or dt>=500) and (num(d,"lcd")>case["blinkLcd"] if i==5 else num(d,"lcd")==case["blinkLcd"]+1),"invalid physical edge/dwell")
+                        edges.append((item,phase))
+                        case["blinkAt"]=at
+                        case["blinkLcd"]=num(d,"lcd")
+                    elif line.startswith("PICKUP-BLINK DONE PASS "):
+                        require(edges==expected and num(d,"edges")==len(expected) and (num(d,"lcd")>=case["blinkLcd"] if i==5 else num(d,"lcd")==case["blinkLcd"]+1) and case["blinkDelay"]==(i==3) and case["blinkModal"]==(i==4) and case["blinkReal"]==(i==5) and all(d.get(k)==v for k,v in {"player":"exact","turns":"exact","rng":"exact","immutable":"1","fifo":"empty","restored":"1","source":"real-pickup" if i==5 else "visual-fixture","checkpoint":"none"}.items()),"incomplete blink/restore witness")
+                        case["liveActive"]=True
+                    else:
+                        raise ValueError("unexpected blink witness")
                 elif suite=="lcd_endurance" and line.startswith("LCD-BEGIN "):
                     require(case["liveSpawn"] and not case["liveActive"] and line.startswith("LCD-BEGIN PASS ") and num(d,"map")==9 and d.get("session")=="1" and d.get("cold")=="1" and d.get("source")=="real-frame" and d.get("audio")=="not-serviced" and d.get("checkpoint")=="none", "invalid LCD live start")
                     case["liveActive"]=True
@@ -463,6 +509,123 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                 elif suite=="lcd_endurance" and line.startswith("LCD-ENDURANCE "):
                     require(case["lcdRollover"] and not case["lcdDone"] and not case["liveReclaim"] and line.startswith("LCD-ENDURANCE PASS ") and num(d,"frames")==1155 and num(d,"batch")==2 and num(d,"tail")==131 and num(d,"force")==9 and num(d,"invalid")==1 and 0<num(d,"partial")<=121 and num(d,"bytes")<131*153600 and (131*153600-num(d,"bytes"))%1280==0 and 4*num(d,"partial")<=(131*153600-num(d,"bytes"))//1280<=20*num(d,"partial") and all(d.get(k)=="1" for k in ("coldFull","partialAfter","immutable")) and d.get("player")=="exact" and d.get("position")=="stable", "invalid LCD endurance or invalidation witness")
                     case["lcdDone"]=True
+                elif suite=="audio_pdm_resident" and line.startswith("PDM-FIXTURE "):
+                    require(i==3 and not case.get("pdmFixture") and not case["pdmResidentReady"] and not case["pdmBegin"] and line.startswith("PDM-FIXTURE PASS ") and num(d,"map")==1 and num(d,"seq")>0 and num(d,"from")==904 and num(d,"to")==872 and num(d,"next")==840 and num(d,"angle")==64 and d.get("worker")=="idle" and num(d,"sourceCommand")==262 and num(d,"opcode")==16 and num(d,"line")==258 and all(num(d,k)==1 for k in ("lineStable","monsterStable","preflight","closed")) and d.get("player")=="exact" and num(d,"active")==0 and 0<num(d,"us")<=2000000 and num(d,"heap")>=61440,"invalid PDM pre-worker fixture")
+                    case["pdmFixture"]=num(d,"seq")
+                elif suite=="audio_pdm_resident" and line.startswith("PDM-ACTIVE-FIXTURE "):
+                    require(i==4 and not case.get("pdmActiveFixture") and not case["pdmResidentReady"] and not case["pdmBegin"] and line.startswith("PDM-ACTIVE-FIXTURE PASS ") and HEX.fullmatch(d.get("playerFNV","")) and num(d,"heap")>=61440 and d.get("worker")=="idle" and num(d,"immutable")==num(d,"closed")==1,"bad active fixture")
+                    if d.get("route")=="spawn-north-v1":
+                        require(num(d,"map")==10 and 0<=num(d,"steps")<=3 and num(d,"seq")==num(d,"steps") and (num(d,"tile"),num(d,"angle"))==[(665,128),(665,64),(633,64),(601,64)][num(d,"steps")] and num(d,"monsters")==44 and 1<=num(d,"active")<=44 and 0<=num(d,"sprite")<215,"bad Junction-destroyed active route")
+                    else:
+                        require("route" not in d and num(d,"map")==1 and 1<=num(d,"steps")<=9 and num(d,"seq")>0 and (num(d,"tile"),num(d,"angle"))==[(872,64),(840,64),(840,128),(839,128),(838,128),(838,128),(837,128),(836,128),(835,128)][num(d,"steps")-1] and 1<=num(d,"active")<=30 and 0<=num(d,"sprite")<344,"active route prefix mismatch")
+                    case["pdmActiveFixture"]=d
+                elif suite=="audio_pdm_resident" and line.startswith("PDM-RESIDENT-READY "):
+                    expected_map=num(case["pdmActiveFixture"],"map") if i==4 and case.get("pdmActiveFixture") else (1 if i>=3 else 9)
+                    require(not case["pdmResidentReady"] and not case["pdmBegin"] and line.startswith("PDM-RESIDENT-READY PASS ") and num(d,"map")==expected_map and d.get("arenaFNV")=={1:"c3882516",9:"bc432a0f",10:"ce8d49c7"}[expected_map] and HEX.fullmatch(d.get("playerFNV","")) and num(d,"epoch")>0 and num(d,"resident")==1 and d.get("gameplayService")=="paused" and d.get("checkpoint")=="none" and num(d,"rootHeap")==case["before"] and 61440<=num(d,"heapBefore")<num(d,"rootHeap") and num(d,"largest8")>=24576 and num(d,"largestDMA")>=24576,"invalid resident worker admission")
+                    case["pdmResidentReady"]=True
+                    case["pdmMap"]=expected_map
+                    case["pdmResidentHeap"]=num(d,"heapBefore")
+                    case["pdmPinned"]=d.get("lease","logical")=="pinned"
+                    require(d.get("lease","logical") in ("logical","pinned") and (not case["pdmPinned"] or case["key"][1] in (2,3,4)),"invalid resident pin mode")
+                    case["pdmStackPolicy"]=d.get("stackPolicy","legacy")
+                    require(case["pdmStackPolicy"] in ("legacy","split-v1") and (case["pdmStackPolicy"]!="split-v1" or case["pdmPinned"]),"invalid PDM runner stack policy")
+                    case["pdmEpoch"]=num(d,"epoch")
+                    case["pdmWorkload"]=d.get("workload","synthetic")
+                    case["pdmTurns"]=[]
+                    case["pdmMoves"]=[]
+                    case["pdmOrigin"]=int(d.get("fixture","904" if i==3 else "943"))
+                    if i==4:
+                        f=case.get("pdmActiveFixture")
+                        require(f and case["pdmPinned"] and case["pdmStackPolicy"]=="split-v1" and case["pdmWorkload"]=="active-turn" and case["pdmOrigin"]==num(f,"tile") and d["playerFNV"]==f["playerFNV"],"missing active fixture admission")
+                    else:
+                        require(case["pdmOrigin"]==(872 if case.get("pdmFixture") else (904 if i==3 else 943)) and (not case.get("pdmFixture") or case["pdmWorkload"]=="turn-move-pair"),"missing or mismatched PDM fixture")
+                    require(case["pdmWorkload"] in (("active-turn",) if i==4 else ("synthetic","turn-pair","turn-move-pair")) and (case["pdmWorkload"]=="synthetic" or case["pdmPinned"]) and (not case["pdmPinned"] or case["key"][1]!=3 or case["pdmWorkload"] in ("turn-pair","turn-move-pair")) and (case["pdmWorkload"]!="turn-move-pair" or case["key"][1]==3),"invalid PDM workload")
+                elif suite in ("audio_pdm_worker","audio_pdm_resident") and line.startswith("PDM-WORKER-BEGIN "):
+                    if suite=="audio_pdm_resident":
+                        require(case["pdmResidentReady"] and num(d,"heapBefore")==case["pdmResidentHeap"],"worker not charged to resident heap")
+                    require(not case["pdmBegin"] and line.startswith("PDM-WORKER-BEGIN PASS ") and num(d,"core")==0 and num(d,"rate")==22050 and num(d,"gain") in ((100,250,300) if suite=="audio_pdm_resident" and case["key"][1] in (2,3,4) else (100,)) and num(d,"dmaCount")== (4 if suite=="audio_pdm_resident" and case["key"][1] in (2,3,4) else 10) and num(d,"dmaFrames")==480 and num(d,"stackBytes")==4096 and num(d,"heapBefore")>=61440 and num(d,"heapBefore")>num(d,"heapTask")>num(d,"heapOpen")>num(d,"heapDriver")>=46080 and num(d,"largest8")>=16384 and num(d,"largestDMA")>=16384 and num(d,"sourceFrames")>=264000,"bad PDM worker admission")
+                    case["pdmBegin"]=True
+                    case["pdmHeap"]=num(d,"heapBefore")
+                    case["pdmCount"]=num(d,"dmaCount")
+                    case["pdmGain"]=num(d,"gain")
+                elif suite=="audio_pdm_resident" and line.startswith("PDM-LIVE-TURN "):
+                    turns=case["pdmTurns"]
+                    require(case["pdmWorkload"] in ("turn-pair","turn-move-pair") and case["pdmBegin"] and not case["pdmSfx"] and "pdmLeaseCycles" not in case and len(turns)<2 and line.startswith("PDM-LIVE-TURN PASS ") and num(d,"step")==len(turns)+1 and num(d,"angle")== (128 if not turns else 64) and num(d,"seq")> (turns[-1] if turns else 0) and num(d,"epoch")==case["pdmEpoch"] and 0<num(d,"us")<=2000000 and num(d,"heap")>=46080 and HEX.fullmatch(d.get("frameFNV","")) and HEX.fullmatch(d.get("beforeFNV","")) and d["frameFNV"]!=d["beforeFNV"] and all(d.get(k)=="1" for k in ("playing","immutable","closed")) and d.get("position")=="stable" and d.get("player")=="exact" and d.get("queue")=="empty","invalid PDM concurrent turn")
+                    if case["key"][1]==3 or "map" in d:
+                        count=30 if case["key"][1]==3 else 0
+                        require(num(d,"map")== (1 if count else 9) and num(d,"monsters")==count and num(d,"monsterStable")==1 and 0<=num(d,"activeBefore")<=num(d,"activeAfter")<=count,"bad resident monster rotation witness")
+                    require(case["pdmWorkload"]!="turn-move-pair" or not turns or (len(case["pdmMoves"])==2 and num(d,"seq")>case["pdmMoves"][-1][0]),"concurrent move order")
+                    if case.get("pdmFixture"):
+                        require(num(d,"seq")>case["pdmFixture"] and num(d,"activeBefore")==num(d,"activeAfter")==0,"PDM fixture rotation not isolated")
+                    turns.append(num(d,"seq"))
+                elif suite=="audio_pdm_resident" and line.startswith("PDM-LIVE-MOVE "):
+                    moves=case["pdmMoves"]
+                    seq,action,src,dst=num(d,"seq"),num(d,"action"),num(d,"from"),num(d,"to")
+                    require(case["pdmWorkload"]=="turn-move-pair" and case["pdmBegin"] and not case["pdmSfx"] and "pdmLeaseCycles" not in case and len(case["pdmTurns"])==1 and len(moves)<2 and line.startswith("PDM-LIVE-MOVE PASS ") and num(d,"step")==len(moves)+1 and num(d,"map")==1 and action in (1,2,9,10) and 0<=src<1024 and 0<=dst<1024 and (abs(src%32-dst%32)+abs(src//32-dst//32))==1 and num(d,"x")==dst%32*64+32 and num(d,"y")==dst//32*64+32 and seq>(moves[-1][0] if moves else case["pdmTurns"][0]) and num(d,"epoch")==case["pdmEpoch"] and 0<num(d,"us")<=2000000 and num(d,"heap")>=46080 and all(d.get(k)=="1" for k in ("playing","monsterStable","empty","closed")) and d.get("player")=="exact" and num(d,"active")==num(d,"events")==0,"invalid concurrent move")
+                    require((not moves and src==case["pdmOrigin"]) or (len(moves)==1 and src==moves[0][3] and dst==moves[0][2] and action=={1:2,2:1,9:10,10:9}[moves[0][1]]),"invalid concurrent move return")
+                    if case.get("pdmFixture"):
+                        require((src,dst,action)==((872,840,10) if not moves else (840,872,9)) and num(d,"lineStable")==1,"wrong PDM reviewed fixture edge")
+                    moves.append((seq,action,src,dst))
+                elif suite=="audio_pdm_resident" and line.startswith("PDM-ACTIVE-TURN "):
+                    f=case.get("pdmActiveFixture")
+                    require(i==4 and f and case["pdmBegin"] and not case.get("pdmActiveTurn") and not case["pdmSfx"] and "pdmLeaseCycles" not in case and line.startswith("PDM-ACTIVE-TURN PASS ") and num(d,"map")==num(f,"map") and num(d,"seq")>num(f,"seq") and num(d,"tile")==num(f,"tile") and num(d,"angle")==num(f,"angle") and num(d,"sprite")==num(f,"sprite") and num(d,"activeBefore")==num(f,"active") and num(d,"activeBefore")<=num(d,"activeAfter")<=(44 if num(f,"map")==10 else 30) and num(d,"scheduledAfter")==num(d,"scheduledBefore")+1 and num(d,"attacksAfter")>=num(d,"attacksBefore") and all(HEX.fullmatch(d.get(k,"")) for k in ("posBefore","posAfter","playerFNV")) and (d["posBefore"]!=d["posAfter"] or num(d,"attacksAfter")>num(d,"attacksBefore")) and 0<num(d,"hpAfter")<=num(d,"hpBefore")<=30 and num(d,"epoch")==case["pdmEpoch"] and 0<num(d,"us")<=5000000 and num(d,"heap")>=46080 and all(num(d,k)==1 for k in ("playing","immutable","closed","settled")),"invalid active monster turn")
+                    if num(f,"map")==10 and num(d,"attacksAfter")>num(d,"attacksBefore"):
+                        require(num(d,"resolved")==num(d,"attacksAfter"),"active attack not resolved")
+                    case["pdmActiveTurn"]=True
+                elif suite=="audio_pdm_resident" and line.startswith("PDM-LEASE "):
+                    require(case.get("pdmPinned") and case["pdmBegin"] and not case["pdmSfx"] and "pdmLeaseCycles" not in case and line.startswith("PDM-LEASE PASS ") and num(d,"epoch")==case["pdmEpoch"] and num(d,"cycles")>=15 and num(d,"refusals")==6 and num(d,"closed")==num(d,"valid")==1,"bad PDM generation pin witness")
+                    require(case.get("pdmActiveTurn") if i==4 else (case["pdmWorkload"]=="synthetic" or len(case["pdmTurns"])==2),"missing concurrent gameplay witness")
+                    require(case["pdmWorkload"]!="turn-move-pair" or len(case["pdmMoves"])==2,"missing concurrent move pair")
+                    case["pdmLeaseCycles"]=num(d,"cycles")
+                elif suite in ("audio_pdm_worker","audio_pdm_resident") and line.startswith("PDM-WORKER-SFX "):
+                    require(case["pdmBegin"] and not case["pdmSfx"] and line.startswith("PDM-WORKER-SFX PASS ") and num(d,"sent")==num(d,"started")==num(d,"completed")==num(d,"matched")==2 and num(d,"mixed")>0 and num(d,"flashReads")>=2 and num(d,"mainFlashReads")>=15 and 0<num(d,"musicPeak")<=32768 and HEX.fullmatch(d.get("mainFlashFNV","")),"bad PDM worker SFX isolation")
+                    if case["pdmGain"] in (250,300):
+                        require(0<num(d,"rawPeak")<=32768 and num(d,"musicPeak")>num(d,"rawPeak") and 0<=num(d,"musicLimited")<=264000,"bad boosted music witness")
+                        require(num(d,"fontReads")== (num(d,"mainFlashReads") if case["key"][1]==2 else 0) and HEX.fullmatch(d.get("fontFNV","")) and (d.get("fontFNV")!="00000000" if case["key"][1]==2 else d.get("fontFNV")=="00000000"),"bad shared font SD witness")
+                    if case.get("pdmPinned"):
+                        require(case["pdmGain"] in (250,300) and case.get("pdmLeaseCycles")==num(d,"mainFlashReads"),"missing pin cycles")
+                    case["pdmSfx"]=True
+                    case["pdmMainFlash"]=num(d,"mainFlashReads")
+                elif suite in ("audio_pdm_worker","audio_pdm_resident") and line.startswith("PDM-WORKER-STREAM "):
+                    require(case["pdmBegin"] and case["pdmSfx"] and not case["pdmStream"] and num(d,"mainReads")==case["pdmMainFlash"] and line.startswith("PDM-WORKER-STREAM PASS ") and num(d,"submitted")==264000 and num(d,"txBytes")==num(d,"txEvents")*960 and num(d,"txBytes")>=528000 and num(d,"overflow")==num(d,"dmaErrors")==num(d,"shortWrites")==0 and 11700<=num(d,"elapsedMs")<=13500 and 0<num(d,"maxGapUs")<(case["pdmCount"]-1)*480*1000000//22050 and num(d,"stackHwm")>=512 and num(d,"mainBursts")==num(d,"mainReads")>=15 and num(d,"mainMaxBusyUs")>=450000 and HEX.fullmatch(d.get("sourceFNV","")) and HEX.fullmatch(d.get("mainFNV","")),"bad PDM worker continuity")
+                    if case.get("pdmStackPolicy")=="split-v1":
+                        require(num(d,"runnerHwm")>=1024,"PDM runner stack margin below 1024 bytes")
+                    case["pdmStream"]=True
+                elif suite in ("audio_pdm_worker","audio_pdm_resident") and line.startswith("PDM-WORKER-CLEAN "):
+                    require(case["pdmBegin"] and case["pdmStream"] and not case["pdmClean"] and num(d,"idle")==1 and num(d,"heapBefore")==case["pdmHeap"] and num(d,"heapAfter")+512>=case["pdmHeap"],"bad PDM worker cleanup")
+                    case["pdmClean"]=True
+                elif suite=="audio_pdm_resident" and line.startswith("PDM-RESIDENT-CLEAN "):
+                    require(case["pdmClean"] and not case["pdmResidentClean"] and num(d,"map")==case["pdmMap"] and all(num(d,k)==1 for k in ("workerIdle","worldIdle","baseline","immutable")) and num(d,"rootHeap")==case["before"] and num(d,"heapAfter")+512>=case["before"],"invalid resident worker handback")
+                    case["pdmResidentClean"]=True
+                elif suite=="audio_sd_gate" and line.startswith("AUDIO-SD-GATE "):
+                    require(not case.get("sdGate") and line.startswith("AUDIO-SD-GATE PASS ") and num(d,"core")==0 and all(num(d,k)==1 for k in ("blocked","granted","outerHeld","depthRestored","joined","gateIdle","prefill")),"invalid SD checkpoint handoff")
+                    case["sdGate"]=True
+                elif suite=="audio_pdm" and line.startswith("PDM-BEGIN "):
+                    require(not case["pdmBegin"] and line.startswith("PDM-BEGIN PASS ") and num(d,"sourceFrames")>=264704 and num(d,"rate")==22050 and num(d,"gain")==100 and num(d,"gpio")==26 and num(d,"slots")==2 and num(d,"dmaCount")==4 and num(d,"dmaFrames")==256 and num(d,"heapBefore")>=61440 and num(d,"heapDriver")>=46080 and num(d,"largestDMA")>=16384 and d.get("driver")=="legacy-idf44","bad PDM admission")
+                    case["pdmBegin"]=True
+                    case["pdmHeap"]=num(d,"heapBefore")
+                    case["pdmDma"]=num(d,"dmaBefore")
+                elif suite=="audio_pdm" and line.startswith("PDM-STREAM "):
+                    require(case["pdmBegin"] and not case["pdmStream"] and line.startswith("PDM-STREAM PASS ") and num(d,"submitted")==264704 and num(d,"sourceBytes")==529408 and HEX.fullmatch(d.get("sourceFNV","")) and num(d,"txBytes")==num(d,"txEvents")*1024 and num(d,"txBytes")>=1058816 and 11800<=num(d,"elapsedMs")<=13000 and num(d,"overflow")==num(d,"dmaErrors")==0 and 0<num(d,"nonzero")<=264704 and num(d,"drain")==5,"bad PDM stream")
+                    case["pdmStream"]=True
+                elif suite=="audio_pdm" and line.startswith("PDM-CLEAN "):
+                    require(case["pdmBegin"] and case["pdmStream"] and not case["pdmClean"] and num(d,"idle")==num(d,"ok")==1 and num(d,"heapBefore")==case["pdmHeap"] and num(d,"dmaBefore")==case["pdmDma"] and num(d,"heapAfter")+512>=case["pdmHeap"] and num(d,"dmaAfter")+512>=case["pdmDma"],"bad PDM cleanup")
+                    case["pdmClean"]=True
+                elif suite=="audio_native" and line.startswith("AUDIO-NATIVE-COLD "):
+                    require(i==1 and not audio_cold_seen and case["audioCold"] is None and not case["audioBegin"] and num(d,"map")==9 and num(d,"mode")==2 and num(d,"retained") in (0,480) and num(d,"heapBefore")-num(d,"heapAfter")==num(d,"retained") and d.get("idle")=="1" and num(d,"frames")>=420000 and num(d,"listenMs")>=20000 and num(d,"mixed")>0 and d.get("recheck")=="required", "invalid cold audio observation")
+                    case["audioCold"]=(num(d,"heapAfter"),num(d,"retained"))
+                    audio_cold_seen=True
+                elif suite=="audio_native" and line.startswith("AUDIO-NATIVE-BEGIN "):
+                    require(not case["audioBegin"] and line.startswith("AUDIO-NATIVE-BEGIN PASS ") and num(d,"map")== (9 if i<=2 else 3) and num(d,"mode")== (2 if i%2 else 1) and (num(d,"sourceFrames")>=457384 if i%2 else num(d,"sourceFrames")==3353363) and num(d,"volume")==100 and num(d,"effectiveVolume")==100 and d.get("checkpoint")=="none" and num(d,"heapBefore")>=61440 and num(d,"heapPlay")>=46080 and num(d,"largestBefore")>=24576 and num(d,"largestPlay")>=16384, "invalid native audio admission")
+                    require(audio_cold_seen and (case["audioCold"] is None or num(d,"heapBefore")==case["audioCold"][0]), "cold audio baseline not rechecked")
+                    case["audioBegin"]=True
+                elif suite=="audio_native" and line.startswith("AUDIO-NATIVE-STREAM "):
+                    require(case["audioBegin"] and not case["audioStream"] and line.startswith("AUDIO-NATIVE-STREAM PASS ") and num(d,"map")== (9 if i<=2 else 3) and num(d,"mode")== (2 if i%2 else 1) and num(d,"frames")>=420000 and num(d,"listenMs")>=20000 and 0<num(d,"nonMid")<=num(d,"frames") and 0<=num(d,"produced")-num(d,"frames")<=16384 and 0<=num(d,"queued")<=16384 and num(d,"bytes")>0 and num(d,"refills")>0 and num(d,"underruns")==num(d,"recoveries")==0 and num(d,"mixed")>0 and d.get("immutable")=="1" and d.get("player")=="exact" and num(d,"effectiveVolume")==100 and 16<=num(d,"musicMin")<128<num(d,"musicMax")<=240 and 0<num(d,"musicEnergy")<=num(d,"produced")*112**2 and 0<num(d,"musicPositive")+num(d,"musicNegative")<=num(d,"produced")*112 and (num(d,"musicPositive")-num(d,"musicNegative"))**2<=num(d,"musicEnergy")*num(d,"produced"), "invalid native audio stream")
+                    case["audioStream"]=True
+                elif suite=="audio_native" and line.startswith("AUDIO-NATIVE-CLEAN "):
+                    require(case["audioStream"] and not case["audioClean"] and num(d,"map")== (9 if i<=2 else 3) and num(d,"mode")== (2 if i%2 else 1) and all(d.get(k)=="1" for k in ("audioIdle","worldIdle","exact")) and num(d,"heapBefore")==num(d,"heapAfter"), "invalid native audio cleanup")
+                    require(num(d,"coldRetained")== (case["audioCold"][1] if case["audioCold"] else 0) and (case["audioCold"] is None or num(d,"heapAfter")==case["audioCold"][0]), "cold audio handback drift")
+                    case["audioClean"]=True
                 elif suite=="lcd_owners" and line.startswith("LCD-OWNER-BEGIN "):
                     require(case["liveSpawn"] and not case["liveActive"] and line.startswith("LCD-OWNER-BEGIN PASS ") and num(d,"map")==9 and d.get("session")=="1" and d.get("cold")=="1" and d.get("source")=="real-frame" and d.get("audio")=="not-serviced" and d.get("checkpoint")=="none", "invalid LCD owner start")
                     case["liveActive"]=True
@@ -589,14 +752,16 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                         require(d.get("rngRestored")=="1","mission crate RNG not restored")
                     require(case["liveReclaim"] and not case["liveOwner"] and num(d,"map")== (1 if suite in ("mission_monster","mission_secret") else 9 if suite=="mission_reload" else [9,1][i-1]) and d.get("idle")=="1" and d.get("root")=="retained", "invalid session handback")
                     case["liveOwner"]=True
-                elif suite in ("live_session","live_turn","scripts_entry","scripts_sprite","scripts_preview","scripts_dialog","scripts_audio","lcd_endurance","lcd_owners","audio_memory") and line.startswith("LIVE-RECLAIM "):
+                elif suite in ("live_session","live_turn","scripts_entry","scripts_sprite","scripts_preview","scripts_dialog","scripts_audio","lcd_endurance","lcd_owners","audio_memory","pickup_blink") and line.startswith("LIVE-RECLAIM "):
                     require(suite!="scripts_audio" or case["audioOwner"],"audio must be released before map handback")
                     require(suite!="audio_memory" or case["memoryOwner"],"memory audio must be released before map handback")
-                    require(case["liveActive"] and not case["liveReclaim"] and num(d,"map")==(12 if suite=="scripts_entry" else 8 if suite=="scripts_sprite" else [8,12][i-1] if suite=="scripts_preview" else [9,3,6,10][i-1] if suite=="scripts_dialog" else [3,10,8,9,6][i-1] if suite=="scripts_audio" else memory_spawns[i-1][0] if suite=="audio_memory" else [9,1][i-1]) and d.get("weaponIdle")=="1" and d.get("fontIdle")=="1", "missing clean lazy-owner handback")
+                    require(case["liveActive"] and not case["liveReclaim"] and num(d,"map")==(12 if suite=="scripts_entry" else 8 if suite=="scripts_sprite" else [8,12][i-1] if suite=="scripts_preview" else [9,3,6,10][i-1] if suite=="scripts_dialog" else [3,10,8,9,6][i-1] if suite=="scripts_audio" else memory_spawns[i-1][0] if suite=="audio_memory" else 9 if suite=="pickup_blink" else [9,1][i-1]) and d.get("weaponIdle")=="1" and d.get("fontIdle")=="1", "missing clean lazy-owner handback")
                     require(0 < num(d,"heapBefore") <= num(d,"afterWeapon") <= num(d,"afterFont"), "invalid lazy-owner reclamation accounting")
                     case["liveReclaim"]=True
-                elif suite in ("live_session","live_turn","scripts_entry","scripts_sprite","scripts_preview","scripts_dialog","scripts_audio","lcd_endurance","lcd_owners","audio_memory") and line.startswith("LIVE-OWNER "):
-                    require(case["liveReclaim"] and not case["liveOwner"] and num(d,"map")==(12 if suite=="scripts_entry" else 8 if suite=="scripts_sprite" else [8,12][i-1] if suite=="scripts_preview" else [9,3,6,10][i-1] if suite=="scripts_dialog" else [3,10,8,9,6][i-1] if suite=="scripts_audio" else memory_spawns[i-1][0] if suite=="audio_memory" else [9,1][i-1]) and d.get("idle")=="1" and d.get("root")=="retained", "invalid session handback")
+                elif suite in ("live_session","live_turn","scripts_entry","scripts_sprite","scripts_preview","scripts_dialog","scripts_audio","lcd_endurance","lcd_owners","audio_memory","pickup_blink") and line.startswith("LIVE-OWNER "):
+                    if suite=="pickup_blink":
+                        require(d.get("soundRestored")=="1","blink audio setting not restored")
+                    require(case["liveReclaim"] and not case["liveOwner"] and num(d,"map")==(12 if suite=="scripts_entry" else 8 if suite=="scripts_sprite" else [8,12][i-1] if suite=="scripts_preview" else [9,3,6,10][i-1] if suite=="scripts_dialog" else [3,10,8,9,6][i-1] if suite=="scripts_audio" else memory_spawns[i-1][0] if suite=="audio_memory" else 9 if suite=="pickup_blink" else [9,1][i-1]) and d.get("idle")=="1" and d.get("root")=="retained", "invalid session handback")
                     case["liveOwner"]=True
                 elif line.startswith("CLEAN "):
                     require(not case["clean"] and d.get("suite")==suite and num(d,"id")==i and num(d,"heapBefore")==case["before"] and d.get("memory")=="1", "invalid cleanup")
@@ -619,6 +784,8 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                     if not current["done"]:
                         current["heapStart"]=case["before"]
                     require(num(d,"heapAfter")+1024>=current["heapStart"], "cumulative memory guard violation")
+                    if case.get("pdmStackPolicy")=="split-v1":
+                        require(num(d,"stackHWM")>=1024,"PDM runner cleanup stack margin below 1024 bytes")
                     case["clean"]=True
                 elif line.startswith("CASE "):
                     require(case["clean"] and d.get("suite")==suite and num(d,"id")==i and num(d,"run")==current["run"], "case result identity/cleanup mismatch")
@@ -631,6 +798,8 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                         require(registry[suite][:2]==(11,"runtime-only") and case["resident"] and case["rollback"] and case["residentOwner"], "missing resident lifecycle witnesses")
                     if suite=="save_isolation":
                         require(registry[suite][:2]==(10,"runtime-only") and case["saveIsolation"] and case["saveOwner"], "missing save isolation witnesses")
+                    if suite=="pickup_blink":
+                        require(case["entryStatus"] and case["liveSpawn"] and case["liveActive"] and case["liveReclaim"] and case["liveOwner"],"missing blink lifecycle witnesses")
                     if suite=="live_session":
                         require(registry[suite][:2]==(2,"live-gameplay") and case["liveSpawn"] and case["liveActive"] and case["liveReclaim"] and case["liveOwner"], "missing live session witnesses")
                     if suite=="live_turn":
@@ -667,6 +836,16 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                         require(registry[suite][:2]==(1,"live-gameplay") and case["pickupStage"]==4 and case["liveSpawn"] and case["liveReclaim"] and case["liveOwner"], "missing live pickup lifecycle witnesses")
                     if suite=="mission_stats":
                         require(registry[suite][:2]==(1,"live-gameplay") and case["liveSpawn"] and case["missionResource"] and case["missionDynamic"] and case["missionFinal"] and case["liveReclaim"] and case["liveOwner"], "missing mission fixture lifecycle witnesses")
+                    if suite=="audio_sd_gate":
+                        require(registry[suite][:2]==(1,"runtime-only") and case.get("sdGate"),"missing SD checkpoint handoff witness")
+                    if suite=="audio_pdm_worker":
+                        require(registry[suite][:2]==(1,"runtime-only") and case["pdmBegin"] and case["pdmStream"] and case["pdmClean"],"missing PDM worker lifecycle witnesses")
+                    if suite=="audio_pdm_resident":
+                        require(registry[suite][:2] in ((2,"live-gameplay"),(3,"live-gameplay"),(4,"live-gameplay")) and case["pdmResidentReady"] and case["pdmBegin"] and case["pdmSfx"] and case["pdmStream"] and case["pdmClean"] and case["pdmResidentClean"],"missing resident worker lifecycle witnesses")
+                    if suite=="audio_pdm":
+                        require(registry[suite][:2]==(1,"runtime-only") and case["pdmBegin"] and case["pdmStream"] and case["pdmClean"],"missing PDM lifecycle witnesses")
+                    if suite=="audio_native":
+                        require(registry[suite][:2]==(4,"live-gameplay") and case["audioBegin"] and case["audioStream"] and case["audioClean"], "missing native audio lifecycle witnesses")
                     if suite=="lcd_owners":
                         require(registry[suite][:2]==(1,"live-gameplay") and case["liveSpawn"] and case["liveActive"] and case["lcdModal"] and case["lcdReturn"] and case["liveReclaim"] and case["liveOwner"], "missing LCD owner lifecycle witnesses")
                     current["done"].append(case["key"])

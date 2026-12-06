@@ -209,6 +209,9 @@ static int renderCacheWitness(struct DoomRPG_s* doomRpgBase,
 }
 
 void EspNativeGameplaySession_reset(void) {
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    EspEntranceMusic_stopResidentWorker();
+#endif
     /* These owners contain map-local presentation/runtime references and must
      * never survive a world handoff. In particular FORCE_MESSAGE stores an
      * EspMapStringRef into the source BSP; repainting it after CHANGEMAP would

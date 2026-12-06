@@ -1,4 +1,5 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_lazy_case.h"
 #include "cyd_test_live.h"
 #include "esp_gc_script_entry_witness.h"
 #include "esp_map_sprite_topology.h"
@@ -18,7 +19,7 @@ typedef struct {
     uint32_t linkedBefore;
     uint8_t checked;
 } ScriptSpriteCase;
-static ScriptSpriteCase context;
+static ScriptSpriteCase* contextOwner;
 
 static int capture(void* p,const EspPlayerSpawnState* spawn){
     ScriptSpriteCase* c=(ScriptSpriteCase*)p;
@@ -74,8 +75,9 @@ static int teardown(void* p,uint8_t id){
     printf("[CYDTEST] LIVE-OWNER map=%u idle=%u root=retained\n",id==1U?8U:0U,(unsigned)ok);
     return ok;
 }
+CYD_TEST_LAZY_CALLBACKS(contextLazy, ScriptSpriteCase, contextOwner, setup, step, teardown)
 const CydTestSuite cydTestScriptSpriteSuite={
-    "scripts_sprite",1U,60000U,setup,step,teardown,
-    "SCRIPTS SPRITE",CYD_TEST_LIVE_GAMEPLAY,&context
+    "scripts_sprite",1U,60000U,contextLazy_setup,contextLazy_step,contextLazy_teardown,
+    "SCRIPTS SPRITE",CYD_TEST_LIVE_GAMEPLAY,NULL
 };
 #endif
