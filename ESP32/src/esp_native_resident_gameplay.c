@@ -2246,7 +2246,16 @@ static void EspNativeResidentGameplay_serviceBody(struct DoomRPG_s* doomRpgBase)
              * first visible frame. Clear it on both success and failure; do
              * not mark gameplay active or install input before publication. */
             gameplayState.firstWorldPresentArmed = 1U;
-            if (!Esp32PlatformVideo_present()) {
+            int presentOk;
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+            if(EspNativeGameplaySession_hdGameplayInventory()){
+                EspNativeGameplayFrameStats initial;
+                presentOk=EspNativeGameplayFrame_renderTurn(
+                    EspNativeRootOwners_live()->render,(uint8_t)view->viewAngle,&initial);
+            }else
+#endif
+            presentOk=Esp32PlatformVideo_present();
+            if (!presentOk) {
                 gameplayState.firstWorldPresentArmed = 0U;
                 printf("[RESIDENTGAMEPLAY] WAIT facing-label initial present\n");
                 return;
