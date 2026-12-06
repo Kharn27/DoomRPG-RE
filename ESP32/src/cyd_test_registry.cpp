@@ -14,6 +14,7 @@ extern const CydTestSuite cydTestMissionPickupSuite;
 extern const CydTestSuite cydTestMissionCrateSuite;
 extern const CydTestSuite cydTestMissionMonsterSuite;
 extern const CydTestSuite cydTestMissionSecretSuite;
+extern const CydTestSuite cydTestPickupBlinkSuite;
 extern "C" const CydTestSuite cydTestScriptEntrySuite;
 extern "C" const CydTestSuite cydTestScriptSpriteSuite;
 extern "C" const CydTestSuite cydTestScriptCursorSuite;
@@ -51,6 +52,7 @@ const CydTestSuite cydTestSuites[]={
     cydTestMissionCrateSuite,
     cydTestMissionMonsterSuite,
     cydTestMissionSecretSuite,
+    cydTestPickupBlinkSuite,
     cydTestAudioNativeSuite,
     cydTestPdmSuite,
     cydTestPdmWorkerSuite,

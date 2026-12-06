@@ -26,6 +26,8 @@ int EspNativeResidentGameplay_isActive(void);
 /* Presentation ownership differs from input/turn activation only inside the
  * synchronous first-WORLD-frame publisher. Never true on MENU/LOAD/INTRO. */
 int EspNativeResidentGameplay_ownsWorldPresent(void);
+/* World pixels eligible for pickup composition/ack; excludes opaque owners. */
+int EspNativeResidentGameplay_pickupWorldPresent(void);
 int EspNativeResidentGameplay_isAutomapActive(void);
 /* Read-only physical HUD lamp admission and the actual combat input lock. */
 int EspNativeResidentGameplay_turnLampWorld(void);

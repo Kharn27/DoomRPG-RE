@@ -2262,7 +2262,7 @@ int EspNativeGameplayActionEngine_presentBase(void) {
         /* A standalone weapon help or another opaque modal may appear
          * immediately after pickup COMMIT. Preserve the visual intent and
          * its FIFO for when WORLD resumes, but invalidate screen pixels. */
-        EspPickupMini_markFreshFrame();
+        EspPickupMini_suspend();
         return Esp32PlatformVideo_presentBase();
     }
 
@@ -2282,7 +2282,7 @@ int EspNativeGameplayActionEngine_presentBase(void) {
      * lease is released.
      */
     if (EspNativeResidentGameplay_isAutomapActive()) {
-        EspPickupMini_markFreshFrame();
+        EspPickupMini_suspend();
         muteAutomapVisuals();
         return Esp32PlatformVideo_presentBase();
     }
@@ -2370,14 +2370,16 @@ int EspNativeGameplayActionEngine_presentBase(void) {
     }
 
     /* Icon is painted after the 2px damage border and BEFORE physical
-     * present. Only presentation owns its reversible 20x20 underlay. */
-    EspPickupMini_beforePresent(actionNowMs());
+     * present. Only presentation owns its reversible 24x24 underlay. */
+    const int pickupWorld = EspNativeResidentGameplay_pickupWorldPresent();
+    if (pickupWorld) EspPickupMini_beforePresent(actionNowMs());
+    else EspPickupMini_suspend();
     ok = Esp32PlatformVideo_presentBase();
     if (!ok) return 0;
     /* One immutable timestamp for the single successful LCD present:
      * border + direction + face + source impact all share this anchor. */
     physicalPresentedAtMs = actionNowMs();
-    EspPickupMini_afterPresent(physicalPresentedAtMs);
+    if (pickupWorld) EspPickupMini_afterPresent(physicalPresentedAtMs);
     /* Start the source 500ms pain face / weapon / shake lease ONLY after
      * a successful PHYSICAL LCD present. Monster-turn visual work defers
      * the already-proven damage flash until endMonsterVisualWork(); its
@@ -3059,17 +3061,17 @@ int EspNativeGameplayActionEngine_service(struct DoomRPG_s* doomRpgBase) {
     if (EspNativeGameplayTransitionHandoff_isStatsPresented()) return 1;
 #endif
     if (EspNativeResidentGameplay_isAutomapActive()) {
-        EspPickupMini_markFreshFrame();
+        EspPickupMini_suspend();
         muteAutomapVisuals();
     }
     if (!serviceFeedbackExpiry()) return 0;
     /* The miniature never gates input or the resource transaction. At most
-     * one LCD present per elapsed ON/OFF transition, with a cached icon. */
+     * one LCD present per acknowledged ON/OFF transition, with a cached icon. */
     if (EspPickupMini_due(actionNowMs()) &&
         !EspNativeGameplayControls_isActive() &&
         !EspNativeResidentGameplay_isAutomapActive() &&
         !EspAssetPack_isOpen() &&
-        EspNativeResidentGameplay_ownsWorldPresent()) {
+        EspNativeResidentGameplay_pickupWorldPresent()) {
         if (!EspNativeGameplayActionEngine_presentBase()) return 0;
     }
     /* PASS TURN and future non-SELECT actions may queue transient feedback
