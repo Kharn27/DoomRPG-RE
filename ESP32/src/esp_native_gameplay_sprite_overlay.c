@@ -52,6 +52,22 @@ int EspMapRuntime_getMapSprite(uint32_t index,
     (void)subtype;
     (void)linkOrder;
 
+    /* Opcode 34 leaves a visible human corpse but removes its logical link.
+     * Its graphic variant is packed into the existing topology word. Compose
+     * the mutable visual byte, including SHOW-cleared hidden bit, over the
+     * immutable sprite flags; do not promote it to a monster or a pickup. */
+    if ((linkState & ESP_MAP_SPRITE_TOPOLOGY_CORPSE_MASK) != 0U) {
+        if (type != ESP_MAP_ENTITY_TYPE_HUMAN ||
+            (linkState & (ESP_MAP_SPRITE_TOPOLOGY_LINKED |
+                          ESP_MAP_SPRITE_TOPOLOGY_ALIVE)) != 0U ||
+            (visual & 0x8fU) != 2U) return 0;
+        outSprite->info = (outSprite->info & 0xfffe0000UL) |
+            ((uint32_t)visual << 9U) |
+            (16U + (linkState >> ESP_MAP_SPRITE_TOPOLOGY_CORPSE_SHIFT)) |
+            SPRITE_FIXED_ANIM;
+        return 1;
+    }
+
     /*
      * Native MonsterPosition is the mutable logical spatial owner. Only sprites
      * whose first live movement transaction has committed enter this projection;

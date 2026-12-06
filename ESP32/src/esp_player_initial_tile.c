@@ -8,11 +8,14 @@
 #include "esp_map_ui_intent.h"
 #include "esp_native_gameplay_status_message.h"
 #include "esp_map_script_state.h"
+#include "esp_map_sprite_topology.h"
 #include "esp_player_fresh_map_state.h"
 #include "esp_player_initial_tile.h"
 #include "esp_player_view_state.h"
 
 #define INITIAL_TILE_MAX_COMMANDS 63U
+/* Largest original spawn batch: twelve opcode-34 human replacements. */
+#define INITIAL_TILE_MAX_CHANGE_SPRITES 12U
 #define INITIAL_TILE_MAP_WIDTH 32U
 #define INITIAL_TILE_WORLD_SIZE (INITIAL_TILE_MAP_WIDTH * 64U)
 #define INITIAL_TILE_REMOVE_FLAG 0x00000200UL
@@ -96,6 +99,7 @@ EspPlayerInitialTileStatus EspPlayerInitialTile_prepare(
     uint8_t eventState;
     uint8_t removed;
     uint8_t forceMessageCount = 0U;
+    uint8_t changeCount = 0U;
     uint32_t commandOffset;
 
     zeroDiagnostics(outDeferredCodeId, outDeferredCommandOffset);
@@ -178,6 +182,15 @@ EspPlayerInitialTileStatus EspPlayerInitialTile_prepare(
         if (EspMapOpcodeExecutor_supports(filterResult.codeId)) {
             continue;
         }
+        if (filterResult.codeId == ESP_MAP_OPCODE_CHANGE_SPRITE &&
+            changeCount < INITIAL_TILE_MAX_CHANGE_SPRITES) {
+            EspMapChangeSpriteTransaction change;
+            if (EspMapSpriteTopology_prepareChangeSprite(
+                    &descriptor, commandOffset, &change)) {
+                ++changeCount;
+                continue;
+            }
+        }
         if (filterResult.codeId == ESP_MAP_OPCODE_FORCE_MESSAGE &&
             forceMessageCount == 0U) {
             ++forceMessageCount;
@@ -230,22 +243,19 @@ EspPlayerInitialTileStatus EspPlayerInitialTile_route(
     EspMapByteCode command;
     EspMapOpcodeExecResult execResult;
     EspNativeGameplayStatusMessageResult forceResult;
+    EspMapChangeSpriteTransaction changes[INITIAL_TILE_MAX_CHANGE_SPRITES];
     uint16_t mutatedEvents[INITIAL_TILE_MAX_COMMANDS];
     uint8_t priorStates[INITIAL_TILE_MAX_COMMANDS];
     uint16_t removedCommands[INITIAL_TILE_MAX_COMMANDS];
-    uint32_t mutationCount = 0U;
-    uint32_t removedCount = 0U;
+    uint32_t mutationCount = 0U, removedCount = 0U, changeCount = 0U;
     uint32_t commandOffset;
-    uint8_t removed;
-    uint8_t initialEventState;
-    uint8_t forceApplied = 0U;
-    uint8_t forceRemoved = 0U;
+    uint8_t removed, initialEventState;
+    uint8_t forceApplied = 0U, forceRemoved = 0U;
 
     zeroDiagnostics(outDeferredCodeId, outDeferredCommandOffset);
     memset(&forceResult, 0, sizeof(forceResult));
-    if (EspPlayerInitialTile_isReady()) {
+    if (EspPlayerInitialTile_isReady())
         return ESP_PLAYER_INITIAL_TILE_ALREADY_ACTIVE;
-    }
 
     playerView = EspPlayerView_view();
     freshMap = EspPlayerFreshMap_view();
@@ -253,19 +263,17 @@ EspPlayerInitialTileStatus EspPlayerInitialTile_route(
         playerView, freshMap, playerKeys, executionBlocked, &prepared,
         outDeferredCodeId, outDeferredCommandOffset);
     if (status != ESP_PLAYER_INITIAL_TILE_OK) return status;
-
+    status = ESP_PLAYER_INITIAL_TILE_EXEC_FAILED;
     if (prepared.eventFound != 0U && prepared.eventBlocked == 0U) {
         if (!EspMapEvents_findByTile(prepared.tileIndex, &eventRef) ||
             eventRef.index != prepared.eventIndex ||
             !EspMapEvents_describe(&eventRef, &descriptor) ||
-            !EspMapScriptState_getEventState(eventRef.index,
-                                             &initialEventState) ||
+            !EspMapScriptState_getEventState(eventRef.index, &initialEventState) ||
             initialEventState != prepared.eventState ||
             !EspMapEventFilter_prepare(&descriptor, initialEventState, 0U,
                                        prepared.inputFlags, playerKeys,
-                                       &filterPlan)) {
+                                       &filterPlan))
             return ESP_PLAYER_INITIAL_TILE_EVENT_INVALID;
-        }
 
         for (commandOffset = 0U; commandOffset < descriptor.commandCount;
              ++commandOffset) {
@@ -273,87 +281,49 @@ EspPlayerInitialTileStatus EspPlayerInitialTile_route(
                     (uint32_t)descriptor.firstCommandIndex + commandOffset,
                     &removed) ||
                 !EspMapEventFilter_evaluate(&descriptor, &filterPlan,
-                                            commandOffset, removed,
-                                            &filterResult)) {
-                rollbackScript(mutatedEvents, priorStates, mutationCount,
-                               removedCommands, removedCount);
-                return ESP_PLAYER_INITIAL_TILE_EXEC_FAILED;
-            }
-            if (filterResult.decision != ESP_MAP_EVENT_COMMAND_ELIGIBLE) {
-                continue;
-            }
-            if (!EspMapEvents_getCommand(&descriptor, commandOffset, &command)) {
-                if (forceApplied != 0U && forceResult.rollbackAvailable != 0U) {
-                    (void)EspNativeGameplayStatusMessage_rollback(&forceResult);
-                }
-                rollbackScript(mutatedEvents, priorStates, mutationCount,
-                               removedCommands, removedCount);
-                return ESP_PLAYER_INITIAL_TILE_EXEC_FAILED;
-            }
+                                            commandOffset, removed, &filterResult))
+                goto failed;
+            if (filterResult.decision != ESP_MAP_EVENT_COMMAND_ELIGIBLE) continue;
+            if (!EspMapEvents_getCommand(&descriptor, commandOffset, &command))
+                goto failed;
 
             if (command.id == ESP_MAP_OPCODE_FORCE_MESSAGE) {
                 if (forceApplied != 0U ||
                     EspNativeGameplayStatusMessage_apply(
                         &descriptor, (uint8_t)commandOffset, &forceResult) !=
-                        ESP_NATIVE_GAMEPLAY_STATUS_MESSAGE_OK) {
-                    if (forceApplied != 0U &&
-                        forceResult.rollbackAvailable != 0U) {
-                        (void)EspNativeGameplayStatusMessage_rollback(&forceResult);
-                    }
-                    rollbackScript(mutatedEvents, priorStates, mutationCount,
-                                   removedCommands, removedCount);
-                    return ESP_PLAYER_INITIAL_TILE_EXEC_FAILED;
-                }
+                        ESP_NATIVE_GAMEPLAY_STATUS_MESSAGE_OK) goto failed;
                 forceApplied = 1U;
-                forceRemoved =
-                    (uint8_t)(forceResult.removedBefore !=
-                                      forceResult.removedAfter
-                                  ? 1U
-                                  : 0U);
+                forceRemoved = (uint8_t)(forceResult.removedBefore !=
+                                         forceResult.removedAfter);
                 ++prepared.executedCommands;
                 continue;
             }
 
-            if (!EspMapOpcodeExecutor_supports(command.id) ||
-                EspMapOpcodeExecutor_execute(&command, &execResult) !=
-                    ESP_MAP_OPCODE_EXEC_OK) {
-                if (forceApplied != 0U && forceResult.rollbackAvailable != 0U) {
-                    (void)EspNativeGameplayStatusMessage_rollback(&forceResult);
+            if (command.id == ESP_MAP_OPCODE_CHANGE_SPRITE) {
+                if (changeCount >= INITIAL_TILE_MAX_CHANGE_SPRITES ||
+                    !EspMapSpriteTopology_prepareChangeSprite(
+                        &descriptor, commandOffset, &changes[changeCount]) ||
+                    !EspMapSpriteTopology_commitChangeSprite(
+                        &descriptor, commandOffset, &changes[changeCount]))
+                    goto failed;
+                ++changeCount;
+            } else {
+                if (mutationCount >= INITIAL_TILE_MAX_COMMANDS ||
+                    !EspMapOpcodeExecutor_supports(command.id) ||
+                    EspMapOpcodeExecutor_execute(&command, &execResult) !=
+                        ESP_MAP_OPCODE_EXEC_OK) goto failed;
+                if (execResult.mutated != 0U) {
+                    mutatedEvents[mutationCount] = execResult.targetEventIndex;
+                    priorStates[mutationCount] = execResult.stateBefore;
+                    ++mutationCount;
                 }
-                rollbackScript(mutatedEvents, priorStates, mutationCount,
-                               removedCommands, removedCount);
-                return ESP_PLAYER_INITIAL_TILE_EXEC_FAILED;
-            }
-
-            if (execResult.mutated != 0U) {
-                if (mutationCount >= INITIAL_TILE_MAX_COMMANDS) {
-                    if (forceApplied != 0U &&
-                        forceResult.rollbackAvailable != 0U) {
-                        (void)EspNativeGameplayStatusMessage_rollback(&forceResult);
-                    }
-                    rollbackScript(mutatedEvents, priorStates, mutationCount,
-                                   removedCommands, removedCount);
-                    return ESP_PLAYER_INITIAL_TILE_EXEC_FAILED;
-                }
-                mutatedEvents[mutationCount] = execResult.targetEventIndex;
-                priorStates[mutationCount] = execResult.stateBefore;
-                ++mutationCount;
             }
 
             if ((command.arg2 & INITIAL_TILE_REMOVE_FLAG) != 0U) {
                 if (removedCount >= INITIAL_TILE_MAX_COMMANDS ||
                     !EspMapScriptState_setCommandRemoved(
-                        filterResult.globalCommandIndex, 1U)) {
-                    if (forceApplied != 0U &&
-                        forceResult.rollbackAvailable != 0U) {
-                        (void)EspNativeGameplayStatusMessage_rollback(&forceResult);
-                    }
-                    rollbackScript(mutatedEvents, priorStates, mutationCount,
-                                   removedCommands, removedCount);
-                    return ESP_PLAYER_INITIAL_TILE_EXEC_FAILED;
-                }
-                removedCommands[removedCount++] =
-                    filterResult.globalCommandIndex;
+                        filterResult.globalCommandIndex, 1U)) goto failed;
+                removedCommands[removedCount++] = filterResult.globalCommandIndex;
             }
             ++prepared.executedCommands;
         }
@@ -363,14 +333,22 @@ EspPlayerInitialTileStatus EspPlayerInitialTile_route(
     if (!EspPlayerView_consumeTileEnter(prepared.targetMapId,
                                         prepared.gameplayLoadMapId,
                                         prepared.loadType)) {
-        if (forceApplied != 0U && forceResult.rollbackAvailable != 0U) {
-            (void)EspNativeGameplayStatusMessage_rollback(&forceResult);
-        }
-        rollbackScript(mutatedEvents, priorStates, mutationCount,
-                       removedCommands, removedCount);
-        return ESP_PLAYER_INITIAL_TILE_VIEW_CONSUME_FAILED;
+        status = ESP_PLAYER_INITIAL_TILE_VIEW_CONSUME_FAILED;
+        goto failed;
     }
-
     initialTileState = prepared;
     return ESP_PLAYER_INITIAL_TILE_OK;
+
+failed:
+    /* Each change owns its prior hash; reverse order restores exact links,
+     * graphic variants and order before any caller can publish a frame. */
+    while (changeCount != 0U) {
+        if (!EspMapSpriteTopology_rollbackChangeSprite(&changes[--changeCount]))
+            status = ESP_PLAYER_INITIAL_TILE_EXEC_FAILED;
+    }
+    if (forceApplied != 0U && forceResult.rollbackAvailable != 0U)
+        (void)EspNativeGameplayStatusMessage_rollback(&forceResult);
+    rollbackScript(mutatedEvents, priorStates, mutationCount,
+                   removedCommands, removedCount);
+    return status;
 }

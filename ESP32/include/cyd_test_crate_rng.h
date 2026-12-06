@@ -1,0 +1,17 @@
+#ifndef DOOMRPG_CYD_TEST_CRATE_RNG_H
+#define DOOMRPG_CYD_TEST_CRATE_RNG_H
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#ifdef __cplusplus
+extern "C" {
+#endif
+/* Exclusive diagnostic RNG lease. Keep legacy Random_t and DoomRPG.h in C.
+ * No refill or hidden generator access; exact table restoration required. */
+int CydTestCrateRng_begin(void);
+int CydTestCrateRng_exact(int next);
+int CydTestCrateRng_next(void);
+int CydTestCrateRng_restore(void);
+#ifdef __cplusplus
+}
+#endif
+#endif
+#endif

@@ -28,10 +28,10 @@ def capture(seq):
     return "\n".join("[CYDTEST] "+l for l in seq)
 good=capture(lines)
 def check(log,res="192x144"):
-    return parse(log,sha,"inverted",0,("res60_doors",),res)
+    return parse(log,sha,"inverted",0,("res60_doors",),resolution=res)
 assert check(good)["cases"]==4
 def rejects(log,res="192x144"):
-    try: check(log,res)
+    try: check(log,resolution=res)
     except ValueError: return
     raise AssertionError("corrupt RES60 capture accepted")
 for old,new in (("resolution=192x144","resolution=160x120"),
@@ -60,7 +60,7 @@ hd=lines[:6]+["REGISTRY index=5 suite=res60_resident cases=1 mode=runtime-only t
     "CASE run=1 suite=res60_resident id=1 result=PASS reason=0 ms=100",
     "RUN PASS run=1 pass=1 fail=0 skip=0 expected=1 unsafe=0 heapMin=120000 largestMin=80000 stackMin=3000"]
 def check_resident(log):
-    return parse(log,sha,"inverted",0,("res60_resident",),"192x144")
+    return parse(log,sha,"inverted",0,("res60_resident",),resolution="192x144")
 assert check_resident(capture(hd))["cases"]==1
 for old,new in (("544,1840","544,1824"),("8dad14a5/8dad14a5","8dad14a5/8dad14a6"),
                 ("owners=exact","owners=changed"),("negative=2","negative=1"),
@@ -82,7 +82,7 @@ entry=hd[:7]+["REGISTRY index=6 suite=res60_entry cases=1 mode=runtime-only time
     "CASE run=1 suite=res60_entry id=1 result=PASS reason=0 ms=100",
     "RUN PASS run=1 pass=1 fail=0 skip=0 expected=1 unsafe=0 heapMin=120000 largestMin=80000 stackMin=3000"]
 def check_entry(log):
-    return parse(log,sha,"inverted",0,("res60_entry",),"192x144")
+    return parse(log,sha,"inverted",0,("res60_entry",),resolution="192x144")
 assert check_entry(capture(entry))["cases"]==1
 for old,new in (("hudOwner=retained","hudOwner=none"),("hudPaint=consumed","hudPaint=pending"),("hudRepaint=exact","hudRepaint=changed"),("hudOwnerNegative=2","hudOwnerNegative=1"),("hud=base","hud=fake"),("hudWorld=3d3c7da5/3d3c7da5","hudWorld=3d3c7da5/3d3c7da6"),("hudFrame=23cbc781/23cbc781","hudFrame=23cbc781/23cbc782"),("hudTop=40324299","hudTop=00000000"),("hudBottom=fad33665","hudBottom=00000000"),("hudNegative=2","hudNegative=1"),("hudDirty=pending","hudDirty=consumed"),("hudPack=closed","hudPack=open"),("hudReads=72","hudReads=0"),("pending=0","pending=1"),("entry=real","entry=fake"),("64/128/64","64/128/128"),("904/872/904","904/873/904"),("544,1776","544,1775"),("seq=1/2","seq=1/1"),("4700f9f3","8dad14a5"),("dbd82939","00000000"),("8dad14a5/dbd82939/8dad14a5","8dad14a5/dbd82939/8dad14a6"),("rollback=exact","rollback=changed"),("crateIdle=1","crateIdle=0"),("heapAfter=140000","heapAfter=139708"),("4700f9f3","4700f9f4"),("dbd82939","dbd82938"),("negative=2","negative=1"),("root=none","root=retained"),("gameplay=NOT_STARTED","gameplay=ST_PLAYING")):
     assert old in capture(entry)
@@ -224,7 +224,7 @@ prime += ["RES60-PRIME-PRESENT map=1 frame=7ecd9ced present=1 root=real gameplay
 lcd="[RES60P1] PRESENT src=192x144 dst=320x240 method=floor-nearest lineBytes=640 us=37000\n"
 primeLog=capture(prime).replace("[CYDTEST] RES60-PRIME-PRESENT ",lcd+"[CYDTEST] RES60-PRIME-PRESENT ")
 def check_prime(log,required=("res60_prime",)):
-    return parse(log,sha,"inverted",1,required,"192x144")
+    return parse(log,sha,"inverted",1,required,resolution="192x144")
 assert check_prime(primeLog)["cases"]==1
 for bad in (primeLog.replace(lcd,""),primeLog.replace(lcd,lcd+lcd),
             primeLog.replace("phase=SMALL-WARM","phase=LARGE-LEARN",1),

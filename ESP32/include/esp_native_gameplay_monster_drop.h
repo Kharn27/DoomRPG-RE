@@ -70,6 +70,8 @@ typedef struct EspNativeGameplayMonsterDropSnapshot_s {
     uint32_t spawnSerial;
     uint32_t stateFNV1a;
     uint8_t nextSlot;
+    /* V12: little-endian committed pickup count + 1; zero = unknown
+     * (including V11). Same 144-byte layout, guarded by record CRC. */
     uint8_t reserved[3];
 } EspNativeGameplayMonsterDropSnapshot;
 
@@ -100,6 +102,13 @@ int EspNativeGameplayMonsterDrop_commit(
 /* Pickup transaction visibility bit. taken=1 hides/removes the live drop;
  * taken=0 is the exact bounded rollback before a failed pickup redraw. */
 int EspNativeGameplayMonsterDrop_setTaken(uint8_t slot, int taken);
+
+/* Only the irreversible resource transaction calls this once per batch. */
+void EspNativeGameplayMonsterDrop_recordCommittedPickups(uint32_t count);
+/* Read-only: never materialize an owner from the report. */
+int EspNativeGameplayMonsterDrop_pickupCount(uint32_t arena, uint32_t* out);
+void EspNativeGameplayMonsterDrop_markPickupHistoryUnknown(void);
+int EspNativeGameplayMonsterDrop_probeMissionStats(void);
 
 int EspNativeGameplayMonsterDrop_snapshot(
     EspNativeGameplayMonsterDropSnapshot* outSnapshot);

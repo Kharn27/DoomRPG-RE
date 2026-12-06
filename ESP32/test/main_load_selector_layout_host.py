@@ -103,6 +103,7 @@ static bool artPresentOk=false;
 static EspLoadSaveReport artReport{};
 static uint32_t artPulseAt=0U;
 static uint32_t millis(){return 100U;}
+static uint32_t micros(){return 100000U;}
 enum {ESP_NATIVE_GAMEPLAY_HUB_PAGE_SYSTEM=2};
 struct EspNativeGameplayHubView {uint8_t active,page;};
 static EspNativeGameplayHubView hub{};
@@ -111,12 +112,16 @@ static constexpr uint8_t kNoConfirmation=255U;
 static uint8_t confirmationTarget=kNoConfirmation;
 static bool paintSaveOverlay(void);
 static EspLoadSaveReport lastReport{};
-static unsigned artPresents=0, fullValidations=0;
+static unsigned artPresents=0, fullValidations=0, previewReads=0;
+static bool artLease=false;
+extern "C" void EspLoadSave_begin(void){artLease=true;}
+extern "C" void EspLoadSave_release(void){artLease=false;}
 struct NativeSaveCore {
     uint8_t targetMapId;
     struct {uint8_t level;uint32_t param1, credits;} player;
 };
 uint8_t previewSlotCore(uint8_t slot,NativeSaveCore* core,EspLoadSaveRow* preview) {
+    ++previewReads;
     if(slot==4 || slot==7 || slot==9) {
         core->targetMapId=2;core->player.level=3;
         core->player.param1=0x140a281e;core->player.credits=1234;
@@ -286,7 +291,9 @@ int main() {
     assert(fullValidations==0 && slotFocus==1);
     assert(EspNativeGameplaySave_mainSelectorTapPhysical(232,201)==0);
     assert(slotFocus==4 && lastReport.page==1 && !lastReport.armed);
+    const unsigned beforeArmPreview=previewReads;
     assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,58)==0);
+    assert(previewReads==beforeArmPreview); // same page, validated selection
     assert(slotFocus==4 && lastReport.armed && lastReport.bright && !mainSlotReady);
     assert(lastReport.rows[0].hp==30 && lastReport.rows[0].maxHp==40);
     assert(lastReport.rows[0].armor==10 && lastReport.rows[0].maxArmor==20);
@@ -305,7 +312,9 @@ int main() {
     assert(fullValidations==1);
     assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,58)==1);
     assert(fullValidations==2 && mainSlotReady==1);
+    const unsigned beforeRejectPreview=previewReads;
     EspNativeGameplaySave_mainSelectorReject();
+    assert(previewReads==beforeRejectPreview+3);
     assert(lastReport.rejected && !lastReport.armed && !mainSlotReady);
     assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,58)==0);
     assert(lastReport.armed && !lastReport.rejected);
@@ -323,11 +332,13 @@ int main() {
     assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,58)==0);
     assert(lastReport.rows[0].status==ESP_LOAD_SAVE_UNKNOWN && !lastReport.armed && !mainSlotReady);
     assert(EspNativeGameplaySave_mainSelectorTapPhysical(92,201)==-1);
-    assert(slotMode==0 && !mainArtVisible);
+    assert(slotMode==0 && !mainArtVisible && !artLease);
 
     // Later asset failure: current slot is kept but paint/touch atomically
     // return to the proven classic five-row page and remain there.
+    const unsigned beforeReopen=previewReads;
     assert(EspNativeGameplaySave_mainSelectorBegin()==1);
+    assert(previewReads==beforeReopen+3);
     artPresentOk=false;
     assert(EspNativeGameplaySave_mainSelectorTapPhysical(265,201)==0);
     assert(slotFocus==4 && !mainArtAllowed && !mainArtVisible && slotCount==5);
@@ -335,7 +346,7 @@ int main() {
     assert(EspNativeGameplaySave_mainSelectorTapPhysical(274,140)==0);
     assert(slotFocus==6 && artPresents==attempts);
     assert(EspNativeGameplaySave_mainSelectorTapPhysical(120,194)==-1);
-    assert(!mainArtVisible && !slotMode);
+    assert(!mainArtVisible && !slotMode && !artLease);
 
     // Reuse actual HUB touch leaf; SYS remains sole owner of SELECT commit.
     hub={1,ESP_NATIVE_GAMEPLAY_HUB_PAGE_SYSTEM};
@@ -354,10 +365,12 @@ int main() {
     assert(slotFocus==10 && slotArmed==0);
     // Stub only SYS SELECT transaction; pulse does not dispatch anything.
     slotArmed=slotFocus;
+    const unsigned beforeSaveArm=previewReads;
     assert(paintArtSlots() && lastReport.saving && lastReport.armed);
+    assert(previewReads==beforeSaveArm);
     assert(EspNativeGameplaySave_touchSlot(20,29)==2 && slotArmed==10);
     assert(EspNativeGameplaySave_touchSlot(80,110)==1); // back to SYS
-    assert(!slotMode && !mainArtVisible && !slotArmed);
+    assert(!slotMode && !mainArtVisible && !slotArmed && !artLease);
     return 0;
 }
 """

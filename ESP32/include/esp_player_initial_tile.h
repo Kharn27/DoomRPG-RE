@@ -70,9 +70,9 @@ const EspPlayerInitialTileState* EspPlayerInitialTile_view(void);
  * exact DoomCanvas_flagForFacingDir() mapping. Non-cardinal angles still fail
  * closed. Output is zeroed on refusal when non-NULL.
  *
- * An eligible opcode outside the deliberately tiny native 11/19/20 executor is
- * reported through the optional diagnostics and returns OPCODE_DEFERRED without
- * mutating script/player state.
+ * An eligible opcode outside the native 11/19/20 executor, force-message
+ * route or bounded original human corpse (34) transaction is reported
+ * through diagnostics and returns OPCODE_DEFERRED without mutation.
  */
 EspPlayerInitialTileStatus EspPlayerInitialTile_prepare(
     const EspPlayerViewState* playerView,
@@ -86,7 +86,7 @@ EspPlayerInitialTileStatus EspPlayerInitialTile_prepare(
 /*
  * Execute the already-bounded initial tile dispatch against native script
  * state, then atomically consume only tileEnterPending. On any refusal/failure,
- * script state, the player/view owner and this owner remain unchanged.
+ * script state, topology, the player/view owner and this owner remain unchanged.
  */
 EspPlayerInitialTileStatus EspPlayerInitialTile_route(
     uint32_t playerKeys,

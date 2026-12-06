@@ -5,6 +5,7 @@
 #include "esp_map_catalog.h"
 #include "esp_player_spawn_state.h"
 #include "esp_player_view_state.h"
+#include "esp_script_pose.h"
 
 #define RUNTIME_STEP_SIZE 64
 #define RUNTIME_MIN_CENTER 32
@@ -432,5 +433,22 @@ int EspPlayerView_commitDeathViewZ(int32_t expectedViewZ,
     next = playerViewState;
     next.viewZ = nextViewZ;
     playerViewState = next;
+    return 1;
+}
+
+/* Script relocation is not a cardinal movement or a quarter turn. The
+ * dispatcher publishes orientation in the same serialized operation. */
+int EspPlayerView_commitScriptPoseBase(const EspPlayerViewState* before,
+                                      const EspPlayerViewState* after) {
+    EspPlayerViewState expected;
+    if (!viewSettledForRuntimeAction(before) ||
+        !viewSettledForRuntimeAction(after) ||
+        memcmp(&playerViewState,before,sizeof(playerViewState)) != 0) return 0;
+    expected = *before;
+    expected.viewX = expected.destX = after->destX;
+    expected.viewY = expected.destY = after->destY;
+    expected.viewAngle = expected.destAngle = after->destAngle;
+    if (memcmp(&expected,after,sizeof(expected)) != 0) return 0;
+    playerViewState = expected;
     return 1;
 }
