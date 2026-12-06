@@ -1,4 +1,5 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_lazy_case.h"
 #include <Arduino.h>
 #include <string.h>
 #include "cyd_test_lcd.h"
@@ -21,7 +22,7 @@ struct Context {
     uint8_t angle;
     bool started;
 };
-Context context{};
+static Context* contextOwner;
 static_assert(sizeof(Context)<=1024,"bounded LCD adapter");
 CydTestResult fail(const char* check,uint32_t frame){
     Serial.printf("[CYDTEST] ASSERT FAIL check=lcd_%s frame=%lu\n",check,(unsigned long)frame);
@@ -136,7 +137,7 @@ int teardown(void* p,uint8_t){
 }
 /* Real modal owner round-trip. No direct toggle, pose or fake cache state.
  * Keep independent suite context, share only the existing lease callbacks. */
-Context ownersContext{};
+static Context* ownersContextOwner;
 CydTestResult ownersStep(void* p,uint8_t id){
     auto& c=*static_cast<Context*>(p);
     if(id!=1U)return CYD_TEST_FAIL;
@@ -206,12 +207,14 @@ CydTestResult ownersStep(void* p,uint8_t id){
     return CYD_TEST_PASS;
 }
 }
+CYD_TEST_LAZY_CALLBACKS(contextLazy, Context, contextOwner, setup, step, teardown)
 extern const CydTestSuite cydTestLcdSuite={
-    "lcd_endurance",1U,180000U,setup,step,teardown,
-    "LCD ENDURANCE",CYD_TEST_LIVE_GAMEPLAY,&context
+    "lcd_endurance",1U,180000U,contextLazy_setup,contextLazy_step,contextLazy_teardown,
+    "LCD ENDURANCE",CYD_TEST_LIVE_GAMEPLAY,NULL
 };
+CYD_TEST_LAZY_CALLBACKS(ownersContextLazy, Context, ownersContextOwner, setup, ownersStep, teardown)
 extern const CydTestSuite cydTestLcdOwnersSuite={
-    "lcd_owners",1U,60000U,setup,ownersStep,teardown,
-    "LCD OWNERS",CYD_TEST_LIVE_GAMEPLAY,&ownersContext
+    "lcd_owners",1U,60000U,ownersContextLazy_setup,ownersContextLazy_step,ownersContextLazy_teardown,
+    "LCD OWNERS",CYD_TEST_LIVE_GAMEPLAY,NULL
 };
 #endif

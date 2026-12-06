@@ -439,6 +439,14 @@ namespace
     {
         Serial.println();
         Serial.println("=== Doom RPG CYD hardware bring-up ===");
+#if defined(DOOMRPG_FIRMWARE_SHA) && defined(DOOMRPG_FIRMWARE_ENV)
+        Serial.printf("[FIRMWARE] sha=%s env=%s\n",DOOMRPG_FIRMWARE_SHA,DOOMRPG_FIRMWARE_ENV);
+#endif
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+        Serial.println("[AUDIO-BACKEND] profile=test-runner");
+#else
+        Serial.println("[AUDIO-BACKEND] profile=gameplay PCM16=PDM legacyFallback=DAC2");
+#endif
 #if defined(DOOMRPG_ESP32_TRACE_SPRITE)
         Serial.printf("[TRACEPROFILE] production-path sprite=%u optimization=release bringup=no timing=instrumented\n",
                       static_cast<unsigned int>(DOOMRPG_ESP32_TRACE_SPRITE));

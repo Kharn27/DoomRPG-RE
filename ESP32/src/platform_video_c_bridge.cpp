@@ -1,5 +1,7 @@
 #include "platform_video.h"
 #include "platform_video_c_bridge.h"
+#include "esp_native_gameplay_pickup_miniature.h"
+#include "esp_native_resident_gameplay.h"
 
 extern "C" void* Esp32PlatformVideo_framebuffer(void) {
     return static_cast<void*>(PlatformVideo_framebuffer());
@@ -10,6 +12,9 @@ extern "C" size_t Esp32PlatformVideo_framebufferSizeBytes(void) {
 }
 
 extern "C" int Esp32PlatformVideo_presentBase(void) {
+    // Raw modal paths bypass the action compositor. Invalidate the mini lease,
+    // never acknowledge an opaque frame as a pickup phase.
+    if (!EspNativeResidentGameplay_pickupWorldPresent()) EspPickupMini_suspend();
     return PlatformVideo_present() ? 1 : 0;
 }
 

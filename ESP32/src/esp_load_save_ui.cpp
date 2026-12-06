@@ -1,6 +1,7 @@
 #include "esp_load_save_ui.h"
 #include <Arduino.h>
 #include <SD.h>
+#include "esp_sd_audio_gate.h"
 #include <TFT_eSPI.h>
 #include <esp_heap_caps.h>
 #include <stdio.h>
@@ -99,7 +100,7 @@ uint32_t selectionBands(const EspLoadSaveReport& old,const EspLoadSaveReport& ne
 }
 void releaseOverlay(const char* reason){
     const bool wasOpen=(bool)retainedOverlay;
-    if(wasOpen){retainedOverlay.close();}
+    if(wasOpen){EspSdAudioGate::MainGuard closeTransaction;retainedOverlay.close();}
     if(retainOverlay || wasOpen)
         Serial.printf("[LOADUI-LEASE] CLOSE reason=%s hadFile=%u open=0 heap8=%u largest8=%u\n",reason,wasOpen?1U:0U,heap8(),largest8());
     retainOverlay=false;

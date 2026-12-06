@@ -25,6 +25,8 @@ int EspEntranceMusic_prestartIntroBeforeFirstFrame(void);
 /* LOAD-L1: stop any prior level music BEFORE the next loading screen/PACK
  * reconfiguration. Main Arduino task only; no second SD owner or ISR. */
 void EspEntranceMusic_stopBeforeLoading(void);
+/* Join only the resident Core0 producer before releasing its pinned backing. */
+void EspEntranceMusic_stopResidentWorker(void);
 /* WAIT_STATS owner: bounded prestart before physical stats frame; no late
  * retry on failure. A failed display explicitly tears down prepared audio. */
 int EspEntranceMusic_prestartIntermissionBeforeFirstFrame(void);
@@ -57,6 +59,18 @@ int EspEntranceMusic_handoffPickupBeforeModal(uint32_t pickupSequence);
  * No bus lock, ISR I/O, SFX, gameplay owner or new audio buffer.
  * Returns count of bounded ADPCM blocks published (0 when not playing). */
 uint32_t EspEntranceMusic_pumpMenuPreview(void);
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+typedef struct EspNativeMusicCydView {
+    uint64_t bytes,readUs,produceUs,musicEnergy,musicPositive,musicNegative;
+    uint32_t sourceFrames,queued,consumed,nonMid,underruns,recoveries,mixed,rejected;
+    uint32_t refills,maxReadUs,maxProduceUs,produced,loops;
+    uint8_t mode,effectiveVolume,musicMin,musicMax;
+} EspNativeMusicCydView;
+int EspEntranceMusic_cydNativeIdle(void);
+int EspEntranceMusic_cydNativeArm(uint8_t map,uint8_t mode);
+int EspEntranceMusic_cydNativeSnapshot(EspNativeMusicCydView*);
+int EspEntranceMusic_cydNativeRelease(void);
+#endif
 #ifdef __cplusplus
 }
 #endif

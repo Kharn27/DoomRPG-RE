@@ -12,6 +12,7 @@ EspNativeRootOwners_t* EspNativeRootOwners_live(void) {
 void EspPickupMini_reset(void) {}
 void EspPickupMini_enqueue(uint16_t logical) { (void)logical; }
 void EspPickupMini_markFreshFrame(void) {}
+void EspPickupMini_suspend(void) {}
 void EspPickupMini_beforePresent(uint32_t nowMs) { (void)nowMs; }
 void EspPickupMini_afterPresent(uint32_t nowMs) { (void)nowMs; }
 int EspPickupMini_due(uint32_t nowMs) { (void)nowMs; return 0; }
@@ -49,6 +50,9 @@ int EspNativeResidentGameplay_ownsWorldPresent(void) {
     return worldActive || firstWorldLease;
 }
 int EspNativeResidentGameplay_isAutomapActive(void) { return automapOwner; }
+int EspNativeResidentGameplay_pickupWorldPresent(void) {
+    return EspNativeResidentGameplay_ownsWorldPresent() && !automapOwner && !levelUp;
+}
 int EspAssetPack_isOpen(void) { return pack; }
 int EspAssetPack_open(const char* path) { (void)path; assert(!pack); pack = 1; return 1; }
 void EspAssetPack_close(void) { pack = 0; }

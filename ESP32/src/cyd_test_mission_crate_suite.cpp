@@ -1,4 +1,5 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_lazy_case.h"
 #include <Arduino.h>
 #include <string.h>
 #include <esp_heap_caps.h>
@@ -29,7 +30,7 @@ struct CrateContext {
     int soundBefore;
     bool unsafe,soundOwned,rngOwned;
 };
-CrateContext context{};
+static CrateContext* contextOwner;
 bool seen=false;
 bool queue(CrateContext& c,uint8_t action,int y){
     uint32_t seq=0;
@@ -138,8 +139,9 @@ int teardown(void* p,uint8_t){
     return ok;
 }
 }
+CYD_TEST_LAZY_CALLBACKS(contextLazy, CrateContext, contextOwner, setup, step, teardown)
 extern const CydTestSuite cydTestMissionCrateSuite={
-    "mission_crate",1U,60000U,setup,step,teardown,
-    "MISSION CRATE",CYD_TEST_LIVE_GAMEPLAY,&context
+    "mission_crate",1U,60000U,contextLazy_setup,contextLazy_step,contextLazy_teardown,
+    "MISSION CRATE",CYD_TEST_LIVE_GAMEPLAY,NULL
 };
 #endif

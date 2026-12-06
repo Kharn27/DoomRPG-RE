@@ -1,4 +1,5 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_lazy_case.h"
 #include <Arduino.h>
 #include <string.h>
 #include <esp_heap_caps.h>
@@ -26,7 +27,7 @@ struct Context {
     int soundBefore;
     bool soundOwned,unsafe;
 };
-Context context{};
+static Context* contextOwner;
 bool seen=false;
 bool stats(unsigned expected) {
     EspMapLevelExitStats result{};
@@ -122,5 +123,6 @@ int teardown(void* p,uint8_t){
     return ok;
 }
 }
-extern const CydTestSuite cydTestMissionSecretSuite={"mission_secret",1U,60000U,setup,step,teardown,"MISSION SECRET",CYD_TEST_LIVE_GAMEPLAY,&context};
+CYD_TEST_LAZY_CALLBACKS(contextLazy, Context, contextOwner, setup, step, teardown)
+extern const CydTestSuite cydTestMissionSecretSuite={"mission_secret",1U,60000U,contextLazy_setup,contextLazy_step,contextLazy_teardown,"MISSION SECRET",CYD_TEST_LIVE_GAMEPLAY,NULL};
 #endif

@@ -314,6 +314,19 @@ def run(lib,preview):
     b=Backend(data)
     assert draw(b,report(["TEMPS REPRISE","ENNEMIS","SECRETS","OBJETS","XP REPRISE","CREDITS SOLDE"],
                          ["1193:02:47","65535/65535","65535/65535","--","+4294967295","4294967295"],"CONTINUER"))==1
+    # A physical stats frame must not be overwritten by the old logical world.
+    action=(ROOT/"ESP32/src/esp_native_gameplay_action_engine.c").read_text()
+    guard="if (EspNativeGameplayTransitionHandoff_isStatsPresented()) return 1;"
+    present=action[action.index("int EspNativeGameplayActionEngine_presentBase(void)"): ]
+    service=action[action.index("int EspNativeGameplayActionEngine_service(struct DoomRPG_s* doomRpgBase)"): ]
+    assert present.index(guard)<present.index("if (!EspNativeResidentGameplay_ownsWorldPresent())")
+    assert service.index(guard)<service.index("if (!serviceFeedbackExpiry())")
+    # Death LOAD must forward physical touches to the same selector as MAIN;
+    # legacy logical hitboxes are permitted only on non-ESP32 host builds.
+    death=(ROOT/"ESP32/src/esp_native_gameplay_player_death.c").read_text()
+    route=death[death.index("if (EspNativeGameplaySave_mainSelectorActive())"): ]
+    assert route.startswith("if (EspNativeGameplaySave_mainSelectorActive()) {\n#if defined(ARDUINO) && defined(DOOMRPG_ESP32)\n        // The shared selector owns its actual physical art/fallback hitboxes.\n        const int result = EspNativeGameplaySave_mainSelectorTapPhysical(physicalX, physicalY);\n        printf(\"[DEATHMENU] SLOT-TOUCH x=%d y=%d result=%d\\n\",physicalX,physicalY,result);\n#else\n        const int result = EspNativeGameplaySave_mainSelectorTap(logicalX, logicalY);\n#endif\n")
+    assert route.index("mainSelectorTapPhysical(physicalX, physicalY)")<route.index("if (result == -1)")
     print("ENDMISSION PASS: 29 SHA/header/geometry, exact RGB565 composition, 87 asset faults, strip read/LCD faults, text bounds, 6400 B scratch, exhaustive touch; host fixture",preview)
 
 if __name__=="__main__":

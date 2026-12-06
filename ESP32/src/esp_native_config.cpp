@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <SD.h>
+#include "esp_sd_audio_gate.h"
 #include <stdint.h>
 
 #include "esp_native_config.h"
@@ -90,6 +91,7 @@ void applyLoaded(const char* source, const ConfigSettings& loaded,
 /* All SD mutations are here. Never discard an intact backup when primary
  * is corrupt, and never touch the active physical orientation on failure. */
 int saveSettings(uint8_t percent, uint8_t orientation, uint8_t theme) {
+    EspSdAudioGate::MainGuard sdTransaction;
     bool oldMoved = false;
     if (!configSdReady || !Esp32Backlight_isReady() ||
         !Esp32Orientation_isReady() ||

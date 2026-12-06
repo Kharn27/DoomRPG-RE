@@ -1,4 +1,5 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_lazy_case.h"
 #include "esp_native_root_state.h"
 #include "Render.h"
 #include "engine_metrics.h"
@@ -479,7 +480,7 @@ int CydTestLive_release(CydTestLive* c){
     lease=NULL;
     return CydTestLive_idle();
 }
-static CydTestLive suiteContext;
+static CydTestLive* suiteContextOwner;
 static const uint8_t maps[]={9U,1U};
 static CydTestResult setup(void* p,uint8_t id){
     if(!id||id>sizeof(maps))return CYD_TEST_FAIL;
@@ -525,9 +526,10 @@ static int teardown(void* p,uint8_t id){
         id&&id<=sizeof(maps)?maps[id-1U]:0U,(unsigned)ok);
     return ok;
 }
+CYD_TEST_LAZY_CALLBACKS(suiteContextLazy, CydTestLive, suiteContextOwner, setup, step, teardown)
 const CydTestSuite cydTestLiveSuite={
-    "live_session",sizeof(maps),60000U,setup,step,teardown,
-    "LIVE SESSION",CYD_TEST_LIVE_GAMEPLAY,&suiteContext
+    "live_session",sizeof(maps),60000U,suiteContextLazy_setup,suiteContextLazy_step,suiteContextLazy_teardown,
+    "LIVE SESSION",CYD_TEST_LIVE_GAMEPLAY,NULL
 };
 /* Separate public action witness: use the real input queue and the same
  * composed service, not a direct dispatch commit or synthetic pose. */
@@ -538,7 +540,7 @@ typedef struct {
     uint32_t seq,frame;
     uint8_t phase;
 } TurnCase;
-static TurnCase turnContext;
+static TurnCase* turnContextOwner;
 static CydTestResult turnSetup(void* p,uint8_t id){
     TurnCase* t=(TurnCase*)p;
     if(id!=1U||t->live.owns)return CYD_TEST_FAIL;
@@ -590,8 +592,9 @@ static CydTestResult turnStep(void* p,uint8_t id){
 static int turnTeardown(void* p,uint8_t id){
     return teardown(&((TurnCase*)p)->live,id);
 }
+CYD_TEST_LAZY_CALLBACKS(turnContextLazy, TurnCase, turnContextOwner, turnSetup, turnStep, turnTeardown)
 const CydTestSuite cydTestTurnSuite={
-    "live_turn",1U,60000U,turnSetup,turnStep,turnTeardown,
-    "LIVE TURN",CYD_TEST_LIVE_GAMEPLAY,&turnContext
+    "live_turn",1U,60000U,turnContextLazy_setup,turnContextLazy_step,turnContextLazy_teardown,
+    "LIVE TURN",CYD_TEST_LIVE_GAMEPLAY,NULL
 };
 #endif

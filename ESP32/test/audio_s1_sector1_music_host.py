@@ -53,6 +53,7 @@ int main(void) {
         const EspAudioLoadingTrack plan=
             map==1 ? ESP_AUDIO_LOADING_TRACK_M_STALKS :
             map==2 ? ESP_AUDIO_LOADING_TRACK_M_E1M3 :
+            map==3 ? ESP_AUDIO_LOADING_TRACK_M_E2M2 :
             map==9 ? ESP_AUDIO_LOADING_TRACK_M_DEAD :
             ESP_AUDIO_LOADING_TRACK_DEFERRED;
         assert(EspAudioLoadingRoute_forMap((uint8_t)map)==plan);
@@ -60,6 +61,7 @@ int main(void) {
             const EspAudioLoadingTrack route=
                 map==1 && bsp==1 ? ESP_AUDIO_LOADING_TRACK_M_STALKS :
                 map==2 && bsp==3 ? ESP_AUDIO_LOADING_TRACK_M_E1M3 :
+                map==3 && bsp==4 ? ESP_AUDIO_LOADING_TRACK_M_E2M2 :
                 map==9 && bsp==2 ? ESP_AUDIO_LOADING_TRACK_M_DEAD :
                 ESP_AUDIO_LOADING_TRACK_DEFERRED;
             assert(EspAudioLoadingRoute_forView(
@@ -68,6 +70,7 @@ int main(void) {
             assert(EspAudioLoadingRoute_forPresentation(route,1)==ESP_AUDIO_LOADING_TRACK_M_INTER);
         }
     }
+    assert(strcmp(EspAudioLoadingRoute_trackName(ESP_AUDIO_LOADING_TRACK_M_E2M2),"M_E2M2.wav")==0);
     assert(EspAudioLoadingRoute_forView(2,2)==ESP_AUDIO_LOADING_TRACK_DEFERRED);
     assert(EspAudioLoadingRoute_forView(2,1)==ESP_AUDIO_LOADING_TRACK_DEFERRED);
     assert(EspAudioLoadingRoute_forView(2,9)==ESP_AUDIO_LOADING_TRACK_DEFERRED);
@@ -76,6 +79,7 @@ int main(void) {
     assert(EspAudioLoadingRoute_forView(10,3)==ESP_AUDIO_LOADING_TRACK_DEFERRED);
     assert(strcmp(EspAudioLoadingRoute_trackName(ESP_AUDIO_LOADING_TRACK_M_INTER),"M_INTER.wav")==0);
     for(unsigned v=0;v<=100;v++) {
+        assert(EspAudioTrackVolume_effectivePercent(ESP_AUDIO_LOADING_TRACK_M_E2M2,(uint8_t)v)==v);
         assert(EspAudioTrackVolume_effectivePercent(ESP_AUDIO_LOADING_TRACK_M_INTER,(uint8_t)v)==v);
         assert(EspAudioTrackVolume_effectivePercent(
             ESP_AUDIO_LOADING_TRACK_M_E1M3,(uint8_t)v)==v);
@@ -117,6 +121,8 @@ with tempfile.TemporaryDirectory(prefix="audio-s1-p1-") as td:
 assert 'kSector1Primary[]="/doomrpg/music/opl/M_E1M3.wav"' in music
 assert 'kSector1Fallback[]="/M_E1M3.wav"' in music
 assert "activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_E1M3" in music
+assert 'else if (!activeMenuTrack && activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_E2M2) {\n        requested="/doomrpg/music/pcm/M_E2M2.wav";activePcm16=true;' in music
+assert 'if (activePcm16) fallback=requested;' in music
 assert "requested=kSector1Primary;" in music and "fallback=kSector1Fallback;" in music
 assert "const char* requested=activeIntroTrack?kIntroPrimary:" in music
 assert "const char* fallback=activeIntroTrack?kIntroFallback:" in music
