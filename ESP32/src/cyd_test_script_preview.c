@@ -1,5 +1,6 @@
 /* One original GOTO destination per cooperative step, real LCD; no arrival effects. */
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_lazy_case.h"
 #include "cyd_test_live.h"
 #include "DoomRPG.h"
 #include "Render.h"
@@ -37,7 +38,7 @@ typedef struct {
     PreviewBaseline* base;
     uint16_t cursor,raw,frames,targets,replaced,changed;
 } PreviewCase;
-static PreviewCase context;
+static PreviewCase* contextOwner;
 static const uint8_t maps[]={8U,12U};
 static int snapshotWorld(uint32_t out[4]) {
     const EspMapStateView* map = EspMapState_view();
@@ -204,8 +205,9 @@ static int teardown(void* p,uint8_t id){
         id&&id<=sizeof(maps)?(unsigned)maps[id-1U]:0U,(unsigned)ok);
     return ok;
 }
+CYD_TEST_LAZY_CALLBACKS(contextLazy, PreviewCase, contextOwner, setup, step, teardown)
 const CydTestSuite cydTestScriptPreviewSuite={
-    "scripts_preview",2U,60000U,setup,step,teardown,
-    "SCRIPTS PREVIEW",CYD_TEST_LIVE_GAMEPLAY,&context
+    "scripts_preview",2U,60000U,contextLazy_setup,contextLazy_step,contextLazy_teardown,
+    "SCRIPTS PREVIEW",CYD_TEST_LIVE_GAMEPLAY,NULL
 };
 #endif

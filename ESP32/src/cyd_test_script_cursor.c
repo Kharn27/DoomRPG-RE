@@ -1,5 +1,6 @@
 /* Runtime-only lease. No real gameplay effect dispatch. */
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_lazy_case.h"
 #include "cyd_test_fixture.h"
 #include "cyd_test_runner.h"
 #include "esp_map_script_state.h"
@@ -12,7 +13,8 @@ typedef struct {
     CydTestFixture source;
     uint8_t ownsScript;
 } CursorCase;
-static CursorCase context;
+static CursorCase* contextOwner;
+static CursorCase* poseContextOwner;
 static CydTestResult acquire(CursorCase* c,uint8_t map){
     if(c->ownsScript||EspMapScriptState_isReady()||EspPlayerView_isReady()||
        EspNativeGameplayDispatch_isReady()||!CydTestFixture_idle())return CYD_TEST_FAIL;
@@ -50,13 +52,13 @@ static int teardown(void* p,uint8_t id){
         id&&id<=sizeof(maps)?(unsigned)maps[id-1U]:0U,(unsigned)ok);
     return ok;
 }
+CYD_TEST_LAZY_CALLBACKS(contextLazy, CursorCase, contextOwner, setup, step, teardown)
 const CydTestSuite cydTestScriptCursorSuite={
-    "scripts_cursor",3U,30000U,setup,step,teardown,
-    "SCRIPTS CURSOR",CYD_TEST_RUNTIME_ONLY,&context
+    "scripts_cursor",3U,30000U,contextLazy_setup,contextLazy_step,contextLazy_teardown,
+    "SCRIPTS CURSOR",CYD_TEST_RUNTIME_ONLY,NULL
 };
 
-/* Same exclusive context: runner serializes cases, no additional fixture BSS.
- * Pose owner is acquired only inside step, after checking idle. */
+/* Cursor and pose use independent lazy leases; only the selected case owns RAM. */
 static const uint8_t poseMaps[]={8U,12U};
 static CydTestResult poseSetup(void* p,uint8_t id){
     if(!id||id>sizeof(poseMaps))return CYD_TEST_FAIL;
@@ -97,8 +99,9 @@ static int poseTeardown(void* p,uint8_t id){
            id&&id<=sizeof(poseMaps)?(unsigned)poseMaps[id-1U]:0U,(unsigned)ok);
     return ok;
 }
+CYD_TEST_LAZY_CALLBACKS(poseContextLazy, CursorCase, poseContextOwner, poseSetup, poseStep, poseTeardown)
 const CydTestSuite cydTestScriptPoseSuite={
-    "scripts_pose",2U,30000U,poseSetup,poseStep,poseTeardown,
-    "SCRIPTS POSE",CYD_TEST_RUNTIME_ONLY,&context
+    "scripts_pose",2U,30000U,poseContextLazy_setup,poseContextLazy_step,poseContextLazy_teardown,
+    "SCRIPTS POSE",CYD_TEST_RUNTIME_ONLY,NULL
 };
 #endif

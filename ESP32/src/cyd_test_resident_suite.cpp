@@ -1,4 +1,5 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_lazy_case.h"
 #include <Arduino.h>
 #include <esp_heap_caps.h>
 #include <string.h>
@@ -17,7 +18,7 @@ struct Context {
     EspMapResidentSnapshot before;
     bool owns;
 };
-Context context{};
+static Context* contextOwner;
 static_assert(sizeof(Context)<=1024,"bounded resident diagnostic context");
 bool idle(){
     return CydTestFixture_idle()&&EspMapResidentLifecycle_isEmpty()&&
@@ -100,8 +101,9 @@ int teardown(void* p,uint8_t id){
     return clean;
 }
 }
+CYD_TEST_LAZY_CALLBACKS(contextLazy, Context, contextOwner, setup, step, teardown)
 const CydTestSuite cydTestResidentSuite={
-    "resident_rollback",sizeof(maps),30000U,setup,step,teardown,
-    "RESIDENT ROLLBACK",CYD_TEST_RUNTIME_ONLY,&context
+    "resident_rollback",sizeof(maps),30000U,contextLazy_setup,contextLazy_step,contextLazy_teardown,
+    "RESIDENT ROLLBACK",CYD_TEST_RUNTIME_ONLY,NULL
 };
 #endif

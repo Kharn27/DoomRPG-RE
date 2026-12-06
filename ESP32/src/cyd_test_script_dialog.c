@@ -1,6 +1,7 @@
 /* P1/P2 original semantic modal oracles, fresh isolated resident sessions.
  * The runner intentionally does not service audio or spatial SELECT input. */
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_lazy_case.h"
 #include "cyd_test_live.h"
 #include "DoomRPG.h"
 #include "Render.h"
@@ -39,7 +40,8 @@ typedef struct {
     uint8_t phase,p2Case,p2Stage,captured;
 } DialogBaseline;
 typedef struct { CydTestLive live; DialogBaseline* base; } DialogCase;
-static DialogCase context;
+static DialogCase* contextOwner;
+#define context (*contextOwner)
 static const uint8_t maps[]={9U,3U,6U,10U};
 static const uint8_t starts[]={0U,0U,3U,6U};
 static const uint8_t ends[]={7U,3U,6U,7U};
@@ -419,8 +421,9 @@ static int teardown(void* p,uint8_t id){
         id&&id<=sizeof(maps)?(unsigned)maps[id-1U]:0U,(unsigned)ok);
     return ok;
 }
+CYD_TEST_LAZY_CALLBACKS(contextLazy, DialogCase, contextOwner, setup, step, teardown)
 const CydTestSuite cydTestScriptDialogSuite={
-    "scripts_dialog",4U,60000U,setup,step,teardown,
-    "SCRIPTS DIALOG",CYD_TEST_LIVE_GAMEPLAY,&context
+    "scripts_dialog",4U,60000U,contextLazy_setup,contextLazy_step,contextLazy_teardown,
+    "SCRIPTS DIALOG",CYD_TEST_LIVE_GAMEPLAY,NULL
 };
 #endif

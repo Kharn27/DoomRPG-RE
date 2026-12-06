@@ -1,4 +1,5 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_lazy_case.h"
 #include <Arduino.h>
 #include <esp_heap_caps.h>
 #include "cyd_test_live.h"
@@ -16,7 +17,7 @@ struct Context {
     uint32_t coldAfter,coldRetained;
     bool audioOwned,playing,sfxSent,passed,coldProbe,coldDone,cleanupUnsafe;
 };
-Context ctx{};
+static Context* ctxOwner;
 /* Only one cold observation per boot; never accept repeated loss. */
 bool coldExamined=false;
 constexpr uint32_t kListenMs=20000U, kCueMs=15000U, kMinFrames=420000U;
@@ -112,7 +113,8 @@ int teardown(void* p,uint8_t) {
     return audio&&live&&memory;
 }
 }
+CYD_TEST_LAZY_CALLBACKS(ctxLazy, Context, ctxOwner, setup, step, teardown)
 extern const CydTestSuite cydTestAudioNativeSuite={
-    "audio_native",4U,60000U,setup,step,teardown,"AUDIO NATIVE",CYD_TEST_LIVE_GAMEPLAY,&ctx
+    "audio_native",4U,60000U,ctxLazy_setup,ctxLazy_step,ctxLazy_teardown,"AUDIO NATIVE",CYD_TEST_LIVE_GAMEPLAY,NULL
 };
 #endif
