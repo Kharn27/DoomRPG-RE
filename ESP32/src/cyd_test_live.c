@@ -12,6 +12,14 @@
 #include "native_main_menu_start_action.h"
 #include "esp_map_catalog.h"
 #include "esp_map_resident_lifecycle.h"
+#include "esp_native_gameplay_collision.h"
+#include "esp_map_sprite_topology.h"
+#include "esp_native_gameplay_select.h"
+#include "esp_map_line_state.h"
+#include "esp_map_script_state.h"
+#include "esp_map_event_filter.h"
+#include "esp_map_events.h"
+#include "esp_map_state.h"
 #include "esp_native_gameplay_session.h"
 #include "esp_native_resident_gameplay.h"
 #include "esp_native_gameplay_dispatch.h"
@@ -20,6 +28,7 @@
 #include "esp_native_gameplay_save_ui.h"
 #include "esp_native_gameplay_present_gate.h"
 #include "esp_native_gameplay_hud.h"
+#include "esp_native_gameplay_status_message.h"
 #include "esp_native_gameplay_weapon.h"
 #include "esp_native_font_sd.h"
 #include "esp_native_graphics_catalog.h"
@@ -102,6 +111,14 @@ int CydTestLive_boot(void){
         (unsigned long)entries);
     return 1;
 }
+/* A fresh fixture can execute FORCE_MESSAGE before the first session reset.
+ * Reset the real owner at every acquisition, not after entry or on retry. */
+static int resetEntryStatus(void){
+    EspNativeGameplayStatusMessage_reset();
+    const EspMapStatusMessageState* status=EspNativeGameplayStatusMessage_view();
+    return EspNativeGameplayStatusMessage_isReady()&&status&&
+        !EspMapStatusMessage_isActive(status);
+}
 static void resetSpawnOwners(void){
     EspPlayerView_reset();
     EspHudRefresh_reset();
@@ -113,13 +130,155 @@ static void resetSpawnOwners(void){
     EspHudPostLoadClear_reset();
     EspNativeGameplayDispatch_reset();
 }
-int CydTestLive_begin(CydTestLive* c,uint8_t map,uint32_t nowMs){
+/* Diagnostic-only placement: pick two empty event-free cells from the real
+ * resident BSP. The ordinary header entry remains unchanged for every other
+ * suite. Never alter map flags, line state, topology or script state. */
+static int pickupCellExcept(uint16_t tile,uint32_t except){
+    uint8_t flags=0;
+    EspMapEventRef event={0};
+    const EspMapSpriteTopologyView* topology=EspMapSpriteTopology_view();
+    if(!topology||!EspMapState_getTileFlags(tile,&flags)||
+       (flags&(ESP_MAP_TILE_WALL|ESP_MAP_TILE_SECRET|ESP_MAP_TILE_ENTRANCE|ESP_MAP_TILE_EVENTS))||
+       EspMapEvents_findByTile(tile,&event))return 0;
+    for(uint32_t i=0;i<topology->spriteCount;++i){
+        uint8_t type,subtype;
+        uint16_t link,order;
+        if(!EspMapSpriteTopology_getEntity(i,&type,&subtype,&link,&order)||
+           (i!=except&&(link&ESP_MAP_SPRITE_TOPOLOGY_LINKED)&&
+            (link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK)==tile))return 0;
+    }
+    return 1;
+}
+static int pickupCell(uint16_t tile){return pickupCellExcept(tile,UINT32_MAX);}
+static int pickupPair(EspPlayerSpawnState* spawn,uint16_t* target){
+    uint16_t best=1024U,bestTarget=1024U;
+    int bestDistance=65;
+    const int hx=spawn->tileX,hy=spawn->tileY;
+    static const int dx[]={0,0,-1,1},dy[]={-1,1,0,0};
+    for(uint16_t tile=0;tile<1024U;++tile){
+        const int x=tile%32U,y=tile/32U;
+        const int distance=(x>hx?x-hx:hx-x)+(y>hy?y-hy:hy-y);
+        if(distance>=bestDistance||!pickupCell(tile))continue;
+        for(unsigned j=0;j<4U;++j){
+            const int nx=x+dx[j],ny=y+dy[j];
+            if(nx<0||nx>=32||ny<0||ny>=32)continue;
+            const uint16_t dest=(uint16_t)(ny*32+nx);
+            if(!pickupCell(dest))continue;
+            EspNativeGameplayCollisionResult forward={0},back={0};
+            if(EspNativeGameplayCollision_traceCardinalStep(x*64+32,y*64+32,nx*64+32,ny*64+32,&forward)!=ESP_NATIVE_GAMEPLAY_COLLISION_CLEAR||
+               EspNativeGameplayCollision_traceCardinalStep(nx*64+32,ny*64+32,x*64+32,y*64+32,&back)!=ESP_NATIVE_GAMEPLAY_COLLISION_CLEAR)continue;
+            best=tile;bestTarget=dest;bestDistance=distance;break;
+        }
+    }
+    if(best>=1024U){printf("[CYDTEST] ASSERT FAIL check=pickup_pair none=1\n");return 0;}
+    /* Shape the already identity-checked initial spawn as an explicit test
+     * override BEFORE publishing it through the ordinary view/spawn routes. */
+    spawn->tileIndex=best;spawn->tileX=best%32U;spawn->tileY=best/32U;
+    spawn->worldX=spawn->tileX*64U+32U;spawn->worldY=spawn->tileY*64U+32U;
+    spawn->angle=64U;spawn->sourceSpawnParam=(uint32_t)best|(64UL<<10);
+    spawn->spawnSource=ESP_PLAYER_SPAWN_SOURCE_OVERRIDE;spawn->overrideUsed=1U;
+    *target=bestTarget;
+    return 1;
+}
+/* Find a real linked pistol-breakable crate, sole entity on its cell,
+ * with an empty adjacent firing cell. Collision must identify that very
+ * crate, not a wall/door/other blocker. No world mutation during selection. */
+static int attackPair(EspPlayerSpawnState* spawn,uint16_t* target,uint16_t* spriteIndex,int monster){
+    const EspMapSpriteTopologyView* topology=EspMapSpriteTopology_view();
+    static const int dx[]={0,1,0,-1},dy[]={-1,0,1,0};
+    static const uint8_t angles[]={64,0,192,128};
+    if(!topology||(monster?topology->enemyCount!=30U:topology->enemyCount!=0U))return 0;
+    for(uint32_t i=0;i<topology->spriteCount;++i){
+        uint8_t type,subtype;
+        uint16_t link,order;
+        EspMapSprite sprite={0};
+        int32_t parm=0;
+        if(!EspMapSpriteTopology_getEntity(i,&type,&subtype,&link,&order))return 0;
+        if(!(link&ESP_MAP_SPRITE_TOPOLOGY_LINKED)||
+           (monster?(type!=1U||subtype>3U):(type!=12U||subtype!=2U)))continue;
+        if(!EspMapRuntime_getMapSpriteBase(i,&sprite))return 0;
+        const uint16_t tile=link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK;
+        const uint16_t def=(uint16_t)((sprite.info&511U)+((sprite.info&0x00040000UL)?305U:0U));
+        if((!monster&&(!EspEntityDefTypeCatalog_getParm(def,&parm)||!((uint32_t)parm&(1UL<<2))))||
+           !pickupCellExcept(tile,i))continue;
+        const int tx=tile%32U,ty=tile/32U;
+        for(unsigned j=0;j<4U;++j){
+            const int x=tx-dx[j],y=ty-dy[j];
+            if(x<0||x>=32||y<0||y>=32||!pickupCell((uint16_t)(y*32+x)))continue;
+            EspNativeGameplayCollisionResult hit={0};
+            if(EspNativeGameplayCollision_traceCardinalStep(x*64+32,y*64+32,tx*64+32,ty*64+32,&hit)!=ESP_NATIVE_GAMEPLAY_COLLISION_BLOCKED_ENTITY||
+               hit.blockerSpriteIndex!=i||hit.blockerType!=type||hit.blockerSubType!=subtype||hit.linkedBlockers!=1U)continue;
+            spawn->tileIndex=(uint16_t)(y*32+x);spawn->tileX=x;spawn->tileY=y;
+            spawn->worldX=x*64+32;spawn->worldY=y*64+32;spawn->angle=angles[j];
+            spawn->sourceSpawnParam=(uint32_t)spawn->tileIndex|((uint32_t)spawn->angle<<10);
+            if(!spawn->sourceSpawnParam)continue;
+            spawn->spawnSource=ESP_PLAYER_SPAWN_SOURCE_OVERRIDE;spawn->overrideUsed=1U;
+            *target=tile;*spriteIndex=(uint16_t)i;return 1;
+        }
+    }
+    printf("[CYDTEST] ASSERT FAIL check=%s_pair none=1\n",monster?"monster":"crate");return 0;
+}
+/* Select only actual initially eligible, pure opening batches. Unlike P4b,
+ * this is a real SELECT target, not a command invoked below its filter. */
+int CydTestLive_secretPlan(uint16_t tile,CydTestSecretPlan* out){
+    EspMapEventRef ref={0}; EspMapEventDescriptor d={0};
+    EspMapEventFilterPlan filter={0}; uint8_t state=0,hasReward=0;
+    const EspNativeGameplayPlayerState* player=EspNativeGameplayPlayerState_view();
+    if(!out)return 0;
+    memset(out,0,sizeof(*out));
+    if(!player||!EspMapEvents_findByTile(tile,&ref)||!EspMapEvents_describe(&ref,&d)||
+       !EspMapScriptState_getEventState(d.eventIndex,&state)||
+       !EspMapEventFilter_prepare(&d,state,0U,ESP_NATIVE_GAMEPLAY_SELECT_RUN_FLAGS,player->keys,&filter))return 0;
+    out->tile=tile;out->event=d.eventIndex;
+    for(unsigned j=0;j<d.commandCount;++j){
+        EspMapEventCommandFilterResult f={0};uint8_t removed=0;
+        EspMapLineDoorResult door={0};EspMapLine line={0};
+        if(!EspMapScriptState_isCommandRemoved(d.firstCommandIndex+j,&removed)||
+           !EspMapEventFilter_evaluate(&d,&filter,j,removed,&f))return 0;
+        if(f.decision!=ESP_MAP_EVENT_COMMAND_ELIGIBLE)continue;
+        if(out->count>=8U||(f.codeId!=ESP_MAP_OPCODE_MOVELINE&&f.codeId!=ESP_MAP_OPCODE_OPENLINE&&f.codeId!=ESP_MAP_OPCODE_MOVELINE2)||
+           EspMapLineState_previewDoorCommand(&d,j,&door)!=ESP_MAP_LINE_DOOR_OK||
+           door.openBefore||!door.openAfter||door.locked||!EspMapRuntime_getLineBase(door.lineIndex,&line))return 0;
+        for(unsigned k=0;k<out->count;++k)if(out->lines[k]==door.lineIndex)return 0;
+        if(line.flags&8U)++out->secrets;
+        if(!(line.flags&4U))hasReward=1U;
+        out->lines[out->count]=door.lineIndex;out->commands[out->count]=door.globalCommandIndex;
+        out->remove[out->count++]=door.removeCommandIfHandled;
+    }
+    return out->count&&out->secrets&&hasReward;
+}
+static int secretPair(EspPlayerSpawnState* spawn,CydTestSecretPlan* plan){
+    const EspMapRuntimeView* rt=EspMapRuntime_view();
+    static const int dx[]={0,1,0,-1},dy[]={-1,0,1,0};
+    static const uint8_t angles[]={64,0,192,128};
+    if(!rt||rt->arenaFNV1a!=0xc3882516U)return 0;
+    for(unsigned i=0;i<rt->eventCount;++i){
+        uint32_t value=0;
+        if(!EspMapRuntime_getEvent(i,&value))return 0;
+        uint16_t tile=(uint16_t)(value&ESP_MAP_EVENT_TILE_MASK);
+        if(!CydTestLive_secretPlan(tile,plan))continue;
+        for(unsigned j=0;j<4U;++j){
+            int x=(int)(tile%32U)-dx[j],y=(int)(tile/32U)-dy[j];
+            if(x<0||x>=32||y<0||y>=32||!pickupCell((uint16_t)(y*32+x)))continue;
+            spawn->tileIndex=(uint16_t)(y*32+x);spawn->tileX=x;spawn->tileY=y;
+            spawn->worldX=x*64+32;spawn->worldY=y*64+32;spawn->angle=angles[j];
+            spawn->sourceSpawnParam=(uint32_t)spawn->tileIndex|((uint32_t)spawn->angle<<10);
+            if(!spawn->sourceSpawnParam)continue;
+            spawn->spawnSource=ESP_PLAYER_SPAWN_SOURCE_OVERRIDE;spawn->overrideUsed=1U;
+            return 1;
+        }
+    }
+    printf("[CYDTEST] ASSERT FAIL check=secret_pair none=1\n");return 0;
+}
+static int beginMode(CydTestLive* c,uint8_t map,uint32_t nowMs,uint16_t* pickupTarget,uint16_t* crateSprite,CydTestSecretPlan* secret,
+    CydTestLiveEntryWitness before,CydTestLiveEntryWitness after,void* context){
     EspMapResidentSnapshot resident={0};
     EspPlayerSpawnState spawn={0};
     const EspNativeGameplaySessionConfig config={30,30,0,20,8,2,1,1};
     const CydTestMapWitness* w=CydTestFixture_witness(map);
     uint8_t opcode=0,offset=0;
-    if(!c||c->owns||!CydTestLive_idle()||!w||map==11U||map==13U)return 0;
+    if(!c||c->owns||!CydTestLive_idle()||!w||map==11U||map==13U||
+       ((before==NULL)!=(after==NULL)))return 0;
     if(!CydTestFixture_inventory(&c->source,map)||!CydTestLive_idle())return 0;
     if(heap_caps_get_free_size(MALLOC_CAP_8BIT)<w->arena+65536U||
        heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)<w->arena+8192U)return 0;
@@ -129,6 +288,11 @@ int CydTestLive_begin(CydTestLive* c,uint8_t map,uint32_t nowMs){
     // Reset player and intent owners but not the process RNG identity.
     EspNativeAudioIntent_reset();
     EspNativeGameplayPlayerState_resetFresh();
+    if(!resetEntryStatus()){
+        printf("[CYDTEST] ASSERT FAIL check=live_status_init map=%u\n",map);
+        return 0;
+    }
+    printf("[CYDTEST] ENTRY-STATUS map=%u ready=1 active=0 stage=before-entry\n",map);
     if(EspMapResidentLifecycle_loadFromEmpty(EspMapCatalog_nameForId(map),
         &c->source.inventory,&resident)!=ESP_MAP_RESIDENT_OK||
        !CydTestFixture_matchesRuntime(&c->source)||
@@ -136,27 +300,85 @@ int CydTestLive_begin(CydTestLive* c,uint8_t map,uint32_t nowMs){
        resident.runtimeFNV1a!=w->fnv||
        EspPlayerSpawn_prepareInitial(map,&c->source.inventory,0U,0U,&spawn)!=ESP_PLAYER_SPAWN_OK||
        spawn.tileIndex!=w->spawn||spawn.angle!=w->angle||spawn.overrideUsed||
+       (secret&&!secretPair(&spawn,secret))||
+       (pickupTarget&&!(crateSprite?attackPair(&spawn,pickupTarget,crateSprite,map==1U):pickupPair(&spawn,pickupTarget)))||
        EspPlayerView_applySpawn(&spawn)!=ESP_PLAYER_VIEW_APPLY_OK||
        EspHudRefresh_routePostSpawn()!=ESP_HUD_REFRESH_OK||
        EspPlayerFreshMap_route(nowMs,0U)!=ESP_PLAYER_FRESH_MAP_OK){
         printf("[CYDTEST] ASSERT FAIL check=live_resident_spawn map=%u\n",map);
         return 0;
     }
-    // Actual fresh-map routes from #496, without Reactor preview bypass
-    // or Sector7-specific mutations from the parallel script branch.
-    if(EspPlayerInitialTile_route(0U,0U,&opcode,&offset)!=ESP_PLAYER_INITIAL_TILE_OK||
-       EspPlayerOrientation_route()!=ESP_PLAYER_ORIENTATION_OK||
-       EspPlayerFinishRotationTile_route(0U,0U,&opcode,&offset)!=ESP_PLAYER_FINISH_ROTATION_TILE_OK||
-       EspPlayerFacing_route()!=ESP_PLAYER_FACING_OK||
-       EspHudPostLoadClear_route()!=ESP_HUD_POST_LOAD_CLEAR_OK||
-       EspNativeGameplayDispatch_adoptView()!=ESP_NATIVE_GAMEPLAY_DISPATCH_OK||
-       !EspNativeGameplaySession_configure(&config)){
-        printf("[CYDTEST] ASSERT FAIL check=live_entry map=%u opcode=%u offset=%u\n",map,opcode,offset);
-        return 0;
-    }
-    printf("[CYDTEST] LIVE-SPAWN map=%u tile=%u angle=%u arenaFNV=%08lx source=header entry=real checkpoint=none\n",
-        map,spawn.tileIndex,spawn.angle,(unsigned long)w->fnv);
+    // Real entry, with optional read-only witnesses at the exact boundary.
+    if(before&&!before(context,&spawn))return 0;
+    /* Keep exact stage and enum in Serial; no ambiguous opcode=0 failure. */
+    const char* stage="initial_tile";
+    int result=EspPlayerInitialTile_route(0U,0U,&opcode,&offset);
+    if(result!=ESP_PLAYER_INITIAL_TILE_OK)goto entryFailed;
+    stage="orientation";
+    result=EspPlayerOrientation_route();
+    if(result!=ESP_PLAYER_ORIENTATION_OK)goto entryFailed;
+    stage="finish_rotation";
+    result=EspPlayerFinishRotationTile_route(0U,0U,&opcode,&offset);
+    if(result!=ESP_PLAYER_FINISH_ROTATION_TILE_OK)goto entryFailed;
+    stage="facing";
+    result=EspPlayerFacing_route();
+    if(result!=ESP_PLAYER_FACING_OK)goto entryFailed;
+    stage="hud_clear";
+    result=EspHudPostLoadClear_route();
+    if(result!=ESP_HUD_POST_LOAD_CLEAR_OK)goto entryFailed;
+    stage="after_witness";
+    result=after?after(context,&spawn):1;
+    if(!result)goto entryFailed;
+    stage="dispatch";
+    result=EspNativeGameplayDispatch_adoptView();
+    if(result!=ESP_NATIVE_GAMEPLAY_DISPATCH_OK)goto entryFailed;
+    stage="configure";
+    result=EspNativeGameplaySession_configure(&config);
+    if(!result)goto entryFailed;
+    if(secret)
+        printf("[CYDTEST] LIVE-SPAWN map=1 tile=%u angle=%u arenaFNV=%08lx source=fixture-secret entry=real checkpoint=none pairTile=%u event=%u doors=%u secrets=%u\n",spawn.tileIndex,spawn.angle,(unsigned long)w->fnv,secret->tile,secret->event,secret->count,secret->secrets);
+    else if(crateSprite&&map==1U)
+        printf("[CYDTEST] LIVE-SPAWN map=%u tile=%u angle=%u arenaFNV=%08lx source=fixture-monster entry=real checkpoint=none pairTile=%u monsterSprite=%u\n",
+            map,spawn.tileIndex,spawn.angle,(unsigned long)w->fnv,*pickupTarget,*crateSprite);
+    else if(crateSprite)
+        printf("[CYDTEST] LIVE-SPAWN map=%u tile=%u angle=%u arenaFNV=%08lx source=fixture-crate entry=real checkpoint=none pairTile=%u crateSprite=%u\n",
+            map,spawn.tileIndex,spawn.angle,(unsigned long)w->fnv,*pickupTarget,*crateSprite);
+    else if(pickupTarget)
+        printf("[CYDTEST] LIVE-SPAWN map=%u tile=%u angle=%u arenaFNV=%08lx source=fixture-pair entry=real checkpoint=none pairTile=%u\n",
+            map,spawn.tileIndex,spawn.angle,(unsigned long)w->fnv,*pickupTarget);
+    else
+        printf("[CYDTEST] LIVE-SPAWN map=%u tile=%u angle=%u arenaFNV=%08lx source=header entry=real checkpoint=none\n",
+            map,spawn.tileIndex,spawn.angle,(unsigned long)w->fnv);
     return 1;
+entryFailed:
+    printf("[CYDTEST] ASSERT FAIL check=live_entry map=%u stage=%s status=%d opcode=%u offset=%u statusReady=%u\n",
+        map,stage,result,opcode,offset,(unsigned)EspNativeGameplayStatusMessage_isReady());
+    return 0;
+}
+int CydTestLive_begin(CydTestLive* c,uint8_t map,uint32_t nowMs){
+    return beginMode(c,map,nowMs,NULL,NULL,NULL,NULL,NULL,NULL);
+}
+int CydTestLive_beginPickupPair(CydTestLive* c,uint32_t nowMs,uint16_t* target){
+    if(!target)return 0;
+    *target=1024U;
+    return beginMode(c,9U,nowMs,target,NULL,NULL,NULL,NULL,NULL);
+}
+int CydTestLive_beginCratePair(CydTestLive* c,uint32_t nowMs,uint16_t* target,uint16_t* sprite){
+    if(!target||!sprite)return 0;
+    *target=1024U;*sprite=UINT16_MAX;
+    return beginMode(c,9U,nowMs,target,sprite,NULL,NULL,NULL,NULL);
+}
+int CydTestLive_beginMonsterPair(CydTestLive* c,uint32_t nowMs,uint16_t* target,uint16_t* sprite){
+    if(!target||!sprite)return 0;
+    *target=1024U;*sprite=UINT16_MAX;
+    return beginMode(c,1U,nowMs,target,sprite,NULL,NULL,NULL,NULL);
+}
+int CydTestLive_beginSecretPair(CydTestLive* c,uint32_t nowMs,CydTestSecretPlan* plan){
+    return plan&&beginMode(c,1U,nowMs,NULL,NULL,plan,NULL,NULL,NULL);
+}
+int CydTestLive_beginObserved(CydTestLive* c,uint8_t map,uint32_t nowMs,
+    CydTestLiveEntryWitness before,CydTestLiveEntryWitness after,void* context){
+    return beginMode(c,map,nowMs,NULL,NULL,NULL,before,after,context);
 }
 CydTestResult CydTestLive_service(CydTestLive* c){
     if(!c||lease!=c||!c->owns||!rootValid()||
@@ -196,7 +418,7 @@ int CydTestLive_queueAutomapClose(CydTestLive* c,uint32_t* sequence){
     *sequence=EspNativeGameplayInput_peek()->sequence;
     return *sequence!=0;
 }
-CydTestResult CydTestLive_poll(CydTestLive* c){
+static CydTestResult pollMode(CydTestLive* c,int resume){
     if(!c||lease!=c||!c->owns||!rootValid()||
        EspNativeGameplaySession_hasFailed()||!EspNativeGameplaySession_canService())
         return CYD_TEST_FAIL;
@@ -208,13 +430,23 @@ CydTestResult CydTestLive_poll(CydTestLive* c){
     // No physical input poll or audio service is run in this fixture.
     // The test adapter owns actions; the user cannot alter the case.
     PlatformInput_setTapCallback(NULL);
+    const int first=EspNativeFirstFrame_isReady();
     if(!EspNativeResidentGameplay_isActive()||!EspNativeGameplayHud_isReady()||
-       !EspNativeFirstFrame_isReady()||!EspNativeGameplayDispatch_isReady()||
+       (resume?first:!first)||!EspNativeGameplayDispatch_isReady()||
        !EspNativeGraphicsCatalog_isReady()||!EspAssetPack_isResident()||
        EspAssetPack_isOpen()||!CydTestFixture_matchesResidentRuntime(&c->source)||
-       !rootValid())return CYD_TEST_FAIL;
+       (resume&&EspNativeTransitionPresentation_isLoadingActive())||
+       !rootValid()){
+        printf("[CYDTEST] ASSERT FAIL check=live_poll resume=%d first=%d resident=%d hud=%d dispatch=%d graphics=%d packResident=%d packOpen=%d loading=%d\n",
+            resume,first,EspNativeResidentGameplay_isActive(),EspNativeGameplayHud_isReady(),
+            EspNativeGameplayDispatch_isReady(),EspNativeGraphicsCatalog_isReady(),
+            EspAssetPack_isResident(),EspAssetPack_isOpen(),EspNativeTransitionPresentation_isLoadingActive());
+        return CYD_TEST_FAIL;
+    }
     return CYD_TEST_PASS;
 }
+CydTestResult CydTestLive_poll(CydTestLive* c){return pollMode(c,0);}
+CydTestResult CydTestLive_pollResume(CydTestLive* c){return pollMode(c,1);}
 int CydTestLive_release(CydTestLive* c){
     if(!c)return 0;
     if(lease!=c)return !c->owns&&CydTestLive_idle();

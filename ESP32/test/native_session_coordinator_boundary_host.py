@@ -21,6 +21,7 @@ EXPECTED_COMPOSED = {
     "esp_native_startup.c": ("reset", "reset"),
     "esp_native_gameplay_gib_fx.c": ("service", "reset"),
     "cyd_test_live.c": ("service", "reset"),
+    "esp_gc_script_cyd_probe.c": ("reset",), # exclusively guarded test TU
 }
 EXPECTED_RAW = {
     "esp_native_gameplay_session.c": ("service", "reset"),
@@ -57,6 +58,15 @@ def scan(files: dict[str, str], ini: str, header: str) -> None:
                 f"public coordinator declaration absent/duplicated: {name}")
         require(header.count(f"void EspNativeGameplaySession_{name}(") == 1,
                 f"raw leaf signature drifted: {name}")
+
+    # The one extra reset is allowed only in the entirely compile-guarded
+    # diagnostic campaign, never in the release build. Do not ignore that TU.
+    probe = source_code(files["esp_gc_script_cyd_probe.c"]).strip()
+    require(probe.startswith("#if defined(DOOMRPG_GC_SCRIPT_TEST)\n") and
+            probe.endswith("\n#endif"), "P2 diagnostic TU escaped its guard")
+    directives = re.findall(r"^\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b", probe, re.M)
+    require(directives == ["if", "endif"], "P2 diagnostic TU guard is not exclusive")
+    require("DOOMRPG_GC_SCRIPT_TEST" not in ini, "P2 diagnostic enabled in production config")
 
     observed_composed, observed_raw = {}, {}
     for name in production:
@@ -105,7 +115,7 @@ def main() -> None:
     header = HEADER.read_text(encoding="utf-8")
     scan(files, config, header)
     print(f"PASS ARCH-RC9: {len(files)} real C/C++ sources scanned; "
-          "six production + one guarded diagnostic composed source owners / two raw leaf roles / 2 outer bodies")
+          "six production + two guarded diagnostic composed source owners / two raw leaf roles / 2 outer bodies")
 
     def clone(changes: dict[str, tuple[str,str]]) -> dict[str,str]:
         mutated = dict(files)
@@ -141,6 +151,9 @@ def main() -> None:
         ("resource reset recursive", clone({"esp_native_gameplay_player_resources.c":(raw_reset,reset)}),config,header),
         ("diagnostic bypass raw", clone({"cyd_test_live.c":(service,raw_service)}),config,header),
         ("diagnostic guard removed", clone({"cyd_test_live.c":("#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER","#if 1")}),config,header),
+        ("legacy script diagnostic bypass raw", clone({"esp_gc_script_cyd_probe.c":(reset,raw_reset)}),config,header),
+        ("diagnostic unguarded", clone({"esp_gc_script_cyd_probe.c":("#if defined(DOOMRPG_GC_SCRIPT_TEST)","#if 1")}),config,header),
+        ("diagnostic release define", files,config+"\n-D DOOMRPG_GC_SCRIPT_TEST\n",header),
         ("decl drop", files,config,header.replace("void EspNativeGameplaySessionCoordinator_reset(void);","")),
         ("return GNU wrap", files,config+"\n-Wl,--wrap=EspNativeGameplaySession_service\n",header),
         ("return GNU reset", files,config+"\n-Wl,--wrap=EspNativeGameplaySession_reset\n",header),
@@ -152,7 +165,7 @@ def main() -> None:
             pass
         else:
             raise AssertionError("RC9 adversarial mutant survived: " + name)
-    print("PASS ARCH-RC9 18/18 adversarial route/alias mutations refused")
+    print("PASS ARCH-RC9 21/21 adversarial route/alias mutations refused")
 
 if __name__ == "__main__":
     main()

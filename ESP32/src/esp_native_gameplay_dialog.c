@@ -400,7 +400,13 @@ static int paintDialog(uint32_t now) {
 
     dialog.fontPackReads += stats.packReads;
     dialog.fontBytesRead += stats.bytesRead;
-    if (!Esp32PlatformVideo_present()) return 0;
+    /* This modal owns the PAK lease and the pixels it just composed.
+     * World feedback may be queued by a committed script segment while
+     * the dialogue is open. The gameplay facade would attempt a second
+     * PAK lease to paint that feedback and fail the typewriter/SELECT.
+     * Publish only the modal frame; the pending world feedback remains
+     * owned by ActionEngine until the normal post-dialog world present. */
+    if (!Esp32PlatformVideo_presentBase()) return 0;
     ++dialog.paintCount;
     dialog.lastPaintSignature = paintSignature(now);
     return 1;

@@ -11,9 +11,19 @@ typedef struct MonsterDropOwner_s {
     EspNativeGameplayMonsterDropRecord
         records[ESP_NATIVE_GAMEPLAY_MONSTER_DROP_SLOTS];
     EspNativeGameplayMonsterDropView view;
+    uint32_t pickupCode; /* zero unknown; otherwise count + 1, max 24 bits */
 } MonsterDropOwner;
 
 static MonsterDropOwner drops;
+#if !defined(ARDUINO) || (defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER)
+static uint8_t missionProbeRunning;
+#endif
+#define PICKUP_CODE_MAX 0xffffffU
+
+static uint32_t pickupCode(const EspNativeGameplayMonsterDropSnapshot* s) {
+    return (uint32_t)s->reserved[0] | ((uint32_t)s->reserved[1] << 8U) |
+           ((uint32_t)s->reserved[2] << 16U);
+}
 
 _Static_assert(sizeof(EspNativeGameplayMonsterDropRecord) == 16U,
                "monster drop record must stay compact");
@@ -56,6 +66,10 @@ static uint32_t snapshotFNV(
         hash = fnvByte(hash, record->subtype);
         hash = fnvByte(hash, record->active);
         hash = fnvByte(hash, record->taken);
+    }
+    /* Preserve historical V11 fingerprints byte-for-byte when unknown. */
+    if (pickupCode(snapshot) != 0U) {
+        for (i = 0U; i < 3U; ++i) hash = fnvByte(hash, snapshot->reserved[i]);
     }
     return hash;
 }
@@ -182,6 +196,7 @@ int EspNativeGameplayMonsterDrop_ensure(void) {
         EspNativeGameplayMonsterDrop_reset();
         drops.view.sourceArenaFNV1a = runtime->arenaFNV1a;
         drops.view.active = 1U;
+        drops.pickupCode = 1U;
     }
     return 1;
 }
@@ -316,6 +331,9 @@ int EspNativeGameplayMonsterDrop_commit(
         ++drops.view.visibleCount;
     }
 
+#if !defined(ARDUINO) || (defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER)
+    if (!missionProbeRunning)
+#endif
     printf("[MONSTERDROP] COMMIT roll=%08x slot=%u overwriteVisible=%u type=%u subtype=%u def=%u tile=%u pos=%u,%u visible=%u next=%u ownerBytes=%u persistence=map-session-live/V11-checkpoint corpse=%s\n",
            (unsigned int)plan->dropRoll,
            (unsigned int)plan->slot,
@@ -359,6 +377,32 @@ int EspNativeGameplayMonsterDrop_setTaken(uint8_t slotIndex, int taken) {
     return 1;
 }
 
+void EspNativeGameplayMonsterDrop_recordCommittedPickups(uint32_t count) {
+    if (count == 0U || drops.pickupCode == 0U) return;
+    if (!drops.view.active || count > PICKUP_CODE_MAX - drops.pickupCode ||
+        drops.pickupCode - 1U > drops.view.spawnSerial ||
+        count > drops.view.spawnSerial - (drops.pickupCode - 1U)) {
+        drops.pickupCode = 0U;
+        return;
+    }
+    drops.pickupCode += count;
+}
+
+int EspNativeGameplayMonsterDrop_pickupCount(uint32_t arena, uint32_t* out) {
+    const EspMapRuntimeView* runtime = EspMapRuntime_view();
+    if (out == NULL) return 0;
+    *out = 0U;
+    if (runtime == NULL || arena == 0U || runtime->arenaFNV1a != arena) return 0;
+    if (!drops.view.active) return 1;
+    if (drops.view.sourceArenaFNV1a != arena || drops.pickupCode == 0U) return 0;
+    *out = drops.pickupCode - 1U;
+    return 1;
+}
+
+void EspNativeGameplayMonsterDrop_markPickupHistoryUnknown(void) {
+    if (EspNativeGameplayMonsterDrop_ensure()) drops.pickupCode = 0U;
+}
+
 int EspNativeGameplayMonsterDrop_snapshotShapeValid(
     const EspNativeGameplayMonsterDropSnapshot* snapshot,
     uint32_t sourceArenaFNV1a) {
@@ -370,8 +414,8 @@ int EspNativeGameplayMonsterDrop_snapshotShapeValid(
         snapshot->nextSlot !=
             (uint8_t)(snapshot->spawnSerial %
                       ESP_NATIVE_GAMEPLAY_MONSTER_DROP_SLOTS) ||
-        snapshot->reserved[0] != 0U || snapshot->reserved[1] != 0U ||
-        snapshot->reserved[2] != 0U ||
+        (pickupCode(snapshot) != 0U &&
+         pickupCode(snapshot) - 1U > snapshot->spawnSerial) ||
         snapshot->stateFNV1a != snapshotFNV(snapshot)) {
         return 0;
     }
@@ -417,6 +461,9 @@ int EspNativeGameplayMonsterDrop_snapshot(
     outSnapshot->sourceArenaFNV1a = drops.view.sourceArenaFNV1a;
     outSnapshot->spawnSerial = drops.view.spawnSerial;
     outSnapshot->nextSlot = drops.view.nextSlot;
+    outSnapshot->reserved[0] = (uint8_t)drops.pickupCode;
+    outSnapshot->reserved[1] = (uint8_t)(drops.pickupCode >> 8U);
+    outSnapshot->reserved[2] = (uint8_t)(drops.pickupCode >> 16U);
     outSnapshot->stateFNV1a = snapshotFNV(outSnapshot);
     return EspNativeGameplayMonsterDrop_snapshotShapeValid(
         outSnapshot, drops.view.sourceArenaFNV1a);
@@ -456,6 +503,7 @@ int EspNativeGameplayMonsterDrop_restore(
     drops.view.spawnSerial = snapshot->spawnSerial;
     drops.view.nextSlot = snapshot->nextSlot;
     drops.view.visibleCount = visibleCount;
+    drops.pickupCode = pickupCode(snapshot);
     drops.view.active = 1U;
     return EspNativeGameplayMonsterDrop_fingerprint() == snapshot->stateFNV1a;
 }
@@ -465,6 +513,84 @@ uint32_t EspNativeGameplayMonsterDrop_fingerprint(void) {
     if (!EspNativeGameplayMonsterDrop_snapshot(&snapshot)) return 0U;
     return snapshot.stateFNV1a;
 }
+
+#if !defined(ARDUINO) || (defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER)
+/* Isolated real-owner fixture, in the diagnostic session. Restore all bytes on every
+ * path. No synthetic world publication, RNG, player, SD or renderer calls. */
+int EspNativeGameplayMonsterDrop_probeMissionStats(void) {
+    const EspMapRuntimeView* runtime = EspMapRuntime_view();
+    MonsterDropOwner before;
+    EspNativeGameplayMonsterDropSnapshot checkpoint, legacy, check;
+    EspNativeGameplayMonsterDropSpawnPlan plan;
+    uint16_t defTile = 0U;
+    uint32_t count = 0U, arena;
+    unsigned i;
+    int ok = 0;
+    if (runtime == NULL || !runtime->arenaFNV1a ||
+        !EspEntityDefTypeCatalog_findTileIndex(3U, 22U, &defTile)) {
+        printf("[MISSIONSTATS] FINAL FAIL scope=dynamic-pickup reason=fixture-catalog\n");
+        return 0;
+    }
+    arena = runtime->arenaFNV1a;
+    memcpy(&before, &drops, sizeof before);
+    missionProbeRunning = 1U;
+    printf("[MISSIONSTATS] BEGIN scope=dynamic-pickup isolated=1\n");
+    EspNativeGameplayMonsterDrop_reset();
+    if (!EspNativeGameplayMonsterDrop_ensure() ||
+        !EspNativeGameplayMonsterDrop_pickupCount(arena, &count) || count) goto done;
+    for (i = 0U; i < 12U; ++i) {
+        memset(&plan, 0, sizeof plan);
+        plan.sourceArenaFNV1a = arena;
+        plan.spawnSerialBefore = i;
+        plan.nextSlotBefore = plan.slot = (uint8_t)(i % 8U);
+        plan.outcome = ESP_NATIVE_GAMEPLAY_MONSTER_DROP_SPAWN;
+        plan.record.spawnOrder = i + 1U;
+        plan.record.worldX = plan.record.worldY = 32U;
+        plan.record.defTile = defTile;
+        plan.record.type = 3U; plan.record.subtype = 22U;
+        plan.record.active = 1U;
+        if (!EspNativeGameplayMonsterDrop_commit(&plan)) goto done;
+        if (i == 0U) {
+            if (!EspNativeGameplayMonsterDrop_setTaken(plan.slot, 1) ||
+                !EspNativeGameplayMonsterDrop_pickupCount(arena, &count) || count ||
+                !EspNativeGameplayMonsterDrop_setTaken(plan.slot, 0)) goto done;
+        }
+        if (i != 3U) {
+            if (!EspNativeGameplayMonsterDrop_setTaken(plan.slot, 1)) goto done;
+            EspNativeGameplayMonsterDrop_recordCommittedPickups(1U);
+        }
+    }
+    if (!EspNativeGameplayMonsterDrop_pickupCount(arena, &count) || count != 11U ||
+        !EspNativeGameplayMonsterDrop_snapshot(&checkpoint) ||
+        !EspNativeGameplayMonsterDrop_restore(&checkpoint) ||
+        !EspNativeGameplayMonsterDrop_snapshot(&check) ||
+        memcmp(&checkpoint, &check, sizeof check) != 0) goto done;
+    printf("[MISSIONSTATS] TEST PASS spawn=12 picked=11 slots=8 rollback=exact restore=exact\n");
+    check.reserved[0] ^= 1U;
+    if (EspNativeGameplayMonsterDrop_snapshotShapeValid(&check, arena)) goto done;
+    legacy = checkpoint;
+    memset(legacy.reserved, 0, sizeof legacy.reserved);
+    legacy.stateFNV1a = snapshotFNV(&legacy);
+    if (!EspNativeGameplayMonsterDrop_restore(&legacy) ||
+        EspNativeGameplayMonsterDrop_pickupCount(arena, &count)) goto done;
+    EspNativeGameplayMonsterDrop_recordCommittedPickups(1U);
+    if (EspNativeGameplayMonsterDrop_pickupCount(arena, &count) ||
+        !EspNativeGameplayMonsterDrop_snapshot(&check) ||
+        pickupCode(&check) != 0U) goto done;
+    EspNativeGameplayMonsterDrop_reset();
+    if (!EspNativeGameplayMonsterDrop_ensure() ||
+        !EspNativeGameplayMonsterDrop_pickupCount(arena, &count) || count) goto done;
+    ok = 1;
+done:
+    memcpy(&drops, &before, sizeof drops);
+    missionProbeRunning = 0U;
+    ok = ok && memcmp(&drops, &before, sizeof drops) == 0;
+    printf("[MISSIONSTATS] FINAL %s scope=dynamic-pickup fixtureRestored=%u legacyUnknown=%u saveIO=0 rng=untouched\n",
+           ok ? "PASS" : "FAIL", (unsigned)(memcmp(&drops, &before, sizeof drops) == 0), (unsigned)ok);
+    return ok;
+}
+
+#endif
 
 const char* EspNativeGameplayMonsterDrop_outcomeName(uint8_t outcome) {
     switch ((EspNativeGameplayMonsterDropOutcome)outcome) {

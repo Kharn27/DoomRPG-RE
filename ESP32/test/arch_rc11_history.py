@@ -18,6 +18,8 @@ def restore_pre_rc11_resident(source):
 def restore_pre_rc11_event_chain(source):
     binary = isinstance(source, bytes)
     if binary: source = source.decode("utf-8")
+    from game_complete_script_p1_history import restore_pre_gc_script_p1
+    source = restore_pre_gc_script_p1(source)
     from arch_rc12_history import restore_pre_rc12_event_chain
     source = restore_pre_rc12_event_chain(source)
     imports = '#include "esp_native_dynamic_line_render.h"\n'

@@ -42,6 +42,9 @@ typedef struct EspNativeGameplayPlayerResourcesSnapshot_s {
 
 void EspNativeGameplayPlayerResources_reset(void);
 int EspNativeGameplayPlayerResources_isConsumed(uint32_t spriteIndex);
+/* Read-only BSP-origin pickup count (including converted crates). */
+int EspNativeGameplayPlayerResources_pickupCount(uint8_t mapId, uint32_t* out);
+int EspNativeGameplayPlayerResources_probeMissionStats(void);
 const EspNativeGameplayPlayerResourcesView*
 EspNativeGameplayPlayerResources_view(void);
 
