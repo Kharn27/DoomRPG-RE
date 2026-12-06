@@ -1,3 +1,4 @@
+#include "esp_monster_reveal_clock.h"
 #if !defined(DOOMRPG_ESP32) || defined(DOOMRPG_ESP32_GEOMETRY_ORACLE)
 #include <SDL.h>
 #endif
@@ -611,7 +612,7 @@ void EspNativeGameplayMonsterRetaliation_service(struct DoomRPG_s* doomRpgBase) 
         retaliationView.lastResolvedProbe = turn->attackProbes;
         playerFNVAfter = EspNativeGameplayPlayerState_fingerprint();
         randomFNVAfter = randomFNV(EspNativeProcessRng_live());
-        printf("[MONSTERRETAL] LETHAL-COMMIT probe=%u reason=%s sprite=%u subtype=%u mType=%u weapon=%u alt=%u loops=%u hitLoops=%u firstRandHit=%u firstCalcHit=%d firstCritLimit=%d firstRandDamage=%u totalDamage=%d armorDamage=%d crit=%u aiRand=%s%u rngCalls=%u combatRngCalls=%u missProjectileRng=%u playerHP=%u->0 armor=%u->%u playerFNV=%08x->%08x rng=%08x->%08x attackRngCommitted=yes deathRngCommitted=yes deathTile=%u deathOwner=armed damageFeedback=%s presented=%s turn=terminal\n",
+        printf("[MONSTERRETAL] LETHAL-COMMIT probe=%u reason=%s sprite=%u subtype=%u mType=%u weapon=%u alt=%u loops=%u hitLoops=%u firstRandHit=%u firstCalcHit=%d firstCritLimit=%d firstRandDamage=%u totalDamage=%d armorDamage=%d crit=%u aiRand=%s%u rngCalls=%u combatRngCalls=%u missProjectileRng=%u playerHP=%u->0 armor=%u->%u playerFNV=%08x->%08x rng=%08x->%08x attackRngCommitted=yes deathRngCommitted=yes deathTile=%u deathOwner=armed damageFeedback=%s presented=%s turn=terminal atUs=%llu\n",
                (unsigned int)turn->attackProbes,
                reasonName(turn->lastReason),
                (unsigned int)monster->spriteIndex,
@@ -642,7 +643,7 @@ void EspNativeGameplayMonsterRetaliation_service(struct DoomRPG_s* doomRpgBase) 
                (unsigned int)randomFNVAfter,
                (unsigned int)deathTile,
                damageText,
-               presented ? "yes" : "deferred");
+               presented ? "yes" : "deferred", EspMonsterReveal_logUs());
         return;
     }
 
@@ -676,7 +677,7 @@ void EspNativeGameplayMonsterRetaliation_service(struct DoomRPG_s* doomRpgBase) 
         ++retaliationView.committedMisses;
         retaliationView.lastResolvedProbe = turn->attackProbes;
         randomFNVAfter = randomFNV(EspNativeProcessRng_live());
-        printf("[MONSTERRETAL] MISS-COMMIT probe=%u reason=%s sprite=%u subtype=%u mType=%u weapon=%u alt=%u loops=%u firstRandHit=%u firstCalcHit=%d firstCritLimit=%d aiRand=%s%u rngCalls=%u combatRngCalls=%u missProjectileRng=%u playerHP=%u armor=%u playerFNV=%08x rng=%08x->%08x message=\"Dodged!\" textQueued=%s rendered=%s frame=%08x gameplayRngCommitted=yes playerMutation=no attackVisual=complete-before-resolution sound=deferred turn=closed\n",
+        printf("[MONSTERRETAL] MISS-COMMIT probe=%u reason=%s sprite=%u subtype=%u mType=%u weapon=%u alt=%u loops=%u firstRandHit=%u firstCalcHit=%d firstCritLimit=%d aiRand=%s%u rngCalls=%u combatRngCalls=%u missProjectileRng=%u playerHP=%u armor=%u playerFNV=%08x rng=%08x->%08x message=\"Dodged!\" textQueued=%s rendered=%s frame=%08x gameplayRngCommitted=yes playerMutation=no attackVisual=complete-before-resolution sound=deferred turn=closed atUs=%llu\n",
                (unsigned int)turn->attackProbes,
                reasonName(turn->lastReason),
                (unsigned int)monster->spriteIndex,
@@ -700,7 +701,7 @@ void EspNativeGameplayMonsterRetaliation_service(struct DoomRPG_s* doomRpgBase) 
                (unsigned int)randomFNVAfter,
                dodgeQueued ? "yes" : "owner-busy",
                dodgeRendered ? "yes" : "deferred",
-               dodgeRendered ? (unsigned int)frame.frameAfterFNV : 0U);
+               dodgeRendered ? (unsigned int)frame.frameAfterFNV : 0U, EspMonsterReveal_logUs());
         return;
     }
 
@@ -916,7 +917,7 @@ void EspNativeGameplayMonsterRetaliation_service(struct DoomRPG_s* doomRpgBase) 
                (unsigned int)randomFNVBefore,
                (unsigned int)randomFNVAfter);
     }
-    printf("[MONSTERRETAL] COMMIT probe=%u reason=%s sprite=%u subtype=%u mType=%u weapon=%u alt=%u loops=%u hitLoops=%u firstRandHit=%u firstCalcHit=%d firstCritLimit=%d firstRandDamage=%u totalDamage=%d armorDamage=%d crit=%u aiRand=%s%u rngCalls=%u combatRngCalls=%u missProjectileRng=%u playerHP=%u->%u armor=%u->%u playerFNV=%08x->%08x rng=%08x->%08x frame=%08x presented=%u message=\"%s\" damageTotal=%d redFlash=b800/%ums passMessage=%s rollback=closed attackVisual=complete-before-resolution attackMessage=deferred painFace=native-500ms weaponBlend=native-500ms shake=native-world-weapon-500ms sound=5081-or-5089-5090-intent-silent statusWarnings=deferred playerDeath=nonlethal turn=closed\n",
+    printf("[MONSTERRETAL] COMMIT probe=%u reason=%s sprite=%u subtype=%u mType=%u weapon=%u alt=%u loops=%u hitLoops=%u firstRandHit=%u firstCalcHit=%d firstCritLimit=%d firstRandDamage=%u totalDamage=%d armorDamage=%d crit=%u aiRand=%s%u rngCalls=%u combatRngCalls=%u missProjectileRng=%u playerHP=%u->%u armor=%u->%u playerFNV=%08x->%08x rng=%08x->%08x frame=%08x presented=%u message=\"%s\" damageTotal=%d redFlash=b800/%ums passMessage=%s rollback=closed attackVisual=complete-before-resolution attackMessage=deferred painFace=native-500ms weaponBlend=native-500ms shake=native-world-weapon-500ms sound=5081-or-5089-5090-intent-silent statusWarnings=deferred playerDeath=nonlethal turn=closed atUs=%llu\n",
            (unsigned int)turn->attackProbes,
            reasonName(turn->lastReason),
            (unsigned int)monster->spriteIndex,
@@ -952,5 +953,5 @@ void EspNativeGameplayMonsterRetaliation_service(struct DoomRPG_s* doomRpgBase) 
            (int)(roll.totalDamage + roll.totalArmorDamage),
            (unsigned int)RETALIATION_DAMAGE_FLASH_MS,
            turn->lastReason == ESP_NATIVE_GAMEPLAY_MONSTER_TURN_PASS_TURN
-               ? "legacy-superseded" : "n/a");
+               ? "legacy-superseded" : "n/a", EspMonsterReveal_logUs());
 }
