@@ -115,8 +115,12 @@ static int renderResidentHD(const EspBspInventory* inventory,
 #if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
     if(visual){
         if(!render||!publish||!preview||priming)goto done;
-        rendered=EspRes60WorldProbe_renderResidentVisualMove(fb,bytes,inventory,visual,
-                    before?&moveLease:NULL,&world);
+        if(visual->viewAngle!=view->viewAngle){
+            if(before||after||checkpoint)goto done;
+            rendered=EspRes60WorldProbe_renderResidentVisualPose(fb,bytes,inventory,visual,&world);
+        }else
+            rendered=EspRes60WorldProbe_renderResidentVisualMove(fb,bytes,inventory,visual,
+                        before?&moveLease:NULL,&world);
     }else
 #endif
     {
@@ -248,6 +252,12 @@ int EspNativeGameplayFrame_renderLiveHDVisualMove(struct Render_s* render,
     const EspPlayerViewState* visual,EspNativeGameplayFrameStats* stats) {
     if(!visual||visual->viewAngle<0||visual->viewAngle>255)return 0;
     return renderLiveHD(render,(uint8_t)visual->viewAngle,1U,1U,visual,stats);
+}
+int EspNativeGameplayFrame_renderLiveHDVisualPose(struct Render_s* render,
+    const EspPlayerViewState* visual,uint8_t settledAngle,EspNativeGameplayFrameStats* stats) {
+    if(!visual||(visual->viewAngle&63)==0||
+       !EspNativeGameplayPlayerResources_moveFrameQuiet())return 0;
+    return renderLiveHD(render,settledAngle,1U,1U,visual,stats);
 }
 #endif
 #endif

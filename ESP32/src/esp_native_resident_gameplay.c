@@ -503,12 +503,20 @@ static void serviceTurn(Render_t* render,
         uint8_t previews = 0U;
         uint8_t step;
         uint32_t previewUs = 0U;
+        uint8_t previewCount=2U, denominator=3U;
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+        /* P90 on CYD: each HD preview costs ~206ms. One midpoint keeps
+         * a genuine rotation image without doubling that added latency. */
+        if(EspNativeGameplaySession_hdGameplayInventory()){
+            previewCount=1U;denominator=2U;
+        }
+#endif
 
-        for (step = 1U; step <= 2U && delta != 0; ++step) {
+        for (step = 1U; step <= previewCount && delta != 0; ++step) {
             EspPlayerViewState visual = afterView;
             EspNativeGameplayFrameStats intermediate;
             const int interpolated =
-                ((int)result.angleBefore + (delta * (int)step) / 3 + 256) & 255;
+                ((int)result.angleBefore + (delta * (int)step) / denominator + 256) & 255;
             visual.viewAngle = interpolated;
             visual.destAngle = interpolated;
             memset(&intermediate, 0, sizeof(intermediate));
@@ -522,8 +530,8 @@ static void serviceTurn(Render_t* render,
             }
             ++previews;
             previewUs += intermediate.totalMicros;
-            printf("[VIEWANIM] FRAME mode=rotate step=%u/2 camera=%d logical=%u rendered=yes presented=%u totalUs=%u gameplayStable=yes\n",
-                   (unsigned int)step, interpolated,
+            printf("[VIEWANIM] FRAME mode=rotate step=%u/%u camera=%d logical=%u rendered=yes presented=%u totalUs=%u gameplayStable=yes\n",
+                   (unsigned int)step,(unsigned int)previewCount, interpolated,
                    (unsigned int)afterView.viewAngle,
                    (unsigned int)intermediate.finalPresented,
                    (unsigned int)intermediate.totalMicros);

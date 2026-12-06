@@ -103,6 +103,8 @@ struct EspPlayerViewState_s;
 int EspRes60WorldProbe_renderResidentVisualMove(uint16_t*,size_t,const EspBspInventory*,
     const struct EspPlayerViewState_s*,const struct EspNativeGameplayResourceMoveLease_s*,
     EspRes60WorldProbeReport*);
+int EspRes60WorldProbe_renderResidentVisualPose(uint16_t*,size_t,const EspBspInventory*,
+    const struct EspPlayerViewState_s*,EspRes60WorldProbeReport*);
 #endif
 void EspRes60WorldProbe_releaseResidentRaster(void);
 #endif

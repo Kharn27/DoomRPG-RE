@@ -756,9 +756,6 @@ int EspNativeGameplayFrame_renderVisualPose(
     uint8_t difference;
 
     if (outStats != NULL) memset(outStats, 0, sizeof(*outStats));
-#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
-    if(EspNativeGameplaySession_hdGameplayInventory())return 0;
-#endif
     if (canonical == NULL || visual == NULL ||
         canonical->active != 1U ||
         canonical->viewAngle != (int32_t)settledAngle ||
@@ -776,6 +773,10 @@ int EspNativeGameplayFrame_renderVisualPose(
     expected.destAngle = visual->destAngle;
     if (memcmp(&expected, visual, sizeof(expected)) != 0) return 0;
 
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+    if(EspNativeGameplaySession_hdGameplayInventory())
+        return EspNativeGameplayFrame_renderLiveHDVisualPose(render,visual,settledAngle,outStats);
+#endif
     return renderComposed(render, visual, settledAngle, 1, 1, outStats);
 }
 

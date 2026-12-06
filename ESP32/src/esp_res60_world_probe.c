@@ -15,6 +15,8 @@
 #include "esp_native_dynamic_line_render.h"
 #if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
 #include "esp_native_gameplay_session.h"
+#include "esp_native_trig.h"
+#include "esp_res60_angle_geometry.h"
 #endif
 
 #endif
@@ -181,7 +183,14 @@ static int renderWorldCore(uint16_t* framebuffer,
             residentInventory->spawnIndex>=1024U ||
             runtime->lineCount>ESP_RES60_SNAPSHOT_LINE_LIMIT ||
             residentCamera->worldX>=2048U || residentCamera->worldY>=2048U ||
-            (residentCamera->angle&63U)!=0U || residentCamera->viewZ>64U) return 0;
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+            ((residentCamera->angle&63U)!=0U &&
+             (!projectedSprites||moveLease||!EspNativeDynamicLineRender_isHDFrameScopeActive()||
+              residentInventory!=EspNativeGameplaySession_hdGameplayInventory())) ||
+#else
+            (residentCamera->angle&63U)!=0U ||
+#endif
+            residentCamera->viewZ>64U) return 0;
         inv=*residentInventory;
         spawnX=((uint32_t)inv.spawnIndex&31U)*64U+32U;
         spawnY=((uint32_t)inv.spawnIndex>>5U)*64U+32U;
@@ -767,10 +776,22 @@ static int renderResidentPlayer(uint16_t* framebuffer,size_t bytes,
        inventory->crc32!=map->sourceCrc32||inventory->expectedCrc32!=map->sourceCrc32||
        player->viewX!=player->destX||player->viewY!=player->destY||
        player->viewAngle!=player->destAngle||player->viewAngle<0||player->viewAngle>255||
-       player->viewZ<0||player->viewZ>64||
-       !EspPlayerView_cardinalBasis((uint8_t)player->viewAngle,&sin,&cos,NULL,NULL,NULL))return 0;
-    const int32_t x=player->viewX-(16*cos)/65536;
-    const int32_t y=player->viewY+(16*sin)/65536;
+       player->viewZ<0||player->viewZ>64)return 0;
+    int32_t x,y;
+    if(EspPlayerView_cardinalBasis((uint8_t)player->viewAngle,&sin,&cos,NULL,NULL,NULL)){
+        x=player->viewX-(16*cos)/65536;
+        y=player->viewY+(16*sin)/65536;
+    }
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+    else if(visual&&projectedSprites&&!moveLease&&
+            inventory==EspNativeGameplaySession_hdGameplayInventory()&&
+            EspNativeDynamicLineRender_isHDFrameScopeActive()){
+        EspRes60AngleBasis b;
+        if(!EspRes60Angle_basis(EspNativeTrig_view(),(uint8_t)player->viewAngle,&b)||
+           !EspRes60Angle_camera(&b,player->viewX,player->viewY,&x,&y))return 0;
+    }
+#endif
+    else return 0;
     if(x<0||x>=2048||y<0||y>=2048)return 0;
     Res60ResidentRead read={0};
     read.framebuffer=framebuffer;read.bytes=bytes;read.inventory=inventory;read.report=report;
@@ -815,6 +836,24 @@ int EspRes60WorldProbe_renderResidentVisualMove(uint16_t* framebuffer,size_t byt
     if(!((dx==0&&dy!=0&&dy>-64&&dy<64)||
          (dy==0&&dx!=0&&dx>-64&&dx<64)))return 0;
     return renderResidentPlayer(framebuffer,bytes,inventory,report,1,lease,visual);
+}
+int EspRes60WorldProbe_renderResidentVisualPose(uint16_t* framebuffer,size_t bytes,
+    const EspBspInventory* inventory,const EspPlayerViewState* visual,
+    EspRes60WorldProbeReport* report) {
+    const EspPlayerViewState* canonical=EspPlayerView_view();
+    if(!canonical||!visual||canonical->active!=1U||
+       canonical->viewAngle<0||canonical->viewAngle>255||
+       (canonical->viewAngle&63)!=0||canonical->destAngle!=canonical->viewAngle||
+       visual->viewAngle<0||visual->viewAngle>255||(visual->viewAngle&63)==0||
+       visual->viewAngle!=visual->destAngle||
+       inventory!=EspNativeGameplaySession_hdGameplayInventory()||
+       !EspNativeDynamicLineRender_isHDFrameScopeActive())return 0;
+    const uint8_t difference=(uint8_t)(visual->viewAngle-canonical->viewAngle);
+    if(!difference||(difference>=64U&&difference<=192U))return 0;
+    EspPlayerViewState expected=*canonical;
+    expected.viewAngle=expected.destAngle=visual->viewAngle;
+    if(memcmp(&expected,visual,sizeof(expected))!=0)return 0;
+    return renderResidentPlayer(framebuffer,bytes,inventory,report,1,NULL,visual);
 }
 #endif
 void EspRes60WorldProbe_releaseResidentRaster(void) {

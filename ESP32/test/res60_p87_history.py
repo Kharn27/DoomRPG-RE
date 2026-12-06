@@ -62,6 +62,8 @@ _DELTAS = {
 }
 
 def restore_pre_res60_p87(filename: str, value: bytes) -> bytes:
+    from res60_p91_pose_history import restore_pre_res60_p91_pose
+    value = restore_pre_res60_p91_pose(filename,value)
     if filename == "esp_native_sprite_renderer.c":
         from res60_p91_sprite_history import restore_pre_res60_p91_sprite
         value = restore_pre_res60_p91_sprite(value)
