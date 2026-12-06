@@ -12,20 +12,34 @@ static_assert(stripRows*rowBytes==38400U && height%stripRows==0U,"reuse logical 
 // 153600-byte contiguous heap block is required. Four blocks are borrowed.
 constexpr unsigned cacheRows=15U, cacheBlocks=height/cacheRows;
 constexpr unsigned blockBytes=cacheRows*rowBytes, borrowedBlocks=38400U/blockBytes;
+constexpr unsigned maxBlocks=20U, stagingBlocks=1U;
 constexpr unsigned ownedBytes=(cacheBlocks-borrowedBlocks)*blockBytes;
-static_assert(cacheBlocks==16U && borrowedBlocks==4U && ownedBytes==115200U,
-              "one full RGB565 physical viewport");
+static_assert(cacheBlocks==16U && borrowedBlocks==4U && maxBlocks*cacheRows==300U &&
+              ownedBytes==115200U && blockBytes%4U==0U,
+              "full viewport and up to 60 lookahead rows");
 struct Span {
     unsigned block, within, rows;
 };
-inline Span span(unsigned sourceY,unsigned count) {
-    const unsigned ringY=sourceY%height;
+inline Span span(unsigned sourceY,unsigned count,unsigned ringRows=height) {
+    const unsigned ringY=sourceY%ringRows;
     const unsigned within=ringY%cacheRows;
     const unsigned available=cacheRows-within;
     return {ringY/cacheRows,within,count<available?count:available};
 }
 inline unsigned incomingStart(unsigned oldTop,unsigned newTop) {
     return oldTop+height>newTop?oldTop+height:newTop;
+}
+inline unsigned reserveEnd(unsigned top,unsigned ringRows) {
+    const unsigned end=top+ringRows;
+    return end<sheet?end:sheet;
+}
+inline unsigned readStart(unsigned loadedEnd,unsigned newTop) {
+    return loadedEnd>newTop?loadedEnd:newTop;
+}
+// IRAM (including aliases) must never be accessed in bytes or halfwords.
+// Volatile aligned word accesses prevent compiler memcpy/vector substitution.
+inline void copyWords(volatile uint32_t* dst,const volatile uint32_t* src,unsigned words) {
+    for(unsigned i=0;i<words;++i)dst[i]=src[i];
 }
 constexpr uint32_t holdMs=3000U, moveMs=2000U;
 inline uint32_t le32(const uint8_t* p) {

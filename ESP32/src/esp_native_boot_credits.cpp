@@ -7,86 +7,149 @@
 #include <Arduino.h>
 #include <TFT_eSPI.h>
 #include <esp_heap_caps.h>
-#include <cstring>
 
 namespace {
 using namespace EspBootCredits;
 Clock clockState;
-uint16_t* blocks[cacheBlocks]={};
-constexpr uint32_t heapFloor=12288U;
+struct Block { uint32_t* data; bool wordOnly; bool owned; };
+Block blocks[maxBlocks]={};
+uint32_t* staging=nullptr;
+constexpr uint32_t heapFloor=12288U,execFloor=8192U;
+constexpr unsigned maxExecBlocks=5U;
+constexpr uint32_t byteCaps=MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT;
+constexpr uint32_t execCaps=MALLOC_CAP_INTERNAL|MALLOC_CAP_EXEC|MALLOC_CAP_32BIT;
 uint32_t pixelOffset=0,frames=0,maxFrameUs=0,lastFrameMs=0;
-uint32_t totalFrameUs=0,totalSdUs=0,totalLcdUs=0,sdReads=0,sdBytes=0;
-uint32_t lastPageFrames=0,lastPageAt=0,heapBefore=0,heapDuring=0;
-unsigned top=0,owned=0;
-bool active=false,loaded=false;
-uint32_t heap8(){return heap_caps_get_free_size(MALLOC_CAP_8BIT);}
+uint32_t totalFrameUs=0,totalSdUs=0,totalLcdUs=0,sdReads=0,sdBytes=0,prefetchBytes=0;
+uint32_t lastPageFrames=0,lastPageAt=0,heapBefore=0,heapDuring=0,execBefore=0;
+unsigned top=0,loadedEnd=0,blockCount=0,owned=0,execCount=0;
+bool active=false;
+uint32_t heap8(){return heap_caps_get_free_size(byteCaps);}
+uint32_t heapExec(){return heap_caps_get_free_size(execCaps);}
 void releaseCache(){
-    for(unsigned i=borrowedBlocks;i<cacheBlocks;++i){
-        if(blocks[i])heap_caps_free(blocks[i]);
+    for(auto& block:blocks){
+        if(block.owned)heap_caps_free(block.data);
+        block=Block{};
     }
-    for(auto& ptr:blocks)ptr=nullptr;
-    owned=0;loaded=false;
-    // The logical framebuffer is still owned by PlatformVideo.
+    blockCount=owned=execCount=0;loadedEnd=top=0;staging=nullptr;
     PlatformVideo_clear(0);
 }
 bool allocateCache(){
     uint16_t* fb=PlatformVideo_framebuffer();
     if(!fb||PlatformVideo_framebufferSizeBytes()!=borrowedBlocks*blockBytes||
-       heap8()<ownedBytes+heapFloor+1024U)return false;
-    for(unsigned i=0;i<borrowedBlocks;++i)blocks[i]=fb+i*blockBytes/2U;
-    for(unsigned i=borrowedBlocks;i<cacheBlocks;++i){
-        blocks[i]=static_cast<uint16_t*>(heap_caps_malloc(blockBytes,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));
-        if(!blocks[i]||heap8()<heapFloor){releaseCache();return false;}
-        ++owned;
+       (reinterpret_cast<uintptr_t>(fb)&3U))return false;
+    auto* words=reinterpret_cast<uint32_t*>(fb);
+    // Last borrowed block is a staging strip for byte-only SD and LCD APIs.
+    for(unsigned i=0;i<borrowedBlocks-stagingBlocks;++i)
+        blocks[blockCount++]={words+i*blockBytes/4U,false,false};
+    staging=words+(borrowedBlocks-stagingBlocks)*blockBytes/4U;
+    while(execCount<maxExecBlocks&&blockCount<maxBlocks&&
+          heapExec()>=execFloor+blockBytes+256U&&
+          heap_caps_get_largest_free_block(execCaps)>=blockBytes){
+        auto* mem=static_cast<uint32_t*>(heap_caps_malloc(blockBytes,execCaps));
+        if(!mem)break;
+        if(heap8()<heapFloor||heapExec()<execFloor){heap_caps_free(mem);break;}
+        blocks[blockCount++]={mem,true,true};++execCount;++owned;
+    }
+    // With no word-only storage, the staging block is another ordinary block.
+    if(!execCount){
+        blocks[blockCount++]={staging,false,false};staging=nullptr;
+    }
+    while(blockCount<maxBlocks&&heap8()>=heapFloor+blockBytes+256U&&
+          heap_caps_get_largest_free_block(byteCaps)>=blockBytes){
+        auto* mem=static_cast<uint32_t*>(heap_caps_malloc(blockBytes,byteCaps));
+        if(!mem)break;
+        if(heap8()<heapFloor){heap_caps_free(mem);break;}
+        blocks[blockCount++]={mem,false,true};++owned;
     }
     heapDuring=heap8();
+    Serial.printf("[CREDITSSCROLL] CACHE blocks=%u execBlocks=%u heap8=%u execFree=%u largest8=%u ringRows=%u\n",
+        blockCount,execCount,(unsigned)heapDuring,(unsigned)heapExec(),
+        (unsigned)heap_caps_get_largest_free_block(byteCaps),blockCount*cacheRows);
+    // Allocation pressure alone is not a reason to lose the HD asset.
+    if(blockCount<cacheBlocks){releaseCache();return false;}
     return true;
 }
-// Ring invariant: a source row always occupies sourceY % 240. A monotonic
-// viewport never overwrites a row it still needs. SD reads only new rows.
+bool readPixels(unsigned first,unsigned count,void* dest){
+    const uint32_t t=micros();
+    if(!EspNativeBootLegalsSd_read(pixelOffset+first*rowBytes,dest,count*rowBytes))return false;
+    totalSdUs+=micros()-t;++sdReads;sdBytes+=count*rowBytes;return true;
+}
 bool fill(unsigned first,unsigned end){
-    if(first>end||end>sheet)return false;
+    if(first>end||end>sheet||blockCount<cacheBlocks)return false;
     while(first<end){
-        const Span s=span(first,end-first);
-        const uint32_t sdStart=micros();
-        if(!EspNativeBootLegalsSd_read(pixelOffset+first*rowBytes,
-            blocks[s.block]+s.within*width,s.rows*rowBytes))return false;
-        totalSdUs+=micros()-sdStart;++sdReads;sdBytes+=s.rows*rowBytes;
+        const Span s=span(first,end-first,blockCount*cacheRows);
+        const Block& block=blocks[s.block];
+        auto* dst=block.data+s.within*rowBytes/4U;
+        if(block.wordOnly){
+            if(!staging||!readPixels(first,s.rows,staging))return false;
+            copyWords(dst,staging,s.rows*rowBytes/4U);
+        }else if(!readPixels(first,s.rows,dst))return false;
         first+=s.rows;
     }
-    return true;
+    loadedEnd=end;return true;
 }
 bool draw(TFT_eSPI& lcd,unsigned sourceY){
     if(sourceY>sheet-height||EspAssetPack_isOpen()||EspSdAudioGate::active()||
-       lcd.width()!=int(width)||lcd.height()!=int(height)||
-       owned!=cacheBlocks-borrowedBlocks||(loaded&&sourceY<top))return false;
+       lcd.width()!=int(width)||lcd.height()!=int(height)||sourceY<top)return false;
     const uint32_t start=micros();
-    const unsigned first=loaded?incomingStart(top,sourceY):sourceY;
-    if(!fill(first,sourceY+height))return false;
-    top=sourceY;loaded=true;
-    const uint32_t lcdStart=micros();
-    // Single LCD address window per frame; no SD access while LCD owns it.
-    lcd.startWrite();
-    lcd.setAddrWindow(0,0,width,height);
-    for(unsigned y=sourceY;y<sourceY+height;){
-        const Span s=span(y,sourceY+height-y);
-        lcd.pushPixels(blocks[s.block]+s.within*width,s.rows*width);
-        y+=s.rows;
+    if(blockCount>=cacheBlocks){
+        const unsigned end=sourceY+height;
+        if(loadedEnd<end&&!fill(readStart(loadedEnd,sourceY),end))return false;
+        top=sourceY;
+        const uint32_t lcdStart=micros();
+        lcd.startWrite();
+        lcd.setAddrWindow(0,0,width,height);
+        for(unsigned y=sourceY;y<end;){
+            const Span s=span(y,end-y,blockCount*cacheRows);
+            const Block& block=blocks[s.block];
+            auto* src=block.data+s.within*rowBytes/4U;
+            if(block.wordOnly){
+                copyWords(staging,src,s.rows*rowBytes/4U);
+                src=staging;
+            }
+            lcd.pushPixels(reinterpret_cast<uint16_t*>(src),s.rows*width);
+            y+=s.rows;
+        }
+        lcd.endWrite();
+        totalLcdUs+=micros()-lcdStart;
+    }else{
+        // Admission failure only: retain HD and exact timings via P1c strips.
+        uint16_t* fb=PlatformVideo_framebuffer();
+        if(!fb||PlatformVideo_framebufferSizeBytes()<stripRows*rowBytes)return false;
+        for(unsigned y=0;y<height;y+=stripRows){
+            if(!readPixels(sourceY+y,stripRows,fb))return false;
+            const uint32_t t=micros();
+            lcd.startWrite();lcd.setAddrWindow(0,y,width,stripRows);
+            lcd.pushPixels(fb,stripRows*width);lcd.endWrite();
+            totalLcdUs+=micros()-t;
+        }
+        top=sourceY;
     }
-    lcd.endWrite();
-    totalLcdUs+=micros()-lcdStart;
     const uint32_t elapsed=micros()-start;
     if(elapsed>maxFrameUs)maxFrameUs=elapsed;
     totalFrameUs+=elapsed;++frames;lastFrameMs=millis();
     return true;
 }
+bool prefetch(){
+    if(blockCount<cacheBlocks||clockState.moving||clockState.page+1U==pages)return true;
+    const unsigned end=reserveEnd(top,blockCount*cacheRows);
+    if(loadedEnd>=end)return true;
+    const Span s=span(loadedEnd,end-loadedEnd,blockCount*cacheRows);
+    const unsigned next=loadedEnd+s.rows;
+    if(!fill(loadedEnd,next))return false;
+    prefetchBytes+=s.rows*rowBytes;
+    if(loadedEnd==end)
+        Serial.printf("[CREDITSSCROLL] PREFETCH page=%u nextRows=%u bytes=%u at=%u\n",
+            clockState.page+1U,loadedEnd-(top+height),(unsigned)prefetchBytes,(unsigned)millis());
+    return true;
+}
 void finish(const char* reason){
-    releaseCache();
-    EspNativeBootLegalsSd_close();
-    Serial.printf("[CREDITSSCROLL] END reason=%s frames=%u maxFrameUs=%u sd=closed audio=off frameUs=%u sdUs=%u lcdUs=%u bytes=%u sdReads=%u heapBefore=%u heapDuring=%u heapAfter=%u ownedBlocks=%u\n",
+    releaseCache();EspNativeBootLegalsSd_close();
+    Serial.printf("[CREDITSSCROLL] END reason=%s frames=%u maxFrameUs=%u sd=closed audio=off frameUs=%u sdUs=%u lcdUs=%u bytes=%u sdReads=%u prefetchBytes=%u heapBefore=%u heapDuring=%u heapAfter=%u execBefore=%u execAfter=%u ownedBlocks=%u\n",
         reason,(unsigned)frames,(unsigned)maxFrameUs,(unsigned)totalFrameUs,
         (unsigned)totalSdUs,(unsigned)totalLcdUs,(unsigned)sdBytes,
-        (unsigned)sdReads,(unsigned)heapBefore,(unsigned)heapDuring,(unsigned)heap8(),owned);
+        (unsigned)sdReads,(unsigned)prefetchBytes,(unsigned)heapBefore,(unsigned)heapDuring,
+        (unsigned)heap8(),(unsigned)execBefore,(unsigned)heapExec(),owned);
     active=false;
 }
 void pageLog(){
@@ -103,9 +166,9 @@ bool EspNativeBootCredits_active(){return active;}
 bool EspNativeBootCredits_begin(TFT_eSPI& lcd){
     if(active||EspAssetPack_isOpen()||EspSdAudioGate::active())return false;
     uint8_t header[66];uint32_t size=0;
-    frames=maxFrameUs=totalFrameUs=totalSdUs=totalLcdUs=sdReads=sdBytes=0;
+    frames=maxFrameUs=totalFrameUs=totalSdUs=totalLcdUs=sdReads=sdBytes=prefetchBytes=0;
     lastPageFrames=lastPageAt=heapDuring=0;
-    heapBefore=heap8();
+    heapBefore=heap8();execBefore=heapExec();
     if(!EspNativeBootLegalsSd_open(&size)||
        !EspNativeBootLegalsSd_read(0,header,sizeof(header))||
        !EspBootCredits::parse(header,sizeof(header),size,pixelOffset)){
@@ -113,14 +176,16 @@ bool EspNativeBootCredits_begin(TFT_eSPI& lcd){
         Serial.println("[CREDITSSCROLL] FALLBACK reason=missing-invalid-or-read g.bmp");
         return false;
     }
-    if(!allocateCache()){
-        finish("cache-admission-failed");
-        return false;
-    }
+    Serial.printf("[CREDITSSCROLL] ADMISSION heap8=%u execFree=%u largest8=%u largestExec=%u\n",
+        (unsigned)heap8(),(unsigned)heapExec(),
+        (unsigned)heap_caps_get_largest_free_block(byteCaps),
+        (unsigned)heap_caps_get_largest_free_block(execCaps));
+    const bool cached=allocateCache();
+    if(!cached)Serial.println("[CREDITSSCROLL] CACHE-DEGRADED mode=hd-strips reason=admission");
     active=true;
-    Serial.printf("[CREDITSSCROLL] BEGIN audio=off cache=ring-rgb565 bytes=%u borrowed=%u owned=%u blocks=%u heapBefore=%u heapDuring=%u\n",
-        height*rowBytes,borrowedBlocks*blockBytes,ownedBytes,cacheBlocks,
-        (unsigned)heapBefore,(unsigned)heapDuring);
+    Serial.printf("[CREDITSSCROLL] BEGIN audio=off cache=%s ringRows=%u prefetchRows=%u\n",
+        cached?"ring-rgb565":"strips-rgb565",blockCount*cacheRows,
+        cached?blockCount*cacheRows-height:0U);
     if(!draw(lcd,0)){finish("first-read-failed");return false;}
     clockState.reset(millis());pageLog();return true;
 }
@@ -129,7 +194,10 @@ int EspNativeBootCredits_service(TFT_eSPI& lcd,bool touchEdge){
     if(touchEdge){finish("touch");return 2;}
     const int y=clockState.target(millis());
     if(y==-2){finish("timer");return 2;}
-    if(y<0)return 1;
+    if(y<0){
+        if(!prefetch()){finish("prefetch-failed");return 0;}
+        return 1;
+    }
     if(!draw(lcd,unsigned(y))){finish("read-failed");return 0;}
     if(clockState.presented(unsigned(y),millis()))pageLog();
     return 1;

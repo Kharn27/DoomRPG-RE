@@ -17,3 +17,5 @@ additional framebuffer. See MILESTONE_CREDITS_SCROLL_P1_PENDING_CYD.md.
 P1c : lecture séquentielle en quatre bandes de 60 lignes, emprunt des 38 400 octets du framebuffer logique au démarrage, aucun buffer image supplémentaire. Générique toujours silencieux. Les compteurs `sdReads`, `sdUs`, `lcdUs` et `frames` permettent de comparer avec P1b.
 
 P1d : générique HD avant les allocations du moteur, cache circulaire RGB565 de 153 600 octets (38 400 empruntés + 115 200 temporaires). Lecture des seules nouvelles lignes, libération intégrale avant l'initialisation PAK/moteur. En cas d'admission RAM refusée, fallback original g.bmp. BMP et timings inchangés.
+
+P1e : cache adaptatif 240 à 300 lignes (si admission possible), IRAM temporaire exclusivement par mots 32 bits et bande DRAM de transit. Préchargement jusqu'à 60 lignes suivantes durant les pauses. Si le cache complet ne tient pas, conserve le nouveau BMP en rendu par bandes HD ; g.bmp seulement si source absente/invalide ou lecture impossible. Aucune modification du BMP ou du moteur audio.

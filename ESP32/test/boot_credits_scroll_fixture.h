@@ -33,8 +33,36 @@ inline bool ring(){
        !verify(479,false)||!verify(720,false))return false;
     return bytes==pixelBytes-rowBytes; // one skipped source row on jump 479 -> 720
 }
+inline bool lookahead(){
+    // Same mapping used for 240..300 rows; prefetch after each hold,
+    // monotonic presentation at every possible Y, no duplicate SD rows.
+    for(unsigned n=cacheBlocks;n<=maxBlocks;++n){
+        const unsigned capacity=n*cacheRows;
+        unsigned slots[maxBlocks*cacheRows]={},end=0,reads=0;
+        auto fill=[&](unsigned first,unsigned limit){
+            while(first<limit){
+                const Span s=span(first,limit-first,capacity);
+                if(!s.rows||s.block>=n||s.within+s.rows>cacheRows)return false;
+                for(unsigned k=0;k<s.rows;++k)slots[s.block*cacheRows+s.within+k]=first+k+1;
+                first+=s.rows;reads+=s.rows;
+            }
+            end=limit;return true;
+        };
+        for(unsigned y=0;y<=sheet-height;++y){
+            if(end<y+height&&!fill(readStart(end,y),y+height))return false;
+            if(y%height==0 && !fill(end,reserveEnd(y,capacity)))return false;
+            for(unsigned k=y;k<y+height;++k)
+                if(slots[k%capacity]!=k+1)return false;
+        }
+        if(reads!=sheet||end!=sheet)return false;
+    }
+    uint32_t in[4]={0x1234abcdU,0xdeadbeefU,0xff00ff00U,0x0000ffffU},out[4]={};
+    copyWords(out,in,4);
+    for(unsigned i=0;i<4;++i)if(out[i]!=in[i])return false;
+    return true;
+}
 inline bool header(){
-    if(!ring())return false;
+    if(!ring()||!lookahead())return false;
     // Physical viewport range proof for every scroll offset and all four strips.
     if(stripRows*rowBytes!=38400U || height/stripRows!=4U)return false;
     for(unsigned y=0;y<=sheet-height;++y){
