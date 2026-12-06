@@ -152,6 +152,11 @@ def main():
     hook = extract(turn,
         "void EspNativeGameplayMonsterTurn_afterPlayerResourcesService(")
     service = extract(fx, "void EspNativeGameplaySessionCoordinator_service(")
+    # P85b: exact compile-only guard inverse for Classic's existing C mutants.
+    hd = "#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME\n    /* No active HD world yet: never run Classic combat/presentation tails. */\n    return;\n#endif\n"
+    if hd in service:
+        require(service.count(hd)==1, "HD early return drift")
+        service=service.replace(hd,"",1)
     reset = extract(fx, "void EspNativeGameplaySessionCoordinator_reset(")
     source = PREFIX + hook + "\n" + service + "\n" + reset + "\n" + CHECKS
     success, detail = build_and_run(source)

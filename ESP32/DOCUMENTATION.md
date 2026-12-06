@@ -1,3 +1,43 @@
+## RES60-P86c — interactive navigation + real static pickups CYD and CI PASS (6 December 2026)
+
+Tested `0d169c2800c19ee68d6e59a53ef7bb231c73455d`, Serial `platformio-device-monitor-261206-020253.log`, 68011 bytes, 734 splitlines, SHA256 f59d3f6b02f623baad1306843f54a0ff7f4d67d077e28d4e1c0554e2df9d3fc8. [Push CI 47583278164](https://github.com/Kharn27/DoomRPG-RE/actions/runs/47583278164) SUCCESS (includes actual HD admission host oracle). Real-root PLAY HD: 27 semantic taps = 10 MOVE + 13 TURN + 3 wall collision refusals + MENU; two SELECT deferrals, no MOVE-DEFER or rollback. Route 904/872/840/839/838/839/840/872/904/872/840. Three real EVENT-NOOP: event90 line258 LOCKED twice and event87 line275 ALREADY_TARGET once. Armor pickup sprite99 at839 0->4 state548397a5 and sprite86 at838 4->8 state363261d1; hidden=1/2, revisits no duplicate, HUD armor8 persists until reset. MOVE 186572..220222us mean202168us, TURN190600..225554us mean204786us, physical present included. Prime large warm187072us (no present), heap74568 largest63476; MENU exact122780->122780, shapeData/mediaTexels NULL, no crash. One 55296B framebuffer. Scope only HD navigation, static resource contact and no-op events; not ACTIVE/ST_PLAYING, no SELECT/combat/modal/turn scheduling, no physical rollback injection, no full suite run in this capture. User explicitly requests ending manual flag-based progression and reconnecting normal gameplay. Do not extend parallel PLAY HD into a second game.
+
+## RES60-P86b — CYD movement admission FAIL, exact culprit EV_CLOSELINE (6 December 2026)
+
+Tested `3807e2def096c9773eb862c0c7d1c05eb5dff3b9`, Serial `platformio-device-monitor-261206-002958.log`, 40243 bytes, 453 splitlines, SHA256 8068b132e92767ea6018e15e1f391d11c27dcc855dd2d2b0fa6a99e657f17ee1. Push CI [47580263260](https://github.com/Kharn27/DoomRPG-RE/actions/runs/47580263260) SUCCESS. PLAY HD real root prime succeeds, final1d25fbb0, heap74568 largest63476, LARGE-WARM181325us. 26 semantic taps: 6 TURN (cardinal fingerprints unchanged), 8 collision refusals, 12 identical EVENT-DEFER (tile904, event90, opcode16 EV_CLOSELINE, flags00000410), no MOVE or pickup. No MENU exit captured, so no new heap handback claim. Initial MAPLINESTATE open=0 locked=7; all lines closed, so single eligible CLOSELINE is semantically already-target or locked, not an actual door transition. P83a already exercised this exact MOVE via the public native dispatcher with event transaction quiet. P86b incorrectly rejected eligibility rather than effect. Next: admit validated single regular door semantic no-ops; native dispatcher still runs actual EXIT/ENTER, active door transitions and other effects remain deferred. No new profile, no main merge.
+
+## RES60-P86a — real physical TURN / collision / exit CYD PASS; MOVE admission blocked (5 December 2026)
+
+Tested `8d67d761b571b5442649c4f009e1ce478f01f09e`, Serial `platformio-device-monitor-261205-235719.log`, 70255 bytes, 739 splitlines, SHA256 a32fb92a39fcef4d0bbd7105e51bda780a1531f88380e389d639a43a8b22860c. [Push CI 47515961296](https://github.com/Kharn27/DoomRPG-RE/actions/runs/47515961296) SUCCESS, including corrected Classic ARCH-RC8. FULL1 1/1 PASS, eight prime phases across regression and PLAY HD; 30 accepted semantic taps, 15 actual TURN commits in both directions, 8 collision refusals, 6 effect-admission refusals (all 904->872), 6 unsupported input deferrals, 0 MOVE commits, 17 LCD presents total. Four cardinal final FNVs repeat exactly: 64=1d25fbb0, 128=c2c25d65, 192=9b8c63c4, 0=2b32ae09. TURN total188338..231280us mean204251us includes LCD; prime warm197590..197594us. Prime sampled heap74568 largest63476 stack3804; interactive MENU NAV-END result2 idle1 exact1 heap122780->122780. No runtime failure or Classic fallback in log. Rootless P83a already exercised 904->872->904, but P86a refuses before commit; generic reason does not identify which guard. Do not mark full navigation PASS. Next: classify actual touch effects rather than all linked sprites, retain native filter and collision, give each admission failure a concrete reason. PR #364 remains draft; no new env, no main merge.
+
+## RES60-P85b — real-root HD priming CYD PASS / CI correction pending (5 December 2026)
+
+PR [#364](https://github.com/Kharn27/DoomRPG-RE/pull/364), [P85 report](MILESTONE_RES60_P85_SESSION_PRIME_PENDING_CYD.md). Hardware SHA `a9994edf9eff7314a2927dee09c5a842cca26325`, Serial `platformio-device-monitor-261205-123505.log` (57589 bytes, 567 splitlines, SHA256 666134132890827ef0a7fa8fae5f03744b1de353af8b53e787d9cd0567cc9e52). One selected PRIME and two FULL1, 3/3 PASS, 0 FAIL/SKIP/UNSAFE, 12 ordered cache phases and exactly three LCD presents. Root retained throughout; heap 123188->123188 per case, sampled heapMin74976 largestMin63476 stackMin3756. Wall catalog borrowed 33 textures, epochs 2/4/6, copyBytes=0; raw8dad14a5 world3d3c7da5 weaponc883cc79 top40324299 bottom5cc21aa8 final1d25fbb0 (actual SD font) identical in all twelve compositions. Cold244042..244430us, small warm191459..191483us, learn191458..191508us, large warm191368..191383us, LCD36923..36932us; warm physical reads18, range hits177, cache owner18088B. No physical pack opens or validations during composition. Session HD_PRIMED, NOT_STARTED gameplay; no Classic frame or user input. Push CI [47513487609](https://github.com/Kharn27/DoomRPG-RE/actions/runs/47513487609) failed ARCH-RC8 observer-before-resources mutation anchor after the new compile-guard; earlier SDL-F27/F28 passed. CI not accepted, PR stays draft and never merge into main. Next bounded integration: real touch plus native TURN/MOVE with exact rollback, retained flash/catalog. Same runner environment with source flag, no new profile.
+
+## RES60-P84c — production flash/cache HD CYD + CI PASS (5 December 2026)
+
+PR [#364](https://github.com/Kharn27/DoomRPG-RE/pull/364), [P84 evidence](MILESTONE_RES60_P84_FLASH_CACHE_PENDING_CYD.md). Tested `1557862aa745cd5bde606af282187da561c26994`, main `54b9a05d6e71df8826cf6f5669539c637aa2fb37`. ENTRY twice + FULL53 55/55 PASS, zero FAIL/SKIP/UNSAFE, 63 presents, 12/12 cache phases, three native MOVE/CACHE/ENTRY witnesses. ENTRY 62820/62716/62728ms under 90000ms budget. Flash cold 209853..210220us, small warm173891..173947us, large learn173715..173791us, large warm173765..173801us; reads170/20/20/17, hits87/175/175/178, stores88/0/3/0. Exact source-aware fingerprints and PAK restore7ecd9ced; SD a.bmp final1d25fbb0 (specific tested asset). Owner18088B, allocation18104B, SD font4364B, minimum explicit font-live96944B, all cache and ENTRY handbacks exact. Runner heapMin119308 largestMin65524 stackMin1900; first save isolation -200B only. [Push CI](https://github.com/Kharn27/DoomRPG-RE/actions/runs/47501127654) and [PR CI](https://github.com/Kharn27/DoomRPG-RE/actions/runs/47501131158) SUCCESS. P84 complete; still rootless, no active session or real touch callback. P85 must bridge real session/render ownership without granting Classic 160x120 presentation paths an HD framebuffer. No merge to main.
+
+## RES60-P83a — native full-frame MOVE CYD + push CI PASS (4 December 2026)
+
+PR [#364](https://github.com/Kharn27/DoomRPG-RE/pull/364), [P83 evidence](MILESTONE_RES60_P83_NATIVE_FULL_MOVE_PENDING_CYD.md). Tested `0dda7f7c4a43e1242d1a22012a9c2afab36f95a4`, branch base main `7f830b2fcc274e96eb8ae52878aa4c63ca30632a`, current main `54b9a05d6e71df8826cf6f5669539c637aa2fb37`. Inverted 192x144 runner ENTRY twice + FULL53 55/55 PASS, zero FAIL/SKIP/UNSAFE, 63 presents. Three identical native MOVE seq4 tile904/872/904 camera544,1776, panel160,66 canonical80,32, raw 8dad14a5/dbd82939/8dad14a5, world 3d3c7da5/15333f39/3d3c7da5, weapon world c883cc79/a374253d/c883cc79, full 7ecd9ced/94556239/7ecd9ced, HUD top40324299 bottomfad33665, exact owners lease1/0 negative4 present2. Move1268787..1271747us SD including LCD, ENTRY18299..18342ms. Heap143488->143288 (first save -200), ENTRY exact cleanup, min119316 largestMin65524 stackHWM2092. Push [CI 47294293396](https://github.com/Kharn27/DoomRPG-RE/actions/runs/47294293396) SUCCESS, no PR run returned for this SHA. Rootless still; no live session, actual touch callback, pickup finalization or monster/crate dynamic projection. Reactor TILE 14/16 and Classic HELP visual check remain open.
+
+## RES60-P82 — physical panel coordinate mapping CYD + CI PASS (3 December 2026)
+
+PR [#364](https://github.com/Kharn27/DoomRPG-RE/pull/364), [P82 evidence](MILESTONE_RES60_P82_PANEL_INPUT_PENDING_CYD.md). Tested `35c87dc65f490afd358026a7d66e85e78b87ab09`, main `7f830b2fcc274e96eb8ae52878aa4c63ca30632a`. Inverted 192x144 runner ENTRY twice + FULL53 55/55 PASS, zero FAIL/SKIP/UNSAFE, 57 presents. Three identical hdInput=panel-mapped panel54,119 canonical26,59 zones13 samples28 negative7 busy1; P81 turn goldens exact, owners exact, two presents per turn, turn 675949..677280us. Heap 143488->143288 (first save -200), ENTRY clean exact, runner min119316 largestMin65524 stackHWM2204 (P81 2300). ENTRY 15205..15257ms. CI [push](https://github.com/Kharn27/DoomRPG-RE/actions/runs/47117443432) and [PR](https://github.com/Kharn27/DoomRPG-RE/actions/runs/47117471391) SUCCESS. Synthetic panel coordinates only, no physical gameplay callback or active session. Reactor TILE 14/16 and Classic HELP visual check remain open.
+
+## RES60-P81 — native full-frame turn CYD PASS (3 December 2026)
+
+PR [#364](https://github.com/Kharn27/DoomRPG-RE/pull/364), [P81 evidence](MILESTONE_RES60_P81_NATIVE_FULL_TURN_PENDING_CYD.md). Tested `a62ed6fa32a4824880e7d946246a702b086f1097`, main `7f830b2fcc274e96eb8ae52878aa4c63ca30632a`. Inverted 192x144 runner ENTRY twice + FULL53 55/55 PASS, zero FAIL/SKIP/UNSAFE, 57 presents. Three identical native turn witnesses seq3 angle64/128/64, raw 8dad14a5/4700f9f3/8dad14a5, world 3d3c7da5/e48151f3/3d3c7da5, weapon world c883cc79/f8121d4f/c883cc79, HUD bottom fad33665/6475d944/fad33665, top 40324299, full 7ecd9ced/990bf59e/7ecd9ced, owners exact, two presents. Turn 680535..680684us including LCD, SD backing. Heap 143488->143288, 54/55 exact CLEAN, first save -200, runner min119316 largestMin65524 stackHWM2300 (P80 2332). ENTRY 15471..15483ms. CI push47113701316 and PR47113710717 SUCCESS, including P80 history repair. Still rootless, not interactive gameplay. Reactor TILE 14/16 and Classic HELP visual check remain open.
+
+## RES60-P80 — consumed-resource projection CYD PASS (3 December 2026)
+
+PR [#364](https://github.com/Kharn27/DoomRPG-RE/pull/364), [P80 evidence](MILESTONE_RES60_P80_RESOURCE_PROJECTION_PENDING_CYD.md). Tested `7b0212644079c62c3affc17bec38a67a3af71d7e`, main `7f830b2fcc274e96eb8ae52878aa4c63ca30632a`, inverted 192x144 runner. ENTRY twice + FULL53 55/55 PASS, zero FAIL/SKIP/UNSAFE, 51 presents. Three identical real sprite 99/type3/133 raster pixels witnesses: hidden 0/1/0, raw 8dad14a5/d22b3f57/8dad14a5, world 3d3c7da5/e0243a57/3d3c7da5, full 7ecd9ced/f92ebb33/7ecd9ced; HUD/owners exact, two native presents, one foreign identity rejection. Draws 15/14/15, pixels 5986/5853/5986, reads 115/109/115. Heap 143488->143288, 54/55 exact CLEAN, first save -200, runner min119316, historical min79268, largestMin65524, stackHWM2332 (P79 2908; monitor). Entry 13053ms each; compose 1455809..1456022us, present 38621..38637us. Actual hardware PASS; both CI 47109760498/47109772450 FAIL FIRE-VIS-P1 historical source inverse, separate repair required. Rootless consumed-checkpoint projection, not real pickup action/session. Reactor TILE 14/16 and Classic HELP visual check remain open.
+
+## RES60-P79a — native HD frame publication CYD PASS (3 December 2026)
+
+PR [#364](https://github.com/Kharn27/DoomRPG-RE/pull/364), [P79 evidence](MILESTONE_RES60_P79_NATIVE_FRAME_PUBLICATION_PENDING_CYD.md). Tested SHA `6bcaf4673b1d7ae98c040f51b1490af1e0af136b`, main `7f830b2fcc274e96eb8ae52878aa4c63ca30632a`, inverted 192x144 runner. ENTRY twice + FULL53 = 55/55 PASS, zero FAIL/SKIP/UNSAFE, 45 presents. Three native composition/publication witnesses exact: raw `8dad14a5`, world `3d3c7da5`, weapon world `c883cc79`, final `7ecd9ced`, compose-only zero present, one public present, two rejected calls, zero suppression, retained HUD/dirty/clear exact. Compose 1446135..1446386us, publish 1488293..1488305us, facade present 38604..38618us. Heap 143488->143288 (first save isolation -200 only), 54/55 exact CLEAN, runner min119316, historical min79268, largestMin65524, stackHWM2908. P79a actual Xtensa and hardware PASS; CI push47106870871/PR47106882329 in progress at review, no failure observed yet. Rootless only; active session, mutable sprite projection and physical HD input remain pending. Reactor TILE 14/16 and Classic HELP visual check remain open.
+
 ## SCRIPT + END-MISSION-STATS — combined delivery CYD + CI PASS (6 December 2026)
 
 PR [#499](https://github.com/Kharn27/DoomRPG-RE/pull/499), including cleaned [#496](https://github.com/Kharn27/DoomRPG-RE/pull/496) and merged PERF-UI #512. [Final physical evidence](MILESTONE_SCRIPT_STATS_DELIVERY_SYNC.md). Exact runner SHA `95154edb0dcaca3039dfba4d88202bfea6c09e09`, normal firmware contextual same candidate (no embedded SHA), main `b5ba77ff99155f4533a83b0d6ae4273f594960cb` unchanged, 109 ahead/0 behind at tested head. CI push 47583693419 and PR 47583699753 SUCCESS, both production/runner profiles, host, corpus and ELF isolation. One cold runner boot: 4+81+81=166/166 PASS, zero FAIL/SKIP/UNSAFE; all 42 modal subcases, 9 WAIT minima, 64 RGB/32 region/16 lease witnesses; heapMin47528 largestMin36852 stackMin1728; 164 exact heap handbacks, cold SAVE -200 B and LOAD UI -444 B only, second FULL exact. Normal slot01 V12 5604B exact restore, Entrance report 74 objects (68+6), 25/30 monsters, 4/6 secrets, XP169 credits22 elapsed670760ms, 29/29 assets 30/30 bands, source/paint/ack FNV2cf2818e, completion8000->8001, new loading art both maps. Junction real SELECT event1 tile558: HEALTH20->33/33 actual13, commit and two later dialog continuations, no UNSUPPORTED_RESUME. Clean menu exit saveWrite=no checkpoint=unchanged. STORE and full doctor cycle exercised by runner, not normal capture. Missing ADPCM assets, SFX-only, no native PDM claim. No new milestone or runtime modification. Final docs-only CI pending; merge only on explicit authorization.
@@ -106,6 +146,86 @@ PR [#498](https://github.com/Kharn27/DoomRPG-RE/pull/498), [preuve P1](MILESTONE
 
 ---
 
+## RES60-P78 — native weapon CYD PASS, CI history repair pending (3 December 2026)
+[Evidence](MILESTONE_RES60_P78_NATIVE_WEAPON_PENDING_CYD.md). Firmware `3818402622966f81316c1544f5e4a2b652803f59`, log `platformio-device-monitor-261203-130810.log` (178449 B, 1675 splitlines, SHA256 `dfbdc287d1ded0a3fa3bd8e3e5b9274f69d93fbcf8390b7479c113f0e4f4146c`). Inverted 192x144, 2 ENTRY + FULL53: 55/55 PASS, zero FAIL/SKIP/UNSAFE, 45 presents. Three identical native weapon witnesses logical242 actual610 anchor48,22 pixels213 reads10/0 worldc883cc79 frame7ecd9ced, HUD exact, two rejected admissions, PAK closed, weaponIdle=1, lazy workspace2644 B. P74/P76/P77 goldens unchanged. All ENTRY handbacks exact; 54/55 CLEAN exact, first save slot -200 B only; heap143608->143408, runner min119436, historical79388 (-2064 vs P77), boundary largest65524, stack2892. ENTRY standalone 8541ms each (multiple renders), not a live latency benchmark. Push47101264920 / PR47101279579 FAILURE at SDL-F18 historical C blob check; firmware compiled/flashed on CYD but CI build gate not reached. Repair exact P78 inverse in test-only history, no historical hash change. Main `061b1a410a5bcc3a1854bb8dd96108313189a28f`, zero behind; no session activation; Reactor TILE 14/16 and Classic HELP visual remain open.
+
+## RES60-P77 — retained HUD CYD and double CI PASS (3 December 2026)
+[Evidence](MILESTONE_RES60_P77_HUD_OWNER_PENDING_CYD.md). Firmware `a8c91365d29f7942fbbd4e22dba49bf840c75288`, inverted 192x144, log `platformio-device-monitor-261203-124854.log` (172429 B, 1620 lines, SHA256 `98bcdd03d1f0f2807268b2baba408f0e32d2d2b4365ca410cf47483921326043`). Two ENTRY + FULL53: 55/55 PASS, zero FAIL/SKIP/UNSAFE, 39 presents. Three identical P77 witnesses `hudOwner=retained hudPaint=consumed hudRepaint=exact hudOwnerNegative=2`; P74 and P76 frozen goldens exact, HUD reads72, PAK closed. All ENTRY heap handbacks exact; 54/55 CLEAN exact, first save slot -200 B only. Heap143608->143408, runner min119436, historical min81452, boundary largest65524, stack2956. CI push47097466803 / PR47097478819 SUCCESS (PlatformIO esp32-cyd job). Main `061b1a410a5bcc3a1854bb8dd96108313189a28f`, HD zero behind. No live session, no gameplay activation; Reactor static TILE 14/16 and Classic HELP visual check remain open. Next P78 actual native weapon overlay, preserving P74/P76/P77 goldens.
+
+## RES60-P76 — base HUD HD CYD 109/109 and CI PASS (3 December 2026)
+
+[Evidence](MILESTONE_RES60_P76_BASE_HUD_PENDING_CYD.md), firmware `1a94ba65694e2de279bb138377ebde04501bf549`, push47074604500 / PR47074614873 SUCCESS. Three ENTRY-only plus two FULL53, 109/109, 66 presents, five identical base HUD witnesses world3d3c7da5 unchanged, top40324299 bottomfad33665 frame23cbc781, 72 reads, dirty pending, PAK closed. Old P74 frame sequence and door witnesses unchanged. 108/109 exact CLEAN, only first save slot -200 B. Heap143608->143408, runner min119236 (second full after save retention), historical81440, largest65524, stack3084. P75 history repair validated by P76 CI; Classic HELP visual check still open. No gameplay/session activation. Next sync main (LCD region P9), freeze P76 HUD hashes and progress towards native HD gameplay composition.
+
+## RES60-P75 — HD CYD 55/55 PASS, +21292 B heap; CI history repair confirmed by P76 (3 December 2026)
+
+[Evidence](MILESTONE_RES60_P75_HELP_LIFETIME_PENDING_CYD.md), firmware `a1141181890775fd1fadbc8e53eeb17d79ec47c5`. Two entry-only 1/1 plus full53/53, 33 presents, exact three entry frame sequences, four door triples, resident pair, 54/55 exact CLEAN (only first save slot -200 B). Heap143608->143408 (+21292 vs P74b), runner min119436, historical min81452, boundary largest65524, stack3212. Push46995657013 / PR46995665818 FAILED at SDL-F17 historical pre-blob reconstruction; firmware compiled/flashed on CYD, CI build/ELF gate not reached. Repair exact inverse of P75 in shared history helper without altering historic hashes or firmware. Classic HELP navigation physical validation remains open; HD runner never activates HELP or session. Main unchanged.
+
+## RES60-P74b — CYD 55/55 PASS, exact crate handback, static DRAM attribution (3 December 2026)
+
+[Evidence](MILESTONE_RES60_P74B_RAM_ATTRIBUTION_PENDING_CYD.md), firmware `3c71aaeabc3592eb02860e22fe4e7b50561f525f`, push 46989885026 / PR 46989893581 SUCCESS. Two entry-only plus full53, 33 presents, exact P74 goldens and all three crateIdle=1/entry heap handbacks. 54/55 exact CLEAN, only first save slot -200 B. Heap122316->122116, runner min98144, historical min79436, largest57332, stack3180. CI ELF static DRAM33184->87316 (+54132); HELP miniatures alone 21376 B (weapon17280, HUD4096), directionCueSnapshot3120, workspace2690, feedback2584, state2420, material2084, decoded2041, viewportBorderSnapshot1888. P74b accepted; static DRAM recovery remains open. Next P75: HELP-only miniatures owned by HELP lifetime, lazy/fail-closed, unchanged raster; no session activation. Main unchanged.
+
+## RES60-P74 — real native entry/dispatch CYD 55/55 PASS; RAM regression OPEN (2 December 2026)
+
+[Evidence](MILESTONE_RES60_P74_ENTRY_DISPATCH_PENDING_CYD.md), firmware `9f96a7656090a2a6ea72bbafe7d2712130d6498a`, push 46978332348 / PR 46978347549 SUCCESS. Two entry-only 1/1 plus full 53/53, 33 presents, three exact five-frame sequences `8dad14a5/4700f9f3/8dad14a5/dbd82939/8dad14a5`, six rollback operations, four historical door witnesses exact. No FAIL/SKIP/UNSAFE. Four spawn obligations genuinely settled; no session activation/finalized turn. Heap initial122324 final121832, first crate lazy owner retention292 B, first save slot200 B, 53/55 exact boundaries. Runner min97860, historical min79444, boundary largest57332, stack3180. P73 initial176384: -54060 B; CI HD static RAM33184->87308 (+54124), flash459649->864345 (+404696), linked gameplay dependency graph, detailed attribution pending. P74 functionally accepted, RAM gate not accepted; P74b must release crate owner and audit ELF symbols before session expansion. Main unchanged; Reactor TILE 14/16 limitation unchanged.
+
+## RES60-P73 — CYD resident/player 55/55 PASS, double CI SUCCESS (2 December 2026)
+
+[Evidence](MILESTONE_RES60_P73_RESIDENT_PLAYER_PENDING_CYD.md), firmware `d212dc545df4d835fcb7960dd8d75eb1c07cc52e`, push 46973730876 and PR 46973751662 SUCCESS. Inverted CYD, three resident-only 1/1 plus full 52/52: 55 PASS, zero FAIL/SKIP/UNSAFE, 24 presents, four exact historical door triples and eight resident HD frames `8dad14a5` at canonical Entrance tile904/camera544,1840, immutable arena `c3882516`. Four exact resident handbacks; 54/55 exact heap boundaries, first save slot -200 B only; 176384→176184 B, runner min152212 B, renderer historical min133624 B, boundary largest110580 B, stack3308 B. Rootless runtime-only, four pending spawn obligations, immutable sprites, no session or gameplay. SD sprite phase ~987 ms, not a flash gameplay benchmark. Reactor static parent 14/16 limitation unchanged. Next: actual fresh-entry/dispatch composition boundary, then real coordinator HD session; no fake activation. PR #364 remains draft; main unchanged.
+
+## RES60-P72 — CYD HD runner 110/110 PASS, double CI SUCCESS (2 December 2026)
+
+[Evidence](MILESTONE_RES60_P72_SHARED_RUNNER_PENDING_CYD.md), tested firmware `ce194a64e95548e5b016a994f1dbd9db1ee85281`, CI 46963944944/46963957445 SUCCESS. Inverted CYD, two door-only 4/4 and two full 51/51, total 110 PASS, 0 FAIL/SKIP/UNSAFE, 64 presented frames, 16 exact frozen door triples. Single framebuffer 55296 B and scratch 6144 B. Boundary heap 176960→176760 (one 200 B delta first save isolation slot, stable thereafter), renderer historical minimum 136332 B, sampled runner min 152588 B, largest boundary 110580 B, stack HWM 3324. Rootless runtime-only; no live HD gameplay, no static Reactor parent coverage promotion. Next: borrow the actual resident lifecycle arena and canonical player camera without transferring ownership; prove exact handback before session integration. Main `1a9779c73c9fd1a2e012ab642ad27a0f7db89f29`, PR #364 remains draft.
+
+## CYD-TEST-RUNNER P6a — socle commun accepté (2 décembre 2026)
+
+PR [#501](https://github.com/Kharn27/DoomRPG-RE/pull/501), issue [#500](https://github.com/Kharn27/DoomRPG-RE/issues/500), [contrat d'intégration](CYD_TEST_RUNNER.md), [preuve P6/P6a](MILESTONE_CYD_TEST_RUNNER_P6_PENDING_CYD.md). P6 inverted `98bc1e05b88ac33850693f418978643ebc4e061f` 101/101, P6a normal `b30404be88a9f0e0a9dcb7fc27c2534ed45f1f13` 100/100, même classic CYD à dalle alternate (couleurs normal inversées attendues). 50 cas enregistrés: catalogue13, runtime13, rollback11, save isolation10, session2, rotation1. 0 FAIL/SKIP/UNSAFE; heap stabilisé116912, min68520, largest53236, stack min2124 normal/2176 inverted, restitution lazy owners7024 B exacte, zéro écritures MAPFLASH sur captures finales. CI push46917381457/PR46917411100 SUCCESS; ELF production exclut le runner, +48 B flash uniquement correction BSP sans chaînes, 0 B RAM/flash runner vs main corrigé. Socle opt-in, pas de régression exhaustive du jeu. Adapters #364/#496 après merge autorisé/rebase séparé; RNG, audio, modal, transitions, checkpoint valide et audit bytewise sauvegardes encore hors preuve. #500 reste ouverte. Aucun code post-test.
+
+## RES60-P70 — CYD settled doors 4/4 PASS, static TILE partial, CI FAIL (2 December 2026)
+
+[Evidence](MILESTONE_RES60_P70_SETTLED_DOORS_PENDING_CYD.md): contextual candidate 6bf3bb572da4624408e9dfe0f645f5ee8fe6613b; 1632 3D frames, 1633 presents, 13/13 maps, 14/14 frozen parent goldens; dynamic true EV_OPENLINE on four maps exact depth/frame rollback and 120–170 B owner restitution, heap min82968 largest57332 Entrance105732/bff71bd5. Reactor 510/560 blocked sampled rays, 28/27 regular door rays, adjacent block flags2; static parent14/16 and SWEEP-REJECT retained. No final menu return in capture. CI46917875373/46917906604 FAILURE RC19 source-count guard (P43 corrected PASS); preserve exact historical inverse. Main now 1a9779c73c9fd1a2e012ab642ad27a0f7db89f29 (#501 merged); proposed sync and shared runner adoption before next gameplay milestone; no new runtime code in this documentation commit.
+
+## RES60-P69 — double CI SUCCESS, CYD partial PASS (2 December 2026)
+
+[Evidence](MILESTONE_RES60_P69_TILE_RAY_WITNESSES_PENDING_CYD.md): 1620 3D frames; historical and 14/14 P68 goldens exact, ALL-MAPS-PASS 13/13. Reactor index155/156 clear220 blocked804 projected205/219 occluded205/219 openOnly0 qualified0 selected0. PARENT-SWEEP-FAIL parents14/16 maps3/4 prior1 entranceExact1. No raster failure demonstrated, sampled occlusion not exhaustive invisibility. Heap8 min82968 largest57332 Entrance105732, Entrance bff71bd5 MENU20b23b34 restored; CI46897251517/46897263709 SUCCESS. Next settled native line-state bridge plus Reactor source-blocker audit, no fake static pass. Gameplay/audio NOT_STARTED.
+
+## RES60-P68 — double CI SUCCESS, CYD partial PASS (2 December 2026)
+
+[Evidence](MILESTONE_RES60_P68_TILE_WITNESSES_PENDING_CYD.md): 1620 presented frames, historical goldens and 13/13 baseline PASS; 14/16 individual TILE parent on/off/on proofs, all 14 first candidate and 12288 target pixels each. Sector2 4/4, Sector7 8/8, Destroyed 2/2; Reactor index155 attempted0/0, index156 attempted1/1 (camera1040,608 angle0, admitted0). All four generic repeats exact/released, TILE-SWEEP-FAIL maps3/4, PARENT-SWEEP-FAIL parents14/16 prior1 entranceExact1. Min82968 (-8B), largest57332 unchanged, Entrance105732, MENU20b23b34 returned. CI46880650287/46880659393 SUCCESS. P69 freezes 14 positive triples and expands geometric camera preflight, no renderer relaxation or gameplay claim.
+
+## RES60-P67b — double CI SUCCESS, CYD partial PASS (2 December 2026)
+
+[Evidence](MILESTONE_RES60_P67_TILE_RASTER_PENDING_CYD.md): 1577 presented frames, all historical goldens and 13/13 baseline PASS; TILE enabled 73 exact/released frames on each of four maps. Pixels Sector2 27278, Sector7 3994, Destroyed 3834, Reactor 0 (zero admitted candidates; not raster failure). TILE-SWEEP-FAIL maps3/4 prior1 entranceExact1; all 16 source parents admitted by pose contract, zero deferred on enabled passes, unique parent draw coverage not established. Min82976 (-8B), largest57332, Entrance105740, MENU20b23b34 returned. CI46876911418/46876921550 SUCCESS. Next targeted per-parent witnesses; gameplay NOT_STARTED.
+
+## RES60-P66 — CYD and double CI PASS, all TILE owners audited (2 December 2026)
+
+[Evidence](MILESTONE_RES60_P66_TILE_AUDIT_PENDING_CYD.md): 1285 frames, all historical and P65 goldens PASS (144 new comparisons), TILE-AUDIT-PASS 13/13, 16 active/16 mapped, no CROSS conflicts; IDs17/48/49/62/63/71, four physical texture offsets. All oriented, two-sided, normal, unfixed pose, no flip. Min82984 largest57332 unchanged; Entrance105748, MENU20b23b34 returned. CI46866088871/46866099017 SUCCESS. P67 bounded static TILE raster next; no gameplay or legacy pixel parity claim.
+
+## RES60-P65c — CYD PASS 13/13 static BSPs, double CI SUCCESS (2 December 2026)
+
+[Evidence](MILESTONE_RES60_P65_ALL_MAPS_PENDING_CYD.md): 1285 presented 3D frames, historical and P64 goldens PASS; Items/Endgame each 8 spawn +64 tile views exact/released, ALL-MAPS-PASS prior1 entranceExact1. 32 dense batch frames, max273 candidates/5 batches in same 64-slot queue. Min82984 largest57332 unchanged vs P65b; Entrance105748 restored; boot-hit erase/write0. Capture ends at ALL-MAPS-PASS before final MENU action; initial MENU20b23b34 verified. CI46862336597/46862348028 SUCCESS. Remaining fully enabled static deferral: TILE (Sector2=4, Sector7=8, Destroyed=2, Reactor=2); other categories zero in sampled full-feature frames. All thirteen bounded static previews validated, not full original parity or gameplay. P66 will freeze new goldens and audit TILE owners before raster admission.
+
+## RES60-P65b — double CI PASS, CYD partial PASS (2 December 2026)
+
+[Evidence](MILESTONE_RES60_P65_ALL_MAPS_PENDING_CYD.md): 1150 presented 3D frames, all historical and P64 golden PASS, catalog13/13. Zero-string table correction materially verified on Items and Endgame (arena3345/892f55eb and 3095/303e28b1). Items 3/8 spawn views then sprite rejection (134 center-front, queue cap64; stage edge-bounds is ambiguous); Endgame 8/8 spawn with 4 exact replay matches then first planned tile766 rejected (zero wall columns). Both released=1; ALL-MAPS-FAIL prior1 entranceExact1. Min82984 largest57332, Entrance105748 and MENU restored. CI46858815482/46858831704 SUCCESS. Eleven static maps validated; P66 not yet admitted.
+
+## RES60-P65 — double CI PASS, CYD partial PASS (2 December 2026)
+[Evidence](MILESTONE_RES60_P65_ALL_MAPS_PENDING_CYD.md): 1139 frames, all prior golden PASS incl P64 144 comparisons, catalog13/13. Items/Endgame inventory CRC PASS then runtime plan rejection before render; both released=1, ALL-MAPS-FAIL prior1 entranceExact1. Min83092 largest57332, Entrance105748 and MENU restored. CI46855446045/46855457053 SUCCESS. Eleven static maps remain validated. P65b fixes zero-count string table admission, CYD pending.
+
+## RES60-P64 — CYD and double CI PASS (2 December 2026)
+[Evidence](MILESTONE_RES60_P64_LATE_MULTIMAP_PENDING_CYD.md): 1148 presented 3D frames, all historical and P63 golden PASS; catalog13/13, Junction Destroyed and Reactor each 73 frames exact/released. Eleven static maps validated. Heap8 107340/106384, min83092 cumulative, largest57332, Entrance105748 restored. Reactor WIDE 527 readerCalls/1503B candidates. Both new maps report 2 deferred sprites per frame and zero unsupported warm wall columns. CI 46852929396/46852941002 SUCCESS. No independent legacy parity or gameplay.
+
+## RES60-P63 — CYD and double CI PASS (2 December 2026)
+[Evidence](MILESTONE_RES60_P63_NUMBERED_MULTIMAP_PENDING_CYD.md): 1001 presented 3D frames, all historical and P62 golden PASS, catalog13/13, sectors4/5/6 each 73 frames and exact release/restore. Nine static maps validated. Sector5 largest arena18110B FNV3626820d heap8 101612 min83092; largest57332 stable, Entrance105748 restored. No deferred sprites on new maps, no unsupported warm wall columns. CI 46840641459/46840650437 SUCCESS. No independent legacy parity or gameplay.
+
+## RES60-P62 — CYD and double CI PASS (2 December 2026)
+[Evidence](MILESTONE_RES60_P62_WIDE_SNAPSHOT_PENDING_CYD.md): 778 committed 3D views, all historical/P61 golden PASS, 13/13 geometry eligible, Sector3 and Sector7 each 8/4 spawn +64/32 tiles exact/released, wide cold 524/676 readerCalls, 6144B unchanged scratch. Heap8 Sector3 105624/Sector7 102084/Entrance105748, largest57332/min85948. Both CI 46691498807/46691522445 SUCCESS. Six static maps validated; Sector7 8 and Sector2 4 deferred sprites remain. No independent legacy parity or gameplay.
+
+## RES60-P61 — double CI PASS, CYD partial PASS / capacity rejection (1 December 2026)
+
+[Evidence](MILESTONE_RES60_P61_MULTIMAP_PENDING_CYD.md): 639 committed 3D frames, historical and P60 golden 8/8 +64/64 PASS. All 13 original BSP inventories CRC/complete PASS, 7/13 fit old 512 lines, max676 Sector7, maxArena18110 Sector5, zero resource-ID overflow; Sector2 8/4 spawn +64/32 tiles, exact/released=1, BSP18777 CRC f39f0256 arena14619 FNV e1cc1826 lines500 nodes283 sprites377, heap8 105264 largest57332 min87144. Sector3 524 lines rejected before load, released1, exact Entrance restored, MENU, MULTIMAP-FAIL (not overall PASS). CI push46682292103/PR46682308209 SUCCESS. Four maps materially validated. Next bounded snapshot capacity; no independent legacy parity.
+
+---
+
 ## GAME-COMPLETE-SCRIPT P1/P2-R — common modal runner CYD PASS (3 December 2026)
 
 PR [#496](https://github.com/Kharn27/DoomRPG-RE/pull/496), [evidence](MILESTONE_GAME_COMPLETE_SCRIPT_P2_RUNNER_PENDING_CYD.md). Tested f7626b1b5a07f35f7b96cb0d08a48d69d82abd7c, CI [46993019317](https://github.com/Kharn27/DoomRPG-RE/actions/runs/46993019317) SUCCESS. One inverted POWERON_RESET, isolated dialogs4/4 then FULL63/63 three times =193/193 PASS, 0 FAIL/SKIP/UNSAFE. 56 original modal subcases across 16 real resident leases, exact player/script/world/RNG rollback, 12 WAIT minima met, journal1272B reclaimed 16 times. Baseline1864B transient. Heap initial114328 final114128, sampled min56216 largest36852 stack2012;192 exact cleanups, first SD transaction200B; idle delta -432B vs P3e-R. MAPFLASH erase/write zero. Audio intents only; no spatial SELECT, physical playback or save bytewise proof. Main unchanged.
@@ -164,9 +284,167 @@ PR [#497](https://github.com/Kharn27/DoomRPG-RE/pull/497), [preuve et contrat P2
 
 ---
 
+## RES60-P60 — CYD and double CI PASS (1 December 2026)
+
+[Evidence](MILESTONE_RES60_P60_SECTOR1_PENDING_CYD.md): 576 committed 3D frames, all historical checks and P59 golden 64/64 PASS; Sector1 8/4 spawn + 64/32 tile replay, exact Sector1/Entrance restore. BSP /level01.bsp 16521B CRC f60dfb2b, arena12476/FNV82d2ee25, 448 lines/187 nodes/278 sprites. Heap8 Sector1 107576, Junction111344, Entrance105756, largest57332/min87836. Sector1 312 sprite draws/248111 writes, CROSS46/8394, ADD36/15906, ORIENT94/144159, final deferred0. CI push 46652674061 / PR 46652684450 SUCCESS. No gameplay or independent legacy pixel parity.
+
+---
+
+## RES60-P59 — CYD and double CI PASS (1 December 2026)
+
+[Evidence](MILESTONE_RES60_P59_JUNCTION_COVERAGE_PENDING_CYD.md): 491 3D frames, all historical checks PASS, P58 golden 8/8, Junction tile 64/32 exact replay and both spawn restorations exact. Tiles 578,604,558,757,838,682,631,719; 32 new camera FNVs frozen as evidence. Heap8 Junction111344/Entrance105756, largest57332/min87836 unchanged; no fail closed, flash BOOT-HIT no writes. CI push 46645647502 / PR 46645657660 SUCCESS. Static preview only; no independent legacy pixel parity.
+
+---
+
+## RES60-P58 — CYD and double CI PASS (1 December 2026)
+
+[Evidence](MILESTONE_RES60_P58_JUNCTION_PENDING_CYD.md): 430 3D frames, all historical and P57 golden PASS (64/64), Junction 8/4 exact replay and Entrance restore bff71bd5. Junction CRC 4a2c5800, arena 8867/FNV bc432a0f, 207 lines, 77 nodes, 30 wall records and 316B plane metadata. Junction spawn FNVs a11ae323/83726e9e/32f61c54/10334845; 28 draws/8184 pixel writes, additive 10/950, deferred=0. Heap8 Entrance 105756 -> Junction 111344 -> Entrance 105756; largest57332/min87836 unchanged. CI push 46643560403 and PR 46643582696 success. Static preview only, no gameplay or independent legacy pixel parity.
+
+---
+
+## RES60-P57 — CYD and double CI PASS (1 December 2026)
+
+[Evidence](MILESTONE_RES60_P57_COVERAGE_PENDING_CYD.md): 415 3D views, all historical golden checks PASS, coverage 64/32 exact restore, eight new cells (110,226,369,424,182,833,234,440). New sweep ORIENT 66/66 draws 93474 writes and ADD 54/54 draws 27630 writes; CROSS zero in new cells (older sweep positive). Heap8 105756/min87836/largest57332 unchanged; flash BOOT-HIT no writes. CI push 46633008719 / PR 46633018585 success. 100 distinct camera witnesses across the three position sets, no legacy overlap parity claim.
+
+---
+
 ## AUDIO-427 P1 — SFX indépendants de la musique : CYD PASS fonctionnel (1 décembre 2026)
 
 PR [#495](https://github.com/Kharn27/DoomRPG-RE/pull/495), [preuve et limites](MILESTONE_AUDIO_427_SFX_ONLY_PENDING_CYD.md). Candidat `d55f10f1ee7a940e7e20abc5719cee5dc27fee23`, main intégré `9d9b1fc58d22e4f747b7ff18fb88ec90a02f27a0`, CI push 46620829741 / PR 46620837407 SUCCESS. Classic CYD profil alternate-panel inversion off, Junction LOAD V11 slot01 → Sector2 fresh → menu. SFXONLY midpoint, ring 16384, file CLOSED, zero music SD reads, IRQ0 gameplay, 22024Hz, prestart1042ms, heap8 53524 après IRQ puis 52256 en jeu/largest36852, six tâches. 18 SFX mixés (14 START/END, 4 MIX), zéro rejet/drop/overflow/gap FIFO, 2 intents finaux non joués explicitement écartés au retour menu. DAC non128=181568, producteur non128=0. Réserve : 25520 underrun frames au démarrage (1 recovery, ~1.16s), compteur stable ensuite sur ~47s; cause probable scan diagnostic SFXP0/P3 après prestart en route none, à confirmer. Pas de WDT; cleanup IRQ0 puis menu IRQ1, shapeData/mediaTexels NULL. PASS fonctionnel accepté par utilisateur, pas de claim zéro-underrun; WAV manquant/invalide, SOUND OFF/ON et pickup modal non exercés sur ce log; host gates PASS. Ne pas modifier le firmware après test pour cette fusion. Issue #427 résolue pour silence sur carte sans musique, réserve startup et mid-stream I/O restent distinctes.
+
+---
+
+## RES60-P56 — CYD and double CI PASS (1 December 2026)
+
+[Evidence](MILESTONE_RES60_P56_ORIENT_RANGE_PENDING_CYD.md): 355 3D frames; P56 P55-GOLDEN-PASS 64/64; all earlier sweeps/goldens PASS, exact restore, spawn bff71bd5. Matched 64-view sprite mean 28291.8 -> 27010.47 us (-4.53%), frame 207392.4 -> 206140.97 us (-0.60%); no cold/manual/restore samples. Heap8 105756/min87836/largest57332 unchanged. CI push 46624641690 / PR 46624652508 success. All static families enabled, legacy overlap parity and additional BSPs not validated.
+
+---
+
+## RES60-P55 — CYD and CI PASS / all Entrance static sprite families admitted (1 December 2026)
+
+[Evidence](MILESTONE_RES60_P55_ORIENT_PENDING_CYD.md): 353 3D views, all historical and P54 golden passed; orientation 64/32 changed19 exact restore; 120/120 draws, 139913 writes, 48 positive frames, spawn bff71bd5 and deferred=0. Heap8 105756/min87836/largest57332 unchanged. CI 46605043230/46605050061 success. Matched P54/P55 sprite phase mean 19.30/28.29ms, frame 198.27/207.39ms; new work not a pure performance comparison. P56 freezes 32 P55 fingerprints and conservatively clips orientation column loops, no extra sweep. Main 9d9b1fc58d22e4f747b7ff18fb88ec90a02f27a0 synced via non-rewriting merge (combat multiloop). P56 pending CI/CYD.
+
+---
+
+## RES60-P54 — double CYD PASS and CI PASS (1 December 2026)
+
+[Evidence](MILESTONE_RES60_P54_ADD_PENDING_CYD.md): 553 committed views, two full sweeps each P50 72/72, P53 golden 64/64, ADD 64/32 changed=12 exact restoration. 78/78 additive draws, 36328 writes, 55 positive frames; spawn 21901f2f. Heap8 105756/min87836/largest57332 unchanged; no crash or MAPFLASH writes. CI 46547272234 and 46547278414 success. Main b23a8ae86968bd4f4ae17d8d6e81092b7ee1137d synced with non-rewriting merge, upstream docs-only P8a. P55 oriented cardinal plane geometry and P54 frozen oracle pending CYD.
+
+---
+
+## RES60-P53 — CYD PASS / first real CROSS and edge-only pixels (1 December 2026)
+
+[Evidence](MILESTONE_RES60_P53_CROSS_TILES_PENDING_CYD.md): 212 committed views, P49 72/72 golden, P52 72/36 and P53 64/32 repeatability with 8 clear tiles, all exact restorations. CROSS 46/60 drawn copies 8062 pixel writes; edge-only 22/32 draws 794 pixel writes. Heap8 105756/min87836/largest57332, +2056 B following upstream sync; MAPFLASH P7c BOOT-HIT no writes. No gameplay or audio started. P54 introduces ID-specific additive mode7 and freezes P53 golden.
+
+---
+
+## RES60-P52 — CYD nonregression and CI PASS / CROSS visibility pending (1 December 2026)
+
+[Evidence](MILESTONE_RES60_P52_CROSS_PENDING_CYD.md): 161 committed views, 72/72 historical golden, 72/72 reverse pair matches across two sweeps, exact restoration, four CROSS parents but no admitted or drawn copies, eight edge admissions with zero pixels. Heap8 103700/min85780/largest57332 unchanged; flash BOOT-HIT no writes. CI 46543613217 success. Main MAPFLASH P7c 6b37623908a45da6310779bb1083278bb450ba08 integrated by non-rewriting two-parent sync; P26/P32 16-entry SD capture retained in RES60, classic P7a 25-entry helper used outside it. Combined CI/CYD pending.
+
+---
+
+## RES60-P51 — CYD and CI correctness PASS / sprite timing regression (1 December 2026)
+
+CYD P51 8ef97cd5d6a905a7db4f744020c6eb2ebe44bd4e log 261201-005725: 74 committed views (cold + 72 sweep + restoration), 36 unique views, SWEEP-PASS completed=72 matched=36 restored=1 exact=1, GOLDEN-PASS matched=72/72. All 72 sweep views match P50 camera, full and world FNV, candidates/deferred/draws/pixels/occluded columns/loads/reads exactly. 156 draws, 82560 sprite pixel writes, 170 loads, 1386 reads across 72 views. One START/MENU/RELEASE; heap8 103700, warm min85780, largest57332, p33Mask f 73/e 1; flash BOOT-HIT entries241 index3a51cc4d payload4eb90778 zero erase/write. Edge admissions P5 angle0 and P7 angle64 repeated twice, drawn=0 pixels=0. No fail-closed or crash. CI 46539379757 success.
+
+Matched 72-view comparison excluding cold start/restoration, recomputed from logs 261201-004027 (P50) and 261201-005725 (P51): sprite phase mean 5264.736 -> 5422.931 us (+3.00%); full frame mean 182590.472 -> 177985.528 us (-2.52%). Sprite phase mean by native angle 0/64/128/192 P50 5113.50/11316.72/4253.44/375.28 us, P51 5227.61/11569.22/4501.39/393.50 us. Full frame means P50 182124/193084/178673/176482 us, P51 177844/189007/173664/171427 us. This strict matched comparison supersedes the earlier mixed-sample timing summary. P51 is correctness/CI PASS, not sprite performance PASS. Reduced serial output is a confounder for overall timing; no isolated causal attribution. Recommend restoring P50 raster hot loop while retaining positive-only edge logs and expanded host tests, then prioritizing missing sprite families and wider read-only camera coverage rather than further speculative micro-optimization. No positive edge pixels yet; 134 deferred sprites remain a per-frame filter count, not all necessarily visible. No gameplay or audio started.
+
+P52 not implemented: resume on the same isolated branch/PR, audit deferred families against legacy, keep P49 golden oracle and isolate intentional visual changes from unchanged billboard parity. No main merge.
+
+---
+
+## RES60-P50 — CYD and CI PASS (1 December 2026)
+
+CYD P50 4255dd0655b464d4959dde01e5ba5b90a7460066 log 261201-004027: 87 committed frames, 72/72 frozen P49 fingerprints, 36/36 repeat pairs, exact restore, 11 manual turns, one START/MENU/RELEASE. All frames heap8 103700/largest57332, warm min85780, p33Mask f 86/e 1, no fail-closed, flash BOOT-HIT no erase/write. Edge P5 angle0 and P7 angle64 each repeated twice: admitted=1 drawn=0 pixels=0. No positive edge pixels yet. Sweep sprite mean us by angle 0/64/128/192 = 5113.5/11336.1/4253.4/375.3; sweep full frame mean 182729.7us (includes restoration). Additional serial instrumentation may affect total time; no overall speedup claim. CI 46532026101 success.
+
+[P51 candidate](MILESTONE_RES60_P51_MASK_RANK_PENDING_CYD.md): incremental mask rank, repeated source sample reuse and positive-only edge logging; CI/CYD pending.
+
+---
+
+## RES60-P49 — CYD and CI PASS (30 November 2026)
+
+CYD P49 450c0c02f12a00512ccdb844253ddc95f022dd4e log 261130-235330: SWEEP-PASS completed=72 matched=36 restored=1 exact=1; 74 committed views total, 36 distinct camera/angle FNVs, 73 warm p33Mask=f / 1 cold e. Heap8 103700, min85780, largest57332; one START/MENU/RELEASE, zero flash erase/write. Edge added=1 at P5 angle0 and P7 angle64, twice each; P5 total draws=0, P7 total draws=5, per-edge painted pixels not yet witnessed. CI 46528194801 success. P48 coverage completed by P49.
+
+[P50 candidate](MILESTONE_RES60_P50_VERTICAL_CLIP_GOLDEN_PENDING_CYD.md): exact row clipping, separate edge-pixel evidence and frozen 36-view oracle; CI/CYD pending.
+
+---
+
+## RES60-P48 — CYD stability / partial coverage (30 November 2026)
+
+CYD P48 e0dcb0129a892498c3638e98ff94d85b4dce033a log 261130-232728: 86 successful views, 70 turns, 10 position changes, 6 START/MENU/RELEASE, 14/20 combinations (P0/P1/P2 all angles, P3/P4 angle64 only). Same camera and full FNV per repeated pair; P0 matches P47, wrap and menu reset observed. All 86 frames heap8 103700/min85780 after first warm/largest57332, p33Mask e 6/f 80, edge added=0 all, no fail closed, no flash erase/write. CI 46489421502 failed Root-J2 historical P7 state inverse (P48 scalar), prior classic wall sprite count passed. P48 partial coverage, not complete material or CI PASS.
+
+[P49 candidate](MILESTONE_RES60_P49_VIEW_SWEEP_PENDING_CYD.md): four diagonal camera offsets and opt-in deterministic two-pass 36-view sweep; CI/CYD pending.
+
+---
+
+## RES60-P47 — CYD PASS / CI pending (30 November 2026)
+
+CYD P47 `2b05e4fcb84dd69f41a56d65beca484f074e5aae`, platformio-device-monitor-261130-195010.log: 50 frames, 47 committed turns, 3 START/MENU/RELEASE, p33Mask=e cold 3/3 and f warm 47/47; one flash BOOT-HIT 241 entries, no erase/write. Heap8 103700/min85780/largest57332; no FAIL CLOSED or TURN-REJECT. P46 world/full FNV and sprite draws/pixels exact for all four angles. Sprite us 5134–5162 / 11780–11887 warm (cold up to13995) / 4277–4320 / 373–389. Edge added=0 still. CI 46447006174 failed classic wall_sprite_visual_host coordinate count after prior classic decoder failure resolved; not CI PASS.
+
+[P48 candidate](MILESTONE_RES60_P48_CAMERA_POSITION_PENDING_CYD.md): five bounded preview eye positions, top plate cycling, no gameplay movement. CI/CYD pending.
+
+---
+
+## RES60-P46 — CYD stability PASS / edge coverage pending (30 November 2026)
+
+CYD P46 (`a647f8b37473919a0350501bd7fc1e83edafa53b`, log 261130-121726): 77 world frames, 74 committed turns, 3 START/MENU/RELEASE, zero fail-closed/crash; heap8 103700/min85780/largest57332, flash BOOT-HIT 241 entries, index 3a51cc4d payload 4eb90778, zero write/erase. Per angle 0/64/128/192: draws 1/7/2/0, pixels 1265/3119/696/0, full FNV f36ff356/f152bb4c/61e5f810/98bc0a05, world FNV 9c596d57/3f0792b0/88cd9a6b/ae64dd0d. All added=0 and p33Mask=0; no positive new edge admission proven. CI 46405166324 failed classic decoder extractor; SDL-F28 previous blocker passed. P46 stability/no-regression only.
+
+[P47 candidate](MILESTONE_RES60_P47_FLASH_INDEX_COLUMN_RANGE_PENDING_CYD.md): validated flash lookup gate, exact raster column clipping, classic decoder host extraction repair; CI/CYD pending. Camera translation deferred.
+
+---
+
+## RES60-P45 — CYD stability PASS / full-frame FNV changed (30 November 2026)
+
+[Evidence](MILESTONE_RES60_P45_ROW_PROJECTION_PENDING_CYD.md), contextual tested HEAD `de5f38014dbe50cc0fc31da058ad88a8703f76ef`. Two power cycles, 64 world frames, 56 warm rotations, eight START/MENU/RELEASE, two flash BOOT-HIT, zero erase/write; heap8 103700/min85780/largest57332. Exact prior sprite draws/pixels 1/1265, 7/3119, 2/696, 0/0; geometry/depth/stream witnesses stable. Full FNV changed to f36ff356/f152bb4c/61e5f810/98bc0a05, including zero-sprite view; cause not proven. MAPFLASH P6c integrated, P33 mask=0 (flash batch missing capture). CI PR 46403745707 failed SDL-F28 P2r inverse; not full CI or pixel parity PASS. [P46 candidate](MILESTONE_RES60_P46_EDGE_BOUNDS_PENDING_CYD.md): exact edge/center-occluded admission, world-only FNV, repair flash index capture and historical inverse order. CI/CYD pending.
+
+---
+
+## RES60-P44 — CYD PASS / CI failure (30 November 2026)
+
+[Report](MILESTONE_RES60_P44_SHARED_SPRITES_PENDING_CYD.md). Context candidate `d818ac96663f392c0e612f168d848c4485e7fa96`: 26 world frames, 23 warm, 3 START/MENU/RELEASE, identical P43 final FNV a2b41a04/9b430cac/fa185740/9a7cb9dd and draws 1/7/2/0. All warm sharedPak=1, cold=0, catalogRebuild=0, directBSP=1, closed at world boundary; heap8 103700/min85780/largest57332. Flash boot HIT 241 entries, zero erase/write. CI PR 46194282617 failed native_fire_visual_host brace extraction at loadFrameBounds; not CI PASS. No gameplay or audio. [P45 candidate](MILESTONE_RES60_P45_ROW_PROJECTION_PENDING_CYD.md): exact per-sprite row projection reuse, pending CI/CYD.
+
+---
+
+## RES60-P43 — CYD PASS / flash boot HIT (28 November 2026)
+
+[Report](MILESTONE_RES60_P43_BILLBOARDS_PENDING_CYD.md). Context candidate c7ecf0137a41458c683c7ba043da97fe6ce9d21a: 24/24 frames, 20 warm, 4 START/MENU/RELEASE; draws 1/7/2/0, pixels 1265/3119/696/0, final FNV a2b41a04/9b430cac/fa185740/9a7cb9dd; unchanged P42 depth and raw wall/stream witnesses. Flash BOOT-HIT 241 entries, 2452554 payload bytes verified, indexFNV3a51cc4d payloadFNV4eb90778, zero erase/write; all sprite plans flash. Heap8 103804/min85884/largest57332. Warm preparation means172466/189570/168331/114509us; sprite phase ~62–70ms on nonempty views. CI push46175999315/PR46176006018 failed SDL-F28 historical P30 inverse after new raster and P26 tests; no double CI pass. Main 4330ee099291bf3014454acd3c1754b4f12c6d04 synced via cd9afba12d49fa58d5638502c09e6365748d2f18; 41 incoming paths, classic audit not enabled for RES60. PR #364 draft.
+
+---
+
+## RES60-P42 — CYD PASS, CI integration failure (28 November 2026)
+
+[Report](MILESTONE_RES60_P42_SPRITE_DEPTH_PENDING_CYD.md). Candidate 664486aace290fcc274221ad67a340cff8450ec2 (context SHA). 30/30 frames, 27 warm, 3 START/MENU; every plan 344 base records, 192 depth columns, 11 hidden, 68 deferred, center front 1/9/3/0; plan 909–981us. P41 raw/final/stream FNV unchanged, heap8 108272/min86332/largest57332, -304B net combined vs P41. SD boot MISS source-identity. Both CI runs 46174079116/46174084400 failed P26 extracted loop after P42 host passed; batch loop also omitted boot index FNV update (actual source mismatch), correct both next. Main ef5bb2c44757f8dfd57964bcea6cfb30987046a8 integrated via 903a07b68672b5f0f85433a835c7b20c08470206; no forced rebase. PR #364 draft.
+
+---
+
+## RES60-P41 — CYD + double CI PASS (28 November 2026)
+
+[Report](MILESTONE_RES60_P41_SHARED_WALL_PAK_PENDING_CYD.md). Context candidate 15ce406d6085d59457d72fef843c21dadb079b7a; push46137541747/PR46137545117 SUCCESS. 29/29 world frames, 26/26 warm borrowed PAK/deferred close, 3 START/MENU/RELEASE, exact P40 raw/final/stream FNV and bytes; heap8 108576/min86636/largest57332 unchanged. Warm preparation means173326/213439/169113/182913us (0/64/128/192), ~9–10ms less than P40; total frame time not reduced (non-paired capture, added serial). Main 7ac080687f25cecdc73a52d59fca90f09e335d61 synced by merge c12cd6ce3bfcf66a437c15f5cd90a06978faa436 (91 paths, preserve P30 plus main P4 plane changes); combined firmware pending CYD/CI. PR #364 DRAFT.
+
+---
+
+## RES60-P40 — CYD PASS / CI profile inventory mismatch (28 November 2026)
+
+[Report](MILESTONE_RES60_P40_FULL_WALLS_PENDING_CYD.md). Context candidate ac92e6924a216db0b700bee0776f6670b228ef7a; 30/30 frames, 27 warm, 3 START/MENU/RELEASE; full 192-column coverage, 15810/6349/15060/16636 pixels, inset=0, admitted 3/5/5/3, final FNV a64649f5/40201f89/01b399ba/9a7cb9dd. Heap8 108576/min86636/largest57332 (+2160/+2504/0 vs P39). Cold mean686067us; raw P3/catalog unchanged. Push46133538103/PR46133543156 failed late diagnostic_profiles_host exact pilot flag list; actual P40 target-profile host passed. Not double CI PASS. Main d1f25ba03688364efba753604f59aa75eb2eaadc unchanged ancestor. PR #364 DRAFT.
+
+---
+
+## RES60-P39 — CYD PASS / CI marker regression (28 November 2026)
+
+[Report](MILESTONE_RES60_P39_WALL_STREAM_PENDING_CYD.md). Context firmware f8d07e2fccbef07b5e790372a9f166d574bae908; 34/34 frames, 31 warm, 3 START/MENU/RELEASE; exact full wall coverage outside inset 13506/5359/14265/14353 pixels. Final FNV c4d8d1e5/81a92d8c/c8cdaac1/7dfb06f1, raw P3/P8/P10 witnesses unchanged. Heap8 106416/min84132/largest57332, metadata1320B. Cold mean729507us; warm 238838/278545/235455/248204us. CI push46129722694/PR46129727620 failed P11 historical stdout marker after all P39 C11 variants passed; restore exact marker next, not a double CI PASS. Main d1f25ba03688364efba753604f59aa75eb2eaadc still ancestor; no new upstream changes. PR #364 DRAFT.
+
+---
+
+## RES60-P38 — CYD + double CI PASS (28 November 2026)
+
+[Report](MILESTONE_RES60_P38_WALL_ADMISSION_PENDING_CYD.md). Context candidate 200b62bc4e87da0f6fe2363835746e4b5fc61c85; push 46127868030 and PR 46127872249 SUCCESS. 26/26 frames, 23 warm, 3 START/MENU/RELEASE, admitted=wallIds 3/5/5/3, unsupportedCols=0, exact P37 FNV. Heap8 107800/min86588/largest57332; exactly 32B less free, no fragmentation regression. Cold mean 693489.67us, warm means 192476.57/231333.20/180138.40/209497.67us (0/64/128/192); SD/plane timings also increased, no isolated attribution. No failures. Main d1f25ba03688364efba753604f59aa75eb2eaadc integrated after test by two-parent sync 273a87cf3a8c484605ee1772bc33311a012c7f2e; combined firmware not physically tested. PR #364 DRAFT.
+
+---
+
+## RES60-P37 — CYD functional PASS / original CI failed (28 November 2026)
+
+[Detailed report](MILESTONE_RES60_P37_WALL_COVERAGE_PENDING_CYD.md). Context candidate cfd6084208d062799e8484543b5aca888d547b10; 31/31 frames, 28 warm, 3 START/MENU/RELEASE, all P36 fingerprints unchanged, heap8 107832 largest57332 min86620. All 192 columns per view, 3/5/5/3 wall IDs, 15810/6349/15060/16636 pixels, unsupportedCols=0. Cold mean 672791us; warm median 189766/227842/177697.5/205985us, ~10ms above P36 with both upstream and telemetry changed. Original push 46127162477 and PR 46127166568 failed strict C11 signedness in P37 clipping ternary; correction 74939992ac342e975f384a67d8439f5be61e8802, CI pending. Not double CI PASS. Main 061669e1fd04558d108da9c773ab8c829f8152cd verified ancestor. PR #364 DRAFT.
 
 ---
 
@@ -3137,3 +3415,4 @@ Voir [MILESTONE_PR384_GAME_PICKUP_REDRAW_COALESCING_CYD_PASS.md](MILESTONE_PR384
 ## Shared type-1 explosion owner — GAME-AI-14 A2 (#471)
 
 Barrels and trapped crates share the coordinate-based radius and wave executor; isolated subtype8 direct death uses the same ordered impact leaf at current MonsterPosition. Cardinal full / diagonal half damage, live topology for moved victims, one player death RNG byte at first lethal cell even during a chain; later cells still resolve. Inert linked targets stop tile lookup without mutation (legacy hurtable rule). Type1 transient visual shake is 200ms, viewport only, no gameplay RNG. Existing transaction retains rollback through terminal death arm. See [milestone evidence and remaining gates](MILESTONE_GAME_AI14_A2_P1A_BLAST_SOURCE_PENDING_HOST.md). No direct subtype8 or trap material claim; mixed special death/radial weapon handling remains deferred. Scope is not full GAME-AI-14 parity.
+

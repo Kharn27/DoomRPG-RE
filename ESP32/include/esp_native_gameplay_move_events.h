@@ -127,6 +127,13 @@ int EspNativeGameplayMoveEvents_finishPendingMessage(uint32_t sequence);
 
 /* Read-only admission for an invisible continuation frame reuse. */
 int EspNativeGameplayMoveEvents_moveFrameQuiet(void);
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+struct EspNativeGameplayMoveResult_s;
+struct EspPlayerViewState_s;
+int EspNativeGameplayMoveEvents_hdQuietStep(
+    const struct EspNativeGameplayMoveResult_s* move,
+    const struct EspPlayerViewState_s* after);
+#endif
 
 #ifdef __cplusplus
 }

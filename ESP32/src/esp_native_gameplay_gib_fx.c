@@ -1240,6 +1240,10 @@ void EspNativeGameplaySessionCoordinator_service(struct DoomRPG_s* doomRpg) {
      * border/arrow physical-present owner. No independent animation loop. */
     EspNativeGameplayActionEngine_setImpactPainter(decoratePlayerImpact);
     EspNativeGameplayPlayerResources_sessionService(doomRpg);
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+    /* No active HD world yet: never run Classic combat/presentation tails. */
+    return;
+#endif
     EspNativeGameplayMonsterTurn_afterPlayerResourcesService(doomRpg);
     EspNativeGameplayMonsterAttackVisual_service(doomRpg);
     /* The first 85ms damage-cue pulse must not begin before synchronous

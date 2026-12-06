@@ -1,0 +1,156 @@
+#if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
+#include "platform_video_config.h"  /* Resolve all derived RES60 guards before any dependent type. */
+#include <string.h>
+#include <esp_timer.h>
+#include "esp_native_gameplay_frame_hd.h"
+#include "esp_res60_layout.h"
+#include "esp_res60_world_probe.h"
+#include "esp_asset_pack.h"
+#include "esp_hud_refresh_state.h"
+#include "esp_native_gameplay_present_gate.h"
+#include "esp_native_gameplay_session.h"
+#include "esp_native_gameplay_level_up.h"
+#include "esp_native_gameplay_transition.h"
+#include "esp_native_transition_presentation.h"
+#include "esp_native_resident_gameplay.h"
+#include "esp_native_gameplay_pickup_miniature.h"
+#include "esp_native_gameplay_move_events.h"
+#include "esp_native_gameplay_dispatch.h"
+#include "esp_player_view_state.h"
+#include "platform_video_c_bridge.h"
+
+static uint8_t busy;
+
+static uint32_t worldFNV(const uint16_t* fb) {
+    uint32_t hash=2166136261U;
+    for(size_t i=ESP_RES60_WORLD_Y*ESP_RES60_WIDTH;
+        i<ESP_RES60_HUD_BOTTOM_Y*ESP_RES60_WIDTH;++i){
+        uint16_t pixel=fb[i];
+        hash=(hash^(uint8_t)pixel)*16777619U;
+        hash=(hash^(uint8_t)(pixel>>8U))*16777619U;
+    }
+    return hash;
+}
+
+static int publicationReady(uint8_t priming) {
+    return !EspNativeGameplayPresentGate_isArmed() &&
+        !EspNativeTransitionPresentation_isLoadingActive() &&
+        !EspNativeGameplayTransition_isWaitingStats() &&
+        !EspNativeGameplayLevelUp_isActive() &&
+        !EspNativeResidentGameplay_ownsWorldPresent() &&
+        !EspNativeResidentGameplay_isAutomapActive() &&
+        (priming ? EspNativeGameplaySession_isHDPriming() :
+                   (!EspNativeGameplaySession_canService() ||
+                    EspNativeGameplaySession_isHDPrimed())) &&
+        !EspNativeGameplaySession_isActive() &&
+        !EspNativeGameplaySession_hasFailed() &&
+        EspPickupMini_moveFrameQuiet() &&
+        EspNativeGameplayMoveEvents_moveFrameQuiet();
+}
+
+static int resourceLeaseReady(const EspPlayerViewState* before,
+    const EspPlayerViewState* after,
+    const EspNativeGameplayPlayerResourcesSnapshot* checkpoint) {
+    if (!before && !after && !checkpoint)
+        return EspNativeGameplayPlayerResources_moveFrameQuiet();
+    return EspNativeGameplayPlayerResources_matchesPendingMove(before,after,checkpoint);
+}
+
+static int renderResidentHD(const EspBspInventory* inventory,
+    const EspPlayerViewState* before, const EspPlayerViewState* after,
+    const EspNativeGameplayPlayerResourcesSnapshot* checkpoint,
+    uint8_t publish, uint8_t priming, EspNativeGameplayFrameHDReport* report) {
+    uint16_t* fb=(uint16_t*)Esp32PlatformVideo_framebuffer();
+    const size_t bytes=Esp32PlatformVideo_framebufferSizeBytes();
+    const EspPlayerViewState* view=EspPlayerView_view();
+    const EspNativeGameplayTurnState* turn=EspNativeGameplayDispatch_view();
+    const EspNativeGameplayPlayerState* player=EspNativeGameplayPlayerState_view();
+    const EspNativeGameplayHudState* retained=EspNativeGameplayHud_viewBase();
+    EspNativeGameplayHudState live;
+    EspRes60WorldProbeReport world;
+    int64_t start, presentStart;
+    unsigned int suppressed;
+    int ok=0;
+
+    if(report) memset(report,0,sizeof(*report));
+    if(busy||!inventory||!report||publish>1U||priming>1U||
+       (priming&&(publish||before||after||checkpoint||!EspAssetPack_isResident()||
+                  !EspAssetPack_isMapFlashActive()))||!fb||
+       bytes!=ESP_RES60_FRAMEBUFFER_BYTES||!view||!player||!retained||
+       view->viewAngle<0||view->viewAngle>255||
+       view->viewAngle!=view->destAngle||(view->viewAngle&63)!=0||
+       !EspNativeGameplayDispatch_isReady()||!turn||turn->destAngle!=(uint8_t)view->viewAngle||
+       !EspNativeGameplayHud_isReady()||!EspHudRefresh_isPaintConsumed()||
+       EspAssetPack_isOpen()||!publicationReady(priming)||
+       !resourceLeaseReady(before,after,checkpoint)||
+       !EspNativeGameplayHud_snapshotLive(retained,player,
+          (uint8_t)view->viewAngle,&live)||
+       live.model.targetMapId!=view->targetMapId||
+       live.model.gameplayLoadMapId!=view->gameplayLoadMapId)return 0;
+
+    busy=1U;
+    start=esp_timer_get_time();
+    suppressed=EspNativeGameplayPresentGate_suppressedCount();
+    memset(&world,0,sizeof(world));
+    const EspNativeGameplayResourceMoveLease moveLease={before,after,checkpoint};
+    if(!(before?EspRes60WorldProbe_renderResidentPlayerMove(fb,bytes,inventory,&moveLease,&world):
+                EspRes60WorldProbe_renderResidentPlayerProjected(fb,bytes,inventory,&world))||
+       world.raster.visibleColumns!=ESP_RES60_WIDTH||EspAssetPack_isOpen())goto done;
+    report->resourceHidden=world.billboards.resourceHidden;
+    report->resourceIndexPlusOne=world.billboards.resourceIndexPlusOne;
+    report->resourceType=world.billboards.resourceType;
+    report->resourcePixels=world.billboards.resourcePixels;
+    report->rawFrameFNV=EspRes60Layout_fnv(fb,bytes);
+    report->worldFNV=worldFNV(fb);
+    if(!EspNativeGameplayWeapon_renderHD(fb,bytes,live.model.weapon,
+       live.model.weaponsPresent,&report->weapon)||EspAssetPack_isOpen()||
+       (live.model.weaponsPresent&&!report->weapon.drawn)||
+       (!live.model.weaponsPresent&&!report->weapon.skipped))goto done;
+    report->weaponWorldFNV=worldFNV(fb);
+    if(EspNativeGameplayHud_repaintLive(retained,player,(uint8_t)view->viewAngle,
+       &report->hudStats)!=ESP_NATIVE_GAMEPLAY_HUD_OK||EspAssetPack_isOpen()||
+       worldFNV(fb)!=report->weaponWorldFNV||!publicationReady(priming)||
+       !resourceLeaseReady(before,after,checkpoint)||
+       EspNativeGameplayPresentGate_suppressedCount()!=suppressed)goto done;
+    report->finalFNV=EspRes60Layout_fnv(fb,bytes);
+    if(!report->finalFNV)goto done;
+    if(publish){
+        presentStart=esp_timer_get_time();
+        /* Real native public facade, not a diagnostic TFT call. With no
+         * resident world-present lease, its existing ActionEngine path
+         * passes the completed framebuffer to the physical presenter. */
+        if(!Esp32PlatformVideo_present()||
+           EspNativeGameplayPresentGate_suppressedCount()!=suppressed||
+           EspRes60Layout_fnv(fb,bytes)!=report->finalFNV||
+           !resourceLeaseReady(before,after,checkpoint))goto done;
+        report->presentMicros=(uint32_t)(esp_timer_get_time()-presentStart);
+        report->finalPresented=1U;
+    }
+    ok=1;
+done:
+    report->totalMicros=(uint32_t)(esp_timer_get_time()-start);
+    busy=0U;
+    return ok;
+}
+
+int EspNativeGameplayFrame_renderResidentHD(const EspBspInventory* inventory,
+    uint8_t publish, EspNativeGameplayFrameHDReport* report) {
+    return renderResidentHD(inventory,NULL,NULL,NULL,publish,0U,report);
+}
+
+int EspNativeGameplayFrame_primeSessionHD(const EspBspInventory* inventory,
+    EspNativeGameplayFrameHDReport* report) {
+    return renderResidentHD(inventory,NULL,NULL,NULL,0U,1U,report);
+}
+
+int EspNativeGameplayFrame_renderResidentMoveHD(const EspBspInventory* inventory,
+    const EspPlayerViewState* before, const EspPlayerViewState* after,
+    const EspNativeGameplayPlayerResourcesSnapshot* checkpoint,
+    uint8_t publish, EspNativeGameplayFrameHDReport* report) {
+    if (!before || !after || !checkpoint) {
+        if (report) memset(report,0,sizeof(*report));
+        return 0;
+    }
+    return renderResidentHD(inventory,before,after,checkpoint,publish,0U,report);
+}
+#endif

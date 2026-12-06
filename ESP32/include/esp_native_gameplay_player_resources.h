@@ -8,6 +8,7 @@ extern "C" {
 #endif
 
 struct DoomRPG_s;
+struct EspPlayerViewState_s;
 
 #define ESP_NATIVE_GAMEPLAY_PLAYER_RESOURCES_SNAPSHOT_MAX_BYTES 128U
 
@@ -62,6 +63,22 @@ int EspNativeGameplayPlayerResources_snapshot(
 int EspNativeGameplayPlayerResources_restore(
     const EspNativeGameplayPlayerResourcesSnapshot* snapshot);
 
+/* Read-only frame admission, not checkpoint export or lease consumption.
+ * A pending MOVE is drawable only by a caller holding its exact before/after
+ * views and unchanged consumed overlay. No allocation or owner mutation. */
+int EspNativeGameplayPlayerResources_moveFrameQuiet(void);
+int EspNativeGameplayPlayerResources_matchesPendingMove(
+    const struct EspPlayerViewState_s* before,
+    const struct EspPlayerViewState_s* after,
+    const EspNativeGameplayPlayerResourcesSnapshot* checkpoint);
+
+/* Borrowed immutable proof for synchronous HD projection; never stored. */
+typedef struct EspNativeGameplayResourceMoveLease_s {
+    const struct EspPlayerViewState_s* before;
+    const struct EspPlayerViewState_s* after;
+    const EspNativeGameplayPlayerResourcesSnapshot* checkpoint;
+} EspNativeGameplayResourceMoveLease;
+
 /*
  * Native resource/action/session leaves. The explicit session coordinator
  * calls these exactly once; no GNU __wrap macro aliases remain.
@@ -72,6 +89,16 @@ int EspNativeGameplayPlayerResources_redrawDue(uint32_t nowMs);
 int EspNativeGameplayPlayerResources_flushIdle(struct DoomRPG_s* doomRpg,
                                                uint32_t nowMs);
 
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+int EspNativeGameplayPlayerResources_hdAdmitTile(uint16_t tile);
+int EspNativeGameplayPlayerResources_applyHDMove(
+    const struct EspPlayerViewState_s* before,const struct EspPlayerViewState_s* after,
+    const EspNativeGameplayPlayerResourcesSnapshot* checkpoint,
+    EspNativeGameplayPlayerResourcesSnapshot* projected);
+int EspNativeGameplayPlayerResources_finishHDMove(
+    const struct EspPlayerViewState_s* before,const struct EspPlayerViewState_s* after,
+    const EspNativeGameplayPlayerResourcesSnapshot* projected);
+#endif
 void EspNativeGameplayPlayerResources_sessionReset(void);
 void EspNativeGameplayPlayerResources_sessionService(struct DoomRPG_s* doomRpg);
 

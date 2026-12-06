@@ -8,6 +8,7 @@
 #include <esp_timer.h>
 
 #include "esp_asset_pack.h"
+#include "platform_video_config.h"
 #include "esp_asset_pack_io_probe.h"
 #include "doomrpg_log.h"
 #include "esp_map_catalog.h"
@@ -31,6 +32,54 @@ constexpr uint8_t kMagic[8] = {'D', 'R', 'P', 'G', 'E', 'S', 'P', '2'};
 constexpr uint32_t kVersion = ESP_ASSET_PACK_FORMAT_VERSION;
 constexpr size_t kHeaderBytes = 24;
 constexpr size_t kEntryBytes = 20;
+#if DOOMRPG_RES60_P32_VALIDATED_INDEX
+/* P32: retain only four records already validated during THIS physical
+ * SD/verified-flash open. Nothing is reused across physical close/reopen. No full index,
+ * heap allocation, or bypass of the sorted-index validation. */
+static EspAssetPackEntry res60IndexEntries[4];
+static uint8_t res60IndexHitMask;
+static constexpr uint32_t res60IndexHash(const char* s,
+                                         uint32_t h=2166136261U) {
+    return *s ? res60IndexHash(s+1,(h ^ static_cast<uint8_t>(*s))*16777619U) : h;
+}
+static void clearRes60Index() {
+    memset(res60IndexEntries,0,sizeof(res60IndexEntries));
+    res60IndexHitMask=0U;
+}
+static void captureRes60Index(const EspAssetPackEntry& e) {
+    switch(e.nameHash) {
+        case res60IndexHash("intro.bsp"):    res60IndexEntries[0]=e; break;
+        case res60IndexHash("mappings.bin"): res60IndexEntries[1]=e; break;
+        case res60IndexHash("palettes.bin"): res60IndexEntries[2]=e; break;
+        case res60IndexHash("wtexels.bin"):  res60IndexEntries[3]=e; break;
+        default: break;
+    }
+}
+/* P47: only an admitted physical default PAK can expose captured entries.
+ * Flash uses the same source offsets; the full index FNV is checked before
+ * openReady. Boot adoption also matches the SD index FNV. */
+static bool res60IndexAllowed(bool opened,bool physical,bool resident,bool defaultPath,
+                              bool flash,bool verifiedFlash) {
+    return opened && physical && !resident && defaultPath && (!flash || verifiedFlash);
+}
+static bool findRes60Index(uint32_t hash,EspAssetPackEntry* out) {
+    if (hash==0U || out==nullptr) return false;
+    for (unsigned i=0;i<4U;++i) {
+        if (res60IndexEntries[i].nameHash!=hash) continue;
+        *out=res60IndexEntries[i];
+#if !DOOMRPG_RES60_P33_QUIET_INDEX
+        const uint8_t old=res60IndexHitMask;
+#endif
+        res60IndexHitMask|=static_cast<uint8_t>(1U<<i);
+#if !DOOMRPG_RES60_P33_QUIET_INDEX
+        if (old!=15U && res60IndexHitMask==15U)
+            printf("[RES60P32] INDEX validatedHits=4 bytes=80 scope=physical-open\n");
+#endif
+        return true;
+    }
+    return false;
+}
+#endif /* P32 validated index */
 /* WALL-SD recovery: keep the 46 KiB post-ring audio reserve on the
  * no-PSRAM CYD. Slightly smaller L1 cache; flash-backed misses stay safe. */
 constexpr uint32_t kResidentRangeCapacityBytes = 15U * 1024U;
@@ -268,6 +317,9 @@ void clearMapFlashRuntime(bool clearStats)
 
 void resetPhysicalState()
 {
+#if DOOMRPG_RES60_P32_VALIDATED_INDEX
+    clearRes60Index();
+#endif
     if (packFile) {
         packFile.close();
     }
@@ -702,6 +754,9 @@ bool mapFlashValidateOpenIndex()
             decodeEntry(raw + i * kEntryBytes, &entry);
             if (!validateEntry(entry) || entry.nameHash <= previousHash) return false;
             previousHash = entry.nameHash;
+#if DOOMRPG_RES60_P32_VALIDATED_INDEX
+            captureRes60Index(entry);
+#endif
         }
         first += count;
     }
@@ -719,6 +774,8 @@ bool mapFlashValidateOpenIndex()
     return true;
 }
 
+// Classic-only helper: RES60 P26/P32 retains its independently validated capture path.
+#if !DOOMRPG_RES60_P26_BATCH_INDEX
 // P7a: preserve the ordinary SD open contract and physical read counters.
 // Only the boot candidate needs an index fingerprint; explicit SD overrides
 // retain their original validation policy, with no flash identity requirement.
@@ -758,6 +815,7 @@ bool validateSdOpenIndex(bool hashIndex, uint32_t* outFNV)
     }
     return true;
 }
+#endif
 
 uint8_t normalizeNameByte(uint8_t value)
 {
@@ -1407,6 +1465,10 @@ bool mapFlashTryBootVerified(const MapFlashPlan& plan)
 int EspAssetPack_open(const char* path)
 {
     uint8_t header[kHeaderBytes];
+#if DOOMRPG_RES60_P26_BATCH_INDEX
+    uint32_t previousHash = 0U;
+    bool havePreviousHash = false;
+#endif
 
     if (path == nullptr || path[0] == '\0') {
         return 0;
@@ -1502,10 +1564,47 @@ int EspAssetPack_open(const char* path)
         return 0;
     }
 
+#if DOOMRPG_RES60_P26_BATCH_INDEX
+    /* P26: preserve EVERY entry validation and cross-batch ordering check.
+     * Sequential 16-entry windows reduce SD calls; no resident index/cache,
+     * no heap allocation, no changed PAK offsets, no extra framebuffer. */
+    {
+        constexpr uint32_t batchEntries = 16U;
+        uint8_t raw[batchEntries * kEntryBytes];
+        for (uint32_t i = 0U; i < entryCount;) {
+            const uint32_t remaining = entryCount - i;
+            const uint32_t count = remaining < batchEntries ? remaining : batchEntries;
+            if (!readSdExact(raw, count * kEntryBytes)) {
+                resetPhysicalState();
+                return 0;
+            }
+            /* MAPFLASH-V2 P5a: boot proof hashes the exact same raw
+             * index bytes in both reader modes, before decoding. */
+            if (bootCandidate) bootIndexFNV = fnv1aUpdate(
+                bootIndexFNV, raw, count * kEntryBytes);
+            for (uint32_t j = 0U; j < count; ++j) {
+                EspAssetPackEntry entry;
+                decodeEntry(raw + j * kEntryBytes, &entry);
+                if (!validateEntry(entry) ||
+                    (havePreviousHash && entry.nameHash <= previousHash)) {
+                    resetPhysicalState();
+                    return 0;
+                }
+                previousHash = entry.nameHash;
+                havePreviousHash = true;
+#if DOOMRPG_RES60_P32_VALIDATED_INDEX
+                captureRes60Index(entry);
+#endif
+            }
+            i += count;
+        }
+    }
+#else
     if (!validateSdOpenIndex(bootCandidate, &bootIndexFNV)) {
         resetPhysicalState();
         return 0;
     }
+#endif
 
     physicalReady = true;
     physicalIsDefault = isDefaultPath(path);
@@ -1548,6 +1647,16 @@ int EspAssetPack_isOpen(void)
 {
     return openReady ? 1 : 0;
 }
+
+#if DOOMRPG_RES60_P33_QUIET_INDEX
+uint8_t EspAssetPack_res60ValidatedIndexMask(void)
+{
+    /* Read-only observation; no I/O, logging, or cross-open persistence. */
+    if (!res60IndexAllowed(openReady,physicalReady,residentEnabled,physicalIsDefault,
+                           physicalUsesMapFlash,mapFlash.active && mapFlash.stats.verified)) return 0U;
+    return res60IndexHitMask;
+}
+#endif
 
 int EspAssetPack_musicSdSafe(void)
 {
@@ -2471,6 +2580,12 @@ int EspAssetPack_findEntry(const char* name, EspAssetPackEntry* outEntry)
     if (!openReady || outEntry == nullptr || wantedHash == 0U) {
         return 0;
     }
+
+#if DOOMRPG_RES60_P32_VALIDATED_INDEX
+    if (res60IndexAllowed(openReady,physicalReady,residentEnabled,physicalIsDefault,
+                          physicalUsesMapFlash,mapFlash.active && mapFlash.stats.verified) &&
+        findRes60Index(wantedHash,outEntry)) return 1;
+#endif
 
     if (residentEnabled && residentCache != nullptr) {
         ResidentEntryRecord* slot =
