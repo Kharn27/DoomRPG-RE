@@ -184,3 +184,18 @@ assert commit.count("sdTransaction.prepareWrite();")==5
 assert commit.count("sdTransaction.finishWrite(")==7
 assert "while((level=reserveStatus())" in gate and "pdMS_TO_TICKS(80U)+1U" in gate
 print("P8e pre-write reserve publication and FAT operation timing boundaries PASS")
+
+# P9a: the registry's four native-audio cases now exercise the same resident
+# runtime, with independent path/frame witnesses and post-join observations.
+suite=(src/"cyd_test_audio_native_suite.cpp").read_text()
+assert "EspEntranceMusic_prestartGameplayBeforeFirstFrame(route.map)" in suite
+assert "EspEntranceMusic_cydNativeArm(" not in suite
+assert "EspEntranceMusic_cydPdmRoutePlaying(route.path,route.frames)" in suite
+assert "v.mixed==1U" in suite and "!v.sdWaitMiss" in suite
+assert "v.stackHwm>=1024U" in suite and "v.submitted>=minFrames" in suite
+finish=body(audio,"int EspEntranceMusic_cydPdmRouteFinish(")
+assert finish.index('closeMusic("CYD_PDM_ROUTE_RELEASE")')<finish.index("out->submitted=runtimeStats.submitted")
+assert "runtimeLastStopOk" in finish and "EspEntranceMusic_cydNativeRelease()" in finish
+assert "if(nativeAbMode==3U)" in body(audio,"static void begin(")
+assert '"audio_native",4U,60000U' in suite
+print("P9a real production route TNR, strict post-join witness and unchanged registry count PASS")

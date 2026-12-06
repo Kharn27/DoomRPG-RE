@@ -23,6 +23,9 @@ struct PdmRuntimeStats {
     uint32_t reserveBytes,reserveDeferred,reserveEmpty,reserveRefills,maxRefillUs;
 };
 static PdmRuntimeStats runtimeStats{};
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+static bool runtimeLastStopOk=false; // Core1 only, terminal witness after join
+#endif
 static TaskHandle_t runtimeTask=nullptr;
 static QueueHandle_t runtimeMailbox=nullptr;
 static uint32_t runtimePin=0;
@@ -277,6 +280,9 @@ static void runtimeJoin() {
         }
         const auto state=runtimeState.load(std::memory_order_acquire);
         if((state!=RuntimeDone&&state!=RuntimeFailed)||eTaskGetState(runtimeTask)!=eSuspended)abort();
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+        runtimeLastStopOk=state==RuntimeDone;
+#endif
         vTaskDelete(runtimeTask);runtimeTask=nullptr;
     }
     runtimeCollect();
@@ -295,6 +301,9 @@ static bool runtimeBegin() {
     EspAssetPack_close();
     if(!runtimePin)return false;
     runtimeStats=PdmRuntimeStats{};
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    runtimeLastStopOk=false;
+#endif
     runtimeFinished.store(0);runtimeRejected.store(0);
     runtimeVolume.store(EspAudioTrackVolume_effectivePercent(activeGameplayTrack,EspNativeAudioIntent_musicVolumePercent()));
     runtimeStopRequested.store(false);runtimeState.store(RuntimeStarting);
