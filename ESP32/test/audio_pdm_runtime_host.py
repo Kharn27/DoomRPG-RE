@@ -59,7 +59,7 @@ print("P8a production PDM owner, bounded queue, gated SD, join-before-release st
 # P8c: compile the real bounded PCM queue and source-reader/mix path against
 # deterministic SD contention. No RTOS or audio hardware claims.
 import subprocess, tempfile
-queue=worker[worker.index("struct PdmRuntimeReserve {"):worker.index("// Only called under the shared SD gate.")]
+queue=body(worker,"struct PdmRuntimeReserve {")+";"
 harness=r"""
 #include <cassert>
 #include <cstdint>
