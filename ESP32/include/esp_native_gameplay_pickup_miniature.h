@@ -75,9 +75,20 @@ static inline int EspPickupMini_resolveVisualLogical(
 void EspPickupMini_reset(void);
 void EspPickupMini_enqueue(uint16_t sourceLogical);
 void EspPickupMini_markFreshFrame(void);
+/* Opaque screen takeover: retain FIFO and restart the current phase on return. */
+void EspPickupMini_suspend(void);
 void EspPickupMini_beforePresent(uint32_t nowMs);
 void EspPickupMini_afterPresent(uint32_t nowMs);
 int EspPickupMini_due(uint32_t nowMs);
+
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+typedef struct EspPickupMiniTestSnapshot_s {
+    uint32_t phaseAtMs;
+    uint16_t logical;
+    uint8_t phase, awaiting, lit, active, pending, presentedMask, ackCount;
+} EspPickupMiniTestSnapshot;
+int EspPickupMini_cydTestSnapshot(EspPickupMiniTestSnapshot* out);
+#endif
 
 /* Read-only admission for an invisible continuation frame reuse. */
 int EspPickupMini_moveFrameQuiet(void);

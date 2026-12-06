@@ -2253,7 +2253,7 @@ int EspNativeGameplayActionEngine_presentBase(void) {
         /* A standalone weapon help or another opaque modal may appear
          * immediately after pickup COMMIT. Preserve the visual intent and
          * its FIFO for when WORLD resumes, but invalidate screen pixels. */
-        EspPickupMini_markFreshFrame();
+        EspPickupMini_suspend();
         return Esp32PlatformVideo_presentBase();
     }
 
@@ -2273,7 +2273,7 @@ int EspNativeGameplayActionEngine_presentBase(void) {
      * lease is released.
      */
     if (EspNativeResidentGameplay_isAutomapActive()) {
-        EspPickupMini_markFreshFrame();
+        EspPickupMini_suspend();
         muteAutomapVisuals();
         return Esp32PlatformVideo_presentBase();
     }
@@ -2361,7 +2361,7 @@ int EspNativeGameplayActionEngine_presentBase(void) {
     }
 
     /* Icon is painted after the 2px damage border and BEFORE physical
-     * present. Only presentation owns its reversible 20x20 underlay. */
+     * present. Only presentation owns its reversible 24x24 underlay. */
     EspPickupMini_beforePresent(actionNowMs());
     ok = Esp32PlatformVideo_presentBase();
     if (!ok) return 0;
@@ -3045,12 +3045,12 @@ int EspNativeGameplayActionEngine_service(struct DoomRPG_s* doomRpgBase) {
     ActionPending pending;
 
     if (EspNativeResidentGameplay_isAutomapActive()) {
-        EspPickupMini_markFreshFrame();
+        EspPickupMini_suspend();
         muteAutomapVisuals();
     }
     if (!serviceFeedbackExpiry()) return 0;
     /* The miniature never gates input or the resource transaction. At most
-     * one LCD present per elapsed ON/OFF transition, with a cached icon. */
+     * one LCD present per acknowledged ON/OFF transition, with a cached icon. */
     if (EspPickupMini_due(actionNowMs()) &&
         !EspNativeGameplayControls_isActive() &&
         !EspNativeResidentGameplay_isAutomapActive() &&
