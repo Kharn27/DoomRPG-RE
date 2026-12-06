@@ -2,6 +2,7 @@
 #define DOOMRPG_ESP_SD_AUDIO_GATE_H
 // One shared SD transaction boundary. Core1 creates/destroys only outside
 // worker lifetime. Never hold across LCD, PAK flash reads or worker join.
+#if defined(ARDUINO_ARCH_ESP32)
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
@@ -40,4 +41,22 @@ public:
     MainGuard(const MainGuard&)=delete;MainGuard& operator=(const MainGuard&)=delete;
 };
 }
+#else
+// Single-threaded host fixtures have no RTOS or audio worker. Preserve
+// the pre-P8a inactive gate used by the real font/config owner tests.
+namespace EspSdAudioGate {
+class Guard {
+public:
+    explicit Guard(unsigned=40U){}
+    explicit operator bool() const{return true;}
+    void release(){}
+};
+class MainGuard {
+public:
+    MainGuard(){}
+    ~MainGuard(){}
+    MainGuard(const MainGuard&)=delete;MainGuard& operator=(const MainGuard&)=delete;
+};
+}
+#endif
 #endif
