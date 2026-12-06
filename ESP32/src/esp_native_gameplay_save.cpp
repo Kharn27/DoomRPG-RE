@@ -1794,21 +1794,30 @@ bool writeExactCurrent(
     size_t wroteProgress;
     size_t wroteMonsterDrops;
     if (!file) return false;
+    sdTransaction.checkpoint();
     wrotePrefix = file.write(reinterpret_cast<const uint8_t*>(&prefix),
                              sizeof(prefix));
+    sdTransaction.checkpoint();
     wroteCrate = file.write(reinterpret_cast<const uint8_t*>(&crateTransforms),
                             sizeof(crateTransforms));
+    sdTransaction.checkpoint();
     wroteAutomap = file.write(reinterpret_cast<const uint8_t*>(&automap),
                               sizeof(automap));
+    sdTransaction.checkpoint();
     wroteTail = file.write(reinterpret_cast<const uint8_t*>(&tail),
                            sizeof(tail));
+    sdTransaction.checkpoint();
     wroteProgress = file.write(reinterpret_cast<const uint8_t*>(&progress),
                                sizeof(progress));
+    sdTransaction.checkpoint();
     wroteMonsterDrops = file.write(
         reinterpret_cast<const uint8_t*>(&monsterDrops),
         sizeof(monsterDrops));
+    sdTransaction.checkpoint();
     file.flush();
+    sdTransaction.checkpoint();
     file.close();
+    sdTransaction.checkpoint();
     return wrotePrefix == sizeof(prefix) &&
            wroteCrate == sizeof(crateTransforms) &&
            wroteAutomap == sizeof(automap) &&
@@ -1849,6 +1858,7 @@ bool readExactCurrentMatches(
         return false;
     }
 
+    sdTransaction.checkpoint();
     for (segment = 0U; segment < 6U; ++segment) {
         size_t offset = 0U;
         while (offset < sizes[segment]) {
@@ -1862,6 +1872,7 @@ bool readExactCurrentMatches(
                 return false;
             }
             offset += chunk;
+            if ((offset % 512U)==0U || offset==sizes[segment]) sdTransaction.checkpoint();
         }
     }
     file.close();
@@ -1879,7 +1890,9 @@ bool commitRecordAtomicCurrent(
     bool movedOld = false;
 
     if (SD.exists(kTempPath)) (void)SD.remove(kTempPath);
+    sdTransaction.checkpoint();
     if (SD.exists(kBackupPath)) (void)SD.remove(kBackupPath);
+    sdTransaction.checkpoint();
     if (!writeExactCurrent(kTempPath, prefix, crateTransforms, automap, tail,
                            progress, monsterDrops) ||
         !readExactCurrentMatches(
@@ -1889,6 +1902,7 @@ bool commitRecordAtomicCurrent(
         return false;
     }
 
+    sdTransaction.checkpoint();
     if (SD.exists(kSavePath)) {
         if (!SD.rename(kSavePath, kBackupPath)) {
             (void)SD.remove(kTempPath);
@@ -1897,6 +1911,7 @@ bool commitRecordAtomicCurrent(
         movedOld = true;
     }
 
+    sdTransaction.checkpoint();
     if (!SD.rename(kTempPath, kSavePath)) {
         if (movedOld && !SD.exists(kSavePath)) {
             (void)SD.rename(kBackupPath, kSavePath);
@@ -1905,6 +1920,7 @@ bool commitRecordAtomicCurrent(
         return false;
     }
 
+    sdTransaction.checkpoint();
     if (!readExactCurrentMatches(
             kSavePath, prefix, crateTransforms, automap, tail, progress,
             monsterDrops)) {
@@ -3397,7 +3413,10 @@ static uint8_t previewSlotCore(uint8_t slot, NativeSaveCore* outCore,
     candidates[3] = slot == 1U ? kLegacyBackupPath : nullptr;
     for (uint8_t i = 0U; i < 4U; ++i) {
         const char* candidate = candidates[i];
-        if (candidate == nullptr || !SD.exists(candidate)) continue;
+        if (candidate == nullptr) continue;
+        const bool exists=SD.exists(candidate);
+        sdTransaction.checkpoint();
+        if(!exists)continue;
         occupied = true;
         if (!readSlotPreviewCore(candidate, &core, preview)) continue;
         if (!slotMapCaption(core.targetMapId,sector,sizeof(sector))) continue;

@@ -38,6 +38,10 @@ public:
         ++mainDepth();held=true;
     }
     ~MainGuard(){if(held&&!--mainDepth())give();}
+    // Only at complete File/SD operation boundaries, even within nested
+    // main-only transactions. No second main writer can run here. The
+    // worker has a different read-only File and never sees mainDepth.
+    void checkpoint(){if(held){give();if(xSemaphoreTake(handle(),portMAX_DELAY)!=pdTRUE)abort();}}
     MainGuard(const MainGuard&)=delete;MainGuard& operator=(const MainGuard&)=delete;
 };
 }
@@ -55,6 +59,7 @@ class MainGuard {
 public:
     MainGuard(){}
     ~MainGuard(){}
+    void checkpoint(){}
     MainGuard(const MainGuard&)=delete;MainGuard& operator=(const MainGuard&)=delete;
 };
 }

@@ -17,7 +17,7 @@ def body(s, sig):
             if not n:return s[start:i+1]
     raise AssertionError(sig)
 def worker_boundary(s):
-    for sig in ("static bool runtimeMusic(","static void runtimeMix(","static void runtimeWorker("):
+    for sig in ("static bool runtimeMusic(","static bool runtimeReadBlock(","static bool runtimeRefill(","static void runtimeMix(","static void runtimeWorker("):
         w=body(s,sig)
         assert "EspNativeAudioIntent_" not in w
         assert "EspAssetPack_" not in w
@@ -32,12 +32,15 @@ def worker_boundary(s):
     assert p.index("xQueueSend(runtimeMailbox")<p.index("EspNativeAudioIntent_acknowledgeThrough")
     assert "uxQueueSpacesAvailable(runtimeMailbox)" in p
     assert "EspSdAudioGate::Guard guard" in body(s,"static bool runtimeMusic(")
+    assert "EspSdAudioGate::Guard guard" in body(s,"static bool runtimeRefill(")
+    assert w.index("heap_caps_free(reserve.bytes);reserve.bytes=nullptr;",w.index("i2s_driver_uninstall("))<w.index("runtimeState.store(ok?RuntimeDone:RuntimeFailed")
+    assert "reserve.count?0U:5U" in body(s,"static bool runtimeMusic(")
     assert "EspPdmFlash_read" in body(s,"static void runtimeMix(")
     assert "xTaskCreatePinnedToCore(runtimeWorker,\"pdm_game\",4096U,nullptr,2,&runtimeTask,0)" in body(s,"static bool runtimeBegin(")
 worker_boundary(worker)
 for mutant in (worker.replace("runtimeMix(voices);","EspNativeAudioIntent_count();runtimeMix(voices);",1),
                worker.replace("EspAssetPack_pdmUnpin(runtimePin)","false",1),
-               worker.replace("EspSdAudioGate::Guard guard;","/* missing SD arbitration */",1)):
+               worker.replace("EspSdAudioGate::Guard guard(n?0U:waitMs);","/* missing SD arbitration */",1)):
     try:worker_boundary(mutant)
     except (AssertionError,ValueError):pass
     else:raise AssertionError("ownership regression accepted")
@@ -51,3 +54,70 @@ assert "EspSdAudioGate::MainGuard sdTransaction;" in body(pack,"bool readSourceP
 for name in ("esp_native_gameplay_save.cpp","esp_native_config.cpp","esp_end_mission_flash.cpp"):
     assert "EspSdAudioGate::MainGuard" in (src/name).read_text()
 print("P8a production PDM owner, bounded queue, gated SD, join-before-release structural PASS")
+
+# P8c: compile the real bounded PCM queue and source-reader/mix path against
+# deterministic SD contention. No RTOS or audio hardware claims.
+import subprocess, tempfile
+queue=worker[worker.index("struct PdmRuntimeReserve {"):worker.index("// Only called under the shared SD gate.")]
+harness=r"""
+#include <cassert>
+#include <cstdint>
+#include <cstring>
+#include <atomic>
+#include <algorithm>
+#include <cstdio>
+#include "esp_audio_pdm_mix.h"
+constexpr uint32_t kPdmFrames=480U,kPdmBytes=960U;
+struct {uint32_t sampleFrames=1703,dataOffset=0;} wav;
+struct {unsigned pos=0,reads=0;bool seek(unsigned x){pos=x/2;return true;}
+    int read(uint8_t* out,unsigned n){++reads;for(unsigned i=0;i<n/2;++i){
+        if(pos>=wav.sampleFrames)return -1;
+        EspPdmMix_put(out+2*i,(int16_t)(100+pos++));}return (int)n;}} musicFile;
+static uint8_t decoded[kPdmBytes];
+static std::atomic<uint32_t> runtimeVolume{100U};
+static struct {uint32_t maxReadUs=0,maxLockUs=0,maxRefillUs=0,reserveDeferred=0,reserveRefills=0,
+    reserveEmpty=0,sdWaitMiss=0,loops=0,rawPeak=0,musicLimited=0,musicPeak=0;} runtimeStats;
+static int64_t esp_timer_get_time(){static int64_t t=0;return ++t;}
+static void runtimeMax(uint32_t& a,uint32_t b){if(b>a)a=b;}
+namespace EspSdAudioGate {
+static bool blocked=false;
+static unsigned lastWait=0;
+struct Guard {bool ok;explicit Guard(unsigned ms):ok(!blocked){lastWait=ms;}
+    explicit operator bool() const{return ok;} };
+}
+"""+queue+"\n"+body(worker,"static bool runtimeReadBlock(")+"\n"+body(worker,"static bool runtimeRefill(")+"\n"+body(worker,"static bool runtimeMusic(")+r"""
+int main(){
+    uint8_t storage[4*kPdmBytes];
+    PdmRuntimeReserve r;r.bytes=storage;
+    assert(runtimeRefill(r,4,40)&&r.count==4&&r.play==0);
+    const auto reads=musicFile.reads;
+    EspSdAudioGate::blocked=true;
+    for(unsigned i=0;i<4;++i){
+        assert(runtimeMusic(r)&&r.count==3-i&&runtimeStats.sdWaitMiss==0);
+        assert(EspSdAudioGate::lastWait==0);
+    }
+    assert(r.play==217&&runtimeStats.loops==1&&musicFile.reads==reads);
+    const auto play=r.play,source=r.source;
+    assert(runtimeMusic(r)&&runtimeStats.sdWaitMiss==1&&runtimeStats.reserveEmpty==1);
+    assert(r.play==play&&r.source==source&&EspSdAudioGate::lastWait==5);
+    for(auto byte:decoded)assert(byte==0);
+    EspSdAudioGate::blocked=false;
+    assert(runtimeMusic(r)&&r.count==1&&r.play==697);
+    assert(EspPdmMix_get(decoded)==(100+217)*250/100);
+    assert(runtimeMusic(r)&&r.count==2&&r.play==1177);
+    assert(runtimeMusic(r)&&r.count==3&&r.play==1657);
+    assert(runtimeMusic(r)&&r.count==3&&r.play==434&&runtimeStats.loops==2);
+    // Fallback is explicit and retains source cursor on denied lock.
+    PdmRuntimeReserve noReserve;musicFile.pos=0;
+    EspSdAudioGate::blocked=true;
+    assert(runtimeMusic(noReserve)&&!noReserve.play&&!noReserve.source);
+    EspSdAudioGate::blocked=false;
+    assert(runtimeMusic(noReserve)&&noReserve.play==480&&noReserve.source==480);
+    puts("P8c raw lookahead: 4-block contention, zero only after depletion, wrap/order, refill, fallback PASS");
+}
+"""
+with tempfile.TemporaryDirectory() as d:
+    p=Path(d)/"reserve.cpp";p.write_text(harness)
+    exe=Path(d)/"reserve"
+    subprocess.run(["c++","-std=c++11","-Wall","-Wextra","-Werror","-I",str(src),str(p),"-o",str(exe)],check=True)
+    subprocess.run([str(exe)],check=True)

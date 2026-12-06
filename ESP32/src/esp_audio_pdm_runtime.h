@@ -2,7 +2,8 @@
  * in esp_audio_entrance_music.cpp. Core1 alone owns world/PAK/intent FIFO.
  * The existing File is handed to the worker after header validation and
  * returned before close. Immutable flash ranges are pinned until join.
- * No ring, extra PCM allocation, raw PAK access or gameplay call on Core0. */
+ * P8c: four raw PCM blocks of read-ahead, no mixed/SFX ring, raw PAK
+ * access or gameplay call on Core0. Allocation is per-worker and guarded. */
 enum PdmRuntimeState : uint32_t { RuntimeIdle,RuntimeStarting,RuntimePlaying,RuntimeDone,RuntimeFailed };
 struct PdmRuntimeCue {
     EspPdmFlashRange pcm;
@@ -19,6 +20,7 @@ struct PdmRuntimeStats {
     uint32_t submitted,txEvents,overflow,dmaErrors,shortWrites,sdWaitMiss;
     uint32_t maxGapUs,maxReadUs,maxLockUs,maxWriteUs,stackHwm,clipped,musicLimited;
     uint32_t heapDriver,largestDMA,rawPeak,musicPeak,loops;
+    uint32_t reserveBytes,reserveDeferred,reserveEmpty,reserveRefills,maxRefillUs;
 };
 static PdmRuntimeStats runtimeStats{};
 static TaskHandle_t runtimeTask=nullptr;
@@ -30,14 +32,17 @@ static std::atomic<bool> runtimeStopRequested{false};
 static std::atomic<uint32_t> runtimeFinished{0U},runtimeRejected{0U};
 static void runtimeMax(uint32_t& dst,uint32_t v){if(v>dst)dst=v;}
 static void runtimeReport(const char* at,const char* why) {
-    printf("[PDM-CORE0] %s reason=%s path=%s submitted=%u txEvents=%u overflow=%u dmaErrors=%u shortWrites=%u sdWaitMiss=%u maxGapUs=%u maxReadUs=%u maxLockUs=%u maxWriteUs=%u stackHwm=%u heap8=%u largestDMA=%u clipped=%u rawPeak=%u musicPeak=%u musicLimited=%u loops=%u\n",
+    printf("[PDM-CORE0] %s reason=%s path=%s submitted=%u txEvents=%u overflow=%u dmaErrors=%u shortWrites=%u sdWaitMiss=%u maxGapUs=%u maxReadUs=%u maxLockUs=%u maxWriteUs=%u stackHwm=%u heap8=%u largestDMA=%u clipped=%u rawPeak=%u musicPeak=%u musicLimited=%u loops=%u reserveBytes=%u reserveDeferred=%u reserveEmpty=%u reserveRefills=%u maxRefillUs=%u\n",
         at,why,path?path:"none",(unsigned)runtimeStats.submitted,(unsigned)runtimeStats.txEvents,
         (unsigned)runtimeStats.overflow,(unsigned)runtimeStats.dmaErrors,(unsigned)runtimeStats.shortWrites,
         (unsigned)runtimeStats.sdWaitMiss,(unsigned)runtimeStats.maxGapUs,(unsigned)runtimeStats.maxReadUs,
         (unsigned)runtimeStats.maxLockUs,(unsigned)runtimeStats.maxWriteUs,(unsigned)runtimeStats.stackHwm,
         (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),(unsigned)runtimeStats.largestDMA,
         (unsigned)runtimeStats.clipped,(unsigned)runtimeStats.rawPeak,(unsigned)runtimeStats.musicPeak,
-        (unsigned)runtimeStats.musicLimited,(unsigned)runtimeStats.loops);
+        (unsigned)runtimeStats.musicLimited,(unsigned)runtimeStats.loops,
+        (unsigned)runtimeStats.reserveBytes,(unsigned)runtimeStats.reserveDeferred,
+        (unsigned)runtimeStats.reserveEmpty,(unsigned)runtimeStats.reserveRefills,
+        (unsigned)runtimeStats.maxRefillUs);
 }
 static bool runtimeEvents(QueueHandle_t q,bool measured) {
     i2s_event_t e{};
@@ -57,38 +62,79 @@ static bool runtimeWrite() {
     if(written!=kPdmBytes)++runtimeStats.shortWrites;
     return e==ESP_OK&&written==kPdmBytes;
 }
-static bool runtimeMusic(uint32_t& cursor) {
-    const uint32_t volume=runtimeVolume.load(std::memory_order_acquire);
-    const int64_t wait=esp_timer_get_time();
-    EspSdAudioGate::Guard guard;
-    runtimeMax(runtimeStats.maxLockUs,(uint32_t)(esp_timer_get_time()-wait));
-    if(!guard) {
-        // A genuine save/config transaction may hold SD. Do not race FAT,
-        // skip source frames, or silently count this block as uninterrupted.
-        memset(decoded,0,kPdmBytes);++runtimeStats.sdWaitMiss;return true;
+// The queue stores source PCM, never mixed audio. A blocked SD operation
+// cannot stop SFX delivery or force a 40ms wait in every 21.77ms block.
+struct PdmRuntimeReserve {
+    uint8_t* bytes=nullptr;
+    uint32_t source=0,play=0;
+    unsigned head=0,count=0;
+    static constexpr unsigned capacity=4U;
+    uint8_t* tail() const {return bytes+((head+count)%capacity)*kPdmBytes;}
+    void push(){++count;}
+    void pop(uint8_t* out){
+        memcpy(out,bytes+head*kPdmBytes,kPdmBytes);
+        head=(head+1U)%capacity;--count;
     }
+};
+// Only called under the shared SD gate. The source cursor is distinct from
+// the audible cursor, including when a prefetched block wraps the track.
+static bool runtimeReadBlock(uint8_t* dst,uint32_t& cursor) {
     const int64_t start=esp_timer_get_time();
-    const uint32_t first=cursor;
     uint32_t done=0;
     while(done<kPdmFrames) {
         if(cursor==wav.sampleFrames) {
             if(!musicFile.seek(wav.dataOffset))return false;
-            cursor=0;++runtimeStats.loops;
+            cursor=0;
         }
         const uint32_t left=wav.sampleFrames-cursor,need=kPdmFrames-done,n=left<need?left:need;
-        if(!n||musicFile.read(decoded+done*2U,n*2U)!=(int)(n*2U))return false;
+        if(!n||musicFile.read(dst+done*2U,n*2U)!=(int)(n*2U))return false;
         cursor+=n;done+=n;
     }
     runtimeMax(runtimeStats.maxReadUs,(uint32_t)(esp_timer_get_time()-start));
-    guard.release();
+    return true;
+}
+static bool runtimeRefill(PdmRuntimeReserve& reserve,unsigned limit,unsigned waitMs) {
+    const int64_t start=esp_timer_get_time();
+    for(unsigned n=0;n<limit&&reserve.count<reserve.capacity;++n) {
+        const int64_t wait=esp_timer_get_time();
+        EspSdAudioGate::Guard guard(n?0U:waitMs);
+        runtimeMax(runtimeStats.maxLockUs,(uint32_t)(esp_timer_get_time()-wait));
+        if(!guard){++runtimeStats.reserveDeferred;break;}
+        if(!runtimeReadBlock(reserve.tail(),reserve.source))return false;
+        reserve.push();++runtimeStats.reserveRefills;
+    }
+    runtimeMax(runtimeStats.maxRefillUs,(uint32_t)(esp_timer_get_time()-start));
+    return true;
+}
+static bool runtimeMusic(PdmRuntimeReserve& reserve) {
+    const uint32_t volume=runtimeVolume.load(std::memory_order_acquire);
+    if(reserve.bytes) {
+        // With data ready, never wait on another SD owner. Refill at most
+        // two blocks per tick to recover from a contention burst.
+        if(!runtimeRefill(reserve,2U,reserve.count?0U:5U))return false;
+        if(!reserve.count){
+            memset(decoded,0,kPdmBytes);++runtimeStats.reserveEmpty;
+            ++runtimeStats.sdWaitMiss;return true;
+        }
+        reserve.pop(decoded);
+    } else {
+        // Explicit low-memory fallback: keep playback admitted under the
+        // existing floor, but bound the lock wait to one short slice.
+        const int64_t wait=esp_timer_get_time();
+        EspSdAudioGate::Guard guard(5U);
+        runtimeMax(runtimeStats.maxLockUs,(uint32_t)(esp_timer_get_time()-wait));
+        if(!guard){memset(decoded,0,kPdmBytes);++runtimeStats.sdWaitMiss;return true;}
+        if(!runtimeReadBlock(decoded,reserve.source))return false;
+    }
     for(uint32_t i=0;i<kPdmFrames;++i) {
+        if(reserve.play==wav.sampleFrames){reserve.play=0;++runtimeStats.loops;}
         uint8_t* out=decoded+i*2U;
         const int16_t source=EspPdmMix_get(out);
         runtimeMax(runtimeStats.rawPeak,EspPdmMix_abs(source));
-        const int16_t scaled=EspPdmMix_musicGain(source,runtimeStats.loops?2205U:first+i,
+        const int16_t scaled=EspPdmMix_musicGain(source,runtimeStats.loops?2205U:reserve.play,
             volume,kPdmMusicBoostPct,&runtimeStats.musicLimited);
         runtimeMax(runtimeStats.musicPeak,EspPdmMix_abs(scaled));
-        EspPdmMix_put(out,scaled);
+        EspPdmMix_put(out,scaled);++reserve.play;
     }
     return true;
 }
@@ -128,6 +174,7 @@ static void runtimeWorker(void*) {
     constexpr uint32_t dmaCount=4U;
     bool installed=false,routed=false,ok=false;
     QueueHandle_t q=nullptr;
+    PdmRuntimeReserve reserve;
     const char* why="install";
     do {
         if(xPortGetCoreID()!=0||runtimeStopRequested.load())break;
@@ -145,6 +192,23 @@ static void runtimeWorker(void*) {
         why="heap_guard";
         if(!q||!EspAudioMusic_heapAfterRingOk(1,runtimeStats.heapDriver,
             heap_caps_get_largest_free_block(MALLOC_CAP_8BIT))||runtimeStats.largestDMA<16384U)break;
+        // Keep the 45 KiB free-heap and 16 KiB contiguous floors unchanged.
+        constexpr uint32_t reserveBytes=PdmRuntimeReserve::capacity*kPdmBytes;
+        if(runtimeStats.heapDriver>=ESP_AUDIO_MUSIC_POST_MIN_HEAP8+reserveBytes+128U) {
+            reserve.bytes=(uint8_t*)heap_caps_malloc(reserveBytes,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
+            if(reserve.bytes&&(!EspAudioMusic_heapAfterRingOk(1,
+                heap_caps_get_free_size(MALLOC_CAP_8BIT),
+                heap_caps_get_largest_free_block(MALLOC_CAP_8BIT))||
+                heap_caps_get_largest_free_block(MALLOC_CAP_DMA)<16384U)){
+                heap_caps_free(reserve.bytes);reserve.bytes=nullptr;
+            }
+        }
+        runtimeStats.reserveBytes=reserve.bytes?reserveBytes:0U;
+        why="reserve-prime";
+        if(reserve.bytes&&(!runtimeRefill(reserve,reserve.capacity,40U)||
+            reserve.count!=reserve.capacity))break;
+        runtimeStats.heapDriver=heap_caps_get_free_size(MALLOC_CAP_8BIT);
+        runtimeStats.largestDMA=heap_caps_get_largest_free_block(MALLOC_CAP_DMA);
         why="prime";memset(decoded,0,kPdmBytes);
         bool primed=true;
         for(unsigned n=0;n<dmaCount;++n)if(!runtimeWrite()||!runtimeEvents(q,false)){primed=false;break;}
@@ -153,17 +217,17 @@ static void runtimeWorker(void*) {
         pins.mck_io_num=I2S_PIN_NO_CHANGE;pins.bck_io_num=I2S_PIN_NO_CHANGE;
         pins.ws_io_num=I2S_PIN_NO_CHANGE;pins.data_in_num=I2S_PIN_NO_CHANGE;pins.data_out_num=kPdmPin;
         routed=true;if(i2s_set_pin(kPdmPort,&pins)!=ESP_OK)break;
-        printf("[PDM-CORE0] PLAY core=0 rate=22050 gain=%u dmaCount=4 dmaFrames=480 stackBytes=4096 heapDriver=%u largestDMA=%u sourceFrames=%u pinEpoch=%u path=%s\n",
+        printf("[PDM-CORE0] PLAY core=0 rate=22050 gain=%u dmaCount=4 dmaFrames=480 stackBytes=4096 heapDriver=%u largestDMA=%u sourceFrames=%u pinEpoch=%u path=%s reserveBytes=%u\n",
             (unsigned)kPdmMusicBoostPct,(unsigned)runtimeStats.heapDriver,(unsigned)runtimeStats.largestDMA,
-            (unsigned)wav.sampleFrames,(unsigned)runtimePin,path);
+            (unsigned)wav.sampleFrames,(unsigned)runtimePin,path,(unsigned)runtimeStats.reserveBytes);
         runtimeStats.maxWriteUs=0;
         runtimeState.store(RuntimePlaying,std::memory_order_release);
-        uint32_t cursor=0,reportAt=millis()+10000U;
+        uint32_t reportAt=millis()+10000U;
         int64_t prior=esp_timer_get_time();
         PdmRuntimeVoice voices[kGenericSfxVoiceCount]{};
         why="stream";
         while(!runtimeStopRequested.load(std::memory_order_acquire)) {
-            if(!runtimeEvents(q,true)||!runtimeMusic(cursor))break;
+            if(!runtimeEvents(q,true)||!runtimeMusic(reserve))break;
             runtimeMix(voices);
             EspPdmMix_monoPairs(decoded,kPdmFrames);
             if(!runtimeWrite()||!runtimeEvents(q,true))break;
@@ -180,6 +244,7 @@ static void runtimeWorker(void*) {
     if(routed&&(gpio_reset_pin(kPdmPin)!=ESP_OK||gpio_set_direction(kPdmPin,GPIO_MODE_INPUT)!=ESP_OK||
        gpio_set_pull_mode(kPdmPin,GPIO_FLOATING)!=ESP_OK))abort();
     if(installed&&i2s_driver_uninstall(kPdmPort)!=ESP_OK)abort();
+    if(reserve.bytes){heap_caps_free(reserve.bytes);reserve.bytes=nullptr;}
     runtimeStats.stackHwm=(uint32_t)uxTaskGetStackHighWaterMark(nullptr);
     runtimeReport("FINAL",ok?"stop":why);
     runtimeState.store(ok?RuntimeDone:RuntimeFailed,std::memory_order_release);
