@@ -48,6 +48,7 @@
 #include "esp_player_view_state.h"
 #include "platform_video_c_bridge.h"
 #include "platform_video_config.h"
+#include "esp_native_save_storage.h"
 
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
 #include "cyd_test_storage.h"
@@ -69,18 +70,29 @@ namespace {
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
 constexpr const char* kLegacySavePath = nullptr;
 constexpr const char* kLegacyBackupPath = nullptr;
-char kSavePath[48] = "/CYDTEST-slot01.sav";
-char kTempPath[52] = "/CYDTEST-slot01.sav.tmp";
-char kBackupPath[52] = "/CYDTEST-slot01.sav.bak";
-char kLogPath[52] = "/sd/CYDTEST-slot01.sav";
+constexpr bool kDiagnosticSave=true;
+char kSavePath[48] = "/CYDTEST-saves/CYDTEST-slot01.sav";
+char kTempPath[52] = "/CYDTEST-saves/CYDTEST-slot01.sav.tmp";
+char kBackupPath[52] = "/CYDTEST-saves/CYDTEST-slot01.sav.bak";
+char kLogPath[52] = "/sd/CYDTEST-saves/CYDTEST-slot01.sav";
 #else
 constexpr char kLegacySavePath[] = "/DoomRPG-ESP32.sav";
 constexpr char kLegacyBackupPath[] = "/DoomRPG-ESP32.sav.bak";
-char kSavePath[48] = "/DoomRPG-ESP32-slot01.sav";
-char kTempPath[52] = "/DoomRPG-ESP32-slot01.sav.tmp";
-char kBackupPath[52] = "/DoomRPG-ESP32-slot01.sav.bak";
-char kLogPath[52] = "/sd/DoomRPG-ESP32-slot01.sav";
+constexpr bool kDiagnosticSave=false;
+char kSavePath[48] = "/doomrpg/sav/DoomRPG-ESP32-slot01.sav";
+char kTempPath[52] = "/doomrpg/sav/DoomRPG-ESP32-slot01.sav.tmp";
+char kBackupPath[52] = "/doomrpg/sav/DoomRPG-ESP32-slot01.sav.bak";
+char kLogPath[52] = "/sd/doomrpg/sav/DoomRPG-ESP32-slot01.sav";
 #endif
+char kRootSlotPath[48]="/DoomRPG-ESP32-slot01.sav";
+char kRootBackupPath[52]="/DoomRPG-ESP32-slot01.sav.bak";
+bool ensureSaveDirectory(){
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    return SD.ensureSaveDirectory();
+#else
+    return EspNativeSaveStorage::ensureProductionDirectory(SD);
+#endif
+}
 uint8_t activeSlot = 1U;
 uint8_t slotMode = 0U; /* 0=system, 1=manual SAVE, 2=manual LOAD */
 uint8_t slotFocus = 1U;
@@ -94,17 +106,15 @@ const char* activeReadPath = kSavePath;
 void selectSaveSlot(uint8_t slot) {
     if (slot < 1U || slot > 10U) return;
     activeSlot = slot;
-#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-    snprintf(kSavePath, sizeof(kSavePath), "/CYDTEST-slot%02u.sav", (unsigned)slot);
-    snprintf(kTempPath, sizeof(kTempPath), "/CYDTEST-slot%02u.sav.tmp", (unsigned)slot);
-    snprintf(kBackupPath, sizeof(kBackupPath), "/CYDTEST-slot%02u.sav.bak", (unsigned)slot);
-    snprintf(kLogPath, sizeof(kLogPath), "/sd/CYDTEST-slot%02u.sav", (unsigned)slot);
-#else
-    snprintf(kSavePath, sizeof(kSavePath), "/DoomRPG-ESP32-slot%02u.sav", (unsigned)slot);
-    snprintf(kTempPath, sizeof(kTempPath), "/DoomRPG-ESP32-slot%02u.sav.tmp", (unsigned)slot);
-    snprintf(kBackupPath, sizeof(kBackupPath), "/DoomRPG-ESP32-slot%02u.sav.bak", (unsigned)slot);
-    snprintf(kLogPath, sizeof(kLogPath), "/sd/DoomRPG-ESP32-slot%02u.sav", (unsigned)slot);
-#endif
+    using EspNativeSaveStorage::slotPath;
+    slotPath(kSavePath,sizeof(kSavePath),slot,kDiagnosticSave,false,"");
+    slotPath(kTempPath,sizeof(kTempPath),slot,kDiagnosticSave,false,".tmp");
+    slotPath(kBackupPath,sizeof(kBackupPath),slot,kDiagnosticSave,false,".bak");
+    snprintf(kLogPath,sizeof(kLogPath),"/sd%s",kSavePath);
+    if(!kDiagnosticSave){
+        slotPath(kRootSlotPath,sizeof(kRootSlotPath),slot,false,true,"");
+        slotPath(kRootBackupPath,sizeof(kRootBackupPath),slot,false,true,".bak");
+    }
 }
 
 constexpr uint8_t kMagicV1[8] = {'D', 'R', 'P', 'G', 'S', 'A', 'V', '1'};
@@ -1630,27 +1640,15 @@ bool readRecordPath(const char* path, LoadedSaveRecord* outRecord) {
 }
 
 bool readBestRecord(LoadedSaveRecord* outRecord, bool* outRecoveredBackup) {
-    if (outRecoveredBackup != nullptr) *outRecoveredBackup = false;
-    if (readRecordPath(kSavePath, outRecord)) {
-        activeReadPath = kSavePath;
-        return true;
-    }
-    if (readRecordPath(kBackupPath, outRecord)) {
-        activeReadPath = kBackupPath;
-        if (outRecoveredBackup != nullptr) *outRecoveredBackup = true;
-        return true;
-    }
-    /* The pre-multislot checkpoint remains untouched, readable as slot 1. */
-    if (activeSlot == 1U && readRecordPath(kLegacySavePath, outRecord)) {
-        activeReadPath = kLegacySavePath;
-        return true;
-    }
-    if (activeSlot == 1U && readRecordPath(kLegacyBackupPath, outRecord)) {
-        activeReadPath = kLegacyBackupPath;
-        if (outRecoveredBackup != nullptr) *outRecoveredBackup = true;
-        return true;
-    }
-    return false;
+    const char* selected=EspNativeSaveStorage::choose(kSavePath,kBackupPath,
+        kDiagnosticSave?nullptr:kRootSlotPath,kDiagnosticSave?nullptr:kRootBackupPath,
+        activeSlot==1U?kLegacySavePath:nullptr,activeSlot==1U?kLegacyBackupPath:nullptr,
+        [](const char* p){return SD.exists(p);},
+        [&](const char* p){return readRecordPath(p,outRecord);},nullptr,outRecoveredBackup);
+    if(!selected)return false;
+    activeReadPath=selected;
+    printf("[NATIVESAVE] SOURCE path=%s destination=%s\n",selected,kSavePath);
+    return true;
 }
 
 bool writeExactV8(
@@ -1732,6 +1730,7 @@ bool commitRecordAtomic(
     const EspNativeGameplayCrateTransformSnapshot& crateTransforms,
     const EspMapAutomapSnapshot& automap,
     const EspNativeGameplayMonsterStateSnapshot& monsters) {
+    if(!ensureSaveDirectory())return false;
     bool movedOld = false;
 
     if (SD.exists(kTempPath)) (void)SD.remove(kTempPath);
@@ -1874,6 +1873,7 @@ bool commitRecordAtomicCurrent(
     const NativeSaveRecordV9Tail& tail,
     const EspPlayerLevelProgress& progress,
     const EspNativeGameplayMonsterDropSnapshot& monsterDrops) {
+    if(!ensureSaveDirectory())return false;
     bool movedOld = false;
 
     if (SD.exists(kTempPath)) (void)SD.remove(kTempPath);
@@ -3370,37 +3370,24 @@ const char* slotMapCaption(uint8_t mapId, char* sector, size_t capacity) {
 
 static uint8_t previewSlotCore(uint8_t slot, NativeSaveCore* outCore,
                                EspLoadSaveRow* preview = nullptr) {
-    char path[48];
-    char backup[52];
-    char sector[12];
+    char path[48],backup[52],root[48],rootBackup[52],sector[12];
     NativeSaveCore core;
-    bool occupied = false;
-    const char* candidates[4];
+    bool occupied=false;
     if (!outCore || slot < 1U || slot > 10U) return ESP_LOAD_SAVE_EMPTY;
-#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-    snprintf(path, sizeof(path), "/CYDTEST-slot%02u.sav",
-             (unsigned)slot);
-    snprintf(backup, sizeof(backup), "/CYDTEST-slot%02u.sav.bak",
-             (unsigned)slot);
-#else
-    snprintf(path, sizeof(path), "/DoomRPG-ESP32-slot%02u.sav",
-             (unsigned)slot);
-    snprintf(backup, sizeof(backup), "/DoomRPG-ESP32-slot%02u.sav.bak",
-             (unsigned)slot);
-#endif
-    candidates[0] = path;
-    candidates[1] = backup;
-    candidates[2] = slot == 1U ? kLegacySavePath : nullptr;
-    candidates[3] = slot == 1U ? kLegacyBackupPath : nullptr;
-    for (uint8_t i = 0U; i < 4U; ++i) {
-        const char* candidate = candidates[i];
-        if (candidate == nullptr || !SD.exists(candidate)) continue;
-        occupied = true;
-        if (!readSlotPreviewCore(candidate, &core, preview)) continue;
-        if (!slotMapCaption(core.targetMapId,sector,sizeof(sector))) continue;
-        *outCore=core;
-        return ESP_LOAD_SAVE_HEADER;
+    using EspNativeSaveStorage::slotPath;
+    slotPath(path,sizeof(path),slot,kDiagnosticSave,false,"");
+    slotPath(backup,sizeof(backup),slot,kDiagnosticSave,false,".bak");
+    if(!kDiagnosticSave){
+        slotPath(root,sizeof(root),slot,false,true,"");
+        slotPath(rootBackup,sizeof(rootBackup),slot,false,true,".bak");
     }
+    const char* selected=EspNativeSaveStorage::choose(path,backup,
+        kDiagnosticSave?nullptr:root,kDiagnosticSave?nullptr:rootBackup,
+        slot==1U?kLegacySavePath:nullptr,slot==1U?kLegacyBackupPath:nullptr,
+        [](const char* p){return SD.exists(p);},
+        [&](const char* p){return readSlotPreviewCore(p,&core,preview)&&
+            slotMapCaption(core.targetMapId,sector,sizeof(sector));},&occupied,nullptr);
+    if(selected){*outCore=core;return ESP_LOAD_SAVE_HEADER;}
     return occupied?ESP_LOAD_SAVE_UNKNOWN:ESP_LOAD_SAVE_EMPTY;
 }
 
@@ -4210,7 +4197,7 @@ extern "C" int EspNativeGameplaySave_cydTestSlot(uint8_t slot, int* clean) {
     const bool paths=CydTestStorage::allows(kSavePath)&&
         CydTestStorage::allows(kTempPath)&&CydTestStorage::allows(kBackupPath)&&
         !kLegacySavePath&&!kLegacyBackupPath;
-    if(!paths)return 0;
+    if(!paths||!ensureSaveDirectory())return 0;
     if(SD.exists(kSavePath)||SD.exists(kTempPath)||SD.exists(kBackupPath)){
         // No ownership of any preexisting test file.
         selectSaveSlot(1U);
