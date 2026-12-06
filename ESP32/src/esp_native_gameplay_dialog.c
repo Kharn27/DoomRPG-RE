@@ -16,7 +16,6 @@
 #include "esp_map_strings.h"
 #include "esp_map_ui_intent.h"
 #include "esp_native_gameplay_dialog.h"
-#include "esp_native_gameplay_pickup_miniature.h"
 #include "esp_main_menu_skin.h"
 #include "esp_native_gameplay_hub_touch_ui.h"
 #include "esp_native_gameplay_hub_theme.h"
@@ -407,7 +406,6 @@ static int paintDialog(uint32_t now) {
      * PAK lease to paint that feedback and fail the typewriter/SELECT.
      * Publish only the modal frame; the pending world feedback remains
      * owned by ActionEngine until the normal post-dialog world present. */
-    EspPickupMini_suspend();
     if (!Esp32PlatformVideo_presentBase()) return 0;
     ++dialog.paintCount;
     dialog.lastPaintSignature = paintSignature(now);

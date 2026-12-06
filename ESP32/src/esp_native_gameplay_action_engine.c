@@ -2362,13 +2362,15 @@ int EspNativeGameplayActionEngine_presentBase(void) {
 
     /* Icon is painted after the 2px damage border and BEFORE physical
      * present. Only presentation owns its reversible 24x24 underlay. */
-    EspPickupMini_beforePresent(actionNowMs());
+    const int pickupWorld = EspNativeResidentGameplay_pickupWorldPresent();
+    if (pickupWorld) EspPickupMini_beforePresent(actionNowMs());
+    else EspPickupMini_suspend();
     ok = Esp32PlatformVideo_presentBase();
     if (!ok) return 0;
     /* One immutable timestamp for the single successful LCD present:
      * border + direction + face + source impact all share this anchor. */
     physicalPresentedAtMs = actionNowMs();
-    EspPickupMini_afterPresent(physicalPresentedAtMs);
+    if (pickupWorld) EspPickupMini_afterPresent(physicalPresentedAtMs);
     /* Start the source 500ms pain face / weapon / shake lease ONLY after
      * a successful PHYSICAL LCD present. Monster-turn visual work defers
      * the already-proven damage flash until endMonsterVisualWork(); its
@@ -3055,7 +3057,7 @@ int EspNativeGameplayActionEngine_service(struct DoomRPG_s* doomRpgBase) {
         !EspNativeGameplayControls_isActive() &&
         !EspNativeResidentGameplay_isAutomapActive() &&
         !EspAssetPack_isOpen() &&
-        EspNativeResidentGameplay_ownsWorldPresent()) {
+        EspNativeResidentGameplay_pickupWorldPresent()) {
         if (!EspNativeGameplayActionEngine_presentBase()) return 0;
     }
     /* PASS TURN and future non-SELECT actions may queue transient feedback
