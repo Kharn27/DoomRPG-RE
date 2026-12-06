@@ -1063,6 +1063,11 @@ jobs:
       - name: Test RES60 reversible touch feedback (Classic and HD host C)
         run: python ESP32/test/res60_p89_touch_feedback_host.py
 
+      - name: Test RES60 arbitrary angle ray and segment geometry (host C UBSan)
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all -IESP32/include ESP32/test/res60_p91_angle_geometry_host.c -lm -o /tmp/res60-p91-angle
+          /tmp/res60-p91-angle
+
       - name: Test final Canvas native teardown and exact release order (host C)
         run: python ESP32/test/native_canvas_release_host.py
 
