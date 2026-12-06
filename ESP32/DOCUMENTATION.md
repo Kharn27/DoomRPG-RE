@@ -1,3 +1,7 @@
+## AUDIO-PDM P9b0 — FULL99 three times CYD PASS (6 December 2026)
+
+PR #515, exact runner `879b736490402fe0c3070ae14c442db96b2d5df6`, inverted, main 5e1860d38c0309ad5a2512a3dd0ef14d3f7af739. Log platformio-device-monitor-261206-202924.log: one POWERON_RESET, three FULL99 = 297/297 PASS, no FAIL/SKIP/UNSAFE. 293 exact root handbacks; cold SAVE -200B, LOAD UI -444B, route -28B, historical PDM -36B; root112904->112196, all 198 warm cases exact. Junction replay72960->72932->72932; context-held root111764->111736. 13 complete production sessions, 5740800 frames/11960 TX, 13 SFX5063 mixed, zero overflow/DMA/short writes/SD misses/reserve empties/clipping; maxGap28074us, min worker stack1892B. Runner min heap46976 largest36852 stack1452. Credits fixture 6/6 PASS (header/clock, not actual normal boot). Push CI 47690724726 and PR 47690730875 SUCCESS. No new normal/acoustic log, no all-map admission claim. Route choices pending; continue independent save latency improvement, preserving V12 atomicity. No merge authorization.
+
 
 ## AUDIO-PDM P9a5 — FULL97 twice CYD PASS (6 December 2026)
 
