@@ -34,6 +34,7 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
     require(SHA.fullmatch(sha), "expected clean 40-character commit SHA")
     registry = {}
     boot = False
+    prime = []
     current = None
     runs = []
     storage_seen = False
@@ -56,7 +57,14 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                 continue
             line = line.split(PREFIX, 1)[1]
             d = fields(line)
-            if line.startswith("BOOT "):
+            if line.startswith("GC380-PRIME "):
+                step=len(prime)+1
+                before,after=num(d,"before"),num(d,"after")
+                require(not boot and step<=3 and line.startswith("GC380-PRIME PASS ") and num(d,"pass")==step and all(d.get(k)=="1" for k in ("marker","clean","idle")) and d.get("userIO")=="0" and min(before,after,num(d,"largestBefore"),num(d,"largestAfter"))>0,"invalid GC380 storage initialization")
+                require((0<=before-after<=644 if step==1 else before==after) and num(d,"exact")==int(before==after),"GC380 storage prime retained heap")
+                require(not prime or before==prime[-1],"GC380 storage prime heap discontinuity")
+                prime.append(after)
+            elif line.startswith("BOOT "):
                 require(not boot and d.get("sha") == sha and d.get("profile") == profile and d.get("ready") == "1", "boot identity/readiness mismatch")
                 require(d.get("saves") == "untouched" and d.get("gameplay") == "NOT_STARTED", "boot isolation mismatch")
                 boot = True
@@ -96,6 +104,8 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                 for name, spec in BASE.items():
                     require(name in registry and registry[name][:2] == spec, "missing or changed baseline suite: " + name)
                 require(all(name in registry for name in required), "required suite absent")
+                if "save_topology_reload" in registry:
+                    require(len(prime)==3,"missing GC380 storage initialization proof")
                 selection = num(d, "selection")
                 require(selection == 255 or selection < len(registry), "invalid selection")
                 selected = list(registry) if selection == 255 else [list(registry)[selection]]

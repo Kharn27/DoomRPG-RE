@@ -1803,6 +1803,9 @@ bool writeExactCurrent(
         sizeof(monsterDrops));
     file.flush();
     file.close();
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    if(activeSlot==10U)missionHeap("atomic-write-closed");
+#endif
     return wrotePrefix == sizeof(prefix) &&
            wroteCrate == sizeof(crateTransforms) &&
            wroteAutomap == sizeof(automap) &&
@@ -1858,6 +1861,9 @@ bool readExactCurrentMatches(
         }
     }
     file.close();
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    if(activeSlot==10U)missionHeap("atomic-read-closed");
+#endif
     return true;
 }
 
@@ -1872,6 +1878,9 @@ bool commitRecordAtomicCurrent(
 
     if (SD.exists(kTempPath)) (void)SD.remove(kTempPath);
     if (SD.exists(kBackupPath)) (void)SD.remove(kBackupPath);
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    if(activeSlot==10U)missionHeap("atomic-before-write");
+#endif
     if (!writeExactCurrent(kTempPath, prefix, crateTransforms, automap, tail,
                            progress, monsterDrops) ||
         !readExactCurrentMatches(
@@ -1897,6 +1906,9 @@ bool commitRecordAtomicCurrent(
         return false;
     }
 
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    if(activeSlot==10U)missionHeap("atomic-renamed");
+#endif
     if (!readExactCurrentMatches(
             kSavePath, prefix, crateTransforms, automap, tail, progress,
             monsterDrops)) {
@@ -4218,11 +4230,14 @@ extern "C" int EspNativeGameplaySave_cydTestSlot(uint8_t slot, int* clean) {
         temp=true;
         File file=SD.open(kTempPath,FILE_WRITE);
         ok=file&&file.write(marker,sizeof(marker))==sizeof(marker);
+        if(file)file.flush(); // match the real atomic save's first-use SD flush
         file.close();
+        missionHeap("marker-write-closed");
     }
     if(ok){
         ok=SD.rename(kTempPath,kSavePath);
         if(ok){temp=false;primary=true;}
+        missionHeap("marker-rename-primary");
     }
     if(ok){
         uint8_t readback[sizeof(marker)]{};
@@ -4238,6 +4253,7 @@ extern "C" int EspNativeGameplaySave_cydTestSlot(uint8_t slot, int* clean) {
     if(ok){
         ok=SD.rename(kSavePath,kBackupPath);
         if(ok){primary=false;backup=true;}
+        missionHeap("marker-rename-backup");
     }
     if(ok){
         ok=!SD.exists(kSavePath)&&SD.exists(kBackupPath)&&

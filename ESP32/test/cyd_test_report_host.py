@@ -570,3 +570,14 @@ for old,new in (("xpDelta=5","xpDelta=10"),("found=2","found=1"),("script=expect
 for prefix in ("MISSION-SECRET-LIVE-ARM ","MISSION-SECRET-LIVE ","LIVE-RECLAIM ","LIVE-OWNER "):
     rejects(capture([l for l in secret_case if not l.startswith(prefix)]),min_full=0)
 print("CYD report rejects incomplete live secret SELECT evidence")
+
+# GC380 cold storage initialization: explicit bound plus two exact repeats.
+prime_lines=[
+    "GC380-PRIME PASS pass=1 before=209500 after=208856 largestBefore=110580 largestAfter=110580 marker=1 clean=1 idle=1 exact=0 userIO=0",
+    "GC380-PRIME PASS pass=2 before=208856 after=208856 largestBefore=110580 largestAfter=110580 marker=1 clean=1 idle=1 exact=1 userIO=0",
+    "GC380-PRIME PASS pass=3 before=208856 after=208856 largestBefore=110580 largestAfter=110580 marker=1 clean=1 idle=1 exact=1 userIO=0",
+]
+primed=capture(prime_lines)+"\n"+good
+assert parse(primed,sha,"inverted")["cases"]==27
+for old,new in [("before=209500","before=209501"),("pass=2 before=208856 after=208856","pass=2 before=208856 after=208852"),("pass=3 before=208856","pass=3 before=208860"),("marker=1","marker=0"),("userIO=0","userIO=1")]:
+    rejects(primed.replace(old,new,1))

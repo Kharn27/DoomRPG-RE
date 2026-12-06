@@ -13,6 +13,7 @@
 #include "esp_map_catalog.h"
 #include "esp_map_runtime.h"
 #include "platform_input.h"
+extern "C" int EspNativeGameplaySave_cydTestSlot(uint8_t,int*);
 #ifndef DOOMRPG_CYD_TEST_SHA
 #error "runner must embed actual build SHA"
 #endif
@@ -42,6 +43,27 @@ uint32_t heap8(){return heap_caps_get_free_size(MALLOC_CAP_8BIT);}
 uint32_t largest8(){return heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);}
 uint32_t stackFree(){return uxTaskGetStackHighWaterMark(nullptr);}
 uint32_t clockMs(){return millis();}
+// Explicit diagnostic storage initialization, before case/run baselines.
+// The first-use cost is independently bounded and two warm repetitions
+// must return exactly the same heap. Never relax the shared case guards.
+bool primeSaveTransport(){
+    for(unsigned pass=1;pass<=3;++pass){
+        const uint32_t before=heap8(), largestBefore=largest8();
+        int clean=0;
+        const bool marker=EspNativeGameplaySave_cydTestSlot(10U,&clean)!=0;
+        const uint32_t after=heap8(), largestAfter=largest8();
+        const bool idle=CydTestLive_idle();
+        const bool memory=pass==1 ? (after<=before && before-after<=644U)
+                                  : after==before;
+        const bool ok=marker&&clean&&idle&&memory;
+        Serial.printf("[CYDTEST] GC380-PRIME %s pass=%u before=%lu after=%lu largestBefore=%lu largestAfter=%lu marker=%u clean=%u idle=%u exact=%u userIO=0\n",
+            ok?"PASS":"FAIL",pass,(unsigned long)before,(unsigned long)after,
+            (unsigned long)largestBefore,(unsigned long)largestAfter,
+            (unsigned)marker,(unsigned)clean,(unsigned)idle,(unsigned)(after==before));
+        if(!ok)return false;
+    }
+    return true;
+}
 void sample(Context& c){
     uint32_t h=heap8(),l=largest8(),s=stackFree();
     if(h<c.heapMin)c.heapMin=h;
@@ -128,7 +150,7 @@ void startRun(uint8_t choice){
 void CydTestApp_begin(TFT_eSPI& display,PlatformInput& input,bool sd,bool video){
     screen=&display;touch=&input;
     ready=sd&&video&&CydTestFixture_idle()&&display.width()==320&&display.height()==240&&
-        CydTestRunner_expected(cydTestSuites,cydTestSuiteCount,CYD_TEST_ALL)!=0&&CydTestLive_boot();
+        CydTestRunner_expected(cydTestSuites,cydTestSuiteCount,CYD_TEST_ALL)!=0&&CydTestLive_boot()&&primeSaveTransport();
     Serial.printf("[CYDTEST] BOOT sha=%s profile=%s ready=%u saves=untouched gameplay=NOT_STARTED\n",
         DOOMRPG_CYD_TEST_SHA,profile,ready);
     if(!ready)Serial.println("[CYDTEST] BOOT FAIL reason=prerequisite");
