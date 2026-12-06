@@ -56,6 +56,10 @@ typedef struct AnimatedClipContext_s {
  * raster and BSP sprite depth because both run inside renderTurn().
  */
 static uint8_t dynamicFrameActive;
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+int EspNativeDynamicLineRender_isHDFrameScopeActive(void){return dynamicFrameActive!=0U;}
+#endif
+
 static uint8_t dynamicAnimationFault;
 static uint32_t dynamicOpenLineReads;
 static uint32_t dynamicAnimatedLineReads;

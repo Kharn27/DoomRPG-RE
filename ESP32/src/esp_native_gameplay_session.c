@@ -69,6 +69,7 @@
 #define SESSION_STAGE_GAMEPLAY 10U
 #define SESSION_STAGE_ACTIVE 11U
 #define SESSION_STAGE_HD_PRIMED 12U
+#define SESSION_STAGE_HD_ACTIVATING 13U
 #define SESSION_STAGE_FAILED 255U
 
 /* Hardware-budget guardrails for this A/B only. They are deliberately
@@ -403,6 +404,29 @@ int EspNativeGameplaySession_isHDPrimed(void) {
 #endif
 }
 
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+
+/* HD activation is an ordinary session-state transition, not an input owner. */
+int EspNativeGameplaySession_beginHDGameplay(void) {
+    if (!EspNativeGameplaySession_isHDPrimed()) return 0;
+    sessionState.stage=SESSION_STAGE_HD_ACTIVATING;
+    return 1;
+}
+
+const EspBspInventory* EspNativeGameplaySession_hdGameplayInventory(void) {
+    const EspPlayerViewState* view=EspPlayerView_view();
+    const EspMapRuntimeView* runtime=EspMapRuntime_view();
+    return sessionState.configured && !sessionState.failed && hdPrimeFNV &&
+        (sessionState.stage==SESSION_STAGE_HD_ACTIVATING ||
+         sessionState.stage==SESSION_STAGE_ACTIVE) &&
+        view && view->targetMapId==ESP_MAP_ID_INTRO && runtime &&
+        hdInventory.crc32==runtime->sourceCrc32 &&
+        Esp32PlatformVideo_framebufferSizeBytes()==ESP_RES60_FRAMEBUFFER_BYTES &&
+        EspAssetPack_isResident() && EspAssetPack_isResidentLargeRangeEnabled()
+            ? &hdInventory : NULL;
+}
+#endif
+
 /* The immutable BSP resource set cannot list runtime-created missiles.
  * Preflight this sprite once during session loading, never during combat. */
 static int mapNeedsMonsterProjectile204(void) {
@@ -437,7 +461,8 @@ void EspNativeGameplaySession_service(struct DoomRPG_s* doomRpgBase) {
     if (sessionState.stage==SESSION_STAGE_HD_PRIMED) return;
     if (view->targetMapId!=ESP_MAP_ID_INTRO ||
         EspNativeTransitionPresentation_isLoadingActive() ||
-        EspNativeResidentGameplay_ownsWorldPresent()) {
+        (EspNativeResidentGameplay_ownsWorldPresent() &&
+         !EspNativeGameplaySession_hdGameplayInventory())) {
         failSession("HD prime unsupported owner/map");
         return;
     }
@@ -858,8 +883,10 @@ void EspNativeGameplaySession_service(struct DoomRPG_s* doomRpgBase) {
             continue;
         }
 
-        if (sessionState.stage == SESSION_STAGE_GAMEPLAY) {
+        if (sessionState.stage == SESSION_STAGE_GAMEPLAY ||
+            sessionState.stage == SESSION_STAGE_HD_ACTIVATING) {
 #if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+            if (sessionState.stage == SESSION_STAGE_GAMEPLAY) {
             /* Exactly one complete HD publication. Neither the Classic
              * first-world lease nor any Classic decorators are admitted. */
             if (!hdPrimeFNV || EspAssetPack_isOpen() ||
@@ -878,6 +905,7 @@ void EspNativeGameplaySession_service(struct DoomRPG_s* doomRpgBase) {
                    (unsigned)view->targetMapId,(unsigned)hdPrimeFNV,
                    (unsigned)heap8(),(unsigned)largest8());
             return;
+            }
 #endif
             if (!sessionState.gameplayBudgetStarted) {
                 sessionState.gameplayBudgetBefore = ramBudgetSnapshot();

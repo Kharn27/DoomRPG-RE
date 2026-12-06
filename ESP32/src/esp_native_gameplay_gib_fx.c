@@ -1241,8 +1241,8 @@ void EspNativeGameplaySessionCoordinator_service(struct DoomRPG_s* doomRpg) {
     EspNativeGameplayActionEngine_setImpactPainter(decoratePlayerImpact);
     EspNativeGameplayPlayerResources_sessionService(doomRpg);
 #if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
-    /* No active HD world yet: never run Classic combat/presentation tails. */
-    return;
+    /* The prime-only regression does not run the real turn coordinator. */
+    if (!EspNativeGameplaySession_isActive()) return;
 #endif
     EspNativeGameplayMonsterTurn_afterPlayerResourcesService(doomRpg);
     EspNativeGameplayMonsterAttackVisual_service(doomRpg);

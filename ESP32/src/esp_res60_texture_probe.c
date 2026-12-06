@@ -528,7 +528,7 @@ static int renderFullWallsCore(uint16_t* fb,size_t fbBytes,
        (borrowedPak && !fullCrc))return 0;
 #if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
     if(liveCatalog && !EspNativeGameplaySession_isHDPriming() &&
-       !EspNativeGameplaySession_isHDPrimed())return 0;
+       !EspNativeGameplaySession_isHDPrimed() && !EspNativeGameplaySession_hdGameplayInventory())return 0;
 #else
     if(liveCatalog)return 0;
 #endif

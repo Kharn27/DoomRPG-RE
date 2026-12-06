@@ -485,6 +485,12 @@ const EspNativeGameplayHudState* EspNativeGameplayHud_viewBase(void) {
 int EspNativeGameplayHud_paintTopTouchNotches(void) {
     uint16_t* framebuffer = (uint16_t*)Esp32PlatformVideo_framebuffer();
     const size_t framebufferBytes = Esp32PlatformVideo_framebufferSizeBytes();
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+    if(framebuffer && framebufferBytes==ESP_RES60_FRAMEBUFFER_BYTES){
+        drawTopTouchNotches(framebuffer,NULL);
+        return EspRes60Layout_expandHudBandInPlace(framebuffer,ESP_RES60_WIDTH*ESP_RES60_HUD_TOP_ROWS*sizeof(uint16_t));
+    }
+#endif
     if (framebuffer == NULL ||
         framebufferBytes != (size_t)DOOMRPG_LOGICAL_WIDTH *
                                 (size_t)DOOMRPG_LOGICAL_HEIGHT *

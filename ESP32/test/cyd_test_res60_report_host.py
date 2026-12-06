@@ -31,7 +31,7 @@ def check(log,res="192x144"):
     return parse(log,sha,"inverted",0,("res60_doors",),resolution=res)
 assert check(good)["cases"]==4
 def rejects(log,res="192x144"):
-    try: check(log,resolution=res)
+    try: check(log,res)
     except ValueError: return
     raise AssertionError("corrupt RES60 capture accepted")
 for old,new in (("resolution=192x144","resolution=160x120"),

@@ -773,6 +773,15 @@ static int res60ReadSprite(uint32_t index,EspMapSprite* sprite,int projected,
 #if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
     if(projected){
         EspMapSprite live;
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+        if(EspNativeGameplaySession_hdGameplayInventory()){
+            if(!EspMapRuntime_getMapSprite(index,&live))return 0;
+            if(hiddenByResources && (live.info&HIDDEN) &&
+               EspNativeGameplayPlayerResources_isConsumed(index))++*hiddenByResources;
+            *sprite=live;
+            return 1;
+        }
+#endif
         if(!EspMapRuntime_getMapSprite(index,&live)||
            live.x!=sprite->x||live.y!=sprite->y)return 0;
         if(live.info!=sprite->info){
@@ -818,7 +827,7 @@ static int res60RenderBillboards(uint16_t* fb,size_t bytes,void* scratch,size_t 
     int opened=0,catalogOwned=0,ok=0;
 #if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
     const int liveCatalog=projected && (EspNativeGameplaySession_isHDPriming() ||
-        EspNativeGameplaySession_isHDPrimed()) && EspNativeGraphicsCatalog_isReady();
+        (EspNativeGameplaySession_isHDPrimed() || EspNativeGameplaySession_hdGameplayInventory()!=NULL)) && EspNativeGraphicsCatalog_isReady();
     const uint32_t catalogEpoch=liveCatalog?EspNativeGraphicsCatalog_textureEpoch():0U;
     if(liveCatalog && !catalogEpoch)return 0;
 #endif

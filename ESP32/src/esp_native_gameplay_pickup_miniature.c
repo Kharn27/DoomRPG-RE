@@ -9,6 +9,10 @@
 #include "esp_native_sprite_renderer.h"
 #include "platform_video_c_bridge.h"
 #include "platform_video_config.h"
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+#include "esp_res60_layout.h"
+#endif
+
 
 #if DOOMRPG_LOGICAL_WIDTH != 160 || DOOMRPG_LOGICAL_HEIGHT != 120
 #error "Pickup miniature expects the 160x120 native framebuffer"
@@ -53,7 +57,19 @@ typedef struct PickupMini_s {
 } PickupMini;
 static PickupMini state;
 
+static unsigned miniStride(void){
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+    if(Esp32PlatformVideo_framebufferSizeBytes()==ESP_RES60_FRAMEBUFFER_BYTES)return ESP_RES60_WIDTH;
+#endif
+    return DOOMRPG_LOGICAL_WIDTH;
+}
+static unsigned miniX(void){return MINI_X*miniStride()/DOOMRPG_LOGICAL_WIDTH;}
+static unsigned miniY(void){return MINI_BOTTOM_EXCLUSIVE*miniStride()/DOOMRPG_LOGICAL_WIDTH-ESP_PICKUP_MINI_SIZE;}
 static uint16_t* fb(void) {
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+    if(Esp32PlatformVideo_framebufferSizeBytes()==ESP_RES60_FRAMEBUFFER_BYTES)return (uint16_t*)Esp32PlatformVideo_framebuffer();
+#endif
+
     if (Esp32PlatformVideo_framebufferSizeBytes() !=
         (size_t)DOOMRPG_LOGICAL_WIDTH * DOOMRPG_LOGICAL_HEIGHT *
              sizeof(uint16_t)) return NULL;
@@ -98,7 +114,7 @@ static void restore(void) {
     uint32_t y;
     if (!state.captured || !state.lit || dst == NULL) return;
     for (y = 0; y < ESP_PICKUP_MINI_SIZE; ++y)
-        memcpy(dst + (MINI_Y + y) * DOOMRPG_LOGICAL_WIDTH + MINI_X,
+        memcpy(dst + (miniY() + y) * miniStride() + miniX(),
                state.background + y * ESP_PICKUP_MINI_SIZE,
                ESP_PICKUP_MINI_SIZE * sizeof(uint16_t));
     state.lit = 0U;
@@ -111,7 +127,7 @@ static void paint(void) {
     if (!state.captured) {
         for (y = 0; y < ESP_PICKUP_MINI_SIZE; ++y)
             memcpy(state.background + y * ESP_PICKUP_MINI_SIZE,
-                   dst + (MINI_Y + y) * DOOMRPG_LOGICAL_WIDTH + MINI_X,
+                   dst + (miniY() + y) * miniStride() + miniX(),
                    ESP_PICKUP_MINI_SIZE * sizeof(uint16_t));
         state.captured = 1U;
     }
@@ -119,7 +135,7 @@ static void paint(void) {
         for (x = 0; x < ESP_PICKUP_MINI_SIZE; ++x) {
             const uint32_t i = y * ESP_PICKUP_MINI_SIZE + x;
             if (state.mask[i >> 3] & (1U << (i & 7U)))
-                dst[(MINI_Y + y) * DOOMRPG_LOGICAL_WIDTH + MINI_X + x] =
+                dst[(miniY() + y) * miniStride() + miniX() + x] =
                     state.colors[i];
         }
     }
@@ -144,7 +160,7 @@ static void startNext(void) {
         state.captured = 0U;
         state.lit = 0U;
         printf("[PICKUPMINI] START logical=%u at=%u,%u size=%ux%u blink=3x105ms/500ms backlogMin=160ms fifo=%u input=unblocked\n",
-               (unsigned)logical, (unsigned)MINI_X, (unsigned)MINI_Y,
+               (unsigned)logical, miniX(), miniY(),
                (unsigned)ESP_PICKUP_MINI_SIZE, (unsigned)ESP_PICKUP_MINI_SIZE,
                (unsigned)state.count);
     }

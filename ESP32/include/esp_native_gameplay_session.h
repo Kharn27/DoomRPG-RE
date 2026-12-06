@@ -52,6 +52,11 @@ int EspNativeGameplaySession_hasFailed(void);
  * Both predicates are false in every Classic and rootless profile. */
 int EspNativeGameplaySession_isHDPriming(void);
 int EspNativeGameplaySession_isHDPrimed(void);
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+struct EspBspInventory_s;
+int EspNativeGameplaySession_beginHDGameplay(void);
+const struct EspBspInventory_s* EspNativeGameplaySession_hdGameplayInventory(void);
+#endif
 
 #ifdef __cplusplus
 }

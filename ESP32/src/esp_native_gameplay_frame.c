@@ -16,6 +16,11 @@
 #include "esp_native_first_frame.h"
 #include "esp_native_raster_contract.h"
 #include "esp_native_gameplay_frame.h"
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+#include "esp_native_gameplay_frame_hd.h"
+#include "esp_native_gameplay_session.h"
+#endif
+
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
 #include "esp_audio_entrance_music.h"
 #include "esp_perf_move_visibility.h"
@@ -701,6 +706,10 @@ int EspNativeGameplayFrame_renderTurnBase(
     struct Render_s* render,
     uint8_t angle,
     EspNativeGameplayFrameStats* outStats) {
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+    if(EspNativeGameplaySession_hdGameplayInventory())
+        return EspNativeGameplayFrame_renderLiveHD(render,angle,1U,0U,outStats);
+#endif
     return renderComposed(render, EspPlayerView_view(), angle, 0, 1, outStats);
 }
 
@@ -712,6 +721,10 @@ int EspNativeGameplayFrame_renderAmbient(
     if (!v || v->active!=1U || v->viewX!=v->destX ||
         v->viewY!=v->destY || v->viewAngle!=v->destAngle ||
         (v->viewAngle&63)!=0) return 0;
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+    if(EspNativeGameplaySession_hdGameplayInventory())
+        return EspNativeGameplayFrame_renderLiveHD(render,(uint8_t)v->viewAngle,1U,1U,stats);
+#endif
     return renderComposed(render,v,(uint8_t)v->viewAngle,1,1,stats);
 }
 int EspNativeGameplayFrame_composeTurn(
@@ -723,6 +736,10 @@ int EspNativeGameplayFrame_composeTurn(
     if (view == NULL || view->viewAngle != (int32_t)angle) return 0;
     /* Like camera previews, an unpublished effect background must not reveal
      * automap cells or activate monsters before its owner commits/presents. */
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+    if(EspNativeGameplaySession_hdGameplayInventory())
+        return EspNativeGameplayFrame_renderLiveHD(render,angle,0U,1U,outStats);
+#endif
     return renderComposed(render, view, angle, 1, 0, outStats);
 }
 
@@ -739,6 +756,9 @@ int EspNativeGameplayFrame_renderVisualPose(
     uint8_t difference;
 
     if (outStats != NULL) memset(outStats, 0, sizeof(*outStats));
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+    if(EspNativeGameplaySession_hdGameplayInventory())return 0;
+#endif
     if (canonical == NULL || visual == NULL ||
         canonical->active != 1U ||
         canonical->viewAngle != (int32_t)settledAngle ||
@@ -781,6 +801,9 @@ int EspNativeGameplayFrame_renderVisualMove(
     int32_t dy;
 
     if (outStats != NULL) memset(outStats, 0, sizeof(*outStats));
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+    if(EspNativeGameplaySession_hdGameplayInventory())return 0;
+#endif
     if (before == NULL || after == NULL || live == NULL ||
         outStats == NULL ||
         !((denominator == 2U && step == 1U) ||

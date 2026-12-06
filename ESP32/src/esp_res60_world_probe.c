@@ -13,6 +13,10 @@
 #include "esp_map_resident_lifecycle.h"
 #include "esp_player_view_state.h"
 #include "esp_native_dynamic_line_render.h"
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+#include "esp_native_gameplay_session.h"
+#endif
+
 #endif
 #if DOOMRPG_RES60_P43_BILLBOARDS
 #include "esp_res60_cross_tiles.h"
@@ -773,6 +777,10 @@ static int renderResidentPlayer(uint16_t* framebuffer,size_t bytes,
     read.camera.angle=(uint8_t)player->viewAngle;read.camera.viewZ=(uint8_t)player->viewZ;
     read.projectedSprites=projectedSprites;
     read.moveLease=moveLease;
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+    if(inventory==EspNativeGameplaySession_hdGameplayInventory() &&
+       EspNativeDynamicLineRender_isHDFrameScopeActive())return composeResidentRead(&read);
+#endif
     return EspNativeDynamicLineRender_runSettledReadScope(composeResidentRead,&read);
 }
 int EspRes60WorldProbe_renderResidentPlayer(uint16_t* framebuffer,size_t bytes,

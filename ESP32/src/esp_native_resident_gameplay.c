@@ -2194,7 +2194,11 @@ static void EspNativeResidentGameplay_serviceBody(struct DoomRPG_s* doomRpgBase)
             gameplayState.checkpointResumeArmed != 0U;
         if (doomRpg == NULL || EspNativeRootOwners_live()->render == NULL ||
             !EspNativeGameplayHud_isReady() ||
-            (!EspNativeFirstFrame_isReady() && !checkpointResume) ||
+            (!EspNativeFirstFrame_isReady() && !checkpointResume
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+             && !EspNativeGameplaySession_hdGameplayInventory()
+#endif
+            ) ||
             (checkpointResume &&
              (!EspAssetPack_isResident() ||
               !EspAssetPack_isResidentLargeRangeEnabled() ||

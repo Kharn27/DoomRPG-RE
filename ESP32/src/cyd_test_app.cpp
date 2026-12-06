@@ -17,7 +17,9 @@
 #include "platform_video_config.h"
 #include "cyd_test_res60.h"
 #if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
-#include "esp_native_gameplay_hd_navigation.h"
+#include "esp_native_gameplay_session.h"
+#include "esp_native_resident_gameplay.h"
+#include "esp_native_gameplay_input.h"
 #endif
 #ifndef DOOMRPG_CYD_TEST_SHA
 #error "runner must embed actual build SHA"
@@ -119,7 +121,7 @@ void drawMenu(const char* status){
             button(52+48*i,label);
         }
 #if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
-        button(100,"PLAY HD / MENU EXIT");
+        button(100,"PLAY HD / NATIVE");
 #endif
         char label[32];snprintf(label,sizeof(label),"FULL REGRESSION (%u)",
             CydTestRunner_expected(cydTestSuites,cydTestSuiteCount,CYD_TEST_ALL));
@@ -174,16 +176,19 @@ void CydTestApp_service(){
 #if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
     if(hdPlaying){
         (void)touch->touched(); // normal calibrated physical callback, one edge
-        const int result=EspNativeHDNavigation_service(&hdSession);
-        if(result!=1){
-            EspNativeHDNavigation_stop();
+        const auto* intent=EspNativeGameplayInput_peek();
+        const bool exit=intent && intent->pending && intent->action==ESP_NATIVE_GAMEPLAY_ACTION_MENU_OPEN;
+        const bool active=!exit && CydTestLive_service(&hdSession)==CYD_TEST_PASS &&
+            EspNativeGameplaySession_isActive() && EspNativeResidentGameplay_isActive();
+        if(!active){
+            const int result=exit?2:0;
             const bool idle=CydTestLive_release(&hdSession)&&diagnosticIdle();
             const uint32_t after=heap8();
             const bool released=idle&&after==hdHeapBefore;
             hdPlaying=false;ready=ready&&released;
-            Serial.printf("[RES60P86] NAV-END result=%d idle=%u heapBefore=%lu heapAfter=%lu exact=%u\n",
+            Serial.printf("[RES60P87] NATIVE-END result=%d idle=%u heapBefore=%lu heapAfter=%lu exact=%u\n",
                 result,idle,(unsigned long)hdHeapBefore,(unsigned long)after,released);
-            drawMenu(result==2&&released?"HD navigation ended":"HD navigation stopped");
+            drawMenu(result==2&&released?"HD native session ended":"HD native session stopped");
             armed=false;releaseSince=0;
         }
         return;
@@ -224,12 +229,14 @@ void CydTestApp_service(){
         hdHeapBefore=heap8();
         if(CydTestLive_begin(&hdSession,1U,millis())&&
            CydTestLive_service(&hdSession)==CYD_TEST_PASS&&
-           EspNativeHDNavigation_start()){
+           EspNativeGameplaySession_beginHDGameplay()&&
+           CydTestLive_service(&hdSession)==CYD_TEST_PASS&&
+           EspNativeGameplaySession_isActive()&&EspNativeResidentGameplay_isActive()){
             hdPlaying=true;
+            Serial.println("[RES60P87] NATIVE-READY session=ACTIVE input=resident coordinator=native renderer=HD");
         }else{
-            EspNativeHDNavigation_stop();
             ready=ready&&CydTestLive_release(&hdSession)&&diagnosticIdle()&&heap8()==hdHeapBefore;
-            drawMenu("HD navigation admission failed");
+            drawMenu("HD native session admission failed");
         }
     }
 #else

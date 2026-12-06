@@ -56,6 +56,10 @@
 #include "esp_player_view_state.h"
 #include "platform_video_c_bridge.h"
 #include "platform_video_config.h"
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+#include "esp_res60_layout.h"
+#endif
+
 
 #define ACTION_TRACE_MASK 0x5687U
 #define ACTION_TRACE_TILES 8U
@@ -2103,8 +2107,12 @@ static int paintFeedback(uint8_t feedback) {
     framebuffer = (uint16_t*)Esp32PlatformVideo_framebuffer();
     framebufferBytes = Esp32PlatformVideo_framebufferSizeBytes();
     if (framebuffer == NULL ||
-        framebufferBytes != (size_t)DOOMRPG_LOGICAL_WIDTH *
-                                DOOMRPG_LOGICAL_HEIGHT * sizeof(uint16_t) ||
+        (framebufferBytes != (size_t)DOOMRPG_LOGICAL_WIDTH *
+                                DOOMRPG_LOGICAL_HEIGHT * sizeof(uint16_t)
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+         && framebufferBytes!=ESP_RES60_FRAMEBUFFER_BYTES
+#endif
+        ) ||
         EspAssetPack_isOpen()) {
         return 0;
     }

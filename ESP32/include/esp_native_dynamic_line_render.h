@@ -43,6 +43,10 @@ int EspNativeDynamicLineRender_renderVisualMove(
  * input or presentation ownership transferred; callback must not mutate
  * the map or any of its owners. Uses the same getLine adapter as gameplay. */
 int EspNativeDynamicLineRender_runSettledReadScope(int (*compose)(void*),void* context);
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+int EspNativeDynamicLineRender_isHDFrameScopeActive(void);
+#endif
+
 #endif
 
 #ifdef __cplusplus
