@@ -31,6 +31,7 @@ void worker(void*) {
         if(stage.load()==3U&&!stop.load()){
             EspSdAudioGate::Guard g(0U);
             ok=!g; // inner MainGuard ended, outer must still own mutex
+            EspSdAudioGate::setReserveCapacity(8U);
             EspSdAudioGate::publishReserve(0U,true);
             stage.store(ok?4U:9U,std::memory_order_release);
         } else stage.store(9U,std::memory_order_release);
@@ -42,7 +43,7 @@ void worker(void*) {
             EspSdAudioGate::Guard g(5U);
             if(g){
                 stage.store(6U,std::memory_order_release);
-                EspSdAudioGate::publishReserve(3U,true);
+                EspSdAudioGate::publishReserve(7U,true);
                 break;
             }
         }
@@ -64,7 +65,7 @@ bool join(){
         vTaskDelete(task);task=nullptr;
     }
     if(ownsGate){EspSdAudioGate::stop();ownsGate=false;}
-    return !task&&!EspSdAudioGate::active()&&!EspSdAudioGate::mainDepth()&&!EspSdAudioGate::needsRefill()&&!EspSdAudioGate::reserveStatus();
+    return !task&&!EspSdAudioGate::active()&&!EspSdAudioGate::mainDepth()&&!EspSdAudioGate::needsRefill()&&!EspSdAudioGate::reserveStatus()&&EspSdAudioGate::reserveTarget()==4U;
 }
 CydTestResult setup(void*,uint8_t id){
     if(id!=1U||task||ownsGate||EspSdAudioGate::active()||EspSdAudioGate::mainDepth()||xPortGetCoreID()!=1)return CYD_TEST_FAIL;
@@ -90,7 +91,7 @@ CydTestResult step(void*,uint8_t){
             if(outerHeld&&EspSdAudioGate::reserveStatus()==1U){
                 stage.store(5U);
                 outer.prepareWrite();
-                prefill=stage.load()==6U&&EspSdAudioGate::reserveStatus()==4U&&EspSdAudioGate::mainDepth()==1U;
+                prefill=stage.load()==6U&&EspSdAudioGate::reserveStatus()==8U&&EspSdAudioGate::reserveTarget()==8U&&EspSdAudioGate::mainDepth()==1U;
                 outer.finishWrite("tnr-prefill");
             }
         }

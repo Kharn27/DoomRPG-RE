@@ -71,7 +71,7 @@ struct PdmRuntimeReserve {
     uint8_t* bytes=nullptr;
     uint32_t source=0,play=0;
     unsigned head=0,count=0;
-    static constexpr unsigned capacity=4U;
+    unsigned capacity=4U; // unchanged default, optionally 8 for admitted gameplay
     uint8_t* tail() const {return bytes+((head+count)%capacity)*kPdmBytes;}
     void push(){++count;}
     void pop(uint8_t* out){
@@ -79,6 +79,11 @@ struct PdmRuntimeReserve {
         head=(head+1U)%capacity;--count;
     }
 };
+// Expanded reserve retains an additional 4 KiB live margin beyond the
+// unchanged post-admission floor. Boot credits keep their validated budget.
+static constexpr unsigned runtimeReserveCapacity(uint32_t heap,bool credits) {
+    return !credits&&heap>=ESP_AUDIO_MUSIC_POST_MIN_HEAP8+8U*kPdmBytes+4096U+128U?8U:4U;
+}
 // Only called under the shared SD gate. The source cursor is distinct from
 // the audible cursor, including when a prefetched block wraps the track.
 static bool runtimeReadBlock(uint8_t* dst,uint32_t& cursor) {
@@ -202,17 +207,25 @@ static void runtimeWorker(void*) {
         if(!q||!EspAudioMusic_heapAfterRingOk(1,runtimeStats.heapDriver,
             heap_caps_get_largest_free_block(MALLOC_CAP_8BIT))||runtimeStats.largestDMA<16384U)break;
         // Keep the 45 KiB free-heap and 16 KiB contiguous floors unchanged.
-        constexpr uint32_t reserveBytes=PdmRuntimeReserve::capacity*kPdmBytes;
-        if(runtimeStats.heapDriver>=ESP_AUDIO_MUSIC_POST_MIN_HEAP8+reserveBytes+128U) {
+        const unsigned preferred=runtimeReserveCapacity(runtimeStats.heapDriver,bootCreditsAudio);
+        // Retry the original four-block allocation if the expanded one
+        // cannot preserve both measured floors and its extra live margin.
+        for(unsigned capacity=preferred;capacity>=4U;capacity-=4U) {
+            const uint32_t reserveBytes=capacity*kPdmBytes;
+            const uint32_t extra=capacity==8U?4096U:0U;
+            if(heap_caps_get_free_size(MALLOC_CAP_8BIT)<ESP_AUDIO_MUSIC_POST_MIN_HEAP8+reserveBytes+extra+128U)continue;
             reserve.bytes=(uint8_t*)heap_caps_malloc(reserveBytes,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
             if(reserve.bytes&&(!EspAudioMusic_heapAfterRingOk(1,
                 heap_caps_get_free_size(MALLOC_CAP_8BIT),
                 heap_caps_get_largest_free_block(MALLOC_CAP_8BIT))||
+                heap_caps_get_free_size(MALLOC_CAP_8BIT)<ESP_AUDIO_MUSIC_POST_MIN_HEAP8+extra||
                 heap_caps_get_largest_free_block(MALLOC_CAP_DMA)<16384U)){
                 heap_caps_free(reserve.bytes);reserve.bytes=nullptr;
             }
+            if(reserve.bytes){reserve.capacity=capacity;break;}
         }
-        runtimeStats.reserveBytes=reserve.bytes?reserveBytes:0U;
+        runtimeStats.reserveBytes=reserve.bytes?reserve.capacity*kPdmBytes:0U;
+        EspSdAudioGate::setReserveCapacity(reserve.bytes?reserve.capacity:4U);
         why="reserve-prime";
         if(reserve.bytes&&(!runtimeRefill(reserve,reserve.capacity,40U)||
             reserve.count!=reserve.capacity))break;

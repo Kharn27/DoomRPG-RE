@@ -114,6 +114,19 @@ int main(){
     assert(runtimeMusic(r)&&r.count==2&&r.play==1177);
     assert(runtimeMusic(r)&&r.count==3&&r.play==1657&&!EspSdAudioGate::urgent);
     assert(runtimeMusic(r)&&r.count==3&&r.play==434&&runtimeStats.loops==2);
+    // Expanded source reserve preserves the same byte order and wrap rules.
+    uint8_t expanded[8*kPdmBytes]; PdmRuntimeReserve e;e.bytes=expanded;e.capacity=8;
+    musicFile.pos=0;runtimeStats.sdWaitMiss=0;runtimeStats.reserveEmpty=0;runtimeStats.loops=0;
+    assert(runtimeRefill(e,8,40)&&e.count==8&&e.play==0);
+    EspSdAudioGate::blocked=true;
+    for(unsigned i=0;i<8;++i){
+        assert(runtimeMusic(e)&&e.count==7-i&&runtimeStats.sdWaitMiss==0);
+        assert(EspSdAudioGate::level==8-i);
+    }
+    assert(e.play==434&&runtimeStats.loops==2);
+    assert(runtimeMusic(e)&&runtimeStats.sdWaitMiss==1&&runtimeStats.reserveEmpty==1);
+    EspSdAudioGate::blocked=false;
+    assert(runtimeMusic(e)&&e.count==1&&e.play==914);
     // Fallback is explicit and retains source cursor on denied lock.
     PdmRuntimeReserve noReserve;musicFile.pos=0;
     EspSdAudioGate::blocked=true;
@@ -258,3 +271,30 @@ assert "(!c.coldDone||c.completed)" in suite
 assert "rootAfter==c.rootBefore-c.retained" in suite
 assert "if(audio&&live&&memory&&c.completed&&c.id==1U)coldExamined=true" in suite
 print("P9a5 exact cold candidate, mandatory replay and post-world heap witness PASS")
+
+# P9c: compile exact admission selector; preserve original floor and boot budget.
+selector=body(worker,"static constexpr unsigned runtimeReserveCapacity(")
+selection_test=r"""
+#include <cassert>
+#include <cstdint>
+constexpr uint32_t kPdmBytes=960U;
+constexpr uint32_t ESP_AUDIO_MUSIC_POST_MIN_HEAP8=46080U;
+"""+selector+r"""
+int main(){
+  for(uint32_t heap=0;heap<=100000;++heap){
+    assert(runtimeReserveCapacity(heap,true)==4);
+    assert(runtimeReserveCapacity(heap,false)==(heap>=57984U?8U:4U));
+  }
+}
+"""
+with tempfile.TemporaryDirectory() as d:
+    cpp=Path(d)/"selection.cpp";exe=Path(d)/"selection"
+    cpp.write_text(selection_test)
+    subprocess.run(["g++","-std=c++11","-Wall","-Wextra","-Werror",str(cpp),"-o",str(exe)],check=True)
+    subprocess.run([str(exe)],check=True)
+assert "capacity-=4U" in body(worker,"static void runtimeWorker(")
+assert "ESP_AUDIO_MUSIC_POST_MIN_HEAP8+extra" in worker
+assert "setReserveCapacity(reserve.bytes?reserve.capacity:4U)" in worker
+assert "level<target" in body(gate,"void prepareWrite(")
+assert "reserveTarget()" in body(gate,"void prepareWrite(")
+print("P9c bounded 8/4/0 reserve admission, boot exclusion and capacity-aware prefill PASS")
