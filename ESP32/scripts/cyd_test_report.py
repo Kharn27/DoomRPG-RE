@@ -598,7 +598,7 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                     require(case["pdmClean"] and not case["pdmResidentClean"] and num(d,"map")==case["pdmMap"] and all(num(d,k)==1 for k in ("workerIdle","worldIdle","baseline","immutable")) and num(d,"rootHeap")==case["before"] and num(d,"heapAfter")+512>=case["before"],"invalid resident worker handback")
                     case["pdmResidentClean"]=True
                 elif suite=="audio_sd_gate" and line.startswith("AUDIO-SD-GATE "):
-                    require(not case.get("sdGate") and line.startswith("AUDIO-SD-GATE PASS ") and num(d,"core")==0 and all(num(d,k)==1 for k in ("blocked","granted","outerHeld","depthRestored","joined","gateIdle")),"invalid SD checkpoint handoff")
+                    require(not case.get("sdGate") and line.startswith("AUDIO-SD-GATE PASS ") and num(d,"core")==0 and all(num(d,k)==1 for k in ("blocked","granted","outerHeld","depthRestored","joined","gateIdle","prefill")),"invalid SD checkpoint handoff")
                     case["sdGate"]=True
                 elif suite=="audio_pdm" and line.startswith("PDM-BEGIN "):
                     require(not case["pdmBegin"] and line.startswith("PDM-BEGIN PASS ") and num(d,"sourceFrames")>=264704 and num(d,"rate")==22050 and num(d,"gain")==100 and num(d,"gpio")==26 and num(d,"slots")==2 and num(d,"dmaCount")==4 and num(d,"dmaFrames")==256 and num(d,"heapBefore")>=61440 and num(d,"heapDriver")>=46080 and num(d,"largestDMA")>=16384 and d.get("driver")=="legacy-idf44","bad PDM admission")

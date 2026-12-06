@@ -8,17 +8,23 @@
 #include <freertos/task.h>
 #include <cstdlib>
 #include <atomic>
+#include <esp_timer.h>
+#include <cstdio>
 namespace EspSdAudioGate {
 inline SemaphoreHandle_t& handle(){static SemaphoreHandle_t value=nullptr;return value;}
 inline unsigned& mainDepth(){static unsigned value=0;return value;}
 inline std::atomic<bool>& refillRequested(){static std::atomic<bool> value{false};return value;}
 inline void requestRefill(bool needed){refillRequested().store(needed,std::memory_order_release);}
 inline bool needsRefill(){return refillRequested().load(std::memory_order_acquire);}
+// 0 = no reserve owner; 1..5 = actual queued blocks + 1.
+inline std::atomic<unsigned>& reserveLevel(){static std::atomic<unsigned> value{0U};return value;}
+inline void publishReserve(unsigned blocks,bool available){reserveLevel().store(available?blocks+1U:0U,std::memory_order_release);}
+inline unsigned reserveStatus(){return reserveLevel().load(std::memory_order_acquire);}
 inline bool active(){return handle()!=nullptr;}
-inline bool start(){if(active()||mainDepth())return false;requestRefill(false);handle()=xSemaphoreCreateMutex();return active();}
+inline bool start(){if(active()||mainDepth())return false;requestRefill(false);publishReserve(0U,false);handle()=xSemaphoreCreateMutex();return active();}
 inline bool take(unsigned ms){return active()&&xSemaphoreTake(handle(),pdMS_TO_TICKS(ms))==pdTRUE;}
 inline void give(){if(!active()||xSemaphoreGive(handle())!=pdTRUE)abort();}
-inline void stop(){if(mainDepth())abort();if(active()){vSemaphoreDelete(handle());handle()=nullptr;}requestRefill(false);}
+inline void stop(){if(mainDepth())abort();if(active()){vSemaphoreDelete(handle());handle()=nullptr;}requestRefill(false);publishReserve(0U,false);}
 class Guard {
     bool held=false,ok=true;
 public:
@@ -34,6 +40,9 @@ public:
 // gaps/silence instead of racing FAT or dropping a user save operation.
 class MainGuard {
     bool held=false;
+    int64_t writeStarted=0;
+    uint32_t prefillUs=0;
+    unsigned beforeWrite=0;
 public:
     MainGuard(){
         if(!active())return;
@@ -56,6 +65,39 @@ public:
         while(needsRefill()&&(TickType_t)(xTaskGetTickCount()-start)<limit)vTaskDelay(1);
         if(xSemaphoreTake(handle(),portMAX_DELAY)!=pdTRUE)abort();
     }
+    // Before an indivisible FAT mutation, let the real worker restore at
+    // least three queued source blocks. Do not enlarge the permanent ring.
+    // The timeout is bounded; SD failure/low RAM never prevents saving.
+    void prepareWrite(){
+        if(!held)return;
+        const int64_t t=esp_timer_get_time();
+        unsigned level=reserveStatus();
+        if(level&&level<4U){
+            give();
+            const TickType_t start=xTaskGetTickCount();
+            const TickType_t limit=pdMS_TO_TICKS(80U)+1U;
+            while((level=reserveStatus())&&level<4U&&
+                  (TickType_t)(xTaskGetTickCount()-start)<limit)vTaskDelay(1);
+            if(xSemaphoreTake(handle(),portMAX_DELAY)!=pdTRUE)abort();
+        }
+        beforeWrite=reserveStatus();
+        writeStarted=esp_timer_get_time();
+        prefillUs=(uint32_t)(writeStarted-t);
+    }
+    void finishWrite(const char* operation){
+        if(!held)return;
+        const uint32_t ioUs=(uint32_t)(esp_timer_get_time()-writeStarted);
+        const unsigned after=reserveStatus();
+        // Keep UART entirely outside the physical SD mutex. Report only
+        // meaningful latency or a depleted reserve; bounded per save.
+        if(ioUs>=20000U||prefillUs>=20000U||(after&&after<3U)){
+            give();
+            printf("[AUDIO-SD-WRITE] op=%s prefillUs=%u ioUs=%u reserveBefore=%d reserveAfter=%d\n",
+                operation,(unsigned)prefillUs,(unsigned)ioUs,
+                (int)beforeWrite-1,(int)after-1);
+            if(xSemaphoreTake(handle(),portMAX_DELAY)!=pdTRUE)abort();
+        }
+    }
     MainGuard(const MainGuard&)=delete;MainGuard& operator=(const MainGuard&)=delete;
 };
 }
@@ -74,6 +116,8 @@ public:
     MainGuard(){}
     ~MainGuard(){}
     void checkpoint(){}
+    void prepareWrite(){}
+    void finishWrite(const char*){}
     MainGuard(const MainGuard&)=delete;MainGuard& operator=(const MainGuard&)=delete;
 };
 }

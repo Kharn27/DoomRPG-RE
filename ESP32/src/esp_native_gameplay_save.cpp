@@ -1786,7 +1786,9 @@ bool writeExactCurrent(
     const EspPlayerLevelProgress& progress,
     const EspNativeGameplayMonsterDropSnapshot& monsterDrops) {
     EspSdAudioGate::MainGuard sdTransaction;
+    sdTransaction.prepareWrite();
     File file = SD.open(path, FILE_WRITE);
+    sdTransaction.finishWrite("temp-open");
     size_t wrotePrefix;
     size_t wroteCrate;
     size_t wroteAutomap;
@@ -1795,28 +1797,44 @@ bool writeExactCurrent(
     size_t wroteMonsterDrops;
     if (!file) return false;
     sdTransaction.checkpoint();
+    sdTransaction.prepareWrite();
     wrotePrefix = file.write(reinterpret_cast<const uint8_t*>(&prefix),
                              sizeof(prefix));
+    sdTransaction.finishWrite("write-prefix");
     sdTransaction.checkpoint();
+    sdTransaction.prepareWrite();
     wroteCrate = file.write(reinterpret_cast<const uint8_t*>(&crateTransforms),
                             sizeof(crateTransforms));
+    sdTransaction.finishWrite("write-crate");
     sdTransaction.checkpoint();
+    sdTransaction.prepareWrite();
     wroteAutomap = file.write(reinterpret_cast<const uint8_t*>(&automap),
                               sizeof(automap));
+    sdTransaction.finishWrite("write-automap");
     sdTransaction.checkpoint();
+    sdTransaction.prepareWrite();
     wroteTail = file.write(reinterpret_cast<const uint8_t*>(&tail),
                            sizeof(tail));
+    sdTransaction.finishWrite("write-tail");
     sdTransaction.checkpoint();
+    sdTransaction.prepareWrite();
     wroteProgress = file.write(reinterpret_cast<const uint8_t*>(&progress),
                                sizeof(progress));
+    sdTransaction.finishWrite("write-progress");
     sdTransaction.checkpoint();
+    sdTransaction.prepareWrite();
     wroteMonsterDrops = file.write(
         reinterpret_cast<const uint8_t*>(&monsterDrops),
         sizeof(monsterDrops));
+    sdTransaction.finishWrite("write-drops");
     sdTransaction.checkpoint();
+    sdTransaction.prepareWrite();
     file.flush();
+    sdTransaction.finishWrite("temp-flush");
     sdTransaction.checkpoint();
+    sdTransaction.prepareWrite();
     file.close();
+    sdTransaction.finishWrite("temp-close");
     sdTransaction.checkpoint();
     return wrotePrefix == sizeof(prefix) &&
            wroteCrate == sizeof(crateTransforms) &&
@@ -1889,9 +1907,13 @@ bool commitRecordAtomicCurrent(
     EspSdAudioGate::MainGuard sdTransaction;
     bool movedOld = false;
 
+    sdTransaction.prepareWrite();
     if (SD.exists(kTempPath)) (void)SD.remove(kTempPath);
+    sdTransaction.finishWrite("stale-temp-remove");
     sdTransaction.checkpoint();
+    sdTransaction.prepareWrite();
     if (SD.exists(kBackupPath)) (void)SD.remove(kBackupPath);
+    sdTransaction.finishWrite("stale-backup-remove");
     sdTransaction.checkpoint();
     if (!writeExactCurrent(kTempPath, prefix, crateTransforms, automap, tail,
                            progress, monsterDrops) ||
@@ -1904,15 +1926,20 @@ bool commitRecordAtomicCurrent(
 
     sdTransaction.checkpoint();
     if (SD.exists(kSavePath)) {
+        sdTransaction.prepareWrite();
         if (!SD.rename(kSavePath, kBackupPath)) {
+            sdTransaction.finishWrite("backup-rename-fail");
             (void)SD.remove(kTempPath);
             return false;
         }
+        sdTransaction.finishWrite("backup-rename");
         movedOld = true;
     }
 
     sdTransaction.checkpoint();
+    sdTransaction.prepareWrite();
     if (!SD.rename(kTempPath, kSavePath)) {
+        sdTransaction.finishWrite("promote-rename-fail");
         if (movedOld && !SD.exists(kSavePath)) {
             (void)SD.rename(kBackupPath, kSavePath);
         }
@@ -1920,6 +1947,7 @@ bool commitRecordAtomicCurrent(
         return false;
     }
 
+    sdTransaction.finishWrite("promote-rename");
     sdTransaction.checkpoint();
     if (!readExactCurrentMatches(
             kSavePath, prefix, crateTransforms, automap, tail, progress,
@@ -1931,7 +1959,9 @@ bool commitRecordAtomicCurrent(
         return false;
     }
 
+    sdTransaction.prepareWrite();
     if (SD.exists(kBackupPath)) (void)SD.remove(kBackupPath);
+    sdTransaction.finishWrite("final-backup-remove");
     return true;
 }
 

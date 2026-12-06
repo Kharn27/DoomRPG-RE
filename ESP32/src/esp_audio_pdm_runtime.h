@@ -114,10 +114,12 @@ static bool runtimeMusic(PdmRuntimeReserve& reserve) {
         EspSdAudioGate::requestRefill(reserve.count<=2U);
         if(!runtimeRefill(reserve,2U,reserve.count<=2U?5U:0U))return false;
         if(!reserve.count){
+            EspSdAudioGate::publishReserve(0U,true);
             memset(decoded,0,kPdmBytes);++runtimeStats.reserveEmpty;
             ++runtimeStats.sdWaitMiss;return true;
         }
         reserve.pop(decoded);
+        EspSdAudioGate::publishReserve(reserve.count,true);
         EspSdAudioGate::requestRefill(reserve.count<=2U);
     } else {
         // Explicit low-memory fallback: keep playback admitted under the
@@ -211,6 +213,7 @@ static void runtimeWorker(void*) {
         why="reserve-prime";
         if(reserve.bytes&&(!runtimeRefill(reserve,reserve.capacity,40U)||
             reserve.count!=reserve.capacity))break;
+        EspSdAudioGate::publishReserve(reserve.count,reserve.bytes!=nullptr);
         runtimeStats.heapDriver=heap_caps_get_free_size(MALLOC_CAP_8BIT);
         runtimeStats.largestDMA=heap_caps_get_largest_free_block(MALLOC_CAP_DMA);
         why="prime";memset(decoded,0,kPdmBytes);
@@ -246,6 +249,7 @@ static void runtimeWorker(void*) {
         ok=runtimeStopRequested.load(std::memory_order_acquire);
     } while(false);
     EspSdAudioGate::requestRefill(false);
+    EspSdAudioGate::publishReserve(0U,false);
     if(routed&&(gpio_reset_pin(kPdmPin)!=ESP_OK||gpio_set_direction(kPdmPin,GPIO_MODE_INPUT)!=ESP_OK||
        gpio_set_pull_mode(kPdmPin,GPIO_FLOATING)!=ESP_OK))abort();
     if(installed&&i2s_driver_uninstall(kPdmPort)!=ESP_OK)abort();

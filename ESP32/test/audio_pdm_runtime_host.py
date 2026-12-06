@@ -84,6 +84,8 @@ namespace EspSdAudioGate {
 static bool blocked=false;
 static unsigned lastWait=0;
 static bool urgent=false;
+static unsigned level=0;
+static void publishReserve(unsigned blocks,bool available){level=available?blocks+1U:0U;}
 static void requestRefill(bool needed){urgent=needed;}
 struct Guard {bool ok;explicit Guard(unsigned ms):ok(!blocked){lastWait=ms;}
     explicit operator bool() const{return ok;} };
@@ -99,6 +101,7 @@ int main(){
         assert(runtimeMusic(r)&&r.count==3-i&&runtimeStats.sdWaitMiss==0);
         assert(EspSdAudioGate::lastWait==(i<2?0U:5U));
         assert(EspSdAudioGate::urgent==(i>=1));
+        assert(EspSdAudioGate::level==4-i);
     }
     assert(r.play==217&&runtimeStats.loops==1&&musicFile.reads==reads);
     const auto play=r.play,source=r.source;
@@ -169,3 +172,15 @@ with tempfile.TemporaryDirectory() as d:
     subprocess.run(["c++","-std=c++11","-Wall","-Wextra","-Werror",str(p),"-o",str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
 print("P8d actual crate cue: axe/pistol/shotgun, invalid/trapped/null/mute exclusions PASS")
+
+# Every normal V12 mutation opens a measured prefill window; byte-exact
+# verification and historical promotion / rollback expressions remain.
+save=(src/"esp_native_gameplay_save.cpp").read_text()
+write=body(save,"bool writeExactCurrent(")
+assert write.count("sdTransaction.prepareWrite();")==9
+assert write.count("sdTransaction.finishWrite(")==9
+commit=body(save,"bool commitRecordAtomicCurrent(")
+assert commit.count("sdTransaction.prepareWrite();")==5
+assert commit.count("sdTransaction.finishWrite(")==7
+assert "while((level=reserveStatus())" in gate and "pdMS_TO_TICKS(80U)+1U" in gate
+print("P8e pre-write reserve publication and FAT operation timing boundaries PASS")

@@ -31,9 +31,22 @@ void worker(void*) {
         if(stage.load()==3U&&!stop.load()){
             EspSdAudioGate::Guard g(0U);
             ok=!g; // inner MainGuard ended, outer must still own mutex
+            EspSdAudioGate::publishReserve(0U,true);
             stage.store(ok?4U:9U,std::memory_order_release);
         } else stage.store(9U,std::memory_order_release);
     }else stage.store(9U,std::memory_order_release);
+    while(stage.load()==4U&&!stop.load())vTaskDelay(1);
+    if(stage.load()==5U&&!stop.load()){
+        const uint32_t start=millis();
+        while(!stop.load()&&millis()-start<500U){
+            EspSdAudioGate::Guard g(5U);
+            if(g){
+                stage.store(6U,std::memory_order_release);
+                EspSdAudioGate::publishReserve(3U,true);
+                break;
+            }
+        }
+    }
     EspSdAudioGate::requestRefill(false);
     vTaskSuspend(nullptr);abort();
 }
@@ -51,7 +64,7 @@ bool join(){
         vTaskDelete(task);task=nullptr;
     }
     if(ownsGate){EspSdAudioGate::stop();ownsGate=false;}
-    return !task&&!EspSdAudioGate::active()&&!EspSdAudioGate::mainDepth()&&!EspSdAudioGate::needsRefill();
+    return !task&&!EspSdAudioGate::active()&&!EspSdAudioGate::mainDepth()&&!EspSdAudioGate::needsRefill()&&!EspSdAudioGate::reserveStatus();
 }
 CydTestResult setup(void*,uint8_t id){
     if(id!=1U||task||ownsGate||EspSdAudioGate::active()||EspSdAudioGate::mainDepth()||xPortGetCoreID()!=1)return CYD_TEST_FAIL;
@@ -60,7 +73,7 @@ CydTestResult setup(void*,uint8_t id){
     return ownsGate?CYD_TEST_PASS:CYD_TEST_FAIL;
 }
 CydTestResult step(void*,uint8_t){
-    bool blocked=false,granted=false,outerHeld=false,depthRestored=false;
+    bool blocked=false,granted=false,outerHeld=false,depthRestored=false,prefill=false;
     {
         EspSdAudioGate::MainGuard outer;
         {
@@ -74,12 +87,18 @@ CydTestResult step(void*,uint8_t){
         if(granted&&EspSdAudioGate::mainDepth()==1U){
             stage.store(3U);
             outerHeld=waitStage(4U);
+            if(outerHeld&&EspSdAudioGate::reserveStatus()==1U){
+                stage.store(5U);
+                outer.prepareWrite();
+                prefill=stage.load()==6U&&EspSdAudioGate::reserveStatus()==4U&&EspSdAudioGate::mainDepth()==1U;
+                outer.finishWrite("tnr-prefill");
+            }
         }
     }
     depthRestored=EspSdAudioGate::mainDepth()==0U;
     const bool clean=join();
-    if(!(blocked&&granted&&outerHeld&&depthRestored&&clean))return CYD_TEST_FAIL;
-    Serial.println("[CYDTEST] AUDIO-SD-GATE PASS core=0 blocked=1 granted=1 outerHeld=1 depthRestored=1 joined=1 gateIdle=1");
+    if(!(blocked&&granted&&outerHeld&&depthRestored&&prefill&&clean))return CYD_TEST_FAIL;
+    Serial.println("[CYDTEST] AUDIO-SD-GATE PASS core=0 blocked=1 granted=1 outerHeld=1 depthRestored=1 joined=1 gateIdle=1 prefill=1");
     return CYD_TEST_PASS;
 }
 int teardown(void*,uint8_t){return join();}
