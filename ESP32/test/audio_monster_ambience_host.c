@@ -164,6 +164,44 @@ int main(void) {
     assert(!EspNativeMonsterAmbience_sightSettling(104U,650U));
     EspNativeMonsterAmbience_service(700U,0,0);
     assert(!EspNativeMonsterAmbience_sightSettling(104U,700U));
+    /* #503: real guard uses an absolute publication deadline, not a
+     * per-poll countdown. Exercise the exact UINT32 rollover, late first
+     * observation, repeated service and reset without changing the owner. */
+    setup(0x50300001U);
+    fakeRecords[0].mType=3U;fakeRecords[0].subtype=3U;
+    EspNativeMonsterAmbience_service(UINT32_MAX-200U,1,0);
+    activeCount=1U;
+    EspNativeMonsterAmbience_service(UINT32_MAX-100U,1,0);
+    assert(sightCount==1U);
+    /* (UINT32_MAX - 100) + 350 wraps to 249. */
+    assert(EspNativeMonsterAmbience_sightSettling(100U,UINT32_MAX));
+    assert(EspNativeMonsterAmbience_sightSettling(100U,0U));
+    assert(EspNativeMonsterAmbience_sightSettling(100U,248U));
+    assert(!EspNativeMonsterAmbience_sightSettling(100U,249U));
+    assert(!EspNativeMonsterAmbience_sightSettling(100U,900U));
+    EspNativeMonsterAmbience_service(901U,1,0);
+    assert(sightCount==1U && !EspNativeMonsterAmbience_sightSettling(100U,901U));
+
+    /* First query after a deliberately late service must not restart hold. */
+    setup(0x50300002U);
+    fakeRecords[0].mType=3U;fakeRecords[0].subtype=3U;
+    EspNativeMonsterAmbience_service(100U,1,0);
+    activeCount=1U;
+    EspNativeMonsterAmbience_service(200U,1,0);
+    EspNativeMonsterAmbience_service(700U,1,0);
+    assert(sightCount==1U && !EspNativeMonsterAmbience_sightSettling(100U,700U));
+    activeCount=2U;
+    soundOn=0;
+    EspNativeMonsterAmbience_service(701U,1,0);
+    assert(!EspNativeMonsterAmbience_sightSettling(101U,701U));
+    soundOn=1;
+    EspNativeMonsterAmbience_service(702U,1,0);
+    assert(sightCount==1U && !EspNativeMonsterAmbience_sightSettling(101U,702U));
+    activeCount=3U;
+    EspNativeMonsterAmbience_service(703U,1,0);
+    assert(sightCount==2U && EspNativeMonsterAmbience_sightSettling(102U,703U));
+    EspNativeMonsterAmbience_service(704U,0,0);
+    assert(!EspNativeMonsterAmbience_sightSettling(102U,704U));
     puts("[MONSTERAMBIENT-HOST] PASS one winner sound, all sight-cohort guards, independent overlap, bounded saturation, idle, SOUND OFF, LOAD and arena reset");
     return 0;
 }
