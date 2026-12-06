@@ -77,7 +77,7 @@ static int renderResidentHD(const EspBspInventory* inventory,
     const EspPlayerViewState* before, const EspPlayerViewState* after,
     const EspNativeGameplayPlayerResourcesSnapshot* checkpoint,
     uint8_t publish, uint8_t priming, struct Render_s* render, uint8_t preview,
-    EspNativeGameplayFrameHDReport* report) {
+    const EspPlayerViewState* visual, EspNativeGameplayFrameHDReport* report) {
     uint16_t* fb=(uint16_t*)Esp32PlatformVideo_framebuffer();
     const size_t bytes=Esp32PlatformVideo_framebufferSizeBytes();
     const EspPlayerViewState* view=EspPlayerView_view();
@@ -111,8 +111,20 @@ static int renderResidentHD(const EspBspInventory* inventory,
     suppressed=EspNativeGameplayPresentGate_suppressedCount();
     memset(&world,0,sizeof(world));
     const EspNativeGameplayResourceMoveLease moveLease={before,after,checkpoint};
-    if(!(before?EspRes60WorldProbe_renderResidentPlayerMove(fb,bytes,inventory,&moveLease,&world):
-                EspRes60WorldProbe_renderResidentPlayerProjected(fb,bytes,inventory,&world))||
+    int rendered;
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+    if(visual){
+        if(!render||!publish||!preview||priming)goto done;
+        rendered=EspRes60WorldProbe_renderResidentVisualMove(fb,bytes,inventory,visual,
+                    before?&moveLease:NULL,&world);
+    }else
+#endif
+    {
+        if(visual)goto done;
+        rendered=before?EspRes60WorldProbe_renderResidentPlayerMove(fb,bytes,inventory,&moveLease,&world):
+                        EspRes60WorldProbe_renderResidentPlayerProjected(fb,bytes,inventory,&world);
+    }
+    if(!rendered||
        world.raster.visibleColumns!=ESP_RES60_WIDTH||EspAssetPack_isOpen())goto done;
     report->wallPixels=world.raster.wallPixels;
     report->spriteDraws=world.billboards.draws;
@@ -174,12 +186,12 @@ done:
 
 int EspNativeGameplayFrame_renderResidentHD(const EspBspInventory* inventory,
     uint8_t publish, EspNativeGameplayFrameHDReport* report) {
-    return renderResidentHD(inventory,NULL,NULL,NULL,publish,0U,NULL,0U,report);
+    return renderResidentHD(inventory,NULL,NULL,NULL,publish,0U,NULL,0U,NULL,report);
 }
 
 int EspNativeGameplayFrame_primeSessionHD(const EspBspInventory* inventory,
     EspNativeGameplayFrameHDReport* report) {
-    return renderResidentHD(inventory,NULL,NULL,NULL,0U,1U,NULL,0U,report);
+    return renderResidentHD(inventory,NULL,NULL,NULL,0U,1U,NULL,0U,NULL,report);
 }
 
 int EspNativeGameplayFrame_renderResidentMoveHD(const EspBspInventory* inventory,
@@ -190,11 +202,11 @@ int EspNativeGameplayFrame_renderResidentMoveHD(const EspBspInventory* inventory
         if (report) memset(report,0,sizeof(*report));
         return 0;
     }
-    return renderResidentHD(inventory,before,after,checkpoint,publish,0U,NULL,0U,report);
+    return renderResidentHD(inventory,before,after,checkpoint,publish,0U,NULL,0U,NULL,report);
 }
 #if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
-int EspNativeGameplayFrame_renderLiveHD(struct Render_s* render,uint8_t angle,
-    uint8_t publish,uint8_t preview,EspNativeGameplayFrameStats* stats) {
+static int renderLiveHD(struct Render_s* render,uint8_t angle,
+    uint8_t publish,uint8_t preview,const EspPlayerViewState* visual,EspNativeGameplayFrameStats* stats) {
     if(!stats)return 0;
     memset(stats,0,sizeof(*stats));
     const EspBspInventory* inventory=EspNativeGameplaySession_hdGameplayInventory();
@@ -209,7 +221,7 @@ int EspNativeGameplayFrame_renderLiveHD(struct Render_s* render,uint8_t angle,
     stats->frameBeforeFNV=EspRes60Layout_fnv(fb,ESP_RES60_FRAMEBUFFER_BYTES);
     EspNativeGameplayFrameHDReport hd;
     if(!renderResidentHD(inventory,lease.before,lease.after,lease.checkpoint,
-         publish,0U,render,preview,&hd))return 0;
+         publish,0U,render,preview,visual,&hd))return 0;
     stats->worldFrameFNV=hd.rawFrameFNV;
     stats->frameAfterFNV=hd.finalFNV;
     stats->viewportAfterWorldFNV=hd.worldFNV;
@@ -227,6 +239,15 @@ int EspNativeGameplayFrame_renderLiveHD(struct Render_s* render,uint8_t angle,
     stats->finalPresented=hd.finalPresented;
     stats->active=1U;
     return 1;
+}
+int EspNativeGameplayFrame_renderLiveHD(struct Render_s* render,uint8_t angle,
+    uint8_t publish,uint8_t preview,EspNativeGameplayFrameStats* stats) {
+    return renderLiveHD(render,angle,publish,preview,NULL,stats);
+}
+int EspNativeGameplayFrame_renderLiveHDVisualMove(struct Render_s* render,
+    const EspPlayerViewState* visual,EspNativeGameplayFrameStats* stats) {
+    if(!visual||visual->viewAngle<0||visual->viewAngle>255)return 0;
+    return renderLiveHD(render,(uint8_t)visual->viewAngle,1U,1U,visual,stats);
 }
 #endif
 #endif

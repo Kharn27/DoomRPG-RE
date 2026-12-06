@@ -755,8 +755,9 @@ static int composeResidentRead(void* context) {
 }
 static int renderResidentPlayer(uint16_t* framebuffer,size_t bytes,
     const EspBspInventory* inventory,EspRes60WorldProbeReport* report,int projectedSprites,
-    const struct EspNativeGameplayResourceMoveLease_s* moveLease) {
-    const EspPlayerViewState* player=EspPlayerView_view();
+    const struct EspNativeGameplayResourceMoveLease_s* moveLease,
+    const EspPlayerViewState* visual) {
+    const EspPlayerViewState* player=visual?visual:EspPlayerView_view();
     const EspMapRuntimeView* map=EspMapRuntime_view();
     int32_t sin=0,cos=0;
     if(!framebuffer||bytes!=ESP_RES60_FRAMEBUFFER_BYTES||!inventory||!report||
@@ -785,18 +786,37 @@ static int renderResidentPlayer(uint16_t* framebuffer,size_t bytes,
 }
 int EspRes60WorldProbe_renderResidentPlayer(uint16_t* framebuffer,size_t bytes,
     const EspBspInventory* inventory,EspRes60WorldProbeReport* report) {
-    return renderResidentPlayer(framebuffer,bytes,inventory,report,0,NULL);
+    return renderResidentPlayer(framebuffer,bytes,inventory,report,0,NULL,NULL);
 }
 int EspRes60WorldProbe_renderResidentPlayerProjected(uint16_t* framebuffer,size_t bytes,
     const EspBspInventory* inventory,EspRes60WorldProbeReport* report) {
-    return renderResidentPlayer(framebuffer,bytes,inventory,report,1,NULL);
+    return renderResidentPlayer(framebuffer,bytes,inventory,report,1,NULL,NULL);
 }
 int EspRes60WorldProbe_renderResidentPlayerMove(uint16_t* framebuffer,size_t bytes,
     const EspBspInventory* inventory,const struct EspNativeGameplayResourceMoveLease_s* lease,
     EspRes60WorldProbeReport* report) {
     if(!lease)return 0;
-    return renderResidentPlayer(framebuffer,bytes,inventory,report,1,lease);
+    return renderResidentPlayer(framebuffer,bytes,inventory,report,1,lease,NULL);
 }
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+int EspRes60WorldProbe_renderResidentVisualMove(uint16_t* framebuffer,size_t bytes,
+    const EspBspInventory* inventory,const EspPlayerViewState* visual,
+    const struct EspNativeGameplayResourceMoveLease_s* lease,
+    EspRes60WorldProbeReport* report) {
+    const EspPlayerViewState* live=EspPlayerView_view();
+    if(!live||!visual||live->active!=1U||
+       inventory!=EspNativeGameplaySession_hdGameplayInventory()||
+       !EspNativeDynamicLineRender_isHDFrameScopeActive())return 0;
+    EspPlayerViewState expected=*live;
+    expected.viewX=expected.destX=visual->viewX;
+    expected.viewY=expected.destY=visual->viewY;
+    if(memcmp(&expected,visual,sizeof(expected))!=0)return 0;
+    const int32_t dx=visual->viewX-live->viewX,dy=visual->viewY-live->viewY;
+    if(!((dx==0&&dy!=0&&dy>-64&&dy<64)||
+         (dy==0&&dx!=0&&dx>-64&&dx<64)))return 0;
+    return renderResidentPlayer(framebuffer,bytes,inventory,report,1,lease,visual);
+}
+#endif
 void EspRes60WorldProbe_releaseResidentRaster(void) {
     /* Only these renderer-owned caches, NEVER the resident lifecycle. */
     EspRes60TextureProbe_reset();

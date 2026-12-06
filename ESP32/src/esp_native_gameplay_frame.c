@@ -801,9 +801,6 @@ int EspNativeGameplayFrame_renderVisualMove(
     int32_t dy;
 
     if (outStats != NULL) memset(outStats, 0, sizeof(*outStats));
-#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
-    if(EspNativeGameplaySession_hdGameplayInventory())return 0;
-#endif
     if (before == NULL || after == NULL || live == NULL ||
         outStats == NULL ||
         !((denominator == 2U && step == 1U) ||
@@ -840,6 +837,10 @@ int EspNativeGameplayFrame_renderVisualMove(
     visual.viewY = before->viewY + dy * (int32_t)step / denominator;
     visual.destX = visual.viewX;
     visual.destY = visual.viewY;
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+    if(EspNativeGameplaySession_hdGameplayInventory())
+        return EspNativeGameplayFrame_renderLiveHDVisualMove(render,&visual,outStats);
+#endif
     return renderComposed(
         render, &visual, (uint8_t)after->viewAngle, 1, 1, outStats);
 }

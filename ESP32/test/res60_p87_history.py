@@ -62,6 +62,15 @@ _DELTAS = {
 }
 
 def restore_pre_res60_p87(filename: str, value: bytes) -> bytes:
+    # P90 replaces only the P87 MOVE refusal, leaving the frozen Classic
+    # compositor and all other original exact P87 inverses intact.
+    if filename == "esp_native_gameplay_frame.c":
+        for new, old in (
+            ("    int32_t dy;\n\n    if (outStats != NULL) memset(outStats, 0, sizeof(*outStats));\n".encode("utf-8"), "    int32_t dy;\n\n    if (outStats != NULL) memset(outStats, 0, sizeof(*outStats));\n#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME\n    if(EspNativeGameplaySession_hdGameplayInventory())return 0;\n#endif\n".encode("utf-8")),
+            ("    visual.destY = visual.viewY;\n#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME\n    if(EspNativeGameplaySession_hdGameplayInventory())\n        return EspNativeGameplayFrame_renderLiveHDVisualMove(render,&visual,outStats);\n#endif\n    return renderComposed(\n        render, &visual, (uint8_t)after->viewAngle, 1, 1, outStats);".encode("utf-8"), "    visual.destY = visual.viewY;\n    return renderComposed(\n        render, &visual, (uint8_t)after->viewAngle, 1, 1, outStats);".encode("utf-8")),
+        ):
+            assert value.count(new) == 1, f'{filename}: P90 exact source delta drift'
+            value = value.replace(new, old, 1)
     for new, old in _DELTAS.get(filename, ()):
         assert value.count(new) == 1, f'{filename}: P87 exact source delta drift'
         value = value.replace(new, old, 1)

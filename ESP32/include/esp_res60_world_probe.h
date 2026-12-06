@@ -98,6 +98,12 @@ int EspRes60WorldProbe_renderResidentPlayerProjected(uint16_t*,size_t,const EspB
 struct EspNativeGameplayResourceMoveLease_s;
 int EspRes60WorldProbe_renderResidentPlayerMove(uint16_t*,size_t,const EspBspInventory*,
     const struct EspNativeGameplayResourceMoveLease_s*,EspRes60WorldProbeReport*);
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+struct EspPlayerViewState_s;
+int EspRes60WorldProbe_renderResidentVisualMove(uint16_t*,size_t,const EspBspInventory*,
+    const struct EspPlayerViewState_s*,const struct EspNativeGameplayResourceMoveLease_s*,
+    EspRes60WorldProbeReport*);
+#endif
 void EspRes60WorldProbe_releaseResidentRaster(void);
 #endif
 #ifdef __cplusplus

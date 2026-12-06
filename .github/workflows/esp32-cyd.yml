@@ -1248,9 +1248,21 @@ jobs:
           pio run -e esp32-cyd-test-runner
           pio run -e esp32-cyd-test-runner-inverted
           pio run -e esp32-cyd-res60-test-runner
-          # P87 native default; keep the historical rootless regression ELF separate.
-          PLATFORMIO_BUILD_DIR="$RUNNER_TEMP/res60-prime-build" pio run -e esp32-cyd-res60-test-runner-inverted
-          PLATFORMIO_BUILD_SRC_FLAGS="-DDOOMRPG_RES60_LIVE_PRIME=0" pio run -e esp32-cyd-res60-test-runner-inverted
+          # Build the actual native default without changing this project's
+          # PlatformIO configuration checksum (which can clear all prior ELFs).
+          pio run -e esp32-cyd-res60-test-runner-inverted
+          native=".pio/build/esp32-cyd-res60-test-runner-inverted"
+          mkdir -p "$RUNNER_TEMP/res60-prime-build"
+          cp "$native/firmware.elf" "$native/firmware.bin" "$RUNNER_TEMP/res60-prime-build/"
+          python -c 'from pathlib import Path; import os; p=Path(os.environ["RUNNER_TEMP"])/"res60-prime-build/firmware.elf"; assert b"[RES60P87] NATIVE-READY" in p.read_bytes()'
+          # Historical rootless profile is built from the same commit, in its
+          # own project directory. Keep all original rootless ELF assertions.
+          rootless="$RUNNER_TEMP/res60-rootless"
+          git worktree add --detach "$rootless" HEAD
+          (cd "$rootless/ESP32" && PLATFORMIO_BUILD_SRC_FLAGS="-DDOOMRPG_RES60_LIVE_PRIME=0" pio run -e esp32-cyd-res60-test-runner-inverted)
+          cp "$rootless/ESP32/.pio/build/esp32-cyd-res60-test-runner-inverted/firmware.elf" "$native/firmware.elf"
+          cp "$rootless/ESP32/.pio/build/esp32-cyd-res60-test-runner-inverted/firmware.bin" "$native/firmware.bin"
+          git worktree remove --force "$rootless"
 
       - name: Assert CYD runner symbols and reports are absent from both production ELFs
         run: |
