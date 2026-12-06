@@ -1,5 +1,6 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
 #include <Arduino.h>
+#include <esp_heap_caps.h>
 #include <string.h>
 #include "cyd_test_live.h"
 #include "esp_audio_entrance_music.h"
@@ -19,7 +20,7 @@ namespace {
 struct Context {
     CydTestLive live;
     EspMapSpriteTopologyMonsterSnapshot topology;
-    uint32_t player,script,drops;
+    uint32_t player,script,drops,heapBefore;
     int32_t x,y,angle;
     int soundBefore;
     uint8_t phase;
@@ -30,6 +31,7 @@ CydTestResult setup(void* p,uint8_t id){
     auto& c=*static_cast<Context*>(p);
     if(id!=1U||c.live.owns)return CYD_TEST_FAIL;
     c=Context{};
+    c.heapBefore=heap_caps_get_free_size(MALLOC_CAP_8BIT);
     return CydTestLive_begin(&c.live,6U,millis())?CYD_TEST_PASS:CYD_TEST_FAIL;
 }
 CydTestResult step(void* p,uint8_t id){
@@ -84,7 +86,15 @@ int teardown(void* p,uint8_t){
             EspNativeAudioIntent_isSoundEnabled()==c.soundBefore;
         c.soundOwned=false;
     }
-    return released&&!c.unsafe&&soundRestored;
+    const uint32_t after=heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    const bool exact=after==c.heapBefore;
+    // Run after the existing storage and reload suites have separately paid
+    // their documented cold costs (200 B and 444 B). Never widen global guards.
+    const bool ok=released&&!c.unsafe&&soundRestored&&exact;
+    Serial.printf("[CYDTEST] GC380-OWNER map=6 idle=%u soundRestored=%u heapBefore=%lu heapAfter=%lu exact=%u\n",
+        (unsigned)ok,(unsigned)soundRestored,(unsigned long)c.heapBefore,
+        (unsigned long)after,(unsigned)exact);
+    return ok;
 }
 }
 extern const CydTestSuite cydTestGc380ReloadSuite={

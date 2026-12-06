@@ -118,7 +118,7 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                                      "saveIsolation":False,"saveOwner":False,
                                      "audioBegin":False,"audioPass":False,"audioOwner":False,"audioDoctor":[],"modalRecords":[],"modalWait":[],"modalCase":None,"modalCloses":[],"previewFrames":[],"poseBegin":False,"posePass":False,"poseVerified":False,"poseOwner":False,"cursorBegin":False,"cursorCorpus":False,"cursorRecords":[],"cursorPass":False,"cursorOwner":False,"spriteBefore":False,"corpses":[],"entryStatus":False,"scriptEntry":False,"liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],"lcdRollover":False,"lcdDone":False,"lcdModal":False,"lcdReturn":False,"missionResource":False,"missionDynamic":False,"missionFinal":False,"missionStorageStage":0,"missionReloadStage":0,"pickupStage":0,"pickupTile":0,"pickupSeq":0,"pickupOrigin":0,"crateSprite":-1,"secretFixture":False,"secretCommand":False,"secretLine":-1,"secretFNV":"","monsterVisibility":False,"monsterHp":0,"monsterShots":0,"monsterRng":0,"memoryBegin":False,"memoryMeasured":False,"memoryOwner":False,"memoryPre":0,
                                      "owner":False,"bsp":False,"replays":[], "scripts":[], "pak":False}
-            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "ENTRY-STATUS ", "SCRIPT-ENTRY ", "SCRIPT-SPRITE ", "SCRIPT-CURSOR ", "SCRIPT-POSE ", "SCRIPT-PREVIEW ", "SCRIPT-MODAL ", "SCRIPT-DOCTOR ", "SCRIPT-DIALOG ", "SCRIPT-AUDIO ", "AUDIO-MEMORY ", "SCRIPT-ACTIVE ", "LCD-BEGIN ", "LCD-ROLLOVER ", "LCD-ENDURANCE ", "LCD-OWNER-BEGIN ", "LCD-OWNER-MODAL ", "LCD-OWNER-RETURN ", "MISSION-RESOURCE ", "MISSION-DYNAMIC ", "MISSION-FINAL ", "MISSION-V12 ", "MISSION-REJECT ", "MISSION-V11 ", "MISSION-UPGRADE ", "MISSION-STORAGE ", "MISSION-RELOAD-SAVE ", "MISSION-RELOAD-LOAD ",  "MISSION-RELOAD-ACTIVE ", "MISSION-PICKUP-SEED ", "MISSION-PICKUP-MOVE ", "MISSION-CRATE-ARM ", "MISSION-CRATE-HIT ",  "MISSION-CRATE-MOVE ",   "MISSION-SECRET ", "MISSION-SECRET-COMMAND ", "MISSION-SECRET-LIVE-ARM ", "MISSION-SECRET-LIVE ", "MISSION-MONSTER-VISIBILITY ", "MISSION-MONSTER-ARM ", "MISSION-MONSTER-HIT ",  "MISSION-MONSTER-FINAL ", "MISSION-MONSTER-SAVE ", "MISSION-MONSTER-LOAD ", "MISSION-MONSTER-RESUME ", "CLEAN ", "CASE ")):
+            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "ENTRY-STATUS ", "SCRIPT-ENTRY ", "SCRIPT-SPRITE ", "SCRIPT-CURSOR ", "SCRIPT-POSE ", "SCRIPT-PREVIEW ", "SCRIPT-MODAL ", "SCRIPT-DOCTOR ", "SCRIPT-DIALOG ", "SCRIPT-AUDIO ", "AUDIO-MEMORY ", "SCRIPT-ACTIVE ", "LCD-BEGIN ", "LCD-ROLLOVER ", "LCD-ENDURANCE ", "LCD-OWNER-BEGIN ", "LCD-OWNER-MODAL ", "LCD-OWNER-RETURN ", "MISSION-RESOURCE ", "MISSION-DYNAMIC ", "MISSION-FINAL ", "MISSION-V12 ", "MISSION-REJECT ", "MISSION-V11 ", "MISSION-UPGRADE ", "MISSION-STORAGE ", "MISSION-RELOAD-SAVE ", "MISSION-RELOAD-LOAD ",  "MISSION-RELOAD-ACTIVE ", "MISSION-PICKUP-SEED ", "MISSION-PICKUP-MOVE ", "MISSION-CRATE-ARM ", "MISSION-CRATE-HIT ",  "MISSION-CRATE-MOVE ",   "MISSION-SECRET ", "MISSION-SECRET-COMMAND ", "MISSION-SECRET-LIVE-ARM ", "MISSION-SECRET-LIVE ", "MISSION-MONSTER-VISIBILITY ", "MISSION-MONSTER-ARM ", "MISSION-MONSTER-HIT ",  "MISSION-MONSTER-FINAL ", "MISSION-MONSTER-SAVE ", "MISSION-MONSTER-LOAD ", "MISSION-MONSTER-RESUME ", "GC380 ", "GC380-DISK ", "GC380-RELOAD ", "GC380-OWNER ", "CLEAN ", "CASE ")):
                 require(current and current["active"], "case record outside case")
                 case = current["active"]
                 suite, i = case["key"]
@@ -598,9 +598,33 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                 elif suite in ("live_session","live_turn","scripts_entry","scripts_sprite","scripts_preview","scripts_dialog","scripts_audio","lcd_endurance","lcd_owners","audio_memory") and line.startswith("LIVE-OWNER "):
                     require(case["liveReclaim"] and not case["liveOwner"] and num(d,"map")==(12 if suite=="scripts_entry" else 8 if suite=="scripts_sprite" else [8,12][i-1] if suite=="scripts_preview" else [9,3,6,10][i-1] if suite=="scripts_dialog" else [3,10,8,9,6][i-1] if suite=="scripts_audio" else memory_spawns[i-1][0] if suite=="audio_memory" else [9,1][i-1]) and d.get("idle")=="1" and d.get("root")=="retained", "invalid session handback")
                     case["liveOwner"]=True
+                elif suite=="save_topology" and line.startswith("GC380 "):
+                    require(not case.get("gc380") and line.startswith("GC380 PASS ") and num(d,"map")==i+4 and num(d,"tracked")==[101,140][i-1] and d.get("codec")=="bitmap5" and num(d,"section")==816 and d.get("fnv")==["3822cd57","3912c52f"][i-1] and all(d.get(k)=="1" for k in ("exact","dirtyRelink","corruptRejected")) and d.get("storage")=="NONE","invalid GC380 topology proof")
+                    case["gc380"]=True
+                elif suite=="save_topology" and line.startswith("RESIDENT-OWNER "):
+                    require(case.get("gc380") and not case["residentOwner"] and num(d,"map")==i+4 and d.get("idle")=="1","unsafe GC380 resident handback")
+                    case["residentOwner"]=True
+                elif suite=="save_topology_reload" and line.startswith("LIVE-SPAWN "):
+                    require(not case["liveSpawn"] and num(d,"map")==6 and num(d,"tile")==892 and num(d,"angle")==128 and d.get("arenaFNV")=="3626820d" and d.get("source")=="header" and d.get("entry")=="real" and d.get("checkpoint")=="none","invalid GC380 real spawn")
+                    case["liveSpawn"]=True
+                elif suite=="save_topology_reload" and line.startswith("GC380-DISK "):
+                    phase=case.get("gc380Disk",0)+1
+                    require(case["liveSpawn"] and phase<=2 and line.startswith("GC380-DISK PASS ") and num(d,"phase")==phase and num(d,"map")==6 and num(d,"version")==12 and num(d,"bytes")==5604 and num(d,"topologyBytes")==816 and d.get("topologyFNV")=="3912c52f" and d.get("exact")==d.get("clean")=="1" and d.get("namespace")=="CYDTEST","invalid GC380 disk roundtrip")
+                    case["gc380Disk"]=phase
+                elif suite=="save_topology_reload" and line.startswith("GC380-RELOAD "):
+                    require(case.get("gc380Disk")==2 and not case.get("gc380") and line.startswith("GC380-RELOAD PASS ") and num(d,"map")==6 and num(d,"version")==12 and num(d,"topologyBytes")==816 and all(d.get(k)=="1" for k in ("saveLoadSave","exact","immutable")) and all(d.get(k)=="exact" for k in ("player","script","drops","pose")) and d.get("userIO")=="0","invalid GC380 gameplay restore")
+                    case["gc380"]=True
+                elif suite=="save_topology_reload" and line.startswith("LIVE-RECLAIM "):
+                    require(case.get("gc380") and not case["liveReclaim"] and num(d,"map")==6 and d.get("weaponIdle")==d.get("fontIdle")=="1" and 0<num(d,"heapBefore")<=num(d,"afterWeapon")<=num(d,"afterFont"),"invalid GC380 lazy owner release")
+                    case["liveReclaim"]=True
+                elif suite=="save_topology_reload" and line.startswith("GC380-OWNER "):
+                    require(case["liveReclaim"] and not case["liveOwner"] and num(d,"map")==6 and all(d.get(k)=="1" for k in ("idle","soundRestored","exact")) and num(d,"heapBefore")==num(d,"heapAfter")==case["before"],"GC380 heap handback not exact")
+                    case["liveOwner"]=True
                 elif line.startswith("CLEAN "):
                     require(not case["clean"] and d.get("suite")==suite and num(d,"id")==i and num(d,"heapBefore")==case["before"] and d.get("memory")=="1", "invalid cleanup")
                     require(num(d,"heapAfter")+512>=case["before"] and num(d,"stackHWM")>0, "memory guard violation")
+                    if suite in ("save_topology","save_topology_reload"):
+                        require(num(d,"heapAfter")==case["before"],"GC380 must return exact heap")
                     if suite=="mission_storage":
                         require(not storage_seen or num(d,"heapAfter")==case["before"], "mission storage repeat must return exact heap")
                         storage_seen=True
@@ -627,6 +651,10 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                         require(case["bsp"] and case["owner"] and (i!=1 or case["pak"]), "missing baseline witnesses")
                         require(case["replays"]==([0,1] if suite=="runtime_replay" else []), "missing replay")
                         require(case["scripts"]==([0,1] if suite=="runtime_replay" and i in SCRIPT_MAPS else []), "missing script witness")
+                    if suite=="save_topology":
+                        require(registry[suite][:2]==(2,"runtime-only") and case.get("gc380") and case["residentOwner"],"missing GC380 topology witnesses")
+                    if suite=="save_topology_reload":
+                        require(registry[suite][:2]==(1,"live-gameplay") and case["liveSpawn"] and case.get("gc380Disk")==2 and case.get("gc380") and case["liveReclaim"] and case["liveOwner"],"missing GC380 reload witnesses")
                     if suite=="resident_rollback":
                         require(registry[suite][:2]==(11,"runtime-only") and case["resident"] and case["rollback"] and case["residentOwner"], "missing resident lifecycle witnesses")
                     if suite=="save_isolation":
