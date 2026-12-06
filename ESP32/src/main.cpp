@@ -390,7 +390,12 @@ namespace
 #else
         if (!engineConfigMappingsReady || !assetPackReady || !videoReady)
             return false;
-        if (!EspNativeBootLegals_begin(millis()))
+        if (EspNativeBootCredits_begin(display)) {
+            bootLegalsTouchDown = input.touched();
+            bootLegalsPending = true;
+            return true;
+        }
+        if (!EspNativeBootLegals_beginPak(millis()))
             return false;
         if (!EspNativeBootLegals_draw(PlatformVideo_framebuffer(),
                                      PlatformVideo_framebufferSizeBytes() /
@@ -411,9 +416,18 @@ namespace
     void serviceBootLegals()
     {
         const bool isDown = input.touched();
-        const int next = EspNativeBootLegals_advance(
-            millis(), isDown && !bootLegalsTouchDown ? 1 : 0);
+        const bool edge = isDown && !bootLegalsTouchDown;
         bootLegalsTouchDown = isDown;
+        int next;
+        if (EspNativeBootCredits_active()) {
+            const int status = EspNativeBootCredits_service(display, edge);
+            if (status == 1) return;
+            // A broken SD sheet starts the original four PAK panels from
+            // page one; never expose a partial HD frame as a legacy page.
+            next = (status == 0 && EspNativeBootLegals_beginPak(millis())) ? 1 : 2;
+        } else {
+            next = EspNativeBootLegals_advance(millis(), edge ? 1 : 0);
+        }
         if (next == 0)
             return;
         if (next == 1 &&

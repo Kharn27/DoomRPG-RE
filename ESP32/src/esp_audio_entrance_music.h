@@ -14,6 +14,10 @@ extern "C" {
  * SOUND is ON. No timer, SD, music ring, ISR, allocations or music playback.
  * SOUND OFF gates and disables the idle DAC. Safe only on Arduino main task. */
 void EspEntranceMusic_syncIdleOutput(void);
+// Exclusive boot owner; no gameplay pin, cues or title-session latch.
+int EspEntranceMusic_startBootCredits(void);
+void EspEntranceMusic_serviceBootCredits(void);
+void EspEntranceMusic_stopBootCredits(void);
 /* Final ST_INTRO Continue: close M_IN_CIT WAV/SD/ring BEFORE BSP/map load. */
 void EspEntranceMusic_stopIntroAtHandoff(void);
 /* I3: called only from confirmed new-game ST_INTRO after story assets
