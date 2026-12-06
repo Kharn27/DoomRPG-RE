@@ -21,6 +21,8 @@
 #include "esp_native_gameplay_monster_state.h"
 #include "esp_native_gameplay_monster_position.h"
 #include "esp_native_gameplay_monster_activation.h"
+#include "esp_native_gameplay_monster_turn.h"
+#include "esp_native_gameplay_pickup_miniature.h"
 #include "esp_native_gameplay_player_resources.h"
 #include "esp_native_resident_gameplay.h"
 #include "esp_map_events.h"
@@ -69,7 +71,7 @@ struct Context {
 Context ctx{};
 // Separate runner-only resident lease. Only two explicitly queued rotations
 // in each pinned Junction/Entrance case are serviced while the worker is live.
-struct ResidentContext { CydTestLive live; uint32_t playerFNV,epoch,rootHeap; uint8_t map; bool started,baseline; };
+struct ResidentContext { CydTestLive live; uint32_t playerFNV,epoch,rootHeap; uint8_t map; bool started,baseline,activeCase,activeDone; uint16_t fixtureTile,fixtureSprite; uint32_t fixtureSeq; };
 ResidentContext resident{};
 static_assert(sizeof(Context)<2048U,"runner-only bounded workspace");
 uint32_t heap8(){return heap_caps_get_free_size(MALLOC_CAP_8BIT);}
@@ -487,6 +489,129 @@ bool liveMove() {
         (unsigned)ctx.liveMoves+1U);
     return false;
 }
+// P7n: only a bounded real Entrance route; no pose, activation, RNG or
+// save injection. All mutation belongs to the normal classifier/coordinator.
+bool activeBoundary(unsigned expected) {
+    const auto* v=EspPlayerView_view();
+    const auto* resources=EspNativeGameplayPlayerResources_view();
+    return state.load(std::memory_order_acquire)==expected&&v&&v->targetMapId==1U&&
+        resources&&!resources->fatal&&EspNativeGameplayPlayerState_health()>0U&&
+        EspNativeResidentGameplay_turnLampWorld()&&!EspAssetPack_isOpen()&&
+        EspEntranceMusic_cydNativeIdle()&&heap8()>=46080U&&largerDMA()>=16384U&&
+        (expected==Playing?EspAssetPack_cydPdmPinValid(ctx.pinEpoch):(!task&&!ctx.pinEpoch&&!EspSdAudioGate::active()));
+}
+bool activeSettled() {
+    const auto* resources=EspNativeGameplayPlayerResources_view();
+    return resources&&!resources->pendingMove&&!EspNativeResidentGameplay_turnLampBusy()&&
+        !EspNativeGameplayInput_peek()->pending&&EspPickupMini_moveFrameQuiet();
+}
+uint16_t activeTile() {
+    const auto* v=EspPlayerView_view();
+    if(!v||v->viewX<0||v->viewY<0||v->viewX>=2048||v->viewY>=2048||
+       v->viewX%64!=32||v->viewY%64!=32||v->viewX!=v->destX||v->viewY!=v->destY)return 0xffffU;
+    return (uint16_t)((v->viewY/64)*32+v->viewX/64);
+}
+__attribute__((noinline)) bool activeAction(uint8_t action,int x,int y,unsigned expected,uint32_t& seq) {
+    if(!activeBoundary(expected)||!activeSettled()||
+       !CydTestLive_queueWorldTap(&resident.live,x,y,action,&seq))return false;
+    const uint32_t start=millis();
+    do {
+        if(CydTestLive_service(&resident.live)!=CYD_TEST_PASS||!activeBoundary(expected))return false;
+        if(activeSettled())return CydTestFixture_matchesResidentRuntime(&resident.live.source);
+        vTaskDelay(1);
+    } while(millis()-start<3500U);
+    return false;
+}
+__attribute__((noinline)) bool planActiveMove(uint16_t src,uint16_t dst) {
+    EspNativeGameplayInputState probe{};EspNativeGameplayMoveResult plan{};
+    EspPlayerViewState before{},after{};
+    probe.action=ESP_NATIVE_GAMEPLAY_ACTION_MOVE_FORWARD;probe.active=1;probe.pending=1;probe.sequence=1;
+    return EspNativeGameplayDispatch_prepareMove(&probe,&before,&after,&plan)==ESP_NATIVE_GAMEPLAY_DISPATCH_PREPARED&&
+        plan.sourceTile==src&&plan.destTile==dst;
+}
+// Verify the actual door-bearing front tile before SELECT. Native SELECT
+// owns eligibility, animation and all effects; a different event is refused.
+bool activeDoor275() {
+    EspMapEventRef ref{};EspMapEventDescriptor d{};EspMapByteCode code{};
+    uint8_t open=1;
+    if(!EspMapLineState_getOpen(275U,&open)||open||
+       !EspMapEvents_findByTile(837U,&ref)||!EspMapEvents_describe(&ref,&d))return false;
+    for(unsigned i=0;i<d.commandCount;++i)
+        if(EspMapEvents_getCommand(&d,i,&code)&&code.arg1==275U&&
+           (code.id==6U||code.id==15U||code.id==17U))return true;
+    return false;
+}
+__attribute__((noinline)) bool prepareActiveFixture() {
+    // Real previously exercised corridor: two shards, then line275.
+    // Stop at the FIRST renderer-observed activation, even before the door.
+    struct Hop {uint16_t from,to;uint8_t action,angle;};
+    constexpr Hop route[]={{904,872,1,64},{872,840,1,64},{840,840,3,128},
+        {840,839,1,128},{839,838,1,128},{838,838,6,128},
+        {838,837,1,128},{837,836,1,128},{836,835,1,128}};
+    if(!activeBoundary(Idle)||!activeSettled()||!knownFixtureExit()||
+       EspNativeGameplayMonsterActivation_count()!=0U)return false;
+    for(unsigned i=0;i<sizeof(route)/sizeof(route[0]);++i) {
+        const auto& hop=route[i];uint32_t seq=0;
+        if(activeTile()!=hop.from||
+           (hop.action==1U&&!planActiveMove(hop.from,hop.to))||
+           (hop.action==6U&&!activeDoor275())) {
+            Serial.printf("[CYDTEST] PDM-ACTIVE-PATH-REFUSED step=%u tile=%u action=%u\n",i+1U,(unsigned)activeTile(),(unsigned)hop.action);
+            return false;
+        }
+        if(!activeAction(hop.action,hop.action==3U?26:79,hop.action==1U?32:59,Idle,seq)||
+           activeTile()!=hop.to||EspPlayerView_view()->viewAngle!=hop.angle||
+           EspPlayerView_view()->destAngle!=hop.angle)return false;
+        if(hop.action==6U){uint8_t open=0;if(!EspMapLineState_getOpen(275U,&open)||!open)return false;}
+        resident.playerFNV=EspNativeGameplayPlayerState_fingerprint();
+        const unsigned count=EspNativeGameplayMonsterActivation_count();
+        Serial.printf("[CYDTEST] PDM-ACTIVE-PATH step=%u seq=%u tile=%u angle=%u active=%u heap=%u\n",i+1U,(unsigned)seq,(unsigned)hop.to,(unsigned)hop.angle,count,(unsigned)heap8());
+        if(!count)continue;
+        uint16_t sprite=0xffffU;
+        const auto* monsters=EspNativeGameplayMonsterState_view();
+        if(count>30U||!monsters||monsters->count!=30U||
+           !EspNativeGameplayMonsterActivation_getOrdered(0,&sprite)||
+           !EspNativeGameplayMonsterActivation_isActive(sprite))return false;
+        const auto* first=EspNativeGameplayMonsterState_find(sprite);
+        if(!first||!first->alive||first->subtype==10U||heap8()<61440U||
+           uxTaskGetStackHighWaterMark(nullptr)<1024U)return false;
+        resident.fixtureTile=hop.to;resident.fixtureSprite=sprite;resident.fixtureSeq=seq;
+        Serial.printf("[CYDTEST] PDM-ACTIVE-FIXTURE PASS map=1 steps=%u seq=%u tile=%u angle=%u active=%u sprite=%u playerFNV=%08x heap=%u worker=idle immutable=1 closed=1\n",
+            i+1U,(unsigned)seq,(unsigned)hop.to,(unsigned)hop.angle,count,(unsigned)sprite,(unsigned)resident.playerFNV,(unsigned)heap8());
+        return true;
+    }
+    Serial.println("[CYDTEST] PDM-ACTIVE-FIXTURE-REFUSED reason=no-render-activation-on-reviewed-route");
+    return false;
+}
+__attribute__((noinline)) bool liveActiveTurn() {
+    if(!resident.activeCase||resident.activeDone||!activeBoundary(Playing)||!activeSettled()||
+       activeTile()!=resident.fixtureTile||!EspNativeGameplayMonsterActivation_isActive(resident.fixtureSprite))return false;
+    const auto* turn=EspNativeGameplayMonsterTurn_view();
+    const auto* v=EspPlayerView_view();
+    const auto* lines=EspMapLineState_view();
+    if(!turn||!v||!lines)return false;
+    const unsigned scheduled=turn->scheduledTurns,attacks=turn->attackProbes,angle=v->viewAngle;
+    const unsigned count=EspNativeGameplayMonsterActivation_count();
+    const uint32_t pos=EspNativeGameplayMonsterPosition_fingerprint(),line=lines->stateFNV1a;
+    const unsigned hp=EspNativeGameplayPlayerState_health();
+    const int64_t start=esp_timer_get_time();uint32_t seq=0;
+    if(!pos||!count||!activeAction(ESP_NATIVE_GAMEPLAY_ACTION_PASS_TURN,79,10,Playing,seq))return false;
+    turn=EspNativeGameplayMonsterTurn_view();v=EspPlayerView_view();lines=EspMapLineState_view();
+    const uint32_t afterPos=EspNativeGameplayMonsterPosition_fingerprint();
+    if(!turn||!v||!lines||seq<=resident.fixtureSeq||activeTile()!=resident.fixtureTile||
+       v->viewAngle!=angle||v->destAngle!=angle||lines->stateFNV1a!=line||
+       turn->scheduledTurns!=scheduled+1U||turn->lastReason!=ESP_NATIVE_GAMEPLAY_MONSTER_TURN_PASS_TURN||
+       turn->attackProbes<attacks||!afterPos||(afterPos==pos&&turn->attackProbes==attacks)||
+       EspNativeGameplayMonsterActivation_count()<count||
+       EspNativeGameplayPlayerState_health()>hp||uxTaskGetStackHighWaterMark(nullptr)<1024U)return false;
+    resident.playerFNV=EspNativeGameplayPlayerState_fingerprint();resident.activeDone=true;
+    Serial.printf("[CYDTEST] PDM-ACTIVE-TURN PASS map=1 seq=%u tile=%u angle=%u sprite=%u activeBefore=%u activeAfter=%u scheduledBefore=%u scheduledAfter=%u attacksBefore=%u attacksAfter=%u posBefore=%08x posAfter=%08x hpBefore=%u hpAfter=%u playerFNV=%08x epoch=%u us=%u heap=%u playing=1 immutable=1 closed=1 settled=1\n",
+        (unsigned)seq,(unsigned)resident.fixtureTile,angle,(unsigned)resident.fixtureSprite,count,
+        (unsigned)EspNativeGameplayMonsterActivation_count(),scheduled,(unsigned)turn->scheduledTurns,attacks,(unsigned)turn->attackProbes,
+        (unsigned)pos,(unsigned)afterPos,hp,(unsigned)EspNativeGameplayPlayerState_health(),(unsigned)resident.playerFNV,(unsigned)ctx.pinEpoch,
+        (unsigned)(esp_timer_get_time()-start),(unsigned)heap8());
+    return true;
+}
+
 // P7m: keep the 512-byte SD/flash/font scratch and File lifetime outside
 // the stack frame that enters the native gameplay/render coordinator.
 __attribute__((noinline)) bool mainReadWitnesses() {
@@ -553,7 +678,7 @@ __attribute__((noinline)) CydTestResult step(void*,uint8_t) {
            ctx.queued!=2U||ctx.started!=2U||ctx.completed!=2U||ctx.matched!=2U||
            ctx.mainFlashReads!=ctx.mainBursts||!ctx.mixed||!ctx.musicPeak||
            (ctx.fontSource&&ctx.fontReads!=ctx.mainBursts)||
-           (ctx.pinEpoch&&(ctx.liveTurns!=2U||(resident.map==1U&&ctx.liveMoves!=2U)||ctx.leaseCycles!=ctx.mainBursts||ctx.pinRefusals!=6U||
+           (ctx.pinEpoch&&((resident.activeCase?!resident.activeDone:(ctx.liveTurns!=2U||(resident.map==1U&&ctx.liveMoves!=2U)))||ctx.leaseCycles!=ctx.mainBursts||ctx.pinRefusals!=6U||
              EspAssetPack_isOpen()||!EspAssetPack_cydPdmPinValid(ctx.pinEpoch)))||
            uxQueueMessagesWaiting(mailbox))
             return CYD_TEST_FAIL;
@@ -586,11 +711,15 @@ __attribute__((noinline)) CydTestResult step(void*,uint8_t) {
     const int64_t t=esp_timer_get_time();
     // Two actual render transactions replace part of the existing 450ms
     // CPU burst, rather than adding an unbounded competing workload.
-    if(ctx.pinEpoch&&(ctx.mainBursts==3U||ctx.mainBursts==14U)) {
+    if(resident.activeCase&&ctx.mainBursts==3U) {
+        if(!liveActiveTurn())return CYD_TEST_FAIL;
+        logRunnerStack("active-turn");
+    }
+    if(ctx.pinEpoch&&!resident.activeCase&&(ctx.mainBursts==3U||ctx.mainBursts==14U)) {
         if(!liveTurn())return CYD_TEST_FAIL;
         logRunnerStack("turn");
     }
-    if(ctx.pinEpoch&&resident.map==1U&&(ctx.mainBursts==6U||ctx.mainBursts==9U)) {
+    if(ctx.pinEpoch&&!resident.activeCase&&resident.map==1U&&(ctx.mainBursts==6U||ctx.mainBursts==9U)) {
         if(!liveMove())return CYD_TEST_FAIL;
         logRunnerStack("move");
     }
@@ -639,12 +768,12 @@ int stopWorker(bool withResident) {
 // Historical nonresident P6 case retains its original guards and protocol.
 int teardown(void*,uint8_t) { return stopWorker(false); }
 CydTestResult residentSetup(void*,uint8_t id) {
-    if((id<1U||id>3U)||task||EspSdAudioGate::active()||mailbox||state.load()!=Idle||xPortGetCoreID()!=1||
+    if((id<1U||id>4U)||task||EspSdAudioGate::active()||mailbox||state.load()!=Idle||xPortGetCoreID()!=1||
        resident.live.owns||!CydTestLive_idle()||!EspEntranceMusic_cydNativeIdle())return CYD_TEST_FAIL;
     ctx=Context{};ctx.mainOK=true;ctx.dmaCount=id==1U?baselineCount:compactCount;
     ctx.gainPct=id==1U?100U:kPdmMusicBoostPct;
     resident=ResidentContext{};resident.rootHeap=heap8();
-    resident.map=id==3U?1U:9U;
+    resident.map=id>=3U?1U:9U;resident.activeCase=id==4U;
     return CydTestLive_begin(&resident.live,resident.map,millis())?CYD_TEST_PASS:CYD_TEST_FAIL;
 }
 // Keep font header and cue setup out of the pre-worker fixture move frame.
@@ -686,7 +815,7 @@ __attribute__((noinline)) CydTestResult residentLaunch() {
     }
     Serial.printf("[CYDTEST] PDM-RESIDENT-READY PASS map=%u arenaFNV=%08lx playerFNV=%08lx epoch=%lu heapBefore=%u largest8=%u largestDMA=%u rootHeap=%u resident=1 gameplayService=paused checkpoint=none lease=%s workload=%s fixture=%u stackPolicy=%s\n",
         (unsigned)resident.map,(unsigned long)CydTestFixture_witness(resident.map)->fnv,(unsigned long)resident.playerFNV,
-        (unsigned long)resident.epoch,(unsigned)ctx.heapBefore,(unsigned)largest,(unsigned)dma,(unsigned)resident.rootHeap,ctx.pinEpoch?"pinned":"logical",ctx.pinEpoch?(resident.map==1U?"turn-move-pair":"turn-pair"):"synthetic",(unsigned)(resident.map==1U?moveOrigin:943U),ctx.pinEpoch?"split-v1":"legacy");
+        (unsigned long)resident.epoch,(unsigned)ctx.heapBefore,(unsigned)largest,(unsigned)dma,(unsigned)resident.rootHeap,ctx.pinEpoch?"pinned":"logical",ctx.pinEpoch?(resident.activeCase?"active-turn":(resident.map==1U?"turn-move-pair":"turn-pair")):"synthetic",(unsigned)(resident.activeCase?resident.fixtureTile:(resident.map==1U?moveOrigin:943U)),ctx.pinEpoch?"split-v1":"legacy");
     const auto launch=startWorker();
     if(launch!=CYD_TEST_PASS)return launch;
     resident.started=true;
@@ -706,7 +835,10 @@ CydTestResult residentStep(void*,uint8_t) {
         // Capture the immutable witness even if memory admission refuses.
         resident.playerFNV=EspNativeGameplayPlayerState_fingerprint();
         resident.baseline=true;
-        if(resident.map==1U) {
+        if(resident.activeCase) {
+            if(!prepareActiveFixture())return CYD_TEST_FAIL;
+            ctx.heapBefore=heap8();
+        } else if(resident.map==1U) {
             if(!fixtureMove(true)) {
                 Serial.println("[CYDTEST] PDM-FIXTURE-REFUSED map=1 reason=pre-worker-native-move");
                 return CYD_TEST_FAIL;
@@ -730,7 +862,7 @@ int residentTeardown(void*,uint8_t) {
          state.load()==Idle&&EspEntranceMusic_cydNativeIdle());
     const bool immutable=resident.baseline&&resident.live.active&&
         CydTestFixture_matchesResidentRuntime(&resident.live.source)&&
-        EspNativeGameplayPlayerState_fingerprint()==resident.playerFNV;
+        (resident.activeCase||EspNativeGameplayPlayerState_fingerprint()==resident.playerFNV);
     const bool worldClean=CydTestLive_release(&resident.live)!=0;
     const uint32_t after=heap8();
     const bool memory=resident.rootHeap&&after+512U>=resident.rootHeap;
@@ -746,7 +878,7 @@ extern const CydTestSuite cydTestPdmWorkerSuite={
     "audio_pdm_worker",1U,25000U,setup,step,teardown,"AUDIO PDM CORE0",CYD_TEST_RUNTIME_ONLY,&ctx
 };
 extern const CydTestSuite cydTestPdmResidentSuite={
-    "audio_pdm_resident",3U,60000U,residentSetup,residentStep,residentTeardown,
+    "audio_pdm_resident",4U,60000U,residentSetup,residentStep,residentTeardown,
     "PDM RESIDENT",CYD_TEST_LIVE_GAMEPLAY,&resident
 };
 #endif

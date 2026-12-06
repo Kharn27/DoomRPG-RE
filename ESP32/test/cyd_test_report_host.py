@@ -406,3 +406,22 @@ assert parse(capture(stack_pair),sha,"inverted",min_full=0,required=("audio_pdm_
 for prefix,old,new in (("PDM-RESIDENT-READY ","stackPolicy=split-v1","stackPolicy=unknown"),("PDM-WORKER-STREAM ","runnerHwm=1200","runnerHwm=1023"),("PDM-WORKER-STREAM "," runnerHwm=1200",""),("CLEAN ","stackHWM=1100","stackHWM=1023")):
     rejects(capture([l.replace(old,new) if l.startswith(prefix) else l for l in stack_pair]),min_full=0)
 print("CYD report P7m pinned runner stack budget PASS")
+
+# P7n adds a distinct active case without changing historical 3-case captures.
+active_case=[]
+start=next(i for i,l in enumerate(stack_pair) if l.startswith("CASE BEGIN ") and "id=3 " in l)
+for line in stack_pair[start:-1]:
+    if line.startswith(("PDM-FIXTURE ","PDM-LIVE-TURN ","PDM-LIVE-MOVE ")):continue
+    line=line.replace("id=3 ","id=4 ").replace("epoch=4","epoch=5")
+    if line.startswith("PDM-RESIDENT-READY "):
+        active_case.append("PDM-ACTIVE-FIXTURE PASS map=1 steps=9 seq=9 tile=835 angle=128 active=1 sprite=179 playerFNV=12345678 heap=62224 worker=idle immutable=1 closed=1")
+        line=line.replace("workload=turn-move-pair fixture=872","workload=active-turn fixture=835")
+    if line.startswith("PDM-LEASE "):
+        active_case.append("PDM-ACTIVE-TURN PASS map=1 seq=10 tile=835 angle=128 sprite=179 activeBefore=1 activeAfter=1 scheduledBefore=5 scheduledAfter=6 attacksBefore=0 attacksAfter=1 posBefore=12345678 posAfter=12345678 hpBefore=30 hpAfter=29 playerFNV=abcdef12 epoch=5 us=900000 heap=48000 playing=1 immutable=1 closed=1 settled=1")
+    active_case.append(line)
+active_pair=[l.replace("suite=audio_pdm_resident cases=3","suite=audio_pdm_resident cases=4").replace("expected=3","expected=4") for l in stack_pair[:-1]]+active_case+[stack_pair[-1].replace("pass=3","pass=4").replace("expected=3","expected=4")]
+assert parse(capture(active_pair),sha,"inverted",min_full=0,required=("audio_pdm_resident",))["cases"]==4
+for prefix,old,new in (("PDM-ACTIVE-FIXTURE ","active=1","active=0"),("PDM-ACTIVE-FIXTURE ","worker=idle","worker=playing"),("PDM-ACTIVE-TURN ","attacksAfter=1","attacksAfter=0"),("PDM-ACTIVE-TURN ","scheduledAfter=6","scheduledAfter=5"),("PDM-ACTIVE-TURN ","settled=1","settled=0"),("PDM-ACTIVE-TURN ","epoch=5","epoch=4")):
+    rejects(capture([l.replace(old,new) if l.startswith(prefix) else l for l in active_pair]),min_full=0)
+rejects(capture([l for l in active_pair if not l.startswith("PDM-ACTIVE-TURN ")]),min_full=0)
+print("CYD report P7n actual active monster fixture and turn PASS")
