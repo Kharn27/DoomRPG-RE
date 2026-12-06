@@ -19,6 +19,7 @@ struct Context {
     bool owns;
 };
 Context context{};
+Context gc380Context{};
 static_assert(sizeof(Context)<=1024,"bounded resident diagnostic context");
 bool idle(){
     return CydTestFixture_idle()&&EspMapResidentLifecycle_isEmpty()&&
@@ -102,14 +103,26 @@ CydTestResult gc380Step(void* p,uint8_t id){
        !EspMapSpriteTopology_snapshotMonsters(&original)||
        original.count!=expected||original.recordBytes!=5U)return CYD_TEST_FAIL;
     const uint32_t before=v->stateFNV1a;
+    EspMapSpriteTopologyRelink relink{};
+    EspMapSpriteTopologyMonsterRecord record{};
+    bool changed=false;
+    for(unsigned i=0;i<original.count&&!changed;++i){
+        if(!EspMapSpriteTopology_monsterSnapshotRecordAt(&original,i,&record))return CYD_TEST_FAIL;
+        if(!(record.linkState&ESP_MAP_SPRITE_TOPOLOGY_LINKED))continue;
+        const uint16_t tile=(uint16_t)((record.linkState+1U)&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK);
+        changed=EspMapSpriteTopology_prepareRelink(record.spriteIndex,tile,&relink)&&
+                EspMapSpriteTopology_commitPreparedRelink(&relink);
+    }
+    if(!changed||v->stateFNV1a==before)return CYD_TEST_FAIL;
+    const uint32_t dirty=v->stateFNV1a;
     work=original;
     ((uint8_t*)work.records)[799]^=1U;
-    if(EspMapSpriteTopology_restoreMonsterSnapshot(&work)||v->stateFNV1a!=before||
+    if(EspMapSpriteTopology_restoreMonsterSnapshot(&work)||v->stateFNV1a!=dirty||
        !EspMapSpriteTopology_restoreMonsterSnapshot(&original)||
        !EspMapSpriteTopology_snapshotMonsters(&work)||
        memcmp(&original,&work,sizeof(work))||v->stateFNV1a!=before||
        !CydTestFixture_matchesRuntime(&c.fixture))return CYD_TEST_FAIL;
-    Serial.printf("[CYDTEST] GC380 PASS map=%u tracked=%u codec=bitmap5 section=816 fnv=%08lx exact=1 corruptRejected=1 storage=NONE\n",
+    Serial.printf("[CYDTEST] GC380 PASS map=%u tracked=%u codec=bitmap5 section=816 fnv=%08lx exact=1 dirtyRelink=1 corruptRejected=1 storage=NONE\n",
         id+4U,expected,(unsigned long)original.stateFNV1a);
     return CYD_TEST_PASS;
 }
@@ -130,7 +143,7 @@ int gc380Teardown(void* p,uint8_t id){return teardown(p,id+4U);}
 }
 extern const CydTestSuite cydTestGc380Suite={
     "save_topology",2U,30000U,gc380Setup,gc380Step,gc380Teardown,
-    "SAVE TOPOLOGY",CYD_TEST_RUNTIME_ONLY,&context
+    "SAVE TOPOLOGY",CYD_TEST_RUNTIME_ONLY,&gc380Context
 };
 const CydTestSuite cydTestResidentSuite={
     "resident_rollback",sizeof(maps),30000U,setup,step,teardown,

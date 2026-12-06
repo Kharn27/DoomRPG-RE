@@ -7,6 +7,7 @@
 #include "esp_map_catalog.h"
 extern const CydTestSuite cydTestSaveSuite;
 extern const CydTestSuite cydTestGc380Suite;
+extern const CydTestSuite cydTestGc380ReloadSuite;
 extern const CydTestSuite cydTestLoadUiSuite;
 extern const CydTestSuite cydTestMissionStatsSuite;
 extern const CydTestSuite cydTestMissionStorageSuite;
@@ -48,7 +49,8 @@ const CydTestSuite cydTestSuites[]={
     cydTestMissionPickupSuite,
     cydTestMissionCrateSuite,
     cydTestMissionMonsterSuite,
-    cydTestMissionSecretSuite
+    cydTestMissionSecretSuite,
+    cydTestGc380ReloadSuite
 };
 static_assert(sizeof(cydTestSuites)/sizeof(cydTestSuites[0])<CYD_TEST_ALL,"bounded registry");
 const uint8_t cydTestSuiteCount=sizeof(cydTestSuites)/sizeof(cydTestSuites[0]);

@@ -4563,4 +4563,93 @@ extern "C" int EspNativeGameplaySave_cydTestMonsterReload(
     if(ok&&*clean)printf("[CYDTEST] MISSION-MONSTER-LOAD PASS map=1 version=12 player=exact resume=pending removed=1 userIO=0 secretLine=%u open=1\n",secretLine);
     return ok&&*clean;
 }
+
+/* GC380-P1a: diagnostic-only real V12 save/load/save through the existing
+ * isolated slot owner. Never retain a file or redirect a user slot. */
+static bool gc380MatchesTopology(const EspMapSpriteTopologyMonsterSnapshot& expected) {
+    EspMapSpriteTopologyMonsterSnapshot live{};
+    return EspMapSpriteTopology_snapshotMonsters(&live) &&
+        !memcmp(&expected,&live,sizeof(live));
+}
+static bool gc380FileMatchesTopology(const EspMapSpriteTopologyMonsterSnapshot& expected) {
+    NativeSaveCore preview{};
+    if(!readSlotPreviewCore(kSavePath,&preview)||preview.version!=kVersionV12||
+       preview.recordBytes!=5604U||preview.targetMapId!=6U||
+       preview.runtimeFNV1a!=expected.sourceArenaFNV1a)return false;
+    File file=SD.open(kSavePath,FILE_READ);
+    if(!file)return false;
+    bool ok=file.seek(kRecordBytesV7+offsetof(NativeSaveRecordV9Tail,monsterTopology));
+    uint8_t bytes[64];
+    const uint8_t* reference=reinterpret_cast<const uint8_t*>(&expected);
+    for(size_t offset=0;ok&&offset<sizeof(expected);offset+=sizeof(bytes)){
+        const size_t count=sizeof(expected)-offset<sizeof(bytes)?sizeof(expected)-offset:sizeof(bytes);
+        ok=file.read(bytes,count)==count&&!memcmp(bytes,reference+offset,count);
+    }
+    file.close();
+    return ok;
+}
+extern "C" int EspNativeGameplaySave_cydTestGc380Roundtrip(
+    const EspMapSpriteTopologyMonsterSnapshot* expected, uint32_t playerFNV,
+    uint8_t phase, int* clean) {
+    if(!clean)return 0;
+    *clean=0;
+    if(!expected||expected->count!=140U||expected->recordBytes!=5U||
+       (phase!=1U&&phase!=2U)||slotMode||slotArmed||mainSlotReady||
+       activeSlot!=1U||activeReadPath!=kSavePath)return 0;
+    const uint8_t previousFocus=slotFocus;
+    selectSaveSlot(10U);
+    const bool paths=CydTestStorage::allows(kSavePath)&&CydTestStorage::allows(kTempPath)&&
+        CydTestStorage::allows(kBackupPath)&&!kLegacySavePath&&!kLegacyBackupPath;
+    if(!paths||SD.exists(kSavePath)||SD.exists(kTempPath)||SD.exists(kBackupPath)){
+        selectSaveSlot(1U);
+        activeReadPath=kSavePath;
+        *clean=paths?1:0; // Refuse existing diagnostic files; no ownership.
+        return 0;
+    }
+    bool ok=gc380MatchesTopology(*expected)&&
+        EspNativeGameplayPlayerState_fingerprint()==playerFNV&&saveNow()&&
+        gc380FileMatchesTopology(*expected);
+    if(ok&&phase==1U){
+        EspMapSpriteTopologyMonsterRecord record{};
+        EspMapSpriteTopologyRelink relink{};
+        bool changed=false;
+        for(uint32_t i=0;i<expected->count&&!changed;++i){
+            uint8_t type=0,subtype=0;
+            uint16_t state=0,order=0;
+            if(!EspMapSpriteTopology_monsterSnapshotRecordAt(expected,i,&record)||
+               !EspMapSpriteTopology_getEntityBase(record.spriteIndex,&type,&subtype,&state,&order)){
+                ok=false;break;
+            }
+            if(type==ESP_MAP_ENTITY_TYPE_ENEMY||!(state&ESP_MAP_SPRITE_TOPOLOGY_LINKED))continue;
+            const uint16_t tile=(uint16_t)((state+1U)&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK);
+            changed=EspMapSpriteTopology_prepareRelink(record.spriteIndex,tile,&relink)&&
+                EspMapSpriteTopology_commitPreparedRelink(&relink);
+        }
+        ok=ok&&changed&&!gc380MatchesTopology(*expected)&&
+            EspNativeGameplayPlayerState_addCredits(7U)&&
+            EspNativeGameplayPlayerState_fingerprint()!=playerFNV;
+        if(ok){
+            slotMode=2U;
+            slotFocus=10U;
+            ok=EspNativeGameplaySave_loadCheckpoint()!=0;
+            slotMode=0U;
+            slotFocus=previousFocus;
+            slotArmed=0U;
+        }
+        if(ok)ok=EspNativeGameplayPlayerState_fingerprint()==playerFNV&&
+            EspNativeGameplaySession_canService()&&!EspNativeGameplaySession_isActive();
+    }
+    if(activeSlot!=10U)ok=false;
+    selectSaveSlot(10U);
+    if(SD.exists(kTempPath))(void)SD.remove(kTempPath);
+    if(SD.exists(kSavePath))(void)SD.remove(kSavePath);
+    if(SD.exists(kBackupPath))(void)SD.remove(kBackupPath);
+    *clean=!SD.exists(kTempPath)&&!SD.exists(kSavePath)&&!SD.exists(kBackupPath);
+    selectSaveSlot(1U);
+    activeReadPath=kSavePath;
+    printf("[CYDTEST] GC380-DISK %s phase=%u map=6 version=12 bytes=5604 topologyFNV=%08lx topologyBytes=816 exact=%u clean=%u namespace=CYDTEST\n",
+           ok&&*clean?"PASS":"FAIL",(unsigned)phase,(unsigned long)expected->stateFNV1a,
+           (unsigned)ok,(unsigned)*clean);
+    return ok&&*clean;
+}
 #endif

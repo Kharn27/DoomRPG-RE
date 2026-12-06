@@ -400,6 +400,19 @@ static void exerciseGc380(void) {
     assert(EspMapSpriteTopology_monsterSnapshotShapeValid(&verify,witnessRuntime.arenaFNV1a));
     assert(!EspMapSpriteTopology_restoreMonsterSnapshot(&verify));
     assert(EspMapSpriteTopology_snapshotMonsters(&verify) && !memcmp(&snap,&verify,sizeof(snap)));
+    /* New bitmap may not masquerade as an old incomplete human scope. */
+    verify = snap;
+    verify.count = 133U;
+    bytes = (uint8_t*)verify.records;
+    for (i = 133U; i < 140U; ++i) {
+        const uint32_t id = i * 3U + 80U;
+        bytes[id >> 3U] &= (uint8_t)~(1U << (id & 7U));
+    }
+    memset(bytes + 64U + 133U * 5U, 0, 800U - 64U - 133U * 5U);
+    verify.stateFNV1a = monsterSnapshotFNV(&verify);
+    assert(EspMapSpriteTopology_monsterSnapshotShapeValid(&verify,witnessRuntime.arenaFNV1a));
+    assert(!EspMapSpriteTopology_restoreMonsterSnapshot(&verify));
+    assert(EspMapSpriteTopology_snapshotMonsters(&verify) && !memcmp(&snap,&verify,sizeof(snap)));
     /* Historical packed6 reader: 133 exact enemy+destructible records. */
     memset(&packed,0,sizeof(packed));
     packed.sourceArenaFNV1a=snap.sourceArenaFNV1a;

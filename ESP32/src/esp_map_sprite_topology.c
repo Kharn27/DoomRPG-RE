@@ -777,6 +777,9 @@ int EspMapSpriteTopology_restoreMonsterSnapshot(
                   snapshot->count == topologyView.enemyCount);
     if (fullScope == 0U && legacyMonsterScope == 0U &&
         legacyEnemyOnly == 0U) return 0;
+    /* bitmap5 is a new, full-scope write format. The historical scope gap
+     * is permitted only for old codecs, never a new partial bitmap. */
+    if (snapshot->recordBytes == 5U && fullScope == 0U) return 0;
 
     /* Count alone does not establish that the record set is complete:
      * require each current map entity of the selected scope, in canonical
@@ -833,7 +836,10 @@ int EspMapSpriteTopology_restoreMonsterSnapshot(
     }
     if (topologyView.nextLinkOrder != snapshot->nextLinkOrder) return 0;
 
-    if (fullScope != 0U) {
+    /* A historical packed6 may have IDs 512..1023, outside the new
+     * writer's original-corpus bound. Its complete semantic verification
+     * above is sufficient; do not fail after mutation by re-encoding it. */
+    if (fullScope != 0U && snapshot->recordBytes != 6U) {
         EspMapSpriteTopologyMonsterSnapshot verify;
         if (!EspMapSpriteTopology_snapshotMonsters(&verify) ||
             verify.stateFNV1a != snapshot->stateFNV1a ||
