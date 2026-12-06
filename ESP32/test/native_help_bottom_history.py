@@ -215,12 +215,14 @@ def _restore_pre_help17_actions(source: str) -> str:
 
 
 def restore_pre_help_page4_model(source: str) -> str:
+    source = restore_pre_help_weapon_sweep_model(source)
     source = _restore_pre_help17_model(source)
     assert source.count(_POST_PAGE4_MODEL) == 1, "HELP page4 text source drift"
     return source.replace(_POST_PAGE4_MODEL, _PRE_PAGE4_MODEL, 1)
 
 
 def restore_pre_help_page4_actions(source: str) -> str:
+    source = restore_pre_help_weapon_sweep_actions(source)
     source = _restore_pre_help17_actions(source)
     assert source.count(_POST_PAGE234_COMMENT) == 1, "HELP page2/3 comment drift"
     assert source.count(_POST_PAGE234_COLOR) == 1, "HELP page2/3 white ink drift"
@@ -230,3 +232,41 @@ def restore_pre_help_page4_actions(source: str) -> str:
     assert source.count(_POST_PAGE4_COLOR) == 1, "HELP page4 white ink drift"
     return source.replace(_POST_PAGE4_COMMENT, _PRE_PAGE4_COMMENT, 1).replace(
         _POST_PAGE4_COLOR, _PRE_PAGE4_COLOR, 1)
+
+
+# HELP weapon sweep on the current 17-page guide; restore exact pre-sweep text
+# before reversing earlier HELP milestones and checking frozen Git blob SHAs.
+def restore_pre_help_weapon_sweep_actions(source: str) -> str:
+    replacements = (
+        ("            MAIN_HELP_WEAPON_PAGE_SCROLL + 1);\n        if (title == NULL || caption == NULL ||\n            visible != MAIN_HELP_VISIBLE_LINES) return 0;\n        /* Always start at the first weapon when entering page 12/17.\n         * Subsequent starfield/breath repaints keep the same epoch. */\n        if (helpLoggedScroll != MAIN_HELP_WEAPON_PAGE_SCROLL)\n            helpWeaponSweepEpoch = DoomRPG_GetUpTimeMS();\n        helpDrawThemedPageTitle(doomRpg, canvas, title, 12, 14);\n        DoomRPG_setFontColor(doomRpg, 0xffffffffU);\n        EspNativeCanvas_drawText(canvas, caption, 12, 27, 0);\n        helpDrawWeaponButtonCue(framebuffer);\n        if (helpWeaponMiniReady) {\n            helpDrawWeaponGridMini(framebuffer, helpWeaponSweepSlot(\n                DoomRPG_GetUpTimeMS() - helpWeaponSweepEpoch));\n        }\n        else {\n            /* Corrupt/missing PAK fails closed, never a fabricated weapon. */\n",
+         "            MAIN_HELP_WEAPON_PAGE_SCROLL + 1);\n        if (title == NULL || caption == NULL ||\n            visible != MAIN_HELP_VISIBLE_LINES) return 0;\n        helpDrawThemedPageTitle(doomRpg, canvas, title, 12, 14);\n        DoomRPG_setFontColor(doomRpg, 0xffffffffU);\n        EspNativeCanvas_drawText(canvas, caption, 12, 27, 0);\n        helpDrawWeaponButtonCue(framebuffer);\n        if (helpWeaponMiniReady) {\n            helpDrawWeaponGridMini(framebuffer);\n        }\n        else {\n            /* Corrupt/missing PAK fails closed, never a fabricated weapon. */\n"),
+        ("               MAIN_HELP_WEAPON_MINI_X + x] =\n                helpWeaponMini[sourceY * MAIN_HELP_WEAPON_MINI_W + x];\n    }\n\n    /* Source rows 0..19 / 20..39 / 40..59 occupy 26 / 25 / 25\n     * destination rows (ceil boundaries), so frames follow the real\n     * nearest-neighbour scale rather than an invented 20px layout. */\n    for (slot = 0; slot < (int)ESP_NATIVE_GAMEPLAY_HUB_WEAPON_GRID_SLOT_COUNT;\n         ++slot) {\n        const int column = slot % 4, row = slot / 4;\n        const int left = MAIN_HELP_WEAPON_MINI_X + column * 36;\n        const int right = left + 35;\n        const int top = MAIN_HELP_WEAPON_MINI_Y +\n                        (row * MAIN_HELP_WEAPON_DRAW_H + 2) / 3;\n        const int bottom = MAIN_HELP_WEAPON_MINI_Y +\n                        ((row + 1) * MAIN_HELP_WEAPON_DRAW_H + 2) / 3 - 1;\n        const uint16_t ink = slot == (int)activeSlot ? 0x07e0U : 0x4208U;\n        for (inset = 0; inset < 2; ++inset) {\n            const int l = left + inset, r = right - inset;\n            const int t = top + inset, b = bottom - inset;\n            for (x = l; x <= r; ++x) {\n                fb[t * DOOMRPG_LOGICAL_WIDTH + x] = ink;\n                fb[b * DOOMRPG_LOGICAL_WIDTH + x] = ink;\n            }\n            for (y = t + 1; y < b; ++y) {\n                fb[y * DOOMRPG_LOGICAL_WIDTH + l] = ink;\n                fb[y * DOOMRPG_LOGICAL_WIDTH + r] = ink;\n            }\n        }\n    }\n}\n\n/* WEAPON SELECT: the actual x100..159 ammo touch-zone from the shared\n",
+         "               MAIN_HELP_WEAPON_MINI_X + x] =\n                helpWeaponMini[sourceY * MAIN_HELP_WEAPON_MINI_W + x];\n    }\n}\n\n/* WEAPON SELECT: the actual x100..159 ammo touch-zone from the shared\n"),
+        ("           EspAssetPack_isOpen() ? 0U : 1U);\n    return ok;\n}\n/* Render the same immutable 144x60 PAK cache in the current 144x76\n * fullscreen HELP viewport, then replace the downsampled equipped rim with\n * a complete 2px border per cell. No second cache, no extra present().\n * Exactly one green border advances through the 12 slots. */\nstatic uint8_t helpWeaponSweepSlot(uint32_t elapsedMs) {\n    return (uint8_t)((elapsedMs / MAIN_HELP_WEAPON_SWEEP_MS) %\n                     ESP_NATIVE_GAMEPLAY_HUB_WEAPON_GRID_SLOT_COUNT);\n}\n\nstatic void helpDrawWeaponGridMini(uint16_t* fb, uint8_t activeSlot) {\n    int x, y, slot, inset;\n    if (fb == NULL || !helpWeaponMiniReady ||\n        activeSlot >= ESP_NATIVE_GAMEPLAY_HUB_WEAPON_GRID_SLOT_COUNT)\n        return;\n    for (y = 0; y < MAIN_HELP_WEAPON_DRAW_H; ++y) {\n        const int sourceY = y * MAIN_HELP_WEAPON_MINI_H /\n                            MAIN_HELP_WEAPON_DRAW_H;\n",
+         "           EspAssetPack_isOpen() ? 0U : 1U);\n    return ok;\n}\nstatic void helpDrawWeaponGridMini(uint16_t* fb) {\n    int x, y;\n    if (fb == NULL || !helpWeaponMiniReady) return;\n    for (y = 0; y < MAIN_HELP_WEAPON_DRAW_H; ++y) {\n        const int sourceY = y * MAIN_HELP_WEAPON_MINI_H /\n                            MAIN_HELP_WEAPON_DRAW_H;\n"),
+        ("    helpBottomHudReady = 0U;\n    helpWeaponMiniReady = 0U;\n    helpWeaponMiniAttempted = 0U;\n    helpWeaponSweepEpoch = 0U;\n    /* Once the gameplay lease has closed, this read-only peek still finds\n     * the last COMMITTED raw-flash map header. It never stages/loads a map. */\n    {\n",
+         "    helpBottomHudReady = 0U;\n    helpWeaponMiniReady = 0U;\n    helpWeaponMiniAttempted = 0U;\n    /* Once the gameplay lease has closed, this read-only peek still finds\n     * the last COMMITTED raw-flash map header. It never stages/loads a map. */\n    {\n"),
+        ("    helpBottomHudReady = 0U;\n    helpWeaponMiniReady = 0U;\n    helpWeaponMiniAttempted = 0U;\n    helpWeaponSweepEpoch = 0U;\n    EspNativeHelpScene_reset();\n}\n\n",
+         "    helpBottomHudReady = 0U;\n    helpWeaponMiniReady = 0U;\n    helpWeaponMiniAttempted = 0U;\n    EspNativeHelpScene_reset();\n}\n\n"),
+        ("static Image_t helpHudBarBG;\nstatic DoomRPG_t* helpSpaceOwner;\nstatic uint32_t helpSpaceEpoch;\nstatic uint32_t helpWeaponSweepEpoch;\nstatic int helpSpaceShift;\nstatic int helpSpaceActive;\nstatic int helpLoggedScroll = -1;\n",
+         "static Image_t helpHudBarBG;\nstatic DoomRPG_t* helpSpaceOwner;\nstatic uint32_t helpSpaceEpoch;\nstatic int helpSpaceShift;\nstatic int helpSpaceActive;\nstatic int helpLoggedScroll = -1;\n"),
+        (" * The TOP HUD miniature retains its existing y43 position. */\n#define MAIN_HELP_BOTTOM_HUD_BAR_Y (MAIN_HELP_HUD_BAR_Y - 12)\n#define MAIN_HELP_WEAPON_PAGE_SCROLL (11 * MAIN_HELP_VISIBLE_LINES)\n/* 12 slots in 3.84 s, on the existing HELP breath/scroll repaint cadence. */\n#define MAIN_HELP_WEAPON_SWEEP_MS 320U\n/* Keep the original 144x60 cached grid, enlarge only its presentation to\n * 144x76 down to y114 without growing the 17280-byte owner. */\n#define MAIN_HELP_WEAPON_MINI_X 8\n",
+         " * The TOP HUD miniature retains its existing y43 position. */\n#define MAIN_HELP_BOTTOM_HUD_BAR_Y (MAIN_HELP_HUD_BAR_Y - 12)\n#define MAIN_HELP_WEAPON_PAGE_SCROLL (11 * MAIN_HELP_VISIBLE_LINES)\n/* Keep the original 144x60 cached grid, enlarge only its presentation to\n * 144x76 down to y114 without growing the 17280-byte owner. */\n#define MAIN_HELP_WEAPON_MINI_X 8\n"),
+    )
+    for current, previous in replacements:
+        assert source.count(current) == 1, ("HELP weapon sweep historical delta drift", current[:80])
+        source = source.replace(current, previous, 1)
+    return source
+
+
+# HELP weapon sweep on the current 17-page guide; restore exact pre-sweep text
+# before reversing earlier HELP milestones and checking frozen Git blob SHAs.
+def restore_pre_help_weapon_sweep_model(source: str) -> str:
+    replacements = (
+        ("    \"\",\n    \"\",\n    \"WEAPON SELECT\",\n    \"Tap weapon icon\",\n    \"\",\n    \"\",\n    \"\",\n",
+         "    \"\",\n    \"\",\n    \"WEAPON SELECT\",\n    \"Tap gun icon\",\n    \"\",\n    \"\",\n    \"\",\n"),
+    )
+    for current, previous in replacements:
+        assert source.count(current) == 1, ("HELP weapon sweep historical delta drift", current[:80])
+        source = source.replace(current, previous, 1)
+    return source

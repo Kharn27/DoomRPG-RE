@@ -6,3 +6,6 @@ Integrate actual main 8b35d7b7e14e041c0227014b030912ca502c4b83 into existing age
 
 ## Next test
 After CI SUCCESS, flash esp32-cyd-test-runner-inverted. Select PDM RESIDENT (4) twice on same cold boot; expected 8/8 PASS, map10 active fixture and active turn both times, no overflow/DMA errors/shortWrites, stack>=1024 B, pinned lease closed, exact repeated heap handback. Keep full Serial. Then validate other combined suites; FULL now 91; historical audio_native/standalone PDM may have independent asset/admission constraints: no false PASS and no threshold changes. Production worker wiring is a separate next milestone after sync proof, not present here. No merge authorization.
+
+## SYNC2
+Main advanced to 1829c74a3212d7a0ef4c231ce64d510edce9f0c2 (HELP delivery, 16 commits, nine changed files, zero overlaps with audio). Retain their exact blobs and integrate into audio branch after initial sync cacae205ee7187e6449ab0d9155bca9cca3cc750. Registry remains FULL 91. Only integration changed; CI and CYD pending.
