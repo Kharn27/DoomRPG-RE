@@ -711,7 +711,7 @@ __attribute__((noinline)) CydTestResult step(void*,uint8_t) {
     const int64_t t=esp_timer_get_time();
     // Two actual render transactions replace part of the existing 450ms
     // CPU burst, rather than adding an unbounded competing workload.
-    if(resident.activeCase&&ctx.mainBursts==3U) {
+    if(ctx.pinEpoch&&resident.activeCase&&ctx.mainBursts==3U) {
         if(!liveActiveTurn())return CYD_TEST_FAIL;
         logRunnerStack("active-turn");
     }
