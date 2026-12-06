@@ -62,6 +62,9 @@ _DELTAS = {
 }
 
 def restore_pre_res60_p87(filename: str, value: bytes) -> bytes:
+    if filename == "esp_native_sprite_renderer.c":
+        from res60_p91_sprite_history import restore_pre_res60_p91_sprite
+        value = restore_pre_res60_p91_sprite(value)
     # P90 replaces only the P87 MOVE refusal, leaving the frozen Classic
     # compositor and all other original exact P87 inverses intact.
     if filename == "esp_native_gameplay_frame.c":

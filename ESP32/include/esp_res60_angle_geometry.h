@@ -113,8 +113,8 @@ static inline uint16_t EspRes60Angle_depth(const EspRes60AngleHit* h) {
  * the same rays; divide only at the consuming billboard/projection boundary. */
 static inline int EspRes60Angle_project(const EspRes60AngleBasis* b,
     int32_t dx,int32_t dy,int64_t* depthNum,int64_t* sideNum,int64_t* den) {
-    if(!b||!depthNum||!sideNum||!den||dx < -2048||dx > 2048||
-       dy < -2048||dy > 2048)return 0;
+    if(!b||!depthNum||!sideNum||!den||dx < -4096||dx > 4096||
+       dy < -4096||dy > 4096)return 0;
     const int64_t norm=(int64_t)b->sin*b->sin+(int64_t)b->cos*b->cos;
     if(!norm)return 0;
     *depthNum=((int64_t)dx*b->cos-(int64_t)dy*b->sin)*65536;

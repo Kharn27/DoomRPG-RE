@@ -1,0 +1,3 @@
+# P91c — arbitrary angle sprite geometry (pending host)
+
+P91b wall/plane UBSan step passed. P91c adds rational oriented sprite/TILE ray intersection, conservative span, and existing RGB565 painter semantics, plus billboard center projection with the same original Q16 basis. Cardinal fast paths remain original. The actual resident sprite owner supports the existing HD session scope only. No queue size or scratch increase, no new flags. The world/compositor still rejects noncardinal rotation; do not flash specifically for this milestone. Host fixture checks all 256 angles, cardinal column and full raster equivalence, and depth clipping. Runtime and physical parity not yet claimed.

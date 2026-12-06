@@ -746,6 +746,52 @@ void EspRes60Billboard_setTileEnabled(int enabled) {
 }
 uint32_t EspRes60Billboard_tilePixels(void){return res60TileTotalPixels;}
 #endif
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+#include "esp_res60_angle_orient.h"
+typedef struct Res60Plane_s {
+    EspRes60Orient cardinal;
+    EspRes60AngleOrient arbitrary;
+    int rotated;
+    int32_t d;
+} Res60Plane;
+static inline int Res60Plane_basis(int32_t x,int32_t y,uint8_t angle,uint32_t info,Res60Plane* o){
+    o->rotated=(angle&63U)!=0U;
+    if(!o->rotated){
+        if(!EspRes60Orient_basis(x,y,angle,info,&o->cardinal))return 0;
+        o->d=o->cardinal.d;return 1;
+    }
+    EspRes60AngleBasis b;
+    if(!EspRes60Angle_basis(EspNativeTrig_view(),angle,&b)||
+       !EspRes60AngleOrient_basis(&b,x,y,info,&o->arbitrary))return 0;
+    o->d=o->arbitrary.depth;return 1;
+}
+static inline int Res60Plane_visible(const Res60Plane* o,int32_t lo,int32_t hi){
+    return o->rotated?EspRes60AngleOrient_visible(&o->arbitrary,lo,hi):
+        EspRes60Orient_visible(&o->cardinal,lo,hi);
+}
+static inline int Res60Plane_paint(uint16_t* fb,size_t bytes,const Res60Plane* o,uint8_t z,
+    int x,int y,unsigned w,unsigned h,unsigned pitch,const uint8_t* mask,
+    const uint16_t* prefix,const uint8_t* texels,uint32_t active,uint32_t packed,
+    const uint16_t* palette,unsigned mode,EspRes60BillboardRaster* st){
+    if(o->rotated)return EspRes60AngleOrient_paint(fb,bytes,&o->arbitrary,z,x,y,w,h,pitch,
+        mask,prefix,texels,active,packed,palette,mode,st);
+    return EspRes60Orient_paint(fb,bytes,&o->cardinal,z,x,y,w,h,pitch,
+        mask,prefix,texels,active,packed,palette,mode,st);
+}
+#if DOOMRPG_RES60_P40_FULL_WALLS && DOOMRPG_RES60_P44_SHARED_SPRITES
+static inline int Res60Plane_tilePaint(uint16_t* fb,size_t bytes,const Res60Plane* o,
+    uint8_t z,const uint8_t* texels,size_t n,const uint16_t* pal,EspRes60BillboardRaster* st){
+    if(o->rotated)return EspRes60AngleTile_paint(fb,bytes,&o->arbitrary,z,texels,n,pal,st);
+    return EspRes60Tile_paint(fb,bytes,&o->cardinal,z,texels,n,pal,st);
+}
+#endif
+#else
+typedef EspRes60Orient Res60Plane;
+#define Res60Plane_basis EspRes60Orient_basis
+#define Res60Plane_visible EspRes60Orient_visible
+#define Res60Plane_paint EspRes60Orient_paint
+#define Res60Plane_tilePaint EspRes60Tile_paint
+#endif
 typedef struct Res60BillboardScratch_s {
     Frame frame;
     Res60BillboardCandidate queue[ESP_RES60_QUEUE_CAPACITY];
@@ -841,7 +887,12 @@ static int res60RenderBillboards(uint16_t* fb,size_t bytes,void* scratch,size_t 
     if(!fb||bytes!=ESP_RES60_FRAMEBUFFER_BYTES||!scratch||scratchBytes<6144U||
        ((uintptr_t)scratch%_Alignof(Res60BillboardScratch))||
        !map||map!=EspMapRuntime_view()||!camera||camera->worldX>=2048U||
-       camera->worldY>=2048U||camera->viewZ>64U||(camera->angle&63U)||
+       camera->worldY>=2048U||camera->viewZ>64U||
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+       ((camera->angle&63U)&&(!liveCatalog||!EspNativeGameplaySession_hdGameplayInventory()))||
+#else
+       (camera->angle&63U)||
+#endif
 #if !DOOMRPG_RES60_P44_SHARED_SPRITES
        EspAssetPack_isOpen()||
 #endif
@@ -884,15 +935,15 @@ static int res60RenderBillboards(uint16_t* fb,size_t bytes,void* scratch,size_t 
         if(sprite.info&TILE){
 #if DOOMRPG_RES60_P40_FULL_WALLS && DOOMRPG_RES60_P44_SHARED_SPRITES
             if(res60TileEnabled){
-                EspRes60Orient o;
+                Res60Plane o;
                 stage="tile-pose";
                 if(!EspRes60Tile_poseSupported(sprite.info)||!EspMapRuntime_textureRequired(logical))goto done;
                 ++tileParents;
                 if(res60TileSuppressTarget&&i==res60TileTarget)continue;
                 EspNativeSpriteVisual_coordinates(sprite.x,sprite.y,sprite.info,&x,&y);
-                if(!EspRes60Orient_basis(x-(int32_t)camera->worldX,y-(int32_t)camera->worldY,
+                if(!Res60Plane_basis(x-(int32_t)camera->worldX,y-(int32_t)camera->worldY,
                     camera->angle,sprite.info,&o))goto done;
-                const int visible=EspRes60Orient_visible(&o,0,63);
+                const int visible=Res60Plane_visible(&o,0,63);
                 if(visible<0)goto done;
                 if(!visible)continue;
                 depth=o.d<4?4:o.d>4096?4096:o.d;
@@ -919,12 +970,12 @@ static int res60RenderBillboards(uint16_t* fb,size_t bytes,void* scratch,size_t 
         EspNativeSpriteVisual_coordinates(sprite.x,sprite.y,sprite.info,&x,&y);
         if(oriented){
 #if DOOMRPG_RES60_P44_SHARED_SPRITES
-            EspRes60Orient o;
+            Res60Plane o;
             ++orientParents;
             stage="orient-basis";
-            if(!EspRes60Orient_basis(x-(int32_t)camera->worldX,y-(int32_t)camera->worldY,
+            if(!Res60Plane_basis(x-(int32_t)camera->worldX,y-(int32_t)camera->worldY,
                 camera->angle,sprite.info,&o))goto done;
-            int visible=EspRes60Orient_visible(&o,0,255);
+            int visible=Res60Plane_visible(&o,0,255);
             if(visible<0)goto done;
             if(!visible)continue;
             stage="orient-bounds";
@@ -939,7 +990,7 @@ static int res60RenderBillboards(uint16_t* fb,size_t bytes,void* scratch,size_t 
             FrameLocation location;
             const uint32_t anim=(sprite.info&FIXED_ANIM)?EspNativeAmbientSprite_visual(sprite.info):0U;
             if(!loadFrameBounds(&sources,logical,anim,&work->frame,&location,&decoded))goto done;
-            visible=EspRes60Orient_visible(&o,work->frame.xMin,work->frame.xMax);
+            visible=Res60Plane_visible(&o,work->frame.xMin,work->frame.xMax);
             if(visible<0)goto done;
             if(!visible)continue;
             depth=o.d<4?4:o.d>4096?4096:o.d;
@@ -965,7 +1016,20 @@ static int res60RenderBillboards(uint16_t* fb,size_t bytes,void* scratch,size_t 
         case 64:depth=-dy;side=dx;break;
         case 128:depth=-dx;side=-dy;break;
         case 192:depth=dy;side=-dx;break;
-        default:goto done;
+        default:
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+        {
+            EspRes60AngleBasis b;
+            int64_t d,s,q;
+            if(!EspRes60Angle_basis(EspNativeTrig_view(),camera->angle,&b)||
+               !EspRes60Angle_project(&b,dx,dy,&d,&s,&q))goto done;
+            depth=(int32_t)(d/q);side=(int32_t)(s/q);
+            if(side< -4096||side>4096)continue;
+            break;
+        }
+#else
+            goto done;
+#endif
         }
         /* P43 deliberately starts with the validated P42 center-front
          * subset. Behind-center/edge-only billboards need a later full
@@ -1064,7 +1128,7 @@ static int res60RenderBillboards(uint16_t* fb,size_t bytes,void* scratch,size_t 
         const uint16_t parentLogical=(uint16_t)(sprite.info&511U);
 #if DOOMRPG_RES60_P40_FULL_WALLS && DOOMRPG_RES60_P44_SHARED_SPRITES
         if(sprite.info&TILE){
-            int x,y;EspRes60Orient o;
+            int x,y;Res60Plane o;
             stage="tile-payload";
             if(!res60TileEnabled||!EspRes60Tile_poseSupported(sprite.info)||
                !EspRes60TextureProbe_readTile(parentLogical,work->frame.texels,
@@ -1072,9 +1136,9 @@ static int res60RenderBillboards(uint16_t* fb,size_t bytes,void* scratch,size_t 
             ++decoded.packReads;
             stage="tile-raster";
             EspNativeSpriteVisual_coordinates(sprite.x,sprite.y,sprite.info,&x,&y);
-            if(!EspRes60Orient_basis(x-(int32_t)camera->worldX,y-(int32_t)camera->worldY,
+            if(!Res60Plane_basis(x-(int32_t)camera->worldX,y-(int32_t)camera->worldY,
                 camera->angle,sprite.info,&o)||
-               !EspRes60Tile_paint(fb,bytes,&o,camera->viewZ,work->frame.texels,
+               !Res60Plane_tilePaint(fb,bytes,&o,camera->viewZ,work->frame.texels,
                     sizeof(work->frame.texels),work->frame.palette,&raster))goto done;
             tilePixels+=raster.pixels;result.pixels+=raster.pixels;
             if(item.index==res60TileTarget)targetPixels+=raster.pixels;
@@ -1099,10 +1163,10 @@ static int res60RenderBillboards(uint16_t* fb,size_t bytes,void* scratch,size_t 
         const uint8_t mode=spriteRenderMode(logical);
         const int oriented=(sprite.info&ORIENT_MASK)!=0U;
         if(oriented){
-            int x,y;EspRes60Orient o;
+            int x,y;Res60Plane o;
             EspNativeSpriteVisual_coordinates(sprite.x,sprite.y,sprite.info,&x,&y);
-            if(!EspRes60Orient_basis(x-(int32_t)camera->worldX,y-(int32_t)camera->worldY,
-                camera->angle,sprite.info,&o)||!EspRes60Orient_paint(fb,bytes,&o,camera->viewZ,
+            if(!Res60Plane_basis(x-(int32_t)camera->worldX,y-(int32_t)camera->worldY,
+                camera->angle,sprite.info,&o)||!Res60Plane_paint(fb,bytes,&o,camera->viewZ,
                 f->xMin,f->yMin,(unsigned)f->width,(unsigned)f->height,(unsigned)f->pitch,
                 f->mask,f->prefix,f->texels,f->active,f->packedBytes,f->palette,mode,&raster))goto done;
             orientPixels+=raster.pixels;if(raster.pixels)++orientDraws;

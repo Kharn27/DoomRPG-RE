@@ -3,6 +3,10 @@
 #include <string.h>
 #include "esp_res60_wall_material.h"
 #include "esp_native_sprite_visual_legacy.h"
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+#include "esp_res60_angle_geometry.h"
+#include "esp_native_trig.h"
+#endif
 
 /* Original sprite info bits from the native visual renderer. */
 #define P42_HIDDEN 0x00010000UL
@@ -23,7 +27,10 @@ int EspRes60SpriteProbe_measure(const EspMapRuntimeView* runtime,
     memset(out,0,sizeof(*out));
     if(!runtime || !camera || !EspMapRuntime_isLoaded() ||
        EspMapRuntime_view()!=runtime || camera->worldX>=2048U ||
-       camera->worldY>=2048U || (camera->angle&63U) ||
+       camera->worldY>=2048U ||
+#if !defined(DOOMRPG_RES60_LIVE_PRIME) || !DOOMRPG_RES60_LIVE_PRIME
+       (camera->angle&63U) ||
+#endif
        expectedDepthColumns>ESP_RES60_WIDTH ||
        runtime->mapSpriteCount>UINT16_MAX ||
        (uint64_t)runtime->mapSpriteCount*5U!=runtime->mapSpriteBytes)return 0;
@@ -51,7 +58,19 @@ int EspRes60SpriteProbe_measure(const EspMapRuntimeView* runtime,
         case 64: depth=-dy;side=dx;break;
         case 128: depth=-dx;side=-dy;break;
         case 192: depth=dy;side=-dx;break;
-        default:return 0;
+        default:
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+        {
+            EspRes60AngleBasis b;
+            int64_t d,s,q;
+            if(!EspRes60Angle_basis(EspNativeTrig_view(),camera->angle,&b)||
+               !EspRes60Angle_project(&b,dx,dy,&d,&s,&q))return 0;
+            depth=(int32_t)(d/q);side=(int32_t)(s/q);
+            break;
+        }
+#else
+            return 0;
+#endif
         }
         if(sprite.info&P42_HIDDEN) {++st.hidden;kind=1;}
         else if(sprite.info&P42_SKIP) {++st.skipped;kind=2;}
