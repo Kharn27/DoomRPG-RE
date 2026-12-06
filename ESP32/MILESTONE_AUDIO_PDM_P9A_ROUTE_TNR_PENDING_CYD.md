@@ -27,3 +27,7 @@ P9a5 keeps exact observed cold candidate policy, adds 28B only once, requires sa
 ## P9a5 physical TNR acceptance (6 December 2026)
 
 PR #515, exact runner `1c0ecf8ce4673a3dee0a1c88f13ba91c4fb21369`, inverted, log platformio-device-monitor-261206-194641.log. CI push 47672261695 and PR 47672269486 SUCCESS. One POWERON_RESET, FULL97 twice = 194/194 PASS, 0 FAIL/SKIP/UNSAFE. 190 exact root handbacks; cold SAVE -200B, LOAD UI -444B, production route -28B, historical PDM probe -36B; root112936->112228, all 97 second-run handbacks exact. Junction audio replay72992->72964->72964; context-held root111796->111768, all other route cleanup exact. Nine production 20s sessions, 3974400 frames/8280 TX, nine SFX5063 mixed, zero overflow/DMA/short/SD miss/reserve empty/clipping, maxGap27995us, worker stack2032B. Full heapMin47008 largestMin36852 stackMin1420. No new acoustic verdict from user, no claim of allocation origin, no all-map admission claim. Main has since advanced to credits-scroll integration; combined runner must be revalidated. No merge authorization.
+
+## P9b0 integration boundary
+
+P9a5 passed the two FULL97 runs. See [source audit and new main integration](MILESTONE_AUDIO_PDM_P9B0_CREDITS_SYNC_PENDING_CYD.md). The combined registry adds two credits cases; FULL99 is a new validation gate, not a failure of P9a5.

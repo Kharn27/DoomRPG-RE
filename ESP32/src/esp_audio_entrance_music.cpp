@@ -148,6 +148,8 @@ static const char* path=nullptr;
 static const char* failure="none";
 static bool attempted;
 static bool activeIntroTrack;
+// Immutable while the boot-only Core0 worker is live; cleared after join.
+static bool bootCreditsAudio;
 static bool activeSfxOnly; /* same ring, midpoint producer, no SD WAV */
 static bool activePcm16;
 static uint64_t pcm16ReadUs,pcm16ProduceUs,pcm16Bytes;
@@ -292,6 +294,7 @@ static uint32_t queued() {
 }
 /* Route/gain stay on the main-task producer, never in ISR. */
 static const char* activeTrackName() {
+    if (bootCreditsAudio) return "BOOT_CREDITS";
     if (activeSfxOnly) return "SFX_ONLY";
     if (activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER) return "INTERMISSION";
     if (activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_E2M2) return "SECTOR2";
@@ -1377,6 +1380,7 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
         requested="/doomrpg/music/pcm/M_INTER.wav";activePcm16=true;
     }
     }
+    if (bootCreditsAudio) {requested="/doomrpg/music/pcm/M_DOOM.wav";activePcm16=true;}
     if (activePcm16) fallback=requested; // no implicit cross-codec fallback
     printf("[ENTRANCEMUSIC] OPEN path=%s fallback=%s "
            "expected=%s\n",requested,fallback,activePcm16?"WAV-PCM16-mono-22050":"WAV-IMA-ADPCM-mono-22050");
@@ -1454,8 +1458,9 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
         EspNativeAudioIntent_discardThrough(sfxSeenSequence);
         sfxPlayedCount=sfxRejectedCount=sfxDeferredSequence=0U;
         fireSfx.active=false;for(auto& v:genericSfx)v.active=false;
-        const bool residentWorker=!activeIntroTrack&&!activeMenuTrack&&
-            EspAssetPack_isResident()&&EspAssetPack_isMapFlashActive();
+        // The boot owner also uses the existing worker, without a world pin.
+        const bool residentWorker=bootCreditsAudio||(!activeIntroTrack&&!activeMenuTrack&&
+            EspAssetPack_isResident()&&EspAssetPack_isMapFlashActive());
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
         if(!residentWorker||!runtimeBegin()){closeMusic("FAIL-PDM-ADMISSION");return;}
 #else
@@ -1529,6 +1534,47 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
 }
 } // namespace
 
+int EspEntranceMusic_startBootCredits(void) {
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
+    if (bootCreditsAudio || phase!=kSilent || ring || fileOpen || timerInit ||
+        EspAssetPack_isOpen() || !EspNativeAudioIntent_isSoundEnabled()) {
+        printf("[CREDITSMUSIC] PRESTART ready=0 reason=owner_or_sound\n");
+        return 0;
+    }
+    bootCreditsAudio=true;
+    begin(false,true,ESP_AUDIO_LOADING_TRACK_DEFERRED);
+    const int ready=(phase==kPlay && runtimeTask!=nullptr);
+    if (!ready) {
+        if (fileOpen || ring || timerInit || runtimeTask) closeMusic("CREDITS_ADMISSION");
+        bootCreditsAudio=false;activeMenuTrack=false;attempted=false;
+    }
+    printf("[CREDITSMUSIC] PRESTART ready=%d path=M_DOOM.wav\n",ready);
+    return ready;
+#else
+    return 0;
+#endif
+}
+int EspEntranceMusic_serviceBootCredits(void) {
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
+    if (bootCreditsAudio && phase==kPlay &&
+        (!EspNativeAudioIntent_isSoundEnabled() || !runtimePoll(false))) {
+        closeMusic("CREDITS_STREAM_STOP");
+        bootCreditsAudio=false;activeMenuTrack=false;attempted=false;
+    }
+    return bootCreditsAudio && phase==kPlay;
+#else
+    return 0;
+#endif
+}
+void EspEntranceMusic_stopBootCredits(void) {
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
+    if (bootCreditsAudio) {
+        closeMusic("CREDITS_HANDOFF");
+        bootCreditsAudio=false;activeMenuTrack=false;attempted=false;
+        printf("[CREDITSMUSIC] STOP worker=joined file=closed\n");
+    }
+#endif
+}
 int EspEntranceMusic_prestartMenuBeforeFirstFrame(void) {
     /* Called by boot/exit owners AFTER native MENU_MAIN model creation
      * and BEFORE the first physical title frame. One SD reader; fail closed.
