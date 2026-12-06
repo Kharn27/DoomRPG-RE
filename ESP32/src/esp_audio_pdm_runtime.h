@@ -109,22 +109,26 @@ static bool runtimeRefill(PdmRuntimeReserve& reserve,unsigned limit,unsigned wai
 static bool runtimeMusic(PdmRuntimeReserve& reserve) {
     const uint32_t volume=runtimeVolume.load(std::memory_order_acquire);
     if(reserve.bytes) {
-        // With data ready, never wait on another SD owner. Refill at most
-        // two blocks per tick to recover from a contention burst.
-        if(!runtimeRefill(reserve,2U,reserve.count?0U:5U))return false;
+        // Request a bounded checkpoint handoff before the last two blocks
+        // disappear. The main writer can never monopolize a transaction.
+        EspSdAudioGate::requestRefill(reserve.count<=2U);
+        if(!runtimeRefill(reserve,2U,reserve.count<=2U?5U:0U))return false;
         if(!reserve.count){
             memset(decoded,0,kPdmBytes);++runtimeStats.reserveEmpty;
             ++runtimeStats.sdWaitMiss;return true;
         }
         reserve.pop(decoded);
+        EspSdAudioGate::requestRefill(reserve.count<=2U);
     } else {
         // Explicit low-memory fallback: keep playback admitted under the
         // existing floor, but bound the lock wait to one short slice.
         const int64_t wait=esp_timer_get_time();
+        EspSdAudioGate::requestRefill(true);
         EspSdAudioGate::Guard guard(5U);
         runtimeMax(runtimeStats.maxLockUs,(uint32_t)(esp_timer_get_time()-wait));
         if(!guard){memset(decoded,0,kPdmBytes);++runtimeStats.sdWaitMiss;return true;}
         if(!runtimeReadBlock(decoded,reserve.source))return false;
+        EspSdAudioGate::requestRefill(false);
     }
     for(uint32_t i=0;i<kPdmFrames;++i) {
         if(reserve.play==wav.sampleFrames){reserve.play=0;++runtimeStats.loops;}
@@ -241,6 +245,7 @@ static void runtimeWorker(void*) {
         }
         ok=runtimeStopRequested.load(std::memory_order_acquire);
     } while(false);
+    EspSdAudioGate::requestRefill(false);
     if(routed&&(gpio_reset_pin(kPdmPin)!=ESP_OK||gpio_set_direction(kPdmPin,GPIO_MODE_INPUT)!=ESP_OK||
        gpio_set_pull_mode(kPdmPin,GPIO_FLOATING)!=ESP_OK))abort();
     if(installed&&i2s_driver_uninstall(kPdmPort)!=ESP_OK)abort();
@@ -353,5 +358,5 @@ static bool runtimeService(bool gameplayActive,bool sdReady,bool soundOn) {
         gameplayActive&&sdReady&&soundOn&&!EspNativeGameplayDialog_isActive()&&
         !EspNativeGameplayHub_isActive()&&!EspNativeGameplayPassword_isActive()&&
         !EspNativeGameplayMonsterAttackVisual_isBusy()&&!EspNativeGameplayMonsterActiveSequence_isBusy());
-    return runtimePoll(true);
+    return runtimePoll(activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_M_INTER);
 }

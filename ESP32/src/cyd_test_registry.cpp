@@ -25,6 +25,7 @@ extern const CydTestSuite cydTestAudioNativeSuite;
 extern const CydTestSuite cydTestPdmSuite;
 extern const CydTestSuite cydTestPdmWorkerSuite;
 extern const CydTestSuite cydTestPdmResidentSuite;
+extern const CydTestSuite cydTestAudioSdGateSuite;
 // Adapter registration lives here. No menu/runner changes for a new suite.
 using namespace CydTestRuntimeSuite;
 const CydTestSuite cydTestSuites[]={
@@ -56,7 +57,8 @@ const CydTestSuite cydTestSuites[]={
     cydTestAudioNativeSuite,
     cydTestPdmSuite,
     cydTestPdmWorkerSuite,
-    cydTestPdmResidentSuite
+    cydTestPdmResidentSuite,
+    cydTestAudioSdGateSuite
 };
 static_assert(sizeof(cydTestSuites)/sizeof(cydTestSuites[0])<CYD_TEST_ALL,"bounded registry");
 const uint8_t cydTestSuiteCount=sizeof(cydTestSuites)/sizeof(cydTestSuites[0]);

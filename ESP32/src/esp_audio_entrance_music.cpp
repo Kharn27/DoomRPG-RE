@@ -1577,7 +1577,7 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
         sfxPlayedCount=sfxRejectedCount=sfxDeferredSequence=0U;
         fireSfx.active=false;for(auto& v:genericSfx)v.active=false;
         const bool residentWorker=!activeIntroTrack&&!activeMenuTrack&&
-            activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_M_INTER&&EspAssetPack_isResident()&&EspAssetPack_isMapFlashActive();
+            EspAssetPack_isResident()&&EspAssetPack_isMapFlashActive();
         if(!(residentWorker?runtimeBegin():pdmBegin())){closeMusic("FAIL-PDM-ADMISSION");return;}
         __atomic_store_n(&phase,(uint32_t)kPlay,__ATOMIC_RELEASE);
         return;
@@ -1991,7 +1991,7 @@ void EspEntranceMusic_service(bool gameplayActive,bool sdReady) {
     if (phase==kSilent) return;
 #if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
     if(runtimeTask) {
-        if(!runtimeService(gameplayActive,sdReady,soundOn))closeMusic("FAIL-PDM-CORE0");
+        if(!(statsAudioOwner?runtimePoll(false):runtimeService(gameplayActive,sdReady,soundOn)))closeMusic("FAIL-PDM-CORE0");
         return;
     }
     if(pdmLive()) {
@@ -2134,6 +2134,7 @@ void EspEntranceMusic_service(bool gameplayActive,bool sdReady) {
 void EspEntranceMusic_pumpGameplay(void) {
 #if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
     if(runtimeTask) {
+        if(activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER)return;
         if(EspNativeAudioIntent_isSoundEnabled()&&EspAssetPack_musicSdSafe()) {
             EspNativeMonsterAmbience_service(millis(),true,false);
             if(!runtimePoll(true))closeMusic("FAIL-PDM-CORE0-PUMP");
@@ -2338,6 +2339,12 @@ int EspEntranceMusic_handoffPickupBeforeModal(uint32_t pickupSequence) {
 /* WAIT_STATS strip boundary: same existing producer, no gameplay/SFX.
  * Called only after asset File.close or TFT.endWrite on the Arduino task. */
 uint32_t EspEntranceMusic_pumpIntermissionPreview(void) {
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
+    if(runtimeTask&&activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER) {
+        if(!runtimePoll(false))closeMusic("FAIL-PDM-CORE0-INTER");
+        return 0U; // autonomous worker; never read SD on Core1
+    }
+#endif
     if (phase!=kPlay || activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_M_INTER ||
         !fileOpen || ring==nullptr || !EspAssetPack_musicSdSafe() ||
         !EspNativeAudioIntent_isSoundEnabled()) return 0U;

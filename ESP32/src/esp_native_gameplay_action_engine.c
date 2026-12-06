@@ -4433,11 +4433,15 @@ int EspNativeGameplayActionEngine_service(struct DoomRPG_s* doomRpgBase) {
                    (unsigned int)rootBlastDamage,
                    barrelExplosionArmed != 0U ? "shared-radius" : "n/a");
             (void)effectiveParm;
-            /* SFX-P1: publish only a successfully committed pistol/crate
-             * hit. No I/O here, and no audio on rollback/invalid outcome. */
-            if (barrelExplosionArmed == 0U && crateWeapon != NULL && crateWeapon->resourceId==5046U &&
-                crateOutcome != ESP_NATIVE_GAMEPLAY_CRATE_OUTCOME_INVALID)
-                (void)EspNativeAudioIntent_publish(5046U,0U,3U);
+            /* P8d: original weapon resource, only on committed ordinary
+             * crates. Trap/barrel gun audio was already published at the
+             * visible attack frame. Never duplicate that cue. */
+            if (barrelExplosionArmed == 0U && crateWeapon != NULL &&
+                crateWeapon->resourceId != 0U &&
+                crateOutcome != ESP_NATIVE_GAMEPLAY_CRATE_OUTCOME_INVALID) {
+                (void)EspNativeAudioIntent_publish((uint16_t)crateWeapon->resourceId,0U,3U);
+                EspEntranceMusic_pumpGameplay();
+            }
         }
 
         if (animateWeapon) {

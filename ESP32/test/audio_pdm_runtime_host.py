@@ -34,7 +34,8 @@ def worker_boundary(s):
     assert "EspSdAudioGate::Guard guard" in body(s,"static bool runtimeMusic(")
     assert "EspSdAudioGate::Guard guard" in body(s,"static bool runtimeRefill(")
     assert w.index("heap_caps_free(reserve.bytes);reserve.bytes=nullptr;",w.index("i2s_driver_uninstall("))<w.index("runtimeState.store(ok?RuntimeDone:RuntimeFailed")
-    assert "reserve.count?0U:5U" in body(s,"static bool runtimeMusic(")
+    assert "reserve.count<=2U?5U:0U" in body(s,"static bool runtimeMusic(")
+    assert "EspSdAudioGate::requestRefill(reserve.count<=2U)" in body(s,"static bool runtimeMusic(")
     assert "EspPdmFlash_read" in body(s,"static void runtimeMix(")
     assert "xTaskCreatePinnedToCore(runtimeWorker,\"pdm_game\",4096U,nullptr,2,&runtimeTask,0)" in body(s,"static bool runtimeBegin(")
 worker_boundary(worker)
@@ -82,6 +83,8 @@ static void runtimeMax(uint32_t& a,uint32_t b){if(b>a)a=b;}
 namespace EspSdAudioGate {
 static bool blocked=false;
 static unsigned lastWait=0;
+static bool urgent=false;
+static void requestRefill(bool needed){urgent=needed;}
 struct Guard {bool ok;explicit Guard(unsigned ms):ok(!blocked){lastWait=ms;}
     explicit operator bool() const{return ok;} };
 }
@@ -94,7 +97,8 @@ int main(){
     EspSdAudioGate::blocked=true;
     for(unsigned i=0;i<4;++i){
         assert(runtimeMusic(r)&&r.count==3-i&&runtimeStats.sdWaitMiss==0);
-        assert(EspSdAudioGate::lastWait==0);
+        assert(EspSdAudioGate::lastWait==(i<2?0U:5U));
+        assert(EspSdAudioGate::urgent==(i>=1));
     }
     assert(r.play==217&&runtimeStats.loops==1&&musicFile.reads==reads);
     const auto play=r.play,source=r.source;
@@ -105,7 +109,7 @@ int main(){
     assert(runtimeMusic(r)&&r.count==1&&r.play==697);
     assert(EspPdmMix_get(decoded)==(100+217)*250/100);
     assert(runtimeMusic(r)&&r.count==2&&r.play==1177);
-    assert(runtimeMusic(r)&&r.count==3&&r.play==1657);
+    assert(runtimeMusic(r)&&r.count==3&&r.play==1657&&!EspSdAudioGate::urgent);
     assert(runtimeMusic(r)&&r.count==3&&r.play==434&&runtimeStats.loops==2);
     // Fallback is explicit and retains source cursor on denied lock.
     PdmRuntimeReserve noReserve;musicFile.pos=0;
@@ -121,3 +125,47 @@ with tempfile.TemporaryDirectory() as d:
     exe=Path(d)/"reserve"
     subprocess.run(["c++","-std=c++11","-Wall","-Wextra","-Werror","-I",str(src),str(p),"-o",str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
+
+# WAIT_STATS uses exactly the same compact worker and never publishes world
+# effects while the stats owner holds the source resident map.
+begin=body(audio,"static void begin(")
+route=begin[begin.index("const bool residentWorker="):begin.index("if(!(residentWorker?")]
+assert "M_INTER" not in route and "EspAssetPack_isResident()" in route
+assert "statsAudioOwner?runtimePoll(false):runtimeService" in audio
+assert "runtimePoll(false)" in body(audio,"uint32_t EspEntranceMusic_pumpIntermissionPreview(")
+assert body(audio,"void EspEntranceMusic_stopIntermissionAtAck(").index("closeMusic(")<body(audio,"void EspEntranceMusic_stopIntermissionAtAck(").index("EspEntranceMusic_syncIdleOutput")
+gate=(src/"esp_sd_audio_gate.h").read_text()
+assert "while(needsRefill()" in gate and "pdMS_TO_TICKS(30U)+1U" in gate
+print("P8d production stats route and urgent checkpoint ownership PASS")
+# Compile the actual ordinary-crate publication gate, with a spy consumer.
+action=(src/"esp_native_gameplay_action_engine.c").read_text()
+start=action.index("if (barrelExplosionArmed == 0U && crateWeapon != NULL &&",action.index("/* P8d: original weapon resource"))
+clause=body(action[start:],"if (barrelExplosionArmed")
+fixture=r"""
+#include <cassert>
+#include <cstdint>
+#include <cstddef>
+struct W{unsigned resourceId;};
+static W axe{5044}, pistol{5046}, shotgun{5047}, mute{0};
+static unsigned published=0, pumped=0, last=0;
+constexpr unsigned ESP_NATIVE_GAMEPLAY_CRATE_OUTCOME_INVALID=0;
+static int EspNativeAudioIntent_publish(uint16_t id,unsigned flags,unsigned priority){
+    assert(flags==0&&priority==3);++published;last=id;return 1;
+}
+static void EspEntranceMusic_pumpGameplay(){++pumped;}
+static void attempt(const W* crateWeapon,unsigned crateOutcome,unsigned barrelExplosionArmed)
+"""+ "{"+clause+"}"+r"""
+int main(){
+ attempt(&axe,1,0);assert(published==1&&pumped==1&&last==5044);
+ attempt(&pistol,1,0);assert(published==2&&pumped==2&&last==5046);
+ attempt(&shotgun,1,0);assert(published==3&&pumped==3&&last==5047);
+ attempt(&axe,0,0);attempt(&axe,1,1);attempt(nullptr,1,0);attempt(&mute,1,0);
+ assert(published==3&&pumped==3);
+}
+"""
+with tempfile.TemporaryDirectory() as d:
+    p=Path(d)/"crate.cpp";p.write_text(fixture)
+    exe=Path(d)/"crate"
+    subprocess.run(["c++","-std=c++11","-Wall","-Wextra","-Werror",str(p),"-o",str(exe)],check=True)
+    subprocess.run([str(exe)],check=True)
+print("P8d actual crate cue: axe/pistol/shotgun, invalid/trapped/null/mute exclusions PASS")

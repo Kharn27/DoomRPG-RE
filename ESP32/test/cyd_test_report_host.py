@@ -880,3 +880,19 @@ for old,new in (("mask=1 acks=1","mask=1 acks=0"),("lcd=2 pending=0","lcd=1 pend
     rejects(capture(blink).replace(old,new,1),min_full=0)
 rejects(capture(blink[:-1]),min_full=0)
 print("CYD report rejects missing, skipped or unacknowledged pickup edges")
+
+# P8d: a claimed PASS without actual nested mutex handoff is rejected.
+gate_lines=lines[:3]+["REGISTRY index=2 suite=audio_sd_gate cases=1 mode=runtime-only timeoutMs=10000",
+    f"RUN BEGIN run=1 sha={sha} profile=inverted mode=runtime-only selection=2 expected=1 schema=2",
+    "CASE BEGIN run=1 suite=audio_sd_gate id=1 mode=runtime-only heapBefore=113000",
+    "AUDIO-SD-GATE PASS core=0 blocked=1 granted=1 outerHeld=1 depthRestored=1 joined=1 gateIdle=1",
+    "CLEAN suite=audio_sd_gate id=1 heapBefore=113000 heapAfter=112980 memory=1 stackHWM=2716",
+    "CASE run=1 suite=audio_sd_gate id=1 result=PASS reason=0 ms=120",
+    "RUN PASS run=1 pass=1 fail=0 skip=0 expected=1 unsafe=0 heapMin=108000 largestMin=75000 stackMin=2716"]
+gate_log=capture(gate_lines)
+assert parse(gate_log,sha,"inverted",min_full=0,required=("audio_sd_gate",))["cases"]==1
+rejects(capture([l for l in gate_lines if not l.startswith("AUDIO-SD-GATE ")]),min_full=0)
+for k in ("blocked","granted","outerHeld","depthRestored","joined","gateIdle"):
+    rejects(gate_log.replace(k+"=1",k+"=0"),min_full=0)
+rejects(gate_log.replace("core=0","core=1"),min_full=0)
+print("CYD report SD gate arbitration witness PASS")
