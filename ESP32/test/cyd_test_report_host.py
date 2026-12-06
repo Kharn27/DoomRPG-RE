@@ -570,3 +570,39 @@ for old,new in (("xpDelta=5","xpDelta=10"),("found=2","found=1"),("script=expect
 for prefix in ("MISSION-SECRET-LIVE-ARM ","MISSION-SECRET-LIVE ","LIVE-RECLAIM ","LIVE-OWNER "):
     rejects(capture([l for l in secret_case if not l.startswith(prefix)]),min_full=0)
 print("CYD report rejects incomplete live secret SELECT evidence")
+
+# PICKUP BLINK: each edge must have both composition and transport evidence.
+blink=lines[:3]+["REGISTRY index=2 suite=pickup_blink cases=4 mode=live-gameplay timeoutMs=60000",
+    f"RUN BEGIN run=1 sha={sha} profile=inverted mode=live-gameplay selection=2 expected=4 schema=2"]
+for i in range(1,5):
+    blink += [f"CASE BEGIN run=1 suite=pickup_blink id={i} mode=live-gameplay heapBefore=208856",
+        "ENTRY-STATUS map=9 ready=1 active=0 stage=before-entry",
+        "LIVE-SPAWN map=9 tile=943 angle=64 arenaFNV=bc432a0f source=header entry=real checkpoint=none"]
+    if i==3:
+        blink.append("PICKUP-BLINK DELAY PASS case=3 phase=0 acks=0 lcd=1 wait=500 suppressed=1")
+    seq=[(0,0),(0,1),(1,0),(1,1)]+[(2,q) for q in range(6)] if i==2 else [(0,q) for q in range(6)]
+    at=1000
+    lcd=1
+    for k,(item,q) in enumerate(seq):
+        dt=0 if k==0 else 500 if i==3 else 105 if q&1 else 60
+        at+=dt
+        lcd+=1
+        blink.append(f"PICKUP-BLINK EDGE PASS case={i} item={item} logical={[81,83,85][item]} phase={q} lit={1-(q&1)} at={at} dt={dt} mask={(1<<(q+1))-1} acks={q+1+int(i==4 and k>0)} lcd={lcd} pending={2-item if i==2 else 0} pixels=exact")
+        if i==4 and k==0:
+            at+=600
+            lcd+=1
+            blink.append(f"PICKUP-BLINK MODAL PASS case=4 phase=0 mask=1 acks=2 lcd={lcd} at={at} dt=600 hidden=500 pixels=exact")
+    blink += [f"PICKUP-BLINK DONE PASS case={i} edges={len(seq)} lcd={lcd+1} player=exact turns=exact immutable=1 fifo=empty restored=1 source=visual-fixture checkpoint=none",
+        "LIVE-RECLAIM map=9 weaponIdle=1 fontIdle=1 heapBefore=201832 afterWeapon=204492 afterFont=208856",
+        "LIVE-OWNER map=9 idle=1 root=retained",
+        f"CLEAN suite=pickup_blink id={i} heapBefore=208856 heapAfter=208856 memory=1 stackHWM=5900",
+        f"CASE run=1 suite=pickup_blink id={i} result=PASS reason=0 ms=4000"]
+blink.append("RUN PASS run=1 pass=4 fail=0 skip=0 expected=4 unsafe=0 heapMin=47528 largestMin=36852 stackMin=1728")
+assert parse(capture(blink),sha,"inverted",min_full=0,required=("pickup_blink",),first_suite="pickup_blink")["cases"]==4
+for prefix in ("PICKUP-BLINK EDGE ","PICKUP-BLINK DELAY ","PICKUP-BLINK MODAL ","PICKUP-BLINK DONE ","LIVE-RECLAIM ","LIVE-OWNER "):
+    idx=next(j for j,l in enumerate(blink) if l.startswith(prefix))
+    rejects(capture(blink[:idx]+blink[idx+1:]),min_full=0)
+for old,new in (("mask=1 acks=1","mask=1 acks=0"),("lcd=2 pending=0","lcd=1 pending=0"),("logical=81 phase=0","logical=83 phase=0"),("wait=500 suppressed=1","wait=499 suppressed=1"),("hidden=500","hidden=499"),("pixels=exact","pixels=bad"),("restored=1 source=visual-fixture","restored=0 source=visual-fixture"),("result=PASS reason=0","result=SKIP reason=5")):
+    rejects(capture(blink).replace(old,new,1),min_full=0)
+rejects(capture(blink[:-1]),min_full=0)
+print("CYD report rejects missing, skipped or unacknowledged pickup edges")
