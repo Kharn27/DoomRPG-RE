@@ -1583,9 +1583,10 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
         EspNativeAudioIntent_discardThrough(sfxSeenSequence);
         sfxPlayedCount=sfxRejectedCount=sfxDeferredSequence=0U;
         fireSfx.active=false;for(auto& v:genericSfx)v.active=false;
-        const bool residentWorker=!activeIntroTrack&&!activeMenuTrack&&
-            EspAssetPack_isResident()&&EspAssetPack_isMapFlashActive();
-        if(!((bootCreditsAudio||residentWorker)?runtimeBegin():pdmBegin())){closeMusic("FAIL-PDM-ADMISSION");return;}
+        // The boot owner also uses the existing worker, without a world pin.
+        const bool residentWorker=bootCreditsAudio||(!activeIntroTrack&&!activeMenuTrack&&
+            EspAssetPack_isResident()&&EspAssetPack_isMapFlashActive());
+        if(!(residentWorker?runtimeBegin():pdmBegin())){closeMusic("FAIL-PDM-ADMISSION");return;}
         __atomic_store_n(&phase,(uint32_t)kPlay,__ATOMIC_RELEASE);
         return;
     }

@@ -24,6 +24,9 @@ bool draw(TFT_eSPI& lcd,unsigned sourceY) {
     if(!scratch)return false;
     const uint32_t start=micros();
     for(unsigned y=0;y<height;y+=rows) {
+        // Yield at bounded strip boundaries to the existing audio reserve.
+        const uint32_t wait=millis();
+        while(EspSdAudioGate::needsRefill() && millis()-wait<30U) delay(1);
         {
             EspSdAudioGate::Guard guard(80U);
             if(!guard||!EspNativeBootLegalsSd_read(
@@ -48,8 +51,8 @@ void finish(const char* reason) {
     active=false;
 }
 void pageLog() {
-    Serial.printf("[CREDITSSCROLL] PAGE %u/4 y=%u holdMs=3000 at=%u frames=%u maxFrameUs=%u\n",
-        clockState.page+1U,clockState.shown,(unsigned)lastFrameMs,
+    Serial.printf("[CREDITSSCROLL] PAGE %u/4 y=%u holdMs=3000 at=%u holdStart=%u frames=%u maxFrameUs=%u\n",
+        clockState.page+1U,clockState.shown,(unsigned)lastFrameMs,(unsigned)clockState.started,
         (unsigned)frames,(unsigned)maxFrameUs);
 }
 }
@@ -60,15 +63,16 @@ bool EspNativeBootCredits_begin(TFT_eSPI& lcd) {
     frames=maxFrameUs=0;
     if(!EspNativeBootLegalsSd_open(&size)||
        !EspNativeBootLegalsSd_read(0,header,sizeof(header))||
-       !EspBootCredits::parse(header,sizeof(header),size,pixelOffset)||
-       !draw(lcd,0)) {
+       !EspBootCredits::parse(header,sizeof(header),size,pixelOffset)) {
         EspNativeBootLegalsSd_close();
         Serial.println("[CREDITSSCROLL] FALLBACK reason=missing-invalid-or-read g.bmp");
         return false;
     }
     active=true;
-    // The first complete physical page is visible before starting audio.
+    // Prime the soundtrack as the first page is about to be drawn. Its
+    // exact three-second hold starts only after the whole viewport is visible.
     EspEntranceMusic_startBootCredits();
+    if(!draw(lcd,0)){finish("first-read-failed");return false;}
     clockState.reset(millis());
     pageLog();
     return true;
@@ -77,11 +81,10 @@ int EspNativeBootCredits_service(TFT_eSPI& lcd,bool touchEdge) {
     if(!active)return 0;
     if(touchEdge){finish("touch");return 2;}
     EspEntranceMusic_serviceBootCredits();
-    // Give the shared SD reserve priority before starting a new frame.
-    if(EspSdAudioGate::needsRefill())return 1;
     const int y=clockState.target(millis());
     if(y==-2){finish("timer");return 2;}
     if(y<0)return 1;
+    // draw() gives bounded audio priority between strips, never delays exit.
     if(!draw(lcd,unsigned(y))){finish("read-failed");return 0;}
     if(clockState.presented(unsigned(y),millis()))pageLog();
     return 1;

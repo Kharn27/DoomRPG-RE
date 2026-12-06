@@ -314,6 +314,15 @@ int main(void) {
     assert(EspNativeBootLegals_advance(2U, 1) == 2);
     assert(!EspNativeBootLegals_isActive());
 
+    /* Production HD fallback ignores even a valid obsolete SD override. */
+    fixture(); sdFixture();
+    assert(EspNativeBootLegals_beginPak(0U));
+    assert(sdReads == 0U);
+    for (unsigned int p=0; p<4U; ++p) {
+        checkPanel(p);
+        assert(EspNativeBootLegals_advance(1U, 1) == (p==3U ? 2 : 1));
+    }
+    assert(!opened && !sdOpened && sdReads==0U && !EspNativeBootLegals_isActive());
     printf("BOOTLEGALS HOST PASS originals=4 custom=5 durationMs=3000 panels=4 credit=none touch=skip crop=160x120 pack=closed ranges=16/frame failure=closed\\n");
     return 0;
 }
