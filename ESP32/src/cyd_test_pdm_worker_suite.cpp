@@ -22,6 +22,8 @@
 #include "esp_native_gameplay_monster_position.h"
 #include "esp_native_gameplay_monster_activation.h"
 #include "esp_native_gameplay_monster_turn.h"
+#include "esp_native_gameplay_monster_retaliation.h"
+#include "esp_native_gameplay_monster_attack_visual.h"
 #include "esp_native_gameplay_pickup_miniature.h"
 #include "esp_native_gameplay_player_resources.h"
 #include "esp_native_resident_gameplay.h"
@@ -489,21 +491,27 @@ bool liveMove() {
         (unsigned)ctx.liveMoves+1U);
     return false;
 }
-// P7n: only a bounded real Entrance route; no pose, activation, RNG or
-// save injection. All mutation belongs to the normal classifier/coordinator.
-bool activeBoundary(unsigned expected) {
+// P7o: short original Junction-destroyed spawn route; no pose, activation,
+// RNG or save injection. All mutation belongs to the normal coordinator.
+constexpr uint8_t activeMap=10U;
+constexpr uint16_t activeSpawn=665U;
+constexpr uint32_t activeMonsterCount=44U;
+__attribute__((noinline)) bool activeBoundary(unsigned expected) {
     const auto* v=EspPlayerView_view();
     const auto* resources=EspNativeGameplayPlayerResources_view();
-    return state.load(std::memory_order_acquire)==expected&&v&&v->targetMapId==1U&&
+    return state.load(std::memory_order_acquire)==expected&&v&&v->targetMapId==activeMap&&
         resources&&!resources->fatal&&EspNativeGameplayPlayerState_health()>0U&&
         EspNativeResidentGameplay_turnLampWorld()&&!EspAssetPack_isOpen()&&
         EspEntranceMusic_cydNativeIdle()&&heap8()>=46080U&&largerDMA()>=16384U&&
         (expected==Playing?EspAssetPack_cydPdmPinValid(ctx.pinEpoch):(!task&&!ctx.pinEpoch&&!EspSdAudioGate::active()));
 }
-bool activeSettled() {
+__attribute__((noinline)) bool activeSettled() {
     const auto* resources=EspNativeGameplayPlayerResources_view();
+    const auto* turn=EspNativeGameplayMonsterTurn_view();
+    const auto* ret=EspNativeGameplayMonsterRetaliation_view();
     return resources&&!resources->pendingMove&&!EspNativeResidentGameplay_turnLampBusy()&&
-        !EspNativeGameplayInput_peek()->pending&&EspPickupMini_moveFrameQuiet();
+        !EspNativeGameplayInput_peek()->pending&&EspPickupMini_moveFrameQuiet()&&turn&&
+        (!turn->attackProbes||(ret&&ret->lastResolvedProbe==turn->attackProbes));
 }
 uint16_t activeTile() {
     const auto* v=EspPlayerView_view();
@@ -529,57 +537,73 @@ __attribute__((noinline)) bool planActiveMove(uint16_t src,uint16_t dst) {
     return EspNativeGameplayDispatch_prepareMove(&probe,&before,&after,&plan)==ESP_NATIVE_GAMEPLAY_DISPATCH_PREPARED&&
         plan.sourceTile==src&&plan.destTile==dst;
 }
-// Verify the actual door-bearing front tile before SELECT. Native SELECT
-// owns eligibility, animation and all effects; a different event is refused.
-bool activeDoor275() {
+// Source /junction_destroyed.bsp CRC 04cf8f8a, spawn665, dir128.
+// Event21/command104 is CLOSELINE42 arg2=208, already closed.
+// The north corridor tiles633/601 have no events. Raw sprite179 is
+// unhidden enemy subtype4 at tile503; geometric visibility is a candidate,
+// never evidence of actual BSP renderer activation.
+bool activeSpawnExit() {
     EspMapEventRef ref{};EspMapEventDescriptor d{};EspMapByteCode code{};
     uint8_t open=1;
-    if(!EspMapLineState_getOpen(275U,&open)||open||
-       !EspMapEvents_findByTile(837U,&ref)||!EspMapEvents_describe(&ref,&d))return false;
-    for(unsigned i=0;i<d.commandCount;++i)
-        if(EspMapEvents_getCommand(&d,i,&code)&&code.arg1==275U&&
-           (code.id==6U||code.id==15U||code.id==17U))return true;
-    return false;
+    return EspMapEvents_findByTile(activeSpawn,&ref)&&ref.index==21U&&
+        EspMapEvents_describe(&ref,&d)&&d.firstCommandIndex==104U&&d.commandCount==1U&&
+        EspMapEvents_getCommand(&d,0,&code)&&code.id==ESP_MAP_OPCODE_CLOSELINE&&
+        code.arg1==42U&&code.arg2==208U&&EspMapLineState_getOpen(42U,&open)&&!open;
+}
+__attribute__((noinline)) bool captureActiveFixture(unsigned steps,uint32_t seq) {
+    const auto* monsters=EspNativeGameplayMonsterState_view();
+    const auto* v=EspPlayerView_view();
+    const unsigned count=EspNativeGameplayMonsterActivation_count();
+    uint16_t sprite=0xffffU;
+    if(!v||!count||count>activeMonsterCount||!monsters||monsters->count!=activeMonsterCount||
+       !EspNativeGameplayMonsterActivation_getOrdered(0,&sprite)||
+       !EspNativeGameplayMonsterActivation_isActive(sprite))return false;
+    const auto* first=EspNativeGameplayMonsterState_find(sprite);
+    if(!first||!first->alive||first->subtype>=14U||first->subtype==10U||
+       heap8()<61440U||largerDMA()<24576U||uxTaskGetStackHighWaterMark(nullptr)<1024U||
+       !activeBoundary(Idle)||!activeSettled()||
+       !CydTestFixture_matchesResidentRuntime(&resident.live.source)) {
+        Serial.printf("[CYDTEST] PDM-ACTIVE-ADMISSION-REFUSED map=10 sprite=%u heap=%u largestDMA=%u runnerHwm=%u\n",
+            (unsigned)sprite,(unsigned)heap8(),(unsigned)largerDMA(),(unsigned)uxTaskGetStackHighWaterMark(nullptr));
+        return false;
+    }
+    resident.fixtureTile=activeTile();resident.fixtureSprite=sprite;resident.fixtureSeq=seq;
+    resident.playerFNV=EspNativeGameplayPlayerState_fingerprint();
+    Serial.printf("[CYDTEST] PDM-ACTIVE-FIXTURE PASS map=10 route=spawn-north-v1 steps=%u seq=%u tile=%u angle=%u active=%u sprite=%u monsters=%u playerFNV=%08x heap=%u worker=idle immutable=1 closed=1\n",
+        steps,(unsigned)seq,(unsigned)resident.fixtureTile,(unsigned)v->viewAngle,count,
+        (unsigned)sprite,(unsigned)monsters->count,(unsigned)resident.playerFNV,(unsigned)heap8());
+    return true;
 }
 __attribute__((noinline)) bool prepareActiveFixture() {
-    // Real previously exercised corridor: two shards, then line275.
-    // Stop at the FIRST renderer-observed activation, even before the door.
     struct Hop {uint16_t from,to;uint8_t action,angle;};
-    constexpr Hop route[]={{904,872,1,64},{872,840,1,64},{840,840,3,128},
-        {840,839,1,128},{839,838,1,128},{838,838,6,128},
-        {838,837,1,128},{837,836,1,128},{836,835,1,128}};
-    if(!activeBoundary(Idle)||!activeSettled()||!knownFixtureExit()||
-       EspNativeGameplayMonsterActivation_count()!=0U)return false;
+    static constexpr Hop route[]={{665,665,4,64},{665,633,1,64},{633,601,1,64}};
+    if(!activeBoundary(Idle)||!activeSettled()||activeTile()!=activeSpawn||
+       EspPlayerView_view()->viewAngle!=128U||EspPlayerView_view()->destAngle!=128U)return false;
+    // The true fresh-map renderer may already have activated a monster.
+    // Accept that evidence, not an injected activation or arbitrary pose.
+    if(EspNativeGameplayMonsterActivation_count())
+        return captureActiveFixture(0U,EspNativeGameplayInput_peek()->sequence);
     for(unsigned i=0;i<sizeof(route)/sizeof(route[0]);++i) {
         const auto& hop=route[i];uint32_t seq=0;
         if(activeTile()!=hop.from||
-           (hop.action==1U&&!planActiveMove(hop.from,hop.to))||
-           (hop.action==6U&&!activeDoor275())) {
-            Serial.printf("[CYDTEST] PDM-ACTIVE-PATH-REFUSED step=%u tile=%u action=%u\n",i+1U,(unsigned)activeTile(),(unsigned)hop.action);
+           (hop.action==1U&&(!planActiveMove(hop.from,hop.to)||
+             !(hop.from==activeSpawn?activeSpawnExit():emptyMoveTile(hop.from))||
+             !emptyMoveTile(hop.to)))) {
+            Serial.printf("[CYDTEST] PDM-ACTIVE-PATH-REFUSED map=10 step=%u tile=%u action=%u\n",i+1U,(unsigned)activeTile(),(unsigned)hop.action);
             return false;
         }
-        if(!activeAction(hop.action,hop.action==3U?26:79,hop.action==1U?32:59,Idle,seq)||
+        if(!activeAction(hop.action,hop.action==4U?133:79,hop.action==1U?32:59,Idle,seq)||
            activeTile()!=hop.to||EspPlayerView_view()->viewAngle!=hop.angle||
-           EspPlayerView_view()->destAngle!=hop.angle)return false;
-        if(hop.action==6U){uint8_t open=0;if(!EspMapLineState_getOpen(275U,&open)||!open)return false;}
+           EspPlayerView_view()->destAngle!=hop.angle) {
+            Serial.printf("[CYDTEST] PDM-ACTIVE-PATH-REFUSED map=10 step=%u reason=action-or-settle\n",i+1U);
+            return false;
+        }
         resident.playerFNV=EspNativeGameplayPlayerState_fingerprint();
         const unsigned count=EspNativeGameplayMonsterActivation_count();
-        Serial.printf("[CYDTEST] PDM-ACTIVE-PATH step=%u seq=%u tile=%u angle=%u active=%u heap=%u\n",i+1U,(unsigned)seq,(unsigned)hop.to,(unsigned)hop.angle,count,(unsigned)heap8());
-        if(!count)continue;
-        uint16_t sprite=0xffffU;
-        const auto* monsters=EspNativeGameplayMonsterState_view();
-        if(count>30U||!monsters||monsters->count!=30U||
-           !EspNativeGameplayMonsterActivation_getOrdered(0,&sprite)||
-           !EspNativeGameplayMonsterActivation_isActive(sprite))return false;
-        const auto* first=EspNativeGameplayMonsterState_find(sprite);
-        if(!first||!first->alive||first->subtype==10U||heap8()<61440U||
-           uxTaskGetStackHighWaterMark(nullptr)<1024U)return false;
-        resident.fixtureTile=hop.to;resident.fixtureSprite=sprite;resident.fixtureSeq=seq;
-        Serial.printf("[CYDTEST] PDM-ACTIVE-FIXTURE PASS map=1 steps=%u seq=%u tile=%u angle=%u active=%u sprite=%u playerFNV=%08x heap=%u worker=idle immutable=1 closed=1\n",
-            i+1U,(unsigned)seq,(unsigned)hop.to,(unsigned)hop.angle,count,(unsigned)sprite,(unsigned)resident.playerFNV,(unsigned)heap8());
-        return true;
+        Serial.printf("[CYDTEST] PDM-ACTIVE-PATH map=10 step=%u seq=%u tile=%u angle=%u active=%u heap=%u\n",i+1U,(unsigned)seq,(unsigned)hop.to,(unsigned)hop.angle,count,(unsigned)heap8());
+        if(count)return captureActiveFixture(i+1U,seq);
     }
-    Serial.println("[CYDTEST] PDM-ACTIVE-FIXTURE-REFUSED reason=no-render-activation-on-reviewed-route");
+    Serial.println("[CYDTEST] PDM-ACTIVE-FIXTURE-REFUSED map=10 reason=no-render-activation-on-reviewed-route");
     return false;
 }
 __attribute__((noinline)) bool liveActiveTurn() {
@@ -594,21 +618,30 @@ __attribute__((noinline)) bool liveActiveTurn() {
     const uint32_t pos=EspNativeGameplayMonsterPosition_fingerprint(),line=lines->stateFNV1a;
     const unsigned hp=EspNativeGameplayPlayerState_health();
     const int64_t start=esp_timer_get_time();uint32_t seq=0;
-    if(!pos||!count||!activeAction(ESP_NATIVE_GAMEPLAY_ACTION_PASS_TURN,79,10,Playing,seq))return false;
+    if(!pos||!count||!activeAction(ESP_NATIVE_GAMEPLAY_ACTION_PASS_TURN,79,10,Playing,seq)) {
+        Serial.println("[CYDTEST] PDM-ACTIVE-TURN-REFUSED map=10 reason=action-or-settle");return false;
+    }
     turn=EspNativeGameplayMonsterTurn_view();v=EspPlayerView_view();lines=EspMapLineState_view();
     const uint32_t afterPos=EspNativeGameplayMonsterPosition_fingerprint();
+    const auto* ret=EspNativeGameplayMonsterRetaliation_view();
+    const auto* visual=EspNativeGameplayMonsterAttackVisual_view();
     if(!turn||!v||!lines||seq<=resident.fixtureSeq||activeTile()!=resident.fixtureTile||
        v->viewAngle!=angle||v->destAngle!=angle||lines->stateFNV1a!=line||
        turn->scheduledTurns!=scheduled+1U||turn->lastReason!=ESP_NATIVE_GAMEPLAY_MONSTER_TURN_PASS_TURN||
        turn->attackProbes<attacks||!afterPos||(afterPos==pos&&turn->attackProbes==attacks)||
-       EspNativeGameplayMonsterActivation_count()<count||
-       EspNativeGameplayPlayerState_health()>hp||uxTaskGetStackHighWaterMark(nullptr)<1024U)return false;
+       EspNativeGameplayMonsterActivation_count()<count||EspNativeGameplayMonsterActivation_count()>activeMonsterCount||
+       (turn->attackProbes>attacks&&(!ret||!visual||ret->lastResolvedProbe!=turn->attackProbes||
+         !EspNativeGameplayMonsterAttackVisual_isProbeComplete(turn->attackProbes)))||
+       EspNativeGameplayPlayerState_health()>hp||uxTaskGetStackHighWaterMark(nullptr)<1024U) {
+        Serial.printf("[CYDTEST] PDM-ACTIVE-TURN-REFUSED map=10 reason=postcondition seq=%u hp=%u heap=%u runnerHwm=%u\n",
+            (unsigned)seq,(unsigned)EspNativeGameplayPlayerState_health(),(unsigned)heap8(),(unsigned)uxTaskGetStackHighWaterMark(nullptr));return false;
+    }
     resident.playerFNV=EspNativeGameplayPlayerState_fingerprint();resident.activeDone=true;
-    Serial.printf("[CYDTEST] PDM-ACTIVE-TURN PASS map=1 seq=%u tile=%u angle=%u sprite=%u activeBefore=%u activeAfter=%u scheduledBefore=%u scheduledAfter=%u attacksBefore=%u attacksAfter=%u posBefore=%08x posAfter=%08x hpBefore=%u hpAfter=%u playerFNV=%08x epoch=%u us=%u heap=%u playing=1 immutable=1 closed=1 settled=1\n",
+    Serial.printf("[CYDTEST] PDM-ACTIVE-TURN PASS map=10 seq=%u tile=%u angle=%u sprite=%u activeBefore=%u activeAfter=%u scheduledBefore=%u scheduledAfter=%u attacksBefore=%u attacksAfter=%u posBefore=%08x posAfter=%08x hpBefore=%u hpAfter=%u playerFNV=%08x epoch=%u us=%u heap=%u playing=1 immutable=1 closed=1 settled=1 resolved=%u\n",
         (unsigned)seq,(unsigned)resident.fixtureTile,angle,(unsigned)resident.fixtureSprite,count,
         (unsigned)EspNativeGameplayMonsterActivation_count(),scheduled,(unsigned)turn->scheduledTurns,attacks,(unsigned)turn->attackProbes,
         (unsigned)pos,(unsigned)afterPos,hp,(unsigned)EspNativeGameplayPlayerState_health(),(unsigned)resident.playerFNV,(unsigned)ctx.pinEpoch,
-        (unsigned)(esp_timer_get_time()-start),(unsigned)heap8());
+        (unsigned)(esp_timer_get_time()-start),(unsigned)heap8(),(unsigned)(ret?ret->lastResolvedProbe:0U));
     return true;
 }
 
@@ -773,7 +806,7 @@ CydTestResult residentSetup(void*,uint8_t id) {
     ctx=Context{};ctx.mainOK=true;ctx.dmaCount=id==1U?baselineCount:compactCount;
     ctx.gainPct=id==1U?100U:kPdmMusicBoostPct;
     resident=ResidentContext{};resident.rootHeap=heap8();
-    resident.map=id>=3U?1U:9U;resident.activeCase=id==4U;
+    resident.map=id==4U?activeMap:(id==3U?1U:9U);resident.activeCase=id==4U;
     return CydTestLive_begin(&resident.live,resident.map,millis())?CYD_TEST_PASS:CYD_TEST_FAIL;
 }
 // Keep font header and cue setup out of the pre-worker fixture move frame.

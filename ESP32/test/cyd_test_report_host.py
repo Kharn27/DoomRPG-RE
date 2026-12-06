@@ -425,3 +425,20 @@ for prefix,old,new in (("PDM-ACTIVE-FIXTURE ","active=1","active=0"),("PDM-ACTIV
     rejects(capture([l.replace(old,new) if l.startswith(prefix) else l for l in active_pair]),min_full=0)
 rejects(capture([l for l in active_pair if not l.startswith("PDM-ACTIVE-TURN ")]),min_full=0)
 print("CYD report P7n actual active monster fixture and turn PASS")
+
+# P7o: original Junction-destroyed spawn/north route; old reports still parse.
+spawn_case=[]
+case_id=0
+for line in active_pair:
+    if line.startswith("CASE BEGIN "):case_id=int(line.split("id=")[1].split()[0])
+    if case_id==4:
+        line=line.replace("map=1 ","map=10 ").replace("arenaFNV=c3882516","arenaFNV=ce8d49c7").replace("fixture=835","fixture=665")
+        if line.startswith("PDM-ACTIVE-FIXTURE "):
+            line=line.replace("steps=9 seq=9 tile=835 angle=128","route=spawn-north-v1 steps=1 seq=1 tile=665 angle=64").replace("sprite=179","sprite=179 monsters=44")
+        if line.startswith("PDM-ACTIVE-TURN "):
+            line=line.replace("seq=10 tile=835 angle=128","seq=2 tile=665 angle=64")+" resolved=1"
+    spawn_case.append(line)
+assert parse(capture(spawn_case),sha,"inverted",min_full=0,required=("audio_pdm_resident",))["cases"]==4
+for prefix,old,new in (("PDM-ACTIVE-FIXTURE ","monsters=44","monsters=30"),("PDM-ACTIVE-FIXTURE ","steps=1","steps=2"),("PDM-ACTIVE-FIXTURE ","tile=665","tile=633"),("PDM-ACTIVE-TURN ","resolved=1","resolved=0"),("PDM-RESIDENT-READY ","arenaFNV=ce8d49c7","arenaFNV=c3882516")):
+    rejects(capture([l.replace(old,new) if l.startswith(prefix) else l for l in spawn_case]),min_full=0)
+print("CYD report P7o source-bound Junction-destroyed route PASS")
