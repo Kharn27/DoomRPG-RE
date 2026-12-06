@@ -7,12 +7,23 @@
 #include <string.h>
 
 #include "DoomRPG.h"
+#include "esp_perf_game_p1.h"
+#if DOOMRPG_PERF_GAME_P1
+#include "esp_perf_trace_cache.h"
+#include "esp_perf_spatial_sprite.h"
+#include "esp_perf_spatial_line.h"
+#include "esp_ai14_nav_geometry_probe.h"
+#endif
+#if DOOMRPG_PERF_GAME_P1
+#include <esp_timer.h>
+#endif
 #include "esp_native_process_rng_owner.h"
 
 #include "doomrpg_log.h"
 #include "esp_entity_def_type_catalog.h"
 #include "esp_map_line_state.h"
 #include "esp_map_runtime.h"
+#include "esp_native_special_plane_geometry.h"
 #include "esp_map_sprite_topology.h"
 #include "esp_map_state.h"
 #include "esp_native_gameplay_dispatch.h"
@@ -25,6 +36,7 @@
 #include "esp_native_gameplay_monster_turn.h"
 #include "esp_player_view_state.h"
 
+#define ESP_PERF_LINE_FIRST_KIND 0
 #define MOVE_MAP_WIDTH 32U
 #define MOVE_TILE_SIZE 64
 #define MOVE_TILE_CENTER 32
@@ -93,14 +105,23 @@ typedef struct MovePlan_s {
     uint8_t choice;
     uint8_t tieRand;
     uint8_t tieRandUsed;
+    int navScore[4]; /* E,W,S,N; -1 = first step blocked. */
+    uint8_t navTraceBits[4]; /* clear bits for the two greedy rounds. */
 } MovePlan;
 
 typedef struct PathResult_s {
     int distance;
     int status;
+    uint8_t navTraceBits;
 } PathResult;
 
 static EspNativeGameplayMonsterMovementView movementView;
+/* Per-plan origin-plane witness; no retained world state. */
+static uint16_t originPlaneClear, originPlaneBlocked;
+#if DOOMRPG_PERF_GAME_P1
+static uint8_t navSampleCount;
+static uint8_t navImpSampleCount; /* independent quota for subtype 3 */
+#endif
 static uint32_t observedNoAttackTurns;
 
 static int centeredCoordinate(int32_t value) {
@@ -197,7 +218,7 @@ static int lineEntityTile(const EspMapLine* line, uint16_t* outTile) {
     return 1;
 }
 
-static int closedLineBlocksTile(uint16_t tile, uint16_t mask) {
+static int closedLineBlocksTileReference(uint16_t tile, uint16_t mask) {
     const EspMapRuntimeView* runtime = EspMapRuntime_view();
     uint32_t i;
     if (runtime == NULL || !EspEntityDefTypeCatalog_isReady()) return -1;
@@ -223,7 +244,8 @@ static int closedLineBlocksTile(uint16_t tile, uint16_t mask) {
         (void)subtype;
         if (!hasDefinition) {
             if ((line.flags & MOVE_LINE_ENTITY_FALLBACK_FLAGS) == 0U) continue;
-            type = 0U;
+            /* Game_loadMapEntities uses entities[0].def (type 9). */
+            type = 9U;
         }
         if (!typeInMask(type, mask)) continue;
         if (!lineEntityTile(&line, &lineTile)) return -1;
@@ -231,6 +253,62 @@ static int closedLineBlocksTile(uint16_t tile, uint16_t mask) {
     }
     return 0;
 }
+#if DOOMRPG_PERF_GAME_P1
+/* P1j independent full reference remains authoritative in shadow mode. */
+static int closedLineBlocksTileIndexed(uint16_t tile, uint16_t mask) {
+    const EspMapRuntimeView* runtime = EspMapRuntime_view();
+    uint32_t i;
+    if (runtime == NULL || !EspEntityDefTypeCatalog_isReady()) return -1;
+
+    i = EspPerfSpatialLine_first(&EspPerfGameP1_spatialLineIndex, tile);
+    while (i != ESP_PERF_SPATIAL_LINE_NONE) {
+        EspMapLine line;
+        uint32_t lookup;
+        uint16_t lineTile;
+        uint8_t open;
+        uint8_t type;
+        uint8_t subtype;
+        int hasDefinition;
+
+        uint32_t lineIndex = i;
+        i = EspPerfSpatialLine_next(&EspPerfGameP1_spatialLineIndex, (uint16_t)i, tile);
+        if (!EspMapLineState_getOpen(lineIndex, &open)) return -1;
+        if (open != 0U) continue;
+        if (!EspMapRuntime_getLine(lineIndex, &line)) return -1;
+        lookup = MOVE_LINE_ENTITY_DEF_BASE + (uint32_t)line.texture;
+        hasDefinition = lookup < ESP_ENTITY_DEF_TYPE_CATALOG_LIMIT &&
+                        EspEntityDefTypeCatalog_getTypeAndSubtype(
+                            (uint16_t)lookup, &type, &subtype);
+        (void)subtype;
+        if (!hasDefinition) {
+            if ((line.flags & MOVE_LINE_ENTITY_FALLBACK_FLAGS) == 0U) continue;
+            /* Game_loadMapEntities uses entities[0].def (type 9). */
+            type = 9U;
+        }
+        if (!typeInMask(type, mask)) continue;
+        if (!lineEntityTile(&line, &lineTile)) return -1;
+        if (lineTile == tile) return 1;
+    }
+    return 0;
+}
+static int closedLineBlocksTile(uint16_t tile, uint16_t mask) {
+    if(EspPerfGameP1_spatialLineIndex.active) {
+        const int indexed=closedLineBlocksTileIndexed(tile,mask);
+#if DOOMRPG_PERF_LINE_FAST
+        EspPerfGameP1_lineShadow(ESP_PERF_LINE_FIRST_KIND,0);
+        return indexed;
+#else
+        const int reference=closedLineBlocksTileReference(tile,mask);
+        EspPerfGameP1_lineShadow(ESP_PERF_LINE_FIRST_KIND, indexed!=reference);
+        return reference;
+#endif
+    }
+    return closedLineBlocksTileReference(tile,mask);
+}
+#else
+#define closedLineBlocksTile closedLineBlocksTileReference
+#endif
+
 
 /*
  * Legacy Entity_checkLineOfSight() has one deliberate exception after
@@ -240,11 +318,11 @@ static int closedLineBlocksTile(uint16_t tile, uint16_t mask) {
  * closes after a monster has entered its line tile: the door is allowed to
  * close, but the monster is not trapped inside its newly relinked line entity.
  *
- * Return 2 for that exact source-line escape, 1 for a blocking source line,
+ * Return 2 for a sole axis-aligned type-0 line on the queried tile, 1 for a blocking source line,
  * 0 when no blocking line is linked on the source tile, and -1 when the compact
  * native owners cannot reproduce the legacy query safely.
  */
-static int closedLineSourceStatus(uint16_t tile,
+static int closedLineSourceStatusReference(uint16_t tile,
                                   uint16_t mask,
                                   int32_t sourceX,
                                   int32_t sourceY,
@@ -281,7 +359,8 @@ static int closedLineSourceStatus(uint16_t tile,
         (void)subtype;
         if (!hasDefinition) {
             if ((line.flags & MOVE_LINE_ENTITY_FALLBACK_FLAGS) == 0U) continue;
-            type = 0U;
+            /* Game_loadMapEntities uses entities[0].def (type 9). */
+            type = 9U;
         }
         if (!typeInMask(type, mask)) continue;
         if (!lineEntityTile(&line, &lineTile)) return -1;
@@ -296,28 +375,140 @@ static int closedLineSourceStatus(uint16_t tile,
 
     if (matches == 0U) return 0;
     if (outLineIndex != NULL) *outLineIndex = matchedLine;
+    /* Render_loadMap applies these offsets before the original LOS reads
+     * the endpoints. The tile-link nudge is deliberately not included. */
+    int32_t offsetX = 0, offsetY = 0;
+    if ((matched.flags & MOVE_LINE_GEOMETRY_X_NUDGE) != 0U) {
+        if ((matched.flags & MOVE_LINE_GEOMETRY_AXIS_X) != 0U) offsetX = 3;
+        else if ((matched.flags & MOVE_LINE_GEOMETRY_AXIS_NEG) != 0U) offsetX = -3;
+    } else if ((matched.flags & MOVE_LINE_GEOMETRY_Y_NUDGE) != 0U) {
+        if ((matched.flags & MOVE_LINE_GEOMETRY_AXIS_X) != 0U) offsetY = 3;
+        else if ((matched.flags & MOVE_LINE_GEOMETRY_AXIS_NEG) != 0U) offsetY = -3;
+    }
     if (matchedType == 0U &&
-        (sourceX == (int32_t)matched.x1 ||
-         sourceX == (int32_t)matched.x2 ||
-         sourceY == (int32_t)matched.y1 ||
-         sourceY == (int32_t)matched.y2)) {
+        (sourceX == (int32_t)matched.x1 + offsetX ||
+         sourceX == (int32_t)matched.x2 + offsetX ||
+         sourceY == (int32_t)matched.y1 + offsetY ||
+         sourceY == (int32_t)matched.y2 + offsetY)) {
         return 2;
     }
     return 1;
 }
+#if DOOMRPG_PERF_GAME_P1
+/* P1j independent full reference remains authoritative in shadow mode. */
+static int closedLineSourceStatusIndexed(uint16_t tile,
+                                  uint16_t mask,
+                                  int32_t sourceX,
+                                  int32_t sourceY,
+                                  uint16_t* outLineIndex) {
+    const EspMapRuntimeView* runtime = EspMapRuntime_view();
+    uint32_t i;
+    uint16_t matchedLine = UINT16_MAX;
+    uint8_t matchedType = 0xffU;
+    EspMapLine matched;
+    uint32_t matches = 0U;
+
+    if (outLineIndex != NULL) *outLineIndex = UINT16_MAX;
+    if (runtime == NULL || !EspEntityDefTypeCatalog_isReady()) return -1;
+    memset(&matched, 0, sizeof(matched));
+
+    i = EspPerfSpatialLine_first(&EspPerfGameP1_spatialLineIndex, tile);
+    while (i != ESP_PERF_SPATIAL_LINE_NONE) {
+        EspMapLine line;
+        uint32_t lookup;
+        uint16_t lineTile;
+        uint8_t open;
+        uint8_t type;
+        uint8_t subtype;
+        int hasDefinition;
+
+        uint32_t lineIndex = i;
+        i = EspPerfSpatialLine_next(&EspPerfGameP1_spatialLineIndex, (uint16_t)i, tile);
+        if (!EspMapLineState_getOpen(lineIndex, &open)) return -1;
+        if (open != 0U) continue;
+        if (!EspMapRuntime_getLine(lineIndex, &line)) return -1;
+        lookup = MOVE_LINE_ENTITY_DEF_BASE + (uint32_t)line.texture;
+        hasDefinition = lookup < ESP_ENTITY_DEF_TYPE_CATALOG_LIMIT &&
+                        EspEntityDefTypeCatalog_getTypeAndSubtype(
+                            (uint16_t)lookup, &type, &subtype);
+        (void)subtype;
+        if (!hasDefinition) {
+            if ((line.flags & MOVE_LINE_ENTITY_FALLBACK_FLAGS) == 0U) continue;
+            /* Game_loadMapEntities uses entities[0].def (type 9). */
+            type = 9U;
+        }
+        if (!typeInMask(type, mask)) continue;
+        if (!lineEntityTile(&line, &lineTile)) return -1;
+        if (lineTile != tile) continue;
+
+        ++matches;
+        if (matches > 1U) return 1;
+        matchedLine = (uint16_t)lineIndex;
+        matchedType = type;
+        matched = line;
+    }
+
+    if (matches == 0U) return 0;
+    if (outLineIndex != NULL) *outLineIndex = matchedLine;
+    /* Render_loadMap applies these offsets before the original LOS reads
+     * the endpoints. The tile-link nudge is deliberately not included. */
+    int32_t offsetX = 0, offsetY = 0;
+    if ((matched.flags & MOVE_LINE_GEOMETRY_X_NUDGE) != 0U) {
+        if ((matched.flags & MOVE_LINE_GEOMETRY_AXIS_X) != 0U) offsetX = 3;
+        else if ((matched.flags & MOVE_LINE_GEOMETRY_AXIS_NEG) != 0U) offsetX = -3;
+    } else if ((matched.flags & MOVE_LINE_GEOMETRY_Y_NUDGE) != 0U) {
+        if ((matched.flags & MOVE_LINE_GEOMETRY_AXIS_X) != 0U) offsetY = 3;
+        else if ((matched.flags & MOVE_LINE_GEOMETRY_AXIS_NEG) != 0U) offsetY = -3;
+    }
+    if (matchedType == 0U &&
+        (sourceX == (int32_t)matched.x1 + offsetX ||
+         sourceX == (int32_t)matched.x2 + offsetX ||
+         sourceY == (int32_t)matched.y1 + offsetY ||
+         sourceY == (int32_t)matched.y2 + offsetY)) {
+        return 2;
+    }
+    return 1;
+}
+static int closedLineSourceStatus(uint16_t tile, uint16_t mask, int32_t sourceX, int32_t sourceY, uint16_t* outLineIndex) {
+    if(EspPerfGameP1_spatialLineIndex.active) {
+        const int indexed=closedLineSourceStatusIndexed(tile,mask,sourceX,sourceY,outLineIndex);
+#if DOOMRPG_PERF_LINE_FAST
+        EspPerfGameP1_lineShadow(1,0);
+        return indexed;
+#else
+        uint16_t referenceLine=UINT16_MAX;
+        const int reference=closedLineSourceStatusReference(tile,mask,sourceX,sourceY,&referenceLine);
+        EspPerfGameP1_lineShadow(1, indexed!=reference || (reference > 0 && referenceLine != (outLineIndex!=NULL ? *outLineIndex : referenceLine)));
+        if(outLineIndex!=NULL) *outLineIndex=referenceLine;
+        return reference;
+#endif
+    }
+    return closedLineSourceStatusReference(tile,mask,sourceX,sourceY,outLineIndex);
+}
+#else
+#define closedLineSourceStatus closedLineSourceStatusReference
+#endif
+
 
 static int specialEntityBlocks(uint32_t spriteIndex,
                                int32_t sourceX,
                                int32_t sourceY,
                                int32_t destX,
-                               int32_t destY) {
+                               int32_t destY,
+                               int tileOrigin) {
     EspMapSprite sprite;
     int32_t sprX;
     int32_t sprY;
     if (!EspMapRuntime_getMapSprite(spriteIndex, &sprite)) return -1;
     if ((sprite.info & MOVE_SPECIAL_TRACE_ENTITY_FLAG) == 0U) return 0;
-    sprX = (int32_t)sprite.x;
-    sprY = (int32_t)sprite.y;
+    EspNativeSpecialPlane_legacyPosition(&sprite, &sprX, &sprY);
+    /* calcPath uses tile origins, not centers, for special-plane crossings. */
+    if (tileOrigin) {
+        sourceX -= MOVE_TILE_CENTER;
+        sourceY -= MOVE_TILE_CENTER;
+        destX -= MOVE_TILE_CENTER;
+        destY -= MOVE_TILE_CENTER;
+    }
     if ((sprite.info & MOVE_SPECIAL_TRACE_Y_MASK) != 0U) {
         return (sourceY <= sprY && destY > sprY) ||
                (sourceY >= sprY && destY < sprY);
@@ -329,9 +520,8 @@ static int specialEntityBlocks(uint32_t spriteIndex,
     return 0;
 }
 
-/* Return 1 blocked, 0 clear, -1 not ready, -2 deliberately unsupported special
- * crossing during calcPath's tile-origin legacy subpath. */
-static int blockingSpriteOnTile(uint16_t tile,
+/* Return 1 blocked, 0 clear, -1 not ready; calcPath uses tile origins. */
+static int blockingSpriteOnTileReference(uint16_t tile,
                                 int32_t sourceX,
                                 int32_t sourceY,
                                 int32_t destX,
@@ -362,9 +552,13 @@ static int blockingSpriteOnTile(uint16_t tile,
             continue;
         }
         if (type == MOVE_TYPE_SPECIAL_TRACE || type == MOVE_TYPE_SPECIAL_TRACE_2) {
-            if (strictSpecial) return -2;
-            specialBlocks = specialEntityBlocks(i, sourceX, sourceY, destX, destY);
+            specialBlocks = specialEntityBlocks(i, sourceX, sourceY, destX, destY,
+                                                strictSpecial);
             if (specialBlocks < 0) return -1;
+            if (strictSpecial) {
+                if (specialBlocks) ++originPlaneBlocked;
+                else ++originPlaneClear;
+            }
             if (specialBlocks == 0) continue;
         }
         if (!found || linkOrder > bestOrder) {
@@ -375,7 +569,82 @@ static int blockingSpriteOnTile(uint16_t tile,
     return found;
 }
 
-static int cardinalTraceClear(int32_t sourceX,
+#if DOOMRPG_PERF_GAME_P1
+/* P1H-SPRITE-INDEX BEGIN: shadow authority stays with the original scan. */
+static int blockingSpriteOnTileIndexed(uint16_t tile,
+                                int32_t sourceX,
+                                int32_t sourceY,
+                                int32_t destX,
+                                int32_t destY,
+                                uint16_t attackerSprite,
+                                uint16_t mask,
+                                int strictSpecial) {
+    const EspMapSpriteTopologyView* topology = EspMapSpriteTopology_view();
+    uint16_t bestOrder = 0U;
+    int found = 0;
+    uint32_t i;
+
+    if (topology == NULL) return -1;
+    for (i = EspPerfSpatialSprite_first(&EspPerfGameP1_spatialSpriteIndex, tile);
+         i != ESP_PERF_SPATIAL_SPRITE_NONE;
+         i = EspPerfSpatialSprite_next(&EspPerfGameP1_spatialSpriteIndex, (uint16_t)i, tile)) {
+        uint8_t type;
+        uint8_t subtype;
+        uint16_t linkState;
+        uint16_t linkOrder;
+        int specialBlocks;
+
+        if (i == attackerSprite) continue;
+        if (!EspMapSpriteTopology_getEntity(i, &type, &subtype,
+                                            &linkState, &linkOrder)) return -1;
+        (void)subtype;
+        if ((linkState & ESP_MAP_SPRITE_TOPOLOGY_LINKED) == 0U ||
+            (linkState & ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK) != tile ||
+            !typeInMask(type, mask)) {
+            continue;
+        }
+        if (type == MOVE_TYPE_SPECIAL_TRACE || type == MOVE_TYPE_SPECIAL_TRACE_2) {
+            specialBlocks = specialEntityBlocks(i, sourceX, sourceY, destX, destY,
+                                                strictSpecial);
+            if (specialBlocks < 0) return -1;
+            if (strictSpecial) {
+                if (specialBlocks) ++originPlaneBlocked;
+                else ++originPlaneClear;
+            }
+            if (specialBlocks == 0) continue;
+        }
+        if (!found || linkOrder > bestOrder) {
+            found = 1;
+            bestOrder = linkOrder;
+        }
+    }
+    return found;
+}
+
+static int blockingSpriteOnTile(uint16_t tile,
+                                 int32_t sourceX,int32_t sourceY,
+                                 int32_t destX,int32_t destY,
+                                 uint16_t attackerSprite,uint16_t mask,
+                                 int strictSpecial) {
+    if(EspPerfGameP1_spatialSpriteIndex.active != 0U) {
+        const int indexed = blockingSpriteOnTileIndexed(tile, sourceX, sourceY, destX, destY, attackerSprite, mask, strictSpecial);
+#if DOOMRPG_PERF_SPATIAL_FAST
+        EspPerfGameP1_spatialShadow(0,0);
+        return indexed;
+#else
+        const int reference = blockingSpriteOnTileReference(tile, sourceX, sourceY, destX, destY, attackerSprite, mask, strictSpecial);
+        EspPerfGameP1_spatialShadow(0,indexed!=reference);
+        return reference;
+#endif
+    }
+    return blockingSpriteOnTileReference(tile, sourceX, sourceY, destX, destY, attackerSprite, mask, strictSpecial);
+}
+/* P1H-SPRITE-INDEX END */
+#else
+#define blockingSpriteOnTile blockingSpriteOnTileReference
+#endif
+
+static int cardinalTraceClearBody(int32_t sourceX,
                               int32_t sourceY,
                               int32_t destX,
                               int32_t destY,
@@ -386,6 +655,11 @@ static int cardinalTraceClear(int32_t sourceX,
     int32_t stepY = 0;
     uint32_t distance;
     uint32_t i;
+    uint16_t playerTile = UINT16_MAX;
+    int allowedLine = 0;
+    const int movementLos = (mask & 0x0100U) != 0U;
+    const int32_t traceSourceX = sourceX - (strictSpecial ? 32 : 0);
+    const int32_t traceSourceY = sourceY - (strictSpecial ? 32 : 0);
 
     if (!centeredCoordinate(sourceX) || !centeredCoordinate(sourceY) ||
         !centeredCoordinate(destX) || !centeredCoordinate(destY)) return -1;
@@ -403,6 +677,16 @@ static int cardinalTraceClear(int32_t sourceX,
         return 0;
     }
     if (distance == 0U || distance > 31U) return 0;
+    if (strictSpecial && distance != 1U) return -2;
+
+    /* Game_trace visits the source as well as the destination. This matters
+     * for hypothetical calcPath steps originating on the player tile. */
+    if ((mask & 0x0100U) != 0U) {
+        const EspPlayerViewState* player = EspPlayerView_view();
+        if (player == NULL || player->active != 1U ||
+            player->viewX != player->destX || player->viewY != player->destY ||
+            !tileIndexFor(player->destX, player->destY, &playerTile)) return -1;
+    }
 
     for (i = 1U; i <= distance; ++i) {
         int32_t prevX = sourceX + stepX * (int32_t)(i - 1U);
@@ -431,10 +715,12 @@ static int cardinalTraceClear(int32_t sourceX,
                 return 0;
             }
             if ((sourceFlags & ESP_MAP_TILE_WALL) != 0U) return 0;
+            if (sourceTile == playerTile) return 0;
             {
                 uint16_t sourceLine = UINT16_MAX;
                 lineBlock = closedLineSourceStatus(sourceTile, mask,
-                                                   prevX, prevY,
+                                                   movementLos ? traceSourceX : prevX,
+                                                   movementLos ? traceSourceY : prevY,
                                                    &sourceLine);
                 if (lineBlock < 0) return -1;
                 if (lineBlock == 1) {
@@ -446,7 +732,8 @@ static int cardinalTraceClear(int32_t sourceX,
                     return 0;
                 }
                 if (lineBlock == 2) {
-                    printf("[MONSTERMOVE] TRACE-PASS side=source kind=line tile=%u line=%u mask=%04x from=%d,%d to=%d,%d reason=legacy-type0-source-axis\n",
+                    allowedLine = 1;
+                    DRPG_LOGT("[MONSTERMOVE] TRACE-PASS side=source kind=line tile=%u line=%u mask=%04x from=%d,%d to=%d,%d reason=legacy-type0-source-axis\n",
                            (unsigned int)sourceTile,
                            (unsigned int)sourceLine,
                            (unsigned int)mask,
@@ -470,32 +757,19 @@ static int cardinalTraceClear(int32_t sourceX,
         if (!tileIndexFor(x, y, &tile) || !EspMapState_getTileFlags(tile, &flags)) {
             return 0;
         }
-        /* Legacy Game_trace checks the player's destination-cell sentinel
-         * when traceMask includes 0x0100. Native topology stores only map
-         * entities, not the legacy player entity, so the planner used to
-         * allow a monster to step on the player and permanently trap them.
-         * This check applies solely to movement masks: attack LOS masks
-         * exclude 0x0100 and must remain unaffected. */
-        if ((mask & 0x0100U) != 0U) {
-            const EspPlayerViewState* player = EspPlayerView_view();
-            uint16_t playerTile;
-            if (player == NULL || player->active != 1U ||
-                player->viewX != player->destX ||
-                player->viewY != player->destY ||
-                !tileIndexFor(player->destX, player->destY, &playerTile)) {
-                return -1;
-            }
-            if (tile == playerTile) {
-                DRPG_LOGT("[MONSTERMOVE] TRACE-BLOCK side=dest kind=player-sentinel tile=%u mask=%04x from=%d,%d to=%d,%d\n",
+        if (tile == playerTile) {
+            DRPG_LOGT("[MONSTERMOVE] TRACE-BLOCK side=dest kind=player-sentinel tile=%u mask=%04x from=%d,%d to=%d,%d\n",
                        (unsigned int)tile, (unsigned int)mask,
                        (int)prevX, (int)prevY, (int)x, (int)y);
-                return 0;
-            }
+            return 0;
         }
         if ((flags & ESP_MAP_TILE_WALL) != 0U) return 0;
-        lineBlock = closedLineBlocksTile(tile, mask);
+        lineBlock = movementLos
+            ? closedLineSourceStatus(tile, mask, traceSourceX, traceSourceY, NULL)
+            : closedLineBlocksTile(tile, mask);
         if (lineBlock < 0) return -1;
-        if (lineBlock > 0) return 0;
+        if (lineBlock == 1 || (lineBlock == 2 && allowedLine)) return 0;
+        if (lineBlock == 2) allowedLine = 1;
         spriteBlock = blockingSpriteOnTile(tile,
                                            prevX, prevY, x, y,
                                            attackerSprite, mask, strictSpecial);
@@ -503,6 +777,36 @@ static int cardinalTraceClear(int32_t sourceX,
         if (spriteBlock > 0) return 0;
     }
     return 1;
+}
+
+#if DOOMRPG_PERF_GAME_P1
+#define traceCache EspPerfGameP1_sharedTraceCache
+#endif
+static int cardinalTraceClear(int32_t sourceX, int32_t sourceY,
+                              int32_t destX, int32_t destY,
+                              uint16_t attackerSprite, uint16_t mask, int strictSpecial) {
+#if DOOMRPG_PERF_GAME_P1
+    EspPerfGameP1_phaseBegin(8, (uint64_t)esp_timer_get_time());
+#endif
+#if DOOMRPG_PERF_GAME_P1
+    int cached=0;
+    int hit=EspPerfTraceCache_lookup(&traceCache,sourceX,sourceY,destX,destY,attackerSprite,mask,strictSpecial,&cached);
+#endif
+#if DOOMRPG_PERF_GAME_P1 && DOOMRPG_PERF_TRACE_FAST
+    int result=hit?cached:cardinalTraceClearBody(sourceX,sourceY,destX,destY,attackerSprite,mask,strictSpecial);
+#else
+    int result=cardinalTraceClearBody(sourceX,sourceY,destX,destY,attackerSprite,mask,strictSpecial);
+#endif
+#if DOOMRPG_PERF_GAME_P1
+    if(traceCache.active) {
+        EspPerfGameP1_traceShadow(0,hit,hit && cached!=result);
+        if(!hit) EspPerfTraceCache_store(&traceCache,sourceX,sourceY,destX,destY,attackerSprite,mask,strictSpecial,result);
+    }
+#endif
+#if DOOMRPG_PERF_GAME_P1
+    EspPerfGameP1_phaseEnd(8, (uint64_t)esp_timer_get_time());
+#endif
+    return result;
 }
 
 static PathResult calcPath(uint16_t attackerSprite,
@@ -517,6 +821,7 @@ static PathResult calcPath(uint16_t attackerSprite,
 
     result.distance = 999999;
     result.status = 1;
+    result.navTraceBits = 0U;
     if (srcX == destX && srcY == destY) {
         result.distance = 0;
         return result;
@@ -544,7 +849,8 @@ static PathResult calcPath(uint16_t attackerSprite,
                 continue;
             }
             clear = cardinalTraceClear(worldX, worldY, worldDestX, worldDestY,
-                                       attackerSprite, mask, 0);
+                                       attackerSprite, mask, 1);
+            if (clear > 0) result.navTraceBits |= (uint8_t)(1U << (4 * i + j));
             if (clear == -2) {
                 result.status = -2;
                 return result;
@@ -622,6 +928,7 @@ static int aiGoalPlan(uint16_t attackerSprite,
     dX = destX >> 6;
     dY = destY >> 6;
     outPlan->traceMask = mask;
+    for (unsigned d = 0; d < 4; ++d) outPlan->navScore[d] = -1;
     if (!tileIndexFor(srcX, srcY, &outPlan->sourceTile)) return -1;
 
     clear = cardinalTraceClear(srcX, srcY, srcX + MOVE_TILE_SIZE, srcY,
@@ -630,6 +937,8 @@ static int aiGoalPlan(uint16_t attackerSprite,
     if (clear > 0) {
         path = calcPath(attackerSprite, mask, sX + 1, sY, dX, dY);
         if (path.status < 0) return path.status;
+        outPlan->navScore[0] = path.distance;
+        outPlan->navTraceBits[0] = path.navTraceBits;
         if (path.distance < 9999) {
             closestPathDist = path.distance;
             visitCount = 1U;
@@ -646,6 +955,8 @@ static int aiGoalPlan(uint16_t attackerSprite,
     if (clear > 0) {
         path = calcPath(attackerSprite, mask, sX - 1, sY, dX, dY);
         if (path.status < 0) return path.status;
+        outPlan->navScore[1] = path.distance;
+        outPlan->navTraceBits[1] = path.navTraceBits;
         if (path.distance < closestPathDist) {
             closestPathDist = path.distance;
             visitCount = 1U;
@@ -662,6 +973,8 @@ static int aiGoalPlan(uint16_t attackerSprite,
     if (clear > 0) {
         path = calcPath(attackerSprite, mask, sX, sY + 1, dX, dY);
         if (path.status < 0) return path.status;
+        outPlan->navScore[2] = path.distance;
+        outPlan->navTraceBits[2] = path.navTraceBits;
         if (path.distance < closestPathDist) {
             closestPathDist = path.distance;
             visitCount = 1U;
@@ -678,6 +991,8 @@ static int aiGoalPlan(uint16_t attackerSprite,
     if (clear > 0) {
         path = calcPath(attackerSprite, mask, sX, sY - 1, dX, dY);
         if (path.status < 0) return path.status;
+        outPlan->navScore[3] = path.distance;
+        outPlan->navTraceBits[3] = path.navTraceBits;
         if (path.distance < closestPathDist) {
             visitCount = 1U;
             visitOrder[0] = 0U;
@@ -814,34 +1129,12 @@ static int findCandidate(const EspPlayerViewState* playerView,
 
 static int attackReady(const MovementCandidate* candidate,
                        const EspPlayerViewState* playerView,
-                       int* outReady) {
-    int64_t dx;
-    int64_t dy;
-    int attackRange;
-    int los;
-
-    if (candidate == NULL || candidate->monster == NULL ||
-        candidate->position == NULL || playerView == NULL || outReady == NULL ||
-        candidate->weaponId >= MOVE_WEAPON_COUNT ||
-        movementWeapons[candidate->weaponId].valid == 0U) {
-        return 0;
-    }
-    *outReady = 0;
-    dx = (int64_t)candidate->position->worldX - playerView->destX;
-    dy = (int64_t)candidate->position->worldY - playerView->destY;
-    if (dx != 0 && dy != 0) return 1;
-    if (dx == 0 && dy == 0) return 1;
-    attackRange = (1 + (int)movementWeapons[candidate->weaponId].rangeMin) *
-                  MOVE_TILE_SIZE;
-    if (candidate->worldDistance > (uint32_t)(attackRange * attackRange)) return 1;
-    los = cardinalTraceClear((int32_t)candidate->position->worldX,
-                             (int32_t)candidate->position->worldY,
-                             playerView->destX, playerView->destY,
-                             candidate->monster->spriteIndex,
-                             MOVE_TRACE_ATTACK_MASK, 0);
-    if (los < 0) return 0;
-    *outReady = los > 0;
-    return 1;
+                       int* outReady, uint8_t* aiByte) {
+    if (candidate==NULL || candidate->monster==NULL ||
+        candidate->position==NULL || playerView==NULL) return 0;
+    return EspNativeGameplayMonsterTurn_movementGate(
+        candidate->monster->spriteIndex,candidate->position->tileIndex,
+        outReady,aiByte);
 }
 
 static int syncOwner(void) {
@@ -861,6 +1154,10 @@ static int syncOwner(void) {
     if (movementView.active == 0U ||
         movementView.sourceArenaFNV1a != turn->sourceArenaFNV1a) {
         memset(&movementView, 0, sizeof(movementView));
+#if DOOMRPG_PERF_GAME_P1
+        navSampleCount = 0U;
+        navImpSampleCount = 0U;
+#endif
         movementView.sourceArenaFNV1a = turn->sourceArenaFNV1a;
         movementView.observedMovementDeferredTurns = turn->movementDeferredTurns;
         observedNoAttackTurns = turn->noAttackTurns;
@@ -880,6 +1177,10 @@ static int syncOwner(void) {
 
 void EspNativeGameplayMonsterMovement_reset(void) {
     memset(&movementView, 0, sizeof(movementView));
+#if DOOMRPG_PERF_GAME_P1
+    navSampleCount = 0U;
+    navImpSampleCount = 0U;
+#endif
     observedNoAttackTurns = 0U;
     movementView.lastSpriteIndex = MOVE_NO_SPRITE;
     movementView.lastSourceTile = MOVE_NO_SPRITE;
@@ -903,6 +1204,7 @@ void EspNativeGameplayMonsterMovement_service(struct DoomRPG_s* doomRpgBase) {
     const char* trigger;
     ProbeRng probeRng;
     uint8_t aiDecision = 0U;
+    uint8_t expectedAiByte = 0U;
     uint8_t aiDecisionUsed = 0U;
     uint8_t closeDecision = 0U;
     uint8_t closeDecisionUsed = 0U;
@@ -1019,7 +1321,7 @@ void EspNativeGameplayMonsterMovement_service(struct DoomRPG_s* doomRpgBase) {
         return;
     }
 
-    if (!attackReady(&candidate, playerView, &immediateAttack)) {
+    if (!attackReady(&candidate, playerView, &immediateAttack, &expectedAiByte)) {
         ++movementView.collisionDeferred;
         printf("[MONSTERMOVE] DEFER trigger=%s n=%u sprite=%u cause=attack-readiness-not-ready mutation=no rngConsumed=0\n",
                trigger, (unsigned int)triggerCount,
@@ -1059,7 +1361,7 @@ void EspNativeGameplayMonsterMovement_service(struct DoomRPG_s* doomRpgBase) {
             return;
         }
         aiDecisionUsed = 1U;
-        if (aiDecision < 217U) {
+        if (aiDecision < 217U || aiDecision != expectedAiByte) {
             ++movementView.collisionDeferred;
             printf("[MONSTERMOVE] REPLAY-MISMATCH trigger=%s n=%u sprite=%u aiRand=%u expected=>=217 randomLive=untouched mutation=no\n",
                    trigger, (unsigned int)triggerCount,
@@ -1094,11 +1396,51 @@ void EspNativeGameplayMonsterMovement_service(struct DoomRPG_s* doomRpgBase) {
     }
 
     memset(&plan, 0, sizeof(plan));
+#if DOOMRPG_PERF_GAME_P1
+    EspPerfTraceCache_begin(&traceCache);
+    EspPerfGameP1_phaseBegin(6, (uint64_t)esp_timer_get_time());
+    (void)EspPerfSpatialSprite_begin(&EspPerfGameP1_spatialSpriteIndex);
+    EspPerfGameP1_lineBuild(EspPerfSpatialLine_begin(&EspPerfGameP1_spatialLineIndex, lineEntityTile));
+#endif
+    originPlaneClear = originPlaneBlocked = 0U;
     planStatus = aiGoalPlan(candidate.monster->spriteIndex,
                             candidate.monster->subtype,
                             (int32_t)candidate.position->worldX,
                             (int32_t)candidate.position->worldY,
                             targetX, targetY, &probeRng, &plan);
+#if DOOMRPG_PERF_GAME_P1
+    EspPerfGameP1_phaseEnd(6, (uint64_t)esp_timer_get_time());
+    EspPerfSpatialLine_end(&EspPerfGameP1_spatialLineIndex);
+    EspPerfSpatialSprite_end(&EspPerfGameP1_spatialSpriteIndex);
+    EspPerfTraceCache_end(&traceCache);
+    /* Independent bounded Imp quota; existing Phantom witness unchanged.
+     * Imp sample IDs 49..80 avoid collisions with the first-plan quota.
+     * Capture only successful plans here; existing NO-MOVE remains explicit. */
+    if (planStatus == 1 &&
+        (((candidate.monster->subtype == 4U || candidate.monster->subtype == 13U) && navSampleCount < 48U) ||
+         (candidate.monster->subtype == 3U && navImpSampleCount < 32U))) {
+        const int isImp = candidate.monster->subtype == 3U;
+        const unsigned sample = isImp ? 48U + (++navImpSampleCount) : ++navSampleCount;
+        /* Capture late Imp pursuit (samples 61..64), not the initial approach. */
+        if ((!isImp && sample <= 4U) || (isImp && navImpSampleCount >= 13U && navImpSampleCount <= 16U))
+            EspAi14NavGeometry_capture("first", sample, candidate.monster->spriteIndex,
+            candidate.position->worldX, candidate.position->worldY, lineEntityTile);
+        printf("[AI14NAV] phase=first sprite=%u sub=%u src=%d,%d target=%d,%d dst=%u mask=%04x score=%d,%d,%d,%d bits=%02x,%02x,%02x,%02x ties=%u byte=%u choice=%u goal=%u player=%d,%d angle=%d rngBefore=%d rngAfter=%d calls=%u sample=%u\n",
+               (unsigned)candidate.monster->spriteIndex, (unsigned)candidate.monster->subtype, (int)candidate.position->worldX, (int)candidate.position->worldY,
+               (int)targetX, (int)targetY, (unsigned)plan.destTile, (unsigned)plan.traceMask,
+               plan.navScore[0], plan.navScore[1], plan.navScore[2], plan.navScore[3],
+               (unsigned)plan.navTraceBits[0], (unsigned)plan.navTraceBits[1],
+               (unsigned)plan.navTraceBits[2], (unsigned)plan.navTraceBits[3],
+               (unsigned)plan.visitCount, (unsigned)plan.tieRand, (unsigned)plan.choice,
+               (unsigned)1U, (int)playerView->destX, (int)playerView->destY, (int)playerView->destAngle,
+               (int)liveRandomBefore.nextRand, (int)probeRng.state.nextRand, (unsigned)probeRng.calls, sample);
+    }
+#endif
+    if (originPlaneClear != 0U || originPlaneBlocked != 0U) {
+        printf("[AI14PLANE] planner=first sprite=%u goal=%u originClear=%u originBlocked=%u planStatus=%d\n",
+               (unsigned int)candidate.monster->spriteIndex, (unsigned int)1U,
+               (unsigned int)originPlaneClear, (unsigned int)originPlaneBlocked, planStatus);
+    }
     if (planStatus == -3 || probeRng.boundary != 0U) {
         ++movementView.rngBoundaryDeferred;
         printf("[MONSTERMOVE] RNG-BOUNDARY-DEFER trigger=%s n=%u sprite=%u stage=visit-choice rngCalls=%u hiddenGenerator=untouched-by-movement-probe mutation=no\n",
@@ -1125,8 +1467,12 @@ void EspNativeGameplayMonsterMovement_service(struct DoomRPG_s* doomRpgBase) {
         return;
     }
     if (planStatus == 0) {
+        /* No legal direction is a real legacy outcome, not a failed render
+         * or ambiguous trace. Capture only the AI prefix (no tie draw). */
+        EspNativeGameplayMonsterMovementPublish_captureNoMove(
+            candidate.position,(uint8_t)probeRng.calls);
         ++movementView.collisionDeferred;
-        printf("[MONSTERMOVE] NO-MOVE trigger=%s n=%u sprite=%u sourceTile=%u target=%d,%d mask=%04x visitCount=0 rngCalls=%u legacyFallbackAttack=deferred randomLive=untouched mutation=no\n",
+        printf("[MONSTERMOVE] NO-MOVE trigger=%s n=%u sprite=%u sourceTile=%u target=%d,%d mask=%04x visitCount=0 rngCalls=%u legacyFallbackAttack=publication-pending randomLive=untouched mutation=no\n",
                trigger, (unsigned int)triggerCount,
                (unsigned int)candidate.monster->spriteIndex,
                (unsigned int)candidate.position->tileIndex,

@@ -12,6 +12,7 @@ extern "C" {
 
 #define ESP_MAP_OPCODE_SHOW 7U
 #define ESP_MAP_OPCODE_HIDE 18U
+#define ESP_MAP_OPCODE_CHANGE_SPRITE 34U
 #define ESP_MAP_SPRITE_TOPOLOGY_COMMAND_FLAG_REMOVE 0x00000200UL
 
 #define ESP_MAP_SPRITE_TOPOLOGY_NO_SPRITE 0xffffU
@@ -20,6 +21,11 @@ extern "C" {
 #define ESP_MAP_SPRITE_TOPOLOGY_HAS_SPRITE_ENT 0x0800U
 #define ESP_MAP_SPRITE_TOPOLOGY_ALIVE 0x1000U
 #define ESP_MAP_SPRITE_TOPOLOGY_EXISTS 0x2000U
+/* Original human corpse replacement tiles 17..19, encoded as 1..3.
+ * These formerly unused linkState bits are part of the topology FNV and
+ * human-inclusive V11 checkpoint. No extra per-sprite storage. */
+#define ESP_MAP_SPRITE_TOPOLOGY_CORPSE_MASK 0xc000U
+#define ESP_MAP_SPRITE_TOPOLOGY_CORPSE_SHIFT 14U
 
 #define ESP_MAP_SHOW_EFFECT_VISUAL_STATE 0x0001U
 #define ESP_MAP_SHOW_EFFECT_REMOVE_BLOCKER 0x0002U
@@ -30,13 +36,16 @@ extern "C" {
 #define ESP_MAP_HIDE_EFFECT_UNLINK 0x02U
 
 #define ESP_MAP_ENTITY_TYPE_ENEMY 1U
+#define ESP_MAP_ENTITY_TYPE_HUMAN 2U
 #define ESP_MAP_ENTITY_TYPE_DESTRUCTIBLE 12U
 #define ESP_MAP_ENTITY_SUBTYPE_CRATE 2U
 
 /*
- * V9 topology checkpoint tracks every enemy plus every destructible because
- * EV_SHOW may remove either family from a destination tile. The fixed capacity
- * stays bounded and fail-closed for maps that exceed it.
+ * Historical V9/V11 snapshot layout: fixed 100 x 8-byte records + 16-byte
+ * header (816 bytes on disk). New V11 writes also include entity type 2
+ * (humans): EV_HIDE/SHOW must survive SAVE/LOAD without reviving old NPCs.
+ * Older V9/V10/V11 records without humans remain readable but are lossy for
+ * this family. Over-capacity maps fail closed; Sector 5 (#380) is separate.
  */
 #define ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_MAX 100U
 
@@ -66,6 +75,7 @@ typedef struct EspMapSpriteTopologyView_s {
     uint32_t linkedCount;
     uint32_t hiddenCount;
     uint32_t enemyCount;
+    uint32_t humanCount;
     uint32_t destructibleCount;
     uint16_t nextLinkOrder;
 } EspMapSpriteTopologyView;
@@ -80,7 +90,8 @@ typedef struct EspMapSpriteTopologyMonsterRecord_s {
 
 /*
  * Historical type name retained to keep the V9 record layout/API stable.
- * Semantics are enemy + destructible topology, not enemy-only.
+ * New V11 scope covers enemy + destructible + human (type 2), while the
+ * exact 816-byte record and original V9/V11 old-scope decoding remain intact.
  */
 typedef struct EspMapSpriteTopologyMonsterSnapshot_s {
     uint32_t sourceArenaFNV1a;
@@ -136,6 +147,22 @@ typedef struct EspMapShowResult_s {
     uint8_t removeCommandIfHandled;
 } EspMapShowResult;
 
+/* Caller-owned compare-and-swap undo, one original linked NPC per command.
+ * The legacy successful empty-tile case uses spriteIndex=NO_SPRITE. */
+typedef struct EspMapChangeSpriteTransaction_s {
+    uint32_t arenaFNV;
+    uint32_t beforeFNV;
+    uint32_t afterFNV;
+    uint16_t spriteIndex;
+    uint16_t linkBefore;
+    uint16_t orderBefore;
+    uint16_t linkAfter;
+    uint8_t visualBefore;
+    uint8_t visualAfter;
+    uint8_t committed;
+    uint8_t reserved;
+} EspMapChangeSpriteTransaction;
+
 typedef struct EspMapHideResult_s {
     uint16_t sourceEventIndex;
     uint16_t globalCommandIndex;
@@ -164,10 +191,10 @@ int EspMapSpriteTopology_isReady(void);
 const EspMapSpriteTopologyView* EspMapSpriteTopology_view(void);
 
 /*
- * Exact pointer-free checkpoint of mutable topology for enemies and
- * destructibles. EV_SHOW can remove either family while linking its target, so
- * both must travel with the V9 spatial checkpoint. Other entity families remain
- * owned by their existing dedicated checkpoint owners.
+ * Exact pointer-free topology checkpoint for enemies, destructibles and
+ * humans (type 2) on new V11 SAVEs. Accept historical records that omit the
+ * human family, but report their irreversible coverage gap on LOAD. Other
+ * non-monster entity families are not represented here. No layout/ABI growth.
  */
 int EspMapSpriteTopology_snapshotMonsters(
     EspMapSpriteTopologyMonsterSnapshot* outSnapshot);
@@ -212,7 +239,19 @@ int EspMapSpriteTopology_commitPreparedRelink(
 int EspMapSpriteTopology_rollbackPreparedRelink(
     const EspMapSpriteTopologyRelink* relink);
 
-/* Execute only the final MAP_INTRO sprite/entity-topology families. */
+/* Opcode 34: original human->corpse family (tile17..19, anim2).
+ * Preparation does not mutate, commit revalidates canonical command and
+ * exact topology, rollback rejects stale arena/state. Other families and
+ * multiple nonenemy targets fail closed. Script REMOVE belongs to caller. */
+int EspMapSpriteTopology_prepareChangeSprite(
+    const EspMapEventDescriptor* descriptor, uint32_t offset,
+    EspMapChangeSpriteTransaction* out);
+int EspMapSpriteTopology_commitChangeSprite(
+    const EspMapEventDescriptor* descriptor, uint32_t offset,
+    EspMapChangeSpriteTransaction* tx);
+int EspMapSpriteTopology_rollbackChangeSprite(EspMapChangeSpriteTransaction* tx);
+
+/* Execute the existing sprite/entity-topology families. */
 EspMapSpriteTopologyStatus EspMapSpriteTopology_applyShow(
     const EspMapEventDescriptor* descriptor,
     uint32_t commandOffset,

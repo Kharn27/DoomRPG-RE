@@ -84,10 +84,16 @@ static int tileIndexFor(int32_t x, int32_t y, uint16_t* outTile) {
 }
 
 static EspNativeGameplayMonsterPositionRecord* findMutable(uint16_t spriteIndex) {
-    uint32_t i;
+    uint32_t lo = 0U, hi = positionView.count;
     if (positionRecords == NULL) return NULL;
-    for (i = 0U; i < positionView.count; ++i) {
-        if (positionRecords[i].spriteIndex == spriteIndex) return &positionRecords[i];
+    /* Position records mirror the sorted MonsterState order, including
+     * validated checkpoint restore. Movement edits coordinates, not keys. */
+    while (lo < hi) {
+        const uint32_t mid = lo + ((hi - lo) >> 1);
+        const uint16_t current = positionRecords[mid].spriteIndex;
+        if (current == spriteIndex) return &positionRecords[mid];
+        if (current < spriteIndex) lo = mid + 1U;
+        else hi = mid;
     }
     return NULL;
 }
@@ -102,6 +108,26 @@ void EspNativeGameplayMonsterPosition_reset(void) {
     resetLivePosition();
     if (pendingRestore != NULL) heap_caps_free(pendingRestore);
     pendingRestore = NULL;
+}
+
+/* Bounded load-only witness, including saved dead or initially hidden targets. */
+static void logBlastTargets(const EspNativeGameplayMonsterView* monsters) {
+    uint32_t i, total = 0U, alive = 0U;
+    for (i = 0U; i < positionView.count; ++i) {
+        const EspNativeGameplayMonsterRecord* m = &monsters->records[i];
+        const EspNativeGameplayMonsterPositionRecord* p = &positionRecords[i];
+        if (m->subtype != 8U) continue;
+        ++total;
+        if (m->alive != 0U) ++alive;
+        printf("[MONSTERBLAST] TARGET sprite=%u mType=%u tile=%u pos=%u,%u alive=%u hp=%u\n",
+               (unsigned int)m->spriteIndex, (unsigned int)m->mType,
+               (unsigned int)p->tileIndex, (unsigned int)p->worldX,
+               (unsigned int)p->worldY, (unsigned int)m->alive,
+               (unsigned int)(m->param1 & 0xffU));
+    }
+    printf("[MONSTERBLAST] TARGETS arena=%08x total=%u alive=%u allocation=no rng=untouched\n",
+           (unsigned int)positionView.sourceArenaFNV1a,
+           (unsigned int)total, (unsigned int)alive);
 }
 
 int EspNativeGameplayMonsterPosition_ensure(void) {
@@ -197,6 +223,7 @@ int EspNativeGameplayMonsterPosition_ensure(void) {
                (unsigned int)positionView.count,
                (unsigned int)positionView.ownerBytes,
                (unsigned int)positionView.stateFNV1a);
+        logBlastTargets(monsters);
         return 1;
     }
 
@@ -290,6 +317,7 @@ int EspNativeGameplayMonsterPosition_ensure(void) {
            (unsigned int)sizeof(EspNativeGameplayMonsterPositionRecord),
            (unsigned int)positionView.ownerBytes,
            (unsigned int)positionView.stateFNV1a);
+    logBlastTargets(monsters);
     return 1;
 }
 

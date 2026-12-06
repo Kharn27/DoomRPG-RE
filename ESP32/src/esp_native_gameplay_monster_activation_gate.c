@@ -2,9 +2,13 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "doomrpg_log.h"
 #include "esp_map_runtime.h"
 #include "esp_native_gameplay_monster_activation.h"
 #include "esp_native_gameplay_monster_turn.h"
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+#include "esp_redraw_audit.h"
+#endif
 
 #define MONSTER_ACTIVATION_MAX_SPRITES \
     ESP_NATIVE_GAMEPLAY_MONSTER_ACTIVATION_MAX_SPRITES
@@ -67,6 +71,9 @@ static int isActivated(uint16_t spriteIndex) {
 }
 
 static void resetForArena(uint32_t arena) {
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    EspRedrawAudit_event(ESP_REDRAW_ACTIVATION);
+#endif
     soundRestoreBaseline = 0U;
     memset(&activationOwner, 0, sizeof(activationOwner));
     activationOwner.sourceArenaFNV1a = arena;
@@ -109,6 +116,9 @@ static int setActivated(uint16_t spriteIndex) {
     activationOwner.activeBits[spriteIndex >> 3] |= mask;
     activationOwner.activeOrder[activationOwner.activeOrderCount++] = spriteIndex;
     ++activationOwner.activatedCount;
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    EspRedrawAudit_event(ESP_REDRAW_ACTIVATION);
+#endif
     return 1;
 }
 
@@ -120,7 +130,13 @@ int EspNativeGameplayMonsterActivation_observeVisible(uint16_t spriteIndex,
     if (isActivated(spriteIndex)) return 1;
     before = activationOwner.activatedCount;
     if (!setActivated(spriteIndex)) return 0;
+    /* P4b: retain one ordered witness per activation, but avoid transmitting
+     * invariant prose for every monster on the renderer's critical path. */
+#if DOOMRPG_LOG_LEVEL >= DOOMRPG_LOG_TRACE
     printf("[MONSTERACT] ACTIVE sprite=%u subtype=%u tile=%u source=bsp-render-visible activeCount=%u activationOrder=%u persistence=map-session mutation=activation-bit+order-only gameplayRng=untouched\n",
+#else
+    printf("[MONSTERACT] ACTIVE sprite=%u subtype=%u tile=%u activeCount=%u activationOrder=%u\n",
+#endif
            (unsigned int)spriteIndex,
            (unsigned int)subtype,
            (unsigned int)tileIndex,
@@ -156,6 +172,9 @@ int EspNativeGameplayMonsterActivation_getOrdered(uint32_t ordinal,
 }
 
 void EspNativeGameplayMonsterActivation_reset(void) {
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    EspRedrawAudit_event(ESP_REDRAW_ACTIVATION);
+#endif
     soundRestoreBaseline=0U;
     memset(&activationOwner, 0, sizeof(activationOwner));
     activationOwner.filtered.lastAttackerSpriteIndex =

@@ -265,3 +265,23 @@ audit_detail("[ESP32] Desktop original source registration retired; "
 # available with DOOMRPG_BUILD_AUDIT_VERBOSE=1 for diagnosis.
 print("[ESP32] Native source audit PASS: desktopC=0 generatedC=0 SDL=0 "
       "Canvas/Render/Game=native; verbose=DOOMRPG_BUILD_AUDIT_VERBOSE=1")
+
+# END-MISSION SD: generate only 30 CRC32 values, not the physical image.
+# Retain the canonical BMP build validation and reject stale SD exports. Historical host scripts
+# emulate minimal source trees without this owner; normal builds always have it.
+if os.path.isfile(join(project_src_dir, "esp_end_mission_flash.cpp")):
+    import runpy
+    generator = runpy.run_path(join(project_dir, "scripts", "generate_end_mission_background.py"))
+    artwork_include_dir = join(build_dir, "end_mission_generated")
+    generator["generate_sd_crc"](join(project_dir, ".."),
+                          join(artwork_include_dir, "esp_end_mission_sd.generated.h"))
+    env.Append(CPPPATH=[artwork_include_dir])
+
+# PERF-UI P1f: exact immutable RGB565 assets in the existing application partition.
+if os.path.isfile(join(project_src_dir, "esp_load_save_ui.cpp")):
+    import runpy
+    loadui_generator = runpy.run_path(join(project_dir, "scripts", "generate_load_save_rom.py"))
+    loadui_include_dir = join(build_dir, "load_save_generated")
+    loadui_generator["generate"](join(project_dir, ".."),
+                                 join(loadui_include_dir, "esp_load_save_rom.generated.h"))
+    env.Append(CPPPATH=[loadui_include_dir])

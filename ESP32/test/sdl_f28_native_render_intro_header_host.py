@@ -149,6 +149,10 @@ def original_body_parity() -> None:
     marker = GUARD.encode("ascii")
     for filename, blob in BEFORE.items():
         current = (SOURCES / filename).read_bytes()
+        from game_ai14_a2_blast_shake_history import restore_pre_ai14_blast_shake
+        current = restore_pre_ai14_blast_shake(filename, current)
+        from perf_game_p2a_history import restore_pre_perf_game_p2a
+        current = restore_pre_perf_game_p2a(filename, current)
         if filename == "esp_native_dynamic_line_render.c":
             # AUDIO-DOOR only adds a post-first-successful-door-frame SFX hook.
             # Undo its exact additive bytes before testing the immutable
@@ -159,8 +163,19 @@ def original_body_parity() -> None:
             from arch_rc19_history import restore_pre_rc19_dynamic
             historical = restore_rc10_dynamic(restore_rc11_dynamic(
                 restore_pre_audio_door_dynamic(restore_pre_rc19_dynamic(current))))
+        elif filename == "esp_native_plane_renderer.c":
+            from perf_game_p3g_history import restore_pre_p3g_plane
+            from perf_game_p3h_history import restore_pre_p3h_plane
+            historical = restore_pre_p3g_plane(restore_pre_p3h_plane(current))
+        elif filename == "esp_render_geometry_primitives.c":
+            # Exact P6b inverse; the original SDL-F28 blob SHA is immutable.
+            p6b = "    int sourceY = *y;\n    int depthScale;\n    int projected;\n\n    /* PERF-GAME P6b: classic viewport only. The legacy numerator is\n     * 160 * 2^32. For positive depth divisible by 256, cancel 2^8:\n     * (160 * 2^24) / (depth / 256) fits unsigned 32-bit exactly.\n     * Near-clip depth >= 4 * 2^16 excludes FixedDiv saturation.\n     * Fractional/other-width inputs retain the original fixed arithmetic.\n     * At integral lateral coordinates FixedMul reduces to an exact\n     * modulo-2^32 multiply, including negative coordinates. */\n    if (screenWidth == 160 && *x >= 0x40000 &&\n        ((uint32_t)*x & 0xffU) == 0U) {\n        depthScale = (int)(0xa0000000U / ((uint32_t)*x >> 8));\n        if (((uint32_t)sourceY & 0xffffU) == 0U)\n            projected = (int32_t)((uint32_t)(sourceY / 65536) *\n                                  (uint32_t)depthScale);\n        else\n            projected = DoomRPG_FixedMul(sourceY, depthScale);\n    } else {\n        depthScale = DoomRPG_FixedDiv(screenWidth << FRACBITS, *x);\n        projected = DoomRPG_FixedMul(sourceY, depthScale);\n    }\n\n    *y = depthScale;\n    *x = projected >> 1;".encode("ascii")
+            prior = "    int sourceY = *y;\n    int depthScale = DoomRPG_FixedDiv(screenWidth << FRACBITS, *x);\n\n    *y = depthScale;\n    *x = (DoomRPG_FixedMul(sourceY, depthScale) >> 1);".encode("ascii")
+            assert current.count(p6b) == 1, "P6b projection inverse anchor drift"
+            historical = current.replace(p6b, prior, 1)
         elif filename == "esp_native_sprite_renderer.c":
-            historical = restore_pre_fire_vis_sprite(restore_pre_fire_vis_p2_sprite(current))
+            from perf_game_p3k_history import restore_pre_p3k_sprite
+            historical = restore_pre_fire_vis_sprite(restore_pre_fire_vis_p2_sprite(restore_pre_p3k_sprite(current)))
         else:
             historical = current
         if filename == "esp_render_geometry_primitives.c":

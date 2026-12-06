@@ -4,6 +4,7 @@
 
 #include "esp_asset_pack.h"
 #include "esp_native_help_scene.h"
+#include "esp_native_help_map_preview.h"
 #include "platform_video_config.h"
 
 #if DOOMRPG_LOGICAL_WIDTH != 160 || DOOMRPG_LOGICAL_HEIGHT != 120
@@ -66,6 +67,7 @@ static uint16_t add565(uint16_t base, uint16_t gain) {
 }
 
 void EspNativeHelpScene_reset(void) {
+    EspNativeHelpMapPreview_reset();
     memset(&material, 0, sizeof(material));
 }
 int EspNativeHelpScene_isReady(void) {
@@ -204,6 +206,9 @@ int EspNativeHelpScene_begin(uint8_t cachedMapId, uint32_t seed) {
     const int ok = loadOriginalMaterial(cachedMapId, seed);
     previewMapId = ok ? (cachedMapId != 0U ? cachedMapId : 1U) : 0U;
     return ok;
+}
+int EspNativeHelpScene_prepareMapPreview(void) {
+    return material.ready && EspNativeHelpMapPreview_prepare();
 }
 uint8_t EspNativeHelpScene_previewMapId(void) {
     return EspNativeHelpScene_isReady() ? previewMapId : 0U;
@@ -419,7 +424,14 @@ static void helpPaintTouchCell(uint16_t* fb, int row, int col,
  * A single 4-bpp wall texture gives the recognisable repeating door-style
  * illustration; wall texels/palette always come from the PRESENT PAK. */
 static void helpPaintOriginalBackground(uint16_t* fb) {
+    const uint16_t* real = EspNativeHelpMapPreview_pixels();
     int lx, ly;
+    if (real != NULL) {
+        for (ly = 0; ly < PREVIEW_H; ++ly)
+            memcpy(fb + (PREVIEW_Y + ly) * DOOMRPG_LOGICAL_WIDTH + PREVIEW_X,
+                   real + ly * PREVIEW_W, PREVIEW_W * sizeof(uint16_t));
+        return;
+    }
     for (lx = 0; lx < PREVIEW_W; ++lx) {
         const int flank = lx < 54 ? lx :
                           lx >= 90 ? (PREVIEW_W - 1 - lx) : 54;
@@ -444,6 +456,51 @@ static void helpPaintOriginalBackground(uint16_t* fb) {
         }
     }
 }
+
+/* The same sampled PAK 4bpp wall/perspective as ACTION GAMEPLAY, reduced
+ * nearest-neighbour into the 128x48 corridor between both mini HUD bars.
+ * No 3x3 action borders/glyphs, live world, screenshot or new allocation. */
+int EspNativeHelpScene_paintGameplay(uint16_t* fb) {
+    const uint16_t* real = EspNativeHelpMapPreview_pixels();
+    int x, y;
+    if (fb == NULL || !material.ready) return 0;
+    if (real != NULL) {
+        for (y = 0; y < ESP_NATIVE_HELP_GAMEPLAY_H; ++y)
+            for (x = 0; x < ESP_NATIVE_HELP_GAMEPLAY_W; ++x)
+                fb[(ESP_NATIVE_HELP_GAMEPLAY_Y + y) * DOOMRPG_LOGICAL_WIDTH +
+                   ESP_NATIVE_HELP_GAMEPLAY_X + x] =
+                    real[(y * PREVIEW_H / ESP_NATIVE_HELP_GAMEPLAY_H) * PREVIEW_W +
+                         x * PREVIEW_W / ESP_NATIVE_HELP_GAMEPLAY_W];
+        return 1;
+    }
+    for (x = 0; x < ESP_NATIVE_HELP_GAMEPLAY_W; ++x) {
+        const int lx = x * PREVIEW_W / ESP_NATIVE_HELP_GAMEPLAY_W;
+        const int flank = lx < 54 ? lx :
+                          lx >= 90 ? (PREVIEW_W - 1 - lx) : 54;
+        const int wallTop = 19 * flank / 54;
+        const int wallBottom = (PREVIEW_H - 1) - 17 * flank / 54;
+        for (y = 0; y < ESP_NATIVE_HELP_GAMEPLAY_H; ++y) {
+            const int ly = y * PREVIEW_H / ESP_NATIVE_HELP_GAMEPLAY_H;
+            uint16_t ink;
+            if (ly < wallTop)
+                ink = (uint16_t)(0x0842U + ((uint16_t)ly << 5));
+            else if (ly > wallBottom)
+                ink = (uint16_t)(0x1042U +
+                                 ((uint16_t)(PREVIEW_H - 1 - ly) << 5));
+            else {
+                const int u = lx < 54 ? lx * 2 : lx >= 90
+                             ? (PREVIEW_W - 1 - lx) * 2 : (lx - 54) * 2;
+                const int v = (ly - wallTop) * 63 /
+                              (wallBottom - wallTop + 1);
+                ink = sampleWall(u, v);
+            }
+            fb[(ESP_NATIVE_HELP_GAMEPLAY_Y + y) * DOOMRPG_LOGICAL_WIDTH +
+               ESP_NATIVE_HELP_GAMEPLAY_X + x] = ink;
+        }
+    }
+    return 1;
+}
+
 int EspNativeHelpScene_paint(uint16_t* fb, uint8_t level) {
     static const int xZone[4] = {0, 48, 96, PREVIEW_W};
     static const int yZone[4] = {0, 22, 45, PREVIEW_H};

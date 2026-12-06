@@ -5,6 +5,7 @@
 #include <esp_timer.h>
 
 #include "esp_asset_pack.h"
+#include "esp_audio_entrance_music.h"
 #include "esp_bsp_reader.h"
 #include "esp_hud_post_load_clear_state.h"
 #include "esp_hud_refresh_state.h"
@@ -30,6 +31,9 @@
 #include "esp_player_spawn_state.h"
 #include "esp_player_view_state.h"
 #include "platform_touch_events.h"
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+#include "esp_end_mission.h"
+#endif
 
 #define HANDOFF_LOAD_TYPE ESP_PLAYER_SPAWN_LOAD_FRESH_MAP
 #define HANDOFF_GAME_IS_LOADED 0U
@@ -302,6 +306,8 @@ static void performHandoff(uint8_t acknowledgeStats) {
         return;
     }
     handoff.busy = 1U;
+    /* Close INTER before any source/target BSP probes, not after SD work. */
+    if (acknowledgeStats != 0U) EspEntranceMusic_stopIntermissionAtAck();
 
     /*
      * Remove the source gameplay callback before crossing the destructive
@@ -369,6 +375,17 @@ static void performHandoff(uint8_t acknowledgeStats) {
         return;
     }
     handoff.sourceGameplayLoadId = sourceView->gameplayLoadMapId;
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    if (acknowledgeStats != 0U) {
+        printf("[MISSIONSTATS] ACK map=%u target=%u seq=%u playerFNV=%08x completion=%04x displayed=%u resident=%u\n",
+               (unsigned)sourceMapId, (unsigned)targetMapId,
+               (unsigned)transition->sequence,
+               (unsigned)EspNativeGameplayPlayerState_fingerprint(),
+               (unsigned)EspNativeGameplayPlayerState_completionCheckpoint(),
+               (unsigned)EspEndMission_isDisplayed(),
+               (unsigned)EspMapResidentLifecycle_isReady());
+    }
+#endif
 
     if (!inventoryForMap(sourceMapId, &handoff.sourceInventory)) {
         failHandoff("SOURCE_INVENTORY", sourceMapId);
@@ -462,7 +479,14 @@ static void performHandoff(uint8_t acknowledgeStats) {
         failHandoff("RESIDENT_COMMIT", (unsigned int)committedStatus);
         return;
     }
-    EspNativeTransitionPresentation_endLoading();
+    /* Keep the complete LOADING screen through the target session prime.
+     * The previous endLoading() here released its present gate too early:
+     * FIRST_FRAME/HUD became visible, then the 92-SFX scan and ~1s audio
+     * clock guard ran with an already-visible silent Sector 1 frame.
+     * Session ACTIVE already owns READY -> FINAL-HUD -> prestart music ->
+     * one physical world present, as on START/LOAD. Avoid a second owner. */
+    printf("[NATIVECHANGEMAP] LOADING-HANDOFF targetMap=%u owner=retained-until-session-active audio=before-world-present\n",
+           (unsigned int)targetMapId);
 
     printf("[NATIVECHANGEMAP] COMMIT sourceMap=%u targetMap=%u gameplayLoadMapId=%u phase=%u arena=%u payload=%u nodes=%u lines=%u sprites=%u events=%u rollback=no\n",
            (unsigned int)sourceMapId,
@@ -513,7 +537,7 @@ static void performHandoff(uint8_t acknowledgeStats) {
         failHandoff("LEVEL_EXIT_COMMIT", (unsigned int)levelCommitStatus);
         return;
     }
-    printf("[NATIVECHANGEMAP] LEVEL-EXIT sourceMap=%u gameplayLoadMapId=%u showStats=%u completionBit=%08x commit=%s checkpoint=V11-native\n",
+    printf("[NATIVECHANGEMAP] LEVEL-EXIT sourceMap=%u gameplayLoadMapId=%u showStats=%u completionBit=%08x commit=%s checkpoint=V12-native\n",
            (unsigned int)sourceMapId,
            (unsigned int)handoff.sourceGameplayLoadId,
            (unsigned int)handoff.showStats,
@@ -521,6 +545,22 @@ static void performHandoff(uint8_t acknowledgeStats) {
            levelCommitStatus == ESP_MAP_LEVEL_EXIT_COMMIT_APPLIED
                ? "applied" : "skipped");
 
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    if (handoff.showStats) {
+        const EspPlayerFreshMapState* fresh = EspPlayerFreshMap_view();
+        const EspNativeGameplayPlayerState* player = EspNativeGameplayPlayerState_view();
+        printf("[MISSIONSTATS] TARGET map=%u source=%u completion=%04x fresh=%u full=%u moves=%lu xpBaseline=%lu xpTotal=%lu credits=%lu displayed=%u\n",
+               (unsigned)targetMapId, (unsigned)sourceMapId,
+               (unsigned)EspNativeGameplayPlayerState_completionCheckpoint(),
+               (unsigned)(fresh != NULL && fresh->targetMapId == targetMapId),
+               (unsigned)(fresh != NULL && fresh->statsComplete),
+               (unsigned long)(fresh ? fresh->moves : 0U),
+               (unsigned long)(fresh ? fresh->xpBaseline : 0U),
+               (unsigned long)(player ? player->xpGained : 0U),
+               (unsigned long)(player ? player->credits : 0U),
+               (unsigned)EspEndMission_isDisplayed());
+    }
+#endif
     handoff.armed = 0U;
     handoff.busy = 0U;
     handoff.failed = 0U;
@@ -540,12 +580,25 @@ static void onStatsAcknowledged(int16_t screenX,
                                 uint16_t pressure,
                                 uint16_t rawX,
                                 uint16_t rawY) {
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    if(EspEndMission_isDisplayed()){
+        const int hit=EspEndMission_hitPhysical(screenX,screenY);
+        printf("[ENDMISSION] TOUCH x=%d y=%d hit=%d\n",(int)screenX,(int)screenY,hit);
+        if(!hit)return;
+        EspEndMission_clearDisplayed();
+    }
+#endif
     (void)screenX;
     (void)screenY;
     (void)pressure;
     (void)rawX;
     (void)rawY;
     performHandoff(1U);
+}
+
+int EspNativeGameplayTransitionHandoff_isStatsPresented(void) {
+    return handoff.armed != 0U && handoff.busy == 0U &&
+           handoff.failed == 0U && EspNativeGameplayTransition_isWaitingStats();
 }
 
 void EspNativeGameplayTransitionHandoff_service(void) {
@@ -608,6 +661,7 @@ int EspNativeGameplayTransitionHandoff_tryArmNullCallback(void) {
      * state. This prevents the platform NULL callback path from silently
      * re-arming the same failed transition. */
     if (handoff.failed) return 0;
+    if (handoff.armed) return 1; /* do not preflight/present the same visit twice */
 
     /* WAIT_STATS owns the full framebuffer. Clear source-map top-bar fallback
      * owners before the opaque stats frame so neither a stale FORCE_MESSAGE nor
@@ -615,7 +669,15 @@ int EspNativeGameplayTransitionHandoff_tryArmNullCallback(void) {
     EspNativeGameplayStatusMessage_reset();
     EspNativeGameplayFacingLabel_reset();
 
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    EspNativeTransitionPresentation_captureStatsTime();
+    /* P2: artwork validated at build time, no SD preflight on entry. */
+    EspEndMission_clearDisplayed();
+#endif
+    const int musicReady = EspEntranceMusic_prestartIntermissionBeforeFirstFrame();
+    const uint32_t musicReadyAtMs = nowMs();
     if (!EspNativeTransitionPresentation_showStats(transition)) {
+        EspEntranceMusic_abortIntermissionPresent();
         printf("[NATIVECHANGEMAP] STATS-PRESENTATION status=FAILED sourceMap=%u targetMap=%u failClosed=yes\n",
                (unsigned int)transition->committed.sourceMapId,
                (unsigned int)transition->committed.targetMapId);
@@ -623,7 +685,12 @@ int EspNativeGameplayTransitionHandoff_tryArmNullCallback(void) {
         return 1;
     }
 
+    printf("[INTERMUSIC] PRESENT ready=%d readyToPresentMs=%u sync=prestart-before-display\n",
+           musicReady, (unsigned int)(nowMs() - musicReadyAtMs));
     handoff.armed = 1U;
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    if(EspEndMission_isDisplayed())PlatformInput_requireFreshTapAfterRelease();
+#endif
     PlatformInput_setTapCallback(onStatsAcknowledged);
     printf("[NATIVECHANGEMAP] STATS-PRESENTATION phase=WAIT_STATS callback=one-tap sourceMap=%u targetMap=%u sourceResident=%u statsPresentation=native-level-complete\n",
            (unsigned int)transition->committed.sourceMapId,

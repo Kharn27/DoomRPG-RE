@@ -39,6 +39,22 @@ def source_gate() -> None:
     guard = HOST_GUARD.encode("ascii")
     for name, sha in BEFORE.items():
         current = (SRC / name).read_bytes()
+        from game_ai14_barrel_weapon_history import restore_pre_barrel_weapon
+        current = restore_pre_barrel_weapon(name, current)
+        from game_ai14_no_move_turn_history import restore_pre_no_move_turn
+        current = restore_pre_no_move_turn(name, current)
+        from game_ai14_no_move_publish_history import restore_pre_no_move_publish
+        current = restore_pre_no_move_publish(name, current)
+        from game_ai14_enemy_barrel_history import restore_pre_enemy_barrel
+        current = restore_pre_enemy_barrel(name, current)
+        from game_ai14_nav_history import restore_pre_navigation
+        current = restore_pre_navigation(name, current)
+        if name == "esp_native_gameplay_monster_three_goal_turn.c":
+            from perf_game_p3i_history import restore_pre_p3i
+            from perf_game_p3k_history import restore_pre_p3k_goal
+            current = restore_pre_p3i(restore_pre_p3k_goal(current))
+        from perf_game_p2a_history import restore_pre_perf_game_p2a
+        current = restore_pre_perf_game_p2a(name, current)
         if name == "esp_native_gameplay_monster_state.c":
             # The original include follows four libc headers and one blank.
             anchor = b"\n#include <SDL.h>\n#include \"DoomRPG.h\""
@@ -60,6 +76,21 @@ def source_gate() -> None:
             before = before.replace(new_hook, old_wrappers, 1)
             before = before.replace(b"static uint8_t p1Health(",
                                     old_protos + b"static uint8_t p1Health(", 1)
+        if name == "esp_native_gameplay_monster_movement.c":
+            from game_ai14_a4_p2_history import restore_first
+            before = restore_first(before)
+        if name == "esp_native_gameplay_monster_three_goal_turn.c":
+            from game_ai14_a4_p3_history import restore_pre_a4_p3
+            before = restore_pre_a4_p3(before)
+            from game_ai14_a4_p2_history import restore_continuation_witness
+            before = restore_continuation_witness(before)
+            from game_ai14_a4_history import restore_pre_game_ai14_a4_p1
+            before = restore_pre_game_ai14_a4_p1(before)
+        if name in ("esp_native_gameplay_monster_movement.c",
+                    "esp_native_gameplay_monster_three_goal_turn.c"):
+            from perf_game_p1_history import restore_pre_perf_game_p1_geometry
+            before = restore_pre_perf_game_p1_geometry(
+                name, before.decode("utf-8")).encode("utf-8")
         assert git_blob(before) == sha, f"{name}: whole source body changed"
         assert current.count(b"#include <SDL.h>") == 1, name
         clean = re.sub(r"/\*[\s\S]*?\*/|//[^\n]*", "",

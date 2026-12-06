@@ -45,6 +45,12 @@ int EspNativeGameplayWeapon_render(
 int EspNativeGameplayWeapon_armAttack(uint8_t weapon);
 void EspNativeGameplayWeapon_cancelAttack(void);
 
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+/* Only at the exclusive diagnostic session handback boundary. */
+int EspNativeGameplayWeapon_cydTestIdle(void);
+int EspNativeGameplayWeapon_cydTestRelease(void);
+#endif
+
 #ifdef __cplusplus
 }
 #endif

@@ -5,6 +5,13 @@
 #include <esp_attr.h>
 #include <esp_heap_caps.h>
 #include <esp_intr_alloc.h>
+#include <esp_ipc.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include <stdlib.h>
+#ifndef DOOMRPG_PERF_DUALCORE_DAC
+#define DOOMRPG_PERF_DUALCORE_DAC 0
+#endif
 #include <esp_timer.h>
 #include <soc/rtc_io_reg.h>
 #include <soc/soc.h>
@@ -17,6 +24,7 @@
 #include "esp_audio_pickup_modal_gate.h"
 #include "esp_audio_clock_guard.h"
 #include "esp_native_sfx_pcm_mix.h"
+#include "esp_native_sfx_window.h"
 #include "esp_native_sfx_wav.h"
 #include "esp_asset_pack.h"
 #include "esp_audio_loading_route.h" /* explicit map track, one SD producer */
@@ -29,6 +37,7 @@
 #include "esp_native_gameplay_dialog.h"
 #include "esp_native_gameplay_hub.h"
 #include "esp_native_gameplay_password.h" /* session music volume preset owner */
+#include "esp_native_gameplay_transition_handoff.h"
 #include "esp_player_view_state.h"
 #include "native_intro_clock.h" /* native ST_INTRO active/exit boundary */
 
@@ -46,6 +55,8 @@ constexpr char kJunctionPrimary[]="/doomrpg/music/opl/M_DEAD.wav";
 constexpr char kJunctionFallback[]="/M_DEAD.wav";
 constexpr char kSector1Primary[]="/doomrpg/music/opl/M_E1M3.wav";
 constexpr char kSector1Fallback[]="/M_E1M3.wav";
+constexpr char kInterPrimary[]="/doomrpg/music/opl/M_INTER.wav";
+constexpr char kInterFallback[]="/M_INTER.wav";
 constexpr char kIntroPrimary[]="/doomrpg/music/opl/M_IN_CIT.wav";
 constexpr char kIntroFallback[]="/M_IN_CIT.wav";
 constexpr char kMenuPrimary[]="/doomrpg/music/opl/M_DM2TTL.wav";
@@ -89,7 +100,8 @@ enum MusicPhase : uint8_t {
 };
 
 /* ISR shared variables. Consume/writer are monotonic; ring is SPSC. */
-static volatile uint8_t phase=kSilent;
+static volatile uint32_t phase=kSilent;
+/* P7f: publish lifecycle on Core1 before the remote IRQ reads ring/state. */
 static volatile uint32_t rd;
 static volatile uint32_t wr;
 static volatile uint32_t clockTicks;
@@ -125,13 +137,19 @@ static const char* path=nullptr;
 static const char* failure="none";
 static bool attempted;
 static bool activeIntroTrack;
+static bool activeSfxOnly; /* same ring, midpoint producer, no SD WAV */
 static bool activeMenuTrack; /* same one SD File/ring, title session */
 static EspAudioLoadingTrack activeGameplayTrack=ESP_AUDIO_LOADING_TRACK_DEFERRED;
 static bool menuSessionLatched; /* one attempt per title-session, survives submenus */
 static bool introPrestartWindow; /* main-task only, prior to ST_INTRO clock arm */
+static bool intermissionPrestartWindow; /* bounded synchronous stats pre-present */
 static bool fileOpen;
 static bool timerInit;
 static bool callbackAdded;
+static int callbackCore=-1;
+static volatile int32_t irqClockCore=-1,irqPlayCore=-1;
+/* Modulo-2^32 measured callback body cycles (not full driver ISR cost). */
+static volatile uint32_t irqBodyCycles;
 static bool dacEnabled;
 static uint32_t blocksRead;
 static uint32_t producedInLoop;
@@ -194,14 +212,17 @@ static GenericSfxVoice genericSfx[kGenericSfxVoiceCount]={};
 
 
 static bool IRAM_ATTR onAudioTick(void*) {
-    const uint8_t mode=phase;
+    const uint32_t mode=__atomic_load_n(&phase,__ATOMIC_ACQUIRE);
     if (mode==kClock) {
         /* R2f: account for *all* real timer interrupts, including time
          * spent rendering before the game loop polls calibration. A capped
          * count divided by a delayed wall clock creates false FAIL-CLOCK. */
-        if (clockTicks!=UINT32_MAX) ++clockTicks;
+        const uint32_t ticks=__atomic_load_n(&clockTicks,__ATOMIC_RELAXED);
+        if (ticks==0U) irqClockCore=xPortGetCoreID();
+        if (ticks!=UINT32_MAX) __atomic_store_n(&clockTicks,ticks+1U,__ATOMIC_RELEASE);
     } else if (mode==kPlay) {
         const uint32_t start=xthal_get_ccount();
+        if (playedFrames==0U) irqPlayCore=xPortGetCoreID();
         const uint32_t prev=prevCycle;
         if (prev!=0U) {
             const uint32_t gap=start-prev;
@@ -217,7 +238,7 @@ static bool IRAM_ATTR onAudioTick(void*) {
          * again. Neither the read pointer nor clock is reset on resume. */
         if (recovering && w-r>=kResumeFrames) recovering=0U;
         if (!recovering && r!=w && ring!=nullptr) {
-            code=ring[r&kRingMask];
+            code=__atomic_load_n(&ring[r&kRingMask],__ATOMIC_RELAXED);
             __atomic_store_n(&rd,r+1U,__ATOMIC_RELEASE);
             const uint32_t count=ringConsumed;
             if (count<kHashFrames)
@@ -239,8 +260,9 @@ static bool IRAM_ATTR onAudioTick(void*) {
         if (code<dacWrittenMin) dacWrittenMin=code;
         if (code>dacWrittenMax) dacWrittenMax=code;
         REG_SET_FIELD(RTC_IO_PAD_DAC2_REG,RTC_IO_PDAC2_DAC,code);
-        ++playedFrames;
+        __atomic_store_n(&playedFrames,playedFrames+1U,__ATOMIC_RELEASE);
         const uint32_t cost=xthal_get_ccount()-start;
+        irqBodyCycles+=cost;
         if (cost>maxIsrCycles) maxIsrCycles=cost;
     }
     return false;
@@ -251,6 +273,8 @@ static uint32_t queued() {
 }
 /* Route/gain stay on the main-task producer, never in ISR. */
 static const char* activeTrackName() {
+    if (activeSfxOnly) return "SFX_ONLY";
+    if (activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER) return "INTERMISSION";
     return activeIntroTrack ? "INTRO" :
            (activeMenuTrack ? "MENU" :
             (activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_DEAD
@@ -259,6 +283,8 @@ static const char* activeTrackName() {
                  ? "SECTOR1" : "ENTRANCE")));
 }
 static uint16_t activeGainDiv() {
+    /* Start conservatively at the existing menu gain; no unmeasured boost. */
+    if (activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER) return kMenuGainDiv;
     return activeIntroTrack ? kIntroGainDiv :
            (activeMenuTrack ? kMenuGainDiv : kEntranceGainDiv);
 }
@@ -288,8 +314,92 @@ static void signalReport(const char* at) {
            (unsigned)recoveryStarts,(unsigned)recovering,
            (unsigned)maxSilentStreak);
 }
+/* Allocate/free the *existing* TG1T1 interrupt on the chosen CPU. IDF
+ * v4.4.7 timer_isr_callback_add registers on the current CPU; remove
+ * disables the source and frees its handle on that same CPU. The system
+ * IPC task is used only at track start/stop, never for ongoing audio. */
+struct P7DacRoute {
+    esp_err_t result;
+    int core;
+    unsigned stackFree;
+};
+static void p7DacAdd(void* arg) {
+    P7DacRoute* route=static_cast<P7DacRoute*>(arg);
+    route->core=xPortGetCoreID();
+    route->result=timer_isr_callback_add(kGroup,kTimer,onAudioTick,nullptr,
+        ESP_INTR_FLAG_IRAM|ESP_INTR_FLAG_LEVEL1);
+    route->stackFree=(unsigned)uxTaskGetStackHighWaterMark(nullptr);
+}
+static void p7DacRemove(void* arg) {
+    P7DacRoute* route=static_cast<P7DacRoute*>(arg);
+    route->core=xPortGetCoreID();
+    route->result=timer_isr_callback_remove(kGroup,kTimer);
+    route->stackFree=(unsigned)uxTaskGetStackHighWaterMark(nullptr);
+}
+static bool p7DacInstall() {
+    const int owner=xPortGetCoreID();
+    int target=owner;
+#if DOOMRPG_PERF_DUALCORE_DAC
+    if (owner==1 && !activeIntroTrack && !activeMenuTrack &&
+        (activeSfxOnly || activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_DEFERRED) &&
+        activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_M_INTER)
+        target=0;
+#endif
+    P7DacRoute route={ESP_FAIL,-1,0U};
+    esp_err_t ipc=ESP_OK;
+    if (target!=owner) {
+        ipc=esp_ipc_call_blocking((uint32_t)target,p7DacAdd,&route);
+        if (ipc!=ESP_OK || route.result!=ESP_OK) {
+            /* No successful remote handle: driver masks the source on add
+             * failure. Try the original owner once, before clock starts. */
+            if (route.result==ESP_OK) abort();
+            printf("[P7F] FALLBACK target=%d ipc=%d add=%d\n",
+                   target,(int)ipc,(int)route.result);
+            target=owner;
+            route={ESP_FAIL,-1,0U};
+            p7DacAdd(&route);
+        }
+    } else p7DacAdd(&route);
+    if (route.result!=ESP_OK) return false;
+    if (route.core!=target) abort();
+    callbackCore=route.core;
+    callbackAdded=true;
+    printf("[P7F] INSTALL owner=%d irq=%d ipc=%u stackFreeB=%u heap8=%u tasks=%u\n",
+           owner,callbackCore,(unsigned)(callbackCore!=owner),
+           route.stackFree,(unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
+           (unsigned)uxTaskGetNumberOfTasks());
+    return true;
+}
+static void p7DacUninstall() {
+    if (!callbackAdded) return;
+    if (callbackCore<0 || callbackCore>1) abort();
+    /* Caller has published silent and paused TG1T1. Pause and source mask
+     * use the same driver spinlock as timer_isr_default; the blocking IPC
+     * then removes the callback on its own CPU before ring/file free. */
+    if (timer_disable_intr(kGroup,kTimer)!=ESP_OK) abort();
+    P7DacRoute route={ESP_FAIL,-1,0U};
+    const int owner=xPortGetCoreID();
+    const esp_err_t ipc=callbackCore!=owner ?
+        esp_ipc_call_blocking((uint32_t)callbackCore,p7DacRemove,&route) :
+        (p7DacRemove(&route),ESP_OK);
+    if (ipc!=ESP_OK || route.result!=ESP_OK || route.core!=callbackCore)
+        abort(); /* never deinit or free a possibly live IRQ/ring */
+    printf("[P7F] REMOVE owner=%d irq=%d ipc=%u stackFreeB=%u tasks=%u\n",
+           owner,route.core,(unsigned)(route.core!=owner),route.stackFree,
+           (unsigned)uxTaskGetNumberOfTasks());
+    callbackAdded=false;
+    callbackCore=-1;
+}
+static void p7DacReport(const char* at) {
+    if (!callbackAdded) return;
+    printf("[P7F] %s irq=%d clockCore=%d playCore=%d frames=%u bodyCycles32=%u tasks=%u\n",
+           at,callbackCore,(int)irqClockCore,(int)irqPlayCore,
+           (unsigned)__atomic_load_n(&playedFrames,__ATOMIC_ACQUIRE),
+           (unsigned)irqBodyCycles,(unsigned)uxTaskGetNumberOfTasks());
+}
+
 static void closeMusic(const char* reason) {
-    phase=kSilent;
+    __atomic_store_n(&phase,(uint32_t)kSilent,__ATOMIC_RELEASE);
     fireSfx.active=false;
     for (uint8_t i=0U;i<kGenericSfxVoiceCount;++i)
         genericSfx[i].active=false;
@@ -298,9 +408,9 @@ static void closeMusic(const char* reason) {
      * These explicit discards never count as PCM playback failures. */
     sfxSeenSequence=EspNativeAudioIntent_count();
     EspNativeAudioIntent_discardThrough(sfxSeenSequence);
-    if (timerInit) (void)timer_pause(kGroup,kTimer);
-    if (callbackAdded) (void)timer_isr_callback_remove(kGroup,kTimer);
-    callbackAdded=false;
+    if (timerInit && timer_pause(kGroup,kTimer)!=ESP_OK) abort();
+    p7DacReport("FINAL");
+    p7DacUninstall();
     if (timerInit) (void)timer_deinit(kGroup,kTimer);
     timerInit=false;
     if (playedFrames>0U) signalReport("FINAL");
@@ -344,6 +454,7 @@ static void closeMusic(const char* reason) {
            (unsigned)audit.consumed,(unsigned)audit.handoffDiscarded,
            (unsigned)audit.pending,(unsigned)sfxPlayedCount,
            (unsigned)sfxRejectedCount);
+    activeSfxOnly=false;
 }
 /* A single compressed block per main-loop iteration, <=1024 bytes.
  * One decoding operation yields at most 2041 DAC samples. The renderer,
@@ -351,6 +462,14 @@ static void closeMusic(const char* reason) {
 static bool refill() {
     const uint32_t q=queued();
     if (q>kRingCapacity) { failure="ring_bounds";return false; }
+    uint32_t samples;
+    if (activeSfxOnly) {
+        if (kRingCapacity-q<kMaxBlockSamples) return true;
+        samples=kMaxBlockSamples;
+        memset(decoded,128,samples);
+        pcmMin=0; pcmMax=0;
+    } else {
+    if (!fileOpen) { failure="music_source_closed";return false; }
     if (kRingCapacity-q<wav.samplesPerBlock) return true;
     if (producedInLoop==wav.sampleFrames) {
         /* Title has a finite end. Other music keeps its original loop. */
@@ -376,7 +495,7 @@ static bool refill() {
         failure="sd_short_read";return false;
     }
     const uint32_t available=wav.sampleFrames-producedInLoop;
-    const uint32_t samples=available<wav.samplesPerBlock?
+    samples=available<wav.samplesPerBlock?
                            available:wav.samplesPerBlock;
     const uint32_t fadeFrame=(loops==0U)?producedInLoop:4410U;
     EspEntranceAdpcmDecodeStats stats={};
@@ -400,6 +519,7 @@ static bool refill() {
                (unsigned)stats.gainLimited,(unsigned)gainDiv,
                activeTrackName());
     }
+    }
     const uint32_t start=__atomic_load_n(&wr,__ATOMIC_RELAXED);
     const uint8_t masterVolume=EspNativeAudioIntent_musicVolumePercent();
     if (masterVolume>100U) {failure="invalid_volume";return false;}
@@ -412,7 +532,7 @@ static bool refill() {
         /* Main-loop only: never run volume scaling in the 22050Hz ISR. */
         const int32_t diff=(int32_t)decoded[i]-128;
         const uint8_t code=(uint8_t)(128+(diff*(int32_t)volume)/100);
-        ring[(start+i)&kRingMask]=code;
+        __atomic_store_n(&ring[(start+i)&kRingMask],code,__ATOMIC_RELAXED);
         if (code<producedDacMin) producedDacMin=code;
         if (code>producedDacMax) producedDacMax=code;
         if (code!=128U) ++producedNonMid;
@@ -430,8 +550,10 @@ static bool refill() {
         }
         lastMusicPublishMs=publishedAtMs;
     }
-    producedInLoop+=samples;
-    ++blocksRead;
+    if (!activeSfxOnly) {
+        producedInLoop+=samples;
+        ++blocksRead;
+    }
     return true;
 }
 /* SFX-P1: emit one actual original short PCM effect immediately after its
@@ -496,15 +618,21 @@ static void mixFireSfx() {
                 failure="flash-read";break;
             }
             ++reads;
+            if ((int32_t)((fireSfx.start+fireSfx.next+i)-
+                    __atomic_load_n(&rd,__ATOMIC_ACQUIRE))<
+                    (int32_t)kSfxMinLead) {
+                failure="reader-caught-up";break;
+            }
         }
         const int16_t pcm=EspNativeSfxPcm_le16(
             chunk+(fireSfx.srcIndex-cachedStart)*2U);
         const uint32_t slot=(fireSfx.start+fireSfx.next+i)&kRingMask;
         const int32_t unclamped=EspNativeSfxPcm_unclampedCode(
-            ring[slot],pcm,5045U);
+            __atomic_load_n(&ring[slot],__ATOMIC_RELAXED),pcm,5045U);
         if (unclamped<16) ++fireSfx.clippedLow;
         else if (unclamped>240) ++fireSfx.clippedHigh;
-        ring[slot]=EspNativeSfxPcm_mixGain(ring[slot],pcm,5045U);
+        __atomic_store_n(&ring[slot],EspNativeSfxPcm_mixGain(
+            __atomic_load_n(&ring[slot],__ATOMIC_RELAXED),pcm,5045U),__ATOMIC_RELAXED);
         ++done;
         fireSfx.srcPhase+=8000U;
         if (fireSfx.srcPhase>=kRate) {
@@ -664,10 +792,11 @@ static void mixGenericSfx(GenericSfxVoice* v) {
                (unsigned)v->id,(unsigned)v->next,(unsigned)v->output);
         v->active=false;++sfxRejectedCount; EspNativeAudioIntent_notePlaybackDrop();return;
     }
-    if (first>=wrNow) return;
-    uint32_t n=wrNow-first;
-    if (n>8192U) n=8192U; /* up to 371ms ahead; >=100ms native frame */
-    if (n>v->output-v->next) n=v->output-v->next;
+    /* AUDIO #382: consume the entire ALREADY-published future window.
+     * The former 8192-frame slice stranded ready samples over long turns.
+     * Existing per-64-frame live reader guard below still fails closed. */
+    const uint32_t n=EspNativeSfxPcm_publishedSpan(
+        first,wrNow,v->output-v->next,kRingCapacity);
     if (n==0U) return;
     if (!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH)) return;
     uint8_t scratch[kSfxReadBytes];
@@ -695,11 +824,17 @@ static void mixGenericSfx(GenericSfxVoice* v) {
                 failed="flash-read";break;
             }
             ++v->reads;
+            if ((int32_t)((first+done)-
+                    __atomic_load_n(&rd,__ATOMIC_ACQUIRE))<
+                    (int32_t)kSfxMinLead) {
+                failed="reader-caught-up";break;
+            }
         }
         const int16_t pcm=EspNativeSfxPcm_le16(
             scratch+(v->sourceIndex-cachedIndex)*2U);
         const uint32_t slot=(first+done)&kRingMask;
-        ring[slot]=EspNativeSfxPcm_mixGain(ring[slot],pcm,v->id);
+        __atomic_store_n(&ring[slot],EspNativeSfxPcm_mixGain(
+            __atomic_load_n(&ring[slot],__ATOMIC_RELAXED),pcm,v->id),__ATOMIC_RELAXED);
         v->phase+=8000U;
         if (v->phase>=kRate) {
             v->phase-=kRate;
@@ -737,6 +872,21 @@ static void mixPendingSfxOne() {
         fireSfx.active=false;
         for (uint8_t i=0U;i<kGenericSfxVoiceCount;++i)
             genericSfx[i].active=false;
+        if (activeSfxOnly) {
+            /* No music to preserve. Clear only future published samples,
+             * outside the ISR lead guard; never rewrite consumed slots. */
+            const uint32_t reader=__atomic_load_n(&rd,__ATOMIC_ACQUIRE);
+            const uint32_t writer=__atomic_load_n(&wr,__ATOMIC_ACQUIRE);
+            if (writer-reader<=kRingCapacity) {
+                for (uint32_t at=reader+kSfxLeadFrames;
+                     (int32_t)(writer-at)>0; ++at) {
+                    const uint32_t live=__atomic_load_n(&rd,__ATOMIC_ACQUIRE);
+                    if ((int32_t)(at-live)<(int32_t)kSfxLeadFrames) continue;
+                    __atomic_store_n(&ring[at&kRingMask],128U,__ATOMIC_RELAXED);
+                }
+            }
+            sfxBusyUntil=reader+kSfxLeadFrames;
+        }
         return;
     }
     if (id!=5045U && id!=5046U && id!=5060U && id!=5057U) {
@@ -884,6 +1034,11 @@ static void mixPendingSfxOne() {
                 break;
             }
             ++cacheReads;
+            if ((int32_t)((start+i)-
+                    __atomic_load_n(&rd,__ATOMIC_ACQUIRE))<
+                    (int32_t)kSfxMinLead) {
+                failed="reader-caught-up";break;
+            }
         }
         const int16_t pcm=EspNativeSfxPcm_le16(
             chunk+(srcIndex-cachedStart)*2U);
@@ -891,10 +1046,11 @@ static void mixPendingSfxOne() {
         if (pcm>srcMax) srcMax=pcm;
         const uint32_t slot=(start+i)&kRingMask;
         const int32_t unclamped=EspNativeSfxPcm_unclampedCode(
-            ring[slot],pcm,id);
+            __atomic_load_n(&ring[slot],__ATOMIC_RELAXED),pcm,id);
         if (unclamped<16) ++clippedLow;
         else if (unclamped>240) ++clippedHigh;
-        ring[slot]=EspNativeSfxPcm_mixGain(ring[slot],pcm,id);
+        __atomic_store_n(&ring[slot],EspNativeSfxPcm_mixGain(
+            __atomic_load_n(&ring[slot],__ATOMIC_RELAXED),pcm,id),__ATOMIC_RELAXED);
         ++mixed;
         srcPhase+=8000U;
         if (srcPhase>=kRate) {
@@ -958,13 +1114,14 @@ static bool startClock() {
         timer_enable_intr(kGroup,kTimer)!=ESP_OK) {
         failure="timer_config";return false;
     }
-    if (timer_isr_callback_add(kGroup,kTimer,onAudioTick,nullptr,
-        ESP_INTR_FLAG_IRAM|ESP_INTR_FLAG_LEVEL1)!=ESP_OK) {
+    irqClockCore=-1;
+    irqPlayCore=-1;
+    irqBodyCycles=0U;
+    __atomic_store_n(&clockTicks,0U,__ATOMIC_RELAXED);
+    if (!p7DacInstall()) {
         failure="timer_callback";return false;
     }
-    callbackAdded=true;
-    clockTicks=0U;
-    phase=kClock;
+    __atomic_store_n(&phase,(uint32_t)kClock,__ATOMIC_RELEASE);
     clockStartUs=esp_timer_get_time();
     if (timer_start(kGroup,kTimer)!=ESP_OK) {
         failure="clock_start";return false;
@@ -1005,7 +1162,7 @@ static bool startPlaying() {
     maxGapCycles=0U;
     gapsOver90us=0U;
     maxIsrCycles=0U;
-    phase=kPlay;
+    __atomic_store_n(&phase,(uint32_t)kPlay,__ATOMIC_RELEASE);
     lastMusicPublishMs=0U; /* ignore 1s clock-calibration prestart gap */
     playStartMs=millis();
     nextReportMs=playStartMs+10000U;
@@ -1013,6 +1170,14 @@ static bool startPlaying() {
     lastFrameSeen=0U;
     if (timer_start(kGroup,kTimer)!=ESP_OK) {
         failure="timer_play";return false;
+    }
+    if (activeSfxOnly) {
+        printf("[SFXONLY] PLAY track=none requested=%s source=midpoint-ring file=CLOSED "
+               "ring=%u primed=%u backend=timer-DAC2 irq=%d heap8=%u\n",
+               EspAudioLoadingRoute_trackName(activeGameplayTrack),
+               (unsigned)kRingCapacity,(unsigned)queued(),callbackCore,
+               (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
+        return true;
     }
     printf("[ENTRANCEMUSIC] PLAY path=%s backend=timer-DAC2 "
            "format=IMA-ADPCM monoHz=22050 ring=%u primed=%u "
@@ -1034,6 +1199,9 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
     activeMenuTrack=!intro&&menu;
     activeGameplayTrack=(!intro&&!menu) ? gameplayTrack :
                         ESP_AUDIO_LOADING_TRACK_DEFERRED;
+    const bool allowSfxOnly=!intro && !menu &&
+        gameplayTrack!=ESP_AUDIO_LOADING_TRACK_M_INTER;
+    activeSfxOnly=allowSfxOnly && gameplayTrack==ESP_AUDIO_LOADING_TRACK_DEFERRED;
     failure="none";
     heapBefore=heap_caps_get_free_size(MALLOC_CAP_8BIT);
     const uint32_t largest=heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
@@ -1043,7 +1211,8 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
                (unsigned)heapBefore,(unsigned)largest);
         return;
     }
-    /* One reader, one ring, one DAC timer; only the target file differs. */
+    /* One reader (or none), one ring, one DAC timer. */
+    if (!activeSfxOnly) {
     const char* requested=activeIntroTrack?kIntroPrimary:
                           (activeMenuTrack?kMenuPrimary:
                            (activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_DEAD
@@ -1059,6 +1228,11 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
         requested=kSector1Primary;
         fallback=kSector1Fallback;
     }
+    if (!activeIntroTrack && !activeMenuTrack &&
+        activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER) {
+        requested=kInterPrimary;
+        fallback=kInterFallback;
+    }
     path=requested;
     printf("[ENTRANCEMUSIC] OPEN path=%s fallback=%s "
            "expected=WAV-IMA-ADPCM-mono-22050\n",requested,fallback);
@@ -1069,9 +1243,10 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
     }
     if (!musicFile) {
         printf("[ENTRANCEMUSIC] SILENT reason=missing_file "
-               "gameplay=unaffected\n");
-        return;
-    }
+               "gameplay=unaffected sfxFallback=%u\n",(unsigned)allowSfxOnly);
+        if (!allowSfxOnly) return;
+        activeSfxOnly=true;
+    } else {
     fileOpen=true;
     const uint32_t fileBytes=(uint32_t)musicFile.size();
     uint8_t header[kHeaderBytes];
@@ -1086,8 +1261,9 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
                path,(unsigned)fileBytes,got);
         musicFile.close();
         fileOpen=false;
-        return;
-    }
+        if (!allowSfxOnly) return;
+        activeSfxOnly=true;
+    } else {
     printf("[ENTRANCEMUSIC] WAV_OK path=%s frames=%u "
            "durationMs=%u dataBytes=%u dataOffset=%u "
            "blockAlign=%u samplesPerBlock=%u\n",
@@ -1095,6 +1271,16 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
            (unsigned)((uint64_t)wav.sampleFrames*1000ULL/kRate),
            (unsigned)wav.dataBytes,(unsigned)wav.dataOffset,
            (unsigned)wav.blockAlign,(unsigned)wav.samplesPerBlock);
+    }
+    }
+    }
+    if (activeSfxOnly) {
+        printf("[SFXONLY] ROUTE requested=%s reason=%s file=CLOSED source=midpoint-ring\n",
+               EspAudioLoadingRoute_trackName(activeGameplayTrack),
+               gameplayTrack==ESP_AUDIO_LOADING_TRACK_DEFERRED?"unassigned":"missing-or-invalid");
+        path="none";
+        wav={};
+    }
 
     ring=(uint8_t*)heap_caps_malloc(
         kRingCapacity,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
@@ -1152,7 +1338,7 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
     sfxRejectedCount=0U;
     playedFrames=0U;
     underruns=0U;
-    phase=kPrime;
+    __atomic_store_n(&phase,(uint32_t)kPrime,__ATOMIC_RELEASE);
     printf("[ENTRANCEMUSIC] PRIMING ringBytes=%u targetFrames=%u "
            "heap8=%u largest8=%u\n",
            (unsigned)kRingCapacity,(unsigned)kPrimeFrames,
@@ -1250,6 +1436,66 @@ void EspEntranceMusic_stopMenuBeforeAction(void) {
            "sdFile=CLOSED ring=FREE timer=OFF\n",wasLive);
 }
 
+int EspEntranceMusic_prestartIntermissionBeforeFirstFrame(void) {
+    /* Called only by the validated WAIT_STATS handoff, after the final
+     * source door frame and before the first physical stats presentation.
+     * Keep the same clock guard and single SD reader; never wait in ISR. */
+    if (attempted && activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER)
+        return phase==kPlay ? 1 : 0;
+    if (phase!=kSilent || ring!=nullptr || fileOpen || timerInit)
+        closeMusic("INTERMISSION_ENTRY_REPLACE_PRIOR");
+    EspEntranceMusic_syncIdleOutput();
+    attempted=true;
+    activeIntroTrack=false;
+    activeMenuTrack=false;
+    activeGameplayTrack=ESP_AUDIO_LOADING_TRACK_M_INTER;
+    menuSessionLatched=false;
+    if (!EspNativeAudioIntent_isSoundEnabled() ||
+        Esp32IntroClock_isActive() || EspAssetPack_isOpen() ||
+        !EspAssetPack_isResident() || !EspAssetPack_musicSdSafe()) {
+        printf("[INTERMUSIC] PRESTART ready=0 reason=owner_or_sound beforeStatsPresent=1\n");
+        return 0;
+    }
+    const uint32_t startMs=millis();
+    attempted=false;
+    intermissionPrestartWindow=true;
+    while ((uint32_t)(millis()-startMs)<1800U) {
+        EspEntranceMusic_service(true,true);
+        if (phase==kPlay || (phase==kSilent && attempted)) break;
+        delay(1);
+    }
+    intermissionPrestartWindow=false;
+    const int ready=(phase==kPlay &&
+                     activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER) ? 1 : 0;
+    if (!ready && (ring!=nullptr || fileOpen || timerInit))
+        closeMusic("INTERMISSION_PRESTART_TIMEOUT");
+    /* Missing/invalid WAV, memory or clock failure: no late audio onset. */
+    attempted=true;
+    activeGameplayTrack=ESP_AUDIO_LOADING_TRACK_M_INTER;
+    printf("[INTERMUSIC] PRESTART ready=%d elapsedMs=%u beforeStatsPresent=1 phase=%u queued=%u ringBytes=%u\n",
+           ready,(unsigned)(millis()-startMs),(unsigned)phase,
+           (unsigned)(ring!=nullptr?queued():0U),
+           (unsigned)(ring!=nullptr?kRingCapacity:0U));
+    return ready;
+}
+
+void EspEntranceMusic_abortIntermissionPresent(void) {
+    if (activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_M_INTER) return;
+    if (phase!=kSilent || ring!=nullptr || fileOpen || timerInit)
+        closeMusic("INTERMISSION_PRESENT_FAILED");
+    EspEntranceMusic_syncIdleOutput();
+    printf("[INTERMUSIC] ABORT reason=stats_present_failed sdFile=CLOSED ring=FREE timer=OFF\n");
+}
+
+void EspEntranceMusic_stopIntermissionAtAck(void) {
+    if (activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_M_INTER) return;
+    const int wasLive=(phase!=kSilent || ring!=nullptr || fileOpen || timerInit) ? 1 : 0;
+    if (wasLive) closeMusic("INTERMISSION_ACK_BEFORE_BSP");
+    /* Keep attempted/route until the existing loading boundary resets them. */
+    EspEntranceMusic_syncIdleOutput();
+    printf("[INTERMUSIC] ACK priorActive=%d sdFile=CLOSED ring=FREE timer=OFF\n",wasLive);
+}
+
 void EspEntranceMusic_stopBeforeLoading(void) {
     /* The next BSP/SD->flash loader owns the backing store exclusively.
      * A live source-map soundtrack must never survive into that loader. */
@@ -1262,6 +1508,7 @@ void EspEntranceMusic_stopBeforeLoading(void) {
     activeGameplayTrack=ESP_AUDIO_LOADING_TRACK_DEFERRED;
     menuSessionLatched=false;
     introPrestartWindow=false;
+    intermissionPrestartWindow=false;
     EspEntranceMusic_syncIdleOutput();
     printf("[LOADAUDIO-L1] STOP_FOR_LOADING priorActive=%d "
            "sdFile=CLOSED ring=FREE timer=OFF next=deferred\n",wasLive);
@@ -1270,14 +1517,9 @@ void EspEntranceMusic_stopBeforeLoading(void) {
 int EspEntranceMusic_prestartGameplayBeforeFirstFrame(uint8_t targetMapId) {
     /* Called only at the completed loading -> first visible gameplay boundary,
      * never during BSP / flash staging. Physical loading READY is still shown.
-     * A target without an explicit soundtrack always stays deferred. */
+     * A target without an explicit soundtrack primes the same SFX ring. */
     const EspAudioLoadingTrack track=EspAudioLoadingRoute_forMap(targetMapId);
     const char* trackName=EspAudioLoadingRoute_trackName(track);
-    if (track==ESP_AUDIO_LOADING_TRACK_DEFERRED) {
-        printf("[LOADAUDIO-L1] PRESTART map=%u route=deferred reason=unknown_track "
-               "beforeWorldPresent=1\n",(unsigned)targetMapId);
-        return 0;
-    }
     if (!EspNativeAudioIntent_isSoundEnabled()) {
         printf("[LOADAUDIO-L1] PRESTART map=%u route=%s ready=0 "
                "reason=SOUND_OFF beforeWorldPresent=1\n",
@@ -1387,29 +1629,30 @@ void EspEntranceMusic_service(bool gameplayActive,bool sdReady) {
     /* Native catalog map ID and BSP header loadMapId have separate ABI
      * meanings (Junction is catalog=9, BSP=2). Validate the exact pair
      * before selecting playback, including after a checkpoint LOAD. */
-    const EspAudioLoadingTrack gameplayTrack=
+    const bool statsPresented=EspNativeGameplayTransitionHandoff_isStatsPresented()!=0;
+    const bool statsAudioOwner=statsPresented||intermissionPrestartWindow;
+    const EspAudioLoadingTrack mapTrack=
         gameplayActive&&sdReady&&view
             ? EspAudioLoadingRoute_forView(view->targetMapId,
                                            view->gameplayLoadMapId)
             : ESP_AUDIO_LOADING_TRACK_DEFERRED;
+    const EspAudioLoadingTrack gameplayTrack=EspAudioLoadingRoute_forPresentation(
+        mapTrack, (uint8_t)(statsAudioOwner&&sdReady));
     const bool configuredGameplay=
-        gameplayTrack!=ESP_AUDIO_LOADING_TRACK_DEFERRED;
+        gameplayTrack!=ESP_AUDIO_LOADING_TRACK_DEFERRED ||
+        (gameplayActive && sdReady && view && !statsAudioOwner &&
+         EspAssetPack_isResident() && EspAssetPack_isMapFlashActive());
     const bool intro=Esp32IntroClock_isActive()!=0||introPrestartWindow;
     const bool soundOn=EspNativeAudioIntent_isSoundEnabled()!=0;
-    /* Audio-owned native sight/idle lifecycle: this service is already
-     * visited every Arduino main-loop tick. Keep main.cpp byte-exact for
-     * Root-J2 historical ABI; no audio I/O or RNG from BSP rendering. */
-    EspNativeMonsterAmbience_service(millis(),
-        gameplayActive && sdReady,
-        gameplayActive && sdReady && soundOn &&
-        !EspNativeGameplayDialog_isActive() &&
-        !EspNativeGameplayHub_isActive() &&
-        !EspNativeGameplayPassword_isActive() &&
-        !EspNativeGameplayMonsterAttackVisual_isBusy() &&
-        !EspNativeGameplayMonsterActiveSequence_isBusy());
+    /* Reset inactive owners and consume muted activation ordinals without
+     * publishing sounds, as before. Audible sight/idle must wait for kPlay:
+     * begin() discards the old soundtrack FIFO, so publishing before it
+     * silently loses the first sight cry of a newly loaded map. */
+    if (!statsAudioOwner && (!gameplayActive || !sdReady || !soundOn))
+        EspNativeMonsterAmbience_service(millis(),gameplayActive && sdReady,false);
     /* A title visit is an explicit owner lifetime. Do not restart when the
      * UI changes to HELP/OPTIONS/LOAD or when the finite WAV completes. */
-    const bool menu=sdReady&&!gameplayActive&&!intro&&menuSessionLatched;
+    const bool menu=sdReady&&!gameplayActive&&!intro&&menuSessionLatched&&!statsAudioOwner;
     /* Intro, menu and configured maps share one reader/ISR/ring.
      * A different map must not inherit the previous SD music stream. */
     if ((!configuredGameplay && !intro && !menu) || !soundOn ||
@@ -1433,6 +1676,9 @@ void EspEntranceMusic_service(bool gameplayActive,bool sdReady) {
         if (menu)
             printf("[MENUMUSIC] ROUTE track=M_DM2TTL.wav "
                    "source=SD one-reader=yes sound=ON\n");
+        if (gameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER)
+            printf("[INTERMUSIC] ROUTE track=M_INTER.wav owner=%s loop=yes one-reader=yes\n",
+                   intermissionPrestartWindow?"prepresent-WAIT_STATS":"presented-WAIT_STATS");
         begin(intro,menu,gameplayTrack);
     }
     if (phase==kSilent) return;
@@ -1478,6 +1724,10 @@ void EspEntranceMusic_service(bool gameplayActive,bool sdReady) {
                "elapsedUs=%lld guard=20900..23200 dacStream=OFF dacPad=%s sampleMode=uncapped-interval\n",
                (unsigned)measured,(unsigned)ticks,(long long)elapsed,
                dacEnabled?"ON":"OFF");
+        p7DacReport("CLOCK");
+        if (irqClockCore!=callbackCore) {
+            closeMusic("FAIL-IRQ-CORE");return;
+        }
         if (measured<20900U||measured>23200U) {
             closeMusic("FAIL-CLOCK");return;
         }
@@ -1496,8 +1746,23 @@ void EspEntranceMusic_service(bool gameplayActive,bool sdReady) {
             EspEntranceMusic_syncIdleOutput();
             return;
         }
-        if (!activeIntroTrack && !activeMenuTrack)
-            mixPendingSfx(); /* SFX only over real gameplay music. */
+        if (!activeIntroTrack && !activeMenuTrack) {
+            if (activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_M_INTER) {
+                /* Transport is now live and its startup discard is over.
+                 * Publish the first sight immediately before mixing, not
+                 * during priming/clock preflight. Existing render pump is
+                 * already kPlay-gated and shares the same ordinal owner. */
+                if (!statsAudioOwner) EspNativeMonsterAmbience_service(millis(),
+                    gameplayActive && sdReady,
+                    gameplayActive && sdReady && soundOn &&
+                    !EspNativeGameplayDialog_isActive() &&
+                    !EspNativeGameplayHub_isActive() &&
+                    !EspNativeGameplayPassword_isActive() &&
+                    !EspNativeGameplayMonsterAttackVisual_isBusy() &&
+                    !EspNativeGameplayMonsterActiveSequence_isBusy());
+                mixPendingSfx(); /* SFX over music or midpoint samples. */
+            }
+        }
         const uint32_t frames=__atomic_load_n(&playedFrames,__ATOMIC_ACQUIRE);
         const uint32_t now=millis();
         if (frames!=lastFrameSeen) {
@@ -1533,6 +1798,7 @@ void EspEntranceMusic_service(bool gameplayActive,bool sdReady) {
                    (unsigned)publishGapsOver500Ms,
                    (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
             signalReport("STREAM");
+            p7DacReport("STREAM");
         }
     }
 }
@@ -1543,8 +1809,10 @@ void EspEntranceMusic_service(bool gameplayActive,bool sdReady) {
  * No background thread, reentrant SD access, or renderer-side buffering.
  * A busy ring means O(1) no-I/O; otherwise publish up to 4082 samples. */
 void EspEntranceMusic_pumpGameplay(void) {
-    if (phase!=kPlay || !fileOpen || ring==nullptr) return;
+    if (phase!=kPlay || (!fileOpen && !activeSfxOnly) || ring==nullptr ||
+        !EspNativeAudioIntent_isSoundEnabled()) return;
     if (activeMenuTrack) return; /* menu never pumps from gameplay frame */
+    if (activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER) return;
     if (!EspAssetPack_musicSdSafe()) return;
     /* First visual activation occurs inside BSP sprite raster, including
      * the FIRST door-opening frame. That frame has now been presented and
@@ -1588,9 +1856,10 @@ void EspEntranceMusic_pumpGameplay(void) {
  * No new ring, SD handle, cached waveform, ISR work or dialog ownership. */
 int EspEntranceMusic_handoffPickupBeforeModal(uint32_t pickupSequence) {
     EspNativeAudioIntent next={};
-    if (pickupSequence==0U || phase!=kPlay || !fileOpen ||
+    if (pickupSequence==0U || phase!=kPlay || (!fileOpen && !activeSfxOnly) ||
         ring==nullptr || activeIntroTrack || activeMenuTrack ||
-        activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_DEFERRED ||
+        (activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_DEFERRED && !activeSfxOnly) ||
+        activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER ||
         !EspNativeAudioIntent_isSoundEnabled() ||
         EspAssetPack_isOpen() || !EspAssetPack_musicSdSafe() ||
         !EspAssetPack_isMapFlashActive() || !EspAssetPack_isResident()) {
@@ -1675,7 +1944,7 @@ int EspEntranceMusic_handoffPickupBeforeModal(uint32_t pickupSequence) {
     const EspAudioPickupModalGate gate={
         &next,pickupSequence,sfxSeenSequence,reader,writer,
         kRingCapacity,output,kSfxLeadFrames,
-        (uint8_t)(phase==kPlay && ring!=nullptr && fileOpen),
+        (uint8_t)(phase==kPlay && ring!=nullptr && (fileOpen || activeSfxOnly)),
         (uint8_t)(!EspAssetPack_isOpen() && EspAssetPack_musicSdSafe()),
         (uint8_t)voicesIdle
     };
@@ -1712,6 +1981,47 @@ int EspEntranceMusic_handoffPickupBeforeModal(uint32_t pickupSequence) {
  * already on the same Arduino task, after closing the TFT write transaction.
  * A two-handle BMP renderer + the single existing WAV reader stays inside
  * the FAT descriptor budget. No sound/file open/close or SFX dispatch here. */
+/* WAIT_STATS strip boundary: same existing producer, no gameplay/SFX.
+ * Called only after asset File.close or TFT.endWrite on the Arduino task. */
+uint32_t EspEntranceMusic_pumpIntermissionPreview(void) {
+    if (phase!=kPlay || activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_M_INTER ||
+        !fileOpen || ring==nullptr || !EspAssetPack_musicSdSafe() ||
+        !EspNativeAudioIntent_isSoundEnabled()) return 0U;
+    const uint32_t q=queued();
+    if (q>kRingCapacity || q>kRingCapacity-kMaxBlockSamples) return 0U;
+    const uint32_t before=reads;
+    const uint32_t limit=q<kPrimeFrames?kCatchUpRefillBlocks:kNormalRefillBlocks;
+    ++pumpCalls;
+    if(q<kPrimeFrames)++catchUpBursts;
+    for(uint32_t burst=0U;burst<limit;++burst){
+        if(!refill()){closeMusic(failure);break;}
+        if(queued()>kRingCapacity-kMaxBlockSamples)break;
+    }
+    const uint32_t added=reads-before;
+    pumpBlockReads+=added;
+    return added;
+}
+
+/* Death modal: refill only, no ambient selection or gameplay/SFX dispatch. */
+uint32_t EspEntranceMusic_pumpDeathPreview(void) {
+    if (phase!=kPlay || activeMenuTrack || activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER ||
+        !fileOpen || ring==nullptr || !EspAssetPack_musicSdSafe() ||
+        !EspNativeAudioIntent_isSoundEnabled()) return 0U;
+    const uint32_t q=queued();
+    if (q>kRingCapacity || q>kRingCapacity-kMaxBlockSamples) return 0U;
+    const uint32_t before=reads;
+    const uint32_t limit=q<kPrimeFrames?kCatchUpRefillBlocks:kNormalRefillBlocks;
+    ++pumpCalls;
+    if(q<kPrimeFrames)++catchUpBursts;
+    for(uint32_t burst=0U;burst<limit;++burst){
+        if(!refill()){closeMusic(failure);break;}
+        if(queued()>kRingCapacity-kMaxBlockSamples)break;
+    }
+    const uint32_t added=reads-before;
+    pumpBlockReads+=added;
+    return added;
+}
+
 uint32_t EspEntranceMusic_pumpMenuPreview(void) {
     if (phase!=kPlay || !activeMenuTrack || !fileOpen ||
         ring==nullptr || !EspAssetPack_musicSdSafe()) return 0U;

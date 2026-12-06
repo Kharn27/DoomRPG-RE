@@ -39,16 +39,43 @@ def git_blob(data: bytes) -> str:
 def source_gate() -> None:
     for name, sha in BEFORE.items():
         data = (SRC / name).read_bytes()
+        if name == "esp_native_gameplay_monster_combat.c":
+            from game_combat_multiloop_history import restore_pre_multiloop
+            data = restore_pre_multiloop(data)
+        from game_ai14_barrel_weapon_history import restore_pre_barrel_weapon
+        data = restore_pre_barrel_weapon(name, data)
+        from game_ai14_no_move_turn_history import restore_pre_no_move_turn
+        data = restore_pre_no_move_turn(name, data)
+        from game_ai14_enemy_barrel_history import restore_pre_enemy_barrel
+        data = restore_pre_enemy_barrel(name, data)
         prefix = HOST_GUARD.encode("ascii")
         assert data.startswith(prefix), f"{name}: lost host/geometry include"
         assert data.count(b"#include <SDL.h>") == 1, name
         original = b"#include <SDL.h>\n" + data[len(prefix):]
+        if name == "esp_native_gameplay_monster_active_sequence.c":
+            from perf_game_p1_history import restore_pre_perf_game_p1_active_sequence
+            original = restore_pre_perf_game_p1_active_sequence(
+                original.decode("utf-8")).encode("utf-8")
         from arch_rc21_history import restore_pre_rc21
         original = restore_pre_rc21(name, original)
         from arch_rc20_history import restore_pre_rc20
         original = restore_pre_rc20(name, original)
         from arch_rc13_history import restore_pre_rc13
         original = restore_pre_rc13(name, original)
+        if name == "esp_native_gameplay_monster_combat.c":
+            # Restore the exact bounded P1 changes before older audio inverses.
+            from game_ai14_a2_direct_death_combat_history import restore_pre_direct_death_combat
+            original = restore_pre_direct_death_combat(original)
+            from game_ai14_a2_terminal_splash_history import restore_pre_ai14_terminal_splash, COMBAT
+            original = restore_pre_ai14_terminal_splash(original, COMBAT)
+            from monster_death_p1_history import restore_pre_monster_death_p1
+            original = restore_pre_monster_death_p1(
+                original.decode("utf-8")).encode("utf-8")
+        if name == "esp_native_gameplay_monster_combat.c":
+            # The barrel splash audio addition must be stripped EXACTLY;
+            # do not accept any changed original monster-combat bytes.
+            from audio_barrel_splash_history import restore_pre_barrel_splash_audio
+            original = restore_pre_barrel_splash_audio(name, original)
         from audio_monster_sfx_history import restore_pre_monster_sfx
         original = restore_pre_monster_sfx(name, original.decode("utf-8")).encode("utf-8")
         if name == "esp_native_gameplay_monster_combat.c":

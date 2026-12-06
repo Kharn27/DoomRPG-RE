@@ -1,0 +1,118 @@
+{
+  "format": "RGB565 little-endian top-down, tightly packed",
+  "background": "existing c.bmp; preview only uses original concept backdrop",
+  "variants": [
+    {
+      "size": [
+        160,
+        120
+      ],
+      "frame": {
+        "file": "loading_160_frame.rgb565",
+        "bytes": 38400,
+        "transparent_key": "0xF81F",
+        "repo_path": "sdroot/doomrpg/img/loading_160_frame.rgb565",
+        "sha256": "1cf842de1c0b8104c64e3401cc9553d57ec828e730d85859dfb4fc392b14d966"
+      },
+      "bar": {
+        "file": "loading_160_bar_on.rgb565",
+        "rect": [
+          30,
+          86,
+          100,
+          10
+        ],
+        "bytes": 2000,
+        "segment_edges": [
+          0,
+          6,
+          11,
+          16,
+          20,
+          25,
+          30,
+          35,
+          39,
+          44,
+          49,
+          53,
+          58,
+          63,
+          68,
+          72,
+          77,
+          81,
+          85,
+          90,
+          94,
+          100
+        ],
+        "segments": 21,
+        "repo_path": "sdroot/doomrpg/img/loading_160_bar_on.rgb565",
+        "sha256": "b6606ffe26dd5ff6415cd11860de64fd8565b4c964cb44a71ca19d33d4b37d8e"
+      },
+      "text_rect_xyxy_exclusive": [
+        27,
+        38,
+        133,
+        77
+      ]
+    },
+    {
+      "size": [
+        320,
+        240
+      ],
+      "frame": {
+        "file": "loading_320_frame.rgb565",
+        "bytes": 153600,
+        "transparent_key": "0xF81F",
+        "repo_path": "artwork/loading/optional_320/loading_320_frame.rgb565",
+        "sha256": "6166c0fc6e9cb54a4d8ff2fe1947ddff841d99b08e80c34833e4525d3e9f70cc"
+      },
+      "bar": {
+        "file": "loading_320_bar_on.rgb565",
+        "rect": [
+          62,
+          174,
+          196,
+          17
+        ],
+        "bytes": 6664,
+        "segment_edges": [
+          0,
+          10,
+          20,
+          29,
+          39,
+          48,
+          58,
+          67,
+          76,
+          86,
+          96,
+          105,
+          114,
+          124,
+          133,
+          142,
+          151,
+          160,
+          169,
+          177,
+          186,
+          196
+        ],
+        "segments": 21,
+        "repo_path": "artwork/loading/optional_320/loading_320_bar_on.rgb565",
+        "sha256": "fac773856fd1f5279ad61fd060f38a5389b3d472fa126093d79d40ffaf084172"
+      },
+      "text_rect_xyxy_exclusive": [
+        53,
+        75,
+        266,
+        155
+      ]
+    }
+  ]
+}

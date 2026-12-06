@@ -61,6 +61,9 @@ new_sources = {}
 total = 0
 for filename, (sha, aliases) in REFERENCES.items():
     current = (SRC / filename).read_text(encoding="utf-8")
+    if filename == "esp_native_gameplay_weapon.c":
+        from cyd_test_runner_history import restore_pre_cyd_test_weapon
+        current = restore_pre_cyd_test_weapon(current)
     # Files including legacy DoomRPG/renderer/chain headers still need the
     # transitional SDL typedef ABI. Only the standalone PAK owner can retire
     # SDL.h outright; all six eliminate their callable SDL libc aliases.
@@ -80,6 +83,10 @@ for filename, (sha, aliases) in REFERENCES.items():
         restored = restore_pre_rc12_note_prefix(restored)
     else:
         if filename == "esp_native_resident_gameplay.c":
+            from perf_game_p2a_history import restore_pre_perf_game_p2a
+            current = restore_pre_perf_game_p2a(filename, current.encode("utf-8")).decode("utf-8")
+            from perf_game_p1_history import restore_pre_perf_game_p1_resident
+            current = restore_pre_perf_game_p1_resident(current)
             from audio_door_history import restore_pre_audio_door_resident
             current = restore_pre_audio_door_resident(current)
             from game_pickup_redraw_history import restore_pre_game_pickup_resident

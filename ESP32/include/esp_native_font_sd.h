@@ -50,6 +50,11 @@ void EspNativeFontSd_reject(uint8_t source);
  * No retained full-image allocation is made by this owner. */
 void EspNativeFontSd_suspend(void);
 
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+/* Strict diagnostic handback witness: no live read-only File/size. */
+int EspNativeFontSd_cydTestIdle(void);
+#endif
+
 #ifdef __cplusplus
 }
 #endif

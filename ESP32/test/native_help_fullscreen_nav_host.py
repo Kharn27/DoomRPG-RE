@@ -27,6 +27,7 @@ def actual_function(signature):
     raise AssertionError("unterminated " + signature)
 
 functions = "\n\n".join(actual_function(s) for s in (
+    "static int helpStarShiftAt(",
     "static int helpDrawStarfield(",
     "static void helpPaintPageChevron(",
     "static void helpDrawWeaponGridMini(",
@@ -127,41 +128,66 @@ static void touchContract(void) {
     assert(EspNativeHelpNav_hit(79,119)==ESP_NATIVE_HELP_NAV_PREVIOUS);
     assert(EspNativeHelpNav_hit(80,119)==ESP_NATIVE_HELP_NAV_NEXT);
     int page=0;
-    for(int i=0;i<15;++i) {
-        page=EspNativeHelpNav_scroll(page,112,ESP_NATIVE_HELP_NAV_NEXT);
+    for(int i=0;i<16;++i) {
+        page=EspNativeHelpNav_scroll(page,119,ESP_NATIVE_HELP_NAV_NEXT);
         assert(page==(i+1)*7);
     }
-    assert(page==105);
-    assert(EspNativeHelpNav_scroll(page,112,ESP_NATIVE_HELP_NAV_NEXT)==105);
-    assert(EspNativeHelpNav_scroll(page,112,ESP_NATIVE_HELP_NAV_CLOSE)==105);
-    for(int i=14;i>=0;--i) {
-        page=EspNativeHelpNav_scroll(page,112,ESP_NATIVE_HELP_NAV_PREVIOUS);
+    assert(page==112);
+    assert(EspNativeHelpNav_scroll(page,119,ESP_NATIVE_HELP_NAV_NEXT)==112);
+    assert(EspNativeHelpNav_scroll(page,119,ESP_NATIVE_HELP_NAV_CLOSE)==112);
+    for(int i=15;i>=0;--i) {
+        page=EspNativeHelpNav_scroll(page,119,ESP_NATIVE_HELP_NAV_PREVIOUS);
         assert(page==i*7);
     }
-    assert(EspNativeHelpNav_scroll(page,112,ESP_NATIVE_HELP_NAV_PREVIOUS)==0);
-    assert(EspNativeHelpNav_scroll(-9,112,ESP_NATIVE_HELP_NAV_NEXT)==7);
-    assert(EspNativeHelpNav_scroll(999,112,ESP_NATIVE_HELP_NAV_NEXT)==105);
+    assert(EspNativeHelpNav_scroll(page,119,ESP_NATIVE_HELP_NAV_PREVIOUS)==0);
+    assert(EspNativeHelpNav_scroll(-9,119,ESP_NATIVE_HELP_NAV_NEXT)==7);
+    assert(EspNativeHelpNav_scroll(999,119,ESP_NATIVE_HELP_NAV_NEXT)==112);
     assert(EspNativeHelpNav_scroll(0,0,ESP_NATIVE_HELP_NAV_NEXT)==0);
     assert(EspNativeHelpNav_scroll(0,3,ESP_NATIVE_HELP_NAV_NEXT)==0);
 }
+static void cadenceContract(void) {
+    const uint32_t cycle = 157U * 192U;
+    const uint32_t savedEpoch = helpSpaceEpoch;
+    /* Also exercise unsigned uptime rollover inside the same session. */
+    const uint32_t epochs[] = {100U, UINT32_MAX - 500U};
+    for (unsigned e=0; e<2U; ++e) {
+        helpSpaceEpoch = epochs[e];
+        int prior = helpStarShiftAt(helpSpaceEpoch);
+        uint32_t last = 0U;
+        unsigned changes = 0U;
+        assert(prior == 0);
+        for (uint32_t t=1; t<=2U*cycle; ++t) {
+            const int shift = helpStarShiftAt(helpSpaceEpoch + t);
+            if (shift == prior) continue;
+            assert(shift == (prior+1)%160);
+            assert(t-last == 188U || t-last == 189U);
+            prior = shift;
+            last = t;
+            ++changes;
+        }
+        assert(changes == 320U && last == 2U*cycle && prior == 0);
+    }
+    helpSpaceEpoch = savedEpoch;
+}
 static void backgroundContract(void) {
-    /* Exercise page 1, mid-scroll, and near-maximum c.bmp wrap offset.
-     * A transparent HELP means EVERY pixel matches the untouched blit. */
-    const uint32_t elapsed[] = {0U, 157U*7U, 157U*191U};
-    for (unsigned p=0; p<3U; ++p) {
-        fakeTime = helpSpaceEpoch + elapsed[p];
+    /* Exercise all logical shifts including both sides of the seam.
+     * Every pixel must be the exact leftward cyclic translation. */
+    const uint32_t cycle = 157U * 192U;
+    for (unsigned p=0; p<160U; ++p) {
+        fakeTime = helpSpaceEpoch + (p * cycle + 159U) / 160U;
         for (unsigned i=0;i<160U*120U;++i) {
             frame[i] = 0x2d13U;
             expected[i] = 0x2d13U;
         }
         blitCalls = 0;
         assert(helpDrawStarfield(&fakeGame));
-        const int phase = (int)((elapsed[p] / 157U) % 192U);
-        assert(helpSpaceShift == phase*160/192);
+        assert(helpSpaceShift == (int)p);
         assert(blitCalls == (helpSpaceShift > 0 ? 2 : 1));
         for (unsigned i=0;i<160U*120U;++i) {
+            const unsigned x = (i % 160U + p) % 160U;
+            const unsigned y = i / 160U;
             assert(frame[i] == expected[i]);
-            assert(frame[i] != 0x2d13U);
+            assert(frame[i] == (uint16_t)(0x4000U | ((x*13U+y*101U) & 0x3fffU)));
         }
     }
     assert(!helpDrawStarfield(NULL));
@@ -225,10 +251,11 @@ static void gridContract(void) {
 }
 int main(void) {
     touchContract();
+    cadenceContract();
     backgroundContract();
     paintContract();
     gridContract();
-    puts("HELP fullscreen: c.bmp unshaded across 19200 pixels/3 phases, red X border absent, chevrons/144x76 grid and all touch hits PASS");
+    puts("HELP fullscreen: c.bmp exact leftward wrap across 19200 pixels/160 phases, 188/189ms cadence and uptime wrap, red X border absent, chevrons/144x76 grid and all touch hits PASS");
     return 0;
 }
 """

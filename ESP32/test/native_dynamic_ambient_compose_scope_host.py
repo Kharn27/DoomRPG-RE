@@ -52,7 +52,11 @@ def scan() -> None:
         RAW_COMPOSE: {"esp_native_dynamic_line_render.c": 1,
                       "esp_native_gameplay_frame.c": 1},
         OWN_AMBIENT: {"esp_native_dynamic_line_render.c": 1,
-                      "esp_native_resident_gameplay.c": 1},
+                      "esp_native_resident_gameplay.c": 1,
+                      "esp_native_gameplay_action_engine.c": 2,
+                      "esp_native_gameplay_monster_combat.c": 2,
+                      "esp_gc_script_cyd_probe.c": 1,
+                      "cyd_test_script_preview.c": 1},
         OWN_COMPOSE: {"esp_native_dynamic_line_render.c": 1,
                       "esp_native_gameplay_event_chain.c": 1},
     }
@@ -72,6 +76,43 @@ def scan() -> None:
             (SRC / "esp_native_gameplay_event_chain.c").read_text(encoding="utf-8"),
             "unpublished script capture missing owner import")
 
+    require('#include "esp_native_dynamic_line_render.h"' in
+            (SRC / "esp_native_gameplay_action_engine.c").read_text(encoding="utf-8"),
+            "direct death blast preview missing scoped owner import")
+    # Only these two named ActionEngine owners may use the scoped ambient
+    # entry point; a duplicate in either body or a new caller still fails.
+    action = (SRC / "esp_native_gameplay_action_engine.c").read_text(encoding="utf-8")
+    for owner in ("EspNativeGameplayActionEngine_runDeathBlast",
+                  "EspNativeGameplayActionEngine_enemyBarrelImpact"):
+        require(cleaned(extract(action, owner)).count(OWN_AMBIENT + "(") == 1,
+                "RC11 missing or duplicated scoped ambient owner " + owner)
+    # COMBAT-MULTILOOP P1b: the two lead-pose renders are the sole
+    # authorized combat ambient callsites; raw leaves remain exclusive.
+    combat = (SRC / "esp_native_gameplay_monster_combat.c").read_text(encoding="utf-8")
+    require('#include "esp_native_dynamic_line_render.h"' in combat,
+            "Chaingun preview missing scoped owner import")
+    require(cleaned(extract(combat, "chaingunPresentLead")).count(OWN_AMBIENT + "(") == 2,
+            "RC11 missing or duplicated Chaingun lead-pose owner")
+    # Only the explicitly compiled diagnostic can add one ambient caller.
+    # Raw leaf census and all production owner counts remain unchanged.
+    probe = (SRC / "esp_gc_script_cyd_probe.c").read_text(encoding="utf-8")
+    stripped = cleaned(probe).strip()
+    require(stripped.startswith("#if defined(DOOMRPG_GC_SCRIPT_TEST)\n") and
+            stripped.endswith("\n#endif") and
+            re.findall(r"^\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b", stripped, re.M)
+            == ["if", "endif"], "RC11 diagnostic ambient escaped test-only guard")
+    require(cleaned(extract(probe, "p3ePaint")).count(OWN_AMBIENT + "(") == 1,
+            "RC11 diagnostic ambient must remain inside p3ePaint")
+    require('#include "esp_native_dynamic_line_render.h"' in probe,
+            "RC11 diagnostic missing scoped owner import")
+    runner = (SRC / "cyd_test_script_preview.c").read_text(encoding="utf-8")
+    stripped = cleaned(runner).strip()
+    require(stripped.startswith("#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER\n") and
+            stripped.endswith("\n#endif") and
+            re.findall(r"^\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b", stripped, re.M)==["if","endif"],
+            "RC11 runner preview escaped test-only guard")
+    require(cleaned(extract(runner,"p3ePaint")).count(OWN_AMBIENT+"(")==1,
+            "RC11 runner preview owner mismatch")
     dynamic = DYNAMIC.read_text(encoding="utf-8")
     require(dynamic.count("if (!beginDynamicPreview()) return 0;") == 4,
             "shared scope admission changed for rotate/move/ambient/compose")
@@ -80,7 +121,7 @@ def scan() -> None:
     require(dynamic.count('return endDynamicPreview(ok, "compose");') == 1,
             "unpublished script composition dynamic-line scope not closed")
     print(f"PASS ARCH-RC11 source scan: {len(files)} actual C/C++ units, "
-          "two retired wraps, exactly two owner callsites, renderTurn facade retained")
+          "two retired wraps, exactly six production and two test-only scoped ambient owner callsites, renderTurn facade retained")
 
 
 def extract(source: str, name: str) -> str:

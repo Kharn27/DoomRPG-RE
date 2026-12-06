@@ -73,7 +73,17 @@ static int planIsSupported(const EspBspInventory* inventory) {
             inventory->sections.byteCodesOffset ||
         inventory->sections.byteCodesOffset + inventory->plan.byteCodeRecordsBytes + 2U !=
             inventory->sections.stringsOffset ||
-        inventory->sections.stringsOffset >= inventory->sections.blockMapOffset ||
+        /* An empty string table has zero records and occupies zero source
+         * bytes. Its start is exactly the block-map start (Items/Endgame).
+         * Nonempty tables must still have a real, forward source span. */
+        inventory->sections.stringsOffset > inventory->sections.blockMapOffset ||
+        ((inventory->strings == 0U) !=
+         (inventory->sections.stringsOffset == inventory->sections.blockMapOffset)) ||
+        (inventory->strings == 0U && inventory->stringDataBytes != 0U) ||
+        inventory->strings > UINT16_MAX ||
+        inventory->stringDataBytes > inventory->sourceBytes ||
+        inventory->sections.blockMapOffset - inventory->sections.stringsOffset !=
+            2U * inventory->strings + inventory->stringDataBytes ||
         inventory->sections.blockMapOffset + inventory->plan.blockMapBytes !=
             inventory->sections.planeTexturesOffset ||
         inventory->sections.planeTexturesOffset + inventory->plan.planeMapBytes !=

@@ -16,7 +16,8 @@ assert 'const uint32_t budget=available<remain?available:remain;' in music
 assert "kSfxMinLead" in music and 'reason=reader-caught-up' in music
 assert '[SFXP2] DEFER id=%u reason=pack-lease-open' in music
 assert 'mixFireSfx();' in music and 'startFireSfx(reader,writer);' in music
-assert 'EspNativeSfxPcm_mixGain(ring[slot],pcm,id)' in music
+assert '__atomic_store_n(&ring[slot],EspNativeSfxPcm_mixGain(' in music
+assert '__atomic_load_n(&ring[slot],__ATOMIC_RELAXED),pcm,id),__ATOMIC_RELAXED);' in music
 assert action.index("[ACTIONENGINE] FIRE-COMMIT") < action.index(
     'EspNativeAudioIntent_publish(5045U,0U,3U)')
 assert "Test SFX-P2" in ci

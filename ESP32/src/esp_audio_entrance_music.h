@@ -25,6 +25,15 @@ int EspEntranceMusic_prestartIntroBeforeFirstFrame(void);
 /* LOAD-L1: stop any prior level music BEFORE the next loading screen/PACK
  * reconfiguration. Main Arduino task only; no second SD owner or ISR. */
 void EspEntranceMusic_stopBeforeLoading(void);
+/* WAIT_STATS owner: bounded prestart before physical stats frame; no late
+ * retry on failure. A failed display explicitly tears down prepared audio. */
+int EspEntranceMusic_prestartIntermissionBeforeFirstFrame(void);
+/* Same INTER producer, only between completed asset/LCD operations. */
+uint32_t EspEntranceMusic_pumpIntermissionPreview(void);
+uint32_t EspEntranceMusic_pumpDeathPreview(void);
+void EspEntranceMusic_abortIntermissionPresent(void);
+/* Stats ACK: release the intermission reader/ring before BSP probes. */
+void EspEntranceMusic_stopIntermissionAtAck(void);
 /* MENU-M1: close title SD/ring/timer only for real game handoff. */
 void EspEntranceMusic_stopMenuBeforeAction(void);
 /* MENU-M1: synchronous bounded prestart before FIRST physical title present. */

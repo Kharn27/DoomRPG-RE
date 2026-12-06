@@ -36,6 +36,7 @@
 #include "esp_native_gameplay_player_state.h"
 #include "esp_native_gameplay_session.h"
 #include "esp_native_gameplay_save_ui.h"
+#include "esp_load_save_ui.h"
 #include "esp_native_transition_presentation.h"
 #include "esp_native_resident_gameplay.h"
 #include "esp_player_facing_state.h"
@@ -48,27 +49,62 @@
 #include "platform_video_c_bridge.h"
 #include "platform_video_config.h"
 
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_storage.h"
+#include "esp_map_line_state.h"
+#include "esp_map_level_exit_stats.h"
+#include "esp_entity_def_type_catalog.h"
+#include <esp_heap_caps.h>
+static const CydTestStorage::Guard cydTestSaveSD{};
+static void missionHeap(const char* stage) {
+    const auto h=heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    const auto l=heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
+    printf("[MISSION-HEAP] stage=%s heap8=%lu largest8=%lu\n",stage,(unsigned long)h,(unsigned long)l);
+}
+#define SD cydTestSaveSD
+#endif
+
 namespace {
 
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+constexpr const char* kLegacySavePath = nullptr;
+constexpr const char* kLegacyBackupPath = nullptr;
+char kSavePath[48] = "/CYDTEST-slot01.sav";
+char kTempPath[52] = "/CYDTEST-slot01.sav.tmp";
+char kBackupPath[52] = "/CYDTEST-slot01.sav.bak";
+char kLogPath[52] = "/sd/CYDTEST-slot01.sav";
+#else
 constexpr char kLegacySavePath[] = "/DoomRPG-ESP32.sav";
 constexpr char kLegacyBackupPath[] = "/DoomRPG-ESP32.sav.bak";
 char kSavePath[48] = "/DoomRPG-ESP32-slot01.sav";
 char kTempPath[52] = "/DoomRPG-ESP32-slot01.sav.tmp";
 char kBackupPath[52] = "/DoomRPG-ESP32-slot01.sav.bak";
 char kLogPath[52] = "/sd/DoomRPG-ESP32-slot01.sav";
+#endif
 uint8_t activeSlot = 1U;
 uint8_t slotMode = 0U; /* 0=system, 1=manual SAVE, 2=manual LOAD */
 uint8_t slotFocus = 1U;
 uint8_t slotArmed = 0U;
 uint8_t mainSlotReady = 0U;
+/* Presentation state only; slotFocus remains the sole selected slot. */
+static bool mainArtAllowed=false,mainArtVisible=false,mainArtCanLoad=false,mainArtRejected=false;
+static EspLoadSaveReport artReport{};
+static uint32_t artPulseAt=0U;
 const char* activeReadPath = kSavePath;
 void selectSaveSlot(uint8_t slot) {
     if (slot < 1U || slot > 10U) return;
     activeSlot = slot;
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    snprintf(kSavePath, sizeof(kSavePath), "/CYDTEST-slot%02u.sav", (unsigned)slot);
+    snprintf(kTempPath, sizeof(kTempPath), "/CYDTEST-slot%02u.sav.tmp", (unsigned)slot);
+    snprintf(kBackupPath, sizeof(kBackupPath), "/CYDTEST-slot%02u.sav.bak", (unsigned)slot);
+    snprintf(kLogPath, sizeof(kLogPath), "/sd/CYDTEST-slot%02u.sav", (unsigned)slot);
+#else
     snprintf(kSavePath, sizeof(kSavePath), "/DoomRPG-ESP32-slot%02u.sav", (unsigned)slot);
     snprintf(kTempPath, sizeof(kTempPath), "/DoomRPG-ESP32-slot%02u.sav.tmp", (unsigned)slot);
     snprintf(kBackupPath, sizeof(kBackupPath), "/DoomRPG-ESP32-slot%02u.sav.bak", (unsigned)slot);
     snprintf(kLogPath, sizeof(kLogPath), "/sd/DoomRPG-ESP32-slot%02u.sav", (unsigned)slot);
+#endif
 }
 
 constexpr uint8_t kMagicV1[8] = {'D', 'R', 'P', 'G', 'S', 'A', 'V', '1'};
@@ -93,6 +129,11 @@ constexpr uint16_t kVersionV8 = 8U;
 constexpr uint16_t kVersionV9 = 9U;
 constexpr uint16_t kVersionV10 = 10U;
 constexpr uint16_t kVersionV11 = 11U;
+constexpr uint8_t kMagicV12[8] = {'D', 'R', 'P', 'G', 'S', 'V', '1', '2'};
+constexpr uint16_t kVersionV12 = 12U;
+constexpr bool versionHasDrops(uint16_t version) {
+    return version == kVersionV11 || version == kVersionV12;
+}
 constexpr uint8_t kFamiliarAmmoType = 5U;
 constexpr uint8_t kStatusSave = ESP_NATIVE_SYS_SAVE;
 constexpr uint8_t kStatusLoad = ESP_NATIVE_SYS_LOAD;
@@ -1191,11 +1232,12 @@ bool loadedV9Valid(
     const EspMapAutomapSnapshot& automap,
     const NativeSaveRecordV9Tail& tail,
     const EspNativeGameplayMonsterDropSnapshot* monsterDrops) {
-    const bool v11 = record.core.version == kVersionV11;
+    const bool v11 = versionHasDrops(record.core.version);
     const bool v10 = record.core.version == kVersionV10;
     const bool coreOk = v11
-        ? coreShapeValid(record.core, kMagicV11, kVersionV11,
-                         (uint16_t)kRecordBytesV11) &&
+        ? coreShapeValid(record.core,
+                         record.core.version == kVersionV12 ? kMagicV12 : kMagicV11,
+                         record.core.version, (uint16_t)kRecordBytesV11) &&
           levelProgressShapeValid(record.levelProgress, record.core)
         : (v10
                ? coreShapeValid(record.core, kMagicV10, kVersionV10,
@@ -1206,6 +1248,8 @@ bool loadedV9Valid(
     const bool dropsOk =
         !v11 ||
         (monsterDrops != nullptr &&
+         (record.core.version == kVersionV12 ||
+          !(monsterDrops->reserved[0] | monsterDrops->reserved[1] | monsterDrops->reserved[2])) &&
          EspNativeGameplayMonsterDrop_snapshotShapeValid(
              monsterDrops, record.core.runtimeFNV1a));
     const uint32_t actualCrc =
@@ -1259,7 +1303,7 @@ bool recordCurrentValid(
     const NativeSaveRecordV9Tail& tail,
     const EspPlayerLevelProgress& progress,
     const EspNativeGameplayMonsterDropSnapshot& monsterDrops) {
-    return coreShapeValid(prefix.core, kMagicV11, kVersionV11,
+    return coreShapeValid(prefix.core, kMagicV12, kVersionV12,
                           (uint16_t)kRecordBytesV11) &&
            levelProgressShapeValid(progress, prefix.core) &&
            EspNativeGameplayMonsterDrop_snapshotShapeValid(
@@ -1876,11 +1920,11 @@ bool readCrateSection(
     if (path == nullptr || outSnapshot == nullptr || !SD.exists(path) ||
         (core.version != kVersionV6 && core.version != kVersionV7 &&
          core.version != kVersionV8 && core.version != kVersionV9 &&
-         core.version != kVersionV10 && core.version != kVersionV11)) {
+         core.version != kVersionV10 && !versionHasDrops(core.version))) {
         return false;
     }
     const size_t expectedBytes =
-        core.version == kVersionV11 ? kRecordBytesV11 : core.version == kVersionV10
+        versionHasDrops(core.version) ? kRecordBytesV11 : core.version == kVersionV10
             ? kRecordBytesV10 : core.version == kVersionV9
             ? kRecordBytesV9
             : (core.version == kVersionV8
@@ -1933,11 +1977,11 @@ bool readAutomapSection(
     if (path == nullptr || outSnapshot == nullptr || !SD.exists(path) ||
         (core.version != kVersionV7 && core.version != kVersionV8 &&
          core.version != kVersionV9 && core.version != kVersionV10 &&
-         core.version != kVersionV11)) {
+         !versionHasDrops(core.version))) {
         return false;
     }
     const size_t expectedBytes =
-        core.version == kVersionV11 ? kRecordBytesV11 : core.version == kVersionV10
+        versionHasDrops(core.version) ? kRecordBytesV11 : core.version == kVersionV10
             ? kRecordBytesV10 : core.version == kVersionV9
             ? kRecordBytesV9
             : (core.version == kVersionV8 ? kRecordBytesV8 : kRecordBytesV7);
@@ -2023,7 +2067,7 @@ bool recoverOneShotTopologyFromScript(
     if (outHideApplied != nullptr) *outHideApplied = 0U;
 
     if ((core.version != kVersionV8 && core.version != kVersionV9 &&
-         core.version != kVersionV10 && core.version != kVersionV11) ||
+         core.version != kVersionV10 && !versionHasDrops(core.version)) ||
         runtime == nullptr ||
         runtime->arenaFNV1a != core.runtimeFNV1a ||
         !EspMapScriptState_isReady() ||
@@ -2219,13 +2263,14 @@ bool restoreV9MonsterSpatialSections(
     NativeSaveRecordV9Tail* tail;
     bool ok = false;
     uint8_t legacyEnemyOnly = 0U;
+    uint8_t humanScope = 0U;
     uint16_t replayShow = 0U;
     uint16_t replayAlreadyLinked = 0U;
     uint16_t replayHide = 0U;
 
     if (path == nullptr || !SD.exists(path) ||
         (core.version != kVersionV9 && core.version != kVersionV10 &&
-         core.version != kVersionV11)) {
+         !versionHasDrops(core.version))) {
         return false;
     }
 
@@ -2260,6 +2305,11 @@ bool restoreV9MonsterSpatialSections(
                 (uint8_t)(liveTopology->destructibleCount != 0U &&
                           tail->monsterTopology.count ==
                               liveTopology->enemyCount);
+            humanScope =
+                (uint8_t)(tail->monsterTopology.count ==
+                          liveTopology->enemyCount +
+                          liveTopology->destructibleCount +
+                          liveTopology->humanCount);
             if (legacyEnemyOnly != 0U &&
                 !recoverOneShotTopologyFromScript(
                     core, &replayShow, &replayAlreadyLinked, &replayHide)) {
@@ -2297,12 +2347,14 @@ bool restoreV9MonsterSpatialSections(
                (unsigned int)tail->monsterActivation.stateFNV1a,
                legacyEnemyOnly != 0U
                    ? "enemy-only-legacy-v9+script-replay"
-                   : "enemy+destructible-v9",
+                   : (humanScope != 0U ? "enemy+destructible+human-v11"
+                                       : "enemy+destructible-legacy-v11"),
                (unsigned int)replayShow,
                (unsigned int)replayAlreadyLinked,
                (unsigned int)replayHide,
                legacyEnemyOnly != 0U ? "tracked-enemy+replayed-nonenemy"
-                                     : "yes");
+                   : (humanScope != 0U ? "yes"
+                                       : "enemy+destructible-only;human-gap"));
     }
     else {
         EspNativeGameplayMonsterPosition_reset();
@@ -2323,7 +2375,7 @@ bool readMonsterDropSection(
     size_t got;
 
     if (path == nullptr || outSnapshot == nullptr || !SD.exists(path) ||
-        core.version != kVersionV11 ||
+        !versionHasDrops(core.version) ||
         core.recordBytes != (uint16_t)kRecordBytesV11) {
         return false;
     }
@@ -2338,6 +2390,8 @@ bool readMonsterDropSection(
                     sizeof(*outSnapshot));
     file.close();
     return got == sizeof(*outSnapshot) &&
+           (core.version == kVersionV12 || !(outSnapshot->reserved[0] |
+             outSnapshot->reserved[1] | outSnapshot->reserved[2])) &&
            EspNativeGameplayMonsterDrop_snapshotShapeValid(
                outSnapshot, core.runtimeFNV1a);
 }
@@ -2370,7 +2424,8 @@ bool restoreMonsterDropSection(
     if (outStateFNV != nullptr) *outStateFNV = snapshot.stateFNV1a;
     if (outSpawnSerial != nullptr) *outSpawnSerial = snapshot.spawnSerial;
     if (outNextSlot != nullptr) *outNextSlot = snapshot.nextSlot;
-    printf("[MONSTERDROP] RESTORE version=11 arena=%08x serial=%u next=%u visible=%u stateFNV=%08x rng=untouched materialize=replay-no\n",
+    printf("[MONSTERDROP] RESTORE version=%u arena=%08x serial=%u next=%u visible=%u stateFNV=%08x rng=untouched materialize=replay-no\n",
+           (unsigned int)core.version,
            (unsigned int)core.runtimeFNV1a,
            (unsigned int)snapshot.spawnSerial,
            (unsigned int)snapshot.nextSlot,
@@ -2473,8 +2528,8 @@ bool captureRecord(
         return false;
     }
 
-    memcpy(record.core.magic, kMagicV11, sizeof(kMagicV11));
-    record.core.version = kVersionV11;
+    memcpy(record.core.magic, kMagicV12, sizeof(kMagicV12));
+    record.core.version = kVersionV12;
     record.core.recordBytes = (uint16_t)kRecordBytesV11;
     record.core.sourceBytes = runtime->sourceBytes;
     record.core.sourceCrc32 = runtime->sourceCrc32;
@@ -2532,7 +2587,7 @@ bool saveNow(void) {
         EspNativeGameplaySave_transitionRoute();
 
     if (tail == nullptr) {
-        printf("[NATIVESAVE] SAVE-FAILED path=%s version=11 stage=v9-tail-workspace bytes=%u failClosed=yes\n",
+        printf("[NATIVESAVE] SAVE-FAILED path=%s version=12 stage=v9-tail-workspace bytes=%u failClosed=yes\n",
                kLogPath, (unsigned int)sizeof(*tail));
         return false;
     }
@@ -2543,12 +2598,20 @@ bool saveNow(void) {
     memset(&monsterDrops, 0, sizeof(monsterDrops));
     memset(tail, 0, sizeof(*tail));
 
-    if (!captureRecord(&record, &crateTransforms, &automap, tail, &progress,
-                       &monsterDrops) ||
-        !commitRecordAtomicCurrent(record, crateTransforms, automap, *tail,
-                                   progress, monsterDrops)) {
+    const bool captured = captureRecord(&record, &crateTransforms, &automap, tail, &progress,
+                                       &monsterDrops);
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    if(activeSlot==10U)missionHeap("save-capture-tail-live");
+#endif
+    const bool committed = captured &&
+        commitRecordAtomicCurrent(record, crateTransforms, automap, *tail,
+                                  progress, monsterDrops);
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    if(activeSlot==10U)missionHeap("save-atomic-tail-live");
+#endif
+    if (!committed) {
         free(tail);
-        printf("[NATIVESAVE] SAVE-FAILED path=%s version=11 sections=resources+script+lines+action-removals+crate-transforms+automap+monster-state+monster-topology+monster-position+monster-activation+monster-drops failClosed=yes\n",
+        printf("[NATIVESAVE] SAVE-FAILED path=%s version=12 sections=resources+script+lines+action-removals+crate-transforms+automap+monster-state+monster-topology+monster-position+monster-activation+monster-drops failClosed=yes\n",
                kLogPath);
         return false;
     }
@@ -2567,7 +2630,7 @@ bool saveNow(void) {
     {
         const EspNativeGameplayMonsterDropView* dropView =
             EspNativeGameplayMonsterDrop_view();
-        printf("[MONSTERDROP] SAVE version=11 arena=%08x serial=%u next=%u visible=%u stateFNV=%08x snapshotBytes=%u rng=untouched\n",
+        printf("[MONSTERDROP] SAVE version=12 arena=%08x serial=%u next=%u visible=%u stateFNV=%08x snapshotBytes=%u rng=untouched\n",
                (unsigned int)monsterDrops.sourceArenaFNV1a,
                (unsigned int)monsterDrops.spawnSerial,
                (unsigned int)monsterDrops.nextSlot,
@@ -2576,12 +2639,15 @@ bool saveNow(void) {
                (unsigned int)sizeof(monsterDrops));
     }
 
+    printf("[MISSIONSTATS] SNAPSHOT dynamicCode=%lu bsp=%lu version=12\n",
+           (unsigned long)((uint32_t)monsterDrops.reserved[0] | ((uint32_t)monsterDrops.reserved[1] << 8U) | ((uint32_t)monsterDrops.reserved[2] << 16U)),
+           (unsigned long)record.resources.consumedCount);
     printf("[LEVELPROGRESS] SAVE map=%u elapsedMs=%lu moves=%lu xpBaseline=%lu complete=%u suffixBytes=%u\n",
            (unsigned int)progress.targetMapId, (unsigned long)progress.elapsedMs,
            (unsigned long)progress.moves, (unsigned long)progress.xpBaseline,
            (unsigned int)progress.complete, (unsigned int)sizeof(progress));
 
-    printf("[NATIVESAVE] SAVE path=%s version=%u bytes=%u map=%u gameplayLoadMapId=%u pos=%ld,%ld angle=%ld returnRoute=%s/%u,%u/%u playerFNV=%08lx runtimeFNV=%08lx sourceBytes=%lu sourceCrc=%08lx recordCrc=%08lx resources=%u/%uB sprites=%u script=%lu/%lu/%uB scriptFNV=%08lx lines=%lu/%uB open=%lu locked=%lu texture10=%lu lineFNV=%08lx textureFNV=%08lx actionRemoved=%lu/%uB/%08lx crateTransforms=%u/%uB/%uB/%08lx automap=%uL/%uS/%luV/%08lx monsters=%u/%08lx topology=%u/%08lx positions=%u/%08lx activation=%u/%08lx atomic=temp+backup+rename world=monster-spatial-exact-v9\n",
+    printf("[NATIVESAVE] SAVE path=%s version=%u bytes=%u map=%u gameplayLoadMapId=%u pos=%ld,%ld angle=%ld returnRoute=%s/%u,%u/%u playerFNV=%08lx runtimeFNV=%08lx sourceBytes=%lu sourceCrc=%08lx recordCrc=%08lx resources=%u/%uB sprites=%u script=%lu/%lu/%uB scriptFNV=%08lx lines=%lu/%uB open=%lu locked=%lu texture10=%lu lineFNV=%08lx textureFNV=%08lx actionRemoved=%lu/%uB/%08lx crateTransforms=%u/%uB/%uB/%08lx automap=%uL/%uS/%luV/%08lx monsters=%u/%08lx topology=%u/%08lx positions=%u/%08lx activation=%u/%08lx atomic=temp+backup+rename world=monster+destructible+human-topology-v11\n",
            kLogPath,
            (unsigned int)record.core.version,
            (unsigned int)record.core.recordBytes,
@@ -2633,6 +2699,9 @@ bool saveNow(void) {
            (unsigned int)tail->monsterActivation.activeOrderCount,
            (unsigned long)tail->monsterActivation.stateFNV1a);
     free(tail);
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    if(activeSlot==10U)missionHeap("save-tail-freed");
+#endif
     return true;
 }
 
@@ -3014,7 +3083,7 @@ bool loadNow(void) {
              &monsterCount, &monsterFNV,
              &monsterTopologyFNV, &monsterPositionFNV,
              &monsterActivationFNV)) ||
-        (record->version == kVersionV11 &&
+        (versionHasDrops(record->version) &&
          !restoreMonsterDropSection(
              selectedPath, *record, &monsterDropVisible, &monsterDropFNV,
              &monsterDropSerial, &monsterDropNext)) ||
@@ -3048,7 +3117,7 @@ bool loadNow(void) {
                    ? "required"
                    : "legacy-none",
                record->version >= kVersionV9 ? "required" : "legacy-none",
-               record->version == kVersionV11 ? "required" : "legacy-empty",
+               versionHasDrops(record->version) ? "required" : "legacy-empty",
                (unsigned long)record->playerFNV1a);
         return false;
     }
@@ -3058,9 +3127,12 @@ bool loadNow(void) {
     }
     if (record->version < kVersionV11) {
         EspNativeGameplayMonsterDrop_reset();
+        EspNativeGameplayMonsterDrop_markPickupHistoryUnknown();
         printf("[NATIVESAVE] LEGACY-MONSTER-DROP-GAP version=%u dynamicDrops=fresh-empty warning=drop-pool-not-present-in-record rng=untouched\n",
                (unsigned int)record->version);
     }
+    printf("[MISSIONSTATS] RESTORE version=%u dynamicHistory=%s\n",
+           (unsigned)record->version, record->version == kVersionV12 ? "checkpoint" : "unknown");
     printf("[LEVELPROGRESS] LOAD map=%u history=%s timer=resume-on-gameplay\n",
            (unsigned int)record->targetMapId,
            record->version >= kVersionV10 && loaded.levelProgress.complete
@@ -3185,7 +3257,7 @@ bool loadNow(void) {
            (unsigned long)monsterPositionFNV,
            record->version >= kVersionV9 ? "restored" : "legacy-fresh",
            (unsigned long)monsterActivationFNV,
-           record->version == kVersionV11 ? "restored" : "legacy-empty",
+           versionHasDrops(record->version) ? "restored" : "legacy-empty",
            (unsigned int)monsterDropVisible,
            (unsigned long)monsterDropFNV,
            (unsigned int)monsterDropSerial,
@@ -3200,12 +3272,18 @@ bool loadNow(void) {
 }
 
 /*
- * V1..V11 all start with the identical on-disk NativeSaveCore prefix.
- * Inspect only that small header to paint the menu; full CRC and complete
- * structural validation still belong exclusively to readBestRecord() on LOAD.
+ * V1..V12 all start with the identical on-disk NativeSaveCore prefix.
+ * Inspect the small header and optionally the V10..V12 progress suffix from
+ * the same candidate. Full CRC and structural validation still belong to
+ * readBestRecord() on LOAD. A missing/invalid suffix only hides the duration.
  * No checkpoint rewrite, full-save read, heap allocation or live-player query.
  */
-bool readSlotPreviewCore(const char* path, NativeSaveCore* outCore) {
+bool readSlotPreviewCore(const char* path, NativeSaveCore* outCore,
+                         EspLoadSaveRow* preview = nullptr) {
+    if (preview) {
+        preview->elapsedMs = 0U;
+        preview->elapsedStatus = ESP_LOAD_SAVE_TIME_UNKNOWN;
+    }
     File file;
     NativeSaveCore core;
     const uint8_t* expectedMagic = nullptr;
@@ -3221,7 +3299,6 @@ bool readSlotPreviewCore(const char* path, NativeSaveCore* outCore) {
         file.close();
         return false;
     }
-    file.close();
     switch (core.version) {
     case kVersionV1: expectedMagic = kMagicV1; expectedBytes = sizeof(NativeSaveCore); break;
     case kVersionV2: expectedMagic = kMagicV2; expectedBytes = sizeof(NativeSaveRecordV2); break;
@@ -3234,12 +3311,27 @@ bool readSlotPreviewCore(const char* path, NativeSaveCore* outCore) {
     case kVersionV9: expectedMagic = kMagicV9; expectedBytes = kRecordBytesV9; break;
     case kVersionV10: expectedMagic = kMagicV10; expectedBytes = kRecordBytesV10; break;
     case kVersionV11: expectedMagic = kMagicV11; expectedBytes = kRecordBytesV11; break;
-    default: return false;
+    case kVersionV12: expectedMagic = kMagicV12; expectedBytes = kRecordBytesV11; break;
+    default: file.close(); return false;
     }
     if (actualBytes != expectedBytes ||
         !coreShapeValid(core, expectedMagic, core.version,
                         (uint16_t)expectedBytes) ||
-        core.player.level == 0U) return false;
+        core.player.level == 0U) {
+        file.close();
+        return false;
+    }
+    if (preview && (core.version == kVersionV10 || versionHasDrops(core.version))) {
+        EspPlayerLevelProgress progress{};
+        if (file.seek(kRecordBytesV9) &&
+            file.read(reinterpret_cast<uint8_t*>(&progress), sizeof(progress)) == sizeof(progress) &&
+            levelProgressShapeValid(progress, core)) {
+            preview->elapsedMs = progress.elapsedMs;
+            preview->elapsedStatus = progress.complete ? ESP_LOAD_SAVE_TIME_COMPLETE :
+                                                        ESP_LOAD_SAVE_TIME_PARTIAL;
+        }
+    }
+    file.close();
     *outCore = core;
     return true;
 }
@@ -3264,19 +3356,26 @@ const char* slotMapCaption(uint8_t mapId, char* sector, size_t capacity) {
     }
 }
 
-bool formatSlotCaption(uint8_t slot, bool armed, char* out, size_t capacity) {
+static uint8_t previewSlotCore(uint8_t slot, NativeSaveCore* outCore,
+                               EspLoadSaveRow* preview = nullptr) {
     char path[48];
     char backup[52];
     char sector[12];
     NativeSaveCore core;
     bool occupied = false;
     const char* candidates[4];
-    if (out == nullptr || capacity == 0U || slot < 1U || slot > 10U)
-        return false;
+    if (!outCore || slot < 1U || slot > 10U) return ESP_LOAD_SAVE_EMPTY;
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    snprintf(path, sizeof(path), "/CYDTEST-slot%02u.sav",
+             (unsigned)slot);
+    snprintf(backup, sizeof(backup), "/CYDTEST-slot%02u.sav.bak",
+             (unsigned)slot);
+#else
     snprintf(path, sizeof(path), "/DoomRPG-ESP32-slot%02u.sav",
              (unsigned)slot);
     snprintf(backup, sizeof(backup), "/DoomRPG-ESP32-slot%02u.sav.bak",
              (unsigned)slot);
+#endif
     candidates[0] = path;
     candidates[1] = backup;
     candidates[2] = slot == 1U ? kLegacySavePath : nullptr;
@@ -3285,25 +3384,30 @@ bool formatSlotCaption(uint8_t slot, bool armed, char* out, size_t capacity) {
         const char* candidate = candidates[i];
         if (candidate == nullptr || !SD.exists(candidate)) continue;
         occupied = true;
-        if (!readSlotPreviewCore(candidate, &core)) continue;
-        const char* mapName =
-            slotMapCaption(core.targetMapId, sector, sizeof(sector));
-        if (mapName == nullptr) continue;
-        snprintf(out, capacity, "%02u %s LVL %u%s",
-                 (unsigned)slot, mapName, (unsigned)core.player.level,
-                 armed ? "?" : "");
-        /* 18 glyphs * 6px minus 1 = 107px: the exact slot card width.
-         * Keep the armed '?' and the map name readable at two/three digits. */
-        if (strlen(out) > 18U) {
-            snprintf(out, capacity, "%02u %s L%u%s",
-                     (unsigned)slot, mapName, (unsigned)core.player.level,
-                     armed ? "?" : "");
-        }
+        if (!readSlotPreviewCore(candidate, &core, preview)) continue;
+        if (!slotMapCaption(core.targetMapId,sector,sizeof(sector))) continue;
+        *outCore=core;
+        return ESP_LOAD_SAVE_HEADER;
+    }
+    return occupied?ESP_LOAD_SAVE_UNKNOWN:ESP_LOAD_SAVE_EMPTY;
+}
+
+bool formatSlotCaption(uint8_t slot, bool armed, char* out, size_t capacity) {
+    if (!out || !capacity || slot<1U || slot>10U) return false;
+    NativeSaveCore core;
+    char sector[12];
+    const uint8_t status=previewSlotCore(slot,&core);
+    if(status==ESP_LOAD_SAVE_HEADER){
+        const char* mapName=slotMapCaption(core.targetMapId,sector,sizeof(sector));
+        snprintf(out,capacity,"%02u %s LVL %u%s",(unsigned)slot,mapName,
+                 (unsigned)core.player.level,armed?"?":"");
+        if(strlen(out)>18U)snprintf(out,capacity,"%02u %s L%u%s",
+                                    (unsigned)slot,mapName,(unsigned)core.player.level,armed?"?":"");
         return true;
     }
-    /* Unknown/corrupt headers keep their original occupied indicator. */
-    snprintf(out, capacity, "%02u %s%s", (unsigned)slot,
-             occupied ? "OCCUPIED" : "-- EMPTY --", armed ? "?" : "");
+    const bool occupied=status==ESP_LOAD_SAVE_UNKNOWN;
+    snprintf(out,capacity,"%02u %s%s",(unsigned)slot,
+             occupied?"OCCUPIED":"-- EMPTY --",armed?"?":"");
     return occupied;
 }
 
@@ -3357,6 +3461,63 @@ void drawSlotNav(uint16_t* fb, int top, int bottom, bool next, bool enabled) {
         118, top, 156, bottom, next ? 1 : 0, enabled ? 1 : 0);
 }
 
+static bool paintArtSlots(void) {
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32) && !(defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER)
+    if(mainArtAllowed){
+        const uint32_t metadataStart=micros();
+        EspLoadSaveReport report{};
+        report.page=(uint8_t)EspLoadSave_page(slotFocus);
+        report.focus=(uint8_t)((slotFocus-1U)%ESP_LOAD_SAVE_ROWS);
+        report.rejected=mainArtRejected?1U:0U;
+        report.armed=slotArmed==slotFocus;
+        report.bright=report.armed;
+        report.saving=slotMode==1U;
+        // Presentation-only snapshot: no new storage, no cached load authorization.
+        // Re-read on page entry, rejection, failed validation or owner change.
+        const bool cacheHit=mainArtVisible && artReport.page==report.page &&
+            artReport.saving==report.saving && !artReport.rejected && !report.rejected &&
+            (report.saving || (report.armed &&
+             artReport.rows[report.focus].status==ESP_LOAD_SAVE_HEADER));
+        if(cacheHit)memcpy(report.rows,artReport.rows,sizeof(report.rows));
+        else for(unsigned i=0;i<ESP_LOAD_SAVE_ROWS;++i){
+            const unsigned slot=1U+report.page*ESP_LOAD_SAVE_ROWS+i;
+            if(slot>ESP_LOAD_SAVE_SLOTS)continue;
+            EspLoadSaveRow& row=report.rows[i];
+            row.slot=(uint8_t)slot;
+            NativeSaveCore core;
+            row.status=previewSlotCore(row.slot,&core,&row);
+            if(row.status!=ESP_LOAD_SAVE_HEADER)continue;
+            char sector[12];
+            snprintf(row.map,sizeof(row.map),"%s",slotMapCaption(core.targetMapId,sector,sizeof(sector)));
+            row.level=core.player.level;
+            row.hp=(uint8_t)core.player.param1;
+            row.maxHp=(uint8_t)(core.player.param1>>8);
+            row.armor=(uint8_t)(core.player.param1>>16);
+            row.maxArmor=(uint8_t)(core.player.param1>>24);
+            row.credits=core.player.credits;
+        }
+        report.loadEnabled=report.rows[report.focus].status==ESP_LOAD_SAVE_HEADER && !mainArtRejected;
+        mainArtCanLoad=report.loadEnabled!=0;
+        const uint32_t metadataUs=micros()-metadataStart;
+        const uint32_t presentStart=micros();
+        mainArtVisible=EspLoadSave_present(&report)!=0;
+        const uint32_t presentUs=micros()-presentStart;
+        printf("[LOADUI-META] %s owner=%s page=%u slot=%u armed=%u metadataUs=%lu presentUs=%lu cache=%s\n",
+               mainArtVisible?"PASS":"FALLBACK",slotMode==3U?"MAIN":slotMode==1U?"SYS_SAVE":"SYS_LOAD",
+               (unsigned)report.page+1U,(unsigned)slotFocus,(unsigned)report.armed,
+               (unsigned long)metadataUs,(unsigned long)presentUs,cacheHit?"HIT":"MISS");
+        if(mainArtVisible){artReport=report;artPulseAt=millis();return true;}
+        /* A partial physical draw is always replaced in full by classic.
+         * Latch classic for the lifetime of this modal; touch follows paint. */
+        EspLoadSave_release();
+        mainArtAllowed=mainArtCanLoad=false;
+        slotArmed=0U;
+        printf("[LOADUI] CLASSIC fallback=latched slot=%u\n",(unsigned)slotFocus);
+    }
+#endif
+    return false;
+}
+
 bool paintSaveOverlay(void) {
     const EspNativeGameplayHubView* hub = EspNativeGameplayHub_view();
     uint16_t* fb;
@@ -3380,6 +3541,7 @@ bool paintSaveOverlay(void) {
 
     fb = static_cast<uint16_t*>(Esp32PlatformVideo_framebuffer());
     if (slotMode != 0U) {
+        if(paintArtSlots())return true;
         const uint8_t first = slotFocus <= 5U ? 1U : 6U;
         char label[40];
         fillRect(fb, 2, 21, 157, 118, ESP_HUB_COLOR_BG);
@@ -3465,9 +3627,12 @@ bool readableSaveExists(void);
 extern "C" int EspNativeGameplaySave_mainSelectorActive(void) { return slotMode == 3U; }
 extern "C" int EspNativeGameplaySave_mainSelectorReady(void) { return slotMode == 3U && mainSlotReady != 0U; }
 extern "C" void EspNativeGameplaySave_mainSelectorFinish(void) {
+    EspLoadSave_release();
     slotMode = 0U; slotArmed = 0U; mainSlotReady = 0U;
+    mainArtAllowed=mainArtVisible=mainArtCanLoad=mainArtRejected=false;
 }
 static void paintMainSlots(void) {
+    if(paintArtSlots())return;
     uint16_t* fb = static_cast<uint16_t*>(Esp32PlatformVideo_framebuffer());
     if (!fb || Esp32PlatformVideo_framebufferSizeBytes() != 38400U) return;
     const uint8_t first = slotFocus <= 5U ? 1U : 6U;
@@ -3519,10 +3684,12 @@ static void paintMainSlots(void) {
     (void)Esp32PlatformVideo_present();
 }
 extern "C" int EspNativeGameplaySave_mainSelectorBegin(void) {
+    EspLoadSave_begin();
     slotMode = 3U; slotFocus = 1U; slotArmed = 0U; mainSlotReady = 0U;
+    mainArtAllowed=true;mainArtVisible=mainArtCanLoad=mainArtRejected=false;
     selectSaveSlot(1U);
     paintMainSlots();
-    printf("[SAVESLOTS] MAIN-OPEN slots=10 pages=2\n");
+    printf("[SAVESLOTS] MAIN-OPEN slots=10 pages=%u art=%u\n",mainArtVisible?(unsigned)ESP_LOAD_SAVE_PAGES:2U,mainArtVisible?1U:0U);
     return 1;
 }
 /* 0 stay, 1 confirmed, -1 back */
@@ -3575,8 +3742,113 @@ extern "C" int EspNativeGameplaySave_mainSelectorTap(int x, int y) {
     return 0;
 }
 
+/* The physical gate uses the visible layout, never invisible classic zones. */
+extern "C" int EspNativeGameplaySave_mainSelectorTapPhysical(int x,int y) {
+    if(slotMode!=3U || x<0 || y<0 || x>=320 || y>=240)return 0;
+    if(!mainArtVisible)return EspNativeGameplaySave_mainSelectorTap(x/2,y/2);
+    const int hit=EspLoadSave_hit(x,y);
+    const unsigned page=EspLoadSave_page(slotFocus);
+    if(hit==ESP_LOAD_SAVE_BACK){
+        EspNativeGameplaySave_mainSelectorFinish();return -1;
+    }
+    if(hit==ESP_LOAD_SAVE_PREV || hit==ESP_LOAD_SAVE_NEXT){
+        if((hit==ESP_LOAD_SAVE_PREV && page==0U) ||
+           (hit==ESP_LOAD_SAVE_NEXT && page==ESP_LOAD_SAVE_PAGES-1))return 0;
+        const unsigned next=hit==ESP_LOAD_SAVE_PREV?page-1U:page+1U;
+        slotFocus=(uint8_t)(next*ESP_LOAD_SAVE_ROWS+1U);
+        slotArmed=mainSlotReady=0U;mainArtRejected=false;
+        selectSaveSlot(slotFocus);
+        printf("[LOADUI] PAGE %u slot=%u\n",next+1U,(unsigned)slotFocus);
+        paintMainSlots();return 0;
+    }
+    if(hit>=1 && hit<=ESP_LOAD_SAVE_ROWS){
+        const unsigned slot=page*ESP_LOAD_SAVE_ROWS+(unsigned)hit;
+        if(slot>ESP_LOAD_SAVE_SLOTS)return 0;
+        if(slot==slotFocus && slotArmed==slotFocus && !mainArtRejected){
+            selectSaveSlot(slotFocus);
+            if(!readableSaveExists()){
+                slotArmed=mainSlotReady=0U;mainArtRejected=true;
+                printf("[LOADUI] REJECT slot=%u reason=full-validation\n",slot);
+                paintMainSlots();return 0;
+            }
+            EspLoadSave_release(); // hand back SD before session replacement
+            mainSlotReady=1U;
+            printf("[SAVESLOTS] MAIN-CONFIRM slot=%u source=second-tap\n",slot);
+            return 1;
+        }
+        slotFocus=(uint8_t)slot;slotArmed=mainSlotReady=0U;mainArtRejected=false;
+        selectSaveSlot(slotFocus);
+        if(readableSaveExists())slotArmed=slotFocus;
+        printf("[LOADUI] SELECT slot=%u armed=%u noRestore=yes\n",slot,(unsigned)slotArmed);
+        paintMainSlots();return 0;
+    }
+    return 0;
+}
+extern "C" void EspNativeGameplaySave_mainSelectorReject(void) {
+    if(slotMode!=3U)return;
+    mainSlotReady=slotArmed=0U;
+    mainArtRejected=true;
+    paintMainSlots();
+}
+
 extern "C" int EspNativeGameplaySave_slotSelectorActive(void) { return slotMode != 0U; }
+extern "C" int EspNativeGameplaySave_artSelectorActive(void) {
+    return mainArtVisible && slotMode!=0U;
+}
+extern "C" void EspNativeGameplaySave_serviceArt(uint32_t now) {
+    if(!mainArtVisible || !slotMode){EspLoadSave_release();return;}
+    if(slotMode!=3U){
+        const EspNativeGameplayHubView* hub=EspNativeGameplayHub_view();
+        if(!hub || !hub->active || hub->page!=ESP_NATIVE_GAMEPLAY_HUB_PAGE_SYSTEM){
+            EspLoadSave_release();
+            slotMode=slotArmed=0U;
+            mainArtAllowed=mainArtVisible=mainArtCanLoad=mainArtRejected=false;
+            return;
+        }
+    }
+    if(!slotArmed || slotArmed!=slotFocus)return;
+    if((uint32_t)(now-artPulseAt)<500U)return;
+    artPulseAt=now;
+    artReport.bright=!artReport.bright;
+    artReport.pulseOnly=1U;
+    const int ok=EspLoadSave_present(&artReport);
+    artReport.pulseOnly=0U;
+    if(!ok){
+        EspLoadSave_release();
+        mainArtAllowed=mainArtVisible=mainArtCanLoad=false;
+        slotArmed=0U;
+        if(slotMode==3U)paintMainSlots();else (void)paintSaveOverlay();
+    }
+}
 extern "C" int EspNativeGameplaySave_touchSlot(int x, int y) {
+    if(slotMode!=0U && slotMode!=3U && mainArtVisible){
+        const int hit=EspLoadSave_hit(x*2,y*2);
+        const unsigned page=EspLoadSave_page(slotFocus);
+        if(hit==ESP_LOAD_SAVE_BACK){
+            EspLoadSave_release();
+            slotMode=slotArmed=0U;
+            mainArtAllowed=mainArtVisible=mainArtCanLoad=mainArtRejected=false;
+            confirmationTarget=kNoConfirmation;
+            (void)paintSaveOverlay();return 1;
+        }
+        if(hit==ESP_LOAD_SAVE_PREV || hit==ESP_LOAD_SAVE_NEXT){
+            if((hit==ESP_LOAD_SAVE_PREV && page==0U) ||
+               (hit==ESP_LOAD_SAVE_NEXT && page==ESP_LOAD_SAVE_PAGES-1))return 1;
+            const unsigned next=hit==ESP_LOAD_SAVE_PREV?page-1U:page+1U;
+            slotFocus=(uint8_t)(next*ESP_LOAD_SAVE_ROWS+1U);
+            slotArmed=0U;mainArtRejected=false;selectSaveSlot(slotFocus);
+            (void)paintSaveOverlay();return 1;
+        }
+        if(hit>=1 && hit<=ESP_LOAD_SAVE_ROWS){
+            const unsigned slot=page*ESP_LOAD_SAVE_ROWS+(unsigned)hit;
+            if(slot>ESP_LOAD_SAVE_SLOTS)return 1;
+            if(slot!=slotFocus){slotFocus=(uint8_t)slot;slotArmed=0U;}
+            mainArtRejected=false;
+            // Existing SYS SELECT owns both validation and save/load commit.
+            return 2;
+        }
+        return 1;
+    }
     if (slotMode == 0U || y < 47 || y > 116) return 0;
     if (x >= 118 && x <= 156) {
         const bool previous = y >= 49 && y <= 78;
@@ -3677,6 +3949,7 @@ extern "C" int EspNativeGameplaySave_hasReadableCheckpoint(void) {
 }
 
 extern "C" int EspNativeGameplaySave_loadCheckpoint(void) {
+    EspLoadSave_release();
     if (slotMode == 0U && !EspNativeGameplaySave_hasReadableCheckpoint()) return 0;
     if (slotMode != 0U) selectSaveSlot(slotFocus);
     if (!loadNow()) return 0;
@@ -3729,7 +4002,9 @@ EspNativeGameplayHub_handleAction(uint8_t action) {
 
         if (action == ESP_NATIVE_GAMEPLAY_ACTION_SELECT) {
             if (slotMode == 0U && statusCursor != kStatusExit) {
+                EspLoadSave_begin();
                 slotMode = statusCursor == kStatusSave ? 1U : 2U;
+                mainArtAllowed=true;mainArtVisible=mainArtCanLoad=mainArtRejected=false;
                 slotFocus = 1U;
                 slotArmed = 0U;
                 selectSaveSlot(slotFocus);
@@ -3795,8 +4070,10 @@ EspNativeGameplayHub_handleAction(uint8_t action) {
 
             if (statusCursor == kStatusSave) {
                 lastOperation = 1U;
+                EspLoadSave_release(); // before any save write/rename
                 lastOperationOk = saveNow() ? 1U : 0U;
                 if (!lastOperationOk) {
+                    mainArtVisible=false; // any failed write may alter preview files
                     if (!paintSaveOverlay()) {
                         return ESP_NATIVE_GAMEPLAY_HUB_IO_FAILED;
                     }
@@ -3821,6 +4098,7 @@ EspNativeGameplayHub_handleAction(uint8_t action) {
                     printf("[NATIVESAVE] SAVE-CLOSE result=success hub=closed feedback=\"Game saved\" duration=action-default fallback=status-then-facing turn=no\n");
                 }
                 slotMode = 0U;
+                mainArtAllowed=mainArtVisible=mainArtCanLoad=mainArtRejected=false;
                 statusCursor = kStatusSave;
                 lastOperation = 0U;
                 lastOperationOk = 0U;
@@ -3844,6 +4122,7 @@ EspNativeGameplayHub_handleAction(uint8_t action) {
             lastOperationOk =
                 EspNativeGameplaySave_loadCheckpoint() ? 1U : 0U;
             slotMode = 0U;
+            mainArtAllowed=mainArtVisible=mainArtCanLoad=mainArtRejected=false;
             statusCursor = kStatusSave;
             if (!lastOperationOk) {
                 printf("[NATIVESAVE] LOAD-TERMINAL result=failed gameplaySession=reset failClosed=yes\n");
@@ -3861,11 +4140,21 @@ EspNativeGameplayHub_handleAction(uint8_t action) {
     }
 
     if (slotMode != 0U && action == ESP_NATIVE_GAMEPLAY_ACTION_MENU_OPEN) {
+        EspLoadSave_release();
         slotMode = 0U;
         slotArmed = 0U;
+        mainArtAllowed=mainArtVisible=mainArtCanLoad=mainArtRejected=false;
         if (!paintSaveOverlay()) return ESP_NATIVE_GAMEPLAY_HUB_IO_FAILED;
         return ESP_NATIVE_GAMEPLAY_HUB_REDRAWN;
     }
+    // A selector touch already consumed by touchSlot() is forwarded as
+    // ACTION_NONE. The base HUB ignores NONE without painting or mutation.
+    // Keep LCD authority only for this exact active graphical SYS no-op.
+    // Every other unhandled action may change HUB ownership.
+    const bool consumedArtTouch=action==ESP_NATIVE_GAMEPLAY_ACTION_NONE &&
+        slotMode!=0U && mainArtVisible && before!=nullptr &&
+        before->active==1U && beforePage==ESP_NATIVE_GAMEPLAY_HUB_PAGE_SYSTEM;
+    if(slotMode!=0U && !consumedArtTouch)EspLoadSave_release();
     status = EspNativeGameplayHub_handleActionBase(action);
     {
         const EspNativeGameplayHubView* after = EspNativeGameplayHub_view();
@@ -3875,7 +4164,7 @@ EspNativeGameplayHub_handleAction(uint8_t action) {
                 statusCursor = kStatusSave;
                 lastOperation = 0U;
                 confirmationTarget = kNoConfirmation;
-                printf("[NATIVESAVE] UI page=system rows=SAVE/LOAD/EXIT path=%s confirmation=double-select saveVersion=11 worldScope=resources+script+lines+action-removals+crate-transforms+automap+monster-state+topology+position+activation+monster-drops-v11 legacyV1..V10=read-compatible exitSave=no\n",
+                printf("[NATIVESAVE] UI page=system rows=SAVE/LOAD/EXIT path=%s confirmation=double-select saveVersion=12 worldScope=resources+script+lines+action-removals+crate-transforms+automap+monster-state+topology+position+activation+monster-drops+mission-stats-v12 legacyV1..V11=read-compatible exitSave=no\n",
                        kLogPath);
             }
             if ((status == ESP_NATIVE_GAMEPLAY_HUB_REDRAWN ||
@@ -3887,6 +4176,7 @@ EspNativeGameplayHub_handleAction(uint8_t action) {
         else if (after == nullptr || after->active == 0U ||
                  after->page != ESP_NATIVE_GAMEPLAY_HUB_PAGE_SYSTEM) {
             slotMode = 0U;
+            mainArtAllowed=mainArtVisible=mainArtCanLoad=mainArtRejected=false;
             statusCursor = kStatusSave;
             lastOperation = 0U;
             confirmationTarget = kNoConfirmation;
@@ -3894,3 +4184,383 @@ EspNativeGameplayHub_handleAction(uint8_t action) {
     }
     return status;
 }
+
+
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+// Actual native save owner paths, real SD transaction and preview decoder.
+// Not a valid checkpoint and never a gameplay load. Preserve preexisting
+// diagnostic files too; refuse to run if any of this slot's paths exist.
+extern "C" int EspNativeGameplaySave_cydTestSlot(uint8_t slot, int* clean) {
+    if(!clean)return 0;
+    *clean=0;
+    if(slot<1U||slot>10U||slotMode!=0U||mainSlotReady||slotArmed)return 0;
+    selectSaveSlot(slot);
+    const bool paths=CydTestStorage::allows(kSavePath)&&
+        CydTestStorage::allows(kTempPath)&&CydTestStorage::allows(kBackupPath)&&
+        !kLegacySavePath&&!kLegacyBackupPath;
+    if(!paths)return 0;
+    if(SD.exists(kSavePath)||SD.exists(kTempPath)||SD.exists(kBackupPath)){
+        // No ownership of any preexisting test file.
+        selectSaveSlot(1U);
+        *clean=1;
+        printf("[CYDTEST] ASSERT FAIL check=save_namespace_occupied slot=%u\n",slot);
+        return 0;
+    }
+    char caption[40]{};
+    NativeSaveCore core{};
+    const uint8_t marker[]={0x43,0x59,0x44,slot,0xa5,0x5a};
+    bool temp=false,primary=false,backup=false;
+    bool ok=!formatSlotCaption(slot,false,caption,sizeof(caption))&&
+            strstr(caption,"-- EMPTY --")!=nullptr;
+    if(ok){
+        // Claim only this previously absent temp path. If open creates a
+        // partial file and fails, still clean only this exact path.
+        temp=true;
+        File file=SD.open(kTempPath,FILE_WRITE);
+        ok=file&&file.write(marker,sizeof(marker))==sizeof(marker);
+        file.close();
+    }
+    if(ok){
+        ok=SD.rename(kTempPath,kSavePath);
+        if(ok){temp=false;primary=true;}
+    }
+    if(ok){
+        uint8_t readback[sizeof(marker)]{};
+        File file=SD.open(kSavePath,FILE_READ);
+        ok=file&&file.size()==sizeof(marker)&&
+            file.read(readback,sizeof(readback))==sizeof(readback)&&
+            !memcmp(marker,readback,sizeof(marker));
+        file.close();
+        ok=ok&&!readSlotPreviewCore(kSavePath,&core)&&
+            formatSlotCaption(slot,false,caption,sizeof(caption))&&
+            strstr(caption,"OCCUPIED")!=nullptr;
+    }
+    if(ok){
+        ok=SD.rename(kSavePath,kBackupPath);
+        if(ok){primary=false;backup=true;}
+    }
+    if(ok){
+        ok=!SD.exists(kSavePath)&&SD.exists(kBackupPath)&&
+            !readSlotPreviewCore(kBackupPath,&core)&&
+            formatSlotCaption(slot,false,caption,sizeof(caption))&&
+            strstr(caption,"OCCUPIED")!=nullptr;
+    }
+    // A rename failure can leave either side after a storage fault. Only
+    // these three paths were absent at acquisition; verify all are gone.
+    if(temp&&SD.exists(kTempPath))(void)SD.remove(kTempPath);
+    if(primary&&SD.exists(kSavePath))(void)SD.remove(kSavePath);
+    if(backup&&SD.exists(kBackupPath))(void)SD.remove(kBackupPath);
+    *clean=!SD.exists(kTempPath)&&!SD.exists(kSavePath)&&!SD.exists(kBackupPath);
+    if(ok&&*clean)ok=!formatSlotCaption(slot,false,caption,sizeof(caption))&&
+        strstr(caption,"-- EMPTY --")!=nullptr;
+    selectSaveSlot(1U);
+    activeReadPath=kSavePath;
+    return ok&&*clean;
+}
+
+/* P2a: real save transport and actual drop-section restore, not full loadNow.
+ * Diagnostic slot must be absent; no personal path can reach the SD guard. */
+namespace {
+bool missionWriteVersionFixture(uint16_t version, bool corruptCrc) {
+    auto& prefix=saveWorkspace.write;
+    EspNativeGameplayCrateTransformSnapshot crates{};
+    EspMapAutomapSnapshot automap{};
+    EspPlayerLevelProgress progress{};
+    EspNativeGameplayMonsterDropSnapshot drops{};
+    auto* tail=static_cast<NativeSaveRecordV9Tail*>(malloc(sizeof(NativeSaveRecordV9Tail)));
+    if(!tail)return false;
+    bool ok=captureRecord(&prefix,&crates,&automap,tail,&progress,&drops);
+    if(ok){
+        // For V11, use the historical magic and CRC over exactly the
+        // same record size. Unknown history already has the V11 FNV.
+        if(version==kVersionV11){
+            memcpy(prefix.core.magic,kMagicV11,sizeof(kMagicV11));
+            prefix.core.version=kVersionV11;
+        }
+        prefix.core.recordCrc32=recordCrcV9(prefix,crates,automap,*tail,&progress,&drops);
+        if(corruptCrc)prefix.core.recordCrc32^=1U;
+        ok=commitRecordAtomicCurrent(prefix,crates,automap,*tail,progress,drops);
+    }
+    free(tail);
+    return ok;
+}
+bool missionReadAndRestore(uint16_t version, bool known, uint32_t expectedCount,
+                           const EspNativeGameplayMonsterDropSnapshot& expected) {
+    NativeSaveCore preview{};
+    EspLoadSaveRow row{};
+    bool recovered=false;
+    auto& loaded=saveWorkspace.loaded;
+    // Use the real UI preview route, including the same candidate and suffix
+    // read as the new LOAD/SAVE art. Diagnostic slot10 is already owned.
+    if(previewSlotCore(10U,&preview,&row)!=ESP_LOAD_SAVE_HEADER||
+       preview.version!=version||preview.recordBytes!=5604U)return false;
+    missionHeap("preview-closed");
+    if(!readBestRecord(&loaded,&recovered)||recovered||
+       activeReadPath!=kSavePath||loaded.core.version!=version||
+       loaded.fileBytes!=5604U||!loaded.hasMonsterDrops)return false;
+    missionHeap("record-read-tail-freed");
+    const unsigned expectedTime=loaded.levelProgress.complete?
+        ESP_LOAD_SAVE_TIME_COMPLETE:ESP_LOAD_SAVE_TIME_PARTIAL;
+    if(row.elapsedStatus!=expectedTime||
+       row.elapsedMs!=loaded.levelProgress.elapsedMs||
+       memcmp(&preview,&loaded.core,sizeof preview)!=0){
+        printf("[CYDTEST] ASSERT FAIL check=mission_preview_time version=%u status=%u expected=%u elapsed=%lu expectedElapsed=%lu\n",
+               (unsigned)version,(unsigned)row.elapsedStatus,expectedTime,
+               (unsigned long)row.elapsedMs,(unsigned long)loaded.levelProgress.elapsedMs);
+        return false;
+    }
+    printf("[MISSION-PREVIEW] PASS version=%u slot=10 bytes=5604 elapsedMs=%lu timeStatus=%u header=exact suffix=exact namespace=CYDTEST\n",
+           (unsigned)version,(unsigned long)row.elapsedMs,(unsigned)row.elapsedStatus);
+    EspNativeGameplayMonsterDrop_reset();
+    if(!restoreMonsterDropSection(kSavePath,loaded.core,nullptr,nullptr,nullptr,nullptr))return false;
+    missionHeap("section-restored");
+    EspNativeGameplayMonsterDropSnapshot after{};
+    uint32_t count=0U;
+    const bool actualKnown=EspNativeGameplayMonsterDrop_pickupCount(expected.sourceArenaFNV1a,&count)!=0;
+    return actualKnown==known&&count==expectedCount&&
+        EspNativeGameplayMonsterDrop_snapshot(&after)&&!memcmp(&after,&expected,sizeof after);
+}
+bool missionSpawnAndTake(const EspNativeGameplayMonsterDropSnapshot& before) {
+    uint16_t def=0U;
+    if(before.spawnSerial==UINT32_MAX||
+       before.nextSlot!=before.spawnSerial%ESP_NATIVE_GAMEPLAY_MONSTER_DROP_SLOTS||
+       !EspEntityDefTypeCatalog_findTileIndex(3U,22U,&def))return false;
+    EspNativeGameplayMonsterDropSpawnPlan plan{};
+    plan.sourceArenaFNV1a=before.sourceArenaFNV1a;
+    plan.spawnSerialBefore=before.spawnSerial;
+    plan.slot=plan.nextSlotBefore=before.nextSlot;
+    plan.outcome=ESP_NATIVE_GAMEPLAY_MONSTER_DROP_SPAWN;
+    plan.record.spawnOrder=before.spawnSerial+1U;
+    plan.record.worldX=plan.record.worldY=32U;
+    plan.record.defTile=def;
+    plan.record.type=3U;plan.record.subtype=22U;plan.record.active=1U;
+    if(!EspNativeGameplayMonsterDrop_commit(&plan)||
+       !EspNativeGameplayMonsterDrop_setTaken(plan.slot,1))return false;
+    EspNativeGameplayMonsterDrop_recordCommittedPickups(1U);
+    return true;
+}
+bool missionSeedDrop(const EspNativeGameplayMonsterDropSnapshot& before) {
+    return !before.spawnSerial&&!before.nextSlot&&missionSpawnAndTake(before);
+}
+bool missionStorageExercise(const EspNativeGameplayMonsterDropSnapshot& original) {
+    EspNativeGameplayMonsterDropSnapshot expected{};
+    uint32_t count=0U;
+    if(!missionSeedDrop(original)||
+       !EspNativeGameplayMonsterDrop_pickupCount(original.sourceArenaFNV1a,&count)||count!=1U||
+       !EspNativeGameplayMonsterDrop_snapshot(&expected))return false;
+    missionHeap("seeded-before-save");
+    if(!saveNow()||!missionReadAndRestore(kVersionV12,true,1U,expected))return false;
+    printf("[CYDTEST] MISSION-V12 PASS bytes=5604 picked=1 code=2 restore=exact atomic=1\n");
+    // A V11-labelled record carrying nonzero old padding is invalid even
+    // with an internally consistent V12 drop FNV and recomputed file CRC.
+    if(!missionWriteVersionFixture(kVersionV11,false)||
+       readRecordPath(kSavePath,&saveWorkspace.loaded))return false;
+    if(!missionWriteVersionFixture(kVersionV12,true)||
+       readRecordPath(kSavePath,&saveWorkspace.loaded))return false;
+    printf("[CYDTEST] MISSION-REJECT PASS v11Padding=1 crc=1\n");
+    EspNativeGameplayMonsterDrop_markPickupHistoryUnknown();
+    if(EspNativeGameplayMonsterDrop_pickupCount(original.sourceArenaFNV1a,&count)||
+       !EspNativeGameplayMonsterDrop_snapshot(&expected)||
+       !missionWriteVersionFixture(kVersionV11,false)||
+       !missionReadAndRestore(kVersionV11,false,0U,expected))return false;
+    printf("[CYDTEST] MISSION-V11 PASS bytes=5604 history=unknown restore=exact source=generated\n");
+    if(!saveNow()||!missionReadAndRestore(kVersionV12,false,0U,expected))return false;
+    printf("[CYDTEST] MISSION-UPGRADE PASS version=12 bytes=5604 history=unknown restore=exact\n");
+    return true;
+}
+}
+extern "C" int EspNativeGameplaySave_cydTestMissionStorage(int* clean) {
+    if(!clean)return 0;
+    *clean=0;
+    if(slotMode||slotArmed||mainSlotReady||activeSlot!=1U||activeReadPath!=kSavePath)return 0;
+    selectSaveSlot(10U);
+    const bool paths=CydTestStorage::allows(kSavePath)&&CydTestStorage::allows(kTempPath)&&
+        CydTestStorage::allows(kBackupPath)&&!kLegacySavePath&&!kLegacyBackupPath;
+    if(!paths||SD.exists(kSavePath)||SD.exists(kTempPath)||SD.exists(kBackupPath)){
+        selectSaveSlot(1U);
+        activeReadPath=kSavePath;
+        *clean=paths?1:0; // Preexisting files not owned and never removed.
+        return 0;
+    }
+    EspNativeGameplayMonsterDropSnapshot original{},after{};
+    missionHeap("fixture-entry");
+    const bool captured=EspNativeGameplayMonsterDrop_snapshot(&original)!=0;
+    const bool ok=captured&&missionStorageExercise(original);
+    missionHeap("fixture-exercise-return");
+    const bool restored=!captured||(EspNativeGameplayMonsterDrop_restore(&original)&&
+        EspNativeGameplayMonsterDrop_snapshot(&after)&&!memcmp(&original,&after,sizeof after));
+    // All three paths were absent at acquisition. Own only these paths,
+    // including partial output from failed writes or renames.
+    if(SD.exists(kTempPath))(void)SD.remove(kTempPath);
+    if(SD.exists(kSavePath))(void)SD.remove(kSavePath);
+    if(SD.exists(kBackupPath))(void)SD.remove(kBackupPath);
+    const bool removed=!SD.exists(kTempPath)&&!SD.exists(kSavePath)&&!SD.exists(kBackupPath);
+    selectSaveSlot(1U);
+    activeReadPath=kSavePath;
+    *clean=restored&&removed;
+    missionHeap("fixture-files-removed");
+    return ok&&*clean;
+}
+
+/* P2b: use the real public checkpoint load, explicitly selecting only the
+ * acquired diagnostic slot (never scan/select another slot). The caller
+ * owns the replacement session lease until normal reprime and teardown. */
+extern "C" int EspNativeGameplaySave_cydTestMissionReload(
+    EspNativeGameplayPlayerState* expectedPlayer,
+    EspNativeGameplayMonsterDropSnapshot* expectedDrops, int* clean, uint8_t version) {
+    if(!clean)return 0;
+    *clean=0;
+    if((version!=11U&&version!=12U)||!expectedPlayer||!expectedDrops||slotMode||slotArmed||mainSlotReady||
+       activeSlot!=1U||activeReadPath!=kSavePath)return 0;
+    const uint8_t previousFocus=slotFocus;
+    selectSaveSlot(10U);
+    const bool paths=CydTestStorage::allows(kSavePath)&&CydTestStorage::allows(kTempPath)&&
+        CydTestStorage::allows(kBackupPath)&&!kLegacySavePath&&!kLegacyBackupPath;
+    if(!paths||SD.exists(kSavePath)||SD.exists(kTempPath)||SD.exists(kBackupPath)){
+        selectSaveSlot(1U);
+        activeReadPath=kSavePath;
+        *clean=paths?1:0;
+        return 0;
+    }
+    EspNativeGameplayMonsterDropSnapshot original{},dirtyDrops{};
+    EspNativeGameplayPlayerState dirtyPlayer{};
+    uint32_t count=0U;
+    bool ok=EspNativeGameplayMonsterDrop_snapshot(&original)&&missionSeedDrop(original)&&
+        EspNativeGameplayPlayerState_addCredits(7U)&&
+        EspNativeGameplayPlayerState_snapshot(expectedPlayer)&&
+        EspNativeGameplayMonsterDrop_snapshot(expectedDrops)&&
+        EspNativeGameplayMonsterDrop_pickupCount(original.sourceArenaFNV1a,&count)&&count==1U&&
+        saveNow();
+    if(ok&&version==11U){
+        // Generate a byte-compatible V11 file with zero historical padding.
+        // Keep the known V12 RAM state so dirty history can be proven before
+        // the actual V11 load makes it unknown.
+        const EspNativeGameplayMonsterDropSnapshot known=*expectedDrops;
+        EspNativeGameplayMonsterDrop_markPickupHistoryUnknown();
+        NativeSaveCore preview{};
+        ok=!EspNativeGameplayMonsterDrop_pickupCount(original.sourceArenaFNV1a,&count)&&
+            count==0U&&EspNativeGameplayMonsterDrop_snapshot(expectedDrops)&&
+            missionWriteVersionFixture(kVersionV11,false)&&
+            readSlotPreviewCore(kSavePath,&preview)&&preview.version==kVersionV11&&
+            preview.recordBytes==5604U;
+        const bool restored=EspNativeGameplayMonsterDrop_restore(&known)!=0;
+        ok=ok&&restored&&EspNativeGameplayMonsterDrop_pickupCount(original.sourceArenaFNV1a,&count)&&count==1U;
+        if(!ok)printf("[MISSION-RELOAD] FAIL stage=legacy-file\n");
+    }
+    if(!ok)printf("[MISSION-RELOAD] FAIL stage=seed-save\n");
+    if(ok){
+        // A second committed pickup must have a second actual pool spawn.
+        // Counting twice against serial=1 correctly invalidates history.
+        const bool spawned=missionSpawnAndTake(*expectedDrops);
+        const bool credited=spawned&&EspNativeGameplayPlayerState_addCredits(9U)&&
+            EspNativeGameplayPlayerState_snapshot(&dirtyPlayer);
+        const bool snap=credited&&EspNativeGameplayMonsterDrop_snapshot(&dirtyDrops);
+        const bool known=snap&&EspNativeGameplayMonsterDrop_pickupCount(original.sourceArenaFNV1a,&count);
+        ok=known&&count==2U&&dirtyPlayer.credits==expectedPlayer->credits+9U&&
+            expectedDrops->spawnSerial==1U&&dirtyDrops.spawnSerial==2U&&dirtyDrops.nextSlot==2U&&
+            dirtyDrops.records[0].taken==1U&&dirtyDrops.records[1].taken==1U&&
+            memcmp(&dirtyDrops,expectedDrops,sizeof dirtyDrops)!=0;
+        if(!ok)printf("[MISSION-RELOAD] FAIL stage=dirty spawned=%u credited=%u snapshot=%u known=%u count=%lu serial=%lu next=%u\n",
+            (unsigned)spawned,(unsigned)credited,(unsigned)snap,(unsigned)known,(unsigned long)count,
+            (unsigned long)dirtyDrops.spawnSerial,(unsigned)dirtyDrops.nextSlot);
+    }
+    if(ok){
+        if(version==12U)printf("[CYDTEST] MISSION-RELOAD-SAVE PASS version=12 bytes=5604 slot=10 picked=1 dirtyPicked=2 savedSerial=1 dirtySerial=2 creditDelta=9 namespace=CYDTEST\n");
+        else printf("[CYDTEST] MISSION-RELOAD-SAVE PASS version=11 bytes=5604 slot=10 picked=unknown dirtyPicked=2 savedSerial=1 dirtySerial=2 creditDelta=9 namespace=CYDTEST source=generated\n");
+        slotMode=2U;
+        slotFocus=10U;
+        ok=EspNativeGameplaySave_loadCheckpoint()!=0;
+        if(!ok)printf("[MISSION-RELOAD] FAIL stage=load-checkpoint\n");
+        slotMode=0U;
+        slotFocus=previousFocus;
+        slotArmed=0U;
+    }
+    if(ok){
+        EspNativeGameplayPlayerState player{};
+        EspNativeGameplayMonsterDropSnapshot drops{};
+        ok=EspNativeGameplayPlayerState_snapshot(&player)&&
+            !memcmp(&player,expectedPlayer,sizeof player)&&
+            EspNativeGameplayMonsterDrop_snapshot(&drops)&&
+            !memcmp(&drops,expectedDrops,sizeof drops)&&
+            (EspNativeGameplayMonsterDrop_pickupCount(original.sourceArenaFNV1a,&count)!=0)==(version==12U)&&
+            count==(version==12U?1U:0U)&&
+            EspNativeGameplaySession_canService()&&!EspNativeGameplaySession_isActive();
+        if(!ok)printf("[MISSION-RELOAD] FAIL stage=restore-before-reprime count=%lu serial=%lu\n",
+                      (unsigned long)count,(unsigned long)drops.spawnSerial);
+    }
+    // Reassert the acquired path after the replacement session reset.
+    // Never let an unexpected selector change redirect deletion.
+    if(activeSlot!=10U)ok=false;
+    selectSaveSlot(10U);
+    if(SD.exists(kTempPath))(void)SD.remove(kTempPath);
+    if(SD.exists(kSavePath))(void)SD.remove(kSavePath);
+    if(SD.exists(kBackupPath))(void)SD.remove(kBackupPath);
+    *clean=!SD.exists(kTempPath)&&!SD.exists(kSavePath)&&!SD.exists(kBackupPath);
+    selectSaveSlot(1U);
+    activeReadPath=kSavePath;
+    if(ok&&*clean)printf("[CYDTEST] MISSION-RELOAD-LOAD PASS version=%u picked=%s player=exact drops=exact resume=pending removed=1 userIO=0\n",(unsigned)version,version==12U?"1":"unknown");
+    return ok&&*clean;
+}
+
+/* P3b: actual V12 save/load of a real combat result. The runner owns
+ * the lease, and verifies all monster records after real coordinator reprime.
+ * Only player credits are dirtied as a transport witness; no monster is edited. */
+extern "C" int EspNativeGameplaySave_cydTestMonsterReload(
+    const EspNativeGameplayPlayerState* expectedPlayer, int* clean, uint16_t secretLine) {
+    if(!clean)return 0;
+    *clean=0;
+    if(!expectedPlayer||slotMode||slotArmed||mainSlotReady||
+       activeSlot!=1U||activeReadPath!=kSavePath)return 0;
+    const uint8_t previousFocus=slotFocus;
+    selectSaveSlot(10U);
+    const bool paths=CydTestStorage::allows(kSavePath)&&CydTestStorage::allows(kTempPath)&&
+        CydTestStorage::allows(kBackupPath)&&!kLegacySavePath&&!kLegacyBackupPath;
+    if(!paths||SD.exists(kSavePath)||SD.exists(kTempPath)||SD.exists(kBackupPath)){
+        selectSaveSlot(1U);
+        activeReadPath=kSavePath;
+        *clean=paths?1:0;
+        return 0;
+    }
+    NativeSaveCore preview{};
+    EspNativeGameplayPlayerState player{};
+    uint8_t secretOpen=0U;
+    EspMapLine sourceLine{};
+    EspMapLevelExitStats dirtyStats{};
+    bool ok=EspMapRuntime_getLineBase(secretLine,&sourceLine)&&
+        (sourceLine.flags&ESP_MAP_LEVEL_EXIT_LINE_FLAG_SECRET)&&
+        EspMapLineState_getOpen(secretLine,&secretOpen)&&secretOpen==1U&&
+        EspNativeGameplayPlayerState_snapshot(&player)&&
+        !memcmp(&player,expectedPlayer,sizeof player)&&saveNow()&&
+        readSlotPreviewCore(kSavePath,&preview)&&preview.version==kVersionV12&&
+        preview.recordBytes==5604U&&preview.targetMapId==1U&&
+        EspNativeGameplayPlayerState_addCredits(7U)&&
+        EspNativeGameplayPlayerState_snapshot(&player)&&player.credits==expectedPlayer->credits+7U&&
+        EspMapLineState_setOpen(secretLine,0U)&&
+        EspMapLineState_getOpen(secretLine,&secretOpen)&&secretOpen==0U&&
+        EspMapLevelExitStats_collect(1U,1U,&dirtyStats)==ESP_MAP_LEVEL_EXIT_STATS_OK&&
+        dirtyStats.secretsFound==0U&&dirtyStats.secretsTotal==6U;
+    if(ok){
+        printf("[CYDTEST] MISSION-MONSTER-SAVE PASS map=1 version=12 bytes=5604 slot=10 dirtyCredits=7 namespace=CYDTEST secretLine=%u savedSecrets=1 dirtySecrets=0\n",secretLine);
+        slotMode=2U;
+        slotFocus=10U;
+        ok=EspNativeGameplaySave_loadCheckpoint()!=0;
+        slotMode=0U;
+        slotFocus=previousFocus;
+        slotArmed=0U;
+    }
+    if(ok)ok=EspMapLineState_getOpen(secretLine,&secretOpen)&&secretOpen==1U&&
+        EspNativeGameplayPlayerState_snapshot(&player)&&
+        !memcmp(&player,expectedPlayer,sizeof player)&&
+        EspNativeGameplaySession_canService()&&!EspNativeGameplaySession_isActive();
+    if(activeSlot!=10U)ok=false;
+    selectSaveSlot(10U);
+    if(SD.exists(kTempPath))(void)SD.remove(kTempPath);
+    if(SD.exists(kSavePath))(void)SD.remove(kSavePath);
+    if(SD.exists(kBackupPath))(void)SD.remove(kBackupPath);
+    *clean=!SD.exists(kTempPath)&&!SD.exists(kSavePath)&&!SD.exists(kBackupPath);
+    selectSaveSlot(1U);
+    activeReadPath=kSavePath;
+    if(ok&&*clean)printf("[CYDTEST] MISSION-MONSTER-LOAD PASS map=1 version=12 player=exact resume=pending removed=1 userIO=0 secretLine=%u open=1\n",secretLine);
+    return ok&&*clean;
+}
+#endif

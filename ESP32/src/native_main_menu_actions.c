@@ -20,6 +20,7 @@
 #include "esp_native_help_scene.h"
 #include "esp_native_help_nav.h"
 #include "esp_native_gameplay_hud.h"
+#include "esp_native_gameplay_save_ui.h"
 #include "esp_native_gameplay_hud_weapon_button.h"
 #include "esp_native_gameplay_hub_weapon_grid.h"
 #include "esp_native_gameplay_player_state.h"
@@ -45,13 +46,14 @@
 #define MAIN_HELP_VISIBLE_LINES 7
 /* Footer buttons retired: ordinary text reaches y109, dark window y116. */
 /* c.bmp is the original scrolling starfield (192 virtual pixels wide).
- * Draw once per resulting logical pixel of motion, about 5Hz, not 60 FPS. */
+ * Preserve its 192 * 157 ms cycle, but pace the 160 logical pixels evenly. */
 #define MAIN_HELP_STAR_PERIOD_MS 157U
 #define MAIN_HELP_STAR_VIRTUAL_WIDTH 192U
 /* Fifth guide page: an 80%-scale, centred illustration, NOT the live
  * top screen bar. Logical game hitboxes are 0..31 / 32..127 / 128..159.
  * Multiply by 4/5 to keep their 1:3:1 proportion in the miniature. */
-#define MAIN_HELP_HUD_PAGE_SCROLL (4 * MAIN_HELP_VISIBLE_LINES)
+#define MAIN_HELP_GAMEPLAY_PAGE_SCROLL (4 * MAIN_HELP_VISIBLE_LINES)
+#define MAIN_HELP_HUD_PAGE_SCROLL (5 * MAIN_HELP_VISIBLE_LINES)
 #define MAIN_HELP_HUD_BAR_X 16
 #define MAIN_HELP_HUD_BAR_Y 43
 #define MAIN_HELP_HUD_BAR_WIDTH 128
@@ -63,14 +65,17 @@
 #define MAIN_HELP_HUD_PASS_RIGHT 102
 #define MAIN_HELP_HUD_MAP_LEFT 103
 /* Breath constants and easing now live in esp_native_help_scene.h. */
-#define MAIN_HELP_SCENE_PAGE_SCROLL (5 * MAIN_HELP_VISIBLE_LINES)
-#define MAIN_HELP_ROW_FIRST_SCROLL (6 * MAIN_HELP_VISIBLE_LINES)
-#define MAIN_HELP_ROW_LAST_SCROLL (8 * MAIN_HELP_VISIBLE_LINES)
-#define MAIN_HELP_BOTTOM_HUD_PAGE_SCROLL (9 * MAIN_HELP_VISIBLE_LINES)
+#define MAIN_HELP_SCENE_PAGE_SCROLL (6 * MAIN_HELP_VISIBLE_LINES)
+/* MAIN GAMEPLAY is page 5; TOP HUD page 6, ACTION GAMEPLAY page 7. */
+#define MAIN_HELP_GAMEPLAY_TOP_Y (ESP_NATIVE_HELP_GAMEPLAY_Y - MAIN_HELP_HUD_BAR_HEIGHT)
+#define MAIN_HELP_GAMEPLAY_BOTTOM_Y (ESP_NATIVE_HELP_GAMEPLAY_Y + ESP_NATIVE_HELP_GAMEPLAY_H)
+#define MAIN_HELP_ROW_FIRST_SCROLL (7 * MAIN_HELP_VISIBLE_LINES)
+#define MAIN_HELP_ROW_LAST_SCROLL (9 * MAIN_HELP_VISIBLE_LINES)
+#define MAIN_HELP_BOTTOM_HUD_PAGE_SCROLL (10 * MAIN_HELP_VISIBLE_LINES)
 /* BOTTOM HUD has no redundant subtitle: preview and labels move up 12px.
  * The TOP HUD miniature retains its existing y43 position. */
 #define MAIN_HELP_BOTTOM_HUD_BAR_Y (MAIN_HELP_HUD_BAR_Y - 12)
-#define MAIN_HELP_WEAPON_PAGE_SCROLL (10 * MAIN_HELP_VISIBLE_LINES)
+#define MAIN_HELP_WEAPON_PAGE_SCROLL (11 * MAIN_HELP_VISIBLE_LINES)
 /* 12 slots in 3.84 s, on the existing HELP breath/scroll repaint cadence. */
 #define MAIN_HELP_WEAPON_SWEEP_MS 320U
 /* Keep the original 144x60 cached grid, enlarge only its presentation to
@@ -176,18 +181,22 @@ static int helpStart(DoomRPG_t* doomRpg) {
                (unsigned int)helpSpaceEpoch);
     }
     helpSpaceActive = 1;
-    printf("[MAINHELP] BACKGROUND asset=c.bmp source=pak scroll=intro-157ms/192virtual owner=help hud=k.bmp/20x20\n");
+    printf("[MAINHELP] BACKGROUND asset=c.bmp source=pak scroll=left-188/189ms/160logical owner=help hud=k.bmp/20x20\n");
     return 1;
+}
+
+static int helpStarShiftAt(uint32_t now) {
+    const uint32_t cycleMs = MAIN_HELP_STAR_PERIOD_MS * MAIN_HELP_STAR_VIRTUAL_WIDTH;
+    const uint32_t elapsed = now - helpSpaceEpoch;
+    /* Reduce before multiplying: bounded arithmetic, one quantization only.
+     * At 160 pixels, every step lasts 188 or 189 ms (never 314 ms). */
+    return (int)(((elapsed % cycleMs) * DOOMRPG_LOGICAL_WIDTH) / cycleMs);
 }
 
 static int helpDrawStarfield(DoomRPG_t* doomRpg) {
     uint16_t* framebuffer = (uint16_t*)Esp32PlatformVideo_framebuffer();
     const size_t bytes = Esp32PlatformVideo_framebufferSizeBytes();
-    const uint32_t elapsed = DoomRPG_GetUpTimeMS() - helpSpaceEpoch;
-    const int phase = (int)((elapsed / MAIN_HELP_STAR_PERIOD_MS) %
-                            MAIN_HELP_STAR_VIRTUAL_WIDTH);
-    const int shift = (phase * DOOMRPG_LOGICAL_WIDTH) /
-                      (int)MAIN_HELP_STAR_VIRTUAL_WIDTH;
+    const int shift = helpStarShiftAt(DoomRPG_GetUpTimeMS());
     EspNativeRect primary = {-shift, 0, DOOMRPG_LOGICAL_WIDTH,
                         DOOMRPG_LOGICAL_HEIGHT};
     EspNativeRect wrap = {DOOMRPG_LOGICAL_WIDTH - shift, 0,
@@ -317,7 +326,8 @@ static int helpIsAnimatedScenePage(int scroll) {
            helpIsRowHelpPage(scroll);
 }
 static int helpIsAnimatedHudPage(int scroll) {
-    return scroll == MAIN_HELP_HUD_PAGE_SCROLL ||
+    return scroll == MAIN_HELP_GAMEPLAY_PAGE_SCROLL ||
+           scroll == MAIN_HELP_HUD_PAGE_SCROLL ||
            scroll == MAIN_HELP_BOTTOM_HUD_PAGE_SCROLL ||
            scroll == MAIN_HELP_WEAPON_PAGE_SCROLL;
 }
@@ -796,6 +806,35 @@ static void helpDrawWeaponButtonCue(uint16_t* fb) {
     helpHudBreathStep = step;
 }
 
+/* Complete illustrative gameplay frame in 128x80, x16..143/y30..109.
+ * Reuse the already-owned 128x16 native top/bottom miniatures and the
+ * immutable PAK-perspective painter. The only copy is row-wise inside the
+ * live framebuffer; no screenshot, second frame, player or action grid. */
+static int helpPaintMainGameplayOverview(uint16_t* fb) {
+    int y;
+    if (fb == NULL || !helpBottomHudReady ||
+        !EspNativeHelpScene_isReady()) return 0;
+    /* The original TOP HUD printer owns its MENU/PASS/MAP glyphs. Move its
+     * rows UP into the display miniature; the scene overwrites the old
+     * y43..58 drawing in this same framebuffer before presentation. */
+    if (!helpPaintTopHudIllustration(fb)) return 0;
+    for (y = 0; y < MAIN_HELP_HUD_BAR_HEIGHT; ++y) {
+        memcpy(&fb[(MAIN_HELP_GAMEPLAY_TOP_Y + y) *
+                   DOOMRPG_LOGICAL_WIDTH + MAIN_HELP_HUD_BAR_X],
+               &fb[(MAIN_HELP_HUD_BAR_Y + y) *
+                   DOOMRPG_LOGICAL_WIDTH + MAIN_HELP_HUD_BAR_X],
+               MAIN_HELP_HUD_BAR_WIDTH * sizeof(uint16_t));
+    }
+    if (!EspNativeHelpScene_paintGameplay(fb)) return 0;
+    for (y = 0; y < MAIN_HELP_HUD_BAR_HEIGHT; ++y) {
+        memcpy(&fb[(MAIN_HELP_GAMEPLAY_BOTTOM_Y + y) *
+                   DOOMRPG_LOGICAL_WIDTH + MAIN_HELP_HUD_BAR_X],
+               &helpBottomHudMini[y * MAIN_HELP_HUD_BAR_WIDTH],
+               MAIN_HELP_HUD_BAR_WIDTH * sizeof(uint16_t));
+    }
+    return 1;
+}
+
 static int paintHelp(DoomRPG_t* doomRpg, uint32_t* outFrameFNV) {
     DoomCanvas_t* canvas;
     EspNativeMenuState_t* menuSystem;
@@ -830,14 +869,21 @@ static int paintHelp(DoomRPG_t* doomRpg, uint32_t* outFrameFNV) {
     if (visible > menuSystem->maxItems) visible = menuSystem->maxItems;
     end = menuSystem->scrollIndex + visible;
 
+    if ((menuSystem->scrollIndex == MAIN_HELP_GAMEPLAY_PAGE_SCROLL ||
+         menuSystem->scrollIndex == MAIN_HELP_WEAPON_PAGE_SCROLL) &&
+        !helpBottomHudReady)
+        (void)helpPaintBottomHudIllustration(framebuffer);
     if (menuSystem->scrollIndex == MAIN_HELP_WEAPON_PAGE_SCROLL) {
         /* Also works when the user directly opens this help page without
          * visiting BOTTOM HUD BAR first. Every source is PAK-native. */
-        if (!helpBottomHudReady)
-            (void)helpPaintBottomHudIllustration(framebuffer);
         if (!helpWeaponMiniAttempted)
             (void)helpBuildWeaponGridMini(framebuffer);
     }
+    /* Only pages 5/7 request the real map image; later repaints reuse it.
+     * Failure retains the existing explicitly logged wall illustration. */
+    if (menuSystem->scrollIndex == MAIN_HELP_GAMEPLAY_PAGE_SCROLL ||
+        menuSystem->scrollIndex == MAIN_HELP_SCENE_PAGE_SCROLL)
+        (void)EspNativeHelpScene_prepareMapPreview();
     if (!helpDrawStarfield(doomRpg)) return 0;
     /* Bright red native a.bmp X without a frame or dark backing. */
     DoomRPG_setFontColor(doomRpg, 0xffff2424U);
@@ -852,7 +898,17 @@ static int paintHelp(DoomRPG_t* doomRpg, uint32_t* outFrameFNV) {
                      MAIN_HELP_VISIBLE_LINES);
     EspNativeCanvas_drawText(canvas, page, 121, 0, 0);
 
-    if (menuSystem->scrollIndex == MAIN_HELP_HUD_PAGE_SCROLL) {
+    if (menuSystem->scrollIndex == MAIN_HELP_GAMEPLAY_PAGE_SCROLL) {
+        const char* title = DoomRPG_esp32MainMenuHelpLine(
+            MAIN_HELP_GAMEPLAY_PAGE_SCROLL);
+        if (title == NULL || visible != MAIN_HELP_VISIBLE_LINES) return 0;
+        helpDrawThemedPageTitle(doomRpg, canvas, title, 12, 14);
+        if (!EspNativeHelpScene_isReady() || !helpBottomHudReady) {
+            DoomRPG_setFontColor(doomRpg, 0xffffffffU);
+            EspNativeCanvas_drawText(canvas, "Preview unavailable", 12, 54, 0);
+        } else if (!helpPaintMainGameplayOverview(framebuffer)) return 0;
+    }
+    else if (menuSystem->scrollIndex == MAIN_HELP_HUD_PAGE_SCROLL) {
         /* This one page replaces three abstract rows with the genuine
          * gameplay bar, plus three labels below. No touch owners change. */
         const char* title = DoomRPG_esp32MainMenuHelpLine(
@@ -913,7 +969,7 @@ static int paintHelp(DoomRPG_t* doomRpg, uint32_t* outFrameFNV) {
             MAIN_HELP_WEAPON_PAGE_SCROLL + 1);
         if (title == NULL || caption == NULL ||
             visible != MAIN_HELP_VISIBLE_LINES) return 0;
-        /* Always start at the first weapon when entering page 11/16.
+        /* Always start at the first weapon when entering page 12/17.
          * Subsequent starfield/breath repaints keep the same epoch. */
         if (helpLoggedScroll != MAIN_HELP_WEAPON_PAGE_SCROLL)
             helpWeaponSweepEpoch = DoomRPG_GetUpTimeMS();
@@ -933,7 +989,7 @@ static int paintHelp(DoomRPG_t* doomRpg, uint32_t* outFrameFNV) {
     }
     else if (menuSystem->scrollIndex == MAIN_HELP_SCENE_PAGE_SCROLL &&
              EspNativeHelpScene_isReady()) {
-        /* MAIN GAMEPLAY: illustrative PAK scene with nine touch areas.
+        /* ACTION GAMEPLAY: illustrative PAK scene with nine touch areas.
          * The next three pages detail one control row each. */
         const char* title = DoomRPG_esp32MainMenuHelpLine(
             MAIN_HELP_SCENE_PAGE_SCROLL);
@@ -993,19 +1049,20 @@ static int paintHelp(DoomRPG_t* doomRpg, uint32_t* outFrameFNV) {
             helpPaintCopyrightMark(framebuffer, y, tone);
         }
         else if (line[0] != '\0') {
-            /* HELP pages 2-4 and 12-16 use the first (light) theme tone,
-             * except page 4 body copy: neutral white independent of theme.
-             * Both page titles and HELP / CYD keep their themed colors. */
+            /* HELP pages 2-4 use the same neutral white body ink,
+             * independent of theme. Pages 13-17 retain the light theme tone.
+             * Section titles and HELP / CYD remain theme-colored. */
             const int scroll = menuSystem->scrollIndex;
             const uint16_t bodyTone =
                 ((scroll >= MAIN_HELP_VISIBLE_LINES &&
                   scroll <= 3 * MAIN_HELP_VISIBLE_LINES) ||
-                 (scroll >= 11 * MAIN_HELP_VISIBLE_LINES &&
-                  scroll <= 15 * MAIN_HELP_VISIBLE_LINES))
+                 (scroll >= 12 * MAIN_HELP_VISIBLE_LINES &&
+                  scroll <= 16 * MAIN_HELP_VISIBLE_LINES))
                     ? helpTitleTopTone() : helpBodyMiddleTone();
             DoomRPG_setFontColor(doomRpg,
                 ((menuSystem->scrollIndex == 0 && i == 5) ||
-                 scroll == 3 * MAIN_HELP_VISIBLE_LINES)
+                 (scroll >= MAIN_HELP_VISIBLE_LINES &&
+                  scroll <= 3 * MAIN_HELP_VISIBLE_LINES))
                     ? 0xffffffffU : helpColor888(bodyTone));
             EspNativeCanvas_drawText(canvas, line, 12, y, 0);
         }
@@ -1032,12 +1089,13 @@ static int paintHelp(DoomRPG_t* doomRpg, uint32_t* outFrameFNV) {
 
 void DoomRPG_esp32MainMenuHelpService(void) {
     uint32_t now, finalFNV = 0U;
-    int phase, shift;
+    int shift;
     /* Already serviced each game-loop turn, including MENU_MAIN/OPTIONS.
      * Repaint only the selected native-120 physical label when its phase
      * changes; do not touch framebuffer, input state or gameplay scenes. */
     if (EspUacMenuPreview_needsBlink())
         (void)Esp32PlatformVideo_present();
+    EspNativeGameplaySave_serviceArt(DoomRPG_GetTimeMS());
     if (!helpSpaceActive) return;
     if (helpDoomRpg == NULL || helpDoomRpg != helpSpaceOwner ||
         EspNativeRootOwners_live()->menuSystem == NULL ||
@@ -1051,10 +1109,7 @@ void DoomRPG_esp32MainMenuHelpService(void) {
         return;
     }
     now = DoomRPG_GetUpTimeMS();
-    phase = (int)(((now - helpSpaceEpoch) / MAIN_HELP_STAR_PERIOD_MS) %
-                  MAIN_HELP_STAR_VIRTUAL_WIDTH);
-    shift = (phase * DOOMRPG_LOGICAL_WIDTH) /
-            (int)MAIN_HELP_STAR_VIRTUAL_WIDTH;
+    shift = helpStarShiftAt(now);
     /* HUD plus four illustrated gameplay pages redraw for breath updates;
      * the other pages use the starfield cadence. No extra buffers. */
     if (shift == helpSpaceShift &&
@@ -1311,7 +1366,6 @@ DoomRPG_esp32MainMenuDispatchConfirmed(struct DoomRPG_s* doomRpgBase,
 #include "Render.h"
 
 #include "esp_asset_pack.h"
-#include "esp_native_gameplay_save_ui.h"
 #include "esp_native_transition_presentation.h"
 #include "native_main_menu_160x120_layout.h"
 #include "native_main_menu_load_action.h"
@@ -1404,7 +1458,9 @@ DoomRPG_esp32ActivateMainMenuLoad(struct DoomRPG_s* doomRpgBase) {
     }
     if (!EspNativeGameplaySave_hasReadableCheckpoint()) {
         printf("[MAINLOAD] NO-SAVE missing-or-invalid; MENU_MAIN remains active\n");
-        showNoSaveFeedback(doomRpg);
+        if (EspNativeGameplaySave_mainSelectorActive())
+            EspNativeGameplaySave_mainSelectorReject();
+        else showNoSaveFeedback(doomRpg);
         return DOOMRPG_ESP32_MAIN_MENU_LOAD_NO_SAVE;
     }
 

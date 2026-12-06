@@ -9,6 +9,7 @@
 #include "Render.h"
 
 #include <esp_timer.h>
+#include "esp_perf_game_p1.h"
 
 #include "esp_asset_pack.h"
 #include "doomrpg_log.h"
@@ -16,6 +17,7 @@
 #include "esp_native_gameplay_frame.h"
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
 #include "esp_audio_entrance_music.h"
+#include "esp_perf_move_visibility.h"
 #endif
 #include "esp_native_gameplay_action_engine.h"
 #include "esp_native_gameplay_hud.h"
@@ -76,11 +78,24 @@ static uint8_t spriteFlashProfileFrames = 0U;
 
 static uint32_t fnv1aUpdate(uint32_t hash, const void* data, uint32_t bytes) {
     const uint8_t* p = (const uint8_t*)data;
-    uint32_t i;
     if (p == NULL && bytes != 0U) return 0U;
-    for (i = 0U; i < bytes; ++i) {
-        hash ^= p[i];
-        hash *= 16777619U;
+    /* Byte-exact FNV-1a; no alignment assumption or speculative tail load.
+     * Unroll the hot framebuffer walk, retaining every multiply and byte. */
+    while (bytes >= 8U) {
+        hash = (hash ^ p[0]) * 16777619U;
+        hash = (hash ^ p[1]) * 16777619U;
+        hash = (hash ^ p[2]) * 16777619U;
+        hash = (hash ^ p[3]) * 16777619U;
+        hash = (hash ^ p[4]) * 16777619U;
+        hash = (hash ^ p[5]) * 16777619U;
+        hash = (hash ^ p[6]) * 16777619U;
+        hash = (hash ^ p[7]) * 16777619U;
+        p += 8U;
+        bytes -= 8U;
+    }
+    while (bytes != 0U) {
+        hash = (hash ^ *p++) * 16777619U;
+        --bytes;
     }
     return hash;
 }
@@ -203,8 +218,13 @@ static int renderComposed(
     uint8_t painShakeStep = 0U;
     uint8_t painShakePainted = 0U;
     uint32_t painVisualSampleMs = 0U;
+    int8_t blastDx = 0, blastDy = 0;
+    int blastShake;
     int ok = 0;
 
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    EspPerfMoveVisibility_frameStarted(preview);
+#endif
     if (outStats != NULL) memset(outStats, 0, sizeof(*outStats));
     if (frameScratch.busy) return 0;
     if (render == NULL || outStats == NULL || view == NULL ||
@@ -233,6 +253,8 @@ static int renderComposed(
     ra2bFlashBefore = EspAssetPack_mapFlashRuntimeReadMicros();
 #endif
     totalStart = esp_timer_get_time();
+    blastShake = EspNativeSpriteRenderer_blastShakeOffsets(
+        (uint32_t)(totalStart / 1000LL), &blastDx, &blastDy);
 
     stats->frameBeforeFNV = frameFNV();
     stats->viewportBeforeFNV = viewportFNV();
@@ -443,7 +465,14 @@ static int renderComposed(
     {
         int8_t dx, dy;
         painVisualSampleMs = DoomRPG_GetUpTimeMS();
-        if (EspNativePlayerPainVisual_shakeOffsets(
+        if (blastShake) {
+            if (!EspNativePlayerPainVisual_shiftViewport(
+                    (uint16_t*)Esp32PlatformVideo_framebuffer(),
+                    DOOMRPG_LOGICAL_WIDTH, DOOMRPG_LOGICAL_HEIGHT,
+                    blastDx, blastDy)) goto done;
+            printf("[BLASTSHAKE] PAINT durationMs=200 dx=%d dy=%d owner=type1-transient hud=stable rng=visual-only\n",
+                   (int)blastDx, (int)blastDy);
+        } else if (EspNativePlayerPainVisual_shakeOffsets(
                 painVisualSampleMs, &dx, &dy, &painShakeStep)) {
             if (!EspNativePlayerPainVisual_shiftViewport(
                     (uint16_t*)Esp32PlatformVideo_framebuffer(),
@@ -554,6 +583,9 @@ done:
     stats->totalMicros = elapsedMicros(totalStart);
     if (!ok) stats->active = 0U;
     *outStats = *stats;
+    EspPerfGameP1_frame(stats->totalMicros, stats->presentMicros,
+                         (uint8_t)preview, (uint8_t)publish,
+                         stats->finalPresented);
     frameScratch.busy = 0U;
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
     /* AUDIO-R2d cooperative main-task inter-frame refill. Renderer and PAK

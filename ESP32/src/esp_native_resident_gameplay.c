@@ -42,6 +42,7 @@
 #include "esp_native_gameplay_hub.h"
 #include "esp_native_gameplay_hud.h"
 #include "esp_native_gameplay_input.h"
+#include "esp_perf_game_p1.h"
 #include "esp_native_gameplay_level_up.h"
 #include "esp_native_gameplay_move_events.h"
 #include "esp_native_gameplay_monster_attack_visual.h"
@@ -164,7 +165,11 @@ static void onGameplayTap(int16_t screenX,
     if (EspNativeGameplayPlayerDeath_isActive()) {
         ++gameplayState.taps;
         if (EspNativeGameplayPlayerDeath_isMenuReady()) {
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+            if (!EspNativeGameplayPlayerDeath_handlePhysicalTap(screenX,screenY)) {
+#else
             if (!EspNativeGameplayPlayerDeath_handleTap(logicalX, logicalY)) {
+#endif
                 printf("[DEATHMENU] TAP-IGNORED tap=%u logical=%d,%d queued=no\n",
                        (unsigned int)gameplayState.taps,
                        logicalX,
@@ -214,6 +219,7 @@ static void onGameplayTap(int16_t screenX,
     if (EspNativeGameplayMonsterAttackVisual_isBusy() ||
         EspNativeGameplayMonsterActiveSequence_isBusy()) {
         ++gameplayState.taps;
+        EspPerfGameP1_inputBlockedCombat();
         printf("[RESIDENTGAMEPLAY] COMBAT-INPUT-BLOCK tap=%u logical=%d,%d owner=monster-turn-or-attack queued=no feedback=none\n",
                (unsigned int)gameplayState.taps,
                logicalX,
@@ -295,6 +301,10 @@ static void onGameplayTap(int16_t screenX,
         ++gameplayState.taps;
         status = EspNativeGameplayInput_route(&hit, logicalX, logicalY);
         if (status == ESP_NATIVE_GAMEPLAY_INPUT_OK) {
+#if DOOMRPG_PERF_GAME_P1
+            EspPerfGameP1_inputAccepted(EspNativeGameplayInput_peek()->sequence,
+                                         (uint64_t)esp_timer_get_time());
+#endif
             printf("[RESIDENTGAMEPLAY] QUEUE tap=%u action=%s zone=%u logical=%d,%d context=DIALOG tapDomain=owned-screen feedback=none\n",
                    (unsigned int)gameplayState.taps,
                    EspNativeGameplayInput_actionName(hit.action),
@@ -303,6 +313,7 @@ static void onGameplayTap(int16_t screenX,
                    logicalY);
         }
         else if (status == ESP_NATIVE_GAMEPLAY_INPUT_BUSY) {
+            EspPerfGameP1_inputBusy();
             printf("[RESIDENTGAMEPLAY] BUSY tap=%u action=%s context=DIALOG pending=1\n",
                    (unsigned int)gameplayState.taps,
                    EspNativeGameplayInput_actionName(hit.action));
@@ -316,6 +327,10 @@ static void onGameplayTap(int16_t screenX,
     ++gameplayState.taps;
     status = EspNativeGameplayInput_route(&hit, logicalX, logicalY);
     if (status == ESP_NATIVE_GAMEPLAY_INPUT_OK) {
+#if DOOMRPG_PERF_GAME_P1
+        EspPerfGameP1_inputAccepted(EspNativeGameplayInput_peek()->sequence,
+                                     (uint64_t)esp_timer_get_time());
+#endif
         /* Replace any prior touch pixel lease before drawing a new one.
          * World input is already admitted; no time-based cooldown. */
         if (EspNativeGameplayControls_isActive() &&
@@ -362,6 +377,7 @@ static void onGameplayTap(int16_t screenX,
                (unsigned int)feedbackStats.overlayFNV);
     }
     else if (status == ESP_NATIVE_GAMEPLAY_INPUT_BUSY) {
+        EspPerfGameP1_inputBusy();
         printf("[RESIDENTGAMEPLAY] BUSY tap=%u action=%s pending=1\n",
                (unsigned int)gameplayState.taps,
                EspNativeGameplayInput_actionName(hit.action));
@@ -535,6 +551,10 @@ static void serviceTurn(Render_t* render,
     }
 
     ++gameplayState.turns;
+#if DOOMRPG_PERF_GAME_P1
+    EspPerfGameP1_inputCommit(intent->sequence,
+                                   (uint64_t)esp_timer_get_time());
+#endif
     printf("[RESIDENTGAMEPLAY] TURN n=%u seq=%u action=%s angle=%u->%u committed=yes\n",
            (unsigned int)gameplayState.turns,
            (unsigned int)result.sequence,
@@ -775,6 +795,10 @@ static void serviceMove(Render_t* render,
                    (unsigned int)result.destTile,
                    (unsigned int)uncovered);
         }
+#if DOOMRPG_PERF_GAME_P1
+        EspPerfGameP1_inputCommit(intent->sequence,
+                                   (uint64_t)esp_timer_get_time());
+#endif
         printf("[RESIDENTGAMEPLAY] MOVE-DIALOG n=%u seq=%u action=%s tile=%u->%u event=%u cmd=%u opcode=%u active=yes back=%s pauseScript=yes skipTurn=yes continuation=preflighted committed=yes\n",
                (unsigned int)gameplayState.dialogs,
                (unsigned int)result.sequence,
@@ -800,6 +824,10 @@ static void serviceMove(Render_t* render,
                (unsigned int)uncovered);
     }
     ++gameplayState.moves;
+#if DOOMRPG_PERF_GAME_P1
+    EspPerfGameP1_inputCommit(intent->sequence,
+                                   (uint64_t)esp_timer_get_time());
+#endif
     printf("[RESIDENTGAMEPLAY] MOVE n=%u seq=%u action=%s tile=%u->%u delta=%d,%d pos=%d,%d moveEvents=door15/16+message4+force24+enter-dialog8/26-live-other-deferred committed=yes\n",
            (unsigned int)gameplayState.moves,
            (unsigned int)result.sequence,
@@ -1962,6 +1990,7 @@ void EspNativeResidentGameplay_reset(void) {
     EspNativeGameplayPlayerDeath_reset();
     EspNativeSpriteRenderer_resetAmbient();
     memset(&gameplayState,0,sizeof(gameplayState));
+    EspPerfGameP1_reset();
 }
 
 int EspNativeResidentGameplay_armCheckpointResume(void) {
@@ -1983,6 +2012,31 @@ int EspNativeResidentGameplay_ownsWorldPresent(void) {
     return gameplayState.failed == 0U &&
            (gameplayState.active != 0U ||
             gameplayState.firstWorldPresentArmed != 0U);
+}
+
+/* Physical busy lamp is a presentation-only consumer of the actual combat
+ * input lock. Never borrow the HUD of a full-screen modal. */
+int EspNativeResidentGameplay_turnLampWorld(void) {
+    return EspNativeResidentGameplay_isActive() &&
+           !gameplayState.exitRequested && !automapActive() &&
+           !EspNativeGameplayPlayerDeath_isActive() &&
+           !EspNativeGameplayLevelUp_isActive() &&
+           !EspNativeGameplayTransition_isWaitingStats() &&
+           !EspNativeTransitionPresentation_isLoadingActive() &&
+           !EspNativeGameplayHub_isActive() &&
+           !EspNativeGameplayDialog_isActive() &&
+           !EspNativeGameplayPassword_isActive() &&
+           !EspNativeGameplayPassword_hasPendingCompletion() &&
+           !EspNativeGameplayStore_isActive() &&
+           !EspNativeGameplayStore_closePending() &&
+           !EspNativeGameplaySave_mainSelectorActive() &&
+           !EspNativeGameplaySave_slotSelectorActive() &&
+           !EspNativeGameplayEventChain_isWaiting();
+}
+
+int EspNativeResidentGameplay_turnLampBusy(void) {
+    return EspNativeGameplayMonsterAttackVisual_isBusy() ||
+           EspNativeGameplayMonsterActiveSequence_isBusy();
 }
 
 int EspNativeResidentGameplay_isAutomapActive(void) {
@@ -2108,7 +2162,17 @@ int EspNativeResidentGameplay_exitAutomapForDamage(
                         reason != NULL ? reason : "AUTOMAP-DAMAGE");
 }
 
+static void EspNativeResidentGameplay_serviceBody(struct DoomRPG_s* doomRpgBase);
+
+/* Keep the public entrypoint before the real body for structural gate checks. */
 void EspNativeResidentGameplay_service(struct DoomRPG_s* doomRpgBase) {
+    EspNativeResidentGameplay_serviceBody(doomRpgBase);
+#if DOOMRPG_PERF_GAME_P1
+    EspPerfGameP1_inputDispatchDone((uint64_t)esp_timer_get_time());
+#endif
+}
+
+static void EspNativeResidentGameplay_serviceBody(struct DoomRPG_s* doomRpgBase) {
     DoomRPG_t* doomRpg = (DoomRPG_t*)doomRpgBase;
     EspNativeGameplayInputState intent;
     EspNativeGameplayInputStatus inputStatus;
@@ -2216,15 +2280,25 @@ void EspNativeResidentGameplay_service(struct DoomRPG_s* doomRpgBase) {
     }
 
     if (EspNativeGameplayStore_closePending()) {
-        const EspPlayerViewState* storeView=EspPlayerView_view();
-        if (storeView==NULL || storeView->active!=1U ||
-            !renderCurrent(EspNativeRootOwners_live()->render,(uint8_t)storeView->viewAngle,
-                           "STORE-CLOSE")) {
+        const EspPlayerViewState* storeView = EspPlayerView_view();
+        EspNativeGameplayHudStats storeHudStats;
+        /* STORE paints the entire framebuffer, not only the 3D viewport.
+         * Restore both bands from the live player (including purchases)
+         * before renderCurrent preserves them and presents the world. */
+        memset(&storeHudStats, 0, sizeof(storeHudStats));
+        if (repaintLiveHudAtView(storeView, &storeHudStats) !=
+                ESP_NATIVE_GAMEPLAY_HUD_OK) {
+            disableGameplay("store-close-hud-repaint");
+            return;
+        }
+        if (!renderCurrent(EspNativeRootOwners_live()->render,
+                           (uint8_t)storeView->viewAngle, "STORE-CLOSE")) {
             disableGameplay("store-close-world-render");
             return;
         }
         EspNativeGameplayStore_finishClose();
-        printf("[RESIDENTGAMEPLAY] STORE-CLOSE worldRedraw=yes turnAdvance=no hud=player-state-synced\n");
+        printf("[RESIDENTGAMEPLAY] STORE-CLOSE hudRepaint=yes hudPixels=%u worldRedraw=yes turnAdvance=no hud=player-state-synced\n",
+               (unsigned int)storeHudStats.pixelsWritten);
         return;
     }
     if (EspNativeGameplayStore_isActive()) return;

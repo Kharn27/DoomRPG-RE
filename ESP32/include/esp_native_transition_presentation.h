@@ -11,12 +11,17 @@ struct EspNativeGameplayTransitionState_s;
 
 /*
  * Full-frame transition UI owned outside the legacy Menu/DoomCanvas state
- * machine. Stats presentation is source-map only, shares the HUB crisp font,
- * and reads no assets. Map-visit time/turns/XP come from the fresh-map owner.
+ * machine. Stats presentation is source-map only and shares the HUB crisp font.
+ * Physical UAC assets are optional; the original no-I/O logical report is the
+ * fallback. Map-visit time/turns/XP come from the fresh-map owner.
  * Loading renders the original
  * c.bmp starfield once and keeps that first frame fixed while a bounded progress
  * bar is updated. No asset read occurs after the initial loading frame.
  */
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+/* Freeze the elapsed-time sample before graphics/audio preflight. */
+void EspNativeTransitionPresentation_captureStatsTime(void);
+#endif
 int EspNativeTransitionPresentation_showStats(
     const struct EspNativeGameplayTransitionState_s* transition);
 int EspNativeTransitionPresentation_beginLoading(uint8_t targetMapId);

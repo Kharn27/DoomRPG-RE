@@ -18,6 +18,53 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  gc-script-p3-original-corpus:
+    name: GC-SCRIPT P3 original PAK witness extraction
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify original PAK and extract control-flow witnesses
+        run: |
+          set -eu
+          # Use the already supplied original fixture from its pinned historical commit.
+          # Keep the PAK out of the delivery tree and firmware artifacts.
+          git fetch --no-tags --depth=1 origin 465333b0753462dfb36438e8a45e19a2450d6d24
+          git show FETCH_HEAD:DoomRPG-ESP32.pak > /tmp/gc-script-original.pak
+          echo 'cd60f352962531cda0c3b6ffc08a0e02bb5d4a028ac5ab957f063b9c43952464  /tmp/gc-script-original.pak' | sha256sum -c -
+          python3 ESP32/tools/game_complete_script_p3_inventory.py --self-test
+          python3 ESP32/tools/game_complete_script_p3_inventory.py --pak /tmp/gc-script-original.pak --output /tmp/gc-script-p3.json
+          python3 ESP32/test/game_complete_script_p3_control_flow_oracle.py --pak /tmp/gc-script-original.pak
+          python3 ESP32/test/game_complete_script_p3_cursor_host.py --pak /tmp/gc-script-original.pak
+          python3 ESP32/test/game_complete_script_p3g_host.py --pak /tmp/gc-script-original.pak
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path('/tmp/gc-script-p3.json').read_text())
+          print('[GC-P3] VERIFIED SHA256=' + report['pak_sha256'], 'entries=' + str(report['entries']))
+          for m in report['maps']:
+              cases = m['witnesses']
+              if not cases:
+                  continue
+              print('[GC-P3] MAP', m['map_id'], m['resource'], m['crc32'], 'occurrences', len(cases))
+              events = {}
+              for w in cases:
+                  e = w['source']
+                  events[e['index']] = e
+                  if w.get('target') is not None:
+                      t = w['target']
+                      events[t['index']] = t
+                  c = w['command']
+                  print('[GC-P3] W', e['index'], c['offset'], w['kind'],
+                        format(c['arg1'], '08x'), format(c['arg2'], '08x'),
+                        'target', w.get('target', {}).get('index') if w.get('target') else None,
+                        'portals', json.dumps(w.get('initial_portal_candidates', []), separators=(',', ':')))
+              for i, e in sorted(events.items()):
+                  print('[GC-P3] E', i, 'tile', e['tile'], 'state', e['state'],
+                        'flags', e['flags'], 'first', e['first'],
+                        'cmds', ' '.join(f"{c['opcode']}:{c['arg1']:08x}:{c['arg2']:08x}" for c in e['commands']))
+          PY
+
   build:
     name: PlatformIO esp32-cyd
     runs-on: ubuntu-latest
@@ -52,11 +99,37 @@ jobs:
           python artwork/menu-uac/generic/tools/render_options_120.py --check
           python ESP32/test/uac_default_mode_host.py
 
+      - name: END-MISSION P1 real BMP integrity, physical compositor and fault matrix
+        run: |
+          python artwork/end_mission/tools/export_bmp.py
+          python artwork/player_death/tools/build_assets.py --verify
+          python ESP32/scripts/export_uac_sd_backgrounds.py
+          python ESP32/test/end_mission_host.py --preview /tmp/end-mission-p1.png
+      - name: END-MISSION P1 host compositor preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: end-mission-p1-compositor
+          path: /tmp/end-mission-p1.png
+
+      - name: P7f DAC IRQ affinity lifecycle and ring ownership
+        run: python ESP32/test/perf_dualcore_p7f_dac_host.py
+
+      - name: P7g production observer retirement (host object)
+        run: python ESP32/test/perf_dualcore_p7g_release_host.py
+
+      - name: P7a dual-core sample oracle
+        run: |
+          c++ -std=c++11 -Wall -Wextra -Werror ESP32/test/perf_dualcore_sample_host.cpp -o /tmp/perf_dualcore_sample_host
+          /tmp/perf_dualcore_sample_host
+
       - name: Test AUDIO-R1 bounded PCM, DAC GPIO26 and game handoff (host C)
         run: python ESP32/test/audio_r1_analog_pcm_host.py
 
       - name: Test AUDIO-R2a M_STALKS 22kHz IMA-ADPCM decoder and SD ownership
         run: python ESP32/test/audio_r2a_entrance_host.py
+
+      - name: AUDIO-427 SFX-only actual midpoint ring producer and ownership
+        run: python ESP32/test/audio_sfx_only_host.py
 
       - name: Test AUDIO-SFX-P1 short PCM16 native PAK overlay and real action intents (host C)
         run: python ESP32/test/audio_sfx_p1_pcm_overlay_host.py
@@ -69,6 +142,20 @@ jobs:
 
       - name: Test AUDIO-R2f clock preflight under late gameplay service (host C)
         run: python ESP32/test/audio_r2f_clock_preflight_host.py
+
+      - name: MAPFLASH-V2 P0 source-layout and corruption audit (host Python)
+        run: python ESP32/test/mapflash_v2_audit_host.py
+      - name: MAPFLASH-V2 P2 real prepare one-shot handoff and rejection (host C++)
+        run: python ESP32/test/mapflash_v2_handoff_host.py
+      - name: MAPFLASH-V2 P3 exact BSP probe flash routing (host C++)
+        run: python ESP32/test/mapflash_v2_bsp_probe_host.py
+
+      - name: MAPFLASH-V2 P4a per-entry CRC integrity (host C++)
+        run: python ESP32/test/mapflash_v2_crc_host.py
+      - name: MAPFLASH-V2 P4b real stage recovery fault matrix (host C++)
+        run: python ESP32/test/mapflash_v2_recovery_host.py
+      - name: MAPFLASH-V2 P6b bounded flash index batch validation (host C++)
+        run: python ESP32/test/mapflash_v2_index_batch_host.py
 
       - name: Test SFX-P0 original PAK WAV format probe and fail-closed parser (host C)
         run: python ESP32/test/audio_sfx_p0_pak_inventory_host.py
@@ -92,6 +179,12 @@ jobs:
 
       - name: Test all monster audio families against legacy (14x12) and bounded FIFO (host C)
         run: python ESP32/test/audio_monster_sfx_all_host.py
+
+      - name: MONSTER-DEATH-P1 post-XP owner, RNG and audio priority
+        run: python ESP32/test/monster_death_p1_host.py
+
+      - name: Test AUDIO-382 all-published SFX mixing and Sector 1 5069 (host C)
+        run: python ESP32/test/audio_sfx_382_published_window_host.py
 
       - name: Test generic monster sight and sparse idle audio lifecycle (host C)
         run: python ESP32/test/audio_monster_ambience_host.py
@@ -120,7 +213,7 @@ jobs:
       - name: Test AUDIO-LOAD-L1 sound before first post-loading gameplay present
         run: python ESP32/test/audio_loading_l1_ready_prestart_host.py
 
-      - name: AUDIO-LOAD-V11 saved-game 46KiB heap reserve (real C, 13 mutants)
+      - name: AUDIO-LOAD-V11 saved-game 45KiB heap reserve (real C, 13 mutants)
         run: python ESP32/test/audio_load_v11_heap_guard_host.py
 
       - name: Test Junction M_DEAD SD track route and fail-closed prestart lifecycle
@@ -147,6 +240,13 @@ jobs:
       - name: ARCH-RC20 nine real topology/overlay C getters, fail-stop and 14 mutants
         run: python ESP32/test/native_topology_reads_boundary_host.py
 
+      - name: GAME-S1 #444 true C topology snapshot/restore for human SHOW/HIDE (V11 old/new)
+        run: |
+          cc -O2 -std=c11 -Wall -Wextra -Werror -ffunction-sections -fdata-sections \
+            -IESP32/test/host_include -IESP32/include \
+            ESP32/test/game_s1_human_topology_host.c -Wl,--gc-sections \
+            -o /tmp/doomrpg-game-s1-humantopo
+          /tmp/doomrpg-game-s1-humantopo
       - name: ARCH-RC21 packed sprite, projected sprite, BSP admission and activation (6 real C, 14 mutants)
         run: python ESP32/test/native_sprite_visibility_reads_boundary_host.py
 
@@ -215,8 +315,17 @@ jobs:
           cc -std=c11 -Wall -Wextra -Werror -IESP32/test/oracles -IESP32/include ESP32/test/barrel_radius_inert_line_host.c -o /tmp/doomrpg-barrel-radius-inert-line-test
           /tmp/doomrpg-barrel-radius-inert-line-test
 
+      - name: GAME-AI-14 A2 shared coordinate radius leaf (host C)
+        run: python ESP32/test/game_ai14_blast_source_host.py
+
       - name: Test moving-monster BSP leaf versus cached spawn leaf (real C + mutant)
         run: python ESP32/test/native_bsp_moving_sprite_visibility_host.py
+
+      - name: Test P2k sorted monster projection and position lookup (real C)
+        run: python ESP32/test/perf_game_monster_lookup_host.py
+
+      - name: Test P2l automap negative visibility reuse (real C)
+        run: python ESP32/test/perf_game_automap_rejected_host.py
 
       - name: Test Sector 2 BSP visibility capacity and bounded scratch (host C)
         run: |
@@ -228,12 +337,42 @@ jobs:
           cc -std=c11 -Wall -Wextra -Werror -IESP32/test/oracles -IESP32/include ESP32/test/malwrath_projectile204_contract_host.c -o /tmp/doomrpg-malwrath-projectile-test
           /tmp/doomrpg-malwrath-projectile-test
 
+      - name: GAME-AI-14 generic native C attack-candidate and RNG-count scenarios
+        run: python ESP32/test/game_ai14_candidate_rng_host.py
+
+      - name: GAME-AI-14 A4 special-plane continuation original Game_trace oracle (host C)
+        run: python ESP32/test/game_ai14_special_plane_host.py
+
+      - name: GAME-AI-14 real cardinal collision and legacy goal-choice oracle (host C)
+        run: python ESP32/test/game_ai14_path_host.py
+
+      - name: GAME-AI-14 native movement publication and RNG transaction (host C)
+        run: python ESP32/test/game_ai14_movement_transaction_host.py
+
+      - name: GAME-AI-14 all subtypes original weapon and cadence matrix (host Python)
+        run: python ESP32/test/game_ai14_matrix_host.py
+
+      - name: Test physical monster-turn lamp clock (host C)
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -IESP32/include ESP32/test/turn_lamp_host.c -o /tmp/doomrpg-turn-lamp
+          /tmp/doomrpg-turn-lamp
+
       - name: Test cooperative monster turn service budget (host C)
         run: |
           cc -std=c11 -Wall -Wextra -Werror -IESP32/test/oracles -IESP32/include \
             ESP32/test/monster_active_sequence_budget_host.c \
             -o /tmp/doomrpg-monster-budget-test
           /tmp/doomrpg-monster-budget-test
+
+      - name: PERF-GAME-P1 deterministic instrumentation owner (host C)
+        run: |
+          cc -O2 -std=c11 -Wall -Wextra -Werror -DDOOMRPG_PERF_GAME_P1=1 -IESP32/include \
+            ESP32/src/esp_perf_game_p1.c ESP32/test/perf_game_p1_host.c \
+            -o /tmp/doomrpg-perf-game-p1
+          /tmp/doomrpg-perf-game-p1
+
+      - name: P7d P1 stats-off cache owner parity and static memory oracle
+        run: python ESP32/test/perf_dualcore_p7d_stats_host.py
 
       - name: Test native monster attack visual timeline and impact admission (host C)
         run: |
@@ -529,6 +668,62 @@ jobs:
       - name: Test SDL-F19 native rectangle aliases and NOTE standalone header
         run: python ESP32/test/sdl_f19_native_rect_types_host.py
 
+      - name: PERF-GAME-P1h bounded spatial sprite index (host C)
+        run: |
+          cc -O2 -std=c11 -Wall -Wextra -Werror -IESP32/include \
+            ESP32/test/perf_game_spatial_sprite_host.c -o /tmp/doomrpg-perf-spatial
+          /tmp/doomrpg-perf-spatial
+
+      - name: PERF-GAME-P1j compact projected line index oracle (host C)
+        run: |
+          cc -O2 -std=c11 -Wall -Wextra -Werror -IESP32/include \
+            ESP32/test/perf_game_spatial_line_host.c -o /tmp/doomrpg-perf-line
+          /tmp/doomrpg-perf-line
+
+      - name: PERF-GAME-P5b real activation/reveal/visited mutation hooks
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -ffunction-sections -fdata-sections -DARDUINO=1 -DDOOMRPG_ESP32=1 -IESP32/test/host_include -IESP32/test/oracles -IESP32/include ESP32/src/esp_map_state.c ESP32/src/esp_map_automap_state.c ESP32/src/esp_native_gameplay_monster_activation_gate.c ESP32/test/perf_game_redraw_owner_host.c -Wl,--gc-sections -o /tmp/doomrpg-redraw-owners
+          /tmp/doomrpg-redraw-owners
+      - name: PERF-LCD-REGION P2 exact retained-row oracle
+        run: |
+          c++ -O2 -std=c++11 -Wall -Wextra -Werror -IESP32/include ESP32/test/perf_lcd_region_exact_host.cpp -o /tmp/doomrpg-lcd-region-exact
+          /tmp/doomrpg-lcd-region-exact
+      - name: PERF-LCD-REGION P1 observation oracle
+        run: |
+          c++ -O2 -std=c++11 -Wall -Wextra -Werror -IESP32/include ESP32/test/perf_lcd_region_host.cpp -o /tmp/doomrpg-lcd-region
+          /tmp/doomrpg-lcd-region
+      - name: PERF-GAME-P5a redraw invalidation shadow (real C)
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -IESP32/include ESP32/src/esp_redraw_audit.c ESP32/test/perf_game_redraw_audit_host.c -o /tmp/doomrpg-perf-redraw
+          /tmp/doomrpg-perf-redraw
+      - name: PERF-GAME-P2b synchronous invisible continuation lease (real C)
+        run: |
+          for shadow in 0 1; do
+            for fast in 0 1; do
+              for coalesce in 0 1; do
+                cc -O2 -std=c11 -Wall -Wextra -Werror -IESP32/include \
+                  -DDOOMRPG_PERF_P2_SHADOW=$shadow -DDOOMRPG_PERF_MOVE_REUSE=$fast \
+                  -DDOOMRPG_PERF_P2_COALESCE=$coalesce \
+                  ESP32/src/esp_perf_move_visibility.c \
+                  ESP32/test/perf_game_move_visibility_host.c -o /tmp/doomrpg-perf-move
+                /tmp/doomrpg-perf-move
+                if [ "$shadow" = 0 ]; then
+                  ! nm /tmp/doomrpg-perf-move | grep -E 'EspPerfMoveVisibility_(semantic|firstShadow|rememberContext)'
+                fi
+              done
+            done
+          done
+
+      - name: PERF-GAME-P1 true active-sequence owner deterministic oracle (host C)
+        run: |
+          cc -O2 -std=c11 -Wall -Wextra -Werror -ffunction-sections -fdata-sections \
+            -DDOOMRPG_ESP32=1 -DDOOMRPG_PERF_GAME_P1=0 \
+            -IESP32/include -IESP32/src -Isrc \
+            ESP32/src/esp_native_gameplay_monster_active_sequence.c \
+            ESP32/test/perf_game_active_sequence_owner_host.c \
+            -Wl,--gc-sections -o /tmp/doomrpg-perf-actual-seq
+          /tmp/doomrpg-perf-actual-seq
+
       - name: Test SDL-F20 eight native owner header-independent C sources
         run: python ESP32/test/sdl_f20_native_leaf_header_host.py
 
@@ -543,6 +738,9 @@ jobs:
 
       - name: Test SDL-F24 three real native geometry/event TU SDL.h include guards
         run: python ESP32/test/sdl_f24_native_geometry_event_header_host.py
+
+      - name: COMBAT-MULTILOOP P1 actual Chaingun presentation and failure matrix
+        run: python ESP32/test/game_combat_multiloop_host.py
 
       - name: Test SDL-F25 native monster combat SDL.h include boundary and Git blobs
         run: python ESP32/test/sdl_f25_monster_combat_header_host.py
@@ -675,6 +873,10 @@ jobs:
 
       - name: Test CROSS billboards share exactly one frame load (host C)
         run: python ESP32/test/native_cross_frame_reuse_host.py
+      - name: PERF-GAME-P2g packed sprite mask parity
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -I ESP32/include ESP32/test/perf_game_sprite_mask_host.c -o /tmp/doomrpg-perf-mask
+          /tmp/doomrpg-perf-mask
 
       - name: Test input dispatch without 120ms touch cooldown (host Python)
         run: python ESP32/test/native_input_latency_host.py
@@ -703,7 +905,7 @@ jobs:
         run: |
           cc -std=c11 -Wall -Wextra -Werror -IESP32/test/oracles -IESP32/include \
             ESP32/test/native_help_snapshot_host.c \
-            ESP32/src/esp_native_help_scene.c \
+            ESP32/src/esp_native_help_scene.c ESP32/src/esp_native_help_map_preview.c ESP32/src/esp_bsp_reader.c \
             -o /tmp/doomrpg-native-help-snapshot
           /tmp/doomrpg-native-help-snapshot
 
@@ -785,6 +987,7 @@ jobs:
             -o /tmp/doomrpg-menu-skin-test
           /tmp/doomrpg-menu-skin-test
           python ESP32/test/main_menu_skin_integration_host.py
+          python ESP32/scripts/generate_load_save_overlays.py --check
           python ESP32/test/main_load_selector_layout_host.py
           python ESP32/test/native_modal_theme_host.py
 
@@ -811,6 +1014,16 @@ jobs:
 
       - name: Test bounded native wall texture successor inline (host C)
         run: python ESP32/test/native_wall_boundary_inline_host.py
+      - name: PERF-GAME-P2X exact FNV unrolled framebuffer parity (host C)
+        run: python ESP32/test/perf_game_frame_fnv_host.py
+      - name: PERF-GAME-P2Z compact resident PAK range metadata parity (host C++)
+        run: python ESP32/test/perf_game_pack_range_host.py
+      - name: PERF-GAME-P3g plane row slot reuse and exact LRU parity (host C)
+        run: python ESP32/test/perf_game_plane_row_host.py
+      - name: PERF-GAME-P3l topology refresh exact counts and FNV (host C)
+        run: python ESP32/test/perf_game_topology_refresh_host.py
+      - name: PERF-GAME-P3m sprite decode live payload parity (host C)
+        run: python ESP32/test/perf_game_sprite_decode_host.py
 
       - name: Test pack-v2 map-selected compact legacy wall atlas parity (host C)
         run: python ESP32/test/native_wall_pak_provenance_host.py
@@ -840,6 +1053,9 @@ jobs:
       - name: Test themed Doom a.bmp LOADING title and fallback (real C11 painter)
         run: python ESP32/test/loading_doom_title_host.py
 
+      - name: LOADING-UI P1 SD art and retained prefix (real C++ host)
+        run: python ESP32/test/loading_art_host.py
+
       - name: Test loading bar flash scales and cache boundary (host C11)
         run: |
           cc -std=c11 -Wall -Wextra -Werror -IESP32/include \
@@ -856,11 +1072,15 @@ jobs:
           cc -std=c11 -Wall -Wextra -Werror -ffunction-sections -fdata-sections -IESP32/test/oracles -IESP32/include -Isrc ESP32/test/test_death_menu.c ESP32/src/esp_native_gameplay_player_death.c ESP32/src/esp_native_gameplay_hub_touch_ui.c ESP32/src/esp_main_menu_skin.c ESP32/src/esp_map_catalog.c -Wl,--gc-sections -o /tmp/doomrpg-death-menu-test
           /tmp/doomrpg-death-menu-test
 
-      - name: Test credit-gated script with dialog and WAIT (host C)
+      - name: Test credit-gated script and INCSTAT continuation (host C)
         run: |
+          python3 ESP32/test/game_complete_script_credit_oracle.py /tmp/doomrpg-script-credit-oracle.c
+          python3 ESP32/tools/game_complete_script_inventory.py --self-test
+          python3 ESP32/tools/game_complete_script_p3_inventory.py --self-test
           cc -std=c11 -Wall -Wextra -Werror -ffunction-sections -fdata-sections \
             -IESP32/test/host_include -IESP32/test/oracles -IESP32/include -Isrc \
             ESP32/test/paid_interaction_host.c ESP32/src/esp_native_gameplay_event_chain.c \
+            ESP32/src/esp_native_gameplay_player_state.c /tmp/doomrpg-script-credit-oracle.c \
             ESP32/src/esp_map_events.c ESP32/src/esp_map_event_filter.c \
             ESP32/src/esp_map_opcode_executor.c ESP32/src/esp_map_catalog.c \
             ESP32/src/esp_native_gameplay_gib_fx.c ESP32/src/esp_native_gameplay_frame.c \
@@ -869,6 +1089,7 @@ jobs:
             ESP32/src/esp_native_dynamic_line_render.c ESP32/src/esp_native_gameplay_present_gate.c \
             -Wl,--gc-sections -Wl,--wrap=EspNativeGameplayActionEngine_present -o /tmp/doomrpg-paid-interaction-test
           /tmp/doomrpg-paid-interaction-test
+          python3 ESP32/test/game_complete_script_credit_mutants.py
 
       - name: Test native dialog BACK touch and cancel semantics (host C)
         run: |
@@ -894,6 +1115,21 @@ jobs:
       - name: Test production trace isolation and retired startup regressions (host Python and C)
         run: python ESP32/test/diagnostic_profiles_host.py
 
+      - name: Test shared CYD runner lifecycle and exact RES60 zero-string fixture
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -DDOOMRPG_CYD_TEST_RUNNER=1 -IESP32/include ESP32/src/cyd_test_runner.c ESP32/test/cyd_test_runner_host.c -o /tmp/cyd-test-runner-host
+          /tmp/cyd-test-runner-host
+          cc -std=c11 -Wall -Wextra -Werror -DDOOMRPG_CYD_TEST_RUNNER=1 -IESP32/include ESP32/src/cyd_test_fixture.c ESP32/src/esp_map_catalog.c ESP32/test/cyd_test_fixture_host.c -o /tmp/cyd-test-fixture-host
+          /tmp/cyd-test-fixture-host
+          python ESP32/test/cyd_test_empty_string_runtime_host.py
+          python ESP32/test/cyd_test_report_host.py
+          python ESP32/test/cyd_test_mission_monster_hash_host.py
+          python ESP32/test/cyd_test_storage_host.py
+          python ESP32/test/cyd_test_live_lazy_owners_host.py
+          python ESP32/test/cyd_test_entry_status_host.py
+          python ESP32/test/cyd_test_runner_history_host.py
+          python ESP32/tools/compare_cyd_runner_cost.py --self-test
+
       - name: Cache PlatformIO packages
         uses: actions/cache@v4
         with:
@@ -916,6 +1152,70 @@ jobs:
         working-directory: ESP32
         run: pio run -e esp32-cyd
 
+      - name: Build opt-in CYD test runner profiles
+        working-directory: ESP32
+        run: |
+          pio run -e esp32-cyd-test-runner
+          pio run -e esp32-cyd-test-runner-inverted
+
+      - name: Assert CYD runner symbols and reports are absent from both production ELFs
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import subprocess
+          nm = Path.home()/'.platformio/packages/toolchain-xtensa-esp32/bin/xtensa-esp32-elf-nm'
+          for env, diagnostic in (('esp32-cyd',False),('esp-cyd-inverted',False),
+                                  ('esp32-cyd-test-runner',True),('esp32-cyd-test-runner-inverted',True)):
+              elf = Path('ESP32/.pio/build')/env/'firmware.elf'
+              symbols = subprocess.check_output([str(nm),'-C',str(elf)],text=True)
+              for marker in ('CydTestRunner_start','CydTestFixture_acquire','CydTestApp_service','cydTestSuites','CydTestRuntimeSuite::setupCase','cydTestResidentSuite','EspEntityDefTypeCatalog_cydTestRelease','EspNativeGameplaySave_cydTestSlot','cydTestSaveSuite','CydTestLive_boot','CydTestLive_begin','CydTestLive_poll','CydTestLive_release','cydTestLiveSuite','CydTestLive_queueWorldTap','cydTestTurnSuite','cydTestLcdSuite','cydTestLcdOwnersSuite','CydTestLive_queueAutomapClose','CydTestLcd_snapshot','CydTestLcd_reset','EspNativeGameplayWeapon_cydTestIdle','EspNativeGameplayWeapon_cydTestRelease','EspNativeFontSd_cydTestIdle','CydTestLive_beginObserved','cydTestScriptEntrySuite','EspGcScriptEntry_validateReactor','EspGcScriptEntry_validateSector7','cydTestScriptSpriteSuite','cydTestScriptCursorSuite','EspGcScriptP3_cases','cydTestScriptPoseSuite','EspGcScriptP3_pose','cydTestScriptPreviewSuite','cydTestScriptDialogSuite','CydTestLive_beginPickupPair','cydTestMissionStatsSuite','cydTestMissionStorageSuite','cydTestMissionReloadSuite','cydTestMissionPickupSuite','cydTestMissionCrateSuite','cydTestMissionMonsterSuite','cydTestMissionSecretSuite','CydTestLive_beginSecretPair','CydTestLive_secretPlan','CydTestLive_beginMonsterPair','CydTestLive_beginCratePair','CydTestCrateRng_begin','CydTestCrateRng_restore','EspNativeGameplaySave_cydTestMonsterReload','EspNativeGameplaySave_cydTestMissionReload','EspNativeGameplaySave_cydTestMissionStorage','EspNativeGameplayPlayerResources_probeMissionStats','EspNativeGameplayMonsterDrop_probeMissionStats'):
+                  assert (marker in symbols)==diagnostic,(env,marker)
+              assert (b'[CYDTEST] RUN BEGIN' in elf.read_bytes())==diagnostic,env
+              assert (b'[CYDTEST] LCD-ENDURANCE PASS' in elf.read_bytes())==diagnostic,env
+              assert (b'[CYDTEST] LCD-OWNER-RETURN PASS' in elf.read_bytes())==diagnostic,env
+              assert b'[CYDTEST] AUDIO-MEMORY MEASURE' not in elf.read_bytes(),env
+              assert (b'[CYDTEST] MISSION-FINAL PASS' in elf.read_bytes())==diagnostic,env
+              assert (b'[CYDTEST] MISSION-STORAGE PASS' in elf.read_bytes())==diagnostic,env
+              assert (b'[CYDTEST] MISSION-RELOAD-ACTIVE PASS' in elf.read_bytes())==diagnostic,env
+              assert (b'[CYDTEST] MISSION-PICKUP-MOVE PASS' in elf.read_bytes())==diagnostic,env
+              assert (b'[CYDTEST] MISSION-CRATE-MOVE PASS' in elf.read_bytes())==diagnostic,env
+              assert (b'[CYDTEST] MISSION-MONSTER-FINAL PASS' in elf.read_bytes())==diagnostic,env
+              assert (b'[CYDTEST] MISSION-MONSTER-RESUME PASS' in elf.read_bytes())==diagnostic,env
+              assert (b'[CYDTEST] MISSION-MONSTER-VISIBILITY PASS' in elf.read_bytes())==diagnostic,env
+              assert (b'[CYDTEST] MISSION-SECRET PASS' in elf.read_bytes())==diagnostic,env
+              assert (b'[CYDTEST] MISSION-SECRET-COMMAND PASS' in elf.read_bytes())==diagnostic,env
+              assert (b'[CYDTEST] MISSION-SECRET-LIVE PASS' in elf.read_bytes())==diagnostic,env
+              assert (b'/CYDTEST-slot' in elf.read_bytes())==diagnostic,env
+          print('CYD test runner ELF isolation PASS')
+          PY
+
+      - name: CYD runner delivery gate — isolate production cost from zero-string runtime fix
+        if: github.ref == 'refs/heads/agent/esp32-cyd-test-runner' || github.head_ref == 'agent/esp32-cyd-test-runner'
+        run: |
+          baseline="$RUNNER_TEMP/doomrpg-cyd-runner-baseline"
+          git fetch --no-tags origin 36501ca1f103b6321869b2eae2bdb327bea6490a
+          git worktree add --detach "$baseline" 36501ca1f103b6321869b2eae2bdb327bea6490a
+          mkdir -p "$baseline/ESP32/.pio"
+          cp -a ESP32/.pio/libdeps "$baseline/ESP32/.pio/"
+          for profile in esp32-cyd esp-cyd-inverted; do
+            pio run -d "$baseline/ESP32" -e "$profile" > "$RUNNER_TEMP/cyd-baseline-$profile.log" 2>&1 ||
+              { tail -n 100 "$RUNNER_TEMP/cyd-baseline-$profile.log"; exit 1; }
+            python ESP32/tools/compare_cyd_runner_cost.py \
+              "$baseline/ESP32/.pio/build/$profile/firmware.elf" \
+              "ESP32/.pio/build/$profile/firmware.elf" --label "$profile/main"
+          done
+          # The sole shared production correction is the valid zero-string BSP
+          # admission. Isolate that delta instead of attributing it to the runner.
+          cp ESP32/src/esp_map_runtime.c "$baseline/ESP32/src/esp_map_runtime.c"
+          for profile in esp32-cyd esp-cyd-inverted; do
+            pio run -d "$baseline/ESP32" -e "$profile" > "$RUNNER_TEMP/cyd-corrected-$profile.log" 2>&1 ||
+              { tail -n 100 "$RUNNER_TEMP/cyd-corrected-$profile.log"; exit 1; }
+            python ESP32/tools/compare_cyd_runner_cost.py \
+              "$baseline/ESP32/.pio/build/$profile/firmware.elf" \
+              "ESP32/.pio/build/$profile/firmware.elf" --label "$profile/main-plus-runtime-fix" --equal
+          done
+          git worktree remove --force "$baseline"
+
       - name: Assert the two release builds compile the SAME engine units and defines
         working-directory: ESP32
         run: |
@@ -933,6 +1233,12 @@ jobs:
       - name: Build production-path CYD trace firmware
         working-directory: ESP32
         run: pio run -e esp32-cyd-trace
+
+      - name: Build opt-in GAME-COMPLETE-SCRIPT physical regression firmware
+        working-directory: ESP32
+        env:
+          PLATFORMIO_BUILD_DIR: ${{ github.workspace }}/ESP32/.pio/script-test-build
+        run: pio run -c platformio-script-test.ini -e esp32-cyd-script-test
 
       - name: SDL-F13 reject dormant controller and mode globals in all three linked ELF
         run: python ESP32/test/sdl_f13_dead_input_mode_host.py --elf
@@ -1094,6 +1400,8 @@ jobs:
             ESP32/.pio/build/esp32-cyd-bringup/*.bin
             ESP32/.pio/build/esp32-cyd-bringup/firmware.elf
             ESP32/.pio/build/esp32-cyd-bringup/sdl_a_elf_report.json
+            ESP32/.pio/script-test-build/esp32-cyd-script-test/*.bin
+            ESP32/.pio/script-test-build/esp32-cyd-script-test/firmware.elf
           if-no-files-found: error
           include-hidden-files: true
           retention-days: 14

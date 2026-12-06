@@ -3,6 +3,13 @@
 #include <stdio.h>
 #include <string.h>
 
+/* DoomRPG.h declares the historical boolean enum: include it before
+ * ESP-IDF headers introduce the stdbool true/false macros. */
+#include "esp_native_texture.h"
+#include "DoomRPG.h"
+#include "DoomCanvas.h"
+#include "esp_native_root_state.h"
+
 #include <esp_timer.h>
 
 #include "esp_asset_pack.h"
@@ -20,7 +27,14 @@
 #include "esp_native_font_tint.h"
 #include "esp_uac_font_theme.h"
 #include "esp_native_loading_progress_scale.h"
+#include "esp_loading_art.h"
 #include "esp_native_transition_presentation.h"
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+#include "esp_end_mission.h"
+#include "esp_native_gameplay_player_resources.h"
+#include "esp_native_gameplay_monster_drop.h"
+#include "esp_map_runtime.h"
+#endif
 #include "platform_video_c_bridge.h"
 #include "platform_video_config.h"
 
@@ -39,7 +53,6 @@
 #define TRANSITION_PROGRESS_WIDTH 128
 #define TRANSITION_PROGRESS_HEIGHT 18
 #define TRANSITION_PROGRESS_STEP 5U
-
 /* a.bmp: 144x72, 16 ASCII columns of 9x12 pixels. Retain ONLY the
  * seven LOADING glyphs in 4-bpp form for the duration of the loader.
  * Progress callbacks may run while physical SD is occupied by the PAK. */
@@ -75,6 +88,10 @@ typedef struct EspNativeLoadingTitleFont_s {
 
 typedef struct EspNativeTransitionPresentationState_s {
     uint32_t loadingStartMs;
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    uint32_t statsSampleMs;
+    uint8_t statsSampleValid;
+#endif
     uint32_t frames;
     uint8_t targetMapId;
     uint8_t lastPercent;
@@ -83,6 +100,7 @@ typedef struct EspNativeTransitionPresentationState_s {
     uint8_t flashDeferred;
     uint8_t backgroundSd; /* pin the first-frame wallpaper source */
     EspNativeLoadingTitleFont titleFont;
+    uint16_t* artStrip; /* owned only until loading teardown */
     /* LOAD-L0: static timing witnesses only, no playback or ring ownership. */
     uint8_t audioRoute;
     uint32_t audioLastPresentMs;
@@ -100,6 +118,12 @@ typedef struct EspNativeTransitionPaintScratch_s {
 } EspNativeTransitionPaintScratch;
 
 static EspNativeTransitionPresentationState presentation;
+
+static void clearPresentation(void) {
+    EspLoadingArt_release(presentation.artStrip);
+    memset(&presentation, 0, sizeof(presentation));
+}
+
 
 /* This module is itself the full-frame presentation owner. Bypass the native public
  * gameplay compositor facade so loading/stats frames cannot acquire a stale
@@ -150,6 +174,7 @@ static int framebufferReady(void) {
 static uint16_t* framebuffer(void) {
     return (uint16_t*)Esp32PlatformVideo_framebuffer();
 }
+
 
 static void pixel(int x, int y, uint16_t color) {
     uint16_t* fb = framebuffer();
@@ -322,6 +347,98 @@ static void drawMiniTextCentered(const char* text,
                                  uint16_t color) {
     drawMiniTextAt(text, centerX - miniTextWidth(text, scale) / 2,
                    top, scale, color, 0);
+}
+
+/* P3: reuse the process-owned a.bmp atlas, exactly HELP's 9x12 cells
+ * and 7px advance. Read-only sampling avoids changing Canvas color/clip
+ * or texture modulation while transitioning away from a live session. */
+static int loadingDoomWidth(const char* text) {
+    const int n = (int)strlen(text);
+    return n ? n * 7 + 2 : 0;
+}
+
+static int paintLoadingDoomLine(const EspNativeTexture* font,
+                                const char* text, int top, int themed) {
+    const int width = loadingDoomWidth(text);
+    const int left = 80 - width / 2;
+    int x, y;
+    const unsigned char* ch;
+    if (!font || !font->indexed || font->indexedBitsPerPixel != 4 ||
+        font->width != 144 || font->height != 72 || font->pitch != 72 ||
+        !font->indexedPixels || !font->palette ||
+        font->paletteSize < 2 || font->paletteSize > 16 ||
+        !font->hasColorKey || font->colorKey != 0xf81fU ||
+        width <= 0 || left < 27 || left + width > 133 ||
+        top < 38 || top + 12 > 77) return 0;
+    for (ch = (const unsigned char*)text; *ch; ++ch)
+        if (*ch < 32U || *ch > 126U) return 0;
+    /* Validate all palette indices before writing any glyphs. */
+    for (ch = (const unsigned char*)text; *ch; ++ch) {
+        if (*ch == ' ') continue;
+        const unsigned cell = *ch - 33U;
+        for (y = 0; y < 12; ++y) {
+            const uint8_t* row = font->indexedPixels +
+                ((cell >> 4U) * 12U + (unsigned)y) * 72U;
+            for (x = 0; x < 9; ++x) {
+                const unsigned sx = (cell & 15U) * 9U + (unsigned)x;
+                const unsigned index = (sx & 1U) ? row[sx/2U] & 15U :
+                                                      row[sx/2U] >> 4U;
+                if (index >= (unsigned)font->paletteSize) return 0;
+            }
+        }
+    }
+    for (ch = (const unsigned char*)text; *ch; ++ch) {
+        if (*ch == ' ') continue;
+        const unsigned cell = *ch - 33U;
+        const int dx = left + (int)(ch - (const unsigned char*)text) * 7;
+        for (y = 0; y < 12; ++y) {
+            const uint8_t* row = font->indexedPixels +
+                ((cell >> 4U) * 12U + (unsigned)y) * 72U;
+            /* Same 3 bands and theme stops as helpDrawThemedPageTitle. */
+            const uint16_t tone = themed ?
+                EspMainMenuSkin_letterTone((y / 4) * 3 + 1, 9) : 0xffffU;
+            const uint8_t red = (uint8_t)(((tone >> 11U) & 31U) * 255U / 31U);
+            const uint8_t green = (uint8_t)(((tone >> 5U) & 63U) * 255U / 63U);
+            const uint8_t blue = (uint8_t)((tone & 31U) * 255U / 31U);
+            for (x = 0; x < 9; ++x) {
+                const unsigned sx = (cell & 15U) * 9U + (unsigned)x;
+                const unsigned index = (sx & 1U) ? row[sx/2U] & 15U :
+                                                      row[sx/2U] >> 4U;
+                const EspNativeImageColor c = font->palette[index];
+                const uint16_t src = (uint16_t)(((c.r >> 3U) << 11U) |
+                                               ((c.g >> 2U) << 5U) | (c.b >> 3U));
+                if (src == font->colorKey) continue;
+                /* Neutral SD atlas uses HELP's modulation/lift; a colored
+                 * original PAK atlas is remapped to the requested ink hue. */
+                const uint16_t ink = EspUacFontTheme_isGrayRgb565(src) ?
+                    EspNativeFontTint_apply(src, red, green, blue, font->sdFont) :
+                    EspUacFontTheme_tintColor(src, tone);
+                pixel(dx + x, top + y, ink);
+            }
+        }
+    }
+    return 1;
+}
+
+static void paintLoadingArtText(const char* target) {
+    const EspNativeRootOwners_t* owners = EspNativeRootOwners_live();
+    const EspNativeTexture* font = owners && owners->doomCanvas ?
+        owners->doomCanvas->imgFont.imgBitmap : NULL;
+    const int enteringDoom = paintLoadingDoomLine(font, "ENTERING", 42, 1);
+    const int targetDoom = paintLoadingDoomLine(font, target, 57, 0);
+    if (!enteringDoom)
+        drawMiniTextCentered("ENTERING", 80, 42, 2,
+                             EspMainMenuSkin_letterTone(4, 9));
+    if (!targetDoom) {
+        const int scale = miniTextWidth(target, 2) <= 106 ? 2 : 1;
+        drawMiniTextCentered(target, 80, scale == 2 ? 58 : 60,
+                             scale, COLOR_IVORY);
+    }
+    printf("[LOADART] TEXT font=a.bmp entering=%s target=%s targetWidth=%d theme=%u advance=7 height=12\n",
+           enteringDoom ? "doom" : "mini", targetDoom ? "doom" : "mini",
+           targetDoom ? loadingDoomWidth(target) :
+               miniTextWidth(target, miniTextWidth(target, 2) <= 106 ? 2 : 1),
+           (unsigned)EspMainMenuSkin_getTheme());
 }
 
 /* No PAK/SD reads while painting progress: seven original 9x12 glyphs,
@@ -663,77 +780,64 @@ static int paintProgressBar(uint8_t percent) {
     return 1;
 }
 
+/* Keep the physical wallpaper and title unchanged in ILI9341 GRAM.
+ * A map-load may overwrite all 38 400 B of our SHARED logical framebuffer.
+ * Repaint just the fully-opaque gauge (or lit artwork prefix) and publish ONLY that LCD window;
+ * never read c.bmp/PAK, reconstruct a background, or allocate 9 600 B. */
 static void presentOverall(uint8_t percent,
                            const char* stage,
                            const char* source) {
-    uint32_t fnv;
+    uint32_t fnv = 2166136261U;
+    const uint16_t* fb = framebuffer();
+    int left = TRANSITION_PROGRESS_LEFT, top = TRANSITION_PROGRESS_TOP;
+    int width = TRANSITION_PROGRESS_WIDTH, height = TRANSITION_PROGRESS_HEIGHT;
 
-    if (!presentation.loadingActive) return;
+    if (!presentation.loadingActive || fb == NULL) return;
     if (percent > 100U) percent = 100U;
     if (percent < presentation.lastPercent) percent = presentation.lastPercent;
-
-    /*
-     * The logical framebuffer is shared with gameplay.  A suppressed gameplay
-     * present can still have writers that touched that buffer before reaching
-     * the present gate.  Never rely on the previous loading frame remaining
-     * byte-identical: reconstruct the complete loading frame immediately
-     * before every physical progress present.
-     */
-    {
-        EspNativeTransitionPaintScratch scratch;
-        char target[24];
-        int openedHere = 0;
-
-        memset(&scratch, 0, sizeof(scratch));
-        if (!drawFixedStarfield(&scratch.star, &scratch.stats, &openedHere)) {
-            if (openedHere && EspAssetPack_isOpen()) EspAssetPack_close();
-            printf("[TRANSITIONLOAD] FRAME-DEFER stage=%s overall=%u reason=background-redraw\n",
-                   stage != NULL ? stage : "LOAD",
-                   (unsigned int)percent);
-            return;
-        }
-
-        formatMapLabel(presentation.targetMapId, target, sizeof(target));
-        if (!paintLoadingCard(target)) {
-            if (openedHere && EspAssetPack_isOpen()) EspAssetPack_close();
-            return;
-        }
-        if (!paintProgressBar(percent)) {
-            if (openedHere && EspAssetPack_isOpen()) EspAssetPack_close();
-            return;
-        }
-
-        if (!Esp32PlatformVideo_presentBase()) {
-            if (openedHere && EspAssetPack_isOpen()) EspAssetPack_close();
-            printf("[TRANSITIONLOAD] FRAME-DEFER stage=%s overall=%u reason=present-failed\n",
-                   stage != NULL ? stage : "LOAD",
-                   (unsigned int)percent);
-            return;
-        }
-
-        if (openedHere && EspAssetPack_isOpen()) EspAssetPack_close();
-
-        {
-            const uint32_t now = nowMs();
-            const uint32_t gap = now - presentation.audioLastPresentMs;
-            if (gap > presentation.audioMaxPresentGapMs)
-                presentation.audioMaxPresentGapMs = gap;
-            presentation.audioLastPresentMs = now;
-        }
-        presentation.lastPercent = percent;
-        ++presentation.frames;
-        fnv = frameFNV();
-
-        printf("[TRANSITIONLOAD] FRAME n=%u stage=%s overall=%u background=repainted backgroundSource=%s assetReads=%u source=%s frame=%08x\n",
-               (unsigned int)presentation.frames,
-               stage != NULL ? stage : "LOAD",
-               (unsigned int)percent,
-               presentation.backgroundSd ? "SD" : "PAK",
-               (unsigned int)scratch.stats.packReads,
-               source != NULL ? source : "generic",
-               (unsigned int)fnv);
+    if (presentation.artStrip) {
+        left = ESP_LOADING_ART_X;
+        top = ESP_LOADING_ART_Y;
+        width = (int)EspLoadingArt_paint(framebuffer(), presentation.artStrip, percent);
+        height = ESP_LOADING_ART_BAR_H;
+        if (!width) return; /* initial frame already contains all dark cells */
+    } else if (!paintProgressBar(percent)) return;
+    if (!Esp32PlatformVideo_presentRegionBase(left, top, width, height)) {
+        printf("[TRANSITIONLOAD] FRAME-DEFER stage=%s overall=%u reason=region-present-failed\n",
+               stage != NULL ? stage : "LOAD", (unsigned int)percent);
+        return;
     }
+    {
+        const uint32_t now = nowMs();
+        const uint32_t gap = now - presentation.audioLastPresentMs;
+        if (gap > presentation.audioMaxPresentGapMs)
+            presentation.audioMaxPresentGapMs = gap;
+        presentation.audioLastPresentMs = now;
+    }
+    presentation.lastPercent = percent;
+    ++presentation.frames;
+    /* Hash ONLY the fully-owned gauge region; the other shared framebuffer
+     * pixels can be unrelated target-world render work during loading. */
+    for (int y = top; y < top + height; ++y) {
+        for (int x = left; x < left + width; ++x) {
+            const uint16_t c = fb[y * DOOMRPG_LOGICAL_WIDTH + x];
+            fnv = (fnv ^ (uint8_t)c) * 16777619U;
+            fnv = (fnv ^ (uint8_t)(c >> 8U)) * 16777619U;
+        }
+    }
+    printf("[TRANSITIONLOAD] FRAME n=%u stage=%s overall=%u present=region-%dx%d background=lcd-retained backgroundSource=%s assetReads=%u source=%s regionFNV=%08x\n",
+           (unsigned int)presentation.frames,
+           stage != NULL ? stage : "LOAD", (unsigned int)percent,
+           width, height, presentation.backgroundSd ? "SD" : "PAK",
+           0U, source != NULL ? source : "generic", (unsigned int)fnv);
 }
+
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+void EspNativeTransitionPresentation_captureStatsTime(void) {
+    presentation.statsSampleMs=nowMs();
+    presentation.statsSampleValid=1U;
+}
+#endif
 
 int EspNativeTransitionPresentation_showStats(
     const struct EspNativeGameplayTransitionState_s* transitionBase) {
@@ -759,7 +863,12 @@ int EspNativeTransitionPresentation_showStats(
     }
 
     player = EspNativeGameplayPlayerState_view();
-    hasProgress = EspPlayerFreshMap_snapshotProgress(nowMs(), &progress) &&
+    uint32_t sampleMs=nowMs();
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    if(presentation.statsSampleValid)sampleMs=presentation.statsSampleMs;
+    presentation.statsSampleValid=0U;
+#endif
+    hasProgress = EspPlayerFreshMap_snapshotProgress(sampleMs, &progress) &&
         progress.targetMapId == transition->committed.sourceMapId &&
         player != NULL && progress.xpBaseline <= player->xpGained;
     if (hasProgress) {
@@ -825,13 +934,77 @@ int EspNativeTransitionPresentation_showStats(
     EspNativeGameplayHubTouchUi_drawCrispText(framebuffer(), "TAP TO CONTINUE",
         80, 108, COLOR_IVORY);
 
-    if (!Esp32PlatformVideo_presentBase()) return 0;
+    /* Preserve the original logical report as an opaque, immediately usable
+     * fallback. On success only the physical UAC compositor owns the LCD. */
+    int graphical=0;
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    {
+        char enemies[16],secrets[16],credits[16],items[16];
+        const char* itemLabel = "OBJETS";
+        uint32_t bsp = 0U, dynamic = 0U;
+        const EspMapRuntimeView* runtime = EspMapRuntime_view();
+        int bspKnown = hasProgress && progress.complete &&
+            EspNativeGameplayPlayerResources_pickupCount(
+                transition->committed.sourceMapId, &bsp);
+        int dynamicKnown = runtime != NULL &&
+            EspNativeGameplayMonsterDrop_pickupCount(runtime->arenaFNV1a, &dynamic);
+        if (bspKnown && dynamicKnown && dynamic <= UINT32_MAX - bsp)
+            snprintf(items,sizeof(items),"%lu",(unsigned long)(bsp+dynamic));
+        else if (bspKnown) {
+            itemLabel = "OBJETS CARTE";
+            snprintf(items,sizeof(items),"%lu",(unsigned long)bsp);
+        } else snprintf(items,sizeof(items),"--");
+        /* P5: one source-side observation at the actual report boundary,
+         * before the synchronous physical compositor or any destructive ACK. */
+        printf("[MISSIONSTATS] SOURCE map=%u target=%u seq=%u arena=%08x playerFNV=%08x completion=%04x timeKnown=%u full=%u elapsedMs=%lu xpBaseline=%lu xpTotal=%lu credits=%lu\n",
+               (unsigned)transition->committed.sourceMapId,
+               (unsigned)transition->committed.targetMapId,
+               (unsigned)transition->sequence,
+               (unsigned)(runtime ? runtime->arenaFNV1a : 0U),
+               (unsigned)EspNativeGameplayPlayerState_fingerprint(),
+               (unsigned)EspNativeGameplayPlayerState_completionCheckpoint(),
+               (unsigned)hasProgress, (unsigned)(hasProgress && progress.complete),
+               (unsigned long)(hasProgress ? progress.elapsedMs : 0U),
+               (unsigned long)(hasProgress ? progress.xpBaseline : 0U),
+               (unsigned long)(player ? player->xpGained : 0U),
+               (unsigned long)(player ? player->credits : 0U));
+        printf("[MISSIONSTATS] REPORT bsp=%lu bspKnown=%u dynamic=%lu dynamicKnown=%u label=%s value=%s\n",
+               (unsigned long)bsp,(unsigned)bspKnown,(unsigned long)dynamic,
+               (unsigned)dynamicKnown,itemLabel,items);
+        const char* timeLabel=hasProgress&&!progress.complete?"TEMPS REPRISE":"TEMPS";
+        const char* xpLabel=hasProgress&&!progress.complete?"XP REPRISE":"XP GAGNEE";
+        snprintf(enemies,sizeof(enemies),"%u/%u",(unsigned)transition->levelStats.monstersDead,
+                 (unsigned)transition->levelStats.monstersTotal);
+        snprintf(secrets,sizeof(secrets),"%u/%u",(unsigned)transition->levelStats.secretsFound,
+                 (unsigned)transition->levelStats.secretsTotal);
+        if(player)snprintf(credits,sizeof(credits),"%lu",(unsigned long)player->credits);
+        else snprintf(credits,sizeof(credits),"--");
+        const EspEndMissionReport report={
+            {timeLabel,"ENNEMIS","SECRETS",itemLabel,xpLabel,"CREDITS SOLDE"},
+            {duration,enemies,secrets,items,experience,credits},"CONTINUER"
+        };
+        graphical=EspEndMission_present(&report);
+        printf("[MISSIONSTATS] PAINT map=%u seq=%u physical=%u playerFNV=%08x completion=%04x displayed=%u\n",
+               (unsigned)transition->committed.sourceMapId,
+               (unsigned)transition->sequence, (unsigned)graphical,
+               (unsigned)EspNativeGameplayPlayerState_fingerprint(),
+               (unsigned)EspNativeGameplayPlayerState_completionCheckpoint(),
+               (unsigned)EspEndMission_isDisplayed());
+        printf("[ENDMISSION] STATS mode=%s time=%s enemies=%s secrets=%s items=%s xp=%s creditBalance=%s counters=%s\n",
+               graphical?"physical":"classic",duration,enemies,secrets,items,experience,credits,
+               !hasProgress?"unavailable":progress.complete?"full-level":"since-load");
+        if(!graphical)printf("[ENDMISSION] FALLBACK repaint=full-classic input=legacy-any-tap\n");
+    }
+#endif
+    if(!graphical){
+        if (!Esp32PlatformVideo_presentBase()) return 0;
+    }
     /* The stats screen is presentation-only. PR #249 commits the SOURCE
      * completion bit exactly once, after the destination spawn/session are
      * configured successfully. Painting this modal before acknowledgement
      * must not persist gameplay progress if a later handoff fails closed. */
     fnv = frameFNV();
-    printf("[LEVELSTATS] PRESENT sourceMap=%u targetMap=%u source=%s secrets=%u/%u monsters=%u/%u elapsedMs=%lu moves=%lu xp=%lu counters=%s style=hub-sector-report+industrial-theme font=crisp5x7+mini3x5 reads=0 fullScreen=yes frame=%08x input=one-tap theme=%u\n",
+    printf("[LEVELSTATS] PRESENT sourceMap=%u targetMap=%u source=%s secrets=%u/%u monsters=%u/%u elapsedMs=%lu moves=%lu xp=%lu counters=%s style=%s font=crisp5x7+mini3x5 reads=0 fullScreen=yes frame=%08x input=one-tap theme=%u\n",
            (unsigned int)transition->committed.sourceMapId,
            (unsigned int)transition->committed.targetMapId,
            source,
@@ -843,6 +1016,7 @@ int EspNativeTransitionPresentation_showStats(
            (unsigned long)(hasProgress ? progress.moves : 0U),
            (unsigned long)gained,
            !hasProgress ? "unavailable" : (progress.complete ? "full-level" : "since-load"),
+           graphical ? "uac-physical+logical-fallback-hash" : "hub-sector-report+industrial-theme",
            (unsigned int)fnv,
            (unsigned int)EspMainMenuSkin_getTheme());
     return 1;
@@ -864,14 +1038,30 @@ int EspNativeTransitionPresentation_beginLoading(uint8_t targetMapId) {
      * done so for ST_INTRO, making this an idempotent safety boundary. */
     EspEntranceMusic_stopBeforeLoading();
 
-    memset(&presentation, 0, sizeof(presentation));
+    clearPresentation();
     memset(&scratch, 0, sizeof(scratch));
 
     /* SD-only overrides are readable before the physical PAK opens. */
     if (!EspAssetPack_isOpen()) prepareLoadingFontSd();
     if (!drawFixedStarfield(&scratch.star, &scratch.stats, &openedHere))
         goto done;
-    if (!presentation.titleFont.ready) {
+    /* If the wallpaper required a PAK lease opened HERE, return it before
+     * optional SD art. Never close a caller-owned lease. */
+    if (openedHere && !EspAssetPack_musicSdSafe()) {
+        EspAssetPack_close();
+        openedHere = 0;
+    }
+    {
+        const int art = EspLoadingArt_begin(framebuffer(), &presentation.artStrip);
+        if (art < 0) {
+            /* Partial/corrupt artwork has never reached LCD. Restore original
+             * background first; never publish mixed software/asset UI. */
+            memset(&scratch, 0, sizeof(scratch));
+            if (!drawFixedStarfield(&scratch.star, &scratch.stats, &openedHere))
+                goto done;
+        }
+    }
+    if (!presentation.artStrip && !presentation.titleFont.ready) {
         if (!EspAssetPack_isOpen()) {
             if (!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH)) goto done;
             openedHere = 1;
@@ -881,10 +1071,13 @@ int EspNativeTransitionPresentation_beginLoading(uint8_t targetMapId) {
 
     formatMapLabel(targetMapId, target, sizeof(target));
 
-    /* First frame and all progress redraws share the same bounded panel. */
-    if (!paintLoadingCard(target)) goto done;
-
-    if (!paintProgressBar(0U)) goto done;
+    /* One full wallpaper+title+gauge present; subsequent steps are TFT regions. */
+    if (presentation.artStrip) {
+        paintLoadingArtText(target);
+    } else {
+        if (!paintLoadingCard(target)) goto done;
+        if (!paintProgressBar(0U)) goto done;
+    }
 
     presentation.targetMapId = targetMapId;
     presentation.lastPercent = 0U;
@@ -902,7 +1095,8 @@ int EspNativeTransitionPresentation_beginLoading(uint8_t targetMapId) {
            (unsigned int)targetMapId,
            TRANSITION_STAR_NAME,
            presentation.backgroundSd ? "SD" : "PAK",
-           presentation.titleFont.ready ? "a.bmp-themed" : "mini-hub-fallback",
+           presentation.artStrip ? "asset" :
+               (presentation.titleFont.ready ? "a.bmp-themed" : "mini-hub-fallback"),
            (unsigned int)EspMainMenuSkin_getTheme(),
            target,
            (unsigned int)scratch.stats.packReads,
@@ -921,7 +1115,7 @@ int EspNativeTransitionPresentation_beginLoading(uint8_t targetMapId) {
 
 done:
     if (openedHere && EspAssetPack_isOpen()) EspAssetPack_close();
-    if (!ok) memset(&presentation, 0, sizeof(presentation));
+    if (!ok) clearPresentation();
     return ok;
 }
 
@@ -999,7 +1193,7 @@ void EspNativeTransitionPresentation_abortLoading(const char* reason) {
                (unsigned int)presentation.lastPercent,
                reason != NULL ? reason : "load-failed");
     }
-    memset(&presentation, 0, sizeof(presentation));
+    clearPresentation();
 }
 
 void EspNativeTransitionPresentation_releaseLoading(const char* reason) {
@@ -1013,13 +1207,13 @@ void EspNativeTransitionPresentation_releaseLoading(const char* reason) {
            (unsigned int)elapsed,
            (unsigned int)presentation.lastPercent,
            reason != NULL ? reason : "session-ready");
-    memset(&presentation, 0, sizeof(presentation));
+    clearPresentation();
 }
 
 void EspNativeTransitionPresentation_endLoading(void) {
     uint32_t elapsed;
     if (!presentation.loadingActive) {
-        memset(&presentation, 0, sizeof(presentation));
+        clearPresentation();
         return;
     }
     if (presentation.lastPercent < 100U) {
@@ -1032,9 +1226,9 @@ void EspNativeTransitionPresentation_endLoading(void) {
            (unsigned int)presentation.frames,
            (unsigned int)elapsed,
            (unsigned int)presentation.lastPercent);
-    memset(&presentation, 0, sizeof(presentation));
+    clearPresentation();
 }
 
 void EspNativeTransitionPresentation_reset(void) {
-    memset(&presentation, 0, sizeof(presentation));
+    clearPresentation();
 }

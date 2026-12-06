@@ -59,6 +59,9 @@ PREFIX = r"""
 #define ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK 0x03ffU
 #define ESP_MAP_SPRITE_TOPOLOGY_LINKED 0x0400U
 #define ESP_MAP_SPRITE_TOPOLOGY_ALIVE 0x1000U
+#define ESP_MAP_SPRITE_TOPOLOGY_CORPSE_MASK 0xc000U
+#define ESP_MAP_SPRITE_TOPOLOGY_CORPSE_SHIFT 14U
+#define ESP_MAP_ENTITY_TYPE_HUMAN 2U
 #define SPRITE_TYPE_ENEMY 1U
 #define SPRITE_HIDDEN 0x00010000UL
 #define SPRITE_SORT_BIAS 0x01000000UL
@@ -210,6 +213,18 @@ int main(void) {
     reset();topReady=0U;
     assert(EspMapRuntime_getMapSprite(1U,&sprite));
     assert(sprite.x==80U&&sprite.info==5U);
+
+    for (unsigned v=1U;v<=3U;++v) {
+        reset(); entityTypes[1]=2U; visualState=2U;
+        linkBytes[3]=(uint8_t)(0x28U|(v<<6U));
+        assert(EspMapRuntime_getMapSprite(1U,&sprite));
+        assert(sprite.info==(0x80000400U| (16U+v)) &&
+               sprite.x==80U && sprite.y==160U);
+        linkBytes[3]|=4U;
+        assert(!EspMapRuntime_getMapSprite(1U,&sprite));
+    }
+    reset();entityTypes[1]=1U;visualState=2U;linkBytes[3]=0x68U;
+    assert(!EspMapRuntime_getMapSprite(1U,&sprite));
 
     reset();projected=1U;
     assert(EspMapRuntime_getMapSprite(1U,&sprite));

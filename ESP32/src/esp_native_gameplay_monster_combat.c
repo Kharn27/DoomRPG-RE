@@ -16,17 +16,26 @@
 #include "esp_native_gameplay_projection_overlay.h"
 #include "esp_native_gameplay_combat_math.h"
 #include "esp_native_gameplay_frame.h"
+#include "esp_native_dynamic_line_render.h"
 #include "esp_native_gameplay_hit_feedback.h"
 #include "esp_native_gameplay_hud.h"
 #include "esp_native_gameplay_hub_action_gate.h"
 #include "esp_native_gameplay_level_up.h"
 #include "esp_native_gameplay_monster_combat.h"
+#include "esp_native_monster_death_consequence.h"
 #include "esp_native_audio_intent.h"
+#if defined(ESP_PLATFORM)
+#include "esp_audio_entrance_music.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#endif
 #include "esp_native_gameplay_monster_pain_tint.h"
 #include "esp_native_gameplay_monster_state.h"
 #include "esp_native_gameplay_monster_drop.h"
 #include "esp_native_gameplay_monster_trace.h"
 #include "esp_native_gameplay_player_state.h"
+#include "esp_native_gameplay_player_death.h"
+#include "platform_video_c_bridge.h"
 #include "esp_native_gameplay_weapon.h"
 #include "esp_player_view_state.h"
 
@@ -45,15 +54,19 @@
 #define MONSTER_MAX_SPRITES 1024U
 #define MONSTER_GIB_BITS_BYTES (MONSTER_MAX_SPRITES / 8U)
 #define MONSTER_CORPSE_BITS_BYTES (MONSTER_MAX_SPRITES / 8U)
+/* 16 barrels per chain, at most 8 monster hits per blast: 256B static.
+ * Resource IDs fit 15 bits; high bit encodes death priority 5 vs pain 2. */
+#define MONSTER_SPLASH_AUDIO_CAPACITY (16U * ESP_NATIVE_GAMEPLAY_SPLASH_MAX_HITS)
+#define MONSTER_SPLASH_AUDIO_DEATH_FLAG 0x8000U
 
 /* Direct single-target standard weapons currently have complete native combat
  * semantics. Fire Ext is also direct against eType==1 monsters in the legacy
  * player combat path; only its impact presentation differs (gray spray on
- * Phantom subtype 4, no blood spray on other monster subtypes). Multi-loop
- * presentation (chaingun/plasma), radial damage (rocket/BFG) and dog-familiar
- * weapons remain separate mechanical families. */
+ * Phantom subtype 4, no blood spray on other monster subtypes). Chaingun
+ * owns a bounded three-shot visual burst; Plasma still needs projectile200.
+ * Radial damage (rocket/BFG) and dog-familiar weapons remain separate. */
 #define STANDARD_WEAPON_DIRECT_MASK ((1U << 0) | (1U << 1) | (1U << 2) | \
-                                     (1U << 3) | (1U << 5))
+                                     (1U << 3) | (1U << 4) | (1U << 5))
 
 /* These legacy enemy families have death consequences beyond the generic
  * XP + corpse/gib unlink + drop path (spawn/extra animation/boss scripts).
@@ -123,6 +136,10 @@ static EspNativeGameplayPlayerXpResult splashLevelUp;
 static uint32_t splashLevelUpSequence;
 static uint8_t splashSequenceActive;
 static uint32_t splashSequenceNumber;
+/* Non-allocating post-commit sound intents, never part of world mutation. */
+static uint16_t splashAudioCues[MONSTER_SPLASH_AUDIO_CAPACITY];
+static uint32_t splashAudioSequence;
+static uint8_t splashAudioCount;
 _Static_assert(sizeof(MonsterCombatOwner) <= 384U,
                "monster combat rollback owner must remain small and bounded");
 
@@ -275,13 +292,14 @@ static int syncOwner(void) {
              */
             for (i = 0U; i < monsters->count; ++i) {
                 if (monsters->records[i].alive == 0U) {
-                    setGibbed(monsters->records[i].spriteIndex, 0);
-                    setCorpseReady(monsters->records[i].spriteIndex, 1);
+                    const int hidden = monsters->records[i].subtype == 8U;
+                    setGibbed(monsters->records[i].spriteIndex, hidden);
+                    setCorpseReady(monsters->records[i].spriteIndex, !hidden);
                     ++restoredDead;
                 }
             }
             if (restoredDead != 0U) {
-                printf("[MONSTERCOMBAT] RESUME-DEAD normalized=%u visual=corpse2 linked=masked alive=masked exactGibReplay=deferred\n",
+                printf("[MONSTERCOMBAT] RESUME-DEAD normalized=%u visual=corpse2-or-subtype8-hidden linked=masked alive=masked exactOrdinaryGibReplay=deferred\n",
                        (unsigned int)restoredDead);
             }
         }
@@ -312,6 +330,8 @@ void EspNativeGameplayMonsterCombat_reset(void) {
     splashLevelUpSequence = 0U;
     splashSequenceActive = 0U;
     splashSequenceNumber = 0U;
+    splashAudioSequence = 0U;
+    splashAudioCount = 0U;
     painSoundHoldUntilMs=0U;
     painSoundHoldSprite=MONSTER_NO_SPRITE;
     combatOwner.view.pendingSpriteIndex = MONSTER_NO_SPRITE;
@@ -430,6 +450,32 @@ static uint16_t consumeDeathSound(DoomRPG_t* runtime,
     return deathSounds[subtype][pick % count];
 }
 
+/* MONSTER-DEATH-P1: shared post-XP, pre-drop-commit stage for the direct
+ * and barrel-radius pathways. The CALLER has already applied XP (including
+ * any level-up RNG), and still owns the complete world/player/RNG rollback.
+ * This prepares no persistent drops and publishes no sound: strictly
+ * death-sound RNG (or gib 5091 without sound RNG), then one drop RNG word,
+ * then a pure drop plan. A failed plan MUST be undone by the caller's
+ * existing transaction snapshot. Special deaths are rejected upstream. */
+static int prepareDeathAfterXp(
+    DoomRPG_t* runtime,
+    const EspNativeGameplayMonsterRecord* before,
+    uint8_t gib,
+    uint32_t* ioRngCalls,
+    EspNativeGameplayMonsterDropSpawnPlan* outPlan,
+    uint16_t* outSound,
+    uint32_t* outDropRoll) {
+    if (runtime == NULL || before == NULL || ioRngCalls == NULL ||
+        outPlan == NULL || outSound == NULL || outDropRoll == NULL ||
+        before->subtype >= MONSTER_SUBTYPE_COUNT || gib > 1U ||
+        (specialDeath(before->subtype) && before->subtype != 8U)) return 0;
+    *outSound = gib != 0U
+        ? 5091U : consumeDeathSound(runtime, before->subtype, ioRngCalls);
+    *outDropRoll = (uint32_t)DoomRPG_randNextInt(EspNativeProcessRng_live());
+    ++(*ioRngCalls);
+    return EspNativeGameplayMonsterDrop_prepare(*outDropRoll, before, outPlan);
+}
+
 static void logFrame(const MonsterCombatPending* pending,
                      const char* phase,
                      const EspNativeGameplayFrameStats* frame) {
@@ -472,6 +518,73 @@ static int serviceVisualRedraw(DoomRPG_t* runtime) {
     return 1;
 }
 
+/* Reuse the splash snapshot for direct subtype8 collateral rollback. */
+static int
+restoreSplashSnapshot(DoomRPG_t* runtime);
+
+/* COMBAT-MULTILOOP P1: legacy wpinfo[4] = 3 shots, 15 ticks.
+ * Only the first two attack/idle pairs are passive standing previews. They
+ * never publish BSP activation/automap or advance the enemy turn. Use the
+ * dynamic-line facade: opened doors invalidate the raw ambient leaf. The third
+ * attack uses the ordinary authoritative combat frame and transaction.
+ * Hold times start at successful physical presentation (LCD cost is extra).
+ * The existing cooperative audio owner is pumped between closed frame leases.
+ */
+static void chaingunHoldPose(uint32_t durationMs) {
+#if defined(ESP_PLATFORM)
+    const uint32_t started = DoomRPG_GetUpTimeMS();
+    EspEntranceMusic_pumpGameplay();
+    while ((uint32_t)(DoomRPG_GetUpTimeMS() - started) < durationMs) {
+        vTaskDelay(1);
+        EspEntranceMusic_pumpGameplay();
+    }
+#else
+    (void)durationMs;
+#endif
+}
+
+static int chaingunPresentLead(Render_t* render,
+                               const MonsterCombatPending* pending,
+                               const EspNativeGameplayAttackRoll* roll,
+                               EspNativeGameplayFrameStats* frame) {
+    uint8_t shot;
+    if (pending->weapon != 4U || roll->loops != 3U) return 0;
+    for (shot = 0U; shot < 2U; ++shot) {
+        memset(frame, 0, sizeof(*frame));
+        if (!EspNativeGameplayWeapon_armAttack(4U) ||
+            !EspNativeDynamicLineRender_renderAmbient(render, frame) ||
+            frame->finalPresented == 0U) goto failed;
+        printf("[CHAINGUN] SHOT seq=%u shot=%u/3 hitType=%u phase=preview frame=%08x presented=1\n",
+               (unsigned)pending->sequence, (unsigned)(shot + 1U),
+               (unsigned)roll->hitType[shot], (unsigned)frame->frameAfterFNV);
+        (void)EspNativeAudioIntent_publish(5048U, 0U, 5U);
+        chaingunHoldPose(150U);
+        EspNativeGameplayWeapon_cancelAttack();
+        memset(frame, 0, sizeof(*frame));
+        if (!EspNativeDynamicLineRender_renderAmbient(render, frame) ||
+            frame->finalPresented == 0U) goto failed;
+        chaingunHoldPose(75U);
+    }
+    /* The existing transactional attack render consumes this last pose. */
+    if (!EspNativeGameplayWeapon_armAttack(4U)) goto failed;
+    return 1;
+failed:
+    EspNativeGameplayWeapon_cancelAttack();
+    return 0;
+}
+
+static void chaingunFinalShot(const MonsterCombatPending* pending,
+                              const EspNativeGameplayAttackRoll* roll,
+                              const EspNativeGameplayFrameStats* frame) {
+    if (pending->weapon != 4U) return;
+    printf("[CHAINGUN] SHOT seq=%u shot=3/3 hitType=%u phase=commit-frame frame=%08x presented=%u\n",
+           (unsigned)pending->sequence, (unsigned)roll->hitType[2],
+           (unsigned)frame->frameAfterFNV, (unsigned)frame->finalPresented);
+    chaingunHoldPose(150U);
+}
+
+/* END COMBAT-MULTILOOP P1 presentation helpers */
+
 static int servicePending(DoomRPG_t* runtime) {
     const EspPlayerViewState* view = EspPlayerView_view();
     const EspNativeGameplayWeaponSpec* weapon;
@@ -506,6 +619,10 @@ static int servicePending(DoomRPG_t* runtime) {
     int32_t armorAfter;
     int lethal = 0;
     int gib = 0;
+    int deathBlast = 0;
+    int blastSnapshot = 0;
+    EspNativeGameplayDeathBlastPlan blastPlan = {0};
+    EspNativeGameplayDeathBlastResult blastResult = {0};
 
     if (runtime == NULL || EspNativeRootOwners_live()->render == NULL || view == NULL ||
         view->active != 1U || view->viewAngle != view->destAngle ||
@@ -579,7 +696,11 @@ static int servicePending(DoomRPG_t* runtime) {
                   &healthAfter, &armorAfter);
         lethal = healthAfter <= 0;
 
-        if (lethal && specialDeath(target->subtype)) {
+        if (lethal && target->subtype == 8U) {
+            deathBlast = EspNativeGameplayActionEngine_prepareDeathBlast(
+                target->spriteIndex, &blastPlan);
+        }
+        if (lethal && specialDeath(target->subtype) && !deathBlast) {
             *target = targetBefore;
             (*EspNativeProcessRng_live()) = randomBefore;
             (void)EspNativeGameplayPlayerState_restore(&playerBefore);
@@ -595,7 +716,39 @@ static int servicePending(DoomRPG_t* runtime) {
                    (int)healthBefore);
             return 1;
         }
+    }
 
+    /* Preview the two lead shots with the target still in its original
+     * state. The roll is already complete and special-death admission has
+     * been checked. HP/armor, XP, drop and death pose publish only through
+     * the existing final attack transaction. No independent turn or RNG
+     * draw occurs during preview. A visible/audible preview cannot be undone
+     * physically, but any failing preview restores logical owners exactly.
+     */
+    if (pending.weapon == 4U) {
+        *target = targetBefore;
+        if (!chaingunPresentLead(EspNativeRootOwners_live()->render,
+                                 &pending, &roll, &frame)) {
+            (*EspNativeProcessRng_live()) = randomBefore;
+            (void)EspNativeGameplayPlayerState_restore(&playerBefore);
+            combatOwner = combatRollbackOwner;
+            memset(&combatOwner.pending, 0, sizeof(combatOwner.pending));
+            combatOwner.view.pending = 0U;
+            combatOwner.view.pendingSpriteIndex = MONSTER_NO_SPRITE;
+            EspNativeGameplayWeapon_cancelAttack();
+            memset(&frame, 0, sizeof(frame));
+            printf("[CHAINGUN] ROLLBACK seq=%u reason=preview rng=yes player=yes monster=yes\n",
+                   (unsigned)pending.sequence);
+            return EspNativeGameplayFrame_renderTurn(
+                EspNativeRootOwners_live()->render,
+                (uint8_t)view->viewAngle, &frame);
+        }
+        if (roll.hitLoops != 0U)
+            applyPain(target, roll.totalDamage, roll.totalArmorDamage,
+                      &healthAfter, &armorAfter);
+    }
+
+    if (roll.hitLoops != 0U) {
         if (lethal) {
             uint16_t previousDeathSprite;
             uint8_t previousDeathGib;
@@ -626,10 +779,19 @@ static int servicePending(DoomRPG_t* runtime) {
                     setCorpseReady(previousDeathSprite, 1);
                 }
             }
-            combatOwner.deathSpriteIndex = target->spriteIndex;
-            combatOwner.deathFinalGib = gib ? 1U : 0U;
-            combatOwner.deathUntilMs = DoomRPG_GetUpTimeMS() +
-                                       MONSTER_DEATH_MS;
+            if (deathBlast) {
+                /* Legacy subtype8 hides immediately, gib or normal death. */
+                setGibbed(target->spriteIndex, 1);
+                setCorpseReady(target->spriteIndex, 0);
+                combatOwner.deathSpriteIndex = MONSTER_NO_SPRITE;
+                combatOwner.deathFinalGib = 0U;
+                combatOwner.deathUntilMs = 0U;
+            } else {
+                combatOwner.deathSpriteIndex = target->spriteIndex;
+                combatOwner.deathFinalGib = gib ? 1U : 0U;
+                combatOwner.deathUntilMs = DoomRPG_GetUpTimeMS() +
+                                           MONSTER_DEATH_MS;
+            }
 
             /* Exact Entity_died() ordering: XP/possible level-up RNG first,
              * then death-sound RNG (unless gibbed), then one drop RNG word. */
@@ -649,18 +811,9 @@ static int servicePending(DoomRPG_t* runtime) {
             rngCalls += xpResult.rngCalls;
             if (xpResult.levelUps != 0U) levelUpPopup = 1;
 
-            if (gib) {
-                consequenceSound = 5091U;
-            }
-            else {
-                consequenceSound = consumeDeathSound(runtime,
-                                                      target->subtype,
-                                                      &rngCalls);
-            }
-            dropRoll = (uint32_t)DoomRPG_randNextInt(EspNativeProcessRng_live());
-            ++rngCalls;
-            if (!EspNativeGameplayMonsterDrop_prepare(
-                    dropRoll, &targetBefore, &dropPlan)) {
+            if (!prepareDeathAfterXp(
+                    runtime, &targetBefore, (uint8_t)gib, &rngCalls,
+                    &dropPlan, &consequenceSound, &dropRoll)) {
                 *target = targetBefore;
                 (*EspNativeProcessRng_live()) = randomBefore;
                 (void)EspNativeGameplayPlayerState_restore(&playerBefore);
@@ -735,7 +888,8 @@ static int servicePending(DoomRPG_t* runtime) {
     memset(&frame, 0, sizeof(frame));
     if (!EspNativeGameplayFrame_renderTurn(EspNativeRootOwners_live()->render,
                                            (uint8_t)view->viewAngle,
-                                           &frame)) {
+                                           &frame) ||
+        (pending.weapon == 4U && frame.finalPresented == 0U)) {
         *target = targetBefore;
         (*EspNativeProcessRng_live()) = randomBefore;
         (void)EspNativeGameplayPlayerState_restore(&playerBefore);
@@ -768,7 +922,65 @@ static int servicePending(DoomRPG_t* runtime) {
      * never has to roll back a dynamic slot. No other gameplay service can
      * modify this serialized owner during the synchronous frame render.
      */
-    if (lethal &&
+    if (deathBlast) {
+        /* Root HP/XP/RNG remains provisional in the original direct
+         * journal. Snapshot all collateral owners BEFORE root drop commit. */
+        combatOwner.pending.active = 0U;
+        if (!EspNativeGameplayMonsterCombat_beginSplashSequence(
+                runtime, pending.sequence)) goto death_blast_failed;
+        blastSnapshot = 1;
+        if (dropPlan.outcome == ESP_NATIVE_GAMEPLAY_MONSTER_DROP_SPAWN) {
+            if (!EspNativeGameplayMonsterDrop_commit(&dropPlan))
+                goto death_blast_failed;
+            dropMaterialized = 1;
+        }
+        /* Opening cues describe the already presented attack. Collateral
+         * audio remains provisional until the complete transaction commits. */
+        if (frame.finalPresented != 0U) {
+            const uint16_t shotSound = pending.weapon == 0U
+                ? 5136U : weapon->resourceId;
+            if (shotSound != 0U)
+                (void)EspNativeAudioIntent_publish(shotSound, 0U, 5U);
+            chaingunFinalShot(&pending, &roll, &frame);
+            if (consequenceSound != 0U)
+                (void)EspNativeAudioIntent_publish(consequenceSound, 0U,
+                    EspNativeMonsterDeathConsequence_priority(1U, (uint8_t)gib));
+        }
+        if (!EspNativeGameplayActionEngine_runDeathBlast(
+                runtime, pending.sequence, &blastPlan, &blastResult))
+            goto death_blast_failed;
+        if (blastResult.lethal != 0U) {
+            const uint16_t deathTile = (uint16_t)(
+                (view->destY >> 6) * 32 + (view->destX >> 6));
+            if (!EspNativeGameplayPlayerDeath_armWithReservedRand(
+                    runtime, pending.sequence, deathTile, blastResult.deathRand))
+                goto death_blast_failed;
+            if (!EspNativeGameplayMonsterCombat_commitTerminalSplashSequence(
+                    pending.sequence)) return 0; /* death already armed */
+        } else if (!EspNativeGameplayMonsterCombat_commitSplashSequence(
+                       pending.sequence)) goto death_blast_failed;
+        blastSnapshot = 0;
+        if (!EspNativeGameplayMonsterCombat_publishSplashAudioAfterCommit(
+                pending.sequence)) return 0;
+        monsterFNVAfter = currentMonsterFNV();
+        playerFNVAfter = EspNativeGameplayPlayerState_fingerprint();
+        printf("[MONSTERBLAST] COMMIT seq=%u source=%u hidden=yes gib=%u monsters=%u playerDamage=%u lethal=%u rollback=closed\n",
+               (unsigned int)pending.sequence, (unsigned int)pending.spriteIndex,
+               (unsigned int)gib, (unsigned int)blastResult.monsterHits,
+               (unsigned int)blastResult.playerMessageDamage,
+               (unsigned int)blastResult.lethal);
+        if (blastResult.lethal != 0U) {
+            memset(&combatOwner.pending, 0, sizeof(combatOwner.pending));
+            combatOwner.view.pending = 0U;
+            combatOwner.view.pendingSpriteIndex = MONSTER_NO_SPRITE;
+            combatOwner.view.currentMonsterFNV1a = monsterFNVAfter;
+            (void)Esp32PlatformVideo_present();
+            return 1;
+        }
+        if (splashLevelUpSequence != 0U) levelUpPopup = 0;
+    }
+
+    if (lethal && !deathBlast &&
         dropPlan.outcome == ESP_NATIVE_GAMEPLAY_MONSTER_DROP_SPAWN) {
         if (!EspNativeGameplayMonsterDrop_commit(&dropPlan)) {
             printf("[MONSTERDROP] FAILED seq=%u sprite=%u reason=post-render-commit fatal=yes\n",
@@ -784,7 +996,12 @@ static int servicePending(DoomRPG_t* runtime) {
      * blood remains a separate impact-time presentation lease.
      */
     memset(hitMessage, 0, sizeof(hitMessage));
-    if (roll.hitLoops != 0U) {
+    if (deathBlast && blastResult.playerMessageDamage != 0U) {
+        (void)snprintf(hitMessage, sizeof(hitMessage), "%u damage!",
+                       (unsigned int)blastResult.playerMessageDamage);
+        hitMessageQueued = EspNativeGameplayActionEngine_queueTextFeedback(
+            ESP_NATIVE_GAMEPLAY_ACTION_FEEDBACK_DAMAGE, hitMessage, 500U);
+    } else if (roll.hitLoops != 0U) {
         const int32_t visibleDamage =
             roll.totalDamage + roll.totalArmorDamage;
         (void)snprintf(hitMessage, sizeof(hitMessage),
@@ -822,13 +1039,16 @@ static int servicePending(DoomRPG_t* runtime) {
            lethal ? "deferred-bounded-topbar" : "n/a");
 
     logFrame(&pending, "attack", &frame);
-    /* Both sounds are committed AFTER attack-frame success, never during
-     * probe/rollback. The audio owner retains both ordered intents. */
-    {
+    /* Ordinary deaths publish here; subtype8 opening cues have already
+     * played at the visible attack/blast frame boundary. */
+    if (!deathBlast) {
         const uint16_t shotSound=pending.weapon==0U ? 5136U : weapon->resourceId;
         if (shotSound!=0U) (void)EspNativeAudioIntent_publish(shotSound,0U,5U);
+        chaingunFinalShot(&pending, &roll, &frame);
         if (consequenceSound!=0U) {
-            (void)EspNativeAudioIntent_publish(consequenceSound,0U,lethal?5U:2U);
+            (void)EspNativeAudioIntent_publish(consequenceSound,0U,
+                EspNativeMonsterDeathConsequence_priority(
+                    (uint8_t)lethal, (uint8_t)gib));
             /* Visual pain began before the attack frame was rendered. Anchor
              * a separate short audio hold to this actual sound publication. */
             if (!lethal && EspNativeAudioIntent_isSoundEnabled()) {
@@ -857,6 +1077,7 @@ static int servicePending(DoomRPG_t* runtime) {
            (unsigned int)playerFNVAfter,
            (unsigned int)ammoBefore,
            (unsigned int)ammoAfter,
+           deathBlast ? "hidden+type1-blast" :
            lethal ? (gib ? "death4->gib-hidden/250ms+unlink,gibFX-deferred"
                          : "death4->corpse2/250ms+unlink")
                   : (roll.hitLoops != 0U ? "pain6/250ms" : "none"),
@@ -893,6 +1114,9 @@ static int servicePending(DoomRPG_t* runtime) {
                (unsigned int)pending.spriteIndex);
     }
 
+    if (deathBlast && splashLevelUpSequence != 0U &&
+        !EspNativeGameplayMonsterCombat_finishSplashPresentation(
+            pending.sequence)) return 0;
     if (levelUpPopup != 0) {
         const int levelUpOk =
             EspNativeGameplayLevelUp_begin(&xpResult, pending.sequence);
@@ -909,6 +1133,32 @@ static int servicePending(DoomRPG_t* runtime) {
     combatOwner.view.pendingSpriteIndex = MONSTER_NO_SPRITE;
     combatOwner.view.currentMonsterFNV1a = currentMonsterFNV();
     return 1;
+
+death_blast_failed:
+    {
+        int exact = 1;
+        /* A failed cell may have already restored/closed this snapshot.
+         * Re-apply it explicitly to verify every collateral owner. */
+        if (blastSnapshot && !restoreSplashSnapshot(runtime)) exact = 0;
+        target = EspNativeGameplayMonsterState_findMutable(pending.spriteIndex);
+        if (target == NULL) exact = 0;
+        else *target = targetBefore;
+        (*EspNativeProcessRng_live()) = randomBefore;
+        if (!EspNativeGameplayPlayerState_restore(&playerBefore)) exact = 0;
+        combatOwner = combatRollbackOwner;
+        memset(&combatOwner.pending, 0, sizeof(combatOwner.pending));
+        combatOwner.view.pending = 0U;
+        combatOwner.view.pendingSpriteIndex = MONSTER_NO_SPRITE;
+        EspNativeGameplayWeapon_cancelAttack();
+        if (hitFxArmed) (void)EspNativeGameplayHitFeedback_cancel(pending.sequence);
+        memset(&frame, 0, sizeof(frame));
+        if (!EspNativeGameplayFrame_renderTurn(EspNativeRootOwners_live()->render,
+                                               (uint8_t)view->viewAngle, &frame)) exact = 0;
+        printf("[MONSTERBLAST] ROLLBACK seq=%u source=%u exact=%s root+collateral+drop+player+rng=restored\n",
+               (unsigned int)pending.sequence, (unsigned int)pending.spriteIndex,
+               exact ? "yes" : "NO");
+        return exact;
+    }
 }
 
 
@@ -947,6 +1197,8 @@ static int restoreSplashSnapshot(DoomRPG_t* runtime) {
     combatOwner = splashRollback.combat;
     splashSequenceActive = 0U;
     splashSequenceNumber = 0U;
+    splashAudioSequence = 0U;
+    splashAudioCount = 0U;
     splashLevelUpSequence = 0U;
     memset(&splashLevelUp, 0, sizeof(splashLevelUp));
     return exact;
@@ -965,6 +1217,8 @@ int EspNativeGameplayMonsterCombat_beginSplashSequence(
     splashRollback.random = (*EspNativeProcessRng_live());
     splashSequenceActive = 1U;
     splashSequenceNumber = sequence;
+    splashAudioSequence = sequence;
+    splashAudioCount = 0U;
     printf("[MONSTERRADIUS] SEQUENCE-BEGIN seq=%u snapshot=monster+drop+player+rng+visual owner=bounded-BSS rollback=armed\n",
            (unsigned int)sequence);
     return 1;
@@ -988,6 +1242,53 @@ int EspNativeGameplayMonsterCombat_commitSplashSequence(
     splashSequenceNumber = 0U;
     printf("[MONSTERRADIUS] SEQUENCE-COMMIT seq=%u order=blast-then-impact-per-wave rng=live-interleaved rollback=closed\n",
            (unsigned int)sequence);
+    return 1;
+}
+
+/* Called only after PlayerDeath accepted the terminal transition. Preserve XP
+ * in the committed player owner but do not open a level-up modal over death.
+ * On failed admission the caller must cancel the still-active sequence. */
+int EspNativeGameplayMonsterCombat_splashSequenceArmed(uint32_t sequence) {
+    return sequence != 0U && splashSequenceActive != 0U &&
+           splashSequenceNumber == sequence;
+}
+
+int EspNativeGameplayMonsterCombat_commitTerminalSplashSequence(
+    uint32_t sequence) {
+    if (sequence == 0U ||
+        (splashLevelUpSequence != 0U &&
+         splashLevelUpSequence != sequence)) return 0;
+    if (!EspNativeGameplayMonsterCombat_commitSplashSequence(sequence)) return 0;
+    splashLevelUpSequence = 0U;
+    memset(&splashLevelUp, 0, sizeof(splashLevelUp));
+    return 1;
+}
+
+/* A barrel may roll back later chain waves: never play a monster sound
+ * while the splash is speculative. Release the exact already-selected legacy
+ * SFX IDs only at the enclosing ActionEngine irreversible BARREL COMMIT.
+ * No RNG, renderer, SD, PAK or heap work occurs in this audio publisher. */
+int EspNativeGameplayMonsterCombat_publishSplashAudioAfterCommit(
+    uint32_t sequence) {
+    uint8_t i;
+    uint8_t emitted = 0U;
+    if (sequence == 0U || splashAudioSequence != sequence ||
+        splashSequenceActive != 0U) return 0;
+    for (i = 0U; i < splashAudioCount; ++i) {
+        const uint16_t packed = splashAudioCues[i];
+        const uint16_t resource = (uint16_t)(packed & 0x7fffU);
+        const uint8_t priority = EspNativeMonsterDeathConsequence_priority(
+            (uint8_t)((packed & MONSTER_SPLASH_AUDIO_DEATH_FLAG) != 0U),
+            0U);
+        if (EspNativeAudioIntent_publish(resource, 0U, priority)) ++emitted;
+        printf("[MONSTERRADIUS] SFX-COMMIT seq=%u ordinal=%u/%u resource=%u priority=%u emitted=%u rollback=closed\n",
+               (unsigned int)sequence, (unsigned int)(i + 1U),
+               (unsigned int)splashAudioCount,
+               (unsigned int)resource, (unsigned int)priority,
+               (unsigned int)emitted);
+    }
+    splashAudioSequence = 0U;
+    splashAudioCount = 0U;
     return 1;
 }
 
@@ -1023,6 +1324,16 @@ int EspNativeGameplayMonsterCombat_applySplash(
                 &splashRollback.player)) return 0;
         splashRollback.combat = combatOwner;
         splashRollback.random = (*EspNativeProcessRng_live());
+        splashAudioSequence = sequence;
+        splashAudioCount = 0U;
+    }
+    /* Capacity is checked BEFORE mutating health, drops, or RNG. If more
+     * victims than the bounded 16x8 contract, roll back the entire chain. */
+    if (splashAudioSequence != sequence ||
+        (uint16_t)splashAudioCount + count >
+            MONSTER_SPLASH_AUDIO_CAPACITY) {
+        i = 0U;
+        goto splash_failed;
     }
     memset(&popup, 0, sizeof(popup));
 
@@ -1062,12 +1373,10 @@ int EspNativeGameplayMonsterCombat_applySplash(
                 popup = xp;
                 needsPopup = 1;
             }
-            sound = consumeDeathSound(runtime, before.subtype, &rngCalls);
-            dropRoll = (uint32_t)DoomRPG_randNextInt(EspNativeProcessRng_live());
-            ++rngCalls;
             memset(&drop, 0, sizeof(drop));
-            if (!EspNativeGameplayMonsterDrop_prepare(
-                    dropRoll, &before, &drop) ||
+            if (!prepareDeathAfterXp(
+                    runtime, &before, 0U, &rngCalls,
+                    &drop, &sound, &dropRoll) ||
                 (drop.outcome == ESP_NATIVE_GAMEPLAY_MONSTER_DROP_SPAWN &&
                  !EspNativeGameplayMonsterDrop_commit(&drop))) {
                 goto splash_failed;
@@ -1115,6 +1424,12 @@ int EspNativeGameplayMonsterCombat_applySplash(
                    (unsigned int)((before.param1 >> 16U) & 0xffU),
                    (int)armorAfter,
                    (unsigned int)sound);
+        }
+        /* Exactly the RNG-selected original cue: no second random draw. */
+        if (sound != 0U) {
+            splashAudioCues[splashAudioCount++] =
+                (uint16_t)(sound | (hpAfter == 0
+                    ? MONSTER_SPLASH_AUDIO_DEATH_FLAG : 0U));
         }
     }
 
@@ -1253,6 +1568,14 @@ EspNativeGameplayActionStatus EspNativeGameplayMonsterCombat_executeSelect(
                weapon->radialDamage != 0U ? "radial-damage-family" :
                (weapon->attackLoops > 1U ? "multi-loop-presentation-family" :
                                            "weapon-entity-rule-family"));
+        return status;
+    }
+
+    /* Kronos can teleport on the first legacy shot, changing subsequent
+     * rolls. The native direct family does not own that multi-loop rule. */
+    if (weaponIndex == 4U && target.subtype == 13U) {
+        printf("[MONSTERCOMBAT] DEFER seq=%u sprite=%u subtype=13 weapon=4 reason=kronos-teleport-family mutation=no\n",
+               (unsigned)intent->sequence, (unsigned)target.spriteIndex);
         return status;
     }
 
