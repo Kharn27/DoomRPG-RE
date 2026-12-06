@@ -153,19 +153,10 @@ static bool activePcm16;
 static uint64_t pcm16ReadUs,pcm16ProduceUs,pcm16Bytes;
 static uint32_t pcm16MaxProduceUs,pcm16Refills,pcm16Clipped;
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-static uint8_t nativeAbMode,nativeAbMap;
-static uint64_t nativeReadBytes,nativeReadUs,nativeProduceUs,nativeMusicEnergy;
-static uint64_t nativeMusicPositive,nativeMusicNegative;
-static uint32_t nativeRefills,nativeMaxProduceUs,nativeLargestBefore;
+static uint8_t cydPdmRouteMap;
 #endif
 static bool activeMenuTrack; /* same one SD File/ring, title session */
 static EspAudioLoadingTrack activeGameplayTrack=ESP_AUDIO_LOADING_TRACK_DEFERRED;
-#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-static bool nativeAbTrack() {
-    return nativeAbMode!=0U && nativeAbMode<=2U && !activeIntroTrack && !activeMenuTrack &&
-           activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_M_INTER;
-}
-#endif
 static bool menuSessionLatched; /* one attempt per title-session, survives submenus */
 static bool introPrestartWindow; /* main-task only, prior to ST_INTRO clock arm */
 static bool intermissionPrestartWindow; /* bounded synchronous stats pre-present */
@@ -373,9 +364,6 @@ static bool p7DacInstall() {
 #if DOOMRPG_PERF_DUALCORE_DAC
     if (owner==1 && !activeIntroTrack && !activeMenuTrack &&
         (activeSfxOnly || activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_DEFERRED
-#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-         || nativeAbTrack()
-#endif
         ) &&
         activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_M_INTER)
         target=0;
@@ -436,9 +424,11 @@ static void p7DacReport(const char* at) {
 static void closeMusic(const char* reason) {
     __atomic_store_n(&phase,(uint32_t)kSilent,__ATOMIC_RELEASE);
     const bool wasRuntime=runtimeTask!=nullptr;
-    const bool wasPdm=pdm.installed||wasRuntime;
     if(wasRuntime)runtimeJoin();
-    else if(pdm.installed){pdmReport("FINAL");pdmStop();}
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
+    const bool wasPdm=pdm.installed||wasRuntime;
+    if(!wasRuntime&&pdm.installed){pdmReport("FINAL");pdmStop();}
+#endif
     fireSfx.active=false;
     for (uint8_t i=0U;i<kGenericSfxVoiceCount;++i)
         genericSfx[i].active=false;
@@ -449,18 +439,8 @@ static void closeMusic(const char* reason) {
     EspNativeAudioIntent_discardThrough(sfxSeenSequence);
     if (timerInit && timer_pause(kGroup,kTimer)!=ESP_OK) abort();
     p7DacReport("FINAL");
-#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-    const bool nativeTrace=nativeAbTrack();
-    const uint32_t closeHeap=nativeTrace?heap_caps_get_free_size(MALLOC_CAP_8BIT):0U;
-#endif
     p7DacUninstall();
-#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-    const uint32_t irqHeap=nativeTrace?heap_caps_get_free_size(MALLOC_CAP_8BIT):0U;
-#endif
     if (timerInit) (void)timer_deinit(kGroup,kTimer);
-#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-    const uint32_t timerHeap=nativeTrace?heap_caps_get_free_size(MALLOC_CAP_8BIT):0U;
-#endif
     timerInit=false;
     if (playedFrames>0U) signalReport("FINAL");
     if (dacEnabled) {
@@ -468,21 +448,10 @@ static void closeMusic(const char* reason) {
         (void)dac_output_disable(DAC_CHANNEL_2);
     }
     dacEnabled=false;
-#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-    const uint32_t dacHeap=nativeTrace?heap_caps_get_free_size(MALLOC_CAP_8BIT):0U;
-#endif
     if (fileOpen) musicFile.close();
     fileOpen=false;
-#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-    const uint32_t fileHeap=nativeTrace?heap_caps_get_free_size(MALLOC_CAP_8BIT):0U;
-#endif
     if (ring) heap_caps_free(ring);
     ring=nullptr;
-#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-    if(nativeTrace) printf("[AUDIO-NATIVE] RELEASE-STAGES mode=%u before=%u irq=%u timer=%u dac=%u file=%u ring=%u admission=%u\n",
-        (unsigned)nativeAbMode,(unsigned)closeHeap,(unsigned)irqHeap,(unsigned)timerHeap,
-        (unsigned)dacHeap,(unsigned)fileHeap,(unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),(unsigned)heapBefore);
-#endif
     printf("[ENTRANCEMUSIC] FINAL reason=%s path=%s frames=%u "
            "loops=%u underruns=%u maxGapCycles=%u gapsOver90us=%u "
            "maxIsrCycles=%u recoveries=%u maxSilentFrames=%u "
@@ -514,46 +483,22 @@ static void closeMusic(const char* reason) {
            (unsigned)audit.consumed,(unsigned)audit.handoffDiscarded,
            (unsigned)audit.pending,(unsigned)sfxPlayedCount,
            (unsigned)sfxRejectedCount);
-#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-    if (nativeAbTrack()) {
-        printf("[AUDIO-NATIVE] FINAL mode=%u sfxOnly=%u bytes=%llu readUs=%llu produceUs=%llu refills=%u maxProduceUs=%u heapBefore=%u heapAfter=%u largestBefore=%u largestAfter=%u consumed=%u underruns=%u recoveries=%u sfx=%u\n",
-            (unsigned)nativeAbMode,(unsigned)activeSfxOnly,
-            (unsigned long long)nativeReadBytes,(unsigned long long)nativeReadUs,
-            (unsigned long long)nativeProduceUs,(unsigned)nativeRefills,
-            (unsigned)nativeMaxProduceUs,(unsigned)heapBefore,
-            (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),(unsigned)nativeLargestBefore,
-            (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
-            (unsigned)ringConsumed,(unsigned)underruns,(unsigned)recoveryStarts,
-            (unsigned)sfxPlayedCount);
-    }
-#endif
     if (activePcm16) printf("[PCM16] FINAL bytes=%llu readUs=%llu produceUs=%llu refills=%u maxProduceUs=%u consumed=%u gainPct=175 clipped=%u produced=%u\n",
         (unsigned long long)pcm16Bytes,(unsigned long long)pcm16ReadUs,
         (unsigned long long)pcm16ProduceUs,(unsigned)pcm16Refills,
         (unsigned)pcm16MaxProduceUs,(unsigned)ringConsumed,(unsigned)pcm16Clipped,(unsigned)producedFrames);
     if(wasRuntime)printf("[PDM-CORE0] CLEAN heapBefore=%u heapAfter=%u task=JOINED pin=RELEASED file=CLOSED gate=OFF\n",
         (unsigned)heapBefore,(unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
     if(wasPdm)printf("[PDM-GAME] CLEAN heapBefore=%u heapAfter=%u driver=OFF pin=DETACHED file=CLOSED\n",
         (unsigned)heapBefore,(unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
+#endif
     activePcm16=false;
     activeSfxOnly=false;
 }
 /* A single compressed block per main-loop iteration, <=1024 bytes.
  * One decoding operation yields at most 2041 DAC samples. The renderer,
  * PAK owner and SD music File all live on the SAME task. */
-#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-struct NativeAbRefillTimer {
-    const int64_t start;
-    const uint32_t before;
-    NativeAbRefillTimer():start(nativeAbTrack()?esp_timer_get_time():0),before(producedFrames) {}
-    ~NativeAbRefillTimer() {
-        if (!nativeAbTrack() || before==producedFrames) return;
-        const uint32_t elapsed=(uint32_t)(esp_timer_get_time()-start);
-        nativeProduceUs+=elapsed;++nativeRefills;
-        if (elapsed>nativeMaxProduceUs) nativeMaxProduceUs=elapsed;
-    }
-};
-#endif
 static bool refillNativePcm16() {
     const uint32_t start=__atomic_load_n(&wr,__ATOMIC_RELAXED);
     const uint32_t reader=__atomic_load_n(&rd,__ATOMIC_ACQUIRE);
@@ -572,9 +517,6 @@ static bool refillNativePcm16() {
     const uint8_t masterVolume=EspNativeAudioIntent_musicVolumePercent();
     if (masterVolume>100U) {failure="invalid_volume";return false;}
     uint8_t volume=EspAudioTrackVolume_effectivePercent(activeGameplayTrack,masterVolume);
-#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-    if (nativeAbTrack()) volume=masterVolume;
-#endif
     const int64_t refillStart=esp_timer_get_time();
     uint32_t clipped=0U;
     for (uint32_t done=0;done<samples;) {
@@ -588,9 +530,6 @@ static bool refillNativePcm16() {
         if (elapsedUs>20000U) ++slowReadCount;
         if (got!=(int)(count*2U)) {failure="pcm16_sd_short_read";return false;}
         pcm16Bytes+=count*2U;
-#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-        if (nativeAbTrack()) {nativeReadUs+=elapsedUs;nativeReadBytes+=count*2U;}
-#endif
         for (uint32_t i=0;i<count;++i) {
             const int16_t pcm=(int16_t)EspNativeMusicPcm_u16(decoded+i*2U);
             if (pcm<pcmMin) pcmMin=pcm;
@@ -612,14 +551,6 @@ static bool refillNativePcm16() {
         if (producedFrames<kHashFrames)
             publishedPrefixFnv=(publishedPrefixFnv^code)*16777619U;
         ++producedFrames;
-#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-        if (nativeAbTrack()) {
-            const int32_t centered=(int32_t)code-128;
-            nativeMusicEnergy+=(uint32_t)(centered*centered);
-            if(centered>0) nativeMusicPositive+=(uint32_t)centered;
-            else nativeMusicNegative+=(uint32_t)(-centered);
-        }
-#endif
     }
     __atomic_store_n(&wr,start+samples,__ATOMIC_RELEASE);
     producedInLoop+=samples;++blocksRead;
@@ -638,9 +569,6 @@ static bool refillNativePcm16() {
     return true;
 }
 static bool refill() {
-#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-    NativeAbRefillTimer nativeTimer;
-#endif
     if (activePcm16 && !activeSfxOnly) return refillNativePcm16();
     const uint32_t q=queued();
     if (q>kRingCapacity) { failure="ring_bounds";return false; }
@@ -673,9 +601,6 @@ static bool refill() {
     if (elapsedUs>(int64_t)maxReadUs) maxReadUs=(uint32_t)elapsedUs;
     if (elapsedUs>20000LL) ++slowReadCount;
     ++reads;
-#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-    if (nativeAbTrack()) {nativeReadUs+=(uint64_t)elapsedUs;if (got>0) nativeReadBytes+=(uint32_t)got;}
-#endif
     if (got!=(int)wav.blockAlign) {
         failure="sd_short_read";return false;
     }
@@ -713,21 +638,10 @@ static bool refill() {
      * Intro, menu and Entrance retain byte-identical DAC output. */
     uint8_t volume=EspAudioTrackVolume_effectivePercent(
         activeGameplayTrack,masterVolume);
-#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-    if (nativeAbTrack()) volume=masterVolume; // same transfer as PCM A/B
-#endif
     for (uint32_t i=0U;i<samples;i++) {
         /* Main-loop only: never run volume scaling in the 22050Hz ISR. */
         const int32_t diff=(int32_t)decoded[i]-128;
         const uint8_t code=(uint8_t)(128+(diff*(int32_t)volume)/100);
-#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-        if (nativeAbTrack()) {
-            const int32_t centered=(int32_t)code-128;
-            nativeMusicEnergy+=(uint32_t)(centered*centered);
-            if(centered>0) nativeMusicPositive+=(uint32_t)centered;
-            else nativeMusicNegative+=(uint32_t)(-centered);
-        }
-#endif
         __atomic_store_n(&ring[(start+i)&kRingMask],code,__ATOMIC_RELAXED);
         if (code<producedDacMin) producedDacMin=code;
         if (code>producedDacMax) producedDacMax=code;
@@ -1305,10 +1219,6 @@ static bool startClock() {
         failure="timer_init";return false;
     }
     timerInit=true;
-#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-    if(nativeAbTrack()) printf("[AUDIO-NATIVE] ALLOC-STAGE timer heap8=%u\n",
-        (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
-#endif
     if (timer_set_counter_value(kGroup,kTimer,0ULL)!=ESP_OK ||
         timer_set_alarm_value(kGroup,kTimer,kTimerAlarm)!=ESP_OK ||
         timer_enable_intr(kGroup,kTimer)!=ESP_OK) {
@@ -1338,10 +1248,6 @@ static bool startPlaying() {
         failure="dac_enable";return false;
     }
     dacEnabled=true;
-#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-    if(nativeAbTrack()) printf("[AUDIO-NATIVE] ALLOC-STAGE dac heap8=%u\n",
-        (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
-#endif
     if (dac_output_voltage(DAC_CHANNEL_2,128U)!=ESP_OK ||
         timer_set_counter_value(kGroup,kTimer,0ULL)!=ESP_OK) {
         failure="dac_midpoint";return false;
@@ -1401,14 +1307,8 @@ static bool startPlaying() {
            activeTrackName(),
            (unsigned)EspNativeAudioIntent_musicVolumePercent(),
            (unsigned)(
-#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-               nativeAbTrack()?100U:
-#endif
                EspAudioTrackVolume_trackPercent(activeGameplayTrack)),
            (unsigned)(
-#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-               nativeAbTrack()?EspNativeAudioIntent_musicVolumePercent():
-#endif
                EspAudioTrackVolume_effectivePercent(
                    activeGameplayTrack,EspNativeAudioIntent_musicVolumePercent())));
     return true;
@@ -1422,22 +1322,12 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
     const bool allowSfxOnly=!intro && !menu &&
         gameplayTrack!=ESP_AUDIO_LOADING_TRACK_M_INTER;
     activeSfxOnly=allowSfxOnly && gameplayTrack==ESP_AUDIO_LOADING_TRACK_DEFERRED;
-#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-    if (nativeAbTrack()) activeSfxOnly=false;
-#endif
     activePcm16=false;
     pcm16ReadUs=pcm16ProduceUs=pcm16Bytes=0U;
     pcm16MaxProduceUs=pcm16Refills=pcm16Clipped=0U;
     failure="none";
     heapBefore=heap_caps_get_free_size(MALLOC_CAP_8BIT);
     const uint32_t largest=heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
-#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-    nativeReadBytes=nativeReadUs=nativeProduceUs=nativeMusicEnergy=0U;
-    nativeMusicPositive=nativeMusicNegative=0U;
-    nativeRefills=nativeMaxProduceUs=0U;nativeLargestBefore=largest;
-    if (nativeAbTrack()) printf("[AUDIO-NATIVE] ADMISSION mode=%u heap8=%u largest8=%u staticScratch=3065\n",
-        (unsigned)nativeAbMode,(unsigned)heapBefore,(unsigned)largest);
-#endif
     if (!EspAudioMusic_heapBeforeRingOk(heapBefore,largest)) {
         printf("[ENTRANCEMUSIC] SILENT reason=heap_guard "
                "heap8=%u largest8=%u\n",
@@ -1476,7 +1366,7 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
         requested="/doomrpg/music/pcm/M_E2M2.wav";activePcm16=true;
     }
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-    if(nativeAbMode==3U)
+    if(cydPdmRouteMap!=0U)
 #endif
     {
     // Remaining explicitly assigned music owners now have PCM16 masters.
@@ -1488,14 +1378,6 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
     }
     }
     if (activePcm16) fallback=requested; // no implicit cross-codec fallback
-#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-    if (nativeAbTrack()) {
-        activePcm16=nativeAbMode==2U;
-        requested=nativeAbMode==2U?"/doomrpg/music/pcm/M_E2M2.wav":"/doomrpg/music/opl/M_E2M2.wav";
-        fallback=requested; // no cross-format fallback
-        printf("[AUDIO-NATIVE] OPEN mode=%u path=%s\n",(unsigned)nativeAbMode,requested);
-    } else
-#endif
     printf("[ENTRANCEMUSIC] OPEN path=%s fallback=%s "
            "expected=%s\n",requested,fallback,activePcm16?"WAV-PCM16-mono-22050":"WAV-IMA-ADPCM-mono-22050");
     path=requested;
@@ -1511,10 +1393,6 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
         activeSfxOnly=true;
     } else {
     fileOpen=true;
-#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-    if(nativeAbTrack()) printf("[AUDIO-NATIVE] ALLOC-STAGE file heap8=%u\n",
-        (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
-#endif
     const uint32_t fileBytes=(uint32_t)musicFile.size();
     uint8_t header[kHeaderBytes];
     const uint32_t n=fileBytes<kHeaderBytes?fileBytes:kHeaderBytes;
@@ -1567,7 +1445,7 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
     }
 
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-    if(nativeAbMode==3U)
+    if(cydPdmRouteMap!=0U)
 #endif
     if(activePcm16&&fileOpen) {
         // Exclusive PDM owner: no legacy ring allocation or timer preflight.
@@ -1578,7 +1456,11 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
         fireSfx.active=false;for(auto& v:genericSfx)v.active=false;
         const bool residentWorker=!activeIntroTrack&&!activeMenuTrack&&
             EspAssetPack_isResident()&&EspAssetPack_isMapFlashActive();
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+        if(!residentWorker||!runtimeBegin()){closeMusic("FAIL-PDM-ADMISSION");return;}
+#else
         if(!(residentWorker?runtimeBegin():pdmBegin())){closeMusic("FAIL-PDM-ADMISSION");return;}
+#endif
         __atomic_store_n(&phase,(uint32_t)kPlay,__ATOMIC_RELEASE);
         return;
     }
@@ -1988,11 +1870,12 @@ void EspEntranceMusic_service(bool gameplayActive,bool sdReady) {
     if (phase==kSilent) return;
     if(runtimeTask) {
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-        if(nativeAbMode==3U){if(!runtimePoll(true))closeMusic("FAIL-CYD-PDM-ROUTE");return;}
+        if(cydPdmRouteMap!=0U){if(!runtimePoll(true))closeMusic("FAIL-CYD-PDM-ROUTE");return;}
 #endif
         if(!(statsAudioOwner?runtimePoll(false):runtimeService(gameplayActive,sdReady,soundOn)))closeMusic("FAIL-PDM-CORE0");
         return;
     }
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
     if(pdmLive()) {
         if(!pdmPump(!activeIntroTrack&&!activeMenuTrack))closeMusic("FAIL-PDM-STREAM");
         else if(pdmMenuDone()) {
@@ -2003,6 +1886,7 @@ void EspEntranceMusic_service(bool gameplayActive,bool sdReady) {
         }
         return;
     }
+#endif
     if (__atomic_load_n(&silentStreak,__ATOMIC_ACQUIRE)>kMaxSilentFrames) {
         closeMusic("FAIL-UNDERRUN-TIMEOUT");return;
     }
@@ -2138,6 +2022,7 @@ void EspEntranceMusic_pumpGameplay(void) {
         }
         return;
     }
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
     if(pdmLive()) {
         if(EspNativeAudioIntent_isSoundEnabled()&&EspAssetPack_musicSdSafe()) {
             EspNativeMonsterAmbience_service(millis(),true,false);
@@ -2145,6 +2030,7 @@ void EspEntranceMusic_pumpGameplay(void) {
         }
         return;
     }
+#endif
     if (phase!=kPlay || (!fileOpen && !activeSfxOnly) || ring==nullptr ||
         !EspNativeAudioIntent_isSoundEnabled()) return;
     if (activeMenuTrack) return; /* menu never pumps from gameplay frame */
@@ -2191,6 +2077,7 @@ void EspEntranceMusic_pumpGameplay(void) {
  * task, or leave the FIFO untouched for the ordinary consumer after close.
  * No new ring, SD handle, cached waveform, ISR work or dialog ownership. */
 int EspEntranceMusic_handoffPickupBeforeModal(uint32_t pickupSequence) {
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
     if(runtimeTask) {
         if(EspNativeAudioIntent_isSoundEnabled()&&!EspAssetPack_isOpen()&&!runtimePoll(true))closeMusic("FAIL-PDM-CORE0-PICKUP");
         return 0; // progressive cue; never claim whole-waveform handoff
@@ -2204,6 +2091,7 @@ int EspEntranceMusic_handoffPickupBeforeModal(uint32_t pickupSequence) {
         printf("[AUDIOPICKUP] HANDOFF seq=%u status=DEFER reason=pdm_progressive\n",(unsigned)pickupSequence);
         return 0;
     }
+#endif
     EspNativeAudioIntent next={};
     if (pickupSequence==0U || phase!=kPlay || (!fileOpen && !activeSfxOnly) ||
         ring==nullptr || activeIntroTrack || activeMenuTrack ||
@@ -2361,12 +2249,14 @@ uint32_t EspEntranceMusic_pumpDeathPreview(void) {
         if(!runtimePoll(false))closeMusic("FAIL-PDM-CORE0-DEATH");
         return 0U;
     }
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
     if(pdmLive()) {
         if(!EspNativeAudioIntent_isSoundEnabled()||!EspAssetPack_musicSdSafe())return 0U;
         const uint32_t before=reads;
         if(!pdmPump(false))closeMusic("FAIL-PDM-DEATH");
         return reads-before;
     }
+#endif
     if (phase!=kPlay || activeMenuTrack || activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER ||
         !fileOpen || ring==nullptr || !EspAssetPack_musicSdSafe() ||
         !EspNativeAudioIntent_isSoundEnabled()) return 0U;
@@ -2406,8 +2296,8 @@ uint32_t EspEntranceMusic_pumpMenuPreview(void) {
 
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
 int EspEntranceMusic_cydNativeIdle(void) {
-    if (nativeAbMode || nativeAbMap || runtimeTask || runtimePin || runtimeGate || runtimeMailbox ||
-        runtimeState.load()!=RuntimeIdle || pdm.installed || phase!=kSilent || ring || fileOpen || musicFile ||
+    if (cydPdmRouteMap || runtimeTask || runtimePin || runtimeGate || runtimeMailbox ||
+        runtimeState.load()!=RuntimeIdle || phase!=kSilent || ring || fileOpen || musicFile ||
         timerInit || callbackAdded || callbackCore!=-1 || dacEnabled || attempted ||
         activeIntroTrack || activeMenuTrack || activeSfxOnly ||
         activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_DEFERRED ||
@@ -2416,33 +2306,25 @@ int EspEntranceMusic_cydNativeIdle(void) {
     for (uint8_t i=0;i<kGenericSfxVoiceCount;++i) if(genericSfx[i].active)return 0;
     return 1;
 }
-int EspEntranceMusic_cydNativeArm(uint8_t map,uint8_t mode) {
-    const auto* v=EspPlayerView_view();
-    if (!EspEntranceMusic_cydNativeIdle() || !v || v->targetMapId!=map ||
-        !((map==9U && v->gameplayLoadMapId==2U)||(map==3U && v->gameplayLoadMapId==4U)) ||
-        (mode!=1U && mode!=2U) || !EspAssetPack_isResident() ||
-        !EspAssetPack_isMapFlashActive() || EspAssetPack_isOpen()) return 0;
-    nativeAbMap=map;nativeAbMode=mode;return 1;
-}
 int EspEntranceMusic_cydPdmRouteArm(uint8_t map) {
     const auto* v=EspPlayerView_view();
     if(!EspEntranceMusic_cydNativeIdle()||!v||v->targetMapId!=map||
        EspAudioLoadingRoute_forView(map,v->gameplayLoadMapId)==ESP_AUDIO_LOADING_TRACK_DEFERRED||
        !EspAssetPack_isResident()||!EspAssetPack_isMapFlashActive()||EspAssetPack_isOpen())return 0;
-    nativeAbMap=map;nativeAbMode=3U;return 1;
+    cydPdmRouteMap=map;return 1;
 }
 int EspEntranceMusic_cydPdmRoutePlaying(const char* expectedPath,uint32_t expectedFrames) {
     const auto* v=EspPlayerView_view();
-    return nativeAbMode==3U&&v&&v->targetMapId==nativeAbMap&&phase==kPlay&&activePcm16&&fileOpen&&
-        !activeSfxOnly&&!ring&&!timerInit&&!dacEnabled&&!pdm.installed&&runtimeTask&&runtimeGate&&
+    return cydPdmRouteMap!=0U&&v&&v->targetMapId==cydPdmRouteMap&&phase==kPlay&&activePcm16&&fileOpen&&
+        !activeSfxOnly&&!ring&&!timerInit&&!dacEnabled&&runtimeTask&&runtimeGate&&
         runtimeMailbox&&EspAssetPack_pdmPinValid(runtimePin)&&runtimeState.load(std::memory_order_acquire)==RuntimePlaying&&
         path&&expectedPath&&strcmp(path,expectedPath)==0&&wav.sampleFrames==expectedFrames;
 }
 int EspEntranceMusic_cydPdmRoutePoll(void) {
-    return nativeAbMode==3U&&runtimeTask&&runtimePoll(true);
+    return cydPdmRouteMap!=0U&&runtimeTask&&runtimePoll(true);
 }
 int EspEntranceMusic_cydPdmRouteFinish(EspPdmRouteCydResult* out) {
-    if(!out||nativeAbMode!=3U||!runtimeTask)return 0;
+    if(!out||!cydPdmRouteMap||!runtimeTask)return 0;
     *out={};
     // No unsynchronized read of worker-owned counters: close joins first.
     const bool playing=runtimeState.load(std::memory_order_acquire)==RuntimePlaying;
@@ -2457,37 +2339,15 @@ int EspEntranceMusic_cydPdmRouteFinish(EspPdmRouteCydResult* out) {
     const bool stopped=runtimeLastStopOk;
     return EspEntranceMusic_cydNativeRelease()&&playing&&stopped;
 }
-int EspEntranceMusic_cydNativeSnapshot(EspNativeMusicCydView* out) {
-    if (!out || !nativeAbMode || !nativeAbMap || phase!=kPlay || activeSfxOnly ||
-        !fileOpen || !ring || !timerInit || !dacEnabled) return 0;
-    const auto* v=EspPlayerView_view();
-    if (!v || v->targetMapId!=nativeAbMap) return 0;
-    *out={};
-    out->mode=nativeAbMode;
-    out->sourceFrames=wav.sampleFrames;
-    out->queued=queued();
-    out->consumed=__atomic_load_n(&ringConsumed,__ATOMIC_ACQUIRE);
-    out->nonMid=__atomic_load_n(&consumedNonMid,__ATOMIC_ACQUIRE);
-    out->underruns=__atomic_load_n(&underruns,__ATOMIC_ACQUIRE);
-    out->recoveries=__atomic_load_n(&recoveryStarts,__ATOMIC_ACQUIRE);
-    out->mixed=sfxPlayedCount;out->rejected=sfxRejectedCount;
-    out->bytes=nativeReadBytes;out->readUs=nativeReadUs;out->produceUs=nativeProduceUs;
-    out->refills=nativeRefills;out->maxReadUs=maxReadUs;out->maxProduceUs=nativeMaxProduceUs;
-    out->produced=producedFrames;out->loops=loops;
-    out->musicEnergy=nativeMusicEnergy;out->musicMin=producedDacMin;out->musicMax=producedDacMax;
-    out->musicPositive=nativeMusicPositive;out->musicNegative=nativeMusicNegative;
-    out->effectiveVolume=EspNativeAudioIntent_musicVolumePercent();
-    return 1;
-}
 int EspEntranceMusic_cydNativeRelease(void) {
-    if (!nativeAbMode) return EspEntranceMusic_cydNativeIdle();
+    if (!cydPdmRouteMap) return EspEntranceMusic_cydNativeIdle();
     if (phase!=kSilent || ring || fileOpen || timerInit || callbackAdded || dacEnabled)
         closeMusic("CYD_NATIVE_RELEASE");
     attempted=false;activeIntroTrack=false;activeMenuTrack=false;activeSfxOnly=false;
     activeGameplayTrack=ESP_AUDIO_LOADING_TRACK_DEFERRED;
     menuSessionLatched=false;introPrestartWindow=false;intermissionPrestartWindow=false;
     EspNativeMonsterAmbience_service(millis(),false,false);
-    nativeAbMode=0;nativeAbMap=0;
+    cydPdmRouteMap=0;
     return EspEntranceMusic_cydNativeIdle();
 }
 #endif

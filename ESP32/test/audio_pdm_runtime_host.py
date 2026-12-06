@@ -196,6 +196,14 @@ assert "v.stackHwm>=1024U" in suite and "v.submitted>=minFrames" in suite
 finish=body(audio,"int EspEntranceMusic_cydPdmRouteFinish(")
 assert finish.index('closeMusic("CYD_PDM_ROUTE_RELEASE")')<finish.index("out->submitted=runtimeStats.submitted")
 assert "runtimeLastStopOk" in finish and "EspEntranceMusic_cydNativeRelease()" in finish
-assert "if(nativeAbMode==3U)" in body(audio,"static void begin(")
+assert "if(cydPdmRouteMap!=0U)" in body(audio,"static void begin(")
 assert '"audio_native",4U,60000U' in suite
 print("P9a real production route TNR, strict post-join witness and unchanged registry count PASS")
+
+# P9a2: no retired A/B diagnostic or cooperative PDM engine in runner.
+assert "nativeAbTrack" not in audio and "NativeAbRefillTimer" not in audio
+assert "EspEntranceMusic_cydNativeArm(" not in audio
+cooperative=(src/"esp_audio_pdm_gameplay.h").read_text()
+assert cooperative.index("static void pdmDrop(")<cooperative.index("#if !defined(DOOMRPG_CYD_TEST_RUNNER)")<cooperative.index("struct GameplayPdm")
+assert "if(!residentWorker||!runtimeBegin())" in body(audio,"static void begin(")
+print("P9a2 retired A/B instrumentation and runner-only cooperative engine exclusion PASS")

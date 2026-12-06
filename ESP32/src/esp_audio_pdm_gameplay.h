@@ -8,6 +8,11 @@ constexpr i2s_port_t kPdmPort=I2S_NUM_0;
 constexpr gpio_num_t kPdmPin=GPIO_NUM_26;
 static_assert(kPdmBytes<=sizeof(decoded),"reuse existing audio scratch");
 static_assert(kSfxReadBytes<=sizeof(raw),"reuse SFX read scratch");
+static void pdmDrop(uint16_t id,const char* why) {
+    ++sfxRejectedCount;EspNativeAudioIntent_notePlaybackDrop();
+    printf("[PDM-SFX] DROP id=%u reason=%s\n",(unsigned)id,why);
+}
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
 struct GameplayPdm {
     QueueHandle_t events;
     bool installed,routed;
@@ -124,10 +129,6 @@ static bool pdmBegin() {
         path,(unsigned)kRate,(unsigned)pdm.musicGainPct,(unsigned)kPdmFrames,(unsigned)pdm.dmaCount,(unsigned)(kPdmBytes*pdm.dmaCount),
         (unsigned)heapBefore,(unsigned)pdm.heapOpen,(unsigned)pdm.heapDriver,(unsigned)pdm.largestDriver);
     return true;
-}
-static void pdmDrop(uint16_t id,const char* why) {
-    ++sfxRejectedCount;EspNativeAudioIntent_notePlaybackDrop();
-    printf("[PDM-SFX] DROP id=%u reason=%s\n",(unsigned)id,why);
 }
 static void pdmIntents() {
     if(activeIntroTrack||activeMenuTrack||activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER)return;
@@ -294,3 +295,5 @@ static bool pdmPump(bool effects) {
     if((int32_t)(now-pdm.reportMs)>=0){pdm.reportMs=now+10000U;pdmReport("STREAM");}
     return true;
 }
+
+#endif // cooperative PDM: normal firmware only
