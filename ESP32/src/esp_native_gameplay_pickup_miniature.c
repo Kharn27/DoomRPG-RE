@@ -58,9 +58,17 @@ typedef struct PickupMini_s {
     uint16_t logical;
     uint8_t presentedMask;
     uint8_t ackCount;
+    uint8_t pixelMask;
+    uint8_t freshMask;
+    uint32_t ackAt[6];
+    uint32_t ackLcd[6];
 #endif
 } PickupMini;
 static PickupMini state;
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+extern uint32_t EspPickupMini_cydTestLcdFrame(void);
+static uint8_t pixelsExact(void);
+#endif
 
 static uint16_t* fb(void) {
     if (Esp32PlatformVideo_framebufferSizeBytes() !=
@@ -179,6 +187,9 @@ static void startNext(void) {
         state.logical = logical;
         state.presentedMask = 0U;
         state.ackCount = 0U;
+        state.pixelMask = state.freshMask = 0U;
+        memset(state.ackAt, 0, sizeof(state.ackAt));
+        memset(state.ackLcd, 0, sizeof(state.ackLcd));
 #endif
         state.captured = 0U;
         state.lit = 0U;
@@ -239,6 +250,11 @@ void EspPickupMini_afterPresent(uint32_t nowMs) {
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
         state.presentedMask |= (uint8_t)(1U << state.phase);
         if (state.ackCount != UINT8_MAX) ++state.ackCount;
+        state.ackAt[state.phase] = nowMs;
+        state.ackLcd[state.phase] = EspPickupMini_cydTestLcdFrame();
+        if (pixelsExact()) state.pixelMask |= (uint8_t)(1U << state.phase);
+        else if (!state.captured && !state.lit && (state.phase & 1U))
+            state.freshMask |= (uint8_t)(1U << state.phase);
 #endif
     }
 }
@@ -252,6 +268,19 @@ int EspPickupMini_due(uint32_t nowMs) {
 }
 
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+static uint8_t pixelsExact(void) {
+    uint8_t exact = 0U;
+    if (state.captured && fb() != NULL) {
+        uint32_t i;
+        exact = 1U;
+        for (i = 0; i < ESP_PICKUP_MINI_PIXELS; ++i) {
+            uint16_t expected = state.background[i];
+            if (state.lit && (state.mask[i >> 3] & (1U << (i & 7U)))) expected = state.colors[i];
+            if (fb()[(MINI_Y + i / ESP_PICKUP_MINI_SIZE) * DOOMRPG_LOGICAL_WIDTH + MINI_X + i % ESP_PICKUP_MINI_SIZE] != expected) { exact = 0U; break; }
+        }
+    }
+    return exact;
+}
 int EspPickupMini_cydTestSnapshot(EspPickupMiniTestSnapshot* out) {
     if (out == NULL) return 0;
     out->phaseAtMs = state.phaseAtMs;
@@ -263,16 +292,11 @@ int EspPickupMini_cydTestSnapshot(EspPickupMiniTestSnapshot* out) {
     out->pending = state.count;
     out->presentedMask = state.presentedMask;
     out->ackCount = state.ackCount;
-    out->pixelsExact = 0U;
-    if (state.captured && fb() != NULL) {
-        uint32_t i;
-        out->pixelsExact = 1U;
-        for (i = 0; i < ESP_PICKUP_MINI_PIXELS; ++i) {
-            uint16_t expected = state.background[i];
-            if (state.lit && (state.mask[i >> 3] & (1U << (i & 7U)))) expected = state.colors[i];
-            if (fb()[(MINI_Y + i / ESP_PICKUP_MINI_SIZE) * DOOMRPG_LOGICAL_WIDTH + MINI_X + i % ESP_PICKUP_MINI_SIZE] != expected) { out->pixelsExact = 0U; break; }
-        }
-    }
+    out->pixelsExact = pixelsExact();
+    out->pixelMask = state.pixelMask;
+    out->freshMask = state.freshMask;
+    memcpy(out->ackAt, state.ackAt, sizeof(out->ackAt));
+    memcpy(out->ackLcd, state.ackLcd, sizeof(out->ackLcd));
     return 1;
 }
 #endif

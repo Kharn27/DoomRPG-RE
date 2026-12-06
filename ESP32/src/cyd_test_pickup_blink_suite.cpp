@@ -8,11 +8,24 @@
 #include "esp_native_gameplay_player_state.h"
 #include "esp_native_gameplay_monster_turn.h"
 #include "esp_native_gameplay_input.h"
+#include "esp_native_gameplay_dispatch.h"
+#include "esp_native_gameplay_monster_drop.h"
+#include "esp_native_gameplay_player_resources.h"
+#include "esp_entity_def_type_catalog.h"
+#include "esp_map_state.h"
+#include "esp_map_script_state.h"
+#include "esp_native_audio_intent.h"
+#include "esp_audio_entrance_music.h"
 #include "esp_native_resident_gameplay.h"
 #include "esp_player_view_state.h"
 #include "platform_video_c_bridge.h"
 
 extern "C" unsigned int DoomRPG_GetUpTimeMS(void);
+extern "C" int CydTestPickupBlink_rngBytes(uint8_t* out, unsigned size);
+extern "C" uint32_t EspPickupMini_cydTestLcdFrame(void){
+    CydTestLcdSnapshot s{};
+    return CydTestLcd_snapshot(s)&&s.batch==0U?s.frames:0U;
+}
 namespace {
 constexpr uint16_t art[]={81U,83U,85U};
 struct Context {
@@ -23,6 +36,12 @@ struct Context {
     int32_t x,y;
     uint32_t turns,lastAt,waitAt;
     uint8_t angle,stage,ordinal,phase,edges;
+    uint8_t rng[132];
+    uint32_t arena,script,seq,credits,lastLcd;
+    int32_t targetX,targetY;
+    uint16_t plannedTile,logical;
+    bool soundOwned;
+    int soundBefore;
 };
 Context context{};
 static_assert(sizeof(Context)<=2048,"bounded blink adapter");
@@ -47,7 +66,9 @@ bool stable(Context& c){
     EspNativeGameplayPlayerState after{};
     const auto* v=EspPlayerView_view();
     const auto* t=EspNativeGameplayMonsterTurn_view();
-    return v&&t&&v->viewX==c.x&&v->viewY==c.y&&v->viewAngle==c.angle&&
+    uint8_t rng[132];
+    return CydTestPickupBlink_rngBytes(rng,sizeof(rng))&&!memcmp(rng,c.rng,sizeof(rng))&&
+        v&&t&&v->viewX==c.x&&v->viewY==c.y&&v->viewAngle==c.angle&&
         v->destAngle==c.angle&&t->scheduledTurns==c.turns&&
         !EspNativeGameplayInput_peek()->pending&&
         EspNativeGameplayPlayerState_snapshot(&after)&&!memcmp(&after,&c.player,sizeof(after))&&
@@ -81,9 +102,67 @@ bool edge(Context& c,uint8_t id,uint8_t ordinal,uint8_t phase,uint8_t extraAck){
 }
 CydTestResult setup(void* p,uint8_t id){
     auto& c=*static_cast<Context*>(p);
-    if(id<1U||id>4U||c.live.owns)return CYD_TEST_FAIL;
+    if(id<1U||id>5U||c.live.owns)return CYD_TEST_FAIL;
     c=Context{};
-    return CydTestLive_begin(&c.live,9U,millis())?CYD_TEST_PASS:CYD_TEST_FAIL;
+    const int ok=id==5U?CydTestLive_beginPickupPair(&c.live,millis(),&c.plannedTile):CydTestLive_begin(&c.live,9U,millis());
+    return ok?CYD_TEST_PASS:CYD_TEST_FAIL;
+}
+// Same collision-checked credit-drop fixture used by MISSION PICKUP.
+// Only the seed is diagnostic; actual MOVE owns pickup and icon enqueue.
+bool queueRealPickup(Context& c){
+    EspNativeGameplayMonsterDropSnapshot drop{};
+    uint32_t count=0,bsp=0;
+    uint16_t def=0;int32_t parm=0;
+    if(!EspNativeGameplayMonsterDrop_snapshot(&drop)||drop.spawnSerial||drop.nextSlot||
+       !EspNativeGameplayMonsterDrop_pickupCount(drop.sourceArenaFNV1a,&count)||count||
+       !EspNativeGameplayPlayerResources_pickupCount(9U,&bsp)||bsp||
+       !EspEntityDefTypeCatalog_findTileIndex(3U,23U,&def)||
+       !EspEntityDefTypeCatalog_getParm(def,&parm)||parm!=5||
+       !EspPickupMini_resolveVisualLogical(def,def,0,&c.logical)||
+       c.player.credits>UINT32_MAX-5U||!EspMapScriptState_isReady())return false;
+    c.arena=drop.sourceArenaFNV1a;c.script=EspMapScriptState_fingerprint();c.credits=c.player.credits;
+    const uint8_t actions[]={ESP_NATIVE_GAMEPLAY_ACTION_MOVE_FORWARD,ESP_NATIVE_GAMEPLAY_ACTION_MOVE_BACK,
+        ESP_NATIVE_GAMEPLAY_ACTION_MOVE_LEFT,ESP_NATIVE_GAMEPLAY_ACTION_MOVE_RIGHT};
+    const int x[]={80,80,26,133}, y[]={32,86,32,32};
+    for(unsigned i=0;i<4U;++i){
+        EspNativeGameplayInputState intent{};
+        EspPlayerViewState before{},after{};
+        EspNativeGameplayMoveResult plan{};
+        intent.active=intent.pending=1U;intent.sequence=1U;intent.action=actions[i];
+        uint8_t flags=0;
+        if(EspNativeGameplayDispatch_prepareMove(&intent,&before,&after,&plan)!=ESP_NATIVE_GAMEPLAY_DISPATCH_PREPARED||
+           plan.destTile!=c.plannedTile||!EspMapState_getTileFlags(plan.destTile,&flags)||
+           (flags&(ESP_MAP_TILE_WALL|ESP_MAP_TILE_SECRET|ESP_MAP_TILE_ENTRANCE|ESP_MAP_TILE_EVENTS)))continue;
+        c.targetX=after.viewX;c.targetY=after.viewY;
+        EspNativeGameplayMonsterDropSpawnPlan seed{};
+        seed.sourceArenaFNV1a=c.arena;seed.outcome=ESP_NATIVE_GAMEPLAY_MONSTER_DROP_SPAWN;
+        seed.record.spawnOrder=1U;seed.record.tileIndex=c.plannedTile;seed.record.defTile=def;
+        seed.record.worldX=(uint16_t)c.targetX;seed.record.worldY=(uint16_t)c.targetY;
+        seed.record.type=3U;seed.record.subtype=23U;seed.record.active=1U;
+        c.soundBefore=EspNativeAudioIntent_isSoundEnabled();c.soundOwned=true;
+        if(!EspNativeAudioIntent_setSoundEnabled(0))return false;
+        EspEntranceMusic_stopBeforeLoading();
+        return EspNativeGameplayMonsterDrop_commit(&seed)&&
+            CydTestLive_queueWorldTap(&c.live,x[i],y[i],actions[i],&c.seq);
+    }
+    return false;
+}
+bool actualEdges(Context& c,const EspPickupMiniTestSnapshot& s){
+    if(s.logical!=c.logical||s.pending||s.ackCount>6U)return false;
+    for(unsigned q=c.edges;q<6U;++q){
+        if(!(s.presentedMask&(1U<<q)))break;
+        const uint32_t at=s.ackAt[q],lcd=s.ackLcd[q];
+        const uint32_t delta=q?at-c.lastAt:0U;
+        if(lcd<=c.lastLcd||lcd>c.lcd.frames||
+           (q&&delta<((q&1U)?105U:60U))||
+           !((s.pixelMask|s.freshMask)&(1U<<q))||
+           (!(q&1U)&&!(s.pixelMask&(1U<<q))))return false;
+        Serial.printf("[CYDTEST] PICKUP-BLINK EDGE PASS case=5 item=0 logical=%u phase=%u lit=%u at=%lu dt=%lu mask=%u acks=%u lcd=%lu pending=0 pixels=%s\n",
+            (unsigned)c.logical,q,1U-(q&1U),(unsigned long)at,(unsigned long)delta,
+            (1U<<(q+1U))-1U,q+1U,(unsigned long)lcd,(s.pixelMask&(1U<<q))?"exact":"fresh");
+        c.lastAt=at;c.lastLcd=lcd;++c.edges;
+    }
+    return s.presentedMask==((1U<<c.edges)-1U)&&s.ackCount==c.edges;
 }
 CydTestResult step(void* p,uint8_t id){
     auto& c=*static_cast<Context*>(p);
@@ -98,9 +177,15 @@ CydTestResult step(void* p,uint8_t id){
            !EspNativeResidentGameplay_turnLampWorld()||EspNativeResidentGameplay_turnLampBusy())
             return fail("admission",id);
         c.x=v->viewX;c.y=v->viewY;c.angle=v->viewAngle;c.turns=t->scheduledTurns;
+        if(!CydTestPickupBlink_rngBytes(c.rng,sizeof(c.rng)))return fail("rng",id);
         CydTestLcd_reset();
         if(!CydTestLcd_snapshot(c.lcd)||c.lcd.frames||!present(c)||!rect(c,true)||
            !EspPickupMini_cydTestSnapshot(&s)||s.active||s.pending)return fail("prime",id);
+        if(id==5U){
+            c.lastLcd=c.lcd.frames;
+            if(!queueRealPickup(c))return fail("real_seed",id);
+            c.stage=6U;return CYD_TEST_AGAIN;
+        }
         for(unsigned n=0;n<(id==2U?3U:1U);++n)EspPickupMini_enqueue(art[n]);
         if(id==3U){
             // Deliberately compose, then traverse the real coalescing gate.
@@ -125,6 +210,38 @@ CydTestResult step(void* p,uint8_t id){
             c.stage=3U;
         }
         return CYD_TEST_AGAIN;
+    }
+    if(c.stage==6U||c.stage==7U){
+        const auto status=CydTestLive_service(&c.live);
+        if(status!=CYD_TEST_PASS)return status;
+        if(EspNativeGameplayInput_peek()->pending||EspNativeResidentGameplay_turnLampBusy())return CYD_TEST_AGAIN;
+        if(!CydTestLcd_snapshot(c.lcd)||c.lcd.batch||!EspPickupMini_cydTestSnapshot(&s))
+            return fail("real_transport",id);
+        if(c.stage==6U){
+            const auto* v=EspPlayerView_view();const auto* t=EspNativeGameplayMonsterTurn_view();
+            EspNativeGameplayMonsterDropSnapshot drop{};
+            uint32_t count=0,bsp=0;
+            if(!v||!t||v->viewX!=c.targetX||v->viewY!=c.targetY||
+               v->destX!=v->viewX||v->destY!=v->viewY||v->viewAngle!=c.angle||
+               !EspNativeGameplayPlayerState_snapshot(&c.player)||c.player.credits!=c.credits+5U||
+               !EspNativeGameplayMonsterDrop_snapshot(&drop)||drop.spawnSerial!=1U||
+               drop.records[0].active!=1U||drop.records[0].taken!=1U||
+               !EspNativeGameplayMonsterDrop_pickupCount(c.arena,&count)||count!=1U||
+               !EspNativeGameplayPlayerResources_pickupCount(9U,&bsp)||bsp||
+               EspMapScriptState_fingerprint()!=c.script||!CydTestPickupBlink_rngBytes(c.rng,sizeof(c.rng))||
+               (!s.active&&!s.pending&&s.presentedMask!=63U))return fail("real_commit",id);
+            c.x=v->viewX;c.y=v->viewY;c.turns=t->scheduledTurns;c.stage=7U;
+            Serial.printf("[CYDTEST] PICKUP-BLINK REAL PASS case=5 tile=%u seq=%lu logical=%u picked=1 creditDelta=5 serial=1 taken=1 source=synthetic-drop script=exact\n",
+                (unsigned)c.plannedTile,(unsigned long)c.seq,(unsigned)c.logical);
+        }
+        if(!stable(c)||EspMapScriptState_fingerprint()!=c.script)return fail("real_stable",id);
+        if(s.pending&&!s.active&&!s.presentedMask)return CYD_TEST_AGAIN;
+        if(!actualEdges(c,s))return fail("real_edges",id);
+        if(s.active||s.pending)return CYD_TEST_AGAIN;
+        if(c.edges!=6U||s.lit||s.awaiting)return fail("real_final",id);
+        Serial.printf("[CYDTEST] PICKUP-BLINK DONE PASS case=5 edges=6 lcd=%lu player=exact turns=exact rng=exact immutable=1 fifo=empty restored=1 source=real-pickup checkpoint=none\n",
+            (unsigned long)c.lcd.frames);
+        return CYD_TEST_PASS;
     }
     if(c.stage==1U){
         const uint32_t wait=clockNow()-c.waitAt;
@@ -175,7 +292,7 @@ CydTestResult step(void* p,uint8_t id){
     if(c.phase==5U){
         if(!EspPickupMini_cydTestSnapshot(&s)||s.active||s.pending||s.lit||
            (id!=4U&&!rect(c,false))||!stable(c))return fail("final",id);
-        Serial.printf("[CYDTEST] PICKUP-BLINK DONE PASS case=%u edges=%u lcd=%lu player=exact turns=exact immutable=1 fifo=empty restored=1 source=visual-fixture checkpoint=none\n",
+        Serial.printf("[CYDTEST] PICKUP-BLINK DONE PASS case=%u edges=%u lcd=%lu player=exact turns=exact rng=exact immutable=1 fifo=empty restored=1 source=visual-fixture checkpoint=none\n",
             (unsigned)id,(unsigned)c.edges,(unsigned long)c.lcd.frames);
         return CYD_TEST_PASS;
     }
@@ -186,16 +303,22 @@ CydTestResult step(void* p,uint8_t id){
 int teardown(void* p,uint8_t){
     auto& c=*static_cast<Context*>(p);
     EspNativeGameplayPresentGate_cancel();
+    if(c.soundOwned)EspEntranceMusic_stopBeforeLoading();
     const int ok=CydTestLive_release(&c.live);
+    bool soundRestored=true;
+    if(c.soundOwned){
+        soundRestored=EspNativeAudioIntent_setSoundEnabled(c.soundBefore)&&EspNativeAudioIntent_isSoundEnabled()==c.soundBefore;
+        c.soundOwned=false;
+    }
     CydTestLcd_reset();
     EspPickupMiniTestSnapshot s{};
-    const int idle=ok&&EspPickupMini_cydTestSnapshot(&s)&&!s.active&&!s.pending;
-    Serial.printf("[CYDTEST] LIVE-OWNER map=9 idle=%u root=retained\n",(unsigned)idle);
+    const int idle=ok&&soundRestored&&EspPickupMini_cydTestSnapshot(&s)&&!s.active&&!s.pending;
+    Serial.printf("[CYDTEST] LIVE-OWNER map=9 idle=%u root=retained soundRestored=%u\n",(unsigned)idle,(unsigned)soundRestored);
     return idle;
 }
 }
 extern const CydTestSuite cydTestPickupBlinkSuite={
-    "pickup_blink",4U,60000U,setup,step,teardown,
+    "pickup_blink",5U,60000U,setup,step,teardown,
     "PICKUP BLINK",CYD_TEST_LIVE_GAMEPLAY,&context
 };
 #endif
