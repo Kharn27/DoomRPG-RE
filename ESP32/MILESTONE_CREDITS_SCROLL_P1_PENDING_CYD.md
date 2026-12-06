@@ -1,4 +1,6 @@
-# CREDITS-SCROLL P1 — pending CI/CYD
+# CREDITS-SCROLL P1 — development history (P1f CYD PASS)
+
+Final status and current contract: [CYD PASS evidence](MILESTONE_CREDITS_SCROLL_P1_CYD_PASS.md), [SD_BOOT_CREDITS](SD_BOOT_CREDITS.md). The sections below preserve historical candidate descriptions, not current instructions.
 
 Base 85ae0ac16c2f86da479253cb07af3ddd53525d6a. Boot-only HD credits owner before MENU_MAIN; original g.bmp PAK fallback remains four 3-second panels. Strict top-down BMP RGB565 BI_BITFIELDS 320x960 at /doomrpg/img/credits.bmp, 614466 bytes, SHA256 dcee6b2046c0745e033ea413ea0bc9df73993b23567d6f8e20dfae1f4f809f8b. The replacement bitmap is delivered separately in chat; the repository SD bitmap is still old 128x640 and deliberately rejected by the new production route. Copy new asset manually. No claim of binary upload.
 
