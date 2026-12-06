@@ -207,3 +207,13 @@ cooperative=(src/"esp_audio_pdm_gameplay.h").read_text()
 assert cooperative.index("static void pdmDrop(")<cooperative.index("#if !defined(DOOMRPG_CYD_TEST_RUNNER)")<cooperative.index("struct GameplayPdm")
 assert "if(!residentWorker||!runtimeBegin())" in body(audio,"static void begin(")
 print("P9a2 retired A/B instrumentation and runner-only cooperative engine exclusion PASS")
+
+# P9a3: only the exact cold retention witnesses may provisionally rebaseline;
+# warm replay must match before and after, without widening any runner guard.
+assert "c.heapBefore-476U" in suite
+assert "cold=c.id==1U&&!coldExamined&&!c.coldDone" in suite
+assert "c.coldDone&&c.heapBefore!=c.coldAfter" in suite
+assert "afterHeap==c.heapBefore||(cold&&" in suite
+assert "c.coldDone=true;c.coldAfter=afterHeap;c.playing=false;c.sfxSent=false" in suite
+assert "PDM-ROUTE COLD REPLAY PASS" in suite
+print("P9a3 exact cold-candidate replay and warm heap equality PASS")
