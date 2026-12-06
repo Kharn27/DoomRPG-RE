@@ -1,3 +1,4 @@
+#include "esp_monster_reveal_clock.h"
 #if !defined(DOOMRPG_ESP32) || defined(DOOMRPG_ESP32_GEOMETRY_ORACLE)
 #include <SDL.h>
 #endif
@@ -185,9 +186,9 @@ static void clearSequence(void) {
 static void finishVisualProbe(uint32_t probe, uint16_t spriteIndex,
                               uint8_t totalLoops, const char* phase) {
     attackVisual.completedProbe = probe;
-    printf("[MONSTERATKVIS] COMPLETE probe=%u sprite=%u loops=%u phase=%s finalIdleHoldMs=0 reason=last-idle-presented+projectile-drained gameplayMutation=no resolution=unblocked-after-animation\n",
+    printf("[MONSTERATKVIS] COMPLETE probe=%u sprite=%u loops=%u phase=%s finalIdleHoldMs=0 reason=last-idle-presented+projectile-drained gameplayMutation=no resolution=unblocked-after-animation atUs=%llu\n",
            (unsigned int)probe, (unsigned int)spriteIndex,
-           (unsigned int)totalLoops, phase);
+           (unsigned int)totalLoops, phase, EspMonsterReveal_logUs());
     clearSequence();
 }
 
@@ -609,14 +610,15 @@ void EspNativeGameplayMonsterAttackVisual_service(struct DoomRPG_s* doomRpgBase)
     /* Let the first sight cry become audible before the first attack pose.
      * This guard is only presentation time; the committed attack probe waits
      * untouched, with world input blocked and gameplay RNG unchanged. */
+    const uint32_t sightCheckMs=DoomRPG_GetUpTimeMS();
     if (EspNativeMonsterAmbience_sightSettling(
-            monster->spriteIndex,DoomRPG_GetUpTimeMS())) {
+            monster->spriteIndex,sightCheckMs)) {
         if (sightHoldLoggedProbe!=turn->attackProbes) {
             sightHoldLoggedProbe=turn->attackProbes;
             printf("[MONSTERSFX] SIGHT-HOLD probe=%u sprite=%u "
-                   "guardMs=350 turnMutation=no gameplayRng=untouched\n",
+                   "guardMs=350 turnMutation=no gameplayRng=untouched checkMs=%u atUs=%llu\n",
                    (unsigned)turn->attackProbes,
-                   (unsigned)monster->spriteIndex);
+                   (unsigned)monster->spriteIndex, (unsigned)sightCheckMs, EspMonsterReveal_logUs());
         }
         return;
     }
@@ -722,7 +724,7 @@ void EspNativeGameplayMonsterAttackVisual_service(struct DoomRPG_s* doomRpgBase)
     attackVisual.observedAttackProbes = turn->attackProbes;
     attackVisual.clearAtMs = DoomRPG_GetUpTimeMS() + activePhaseMs;
     ++attackVisual.presentedAttacks;
-    printf("[MONSTERATKVIS] ARM probe=%u reason=%s sprite=%u subtype=%u alt=%u loops=%u shot=1/%u phase=attack visual=%u fixedAnim=yes phaseMs=%u projectileFrameMs=%u frame=%08x presented=%u rngExact=yes immutableSprite=yes retaliation=blocked-until-final-idle projectile=%s attackMessage=deferred sound=deferred gameplayMutation=no\n",
+    printf("[MONSTERATKVIS] ARM probe=%u reason=%s sprite=%u subtype=%u alt=%u loops=%u shot=1/%u phase=attack visual=%u fixedAnim=yes phaseMs=%u projectileFrameMs=%u frame=%08x presented=%u rngExact=yes immutableSprite=yes retaliation=blocked-until-final-idle projectile=%s attackMessage=deferred sound=deferred gameplayMutation=no sightCheckMs=%u sightHeld=%u atUs=%llu\n",
            (unsigned int)turn->attackProbes,
            reasonName(turn->lastReason),
            (unsigned int)monster->spriteIndex,
@@ -738,5 +740,5 @@ void EspNativeGameplayMonsterAttackVisual_service(struct DoomRPG_s* doomRpgBase)
            projectileEnabled != 0U
                ? (projectileShots == 3U ? "malwrath204-3shots-armed"
                                         : "imp204-armed")
-               : "none");
+               : "none", (unsigned)sightCheckMs, (unsigned)(sightHoldLoggedProbe==turn->attackProbes), EspMonsterReveal_logUs());
 }

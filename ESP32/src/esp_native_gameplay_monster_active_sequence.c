@@ -1,3 +1,4 @@
+#include "esp_monster_reveal_clock.h"
 #if !defined(DOOMRPG_ESP32) || defined(DOOMRPG_ESP32_GEOMETRY_ORACLE)
 #include <SDL.h>
 #endif
@@ -498,25 +499,25 @@ static void EspNativeGameplayMonsterActiveSequence_serviceBody(struct DoomRPG_s*
     activeSeq.turnInProgress = 0U;
     activeSeq.pauseProbe = 0U;
     if (activationCount == 0U && activeSeq.turnDelivered == 0U) {
-        DRPG_LOGT("[MONSTERACTIVESEQ] COMPLETE turn=%u reason=%u activeCount=%u delivered=%u sameMonsterTurn=yes ordered=yes publication=serialized-per-member multiAttack=one-probe-at-a-time\n",
+        DRPG_LOGT("[MONSTERACTIVESEQ] COMPLETE turn=%u reason=%u activeCount=%u delivered=%u sameMonsterTurn=yes ordered=yes publication=serialized-per-member multiAttack=one-probe-at-a-time atUs=%llu\n",
                   (unsigned int)activeSeq.expandedTurns,
                   (unsigned int)actual->lastReason,
                   (unsigned int)activationCount,
-                  (unsigned int)activeSeq.turnDelivered);
+                  (unsigned int)activeSeq.turnDelivered, EspMonsterReveal_logUs());
     }
     else {
 #if DOOMRPG_LOG_LEVEL >= DOOMRPG_LOG_TRACE
-        DRPG_LOGI("[MONSTERACTIVESEQ] COMPLETE turn=%u reason=%u activeCount=%u delivered=%u sameMonsterTurn=yes ordered=yes publication=serialized-per-member multiAttack=one-probe-at-a-time\n",
+        DRPG_LOGI("[MONSTERACTIVESEQ] COMPLETE turn=%u reason=%u activeCount=%u delivered=%u sameMonsterTurn=yes ordered=yes publication=serialized-per-member multiAttack=one-probe-at-a-time atUs=%llu\n",
                   (unsigned int)activeSeq.expandedTurns,
                   (unsigned int)actual->lastReason,
                   (unsigned int)activationCount,
-                  (unsigned int)activeSeq.turnDelivered);
+                  (unsigned int)activeSeq.turnDelivered, EspMonsterReveal_logUs());
 #else
-        DRPG_LOGI("[MONSTERACTIVESEQ] COMPLETE turn=%u reason=%u activeCount=%u delivered=%u sameMonsterTurn=yes ordered=yes\n",
+        DRPG_LOGI("[MONSTERACTIVESEQ] COMPLETE turn=%u reason=%u activeCount=%u delivered=%u sameMonsterTurn=yes ordered=yes atUs=%llu\n",
                   (unsigned int)activeSeq.expandedTurns,
                   (unsigned int)actual->lastReason,
                   (unsigned int)activationCount,
-                  (unsigned int)activeSeq.turnDelivered);
+                  (unsigned int)activeSeq.turnDelivered, EspMonsterReveal_logUs());
 #endif
     }
     releaseDeferredDoorVisual(doomRpg, "monster-turn-complete");

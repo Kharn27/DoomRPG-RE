@@ -132,18 +132,22 @@ CydTestResult step(void* p,uint8_t id){
     }
     if(EspNativeGameplayInput_peek()->pending||EspNativeResidentGameplay_turnLampBusy()||
        EspNativeDoorAnimator_hasPendingFrames())return CYD_TEST_AGAIN;
+    const uint32_t worldObservedUs=serviceEnd-c.revealStartUs;
+    const uint32_t verifyStartedUs=micros();
     if(!verify(c)){
         if(c.phase==1U&&(uint32_t)(millis()-c.started)<5000U)return CYD_TEST_AGAIN;
         Serial.println("[CYDTEST] MISSION-SECRET-LIVE FAIL stage=commit");
         return CYD_TEST_FAIL;
     }
+    const uint32_t verifyUs=micros()-verifyStartedUs;
     const auto* lines=EspMapLineState_viewBase();
     if(c.phase==1U){
         const bool pair=c.first220Us!=UINT32_MAX&&c.first264Us!=UINT32_MAX;
-        Serial.printf("[CYDTEST] MONSTER-REVEAL %s event=71 seq=%lu sound=OFF scope=service-observed activate220Us=%lu activate264Us=%lu probeUs=%lu poseUs=%lu settledUs=%lu serviceMaxUs=%lu gapMaxUs=%lu absent=4294967295\n",
+        Serial.printf("[CYDTEST] MONSTER-REVEAL %s event=71 seq=%lu sound=OFF scope=service-observed activate220Us=%lu activate264Us=%lu probeUs=%lu poseUs=%lu settledUs=%lu worldObservedUs=%lu verifyUs=%lu serviceMaxUs=%lu gapMaxUs=%lu absent=4294967295\n",
             pair?"PASS":"FAIL",(unsigned long)c.seq,(unsigned long)c.first220Us,
             (unsigned long)c.first264Us,(unsigned long)c.firstProbeUs,(unsigned long)c.firstPoseUs,
-            (unsigned long)(micros()-c.revealStartUs),(unsigned long)c.serviceMaxUs,(unsigned long)c.gapMaxUs);
+            (unsigned long)(micros()-c.revealStartUs),(unsigned long)worldObservedUs,
+            (unsigned long)verifyUs,(unsigned long)c.serviceMaxUs,(unsigned long)c.gapMaxUs);
         if(!pair)return CYD_TEST_FAIL;
         c.lineFNV=lines->stateFNV1a;c.phase=2U;return CYD_TEST_AGAIN;
     }

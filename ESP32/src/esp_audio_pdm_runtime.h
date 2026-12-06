@@ -1,3 +1,4 @@
+#include "esp_monster_reveal_clock.h"
 /* P8a: actual resident PCM music, separate Core0 producer. Included once
  * in esp_audio_entrance_music.cpp. Core1 alone owns world/PAK/intent FIFO.
  * The existing File is handed to the worker after header validation and
@@ -349,8 +350,8 @@ static bool runtimePoll(bool effects) {
         }
         if(ok) {
             if(xQueueSend(runtimeMailbox,&cue,0)!=pdTRUE)break;
-            if(!cue.stopAll)printf("[PDM-CORE0] CUE seq=%u id=%u frames=%u\n",
-                (unsigned)next.sequence,(unsigned)cue.id,(unsigned)cue.frames);
+            if(!cue.stopAll)printf("[PDM-CORE0] CUE seq=%u id=%u frames=%u atUs=%llu\n",
+                (unsigned)next.sequence,(unsigned)cue.id,(unsigned)cue.frames, EspMonsterReveal_logUs());
         } else pdmDrop(next.resourceId,"runtime_range");
         EspNativeAudioIntent_noteConsumerGap(sfxSeenSequence,next.sequence);
         sfxSeenSequence=next.sequence;EspNativeAudioIntent_acknowledgeThrough(sfxSeenSequence);
