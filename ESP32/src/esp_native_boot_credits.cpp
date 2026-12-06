@@ -2,6 +2,7 @@
 #include "esp_native_boot_legals_sd.h"
 #include "esp_boot_credits_scroll.h"
 #include "esp_sd_audio_gate.h"
+#include "esp_audio_entrance_music.h"
 #include "esp_asset_pack.h"
 #include "platform_video.h"
 #include <Arduino.h>
@@ -15,6 +16,9 @@ struct Block { uint32_t* data; bool wordOnly; bool owned; };
 Block blocks[maxBlocks]={};
 uint32_t* staging=nullptr;
 constexpr uint32_t heapFloor=12288U,execFloor=8192U;
+// Boot-only coexistence: the already installed worker has its own reserve.
+// Never change gameplay audio admission floors. Keep extra DRAM for SD/RTOS.
+constexpr uint32_t audioHeapFloor=20480U,audioDmaFloor=8192U;
 constexpr unsigned maxExecBlocks=5U;
 constexpr uint32_t byteCaps=MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT;
 constexpr uint32_t execCaps=MALLOC_CAP_INTERNAL|MALLOC_CAP_EXEC|MALLOC_CAP_32BIT;
@@ -22,9 +26,12 @@ uint32_t pixelOffset=0,frames=0,maxFrameUs=0,lastFrameMs=0;
 uint32_t totalFrameUs=0,totalSdUs=0,totalLcdUs=0,sdReads=0,sdBytes=0,prefetchBytes=0;
 uint32_t lastPageFrames=0,lastPageAt=0,heapBefore=0,heapDuring=0,execBefore=0;
 unsigned top=0,loadedEnd=0,blockCount=0,owned=0,execCount=0;
-bool active=false;
+bool active=false,audioActive=false,audioStarted=false;
+uint32_t allocationFloor(){return audioActive?audioHeapFloor:heapFloor;}
 uint32_t heap8(){return heap_caps_get_free_size(byteCaps);}
 uint32_t heapExec(){return heap_caps_get_free_size(execCaps);}
+bool allocationSafe(){return heap8()>=allocationFloor()&&
+    (!audioActive||heap_caps_get_largest_free_block(MALLOC_CAP_DMA)>=audioDmaFloor);}
 void releaseCache(){
     for(auto& block:blocks){
         if(block.owned)heap_caps_free(block.data);
@@ -47,18 +54,18 @@ bool allocateCache(){
           heap_caps_get_largest_free_block(execCaps)>=blockBytes){
         auto* mem=static_cast<uint32_t*>(heap_caps_malloc(blockBytes,execCaps));
         if(!mem)break;
-        if(heap8()<heapFloor||heapExec()<execFloor){heap_caps_free(mem);break;}
+        if(!allocationSafe()||heapExec()<execFloor){heap_caps_free(mem);break;}
         blocks[blockCount++]={mem,true,true};++execCount;++owned;
     }
     // With no word-only storage, the staging block is another ordinary block.
     if(!execCount){
         blocks[blockCount++]={staging,false,false};staging=nullptr;
     }
-    while(blockCount<maxBlocks&&heap8()>=heapFloor+blockBytes+256U&&
+    while(blockCount<maxBlocks&&heap8()>=allocationFloor()+blockBytes+256U&&
           heap_caps_get_largest_free_block(byteCaps)>=blockBytes){
         auto* mem=static_cast<uint32_t*>(heap_caps_malloc(blockBytes,byteCaps));
         if(!mem)break;
-        if(heap8()<heapFloor){heap_caps_free(mem);break;}
+        if(!allocationSafe()){heap_caps_free(mem);break;}
         blocks[blockCount++]={mem,false,true};++owned;
     }
     heapDuring=heap8();
@@ -71,7 +78,13 @@ bool allocateCache(){
 }
 bool readPixels(unsigned first,unsigned count,void* dest){
     const uint32_t t=micros();
-    if(!EspNativeBootLegalsSd_read(pixelOffset+first*rowBytes,dest,count*rowBytes))return false;
+    // Give the existing audio reserve first access between bounded reads.
+    const uint32_t wait=millis();
+    while(EspSdAudioGate::needsRefill()&&millis()-wait<30U)delay(1);
+    {
+        EspSdAudioGate::Guard guard(80U);
+        if(!guard||!EspNativeBootLegalsSd_read(pixelOffset+first*rowBytes,dest,count*rowBytes))return false;
+    } // SD released before copying to IRAM or presenting LCD.
     totalSdUs+=micros()-t;++sdReads;sdBytes+=count*rowBytes;return true;
 }
 bool fill(unsigned first,unsigned end){
@@ -89,7 +102,8 @@ bool fill(unsigned first,unsigned end){
     loadedEnd=end;return true;
 }
 bool draw(TFT_eSPI& lcd,unsigned sourceY){
-    if(sourceY>sheet-height||EspAssetPack_isOpen()||EspSdAudioGate::active()||
+    if(sourceY>sheet-height||EspAssetPack_isOpen()||
+       (EspSdAudioGate::active()&&!audioActive)||
        lcd.width()!=int(width)||lcd.height()!=int(height)||sourceY<top)return false;
     const uint32_t start=micros();
     if(blockCount>=cacheBlocks){
@@ -144,9 +158,11 @@ bool prefetch(){
     return true;
 }
 void finish(const char* reason){
+    // No SD mutex held at join. No cache or file survives the boot owner.
+    EspEntranceMusic_stopBootCredits();audioActive=false;
     releaseCache();EspNativeBootLegalsSd_close();
-    Serial.printf("[CREDITSSCROLL] END reason=%s frames=%u maxFrameUs=%u sd=closed audio=off frameUs=%u sdUs=%u lcdUs=%u bytes=%u sdReads=%u prefetchBytes=%u heapBefore=%u heapDuring=%u heapAfter=%u execBefore=%u execAfter=%u ownedBlocks=%u\n",
-        reason,(unsigned)frames,(unsigned)maxFrameUs,(unsigned)totalFrameUs,
+    Serial.printf("[CREDITSSCROLL] END reason=%s frames=%u maxFrameUs=%u sd=closed audio=%s frameUs=%u sdUs=%u lcdUs=%u bytes=%u sdReads=%u prefetchBytes=%u heapBefore=%u heapDuring=%u heapAfter=%u execBefore=%u execAfter=%u ownedBlocks=%u\n",
+        reason,(unsigned)frames,(unsigned)maxFrameUs,audioStarted?"on":"off",(unsigned)totalFrameUs,
         (unsigned)totalSdUs,(unsigned)totalLcdUs,(unsigned)sdBytes,
         (unsigned)sdReads,(unsigned)prefetchBytes,(unsigned)heapBefore,(unsigned)heapDuring,
         (unsigned)heap8(),(unsigned)execBefore,(unsigned)heapExec(),owned);
@@ -168,7 +184,7 @@ bool EspNativeBootCredits_begin(TFT_eSPI& lcd){
     uint8_t header[66];uint32_t size=0;
     frames=maxFrameUs=totalFrameUs=totalSdUs=totalLcdUs=sdReads=sdBytes=prefetchBytes=0;
     lastPageFrames=lastPageAt=heapDuring=0;
-    heapBefore=heap8();execBefore=heapExec();
+    heapBefore=heap8();execBefore=heapExec();audioActive=audioStarted=false;
     if(!EspNativeBootLegalsSd_open(&size)||
        !EspNativeBootLegalsSd_read(0,header,sizeof(header))||
        !EspBootCredits::parse(header,sizeof(header),size,pixelOffset)){
@@ -180,11 +196,20 @@ bool EspNativeBootCredits_begin(TFT_eSPI& lcd){
         (unsigned)heap8(),(unsigned)heapExec(),
         (unsigned)heap_caps_get_largest_free_block(byteCaps),
         (unsigned)heap_caps_get_largest_free_block(execCaps));
-    const bool cached=allocateCache();
+    // Install and prime the bounded Core0 worker while the boot heap is
+    // still free. If a full window cannot coexist, graphics win.
+    audioActive=EspEntranceMusic_startBootCredits()!=0;
+    bool cached=allocateCache();
+    if(!cached&&audioActive){
+        EspEntranceMusic_stopBootCredits();audioActive=false;
+        Serial.println("[CREDITSMUSIC] FALLBACK reason=cache-priority");
+        cached=allocateCache();
+    }
+    audioStarted=audioActive;
     if(!cached)Serial.println("[CREDITSSCROLL] CACHE-DEGRADED mode=hd-strips reason=admission");
     active=true;
-    Serial.printf("[CREDITSSCROLL] BEGIN audio=off cache=%s ringRows=%u prefetchRows=%u\n",
-        cached?"ring-rgb565":"strips-rgb565",blockCount*cacheRows,
+    Serial.printf("[CREDITSSCROLL] BEGIN audio=%s cache=%s ringRows=%u prefetchRows=%u\n",
+        audioActive?"on":"off",cached?"ring-rgb565":"strips-rgb565",blockCount*cacheRows,
         cached?blockCount*cacheRows-height:0U);
     if(!draw(lcd,0)){finish("first-read-failed");return false;}
     clockState.reset(millis());pageLog();return true;
@@ -192,6 +217,10 @@ bool EspNativeBootCredits_begin(TFT_eSPI& lcd){
 int EspNativeBootCredits_service(TFT_eSPI& lcd,bool touchEdge){
     if(!active)return 0;
     if(touchEdge){finish("touch");return 2;}
+    if(audioActive&&!EspEntranceMusic_serviceBootCredits()){
+        audioActive=false;
+        Serial.println("[CREDITSMUSIC] FALLBACK reason=worker-stopped");
+    }
     const int y=clockState.target(millis());
     if(y==-2){finish("timer");return 2;}
     if(y<0){
