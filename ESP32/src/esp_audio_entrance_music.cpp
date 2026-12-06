@@ -307,6 +307,7 @@ static uint32_t queued() {
 static const char* activeTrackName() {
     if (activeSfxOnly) return "SFX_ONLY";
     if (activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER) return "INTERMISSION";
+    if (activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_E2M2) return "SECTOR2";
     return activeIntroTrack ? "INTRO" :
            (activeMenuTrack ? "MENU" :
             (activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_DEAD
@@ -1479,6 +1480,8 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
         requested="/doomrpg/music/pcm/M_STALKS.wav";activePcm16=true;
     } else if (!activeMenuTrack && activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_E1M3) {
         requested="/doomrpg/music/pcm/M_E1M3.wav";activePcm16=true;
+    } else if (!activeMenuTrack && activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_E2M2) {
+        requested="/doomrpg/music/pcm/M_E2M2.wav";activePcm16=true;
     }
 #if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
     // Remaining explicitly assigned music owners now have PCM16 masters.
