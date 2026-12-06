@@ -8,6 +8,25 @@ constexpr unsigned width=320U, height=240U, pages=4U, sheet=height*pages;
 constexpr unsigned rowBytes=width*2U, pixelBytes=rowBytes*sheet;
 constexpr unsigned stripRows=60U;
 static_assert(stripRows*rowBytes==38400U && height%stripRows==0U,"reuse logical framebuffer in four full strips");
+// Full physical window is split into small fixed allocations so no single
+// 153600-byte contiguous heap block is required. Four blocks are borrowed.
+constexpr unsigned cacheRows=15U, cacheBlocks=height/cacheRows;
+constexpr unsigned blockBytes=cacheRows*rowBytes, borrowedBlocks=38400U/blockBytes;
+constexpr unsigned ownedBytes=(cacheBlocks-borrowedBlocks)*blockBytes;
+static_assert(cacheBlocks==16U && borrowedBlocks==4U && ownedBytes==115200U,
+              "one full RGB565 physical viewport");
+struct Span {
+    unsigned block, within, rows;
+};
+inline Span span(unsigned sourceY,unsigned count) {
+    const unsigned ringY=sourceY%height;
+    const unsigned within=ringY%cacheRows;
+    const unsigned available=cacheRows-within;
+    return {ringY/cacheRows,within,count<available?count:available};
+}
+inline unsigned incomingStart(unsigned oldTop,unsigned newTop) {
+    return oldTop+height>newTop?oldTop+height:newTop;
+}
 constexpr uint32_t holdMs=3000U, moveMs=2000U;
 inline uint32_t le32(const uint8_t* p) {
     return uint32_t(p[0])|(uint32_t(p[1])<<8)|(uint32_t(p[2])<<16)|(uint32_t(p[3])<<24);

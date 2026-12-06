@@ -4,7 +4,37 @@
 namespace CreditsFixture {
 using namespace EspBootCredits;
 inline void put(uint8_t* p,uint32_t v){for(unsigned n=0;n<4;++n)p[n]=uint8_t(v>>(8*n));}
+inline bool ring(){
+    // Distinct row sentinels in the exact production ring mapping. Test
+    // every offset and wrap, plus big skipped frame jumps.
+    unsigned slots[height]={};
+    unsigned previous=0, bytes=0;
+    auto verify=[&](unsigned y,bool initial){
+        const unsigned first=initial?y:incomingStart(previous,y);
+        for(unsigned row=first;row<y+height;){
+            const Span s=span(row,y+height-row);
+            if(!s.rows||s.block>=cacheBlocks||s.within+s.rows>cacheRows)return false;
+            for(unsigned k=0;k<s.rows;++k)slots[s.block*cacheRows+s.within+k]=row+k+1;
+            bytes+=s.rows*rowBytes;row+=s.rows;
+        }
+        for(unsigned row=y;row<y+height;){
+            const Span s=span(row,y+height-row);
+            for(unsigned k=0;k<s.rows;++k)
+                if(slots[s.block*cacheRows+s.within+k]!=row+k+1)return false;
+            row+=s.rows;
+        }
+        previous=y;return true;
+    };
+    if(!verify(0,true))return false;
+    for(unsigned y=1;y<=sheet-height;++y)if(!verify(y,false))return false;
+    if(bytes!=pixelBytes)return false;
+    bytes=0;
+    if(!verify(0,true)||!verify(17,false)||!verify(240,false)||
+       !verify(479,false)||!verify(720,false))return false;
+    return bytes==pixelBytes-rowBytes; // one skipped source row on jump 479 -> 720
+}
 inline bool header(){
+    if(!ring())return false;
     // Physical viewport range proof for every scroll offset and all four strips.
     if(stripRows*rowBytes!=38400U || height/stripRows!=4U)return false;
     for(unsigned y=0;y<=sheet-height;++y){
