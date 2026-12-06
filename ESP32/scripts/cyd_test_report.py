@@ -175,6 +175,8 @@ def parse(log, sha, profile, min_full=1, required=()):
                     case["pdmResidentHeap"]=num(d,"heapBefore")
                     case["pdmPinned"]=d.get("lease","logical")=="pinned"
                     require(d.get("lease","logical") in ("logical","pinned") and (not case["pdmPinned"] or case["key"][1] in (2,3)),"invalid resident pin mode")
+                    case["pdmStackPolicy"]=d.get("stackPolicy","legacy")
+                    require(case["pdmStackPolicy"] in ("legacy","split-v1") and (case["pdmStackPolicy"]!="split-v1" or case["pdmPinned"]),"invalid PDM runner stack policy")
                     case["pdmEpoch"]=num(d,"epoch")
                     case["pdmWorkload"]=d.get("workload","synthetic")
                     case["pdmTurns"]=[]
@@ -224,6 +226,8 @@ def parse(log, sha, profile, min_full=1, required=()):
                     case["pdmMainFlash"]=num(d,"mainFlashReads")
                 elif suite in ("audio_pdm_worker","audio_pdm_resident") and line.startswith("PDM-WORKER-STREAM "):
                     require(case["pdmBegin"] and case["pdmSfx"] and not case["pdmStream"] and num(d,"mainReads")==case["pdmMainFlash"] and line.startswith("PDM-WORKER-STREAM PASS ") and num(d,"submitted")==264000 and num(d,"txBytes")==num(d,"txEvents")*960 and num(d,"txBytes")>=528000 and num(d,"overflow")==num(d,"dmaErrors")==num(d,"shortWrites")==0 and 11700<=num(d,"elapsedMs")<=13500 and 0<num(d,"maxGapUs")<(case["pdmCount"]-1)*480*1000000//22050 and num(d,"stackHwm")>=512 and num(d,"mainBursts")==num(d,"mainReads")>=15 and num(d,"mainMaxBusyUs")>=450000 and HEX.fullmatch(d.get("sourceFNV","")) and HEX.fullmatch(d.get("mainFNV","")),"bad PDM worker continuity")
+                    if case.get("pdmStackPolicy")=="split-v1":
+                        require(num(d,"runnerHwm")>=1024,"PDM runner stack margin below 1024 bytes")
                     case["pdmStream"]=True
                 elif suite in ("audio_pdm_worker","audio_pdm_resident") and line.startswith("PDM-WORKER-CLEAN "):
                     require(case["pdmBegin"] and case["pdmStream"] and not case["pdmClean"] and num(d,"idle")==1 and num(d,"heapBefore")==case["pdmHeap"] and num(d,"heapAfter")+512>=case["pdmHeap"],"bad PDM worker cleanup")
@@ -279,6 +283,8 @@ def parse(log, sha, profile, min_full=1, required=()):
                     if not current["done"]:
                         current["heapStart"]=case["before"]
                     require(num(d,"heapAfter")+1024>=current["heapStart"], "cumulative memory guard violation")
+                    if case.get("pdmStackPolicy")=="split-v1":
+                        require(num(d,"stackHWM")>=1024,"PDM runner cleanup stack margin below 1024 bytes")
                     case["clean"]=True
                 elif line.startswith("CASE "):
                     require(case["clean"] and d.get("suite")==suite and num(d,"id")==i and num(d,"run")==current["run"], "case result identity/cleanup mismatch")

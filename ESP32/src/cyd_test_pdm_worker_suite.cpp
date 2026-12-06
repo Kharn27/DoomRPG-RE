@@ -315,7 +315,7 @@ CydTestResult setup(void*,uint8_t id) {
 }
 // Core1 only: actual input classifier, dispatcher and rendered rotation.
  // No movement, menus, physical input or gameplay audio service admitted.
-bool liveTurn() {
+__attribute__((noinline)) bool liveTurn() {
     if(!ctx.pinEpoch||(resident.map!=9U&&resident.map!=1U)||ctx.liveTurns>=2U||
        state.load(std::memory_order_acquire)!=Playing||
        EspAssetPack_isOpen()||!EspAssetPack_cydPdmPinValid(ctx.pinEpoch))return false;
@@ -487,7 +487,65 @@ bool liveMove() {
         (unsigned)ctx.liveMoves+1U);
     return false;
 }
-CydTestResult step(void*,uint8_t) {
+// P7m: keep the 512-byte SD/flash/font scratch and File lifetime outside
+// the stack frame that enters the native gameplay/render coordinator.
+__attribute__((noinline)) bool mainReadWitnesses() {
+    if(!lockSD(ctx.mainMaxLockUs)){ctx.mainOK=false;return false;}
+    uint8_t data[512];
+    bool good=false;
+    {
+        File f=SD.open(ESP_ASSET_PACK_DEFAULT_PATH,FILE_READ);
+        if(f) {good=f.read(data,sizeof(data))==sizeof(data);f.close();}
+    }
+    unlockSD();
+    if(!good){ctx.mainOK=false;return false;}
+    uint32_t hash=2166136261U;
+    for(uint8_t v:data)hash=(hash^v)*16777619U;
+    if(ctx.mainReads&&hash!=ctx.mainFNV){ctx.mainOK=false;return false;}
+    ctx.mainFNV=hash;++ctx.mainReads;
+    // Concurrent main-side logical flash read, distinct from worker raw range.
+    // In the pinned case exercise real open/read/close ownership without
+    // lending the worker a mutable PAK handle.
+    if(ctx.pinEpoch) {
+        if(EspAssetPack_isOpen()||!EspAssetPack_cydPdmPinValid(ctx.pinEpoch))return false;
+        if(!ctx.pinRefusals) {
+            if(EspAssetPack_open("/pdm-pin-negative.pak")||
+               EspAssetPack_sourceProbeBegin("/junction.bsp")||
+               EspAssetPack_mapFlashPrepare(9U)||
+               EspAssetPack_mapFlashStage(9U)||
+               EspAssetPack_residentEnd())return false;
+            EspAssetPack_mapFlashDeactivate();
+            if(!EspAssetPack_cydPdmPinValid(ctx.pinEpoch)||
+               EspAssetPack_isOpen()||EspAssetPack_isSourceProbeActive())return false;
+            ctx.pinRefusals=6U;
+        }
+        if(!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH))return false;
+        ctx.leaseOpen=true;
+    }
+    const bool flashOK=EspAssetPack_readRange(&ctx.mainEntry,0U,data,64U)!=0;
+    if(ctx.pinEpoch) {
+        EspAssetPack_close();ctx.leaseOpen=false;
+        if(!EspAssetPack_cydPdmPinValid(ctx.pinEpoch)||EspAssetPack_isOpen())return false;
+        ++ctx.leaseCycles;
+    }
+    if(!flashOK){ctx.mainOK=false;return false;}
+    hash=hashBytes(2166136261U,data,64U);
+    if(ctx.mainFlashReads&&hash!=ctx.mainFlashFNV){ctx.mainOK=false;return false;}
+    ctx.mainFlashFNV=hash;++ctx.mainFlashReads;
+    // Real font owner, not a second raw SD probe. Its seek/read uses the
+    // same gate as the music worker; hash and gameplay work stay outside it.
+    if(ctx.fontSource) {
+        if(!EspNativeFontSd_read(ctx.fontSource,0,data,54U)||
+           hashBytes(2166136261U,data,54U)!=ctx.fontFNV){ctx.mainOK=false;return false;}
+        ++ctx.fontReads;
+    }
+    return true;
+}
+__attribute__((noinline)) void logRunnerStack(const char* phase) {
+    Serial.printf("[CYDTEST] PDM-STACK phase=%s map=%u runnerHwm=%u\n",phase,
+        (unsigned)resident.map,(unsigned)uxTaskGetStackHighWaterMark(nullptr));
+}
+__attribute__((noinline)) CydTestResult step(void*,uint8_t) {
     const unsigned s=state.load(std::memory_order_acquire);
     if(s==Failed)return CYD_TEST_FAIL;
     if(s==Done) {
@@ -499,6 +557,11 @@ CydTestResult step(void*,uint8_t) {
              EspAssetPack_isOpen()||!EspAssetPack_cydPdmPinValid(ctx.pinEpoch)))||
            uxQueueMessagesWaiting(mailbox))
             return CYD_TEST_FAIL;
+        const unsigned runnerHwm=(unsigned)uxTaskGetStackHighWaterMark(nullptr);
+        if(ctx.pinEpoch&&runnerHwm<1024U) {
+            Serial.printf("[CYDTEST] PDM-STACK-REFUSED map=%u runnerHwm=%u min=1024\n",(unsigned)resident.map,runnerHwm);
+            return CYD_TEST_FAIL;
+        }
         if(ctx.pinEpoch)Serial.printf("[CYDTEST] PDM-LEASE PASS epoch=%u cycles=%u refusals=%u closed=1 valid=1\n",
             (unsigned)ctx.pinEpoch,(unsigned)ctx.leaseCycles,(unsigned)ctx.pinRefusals);
         Serial.printf("[CYDTEST] PDM-WORKER-SFX PASS sent=%u started=%u completed=%u matched=%u mixed=%u clipped=%u flashReads=%u mainFlashReads=%u musicPeak=%u mainFlashFNV=%08x rawPeak=%u musicLimited=%u fontReads=%u fontFNV=%08x\n",
@@ -506,64 +569,16 @@ CydTestResult step(void*,uint8_t) {
             (unsigned)ctx.mixed,(unsigned)ctx.clipped,(unsigned)ctx.flashReads,(unsigned)ctx.mainFlashReads,
             (unsigned)ctx.musicPeak,(unsigned)ctx.mainFlashFNV,(unsigned)ctx.rawPeak,
             (unsigned)ctx.musicLimited,(unsigned)ctx.fontReads,(unsigned)ctx.fontFNV);
-        Serial.printf("[CYDTEST] PDM-WORKER-STREAM PASS submitted=%u txEvents=%u txBytes=%u overflow=%u dmaErrors=%u shortWrites=%u elapsedMs=%u maxGapUs=%u stackHwm=%u mainBursts=%u mainReads=%u mainMaxBusyUs=%u mainMaxLockUs=%u maxReadUs=%u maxLockUs=%u maxWriteUs=%u sourceFNV=%08x mainFNV=%08x\n",
+        Serial.printf("[CYDTEST] PDM-WORKER-STREAM PASS submitted=%u txEvents=%u txBytes=%u overflow=%u dmaErrors=%u shortWrites=%u elapsedMs=%u maxGapUs=%u stackHwm=%u mainBursts=%u mainReads=%u mainMaxBusyUs=%u mainMaxLockUs=%u maxReadUs=%u maxLockUs=%u maxWriteUs=%u sourceFNV=%08x mainFNV=%08x runnerHwm=%u\n",
             (unsigned)ctx.submitted,(unsigned)ctx.txEvents,(unsigned)ctx.txBytes,(unsigned)ctx.overflow,
             (unsigned)ctx.errors,(unsigned)ctx.shortWrites,(unsigned)ctx.elapsedMs,(unsigned)ctx.maxGapUs,
             (unsigned)ctx.stackHwm,(unsigned)ctx.mainBursts,(unsigned)ctx.mainReads,(unsigned)ctx.mainMaxBusyUs,
             (unsigned)ctx.mainMaxLockUs,(unsigned)ctx.maxReadUs,(unsigned)ctx.maxLockUs,(unsigned)ctx.maxWriteUs,
-            (unsigned)ctx.fnv,(unsigned)ctx.mainFNV);
+            (unsigned)ctx.fnv,(unsigned)ctx.mainFNV,runnerHwm);
         return CYD_TEST_PASS;
     }
     if(s!=Playing){vTaskDelay(1);return CYD_TEST_AGAIN;}
-    if(!lockSD(ctx.mainMaxLockUs)){ctx.mainOK=false;return CYD_TEST_FAIL;}
-    uint8_t data[512];
-    bool good=false;
-    {
-        File f=SD.open(ESP_ASSET_PACK_DEFAULT_PATH,FILE_READ);
-        if(f) {good=f.read(data,sizeof(data))==sizeof(data);f.close();}
-    }
-    unlockSD();
-    if(!good){ctx.mainOK=false;return CYD_TEST_FAIL;}
-    uint32_t hash=2166136261U;
-    for(uint8_t v:data)hash=(hash^v)*16777619U;
-    if(ctx.mainReads&&hash!=ctx.mainFNV){ctx.mainOK=false;return CYD_TEST_FAIL;}
-    ctx.mainFNV=hash;++ctx.mainReads;
-    // Concurrent main-side logical flash read, distinct from worker raw range.
-    // In the pinned case exercise real open/read/close ownership without
-    // lending the worker a mutable PAK handle.
-    if(ctx.pinEpoch) {
-        if(EspAssetPack_isOpen()||!EspAssetPack_cydPdmPinValid(ctx.pinEpoch))return CYD_TEST_FAIL;
-        if(!ctx.pinRefusals) {
-            if(EspAssetPack_open("/pdm-pin-negative.pak")||
-               EspAssetPack_sourceProbeBegin("/junction.bsp")||
-               EspAssetPack_mapFlashPrepare(9U)||
-               EspAssetPack_mapFlashStage(9U)||
-               EspAssetPack_residentEnd())return CYD_TEST_FAIL;
-            EspAssetPack_mapFlashDeactivate();
-            if(!EspAssetPack_cydPdmPinValid(ctx.pinEpoch)||
-               EspAssetPack_isOpen()||EspAssetPack_isSourceProbeActive())return CYD_TEST_FAIL;
-            ctx.pinRefusals=6U;
-        }
-        if(!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH))return CYD_TEST_FAIL;
-        ctx.leaseOpen=true;
-    }
-    const bool flashOK=EspAssetPack_readRange(&ctx.mainEntry,0U,data,64U)!=0;
-    if(ctx.pinEpoch) {
-        EspAssetPack_close();ctx.leaseOpen=false;
-        if(!EspAssetPack_cydPdmPinValid(ctx.pinEpoch)||EspAssetPack_isOpen())return CYD_TEST_FAIL;
-        ++ctx.leaseCycles;
-    }
-    if(!flashOK){ctx.mainOK=false;return CYD_TEST_FAIL;}
-    hash=hashBytes(2166136261U,data,64U);
-    if(ctx.mainFlashReads&&hash!=ctx.mainFlashFNV){ctx.mainOK=false;return CYD_TEST_FAIL;}
-    ctx.mainFlashFNV=hash;++ctx.mainFlashReads;
-    // Real font owner, not a second raw SD probe. Its seek/read uses the
-    // same gate as the music worker; hash and gameplay work stay outside it.
-    if(ctx.fontSource) {
-        if(!EspNativeFontSd_read(ctx.fontSource,0,data,54U)||
-           hashBytes(2166136261U,data,54U)!=ctx.fontFNV){ctx.mainOK=false;return CYD_TEST_FAIL;}
-        ++ctx.fontReads;
-    }
+    if(!mainReadWitnesses())return CYD_TEST_FAIL;
     if(ctx.mainBursts==1U||ctx.mainBursts==12U) {
         if(ctx.queued>=2U||xQueueSend(mailbox,&ctx.cues[ctx.queued],0)!=pdTRUE){ctx.mainOK=false;return CYD_TEST_FAIL;}
         ++ctx.queued;
@@ -571,10 +586,14 @@ CydTestResult step(void*,uint8_t) {
     const int64_t t=esp_timer_get_time();
     // Two actual render transactions replace part of the existing 450ms
     // CPU burst, rather than adding an unbounded competing workload.
-    if(ctx.pinEpoch&&(ctx.mainBursts==3U||ctx.mainBursts==14U)&&!liveTurn())
-        return CYD_TEST_FAIL;
-    if(ctx.pinEpoch&&resident.map==1U&&(ctx.mainBursts==6U||ctx.mainBursts==9U)&&!liveMove())
-        return CYD_TEST_FAIL;
+    if(ctx.pinEpoch&&(ctx.mainBursts==3U||ctx.mainBursts==14U)) {
+        if(!liveTurn())return CYD_TEST_FAIL;
+        logRunnerStack("turn");
+    }
+    if(ctx.pinEpoch&&resident.map==1U&&(ctx.mainBursts==6U||ctx.mainBursts==9U)) {
+        if(!liveMove())return CYD_TEST_FAIL;
+        logRunnerStack("move");
+    }
     while(esp_timer_get_time()-t<burstUs) { asm volatile("nop"); }
     maxOf(ctx.mainMaxBusyUs,(uint32_t)(esp_timer_get_time()-t));++ctx.mainBursts;
     vTaskDelay(1);
@@ -628,6 +647,51 @@ CydTestResult residentSetup(void*,uint8_t id) {
     resident.map=id==3U?1U:9U;
     return CydTestLive_begin(&resident.live,resident.map,millis())?CYD_TEST_PASS:CYD_TEST_FAIL;
 }
+// Keep font header and cue setup out of the pre-worker fixture move frame.
+__attribute__((noinline)) CydTestResult residentLaunch() {
+    // First real engine SD owner witness: only Junction compact, with
+    // a pre-validated font lease. Entrance keeps its tight P7e budget.
+    if(resident.map==9U&&ctx.dmaCount==compactCount) {
+        uint8_t header[54];uint32_t size=0;
+        const uint32_t before=heap8();
+        ctx.fontSource=EspNativeFontSd_probe("a.bmp",&size);
+        if(ctx.fontSource!=ESP_NATIVE_FONT_SD_STANDARD||size<sizeof(header)||
+           !EspNativeFontSd_read(ctx.fontSource,0,header,sizeof(header)))return CYD_TEST_FAIL;
+        ctx.fontFNV=hashBytes(2166136261U,header,sizeof(header));
+        ctx.heapBefore=heap8();
+        Serial.printf("[CYDTEST] PDM-FONT-BASELINE source=%u bytes=54 fnv=%08x heapBefore=%u heapAfter=%u\n",
+            (unsigned)ctx.fontSource,(unsigned)ctx.fontFNV,(unsigned)before,(unsigned)ctx.heapBefore);
+    }
+    const uint32_t dma=largerDMA(),largest=larger8();
+    if(ctx.heapBefore<61440U||dma<24576U) {
+        Serial.printf("[CYDTEST] PDM-RESIDENT-REFUSED map=%u reason=preheap heapBefore=%u largest8=%u largestDMA=%u minHeap=61440 minDMA=24576\n",
+            (unsigned)resident.map,(unsigned)ctx.heapBefore,(unsigned)largest,(unsigned)dma);
+        return CYD_TEST_FAIL;
+    }
+    // Open a read-only logical lease on the actual resident flash cache.
+    // No world service under this logical lease; only the pinned case
+    // later admits two bounded rotations. Flash staging stays forbidden.
+    if(!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH))return CYD_TEST_FAIL;
+    ctx.leaseOpen=true;
+    resident.epoch=EspAssetPack_verifiedFlashLeaseEpoch();
+    if(!resident.epoch||!makeCue("5063.wav",5063U,0U,ctx.cues[0])||
+       !makeCue("5045.wav",5045U,1U,ctx.cues[1]))return CYD_TEST_FAIL;
+    // P7j: both compact maps use the pin, independent of the optional
+    // synthetic font witness. Entrance does not pre-open another font.
+    if(ctx.dmaCount==compactCount) {
+        ctx.pinEpoch=EspAssetPack_cydPdmPin();
+        if(!ctx.pinEpoch)return CYD_TEST_FAIL;
+        EspAssetPack_close();ctx.leaseOpen=false;
+        if(!EspAssetPack_cydPdmPinValid(ctx.pinEpoch))return CYD_TEST_FAIL;
+    }
+    Serial.printf("[CYDTEST] PDM-RESIDENT-READY PASS map=%u arenaFNV=%08lx playerFNV=%08lx epoch=%lu heapBefore=%u largest8=%u largestDMA=%u rootHeap=%u resident=1 gameplayService=paused checkpoint=none lease=%s workload=%s fixture=%u stackPolicy=%s\n",
+        (unsigned)resident.map,(unsigned long)CydTestFixture_witness(resident.map)->fnv,(unsigned long)resident.playerFNV,
+        (unsigned long)resident.epoch,(unsigned)ctx.heapBefore,(unsigned)largest,(unsigned)dma,(unsigned)resident.rootHeap,ctx.pinEpoch?"pinned":"logical",ctx.pinEpoch?(resident.map==1U?"turn-move-pair":"turn-pair"):"synthetic",(unsigned)(resident.map==1U?moveOrigin:943U),ctx.pinEpoch?"split-v1":"legacy");
+    const auto launch=startWorker();
+    if(launch!=CYD_TEST_PASS)return launch;
+    resident.started=true;
+    return CYD_TEST_AGAIN;
+}
 CydTestResult residentStep(void*,uint8_t) {
     if(!resident.started) {
         const auto s=CydTestLive_poll(&resident.live);
@@ -649,48 +713,8 @@ CydTestResult residentStep(void*,uint8_t) {
             }
             ctx.heapBefore=heap8();
         }
-        // First real engine SD owner witness: only Junction compact, with
-        // a pre-validated font lease. Entrance keeps its tight P7e budget.
-        if(resident.map==9U&&ctx.dmaCount==compactCount) {
-            uint8_t header[54];uint32_t size=0;
-            const uint32_t before=heap8();
-            ctx.fontSource=EspNativeFontSd_probe("a.bmp",&size);
-            if(ctx.fontSource!=ESP_NATIVE_FONT_SD_STANDARD||size<sizeof(header)||
-               !EspNativeFontSd_read(ctx.fontSource,0,header,sizeof(header)))return CYD_TEST_FAIL;
-            ctx.fontFNV=hashBytes(2166136261U,header,sizeof(header));
-            ctx.heapBefore=heap8();
-            Serial.printf("[CYDTEST] PDM-FONT-BASELINE source=%u bytes=54 fnv=%08x heapBefore=%u heapAfter=%u\n",
-                (unsigned)ctx.fontSource,(unsigned)ctx.fontFNV,(unsigned)before,(unsigned)ctx.heapBefore);
-        }
-        const uint32_t dma=largerDMA(),largest=larger8();
-        if(ctx.heapBefore<61440U||dma<24576U) {
-            Serial.printf("[CYDTEST] PDM-RESIDENT-REFUSED map=%u reason=preheap heapBefore=%u largest8=%u largestDMA=%u minHeap=61440 minDMA=24576\n",
-                (unsigned)resident.map,(unsigned)ctx.heapBefore,(unsigned)largest,(unsigned)dma);
-            return CYD_TEST_FAIL;
-        }
-        // Open a read-only logical lease on the actual resident flash cache.
-        // No world service under this logical lease; only the pinned case
-        // later admits two bounded rotations. Flash staging stays forbidden.
-        if(!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH))return CYD_TEST_FAIL;
-        ctx.leaseOpen=true;
-        resident.epoch=EspAssetPack_verifiedFlashLeaseEpoch();
-        if(!resident.epoch||!makeCue("5063.wav",5063U,0U,ctx.cues[0])||
-           !makeCue("5045.wav",5045U,1U,ctx.cues[1]))return CYD_TEST_FAIL;
-        // P7j: both compact maps use the pin, independent of the optional
-        // synthetic font witness. Entrance does not pre-open another font.
-        if(ctx.dmaCount==compactCount) {
-            ctx.pinEpoch=EspAssetPack_cydPdmPin();
-            if(!ctx.pinEpoch)return CYD_TEST_FAIL;
-            EspAssetPack_close();ctx.leaseOpen=false;
-            if(!EspAssetPack_cydPdmPinValid(ctx.pinEpoch))return CYD_TEST_FAIL;
-        }
-        Serial.printf("[CYDTEST] PDM-RESIDENT-READY PASS map=%u arenaFNV=%08lx playerFNV=%08lx epoch=%lu heapBefore=%u largest8=%u largestDMA=%u rootHeap=%u resident=1 gameplayService=paused checkpoint=none lease=%s workload=%s fixture=%u\n",
-            (unsigned)resident.map,(unsigned long)CydTestFixture_witness(resident.map)->fnv,(unsigned long)resident.playerFNV,
-            (unsigned long)resident.epoch,(unsigned)ctx.heapBefore,(unsigned)largest,(unsigned)dma,(unsigned)resident.rootHeap,ctx.pinEpoch?"pinned":"logical",ctx.pinEpoch?(resident.map==1U?"turn-move-pair":"turn-pair"):"synthetic",(unsigned)(resident.map==1U?moveOrigin:943U));
-        const auto launch=startWorker();
-        if(launch!=CYD_TEST_PASS)return launch;
-        resident.started=true;
-        return CYD_TEST_AGAIN;
+        logRunnerStack("prelaunch");
+        return residentLaunch();
     }
     if(!EspAssetPack_isResident()||
        (ctx.pinEpoch ? !EspAssetPack_cydPdmPinValid(resident.epoch) :

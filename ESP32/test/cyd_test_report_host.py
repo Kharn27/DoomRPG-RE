@@ -388,3 +388,21 @@ for prefix,old,new in (("PDM-FIXTURE ","worker=idle","worker=playing"),("PDM-FIX
     rejects(capture([l.replace(old,new) if l.startswith(prefix) else l for l in fixture_pair]),min_full=0)
 rejects(capture([l for l in fixture_pair if not l.startswith("PDM-FIXTURE ")]),min_full=0)
 print("CYD report P7l real fixture preparation and exact concurrent edge PASS")
+
+# P7m: preserve historical captures, enforce the new stack budget on both pinned cases.
+stack_pair=[]
+case_id=0
+for line in fixture_pair:
+    if line.startswith("CASE BEGIN "):
+        case_id=int(line.split("id=")[1].split()[0])
+    if case_id in (2,3) and line.startswith("PDM-RESIDENT-READY "):
+        line+=" stackPolicy=split-v1"
+    if case_id in (2,3) and line.startswith("PDM-WORKER-STREAM "):
+        line+=" runnerHwm=1200"
+    if case_id in (2,3) and line.startswith("CLEAN "):
+        line=line.split("stackHWM=")[0]+"stackHWM=1100"
+    stack_pair.append(line)
+assert parse(capture(stack_pair),sha,"inverted",min_full=0,required=("audio_pdm_resident",))["cases"]==3
+for prefix,old,new in (("PDM-RESIDENT-READY ","stackPolicy=split-v1","stackPolicy=unknown"),("PDM-WORKER-STREAM ","runnerHwm=1200","runnerHwm=1023"),("PDM-WORKER-STREAM "," runnerHwm=1200",""),("CLEAN ","stackHWM=1100","stackHWM=1023")):
+    rejects(capture([l.replace(old,new) if l.startswith(prefix) else l for l in stack_pair]),min_full=0)
+print("CYD report P7m pinned runner stack budget PASS")
