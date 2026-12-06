@@ -60,16 +60,16 @@ int EspEntranceMusic_handoffPickupBeforeModal(uint32_t pickupSequence);
  * Returns count of bounded ADPCM blocks published (0 when not playing). */
 uint32_t EspEntranceMusic_pumpMenuPreview(void);
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-typedef struct EspNativeMusicCydView {
-    uint64_t bytes,readUs,produceUs,musicEnergy,musicPositive,musicNegative;
-    uint32_t sourceFrames,queued,consumed,nonMid,underruns,recoveries,mixed,rejected;
-    uint32_t refills,maxReadUs,maxProduceUs,produced,loops;
-    uint8_t mode,effectiveVolume,musicMin,musicMax;
-} EspNativeMusicCydView;
 int EspEntranceMusic_cydNativeIdle(void);
-int EspEntranceMusic_cydNativeArm(uint8_t map,uint8_t mode);
-int EspEntranceMusic_cydNativeSnapshot(EspNativeMusicCydView*);
 int EspEntranceMusic_cydNativeRelease(void);
+typedef struct EspPdmRouteCydResult {
+    uint32_t submitted,txEvents,overflow,dmaErrors,shortWrites,sdWaitMiss;
+    uint32_t maxGapUs,stackHwm,rawPeak,musicPeak,mixed,rejected,effectiveVolume;
+} EspPdmRouteCydResult;
+int EspEntranceMusic_cydPdmRouteArm(uint8_t map);
+int EspEntranceMusic_cydPdmRoutePlaying(const char* expectedPath,uint32_t expectedFrames);
+int EspEntranceMusic_cydPdmRoutePoll(void);
+int EspEntranceMusic_cydPdmRouteFinish(EspPdmRouteCydResult*);
 #endif
 #ifdef __cplusplus
 }

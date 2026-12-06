@@ -184,3 +184,62 @@ assert commit.count("sdTransaction.prepareWrite();")==5
 assert commit.count("sdTransaction.finishWrite(")==7
 assert "while((level=reserveStatus())" in gate and "pdMS_TO_TICKS(80U)+1U" in gate
 print("P8e pre-write reserve publication and FAT operation timing boundaries PASS")
+
+# P9a: the registry's four native-audio cases now exercise the same resident
+# runtime, with independent path/frame witnesses and post-join observations.
+suite=(src/"cyd_test_audio_native_suite.cpp").read_text()
+assert "EspEntranceMusic_prestartGameplayBeforeFirstFrame(route.map)" in suite
+assert "EspEntranceMusic_cydNativeArm(" not in suite
+assert "EspEntranceMusic_cydPdmRoutePlaying(route.path,route.frames)" in suite
+assert "v.mixed==1U" in suite and "!v.sdWaitMiss" in suite
+assert "v.stackHwm>=1024U" in suite and "v.submitted>=minFrames" in suite
+finish=body(audio,"int EspEntranceMusic_cydPdmRouteFinish(")
+assert finish.index('closeMusic("CYD_PDM_ROUTE_RELEASE")')<finish.index("out->submitted=runtimeStats.submitted")
+assert "runtimeLastStopOk" in finish and "EspEntranceMusic_cydNativeRelease()" in finish
+assert "if(cydPdmRouteMap!=0U)" in body(audio,"static void begin(")
+assert '"audio_native",4U,60000U' in suite
+print("P9a real production route TNR, strict post-join witness and unchanged registry count PASS")
+
+# P9a2: no retired A/B diagnostic or cooperative PDM engine in runner.
+assert "nativeAbTrack" not in audio and "NativeAbRefillTimer" not in audio
+assert "EspEntranceMusic_cydNativeArm(" not in audio
+cooperative=(src/"esp_audio_pdm_gameplay.h").read_text()
+assert cooperative.index("static void pdmDrop(")<cooperative.index("#if !defined(DOOMRPG_CYD_TEST_RUNNER)")<cooperative.index("struct GameplayPdm")
+assert "if(!residentWorker||!runtimeBegin())" in body(audio,"static void begin(")
+print("P9a2 retired A/B instrumentation and runner-only cooperative engine exclusion PASS")
+
+# P9a3: only the exact cold retention witnesses may provisionally rebaseline;
+# warm replay must match before and after, without widening any runner guard.
+assert "coldRetention(c.heapBefore,afterHeap)" in suite
+assert "cold=c.id==1U&&!coldExamined&&!c.coldDone" in suite
+assert "c.coldDone&&c.heapBefore!=c.coldAfter" in suite
+assert "afterHeap==c.heapBefore||(cold&&" in suite
+assert "c.coldDone=true;c.coldAfter=afterHeap;c.playing=false;c.sfxSent=false" in suite
+assert "PDM-ROUTE COLD REPLAY PASS" in suite
+print("P9a3 exact cold-candidate replay and warm heap equality PASS")
+
+# P9a5: exercise the exact candidate predicate from the actual runner source.
+# Reject all neighboring deltas, all gains, and unsigned underflow.
+retention=body(suite,"constexpr bool coldRetention(")
+retention_test=r"""
+#include <cassert>
+#include <cstdint>
+""" + retention + r"""
+int main() {
+    for(uint32_t d=0;d<=1024;++d)
+        assert(coldRetention(73000U,73000U-d)==(d==28U||d==472U||d==476U||d==480U));
+    assert(!coldRetention(0U,28U));
+    assert(!coldRetention(27U,0U));
+    assert(coldRetention(28U,0U));
+    assert(!coldRetention(73000U,73001U));
+}
+"""
+with tempfile.TemporaryDirectory() as d:
+    cpp=Path(d)/"retention.cpp";exe=Path(d)/"retention"
+    cpp.write_text(retention_test)
+    subprocess.run(["g++","-std=c++11","-Wall","-Wextra","-Werror",str(cpp),"-o",str(exe)],check=True)
+    subprocess.run([str(exe)],check=True)
+assert "(!c.coldDone||c.completed)" in suite
+assert "rootAfter==c.rootBefore-c.retained" in suite
+assert "if(audio&&live&&memory&&c.completed&&c.id==1U)coldExamined=true" in suite
+print("P9a5 exact cold candidate, mandatory replay and post-world heap witness PASS")
