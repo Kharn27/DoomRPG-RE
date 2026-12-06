@@ -85,7 +85,7 @@ int EspPickupMini_due(uint32_t nowMs);
 typedef struct EspPickupMiniTestSnapshot_s {
     uint32_t phaseAtMs;
     uint16_t logical;
-    uint8_t phase, awaiting, lit, active, pending, presentedMask, ackCount;
+    uint8_t phase, awaiting, lit, active, pending, presentedMask, ackCount, pixelsExact;
 } EspPickupMiniTestSnapshot;
 int EspPickupMini_cydTestSnapshot(EspPickupMiniTestSnapshot* out);
 #endif

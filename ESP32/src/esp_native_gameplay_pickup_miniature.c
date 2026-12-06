@@ -263,6 +263,16 @@ int EspPickupMini_cydTestSnapshot(EspPickupMiniTestSnapshot* out) {
     out->pending = state.count;
     out->presentedMask = state.presentedMask;
     out->ackCount = state.ackCount;
+    out->pixelsExact = 0U;
+    if (state.captured && fb() != NULL) {
+        uint32_t i;
+        out->pixelsExact = 1U;
+        for (i = 0; i < ESP_PICKUP_MINI_PIXELS; ++i) {
+            uint16_t expected = state.background[i];
+            if (state.lit && (state.mask[i >> 3] & (1U << (i & 7U)))) expected = state.colors[i];
+            if (fb()[(MINI_Y + i / ESP_PICKUP_MINI_SIZE) * DOOMRPG_LOGICAL_WIDTH + MINI_X + i % ESP_PICKUP_MINI_SIZE] != expected) { out->pixelsExact = 0U; break; }
+        }
+    }
     return 1;
 }
 #endif

@@ -14,6 +14,7 @@ extern const CydTestSuite cydTestMissionPickupSuite;
 extern const CydTestSuite cydTestMissionCrateSuite;
 extern const CydTestSuite cydTestMissionMonsterSuite;
 extern const CydTestSuite cydTestMissionSecretSuite;
+extern const CydTestSuite cydTestPickupBlinkSuite;
 extern "C" const CydTestSuite cydTestScriptEntrySuite;
 extern "C" const CydTestSuite cydTestScriptSpriteSuite;
 extern "C" const CydTestSuite cydTestScriptCursorSuite;
@@ -46,7 +47,8 @@ const CydTestSuite cydTestSuites[]={
     cydTestMissionPickupSuite,
     cydTestMissionCrateSuite,
     cydTestMissionMonsterSuite,
-    cydTestMissionSecretSuite
+    cydTestMissionSecretSuite,
+    cydTestPickupBlinkSuite
 };
 static_assert(sizeof(cydTestSuites)/sizeof(cydTestSuites[0])<CYD_TEST_ALL,"bounded registry");
 const uint8_t cydTestSuiteCount=sizeof(cydTestSuites)/sizeof(cydTestSuites[0]);
