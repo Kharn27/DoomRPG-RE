@@ -217,3 +217,13 @@ assert "afterHeap==c.heapBefore||(cold&&" in suite
 assert "c.coldDone=true;c.coldAfter=afterHeap;c.playing=false;c.sfxSent=false" in suite
 assert "PDM-ROUTE COLD REPLAY PASS" in suite
 print("P9a3 exact cold-candidate replay and warm heap equality PASS")
+
+# P9a4: runner-only idle DAC2 entry state and GPIO26 readback, no new
+# physical owner and no GPIO25 change. Acoustic acceptance is external.
+arm=body(audio,"int EspEntranceMusic_cydPdmRouteArm(")
+assert arm.index("EspEntranceMusic_syncIdleOutput();")<arm.index("cydPdmRouteMap=map;")
+assert "if(!dacEnabled)return 0;" in arm
+assert "delay(100);" in arm
+assert "PDM-PAD before" in (src/"esp_audio_pdm_runtime.h").read_text() and "PDM-PAD routed" in (src/"esp_audio_pdm_runtime.h").read_text()
+assert "GPIO_FUNC26_OUT_SEL_CFG_REG" in (src/"esp_audio_pdm_runtime.h").read_text()
+print("P9a4 runner acoustic entry-state and GPIO26 readback structural PASS")

@@ -194,6 +194,11 @@ static void runtimeWorker(void*) {
         cfg.communication_format=I2S_COMM_FORMAT_STAND_I2S;
         cfg.dma_buf_count=dmaCount;cfg.dma_buf_len=kPdmFrames;
         cfg.tx_desc_auto_clear=true;cfg.use_apll=false;
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+        if(cydPdmRouteMap)printf("[CYDTEST] PDM-PAD before rtc=%08lx matrix=%08lx oe=%u\n",
+            (unsigned long)REG_READ(RTC_IO_PAD_DAC2_REG),(unsigned long)REG_READ(GPIO_FUNC26_OUT_SEL_CFG_REG),
+            (unsigned)((REG_READ(GPIO_ENABLE_REG)>>26)&1U));
+#endif
         if(dac_output_disable(DAC_CHANNEL_2)!=ESP_OK||rtc_gpio_deinit(kPdmPin)!=ESP_OK)break;
         if(i2s_driver_install(kPdmPort,&cfg,40,&q)!=ESP_OK)break;
         installed=true;runtimeStats.heapDriver=heap_caps_get_free_size(MALLOC_CAP_8BIT);
@@ -227,6 +232,11 @@ static void runtimeWorker(void*) {
         pins.mck_io_num=I2S_PIN_NO_CHANGE;pins.bck_io_num=I2S_PIN_NO_CHANGE;
         pins.ws_io_num=I2S_PIN_NO_CHANGE;pins.data_in_num=I2S_PIN_NO_CHANGE;pins.data_out_num=kPdmPin;
         routed=true;if(i2s_set_pin(kPdmPort,&pins)!=ESP_OK)break;
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+        if(cydPdmRouteMap)printf("[CYDTEST] PDM-PAD routed rtc=%08lx matrix=%08lx oe=%u\n",
+            (unsigned long)REG_READ(RTC_IO_PAD_DAC2_REG),(unsigned long)REG_READ(GPIO_FUNC26_OUT_SEL_CFG_REG),
+            (unsigned)((REG_READ(GPIO_ENABLE_REG)>>26)&1U));
+#endif
         printf("[PDM-CORE0] PLAY core=0 rate=22050 gain=%u dmaCount=4 dmaFrames=480 stackBytes=4096 heapDriver=%u largestDMA=%u sourceFrames=%u pinEpoch=%u path=%s reserveBytes=%u\n",
             (unsigned)kPdmMusicBoostPct,(unsigned)runtimeStats.heapDriver,(unsigned)runtimeStats.largestDMA,
             (unsigned)wav.sampleFrames,(unsigned)runtimePin,path,(unsigned)runtimeStats.reserveBytes);

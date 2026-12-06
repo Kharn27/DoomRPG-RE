@@ -22,6 +22,9 @@
 #endif
 #include <esp_timer.h>
 #include <soc/rtc_io_reg.h>
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include <soc/gpio_reg.h>
+#endif
 #include <soc/soc.h>
 #include <xtensa/core-macros.h>
 #include <stdint.h>
@@ -2311,6 +2314,11 @@ int EspEntranceMusic_cydPdmRouteArm(uint8_t map) {
     if(!EspEntranceMusic_cydNativeIdle()||!v||v->targetMapId!=map||
        EspAudioLoadingRoute_forView(map,v->gameplayLoadMapId)==ESP_AUDIO_LOADING_TRACK_DEFERRED||
        !EspAssetPack_isResident()||!EspAssetPack_isMapFlashActive()||EspAssetPack_isOpen())return 0;
+    // The exclusive runner boot skips the normal DAC2 midpoint preparation.
+    // Reproduce that entry state for this explicit acoustic route only.
+    EspEntranceMusic_syncIdleOutput();
+    if(!dacEnabled)return 0;
+    delay(100);
     cydPdmRouteMap=map;return 1;
 }
 int EspEntranceMusic_cydPdmRoutePlaying(const char* expectedPath,uint32_t expectedFrames) {
