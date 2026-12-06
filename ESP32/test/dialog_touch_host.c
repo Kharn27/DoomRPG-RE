@@ -6,11 +6,20 @@
 #include "../src/esp_native_gameplay_dialog.c"
 
 static uint16_t pixels[160 * 120 + 2];
-static int pack, presents, glyphBlits;
+static int pack, presents, glyphBlits, pendingWorldFeedback, worldPresents, physicalOk;
 int64_t esp_timer_get_time(void) { return 1000000; }
 void* Esp32PlatformVideo_framebuffer(void) { return pixels + 1; }
 size_t Esp32PlatformVideo_framebufferSizeBytes(void) { return 160U * 120U * 2U; }
-int Esp32PlatformVideo_present(void) { ++presents; return 1; }
+/* Model the actual ownership conflict: the world compositor cannot read
+ * its HUD font while the modal owns the PAK. The real dialog C must not
+ * enter that path or consume a queued world message. */
+int Esp32PlatformVideo_present(void) {
+    ++worldPresents;
+    if (pendingWorldFeedback && pack) return 0;
+    pendingWorldFeedback = 0;
+    return Esp32PlatformVideo_presentBase();
+}
+int Esp32PlatformVideo_presentBase(void) { ++presents; return physicalOk; }
 int EspAssetPack_isOpen(void) { return pack; }
 void EspAssetPack_close(void) { pack = 0; }
 EspNativeIndexedBmpStatus EspNativeIndexedBmp_blit(
@@ -41,6 +50,7 @@ static void seed(uint8_t back) {
     EspNativeGameplayDialog_reset();
     for (unsigned i = 0; i < 160 * 120 + 2; ++i) pixels[i] = 0xbeef;
     pack = 1; presents = 0; glyphBlits = 0;
+    pendingWorldFeedback = worldPresents = 0; physicalOk = 1;
     dialog.font.paletteCount = 2U;
     dialog.font.paletteRgb565[0] = 0xf81fU;
     dialog.font.paletteRgb565[1] = EspMainMenuSkin_uiInk();
@@ -59,6 +69,21 @@ int main(void) {
     EspNativeGameplayDialogClose close;
     uint16_t lastAccent = 0U;
     uint16_t lastInk = 0U;
+    /* Hardware witness: a message is enqueued AFTER the second dialog's
+     * initial paint, while the PAK is still retained by the modal. */
+    seed(0);
+    assert(paintDialog(1000U));
+    pendingWorldFeedback = 1;
+    assert(EspNativeGameplayDialog_handleAction(ESP_NATIVE_GAMEPLAY_ACTION_SELECT, &close) ==
+           ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_REDRAWN);
+    assert(pack && pendingWorldFeedback && worldPresents == 0 && glyphBlits > 0);
+    assert(EspNativeGameplayDialog_handleAction(ESP_NATIVE_GAMEPLAY_ACTION_SELECT, &close) ==
+           ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_CLOSE_RESUME);
+    assert(!pack && pendingWorldFeedback && worldPresents == 0);
+    assert(Esp32PlatformVideo_present() && !pendingWorldFeedback && worldPresents == 1);
+    seed(0); physicalOk = 0;
+    assert(!paintDialog(1000U) && dialog.paintCount == 0 && worldPresents == 0);
+    puts("PASS GC-SCRIPT-P2 modal PAK exclusive, pending feedback preserved, physical fault propagated");
     for (uint8_t theme = ESP_MAIN_MENU_THEME_CLASSIC;
          theme <= ESP_MAIN_MENU_THEME_PHOSPHORE; ++theme) {
         assert(EspMainMenuSkin_setTheme(theme));

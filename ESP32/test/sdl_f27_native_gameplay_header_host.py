@@ -73,6 +73,8 @@ def original_body_parity() -> None:
     marker = GUARD.encode("ascii")
     for filename, blob in BEFORE.items():
         current = (SOURCES / filename).read_bytes()
+        from end_mission_stats_history import restore_pre_end_mission_stats
+        current = restore_pre_end_mission_stats(filename, current)
         if filename == "esp_native_gameplay_action_engine.c":
             # P6c protects physical WAIT_STATS. Undo only the exact additions
             # before comparing the unchanged historical pre-F27 blob.

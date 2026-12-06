@@ -12,13 +12,16 @@
 
 static EspMapRuntimeView world;
 static uint32_t catalogCalls;
+static int missionFixture;
 const EspMapRuntimeView* EspMapRuntime_view(void) { return &world; }
 int EspEntityDefTypeCatalog_getParm(uint16_t tile,int32_t* parm) {
     (void)tile;(void)parm; ++catalogCalls;return 0;
 }
 int EspEntityDefTypeCatalog_findTileIndex(
     uint8_t type,uint8_t subtype,uint16_t* tile) {
-    (void)type;(void)subtype;(void)tile;++catalogCalls;return 0;
+    ++catalogCalls;
+    if (missionFixture && type == 3U && subtype == 22U && tile != NULL) { *tile = 42U; return 1; }
+    return 0;
 }
 int EspNativeGameplayMonsterPosition_ensure(void){return 0;}
 const EspNativeGameplayMonsterPositionRecord*
@@ -139,6 +142,9 @@ int main(void) {
     assert(EspNativeGameplayMonsterDrop_snapshot(&live));
     assert(live.spawnSerial==0U && live.nextSlot==0U);
     assert(catalogCalls==0U);
+    missionFixture=1;
+    assert(EspNativeGameplayMonsterDrop_probeMissionStats());
+    assertSnapshotExact(&live);
     puts("PASS dog death: real 3 gSprite kinds frame2, V11 save/restore, 8-slot rotation, invalid rejects, no pickup, player/world/RNG exact rollback");
     return 0;
 }

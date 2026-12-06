@@ -375,6 +375,17 @@ static void performHandoff(uint8_t acknowledgeStats) {
         return;
     }
     handoff.sourceGameplayLoadId = sourceView->gameplayLoadMapId;
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    if (acknowledgeStats != 0U) {
+        printf("[MISSIONSTATS] ACK map=%u target=%u seq=%u playerFNV=%08x completion=%04x displayed=%u resident=%u\n",
+               (unsigned)sourceMapId, (unsigned)targetMapId,
+               (unsigned)transition->sequence,
+               (unsigned)EspNativeGameplayPlayerState_fingerprint(),
+               (unsigned)EspNativeGameplayPlayerState_completionCheckpoint(),
+               (unsigned)EspEndMission_isDisplayed(),
+               (unsigned)EspMapResidentLifecycle_isReady());
+    }
+#endif
 
     if (!inventoryForMap(sourceMapId, &handoff.sourceInventory)) {
         failHandoff("SOURCE_INVENTORY", sourceMapId);
@@ -526,7 +537,7 @@ static void performHandoff(uint8_t acknowledgeStats) {
         failHandoff("LEVEL_EXIT_COMMIT", (unsigned int)levelCommitStatus);
         return;
     }
-    printf("[NATIVECHANGEMAP] LEVEL-EXIT sourceMap=%u gameplayLoadMapId=%u showStats=%u completionBit=%08x commit=%s checkpoint=V11-native\n",
+    printf("[NATIVECHANGEMAP] LEVEL-EXIT sourceMap=%u gameplayLoadMapId=%u showStats=%u completionBit=%08x commit=%s checkpoint=V12-native\n",
            (unsigned int)sourceMapId,
            (unsigned int)handoff.sourceGameplayLoadId,
            (unsigned int)handoff.showStats,
@@ -534,6 +545,22 @@ static void performHandoff(uint8_t acknowledgeStats) {
            levelCommitStatus == ESP_MAP_LEVEL_EXIT_COMMIT_APPLIED
                ? "applied" : "skipped");
 
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    if (handoff.showStats) {
+        const EspPlayerFreshMapState* fresh = EspPlayerFreshMap_view();
+        const EspNativeGameplayPlayerState* player = EspNativeGameplayPlayerState_view();
+        printf("[MISSIONSTATS] TARGET map=%u source=%u completion=%04x fresh=%u full=%u moves=%lu xpBaseline=%lu xpTotal=%lu credits=%lu displayed=%u\n",
+               (unsigned)targetMapId, (unsigned)sourceMapId,
+               (unsigned)EspNativeGameplayPlayerState_completionCheckpoint(),
+               (unsigned)(fresh != NULL && fresh->targetMapId == targetMapId),
+               (unsigned)(fresh != NULL && fresh->statsComplete),
+               (unsigned long)(fresh ? fresh->moves : 0U),
+               (unsigned long)(fresh ? fresh->xpBaseline : 0U),
+               (unsigned long)(player ? player->xpGained : 0U),
+               (unsigned long)(player ? player->credits : 0U),
+               (unsigned)EspEndMission_isDisplayed());
+    }
+#endif
     handoff.armed = 0U;
     handoff.busy = 0U;
     handoff.failed = 0U;

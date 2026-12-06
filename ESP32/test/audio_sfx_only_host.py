@@ -81,3 +81,20 @@ with tempfile.TemporaryDirectory() as td:
     p.write_text(prefix+refill+suffix)
     subprocess.run(["c++","-std=c++11","-Wall","-Wextra","-Werror",str(p),"-o",str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
+
+# P3f: real service source ordering. A prior soundtrack FIFO purge is
+# mandatory, but a newly activated monster may publish only once kPlay
+# is live, directly before its consumer. Preserve muted ordinal adoption.
+service=s[s.index("void EspEntranceMusic_service("):s.index("void EspEntranceMusic_pumpGameplay(")]
+muted="if (!statsAudioOwner && (!gameplayActive || !sdReady || !soundOn))"
+start=service.index("begin(intro,menu,gameplayTrack);")
+play=service.index("if (phase==kPlay) {")
+sight=service.index("if (!statsAudioOwner) EspNativeMonsterAmbience_service(millis(),")
+mix=service.index("mixPendingSfx();")
+assert service.count("EspNativeMonsterAmbience_service(")==2
+assert service.index(muted)<start<play<sight<mix
+assert "EspNativeMonsterAmbience_service(millis(),gameplayActive && sdReady,false);" in service[:start]
+assert "EspNativeAudioIntent_discardThrough(sfxSeenSequence);" in s[s.index("static void begin("):s.index("} // namespace")]
+assert "if (!startPlaying()) closeMusic(failure);" in service[start:play]
+assert "if (activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_M_INTER) {" in service[play:sight]
+print("PASS P3f sight: no audible publication before transport startup purge/clock, muted adoption preserved")

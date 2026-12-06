@@ -1935,17 +1935,12 @@ void EspEntranceMusic_service(bool gameplayActive,bool sdReady) {
          EspAssetPack_isResident() && EspAssetPack_isMapFlashActive());
     const bool intro=Esp32IntroClock_isActive()!=0||introPrestartWindow;
     const bool soundOn=EspNativeAudioIntent_isSoundEnabled()!=0;
-    /* Audio-owned native sight/idle lifecycle: this service is already
-     * visited every Arduino main-loop tick. Keep main.cpp byte-exact for
-     * Root-J2 historical ABI; no audio I/O or RNG from BSP rendering. */
-    if (!statsAudioOwner) EspNativeMonsterAmbience_service(millis(),
-        gameplayActive && sdReady,
-        gameplayActive && sdReady && soundOn &&
-        !EspNativeGameplayDialog_isActive() &&
-        !EspNativeGameplayHub_isActive() &&
-        !EspNativeGameplayPassword_isActive() &&
-        !EspNativeGameplayMonsterAttackVisual_isBusy() &&
-        !EspNativeGameplayMonsterActiveSequence_isBusy());
+    /* Reset inactive owners and consume muted activation ordinals without
+     * publishing sounds, as before. Audible sight/idle must wait for kPlay:
+     * begin() discards the old soundtrack FIFO, so publishing before it
+     * silently loses the first sight cry of a newly loaded map. */
+    if (!statsAudioOwner && (!gameplayActive || !sdReady || !soundOn))
+        EspNativeMonsterAmbience_service(millis(),gameplayActive && sdReady,false);
     /* A title visit is an explicit owner lifetime. Do not restart when the
      * UI changes to HELP/OPTIONS/LOAD or when the finite WAV completes. */
     const bool menu=sdReady&&!gameplayActive&&!intro&&menuSessionLatched&&!statsAudioOwner;
@@ -2055,8 +2050,21 @@ void EspEntranceMusic_service(bool gameplayActive,bool sdReady) {
             return;
         }
         if (!activeIntroTrack && !activeMenuTrack) {
-            if (activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_M_INTER)
+            if (activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_M_INTER) {
+                /* Transport is now live and its startup discard is over.
+                 * Publish the first sight immediately before mixing, not
+                 * during priming/clock preflight. Existing render pump is
+                 * already kPlay-gated and shares the same ordinal owner. */
+                if (!statsAudioOwner) EspNativeMonsterAmbience_service(millis(),
+                    gameplayActive && sdReady,
+                    gameplayActive && sdReady && soundOn &&
+                    !EspNativeGameplayDialog_isActive() &&
+                    !EspNativeGameplayHub_isActive() &&
+                    !EspNativeGameplayPassword_isActive() &&
+                    !EspNativeGameplayMonsterAttackVisual_isBusy() &&
+                    !EspNativeGameplayMonsterActiveSequence_isBusy());
                 mixPendingSfx(); /* SFX over music or midpoint samples. */
+            }
         }
         const uint32_t frames=__atomic_load_n(&playedFrames,__ATOMIC_ACQUIRE);
         const uint32_t now=millis();

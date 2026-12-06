@@ -696,6 +696,19 @@ EspNativeGameplayTransitionStatus EspNativeGameplayTransition_trySelect(
         }
     }
 
+    /* Legacy CHANGEMAP latches the request; Game_changeMap consumes it
+     * only after the remaining event commands. The first collection above
+     * is a nonmutating readiness check. Capture the final source projection
+     * after the complete door suffix, including any secret OPEN changes.
+     * Failure still belongs to the reversible door transaction. */
+    if (doorCount != 0U &&
+        EspMapLevelExitStats_collect(view->gameplayLoadMapId,
+                                    changeResult.showStats, &levelStats) !=
+            ESP_MAP_LEVEL_EXIT_STATS_OK) {
+        (void)rollbackTransitionDoorPrefix(doorCount);
+        return ESP_NATIVE_GAMEPLAY_TRANSITION_FAILED;
+    }
+
     memset(&next, 0, sizeof(next));
     next.saveRoute = saveRoute;
     next.changeResult = changeResult;
