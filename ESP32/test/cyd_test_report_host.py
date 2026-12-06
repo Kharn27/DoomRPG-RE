@@ -896,3 +896,14 @@ for k in ("blocked","granted","outerHeld","depthRestored","joined","gateIdle","p
     rejects(gate_log.replace(k+"=1",k+"=0"),min_full=0)
 rejects(gate_log.replace("core=0","core=1"),min_full=0)
 print("CYD report SD gate arbitration witness PASS")
+
+# GC380 cold storage initialization: explicit bound plus two exact repeats.
+prime_lines=[
+    "GC380-PRIME PASS pass=1 before=209500 after=208856 largestBefore=110580 largestAfter=110580 marker=1 clean=1 idle=1 exact=0 userIO=0",
+    "GC380-PRIME PASS pass=2 before=208856 after=208856 largestBefore=110580 largestAfter=110580 marker=1 clean=1 idle=1 exact=1 userIO=0",
+    "GC380-PRIME PASS pass=3 before=208856 after=208856 largestBefore=110580 largestAfter=110580 marker=1 clean=1 idle=1 exact=1 userIO=0",
+]
+primed=capture(prime_lines)+"\n"+good
+assert parse(primed,sha,"inverted")["cases"]==27
+for old,new in [("before=209500","before=209501"),("pass=2 before=208856 after=208856","pass=2 before=208856 after=208852"),("pass=3 before=208856","pass=3 before=208860"),("marker=1","marker=0"),("userIO=0","userIO=1")]:
+    rejects(primed.replace(old,new,1))

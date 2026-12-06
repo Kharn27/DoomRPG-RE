@@ -45,9 +45,14 @@ extern "C" {
  * header (816 bytes on disk). New V11 writes also include entity type 2
  * (humans): EV_HIDE/SHOW must survive SAVE/LOAD without reviving old NPCs.
  * Older V9/V10/V11 records without humans remain readable but are lossy for
- * this family. Over-capacity maps fail closed; Sector 5 (#380) is separate.
+ * this family. GC380: legacy8 up to 100, historical packed6 read-only up to
+ * 133, bitmap5 up to 147 tracked sprites (indices 0..511). Same 816 bytes.
  */
 #define ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_MAX 100U
+#define ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_PACKED6_MAX 133U
+#define ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_BITMAP_BYTES 64U
+#define ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_COMPACT_MAX 147U
+#define ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_COMPACT_BYTES 5U
 
 typedef enum EspMapSpriteTopologyStatus_e {
     ESP_MAP_SPRITE_TOPOLOGY_INVALID = 0,
@@ -196,6 +201,11 @@ const EspMapSpriteTopologyView* EspMapSpriteTopology_view(void);
  * human family, but report their irreversible coverage gap on LOAD. Other
  * non-monster entity families are not represented here. No layout/ABI growth.
  */
+/* Decode one canonical semantic record. Validate shape before consuming
+ * an untrusted snapshot. All three codecs retain the same section ABI. */
+int EspMapSpriteTopology_monsterSnapshotRecordAt(
+    const EspMapSpriteTopologyMonsterSnapshot* snapshot,
+    uint32_t recordIndex, EspMapSpriteTopologyMonsterRecord* outRecord);
 int EspMapSpriteTopology_snapshotMonsters(
     EspMapSpriteTopologyMonsterSnapshot* outSnapshot);
 int EspMapSpriteTopology_monsterSnapshotShapeValid(
