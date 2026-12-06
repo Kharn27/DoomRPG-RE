@@ -8,6 +8,9 @@
 #include <driver/rtc_io.h>
 #include <freertos/queue.h>
 #include "esp_audio_pdm_mix.h"
+#include "esp_audio_pdm_flash_range.h"
+#include "esp_sd_audio_gate.h"
+#include <atomic>
 #endif
 #include <esp_attr.h>
 #include <esp_heap_caps.h>
@@ -236,6 +239,7 @@ struct GenericSfxVoice {
 static GenericSfxVoice genericSfx[kGenericSfxVoiceCount]={};
 #if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
 #include "esp_audio_pdm_gameplay.h"
+#include "esp_audio_pdm_runtime.h"
 #endif
 
 
@@ -435,8 +439,10 @@ static void p7DacReport(const char* at) {
 static void closeMusic(const char* reason) {
     __atomic_store_n(&phase,(uint32_t)kSilent,__ATOMIC_RELEASE);
 #if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
-    const bool wasPdm=pdm.installed;
-    if(wasPdm){pdmReport("FINAL");pdmStop();}
+    const bool wasRuntime=runtimeTask!=nullptr;
+    const bool wasPdm=pdm.installed||wasRuntime;
+    if(wasRuntime)runtimeJoin();
+    else if(pdm.installed){pdmReport("FINAL");pdmStop();}
 #endif
     fireSfx.active=false;
     for (uint8_t i=0U;i<kGenericSfxVoiceCount;++i)
@@ -531,6 +537,8 @@ static void closeMusic(const char* reason) {
         (unsigned long long)pcm16ProduceUs,(unsigned)pcm16Refills,
         (unsigned)pcm16MaxProduceUs,(unsigned)ringConsumed,(unsigned)pcm16Clipped,(unsigned)producedFrames);
 #if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
+    if(wasRuntime)printf("[PDM-CORE0] CLEAN heapBefore=%u heapAfter=%u task=JOINED pin=RELEASED file=CLOSED gate=OFF\n",
+        (unsigned)heapBefore,(unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
     if(wasPdm)printf("[PDM-GAME] CLEAN heapBefore=%u heapAfter=%u driver=OFF pin=DETACHED file=CLOSED\n",
         (unsigned)heapBefore,(unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
 #endif
@@ -1568,7 +1576,9 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
         EspNativeAudioIntent_discardThrough(sfxSeenSequence);
         sfxPlayedCount=sfxRejectedCount=sfxDeferredSequence=0U;
         fireSfx.active=false;for(auto& v:genericSfx)v.active=false;
-        if(!pdmBegin()){closeMusic("FAIL-PDM-ADMISSION");return;}
+        const bool residentWorker=!activeIntroTrack&&!activeMenuTrack&&
+            activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_M_INTER&&EspAssetPack_isResident()&&EspAssetPack_isMapFlashActive();
+        if(!(residentWorker?runtimeBegin():pdmBegin())){closeMusic("FAIL-PDM-ADMISSION");return;}
         __atomic_store_n(&phase,(uint32_t)kPlay,__ATOMIC_RELEASE);
         return;
     }
@@ -1805,6 +1815,12 @@ void EspEntranceMusic_stopBeforeLoading(void) {
            "sdFile=CLOSED ring=FREE timer=OFF next=deferred\n",wasLive);
 }
 
+void EspEntranceMusic_stopResidentWorker(void) {
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
+    if(runtimeTask)EspEntranceMusic_stopBeforeLoading();
+#endif
+}
+
 int EspEntranceMusic_prestartGameplayBeforeFirstFrame(uint8_t targetMapId) {
     /* Called only at the completed loading -> first visible gameplay boundary,
      * never during BSP / flash staging. Physical loading READY is still shown.
@@ -1974,6 +1990,10 @@ void EspEntranceMusic_service(bool gameplayActive,bool sdReady) {
     }
     if (phase==kSilent) return;
 #if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
+    if(runtimeTask) {
+        if(!runtimeService(gameplayActive,sdReady,soundOn))closeMusic("FAIL-PDM-CORE0");
+        return;
+    }
     if(pdmLive()) {
         if(!pdmPump(!activeIntroTrack&&!activeMenuTrack))closeMusic("FAIL-PDM-STREAM");
         else if(pdmMenuDone()) {
@@ -2113,6 +2133,13 @@ void EspEntranceMusic_service(bool gameplayActive,bool sdReady) {
  * A busy ring means O(1) no-I/O; otherwise publish up to 4082 samples. */
 void EspEntranceMusic_pumpGameplay(void) {
 #if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
+    if(runtimeTask) {
+        if(EspNativeAudioIntent_isSoundEnabled()&&EspAssetPack_musicSdSafe()) {
+            EspNativeMonsterAmbience_service(millis(),true,false);
+            if(!runtimePoll(true))closeMusic("FAIL-PDM-CORE0-PUMP");
+        }
+        return;
+    }
     if(pdmLive()) {
         if(EspNativeAudioIntent_isSoundEnabled()&&EspAssetPack_musicSdSafe()) {
             EspNativeMonsterAmbience_service(millis(),true,false);
@@ -2168,6 +2195,10 @@ void EspEntranceMusic_pumpGameplay(void) {
  * No new ring, SD handle, cached waveform, ISR work or dialog ownership. */
 int EspEntranceMusic_handoffPickupBeforeModal(uint32_t pickupSequence) {
 #if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
+    if(runtimeTask) {
+        if(EspNativeAudioIntent_isSoundEnabled()&&!EspAssetPack_isOpen()&&!runtimePoll(true))closeMusic("FAIL-PDM-CORE0-PICKUP");
+        return 0; // progressive cue; never claim whole-waveform handoff
+    }
     if(pdmLive()) {
         // Admit the cue before the modal lease; no claim that its entire
         // waveform was queued. The progressive voice continues on flash.
@@ -2328,6 +2359,10 @@ uint32_t EspEntranceMusic_pumpIntermissionPreview(void) {
 /* Death modal: refill only, no ambient selection or gameplay/SFX dispatch. */
 uint32_t EspEntranceMusic_pumpDeathPreview(void) {
 #if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
+    if(runtimeTask) {
+        if(!runtimePoll(false))closeMusic("FAIL-PDM-CORE0-DEATH");
+        return 0U;
+    }
     if(pdmLive()) {
         if(!EspNativeAudioIntent_isSoundEnabled()||!EspAssetPack_musicSdSafe())return 0U;
         const uint32_t before=reads;

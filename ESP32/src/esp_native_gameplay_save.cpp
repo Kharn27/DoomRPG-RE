@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <SD.h>
+#include "esp_sd_audio_gate.h"
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -1324,6 +1325,7 @@ bool recordCurrentValid(
 }
 
 bool readRecordPath(const char* path, LoadedSaveRecord* outRecord) {
+    EspSdAudioGate::MainGuard sdTransaction;
     File file;
     size_t got;
     size_t fileBytes;
@@ -1659,6 +1661,7 @@ bool writeExactV8(
     const EspNativeGameplayCrateTransformSnapshot& crateTransforms,
     const EspMapAutomapSnapshot& automap,
     const EspNativeGameplayMonsterStateSnapshot& monsters) {
+    EspSdAudioGate::MainGuard sdTransaction;
     File file = SD.open(path, FILE_WRITE);
     size_t wrotePrefix;
     size_t wroteCrate;
@@ -1687,6 +1690,7 @@ bool readExactV8Matches(
     const EspNativeGameplayCrateTransformSnapshot& expectedCrate,
     const EspMapAutomapSnapshot& expectedAutomap,
     const EspNativeGameplayMonsterStateSnapshot& expectedMonsters) {
+    EspSdAudioGate::MainGuard sdTransaction;
     File file;
     uint8_t verify[64];
     const uint8_t* segments[4] = {
@@ -1732,6 +1736,7 @@ bool commitRecordAtomic(
     const EspNativeGameplayCrateTransformSnapshot& crateTransforms,
     const EspMapAutomapSnapshot& automap,
     const EspNativeGameplayMonsterStateSnapshot& monsters) {
+    EspSdAudioGate::MainGuard sdTransaction;
     bool movedOld = false;
 
     if (SD.exists(kTempPath)) (void)SD.remove(kTempPath);
@@ -1780,6 +1785,7 @@ bool writeExactCurrent(
     const NativeSaveRecordV9Tail& tail,
     const EspPlayerLevelProgress& progress,
     const EspNativeGameplayMonsterDropSnapshot& monsterDrops) {
+    EspSdAudioGate::MainGuard sdTransaction;
     File file = SD.open(path, FILE_WRITE);
     size_t wrotePrefix;
     size_t wroteCrate;
@@ -1818,6 +1824,7 @@ bool readExactCurrentMatches(
     const NativeSaveRecordV9Tail& expectedTail,
     const EspPlayerLevelProgress& expectedProgress,
     const EspNativeGameplayMonsterDropSnapshot& expectedMonsterDrops) {
+    EspSdAudioGate::MainGuard sdTransaction;
     File file;
     uint8_t verify[64];
     const uint8_t* segments[6] = {
@@ -1868,6 +1875,7 @@ bool commitRecordAtomicCurrent(
     const NativeSaveRecordV9Tail& tail,
     const EspPlayerLevelProgress& progress,
     const EspNativeGameplayMonsterDropSnapshot& monsterDrops) {
+    EspSdAudioGate::MainGuard sdTransaction;
     bool movedOld = false;
 
     if (SD.exists(kTempPath)) (void)SD.remove(kTempPath);
@@ -1915,6 +1923,7 @@ bool readCrateSection(
     const char* path,
     const NativeSaveCore& core,
     EspNativeGameplayCrateTransformSnapshot* outSnapshot) {
+    EspSdAudioGate::MainGuard sdTransaction;
     File file;
     size_t got;
     if (path == nullptr || outSnapshot == nullptr || !SD.exists(path) ||
@@ -1972,6 +1981,7 @@ bool readAutomapSection(
     const char* path,
     const NativeSaveCore& core,
     EspMapAutomapSnapshot* outSnapshot) {
+    EspSdAudioGate::MainGuard sdTransaction;
     File file;
     size_t got;
     if (path == nullptr || outSnapshot == nullptr || !SD.exists(path) ||
@@ -2214,6 +2224,7 @@ bool stageV8MonsterSection(
     const NativeSaveCore& core,
     uint16_t* outCount,
     uint32_t* outFNV) {
+    EspSdAudioGate::MainGuard sdTransaction;
     File file;
     size_t got;
     EspNativeGameplayMonsterStateSnapshot* snapshot;
@@ -2258,6 +2269,7 @@ bool restoreV9MonsterSpatialSections(
     uint32_t* outTopologyFNV,
     uint32_t* outPositionFNV,
     uint32_t* outActivationFNV) {
+    EspSdAudioGate::MainGuard sdTransaction;
     File file;
     size_t got;
     NativeSaveRecordV9Tail* tail;
@@ -2371,6 +2383,7 @@ bool readMonsterDropSection(
     const char* path,
     const NativeSaveCore& core,
     EspNativeGameplayMonsterDropSnapshot* outSnapshot) {
+    EspSdAudioGate::MainGuard sdTransaction;
     File file;
     size_t got;
 
@@ -3280,6 +3293,7 @@ bool loadNow(void) {
  */
 bool readSlotPreviewCore(const char* path, NativeSaveCore* outCore,
                          EspLoadSaveRow* preview = nullptr) {
+    EspSdAudioGate::MainGuard sdTransaction;
     if (preview) {
         preview->elapsedMs = 0U;
         preview->elapsedStatus = ESP_LOAD_SAVE_TIME_UNKNOWN;
@@ -3358,6 +3372,7 @@ const char* slotMapCaption(uint8_t mapId, char* sector, size_t capacity) {
 
 static uint8_t previewSlotCore(uint8_t slot, NativeSaveCore* outCore,
                                EspLoadSaveRow* preview = nullptr) {
+    EspSdAudioGate::MainGuard sdTransaction;
     char path[48];
     char backup[52];
     char sector[12];

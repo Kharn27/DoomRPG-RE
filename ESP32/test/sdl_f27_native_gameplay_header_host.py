@@ -179,6 +179,9 @@ def original_body_parity() -> None:
             current = current.replace(audio_hook, b"", 1)
             current = strip_ra2b_probe(current)
         if filename == "esp_native_gameplay_session.c":
+            p8_join = "#if defined(ARDUINO) && defined(DOOMRPG_ESP32)\n    EspEntranceMusic_stopResidentWorker();\n#endif\n".encode("ascii")
+            assert current.count(p8_join) == 1, "P8a worker join boundary drift"
+            current = current.replace(p8_join, b"", 1)
             # AUDIO-LOAD-L1 preserves the immutable pre-F27 session body.
             # Reverse ONLY the four new imports and one pre-world audio
             # boundary before comparing the exact historical Git blob.
