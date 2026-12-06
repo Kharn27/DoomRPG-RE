@@ -157,6 +157,9 @@ def original_body_parity() -> None:
         from perf_game_p2a_history import restore_pre_perf_game_p2a
         current = restore_pre_perf_game_p2a(filename, current)
         if filename == "esp_native_dynamic_line_render.c":
+            # P87 adds one HD scope accessor; reverse only its exact bytes.
+            from res60_p87_history import restore_pre_res60_p87
+            current = restore_pre_res60_p87(filename, current)
             # AUDIO-DOOR only adds a post-first-successful-door-frame SFX hook.
             # Undo its exact additive bytes before testing the immutable
             # original SDL-F28 Git blob; keep all frozen hashes unchanged.
