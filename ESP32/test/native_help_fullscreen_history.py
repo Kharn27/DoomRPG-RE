@@ -49,7 +49,51 @@ REWRITES = [
      "\n    helpDoomRpg = doomRpg;\n    helpExpectedFrameFNV = helpFNV;\n    PlatformInput_setTapCallback(helpTap);\n\n    printf(\"[MAINHELP] READY menu=%d type=%d old=%d frame=%08x input=footer-back+page-up+page-down backOwner=native\\n\",\n           menuSystem->menu,\n           menuSystem->type,\n           menuSystem->oldMenu,\n           (unsigned int)helpFNV);\n    return 1;"),
 ]
 
+# Reverse only the later HELP starfield cadence fix before frozen NAV/SDL history.
+STARFIELD_CADENCE_REVERSE = [
+    [
+        "    shift = helpStarShiftAt(now);",
+        "    phase = (int)(((now - helpSpaceEpoch) / MAIN_HELP_STAR_PERIOD_MS) %\n                  MAIN_HELP_STAR_VIRTUAL_WIDTH);\n    shift = (phase * DOOMRPG_LOGICAL_WIDTH) /\n            (int)MAIN_HELP_STAR_VIRTUAL_WIDTH;"
+    ],
+    [
+        "    int shift;",
+        "    int phase, shift;"
+    ],
+    [
+        "    const int shift = helpStarShiftAt(DoomRPG_GetUpTimeMS());",
+        "    const uint32_t elapsed = DoomRPG_GetUpTimeMS() - helpSpaceEpoch;\n    const int phase = (int)((elapsed / MAIN_HELP_STAR_PERIOD_MS) %\n                            MAIN_HELP_STAR_VIRTUAL_WIDTH);\n    const int shift = (phase * DOOMRPG_LOGICAL_WIDTH) /\n                      (int)MAIN_HELP_STAR_VIRTUAL_WIDTH;"
+    ],
+    [
+        "static int helpStarShiftAt(uint32_t now) {\n    const uint32_t cycleMs = MAIN_HELP_STAR_PERIOD_MS * MAIN_HELP_STAR_VIRTUAL_WIDTH;\n    const uint32_t elapsed = now - helpSpaceEpoch;\n    /* Reduce before multiplying: bounded arithmetic, one quantization only.\n     * At 160 pixels, every step lasts 188 or 189 ms (never 314 ms). */\n    return (int)(((elapsed % cycleMs) * DOOMRPG_LOGICAL_WIDTH) / cycleMs);\n}\n\nstatic int helpDrawStarfield(DoomRPG_t* doomRpg) {",
+        "static int helpDrawStarfield(DoomRPG_t* doomRpg) {"
+    ],
+    [
+        "scroll=left-188/189ms/160logical owner=help",
+        "scroll=intro-157ms/192virtual owner=help"
+    ],
+    [
+        "/* c.bmp is the original scrolling starfield (192 virtual pixels wide).\n * Preserve its 192 * 157 ms cycle, but pace the 160 logical pixels evenly. */",
+        "/* c.bmp is the original scrolling starfield (192 virtual pixels wide).\n * Draw once per resulting logical pixel of motion, about 5Hz, not 60 FPS. */"
+    ]
+]
+
 def restore_pre_help_fullscreen_nav(source: str) -> str:
+    # LOAD-SAVE-UI P3a moved the existing declaration before its first use.
+    # Reconstruct the original consolidated LOAD include position before
+    # matching the older HELP header hunk (keep frozen blob SHAs unchanged).
+    moved = '#include "esp_native_gameplay_hud.h"\n#include "esp_native_gameplay_save_ui.h"\n'
+    old = '#include "esp_asset_pack.h"\n#include "esp_native_transition_presentation.h"\n'
+    assert source.count(moved) == 1 and source.count(old) == 1, "LOADUI include relocation drift"
+    source = source.replace(moved, '#include "esp_native_gameplay_hud.h"\n', 1)
+    source = source.replace(old, '#include "esp_asset_pack.h"\n#include "esp_native_gameplay_save_ui.h"\n#include "esp_native_transition_presentation.h"\n', 1)
+    # Reverse the later map thumbnail request before the frozen HELP history.
+    preview_request = "    /* Only pages 5/7 request the real map image; later repaints reuse it.\n     * Failure retains the existing explicitly logged wall illustration. */\n    if (menuSystem->scrollIndex == MAIN_HELP_GAMEPLAY_PAGE_SCROLL ||\n        menuSystem->scrollIndex == MAIN_HELP_SCENE_PAGE_SCROLL)\n        (void)EspNativeHelpScene_prepareMapPreview();\n"
+    assert source.count(preview_request) == 1
+    source = source.replace(preview_request, "", 1)
+    for current, earlier in STARFIELD_CADENCE_REVERSE:
+        assert source.count(current) == 1, (
+            "HELP starfield cadence hunk drift", current[:100])
+        source = source.replace(current, earlier, 1)
     for current, earlier in REVERSE_POLISH:
         assert source.count(current) == 1, (
             "HELP polish source hunk drift",

@@ -1,0 +1,521 @@
+{
+  "schema": 1,
+  "screen": {
+    "w": 320,
+    "h": 240,
+    "coordinates": "physical LCD",
+    "pixel_format": "RGB565 LE row-major"
+  },
+  "source_sha256": "ea9a2e6ee1dc5adcdcabd2a5427ac27e3019f04deaf05f7b5a9ab924e02726ac",
+  "draw_order": [
+    "header_uac",
+    "title_mort_du_joueur",
+    "header_mars",
+    "frame_scene_left",
+    "scene_helmet_demon",
+    "frame_scene_right",
+    "warning_transmission",
+    "frame_panels_left",
+    "frame_panels_center",
+    "frame_panels_right",
+    "report_header",
+    "report_cause",
+    "report_location",
+    "report_time",
+    "report_uac_seal",
+    "stats_header",
+    "stats_enemies_icon",
+    "stats_enemies_row",
+    "stats_secrets_icon",
+    "stats_secrets_row",
+    "stats_items_icon",
+    "stats_items_row",
+    "stats_xp_icon",
+    "stats_xp_row",
+    "stats_bottom",
+    "footer_left",
+    "button_restart",
+    "button_load",
+    "button_menu",
+    "footer_right",
+    "frame_bottom"
+  ],
+  "assets": [
+    {
+      "id": "header_uac",
+      "file": "bmp/player_death_header_uac.bmp",
+      "x": 0,
+      "y": 0,
+      "w": 85,
+      "h": 39,
+      "bmp": "player_death_header_uac.bmp",
+      "opaque": true,
+      "rgb565_bytes": 6630
+    },
+    {
+      "id": "title_mort_du_joueur",
+      "file": "bmp/player_death_title_mort_du_joueur.bmp",
+      "x": 85,
+      "y": 0,
+      "w": 153,
+      "h": 39,
+      "bmp": "player_death_title_mort_du_joueur.bmp",
+      "opaque": true,
+      "rgb565_bytes": 11934
+    },
+    {
+      "id": "header_mars",
+      "file": "bmp/player_death_header_mars.bmp",
+      "x": 238,
+      "y": 0,
+      "w": 82,
+      "h": 39,
+      "bmp": "player_death_header_mars.bmp",
+      "opaque": true,
+      "rgb565_bytes": 6396
+    },
+    {
+      "id": "frame_scene_left",
+      "file": "bmp/player_death_frame_scene_left.bmp",
+      "x": 0,
+      "y": 39,
+      "w": 6,
+      "h": 37,
+      "bmp": "player_death_frame_scene_left.bmp",
+      "opaque": true,
+      "rgb565_bytes": 444
+    },
+    {
+      "id": "scene_helmet_demon",
+      "file": "bmp/player_death_scene_helmet_demon.bmp",
+      "x": 6,
+      "y": 39,
+      "w": 308,
+      "h": 37,
+      "bmp": "player_death_scene_helmet_demon.bmp",
+      "opaque": true,
+      "rgb565_bytes": 22792
+    },
+    {
+      "id": "frame_scene_right",
+      "file": "bmp/player_death_frame_scene_right.bmp",
+      "x": 314,
+      "y": 39,
+      "w": 6,
+      "h": 37,
+      "bmp": "player_death_frame_scene_right.bmp",
+      "opaque": true,
+      "rgb565_bytes": 444
+    },
+    {
+      "id": "warning_transmission",
+      "file": "bmp/player_death_warning_transmission.bmp",
+      "x": 0,
+      "y": 76,
+      "w": 320,
+      "h": 17,
+      "bmp": "player_death_warning_transmission.bmp",
+      "opaque": true,
+      "rgb565_bytes": 10880
+    },
+    {
+      "id": "frame_panels_left",
+      "file": "bmp/player_death_frame_panels_left.bmp",
+      "x": 0,
+      "y": 93,
+      "w": 9,
+      "h": 101,
+      "bmp": "player_death_frame_panels_left.bmp",
+      "opaque": true,
+      "rgb565_bytes": 1818
+    },
+    {
+      "id": "frame_panels_center",
+      "file": "bmp/player_death_frame_panels_center.bmp",
+      "x": 178,
+      "y": 93,
+      "w": 4,
+      "h": 101,
+      "bmp": "player_death_frame_panels_center.bmp",
+      "opaque": true,
+      "rgb565_bytes": 808
+    },
+    {
+      "id": "frame_panels_right",
+      "file": "bmp/player_death_frame_panels_right.bmp",
+      "x": 312,
+      "y": 93,
+      "w": 8,
+      "h": 101,
+      "bmp": "player_death_frame_panels_right.bmp",
+      "opaque": true,
+      "rgb565_bytes": 1616
+    },
+    {
+      "id": "report_header",
+      "file": "bmp/player_death_report_header.bmp",
+      "x": 9,
+      "y": 93,
+      "w": 169,
+      "h": 29,
+      "bmp": "player_death_report_header.bmp",
+      "opaque": true,
+      "rgb565_bytes": 9802
+    },
+    {
+      "id": "report_cause",
+      "file": "bmp/player_death_report_cause.bmp",
+      "x": 9,
+      "y": 122,
+      "w": 129,
+      "h": 20,
+      "bmp": "player_death_report_cause.bmp",
+      "opaque": true,
+      "rgb565_bytes": 5160
+    },
+    {
+      "id": "report_location",
+      "file": "bmp/player_death_report_location.bmp",
+      "x": 9,
+      "y": 142,
+      "w": 129,
+      "h": 20,
+      "bmp": "player_death_report_location.bmp",
+      "opaque": true,
+      "rgb565_bytes": 5160
+    },
+    {
+      "id": "report_time",
+      "file": "bmp/player_death_report_time.bmp",
+      "x": 9,
+      "y": 162,
+      "w": 129,
+      "h": 32,
+      "bmp": "player_death_report_time.bmp",
+      "opaque": true,
+      "rgb565_bytes": 8256
+    },
+    {
+      "id": "report_uac_seal",
+      "file": "bmp/player_death_report_uac_seal.bmp",
+      "x": 138,
+      "y": 122,
+      "w": 40,
+      "h": 72,
+      "bmp": "player_death_report_uac_seal.bmp",
+      "opaque": true,
+      "rgb565_bytes": 5760
+    },
+    {
+      "id": "stats_header",
+      "file": "bmp/player_death_stats_header.bmp",
+      "x": 182,
+      "y": 93,
+      "w": 130,
+      "h": 29,
+      "bmp": "player_death_stats_header.bmp",
+      "opaque": true,
+      "rgb565_bytes": 7540
+    },
+    {
+      "id": "stats_enemies_icon",
+      "file": "bmp/player_death_stats_enemies_icon.bmp",
+      "x": 182,
+      "y": 122,
+      "w": 22,
+      "h": 14,
+      "bmp": "player_death_stats_enemies_icon.bmp",
+      "opaque": true,
+      "rgb565_bytes": 616
+    },
+    {
+      "id": "stats_enemies_row",
+      "file": "bmp/player_death_stats_enemies_row.bmp",
+      "x": 204,
+      "y": 122,
+      "w": 108,
+      "h": 14,
+      "bmp": "player_death_stats_enemies_row.bmp",
+      "opaque": true,
+      "rgb565_bytes": 3024
+    },
+    {
+      "id": "stats_secrets_icon",
+      "file": "bmp/player_death_stats_secrets_icon.bmp",
+      "x": 182,
+      "y": 136,
+      "w": 22,
+      "h": 14,
+      "bmp": "player_death_stats_secrets_icon.bmp",
+      "opaque": true,
+      "rgb565_bytes": 616
+    },
+    {
+      "id": "stats_secrets_row",
+      "file": "bmp/player_death_stats_secrets_row.bmp",
+      "x": 204,
+      "y": 136,
+      "w": 108,
+      "h": 14,
+      "bmp": "player_death_stats_secrets_row.bmp",
+      "opaque": true,
+      "rgb565_bytes": 3024
+    },
+    {
+      "id": "stats_items_icon",
+      "file": "bmp/player_death_stats_items_icon.bmp",
+      "x": 182,
+      "y": 150,
+      "w": 22,
+      "h": 14,
+      "bmp": "player_death_stats_items_icon.bmp",
+      "opaque": true,
+      "rgb565_bytes": 616
+    },
+    {
+      "id": "stats_items_row",
+      "file": "bmp/player_death_stats_items_row.bmp",
+      "x": 204,
+      "y": 150,
+      "w": 108,
+      "h": 14,
+      "bmp": "player_death_stats_items_row.bmp",
+      "opaque": true,
+      "rgb565_bytes": 3024
+    },
+    {
+      "id": "stats_xp_icon",
+      "file": "bmp/player_death_stats_xp_icon.bmp",
+      "x": 182,
+      "y": 164,
+      "w": 22,
+      "h": 14,
+      "bmp": "player_death_stats_xp_icon.bmp",
+      "opaque": true,
+      "rgb565_bytes": 616
+    },
+    {
+      "id": "stats_xp_row",
+      "file": "bmp/player_death_stats_xp_row.bmp",
+      "x": 204,
+      "y": 164,
+      "w": 108,
+      "h": 14,
+      "bmp": "player_death_stats_xp_row.bmp",
+      "opaque": true,
+      "rgb565_bytes": 3024
+    },
+    {
+      "id": "stats_bottom",
+      "file": "bmp/player_death_stats_bottom.bmp",
+      "x": 182,
+      "y": 178,
+      "w": 130,
+      "h": 16,
+      "bmp": "player_death_stats_bottom.bmp",
+      "opaque": true,
+      "rgb565_bytes": 4160
+    },
+    {
+      "id": "footer_left",
+      "file": "bmp/player_death_footer_left.bmp",
+      "x": 0,
+      "y": 194,
+      "w": 27,
+      "h": 34,
+      "bmp": "player_death_footer_left.bmp",
+      "opaque": true,
+      "rgb565_bytes": 1836
+    },
+    {
+      "id": "button_restart",
+      "file": "bmp/player_death_button_restart.bmp",
+      "x": 27,
+      "y": 194,
+      "w": 111,
+      "h": 34,
+      "bmp": "player_death_button_restart.bmp",
+      "opaque": true,
+      "rgb565_bytes": 7548
+    },
+    {
+      "id": "button_load",
+      "file": "bmp/player_death_button_load.bmp",
+      "x": 138,
+      "y": 194,
+      "w": 84,
+      "h": 34,
+      "bmp": "player_death_button_load.bmp",
+      "opaque": true,
+      "rgb565_bytes": 5712
+    },
+    {
+      "id": "button_menu",
+      "file": "bmp/player_death_button_menu.bmp",
+      "x": 222,
+      "y": 194,
+      "w": 74,
+      "h": 34,
+      "bmp": "player_death_button_menu.bmp",
+      "opaque": true,
+      "rgb565_bytes": 5032
+    },
+    {
+      "id": "footer_right",
+      "file": "bmp/player_death_footer_right.bmp",
+      "x": 296,
+      "y": 194,
+      "w": 24,
+      "h": 34,
+      "bmp": "player_death_footer_right.bmp",
+      "opaque": true,
+      "rgb565_bytes": 1632
+    },
+    {
+      "id": "frame_bottom",
+      "file": "bmp/player_death_frame_bottom.bmp",
+      "x": 0,
+      "y": 228,
+      "w": 320,
+      "h": 12,
+      "bmp": "player_death_frame_bottom.bmp",
+      "opaque": true,
+      "rgb565_bytes": 7680
+    }
+  ],
+  "dynamic_fields": [
+    {
+      "id": "cause",
+      "x": 60,
+      "y": 123,
+      "w": 75,
+      "h": 16,
+      "align": "left",
+      "max_lines": 2,
+      "max_chars_per_line": 12,
+      "color": "#ff5949",
+      "example_only": [
+        "KILLED BY",
+        "MALWRATH"
+      ]
+    },
+    {
+      "id": "location",
+      "x": 60,
+      "y": 143,
+      "w": 75,
+      "h": 16,
+      "align": "left",
+      "max_lines": 2,
+      "max_chars_per_line": 12,
+      "color": "#f1dfca",
+      "example_only": [
+        "ENTRANCE",
+        ""
+      ]
+    },
+    {
+      "id": "elapsed",
+      "x": 60,
+      "y": 165,
+      "w": 75,
+      "h": 10,
+      "align": "left",
+      "max_lines": 1,
+      "max_chars_per_line": 12,
+      "color": "#f1dfca",
+      "example_only": [
+        "03:27:46"
+      ]
+    },
+    {
+      "id": "enemies",
+      "x": 263,
+      "y": 125,
+      "w": 43,
+      "h": 9,
+      "align": "right",
+      "max_lines": 1,
+      "max_chars_per_line": 7,
+      "color": "#f1dfca",
+      "example_only": [
+        "134"
+      ]
+    },
+    {
+      "id": "secrets",
+      "x": 263,
+      "y": 138,
+      "w": 43,
+      "h": 10,
+      "align": "right",
+      "max_lines": 1,
+      "max_chars_per_line": 7,
+      "color": "#f1dfca",
+      "example_only": [
+        "4/7"
+      ]
+    },
+    {
+      "id": "items_used",
+      "x": 263,
+      "y": 152,
+      "w": 43,
+      "h": 10,
+      "align": "right",
+      "max_lines": 1,
+      "max_chars_per_line": 7,
+      "color": "#f1dfca",
+      "example_only": [
+        "28"
+      ]
+    },
+    {
+      "id": "xp_gained",
+      "x": 263,
+      "y": 166,
+      "w": 43,
+      "h": 10,
+      "align": "right",
+      "max_lines": 1,
+      "max_chars_per_line": 7,
+      "color": "#f1dfca",
+      "example_only": [
+        "+4520"
+      ]
+    }
+  ],
+  "hitboxes": {
+    "restart": [
+      32,
+      200,
+      103,
+      23
+    ],
+    "load": [
+      140,
+      200,
+      80,
+      23
+    ],
+    "menu": [
+      224,
+      200,
+      69,
+      23
+    ]
+  },
+  "hitbox_format": "x,y,w,h; half-open",
+  "fixed_text_locale": "en",
+  "version_caption": "MARS / DOOM RPG; no illustrative version",
+  "texture_reconstruction_rects": [],
+  "texture_reconstruction_rect_format": "x0,y0,x1,y1; half-open",
+  "font": {
+    "glyph_w": 5,
+    "glyph_h": 7,
+    "advance": 6,
+    "line_advance": 8
+  },
+  "background_rgb565_sha256": "a3ad14c30071b80d57a421835927357729b1197d656ae762137a1a0b8c595013",
+  "background_rgb565_bytes": 153600
+}

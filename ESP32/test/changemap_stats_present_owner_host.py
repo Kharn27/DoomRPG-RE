@@ -35,6 +35,18 @@ assert "EspMapLevelExitStats_commitCompletion(" in handoff, (
     "missing authoritative post-commit progress publication"
 )
 
+# P5 ordering guard: EV_CHANGEMAP is a pending request, so source stats
+# must include the complete reversible BSP door suffix, not its preflight.
+transition = (ROOT / "ESP32/src/esp_native_gameplay_transition.c").read_text()
+publish = transition.index("    next.levelStats = levelStats;")
+door_apply = transition.index("EspMapLineState_applyDoorCommand(")
+collect = transition.rindex("EspMapLevelExitStats_collect(", 0, publish)
+assert door_apply < collect < publish
+assert "rollbackTransitionDoorPrefix(doorCount)" in transition[collect:publish]
+assert stats_ui.index("[MISSIONSTATS] SOURCE") < stats_ui.index("EspEndMission_present(&report)") < stats_ui.index("[MISSIONSTATS] PAINT")
+assert handoff.index("[MISSIONSTATS] ACK") < handoff.index("EspMapCommittedTransition_commit(")
+assert handoff.index("EspMapLevelExitStats_commitCompletion(") < handoff.index("[MISSIONSTATS] TARGET")
+
 # INFO must not pay the formerly 16-frame phase-measurement and Serial cost.
 assert "#if DOOMRPG_LOG_LEVEL >= DOOMRPG_LOG_TRACE" in trace
 assert "[SPRITEORDER] sample=" in trace and "[SPRITEPHASE] sample=" in trace

@@ -83,7 +83,7 @@ prefix = r"""
 #include "esp_audio_pickup_modal_gate.h"
 #include "esp_audio_pickup_cue.h"
 
-enum { kSilent=0U, kPlay=3U, ESP_AUDIO_LOADING_TRACK_DEFERRED=0U };
+enum { kSilent=0U, kPlay=3U, ESP_AUDIO_LOADING_TRACK_DEFERRED=0U, ESP_AUDIO_LOADING_TRACK_M_INTER=4U };
 static constexpr uint32_t kRate=22050U;
 static constexpr uint32_t kRingCapacity=16384U;
 static constexpr uint32_t kSfxLeadFrames=1024U;
@@ -98,7 +98,7 @@ struct FakeVoice { bool active; };
 static uint8_t phase=kPlay;
 static uint8_t fakeRing=0;
 static uint8_t* ring=&fakeRing;
-static bool fileOpen=true, activeIntroTrack=false, activeMenuTrack=false;
+static bool fileOpen=true, activeIntroTrack=false, activeMenuTrack=false, activeSfxOnly=false;
 static uint32_t activeGameplayTrack=1U;
 static volatile uint32_t rd=0U, wr=12000U;
 static uint32_t sfxSeenSequence=0U,sfxBusyUntil=0U;
@@ -184,7 +184,7 @@ suffix = r"""
 static void resetFake(uint32_t q=12000U) {
     EspNativeAudioIntent_reset();
     assert(EspNativeAudioIntent_setSoundEnabled(1));
-    phase=kPlay;ring=&fakeRing;fileOpen=true;
+    phase=kPlay;ring=&fakeRing;fileOpen=true;activeSfxOnly=false;
     activeIntroTrack=false;activeMenuTrack=false;activeGameplayTrack=1U;
     rd=0U;wr=q;sfxSeenSequence=0U;sfxBusyUntil=0U;
     sfxPlayedCount=0U;sfxRejectedCount=0U;
@@ -314,6 +314,15 @@ int main() {
     resetFake();seq=newPickup();activeIntroTrack=true;
     assert(!EspEntranceMusic_handoffPickupBeforeModal(seq));pending(1U);
     resetFake();seq=newPickup();activeGameplayTrack=ESP_AUDIO_LOADING_TRACK_DEFERRED;
+    assert(!EspEntranceMusic_handoffPickupBeforeModal(seq));pending(1U);
+    resetFake();seq=newPickup();fileOpen=false;activeSfxOnly=true;
+    activeGameplayTrack=ESP_AUDIO_LOADING_TRACK_DEFERRED;
+    assert(EspEntranceMusic_handoffPickupBeforeModal(seq)==1);
+    assert(mixerCalls==1U && sfxSeenSequence==seq);
+    resetFake();seq=newPickup(5057U);fileOpen=false;activeSfxOnly=true;
+    assert(EspEntranceMusic_handoffPickupBeforeModal(seq)==1);
+    assert(mixerCalls==1U && sfxSeenSequence==seq);
+    resetFake();seq=newPickup();activeGameplayTrack=ESP_AUDIO_LOADING_TRACK_M_INTER;
     assert(!EspEntranceMusic_handoffPickupBeforeModal(seq));pending(1U);
     resetFake();seq=newPickup();EspNativeAudioIntent_setSoundEnabled(0);
     assert(!EspEntranceMusic_handoffPickupBeforeModal(seq));pending(1U);

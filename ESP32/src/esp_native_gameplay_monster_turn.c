@@ -16,12 +16,14 @@
 #include "esp_map_sprite_topology.h"
 #include "esp_map_state.h"
 #include "esp_native_gameplay_dialog.h"
+#include "esp_native_gameplay_action_engine.h"
 #include "esp_native_gameplay_level_up.h"
 #include "esp_native_gameplay_monster_activation.h"
 #include "esp_native_gameplay_monster_combat.h"
 #include "esp_native_gameplay_monster_state.h"
 #include "esp_native_gameplay_monster_three_goal_turn.h"
 #include "esp_native_gameplay_monster_turn.h"
+#include "esp_native_monster_projectile204_contract.h"
 #include "esp_native_rng_replay_guard.h"
 #include "esp_native_gameplay_player_state.h"
 #include "esp_player_view_state.h"
@@ -124,7 +126,19 @@ typedef struct MonsterTurnCandidate_s {
     uint16_t tileIndex;
     uint8_t weaponId;
     uint8_t loops;
+    uint8_t barrelTarget;
+    uint16_t targetSprite;
+    uint16_t targetTile;
 } MonsterTurnCandidate;
+
+/* Read-only identity of the first sprite blocker found by the existing
+ * direct-player attack trace. Not an attack transaction or a world handle. */
+typedef struct MonsterTurnTraceTarget_s {
+    uint16_t sprite;
+    uint16_t tile;
+    uint8_t type;
+    uint8_t subtype;
+} MonsterTurnTraceTarget;
 
 typedef struct MonsterTurnOwner_s {
     EspNativeGameplayMonsterTurnView view;
@@ -138,6 +152,22 @@ typedef struct MonsterTurnOwner_s {
     uint8_t combatBaseline;
     uint8_t passPending;
     uint8_t attackPending;
+    uint32_t barrelProbe;
+    uint16_t barrelSprite;
+    uint16_t barrelTile;
+    /* One synchronous active-member decision, never persisted. */
+    uint32_t movementGateTurn;
+    uint32_t fallbackProbe;
+    uint16_t movementGateSprite;
+    uint16_t movementGateTile;
+    uint16_t movementGatePlayerTile;
+    uint16_t movementGateTargetSprite;
+    uint16_t movementGateTargetTile;
+    uint8_t movementGateStatus;
+    uint8_t movementGateAngle;
+    uint8_t movementGateWeapon;
+    uint8_t movementGateAiByte;
+    uint8_t movementGateBarrel;
 } MonsterTurnOwner;
 
 static MonsterTurnOwner turnOwner;
@@ -331,10 +361,13 @@ static int blockingSpriteOnTile(uint16_t tile,
                                 int32_t sourceY,
                                 int32_t destX,
                                 int32_t destY,
-                                uint16_t attackerSprite) {
+                                uint16_t attackerSprite,
+                                MonsterTurnTraceTarget* outTarget) {
     const EspMapSpriteTopologyView* topology = EspMapSpriteTopology_view();
     uint16_t bestOrder = 0U;
     uint8_t bestType = 0xffU;
+    uint8_t bestSubtype = 0U;
+    uint16_t bestSprite = TURN_NO_SPRITE;
     int found = 0;
     uint32_t i;
 
@@ -349,7 +382,6 @@ static int blockingSpriteOnTile(uint16_t tile,
         if (i == attackerSprite) continue;
         if (!EspMapSpriteTopology_getEntity(i, &type, &subtype,
                                             &linkState, &linkOrder)) return -1;
-        (void)subtype;
         if ((linkState & ESP_MAP_SPRITE_TOPOLOGY_LINKED) == 0U ||
             (linkState & ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK) != tile ||
             !typeInTraceMask(type)) {
@@ -364,6 +396,8 @@ static int blockingSpriteOnTile(uint16_t tile,
             found = 1;
             bestOrder = linkOrder;
             bestType = type;
+            bestSubtype = subtype;
+            bestSprite = (uint16_t)i;
         }
     }
 
@@ -371,20 +405,29 @@ static int blockingSpriteOnTile(uint16_t tile,
     /* Legacy Entity_aiThink targets a traced destructible instead of the player.
      * This first retaliation family owns only direct player attacks, so any
      * trace-mask blocker (including type12) fails closed here. */
-    (void)bestType;
+    if (outTarget != NULL) {
+        outTarget->sprite = bestSprite;
+        outTarget->tile = tile;
+        outTarget->type = bestType;
+        outTarget->subtype = bestSubtype;
+    }
     return 1;
 }
 
-static int cardinalLosClear(int32_t sourceX,
-                            int32_t sourceY,
-                            int32_t destX,
-                            int32_t destY,
-                            uint16_t attackerSprite) {
+static int cardinalLosTarget(int32_t sourceX,
+                             int32_t sourceY,
+                             int32_t destX,
+                             int32_t destY,
+                             uint16_t attackerSprite,
+                             MonsterTurnTraceTarget* outTarget) {
     int32_t stepX = 0;
     int32_t stepY = 0;
     uint32_t distance;
     uint32_t i;
 
+    if (outTarget != NULL) {
+        *outTarget = (MonsterTurnTraceTarget){TURN_NO_SPRITE, UINT16_MAX, 0xffU, 0U};
+    }
     if (!centeredCoordinate(sourceX) || !centeredCoordinate(sourceY) ||
         !centeredCoordinate(destX) || !centeredCoordinate(destY)) return 0;
     if (sourceX == destX && sourceY != destY) {
@@ -418,10 +461,16 @@ static int cardinalLosClear(int32_t sourceX,
         if (lineBlock != 0) return 0;
         spriteBlock = blockingSpriteOnTile(tile,
                                            x - stepX, y - stepY, x, y,
-                                           attackerSprite);
+                                           attackerSprite, outTarget);
         if (spriteBlock != 0) return 0;
     }
     return 1;
+}
+
+static int cardinalLosClear(int32_t sourceX, int32_t sourceY,
+                            int32_t destX, int32_t destY,
+                            uint16_t attackerSprite) {
+    return cardinalLosTarget(sourceX, sourceY, destX, destY, attackerSprite, NULL);
 }
 
 static int projectileMissConsumesRng(uint8_t weaponId) {
@@ -584,6 +633,22 @@ static int syncOwner(void) {
     return 1;
 }
 
+/* The same non-player target transaction supports weapons whose native
+ * visual path is already owned. Legacy 2/3/4 have no missile, 12/13/14
+ * use an invisible missile, and owned weapon15 emits sprite204.
+ * Do not silently substitute a missing projectile for 7/16/17 or subtype7. */
+static int barrelWeaponOwned(uint8_t subtype,uint8_t alternate,uint8_t weapon) {
+    switch (weapon) {
+        case 2U: case 3U: case 4U:
+        case 12U: case 13U: case 14U:
+            return 1;
+        case 15U:
+            return EspNativeMonsterProjectile204_attackOwned(subtype,alternate);
+        default:
+            return 0;
+    }
+}
+
 static int findCandidateForSprite(
     const EspPlayerViewState* playerView,
     uint16_t spriteIndex,
@@ -645,6 +710,8 @@ static int findCandidateForSprite(
     weapon = &monsterWeapons[weaponId];
     tile = (uint16_t)(linkState & ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK);
     if (!tileCenter(tile, &monsterX, &monsterY)) return 0;
+    outCandidate->tileIndex = tile;
+    outCandidate->weaponId = weaponId;
 
     dx = (int64_t)monsterX - playerView->destX;
     dy = (int64_t)monsterY - playerView->destY;
@@ -672,9 +739,23 @@ static int findCandidateForSprite(
         }
         return 1;
     }
-    if (!cardinalLosClear(monsterX, monsterY,
-                          playerView->destX, playerView->destY,
-                          monster->spriteIndex)) {
+    MonsterTurnTraceTarget target;
+    if (!cardinalLosTarget(monsterX, monsterY,
+                           playerView->destX, playerView->destY,
+                           monster->spriteIndex, &target)) {
+        if (barrelWeaponOwned(monster->subtype,monster->alternateAttack,weaponId) &&
+            target.type == TURN_TYPE_DESTRUCTIBLE && target.subtype == 1U &&
+            EspNativeGameplayActionEngine_enemyBarrelReady(target.sprite)) {
+            outCandidate->monster=monster;
+            outCandidate->worldDistance=worldDistance;
+            outCandidate->tileIndex=tile;
+            outCandidate->weaponId=weaponId;
+            outCandidate->loops=monsterShots[monster->subtype];
+            outCandidate->barrelTarget=1U;
+            outCandidate->targetSprite=target.sprite;
+            outCandidate->targetTile=target.tile;
+            return 1;
+        }
         if (monster->subtype == 3U) {
             DRPG_LOGT("[IMPAI] TARGET sprite=%u tile=%u distance2=%u weapon=%u decision=move reason=trace-blocked mutation=no rngConsumed=0\n",
                    (unsigned int)monster->spriteIndex,
@@ -700,10 +781,54 @@ static int findCandidateForSprite(
     return 1;
 }
 
-EspNativeGameplayMonsterMemberProbeStatus
-EspNativeGameplayMonsterTurn_probeActiveMember(
+/* The producer's z and target identity remain authoritative during the
+ * synchronous movement attempt. In particular a type12 target is not the
+ * same as an obstructed direct-player LOS. No second trace or graphics IO. */
+static int retainMovementGate(uint16_t spriteIndex,
+                              const EspPlayerViewState* view,
+                              const MonsterTurnCandidate* candidate,
+                              uint8_t status, uint8_t aiByte) {
+    uint16_t tile;
+    if (!tileIndexFor(view->destX,view->destY,&tile)) return 0;
+    turnOwner.movementGateTurn=turnOwner.view.probes;
+    turnOwner.movementGateSprite=spriteIndex;
+    turnOwner.movementGateTile=candidate->tileIndex;
+    turnOwner.movementGatePlayerTile=tile;
+    turnOwner.movementGateTargetSprite=candidate->targetSprite;
+    turnOwner.movementGateTargetTile=candidate->targetTile;
+    turnOwner.movementGateAngle=(uint8_t)view->destAngle;
+    turnOwner.movementGateWeapon=candidate->weaponId;
+    turnOwner.movementGateAiByte=aiByte;
+    turnOwner.movementGateBarrel=candidate->barrelTarget;
+    turnOwner.movementGateStatus=status;
+    return 1;
+}
+
+int EspNativeGameplayMonsterTurn_movementGate(uint16_t spriteIndex,
+                                              uint16_t sourceTile,
+                                              int* ready, uint8_t* aiByte) {
+    const EspPlayerViewState* view=EspPlayerView_view();
+    uint16_t playerTile;
+    if (ready==NULL || aiByte==NULL || view==NULL || view->active!=1U ||
+        view->viewX!=view->destX || view->viewY!=view->destY ||
+        view->viewAngle!=view->destAngle ||
+        !tileIndexFor(view->destX,view->destY,&playerTile) ||
+        turnOwner.view.active!=1U ||
+        (turnOwner.movementGateStatus!=ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_RANGED_MOVE &&
+         turnOwner.movementGateStatus!=ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_NO_IMMEDIATE_ATTACK) ||
+        turnOwner.movementGateTurn!=turnOwner.view.probes ||
+        turnOwner.movementGateSprite!=spriteIndex ||
+        turnOwner.movementGateTile!=sourceTile ||
+        turnOwner.movementGatePlayerTile!=playerTile ||
+        turnOwner.movementGateAngle!=(uint8_t)view->destAngle) return 0;
+    *ready=turnOwner.movementGateStatus==ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_RANGED_MOVE;
+    *aiByte=turnOwner.movementGateAiByte;
+    return 1;
+}
+
+static EspNativeGameplayMonsterMemberProbeStatus probeMember(
     struct DoomRPG_s* doomRpgBase,
-    uint16_t spriteIndex) {
+    uint16_t spriteIndex, int fallback) {
     DoomRPG_t* doomRpg = (DoomRPG_t*)doomRpgBase;
     const EspNativeGameplayMonsterTurnView* delivered;
     const EspPlayerViewState* playerView = EspPlayerView_view();
@@ -730,6 +855,7 @@ EspNativeGameplayMonsterTurn_probeActiveMember(
         return ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_INVALID;
     }
 
+    if (!fallback) turnOwner.movementGateStatus=0U;
     reason = turnOwner.view.lastReason;
     delivered = EspNativeGameplayMonsterActivation_turnView();
     if (delivered == NULL || delivered->active != 1U ||
@@ -750,7 +876,24 @@ EspNativeGameplayMonsterTurn_probeActiveMember(
                reasonName(reason), (unsigned int)spriteIndex);
         return ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_INVALID;
     }
-    if (candidate.monster == NULL) {
+    if (fallback) {
+        int ready=0;
+        uint8_t aiByte=0U;
+        if (candidate.monster==NULL ||
+            !EspNativeGameplayMonsterTurn_movementGate(spriteIndex,
+                candidate.tileIndex,&ready,&aiByte) || !ready || aiByte<217U ||
+            candidate.weaponId!=turnOwner.movementGateWeapon ||
+            candidate.barrelTarget!=turnOwner.movementGateBarrel ||
+            candidate.targetSprite!=turnOwner.movementGateTargetSprite ||
+            candidate.targetTile!=turnOwner.movementGateTargetTile) {
+            turnOwner.movementGateStatus=0U;
+            return ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_INVALID;
+        }
+        turnOwner.movementGateStatus=0U;
+    } else if (candidate.monster == NULL) {
+        if (!retainMovementGate(spriteIndex,playerView,&candidate,
+                ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_NO_IMMEDIATE_ATTACK,0U))
+            return ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_INVALID;
         return ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_NO_IMMEDIATE_ATTACK;
     }
 
@@ -763,7 +906,7 @@ EspNativeGameplayMonsterTurn_probeActiveMember(
         return ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_INVALID;
     }
 
-    if (((1U + (uint32_t)monsterWeapons[candidate.weaponId].rangeMin) / 2U) != 0U) {
+    if (!fallback && ((1U + (uint32_t)monsterWeapons[candidate.weaponId].rangeMin) / 2U) != 0U) {
         aiDecision = DoomRPG_randNextByte(EspNativeProcessRng_live());
         ++aiRngCalls;
         if (aiDecision >= 217U) {
@@ -784,12 +927,19 @@ EspNativeGameplayMonsterTurn_probeActiveMember(
                    (unsigned int)aiDecision,
                    (unsigned int)randomFNVBefore,
                    (unsigned int)randomFNVAfter);
+            if (!retainMovementGate(spriteIndex,playerView,&candidate,
+                    ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_RANGED_MOVE,aiDecision))
+                return ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_INVALID;
             return ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_RANGED_MOVE;
         }
     }
 
     memset(&roll, 0, sizeof(roll));
-    if (!rollMonsterAttack(doomRpg, candidate.monster, player,
+    if (candidate.barrelTarget != 0U) {
+        /* Legacy Combat_monsterSeq non-player target: guaranteed hit,
+         * damage=1, no combat RNG. Do not apply this damage to the player. */
+        roll.loops=candidate.loops;
+    } else if (!rollMonsterAttack(doomRpg, candidate.monster, player,
                            candidate.weaponId, candidate.loops, &roll)) {
         (*EspNativeProcessRng_live()) = randomBefore;
         (void)EspNativeRngReplayGuard_endAttackProbe(
@@ -825,6 +975,23 @@ EspNativeGameplayMonsterTurn_probeActiveMember(
 
     ++turnOwner.view.attackProbes;
     turnOwner.view.lastAttackerSpriteIndex = candidate.monster->spriteIndex;
+    if (fallback) {
+        turnOwner.fallbackProbe=turnOwner.view.attackProbes;
+        printf("[AI14FALLBACK] ARM probe=%u sprite=%u tile=%u target=%s gateRng=already-committed combatRng=%u\n",
+               (unsigned)turnOwner.fallbackProbe,(unsigned)spriteIndex,
+               (unsigned)candidate.tileIndex,candidate.barrelTarget?"barrel":"player",
+               (unsigned)roll.rngCalls);
+    }
+    if (candidate.barrelTarget != 0U) {
+        turnOwner.barrelProbe=turnOwner.view.attackProbes;
+        turnOwner.barrelSprite=candidate.targetSprite;
+        turnOwner.barrelTile=candidate.targetTile;
+        printf("[AI14TARGET] ARM probe=%u attacker=%u targetSprite=%u targetTile=%u weapon=%u loops=%u aiRand=%u combatRng=0 mutation=no\n",
+               (unsigned)turnOwner.barrelProbe,(unsigned)candidate.monster->spriteIndex,
+               (unsigned)candidate.targetSprite,(unsigned)candidate.targetTile,
+               (unsigned)candidate.weaponId,(unsigned)candidate.loops,
+               (unsigned)aiDecision);
+    }
     printf("[MONSTERTURN] MEMBER-ATTACK-PROBE reason=%s sprite=%u subtype=%u mType=%u tile=%u weapon=%u alt=%u loops=%u hitLoops=%u firstRandHit=%u firstCalcHit=%d firstCritLimit=%d firstRandDamage=%u totalDamage=%d armorDamage=%d crit=%u aiRand=%s%u rngCalls=%u combatRngCalls=%u missProjectileRng=%u playerHP=%u->%u armor=%u->%u lethal=%s playerFNV=%08x->%08x rng=%08x->%08x rngRollback=yes playerExact=yes ordered=yes producerProbe=%u gameplayMutation=no\n",
            reasonName(reason),
            (unsigned int)candidate.monster->spriteIndex,
@@ -858,6 +1025,29 @@ EspNativeGameplayMonsterTurn_probeActiveMember(
            (unsigned int)randomFNVAfter,
            (unsigned int)turnOwner.view.attackProbes);
     return ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_ATTACK_PUBLISHED;
+}
+
+EspNativeGameplayMonsterMemberProbeStatus
+EspNativeGameplayMonsterTurn_probeActiveMember(
+    struct DoomRPG_s* doomRpgBase, uint16_t spriteIndex) {
+    return probeMember(doomRpgBase,spriteIndex,0);
+}
+
+int EspNativeGameplayMonsterTurn_fallbackNoMove(struct DoomRPG_s* doomRpg,
+                                                uint16_t spriteIndex,
+                                                uint16_t sourceTile) {
+    int ready=0;
+    uint8_t aiByte=0U;
+    if (!EspNativeGameplayMonsterTurn_movementGate(spriteIndex,sourceTile,
+                                                  &ready,&aiByte) ||
+        !ready || aiByte<217U) return 0;
+    return probeMember(doomRpg,spriteIndex,1)==
+        ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_ATTACK_PUBLISHED;
+}
+
+int EspNativeGameplayMonsterTurn_isFallbackProbe(uint32_t probe) {
+    return probe!=0U && probe==turnOwner.fallbackProbe &&
+           probe==turnOwner.view.attackProbes;
 }
 
 static void runProbe(DoomRPG_t* doomRpg, uint8_t reason) {
@@ -1576,6 +1766,16 @@ int EspNativeGameplayMonsterTurn_requestBlockedAutomapMove(
     turnOwner.passPending = TURN_PENDING_AUTOMAP_BLOCKED_MOVE;
     printf("[MONSTERTURN] AUTOMAP-BLOCKED-REQUEST seq=%u legacyAdvance=yes viewMutation=no ownerBytes=unchanged\n",
            (unsigned int)inputSequence);
+    return 1;
+}
+
+int EspNativeGameplayMonsterTurn_barrelTarget(uint32_t probe,
+                                                uint16_t* sprite, uint16_t* tile) {
+    if (probe==0U || probe!=turnOwner.barrelProbe ||
+        probe!=turnOwner.view.attackProbes || sprite==NULL || tile==NULL)
+        return 0;
+    *sprite=turnOwner.barrelSprite;
+    *tile=turnOwner.barrelTile;
     return 1;
 }
 

@@ -4,6 +4,7 @@
 
 #include "esp_asset_pack.h"
 #include "esp_native_help_scene.h"
+#include "esp_native_help_map_preview.h"
 #include "platform_video_config.h"
 
 #if DOOMRPG_LOGICAL_WIDTH != 160 || DOOMRPG_LOGICAL_HEIGHT != 120
@@ -66,6 +67,7 @@ static uint16_t add565(uint16_t base, uint16_t gain) {
 }
 
 void EspNativeHelpScene_reset(void) {
+    EspNativeHelpMapPreview_reset();
     memset(&material, 0, sizeof(material));
 }
 int EspNativeHelpScene_isReady(void) {
@@ -204,6 +206,9 @@ int EspNativeHelpScene_begin(uint8_t cachedMapId, uint32_t seed) {
     const int ok = loadOriginalMaterial(cachedMapId, seed);
     previewMapId = ok ? (cachedMapId != 0U ? cachedMapId : 1U) : 0U;
     return ok;
+}
+int EspNativeHelpScene_prepareMapPreview(void) {
+    return material.ready && EspNativeHelpMapPreview_prepare();
 }
 uint8_t EspNativeHelpScene_previewMapId(void) {
     return EspNativeHelpScene_isReady() ? previewMapId : 0U;
@@ -419,7 +424,14 @@ static void helpPaintTouchCell(uint16_t* fb, int row, int col,
  * A single 4-bpp wall texture gives the recognisable repeating door-style
  * illustration; wall texels/palette always come from the PRESENT PAK. */
 static void helpPaintOriginalBackground(uint16_t* fb) {
+    const uint16_t* real = EspNativeHelpMapPreview_pixels();
     int lx, ly;
+    if (real != NULL) {
+        for (ly = 0; ly < PREVIEW_H; ++ly)
+            memcpy(fb + (PREVIEW_Y + ly) * DOOMRPG_LOGICAL_WIDTH + PREVIEW_X,
+                   real + ly * PREVIEW_W, PREVIEW_W * sizeof(uint16_t));
+        return;
+    }
     for (lx = 0; lx < PREVIEW_W; ++lx) {
         const int flank = lx < 54 ? lx :
                           lx >= 90 ? (PREVIEW_W - 1 - lx) : 54;
@@ -449,8 +461,18 @@ static void helpPaintOriginalBackground(uint16_t* fb) {
  * nearest-neighbour into the 128x48 corridor between both mini HUD bars.
  * No 3x3 action borders/glyphs, live world, screenshot or new allocation. */
 int EspNativeHelpScene_paintGameplay(uint16_t* fb) {
+    const uint16_t* real = EspNativeHelpMapPreview_pixels();
     int x, y;
     if (fb == NULL || !material.ready) return 0;
+    if (real != NULL) {
+        for (y = 0; y < ESP_NATIVE_HELP_GAMEPLAY_H; ++y)
+            for (x = 0; x < ESP_NATIVE_HELP_GAMEPLAY_W; ++x)
+                fb[(ESP_NATIVE_HELP_GAMEPLAY_Y + y) * DOOMRPG_LOGICAL_WIDTH +
+                   ESP_NATIVE_HELP_GAMEPLAY_X + x] =
+                    real[(y * PREVIEW_H / ESP_NATIVE_HELP_GAMEPLAY_H) * PREVIEW_W +
+                         x * PREVIEW_W / ESP_NATIVE_HELP_GAMEPLAY_W];
+        return 1;
+    }
     for (x = 0; x < ESP_NATIVE_HELP_GAMEPLAY_W; ++x) {
         const int lx = x * PREVIEW_W / ESP_NATIVE_HELP_GAMEPLAY_W;
         const int flank = lx < 54 ? lx :

@@ -16,13 +16,13 @@ assert 'kMenuFallback[]="/M_DM2TTL.wav"' in music
 assert 'kMenuGainDiv=33U' in music
 assert "kMenuTailStopFrames=256U" in music
 assert 'static bool menuSessionLatched;' in music
-assert "const bool menu=sdReady&&!gameplayActive&&!intro&&menuSessionLatched;" in music
+assert "const bool menu=sdReady&&!gameplayActive&&!intro&&menuSessionLatched&&!statsAudioOwner;" in music
 assert "activeMenuTrack=!intro&&menu;" in music
 assert "if (activeMenuTrack) return true;" in music  # Never rewind title
 assert 'closeMusic("MENU_END_ONCE");' in music
 assert 'if (!menu) menuSessionLatched=false;' in music
 assert "if (EspAssetPack_isOpen()) return;" in music
-assert "if (phase!=kPlay || !fileOpen || ring==nullptr) return;" in music
+assert "if (phase!=kPlay || (!fileOpen && !activeSfxOnly) || ring==nullptr ||" in music
 assert "if (activeMenuTrack) return;" in music
 assert 'if (!activeIntroTrack && !activeMenuTrack)' in music
 assert "int EspEntranceMusic_prestartMenuBeforeFirstFrame(void)" in music

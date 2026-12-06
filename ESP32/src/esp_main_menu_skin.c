@@ -17,11 +17,11 @@ typedef struct {
 /* Compact original Doom-like pixel-metal lettering. The reference is
  * ONE BIG WORD per control (not two tiny lines). The 5x9 masks use 108 bytes
  * of flash, no font atlas, texture, cache, mutable state or heap. */
-/* CLASSIC Doom lettering: dark saturated marine royal blue, bright
- * cool-silver metal center and golden yellow foot. SD a.bmp glyph
+/* CLASSIC Doom lettering: slightly lighter royal blue, neutral industrial
+ * steel-gray center and golden yellow foot. SD a.bmp glyph
  * indices, chassis, selected blink and RAM ownership are unchanged. */
-#define CLASSIC_STEEL_BLUE 0x0954U /* #0828A5: slightly brighter navy blue */
-#define CLASSIC_METAL_GRAY 0xb5d8U /* #B5BAC5: light neutral silver-steel */
+#define CLASSIC_STEEL_BLUE 0x19b6U /* #1935B5: slightly lighter royal blue */
+#define CLASSIC_METAL_GRAY 0xa534U /* #A5A6A5: neutral steel gray */
 #define CLASSIC_PALE_AMBER 0xfe8aU /* #FFD252: unchanged golden yellow */
 #define CLASSIC_DIM_STEEL  0x42f0U /* #455D84, darker blue LOADING band */
 
@@ -75,7 +75,7 @@ uint16_t EspMainMenuSkin_letterTone(int row, int rows) {
         if (row < (2 * rows + 2) / 3) return PHOSPHORE_ELECTRIC_GREEN;
         return PHOSPHORE_TURQUOISE;
     }
-    /* CLASSIC: deep navy-blue top, silvery cold-steel center,
+    /* CLASSIC: royal-blue top, neutral steel-gray center,
      * unchanged golden yellow bottom (lookup mirrored above). */
     if (row < (rows + 2) / 3) return CLASSIC_PALE_AMBER;
     if (row < (2 * rows + 2) / 3)

@@ -25,6 +25,9 @@ int EspNativeGameplayTransitionHandoff_tryArmNullCallback(void);
  */
 void EspNativeGameplayTransitionHandoff_service(void);
 
+/* Read-only witness: physical stats present succeeded and ACK is still armed. */
+int EspNativeGameplayTransitionHandoff_isStatsPresented(void);
+
 #ifdef __cplusplus
 }
 #endif

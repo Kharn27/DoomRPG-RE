@@ -1,5 +1,6 @@
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include <esp_heap_caps.h>
@@ -21,6 +22,9 @@ static uint8_t* visualStates;
 static uint8_t* linkStatesLE;
 static uint8_t* linkOrdersLE;
 static EspMapSpriteTopologyView topologyView;
+/* Immutable type/subtype prefix, owned by the resident topology build. */
+static uint32_t typePrefixHash;
+static uint8_t typePrefixValid;
 
 static uint16_t readLe16(const uint8_t* p) {
     return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
@@ -36,14 +40,8 @@ static uint32_t hashByte(uint32_t hash, uint8_t value) {
     return hash * 16777619U;
 }
 
-static uint32_t stateHash(void) {
-    uint32_t hash = 2166136261U;
-    uint32_t i = 0U;
-    const uint32_t bytes = topologyView.storageBytes;
-
-    if (topologyStorage == NULL) return 0U;
-    /* P3l: same byte-serial FNV, eight steps per loop. No alignment
-     * assumptions, padding reads, word-endian dependency or changed seed. */
+/* Same byte-serial FNV, eight steps per loop, with arbitrary tails. */
+static uint32_t hashStorageRange(uint32_t hash, uint32_t i, uint32_t bytes) {
     for (; bytes - i >= 8U; i += 8U) {
         hash = hashByte(hash, topologyStorage[i + 0U]);
         hash = hashByte(hash, topologyStorage[i + 1U]);
@@ -54,9 +52,32 @@ static uint32_t stateHash(void) {
         hash = hashByte(hash, topologyStorage[i + 6U]);
         hash = hashByte(hash, topologyStorage[i + 7U]);
     }
-    for (; i < bytes; ++i) {
-        hash = hashByte(hash, topologyStorage[i]);
+    for (; i < bytes; ++i) hash = hashByte(hash, topologyStorage[i]);
+    return hash;
+}
+
+static void seedTypePrefix(void) {
+    typePrefixValid = 0U;
+    if (topologyStorage == NULL ||
+        topologyView.spriteCount > topologyView.storageBytes / 7U) return;
+    typePrefixHash = hashStorageRange(2166136261U, 0U,
+                                      topologyView.spriteCount * 2U);
+    typePrefixValid = 1U;
+}
+
+static uint32_t stateHash(void) {
+    uint32_t hash = 2166136261U;
+    uint32_t i = 0U;
+    const uint32_t bytes = topologyView.storageBytes;
+    if (topologyStorage == NULL) return 0U;
+    /* P4k: entityTypes and entitySubTypes are written only during build.
+     * Resume exact FNV at visualStates; mutable visual/link/order bytes
+     * and nextLinkOrder are still hashed on every refresh. */
+    if (typePrefixValid && topologyView.spriteCount <= bytes / 7U) {
+        i = topologyView.spriteCount * 2U;
+        hash = typePrefixHash;
     }
+    hash = hashStorageRange(hash, i, bytes);
     hash = hashByte(hash, (uint8_t)(topologyView.nextLinkOrder & 0xffU));
     return hashByte(hash,
                     (uint8_t)((topologyView.nextLinkOrder >> 8) & 0xffU));
@@ -118,6 +139,16 @@ static void refreshView(void) {
     topologyView.humanCount = humanCount;
     topologyView.destructibleCount = destructibleCount;
     topologyView.stateFNV1a = stateHash();
+}
+
+/* P4j: a tile-only relink cannot change any population counter.
+ * Keep the complete byte-serial state fingerprint, including link order.
+ * Public prepared records with different flags retain the general path. */
+static void refreshRelinkView(uint16_t before, uint16_t after) {
+    if (((before ^ after) & ~ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK) == 0U)
+        topologyView.stateFNV1a = stateHash();
+    else
+        refreshView();
 }
 
 static int sameDescriptor(const EspMapEventDescriptor* a,
@@ -282,6 +313,7 @@ static int removeBlocker(uint16_t spriteIndex,
 }
 
 void EspMapSpriteTopology_reset(void) {
+    typePrefixValid = 0U;
     if (topologyStorage != NULL) heap_caps_free(topologyStorage);
     topologyStorage = NULL;
     entityTypes = NULL;
@@ -335,6 +367,7 @@ int EspMapSpriteTopology_buildFromRuntime(
         }
     }
 
+    typePrefixValid = 0U;
     storageBytes = runtime->mapSpriteCount * 7U;
     if (topologyStorage == NULL || topologyView.storageBytes != storageBytes) {
         if (topologyStorage != NULL) heap_caps_free(topologyStorage);
@@ -392,6 +425,7 @@ int EspMapSpriteTopology_buildFromRuntime(
         }
     }
 
+    seedTypePrefix();
     if (!EspMapSpriteTopology_resetMutableFromRuntime()) {
         EspMapSpriteTopology_reset();
         return 0;
@@ -415,6 +449,9 @@ int EspMapSpriteTopology_resetMutableFromRuntime(void) {
         topologyView.storageBytes != runtime->mapSpriteCount * 7U) return 0;
 
     for (i = 0U; i < runtime->mapSpriteCount; ++i) {
+        /* A fresh mutable reset must not replay a prior corpse projection. */
+        setLinkState(i, (uint16_t)(linkStateAt(i) &
+                     ~ESP_MAP_SPRITE_TOPOLOGY_CORPSE_MASK));
         if (!EspMapRuntime_getMapSprite(i, &sprite)) return 0;
         visualStates[i] = (uint8_t)((sprite.info >> 9) & 0xffU);
         setLinkOrder(i, 0U);
@@ -460,46 +497,72 @@ const EspMapSpriteTopologyView* EspMapSpriteTopology_view(void) {
     return EspMapSpriteTopology_isReady() ? &topologyView : NULL;
 }
 
+/* GC380: bitmap5 stores sorted sprite IDs in a fixed 512-bit map.
+ * Each payload record retains ALL 16 linkState bits, 16 order bits, 8
+ * visual bits. No allocation, native struct layout or pointer changes. */
+static int monsterSnapshotPayloadBytes(
+    const EspMapSpriteTopologyMonsterSnapshot* snapshot, uint32_t* used) {
+    if (snapshot == NULL || used == NULL) return 0;
+    switch (snapshot->recordBytes) {
+    case 8U:
+        if (snapshot->count > ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_MAX) return 0;
+        *used = (uint32_t)snapshot->count * 8U;
+        break;
+    case 6U: /* Historical unmerged GC380 codec; read only. */
+        if (snapshot->count <= ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_MAX ||
+            snapshot->count > ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_PACKED6_MAX) return 0;
+        *used = (uint32_t)snapshot->count * 6U;
+        break;
+    case 5U:
+        if (snapshot->count <= ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_MAX ||
+            snapshot->count > ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_COMPACT_MAX) return 0;
+        *used = ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_BITMAP_BYTES +
+            (uint32_t)snapshot->count * 5U;
+        break;
+    default: return 0;
+    }
+    return *used <= sizeof(snapshot->records);
+}
+
 int EspMapSpriteTopology_monsterSnapshotRecordAt(
     const EspMapSpriteTopologyMonsterSnapshot* snapshot,
-    uint32_t recordIndex,
-    EspMapSpriteTopologyMonsterRecord* outRecord) {
-    EspMapSpriteTopologyMonsterRecord record;
-    const uint8_t* packed;
-    uint32_t offset;
-
-    if (snapshot == NULL || outRecord == NULL ||
+    uint32_t recordIndex, EspMapSpriteTopologyMonsterRecord* outRecord) {
+    uint32_t used, i, bit, ordinal = 0U;
+    const uint8_t* bytes;
+    const uint8_t* p;
+    EspMapSpriteTopologyMonsterRecord record = {0};
+    if (outRecord == NULL || !monsterSnapshotPayloadBytes(snapshot, &used) ||
         recordIndex >= snapshot->count) return 0;
-
-    if (snapshot->recordBytes ==
-            sizeof(EspMapSpriteTopologyMonsterRecord)) {
-        if (snapshot->count > ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_MAX)
-            return 0;
+    bytes = (const uint8_t*)snapshot->records;
+    if (snapshot->recordBytes == 8U) {
         *outRecord = snapshot->records[recordIndex];
         return 1;
     }
-    if (snapshot->recordBytes !=
-            ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_COMPACT_BYTES ||
-        snapshot->count <= ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_MAX ||
-        snapshot->count >
-            ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_COMPACT_MAX)
-        return 0;
-
-    offset = recordIndex *
-        ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_COMPACT_BYTES;
-    if (offset +
-            ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_COMPACT_BYTES >
-        sizeof(snapshot->records)) return 0;
-    packed = (const uint8_t*)snapshot->records + offset;
-    record.spriteIndex = (uint16_t)((uint16_t)packed[0] |
-                                   ((uint16_t)(packed[2] & 0xc0U) << 2U));
-    record.linkState = (uint16_t)((uint16_t)packed[1] |
-                                 ((uint16_t)(packed[2] & 0x3fU) << 8U));
-    record.linkOrder = readLe16(packed + 3U);
-    record.visualState = packed[5];
-    record.reserved0 = 0U;
-    *outRecord = record;
-    return 1;
+    if (snapshot->recordBytes == 6U) {
+        p = bytes + recordIndex * 6U;
+        record.spriteIndex = (uint16_t)(p[0] | ((uint16_t)(p[2] & 0xc0U) << 2U));
+        record.linkState = (uint16_t)(p[1] | ((uint16_t)(p[2] & 0x3fU) << 8U));
+        record.linkOrder = readLe16(p + 3U);
+        record.visualState = p[5];
+        *outRecord = record;
+        return 1;
+    }
+    for (i = 0U; i < ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_BITMAP_BYTES; ++i) {
+        if (bytes[i] == 0U) continue;
+        for (bit = 0U; bit < 8U; ++bit) {
+            if (!(bytes[i] & (1U << bit))) continue;
+            if (ordinal++ != recordIndex) continue;
+            p = bytes + ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_BITMAP_BYTES +
+                recordIndex * 5U;
+            record.spriteIndex = (uint16_t)(i * 8U + bit);
+            record.linkState = readLe16(p);
+            record.linkOrder = readLe16(p + 2U);
+            record.visualState = p[4];
+            *outRecord = record;
+            return 1;
+        }
+    }
+    return 0;
 }
 
 static uint32_t monsterSnapshotFNV(
@@ -508,19 +571,19 @@ static uint32_t monsterSnapshotFNV(
     uint32_t i;
     if (snapshot == NULL) return 0U;
     for (i = 0U; i < snapshot->count; ++i) {
-        EspMapSpriteTopologyMonsterRecord record;
-        if (!EspMapSpriteTopology_monsterSnapshotRecordAt(
-                snapshot, i, &record)) return 0U;
-        hash = hashByte(hash, (uint8_t)(record.spriteIndex & 0xffU));
+        EspMapSpriteTopologyMonsterRecord decoded;
+        const EspMapSpriteTopologyMonsterRecord* record = &decoded;
+        if (!EspMapSpriteTopology_monsterSnapshotRecordAt(snapshot, i, &decoded)) return 0;
+        hash = hashByte(hash, (uint8_t)(record->spriteIndex & 0xffU));
         hash = hashByte(hash,
-                        (uint8_t)((record.spriteIndex >> 8) & 0xffU));
-        hash = hashByte(hash, (uint8_t)(record.linkState & 0xffU));
+                        (uint8_t)((record->spriteIndex >> 8) & 0xffU));
+        hash = hashByte(hash, (uint8_t)(record->linkState & 0xffU));
         hash = hashByte(hash,
-                        (uint8_t)((record.linkState >> 8) & 0xffU));
-        hash = hashByte(hash, (uint8_t)(record.linkOrder & 0xffU));
+                        (uint8_t)((record->linkState >> 8) & 0xffU));
+        hash = hashByte(hash, (uint8_t)(record->linkOrder & 0xffU));
         hash = hashByte(hash,
-                        (uint8_t)((record.linkOrder >> 8) & 0xffU));
-        hash = hashByte(hash, record.visualState);
+                        (uint8_t)((record->linkOrder >> 8) & 0xffU));
+        hash = hashByte(hash, record->visualState);
     }
     hash = hashByte(hash, (uint8_t)(snapshot->nextLinkOrder & 0xffU));
     return hashByte(
@@ -530,82 +593,70 @@ static uint32_t monsterSnapshotFNV(
 int EspMapSpriteTopology_monsterSnapshotShapeValid(
     const EspMapSpriteTopologyMonsterSnapshot* snapshot,
     uint32_t expectedArenaFNV1a) {
-    uint32_t i;
-    uint32_t usedBytes;
+    uint32_t i, usedBytes;
     uint16_t previousIndex = 0U;
     const uint16_t allowed =
         ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK |
         ESP_MAP_SPRITE_TOPOLOGY_LINKED |
         ESP_MAP_SPRITE_TOPOLOGY_HAS_SPRITE_ENT |
         ESP_MAP_SPRITE_TOPOLOGY_ALIVE |
-        ESP_MAP_SPRITE_TOPOLOGY_EXISTS;
+        ESP_MAP_SPRITE_TOPOLOGY_EXISTS |
+        ESP_MAP_SPRITE_TOPOLOGY_CORPSE_MASK;
 
     if (snapshot == NULL || expectedArenaFNV1a == 0U ||
         snapshot->sourceArenaFNV1a != expectedArenaFNV1a ||
-        snapshot->stateFNV1a == 0U || snapshot->reserved0 != 0U) {
+        snapshot->stateFNV1a == 0U || snapshot->reserved0 != 0U ||
+        !monsterSnapshotPayloadBytes(snapshot, &usedBytes) ||
+        monsterSnapshotFNV(snapshot) != snapshot->stateFNV1a) {
         return 0;
     }
-    if (snapshot->recordBytes ==
-            sizeof(EspMapSpriteTopologyMonsterRecord)) {
-        if (snapshot->count >
-            ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_MAX) return 0;
-    }
-    else if (snapshot->recordBytes ==
-                 ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_COMPACT_BYTES) {
-        if (snapshot->count <=
-                ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_MAX ||
-            snapshot->count >
-                ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_COMPACT_MAX)
-            return 0;
-    }
-    else return 0;
 
-    usedBytes = (uint32_t)snapshot->count * snapshot->recordBytes;
-    if (usedBytes > sizeof(snapshot->records) ||
-        monsterSnapshotFNV(snapshot) != snapshot->stateFNV1a)
-        return 0;
-
+    if (snapshot->recordBytes == 5U) {
+        const uint8_t* bytes = (const uint8_t*)snapshot->records;
+        uint32_t cardinality = 0U, bit;
+        for (i = 0U; i < ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_BITMAP_BYTES; ++i)
+            for (bit = 0U; bit < 8U; ++bit)
+                if (bytes[i] & (1U << bit)) ++cardinality;
+        if (cardinality != snapshot->count) return 0;
+    }
     for (i = 0U; i < snapshot->count; ++i) {
-        EspMapSpriteTopologyMonsterRecord record;
-        if (!EspMapSpriteTopology_monsterSnapshotRecordAt(
-                snapshot, i, &record) ||
-            record.reserved0 != 0U ||
-            (i != 0U && record.spriteIndex <= previousIndex) ||
-            (record.linkState & (uint16_t)~allowed) != 0U ||
-            (record.linkState & ESP_MAP_SPRITE_TOPOLOGY_EXISTS) == 0U) {
+        EspMapSpriteTopologyMonsterRecord decoded;
+        const EspMapSpriteTopologyMonsterRecord* record = &decoded;
+        if (!EspMapSpriteTopology_monsterSnapshotRecordAt(snapshot, i, &decoded)) return 0;
+        if (record->reserved0 != 0U ||
+            (i != 0U &&
+             record->spriteIndex <= previousIndex) ||
+            (record->linkState & (uint16_t)~allowed) != 0U ||
+            (record->linkState & ESP_MAP_SPRITE_TOPOLOGY_EXISTS) == 0U) {
             return 0;
         }
-        if ((record.linkState & ESP_MAP_SPRITE_TOPOLOGY_LINKED) != 0U) {
-            if (record.linkOrder == 0U ||
-                record.linkOrder > snapshot->nextLinkOrder) {
+        if ((record->linkState & ESP_MAP_SPRITE_TOPOLOGY_CORPSE_MASK) != 0U &&
+            ((record->linkState & (ESP_MAP_SPRITE_TOPOLOGY_LINKED |
+                                   ESP_MAP_SPRITE_TOPOLOGY_ALIVE)) != 0U ||
+             (record->linkState & ESP_MAP_SPRITE_TOPOLOGY_HAS_SPRITE_ENT) == 0U ||
+             (record->visualState & 0x8fU) != 2U)) return 0;
+        if ((record->linkState & ESP_MAP_SPRITE_TOPOLOGY_LINKED) != 0U) {
+            if (record->linkOrder == 0U ||
+                record->linkOrder > snapshot->nextLinkOrder) {
                 return 0;
             }
         }
-        else if (record.linkOrder != 0U) {
+        else if (record->linkOrder != 0U) {
             return 0;
         }
-        previousIndex = record.spriteIndex;
+        previousIndex = record->spriteIndex;
     }
 
-    /* Unused bytes are part of the file CRC AND canonical codec shape. */
-    for (i = usedBytes; i < sizeof(snapshot->records); ++i) {
+    for (i = usedBytes; i < sizeof(snapshot->records); ++i)
         if (((const uint8_t*)snapshot->records)[i] != 0U) return 0;
-    }
     return 1;
 }
 
 int EspMapSpriteTopology_snapshotMonsters(
     EspMapSpriteTopologyMonsterSnapshot* outSnapshot) {
     const EspMapRuntimeView* runtime = EspMapRuntime_view();
-    const uint32_t tracked = topologyView.enemyCount +
-                             topologyView.destructibleCount +
-                             topologyView.humanCount;
-    const uint8_t compact = (uint8_t)(
-        tracked > ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_MAX);
-    const uint32_t capacity = compact
-        ? ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_COMPACT_MAX
-        : ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_MAX;
-    uint32_t i;
+    uint32_t i, tracked, capacity;
+    uint8_t compact;
     uint16_t count = 0U;
 
     if (outSnapshot == NULL || runtime == NULL ||
@@ -613,23 +664,26 @@ int EspMapSpriteTopology_snapshotMonsters(
         return 0;
     }
 
+    tracked = topologyView.enemyCount + topologyView.destructibleCount + topologyView.humanCount;
+    compact = (uint8_t)(tracked > ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_MAX);
+    capacity = compact ? ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_COMPACT_MAX :
+                         ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_MAX;
     memset(outSnapshot, 0, sizeof(*outSnapshot));
     outSnapshot->sourceArenaFNV1a = runtime->arenaFNV1a;
-    outSnapshot->recordBytes = compact
-        ? ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_COMPACT_BYTES
-        : (uint16_t)sizeof(EspMapSpriteTopologyMonsterRecord);
+    outSnapshot->recordBytes =
+        compact ? 5U : (uint16_t)sizeof(EspMapSpriteTopologyMonsterRecord);
     outSnapshot->nextLinkOrder = topologyView.nextLinkOrder;
 
     for (i = 0U; i < topologyView.spriteCount; ++i) {
-        uint16_t state;
-        uint16_t order;
+        EspMapSpriteTopologyMonsterRecord* record;
         const uint8_t type = entityTypes[i];
         if (type != ESP_MAP_ENTITY_TYPE_ENEMY &&
             type != ESP_MAP_ENTITY_TYPE_DESTRUCTIBLE &&
-            type != ESP_MAP_ENTITY_TYPE_HUMAN) continue;
-
+            type != ESP_MAP_ENTITY_TYPE_HUMAN) {
+            continue;
+        }
         if (count >= capacity ||
-            i > (compact != 0U ? 1023U : UINT16_MAX)) {
+            i > (compact ? 511U : UINT16_MAX)) {
             printf("[MAPCHECKPOINTTOPO] SNAPSHOT-FAILED reason=capacity tracked=%u cap=%u enemies=%u destructibles=%u humans=%u failClosed=yes\n",
                    (unsigned int)(count + 1U),
                    (unsigned int)capacity,
@@ -638,44 +692,64 @@ int EspMapSpriteTopology_snapshotMonsters(
                    (unsigned int)topologyView.humanCount);
             return 0;
         }
-
-        state = linkStateAt(i);
-        order = linkOrderAt(i);
-        if (compact != 0U) {
-            uint8_t* packed = (uint8_t*)outSnapshot->records +
-                (uint32_t)count *
-                ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_COMPACT_BYTES;
-            if ((state & 0xc000U) != 0U) return 0;
-            packed[0] = (uint8_t)(i & 0xffU);
-            packed[1] = (uint8_t)(state & 0xffU);
-            packed[2] = (uint8_t)(((state >> 8U) & 0x3fU) |
-                                  (((i >> 8U) & 3U) << 6U));
-            writeLe16(packed + 3U, order);
-            packed[5] = visualStates[i];
+        if (compact) {
+            uint8_t* bytes = (uint8_t*)outSnapshot->records;
+            uint8_t* p = bytes + ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_BITMAP_BYTES +
+                         (uint32_t)count * 5U;
+            bytes[i >> 3U] |= (uint8_t)(1U << (i & 7U));
+            writeLe16(p, linkStateAt(i));
+            writeLe16(p + 2U, linkOrderAt(i));
+            p[4] = visualStates[i];
         }
         else {
-            EspMapSpriteTopologyMonsterRecord* record =
-                &outSnapshot->records[count];
+            record = &outSnapshot->records[count];
             record->spriteIndex = (uint16_t)i;
-            record->linkState = state;
-            record->linkOrder = order;
+            record->linkState = linkStateAt(i);
+            record->linkOrder = linkOrderAt(i);
             record->visualState = visualStates[i];
         }
         ++count;
     }
+    if (count != tracked) return 0;
     outSnapshot->count = count;
     outSnapshot->stateFNV1a = monsterSnapshotFNV(outSnapshot);
     if (!EspMapSpriteTopology_monsterSnapshotShapeValid(
             outSnapshot, runtime->arenaFNV1a)) return 0;
-    if (compact != 0U) {
-        printf("[MAPCHECKPOINTTOPO] SNAPSHOT tracked=%u enemies=%u destructibles=%u humans=%u codec=packed6 recordBytes=6 sectionBytes=%u allocation=no\n",
-               (unsigned int)count,
-               (unsigned int)topologyView.enemyCount,
-               (unsigned int)topologyView.destructibleCount,
-               (unsigned int)topologyView.humanCount,
-               (unsigned int)sizeof(*outSnapshot));
-    }
+    if (compact)
+        printf("[MAPCHECKPOINTTOPO] SNAPSHOT tracked=%u enemies=%u destructibles=%u humans=%u codec=bitmap5 sectionBytes=%u stateFNV=%08x allocation=no\n",
+               (unsigned)count, (unsigned)topologyView.enemyCount,
+               (unsigned)topologyView.destructibleCount, (unsigned)topologyView.humanCount,
+               (unsigned)sizeof(*outSnapshot), (unsigned)outSnapshot->stateFNV1a);
     return 1;
+}
+
+/* The marker is legal only on an original human and only for a matching
+ * original opcode 34 at that sprite's immutable entity tile. Reject forged
+ * checkpoints before the first topology write. */
+static int corpseRecordMatchesSource(
+    const EspMapSpriteTopologyMonsterRecord* record) {
+    const EspMapRuntimeView* runtime = EspMapRuntime_view();
+    const uint32_t variant = record->linkState >>
+                            ESP_MAP_SPRITE_TOPOLOGY_CORPSE_SHIFT;
+    EspMapSprite sprite;
+    EspMapByteCode command;
+    uint16_t tile;
+    uint32_t i, operand;
+    if (!variant) return 1;
+    if (runtime == NULL ||
+        entityTypes[record->spriteIndex] != ESP_MAP_ENTITY_TYPE_HUMAN ||
+        (entitySubTypes[record->spriteIndex] & ENTITY_SUBTYPE_MASK) != 0U ||
+        !EspMapRuntime_getMapSprite(record->spriteIndex, &sprite) ||
+        !initialEntityTile(&sprite, &tile) ||
+        tile != (record->linkState & ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK))
+        return 0;
+    operand = (uint32_t)tile | (2U << 10U) | ((16U + variant) << 13U);
+    for (i = 0U; i < runtime->byteCodeCount; ++i) {
+        if (!EspMapRuntime_getByteCode(i, &command)) return 0;
+        if (command.id == ESP_MAP_OPCODE_CHANGE_SPRITE &&
+            command.arg1 == operand) return 1;
+    }
+    return 0;
 }
 
 int EspMapSpriteTopology_restoreMonsterSnapshot(
@@ -716,7 +790,8 @@ int EspMapSpriteTopology_restoreMonsterSnapshot(
 
         for (i = 0U; i < topologyView.spriteCount; ++i) {
             const uint8_t type = entityTypes[i];
-            EspMapSpriteTopologyMonsterRecord record;
+            EspMapSpriteTopologyMonsterRecord decoded;
+            const EspMapSpriteTopologyMonsterRecord* record = &decoded;
             if (type != ESP_MAP_ENTITY_TYPE_ENEMY &&
                 (legacyEnemyOnly != 0U ||
                  (type != ESP_MAP_ENTITY_TYPE_DESTRUCTIBLE &&
@@ -725,34 +800,34 @@ int EspMapSpriteTopology_restoreMonsterSnapshot(
                 continue;
             }
             if (cursor >= snapshot->count ||
-                !EspMapSpriteTopology_monsterSnapshotRecordAt(
-                    snapshot, cursor, &record) ||
-                record.spriteIndex != i) return 0;
+                !EspMapSpriteTopology_monsterSnapshotRecordAt(snapshot, cursor, &decoded) ||
+                record->spriteIndex != i) return 0;
             ++cursor;
             if ((linkStateAt(i) & identityMask) !=
-                (record.linkState & identityMask)) return 0;
+                (record->linkState & identityMask) ||
+                !corpseRecordMatchesSource(record)) return 0;
         }
         if (cursor != snapshot->count) return 0;
     }
 
     for (i = 0U; i < snapshot->count; ++i) {
-        EspMapSpriteTopologyMonsterRecord record;
-        if (!EspMapSpriteTopology_monsterSnapshotRecordAt(
-                snapshot, i, &record)) return 0;
-        visualStates[record.spriteIndex] = record.visualState;
-        setLinkState(record.spriteIndex, record.linkState);
-        setLinkOrder(record.spriteIndex, record.linkOrder);
+        EspMapSpriteTopologyMonsterRecord decoded;
+        const EspMapSpriteTopologyMonsterRecord* record = &decoded;
+        if (!EspMapSpriteTopology_monsterSnapshotRecordAt(snapshot, i, &decoded)) return 0;
+        visualStates[record->spriteIndex] = record->visualState;
+        setLinkState(record->spriteIndex, record->linkState);
+        setLinkOrder(record->spriteIndex, record->linkOrder);
     }
     topologyView.nextLinkOrder = snapshot->nextLinkOrder;
     refreshView();
 
     for (i = 0U; i < snapshot->count; ++i) {
-        EspMapSpriteTopologyMonsterRecord record;
-        if (!EspMapSpriteTopology_monsterSnapshotRecordAt(
-                snapshot, i, &record) ||
-            visualStates[record.spriteIndex] != record.visualState ||
-            linkStateAt(record.spriteIndex) != record.linkState ||
-            linkOrderAt(record.spriteIndex) != record.linkOrder) {
+        EspMapSpriteTopologyMonsterRecord decoded;
+        const EspMapSpriteTopologyMonsterRecord* record = &decoded;
+        if (!EspMapSpriteTopology_monsterSnapshotRecordAt(snapshot, i, &decoded)) return 0;
+        if (visualStates[record->spriteIndex] != record->visualState ||
+            linkStateAt(record->spriteIndex) != record->linkState ||
+            linkOrderAt(record->spriteIndex) != record->linkOrder) {
             return 0;
         }
     }
@@ -762,8 +837,7 @@ int EspMapSpriteTopology_restoreMonsterSnapshot(
         EspMapSpriteTopologyMonsterSnapshot verify;
         if (!EspMapSpriteTopology_snapshotMonsters(&verify) ||
             verify.stateFNV1a != snapshot->stateFNV1a ||
-            verify.count != snapshot->count ||
-            verify.recordBytes != snapshot->recordBytes) {
+            verify.count != snapshot->count) {
             return 0;
         }
     }
@@ -784,8 +858,8 @@ int EspMapSpriteTopology_restoreMonsterSnapshot(
                                             "enemy-only-legacy-v9"),
            (unsigned int)snapshot->nextLinkOrder,
            (unsigned int)snapshot->stateFNV1a,
-           snapshot->recordBytes == ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_COMPACT_BYTES
-               ? "packed6" : "legacy8",
+           snapshot->recordBytes == 5U ? "bitmap5" :
+               (snapshot->recordBytes == 6U ? "packed6" : "legacy8"),
            fullScope != 0U ? "tracked-topology-exact" :
                (legacyMonsterScope != 0U ? "enemy+destructible-exact+human-fresh" :
                                            "enemy-topology-exact+nonenemy-replay"));
@@ -873,7 +947,7 @@ int EspMapSpriteTopology_commitPreparedRelink(
     setLinkState(relink->spriteIndex, relink->linkStateAfter);
     setLinkOrder(relink->spriteIndex, relink->linkOrderAfter);
     topologyView.nextLinkOrder = relink->nextLinkOrderAfter;
-    refreshView();
+    refreshRelinkView(relink->linkStateBefore, relink->linkStateAfter);
     return 1;
 }
 
@@ -890,7 +964,7 @@ int EspMapSpriteTopology_rollbackPreparedRelink(
     setLinkState(relink->spriteIndex, relink->linkStateBefore);
     setLinkOrder(relink->spriteIndex, relink->linkOrderBefore);
     topologyView.nextLinkOrder = relink->nextLinkOrderBefore;
-    refreshView();
+    refreshRelinkView(relink->linkStateBefore, relink->linkStateAfter);
     return 1;
 }
 
@@ -936,6 +1010,10 @@ static EspMapSpriteTopologyStatus showCommand(
     }
 
     targetState = linkStateAt(spriteIndex);
+    /* Relinking a transformed corpse is not present in the original corpus.
+     * Do not silently reinterpret its packed checkpoint marker as a live NPC. */
+    if (targetState & ESP_MAP_SPRITE_TOPOLOGY_CORPSE_MASK)
+        return ESP_MAP_SPRITE_TOPOLOGY_UNSUPPORTED;
     hasEntity = (uint8_t)((targetState &
                            ESP_MAP_SPRITE_TOPOLOGY_HAS_SPRITE_ENT) != 0U);
     if (hasEntity != 0U &&
@@ -1162,4 +1240,95 @@ EspMapSpriteTopologyStatus EspMapSpriteTopology_applyHide(
     }
     refreshView();
     return ESP_MAP_SPRITE_TOPOLOGY_OK;
+}
+
+
+/* EV_CHANGESPRITE original corpus: all seventeen operands are a human
+ * corpse variant 17/18/19, animation 2. Never change immutable definitions,
+ * remove an enemy, or silently skip a non-human sprite entity. */
+int EspMapSpriteTopology_prepareChangeSprite(
+    const EspMapEventDescriptor* descriptor, uint32_t offset,
+    EspMapChangeSpriteTransaction* out) {
+    const EspMapRuntimeView* runtime = EspMapRuntime_view();
+    EspMapByteCode command;
+    uint32_t i, replacement, tile;
+    uint16_t state, order;
+    if (out != NULL) memset(out, 0, sizeof(*out));
+    if (out == NULL || runtime == NULL || !EspMapSpriteTopology_isReady() ||
+        !descriptorIsCanonical(descriptor) ||
+        !EspMapEvents_getCommand(descriptor, offset, &command) ||
+        command.id != ESP_MAP_OPCODE_CHANGE_SPRITE) return 0;
+    replacement = command.arg1 >> 13U;
+    if (replacement < 17U || replacement > 19U ||
+        ((command.arg1 >> 10U) & 7U) != 2U) return 0;
+    tile = command.arg1 & ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK;
+    out->arenaFNV = runtime->arenaFNV1a;
+    out->beforeFNV = topologyView.stateFNV1a;
+    out->spriteIndex = ESP_MAP_SPRITE_TOPOLOGY_NO_SPRITE;
+    for (i = 0U; i < topologyView.spriteCount; ++i) {
+        state = linkStateAt(i);
+        if (!(state & ESP_MAP_SPRITE_TOPOLOGY_LINKED) ||
+            (state & ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK) != tile ||
+            entityTypes[i] == ESP_MAP_ENTITY_TYPE_ENEMY) continue;
+        order = linkOrderAt(i);
+        if (out->spriteIndex != ESP_MAP_SPRITE_TOPOLOGY_NO_SPRITE ||
+            entityTypes[i] != ESP_MAP_ENTITY_TYPE_HUMAN ||
+            (entitySubTypes[i] & ENTITY_SUBTYPE_MASK) != 0U ||
+            !(state & ESP_MAP_SPRITE_TOPOLOGY_HAS_SPRITE_ENT) ||
+            !(state & ESP_MAP_SPRITE_TOPOLOGY_EXISTS) ||
+            (state & (ESP_MAP_SPRITE_TOPOLOGY_ALIVE |
+                      ESP_MAP_SPRITE_TOPOLOGY_CORPSE_MASK)) ||
+            (visualStates[i] & VISUAL_HIDDEN) || !order ||
+            order > topologyView.nextLinkOrder) {
+            memset(out, 0, sizeof(*out));
+            return 0;
+        }
+        out->spriteIndex = (uint16_t)i;
+        out->linkBefore = state;
+        out->orderBefore = order;
+        out->visualBefore = visualStates[i];
+        out->visualAfter = (uint8_t)((visualStates[i] & 0x70U) | 2U);
+        out->linkAfter = (uint16_t)((state & ~ESP_MAP_SPRITE_TOPOLOGY_LINKED) |
+            ((replacement - 16U) << ESP_MAP_SPRITE_TOPOLOGY_CORPSE_SHIFT));
+    }
+    return 1;
+}
+
+int EspMapSpriteTopology_commitChangeSprite(
+    const EspMapEventDescriptor* descriptor, uint32_t offset,
+    EspMapChangeSpriteTransaction* tx) {
+    EspMapChangeSpriteTransaction current;
+    if (tx == NULL || tx->committed ||
+        !EspMapSpriteTopology_prepareChangeSprite(descriptor, offset, &current) ||
+        memcmp(tx, &current, sizeof(current)) != 0) return 0;
+    if (tx->spriteIndex != ESP_MAP_SPRITE_TOPOLOGY_NO_SPRITE) {
+        visualStates[tx->spriteIndex] = tx->visualAfter;
+        setLinkState(tx->spriteIndex, tx->linkAfter);
+        setLinkOrder(tx->spriteIndex, 0U);
+        refreshView();
+    }
+    tx->afterFNV = topologyView.stateFNV1a;
+    tx->committed = 1U;
+    return 1;
+}
+
+int EspMapSpriteTopology_rollbackChangeSprite(EspMapChangeSpriteTransaction* tx) {
+    const EspMapRuntimeView* runtime = EspMapRuntime_view();
+    if (tx == NULL || !tx->committed || !EspMapSpriteTopology_isReady() ||
+        runtime == NULL || runtime->arenaFNV1a != tx->arenaFNV ||
+        topologyView.stateFNV1a != tx->afterFNV) return 0;
+    if (tx->spriteIndex != ESP_MAP_SPRITE_TOPOLOGY_NO_SPRITE) {
+        if (tx->spriteIndex >= topologyView.spriteCount ||
+            linkStateAt(tx->spriteIndex) != tx->linkAfter ||
+            linkOrderAt(tx->spriteIndex) != 0U ||
+            visualStates[tx->spriteIndex] != tx->visualAfter) return 0;
+        visualStates[tx->spriteIndex] = tx->visualBefore;
+        setLinkState(tx->spriteIndex, tx->linkBefore);
+        setLinkOrder(tx->spriteIndex, tx->orderBefore);
+        refreshView();
+    }
+    if (topologyView.stateFNV1a != tx->beforeFNV) return 0;
+    tx->afterFNV = 0U;
+    tx->committed = 0U;
+    return 1;
 }

@@ -25,8 +25,15 @@
 #include "esp_legacy_prerender_startup.h"
 #include "esp_render_startup_bridge.h"
 #include "soft_xpt2046.h"
+#include "esp_perf_dualcore.h"
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_app.h"
+#endif
 
 extern struct DoomRPG_s* doomRpg;
+#if defined(DOOMRPG_GC_SCRIPT_TEST)
+extern "C" int EspGcScriptTest_service(void);
+#endif
 
 #ifndef DOOMRPG_ESP32_SCREEN_DIAGNOSTICS
 #define DOOMRPG_ESP32_SCREEN_DIAGNOSTICS 0
@@ -518,6 +525,7 @@ namespace
             engineConfigMappingsReady ? "ready" : "unavailable",
             engineMainMenuReady ? "ready" : "unavailable",
             input.touched() ? "active" : "idle");
+        EspPerfDualcore_report(EspNativeGameplaySession_isActive() != 0);
     }
 
 } // namespace
@@ -526,6 +534,7 @@ void setup()
 {
     Serial.begin(115200);
     delay(250);
+    EspPerfDualcore_begin();
     printSystemInfo();
 
     input.begin();
@@ -540,6 +549,11 @@ void setup()
 
     initializePlatformVideo();
     initializeSdCard();
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    /* Exclusive diagnostic boot: no save/config/gameplay/audio owner is started. */
+    CydTestApp_begin(display,input,sdReady,videoReady);
+    return;
+#endif
     EspNativeConfig_loadAtBoot(sdReady ? 1 : 0);
     /* SOUND=ON by default: drive DAC2 at digital silence before menus/intro.
      * No timer, SD read, ring or audio allocation here. */
@@ -556,34 +570,56 @@ void setup()
 
 void loop()
 {
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    CydTestApp_service();
+    delay(5);
+    return;
+#endif
     if (bootLegalsPending)
     {
+        EspPerfDualcore_phase(P7Phase::Boot);
         serviceBootLegals();
+        EspPerfDualcore_phase(P7Phase::House);
         printHeartbeat();
+        EspPerfDualcore_phase(P7Phase::Delay);
         delay(5);
         return;
     }
     /* Release the one intro SD File/ring AFTER FINAL-CONTINUE has parked the
      * clock, but BEFORE the next clock service starts BSP/flash loading.
      * Preserve the native intro C files byte-exact (SDL-F8 regression). */
+    EspPerfDualcore_phase(P7Phase::Intro);
     EspEntranceMusic_stopIntroAtHandoff();
     Esp32IntroClock_service();
+    EspPerfDualcore_phase(P7Phase::Help);
     DoomRPG_esp32MainMenuHelpService();
+    EspPerfDualcore_phase(P7Phase::Game);
+#if defined(DOOMRPG_GC_SCRIPT_TEST)
+    /* The isolated probe takes ownership before another gameplay dispatch.
+     * Main-loop audio and heartbeat still run; no save or touch gameplay after
+     * the first loaded resident session has been handed to the test. */
+    if (!EspGcScriptTest_service())
+#endif
     if (EspNativeGameplaySession_canService())
     {
         EspNativeGameplaySessionCoordinator_service(doomRpg);
     }
+    EspPerfDualcore_phase(P7Phase::Exit);
     EspNativeResidentGameplay_serviceMenuExit(doomRpg);
     EspNativeStartup_serviceDeathRoute(doomRpg);
     /* SFX-P0: first validate the original WAV formats from verified PAK.
      * Exactly once per gameplay session, before music producer activity. */
+    EspPerfDualcore_phase(P7Phase::Sfx);
     EspNativeSfxProbe_service(EspNativeGameplaySession_isActive());
     /* AUDIO-R2a: selected Entrance soundtrack, SD IMA-ADPCM 22050Hz.
      * Game-loop producer owns all SD reads/decoding; DAC timer ISR DRAM-only.
      * Automatically stop and close on session or map exit, fail closed. */
+    EspPerfDualcore_phase(P7Phase::Audio);
     EspEntranceMusic_service(EspNativeGameplaySession_isActive(), sdReady);
+    EspPerfDualcore_phase(P7Phase::House);
     PlatformVideo_serviceTurnLamp();
     updateTouchDiagnostic();
     printHeartbeat();
+    EspPerfDualcore_phase(P7Phase::Delay);
     delay(5);
 }

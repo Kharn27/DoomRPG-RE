@@ -183,7 +183,7 @@ static void exerciseNewAndOld(void) {
 }
 
 static void exerciseCapacity(void) {
-    static uint8_t large[134U * 7U];
+    static uint8_t large[101U * 7U];
     EspMapSpriteTopologyMonsterSnapshot snap;
     uint32_t i;
     memset(large, 0, sizeof(large));
@@ -191,10 +191,10 @@ static void exerciseCapacity(void) {
     witnessRuntime.mapSpriteCount = 101U;
     topologyStorage = large;
     entityTypes = large;
-    entitySubTypes = large + 134U;
-    visualStates = entitySubTypes + 134U;
-    linkStatesLE = visualStates + 134U;
-    linkOrdersLE = linkStatesLE + 268U;
+    entitySubTypes = large + 101U;
+    visualStates = entitySubTypes + 101U;
+    linkStatesLE = visualStates + 101U;
+    linkOrdersLE = linkStatesLE + 202U;
     topologyView.storage = large;
     topologyView.entityTypes = entityTypes;
     topologyView.entitySubTypes = entitySubTypes;
@@ -202,7 +202,7 @@ static void exerciseCapacity(void) {
     topologyView.linkStatesLE = linkStatesLE;
     topologyView.linkOrdersLE = linkOrdersLE;
     topologyView.spriteCount = 101U;
-    topologyView.storageBytes = 101U * 7U;
+    topologyView.storageBytes = sizeof(large);
     topologyView.nextLinkOrder = 101U;
     for (i = 0U; i < 101U; ++i) {
         entityTypes[i] = (i < 65U ? ESP_MAP_ENTITY_TYPE_ENEMY :
@@ -217,29 +217,9 @@ static void exerciseCapacity(void) {
     assert(topologyView.enemyCount == 65U &&
            topologyView.destructibleCount == 33U &&
            topologyView.humanCount == 3U);
-    /* GC380 now supports 101 in the same 816-byte section, preserving the
-     * human owner and all earlier V11 behavior. */
     assert(EspMapSpriteTopology_snapshotMonsters(&snap));
-    assert(snap.count == 101U && snap.recordBytes == 6U);
+    assert(snap.count == 101U && snap.recordBytes == 5U);
     assert(EspMapSpriteTopology_restoreMonsterSnapshot(&snap));
-
-    /* The true representational ceiling (133) remains fail-closed. */
-    witnessRuntime.mapSpriteCount = 134U;
-    topologyView.spriteCount = 134U;
-    topologyView.storageBytes = sizeof(large);
-    topologyView.nextLinkOrder = 134U;
-    for (i = 101U; i < 134U; ++i) {
-        entityTypes[i] = ESP_MAP_ENTITY_TYPE_HUMAN;
-        setLinkState(i, ESP_MAP_SPRITE_TOPOLOGY_EXISTS |
-                        ESP_MAP_SPRITE_TOPOLOGY_LINKED |
-                        (uint16_t)i);
-        setLinkOrder(i, (uint16_t)(i + 1U));
-    }
-    refreshView();
-    assert(topologyView.enemyCount == 65U &&
-           topologyView.destructibleCount == 33U &&
-           topologyView.humanCount == 36U);
-    assert(!EspMapSpriteTopology_snapshotMonsters(&snap));
 }
 
 
@@ -267,6 +247,13 @@ int EspMapEvents_getCommand(const EspMapEventDescriptor* desc,
         desc->value != liveDescriptor.value ||
         desc->firstCommandIndex != 0U ||
         desc->commandCount != 1U) return 0;
+    *out = liveCommand;
+    return 1;
+}
+/* Snapshot restore now also validates any packed corpse against the
+ * original command corpus. These older fixtures have no such marker. */
+int EspMapRuntime_getByteCode(uint32_t index, EspMapByteCode* out) {
+    if (index != 0U || out == NULL) return 0;
     *out = liveCommand;
     return 1;
 }
@@ -340,7 +327,107 @@ static void exerciseRealShowHideThenSnapshot(void) {
            linkOrderAt(3) == 21U);
 }
 
+/* 504 sprite structural fixture; source corpus separately verified in CI. */
+static void exerciseGc380(void) {
+    static uint8_t data[504U * 7U];
+    EspMapSpriteTopologyMonsterSnapshot snap, verify, packed;
+    EspMapSpriteTopologyMonsterRecord record;
+    uint32_t i;
+    uint8_t* bytes;
+    memset(data, 0, sizeof(data));
+    memset(&topologyView, 0, sizeof(topologyView));
+    memset(&witnessRuntime, 0, sizeof(witnessRuntime));
+    witnessRuntime.arenaFNV1a = 0x58fbefaeU;
+    witnessRuntime.mapSpriteCount = 504U;
+    topologyStorage = data;
+    entityTypes = data;
+    entitySubTypes = data + 504U;
+    visualStates = data + 1008U;
+    linkStatesLE = data + 1512U;
+    linkOrdersLE = data + 2520U;
+    topologyView.storage = data;
+    topologyView.entityTypes = entityTypes;
+    topologyView.entitySubTypes = entitySubTypes;
+    topologyView.visualStates = visualStates;
+    topologyView.linkStatesLE = linkStatesLE;
+    topologyView.linkOrdersLE = linkOrdersLE;
+    topologyView.spriteCount = 504U;
+    topologyView.storageBytes = sizeof(data);
+    topologyView.nextLinkOrder = 65535U;
+    for (i = 0U; i < 140U; ++i) {
+        const uint32_t id = i * 3U + 80U;
+        entityTypes[id] = i < 85U ? 1U : (i < 133U ? 12U : 2U);
+        setLinkState(id, ESP_MAP_SPRITE_TOPOLOGY_EXISTS |
+                         ESP_MAP_SPRITE_TOPOLOGY_HAS_SPRITE_ENT |
+                         ESP_MAP_SPRITE_TOPOLOGY_LINKED | (uint16_t)i);
+        setLinkOrder(id, (uint16_t)(65000U + i));
+        visualStates[id] = (uint8_t)i;
+    }
+    refreshView();
+    assert(topologyView.enemyCount == 85U && topologyView.destructibleCount == 48U &&
+           topologyView.humanCount == 7U);
+    assert(EspMapSpriteTopology_snapshotMonsters(&snap));
+    assert(sizeof(snap) == 816U && snap.count == 140U && snap.recordBytes == 5U);
+    for (i = 0U; i < 140U; ++i) {
+        assert(EspMapSpriteTopology_monsterSnapshotRecordAt(&snap, i, &record));
+        assert(record.spriteIndex == i * 3U + 80U && record.linkOrder == 65000U + i &&
+               record.visualState == (uint8_t)i);
+    }
+    visualStates[497U] ^= 0x80U;
+    refreshView();
+    assert(EspMapSpriteTopology_restoreMonsterSnapshot(&snap));
+    assert(EspMapSpriteTopology_snapshotMonsters(&verify) && !memcmp(&snap, &verify, sizeof(snap)));
+    verify = snap;
+    bytes = (uint8_t*)verify.records;
+    bytes[799] = 1U;
+    assert(!EspMapSpriteTopology_restoreMonsterSnapshot(&verify));
+    verify = snap;
+    ((uint8_t*)verify.records)[0] |= 1U; /* extra ID bit */
+    assert(!EspMapSpriteTopology_restoreMonsterSnapshot(&verify));
+    verify = snap;
+    verify.recordBytes = 7U;
+    assert(!EspMapSpriteTopology_restoreMonsterSnapshot(&verify));
+    /* All corpse bits remain lossless, but source guard still rejects a
+     * forged marker before mutation. */
+    verify = snap;
+    bytes = (uint8_t*)verify.records + 64U + 139U * 5U;
+    writeLe16(bytes, ESP_MAP_SPRITE_TOPOLOGY_EXISTS |
+                     ESP_MAP_SPRITE_TOPOLOGY_HAS_SPRITE_ENT | 0xc000U | 710U);
+    writeLe16(bytes + 2U, 0U); bytes[4] = 2U;
+    verify.stateFNV1a = monsterSnapshotFNV(&verify);
+    assert(EspMapSpriteTopology_monsterSnapshotRecordAt(&verify,139U,&record));
+    assert((record.linkState & 0xc000U) == 0xc000U);
+    assert(EspMapSpriteTopology_monsterSnapshotShapeValid(&verify,witnessRuntime.arenaFNV1a));
+    assert(!EspMapSpriteTopology_restoreMonsterSnapshot(&verify));
+    assert(EspMapSpriteTopology_snapshotMonsters(&verify) && !memcmp(&snap,&verify,sizeof(snap)));
+    /* Historical packed6 reader: 133 exact enemy+destructible records. */
+    memset(&packed,0,sizeof(packed));
+    packed.sourceArenaFNV1a=snap.sourceArenaFNV1a;
+    packed.count=133U; packed.recordBytes=6U; packed.nextLinkOrder=snap.nextLinkOrder;
+    for(i=0U;i<packed.count;++i){
+        assert(EspMapSpriteTopology_monsterSnapshotRecordAt(&snap,i,&record));
+        bytes=(uint8_t*)packed.records+i*6U;
+        bytes[0]=(uint8_t)record.spriteIndex;
+        bytes[1]=(uint8_t)record.linkState;
+        bytes[2]=(uint8_t)((record.linkState>>8U)|((record.spriteIndex>>8U)<<6U));
+        writeLe16(bytes+3U,record.linkOrder); bytes[5]=record.visualState;
+    }
+    packed.stateFNV1a=monsterSnapshotFNV(&packed);
+    assert(EspMapSpriteTopology_restoreMonsterSnapshot(&packed));
+    assert(EspMapSpriteTopology_snapshotMonsters(&verify) && !memcmp(&snap,&verify,sizeof(snap)));
+    /* Capacity 147 inclusive, 148 rejected. */
+    for(i=0U;i<8U;++i){
+        entityTypes[i]=2U;
+        setLinkState(i,ESP_MAP_SPRITE_TOPOLOGY_EXISTS);
+        refreshView();
+        if(i<7U)assert(EspMapSpriteTopology_snapshotMonsters(&verify));
+        else assert(!EspMapSpriteTopology_snapshotMonsters(&verify));
+    }
+    puts("[GC380] PASS bitmap5 140/147, overflow, historical packed6, corpse bits, corruption and exact restore");
+}
+
 int main(void) {
+    exerciseGc380();
     exerciseRealShowHideThenSnapshot();
     exerciseNewAndOld();
     exerciseCapacity();

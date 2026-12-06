@@ -269,10 +269,31 @@ void EspNativeRenderGeometry_projectVertex(
     int screenWidth, int fracHalfScreenWidth, int* x, int* y, int* z)
 {
     int sourceY = *y;
-    int depthScale = DoomRPG_FixedDiv(screenWidth << FRACBITS, *x);
+    int depthScale;
+    int projected;
+
+    /* PERF-GAME P6b: classic viewport only. The legacy numerator is
+     * 160 * 2^32. For positive depth divisible by 256, cancel 2^8:
+     * (160 * 2^24) / (depth / 256) fits unsigned 32-bit exactly.
+     * Near-clip depth >= 4 * 2^16 excludes FixedDiv saturation.
+     * Fractional/other-width inputs retain the original fixed arithmetic.
+     * At integral lateral coordinates FixedMul reduces to an exact
+     * modulo-2^32 multiply, including negative coordinates. */
+    if (screenWidth == 160 && *x >= 0x40000 &&
+        ((uint32_t)*x & 0xffU) == 0U) {
+        depthScale = (int)(0xa0000000U / ((uint32_t)*x >> 8));
+        if (((uint32_t)sourceY & 0xffffU) == 0U)
+            projected = (int32_t)((uint32_t)(sourceY / 65536) *
+                                  (uint32_t)depthScale);
+        else
+            projected = DoomRPG_FixedMul(sourceY, depthScale);
+    } else {
+        depthScale = DoomRPG_FixedDiv(screenWidth << FRACBITS, *x);
+        projected = DoomRPG_FixedMul(sourceY, depthScale);
+    }
 
     *y = depthScale;
-    *x = (DoomRPG_FixedMul(sourceY, depthScale) >> 1);
+    *x = projected >> 1;
     *x += fracHalfScreenWidth;
     *z *= depthScale;
 }

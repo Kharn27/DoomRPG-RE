@@ -57,6 +57,9 @@ int EspEntityDefTypeCatalog_readNameFromOpenPack(uint16_t tileIndex,
                                                  char* outName,
                                                  uint32_t capacity);
 uint32_t EspEntityDefTypeCatalog_definitionCount(void);
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+void EspEntityDefTypeCatalog_cydTestRelease(void);
+#endif
 
 #ifdef __cplusplus
 }

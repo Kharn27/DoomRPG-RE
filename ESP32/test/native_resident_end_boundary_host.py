@@ -55,6 +55,7 @@ def harness(owner: str, before: str) -> str:
         'bool openReady = false;',
         'bool residentLargeRangeEnabled = true;',
         'bool residentEnabled = true;',
+        'struct { uint8_t bootProofEligible; } mapFlash = {1U};',
         'bool physicalBaselineValid = true;',
         'int reports = 0, invalidates = 0, resets = 0, frees = 0, clears = 0;',
         'char order[16] = {};',
@@ -96,6 +97,7 @@ def harness(owner: str, before: str) -> str:
         'void clearMapFlashRuntime(bool clearStats) {',
         '  assert(clearStats && resets == 1 && residentCache == nullptr);',
         '  append(\'C\');',
+        '  mapFlash.bootProofEligible = 0U;',
         '  ++clears;',
         '}',
         before,
@@ -109,11 +111,13 @@ def harness(owner: str, before: str) -> str:
         '      residentLargeRangeEnabled = true;',
         '      residentEnabled = true;',
         '      physicalBaselineValid = true;',
+        '      mapFlash.bootProofEligible = 1U;',
         '      residentCache = withCache ? &fakeCache : nullptr;',
         '      reports = invalidates = resets = frees = clears = orderSize = 0;',
         '      memset(order, 0, sizeof(order));',
         '      const int result = EspAssetPack_residentEnd();',
         '      assert(result == (reject ? 0 : 1));',
+        '      assert(mapFlash.bootProofEligible == 0U);',
         '#if DOOMRPG_LOG_LEVEL >= DOOMRPG_LOG_TRACE',
         '      assert(reports == 1 && invalidates == 1 && !physicalBaselineValid);',
         '#else',
@@ -208,7 +212,7 @@ def main() -> None:
     for token in ("residentLargeRangeEnabled = false;",
                   "residentEnabled = false;", "resetPhysicalState();",
                   "free(residentCache);", "residentCache = nullptr;",
-                  "clearMapFlashRuntime(true);"):
+                  "clearMapFlashRuntime(true);", "mapFlash.bootProofEligible = 0U;"):
         require(token in end, f"negative fixture missing: {token}")
         bad_owner.append(end.replace(token, "", 1))
     bad_hooks = [
@@ -225,7 +229,7 @@ def main() -> None:
     for bad in bad_hooks:
         run(harness(end, bad), 4, False)
     print("PASS ARCH-RC3 real-source C++ host: 8 close-state parity cases "
-          "(INFO/TRACE x openReady x cache), 12 adverse omission/order "
+          "(INFO/TRACE x openReady x cache), 13 adverse omission/order "
           "fixtures, no residentEnd linker wrapper")
 
 

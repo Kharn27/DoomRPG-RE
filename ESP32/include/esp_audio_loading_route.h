@@ -15,7 +15,9 @@ typedef enum EspAudioLoadingTrack_e {
     ESP_AUDIO_LOADING_TRACK_DEFERRED = 0,
     ESP_AUDIO_LOADING_TRACK_M_STALKS = 1,
     ESP_AUDIO_LOADING_TRACK_M_DEAD = 2,
-    ESP_AUDIO_LOADING_TRACK_M_E1M3 = 3
+    ESP_AUDIO_LOADING_TRACK_M_E1M3 = 3,
+    /* Presentation-only; never returned by the map catalogue. */
+    ESP_AUDIO_LOADING_TRACK_M_INTER = 4
 } EspAudioLoadingTrack;
 
 static inline EspAudioLoadingTrack EspAudioLoadingRoute_forMap(uint8_t mapId) {
@@ -43,12 +45,19 @@ static inline EspAudioLoadingTrack EspAudioLoadingRoute_forView(
     return ESP_AUDIO_LOADING_TRACK_DEFERRED;
 }
 
+/* Only an actually presented, unacknowledged stats screen owns INTER. */
+static inline EspAudioLoadingTrack EspAudioLoadingRoute_forPresentation(
+    EspAudioLoadingTrack mapTrack, uint8_t statsPresented) {
+    return statsPresented != 0U ? ESP_AUDIO_LOADING_TRACK_M_INTER : mapTrack;
+}
+
 static inline const char* EspAudioLoadingRoute_trackName(
     EspAudioLoadingTrack track) {
     switch (track) {
         case ESP_AUDIO_LOADING_TRACK_M_STALKS: return "M_STALKS.wav";
         case ESP_AUDIO_LOADING_TRACK_M_DEAD: return "M_DEAD.wav";
         case ESP_AUDIO_LOADING_TRACK_M_E1M3: return "M_E1M3.wav";
+        case ESP_AUDIO_LOADING_TRACK_M_INTER: return "M_INTER.wav";
         default: return "none";
     }
 }
