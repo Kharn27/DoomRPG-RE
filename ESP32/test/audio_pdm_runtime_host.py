@@ -210,10 +210,36 @@ print("P9a2 retired A/B instrumentation and runner-only cooperative engine exclu
 
 # P9a3: only the exact cold retention witnesses may provisionally rebaseline;
 # warm replay must match before and after, without widening any runner guard.
-assert "c.heapBefore-476U" in suite
+assert "coldRetention(c.heapBefore,afterHeap)" in suite
 assert "cold=c.id==1U&&!coldExamined&&!c.coldDone" in suite
 assert "c.coldDone&&c.heapBefore!=c.coldAfter" in suite
 assert "afterHeap==c.heapBefore||(cold&&" in suite
 assert "c.coldDone=true;c.coldAfter=afterHeap;c.playing=false;c.sfxSent=false" in suite
 assert "PDM-ROUTE COLD REPLAY PASS" in suite
 print("P9a3 exact cold-candidate replay and warm heap equality PASS")
+
+# P9a5: exercise the exact candidate predicate from the actual runner source.
+# Reject all neighboring deltas, all gains, and unsigned underflow.
+retention=body(suite,"constexpr bool coldRetention(")
+retention_test=r"""
+#include <cassert>
+#include <cstdint>
+""" + retention + r"""
+int main() {
+    for(uint32_t d=0;d<=1024;++d)
+        assert(coldRetention(73000U,73000U-d)==(d==28U||d==472U||d==476U||d==480U));
+    assert(!coldRetention(0U,28U));
+    assert(!coldRetention(27U,0U));
+    assert(coldRetention(28U,0U));
+    assert(!coldRetention(73000U,73001U));
+}
+"""
+with tempfile.TemporaryDirectory() as d:
+    cpp=Path(d)/"retention.cpp";exe=Path(d)/"retention"
+    cpp.write_text(retention_test)
+    subprocess.run(["g++","-std=c++11","-Wall","-Wextra","-Werror",str(cpp),"-o",str(exe)],check=True)
+    subprocess.run([str(exe)],check=True)
+assert "(!c.coldDone||c.completed)" in suite
+assert "rootAfter==c.rootBefore-c.retained" in suite
+assert "if(audio&&live&&memory&&c.completed&&c.id==1U)coldExamined=true" in suite
+print("P9a5 exact cold candidate, mandatory replay and post-world heap witness PASS")

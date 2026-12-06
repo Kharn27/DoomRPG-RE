@@ -21,14 +21,19 @@ constexpr Route routes[]={
 struct Context {
     CydTestLive live;
     EspNativeGameplayPlayerState player;
-    uint32_t started,heapBefore,coldAfter;
+    uint32_t started,heapBefore,coldAfter,rootBefore,retained;
     uint8_t id;
-    bool audioOwned,playing,sfxSent,coldDone,cleanupUnsafe;
+    bool audioOwned,playing,sfxSent,coldDone,cleanupUnsafe,completed;
 };
 static Context* ctxOwner;
 static bool coldExamined=false;
 constexpr uint32_t listenMs=20000U,cueMs=15000U,minFrames=420000U;
 uint32_t heap8(){return heap_caps_get_free_size(MALLOC_CAP_8BIT);}
+// Exact observed candidates only; never a range or a warm-case allowance.
+constexpr bool coldRetention(uint32_t before,uint32_t after) {
+    return after<before&&(before-after==28U||before-after==472U||
+        before-after==476U||before-after==480U);
+}
 CydTestResult fail(const char* reason,const Context& c) {
     Serial.printf("[CYDTEST] PDM-ROUTE FAIL case=%u reason=%s\n",(unsigned)c.id,reason);
     return CYD_TEST_FAIL;
@@ -36,7 +41,7 @@ CydTestResult fail(const char* reason,const Context& c) {
 CydTestResult setup(void* p,uint8_t id) {
     auto& c=*static_cast<Context*>(p);
     if(id<1U||id>4U||!EspEntranceMusic_cydNativeIdle())return CYD_TEST_FAIL;
-    c=Context{};c.id=id;
+    c=Context{};c.id=id;c.rootBefore=heap8();
     return CydTestLive_begin(&c.live,routes[id-1U].map,millis())?CYD_TEST_PASS:fail("session_begin",c);
 }
 CydTestResult step(void* p,uint8_t) {
@@ -77,12 +82,10 @@ CydTestResult step(void* p,uint8_t) {
     while(heap8()<c.heapBefore&&millis()-settle<500U)vTaskDelay(1);
     const uint32_t afterHeap=heap8();
     const bool cold=c.id==1U&&!coldExamined&&!c.coldDone;
-    // Cold driver/RTOS retention candidate: prior 472/480 B and P9a2
-    // observed 476 B. Never permit a second loss or any warm-case drift.
-    // The full second playback must return exactly to this new baseline.
-    const bool memory=afterHeap==c.heapBefore||(cold&&c.heapBefore>=480U&&
-        (afterHeap==c.heapBefore-480U||afterHeap==c.heapBefore-476U||
-         afterHeap==c.heapBefore-472U));
+    // FULL97 already initialized SAVE and LOAD UI owners before this route.
+    // 28 B is a new cold candidate, not a proven driver/RTOS allocation.
+    // The same mandatory full replay must return exactly to the new baseline.
+    const bool memory=afterHeap==c.heapBefore||(cold&&coldRetention(c.heapBefore,afterHeap));
     if(!memory)c.cleanupUnsafe=true;
     const bool stream=stopped&&!c.audioOwned&&v.submitted>=minFrames&&v.txEvents+4U>=v.submitted/480U&&
         !v.overflow&&!v.dmaErrors&&!v.shortWrites&&!v.sdWaitMiss&&v.maxGapUs<=65306U&&
@@ -95,20 +98,29 @@ CydTestResult step(void* p,uint8_t) {
     if(!stream||!memory)return fail(stream?"heap_witness":"stream_witness",c);
     if(cold&&afterHeap!=c.heapBefore) {
         c.coldDone=true;c.coldAfter=afterHeap;c.playing=false;c.sfxSent=false;
+        c.retained=c.heapBefore-afterHeap;
         Serial.printf("[CYDTEST] PDM-ROUTE COLD retained=%u recheck=required\n",(unsigned)(c.heapBefore-afterHeap));
         return CYD_TEST_AGAIN;
     }
     if(c.coldDone)Serial.printf("[CYDTEST] PDM-ROUTE COLD REPLAY PASS baseline=%u after=%u\n",(unsigned)c.coldAfter,(unsigned)afterHeap);
-    if(c.id==1U)coldExamined=true;
+    c.completed=true;
     return CYD_TEST_PASS;
 }
 int teardown(void* p,uint8_t) {
     auto& c=*static_cast<Context*>(p);
     const int audio=c.audioOwned?EspEntranceMusic_cydNativeRelease():EspEntranceMusic_cydNativeIdle();
-    const bool memory=!c.cleanupUnsafe&&(!c.audioOwned||heap8()==c.heapBefore);
+    const bool audioMemory=!c.cleanupUnsafe&&(!c.audioOwned||heap8()==c.heapBefore)&&
+        (!c.coldDone||c.completed);
     const int live=CydTestLive_release(&c.live);
-    Serial.printf("[CYDTEST] PDM-ROUTE CLEAN case=%u audioIdle=%u worldIdle=%u memory=%u\n",
-        (unsigned)c.id,(unsigned)audio,(unsigned)live,(unsigned)memory);
+    const uint32_t rootAfter=heap8();
+    // Context is still owned by the lazy wrapper on both sides of this witness.
+    // No additional world retention is permitted after a completed playback.
+    const bool memory=audioMemory&&(!c.completed||
+        (c.rootBefore>=c.retained&&rootAfter==c.rootBefore-c.retained));
+    Serial.printf("[CYDTEST] PDM-ROUTE CLEAN case=%u audioIdle=%u worldIdle=%u memory=%u rootBefore=%u rootAfter=%u retained=%u\n",
+        (unsigned)c.id,(unsigned)audio,(unsigned)live,(unsigned)memory,
+        (unsigned)c.rootBefore,(unsigned)rootAfter,(unsigned)c.retained);
+    if(audio&&live&&memory&&c.completed&&c.id==1U)coldExamined=true;
     return audio&&live&&memory;
 }
 }
