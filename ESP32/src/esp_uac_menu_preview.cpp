@@ -10,6 +10,7 @@
 #include "esp_uac_bmp32.h"
 #include "esp_audio_entrance_music.h"
 #include "esp_asset_pack.h"
+#include "esp_sd_audio_gate.h"
 #include "esp_native_font_sd.h"
 #include "esp_native_font_tint.h"
 #include "esp_native_indexed_bmp.h"
@@ -174,11 +175,23 @@ struct DrawStats {uint32_t sdUs,lcdUs;unsigned batches,buttonOpens,rowsSent,audi
 struct OpenImage { File file; EspUacBmp32 bmp; };
 
 static int readAt(void* ctx,uint32_t offset,void* dst,size_t n){
+    EspSdAudioGate::MainGuard sdTransaction;
     File* f=static_cast<File*>(ctx);
-    return f&&*f&&dst&&offset<=f->size()&&n<=f->size()-offset&&
-           f->seek(offset)&&f->read(static_cast<uint8_t*>(dst),n)==n;
+    if(!f||!*f||!dst||offset>f->size()||n>f->size()-offset||
+       !f->seek(offset))return 0;
+    // The title worker has only four source blocks. A whole 32KiB BMP
+    // read must not monopolize SD until all four have drained.
+    auto* out=static_cast<uint8_t*>(dst);
+    while(n){
+        const size_t chunk=n>4096U?4096U:n;
+        if(f->read(out,chunk)!=chunk)return 0;
+        out+=chunk;n-=chunk;
+        if(n)sdTransaction.checkpoint();
+    }
+    return 1;
 }
 static bool openBmp(OpenImage& i,const char* path,uint16_t w,uint16_t h){
+    EspSdAudioGate::MainGuard sdTransaction;
     i.file=SD.open(path,FILE_READ);
     if(!i.file||i.file.isDirectory()||i.file.size()>UINT32_MAX)return false;
     return EspUacBmp32_open(&i.bmp,readAt,&i.file,
@@ -197,13 +210,16 @@ static bool verifySha256(File& file,const char* expected){
     mbedtls_sha256_context state;
     mbedtls_sha256_init(&state);
     int result=mbedtls_sha256_starts_ret(&state,0);
-    if(result==0&&!file.seek(0))result=-1;
-    const size_t bytes=file.size();
+    size_t bytes=0;
+    {EspSdAudioGate::MainGuard sdTransaction;
+     if(result==0&&!file.seek(0))result=-1;
+     bytes=file.size();}
     size_t done=0U;
     while(result==0&&done<bytes){
         const size_t n=bytes-done>sizeof(chunk)?sizeof(chunk):bytes-done;
-        if(file.read(chunk,n)!=n)result=-1;
-        else result=mbedtls_sha256_update_ret(&state,chunk,n);
+        {EspSdAudioGate::MainGuard sdTransaction;
+         if(file.read(chunk,n)!=n)result=-1;}
+        if(result==0)result=mbedtls_sha256_update_ret(&state,chunk,n);
         done+=n;
         if((done&4095U)==0U){
             (void)EspEntranceMusic_pumpMenuPreview();
@@ -411,7 +427,7 @@ static bool cacheNativeBmp(BufferedBmp& target,const char* path,
     const uint32_t n=(uint32_t)w*h*4U;
     uint8_t* data=ok?static_cast<uint8_t*>(malloc(n)):nullptr;
     ok=ok&&data&&readAt(&source.file,source.bmp.pixelOffset,data,n);
-    if(source.file)source.file.close();
+    {EspSdAudioGate::MainGuard sdTransaction; if(source.file)source.file.close();}
     if(!ok){free(data);return false;}
     target.bmp=source.bmp;target.pixels=data;return true;
 }
@@ -436,14 +452,14 @@ static bool preflight(int m){
     framePath(p,sizeof(p),m);
     bool valid=openBmp(img,p,fw,fh);
     if(valid&&kStrictSha256)valid=verifySha256(img.file,kSha256[assetTier(m)==120?0:1][0]);
-    if(img.file)img.file.close();
+    {EspSdAudioGate::MainGuard sdTransaction; if(img.file)img.file.close();}
     (void)EspEntranceMusic_pumpMenuPreview();
     if(!valid){Serial.printf("[UAC] PREFLIGHT FAIL %s\n",p);return false;}
     for(int i=0;i<4;++i)for(int s=0;s<2;++s){
         buttonPath(p,sizeof(p),m,i,s==1);
         valid=openBmp(img,p,bw,bh);
         if(valid&&kStrictSha256)valid=verifySha256(img.file,kSha256[assetTier(m)==120?0:1][1+i*2+s]);
-        if(img.file)img.file.close();
+        {EspSdAudioGate::MainGuard sdTransaction; if(img.file)img.file.close();}
         (void)EspEntranceMusic_pumpMenuPreview();
         if(!valid){Serial.printf("[UAC] PREFLIGHT FAIL %s\n",p);return false;}
     }
@@ -472,8 +488,8 @@ static bool draw(const uint16_t* fb,uint16_t stride,TFT_eSPI* lcd,
     int openedButton=-1;
     auto finish=[&](bool ok,const char* stage)->bool{
         if(!ok)Serial.printf("[UAC] DRAW FAIL mode=%d stage=%s path=%s\n",m,stage,path);
-        if(button.file)button.file.close();
-        if(frame.file)frame.file.close();
+        {EspSdAudioGate::MainGuard sdTransaction; if(button.file)button.file.close();}
+        {EspSdAudioGate::MainGuard sdTransaction; if(frame.file)frame.file.close();}
         return ok;
     };
     if(m==kNative120){
@@ -511,7 +527,7 @@ static bool draw(const uint16_t* fb,uint16_t stride,TFT_eSPI* lcd,
                 /* One cached generic source for all labels/states; no SD I/O. */
                 openedButton=active;
             } else if(active!=openedButton){
-                if(button.file)button.file.close();
+                {EspSdAudioGate::MainGuard sdTransaction; if(button.file)button.file.close();}
                 openedButton=active;
                 if(active>=0){
                     buttonPath(path,sizeof(path),m,active,selected==active);

@@ -1307,13 +1307,14 @@ DoomRPG_esp32MainMenuDispatchConfirmed(struct DoomRPG_s* doomRpgBase,
     /* Only confirmed START leaves the title immediately. HELP/OPTIONS
      * and the LOAD slot picker are still the same music session. */
     if (action == DOOMRPG_ESP32_MAIN_MENU_ACTION_START)
-        EspEntranceMusic_stopMenuBeforeAction();
+        EspEntranceMusic_stopMenuBeforeStart();
 
     switch (action) {
         case DOOMRPG_ESP32_MAIN_MENU_ACTION_START:
-            return DoomRPG_esp32ActivateMainMenuStart(doomRpg)
-                       ? DOOMRPG_ESP32_MAIN_MENU_DISPATCH_TRANSITIONED
-                       : DOOMRPG_ESP32_MAIN_MENU_DISPATCH_FAILED;
+            if (DoomRPG_esp32ActivateMainMenuStart(doomRpg))
+                return DOOMRPG_ESP32_MAIN_MENU_DISPATCH_TRANSITIONED;
+            EspEntranceMusic_releaseBootOutput(); // failed START cannot orphan a parked driver
+            return DOOMRPG_ESP32_MAIN_MENU_DISPATCH_FAILED;
 
         case DOOMRPG_ESP32_MAIN_MENU_ACTION_LOAD: {
             DoomRpgEsp32MainMenuLoadResult loadResult =

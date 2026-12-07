@@ -94,7 +94,7 @@ static void printMapFlashV2Audit(const MapFlashPlan&,const esp_partition_t*){}
     "uint32_t mapFlashCrc32Update(", "template <typename Read>\nbool mapFlashValidateEntryCrcs("
 )) + "\n" + src[src.index("struct MapFlashCrcProof {"):src.index("bool mapFlashTranslate(")] + r"""
 int EspAssetPack_findEntry(const char*,EspAssetPackEntry* e){decodeEntry(sd+24,e);return 1;}
-""" + body("bool mapFlashTryBootVerified(") + "\n" + body("int EspAssetPack_mapFlashStage(") + "\n" + body("int EspAssetPack_mapFlashPrepare(") + r"""
+""" + body("bool mapFlashTryBootVerified(") + "\n" + body("int EspAssetPack_prepareMenuReadOnly(") + "\n" + body("int EspAssetPack_mapFlashStage(") + "\n" + body("int EspAssetPack_mapFlashPrepare(") + r"""
 static void put(uint32_t off,uint32_t x){for(unsigned i=0;i<4;++i)sd[off+i]=(uint8_t)(x>>(8*i));}
 static void makeSource(){
     memset(sd,0,sizeof(sd));
@@ -123,6 +123,16 @@ int main(){
     assert(total>=8 && reads>0);
     memcpy(baseline,flash,sizeof(flash));
     reboot();assert(EspAssetPack_mapFlashPrepare(1));exact();assert(mutations==0);
+    // Menu re-admission after teardown uses real verification, not a world lease.
+    reboot();assert(EspAssetPack_prepareMenuReadOnly());exact();
+    assert(!mapFlash.bootProofEligible&&!mapFlash.handoffEligible&&mutations==0);
+    const unsigned menuReads=readCalls;
+    assert(EspAssetPack_prepareMenuReadOnly()&&readCalls==menuReads);
+    reboot();openReady=true;assert(!EspAssetPack_prepareMenuReadOnly()&&mutations==0);
+    reboot();residentEnabled=true;assert(!EspAssetPack_prepareMenuReadOnly()&&mutations==0);residentEnabled=false;
+    reboot();sourceProbeReady=true;assert(!EspAssetPack_prepareMenuReadOnly()&&mutations==0);sourceProbeReady=false;
+    reboot();source.indexFNV1a^=1;assert(!EspAssetPack_prepareMenuReadOnly()&&!mapFlash.active&&mutations==0);source.indexFNV1a^=1;
+    reboot();flash[8192]^=1;assert(!EspAssetPack_prepareMenuReadOnly()&&!mapFlash.active&&mutations==0);flash[8192]^=1;
     // P5a first-open read-only proof: never writes or grants target handoff.
     reboot();assert(mapFlashTryBootVerified(source));exact();
     assert(mapFlash.bootProofEligible && !mapFlash.handoffEligible && mutations==0);

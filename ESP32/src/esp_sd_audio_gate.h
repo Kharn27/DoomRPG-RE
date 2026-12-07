@@ -16,15 +16,27 @@ inline unsigned& mainDepth(){static unsigned value=0;return value;}
 inline std::atomic<bool>& refillRequested(){static std::atomic<bool> value{false};return value;}
 inline void requestRefill(bool needed){refillRequested().store(needed,std::memory_order_release);}
 inline bool needsRefill(){return refillRequested().load(std::memory_order_acquire);}
-// 0 = no reserve owner; 1..5 = actual queued blocks + 1.
+// 0 = no reserve owner; otherwise actual queued blocks + 1 (max 9).
+// Set by the worker before publishing a reserve, reset outside its lifetime.
+inline std::atomic<unsigned>& reserveCapacity(){static std::atomic<unsigned> value{4U};return value;}
+inline void setReserveCapacity(unsigned blocks){if(blocks!=4U&&blocks!=8U)abort();reserveCapacity().store(blocks,std::memory_order_release);}
+inline unsigned reserveTarget(){return reserveCapacity().load(std::memory_order_acquire);}
 inline std::atomic<unsigned>& reserveLevel(){static std::atomic<unsigned> value{0U};return value;}
 inline void publishReserve(unsigned blocks,bool available){reserveLevel().store(available?blocks+1U:0U,std::memory_order_release);}
 inline unsigned reserveStatus(){return reserveLevel().load(std::memory_order_acquire);}
 inline bool active(){return handle()!=nullptr;}
-inline bool start(){if(active()||mainDepth())return false;requestRefill(false);publishReserve(0U,false);handle()=xSemaphoreCreateMutex();return active();}
+inline bool start(){if(active()||mainDepth())return false;requestRefill(false);publishReserve(0U,false);setReserveCapacity(4U);handle()=xSemaphoreCreateMutex();return active();}
 inline bool take(unsigned ms){return active()&&xSemaphoreTake(handle(),pdMS_TO_TICKS(ms))==pdTRUE;}
 inline void give(){if(!active()||xSemaphoreGive(handle())!=pdTRUE)abort();}
-inline void stop(){if(mainDepth())abort();if(active()){vSemaphoreDelete(handle());handle()=nullptr;}requestRefill(false);publishReserve(0U,false);}
+// Only at unlocked main-task transaction boundaries. A long succession of
+// small reads must not repeatedly win the mutex against an urgent refill.
+inline void yieldToRefill(){
+    if(!active()||xPortGetCoreID()!=1||mainDepth())return;
+    const TickType_t start=xTaskGetTickCount();
+    const TickType_t limit=pdMS_TO_TICKS(30U)+1U;
+    while(needsRefill()&&(TickType_t)(xTaskGetTickCount()-start)<limit)vTaskDelay(1);
+}
+inline void stop(){if(mainDepth())abort();if(active()){vSemaphoreDelete(handle());handle()=nullptr;}requestRefill(false);publishReserve(0U,false);setReserveCapacity(4U);}
 class Guard {
     bool held=false,ok=true;
 public:
@@ -47,7 +59,10 @@ public:
     MainGuard(){
         if(!active())return;
         if(xPortGetCoreID()!=1)abort();
-        if(!mainDepth()&&xSemaphoreTake(handle(),portMAX_DELAY)!=pdTRUE)abort();
+        if(!mainDepth()){
+            yieldToRefill();
+            if(xSemaphoreTake(handle(),portMAX_DELAY)!=pdTRUE)abort();
+        }
         ++mainDepth();held=true;
     }
     ~MainGuard(){if(held&&!--mainDepth())give();}
@@ -66,17 +81,18 @@ public:
         if(xSemaphoreTake(handle(),portMAX_DELAY)!=pdTRUE)abort();
     }
     // Before an indivisible FAT mutation, let the real worker restore at
-    // least three queued source blocks. Do not enlarge the permanent ring.
+    // least capacity-1 queued source blocks (3 or 7). No allocation here.
     // The timeout is bounded; SD failure/low RAM never prevents saving.
     void prepareWrite(){
         if(!held)return;
         const int64_t t=esp_timer_get_time();
         unsigned level=reserveStatus();
-        if(level&&level<4U){
+        const unsigned target=reserveTarget(); // encoded count: capacity-1 + 1
+        if(level&&level<target){
             give();
             const TickType_t start=xTaskGetTickCount();
             const TickType_t limit=pdMS_TO_TICKS(80U)+1U;
-            while((level=reserveStatus())&&level<4U&&
+            while((level=reserveStatus())&&level<target&&
                   (TickType_t)(xTaskGetTickCount()-start)<limit)vTaskDelay(1);
             if(xSemaphoreTake(handle(),portMAX_DELAY)!=pdTRUE)abort();
         }
@@ -105,6 +121,7 @@ public:
 // Single-threaded host fixtures have no RTOS or audio worker. Preserve
 // the pre-P8a inactive gate used by the real font/config owner tests.
 namespace EspSdAudioGate {
+inline void yieldToRefill(){}
 class Guard {
 public:
     explicit Guard(unsigned=40U){}

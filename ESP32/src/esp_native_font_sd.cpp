@@ -83,6 +83,7 @@ extern "C" uint8_t EspNativeFontSd_probe(const char* name, uint32_t* size) {
     }
 
     if (slot->state == 0U) {
+        EspSdAudioGate::yieldToRefill();
         EspSdAudioGate::Guard guard;
         if(!guard)return 0U; // contention is not permanent asset corruption
         slot->state = 2U; /* Fail closed, including missing SD or bad metadata. */
@@ -118,13 +119,20 @@ extern "C" int EspNativeFontSd_read(uint8_t source, uint32_t offset,
         offset > slot->size || bytes > slot->size - offset) {
         return 0;
     }
-    bool readOK=false;
-    {
-        EspSdAudioGate::Guard guard;
-        if(!guard)return 0;
-        readOK=slot->file.seek(offset)&&
-            slot->file.read(static_cast<uint8_t*>(destination),
-                            static_cast<size_t>(bytes))==bytes;
+    bool readOK=true;
+    auto* out=static_cast<uint8_t*>(destination);
+    // The SD wallpaper/font override remains authoritative. Yield between
+    // complete bounded seek/read pairs, never while a File operation runs.
+    while(bytes){
+        const uint32_t chunk=bytes>2048U?2048U:bytes;
+        EspSdAudioGate::yieldToRefill();
+        {
+            EspSdAudioGate::Guard guard;
+            if(!guard)return 0;
+            readOK=slot->file.seek(offset)&&slot->file.read(out,chunk)==chunk;
+        }
+        if(!readOK)break;
+        offset+=chunk;out+=chunk;bytes-=chunk;
     }
     if(!readOK) {
         EspNativeFontSd_reject(source);
