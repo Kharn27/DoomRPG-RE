@@ -8,6 +8,9 @@
 #include "esp_native_gameplay_monster_activation.h"
 #include "esp_native_audio_intent.h"
 #include "esp_native_monster_ambience.h"
+#include "DoomRPG.h"
+static uint32_t fakeBootMs;
+int64_t esp_timer_get_time(void) {return (int64_t)fakeBootMs*1000LL;}
 
 static EspNativeGameplayMonsterRecord fakeRecords[6];
 static EspNativeGameplayMonsterView fakeView;
@@ -202,6 +205,27 @@ int main(void) {
     assert(sightCount==2U && EspNativeMonsterAmbience_sightSettling(102U,703U));
     EspNativeMonsterAmbience_service(704U,0,0);
     assert(!EspNativeMonsterAmbience_sightSettling(102U,704U));
+    /* Actual process clock and guard with a 20s boot/engine epoch offset. */
+    setup(0x50300003U);
+    fakeRecords[0].mType=3U;fakeRecords[0].subtype=3U;
+    fakeBootMs=20000U;
+    assert(DoomRPG_GetUpTimeMS()==0U);
+    assert(DoomRPG_GetTimeMS()==20000U);
+    fakeBootMs=70000U;
+    EspNativeMonsterAmbience_service(DoomRPG_GetTimeMS(),1,0);
+    activeCount=1U;
+    EspNativeMonsterAmbience_service(DoomRPG_GetTimeMS(),1,0);
+    assert(sightCount==1U);
+    fakeBootMs=70349U;
+    assert(EspNativeMonsterAmbience_sightSettling(100U,DoomRPG_GetTimeMS()));
+    fakeBootMs=70350U;
+    assert(EspNativeMonsterAmbience_sightSettling(100U,DoomRPG_GetUpTimeMS()));
+    assert(!EspNativeMonsterAmbience_sightSettling(100U,DoomRPG_GetTimeMS()));
+    fakeBootMs=90350U;
+    assert(!EspNativeMonsterAmbience_sightSettling(100U,DoomRPG_GetUpTimeMS()));
+    assert(!EspNativeMonsterAmbience_sightSettling(100U,DoomRPG_GetTimeMS()));
+    assert(sightCount==1U);
+    puts("[MONSTERAMBIENT-CLOCK] PASS real clock/guard, boot epoch +20000ms, exact 350ms expiry, old comparison delayed 20000ms");
     puts("[MONSTERAMBIENT-HOST] PASS one winner sound, all sight-cohort guards, independent overlap, bounded saturation, idle, SOUND OFF, LOAD and arena reset");
     return 0;
 }

@@ -1,4 +1,3 @@
-#include "esp_monster_reveal_clock.h"
 /* P8a: actual resident PCM music, separate Core0 producer. Included once
  * in esp_audio_entrance_music.cpp. Core1 alone owns world/PAK/intent FIFO.
  * The existing File is handed to the worker after header validation and
@@ -236,7 +235,7 @@ static void runtimeWorker(void*) {
         why="stream";
         while(!runtimeStopRequested.load(std::memory_order_acquire)) {
             if(!runtimeEvents(q,true)||!runtimeMusic(reserve))break;
-            runtimeMix(voices);
+            if (!bootCreditsAudio) runtimeMix(voices);
             EspPdmMix_monoPairs(decoded,kPdmFrames);
             if(!runtimeWrite()||!runtimeEvents(q,true))break;
             runtimeStats.submitted+=kPdmFrames;
@@ -289,12 +288,14 @@ static void runtimeJoin() {
 }
 static bool runtimeBegin() {
     if(runtimeTask||runtimePin||runtimeGate||runtimeMailbox||xPortGetCoreID()!=1||
-       !fileOpen||!wav.sampleFrames||!EspAssetPack_isResident()||EspAssetPack_isOpen()||
+       !fileOpen||!wav.sampleFrames||(!bootCreditsAudio&&!EspAssetPack_isResident())||EspAssetPack_isOpen()||
        heap_caps_get_largest_free_block(MALLOC_CAP_DMA)<24576U)return false;
-    if(!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH))return false;
-    runtimePin=EspAssetPack_pdmPin();
-    EspAssetPack_close();
-    if(!runtimePin)return false;
+    if (!bootCreditsAudio) {
+        if(!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH))return false;
+        runtimePin=EspAssetPack_pdmPin();
+        EspAssetPack_close();
+        if(!runtimePin)return false;
+    }
     runtimeStats=PdmRuntimeStats{};
     runtimeFinished.store(0);runtimeRejected.store(0);
     runtimeVolume.store(EspAudioTrackVolume_effectivePercent(activeGameplayTrack,EspNativeAudioIntent_musicVolumePercent()));
@@ -334,10 +335,10 @@ static bool runtimeCue(uint16_t id,PdmRuntimeCue& cue) {
 static bool runtimePoll(bool effects) {
     runtimeCollect();
     if(runtimeState.load(std::memory_order_acquire)!=RuntimePlaying||
-       !EspAssetPack_pdmPinValid(runtimePin))return false;
+       (!bootCreditsAudio&&!EspAssetPack_pdmPinValid(runtimePin)))return false;
     runtimeVolume.store(EspAudioTrackVolume_effectivePercent(activeGameplayTrack,EspNativeAudioIntent_musicVolumePercent()),
         std::memory_order_release);
-    if(!effects||EspAssetPack_isSourceProbeActive())return true;
+    if(bootCreditsAudio||!effects||EspAssetPack_isSourceProbeActive())return true;
     for(unsigned n=0;n<4U&&uxQueueSpacesAvailable(runtimeMailbox);++n) {
         EspNativeAudioIntent next{};
         if(!EspNativeAudioIntent_nextAfter(sfxSeenSequence,&next))break;
@@ -350,8 +351,8 @@ static bool runtimePoll(bool effects) {
         }
         if(ok) {
             if(xQueueSend(runtimeMailbox,&cue,0)!=pdTRUE)break;
-            if(!cue.stopAll)printf("[PDM-CORE0] CUE seq=%u id=%u frames=%u atUs=%llu\n",
-                (unsigned)next.sequence,(unsigned)cue.id,(unsigned)cue.frames, EspMonsterReveal_logUs());
+            if(!cue.stopAll)printf("[PDM-CORE0] CUE seq=%u id=%u frames=%u\n",
+                (unsigned)next.sequence,(unsigned)cue.id,(unsigned)cue.frames);
         } else pdmDrop(next.resourceId,"runtime_range");
         EspNativeAudioIntent_noteConsumerGap(sfxSeenSequence,next.sequence);
         sfxSeenSequence=next.sequence;EspNativeAudioIntent_acknowledgeThrough(sfxSeenSequence);

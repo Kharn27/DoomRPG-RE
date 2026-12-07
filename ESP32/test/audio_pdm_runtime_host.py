@@ -184,3 +184,18 @@ assert commit.count("sdTransaction.prepareWrite();")==5
 assert commit.count("sdTransaction.finishWrite(")==7
 assert "while((level=reserveStatus())" in gate and "pdMS_TO_TICKS(80U)+1U" in gate
 print("P8e pre-write reserve publication and FAT operation timing boundaries PASS")
+
+# P1f: boot-only Core0 audio uses the same worker but no world pin/cue.
+credits=(src/"esp_native_boot_credits.cpp").read_text()
+assert 'if (!bootCreditsAudio)' in body(worker,"static bool runtimeBegin(")
+assert 'if (!bootCreditsAudio) runtimeMix(voices);' in body(worker,"static void runtimeWorker(")
+assert 'if(bootCreditsAudio||!effects||' in body(worker,"static bool runtimePoll(")
+assert 'M_DOOM.wav' in body(audio,"static void begin(")
+start=body(credits,"bool EspNativeBootCredits_begin(")
+assert start.index("EspEntranceMusic_startBootCredits()")<start.index("allocateCache()")
+assert start.index("EspEntranceMusic_stopBootCredits()")<start.rindex("allocateCache()")
+end=body(credits,"void finish(")
+assert end.index("EspEntranceMusic_stopBootCredits()")<end.index("releaseCache()")<end.index("EspNativeBootLegalsSd_close()")
+assert "EspSdAudioGate::Guard guard" in body(credits,"bool readPixels(")
+assert "EspSdAudioGate::Guard" not in body(credits,"bool draw(")
+print("P1f boot credits audio/cache priority and shared SD ownership PASS")

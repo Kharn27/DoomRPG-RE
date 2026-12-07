@@ -28,7 +28,7 @@ extern "C" int EspNativeBootLegalsSd_read(uint32_t offset,
     if (!creditsFile || dest == nullptr || length == 0U ||
         offset > creditsFile.size() ||
         length > creditsFile.size() - offset ||
-        !creditsFile.seek(offset)) return 0;
+        (creditsFile.position() != offset && !creditsFile.seek(offset))) return 0;
     return creditsFile.read(static_cast<uint8_t*>(dest), length) == length;
 }
 

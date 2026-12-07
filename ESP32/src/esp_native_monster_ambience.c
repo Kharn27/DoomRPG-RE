@@ -1,4 +1,3 @@
-#include "esp_monster_reveal_clock.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -177,12 +176,13 @@ void EspNativeMonsterAmbience_service(uint32_t nowMs,
                 printf("[MONSTERAMBIENT] SIGHT sprite=%u subtype=%u mType=%u "
                        "id=%u newlyActive=%u activation=once "
                        "guardOrdinals=%u..%u guardMs=%u "
-                       "gameplayRng=untouched guardStartMs=%u guardDueMs=%u atUs=%llu\n",
+                       "gameplayRng=untouched guardStartMs=%u guardDueMs=%u\n",
                        (unsigned)winningSprite,(unsigned)winner->subtype,
                        (unsigned)winner->mType,(unsigned)sound,
                        (unsigned)(count-previous),
                        (unsigned)previous,(unsigned)(count-1U),
-                       (unsigned)MONSTER_SIGHT_HOLD_MS, (unsigned)nowMs, (unsigned)(nowMs+MONSTER_SIGHT_HOLD_MS), EspMonsterReveal_logUs());
+                       (unsigned)MONSTER_SIGHT_HOLD_MS,(unsigned)nowMs,
+                       (unsigned)(nowMs+MONSTER_SIGHT_HOLD_MS));
             }
         }
     }

@@ -1,4 +1,3 @@
-#include "esp_monster_reveal_clock.h"
 #if !defined(DOOMRPG_ESP32) || defined(DOOMRPG_ESP32_GEOMETRY_ORACLE)
 #include <SDL.h>
 #endif
@@ -1461,7 +1460,7 @@ static void serviceSelect(DoomRPG_t* doomRpg,
          * not repeat an OPEN already emitted at its first visual frame. */
         EspNativeDoorSfx_finishSelect(&result);
 
-        printf("[RESIDENTGAMEPLAY] SELECT n=%u seq=%u doors=%u firstDoor=%u committed=yes redraw=yes collision=live animation=bounded-batch secret=%s sound=%s entityRelink=deferred turnAdvance=%s atUs=%llu\n",
+        printf("[RESIDENTGAMEPLAY] SELECT n=%u seq=%u doors=%u firstDoor=%u committed=yes redraw=yes collision=live animation=bounded-batch secret=%s sound=%s entityRelink=deferred turnAdvance=%s\n",
                (unsigned int)gameplayState.selects,
                (unsigned int)intent->sequence,
                (unsigned int)result.doorCount,
@@ -1470,7 +1469,7 @@ static void serviceSelect(DoomRPG_t* doomRpg,
                    (transitionDoor ? "transition-no-secret" : "no"),
                foundSecret ? "5133-deferred" :
                    (transitionDoor ? "5068-transition-deferred" : "door-deferred"),
-               transitionDoor ? "transition-owned" : "SELECT_DOOR-requested", EspMonsterReveal_logUs());
+               transitionDoor ? "transition-owned" : "SELECT_DOOR-requested");
         return;
     }
 

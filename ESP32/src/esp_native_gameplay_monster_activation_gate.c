@@ -1,4 +1,3 @@
-#include "esp_monster_reveal_clock.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -134,15 +133,15 @@ int EspNativeGameplayMonsterActivation_observeVisible(uint16_t spriteIndex,
     /* P4b: retain one ordered witness per activation, but avoid transmitting
      * invariant prose for every monster on the renderer's critical path. */
 #if DOOMRPG_LOG_LEVEL >= DOOMRPG_LOG_TRACE
-    printf("[MONSTERACT] ACTIVE sprite=%u subtype=%u tile=%u source=bsp-render-visible activeCount=%u activationOrder=%u persistence=map-session mutation=activation-bit+order-only gameplayRng=untouched atUs=%llu\n",
+    printf("[MONSTERACT] ACTIVE sprite=%u subtype=%u tile=%u source=bsp-render-visible activeCount=%u activationOrder=%u persistence=map-session mutation=activation-bit+order-only gameplayRng=untouched\n",
 #else
-    printf("[MONSTERACT] ACTIVE sprite=%u subtype=%u tile=%u activeCount=%u activationOrder=%u atUs=%llu\n",
+    printf("[MONSTERACT] ACTIVE sprite=%u subtype=%u tile=%u activeCount=%u activationOrder=%u\n",
 #endif
            (unsigned int)spriteIndex,
            (unsigned int)subtype,
            (unsigned int)tileIndex,
            (unsigned int)activationOwner.activatedCount,
-           (unsigned int)before, EspMonsterReveal_logUs());
+           (unsigned int)before);
     return 1;
 }
 
@@ -343,11 +342,11 @@ int EspNativeGameplayMonsterActivation_serviceTurn(void) {
         if (actual->lastAttackerSpriteIndex != MONSTER_ACTIVATION_NO_SPRITE &&
             isActivated(actual->lastAttackerSpriteIndex)) {
             ++activationOwner.deliveredAttackProbes;
-            printf("[MONSTERACT] DELIVER actualProbe=%u deliveredProbe=%u sprite=%u reason=%u activated=yes atUs=%llu\n",
+            printf("[MONSTERACT] DELIVER actualProbe=%u deliveredProbe=%u sprite=%u reason=%u activated=yes\n",
                    (unsigned int)actual->attackProbes,
                    (unsigned int)activationOwner.deliveredAttackProbes,
                    (unsigned int)actual->lastAttackerSpriteIndex,
-                   (unsigned int)actual->lastReason, EspMonsterReveal_logUs());
+                   (unsigned int)actual->lastReason);
         }
         else {
             ++activationOwner.deferredCount;
