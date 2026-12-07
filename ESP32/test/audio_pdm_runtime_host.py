@@ -275,3 +275,17 @@ menu_read=body((src/"esp_uac_menu_preview.cpp").read_text(),"static int readAt("
 assert "n>4096U?4096U:n" in menu_read
 assert menu_read.index("f->read(out,chunk)")<menu_read.index("sdTransaction.checkpoint();")
 print("P3 title BMP read chunks release SD at complete transaction boundaries PASS")
+
+# P4: verify menu flash admission is completed before audio starts, never
+# promoting a resident owner or writing the cache. Real NOR tests are in
+# mapflash_v2_recovery_host.py; keep production audio ownership checks here.
+pre=body(audio,"int EspEntranceMusic_prestartMenuBeforeFirstFrame(")
+assert pre.index("closeMusic(")<pre.index("EspAssetPack_prepareMenuReadOnly();")<pre.index("EspEntranceMusic_service(false,true);")
+menu=body(pack,"int EspAssetPack_prepareMenuReadOnly(")
+assert "mapFlashBuildSourcePlan(" in menu and "mapFlashTryBootVerified(plan)" in menu
+assert "mapFlash.bootProofEligible=0U;" in menu and "mapFlash.handoffEligible=0U;" in menu
+assert "EspAssetPack_mapFlashStage(" not in menu and "EspAssetPack_mapFlashPrepare(" not in menu
+font=(src/"esp_native_font_sd.cpp").read_text()
+read=body(font,'int EspNativeFontSd_read(')
+assert "bytes>2048U?2048U:bytes" in read and read.index("EspSdAudioGate::yieldToRefill();")<read.index("EspSdAudioGate::Guard guard;")<read.index("slot->file.seek(offset)")
+print("CREDITS-AUDIO P4 menu read-only flash and bounded override reads PASS")

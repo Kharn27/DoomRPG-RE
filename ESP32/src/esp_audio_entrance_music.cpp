@@ -1743,6 +1743,12 @@ int EspEntranceMusic_prestartMenuBeforeFirstFrame(void) {
         printf("[MENUMUSIC] PRESTART ready=0 reason=SOUND_OFF beforeMenuPresent=1\n");
         return 0;
     }
+    // Do the read-only verification BEFORE starting the SD music worker.
+    // After EXIT, the world lease was released; HELP should still use flash.
+    const uint32_t verifyStart=millis();
+    const int flashReady=EspAssetPack_prepareMenuReadOnly();
+    printf("[MENU-PAK] READONLY backing=%s elapsedMs=%u world=none writes=0\n",
+        flashReady?"flash":"sd",(unsigned)(millis()-verifyStart));
     const uint32_t startMs=millis();
     while ((uint32_t)(millis()-startMs)<1800U) {
         EspEntranceMusic_service(false,true);

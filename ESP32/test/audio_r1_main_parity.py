@@ -51,6 +51,10 @@ def restore_pre_audio_r1(text: str) -> str:
     old = "EspNativeGameplaySession_service(doomRpg);"
     assert text.count(live) == 1, "RC9 main loop direct-call drift"
     text = text.replace(live, old, 1)
+    # CREDITS-AUDIO P2 parked transport cleanup: reverse only this exact hook.
+    parked_cleanup = "    EspEntranceMusic_releaseBootOutput(); // no orphan transport on startup failure\n"
+    assert text.count(parked_cleanup) == 1, "CREDITS-AUDIO parked cleanup drift"
+    text = text.replace(parked_cleanup, "", 1)
     text = restore_pre_boot_legals(text)
     # MENU-M1 adds a bounded title prestart between model creation and first
     # dashboard present. Reverse ONLY that exact later insertion for Root-J2's
