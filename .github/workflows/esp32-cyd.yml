@@ -1218,6 +1218,9 @@ jobs:
               assert 'EspEntranceMusic_cydNativeArm' not in symbols,env
               assert (b'[CYDTEST] PDM-ROUTE COLD REPLAY PASS' in elf.read_bytes())==diagnostic,env
               assert (b'[CYDTEST] SUBTYPE10-BASELINE PASS' in elf.read_bytes())==diagnostic,env
+              assert (b'[CYDTEST] SUBTYPE10-PREVIEW PASS' in elf.read_bytes())==diagnostic,env
+              if not diagnostic:
+                  assert 'EspNativeGameplayMonsterTurn_previewSubtype10Ordinary' not in symbols,env
               assert (b'[CYDTEST] RUN BEGIN' in elf.read_bytes())==diagnostic,env
               assert (b'[CYDTEST] LCD-ENDURANCE PASS' in elf.read_bytes())==diagnostic,env
               assert (b'[CYDTEST] LCD-OWNER-RETURN PASS' in elf.read_bytes())==diagnostic,env

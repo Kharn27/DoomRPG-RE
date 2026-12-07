@@ -16,6 +16,7 @@ lines=[
     "ENTRY-STATUS map=2 ready=1 active=0 stage=before-entry",
     "SUBTYPE10-PAIR PASS spawn=267 target=268 sprite=149 pickup=133 type=6 subtype=2 collision=exact mutation=no",
     "LIVE-SPAWN map=2 tile=267 angle=0 arenaFNV=82d2ee25 source=fixture-subtype10 entry=real checkpoint=none pairTile=268 monsterSprite=149",
+    "SUBTYPE10-PREVIEW PASS sprite=149 cases=6 attacks=2 ranged=2 deferred=2 misses=1 weapon=15 alt=toggle rng=exact world=exact boundary=reject probes=0 publication=no",
     "SUBTYPE10-STATE BEFORE map=2 sprite=149 monsters=12345678 position=12345678 topology=12345678 activation=12345678 player=12345678 drops=00000000 script=12345678 target=12345678",
     "SUBTYPE10-ARM PASS map=2 sprite=149 tile=268 active=1 seq=2 turns=4 rng=fixture-no-refill source=bsp",
     "SUBTYPE10-STATE AFTER map=2 sprite=149 monsters=12345678 position=12345678 topology=12345678 activation=12345678 player=12345678 drops=00000000 script=12345678 target=12345678",
@@ -35,13 +36,13 @@ def reject(rows):
         return
     raise AssertionError("accepted corrupt subtype10 baseline")
 assert check(lines)["cases"]==1
-for i in range(6,15):
+for i in range(6,16):
     reject(lines[:i]+lines[i+1:])
 for old,new in (("monsterSprite=149","monsterSprite=148"),("turns=4->5","turns=4->4"),
                 ("rngBytes=0","rngBytes=127"),("target=exact","target=changed"),
-                ("rngRestored=1","rngRestored=0"),("pairTile=268","pairTile=269"),("pickup=133","pickup=132"),("collision=exact","collision=unchecked"),("spawn=267","spawn=269")):
+                ("rngRestored=1","rngRestored=0"),("pairTile=268","pairTile=269"),("pickup=133","pickup=132"),("collision=exact","collision=unchecked"),("spawn=267","spawn=269"),("publication=no","publication=yes"),("attacks=2","attacks=1"),("boundary=reject","boundary=accept")):
     reject([l.replace(old,new) for l in lines])
 bad=lines.copy()
-bad[11]=bad[11].replace("target=12345678","target=87654321")
+bad[12]=bad[12].replace("target=12345678","target=87654321")
 reject(bad)
 print("SUBTYPE10 report PASS: complete baseline only; missing/changed witnesses rejected")

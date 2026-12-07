@@ -11,6 +11,7 @@
 #include "esp_native_gameplay_monster_state.h"
 #include "esp_native_gameplay_monster_position.h"
 #include "esp_native_gameplay_monster_turn.h"
+#include "esp_native_process_rng_owner.h"
 #include "esp_native_gameplay_monster_retaliation.h"
 #include "esp_native_gameplay_monster_drop.h"
 #include "esp_native_gameplay_player_state.h"
@@ -22,6 +23,8 @@
 #include <esp_heap_caps.h>
 #include <esp_timer.h>
 #include <string.h>
+
+extern DoomRPG_t* doomRpg;
 
 namespace {
 struct Fingerprints {
@@ -75,6 +78,75 @@ static CydTestResult fail(const char* reason){
     printf("[CYDTEST] SUBTYPE10-BASELINE FAIL stage=%s\n",reason);
     return CYD_TEST_FAIL;
 }
+/* Borrow the already-owned no-refill test RNG, restoring it even if a
+ * preview fails. The actual old PASS_TURN regression still runs afterwards. */
+static bool previewOrdinary(Context& c){
+    auto* rng=EspNativeProcessRng_live();
+    const auto* turn=EspNativeGameplayMonsterTurn_view();
+    if(!rng||!turn||!CydTestCrateRng_exact(0))return false;
+    const auto saved=*rng;
+    const auto turnBefore=*turn;
+    const uint8_t cases[][3]={{0,216,0},{83,216,0},{84,216,0},
+                              {255,216,255},{84,217,0},{255,255,0}};
+    unsigned attacks=0,ranged=0,deferred=0,misses=0;
+    for(const auto& row:cases){
+        rng->randTable[0]=row[0];
+        rng->randTable[1]=row[1];
+        rng->randTable[2]=row[2];
+        const auto input=*rng;
+        EspNativeSubtype10Preview out{};
+        const int valid=EspNativeGameplayMonsterTurn_previewSubtype10Ordinary(
+            doomRpg,c.sprite,&out);
+        const bool exact=memcmp(rng,&input,sizeof input)==0;
+        *rng=saved;
+        if(!valid||!exact||out.specialByte!=row[0]||
+           out.alternateBefore!=c.monster.alternateAttack)return false;
+        if(row[0]<84U){
+            if(out.decision!=ESP_NATIVE_SUBTYPE10_PREVIEW_DEFER_CORPSE||
+               out.alternateAfter!=out.alternateBefore||out.draws!=1U||
+               out.weapon||out.loops)return false;
+            ++deferred;
+        }else{
+            if(out.alternateAfter!=(out.alternateBefore^1U)||
+               out.weapon!=15U||out.loops!=1U||out.aiByte!=row[1])return false;
+            if(row[1]>=217U){
+                if(out.decision!=ESP_NATIVE_SUBTYPE10_PREVIEW_RANGED_MOVE||
+                   out.draws!=2U||out.hitLoops||out.missProjectileRng)return false;
+                ++ranged;
+            }else{
+                const bool hit=(int)row[2]<out.calcHit;
+                if(out.decision!=ESP_NATIVE_SUBTYPE10_PREVIEW_ATTACK||
+                   out.draws!=4U||out.hitLoops!=(unsigned)hit||
+                   out.missProjectileRng!=(unsigned)!hit||
+                   out.calcHit<=0||out.damage<0||out.armorDamage<0||
+                   (!hit&&(out.damage||out.armorDamage)))return false;
+                ++attacks;
+                if(!hit)++misses;
+            }
+        }
+    }
+    /* Reject the crossing-boundary window without touching RNG or owners. */
+    rng->nextRand=RANDTABLESIZE-4;
+    const auto boundary=*rng;
+    EspNativeSubtype10Preview invalid{};
+    const int accepted=EspNativeGameplayMonsterTurn_previewSubtype10Ordinary(
+        doomRpg,c.sprite,&invalid);
+    const bool boundaryExact=memcmp(rng,&boundary,sizeof boundary)==0;
+    *rng=saved;
+    Fingerprints after{};
+    const auto* current=EspNativeGameplayMonsterState_find(c.sprite);
+    const auto* pos=EspNativeGameplayMonsterPosition_find(c.sprite);
+    if(accepted||!boundaryExact||invalid.decision||
+       !CydTestCrateRng_exact(0)||!fingerprints(after)||
+       memcmp(&after,&c.before,sizeof after)||
+       !current||memcmp(current,&c.monster,sizeof c.monster)||
+       !pos||memcmp(pos,&c.position,sizeof c.position)||
+       memcmp(turn,&turnBefore,sizeof turnBefore)||
+       attacks!=2U||ranged!=2U||deferred!=2U)return false;
+    printf("[CYDTEST] SUBTYPE10-PREVIEW PASS sprite=%u cases=6 attacks=%u ranged=%u deferred=%u misses=%u weapon=15 alt=toggle rng=exact world=exact boundary=reject probes=0 publication=no\n",
+           (unsigned)c.sprite,attacks,ranged,deferred,misses);
+    return true;
+}
 static CydTestResult setup(void* p,uint8_t id){
     auto& c=*static_cast<Context*>(p);
     if(id!=1U||c.live.owns)return CYD_TEST_FAIL;
@@ -115,6 +187,7 @@ static CydTestResult step(void* p,uint8_t id){
         EspEntranceMusic_stopBeforeLoading();
         if(!CydTestCrateRng_begin())return fail("rng");
         c.rngOwned=true;
+        if(!previewOrdinary(c))return fail("ordinary-preview");
         CydTestLcd_reset();
         printState("BEFORE",c,c.before);
         c.started=(uint32_t)esp_timer_get_time();

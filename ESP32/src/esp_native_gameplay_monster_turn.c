@@ -589,6 +589,92 @@ static void prospectivePlayerPain(const EspNativeGameplayPlayerState* player,
     *outArmor = (uint8_t)armor;
 }
 
+/* This leaf is deliberately not yet wired to ActiveSequence. The ordinary
+ * weapon is identical in both variants, but the prospective pose alternates.
+ * Use the real native combat and LOS leaves; do not publish their result.
+ * The no-refill admission avoids creating a hidden generator reservation
+ * until the eventual live prefix transaction owns its whole continuation. */
+int EspNativeGameplayMonsterTurn_previewSubtype10Ordinary(
+    struct DoomRPG_s* doomRpg, uint16_t spriteIndex,
+    EspNativeSubtype10Preview* out) {
+    const EspNativeGameplayMonsterRecord* m=
+        EspNativeGameplayMonsterState_find(spriteIndex);
+    const EspNativeGameplayPlayerState* player=
+        EspNativeGameplayPlayerState_view();
+    const EspPlayerViewState* v=EspPlayerView_view();
+    Random_t* rng=EspNativeProcessRng_live();
+    Random_t before;
+    EspNativeGameplayMonsterRecord alternate;
+    MonsterTurnRoll roll;
+    uint8_t type,sub;
+    uint16_t link,order;
+    int32_t x,y;
+    int64_t dx,dy;
+    int ok=0;
+    if(out==NULL)return 0;
+    memset(out,0,sizeof(*out));
+    if(doomRpg==NULL||m==NULL||!m->alive||m->subtype!=TURN_SUBTYPE_SPECIAL_AI||
+       m->alternateAttack>1U||player==NULL||!p1Health(player->param1)||
+       v==NULL||v->active!=1U||v->viewX!=v->destX||v->viewY!=v->destY||
+       v->viewAngle!=v->destAngle||rng==NULL||rng->nextRand<0||
+       rng->nextRand>RANDTABLESIZE-5||
+       !EspNativeGameplayMonsterActivation_isActive(spriteIndex)||
+       !EspMapSpriteTopology_getEntity(spriteIndex,&type,&sub,&link,&order)||
+       type!=TURN_TYPE_ENEMY||sub!=m->subtype||!order||
+       (link&(ESP_MAP_SPRITE_TOPOLOGY_LINKED|ESP_MAP_SPRITE_TOPOLOGY_ALIVE))!=
+         (ESP_MAP_SPRITE_TOPOLOGY_LINKED|ESP_MAP_SPRITE_TOPOLOGY_ALIVE)||
+       !tileCenter((uint16_t)(link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK),&x,&y))
+        return 0;
+    /* P1a is restricted to the direct, cardinal player target. */
+    dx=(int64_t)x-v->destX;
+    dy=(int64_t)y-v->destY;
+    if((dx!=0&&dy!=0)||(dx==0&&dy==0)||
+       dx*dx+dy*dy>65536||
+       !cardinalLosClear(x,y,v->destX,v->destY,spriteIndex))return 0;
+    before=*rng;
+    if(!EspNativeRngReplayGuard_beginAttackProbe(rng))return 0;
+    alternate=*m;
+    out->alternateBefore=out->alternateAfter=m->alternateAttack;
+    out->specialByte=DoomRPG_randNextByte(rng);
+    out->draws=1U;
+    if(out->specialByte<84U){
+        out->decision=ESP_NATIVE_SUBTYPE10_PREVIEW_DEFER_CORPSE;
+        ok=1;
+    }else{
+        alternate.alternateAttack^=1U;
+        out->alternateAfter=alternate.alternateAttack;
+        out->weapon=monsterAttacks[(uint32_t)alternate.subtype*2U+
+                                  alternate.alternateAttack];
+        out->loops=monsterShots[alternate.subtype];
+        if(out->weapon==15U&&out->loops==1U){
+            out->aiByte=DoomRPG_randNextByte(rng);
+            ++out->draws;
+            if(out->aiByte>=217U){
+                out->decision=ESP_NATIVE_SUBTYPE10_PREVIEW_RANGED_MOVE;
+                ok=1;
+            }else if(rollMonsterAttack(doomRpg,&alternate,player,out->weapon,
+                                       out->loops,&roll)){
+                out->decision=ESP_NATIVE_SUBTYPE10_PREVIEW_ATTACK;
+                out->draws=(uint8_t)(out->draws+roll.rngCalls);
+                out->calcHit=roll.firstCalcHit;
+                out->damage=roll.totalDamage;
+                out->armorDamage=roll.totalArmorDamage;
+                out->hitLoops=roll.hitLoops;
+                out->missProjectileRng=(uint8_t)roll.missProjectileRngCalls;
+                ok=1;
+            }
+        }
+    }
+    ok=ok&&rng->nextRand==before.nextRand+(int)out->draws&&
+        memcmp(rng->randTable,before.randTable,RANDTABLESIZE)==0;
+    *rng=before;
+    if(!EspNativeRngReplayGuard_endAttackProbe(rng,&before)||!ok){
+        memset(out,0,sizeof(*out));
+        return 0;
+    }
+    return 1;
+}
+
 static int syncOwner(void) {
     const EspNativeGameplayMonsterView* monsters =
         EspNativeGameplayMonsterState_view();
