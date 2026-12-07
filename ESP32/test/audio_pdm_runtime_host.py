@@ -325,3 +325,80 @@ assert "!ring&&!fileOpen&&!timerInit&&!runtimeTask&&!EspAssetPack_isOpen()" in r
 for fn in ("abortIntermissionPresent","stopIntermissionAtAck","stopBeforeLoading"):
     assert "intermissionHeapRetry=false" in body(audio,"void EspEntranceMusic_"+fn+"(")
 print("P9d1 intermission one-shot pre-open heap retry lifecycle structural PASS")
+
+
+# P9f: exercise the actual Core0 mixer and rejection counters with a bounded
+# fake mailbox and flash reader. This preserves existing ACK and drop policy.
+reject_test=r"""
+#include <cassert>
+#include <cstdint>
+#include <cstring>
+#include <atomic>
+#include <cstdio>
+#include "esp_audio_pdm_mix.h"
+constexpr unsigned kGenericSfxVoiceCount=3U,kPdmFrames=480U,kSfxReadBytes=512U,kRate=22050U;
+struct EspPdmFlashRange { uint32_t marker; };
+static uint8_t decoded[4*kPdmFrames],raw[kSfxReadBytes];
+static std::atomic<uint32_t> runtimeRejected{0U},runtimeFinished{0U};
+static uint32_t EspNativeSfxPcm_outputFrames(uint32_t n,uint32_t rate){
+    return (uint32_t)(((uint64_t)n*rate+7999U)/8000U);
+}
+static uint16_t EspNativeSfxPcm_gainDiv(uint16_t){return 256U;}
+static bool EspPdmFlash_read(EspPdmFlashRange p,uint32_t,uint8_t* out,uint32_t bytes){
+    if(p.marker==1U)return false;
+    memset(out,0,bytes);return true;
+}
+"""+body(worker,"struct PdmRuntimeCue {")+";\n"+body(worker,"struct PdmRuntimeVoice {")+";\n"+body(worker,"struct PdmRuntimeStats {")+";\n"+r"""
+static PdmRuntimeStats runtimeStats{};
+static PdmRuntimeCue mailbox[4];
+static unsigned head=0,tail=0;
+static constexpr int pdTRUE=1;
+static int runtimeMailbox=0;
+static int xQueueReceive(int,PdmRuntimeCue* c,unsigned){
+    if(head==tail)return 0;
+    *c=mailbox[head++];return pdTRUE;
+}
+static void enqueue(uint16_t id,uint32_t frames,uint32_t marker=0U,bool stop=false){
+    assert(tail<4U);mailbox[tail++]={{marker},frames,id,stop};
+}
+static void resetQueue(){head=tail=0;}
+"""+body(worker,"static void runtimeReject(")+"\n"+body(worker,"static void runtimeMix(")+r"""
+int main(){
+    PdmRuntimeVoice voices[kGenericSfxVoiceCount]{};
+    for(uint16_t id=5044;id<=5047;++id)enqueue(id,1000U);
+    runtimeMix(voices);
+    assert(runtimeStats.sfxDropBusy==1&&runtimeStats.sfxLastBusy==5047);
+    assert(runtimeRejected.exchange(0)==1&&runtimeFinished.load()==0);
+    for(auto& v:voices)assert(v.active&&v.next==480);
+    resetQueue();enqueue(0,0,0,true);enqueue(5050,0);
+    runtimeMix(voices);
+    assert(runtimeStats.sfxDropOutput==1&&runtimeStats.sfxLastOutput==5050);
+    for(auto& v:voices)assert(!v.active);
+    resetQueue();voices[0]={};voices[0].cue={{0},1,5051,false};
+    voices[0].source=1;voices[0].output=1;voices[0].active=true;
+    enqueue(5060,1000,1);
+    runtimeMix(voices);
+    assert(runtimeStats.sfxDropBounds==1&&runtimeStats.sfxLastBounds==5051);
+    assert(runtimeStats.sfxDropFlash==1&&runtimeStats.sfxLastFlash==5060);
+    assert(runtimeRejected.exchange(0)==3);
+    resetQueue();enqueue(5044,1);
+    runtimeMix(voices);
+    assert(runtimeFinished.exchange(0)==1&&runtimeRejected.load()==0);
+    assert(runtimeStats.sfxDropBusy+runtimeStats.sfxDropOutput+
+           runtimeStats.sfxDropBounds+runtimeStats.sfxDropFlash==4);
+    puts("P9f real runtimeMix rejection classes and completion PASS");
+}
+"""
+with tempfile.TemporaryDirectory() as d:
+    cpp=Path(d)/"reject.cpp";exe=Path(d)/"reject"
+    cpp.write_text(reject_test)
+    subprocess.run(["g++","-std=c++11","-Wall","-Wextra","-Werror","-I",str(src),str(cpp),"-o",str(exe)],check=True)
+    subprocess.run([str(exe)],check=True)
+cue=body(worker,"static const char* runtimeCue(")
+for reason in ("runtime_id","runtime_pak_open","runtime_entry","runtime_header_read","runtime_pcm","runtime_range"):
+    assert '"'+reason+'"' in cue
+assert cue.index("EspAssetPack_close()")<cue.index("if(!reason)")
+assert 'pdmDrop(next.resourceId,rejection)' in body(worker,"static bool runtimePoll(")
+assert body(worker,"static void runtimeReject(").count("runtimeRejected.fetch_add(1U)")==1
+assert "runtimeRejected.fetch_add" not in body(worker,"static void runtimeMix(")
+print("P9f Core1 cue rejection reasons and unchanged one-drop accounting PASS")
