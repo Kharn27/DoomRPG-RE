@@ -14,9 +14,10 @@ lines=[
     f"RUN BEGIN run=1 sha={sha} profile=inverted mode=live-gameplay selection=2 expected=1 schema=2",
     "CASE BEGIN run=1 suite=subtype10 id=1 mode=live-gameplay heapBefore=100000",
     "ENTRY-STATUS map=2 ready=1 active=0 stage=before-entry",
-    "LIVE-SPAWN map=2 tile=100 angle=0 arenaFNV=82d2ee25 source=fixture-subtype10 entry=real checkpoint=none pairTile=101 monsterSprite=149",
+    "SUBTYPE10-PAIR PASS spawn=267 target=268 sprite=149 pickup=133 type=6 subtype=2 collision=exact mutation=no",
+    "LIVE-SPAWN map=2 tile=267 angle=0 arenaFNV=82d2ee25 source=fixture-subtype10 entry=real checkpoint=none pairTile=268 monsterSprite=149",
     "SUBTYPE10-STATE BEFORE map=2 sprite=149 monsters=12345678 position=12345678 topology=12345678 activation=12345678 player=12345678 drops=00000000 script=12345678 target=12345678",
-    "SUBTYPE10-ARM PASS map=2 sprite=149 tile=101 active=1 seq=2 turns=4 rng=fixture-no-refill source=bsp",
+    "SUBTYPE10-ARM PASS map=2 sprite=149 tile=268 active=1 seq=2 turns=4 rng=fixture-no-refill source=bsp",
     "SUBTYPE10-STATE AFTER map=2 sprite=149 monsters=12345678 position=12345678 topology=12345678 activation=12345678 player=12345678 drops=00000000 script=12345678 target=12345678",
     "SUBTYPE10-BASELINE PASS map=2 sprite=149 seq=2 turns=4->5 target=exact position=exact link=exact visual=exact active=1 immutable=1 queue=empty rngBytes=0 probes=0 elapsedUs=1234 heapMin=60000 largestMin=50000 dmaMin=30000 lcdFrames=1 lcdBytes=153600 audio=not-serviced checkpoint=none",
     "LIVE-RECLAIM map=2 weaponIdle=1 fontIdle=1 heapBefore=99000 afterWeapon=99500 afterFont=100000",
@@ -34,13 +35,13 @@ def reject(rows):
         return
     raise AssertionError("accepted corrupt subtype10 baseline")
 assert check(lines)["cases"]==1
-for i in range(6,14):
+for i in range(6,15):
     reject(lines[:i]+lines[i+1:])
 for old,new in (("monsterSprite=149","monsterSprite=148"),("turns=4->5","turns=4->4"),
                 ("rngBytes=0","rngBytes=127"),("target=exact","target=changed"),
-                ("rngRestored=1","rngRestored=0"),("pairTile=101","pairTile=102")):
+                ("rngRestored=1","rngRestored=0"),("pairTile=268","pairTile=269"),("pickup=133","pickup=132"),("collision=exact","collision=unchecked"),("spawn=267","spawn=269")):
     reject([l.replace(old,new) for l in lines])
 bad=lines.copy()
-bad[10]=bad[10].replace("target=12345678","target=87654321")
+bad[11]=bad[11].replace("target=12345678","target=87654321")
 reject(bad)
 print("SUBTYPE10 report PASS: complete baseline only; missing/changed witnesses rejected")
