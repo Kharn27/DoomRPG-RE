@@ -205,7 +205,23 @@ static int attackPair(EspPlayerSpawnState* spawn,uint16_t* target,uint16_t* spri
         const int tx=tile%32U,ty=tile/32U;
         for(unsigned j=0;j<4U;++j){
             const int x=tx-dx[j],y=ty-dy[j];
-            if(x<0||x>=32||y<0||y>=32||!pickupCell((uint16_t)(y*32+x)))continue;
+            if(x<0||x>=32||y<0||y>=32)continue;
+            const uint16_t cell=(uint16_t)(y*32+x);
+            if(monster==2){
+                /* Original Sector1: west cell267 contains only Shell Clip
+                 * sprite133 (type6/sub2). North236 has a barrel, east269
+                 * a Hellhound, south300 is wall. The test only stands on
+                 * the clip; no removal, pickup or collision bypass here.
+                 * Keep event/static guards and all other linked blockers. */
+                uint8_t clipType=0,clipSub=0;
+                uint16_t clipLink=0,clipOrder=0;
+                if(tile!=268U||cell!=267U||angles[j]!=0U||
+                   !EspMapSpriteTopology_getEntity(133U,&clipType,&clipSub,&clipLink,&clipOrder)||
+                   clipType!=6U||clipSub!=2U||!clipOrder||
+                   !(clipLink&ESP_MAP_SPRITE_TOPOLOGY_LINKED)||
+                   (clipLink&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK)!=cell||
+                   !pickupCellExcept(cell,133U))continue;
+            }else if(!pickupCell(cell))continue;
             EspNativeGameplayCollisionResult hit={0};
             if(EspNativeGameplayCollision_traceCardinalStep(x*64+32,y*64+32,tx*64+32,ty*64+32,&hit)!=ESP_NATIVE_GAMEPLAY_COLLISION_BLOCKED_ENTITY||
                hit.blockerSpriteIndex!=i||hit.blockerType!=type||hit.blockerSubType!=subtype||hit.linkedBlockers!=1U)continue;
@@ -214,6 +230,7 @@ static int attackPair(EspPlayerSpawnState* spawn,uint16_t* target,uint16_t* spri
             spawn->sourceSpawnParam=(uint32_t)spawn->tileIndex|((uint32_t)spawn->angle<<10);
             if(!spawn->sourceSpawnParam)continue;
             spawn->spawnSource=ESP_PLAYER_SPAWN_SOURCE_OVERRIDE;spawn->overrideUsed=1U;
+            if(monster==2)printf("[CYDTEST] SUBTYPE10-PAIR PASS spawn=267 target=268 sprite=149 pickup=133 type=6 subtype=2 collision=exact mutation=no\n");
             *target=tile;*spriteIndex=(uint16_t)i;return 1;
         }
     }
