@@ -4391,11 +4391,16 @@ int EspNativeGameplayActionEngine_service(struct DoomRPG_s* doomRpgBase) {
         if (isJammedDoor) {
             ++actionState.jammedDoorClears;
             ++actionState.deferredXp;
-            printf("[DESTRUCTIBLE] COMMIT seq=%u line=%u event=%u open=0->1 message=\"Door cleared!\" xp=1-deferred xpDeferredTotal=%u sound=5044-deferred turnAdvance=deferred rollback=closed\n",
+            printf("[DESTRUCTIBLE] COMMIT seq=%u line=%u event=%u open=0->1 message=\"Door cleared!\" xp=1-deferred xpDeferredTotal=%u sound=5044-publish turnAdvance=deferred rollback=closed\n",
                    (unsigned int)pending.sequence,
                    (unsigned int)pending.lineIndex,
                    (unsigned int)actionState.destructibleUndo.eventIndex,
                    (unsigned int)actionState.deferredXp);
+            /* Desktop Combat_playerSeq: axe vs non-enemy = 5044,
+             * priority 5. Publish once, after successful world presentation
+             * and commit, before the idle pose or monster turn. */
+            (void)EspNativeAudioIntent_publish(5044U,0U,5U);
+            EspEntranceMusic_pumpGameplay();
             memset(&actionState.destructibleUndo, 0,
                    sizeof(actionState.destructibleUndo));
         }

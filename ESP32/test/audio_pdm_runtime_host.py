@@ -198,6 +198,52 @@ with tempfile.TemporaryDirectory() as d:
     subprocess.run([str(exe)],check=True)
 print("P8d actual crate cue: axe/pistol/shotgun, invalid/trapped/null/mute exclusions PASS")
 
+# P9g: the jammed-door axe cue belongs to the committed action, not the
+# generic door animation or a speculative line-death transaction.
+legacy=(src.parents[1]/"src"/"Combat.c").read_text()
+assert "snd = (combat->attackerWeaponId + 5044);" in legacy
+assert "Sound_playSound(combat->doomRpg->sound, snd, 0, 5);" in legacy
+jam_commit=action.index('printf("[DESTRUCTIBLE] COMMIT')
+jam_start=action.rindex("if (isJammedDoor) {",0,jam_commit)
+jam=body(action[jam_start:],"if (isJammedDoor)")
+cue="EspNativeAudioIntent_publish(5044U,0U,5U)"
+assert action.count(cue)==1
+assert jam.index("rollback=closed")<jam.index(cue)<jam.index("EspEntranceMusic_pumpGameplay();")<jam.index("memset(&actionState.destructibleUndo")
+rollback=action.index("else if (isJammedDoor && destructibleMutated != 0U)")
+present=action.index('logActionFrame(&pending, animateWeapon ? "attack" : "commit"')
+assert rollback<present<jam_start<action.index("if (animateWeapon) {",jam_commit)
+assert cue not in action[rollback:present]
+jam_fixture=r"""
+#include <cassert>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+struct Pending { unsigned sequence=113,lineIndex=201; };
+static struct { unsigned jammedDoorClears=0,deferredXp=0;
+    struct { unsigned eventIndex; } destructibleUndo={72}; } actionState;
+static unsigned published=0,pumped=0;
+static int EspNativeAudioIntent_publish(uint16_t id,unsigned flags,unsigned priority){
+    assert(id==5044&&flags==0&&priority==5);++published;return 1;
+}
+static void EspEntranceMusic_pumpGameplay(){++pumped;}
+static void attempt(bool isJammedDoor,Pending pending)
+"""+ "{" + jam + "}" + r"""
+int main(){
+    attempt(false,Pending{});assert(!published&&!pumped&&!actionState.jammedDoorClears);
+    attempt(true,Pending{});assert(published==1&&pumped==1);
+    assert(actionState.jammedDoorClears==1&&actionState.deferredXp==1);
+    assert(actionState.destructibleUndo.eventIndex==0);
+    attempt(false,Pending{});assert(published==1&&pumped==1);
+}
+"""
+with tempfile.TemporaryDirectory() as d:
+    p=Path(d)/"jammed.cpp";p.write_text(jam_fixture)
+    exe=Path(d)/"jammed"
+    subprocess.run(["c++","-std=c++11","-Wall","-Wextra","-Werror",str(p),"-o",str(exe)],check=True)
+    subprocess.run([str(exe)],check=True)
+print("P9g actual jammed-door commit cue: 5044 priority 5, once, non-route silent, rollback ordering PASS")
+
+
 # Every normal V12 mutation opens a measured prefill window; byte-exact
 # verification and historical promotion / rollback expressions remain.
 save=(src/"esp_native_gameplay_save.cpp").read_text()
