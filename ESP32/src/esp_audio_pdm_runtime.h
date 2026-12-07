@@ -18,11 +18,14 @@ struct PdmRuntimeVoice {
 };
 struct PdmRuntimeStats {
     uint32_t submitted,txEvents,overflow,dmaErrors,shortWrites,sdWaitMiss;
-    uint32_t maxGapUs,maxReadUs,maxLockUs,maxWriteUs,stackHwm,clipped,musicLimited;
+    uint32_t maxGapUs,maxReadUs,maxLockUs,maxWriteUs,stackHwm,clipped,musicLimited,mixLimited,mixOverRange;
     uint32_t heapDriver,largestDMA,rawPeak,musicPeak,loops;
     uint32_t reserveBytes,reserveDeferred,reserveEmpty,reserveRefills,maxRefillUs;
 };
 static PdmRuntimeStats runtimeStats{};
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+static bool runtimeLastStopOk=false; // Core1 only, terminal witness after join
+#endif
 static TaskHandle_t runtimeTask=nullptr;
 static QueueHandle_t runtimeMailbox=nullptr;
 static uint32_t runtimePin=0;
@@ -32,7 +35,7 @@ static std::atomic<bool> runtimeStopRequested{false};
 static std::atomic<uint32_t> runtimeFinished{0U},runtimeRejected{0U};
 static void runtimeMax(uint32_t& dst,uint32_t v){if(v>dst)dst=v;}
 static void runtimeReport(const char* at,const char* why) {
-    printf("[PDM-CORE0] %s reason=%s path=%s submitted=%u txEvents=%u overflow=%u dmaErrors=%u shortWrites=%u sdWaitMiss=%u maxGapUs=%u maxReadUs=%u maxLockUs=%u maxWriteUs=%u stackHwm=%u heap8=%u largestDMA=%u clipped=%u rawPeak=%u musicPeak=%u musicLimited=%u loops=%u reserveBytes=%u reserveDeferred=%u reserveEmpty=%u reserveRefills=%u maxRefillUs=%u\n",
+    printf("[PDM-CORE0] %s reason=%s path=%s submitted=%u txEvents=%u overflow=%u dmaErrors=%u shortWrites=%u sdWaitMiss=%u maxGapUs=%u maxReadUs=%u maxLockUs=%u maxWriteUs=%u stackHwm=%u heap8=%u largestDMA=%u clipped=%u rawPeak=%u musicPeak=%u musicLimited=%u loops=%u reserveBytes=%u reserveDeferred=%u reserveEmpty=%u reserveRefills=%u maxRefillUs=%u mixLimited=%u mixOverRange=%u\n",
         at,why,path?path:"none",(unsigned)runtimeStats.submitted,(unsigned)runtimeStats.txEvents,
         (unsigned)runtimeStats.overflow,(unsigned)runtimeStats.dmaErrors,(unsigned)runtimeStats.shortWrites,
         (unsigned)runtimeStats.sdWaitMiss,(unsigned)runtimeStats.maxGapUs,(unsigned)runtimeStats.maxReadUs,
@@ -42,7 +45,7 @@ static void runtimeReport(const char* at,const char* why) {
         (unsigned)runtimeStats.musicLimited,(unsigned)runtimeStats.loops,
         (unsigned)runtimeStats.reserveBytes,(unsigned)runtimeStats.reserveDeferred,
         (unsigned)runtimeStats.reserveEmpty,(unsigned)runtimeStats.reserveRefills,
-        (unsigned)runtimeStats.maxRefillUs);
+        (unsigned)runtimeStats.maxRefillUs,(unsigned)runtimeStats.mixLimited,(unsigned)runtimeStats.mixOverRange);
 }
 static bool runtimeEvents(QueueHandle_t q,bool measured) {
     i2s_event_t e{};
@@ -68,7 +71,7 @@ struct PdmRuntimeReserve {
     uint8_t* bytes=nullptr;
     uint32_t source=0,play=0;
     unsigned head=0,count=0;
-    static constexpr unsigned capacity=4U;
+    unsigned capacity=4U; // unchanged default, optionally 8 for admitted gameplay
     uint8_t* tail() const {return bytes+((head+count)%capacity)*kPdmBytes;}
     void push(){++count;}
     void pop(uint8_t* out){
@@ -76,6 +79,11 @@ struct PdmRuntimeReserve {
         head=(head+1U)%capacity;--count;
     }
 };
+// Expanded reserve retains an additional 4 KiB live margin beyond the
+// unchanged post-admission floor. Boot credits keep their validated budget.
+static constexpr unsigned runtimeReserveCapacity(uint32_t heap,bool credits) {
+    return !credits&&heap>=ESP_AUDIO_MUSIC_POST_MIN_HEAP8+8U*kPdmBytes+4096U+128U?8U:4U;
+}
 // Only called under the shared SD gate. The source cursor is distinct from
 // the audible cursor, including when a prefetched block wraps the track.
 static bool runtimeReadBlock(uint8_t* dst,uint32_t& cursor) {
@@ -154,6 +162,9 @@ static void runtimeMix(PdmRuntimeVoice (&voices)[kGenericSfxVoiceCount]) {
         if(!voice||!output){runtimeRejected.fetch_add(1U);continue;}
         *voice=PdmRuntimeVoice{};voice->cue=c;voice->output=output;voice->active=true;
     }
+    bool any=false;for(const auto& v:voices)if(v.active)any=true;
+    if(!any)return;
+    EspPdmMix_widen(decoded,kPdmFrames);
     for(auto& v:voices) {
         if(!v.active)continue;
         uint32_t cached=UINT32_MAX,count=0;
@@ -166,15 +177,15 @@ static void runtimeMix(PdmRuntimeVoice (&voices)[kGenericSfxVoiceCount]) {
                     v.active=false;runtimeRejected.fetch_add(1U);break;
                 }
             }
-            uint8_t* out=decoded+i*2U;
-            EspPdmMix_put(out,EspPdmMix_add(EspPdmMix_get(out),
-                EspPdmMix_get(raw+(v.source-cached)*2U),EspNativeSfxPcm_gainDiv(v.cue.id),
-                &runtimeStats.clipped));
+            EspPdmMix_accumulate(decoded+i*4U,
+                EspPdmMix_get(raw+(v.source-cached)*2U),EspNativeSfxPcm_gainDiv(v.cue.id));
             ++v.next;v.phase+=8000U;
             if(v.phase>=kRate){v.phase-=kRate;++v.source;}
         }
         if(v.active&&v.next==v.output){v.active=false;runtimeFinished.fetch_add(1U);}
     }
+    EspPdmMix_finish(decoded,kPdmFrames,&runtimeStats.mixLimited,
+        &runtimeStats.mixOverRange,&runtimeStats.clipped);
 }
 static void runtimeWorker(void*) {
     constexpr uint32_t dmaCount=4U;
@@ -199,17 +210,25 @@ static void runtimeWorker(void*) {
         if(!q||!EspAudioMusic_heapAfterRingOk(1,runtimeStats.heapDriver,
             heap_caps_get_largest_free_block(MALLOC_CAP_8BIT))||runtimeStats.largestDMA<16384U)break;
         // Keep the 45 KiB free-heap and 16 KiB contiguous floors unchanged.
-        constexpr uint32_t reserveBytes=PdmRuntimeReserve::capacity*kPdmBytes;
-        if(runtimeStats.heapDriver>=ESP_AUDIO_MUSIC_POST_MIN_HEAP8+reserveBytes+128U) {
+        const unsigned preferred=runtimeReserveCapacity(runtimeStats.heapDriver,bootCreditsAudio);
+        // Retry the original four-block allocation if the expanded one
+        // cannot preserve both measured floors and its extra live margin.
+        for(unsigned capacity=preferred;capacity>=4U;capacity-=4U) {
+            const uint32_t reserveBytes=capacity*kPdmBytes;
+            const uint32_t extra=capacity==8U?4096U:0U;
+            if(heap_caps_get_free_size(MALLOC_CAP_8BIT)<ESP_AUDIO_MUSIC_POST_MIN_HEAP8+reserveBytes+extra+128U)continue;
             reserve.bytes=(uint8_t*)heap_caps_malloc(reserveBytes,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
             if(reserve.bytes&&(!EspAudioMusic_heapAfterRingOk(1,
                 heap_caps_get_free_size(MALLOC_CAP_8BIT),
                 heap_caps_get_largest_free_block(MALLOC_CAP_8BIT))||
+                heap_caps_get_free_size(MALLOC_CAP_8BIT)<ESP_AUDIO_MUSIC_POST_MIN_HEAP8+extra||
                 heap_caps_get_largest_free_block(MALLOC_CAP_DMA)<16384U)){
                 heap_caps_free(reserve.bytes);reserve.bytes=nullptr;
             }
+            if(reserve.bytes){reserve.capacity=capacity;break;}
         }
-        runtimeStats.reserveBytes=reserve.bytes?reserveBytes:0U;
+        runtimeStats.reserveBytes=reserve.bytes?reserve.capacity*kPdmBytes:0U;
+        EspSdAudioGate::setReserveCapacity(reserve.bytes?reserve.capacity:4U);
         why="reserve-prime";
         if(reserve.bytes&&(!runtimeRefill(reserve,reserve.capacity,40U)||
             reserve.count!=reserve.capacity))break;
@@ -277,6 +296,9 @@ static void runtimeJoin() {
         }
         const auto state=runtimeState.load(std::memory_order_acquire);
         if((state!=RuntimeDone&&state!=RuntimeFailed)||eTaskGetState(runtimeTask)!=eSuspended)abort();
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+        runtimeLastStopOk=state==RuntimeDone;
+#endif
         vTaskDelete(runtimeTask);runtimeTask=nullptr;
     }
     runtimeCollect();
@@ -297,6 +319,9 @@ static bool runtimeBegin() {
         if(!runtimePin)return false;
     }
     runtimeStats=PdmRuntimeStats{};
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    runtimeLastStopOk=false;
+#endif
     runtimeFinished.store(0);runtimeRejected.store(0);
     runtimeVolume.store(EspAudioTrackVolume_effectivePercent(activeGameplayTrack,EspNativeAudioIntent_musicVolumePercent()));
     runtimeStopRequested.store(false);runtimeState.store(RuntimeStarting);

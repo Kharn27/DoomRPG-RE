@@ -1184,6 +1184,18 @@ jobs:
         run: |
           pio run -e esp32-cyd-test-runner
           pio run -e esp32-cyd-test-runner-inverted
+          python - <<'PY'
+          from pathlib import Path
+          import csv
+          with Path('partitions_cyd_raw_pak.csv').open() as f:
+              apps = [row for row in csv.reader(line for line in f if line.strip() and not line.lstrip().startswith('#')) if row[0].strip() == 'app0']
+          assert len(apps) == 1 and apps[0][1].strip() == 'app'
+          limit = int(apps[0][4].strip(), 0)
+          for name in ('esp32-cyd-test-runner', 'esp32-cyd-test-runner-inverted'):
+              size = (Path('.pio/build')/name/'firmware.bin').stat().st_size
+              print(f'{name}: image={size} partition={limit} margin={limit-size}')
+              assert size <= limit, 'actual boot image exceeds app partition'
+          PY
 
       - name: Assert CYD runner symbols and reports are absent from both production ELFs
         run: |
@@ -1195,8 +1207,10 @@ jobs:
                                   ('esp32-cyd-test-runner',True),('esp32-cyd-test-runner-inverted',True)):
               elf = Path('ESP32/.pio/build')/env/'firmware.elf'
               symbols = subprocess.check_output([str(nm),'-C',str(elf)],text=True)
-              for marker in ('CydTestRunner_start','CydTestFixture_acquire','CydTestApp_service','cydTestSuites','CydTestRuntimeSuite::setupCase','cydTestResidentSuite','EspEntityDefTypeCatalog_cydTestRelease','EspNativeGameplaySave_cydTestSlot','cydTestSaveSuite','CydTestLive_boot','CydTestLive_begin','CydTestLive_poll','CydTestLive_release','cydTestLiveSuite','CydTestLive_queueWorldTap','cydTestTurnSuite','cydTestLcdSuite','cydTestLcdOwnersSuite','CydTestLive_queueAutomapClose','CydTestLcd_snapshot','CydTestLcd_reset','EspNativeGameplayWeapon_cydTestIdle','EspNativeGameplayWeapon_cydTestRelease','EspNativeFontSd_cydTestIdle','CydTestLive_beginObserved','cydTestScriptEntrySuite','EspGcScriptEntry_validateReactor','EspGcScriptEntry_validateSector7','cydTestScriptSpriteSuite','cydTestScriptCursorSuite','EspGcScriptP3_cases','cydTestScriptPoseSuite','EspGcScriptP3_pose','cydTestScriptPreviewSuite','cydTestScriptDialogSuite','CydTestLive_beginPickupPair','cydTestMissionStatsSuite','cydTestMissionStorageSuite','cydTestMissionReloadSuite','cydTestMissionPickupSuite','cydTestMissionCrateSuite','cydTestMissionMonsterSuite','cydTestMissionSecretSuite','cydTestPickupBlinkSuite','EspPickupMini_cydTestSnapshot','EspPickupMini_cydTestLcdFrame','CydTestPickupBlink_rngBytes','CydTestLive_beginSecretPair','CydTestLive_secretPlan','CydTestLive_beginMonsterPair','CydTestLive_beginCratePair','CydTestCrateRng_begin','CydTestCrateRng_restore','EspNativeGameplaySave_cydTestMonsterReload','EspNativeGameplaySave_cydTestMissionReload','EspNativeGameplaySave_cydTestMissionStorage','EspNativeGameplayPlayerResources_probeMissionStats','EspNativeGameplayMonsterDrop_probeMissionStats','cydTestAudioNativeSuite','EspEntranceMusic_cydNativeArm','EspEntranceMusic_cydNativeRelease','cydTestPdmSuite','cydTestPdmWorkerSuite','cydTestPdmResidentSuite','cydTestAudioSdGateSuite','cydTestCreditsScrollSuite'):
+              for marker in ('CydTestRunner_start','CydTestFixture_acquire','CydTestApp_service','cydTestSuites','CydTestRuntimeSuite::setupCase','cydTestResidentSuite','EspEntityDefTypeCatalog_cydTestRelease','EspNativeGameplaySave_cydTestSlot','cydTestSaveSuite','CydTestLive_boot','CydTestLive_begin','CydTestLive_poll','CydTestLive_release','cydTestLiveSuite','CydTestLive_queueWorldTap','cydTestTurnSuite','cydTestLcdSuite','cydTestLcdOwnersSuite','CydTestLive_queueAutomapClose','CydTestLcd_snapshot','CydTestLcd_reset','EspNativeGameplayWeapon_cydTestIdle','EspNativeGameplayWeapon_cydTestRelease','EspNativeFontSd_cydTestIdle','CydTestLive_beginObserved','cydTestScriptEntrySuite','EspGcScriptEntry_validateReactor','EspGcScriptEntry_validateSector7','cydTestScriptSpriteSuite','cydTestScriptCursorSuite','EspGcScriptP3_cases','cydTestScriptPoseSuite','EspGcScriptP3_pose','cydTestScriptPreviewSuite','cydTestScriptDialogSuite','CydTestLive_beginPickupPair','cydTestMissionStatsSuite','cydTestMissionStorageSuite','cydTestMissionReloadSuite','cydTestMissionPickupSuite','cydTestMissionCrateSuite','cydTestMissionMonsterSuite','cydTestMissionSecretSuite','cydTestPickupBlinkSuite','EspPickupMini_cydTestSnapshot','EspPickupMini_cydTestLcdFrame','CydTestPickupBlink_rngBytes','CydTestLive_beginSecretPair','CydTestLive_secretPlan','CydTestLive_beginMonsterPair','CydTestLive_beginCratePair','CydTestCrateRng_begin','CydTestCrateRng_restore','EspNativeGameplaySave_cydTestMonsterReload','EspNativeGameplaySave_cydTestMissionReload','EspNativeGameplaySave_cydTestMissionStorage','EspNativeGameplayPlayerResources_probeMissionStats','EspNativeGameplayMonsterDrop_probeMissionStats','cydTestAudioNativeSuite','EspEntranceMusic_cydPdmRouteArm','EspEntranceMusic_cydPdmRoutePlaying','EspEntranceMusic_cydPdmRoutePoll','EspEntranceMusic_cydPdmRouteFinish','EspEntranceMusic_cydNativeRelease','cydTestPdmSuite','cydTestPdmWorkerSuite','cydTestPdmResidentSuite','cydTestAudioSdGateSuite','cydTestCreditsScrollSuite','cydTestLevelUpUiSuite'):
                   assert (marker in symbols)==diagnostic,(env,marker)
+              assert 'EspEntranceMusic_cydNativeArm' not in symbols,env
+              assert (b'[CYDTEST] PDM-ROUTE COLD REPLAY PASS' in elf.read_bytes())==diagnostic,env
               assert (b'[CYDTEST] RUN BEGIN' in elf.read_bytes())==diagnostic,env
               assert (b'[CYDTEST] LCD-ENDURANCE PASS' in elf.read_bytes())==diagnostic,env
               assert (b'[CYDTEST] LCD-OWNER-RETURN PASS' in elf.read_bytes())==diagnostic,env

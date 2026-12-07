@@ -600,7 +600,6 @@ __attribute__((noinline)) bool prepareActiveFixture() {
         }
         resident.playerFNV=EspNativeGameplayPlayerState_fingerprint();
         const unsigned count=EspNativeGameplayMonsterActivation_count();
-        Serial.printf("[CYDTEST] PDM-ACTIVE-PATH map=10 step=%u seq=%u tile=%u angle=%u active=%u heap=%u\n",i+1U,(unsigned)seq,(unsigned)hop.to,(unsigned)hop.angle,count,(unsigned)heap8());
         if(count)return captureActiveFixture(i+1U,seq);
     }
     Serial.println("[CYDTEST] PDM-ACTIVE-FIXTURE-REFUSED map=10 reason=no-render-activation-on-reviewed-route");
@@ -699,10 +698,6 @@ __attribute__((noinline)) bool mainReadWitnesses() {
     }
     return true;
 }
-__attribute__((noinline)) void logRunnerStack(const char* phase) {
-    Serial.printf("[CYDTEST] PDM-STACK phase=%s map=%u runnerHwm=%u\n",phase,
-        (unsigned)resident.map,(unsigned)uxTaskGetStackHighWaterMark(nullptr));
-}
 __attribute__((noinline)) CydTestResult step(void*,uint8_t) {
     const unsigned s=state.load(std::memory_order_acquire);
     if(s==Failed)return CYD_TEST_FAIL;
@@ -746,15 +741,12 @@ __attribute__((noinline)) CydTestResult step(void*,uint8_t) {
     // CPU burst, rather than adding an unbounded competing workload.
     if(ctx.pinEpoch&&resident.activeCase&&ctx.mainBursts==3U) {
         if(!liveActiveTurn())return CYD_TEST_FAIL;
-        logRunnerStack("active-turn");
     }
     if(ctx.pinEpoch&&!resident.activeCase&&(ctx.mainBursts==3U||ctx.mainBursts==14U)) {
         if(!liveTurn())return CYD_TEST_FAIL;
-        logRunnerStack("turn");
     }
     if(ctx.pinEpoch&&!resident.activeCase&&resident.map==1U&&(ctx.mainBursts==6U||ctx.mainBursts==9U)) {
         if(!liveMove())return CYD_TEST_FAIL;
-        logRunnerStack("move");
     }
     while(esp_timer_get_time()-t<burstUs) { asm volatile("nop"); }
     maxOf(ctx.mainMaxBusyUs,(uint32_t)(esp_timer_get_time()-t));++ctx.mainBursts;
@@ -878,7 +870,6 @@ CydTestResult residentStep(void*,uint8_t) {
             }
             ctx.heapBefore=heap8();
         }
-        logRunnerStack("prelaunch");
         return residentLaunch();
     }
     if(!EspAssetPack_isResident()||
