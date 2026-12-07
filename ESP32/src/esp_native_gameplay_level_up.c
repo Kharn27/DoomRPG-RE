@@ -7,6 +7,9 @@
 #include "esp_main_menu_skin.h"
 #include "esp_native_gameplay_hub_touch_ui.h"
 #include "esp_native_gameplay_level_up.h"
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+#include "esp_level_up_ui.h"
+#endif
 #include "platform_touch_events.h"
 #include "platform_video_c_bridge.h"
 #include "platform_video_config.h"
@@ -161,6 +164,10 @@ static int paint(void) {
     EspNativeGameplayHubTouchUi_drawCrispText(
         framebuffer(), "TAP TO CONTINUE", 80, 108, COLOR_IVORY);
 
+    /* Preserve the logical modal and its FNV as the canonical fallback. */
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    if (EspLevelUpUi_present(&levelUp)) return 1;
+#endif
     return Esp32PlatformVideo_presentBase();
 }
 
