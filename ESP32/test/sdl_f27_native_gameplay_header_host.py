@@ -73,16 +73,6 @@ def original_body_parity() -> None:
     marker = GUARD.encode("ascii")
     for filename, blob in BEFORE.items():
         current = (SOURCES / filename).read_bytes()
-        if filename == "esp_native_resident_gameplay.c":
-            # GIVEMAP P1: exact modal screen ownership extension, not a new baseline.
-            for new, old in (
-                ("#include \"esp_map_automap_state.h\"\n".encode("ascii"), b""),
-                ("if ((result.codeId == 23U || result.codeId == ESP_MAP_OPCODE_GIVEMAP) && startedInAutomap &&".encode("ascii"), "if (result.codeId == 23U && startedInAutomap &&".encode("ascii")),
-                ("            if (result.codeId == 23U || result.codeId == ESP_MAP_OPCODE_GIVEMAP) {\n                if (startedInAutomap != 0U) {".encode("ascii"), "            if (result.codeId == 23U) {\n                if (startedInAutomap != 0U) {".encode("ascii")),
-                ("if ((result.codeId == 23U || result.codeId == ESP_MAP_OPCODE_GIVEMAP) &&\n            chainStatus == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK &&".encode("ascii"), "if (result.codeId == 23U && chainStatus == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK &&".encode("ascii")),
-            ):
-                assert current.count(new) == 1, "GIVEMAP resident delta drift"
-                current = current.replace(new, old, 1)
         if filename == "esp_native_gameplay_action_engine.c":
             # P9g/h: reverse EXACT audio-only deltas before older inverses.
             # The frozen pre-F27 hashes and all ten source checks stay intact.
