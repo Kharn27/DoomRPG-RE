@@ -45,6 +45,7 @@ harness = r"""
 #include <cstdio>
 #include <cstring>
 #include "esp_asset_pack.h"
+#include "esp_sd_audio_gate.h"
 """ + layout + r"""
 static_assert(sizeof(ResidentCache)==18088U,"1024 bytes reclaimed");
 static ResidentCache cache{};
@@ -257,5 +258,5 @@ with tempfile.TemporaryDirectory(prefix="doomrpg-p2z-") as tmp:
     p.write_text(harness)
     subprocess.run(shlex.split(os.environ.get("CXX","c++"))+
         ["-std=c++11","-O2","-Wall","-Wextra","-Werror","-I",
-         str(root/"ESP32/include"),str(p),"-o",str(binary)],check=True)
+         str(root/"ESP32/include"),"-I",str(root/"ESP32/src"),str(p),"-o",str(binary)],check=True)
     subprocess.run([str(binary)],check=True)
