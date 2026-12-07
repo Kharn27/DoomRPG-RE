@@ -1064,7 +1064,7 @@ static void serviceSelect(DoomRPG_t* doomRpg,
     if (status == ESP_NATIVE_GAMEPLAY_ACTION_CHAIN_READY) {
         EspNativeGameplayDialogResumeResult chain;
         EspNativeGameplayDialogResumeStatus chainStatus;
-        if (result.codeId == 23U && startedInAutomap &&
+        if ((result.codeId == 23U || result.codeId == ESP_MAP_OPCODE_GIVEMAP) && startedInAutomap &&
             !closeAutomap(render, "AUTOMAP-SELECT-SCRIPT")) {
             ++gameplayState.deferred;
             return;
@@ -1089,7 +1089,7 @@ static void serviceSelect(DoomRPG_t* doomRpg,
                    (unsigned int)result.commandOffset,
                    (unsigned int)result.codeId,
                    EspNativeGameplayDialog_resumeStatusName(chainStatus));
-            if (result.codeId == 23U) {
+            if (result.codeId == 23U || result.codeId == ESP_MAP_OPCODE_GIVEMAP) {
                 if (startedInAutomap != 0U) {
                     gameplayState.modeFlags =
                         (uint8_t)(gameplayState.modeFlags | RESIDENT_MODE_AUTOMAP);
@@ -1120,7 +1120,8 @@ static void serviceSelect(DoomRPG_t* doomRpg,
             return;
         }
         ++gameplayState.selects;
-        if (result.codeId == 23U && chainStatus == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK &&
+        if ((result.codeId == 23U || result.codeId == ESP_MAP_OPCODE_GIVEMAP) &&
+            chainStatus == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK &&
             !EspNativeGameplayEventChain_commit(&chain)) {
             disableGameplay("script-select-commit");
             return;

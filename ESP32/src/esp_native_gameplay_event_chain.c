@@ -231,6 +231,52 @@ static int chainOpcodeSupported(uint8_t codeId) {
            EspMapOpcodeExecutor_supports(codeId);
 }
 
+/* A valid missing tile is a handled no-op in the original state opcodes.
+ * Prove absence against the immutable sorted event table, not a failed lookup
+ * on an unavailable/corrupt owner. Keep the low-level executor fail-closed. */
+static int giveMapStateTarget(const EspMapByteCode* command, uint16_t* tile) {
+    const EspMapRuntimeView* runtime = EspMapRuntime_view();
+    EspMapEventRef ref;
+    uint32_t x = command->arg1 & 255U, y = (command->arg1 >> 8U) & 255U;
+    uint32_t previous = 0U;
+    uint8_t state;
+    if (!EspMapOpcodeExecutor_supports(command->id) || x > 31U || y > 31U ||
+        (command->id == ESP_MAP_OPCODE_CHANGE_STATE &&
+         ((command->arg1 >> 16U) & 255U) > 15U) ||
+        !EspMapScriptState_isReady() || runtime == NULL || runtime->events == NULL ||
+        runtime->eventCount == 0U || runtime->eventCount > UINT16_MAX ||
+        runtime->eventBytes != runtime->eventCount * ESP_MAP_EVENT_RECORD_BYTES)
+        return 0;
+    *tile = (uint16_t)(x + y * 32U);
+    if (EspMapEvents_findByTile(*tile, &ref))
+        return EspMapScriptState_getEventState(ref.index, &state) && state <= 15U ? 1 : 0;
+    for (uint32_t i = 0U; i < runtime->eventCount; ++i) {
+        uint32_t value, current;
+        if (!EspMapRuntime_getEvent(i, &value)) return 0;
+        current = value & ESP_MAP_EVENT_TILE_MASK;
+        if ((i != 0U && current <= previous) || current == *tile) return 0;
+        previous = current;
+    }
+    return 2;
+}
+
+static int planHasGiveMap(const ChainPlan* plan) {
+    for (uint8_t i = 0U; i < plan->count; ++i)
+        if (plan->command[i].codeId == ESP_MAP_OPCODE_GIVEMAP) return 1;
+    return 0;
+}
+
+static int eventHasGiveMap(uint16_t eventIndex) {
+    EspMapEventDescriptor descriptor;
+    if (!eventDescriptorForIndex(eventIndex, &descriptor)) return 0;
+    for (uint32_t i = 0U; i < descriptor.commandCount; ++i) {
+        EspMapByteCode command;
+        if (!EspMapEvents_getCommand(&descriptor, i, &command)) return 0;
+        if (command.id == ESP_MAP_OPCODE_GIVEMAP) return 1;
+    }
+    return 0;
+}
+
 static int interactionOpcodeSupported(uint8_t codeId) {
     return EspMapOpcodeExecutor_supports(codeId) ||
            codeId == ESP_MAP_OPCODE_SHOW || codeId == ESP_MAP_OPCODE_HIDE || codeId == 22U ||
@@ -537,6 +583,19 @@ static EspNativeGameplayEventChainPreflightStatus buildPlanInternal(
         command->codeId = filtered.codeId;
         command->removedBefore = removed;
     }
+    if (planHasGiveMap(outPlan)) {
+        for (uint8_t i = 0U; i < outPlan->count; ++i) {
+            EspMapByteCode command;
+            uint16_t tile;
+            if (!EspMapEvents_getCommand(&descriptor, outPlan->command[i].offset, &command))
+                return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_INVALID;
+            if (EspMapOpcodeExecutor_supports(command.id) &&
+                !giveMapStateTarget(&command, &tile))
+                return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_INVALID;
+            if (command.id == ESP_MAP_OPCODE_GIVEMAP && command.arg1 != 0U)
+                return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_UNSUPPORTED;
+        }
+    }
     return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_OK;
 }
 
@@ -599,12 +658,93 @@ int EspNativeGameplayEventChain_restoreDialogMask(
     return ok;
 }
 
+/* SELECT may publish a GIVEMAP/state prefix before an ordinary dialog.
+ * Preflight the complete eligible closure with one frozen filter. A prefix
+ * that changes its own filter state, an additional modal, or an unknown
+ * effect must remain closed; other synchronous chains keep their contract. */
+static EspNativeGameplayEventChainPreflightStatus giveMapDialogBoundary(
+    uint16_t eventIndex, uint8_t start, uint32_t runFlags, uint8_t* boundary) {
+    EspMapEventDescriptor descriptor;
+    EspMapEventFilterPlan filter;
+    uint32_t keys;
+    uint8_t state, count = 0U, segment = 0U;
+    *boundary = UINT8_MAX;
+    if (!eventDescriptorForIndex(eventIndex, &descriptor) ||
+        !currentPlayerKeys(&keys) ||
+        !EspMapScriptState_getEventState(eventIndex, &state) ||
+        !EspMapEventFilter_prepare(&descriptor, state, start, runFlags, keys, &filter))
+        return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_INVALID;
+    for (uint32_t offset = start; offset < descriptor.commandCount; ++offset) {
+        EspMapEventCommandFilterResult eligible;
+        EspMapByteCode command;
+        uint8_t removed;
+        uint16_t tile;
+        if (!EspMapScriptState_isCommandRemoved(descriptor.firstCommandIndex + offset, &removed) ||
+            !EspMapEventFilter_evaluate(&descriptor, &filter, offset, removed, &eligible) ||
+            !EspMapEvents_getCommand(&descriptor, offset, &command))
+            return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_INVALID;
+        if (eligible.decision != ESP_MAP_EVENT_COMMAND_ELIGIBLE) continue;
+        if (++count == 1U && (offset != start || command.id != ESP_MAP_OPCODE_GIVEMAP))
+            return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_UNSUPPORTED;
+        if (command.id == ESP_MAP_OPCODE_DIALOG || command.id == ESP_MAP_OPCODE_DIALOG_NO_BACK) {
+            if (*boundary != UINT8_MAX || segment == 0U || (command.arg2 & CHAIN_REMOVE_FLAG) ||
+                validateDialogCommand(eventIndex, (uint8_t)offset, runFlags) !=
+                    ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_OK)
+                return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_UNSUPPORTED;
+            *boundary = (uint8_t)offset;
+            segment = 0U;
+            continue;
+        }
+        if (++segment > ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_MAX_COMMANDS)
+            return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_UNSUPPORTED;
+        if (command.id == ESP_MAP_OPCODE_GIVEMAP) {
+            if (command.arg1 != 0U)
+                return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_UNSUPPORTED;
+            if (!EspMapAutomapState_isReady() || !EspMapState_isReady())
+                return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_NOT_READY;
+        } else if (EspMapOpcodeExecutor_supports(command.id)) {
+            int target = giveMapStateTarget(&command, &tile);
+            if (!target || (*boundary == UINT8_MAX && tile == descriptor.tileIndex))
+                return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_UNSUPPORTED;
+            /* The ordinary suffix executor still requires real targets unless
+             * that segment itself includes a GIVEMAP. Original prefix family
+             * has only a real NEXTSTATE suffix. */
+            if (*boundary != UINT8_MAX && target == 2)
+                return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_UNSUPPORTED;
+        } else return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_UNSUPPORTED;
+    }
+    if (count == 0U) return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_INVALID;
+    if (*boundary != UINT8_MAX) {
+        EspNativeGameplayEventChainPreflightStatus status =
+            EspNativeGameplayEventChain_preflightRange(eventIndex, start, *boundary, runFlags);
+        if (status != ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_OK) return status;
+        EspNativeGameplayDialogBeginStatus dialogStatus =
+            EspNativeGameplayEventChain_preflightDialogCommand(eventIndex, *boundary, runFlags);
+        if (dialogStatus != ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_OK)
+            return dialogStatus == ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_NOT_READY
+                ? ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_NOT_READY
+                : ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_UNSUPPORTED;
+    }
+    return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_OK;
+}
+
 EspNativeGameplayEventChainPreflightStatus
 EspNativeGameplayEventChain_preflight(
     uint16_t eventIndex,
     uint8_t resumeCommandOffset,
     uint32_t runFlags) {
     ChainPlan plan;
+    EspMapEventDescriptor descriptor;
+    EspMapByteCode entry;
+    uint8_t boundary;
+    if (eventDescriptorForIndex(eventIndex, &descriptor) &&
+        EspMapEvents_getCommand(&descriptor, resumeCommandOffset, &entry) &&
+        entry.id == ESP_MAP_OPCODE_GIVEMAP) {
+        EspNativeGameplayEventChainPreflightStatus proof =
+            giveMapDialogBoundary(eventIndex, resumeCommandOffset, runFlags, &boundary);
+        if (proof != ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_OK ||
+            boundary != UINT8_MAX) return proof;
+    }
     EspNativeGameplayEventChainPreflightStatus status =
         buildPlan(eventIndex, resumeCommandOffset, UINT16_MAX,
               runFlags, &plan);
@@ -1029,8 +1169,21 @@ static EspNativeGameplayDialogResumeStatus executeChain(
             if (transaction.stateCount >=
                 ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_MAX_COMMANDS) goto failed;
             memset(&exec, 0, sizeof(exec));
-            if (EspMapOpcodeExecutor_execute(&command, &exec) !=
-                ESP_MAP_OPCODE_EXEC_OK) goto failed;
+            uint16_t tile = 0U;
+            int target = planHasGiveMap(&plan) ? giveMapStateTarget(&command, &tile) : 1;
+            if (!target) goto failed;
+            if (target == 2) {
+                printf("[GIVEMAP] STATE-NOOP event=%u cmd=%u targetTile=%u reason=absent\n",
+                       (unsigned)close->sourceEventIndex, (unsigned)plan.command[i].offset,
+                       (unsigned)tile);
+                exec.status = ESP_MAP_OPCODE_EXEC_OK;
+                exec.targetTile = tile;
+                exec.targetEventIndex = UINT16_MAX;
+                exec.codeId = command.id;
+                exec.arg1 = command.arg1;
+                exec.arg2 = command.arg2;
+            } else if (EspMapOpcodeExecutor_execute(&command, &exec) !=
+                       ESP_MAP_OPCODE_EXEC_OK) goto failed;
             transaction.states[transaction.stateCount++].result = exec;
             lastState = exec;
             ++stateCount;
@@ -1186,7 +1339,12 @@ int EspNativeGameplayEventChain_commit(const EspNativeGameplayDialogResumeResult
      * their established lifetime. */
     if (transactionOwner == NULL) return 1;
     if (!transaction.continuation.active) {
-        if (!transaction.playerCaptured && !transaction.messageCount && !transaction.soundCount) return 1;
+        if (!transaction.playerCaptured && !transaction.messageCount && !transaction.soundCount) {
+            if (result != NULL && transaction.active &&
+                result->globalCommandIndex == transaction.firstGlobal &&
+                eventHasGiveMap(transaction.sourceEventIndex)) clearTransaction();
+            return 1;
+        }
         if (result == NULL || !transaction.active ||
             result->globalCommandIndex != transaction.firstGlobal) return 0;
         /* Publish presentation only after the enclosing world frame succeeds.
@@ -1469,6 +1627,37 @@ EspNativeGameplayEventChain_execute(
             entry.id == 23U) {
             return beginInteraction(eventIndex,
                        commandOffset, runFlags, outResult);
+        }
+        if (eventDescriptorForIndex(eventIndex, &descriptor) &&
+            EspMapEvents_getCommand(&descriptor, commandOffset, &entry) &&
+            entry.id == ESP_MAP_OPCODE_GIVEMAP) {
+            uint8_t boundary;
+            EspNativeGameplayDialogResumeStatus status;
+            if (outResult == NULL || EspNativeGameplayDialog_isActive() ||
+                (transactionOwner != NULL && transaction.continuation.active) ||
+                giveMapDialogBoundary(eventIndex, commandOffset, runFlags, &boundary) !=
+                    ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_OK)
+                return ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_INVALID;
+            if (boundary != UINT8_MAX) {
+                status = executeChain(&close, boundary, outResult);
+                if (status != ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK) return status;
+                if (EspNativeGameplayEventChain_beginDialogCommand(eventIndex, boundary, runFlags) !=
+                    ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_OK) {
+                    const int restored = restoreTransaction();
+                    clearTransaction();
+                    memset(outResult, 0, sizeof(*outResult));
+                    printf("[GIVEMAP] PREFIX-ROLLBACK event=%u exact=%u\n",
+                           (unsigned)eventIndex, (unsigned)restored);
+                    return ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_EXEC_FAILED;
+                }
+                /* The first modal frame is published. BACK cancels only the
+                 * suffix, not the already committed map/state prefix. */
+                clearTransaction();
+                outResult->rollbackAvailable = 0U;
+                printf("[GIVEMAP] PREFIX-PAUSE event=%u dialog=%u commit=presented\n",
+                       (unsigned)eventIndex, (unsigned)boundary);
+                return ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_PAUSED;
+            }
         }
     }
     return executeChain(&close, UINT16_MAX, outResult);
