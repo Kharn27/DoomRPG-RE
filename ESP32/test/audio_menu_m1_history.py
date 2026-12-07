@@ -14,6 +14,13 @@ def restore_pre_menu_audio_actions(text: str) -> str:
         "     * here, before checkpoint load and map/flash ownership. */\n"
         "    EspEntranceMusic_stopMenuBeforeAction();\n"
     )
+    # Reverse only the P6 START transport selection and failure cleanup.
+    current_start = "            if (DoomRPG_esp32ActivateMainMenuStart(doomRpg))\n                return DOOMRPG_ESP32_MAIN_MENU_DISPATCH_TRANSITIONED;\n            EspEntranceMusic_releaseBootOutput(); // failed START cannot orphan a parked driver\n            return DOOMRPG_ESP32_MAIN_MENU_DISPATCH_FAILED;"
+    old_start = "            return DoomRPG_esp32ActivateMainMenuStart(doomRpg)\n                       ? DOOMRPG_ESP32_MAIN_MENU_DISPATCH_TRANSITIONED\n                       : DOOMRPG_ESP32_MAIN_MENU_DISPATCH_FAILED;"
+    assert text.count(current_start)==1, "P6 START failure cleanup drift"
+    assert text.count("EspEntranceMusic_stopMenuBeforeStart();")==1, "P6 START handoff drift"
+    text = text.replace(current_start, old_start, 1).replace(
+        "EspEntranceMusic_stopMenuBeforeStart();", "EspEntranceMusic_stopMenuBeforeAction();", 1)
     # LOAD-SAVE-UI P1 redraws the same visible selector if the second
     # validation fails. Reverse only that bounded delta for the old SHA.
     load_reject = ('        if (EspNativeGameplaySave_mainSelectorActive())\n'

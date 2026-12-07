@@ -708,6 +708,7 @@ void setup()
     initializeConfigMappings();
     if (hdCreditsShown || !initializeBootLegals())
         initializeMainMenu();
+    EspEntranceMusic_releaseBootOutput(); // no orphan transport on startup failure
     Serial.println("[READY] Bring-up alive; touch diagnostics are serial-only and TFT is reserved for the game framebuffer.");
 }
 

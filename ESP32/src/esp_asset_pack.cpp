@@ -330,6 +330,7 @@ void resetPhysicalState()
     clearRes60Index();
 #endif
     if (packFile) {
+        EspSdAudioGate::MainGuard sdTransaction;
         packFile.close();
     }
     entryCount = 0;
@@ -723,6 +724,7 @@ bool readEntryAt(uint32_t index, EspAssetPackEntry* outEntry)
         }
     }
     else {
+        EspSdAudioGate::MainGuard sdTransaction;
         if (!packFile) return false;
         const uint64_t absoluteOffset =
             (uint64_t)indexOffset + ((uint64_t)index * (uint64_t)kEntryBytes);
@@ -1475,6 +1477,34 @@ bool mapFlashTryBootVerified(const MapFlashPlan& plan)
 
 } // namespace
 
+/* Non-world read-only admission. A resident teardown deliberately invalidates
+ * its lease; never carry that proof or its cache into MENU_MAIN. Revalidate
+ * the authoritative SD index and committed flash before starting title audio.
+ * Unlike mapFlashPrepare, this route can NEVER stage/erase/write. */
+int EspAssetPack_prepareMenuReadOnly(void)
+{
+#if defined(ARDUINO_ARCH_ESP32) || (defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER)
+    if (pdmPinnedEpoch) return 0;
+#endif
+    if (openReady || residentEnabled || sourceProbeReady) return 0;
+    if (mapFlash.active && mapFlash.stats.verified) return 1;
+    const esp_partition_t* partition=esp_partition_find_first(
+        ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_SPIFFS,"spiffs");
+    MapFlashHeader cached={};
+    MapFlashPlan plan={};
+    const char* reason=nullptr;
+    if (!partition ||
+        esp_partition_read(partition,0U,&cached,sizeof(cached))!=ESP_OK ||
+        !mapFlashHeaderLooksValid(cached,partition) ||
+        !EspMapCatalog_isValidId(cached.currentMapId)) return 0;
+    if (!mapFlashBuildSourcePlan(cached.currentMapId,partition,&plan,&reason)) return 0;
+    if (!mapFlashTryBootVerified(plan)) return 0;
+    // This is a new non-world verification, NOT a boot/target handoff proof.
+    mapFlash.bootProofEligible=0U;
+    mapFlash.handoffEligible=0U;
+    return 1;
+}
+
 int EspAssetPack_open(const char* path)
 {
 #if defined(ARDUINO_ARCH_ESP32) || (defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER)
@@ -1542,6 +1572,7 @@ int EspAssetPack_open(const char* path)
                                !sourceProbeReady && isDefaultPath(path);
     uint32_t bootIndexFNV = 2166136261U;
     suspendFontSdBeforePackOpen();
+    EspSdAudioGate::MainGuard sdTransaction;
     packFile = SD.open(path, FILE_READ);
     if (!packFile) {
         return 0;
@@ -2750,6 +2781,7 @@ static int readRangeCore(const EspAssetPackEntry* entry,
         }
     }
     else {
+        EspSdAudioGate::MainGuard sdTransaction;
 #if defined(DOOMRPG_RA2B_CAPTURE) && DOOMRPG_RA2B_CAPTURE
         /* RA2b only: profile actual SD seek + read, not flash or cache hits.
          * The logical lease is already open. Never start I/O for the probe. */

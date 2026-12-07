@@ -38,6 +38,19 @@ int main(){
    assert(EspPdmMix_music((int16_t)v,2205,0)==0);
  }
  assert(kPdmMusicBoostPct==250U);
+ assert(EspPdmMix_routeGain(false)==250U&&EspPdmMix_routeGain(true)==350U);
+ for(int v: {-32768,-12345,0,12345,32767}){
+   assert(EspPdmMix_fadeOut((int16_t)v,0,960)==v);
+   assert(EspPdmMix_fadeOut((int16_t)v,959,960)==0);
+   assert(EspPdmMix_fadeOut((int16_t)v,960,960)==0);
+   assert(EspPdmMix_fadeOut((int16_t)v,0,0)==0);
+   uint32_t last=EspPdmMix_abs((int16_t)v);
+   for(unsigned i=1;i<960;++i){
+     int16_t s=EspPdmMix_fadeOut((int16_t)v,i,960);
+     assert(EspPdmMix_abs(s)<=last&&(s==0||(s<0)==(v<0)));
+     last=EspPdmMix_abs(s);
+   }
+ }
  uint32_t limited=0;
  assert(EspPdmMix_musicGain(6046,2205,100,300,&limited)==18138);
  assert(EspPdmMix_musicGain(-12158,2205,100,200,&limited)==-24316);
@@ -46,7 +59,7 @@ int main(){
  assert(boosted==27978&&limited==1);
  assert(EspPdmMix_musicGain(12158,2205,100,300,nullptr)>boosted);
  assert(EspPdmMix_musicGain(-12158,2205,100,kPdmMusicBoostPct,nullptr)==-boosted);
- for(uint16_t gain: {200U,250U,300U}) {
+ for(uint16_t gain: {200U,250U,300U,350U}) {
    int last=-32768;
    for(int v=-32768;v<=32767;++v){
      int y=EspPdmMix_musicGain((int16_t)v,2205,100,gain,&limited);
