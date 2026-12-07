@@ -3102,6 +3102,12 @@ int EspNativeGameplayActionEngine_service(struct DoomRPG_s* doomRpgBase) {
         printf("[ACTIONENGINE] PRESENT seq=%u route=%s worldMutation=no fullRedraw=no feedback=yes\n",
                (unsigned int)pending.sequence,
                routeName((ActionRoute)pending.route));
+        /* Desktop SELECT without a usable target: 5065, not a weapon swing.
+         * Only after the feedback has been presented successfully. */
+        if (pending.feedback == ACTION_FEEDBACK_NOTHING) {
+            (void)EspNativeAudioIntent_publish(5065U,0U,2U);
+            EspEntranceMusic_pumpGameplay();
+        }
         memset(&actionState.pending, 0, sizeof(actionState.pending));
         return 1;
     }
@@ -4391,11 +4397,16 @@ int EspNativeGameplayActionEngine_service(struct DoomRPG_s* doomRpgBase) {
         if (isJammedDoor) {
             ++actionState.jammedDoorClears;
             ++actionState.deferredXp;
-            printf("[DESTRUCTIBLE] COMMIT seq=%u line=%u event=%u open=0->1 message=\"Door cleared!\" xp=1-deferred xpDeferredTotal=%u sound=5044-deferred turnAdvance=deferred rollback=closed\n",
+            printf("[DESTRUCTIBLE] COMMIT seq=%u line=%u event=%u open=0->1 message=\"Door cleared!\" xp=1-deferred xpDeferredTotal=%u sound=5044-publish turnAdvance=deferred rollback=closed\n",
                    (unsigned int)pending.sequence,
                    (unsigned int)pending.lineIndex,
                    (unsigned int)actionState.destructibleUndo.eventIndex,
                    (unsigned int)actionState.deferredXp);
+            /* Desktop Combat_playerSeq: axe vs non-enemy = 5044,
+             * priority 5. Publish once, after successful world presentation
+             * and commit, before the idle pose or monster turn. */
+            (void)EspNativeAudioIntent_publish(5044U,0U,5U);
+            EspEntranceMusic_pumpGameplay();
             memset(&actionState.destructibleUndo, 0,
                    sizeof(actionState.destructibleUndo));
         }
@@ -4433,10 +4444,15 @@ int EspNativeGameplayActionEngine_service(struct DoomRPG_s* doomRpgBase) {
                    (unsigned int)rootBlastDamage,
                    barrelExplosionArmed != 0U ? "shared-radius" : "n/a");
             (void)effectiveParm;
-            /* P8d: original weapon resource, only on committed ordinary
-             * crates. Trap/barrel gun audio was already published at the
-             * visible attack frame. Never duplicate that cue. */
+            /* P9h: the desktop plays the axe even on a committed miss.
+             * Keep trap/barrel attack-frame audio exclusive. Other weapons
+             * retain their existing ordinary-crate policy. */
             if (barrelExplosionArmed == 0U && crateWeapon != NULL &&
+                crateWeapon->resourceId == 5044U) {
+                (void)EspNativeAudioIntent_publish(5044U, 0U, 5U);
+                EspEntranceMusic_pumpGameplay();
+            }
+            else if (barrelExplosionArmed == 0U && crateWeapon != NULL &&
                 crateWeapon->resourceId != 0U &&
                 crateOutcome != ESP_NATIVE_GAMEPLAY_CRATE_OUTCOME_INVALID) {
                 (void)EspNativeAudioIntent_publish((uint16_t)crateWeapon->resourceId,0U,3U);
