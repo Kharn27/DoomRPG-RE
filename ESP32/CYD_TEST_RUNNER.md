@@ -118,3 +118,7 @@ AUDIO PDM CORE0 now mixes two actual PAK cues (5063 and 5045) using a two-comman
 
 ## P7o integration registry — pending revalidation
 Combined SCRIPT/STATS main 81 cases plus 10 audio cases = FULL 91. Historical suite totals above are not current. PDM RESIDENT (4) twice on one boot first, then FULL twice, with original strict witnesses. No production PDM lifecycle claim.
+
+## GAME-AI-14 SUBTYPE10 P0b — baseline only, pending CYD
+
+Existing lazy runner, `SUBTYPE10` (1 case), total FULL 103 from prior 102. Real Sector1 map2 and exact historical sprite149, collision-checked cardinal placement, actual PASS_TURN touch classification and coordinator. Requires active alive subtype10, one settled turn, exact target record/position/link/visual, immutable source and script; records full owner fingerprints, sampled heap/largest8/DMA, elapsed and LCD counters. Controlled RNG lease after entry, no refill, no user checkpoint, audio disabled/not serviced, restored on teardown. Repeated local heap handback exact; common guards unchanged. This witnesses the old defer bug, NOT functioning subtype10. Baseline fixture and report will be extended with positive P1 witnesses, not used to bless skipping. Run three times same boot; `--require-suite subtype10 --first-suite subtype10 --min-full 0`. No full run required at P0b. See milestone.

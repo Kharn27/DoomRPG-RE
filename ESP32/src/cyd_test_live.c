@@ -188,7 +188,7 @@ static int attackPair(EspPlayerSpawnState* spawn,uint16_t* target,uint16_t* spri
     const EspMapSpriteTopologyView* topology=EspMapSpriteTopology_view();
     static const int dx[]={0,1,0,-1},dy[]={-1,0,1,0};
     static const uint8_t angles[]={64,0,192,128};
-    if(!topology||(monster?topology->enemyCount!=30U:topology->enemyCount!=0U))return 0;
+    if(!topology||(monster==1?topology->enemyCount!=30U:monster==0?topology->enemyCount!=0U:topology->enemyCount==0U))return 0;
     for(uint32_t i=0;i<topology->spriteCount;++i){
         uint8_t type,subtype;
         uint16_t link,order;
@@ -196,7 +196,7 @@ static int attackPair(EspPlayerSpawnState* spawn,uint16_t* target,uint16_t* spri
         int32_t parm=0;
         if(!EspMapSpriteTopology_getEntity(i,&type,&subtype,&link,&order))return 0;
         if(!(link&ESP_MAP_SPRITE_TOPOLOGY_LINKED)||
-           (monster?(type!=1U||subtype>3U):(type!=12U||subtype!=2U)))continue;
+           (monster==2?(i!=149U||type!=1U||subtype!=10U):monster?(type!=1U||subtype>3U):(type!=12U||subtype!=2U)))continue;
         if(!EspMapRuntime_getMapSpriteBase(i,&sprite))return 0;
         const uint16_t tile=link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK;
         const uint16_t def=(uint16_t)((sprite.info&511U)+((sprite.info&0x00040000UL)?305U:0U));
@@ -217,7 +217,7 @@ static int attackPair(EspPlayerSpawnState* spawn,uint16_t* target,uint16_t* spri
             *target=tile;*spriteIndex=(uint16_t)i;return 1;
         }
     }
-    printf("[CYDTEST] ASSERT FAIL check=%s_pair none=1\n",monster?"monster":"crate");return 0;
+    printf("[CYDTEST] ASSERT FAIL check=%s_pair none=1\n",monster==2?"subtype10":monster?"monster":"crate");return 0;
 }
 /* Select only actual initially eligible, pure opening batches. Unlike P4b,
  * this is a real SELECT target, not a command invoked below its filter. */
@@ -302,7 +302,7 @@ static int beginMode(CydTestLive* c,uint8_t map,uint32_t nowMs,uint16_t* pickupT
        EspPlayerSpawn_prepareInitial(map,&c->source.inventory,0U,0U,&spawn)!=ESP_PLAYER_SPAWN_OK||
        spawn.tileIndex!=w->spawn||spawn.angle!=w->angle||spawn.overrideUsed||
        (secret&&!secretPair(&spawn,secret))||
-       (pickupTarget&&!(crateSprite?attackPair(&spawn,pickupTarget,crateSprite,map==1U):pickupPair(&spawn,pickupTarget)))||
+       (pickupTarget&&!(crateSprite?attackPair(&spawn,pickupTarget,crateSprite,map==2U?2:map==1U?1:0):pickupPair(&spawn,pickupTarget)))||
        EspPlayerView_applySpawn(&spawn)!=ESP_PLAYER_VIEW_APPLY_OK||
        EspHudRefresh_routePostSpawn()!=ESP_HUD_REFRESH_OK||
        EspPlayerFreshMap_route(nowMs,0U)!=ESP_PLAYER_FRESH_MAP_OK){
@@ -338,6 +338,8 @@ static int beginMode(CydTestLive* c,uint8_t map,uint32_t nowMs,uint16_t* pickupT
     if(!result)goto entryFailed;
     if(secret)
         printf("[CYDTEST] LIVE-SPAWN map=1 tile=%u angle=%u arenaFNV=%08lx source=fixture-secret entry=real checkpoint=none pairTile=%u event=%u doors=%u secrets=%u\n",spawn.tileIndex,spawn.angle,(unsigned long)w->fnv,secret->tile,secret->event,secret->count,secret->secrets);
+    else if(crateSprite&&map==2U)
+        printf("[CYDTEST] LIVE-SPAWN map=2 tile=%u angle=%u arenaFNV=%08lx source=fixture-subtype10 entry=real checkpoint=none pairTile=%u monsterSprite=%u\n",spawn.tileIndex,spawn.angle,(unsigned long)w->fnv,*pickupTarget,*crateSprite);
     else if(crateSprite&&map==1U)
         printf("[CYDTEST] LIVE-SPAWN map=%u tile=%u angle=%u arenaFNV=%08lx source=fixture-monster entry=real checkpoint=none pairTile=%u monsterSprite=%u\n",
             map,spawn.tileIndex,spawn.angle,(unsigned long)w->fnv,*pickupTarget,*crateSprite);
@@ -373,6 +375,11 @@ int CydTestLive_beginMonsterPair(CydTestLive* c,uint32_t nowMs,uint16_t* target,
     if(!target||!sprite)return 0;
     *target=1024U;*sprite=UINT16_MAX;
     return beginMode(c,1U,nowMs,target,sprite,NULL,NULL,NULL,NULL);
+}
+int CydTestLive_beginSubtype10Pair(CydTestLive* c,uint32_t nowMs,uint16_t* target,uint16_t* sprite){
+    if(!target||!sprite)return 0;
+    *target=1024U;*sprite=UINT16_MAX;
+    return beginMode(c,2U,nowMs,target,sprite,NULL,NULL,NULL,NULL);
 }
 int CydTestLive_beginSecretPair(CydTestLive* c,uint32_t nowMs,CydTestSecretPlan* plan){
     return plan&&beginMode(c,1U,nowMs,NULL,NULL,plan,NULL,NULL,NULL);

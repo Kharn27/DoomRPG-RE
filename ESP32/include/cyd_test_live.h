@@ -30,6 +30,8 @@ int CydTestLive_beginPickupPair(CydTestLive*,uint32_t nowMs,uint16_t* target);
 int CydTestLive_beginCratePair(CydTestLive*,uint32_t nowMs,uint16_t* target,uint16_t* sprite);
 /* Entrance only: real ordinary enemy, collision-checked firing cell. */
 int CydTestLive_beginMonsterPair(CydTestLive*,uint32_t nowMs,uint16_t* target,uint16_t* sprite);
+/* Sector1, exact historical sprite149, collision-checked adjacent spawn. */
+int CydTestLive_beginSubtype10Pair(CydTestLive*,uint32_t nowMs,uint16_t* target,uint16_t* sprite);
 /* Real SELECT-only door batch, chosen without mutating map state. */
 typedef struct CydTestSecretPlan {
     uint16_t tile,event;

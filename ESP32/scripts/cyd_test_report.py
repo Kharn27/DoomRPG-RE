@@ -74,6 +74,8 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                     require((count,mode)==(1,"live-gameplay"),"invalid live turn registry")
                 if name in ("lcd_endurance","lcd_owners"):
                     require((count,mode)==(1,"live-gameplay"),"invalid LCD registry")
+                if name=="subtype10":
+                    require((count,mode)==(1,"live-gameplay"),"invalid subtype10 registry")
                 if name=="pickup_blink":
                     require((count,mode)==(5,"live-gameplay"),"invalid pickup blink registry")
                 if name=="audio_memory":
@@ -121,7 +123,7 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                                      "saveIsolation":False,"saveOwner":False,
                                      "audioBegin":False,"audioPass":False,"audioOwner":False,"audioDoctor":[],"modalRecords":[],"modalWait":[],"modalCase":None,"modalCloses":[],"previewFrames":[],"poseBegin":False,"posePass":False,"poseVerified":False,"poseOwner":False,"cursorBegin":False,"cursorCorpus":False,"cursorRecords":[],"cursorPass":False,"cursorOwner":False,"spriteBefore":False,"corpses":[],"entryStatus":False,"scriptEntry":False,"liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],"blinkEdges":[],"blinkReal":False,"blinkLogical":-1,"blinkDelay":False,"blinkModal":False,"blinkAt":0,"blinkLcd":1,"lcdRollover":False,"lcdDone":False,"lcdModal":False,"lcdReturn":False,"missionResource":False,"missionDynamic":False,"missionFinal":False,"missionStorageStage":0,"missionReloadStage":0,"pickupStage":0,"pickupTile":0,"pickupSeq":0,"pickupOrigin":0,"crateSprite":-1,"secretFixture":False,"secretCommand":False,"secretLine":-1,"secretFNV":"","monsterVisibility":False,"monsterHp":0,"monsterShots":0,"monsterRng":0,"memoryBegin":False,"memoryMeasured":False,"memoryOwner":False,"memoryPre":0,"audioStream":False,"audioClean":False,"audioCold":None,"pdmBegin":False,"pdmStream":False,"pdmClean":False,"pdmSfx":False,"pdmResidentReady":False,"pdmResidentClean":False,
                                      "owner":False,"bsp":False,"replays":[], "scripts":[], "pak":False}
-            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "ENTRY-STATUS ", "SCRIPT-ENTRY ", "SCRIPT-SPRITE ", "SCRIPT-CURSOR ", "SCRIPT-POSE ", "SCRIPT-PREVIEW ", "SCRIPT-MODAL ", "SCRIPT-DOCTOR ", "SCRIPT-DIALOG ", "SCRIPT-AUDIO ", "AUDIO-MEMORY ", "SCRIPT-ACTIVE ", "LCD-BEGIN ", "LCD-ROLLOVER ", "LCD-ENDURANCE ", "LCD-OWNER-BEGIN ", "LCD-OWNER-MODAL ", "LCD-OWNER-RETURN ", "PICKUP-BLINK ", "MISSION-RESOURCE ", "MISSION-DYNAMIC ", "MISSION-FINAL ", "MISSION-V12 ", "MISSION-REJECT ", "MISSION-V11 ", "MISSION-UPGRADE ", "MISSION-STORAGE ", "MISSION-RELOAD-SAVE ", "MISSION-RELOAD-LOAD ",  "MISSION-RELOAD-ACTIVE ", "MISSION-PICKUP-SEED ", "MISSION-PICKUP-MOVE ", "MISSION-CRATE-ARM ", "MISSION-CRATE-HIT ",  "MISSION-CRATE-MOVE ",   "MISSION-SECRET ", "MISSION-SECRET-COMMAND ", "MISSION-SECRET-LIVE-ARM ", "MISSION-SECRET-LIVE ", "MISSION-MONSTER-VISIBILITY ", "MISSION-MONSTER-ARM ", "MISSION-MONSTER-HIT ",  "MISSION-MONSTER-FINAL ", "MISSION-MONSTER-SAVE ", "MISSION-MONSTER-LOAD ", "MISSION-MONSTER-RESUME ", "AUDIO-NATIVE-COLD ", "AUDIO-NATIVE-BEGIN ", "AUDIO-NATIVE-STREAM ", "AUDIO-NATIVE-CLEAN ", "PDM-BEGIN ", "PDM-STREAM ", "PDM-CLEAN ", "PDM-WORKER-BEGIN ", "PDM-LEASE ", "PDM-FIXTURE ", "PDM-ACTIVE-FIXTURE ", "PDM-ACTIVE-TURN ", "PDM-LIVE-TURN ", "PDM-LIVE-MOVE ", "PDM-WORKER-SFX ", "PDM-WORKER-STREAM ", "PDM-WORKER-CLEAN ", "PDM-RESIDENT-READY ", "PDM-RESIDENT-CLEAN ", "AUDIO-SD-GATE ", "CLEAN ", "CASE ")):
+            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "ENTRY-STATUS ", "SCRIPT-ENTRY ", "SCRIPT-SPRITE ", "SCRIPT-CURSOR ", "SCRIPT-POSE ", "SCRIPT-PREVIEW ", "SCRIPT-MODAL ", "SCRIPT-DOCTOR ", "SCRIPT-DIALOG ", "SCRIPT-AUDIO ", "AUDIO-MEMORY ", "SCRIPT-ACTIVE ", "LCD-BEGIN ", "LCD-ROLLOVER ", "LCD-ENDURANCE ", "LCD-OWNER-BEGIN ", "LCD-OWNER-MODAL ", "LCD-OWNER-RETURN ", "PICKUP-BLINK ", "SUBTYPE10-STATE ", "SUBTYPE10-ARM ", "SUBTYPE10-BASELINE ", "MISSION-RESOURCE ", "MISSION-DYNAMIC ", "MISSION-FINAL ", "MISSION-V12 ", "MISSION-REJECT ", "MISSION-V11 ", "MISSION-UPGRADE ", "MISSION-STORAGE ", "MISSION-RELOAD-SAVE ", "MISSION-RELOAD-LOAD ",  "MISSION-RELOAD-ACTIVE ", "MISSION-PICKUP-SEED ", "MISSION-PICKUP-MOVE ", "MISSION-CRATE-ARM ", "MISSION-CRATE-HIT ",  "MISSION-CRATE-MOVE ",   "MISSION-SECRET ", "MISSION-SECRET-COMMAND ", "MISSION-SECRET-LIVE-ARM ", "MISSION-SECRET-LIVE ", "MISSION-MONSTER-VISIBILITY ", "MISSION-MONSTER-ARM ", "MISSION-MONSTER-HIT ",  "MISSION-MONSTER-FINAL ", "MISSION-MONSTER-SAVE ", "MISSION-MONSTER-LOAD ", "MISSION-MONSTER-RESUME ", "AUDIO-NATIVE-COLD ", "AUDIO-NATIVE-BEGIN ", "AUDIO-NATIVE-STREAM ", "AUDIO-NATIVE-CLEAN ", "PDM-BEGIN ", "PDM-STREAM ", "PDM-CLEAN ", "PDM-WORKER-BEGIN ", "PDM-LEASE ", "PDM-FIXTURE ", "PDM-ACTIVE-FIXTURE ", "PDM-ACTIVE-TURN ", "PDM-LIVE-TURN ", "PDM-LIVE-MOVE ", "PDM-WORKER-SFX ", "PDM-WORKER-STREAM ", "PDM-WORKER-CLEAN ", "PDM-RESIDENT-READY ", "PDM-RESIDENT-CLEAN ", "AUDIO-SD-GATE ", "CLEAN ", "CASE ")):
                 require(current and current["active"], "case record outside case")
                 case = current["active"]
                 suite, i = case["key"]
@@ -375,6 +377,42 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                 elif suite=="save_isolation" and line.startswith("SAVE-OWNER "):
                     require(case["saveIsolation"] and not case["saveOwner"] and num(d,"slot")==i and d.get("idle")=="1", "invalid save owner handback")
                     case["saveOwner"]=True
+                elif suite=="subtype10" and line.startswith("ENTRY-STATUS "):
+                    require(not case["entryStatus"] and num(d,"map")==2 and d.get("ready")=="1" and d.get("active")=="0" and d.get("stage")=="before-entry","invalid subtype10 entry")
+                    case["entryStatus"]=True
+                elif suite=="subtype10" and line.startswith("LIVE-SPAWN "):
+                    require(case["entryStatus"] and not case["liveSpawn"] and num(d,"map")==2 and num(d,"monsterSprite")==149 and d.get("arenaFNV")=="82d2ee25" and d.get("source")=="fixture-subtype10" and d.get("entry")=="real" and d.get("checkpoint")=="none","invalid subtype10 spawn")
+                    tile,target,angle=(num(d,k) for k in ("tile","pairTile","angle"))
+                    require(0<=tile<1024 and 0<=target<1024 and (target%32-tile%32,target//32-tile//32)=={0:(1,0),64:(0,-1),128:(-1,0),192:(0,1)}.get(angle),"invalid subtype10 firing pair")
+                    case["liveSpawn"]=True
+                    case["sub10tile"]=target
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-STATE "):
+                    require(case["liveSpawn"] and not case["liveActive"] and num(d,"map")==2 and num(d,"sprite")==149,"invalid subtype10 state identity")
+                    keys=("monsters","position","topology","activation","player","drops","script","target")
+                    require(all(HEX.fullmatch(d.get(k,"")) and (k=="drops" or d[k]!="00000000") for k in keys),"invalid subtype10 fingerprints")
+                    if line.startswith("SUBTYPE10-STATE BEFORE "):
+                        require("sub10before" not in case and "sub10arm" not in case,"duplicate subtype10 before")
+                        case["sub10before"]={k:d[k] for k in keys}
+                    else:
+                        require(line.startswith("SUBTYPE10-STATE AFTER ") and "sub10arm" in case and "sub10after" not in case,"invalid subtype10 after")
+                        require(all(d[k]==case["sub10before"][k] for k in ("target","script")),"subtype10 baseline divergence")
+                        case["sub10after"]=True
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-ARM "):
+                    require(line.startswith("SUBTYPE10-ARM PASS ") and "sub10before" in case and "sub10arm" not in case and num(d,"map")==2 and num(d,"sprite")==149 and num(d,"tile")==case["sub10tile"] and num(d,"seq")>0 and d.get("active")=="1" and d.get("rng")=="fixture-no-refill" and d.get("source")=="bsp","invalid subtype10 arm")
+                    case["sub10arm"]=(num(d,"seq"),num(d,"turns"))
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-BASELINE "):
+                    require(line.startswith("SUBTYPE10-BASELINE PASS ") and case.get("sub10after") and not case["liveActive"] and num(d,"map")==2 and num(d,"sprite")==149 and num(d,"seq")==case["sub10arm"][0],"invalid subtype10 baseline")
+                    start=case["sub10arm"][1]
+                    require(d.get("turns")==f"{start}->{start+1}" and 0<=num(d,"rngBytes")<127 and all(num(d,k)>0 for k in ("elapsedUs","heapMin","largestMin","dmaMin")) and all(d.get(k)==v for k,v in {"target":"exact","position":"exact","link":"exact","visual":"exact","active":"1","immutable":"1","queue":"empty","audio":"not-serviced","checkpoint":"none"}.items()),"invalid subtype10 settled turn")
+                    for k in ("probes","lcdFrames","lcdBytes"): num(d,k)
+                    case["liveActive"]=True
+                elif suite=="subtype10" and line.startswith("LIVE-RECLAIM "):
+                    require(case["liveActive"] and not case["liveReclaim"] and num(d,"map")==2 and d.get("weaponIdle")=="1" and d.get("fontIdle")=="1" and 0<num(d,"heapBefore")<=num(d,"afterWeapon")<=num(d,"afterFont"),"invalid subtype10 reclaim")
+                    case["liveReclaim"]=True
+                elif suite=="subtype10" and line.startswith("LIVE-OWNER "):
+                    require(case["liveReclaim"] and not case["liveOwner"] and num(d,"map")==2 and all(d.get(k)==v for k,v in {"idle":"1","root":"retained","soundRestored":"1","rngRestored":"1"}.items()),"invalid subtype10 owner")
+                    require(0<num(d,"heapBefore")<=num(d,"heapAfter")+512,"invalid subtype10 handback")
+                    case["liveOwner"]=True
                 elif suite in ("mission_stats","mission_storage","mission_reload","mission_pickup","mission_crate","mission_monster","mission_secret") and line.startswith("ENTRY-STATUS "):
                     map_id=1 if suite in ("mission_monster","mission_secret") else 9
                     require(not case["entryStatus"] and not case["liveSpawn"] and num(d,"map")==map_id and d.get("ready")=="1" and d.get("active")=="0" and d.get("stage")=="before-entry","invalid mission fresh status owner")
@@ -807,6 +845,8 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                         require(registry[suite][:2]==(11,"runtime-only") and case["resident"] and case["rollback"] and case["residentOwner"], "missing resident lifecycle witnesses")
                     if suite=="save_isolation":
                         require(registry[suite][:2]==(10,"runtime-only") and case["saveIsolation"] and case["saveOwner"], "missing save isolation witnesses")
+                    if suite=="subtype10":
+                        require(case["entryStatus"] and case["liveSpawn"] and case["liveActive"] and case["liveReclaim"] and case["liveOwner"],"missing subtype10 baseline lifecycle")
                     if suite=="pickup_blink":
                         require(case["entryStatus"] and case["liveSpawn"] and case["liveActive"] and case["liveReclaim"] and case["liveOwner"],"missing blink lifecycle witnesses")
                     if suite=="live_session":
