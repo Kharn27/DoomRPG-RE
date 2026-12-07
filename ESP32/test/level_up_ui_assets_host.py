@@ -3,7 +3,12 @@ from pathlib import Path
 import zlib, re
 root=Path(__file__).resolve().parents[2]
 src=(root/'ESP32/src/esp_level_up_ui.c').read_text()
-base=root/'sdroot/doomrpg/img/level_up'
+header=(root/'ESP32/include/esp_level_up_ui.h').read_text()
+base=root/'sdroot/doomrpg/img'
+assert '#define ESP_LU_BASE_PATH "/doomrpg/img/base_p1.rgb565"' in header
+assert '#define ESP_LU_HEALTH_PATH "/doomrpg/img/health_restored_p1.rgb565"' in header
+assert not (base/'level_up'/'base_p1.rgb565').exists()
+assert not (base/'level_up'/'health_restored_p1.rgb565').exists()
 for filename,chunk,count,name in [('base_p1.rgb565',5120,30,'baseCrc'),('health_restored_p1.rgb565',254,11,'healthCrc')]:
     raw=(base/filename).read_bytes()
     assert len(raw)==chunk*count

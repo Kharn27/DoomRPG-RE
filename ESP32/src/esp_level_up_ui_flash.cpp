@@ -32,27 +32,41 @@ int render(TFT_eSPI* display,const EspNativeGameplayLevelUpView* view,bool dry){
     const uint32_t start=micros();
     File base,health;
     bool ok;
+    const char* reason="base-open-or-size";
     unsigned bands=0,rows=0;
     uint32_t fnv=2166136261U;
     {
         EspSdAudioGate::MainGuard guard;
-        ok=openExact(base,ESP_LU_BASE_PATH,ESP_LU_BYTES*ESP_LU_BANDS) &&
-           openExact(health,ESP_LU_HEALTH_PATH,ESP_LU_HEALTH_W*ESP_LU_HEALTH_H*2U);
+        ok=openExact(base,ESP_LU_BASE_PATH,ESP_LU_BYTES*ESP_LU_BANDS);
+        if(ok){
+            reason="health-open-or-size";
+            ok=openExact(health,ESP_LU_HEALTH_PATH,ESP_LU_HEALTH_W*ESP_LU_HEALTH_H*2U);
+        }
     }
     uint16_t row[ESP_LU_HEALTH_W];
     for(int top=0;ok && top<ESP_LU_HEIGHT;top+=ESP_LU_ROWS){
         {
             EspSdAudioGate::MainGuard guard;
-            ok=base.read(reinterpret_cast<uint8_t*>(band),ESP_LU_BYTES)==ESP_LU_BYTES &&
-               EspLevelUpUi_crc(band,ESP_LU_BYTES)==EspLevelUpUi_baseCrc[top/ESP_LU_ROWS];
+            reason="base-read";
+            ok=base.read(reinterpret_cast<uint8_t*>(band),ESP_LU_BYTES)==ESP_LU_BYTES;
+            if(ok){
+                reason="base-crc";
+                ok=EspLevelUpUi_crc(band,ESP_LU_BYTES)==EspLevelUpUi_baseCrc[top/ESP_LU_ROWS];
+            }
             for(int y=top;ok && y<top+ESP_LU_ROWS;y++){
                 if(y<ESP_LU_HEALTH_Y || y>=ESP_LU_HEALTH_Y+ESP_LU_HEALTH_H)continue;
-                ok=health.read(reinterpret_cast<uint8_t*>(row),sizeof(row))==sizeof(row) &&
-                   EspLevelUpUi_crc(row,sizeof(row))==EspLevelUpUi_healthCrc[y-ESP_LU_HEALTH_Y];
+                reason="health-read";
+                ok=health.read(reinterpret_cast<uint8_t*>(row),sizeof(row))==sizeof(row);
+                if(ok){
+                    reason="health-crc";
+                    ok=EspLevelUpUi_crc(row,sizeof(row))==EspLevelUpUi_healthCrc[y-ESP_LU_HEALTH_Y];
+                }
                 if(ok){memcpy(band+(y-top)*ESP_LU_WIDTH+ESP_LU_HEALTH_X,row,sizeof(row));++rows;}
             }
         }
-        if(!ok || !EspLevelUpUi_composeBand(band,ESP_LU_PIXELS,top,view)){ok=false;break;}
+        if(!ok)break;
+        reason="compose";
+        if(!EspLevelUpUi_composeBand(band,ESP_LU_PIXELS,top,view)){ok=false;break;}
         const uint8_t* bytes=reinterpret_cast<const uint8_t*>(band);
         for(unsigned i=0;i<ESP_LU_BYTES;i++){fnv^=bytes[i];fnv*=16777619U;}
         if(!dry){
@@ -71,8 +85,8 @@ int render(TFT_eSPI* display,const EspNativeGameplayLevelUpView* view,bool dry){
     }
     heap_caps_free(band);
     ok=ok && bands==ESP_LU_BANDS && rows==ESP_LU_HEALTH_H;
-    Serial.printf("[LEVELUP-UI] %s %s source=sd-rgb565 bands=%u/30 healthRows=%u/11 physicalFNV=%08lx scratch=5120 rowScratch=254 totalUs=%lu heap8=%u->%u->%u largest8=%u->%u file=NONE scratch=FREE\n",
-                  dry?"VERIFY":"DRAW",ok?"PASS":"FALLBACK",bands,rows,
+    Serial.printf("[LEVELUP-UI] %s %s source=sd-rgb565 reason=%s bands=%u/30 healthRows=%u/11 physicalFNV=%08lx scratch=5120 rowScratch=254 totalUs=%lu heap8=%u->%u->%u largest8=%u->%u file=NONE scratch=FREE\n",
+                  dry?"VERIFY":"DRAW",ok?"PASS":"FALLBACK",ok?"none":reason,bands,rows,
                   (unsigned long)fnv,(unsigned long)(micros()-start),
                   before,during,heap8(),largestBefore,largest8());
     return ok?1:0;
