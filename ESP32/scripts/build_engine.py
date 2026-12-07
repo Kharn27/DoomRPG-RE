@@ -285,3 +285,12 @@ if os.path.isfile(join(project_src_dir, "esp_load_save_ui.cpp")):
     loadui_generator["generate"](join(project_dir, ".."),
                                  join(loadui_include_dir, "esp_load_save_rom.generated.h"))
     env.Append(CPPPATH=[loadui_include_dir])
+
+# LEVEL-UP-UI P3: exact art in app flash, same build-time pattern as LOAD/SAVE.
+if os.path.isfile(join(project_src_dir, "esp_level_up_ui_flash.cpp")):
+    import runpy
+    levelup_generator = runpy.run_path(join(project_dir, "scripts", "generate_level_up_rom.py"))
+    levelup_include_dir = join(build_dir, "level_up_generated")
+    levelup_generator["generate"](join(project_dir, ".."),
+                                 join(levelup_include_dir, "esp_level_up_rom.generated.h"))
+    env.Append(CPPPATH=[levelup_include_dir])
