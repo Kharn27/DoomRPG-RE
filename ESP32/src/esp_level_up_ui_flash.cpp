@@ -1,23 +1,22 @@
 #include "esp_level_up_ui.h"
 #include <Arduino.h>
-#include <SD.h>
 #include <TFT_eSPI.h>
 #include <esp_heap_caps.h>
 #include <string.h>
-#include "esp_asset_pack.h"
 #include "esp_audio_entrance_music.h"
 #include "esp_native_font_sd.h"
-#include "esp_sd_audio_gate.h"
+#include "esp_level_up_rom.generated.h"
+
 namespace {
+static_assert(sizeof(kLevelUpBaseRom)==ESP_LU_BYTES*ESP_LU_BANDS,"base size");
+static_assert(sizeof(kLevelUpHealthRom)==ESP_LU_HEALTH_W*ESP_LU_HEALTH_H*2U,"health size");
 unsigned heap8(){return (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT);}
 unsigned largest8(){return (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);}
-bool openExact(File& f,const char* path,size_t size){
-    f=SD.open(path,FILE_READ);
-    return f && !f.isDirectory() && f.size()==size;
-}
-/* Draw-local handles. No SD mutex is held during composition or LCD push. */
+
+/* Same immutable app-flash backing as LOAD/SAVE. No asset SD handle,
+ * SD/audio gate, raw PAK lease, decoder, or resident framebuffer. */
 int render(TFT_eSPI* display,const EspNativeGameplayLevelUpView* view,bool dry){
-    if(!EspLevelUpUi_validate(view) || !EspAssetPack_musicSdSafe() ||
+    if(!EspLevelUpUi_validate(view) ||
        (!dry && (!display || display->width()!=ESP_LU_WIDTH ||
         display->height()!=ESP_LU_HEIGHT || !display->getSwapBytes())))return 0;
     const unsigned before=heap8(), largestBefore=largest8();
@@ -30,65 +29,61 @@ int render(TFT_eSPI* display,const EspNativeGameplayLevelUpView* view,bool dry){
     }
     const unsigned during=heap8();
     const uint32_t start=micros();
-    File base,health;
-    bool ok;
-    const char* reason="base-open-or-size";
-    unsigned bands=0,rows=0;
-    uint32_t fnv=2166136261U;
-    {
-        EspSdAudioGate::MainGuard guard;
-        ok=openExact(base,ESP_LU_BASE_PATH,ESP_LU_BYTES*ESP_LU_BANDS);
-        if(ok){
-            reason="health-open-or-size";
-            ok=openExact(health,ESP_LU_HEALTH_PATH,ESP_LU_HEALTH_W*ESP_LU_HEALTH_H*2U);
-        }
-    }
-    uint16_t row[ESP_LU_HEALTH_W];
+    const char* reason="none";
+    bool ok=true;
+    unsigned bands=0,rows=0,pumps=0;
+    uint32_t fnv=2166136261U,flashUs=0,crcUs=0,composeUs=0,lcdUs=0,audioUs=0;
     for(int top=0;ok && top<ESP_LU_HEIGHT;top+=ESP_LU_ROWS){
-        {
-            EspSdAudioGate::MainGuard guard;
-            reason="base-read";
-            ok=base.read(reinterpret_cast<uint8_t*>(band),ESP_LU_BYTES)==ESP_LU_BYTES;
-            if(ok){
-                reason="base-crc";
-                ok=EspLevelUpUi_crc(band,ESP_LU_BYTES)==EspLevelUpUi_baseCrc[top/ESP_LU_ROWS];
-            }
-            for(int y=top;ok && y<top+ESP_LU_ROWS;y++){
-                if(y<ESP_LU_HEALTH_Y || y>=ESP_LU_HEALTH_Y+ESP_LU_HEALTH_H)continue;
-                reason="health-read";
-                ok=health.read(reinterpret_cast<uint8_t*>(row),sizeof(row))==sizeof(row);
-                if(ok){
-                    reason="health-crc";
-                    ok=EspLevelUpUi_crc(row,sizeof(row))==EspLevelUpUi_healthCrc[y-ESP_LU_HEALTH_Y];
-                }
-                if(ok){memcpy(band+(y-top)*ESP_LU_WIDTH+ESP_LU_HEALTH_X,row,sizeof(row));++rows;}
-            }
+        uint32_t at=micros();
+        memcpy(band,kLevelUpBaseRom+top*ESP_LU_WIDTH*2U,ESP_LU_BYTES);
+        flashUs+=micros()-at;
+        at=micros();
+        ok=EspLevelUpUi_crc(band,ESP_LU_BYTES)==EspLevelUpUi_baseCrc[top/ESP_LU_ROWS];
+        crcUs+=micros()-at;
+        if(!ok){reason="base-crc";break;}
+        for(int y=top;ok && y<top+ESP_LU_ROWS;y++){
+            if(y<ESP_LU_HEALTH_Y || y>=ESP_LU_HEALTH_Y+ESP_LU_HEALTH_H)continue;
+            const unsigned index=y-ESP_LU_HEALTH_Y;
+            const size_t bytes=ESP_LU_HEALTH_W*2U;
+            uint16_t* dst=band+(y-top)*ESP_LU_WIDTH+ESP_LU_HEALTH_X;
+            at=micros();
+            memcpy(dst,kLevelUpHealthRom+index*bytes,bytes);
+            flashUs+=micros()-at;
+            at=micros();
+            ok=EspLevelUpUi_crc(dst,bytes)==EspLevelUpUi_healthCrc[index];
+            crcUs+=micros()-at;
+            if(ok)++rows;
+            else reason="health-crc";
         }
         if(!ok)break;
-        reason="compose";
-        if(!EspLevelUpUi_composeBand(band,ESP_LU_PIXELS,top,view)){ok=false;break;}
+        at=micros();
+        if(!EspLevelUpUi_composeBand(band,ESP_LU_PIXELS,top,view)){ok=false;reason="compose";break;}
         const uint8_t* bytes=reinterpret_cast<const uint8_t*>(band);
         for(unsigned i=0;i<ESP_LU_BYTES;i++){fnv^=bytes[i];fnv*=16777619U;}
+        composeUs+=micros()-at;
         if(!dry){
+            at=micros();
             display->startWrite();
             display->setAddrWindow(0,top,ESP_LU_WIDTH,ESP_LU_ROWS);
             display->pushPixels(band,ESP_LU_PIXELS);
             display->endWrite();
+            lcdUs+=micros()-at;
+            at=micros();
             EspEntranceMusic_pumpGameplay();
+            audioUs+=micros()-at;
+            ++pumps;
         }
         ++bands;
     }
-    {
-        EspSdAudioGate::MainGuard guard;
-        if(base)base.close();
-        if(health)health.close();
-    }
     heap_caps_free(band);
     ok=ok && bands==ESP_LU_BANDS && rows==ESP_LU_HEALTH_H;
-    Serial.printf("[LEVELUP-UI] %s %s source=sd-rgb565 reason=%s bands=%u/30 healthRows=%u/11 physicalFNV=%08lx scratch=5120 rowScratch=254 totalUs=%lu heap8=%u->%u->%u largest8=%u->%u file=NONE scratch=FREE\n",
-                  dry?"VERIFY":"DRAW",ok?"PASS":"FALLBACK",ok?"none":reason,bands,rows,
+    Serial.printf("[LEVELUP-UI] %s %s source=app-flash reason=%s bands=%u/30 healthRows=%u/11 physicalFNV=%08lx scratch=5120 rowScratch=0 totalUs=%lu heap8=%u->%u->%u largest8=%u->%u file=NONE scratch=FREE\n",
+                  dry?"VERIFY":"DRAW",ok?"PASS":"FALLBACK",reason,bands,rows,
                   (unsigned long)fnv,(unsigned long)(micros()-start),
                   before,during,heap8(),largestBefore,largest8());
+    Serial.printf("[LEVELUP-ROM] %s assetSdOpens=0 assetSdReads=0 residentRam=0 flashUs=%lu crcUs=%lu composeUs=%lu lcdUs=%lu audioUs=%lu audioPumps=%u\n",
+                  ok?"PASS":"FAIL",(unsigned long)flashUs,(unsigned long)crcUs,
+                  (unsigned long)composeUs,(unsigned long)lcdUs,(unsigned long)audioUs,pumps);
     return ok?1:0;
 }
 }

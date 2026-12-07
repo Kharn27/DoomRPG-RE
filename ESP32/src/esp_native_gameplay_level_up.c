@@ -30,6 +30,8 @@
 #define COLOR_GREEN      ESP_HUB_COLOR_GREEN
 
 static EspNativeGameplayLevelUpView levelUp;
+/* Physical LCD lease; no pixel cache. Cleared on owner reset/close. */
+static uint8_t physicalRetained;
 
 /* Full-frame presentation owner: do not let gameplay feedback compositing
  * repaint over this modal. */
@@ -166,12 +168,19 @@ static int paint(void) {
 
     /* Preserve the logical modal and its FNV as the canonical fallback. */
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
-    if (EspLevelUpUi_present(&levelUp)) return 1;
+    /* Hidden world requests still rebuild the logical modal above. The LCD
+     * already contains this immutable presentation: never stream it again. */
+    if (physicalRetained != 0U) return 1;
+    if (EspLevelUpUi_present(&levelUp)) {
+        physicalRetained = 1U;
+        return 1;
+    }
 #endif
     return Esp32PlatformVideo_presentBase();
 }
 
 void EspNativeGameplayLevelUp_reset(void) {
+    physicalRetained = 0U;
     memset(&levelUp, 0, sizeof(levelUp));
 }
 
@@ -192,6 +201,7 @@ int EspNativeGameplayLevelUp_begin(
     }
 
     memset(&levelUp, 0, sizeof(levelUp));
+    physicalRetained = 0U;
     levelUp.sequence = sequence;
     levelUp.levelBefore = xp->levelBefore;
     levelUp.levelAfter = xp->levelAfter;
@@ -220,7 +230,7 @@ int EspNativeGameplayLevelUp_begin(
     }
     levelUp.frameFNV1a = frameFNV();
 
-    printf("[LEVELUP] PRESENT seq=%u level=%u->%u levelUps=%u gains=hp+%u/armor+%u/def+%u/str+%u/agi+%u/acc+%u health=restored frame=%08x input=fresh-release+fullscreen-tap stats=current+gain-mini owner=dedicated-fullscreen timer=none theme=%u\n",
+    printf("[LEVELUP] PRESENT seq=%u level=%u->%u levelUps=%u gains=hp+%u/armor+%u/def+%u/str+%u/agi+%u/acc+%u health=restored frame=%08x input=fresh-release+continue-only stats=current+gain-mini owner=dedicated-fullscreen timer=none theme=%u\n",
            (unsigned int)levelUp.sequence,
            (unsigned int)levelUp.levelBefore,
            (unsigned int)levelUp.levelAfter,
@@ -238,16 +248,11 @@ int EspNativeGameplayLevelUp_begin(
 
 int EspNativeGameplayLevelUp_requestDismiss(int16_t logicalX,
                                             int16_t logicalY) {
-    (void)logicalX;
-    (void)logicalY;
-    if (levelUp.active == 0U || levelUp.dismissPending != 0U) return 0;
+    if (levelUp.active == 0U || levelUp.dismissPending != 0U ||
+        !EspNativeGameplayLevelUp_continueHit(logicalX, logicalY)) return 0;
 
-    /*
-     * PlatformInput_requireFreshTapAfterRelease() already guarantees that this
-     * cannot be the attack press that opened the screen. Once that barrier has
-     * observed a stable release, the next deliberate tap anywhere is the
-     * expected finger-first dismissal gesture.
-     */
+    /* Fresh-release barrier remains mandatory. Only the visible CONTINUE
+     * button accepts a new deliberate tap; all others remain modal-owned. */
     levelUp.dismissPending = 1U;
     return 1;
 }
@@ -278,6 +283,9 @@ int EspNativeGameplayLevelUp_repaintOwned(void) {
     if (levelUp.active == 0U || levelUp.dismissPresentArmed != 0U) return 0;
     if (!paint()) return 0;
     levelUp.frameFNV1a = frameFNV();
+    if (physicalRetained != 0U)
+        printf("[LEVELUP-UI] RETAIN seq=%u lcdWrites=0 assetSdReads=0 logicalModal=restored\n",
+               (unsigned int)levelUp.sequence);
     return 1;
 }
 
@@ -285,7 +293,7 @@ int EspNativeGameplayLevelUp_finishDismiss(void) {
     EspNativeGameplayLevelUpView before;
     if (levelUp.active == 0U || levelUp.dismissPending == 0U) return 0;
     before = levelUp;
-    memset(&levelUp, 0, sizeof(levelUp));
+    EspNativeGameplayLevelUp_reset();
     printf("[LEVELUP] CLOSE seq=%u level=%u->%u input=tap worldRedraw=complete turnAdvance=no owner=released\n",
            (unsigned int)before.sequence,
            (unsigned int)before.levelBefore,

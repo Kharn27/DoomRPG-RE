@@ -15,10 +15,16 @@ const uint32_t EspLevelUpUi_healthCrc[ESP_LU_HEALTH_H]={
 uint32_t EspLevelUpUi_crc(const void* bytes,size_t size){
     const uint8_t* p=(const uint8_t*)bytes;
     uint32_t crc=0xffffffffU;
+    /* Same 16-entry IEEE CRC table as LOAD/SAVE; read-only, no RAM table. */
+    static const uint32_t table[16]={
+        0x00000000U,0x1db71064U,0x3b6e20c8U,0x26d930acU,
+        0x76dc4190U,0x6b6b51f4U,0x4db26158U,0x5005713cU,
+        0xedb88320U,0xf00f9344U,0xd6d6a3e8U,0xcb61b38cU,
+        0x9b64c2b0U,0x86d3d2d4U,0xa00ae278U,0xbdbdf21cU};
     while(size--){
-        unsigned i;
         crc^=*p++;
-        for(i=0;i<8;i++)crc=(crc>>1)^(0xedb88320U&(0U-(crc&1U)));
+        crc=(crc>>4)^table[crc&15U];
+        crc=(crc>>4)^table[crc&15U];
     }
     return ~crc;
 }

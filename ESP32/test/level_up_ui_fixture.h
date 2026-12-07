@@ -33,6 +33,11 @@ inline bool permitted(int x,int y){
 }
 inline bool check(unsigned id){
     auto v=sample(id);
+    /* Exhaustive physical-to-logical hit rectangle, including its four edges. */
+    for(int y=-1;y<=120;y++)for(int x=-1;x<=160;x++){
+        const bool expected=(x>=43 && x<117 && y>=102 && y<116);
+        if(!!EspNativeGameplayLevelUp_continueHit(x,y)!=expected)return false;
+    }
     if(!EspLevelUpUi_validate(&v) || EspLevelUpUi_crc("123456789",9)!=0xcbf43926U)return false;
     auto bad=v;bad.maxHealthGain=6;
     if(EspLevelUpUi_validate(&bad) || EspLevelUpUi_validate(nullptr))return false;
