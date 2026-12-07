@@ -38,6 +38,11 @@ const EspNativeGameplayLevelUpView* EspNativeGameplayLevelUp_view(void);
 int EspNativeGameplayLevelUp_begin(
     const EspNativeGameplayPlayerXpResult* xp,
     uint32_t sequence);
+/* Physical CONTINUE frame x=86..233, y=204..231, at logical 2x scale.
+ * The same zone includes the classic fallback prompt. Half-open bounds. */
+static inline int EspNativeGameplayLevelUp_continueHit(int16_t x, int16_t y) {
+    return x >= 43 && x < 117 && y >= 102 && y < 116;
+}
 int EspNativeGameplayLevelUp_requestDismiss(int16_t logicalX,
                                             int16_t logicalY);
 int EspNativeGameplayLevelUp_isDismissPending(void);
