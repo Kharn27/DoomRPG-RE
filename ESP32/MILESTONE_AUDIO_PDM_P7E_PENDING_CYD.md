@@ -1,0 +1,25 @@
+# AUDIO-PDM P7e — compact Entrance admission with unchanged guards (pending CI/CYD)
+
+Parent 28df8fb1304567e21d1281662dc64f82301bec41 (P7d evidence only); tested P7d f8bc103323a457b9097ad0e631dc488726905a8c, main verified 0fd6223c761e9a7b76c37445e07d2ceedeeb4a2e, draft #508. No implicit sync: main added loading UI and is one commit ahead of branch ancestry. P7d 4/4 PASS with 6108B warm measured driver saving; see P7D record.
+
+## Candidate
+The P7b pre-admission shortfall is 820/564B. Do not change any threshold. Reclaim inactive diagnostic BSS: standalone AUDIO PDM context (includes 1024B PCM block) now allocated only during its own serial case, released after safe teardown, never while resident worker runs. Its original PDM before/after counters are measured inside workspace ownership; the global runner additionally measures before allocation and after deletion. Allocation failure fails closed; unsafe I2S/pin handback retains context and parks runner. No production code change. Also move the 512B worker-only SFX scratch from global Context into the already allocated 4096B worker stack, explicitly passed to mixer; block size, hash, gain, cue range, PCM format, mailbox and SD mutex unchanged. Lowest P7d worker HWM1680B; projected ~1168B after scratch move, not measured, guard512B unchanged. Expected inactive static reduction >1536B, actual linker/heap gain to measure. This is diagnostic overhead reclamation plus scratch placement, not proof of production admission or identical absolute heap. No renderer cache owner removed.
+
+PDM RESIDENT now three cases: 1 Junction DMA10x480 reference, 2 Junction DMA4x480, 3 Entrance map1 DMA4x480. Exact same paused world service and synthetic main workload, 264000 frames, two SFX, same track. Preserve pre61440/24576 post46080/16384, stack512, cleanup512, gap (count-1)*480/rate. Report parser requires Entrance c3882516 only for id3, compact DMA for id2/3, and ordered cleanup; historic P7d two-case reports remain parseable. Detailed failure line includes allocation deltas. No general engine concurrency, no actual gameplay input, no flash writes, no user save. If pre/post refuses, preserve refusal and immutable cleanup; no guard waiver.
+
+## Test
+Build esp32-cyd-test-runner-inverted. On one boot select AUDIO PDM once (lazy standalone workspace lifecycle and cleanup), then PDM RESIDENT twice (3 cases each). Need 1+3+3 PASS, exact embedded SHA, PDM-WORKSPACE log, standalone PDM-CLEAN and global CLEAN, Junction and Entrance identities, exact player/arena, zero errors/overflow/shortWrites, stack>=512, compact gap<65306us, 2/2 SFX per worker, exact cleanup within512B and unsafe=0. Compare cold/warm root and per-stage deltas with P7d; run-wide heap minima are sampled, not per-case continuous minima. Stop on failure and send complete Serial. No local build/hardware claim. Next: if Entrance passes, audit all SD access paths and lifecycle, common bounded arbitration, then actual service with worker on Junction and progressively monsters. Do not switch production or touch PERF-UI.
+
+## P7e physical PASS — 2026-12-05
+Capture platformio-device-monitor-261205-122349.log, exact SHA 270780a522b9a61f29d1332c46e3a0202952fd71, esp32-cyd-test-runner-inverted. One boot, AUDIO PDM 1/1 and PDM RESIDENT twice 3/3 each, total7/7 PASS, no fail/skip/unsafe. Boot heap8 193368->195032 (+1664B vs P7d), root109480->111144 (+1664B). Standalone workspace1152B, heap111144->109976 (1168B allocation), open105588 driver100536, cleanup109940 then global111108 (-36B). 264704 frames, no overflow/DMA errors, FNVb342544a. First worker cold retention472B, global root111108->110636 then exact five resident handbacks.
+
+| Run/id | map/DMA | before | task | open | driver | maxGapUs | stackHwm |
+|---|---|---:|---:|---:|---:|---:|---:|
+|2/1|9/10|72296|67576|62756|51732|21809|1216|
+|2/2|9/4|71828|67108|62732|57844|23494|1136|
+|2/3|1/4|62244|57524|53148|48236|21805|1200|
+|3/1|9/10|71828|67108|62732|51732|23587|1200|
+|3/2|9/4|71828|67108|62732|57844|23757|1200|
+|3/3|1/4|62244|57524|53148|48236|21806|1200|
+
+Junction warm delta task4720/open4376/driver10996 vs4884, compact saves6112B; Entrance task4720/open4376/driver4912, total14008B. Entrance pre guard margin804B, post2156B, sampled run min48000 (1920B margin), largest40948, main HWM2476, worker1200 (688B above floor). Both real Entrance map1 arena c3882516, player e745fce9, 30 resident enemies, cache18088B owner/15360B payload, no gameplay service. Junction map9 bc432a0f. All six 264000 frames, matched 2/2 SFX, mixed25564 clipped0, peak12158, 26 synthetic bursts450001us, zero errors/overflow/shortWrites, FNV4b5c6fd3/5fc17866/2b309fe7, exact owner/immutable checks, no save. Warm compact peak gap23757 vs65306us. User reports music still too quiet vs SFX; next increase music gain independently, preserve SFX and monitor mix clipping. CI push47514027308 and PR47514033450 FAIL at shared runner report host: final lifecycle check still hardcodes registry count2, P7e count3 rejected; no hardware failure. Fix exact registry version support in next code/test commit. Main remains0fd6223c761e9a7b76c37445e07d2ceedeeb4a2e; no main merge.

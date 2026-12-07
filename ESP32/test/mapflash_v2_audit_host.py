@@ -15,7 +15,11 @@ from pathlib import Path
 HEADER = struct.Struct("<8sIIII")
 ENTRY = struct.Struct("<IIIII")
 SECTOR = 4096
-PARTITION = 0x2A0000
+# Read the actual production partition instead of hard-coding the old layout.
+_partition_csv = Path(__file__).resolve().parents[1] / "partitions_cyd_raw_pak.csv"
+PARTITION = next(int(line.split(",")[4].strip(), 0)
+                 for line in _partition_csv.read_text().splitlines()
+                 if line.split(",")[0].strip() == "spiffs")
 
 
 def catalog() -> list[str]:

@@ -526,6 +526,18 @@ P2_CLEAN_WIRING_EDITS = {
 }
 
 def restore_pre_perf_game_p2a(name, data):
+    if name == "esp_native_gameplay_action_engine.c":
+        # PICKUP-BLINK P1: exact source inverse, all historical hashes retained.
+        for newer, older, count in (
+            ("        EspPickupMini_suspend();\n", "        EspPickupMini_markFreshFrame();\n", 3),
+            ("     * present. Only presentation owns its reversible 24x24 underlay. */\n    const int pickupWorld = EspNativeResidentGameplay_pickupWorldPresent();\n    if (pickupWorld) EspPickupMini_beforePresent(actionNowMs());\n    else EspPickupMini_suspend();\n", "     * present. Only presentation owns its reversible 20x20 underlay. */\n    EspPickupMini_beforePresent(actionNowMs());\n", 1),
+            ("    if (pickupWorld) EspPickupMini_afterPresent(physicalPresentedAtMs);", "    EspPickupMini_afterPresent(physicalPresentedAtMs);", 1),
+            ("     * one LCD present per acknowledged ON/OFF transition, with a cached icon. */", "     * one LCD present per elapsed ON/OFF transition, with a cached icon. */", 1),
+            ("        EspNativeResidentGameplay_pickupWorldPresent()) {\n        if (!EspNativeGameplayActionEngine_presentBase()) return 0;", "        EspNativeResidentGameplay_ownsWorldPresent()) {\n        if (!EspNativeGameplayActionEngine_presentBase()) return 0;", 1),
+        ):
+            a, b = newer.encode("utf-8"), older.encode("utf-8")
+            assert data.count(a) == count, (name, "pickup blink inverse")
+            data = data.replace(a, b, count)
     if name == "esp_native_bsp_visibility.c":
         p6c = "    /* P6c: identical integer depth recurrence for the entire span.\n     * Keep empty spans and invalid/small depths on the original path;\n     * use live columns, never retain a result across lines or frames. */\n    if (dDepth == 0 && depth >= 4 && x < x2) {\n        const int scale = (0x40000000 / depth) << 2;\n        for (; x < x2; ++x) {\n            if (r->columnScale[x] >= scale) r->columnScale[x] = scale;\n        }\n        return 1;\n    }\n\n".encode("ascii")
         assert data.count(p6c) == 1, "P6c exact depth-span inverse"
@@ -574,6 +586,11 @@ def restore_pre_perf_game_p2a(name, data):
             assert data.count(a) == 1, (name, "P2W memo inverse")
             data = data.replace(a, b, 1)
     if name == "esp_native_resident_gameplay.c":
+        # PICKUP-BLINK P1: reverse only the exact added predicate, then keep
+        # the historical physical lamp and original blob checks unchanged.
+        pickup = "\n\n/* Pickup is world-visible during script WAIT, unlike the busy lamp. */\nint EspNativeResidentGameplay_pickupWorldPresent(void) {\n    return EspNativeResidentGameplay_ownsWorldPresent() &&\n           !gameplayState.exitRequested && !automapActive() &&\n           !EspNativeGameplayPlayerDeath_isActive() &&\n           !EspNativeGameplayLevelUp_isActive() &&\n           !EspNativeGameplayTransition_isWaitingStats() &&\n           !EspNativeTransitionPresentation_isLoadingActive() &&\n           !EspNativeGameplayHub_isActive() &&\n           !EspNativeGameplayDialog_isActive() &&\n           !EspNativeGameplayPassword_isActive() &&\n           !EspNativeGameplayPassword_hasPendingCompletion() &&\n           !EspNativeGameplayStore_isActive() &&\n           !EspNativeGameplayStore_closePending() &&\n           !EspNativeGameplaySave_mainSelectorActive() &&\n           !EspNativeGameplaySave_slotSelectorActive();\n}".encode("utf-8")
+        assert data.count(pickup) == 1, (name, "pickup world predicate inverse")
+        data = data.replace(pickup, b"", 1)
         lamp = "/* Physical busy lamp is a presentation-only consumer of the actual combat\n * input lock. Never borrow the HUD of a full-screen modal. */\nint EspNativeResidentGameplay_turnLampWorld(void) {\n    return EspNativeResidentGameplay_isActive() &&\n           !gameplayState.exitRequested && !automapActive() &&\n           !EspNativeGameplayPlayerDeath_isActive() &&\n           !EspNativeGameplayLevelUp_isActive() &&\n           !EspNativeGameplayTransition_isWaitingStats() &&\n           !EspNativeTransitionPresentation_isLoadingActive() &&\n           !EspNativeGameplayHub_isActive() &&\n           !EspNativeGameplayDialog_isActive() &&\n           !EspNativeGameplayPassword_isActive() &&\n           !EspNativeGameplayPassword_hasPendingCompletion() &&\n           !EspNativeGameplayStore_isActive() &&\n           !EspNativeGameplayStore_closePending() &&\n           !EspNativeGameplaySave_mainSelectorActive() &&\n           !EspNativeGameplaySave_slotSelectorActive() &&\n           !EspNativeGameplayEventChain_isWaiting();\n}\n\nint EspNativeResidentGameplay_turnLampBusy(void) {\n    return EspNativeGameplayMonsterAttackVisual_isBusy() ||\n           EspNativeGameplayMonsterActiveSequence_isBusy();\n}\n\n".encode("utf-8")
         assert data.count(lamp) == 1, (name, "P2V physical lamp inverse")
         data = data.replace(lamp, b"", 1)

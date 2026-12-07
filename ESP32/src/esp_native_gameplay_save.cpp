@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <SD.h>
+#include "esp_sd_audio_gate.h"
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -1324,6 +1325,7 @@ bool recordCurrentValid(
 }
 
 bool readRecordPath(const char* path, LoadedSaveRecord* outRecord) {
+    EspSdAudioGate::MainGuard sdTransaction;
     File file;
     size_t got;
     size_t fileBytes;
@@ -1659,6 +1661,7 @@ bool writeExactV8(
     const EspNativeGameplayCrateTransformSnapshot& crateTransforms,
     const EspMapAutomapSnapshot& automap,
     const EspNativeGameplayMonsterStateSnapshot& monsters) {
+    EspSdAudioGate::MainGuard sdTransaction;
     File file = SD.open(path, FILE_WRITE);
     size_t wrotePrefix;
     size_t wroteCrate;
@@ -1687,6 +1690,7 @@ bool readExactV8Matches(
     const EspNativeGameplayCrateTransformSnapshot& expectedCrate,
     const EspMapAutomapSnapshot& expectedAutomap,
     const EspNativeGameplayMonsterStateSnapshot& expectedMonsters) {
+    EspSdAudioGate::MainGuard sdTransaction;
     File file;
     uint8_t verify[64];
     const uint8_t* segments[4] = {
@@ -1732,6 +1736,7 @@ bool commitRecordAtomic(
     const EspNativeGameplayCrateTransformSnapshot& crateTransforms,
     const EspMapAutomapSnapshot& automap,
     const EspNativeGameplayMonsterStateSnapshot& monsters) {
+    EspSdAudioGate::MainGuard sdTransaction;
     bool movedOld = false;
 
     if (SD.exists(kTempPath)) (void)SD.remove(kTempPath);
@@ -1780,7 +1785,10 @@ bool writeExactCurrent(
     const NativeSaveRecordV9Tail& tail,
     const EspPlayerLevelProgress& progress,
     const EspNativeGameplayMonsterDropSnapshot& monsterDrops) {
+    EspSdAudioGate::MainGuard sdTransaction;
+    sdTransaction.prepareWrite();
     File file = SD.open(path, FILE_WRITE);
+    sdTransaction.finishWrite("temp-open");
     size_t wrotePrefix;
     size_t wroteCrate;
     size_t wroteAutomap;
@@ -1788,21 +1796,46 @@ bool writeExactCurrent(
     size_t wroteProgress;
     size_t wroteMonsterDrops;
     if (!file) return false;
+    sdTransaction.checkpoint();
+    sdTransaction.prepareWrite();
     wrotePrefix = file.write(reinterpret_cast<const uint8_t*>(&prefix),
                              sizeof(prefix));
+    sdTransaction.finishWrite("write-prefix");
+    sdTransaction.checkpoint();
+    sdTransaction.prepareWrite();
     wroteCrate = file.write(reinterpret_cast<const uint8_t*>(&crateTransforms),
                             sizeof(crateTransforms));
+    sdTransaction.finishWrite("write-crate");
+    sdTransaction.checkpoint();
+    sdTransaction.prepareWrite();
     wroteAutomap = file.write(reinterpret_cast<const uint8_t*>(&automap),
                               sizeof(automap));
+    sdTransaction.finishWrite("write-automap");
+    sdTransaction.checkpoint();
+    sdTransaction.prepareWrite();
     wroteTail = file.write(reinterpret_cast<const uint8_t*>(&tail),
                            sizeof(tail));
+    sdTransaction.finishWrite("write-tail");
+    sdTransaction.checkpoint();
+    sdTransaction.prepareWrite();
     wroteProgress = file.write(reinterpret_cast<const uint8_t*>(&progress),
                                sizeof(progress));
+    sdTransaction.finishWrite("write-progress");
+    sdTransaction.checkpoint();
+    sdTransaction.prepareWrite();
     wroteMonsterDrops = file.write(
         reinterpret_cast<const uint8_t*>(&monsterDrops),
         sizeof(monsterDrops));
+    sdTransaction.finishWrite("write-drops");
+    sdTransaction.checkpoint();
+    sdTransaction.prepareWrite();
     file.flush();
+    sdTransaction.finishWrite("temp-flush");
+    sdTransaction.checkpoint();
+    sdTransaction.prepareWrite();
     file.close();
+    sdTransaction.finishWrite("temp-close");
+    sdTransaction.checkpoint();
     return wrotePrefix == sizeof(prefix) &&
            wroteCrate == sizeof(crateTransforms) &&
            wroteAutomap == sizeof(automap) &&
@@ -1818,6 +1851,7 @@ bool readExactCurrentMatches(
     const NativeSaveRecordV9Tail& expectedTail,
     const EspPlayerLevelProgress& expectedProgress,
     const EspNativeGameplayMonsterDropSnapshot& expectedMonsterDrops) {
+    EspSdAudioGate::MainGuard sdTransaction;
     File file;
     uint8_t verify[64];
     const uint8_t* segments[6] = {
@@ -1842,6 +1876,7 @@ bool readExactCurrentMatches(
         return false;
     }
 
+    sdTransaction.checkpoint();
     for (segment = 0U; segment < 6U; ++segment) {
         size_t offset = 0U;
         while (offset < sizes[segment]) {
@@ -1855,6 +1890,7 @@ bool readExactCurrentMatches(
                 return false;
             }
             offset += chunk;
+            if ((offset % 512U)==0U || offset==sizes[segment]) sdTransaction.checkpoint();
         }
     }
     file.close();
@@ -1868,10 +1904,17 @@ bool commitRecordAtomicCurrent(
     const NativeSaveRecordV9Tail& tail,
     const EspPlayerLevelProgress& progress,
     const EspNativeGameplayMonsterDropSnapshot& monsterDrops) {
+    EspSdAudioGate::MainGuard sdTransaction;
     bool movedOld = false;
 
+    sdTransaction.prepareWrite();
     if (SD.exists(kTempPath)) (void)SD.remove(kTempPath);
+    sdTransaction.finishWrite("stale-temp-remove");
+    sdTransaction.checkpoint();
+    sdTransaction.prepareWrite();
     if (SD.exists(kBackupPath)) (void)SD.remove(kBackupPath);
+    sdTransaction.finishWrite("stale-backup-remove");
+    sdTransaction.checkpoint();
     if (!writeExactCurrent(kTempPath, prefix, crateTransforms, automap, tail,
                            progress, monsterDrops) ||
         !readExactCurrentMatches(
@@ -1881,15 +1924,22 @@ bool commitRecordAtomicCurrent(
         return false;
     }
 
+    sdTransaction.checkpoint();
     if (SD.exists(kSavePath)) {
+        sdTransaction.prepareWrite();
         if (!SD.rename(kSavePath, kBackupPath)) {
+            sdTransaction.finishWrite("backup-rename-fail");
             (void)SD.remove(kTempPath);
             return false;
         }
+        sdTransaction.finishWrite("backup-rename");
         movedOld = true;
     }
 
+    sdTransaction.checkpoint();
+    sdTransaction.prepareWrite();
     if (!SD.rename(kTempPath, kSavePath)) {
+        sdTransaction.finishWrite("promote-rename-fail");
         if (movedOld && !SD.exists(kSavePath)) {
             (void)SD.rename(kBackupPath, kSavePath);
         }
@@ -1897,6 +1947,8 @@ bool commitRecordAtomicCurrent(
         return false;
     }
 
+    sdTransaction.finishWrite("promote-rename");
+    sdTransaction.checkpoint();
     if (!readExactCurrentMatches(
             kSavePath, prefix, crateTransforms, automap, tail, progress,
             monsterDrops)) {
@@ -1907,7 +1959,9 @@ bool commitRecordAtomicCurrent(
         return false;
     }
 
+    sdTransaction.prepareWrite();
     if (SD.exists(kBackupPath)) (void)SD.remove(kBackupPath);
+    sdTransaction.finishWrite("final-backup-remove");
     return true;
 }
 
@@ -1915,6 +1969,7 @@ bool readCrateSection(
     const char* path,
     const NativeSaveCore& core,
     EspNativeGameplayCrateTransformSnapshot* outSnapshot) {
+    EspSdAudioGate::MainGuard sdTransaction;
     File file;
     size_t got;
     if (path == nullptr || outSnapshot == nullptr || !SD.exists(path) ||
@@ -1972,6 +2027,7 @@ bool readAutomapSection(
     const char* path,
     const NativeSaveCore& core,
     EspMapAutomapSnapshot* outSnapshot) {
+    EspSdAudioGate::MainGuard sdTransaction;
     File file;
     size_t got;
     if (path == nullptr || outSnapshot == nullptr || !SD.exists(path) ||
@@ -2214,6 +2270,7 @@ bool stageV8MonsterSection(
     const NativeSaveCore& core,
     uint16_t* outCount,
     uint32_t* outFNV) {
+    EspSdAudioGate::MainGuard sdTransaction;
     File file;
     size_t got;
     EspNativeGameplayMonsterStateSnapshot* snapshot;
@@ -2258,6 +2315,7 @@ bool restoreV9MonsterSpatialSections(
     uint32_t* outTopologyFNV,
     uint32_t* outPositionFNV,
     uint32_t* outActivationFNV) {
+    EspSdAudioGate::MainGuard sdTransaction;
     File file;
     size_t got;
     NativeSaveRecordV9Tail* tail;
@@ -2371,6 +2429,7 @@ bool readMonsterDropSection(
     const char* path,
     const NativeSaveCore& core,
     EspNativeGameplayMonsterDropSnapshot* outSnapshot) {
+    EspSdAudioGate::MainGuard sdTransaction;
     File file;
     size_t got;
 
@@ -3280,6 +3339,7 @@ bool loadNow(void) {
  */
 bool readSlotPreviewCore(const char* path, NativeSaveCore* outCore,
                          EspLoadSaveRow* preview = nullptr) {
+    EspSdAudioGate::MainGuard sdTransaction;
     if (preview) {
         preview->elapsedMs = 0U;
         preview->elapsedStatus = ESP_LOAD_SAVE_TIME_UNKNOWN;
@@ -3358,6 +3418,7 @@ const char* slotMapCaption(uint8_t mapId, char* sector, size_t capacity) {
 
 static uint8_t previewSlotCore(uint8_t slot, NativeSaveCore* outCore,
                                EspLoadSaveRow* preview = nullptr) {
+    EspSdAudioGate::MainGuard sdTransaction;
     char path[48];
     char backup[52];
     char sector[12];
@@ -3382,7 +3443,10 @@ static uint8_t previewSlotCore(uint8_t slot, NativeSaveCore* outCore,
     candidates[3] = slot == 1U ? kLegacyBackupPath : nullptr;
     for (uint8_t i = 0U; i < 4U; ++i) {
         const char* candidate = candidates[i];
-        if (candidate == nullptr || !SD.exists(candidate)) continue;
+        if (candidate == nullptr) continue;
+        const bool exists=SD.exists(candidate);
+        sdTransaction.checkpoint();
+        if(!exists)continue;
         occupied = true;
         if (!readSlotPreviewCore(candidate, &core, preview)) continue;
         if (!slotMapCaption(core.targetMapId,sector,sizeof(sector))) continue;

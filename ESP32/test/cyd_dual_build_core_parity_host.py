@@ -17,6 +17,7 @@ import shlex
 ROOT = Path(__file__).resolve().parents[2]
 NATIVE = (ROOT / "ESP32/src").resolve()
 LCD_MACRO = "DOOMRPG_CYD_ALTERNATE_PANEL_INVERSION"
+PROFILE_MACRO = "DOOMRPG_FIRMWARE_ENV"
 REQUIRED = {
     "main.cpp",
     "platform_video.cpp",
@@ -95,6 +96,12 @@ def compare(normal: dict, alternate: dict) -> None:
                     if k not in ENV_METADATA_DEFINES}
         variant = {k: v for k, v in alternate[name].items()
                    if k not in ENV_METADATA_DEFINES}
+        # P6d provenance: permit ONLY the exact two release labels.
+        # All other defines, including the firmware SHA, still compare.
+        require(baseline.pop(PROFILE_MACRO, None) == '"esp32-cyd"',
+                f"{name}: normal firmware provenance missing or wrong")
+        require(variant.pop(PROFILE_MACRO, None) == '"esp-cyd-inverted"',
+                f"{name}: alternate firmware provenance missing or wrong")
         require(LCD_MACRO not in baseline or baseline[LCD_MACRO] == "0",
                 f"{name}: normal screen incorrectly selects alternate LCD")
         require(variant.get(LCD_MACRO) == "1",
@@ -106,14 +113,15 @@ def compare(normal: dict, alternate: dict) -> None:
                 f"normalOnly={sorted(set(baseline.items())-set(variant.items()))} "
                 f"alternateOnly={sorted(set(variant.items())-set(baseline.items()))}")
     print(f"PASS dual CYD core: {len(normal)} identical native C/C++ TUs, "
-          "same compile defines except LCD hardware selector; "
+          "same compile defines except LCD hardware selector and exact build provenance; "
           "shared engine source changes enter both firmware variants")
 
 
 def self_test() -> None:
-    main = {"main.cpp": {"DOOMRPG_ESP32": "1"},
-            "platform_video.cpp": {"DOOMRPG_ESP32": "1"}}
-    variant = {name: {**defs, LCD_MACRO: "1"}
+    main = {name: {"DOOMRPG_ESP32": "1", PROFILE_MACRO: '"esp32-cyd"',
+                   "DOOMRPG_FIRMWARE_SHA": '"same"'}
+            for name in ("main.cpp", "platform_video.cpp")}
+    variant = {name: {**defs, LCD_MACRO: "1", PROFILE_MACRO: '"esp-cyd-inverted"'}
                for name, defs in main.items()}
     compare(main, variant)
     for wrong in (
@@ -122,7 +130,12 @@ def self_test() -> None:
          "platform_video.cpp": {**variant["platform_video.cpp"],
                                 "DOOMRPG_ENGINE_MODE": "4"}},
         {"main.cpp": variant["main.cpp"],
-         "platform_video.cpp": {"DOOMRPG_ESP32": "1"}},
+         "platform_video.cpp": {**main["platform_video.cpp"],
+                                PROFILE_MACRO: '"esp-cyd-inverted"'}},
+        {**variant, "main.cpp": {**variant["main.cpp"], PROFILE_MACRO: '"other"'}},
+        {**variant, "main.cpp": {**variant["main.cpp"], "DOOMRPG_FIRMWARE_SHA": '"different"'}},
+        {**variant, "main.cpp": {k: v for k, v in variant["main.cpp"].items()
+                                 if k != PROFILE_MACRO}},
     ):
         try:
             compare(main, wrong)
@@ -130,7 +143,7 @@ def self_test() -> None:
             continue
         raise AssertionError("forked build source/flags accepted")
     print("PASS dual CYD core self-test rejects missing TU, extra game define, "
-          "missing alternate panel selection")
+          "missing alternate panel selection, wrong/missing provenance, different SHA")
 
 
 def main() -> None:
@@ -144,6 +157,13 @@ def main() -> None:
         return
     require(args.normal and args.inverted,
             "compiledb check requires --normal and --inverted")
+    # Environment metadata may label the boot message, never branch gameplay.
+    for root in (NATIVE, ROOT / "ESP32/include"):
+        for source in root.rglob("*"):
+            if source.is_file() and source.suffix in (".c", ".cc", ".cpp", ".cxx", ".h", ".hpp"):
+                if source != NATIVE / "main.cpp":
+                    require(PROFILE_MACRO not in source.read_text(encoding="utf-8", errors="replace"),
+                            f"{source}: environment provenance used outside boot owner")
     compare(load_native(args.normal), load_native(args.inverted))
 
 

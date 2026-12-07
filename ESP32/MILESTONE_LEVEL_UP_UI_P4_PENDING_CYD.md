@@ -1,0 +1,9 @@
+# LEVEL-UP-UI P4 — readable cards, pending CI and CYD
+
+User accepted P3a's art and audio continuity, but requested larger text without changing the page organization. Base: P3a docs HEAD f422bd9460519dcd0055ae5b64e0ecd1b09f7751, main 7c53bc73f881f3c606e3b211c21d53e15886c5b2, PR #517 unchanged. See [P3a evidence](MILESTONE_LEVEL_UP_UI_P3A_CYD_PASS.md).
+
+- Keep the exact original P1 RGB565 files and verify their SHA256. Offline deterministic row mapping keeps the first 58 and final 66 physical rows unchanged; middle portrait/decor area compressed, original three-by-two labels and cards expanded. Header and CONTINUE unchanged, same hit rectangle.
+- Values and gains use compact 4x7 digit/arrow glyphs at 2x2 (14 physical rows instead of seven). 48 px maximum width for 99>99, 18 px for +5. Same colors and native semantics, no new player state.
+- HEALTH RESTORED source 127x11 -> 169x15 using nearest neighbor offline. ROM 158670 B (+2276 B artwork versus P3a), unchanged 320x240 base, no runtime resize, no extra artwork RAM. Keep 5120 B scratch, 30 physical bands, app flash source and audio pumps; no new SD dependency, no partition/PAK changes.
+- Updated CRC tables, source SHA/ROM parity checks, exhaustive fixture footprint and all 14 physical rows for ordinary and capped sample. Static preview simulated exact row mapping and sample stats; not a local firmware build or hardware result.
+- Test same pre-level-up save with sound on: legibility of six labels/values/gains/health; tap outside, fresh release, CONTINUE; expect DRAW PASS source=app-flash bands=30/30 healthRows=15/15 scratch=5120, LEVELUP-ROM assetSdOpens=0 assetSdReads=0 residentRam=0, RETAIN lcdWrites=0, no unwanted turn, no audio microcut, unchanged PAK cache reuse. Then CYD Test Runner LEVEL UP UI and full regression. No merge authorization.

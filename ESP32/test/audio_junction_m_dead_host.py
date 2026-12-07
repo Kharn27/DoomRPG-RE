@@ -24,6 +24,7 @@ code=r"""
 int main(void) {
     assert(ESP_MAP_ID_INTRO==1U && ESP_MAP_ID_JUNCTION==9U);
     assert(ESP_MAP_ID_SECTOR_1==2U);
+    assert(strcmp(EspMapCatalog_nameForId(3U),"/level02.bsp")==0);
     assert(strcmp(EspMapCatalog_nameForId(9U),"/junction.bsp")==0);
     assert(strcmp(EspMapCatalog_nameForId(10U),"/junction_destroyed.bsp")==0);
     assert(EspAudioLoadingRoute_forMap(1U)==ESP_AUDIO_LOADING_TRACK_M_STALKS);
@@ -39,7 +40,7 @@ int main(void) {
     assert(strcmp(EspAudioLoadingRoute_trackName(
         ESP_AUDIO_LOADING_TRACK_M_DEAD),"M_DEAD.wav")==0);
     for (unsigned i=0U;i<256U;i++) {
-        if (i!=1U && i!=2U && i!=9U) {
+        if (i!=1U && i!=2U && i!=3U && i!=9U) {
             assert(EspAudioLoadingRoute_forMap((uint8_t)i)==
                    ESP_AUDIO_LOADING_TRACK_DEFERRED);
         }
@@ -50,6 +51,7 @@ int main(void) {
                 i==1U && bsp==1U ? ESP_AUDIO_LOADING_TRACK_M_STALKS :
                 i==9U && bsp==2U ? ESP_AUDIO_LOADING_TRACK_M_DEAD :
                 i==2U && bsp==3U ? ESP_AUDIO_LOADING_TRACK_M_E1M3 :
+                i==3U && bsp==4U ? ESP_AUDIO_LOADING_TRACK_M_E2M2 :
                 ESP_AUDIO_LOADING_TRACK_DEFERRED;
             assert(EspAudioLoadingRoute_forView(
                 (uint8_t)i,(uint8_t)bsp)==expected);

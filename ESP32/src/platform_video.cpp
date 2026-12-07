@@ -60,6 +60,8 @@ extern "C" uint32_t EspRes60Profile_nowUs(void) {
 #include "esp_uac_menu_preview.h"
 #include "esp_end_mission.h"
 #include "esp_load_save_ui.h"
+#include "esp_level_up_ui.h"
+#include "esp_native_gameplay_pickup_miniature.h"
 #include "doomrpg_log.h"
 #include "esp_native_resident_gameplay.h"
 #include "esp_turn_lamp.h"
@@ -730,6 +732,28 @@ extern "C" int EspPlayerDeath_present(const EspPlayerDeathReport* report) {
     region2Invalidate();
 #endif
     const int ok=EspPlayerDeath_draw(platformDisplay,report);
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    if(ok){EspRedrawAudit_event(ESP_REDRAW_FULL);EspRedrawAudit_event(ESP_REDRAW_FULL_COMMIT);}
+#endif
+    return ok;
+}
+
+/* LEVEL UP is a physical-only presentation of the existing logical modal. */
+extern "C" int EspLevelUpUi_present(const EspNativeGameplayLevelUpView* view) {
+    if(!platformDisplay || !framebuffer || !view ||
+       DOOMRPG_PHYSICAL_WIDTH!=ESP_LU_WIDTH || DOOMRPG_PHYSICAL_HEIGHT!=ESP_LU_HEIGHT)
+        return 0;
+    if(!EspNativeResidentGameplay_pickupWorldPresent())EspPickupMini_suspend();
+    lampWorldFrame=false;
+    EspTurnLamp_replaced(&lampState);
+#if DOOMRPG_PERF_LCD_REGION_P1
+    regionAudit.invalidate(LcdRegionAudit::EndMission);
+    regionReport();
+#endif
+#if LCDREG2_ACTIVE
+    region2Invalidate();
+#endif
+    const int ok=EspLevelUpUi_draw(platformDisplay,view);
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
     if(ok){EspRedrawAudit_event(ESP_REDRAW_FULL);EspRedrawAudit_event(ESP_REDRAW_FULL_COMMIT);}
 #endif

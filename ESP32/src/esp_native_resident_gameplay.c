@@ -2061,6 +2061,24 @@ int EspNativeResidentGameplay_turnLampWorld(void) {
            !EspNativeGameplayEventChain_isWaiting();
 }
 
+/* Pickup is world-visible during script WAIT, unlike the busy lamp. */
+int EspNativeResidentGameplay_pickupWorldPresent(void) {
+    return EspNativeResidentGameplay_ownsWorldPresent() &&
+           !gameplayState.exitRequested && !automapActive() &&
+           !EspNativeGameplayPlayerDeath_isActive() &&
+           !EspNativeGameplayLevelUp_isActive() &&
+           !EspNativeGameplayTransition_isWaitingStats() &&
+           !EspNativeTransitionPresentation_isLoadingActive() &&
+           !EspNativeGameplayHub_isActive() &&
+           !EspNativeGameplayDialog_isActive() &&
+           !EspNativeGameplayPassword_isActive() &&
+           !EspNativeGameplayPassword_hasPendingCompletion() &&
+           !EspNativeGameplayStore_isActive() &&
+           !EspNativeGameplayStore_closePending() &&
+           !EspNativeGameplaySave_mainSelectorActive() &&
+           !EspNativeGameplaySave_slotSelectorActive();
+}
+
 int EspNativeResidentGameplay_turnLampBusy(void) {
     return EspNativeGameplayMonsterAttackVisual_isBusy() ||
            EspNativeGameplayMonsterActiveSequence_isBusy();

@@ -53,9 +53,9 @@ isr=music[music.index('static bool IRAM_ATTR onAudioTick'):music.index('static u
 assert 'sfx' not in isr.lower() and 'EspAssetPack' not in isr
 assert 'EspEntranceMusic_pumpGameplay' in music
 assert "DoomRPG.zip" not in music and "Mix_" not in music
-assert 'EspNativeAudioIntent_publish(5046U,0U,3U)' in gameplay
+assert 'EspNativeAudioIntent_publish((uint16_t)crateWeapon->resourceId,0U,3U)' in gameplay
 assert gameplay.index('[CRATE] COMMIT') < gameplay.index(
-    'EspNativeAudioIntent_publish(5046U,0U,3U)')
+    'EspNativeAudioIntent_publish((uint16_t)crateWeapon->resourceId,0U,3U)')
 assert 'crateOutcome != ESP_NATIVE_GAMEPLAY_CRATE_OUTCOME_INVALID' in gameplay
 assert '#include "esp_audio_pickup_cue.h"' in pickup
 assert 'EspAudioPickupCue_weapon(applied[i].subtype)' in pickup

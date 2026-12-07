@@ -14,6 +14,10 @@ extern "C" {
  * SOUND is ON. No timer, SD, music ring, ISR, allocations or music playback.
  * SOUND OFF gates and disables the idle DAC. Safe only on Arduino main task. */
 void EspEntranceMusic_syncIdleOutput(void);
+// Exclusive boot owner; no gameplay pin, cues or title-session latch.
+int EspEntranceMusic_startBootCredits(void);
+int EspEntranceMusic_serviceBootCredits(void);
+void EspEntranceMusic_stopBootCredits(void);
 /* Final ST_INTRO Continue: close M_IN_CIT WAV/SD/ring BEFORE BSP/map load. */
 void EspEntranceMusic_stopIntroAtHandoff(void);
 /* I3: called only from confirmed new-game ST_INTRO after story assets
@@ -25,6 +29,8 @@ int EspEntranceMusic_prestartIntroBeforeFirstFrame(void);
 /* LOAD-L1: stop any prior level music BEFORE the next loading screen/PACK
  * reconfiguration. Main Arduino task only; no second SD owner or ISR. */
 void EspEntranceMusic_stopBeforeLoading(void);
+/* Join only the resident Core0 producer before releasing its pinned backing. */
+void EspEntranceMusic_stopResidentWorker(void);
 /* WAIT_STATS owner: bounded prestart before physical stats frame; no late
  * retry on failure. A failed display explicitly tears down prepared audio. */
 int EspEntranceMusic_prestartIntermissionBeforeFirstFrame(void);
@@ -57,6 +63,18 @@ int EspEntranceMusic_handoffPickupBeforeModal(uint32_t pickupSequence);
  * No bus lock, ISR I/O, SFX, gameplay owner or new audio buffer.
  * Returns count of bounded ADPCM blocks published (0 when not playing). */
 uint32_t EspEntranceMusic_pumpMenuPreview(void);
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+typedef struct EspNativeMusicCydView {
+    uint64_t bytes,readUs,produceUs,musicEnergy,musicPositive,musicNegative;
+    uint32_t sourceFrames,queued,consumed,nonMid,underruns,recoveries,mixed,rejected;
+    uint32_t refills,maxReadUs,maxProduceUs,produced,loops;
+    uint8_t mode,effectiveVolume,musicMin,musicMax;
+} EspNativeMusicCydView;
+int EspEntranceMusic_cydNativeIdle(void);
+int EspEntranceMusic_cydNativeArm(uint8_t map,uint8_t mode);
+int EspEntranceMusic_cydNativeSnapshot(EspNativeMusicCydView*);
+int EspEntranceMusic_cydNativeRelease(void);
+#endif
 #ifdef __cplusplus
 }
 #endif

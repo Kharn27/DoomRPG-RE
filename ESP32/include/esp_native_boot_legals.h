@@ -15,6 +15,7 @@ extern "C" {
  * allocation, new PAK asset or resident PAK lease; SD row scratch <= 1536B,
  * destination is the borrowed shared 160x120 RGB565 framebuffer. */
 int EspNativeBootLegals_begin(uint32_t nowMs);
+int EspNativeBootLegals_beginPak(uint32_t nowMs);
 int EspNativeBootLegals_draw(uint16_t* framebuffer, size_t pixelCount);
 /* 0: still showing; 1: draw the next panel; 2: last panel completed. */
 int EspNativeBootLegals_advance(uint32_t nowMs, int touchPressedEdge);
@@ -24,6 +25,11 @@ unsigned int EspNativeBootLegals_currentPanel(void);
 
 #ifdef __cplusplus
 }
+class TFT_eSPI;
+// HD boot-only owner. Service: 0 = SD failure, 1 = active, 2 = complete.
+bool EspNativeBootCredits_begin(TFT_eSPI& lcd);
+bool EspNativeBootCredits_active();
+int EspNativeBootCredits_service(TFT_eSPI& lcd, bool touchEdge);
 #endif
 
 #endif

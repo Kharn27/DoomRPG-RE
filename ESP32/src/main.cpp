@@ -422,6 +422,26 @@ namespace
     /* Original 1994-2005 legal logos, before MENU_MAIN.  Keep bringup in its
      * existing diagnostic path, and fail open to the title if g.bmp is absent
      * or malformed. The native PAK lease is closed for every visible frame. */
+    // HD credits own a temporary physical window before the engine allocates
+    // its font, renderer and mapping state. All exits release the cache.
+    bool runHdBootCredits()
+    {
+#if DOOMRPG_ESP32_BRINGUP_PROBES
+        return false;
+#else
+        if (!sdReady || !videoReady || !EspNativeBootCredits_begin(display))
+            return false;
+        bool down = input.touched();
+        for (;;) {
+            const bool nowDown = input.touched();
+            const int status = EspNativeBootCredits_service(display, nowDown && !down);
+            down = nowDown;
+            if (status != 1) return status == 2;
+            delay(5);
+        }
+#endif
+    }
+
     bool initializeBootLegals()
     {
 #if DOOMRPG_ESP32_BRINGUP_PROBES
@@ -429,7 +449,7 @@ namespace
 #else
         if (!engineConfigMappingsReady || !assetPackReady || !videoReady)
             return false;
-        if (!EspNativeBootLegals_begin(millis()))
+        if (!EspNativeBootLegals_beginPak(millis()))
             return false;
         if (!EspNativeBootLegals_draw(PlatformVideo_framebuffer(),
                                      PlatformVideo_framebufferSizeBytes() /
@@ -450,9 +470,9 @@ namespace
     void serviceBootLegals()
     {
         const bool isDown = input.touched();
-        const int next = EspNativeBootLegals_advance(
-            millis(), isDown && !bootLegalsTouchDown ? 1 : 0);
+        const bool edge = isDown && !bootLegalsTouchDown;
         bootLegalsTouchDown = isDown;
+        const int next = EspNativeBootLegals_advance(millis(), edge ? 1 : 0);
         if (next == 0)
             return;
         if (next == 1 &&
@@ -478,6 +498,14 @@ namespace
     {
         Serial.println();
         Serial.println("=== Doom RPG CYD hardware bring-up ===");
+#if defined(DOOMRPG_FIRMWARE_SHA) && defined(DOOMRPG_FIRMWARE_ENV)
+        Serial.printf("[FIRMWARE] sha=%s env=%s\n",DOOMRPG_FIRMWARE_SHA,DOOMRPG_FIRMWARE_ENV);
+#endif
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+        Serial.println("[AUDIO-BACKEND] profile=test-runner");
+#else
+        Serial.println("[AUDIO-BACKEND] profile=gameplay PCM16=PDM legacyFallback=DAC2");
+#endif
 #if defined(DOOMRPG_ESP32_TRACE_SPRITE)
         Serial.printf("[TRACEPROFILE] production-path sprite=%u optimization=release bringup=no timing=instrumented\n",
                       static_cast<unsigned int>(DOOMRPG_ESP32_TRACE_SPRITE));
@@ -672,12 +700,13 @@ void setup()
     /* SOUND=ON by default: drive DAC2 at digital silence before menus/intro.
      * No timer, SD read, ring or audio allocation here. */
     EspEntranceMusic_syncIdleOutput();
+    const bool hdCreditsShown = runHdBootCredits();
     initializeGameAssets();
     initializeEngineCore();
     initializeEngineLayout();
     initializeRenderStartup();
     initializeConfigMappings();
-    if (!initializeBootLegals())
+    if (hdCreditsShown || !initializeBootLegals())
         initializeMainMenu();
     Serial.println("[READY] Bring-up alive; touch diagnostics are serial-only and TFT is reserved for the game framebuffer.");
 }

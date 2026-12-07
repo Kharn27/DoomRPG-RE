@@ -15,12 +15,20 @@ extern const CydTestSuite cydTestMissionPickupSuite;
 extern const CydTestSuite cydTestMissionCrateSuite;
 extern const CydTestSuite cydTestMissionMonsterSuite;
 extern const CydTestSuite cydTestMissionSecretSuite;
+extern const CydTestSuite cydTestPickupBlinkSuite;
 extern "C" const CydTestSuite cydTestScriptEntrySuite;
 extern "C" const CydTestSuite cydTestScriptSpriteSuite;
 extern "C" const CydTestSuite cydTestScriptCursorSuite;
 extern "C" const CydTestSuite cydTestScriptPoseSuite;
 extern "C" const CydTestSuite cydTestScriptPreviewSuite;
 extern "C" const CydTestSuite cydTestScriptDialogSuite;
+extern const CydTestSuite cydTestAudioNativeSuite;
+extern const CydTestSuite cydTestPdmSuite;
+extern const CydTestSuite cydTestPdmWorkerSuite;
+extern const CydTestSuite cydTestPdmResidentSuite;
+extern const CydTestSuite cydTestAudioSdGateSuite;
+extern const CydTestSuite cydTestCreditsScrollSuite;
+extern const CydTestSuite cydTestLevelUpUiSuite;
 // Adapter registration lives here. No menu/runner changes for a new suite.
 using namespace CydTestRuntimeSuite;
 const CydTestSuite cydTestSuites[]={
@@ -55,7 +63,15 @@ const CydTestSuite cydTestSuites[]={
     cydTestMissionPickupSuite,
     cydTestMissionCrateSuite,
     cydTestMissionMonsterSuite,
-    cydTestMissionSecretSuite
+    cydTestMissionSecretSuite,
+    cydTestPickupBlinkSuite,
+    cydTestAudioNativeSuite,
+    cydTestPdmSuite,
+    cydTestPdmWorkerSuite,
+    cydTestPdmResidentSuite,
+    cydTestAudioSdGateSuite,
+    cydTestCreditsScrollSuite,
+    cydTestLevelUpUiSuite
 #endif
 #endif
 };

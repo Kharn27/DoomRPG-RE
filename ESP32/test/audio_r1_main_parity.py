@@ -104,6 +104,10 @@ def restore_pre_res60_p1(main: str) -> str:
 
 
 def restore_pre_audio_r1(text: str) -> str:
+    # P6d boot provenance: undo exactly the additive Serial-only witness.
+    provenance = "#if defined(DOOMRPG_FIRMWARE_SHA) && defined(DOOMRPG_FIRMWARE_ENV)\n        Serial.printf(\"[FIRMWARE] sha=%s env=%s\\n\",DOOMRPG_FIRMWARE_SHA,DOOMRPG_FIRMWARE_ENV);\n#endif\n#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER\n        Serial.println(\"[AUDIO-BACKEND] profile=test-runner\");\n#else\n        Serial.println(\"[AUDIO-BACKEND] profile=gameplay PCM16=PDM legacyFallback=DAC2\");\n#endif\n"
+    assert text.count(provenance) == 1, "P6d boot provenance drift"
+    text = text.replace(provenance, "", 1)
     # GC-SCRIPT P1c opt-in diagnostic only. Historical root SHA stays fixed.
     for block in ("#if defined(DOOMRPG_GC_SCRIPT_TEST)\nextern \"C\" int EspGcScriptTest_service(void);\n#endif\n", "#if defined(DOOMRPG_GC_SCRIPT_TEST)\n    /* The isolated probe takes ownership before another gameplay dispatch.\n     * Main-loop audio and heartbeat still run; no save or touch gameplay after\n     * the first loaded resident session has been handed to the test. */\n    if (!EspGcScriptTest_service())\n#endif\n"):
         assert text.count(block) == 1, "GC-SCRIPT test hook drift"

@@ -24,7 +24,7 @@ body = source[start:]
 guard = re.search(
     r"if \(!EspNativeResidentGameplay_ownsWorldPresent\(\)\) \{\s*"
     r"(?:/\*.*?\*/\s*)?"
-    r"EspPickupMini_markFreshFrame\(\);\s*"
+    r"EspPickupMini_suspend\(\);\s*"
     r"return Esp32PlatformVideo_presentBase\(\);\s*\}",
     body, re.S)
 assert guard, "missing non-world bypass of the gameplay compositor"
@@ -66,7 +66,7 @@ guard_c = guard.group(0)
 code = r"""
 #include <assert.h>
 #include <stdio.h>
-static int worldActive, firstWorldLease, dirty, presentOk, presentCalls, hudPaints;
+static int worldActive, firstWorldLease, dirty, presentOk, presentCalls, hudPaints, suspended;
 static int EspNativeResidentGameplay_ownsWorldPresent(void) {
     return worldActive || firstWorldLease;
 }
@@ -76,7 +76,7 @@ static int Esp32PlatformVideo_presentBase(void) {
 }
 /* Never restore a stale 3D icon under an opaque menu/LOAD screen. This
  * notification must be cosmetic and cannot paint the HUD or change a tap. */
-static void EspPickupMini_markFreshFrame(void) {}
+static void EspPickupMini_suspend(void) { ++suspended; }
 static int nativePresent(void) {
 """ + guard_c + r"""
     if (dirty) {
@@ -88,27 +88,27 @@ static int nativePresent(void) {
 int main(void) {
     for(int i=0;i<4096;i++) {
         worldActive=0; firstWorldLease=0;
-        dirty=1; presentOk=1; presentCalls=0; hudPaints=0;
+        dirty=1; presentOk=1; presentCalls=0; hudPaints=0; suspended=0;
         /* Menu opaque painter used the direct physical path: first LOAD
          * selector is a FULL 160x120 frame behind this wrapper. */
         assert(nativePresent()==1);
-        assert(presentCalls==1 && dirty==1 && hudPaints==0);
+        assert(presentCalls==1 && dirty==1 && hudPaints==0 && suspended==1);
         assert(nativePresent()==1); /* BACK -> second LOAD */
-        assert(presentCalls==2 && dirty==1 && hudPaints==0);
+        assert(presentCalls==2 && dirty==1 && hudPaints==0 && suspended==2);
         /* Initial world present happens before gameplay activation: lease
          * must paint the label; it ends immediately after the present. */
         firstWorldLease=1;
         assert(nativePresent()==1);
-        assert(presentCalls==3 && dirty==0 && hudPaints==1);
+        assert(presentCalls==3 && dirty==0 && hudPaints==1 && suspended==2);
         firstWorldLease=0;
         worldActive=1;
         assert(nativePresent()==1);
-        assert(presentCalls==4 && hudPaints==1);
+        assert(presentCalls==4 && hudPaints==1 && suspended==2);
 
         /* Hardware/presentation failure cannot be called success. */
         worldActive=0; firstWorldLease=0; dirty=1; presentOk=0;
         assert(nativePresent()==0);
-        assert(dirty==1 && hudPaints==1);
+        assert(dirty==1 && hudPaints==1 && suspended==3);
     }
     puts("PASS non-world gate 4096 EXIT/LOAD/BACK + first-WORLD facing lease + fail-closed");
     return 0;

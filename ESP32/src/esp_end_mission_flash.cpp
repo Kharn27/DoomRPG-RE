@@ -4,6 +4,7 @@
 #include <esp_heap_caps.h>
 #include "esp_audio_entrance_music.h"
 #include <SD.h>
+#include "esp_sd_audio_gate.h"
 #include "esp_asset_pack.h"
 #include "esp_native_font_sd.h"
 #include "esp_end_mission_sd.generated.h"
@@ -30,6 +31,7 @@ static int openBackground(void* context,const char*,uint32_t* size){
     SdIo& s=*static_cast<SdIo*>(context);
     if(!EspAssetPack_musicSdSafe())return 0;
     EspNativeFontSd_suspend();
+    EspSdAudioGate::MainGuard sdTransaction;
     const uint32_t start=micros();
     ++s.opens;
     s.file=SD.open(s.death?(s.fourActions?"/doomrpg/img/player_death_four_actions.rgb565":
@@ -41,6 +43,7 @@ static int openBackground(void* context,const char*,uint32_t* size){
     return ok;
 }
 static int readBackground(void* context,uint32_t offset,void* out,size_t count){
+    EspSdAudioGate::MainGuard sdTransaction;
     SdIo& s=*static_cast<SdIo*>(context);
     if(!s.file||!out||offset!=s.bytes||count!=kStripBytes)return 0;
     const uint32_t start=micros();
@@ -51,6 +54,7 @@ static int readBackground(void* context,uint32_t offset,void* out,size_t count){
     return got==count;
 }
 static void closeBackground(void* context){
+    EspSdAudioGate::MainGuard sdTransaction;
     SdIo& s=*static_cast<SdIo*>(context);
     const uint32_t start=micros();
     if(s.file)s.file.close();
