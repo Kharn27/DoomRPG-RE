@@ -3,6 +3,15 @@
 #include <stdint.h>
 // P7h CYD listening adjustment; preserve SFX gain and the 300% supported ceiling.
 constexpr uint16_t kPdmMusicBoostPct=250U;
+constexpr uint16_t kPdmCreditsBoostPct=300U;
+static inline uint16_t EspPdmMix_routeGain(bool credits) {
+    return credits?kPdmCreditsBoostPct:kPdmMusicBoostPct;
+}
+// Scale an already mixed sample to zero over a bounded end-of-track fade.
+static inline int16_t EspPdmMix_fadeOut(int16_t sample,uint32_t frame,uint32_t frames) {
+    if(frames<=1U||frame>=frames-1U)return 0;
+    return (int16_t)((int64_t)sample*(frames-1U-frame)/(frames-1U));
+}
 static inline uint32_t EspPdmMix_abs(int16_t sample) {
     return (uint32_t)(sample<0?-(int32_t)sample:sample);
 }

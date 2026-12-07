@@ -138,7 +138,7 @@ static bool runtimeMusic(PdmRuntimeReserve& reserve) {
         const int16_t source=EspPdmMix_get(out);
         runtimeMax(runtimeStats.rawPeak,EspPdmMix_abs(source));
         const int16_t scaled=EspPdmMix_musicGain(source,runtimeStats.loops?2205U:reserve.play,
-            volume,kPdmMusicBoostPct,&runtimeStats.musicLimited);
+            volume,EspPdmMix_routeGain(bootCreditsAudio),&runtimeStats.musicLimited);
         runtimeMax(runtimeStats.musicPeak,EspPdmMix_abs(scaled));
         EspPdmMix_put(out,scaled);++reserve.play;
     }
@@ -225,7 +225,7 @@ static void runtimeWorker(void*) {
         pins.ws_io_num=I2S_PIN_NO_CHANGE;pins.data_in_num=I2S_PIN_NO_CHANGE;pins.data_out_num=kPdmPin;
         routed=true;if(i2s_set_pin(kPdmPort,&pins)!=ESP_OK)break;
         printf("[PDM-CORE0] PLAY core=0 rate=22050 gain=%u dmaCount=4 dmaFrames=480 stackBytes=4096 heapDriver=%u largestDMA=%u sourceFrames=%u pinEpoch=%u path=%s reserveBytes=%u\n",
-            (unsigned)kPdmMusicBoostPct,(unsigned)runtimeStats.heapDriver,(unsigned)runtimeStats.largestDMA,
+            (unsigned)EspPdmMix_routeGain(bootCreditsAudio),(unsigned)runtimeStats.heapDriver,(unsigned)runtimeStats.largestDMA,
             (unsigned)wav.sampleFrames,(unsigned)runtimePin,path,(unsigned)runtimeStats.reserveBytes);
         runtimeStats.maxWriteUs=0;
         runtimeState.store(RuntimePlaying,std::memory_order_release);
@@ -247,6 +247,33 @@ static void runtimeWorker(void*) {
             }
         }
         ok=runtimeStopRequested.load(std::memory_order_acquire);
+        // Only a requested credits stop. Gameplay/intermission join semantics
+        // stay unchanged. Core0 remains the sole SD/DMA producer through drain.
+        if(ok&&bootCreditsAudio){
+            constexpr uint32_t fadeBlocks=2U;
+            uint32_t faded=0,zeros=0;
+            for(uint32_t n=0;n<fadeBlocks;++n){
+                if(!runtimeEvents(q,true)||!runtimeMusic(reserve))break;
+                for(uint32_t i=0;i<kPdmFrames;++i){
+                    uint8_t* sample=decoded+2U*i;
+                    EspPdmMix_put(sample,EspPdmMix_fadeOut(EspPdmMix_get(sample),
+                        n*kPdmFrames+i,fadeBlocks*kPdmFrames));
+                }
+                EspPdmMix_monoPairs(decoded,kPdmFrames);
+                if(!runtimeWrite()||!runtimeEvents(q,true))break;
+                runtimeStats.submitted+=kPdmFrames;++faded;
+            }
+            // Replace the entire DMA reserve by silence before disconnect.
+            memset(decoded,0,kPdmBytes);
+            for(uint32_t n=0;n<dmaCount;++n){
+                if(!runtimeWrite()||!runtimeEvents(q,true))break;
+                runtimeStats.submitted+=kPdmFrames;++zeros;
+            }
+            ok=faded==fadeBlocks&&zeros==dmaCount;
+            why="credits-drain";
+            printf("[CREDITSMUSIC] DRAIN %s fadeBlocks=%u/2 zeroBlocks=%u/4\n",
+                ok?"PASS":"FAIL",(unsigned)faded,(unsigned)zeros);
+        }
     } while(false);
     EspSdAudioGate::requestRefill(false);
     EspSdAudioGate::publishReserve(0U,false);

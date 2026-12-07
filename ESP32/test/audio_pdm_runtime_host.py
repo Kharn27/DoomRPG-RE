@@ -76,6 +76,7 @@ struct {unsigned pos=0,reads=0;bool seek(unsigned x){pos=x/2;return true;}
         EspPdmMix_put(out+2*i,(int16_t)(100+pos++));}return (int)n;}} musicFile;
 static uint8_t decoded[kPdmBytes];
 static std::atomic<uint32_t> runtimeVolume{100U};
+static bool bootCreditsAudio=false;
 static struct {uint32_t maxReadUs=0,maxLockUs=0,maxRefillUs=0,reserveDeferred=0,reserveRefills=0,
     reserveEmpty=0,sdWaitMiss=0,loops=0,rawPeak=0,musicLimited=0,musicPeak=0;} runtimeStats;
 static int64_t esp_timer_get_time(){static int64_t t=0;return ++t;}
@@ -199,3 +200,20 @@ assert end.index("EspEntranceMusic_stopBootCredits()")<end.index("releaseCache()
 assert "EspSdAudioGate::Guard guard" in body(credits,"bool readPixels(")
 assert "EspSdAudioGate::Guard" not in body(credits,"bool draw(")
 print("P1f boot credits audio/cache priority and shared SD ownership PASS")
+
+# Credits-only gain and graceful PDM drain. Verify actual route order, not
+# a fake hardware continuity claim. Existing worker cleanup oracles retained.
+w=body(worker,"static void runtimeWorker(")
+assert "EspPdmMix_routeGain(bootCreditsAudio)" in body(worker,"static bool runtimeMusic(")
+assert "EspPdmMix_routeGain(bootCreditsAudio)" in w
+assert "if(ok&&bootCreditsAudio)" in w and "fadeBlocks=2U" in w
+assert w.index("EspPdmMix_fadeOut(")<w.index("n<dmaCount",w.index("EspPdmMix_fadeOut("))<w.index("gpio_reset_pin(")<w.index("i2s_driver_uninstall(")
+assert "ok=faded==fadeBlocks&&zeros==dmaCount" in w
+assert close.index("runtimeJoin();")<close.index("if (bootCreditsAudio && EspNativeAudioIntent_isSoundEnabled())")<close.index("EspEntranceMusic_syncIdleOutput();")<close.index("musicFile.close();")
+pdm=(src/"esp_audio_pdm_gameplay.h").read_text()
+p=body(pdm,"static bool pdmBegin(")
+assert "const bool titleBias=activeMenuTrack&&dacEnabled;" in p
+assert "if(!titleBias)" in p
+late=p.index("if(titleBias)")
+assert p.index("i2s_driver_install(")<p.index("i2s_write(")<late<p.index("dac_output_disable(",late)<p.index("i2s_set_pin(")
+print("CREDITS-AUDIO P1 isolated gain, bounded fade/drain and title bias handoff PASS")

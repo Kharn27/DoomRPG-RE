@@ -472,11 +472,21 @@ static void closeMusic(const char* reason) {
 #endif
     timerInit=false;
     if (playedFrames>0U) signalReport("FINAL");
-    if (dacEnabled) {
-        (void)dac_output_voltage(DAC_CHANNEL_2,128U);
-        (void)dac_output_disable(DAC_CHANNEL_2);
+    // Credits have already joined Core0 and released I2S. Restore the
+    // existing idle DAC immediately, not at the later title prestart.
+    // No live worker, timer, ring or SD reader is needed for this bias.
+    if (bootCreditsAudio && EspNativeAudioIntent_isSoundEnabled()) {
+        dacEnabled=false;
+        EspEntranceMusic_syncIdleOutput();
+        printf("[CREDITSMUSIC] HANDOFF bias=%s code=128 worker=joined\n",
+            dacEnabled?"ON":"FAILED");
+    } else {
+        if (dacEnabled) {
+            (void)dac_output_voltage(DAC_CHANNEL_2,128U);
+            (void)dac_output_disable(DAC_CHANNEL_2);
+        }
+        dacEnabled=false;
     }
-    dacEnabled=false;
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
     const uint32_t dacHeap=nativeTrace?heap_caps_get_free_size(MALLOC_CAP_8BIT):0U;
 #endif
@@ -499,7 +509,7 @@ static void closeMusic(const char* reason) {
            "slowReadsOver20ms=%u catchUpBursts=%u "
            "maxPublishGapMs=%u gapsOver500Ms=%u "
            "heap8Before=%u heap8After=%u "
-           "largest8=%u timer=OFF dacPad=OFF file=CLOSED\n",
+           "largest8=%u timer=OFF dacPad=%s file=CLOSED\n",
            reason,path?path:"none",(unsigned)playedFrames,
            (unsigned)loops,(unsigned)underruns,(unsigned)maxGapCycles,
            (unsigned)gapsOver90us,(unsigned)maxIsrCycles,
@@ -510,7 +520,8 @@ static void closeMusic(const char* reason) {
            (unsigned)maxMusicPublishGapMs,(unsigned)publishGapsOver500Ms,
            (unsigned)heapBefore,
            (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
-           (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
+           (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
+           dacEnabled?"ON":"OFF");
     EspNativeAudioIntentStats audit={};
     EspNativeAudioIntent_getStats(&audit);
     printf("[AUDIOINTENT] AUDIT reason=%s queueOverflow=%u "
