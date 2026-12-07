@@ -260,6 +260,52 @@ int main(void) {
         }
     }
     assert(lateCases==10U);
+    /* P1b: full four-byte ordinary subtype10 attack prefix + combat draw
+     * replay. Keep the reservation through arbitrary visual/rollback delay.
+     * Actual native guard and independent original generator, no AI mock
+     * asserted as gameplay. Exercise commit, explicit rollback, mismatch. */
+    unsigned replayCases=0;
+    for(unsigned o=0;o<sizeof offsets/sizeof offsets[0];++o) {
+        for(unsigned outcome=0;outcome<3U;++outcome) {
+            EspNativeRngReplayGuard_reset();
+            DoomRPG_setRand(live); Legacy_DoomRPG_setRand(&ref); exact(live,&ref);
+            live->nextRand=ref.nextRand=offsets[o];
+            const Random_t start=*live;
+            uint8_t bytes[4];
+            assert(EspNativeRngReplayGuard_beginAttackProbe(live));
+            for(unsigned k=0;k<4U;++k) bytes[k]=DoomRPG_randNextByte(live);
+            const Random_t planned=*live;
+            *live=start;
+            assert(EspNativeRngReplayGuard_endAttackProbe(live,&start));
+            tick+=4000;
+            assert(EspNativeRngReplayGuard_beginAttackProbe(live));
+            for(unsigned k=0;k<4U;++k) assert(DoomRPG_randNextByte(live)==bytes[k]);
+            exact(live,&planned);
+            tick+=4000;
+            Random_t expected=planned;
+            if(outcome==2U) expected.randTable[0]^=1U;
+            assert(EspNativeRngReplayGuard_finishAttackReplay(
+                live,&start,&expected,outcome!=1U)==(outcome!=2U));
+            if(outcome==0U) {
+                for(unsigned k=0;k<4U;++k) assert(legacyByte(&ref)==bytes[k]);
+                exact(live,&ref);
+            } else {
+                exact(live,&start);
+                tick+=4000;
+                for(unsigned k=0;k<4U;++k)
+                    assert(DoomRPG_randNextByte(live)==legacyByte(&ref));
+                exact(live,&ref);
+            }
+            tick+=4000;
+            assert(DoomRPG_randNextByte(live)==legacyByte(&ref));
+            exact(live,&ref);
+            assert(Random_Get()==Legacy_Random_Get());
+            ++replayCases;
+        }
+    }
+    assert(replayCases==15U);
+    puts("PASS SUBTYPE10 P1b delayed replay close: 15 commit/rollback/mismatch cases; exact original stream and hidden generator");
+
     puts("PASS SUBTYPE10 P0c late attack failure: 10 real movement transaction cases; committed prefix and hidden RNG preserved");
     printf("PASS P11 real no-move prefix publication cases=%u, no tie draw, refill parity, fallback only on proven ranged no-path\n",noMoveCases);
     printf("PASS GAME-AI-14 A1b real publication/probe/RNG: cases=%u commits=%u no-commit=%u\n",

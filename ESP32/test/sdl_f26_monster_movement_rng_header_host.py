@@ -109,6 +109,10 @@ def source_gate() -> None:
         assert '#include "DoomRPG.h"' in clean, name
 
     header = HEADER.read_bytes()
+    # Reverse only the exact P1b replay-close declaration for historical ABI.
+    replay_close = "/* Close a replay started with beginAttackProbe after its consumer has\n * completed. On rollback or mismatch restore the exact pre-replay state\n * and keep any crossed refill reserved, even after a long visual delay.\n * Only an exact committed replay releases that reservation.\n * Caller owns the paired world transaction; no further draws after close. */\nint EspNativeRngReplayGuard_finishAttackReplay(\n    Random_t* liveRandom, const Random_t* before,\n    const Random_t* expectedAfter, int commit);\n\n".encode("ascii")
+    assert header.count(replay_close) == 1
+    header = header.replace(replay_close, b"", 1)
     assert header.count(guard) == 1
     assert header.count(b"#include <SDL.h>") == 1
     original = header.replace(guard, b"#include <SDL.h>\n", 1)
