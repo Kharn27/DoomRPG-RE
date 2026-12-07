@@ -88,6 +88,7 @@ struct {unsigned pos=0,reads=0;bool seek(unsigned x){pos=x/2;return true;}
         EspPdmMix_put(out+2*i,(int16_t)(100+pos++));}return (int)n;}} musicFile;
 static uint8_t decoded[kPdmBytes];
 static std::atomic<uint32_t> runtimeVolume{100U};
+static bool bootCreditsAudio=false,activeMenuTrack=false;
 static struct {uint32_t maxReadUs=0,maxLockUs=0,maxRefillUs=0,reserveDeferred=0,reserveRefills=0,
     reserveEmpty=0,sdWaitMiss=0,loops=0,rawPeak=0,musicLimited=0,musicPeak=0;} runtimeStats;
 static int64_t esp_timer_get_time(){static int64_t t=0;return ++t;}
@@ -145,7 +146,17 @@ int main(){
     assert(runtimeMusic(noReserve)&&!noReserve.play&&!noReserve.source);
     EspSdAudioGate::blocked=false;
     assert(runtimeMusic(noReserve)&&noReserve.play==480&&noReserve.source==480);
-    puts("P8c raw lookahead: 4-block contention, zero only after depletion, wrap/order, refill, fallback PASS");
+    // Title finite reader: last partial block is padded, never rewinds.
+    activeMenuTrack=true;musicFile.pos=0;
+    PdmRuntimeReserve title;title.bytes=storage;
+    runtimeStats.loops=0;
+    assert(runtimeRefill(title,4,40)&&title.source==wav.sampleFrames);
+    for(unsigned i=0;i<4;++i)assert(runtimeMusic(title));
+    assert(title.play==wav.sampleFrames&&runtimeStats.loops==0);
+    for(unsigned i=(wav.sampleFrames%kPdmFrames)*2U;i<kPdmBytes;++i)assert(decoded[i]==0);
+    assert(runtimeMusic(title)&&runtimeStats.loops==0);
+    for(auto byte:decoded)assert(byte==0);
+    puts("P8c raw lookahead and finite Core0 title padding/order PASS");
 }
 """
 with tempfile.TemporaryDirectory() as d:
@@ -304,9 +315,9 @@ print("P8e pre-write reserve publication and FAT operation timing boundaries PAS
 
 # P1f: boot-only Core0 audio uses the same worker but no world pin/cue.
 credits=(src/"esp_native_boot_credits.cpp").read_text()
-assert 'if (!bootCreditsAudio)' in body(worker,"static bool runtimeBegin(")
-assert 'if (!bootCreditsAudio) runtimeMix(voices);' in body(worker,"static void runtimeWorker(")
-assert 'if(bootCreditsAudio||!effects||' in body(worker,"static bool runtimePoll(")
+assert 'if (!runtimeNonWorld())' in body(worker,"static bool runtimeBegin(")
+assert 'if (!runtimeNonWorld()) runtimeMix(voices);' in body(worker,"static void runtimeWorker(")
+assert 'if(runtimeNonWorld()||!effects||' in body(worker,"static bool runtimePoll(")
 assert 'M_DOOM.wav' in body(audio,"static void begin(")
 start=body(credits,"bool EspNativeBootCredits_begin(")
 assert start.index("EspEntranceMusic_startBootCredits()")<start.index("allocateCache()")
@@ -417,6 +428,104 @@ assert "!ring&&!fileOpen&&!timerInit&&!runtimeTask&&!EspAssetPack_isOpen()" in r
 for fn in ("abortIntermissionPresent","stopIntermissionAtAck","stopBeforeLoading"):
     assert "intermissionHeapRetry=false" in body(audio,"void EspEntranceMusic_"+fn+"(")
 print("P9d1 intermission one-shot pre-open heap retry lifecycle structural PASS")
+
+# Credits-only gain and graceful PDM drain. Verify actual route order, not
+# a fake hardware continuity claim. Existing worker cleanup oracles retained.
+w=body(worker,"static void runtimeWorker(")
+assert "EspPdmMix_routeGain(bootCreditsAudio)" in body(worker,"static bool runtimeMusic(")
+assert "EspPdmMix_routeGain(bootCreditsAudio)" in w
+assert "if(ok&&(bootCreditsAudio||(activeMenuTrack&&!titleDrained&&" in w and "fadeBlocks=2U" in w
+assert w.index("EspPdmMix_fadeOut(")<w.index("n<dmaCount",w.index("EspPdmMix_fadeOut("))<w.index("gpio_reset_pin(")<w.index("i2s_driver_uninstall(")
+assert "ok=faded==fadeBlocks&&zeros==dmaCount" in w
+assert close.index("runtimeJoin();")<close.index("if (runtimeParkedQueue)")<close.index("musicFile.close();")
+assert "runtimeParkedQueue=q;" in w and "if(park)" in w
+assert "QueueHandle_t q=runtimeParkedQueue;" in w and "if(!reused)" in w
+assert "if(!reused){routed=true;if(i2s_set_pin" in w
+assert "runtimeNonWorld()||" in begin
+assert "activeMenuTrack&&EspPdmMix_titleDrained(" in w
+assert "if(activeMenuTrack){memset(dst+done*2U,0" in body(worker,"static bool runtimeReadBlock(")
+assert "EspEntranceMusic_handoffBootCredits();" in end
+assert "EspEntranceMusic_releaseBootOutput();" in body(audio,"int EspEntranceMusic_prestartMenuBeforeFirstFrame(")
+assert "EspEntranceMusic_releaseBootOutput();" in (src/"main.cpp").read_text()
+assert "EspSdAudioGate::MainGuard sdTransaction;" in body(pack,"bool readEntryAt(")
+uac=(src/"esp_uac_menu_preview.cpp").read_text()
+assert "EspSdAudioGate::MainGuard sdTransaction;" in body(uac,"static int readAt(")
+assert "EspSdAudioGate::MainGuard sdTransaction;" in body(uac,"static bool openBmp(")
+print("CREDITS-AUDIO P2 Core0 non-world routes, parked transport, title finite drain and SD arbitration PASS")
+
+# P3: only the pinned world worker belongs to a resident-session reset.
+# Compile the actual stopResidentWorker leaf with representative owner states.
+leaf=body(audio,"void EspEntranceMusic_stopResidentWorker(")
+assert "runtimeTask&&runtimePin" in leaf
+assert "else if(runtimeTask&&activeIntroTrack)" in leaf
+assert 'closeMusic("INTRO_EXIT_BEFORE_MAP")' in body(audio,"void EspEntranceMusic_stopIntroAtHandoff(")
+assert "EspNativeStartup_reset();" in body((src/"native_intro_clock.c").read_text(),"int Esp32IntroClock_arm(")
+owner_fixture=r"""
+#include <cassert>
+#include <cstdint>
+#include <cstdio>
+static void* runtimeTask=nullptr;
+static uint32_t runtimePin=0;
+static bool activeIntroTrack=false;
+static unsigned stops=0;
+static void EspEntranceMusic_stopBeforeLoading(){++stops;}
+"""+leaf+r"""
+int main(){
+    EspEntranceMusic_stopResidentWorker();assert(stops==0);
+    runtimeTask=&stops;activeIntroTrack=true;
+    EspEntranceMusic_stopResidentWorker();assert(stops==0);
+    activeIntroTrack=false;
+    EspEntranceMusic_stopResidentWorker();assert(stops==0);
+    runtimePin=6;
+    EspEntranceMusic_stopResidentWorker();assert(stops==1);
+    runtimeTask=nullptr;runtimePin=0;
+    EspEntranceMusic_stopResidentWorker();assert(stops==1);
+}
+"""
+with tempfile.TemporaryDirectory() as d:
+    p=Path(d)/"owner.cpp";p.write_text(owner_fixture)
+    exe=Path(d)/"owner"
+    subprocess.run(["c++","-std=c++11","-Wall","-Wextra","-Werror",str(p),"-o",str(exe)],check=True)
+    subprocess.run([str(exe)],check=True)
+print("CREDITS-AUDIO P3 resident reset cannot stop unpinned intro worker PASS")
+
+menu_read=body((src/"esp_uac_menu_preview.cpp").read_text(),"static int readAt(")
+assert "n>4096U?4096U:n" in menu_read
+assert menu_read.index("f->read(out,chunk)")<menu_read.index("sdTransaction.checkpoint();")
+print("P3 title BMP read chunks release SD at complete transaction boundaries PASS")
+
+# P4: verify menu flash admission is completed before audio starts, never
+# promoting a resident owner or writing the cache. Real NOR tests are in
+# mapflash_v2_recovery_host.py; keep production audio ownership checks here.
+pre=body(audio,"int EspEntranceMusic_prestartMenuBeforeFirstFrame(")
+assert pre.index("closeMusic(")<pre.index("EspAssetPack_prepareMenuReadOnly();")<pre.index("EspEntranceMusic_service(false,true);")
+menu=body(pack,"int EspAssetPack_prepareMenuReadOnly(")
+assert "mapFlashBuildSourcePlan(" in menu and "mapFlashTryBootVerified(plan)" in menu
+assert "mapFlash.bootProofEligible=0U;" in menu and "mapFlash.handoffEligible=0U;" in menu
+assert "EspAssetPack_mapFlashStage(" not in menu and "EspAssetPack_mapFlashPrepare(" not in menu
+font=(src/"esp_native_font_sd.cpp").read_text()
+read=body(font,'int EspNativeFontSd_read(')
+assert "bytes>2048U?2048U:bytes" in read and read.index("EspSdAudioGate::yieldToRefill();")<read.index("EspSdAudioGate::Guard guard;")<read.index("slot->file.seek(offset)")
+print("CREDITS-AUDIO P4 menu read-only flash and bounded override reads PASS")
+
+# P6 title -> START: retain only the transport, including natural EOF.
+stop=body(audio,"static void stopMenuBeforeAction(")
+assert stop.index("runtimeKeepOutput.store(true,std::memory_order_release)")<stop.index('closeMusic("MENU_ACTION_BEFORE_PAK")')
+assert stop.index('closeMusic("MENU_ACTION_BEFORE_PAK")')<stop.index("if (!keepOutput) EspEntranceMusic_releaseBootOutput();")
+assert "stopMenuBeforeAction(true)" in body(audio,"void EspEntranceMusic_stopMenuBeforeStart(")
+assert "stopMenuBeforeAction(false)" in body(audio,"void EspEntranceMusic_stopMenuBeforeAction(")
+assert "titleDrained=!bootCreditsAudio;" in w and "park=ok&&installed&&routed&&(titleDrained||" in w
+assert "std::atomic<bool> runtimeKeepOutput" in worker
+assert "if(!runtimeTask&&runtimeParkedQueue)" in body(audio,"void EspEntranceMusic_releaseBootOutput(")
+intro=body(audio,"int EspEntranceMusic_prestartIntroBeforeFirstFrame(")
+assert intro.count("EspEntranceMusic_releaseBootOutput();")==3
+assert 'if (!ready) EspEntranceMusic_releaseBootOutput();' in intro
+assert 'if(enabled)return;' in body(audio,"void EspEntranceMusic_syncIdleOutput(")
+actions=(src/"native_main_menu_actions.c").read_text()
+assert "EspEntranceMusic_stopMenuBeforeStart();" in actions
+assert "EspEntranceMusic_releaseBootOutput(); // failed START" in actions
+assert 'closeMusic("INTRO_EXIT_BEFORE_MAP")' in body(audio,"void EspEntranceMusic_stopIntroAtHandoff(")
+print("CREDITS-AUDIO P6 title-to-intro transport ownership and failure cleanup PASS")
 
 
 # P9f: exercise the actual Core0 mixer and rejection counters with a bounded

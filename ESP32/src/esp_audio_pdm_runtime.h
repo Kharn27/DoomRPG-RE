@@ -33,6 +33,23 @@ static TaskHandle_t runtimeTask=nullptr;
 static QueueHandle_t runtimeMailbox=nullptr;
 static uint32_t runtimePin=0;
 static bool runtimeGate=false;
+// Only the installed zero-fed I2S transport survives the boot handoff.
+// Core1 accesses this queue only after the previous Core0 task is joined.
+static QueueHandle_t runtimeParkedQueue=nullptr;
+static std::atomic<bool> runtimeKeepOutput{false};
+static void runtimeReleaseParkedOnCore0(void*) {
+    if(gpio_reset_pin(kPdmPin)!=ESP_OK ||
+       gpio_set_direction(kPdmPin,GPIO_MODE_INPUT)!=ESP_OK ||
+       gpio_set_pull_mode(kPdmPin,GPIO_FLOATING)!=ESP_OK ||
+       i2s_driver_uninstall(kPdmPort)!=ESP_OK)abort();
+}
+static void runtimeReleaseParked(){
+    if(!runtimeParkedQueue)return;
+    if(esp_ipc_call_blocking(0,runtimeReleaseParkedOnCore0,nullptr)!=ESP_OK)abort();
+    runtimeParkedQueue=nullptr;
+    printf("[PDM-BOOT] RELEASE driver=OFF\n");
+}
+static bool runtimeNonWorld(){return bootCreditsAudio||activeMenuTrack||activeIntroTrack;}
 static std::atomic<uint32_t> runtimeState{RuntimeIdle},runtimeVolume{100U};
 static std::atomic<bool> runtimeStopRequested{false};
 static std::atomic<uint32_t> runtimeFinished{0U},runtimeRejected{0U};
@@ -101,6 +118,7 @@ static bool runtimeReadBlock(uint8_t* dst,uint32_t& cursor) {
     uint32_t done=0;
     while(done<kPdmFrames) {
         if(cursor==wav.sampleFrames) {
+            if(activeMenuTrack){memset(dst+done*2U,0,(kPdmFrames-done)*2U);break;}
             if(!musicFile.seek(wav.dataOffset))return false;
             cursor=0;
         }
@@ -151,12 +169,15 @@ static bool runtimeMusic(PdmRuntimeReserve& reserve) {
         EspSdAudioGate::requestRefill(false);
     }
     for(uint32_t i=0;i<kPdmFrames;++i) {
-        if(reserve.play==wav.sampleFrames){reserve.play=0;++runtimeStats.loops;}
+        if(reserve.play==wav.sampleFrames){
+            if(activeMenuTrack){EspPdmMix_put(decoded+i*2U,0);continue;}
+            reserve.play=0;++runtimeStats.loops;
+        }
         uint8_t* out=decoded+i*2U;
         const int16_t source=EspPdmMix_get(out);
         runtimeMax(runtimeStats.rawPeak,EspPdmMix_abs(source));
         const int16_t scaled=EspPdmMix_musicGain(source,runtimeStats.loops?2205U:reserve.play,
-            volume,kPdmMusicBoostPct,&runtimeStats.musicLimited);
+            volume,EspPdmMix_routeGain(bootCreditsAudio),&runtimeStats.musicLimited);
         runtimeMax(runtimeStats.musicPeak,EspPdmMix_abs(scaled));
         EspPdmMix_put(out,scaled);++reserve.play;
     }
@@ -202,8 +223,10 @@ static void runtimeMix(PdmRuntimeVoice (&voices)[kGenericSfxVoiceCount]) {
 }
 static void runtimeWorker(void*) {
     constexpr uint32_t dmaCount=4U;
-    bool installed=false,routed=false,ok=false;
-    QueueHandle_t q=nullptr;
+    QueueHandle_t q=runtimeParkedQueue;
+    runtimeParkedQueue=nullptr;
+    const bool reused=q!=nullptr;
+    bool installed=reused,routed=reused,ok=false,titleDrained=false;
     PdmRuntimeReserve reserve;
     const char* why="install";
     do {
@@ -215,9 +238,12 @@ static void runtimeWorker(void*) {
         cfg.communication_format=I2S_COMM_FORMAT_STAND_I2S;
         cfg.dma_buf_count=dmaCount;cfg.dma_buf_len=kPdmFrames;
         cfg.tx_desc_auto_clear=true;cfg.use_apll=false;
-        if(dac_output_disable(DAC_CHANNEL_2)!=ESP_OK||rtc_gpio_deinit(kPdmPin)!=ESP_OK)break;
-        if(i2s_driver_install(kPdmPort,&cfg,40,&q)!=ESP_OK)break;
-        installed=true;runtimeStats.heapDriver=heap_caps_get_free_size(MALLOC_CAP_8BIT);
+        if(!reused){
+            if(dac_output_disable(DAC_CHANNEL_2)!=ESP_OK||rtc_gpio_deinit(kPdmPin)!=ESP_OK)break;
+            if(i2s_driver_install(kPdmPort,&cfg,40,&q)!=ESP_OK)break;
+            installed=true;
+        } else if(!runtimeEvents(q,false))break;
+        runtimeStats.heapDriver=heap_caps_get_free_size(MALLOC_CAP_8BIT);
         runtimeStats.largestDMA=heap_caps_get_largest_free_block(MALLOC_CAP_DMA);
         why="heap_guard";
         if(!q||!EspAudioMusic_heapAfterRingOk(1,runtimeStats.heapDriver,
@@ -255,9 +281,10 @@ static void runtimeWorker(void*) {
         i2s_pin_config_t pins{};
         pins.mck_io_num=I2S_PIN_NO_CHANGE;pins.bck_io_num=I2S_PIN_NO_CHANGE;
         pins.ws_io_num=I2S_PIN_NO_CHANGE;pins.data_in_num=I2S_PIN_NO_CHANGE;pins.data_out_num=kPdmPin;
-        routed=true;if(i2s_set_pin(kPdmPort,&pins)!=ESP_OK)break;
+        if(!reused){routed=true;if(i2s_set_pin(kPdmPort,&pins)!=ESP_OK)break;}
+        else printf("[PDM-BOOT] REUSE driver=ON pin=unchanged core=0\n");
         printf("[PDM-CORE0] PLAY core=0 rate=22050 gain=%u dmaCount=4 dmaFrames=480 stackBytes=4096 heapDriver=%u largestDMA=%u sourceFrames=%u pinEpoch=%u path=%s reserveBytes=%u\n",
-            (unsigned)kPdmMusicBoostPct,(unsigned)runtimeStats.heapDriver,(unsigned)runtimeStats.largestDMA,
+            (unsigned)EspPdmMix_routeGain(bootCreditsAudio),(unsigned)runtimeStats.heapDriver,(unsigned)runtimeStats.largestDMA,
             (unsigned)wav.sampleFrames,(unsigned)runtimePin,path,(unsigned)runtimeStats.reserveBytes);
         runtimeStats.maxWriteUs=0;
         runtimeState.store(RuntimePlaying,std::memory_order_release);
@@ -267,10 +294,16 @@ static void runtimeWorker(void*) {
         why="stream";
         while(!runtimeStopRequested.load(std::memory_order_acquire)) {
             if(!runtimeEvents(q,true)||!runtimeMusic(reserve))break;
-            if (!bootCreditsAudio) runtimeMix(voices);
+            if (!runtimeNonWorld()) runtimeMix(voices);
             EspPdmMix_monoPairs(decoded,kPdmFrames);
             if(!runtimeWrite()||!runtimeEvents(q,true))break;
             runtimeStats.submitted+=kPdmFrames;
+            if(activeMenuTrack&&EspPdmMix_titleDrained(wav.sampleFrames,runtimeStats.submitted,kPdmFrames,dmaCount)){
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
+                titleDrained=!bootCreditsAudio;
+#endif
+                ok=true;break;
+            }
             const int64_t now=esp_timer_get_time();
             runtimeMax(runtimeStats.maxGapUs,(uint32_t)(now-prior));prior=now;
             if((int32_t)(millis()-reportAt)>=0){
@@ -278,13 +311,52 @@ static void runtimeWorker(void*) {
                 runtimeReport("STREAM","live");
             }
         }
-        ok=runtimeStopRequested.load(std::memory_order_acquire);
+        ok=ok||runtimeStopRequested.load(std::memory_order_acquire);
+        // Credits and confirmed START share the bounded non-world drain.
+        // Natural title EOF already submitted a complete silent DMA reserve.
+        // Gameplay/intermission join semantics remain unchanged.
+        if(ok&&(bootCreditsAudio||(activeMenuTrack&&!titleDrained&&
+            runtimeKeepOutput.load(std::memory_order_acquire)))){
+            constexpr uint32_t fadeBlocks=2U;
+            uint32_t faded=0,zeros=0;
+            for(uint32_t n=0;n<fadeBlocks;++n){
+                if(!runtimeEvents(q,true)||!runtimeMusic(reserve))break;
+                for(uint32_t i=0;i<kPdmFrames;++i){
+                    uint8_t* sample=decoded+2U*i;
+                    EspPdmMix_put(sample,EspPdmMix_fadeOut(EspPdmMix_get(sample),
+                        n*kPdmFrames+i,fadeBlocks*kPdmFrames));
+                }
+                EspPdmMix_monoPairs(decoded,kPdmFrames);
+                if(!runtimeWrite()||!runtimeEvents(q,true))break;
+                runtimeStats.submitted+=kPdmFrames;++faded;
+            }
+            // Replace the entire DMA reserve by silence before disconnect.
+            memset(decoded,0,kPdmBytes);
+            for(uint32_t n=0;n<dmaCount;++n){
+                if(!runtimeWrite()||!runtimeEvents(q,true))break;
+                runtimeStats.submitted+=kPdmFrames;++zeros;
+            }
+            ok=faded==fadeBlocks&&zeros==dmaCount;
+            why=bootCreditsAudio?"credits-drain":"title-drain";
+            printf(bootCreditsAudio?"[CREDITSMUSIC] DRAIN %s fadeBlocks=%u/2 zeroBlocks=%u/4\n":
+                "[MENUMUSIC] DRAIN %s fadeBlocks=%u/2 zeroBlocks=%u/4\n",
+                ok?"PASS":"FAIL",(unsigned)faded,(unsigned)zeros);
+        }
     } while(false);
     EspSdAudioGate::requestRefill(false);
     EspSdAudioGate::publishReserve(0U,false);
-    if(routed&&(gpio_reset_pin(kPdmPin)!=ESP_OK||gpio_set_direction(kPdmPin,GPIO_MODE_INPUT)!=ESP_OK||
-       gpio_set_pull_mode(kPdmPin,GPIO_FLOATING)!=ESP_OK))abort();
-    if(installed&&i2s_driver_uninstall(kPdmPort)!=ESP_OK)abort();
+    const bool park=ok&&installed&&routed&&(titleDrained||
+        ((bootCreditsAudio||activeMenuTrack)&&runtimeKeepOutput.load(std::memory_order_acquire)));
+    if(park){
+        // tx_desc_auto_clear and the full zero drain keep PDM silence while
+        // engine startup owns SD exclusively. No worker/file/gate survives.
+        runtimeParkedQueue=q;
+        printf("[PDM-BOOT] PARK driver=ON pin=unchanged silence=DMA\n");
+    }else{
+        if(routed&&(gpio_reset_pin(kPdmPin)!=ESP_OK||gpio_set_direction(kPdmPin,GPIO_MODE_INPUT)!=ESP_OK||
+           gpio_set_pull_mode(kPdmPin,GPIO_FLOATING)!=ESP_OK))abort();
+        if(installed&&i2s_driver_uninstall(kPdmPort)!=ESP_OK)abort();
+    }
     if(reserve.bytes){heap_caps_free(reserve.bytes);reserve.bytes=nullptr;}
     runtimeStats.stackHwm=(uint32_t)uxTaskGetStackHighWaterMark(nullptr);
     runtimeReport("FINAL",ok?"stop":why);
@@ -323,9 +395,9 @@ static void runtimeJoin() {
 }
 static bool runtimeBegin() {
     if(runtimeTask||runtimePin||runtimeGate||runtimeMailbox||xPortGetCoreID()!=1||
-       !fileOpen||!wav.sampleFrames||(!bootCreditsAudio&&!EspAssetPack_isResident())||EspAssetPack_isOpen()||
+       !fileOpen||!wav.sampleFrames||(!runtimeNonWorld()&&!EspAssetPack_isResident())||EspAssetPack_isOpen()||
        heap_caps_get_largest_free_block(MALLOC_CAP_DMA)<24576U)return false;
-    if (!bootCreditsAudio) {
+    if (!runtimeNonWorld()) {
         if(!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH))return false;
         runtimePin=EspAssetPack_pdmPin();
         EspAssetPack_close();
@@ -337,6 +409,7 @@ static bool runtimeBegin() {
 #endif
     runtimeFinished.store(0);runtimeRejected.store(0);
     runtimeVolume.store(EspAudioTrackVolume_effectivePercent(activeGameplayTrack,EspNativeAudioIntent_musicVolumePercent()));
+    runtimeKeepOutput=false;
     runtimeStopRequested.store(false);runtimeState.store(RuntimeStarting);
     runtimeMailbox=xQueueCreate(4U,sizeof(PdmRuntimeCue));
     if(runtimeMailbox)runtimeGate=EspSdAudioGate::start();
@@ -379,10 +452,10 @@ static const char* runtimeCue(uint16_t id,PdmRuntimeCue& cue) {
 static bool runtimePoll(bool effects) {
     runtimeCollect();
     if(runtimeState.load(std::memory_order_acquire)!=RuntimePlaying||
-       (!bootCreditsAudio&&!EspAssetPack_pdmPinValid(runtimePin)))return false;
+       (!runtimeNonWorld()&&!EspAssetPack_pdmPinValid(runtimePin)))return false;
     runtimeVolume.store(EspAudioTrackVolume_effectivePercent(activeGameplayTrack,EspNativeAudioIntent_musicVolumePercent()),
         std::memory_order_release);
-    if(bootCreditsAudio||!effects||EspAssetPack_isSourceProbeActive())return true;
+    if(runtimeNonWorld()||!effects||EspAssetPack_isSourceProbeActive())return true;
     for(unsigned n=0;n<4U&&uxQueueSpacesAvailable(runtimeMailbox);++n) {
         EspNativeAudioIntent next{};
         if(!EspNativeAudioIntent_nextAfter(sfxSeenSequence,&next))break;

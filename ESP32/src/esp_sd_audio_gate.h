@@ -28,6 +28,14 @@ inline bool active(){return handle()!=nullptr;}
 inline bool start(){if(active()||mainDepth())return false;requestRefill(false);publishReserve(0U,false);setReserveCapacity(4U);handle()=xSemaphoreCreateMutex();return active();}
 inline bool take(unsigned ms){return active()&&xSemaphoreTake(handle(),pdMS_TO_TICKS(ms))==pdTRUE;}
 inline void give(){if(!active()||xSemaphoreGive(handle())!=pdTRUE)abort();}
+// Only at unlocked main-task transaction boundaries. A long succession of
+// small reads must not repeatedly win the mutex against an urgent refill.
+inline void yieldToRefill(){
+    if(!active()||xPortGetCoreID()!=1||mainDepth())return;
+    const TickType_t start=xTaskGetTickCount();
+    const TickType_t limit=pdMS_TO_TICKS(30U)+1U;
+    while(needsRefill()&&(TickType_t)(xTaskGetTickCount()-start)<limit)vTaskDelay(1);
+}
 inline void stop(){if(mainDepth())abort();if(active()){vSemaphoreDelete(handle());handle()=nullptr;}requestRefill(false);publishReserve(0U,false);setReserveCapacity(4U);}
 class Guard {
     bool held=false,ok=true;
@@ -51,7 +59,10 @@ public:
     MainGuard(){
         if(!active())return;
         if(xPortGetCoreID()!=1)abort();
-        if(!mainDepth()&&xSemaphoreTake(handle(),portMAX_DELAY)!=pdTRUE)abort();
+        if(!mainDepth()){
+            yieldToRefill();
+            if(xSemaphoreTake(handle(),portMAX_DELAY)!=pdTRUE)abort();
+        }
         ++mainDepth();held=true;
     }
     ~MainGuard(){if(held&&!--mainDepth())give();}
@@ -110,6 +121,7 @@ public:
 // Single-threaded host fixtures have no RTOS or audio worker. Preserve
 // the pre-P8a inactive gate used by the real font/config owner tests.
 namespace EspSdAudioGate {
+inline void yieldToRefill(){}
 class Guard {
 public:
     explicit Guard(unsigned=40U){}

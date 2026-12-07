@@ -448,11 +448,22 @@ static void closeMusic(const char* reason) {
     if (timerInit) (void)timer_deinit(kGroup,kTimer);
     timerInit=false;
     if (playedFrames>0U) signalReport("FINAL");
-    if (dacEnabled) {
-        (void)dac_output_voltage(DAC_CHANNEL_2,128U);
-        (void)dac_output_disable(DAC_CHANNEL_2);
+    // A successful boot handoff retains the PDM transport, not DAC bias.
+    // The old SD worker is already joined. Do not touch its routed GPIO.
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
+    if (runtimeParkedQueue) {
+        dacEnabled=false;
+        printf(bootCreditsAudio?"[CREDITSMUSIC] HANDOFF backend=PDM driver=ON worker=joined\n":
+            "[MENUMUSIC] HANDOFF backend=PDM driver=ON worker=joined\n");
+    } else
+#endif
+    {
+        if (dacEnabled) {
+            (void)dac_output_voltage(DAC_CHANNEL_2,128U);
+            (void)dac_output_disable(DAC_CHANNEL_2);
+        }
+        dacEnabled=false;
     }
-    dacEnabled=false;
     if (fileOpen) musicFile.close();
     fileOpen=false;
     if (ring) heap_caps_free(ring);
@@ -464,7 +475,7 @@ static void closeMusic(const char* reason) {
            "slowReadsOver20ms=%u catchUpBursts=%u "
            "maxPublishGapMs=%u gapsOver500Ms=%u "
            "heap8Before=%u heap8After=%u "
-           "largest8=%u timer=OFF dacPad=OFF file=CLOSED\n",
+           "largest8=%u timer=OFF dacPad=%s file=CLOSED\n",
            reason,path?path:"none",(unsigned)playedFrames,
            (unsigned)loops,(unsigned)underruns,(unsigned)maxGapCycles,
            (unsigned)gapsOver90us,(unsigned)maxIsrCycles,
@@ -475,7 +486,8 @@ static void closeMusic(const char* reason) {
            (unsigned)maxMusicPublishGapMs,(unsigned)publishGapsOver500Ms,
            (unsigned)heapBefore,
            (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
-           (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
+           (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
+           dacEnabled?"ON":"OFF");
     EspNativeAudioIntentStats audit={};
     EspNativeAudioIntent_getStats(&audit);
     printf("[AUDIOINTENT] AUDIT reason=%s queueOverflow=%u "
@@ -495,8 +507,9 @@ static void closeMusic(const char* reason) {
     if(wasRuntime)printf("[PDM-CORE0] CLEAN heapBefore=%u heapAfter=%u task=JOINED pin=RELEASED file=CLOSED gate=OFF\n",
         (unsigned)heapBefore,(unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
 #if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
-    if(wasPdm)printf("[PDM-GAME] CLEAN heapBefore=%u heapAfter=%u driver=OFF pin=DETACHED file=CLOSED\n",
-        (unsigned)heapBefore,(unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
+    if(wasPdm)printf("[PDM-GAME] CLEAN heapBefore=%u heapAfter=%u driver=%s pin=%s file=CLOSED\n",
+        (unsigned)heapBefore,(unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
+        runtimeParkedQueue?"ON":"OFF",runtimeParkedQueue?"RETAINED":"DETACHED");
 #endif
     activePcm16=false;
     activeSfxOnly=false;
@@ -1466,8 +1479,8 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
         sfxPlayedCount=sfxRejectedCount=sfxDeferredSequence=0U;
         fireSfx.active=false;for(auto& v:genericSfx)v.active=false;
         // The boot owner also uses the existing worker, without a world pin.
-        const bool residentWorker=bootCreditsAudio||(!activeIntroTrack&&!activeMenuTrack&&
-            EspAssetPack_isResident()&&EspAssetPack_isMapFlashActive());
+        const bool residentWorker=runtimeNonWorld()||
+            (EspAssetPack_isResident()&&EspAssetPack_isMapFlashActive());
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
         if(!residentWorker||!runtimeBegin()){closeMusic("FAIL-PDM-ADMISSION");return;}
 #else
@@ -1573,6 +1586,21 @@ int EspEntranceMusic_serviceBootCredits(void) {
     return 0;
 #endif
 }
+void EspEntranceMusic_handoffBootCredits(void) {
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
+    if(bootCreditsAudio&&runtimeTask&&EspNativeAudioIntent_isSoundEnabled())
+        runtimeKeepOutput=true;
+#endif
+    EspEntranceMusic_stopBootCredits();
+}
+void EspEntranceMusic_releaseBootOutput(void) {
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
+    if(!runtimeTask&&runtimeParkedQueue){
+        runtimeReleaseParked();
+        EspEntranceMusic_syncIdleOutput();
+    }
+#endif
+}
 void EspEntranceMusic_stopBootCredits(void) {
 #if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
     if (bootCreditsAudio) {
@@ -1601,6 +1629,12 @@ int EspEntranceMusic_prestartMenuBeforeFirstFrame(void) {
         printf("[MENUMUSIC] PRESTART ready=0 reason=SOUND_OFF beforeMenuPresent=1\n");
         return 0;
     }
+    // Do the read-only verification BEFORE starting the SD music worker.
+    // After EXIT, the world lease was released; HELP should still use flash.
+    const uint32_t verifyStart=millis();
+    const int flashReady=EspAssetPack_prepareMenuReadOnly();
+    printf("[MENU-PAK] READONLY backing=%s elapsedMs=%u world=none writes=0\n",
+        flashReady?"flash":"sd",(unsigned)(millis()-verifyStart));
     const uint32_t startMs=millis();
     while ((uint32_t)(millis()-startMs)<1800U) {
         EspEntranceMusic_service(false,true);
@@ -1609,6 +1643,7 @@ int EspEntranceMusic_prestartMenuBeforeFirstFrame(void) {
         delay(1);
     }
     const int ready=(phase==kPlay && activeMenuTrack) ? 1 : 0;
+    EspEntranceMusic_releaseBootOutput(); // unused parked driver on admission failure
     if (!ready && (ring!=nullptr || fileOpen || timerInit))
         closeMusic("MENU_PRESTART_TIMEOUT");
     if (!ready) attempted=true;
@@ -1626,11 +1661,13 @@ int EspEntranceMusic_prestartIntroBeforeFirstFrame(void) {
      * preflight, one existing ring, one SD file, and NO concurrent SPI owner.
      * Always fail softly into the original visible intro on any fault. */
     if (!EspNativeAudioIntent_isSoundEnabled()) {
+        EspEntranceMusic_releaseBootOutput();
         printf("[INTROMUSIC] PRESTART skipped reason=SOUND_OFF firstFrame=allowed\n");
         return 0;
     }
     if (EspAssetPack_isOpen() || Esp32IntroClock_isActive() ||
         phase!=kSilent || ring!=nullptr || fileOpen || timerInit) {
+        EspEntranceMusic_releaseBootOutput();
         printf("[INTROMUSIC] PRESTART skipped reason=owner_not_idle firstFrame=allowed\n");
         return 0;
     }
@@ -1645,6 +1682,7 @@ int EspEntranceMusic_prestartIntroBeforeFirstFrame(void) {
     const int ready=(phase==kPlay && activeIntroTrack);
     if (!ready && (ring!=nullptr || fileOpen || timerInit))
         closeMusic("INTRO_PRESTART_TIMEOUT");
+    if (!ready) EspEntranceMusic_releaseBootOutput();
     introPrestartWindow=false;
     /* Attempt latch stays true on failure: do not resume late in ST_INTRO. */
     if (!ready) attempted=true;
@@ -1656,13 +1694,18 @@ int EspEntranceMusic_prestartIntroBeforeFirstFrame(void) {
     return ready;
 }
 
-void EspEntranceMusic_stopMenuBeforeAction(void) {
+static void stopMenuBeforeAction(bool keepOutput) {
     /* Only an actual game handoff (START or confirmed saved LOAD) closes
      * the title session; HELP/OPTIONS/slot browsing keep it playing. */
     if (!menuSessionLatched && !activeMenuTrack) return;
     const int wasLive=(phase!=kSilent || ring!=nullptr ||
                        fileOpen || timerInit) ? 1 : 0;
+    #if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
+    if(keepOutput&&activeMenuTrack&&runtimeTask&&EspNativeAudioIntent_isSoundEnabled())
+        runtimeKeepOutput.store(true,std::memory_order_release);
+#endif
     if (wasLive) closeMusic("MENU_ACTION_BEFORE_PAK");
+    if (!keepOutput) EspEntranceMusic_releaseBootOutput();
     activeMenuTrack=false;
     menuSessionLatched=false;
     attempted=false;
@@ -1670,6 +1713,9 @@ void EspEntranceMusic_stopMenuBeforeAction(void) {
     printf("[MENUMUSIC] HANDOFF track=M_DM2TTL.wav active=%d "
            "sdFile=CLOSED ring=FREE timer=OFF\n",wasLive);
 }
+
+void EspEntranceMusic_stopMenuBeforeAction(void) { stopMenuBeforeAction(false); }
+void EspEntranceMusic_stopMenuBeforeStart(void) { stopMenuBeforeAction(true); }
 
 int EspEntranceMusic_prestartIntermissionBeforeFirstFrame(void) {
     /* Called only by the validated WAIT_STATS handoff, after the final
@@ -1755,7 +1801,12 @@ void EspEntranceMusic_stopBeforeLoading(void) {
 }
 
 void EspEntranceMusic_stopResidentWorker(void) {
-    if(runtimeTask)EspEntranceMusic_stopBeforeLoading();
+    // A session reset only retires a worker owning resident world assets.
+    // Intro prestart precedes IntroClock_arm -> Startup_reset -> session reset.
+    // Its unpinned worker must continue until the explicit intro-exit owner.
+    if(runtimeTask&&runtimePin)EspEntranceMusic_stopBeforeLoading();
+    else if(runtimeTask&&activeIntroTrack)
+        printf("[INTROMUSIC] RETAIN reason=resident-reset pinEpoch=0 worker=unchanged\n");
 }
 
 int EspEntranceMusic_prestartGameplayBeforeFirstFrame(uint8_t targetMapId) {
@@ -1832,6 +1883,12 @@ void EspEntranceMusic_syncIdleOutput(void) {
      * Never modify the live timer's DAC output in gameplay. */
     if (phase!=kSilent || timerInit || ring!=nullptr) return;
     const int enabled=EspNativeAudioIntent_isSoundEnabled();
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
+    if(runtimeParkedQueue){
+        if(enabled)return;
+        runtimeReleaseParked();
+    }
+#endif
     if (!enabled) {
         if (dacEnabled) {
             (void)dac_output_voltage(DAC_CHANNEL_2,128U);
@@ -1950,7 +2007,12 @@ void EspEntranceMusic_service(bool gameplayActive,bool sdReady) {
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
         if(cydPdmRouteMap!=0U){if(!runtimePoll(true))closeMusic("FAIL-CYD-PDM-ROUTE");return;}
 #endif
-        if(!(statsAudioOwner?runtimePoll(false):runtimeService(gameplayActive,sdReady,soundOn)))closeMusic("FAIL-PDM-CORE0");
+        if(activeMenuTrack&&runtimeState.load(std::memory_order_acquire)==RuntimeDone){
+            printf("[MENUMUSIC] END_ONCE backend=PDM-CORE0 sourceFrames=%u loops=0 submitted=%u\n",
+                (unsigned)wav.sampleFrames,(unsigned)runtimeStats.submitted);
+            closeMusic("MENU_END_ONCE");
+            EspEntranceMusic_syncIdleOutput();
+        }else if(!(statsAudioOwner?runtimePoll(false):runtimeService(gameplayActive,sdReady,soundOn)))closeMusic("FAIL-PDM-CORE0");
         return;
     }
 #if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
