@@ -14,7 +14,7 @@
 | Intro lifetime | both resident resets retain unpinned worker; first frame FNV c2918c77; both final Continues dispose transient assets |
 | Entrance twice | MAPRT 14095 B / c3882516; flash HIT, no erase/write; load presentation lifetimes 1399/1669 ms; M_STALKS prestart ready before first visible world, 127/128 ms |
 
-Six completed Core0 tracks (credits, two titles, two intros, first Entrance) total 1,213,440 submitted frames; each final reports overflow=0, dmaErrors=0, shortWrites=0, sdWaitMiss=0, reserveEmpty=0. Second Entrance still live at capture end; not a completed final witness. Credits gain 350%, title/intro/gameplay 250% as logged. Music limiter activity is not a DMA error. Three PDM PARK and three REUSE, no intervening detach during those specific handoffs.
+Six completed Core0 tracks (credits, two titles, two intros, first Entrance) total 1,203,360 submitted frames; each final reports overflow=0, dmaErrors=0, shortWrites=0, sdWaitMiss=0, reserveEmpty=0. Second Entrance still live at capture end; not a completed final witness. Credits gain 350%, title/intro/gameplay 250% as logged. Music limiter activity is not a DMA error. Three PDM PARK and three REUSE, no intervening detach during those specific handoffs.
 
 ## RAM / boundaries
 
