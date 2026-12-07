@@ -92,4 +92,23 @@ static inline uint32_t EspRes60Layout_fnv(const uint16_t* framebuffer,
     return hash;
 }
 
+/* Same raw diagnostic fingerprint even when the real bottom HUD is
+ * retained in place. The virtual striped band is never written to pixels. */
+static inline uint32_t EspRes60Layout_rawPreviewFNV(const uint16_t* fb,size_t bytes) {
+    if(!fb||bytes!=ESP_RES60_FRAMEBUFFER_BYTES)return 0U;
+    uint32_t hash=UINT32_C(2166136261);
+    for(size_t i=0;i<ESP_RES60_HUD_BOTTOM_Y*ESP_RES60_WIDTH;++i){
+        const uint16_t pixel=fb[i];
+        hash=(hash^(uint8_t)pixel)*UINT32_C(16777619);
+        hash=(hash^(uint8_t)(pixel>>8U))*UINT32_C(16777619);
+    }
+    for(unsigned y=0;y<ESP_RES60_HUD_BOTTOM_ROWS;++y)
+        for(unsigned x=0;x<ESP_RES60_WIDTH;++x){
+            const uint16_t pixel=y==0U?0xffffU:((x/16U)&1U)?0xfd20U:0xffe0U;
+            hash=(hash^(uint8_t)pixel)*UINT32_C(16777619);
+            hash=(hash^(uint8_t)(pixel>>8U))*UINT32_C(16777619);
+        }
+    return hash;
+}
+
 #endif

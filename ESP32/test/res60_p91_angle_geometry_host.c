@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include "esp_res60_angle_geometry.h"
 #include "esp_res60_locomotion_policy.h"
+#include "esp_res60_hud_retention.h"
 static uint32_t seed=0x91a60U;
 static uint32_t next(void){seed^=seed<<13;seed^=seed>>17;seed^=seed<<5;return seed;}
 static int32_t coord(void){return (int32_t)(next()%2049U);}
@@ -12,7 +13,35 @@ static void cardinal(unsigned a,int32_t side,int32_t* x,int32_t* y){
     switch(a){case 0:*x=192;*y=side;break;case 64:*x=side;*y=-192;break;
     case 128:*x=-192;*y=-side;break;default:*x=-side;*y=192;break;}
 }
+static void retainedHudTest(void){
+    static uint16_t fb[192*144],other[192*144];
+    EspNativeGameplayHudModel m={0};
+    EspRes60HudRetention c={0};
+    for(unsigned i=0;i<192*144;++i)fb[i]=(uint16_t)(i*113U);
+    assert(!EspRes60Hud_canRetainBottom(&c,fb,1,&m));
+    EspRes60Hud_rememberBottom(&c,fb,1,&m);
+    assert(EspRes60Hud_canRetainBottom(&c,fb,1,&m));
+    assert(!EspRes60Hud_canRetainBottom(&c,fb,0,&m));
+    assert(!EspRes60Hud_canRetainBottom(&c,fb,2,&m));
+    assert(!EspRes60Hud_canRetainBottom(&c,other,1,&m));
+    for(unsigned i=0;i<sizeof(m);++i){
+        ((uint8_t*)&m)[i]^=1;
+        assert(!EspRes60Hud_canRetainBottom(&c,fb,1,&m));
+        ((uint8_t*)&m)[i]^=1;
+    }
+    fb[0]^=1;fb[192*24]^=1;
+    assert(EspRes60Hud_canRetainBottom(&c,fb,1,&m));
+    for(unsigned i=192*120;i<192*144;i+=31){
+        fb[i]^=1;
+        assert(!EspRes60Hud_canRetainBottom(&c,fb,1,&m));
+        fb[i]^=1;
+    }
+    assert(EspRes60Hud_canRetainBottom(&c,fb,1,&m));
+    c.epoch=0;assert(!EspRes60Hud_canRetainBottom(&c,fb,1,&m));
+    puts("PASS P92d retained HUD model/epoch/framebuffer/pixel guards");
+}
 int main(void){
+    retainedHudTest();
     for(unsigned action=0;action<256;++action)
     for(unsigned hd=0;hd<2;++hd)
     for(unsigned lease=0;lease<2;++lease){

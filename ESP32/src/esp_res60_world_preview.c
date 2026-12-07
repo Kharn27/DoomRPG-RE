@@ -231,7 +231,7 @@ static int rayHit(const EspRes60PreviewCamera* cam,
     return 1;
 }
 
-static void fillTopBottom(uint16_t* fb) {
+static void fillTopBottom(uint16_t* fb,int retainBottom) {
     const size_t bottom = (size_t)ESP_RES60_HUD_BOTTOM_Y * ESP_RES60_WIDTH;
     for (uint32_t y = 0U; y < ESP_RES60_HUD_TOP_ROWS; ++y) {
         for (uint32_t x = 0U; x < ESP_RES60_WIDTH; ++x) {
@@ -240,6 +240,7 @@ static void fillTopBottom(uint16_t* fb) {
                 y == ESP_RES60_HUD_TOP_ROWS - 1U ? 0xffffU : color;
         }
     }
+    if(retainBottom)return;
     for (uint32_t y = 0U; y < ESP_RES60_HUD_BOTTOM_ROWS; ++y) {
         for (uint32_t x = 0U; x < ESP_RES60_WIDTH; ++x) {
             const uint16_t color = ((x / 16U) & 1U) ? 0xfd20U : 0xffe0U;
@@ -253,7 +254,7 @@ static int renderPreview(uint16_t* framebuffer, size_t framebufferBytes,
                           const EspRes60PreviewCamera* camera,
                           uint32_t lineCount, EspRes60PreviewReadLine reader,
                           void* context, EspRes60PreviewStats* outStats,
-                          int texturedBackground) {
+                          int texturedBackground,int retainBottom) {
     EspRes60PreviewStats stats;
     uint32_t index;
     uint32_t column;
@@ -397,7 +398,7 @@ static int renderPreview(uint16_t* framebuffer, size_t framebufferBytes,
     stats.preflightUs=EspRes60Profile_nowUs()-phaseAt;
     phaseAt=EspRes60Profile_nowUs();
 #endif
-    fillTopBottom(framebuffer);
+    fillTopBottom(framebuffer,retainBottom);
 #if DOOMRPG_RES60_P11_PROFILE
     stats.bandUs=EspRes60Profile_nowUs()-phaseAt;
 #endif
@@ -611,7 +612,8 @@ static int renderPreview(uint16_t* framebuffer, size_t framebufferBytes,
 #if DOOMRPG_RES60_P11_PROFILE
     phaseAt=EspRes60Profile_nowUs();
 #endif
-    stats.frameFNV = EspRes60Layout_fnv(framebuffer, framebufferBytes);
+    stats.frameFNV = retainBottom ? EspRes60Layout_rawPreviewFNV(framebuffer,framebufferBytes) :
+        EspRes60Layout_fnv(framebuffer, framebufferBytes);
 #if DOOMRPG_RES60_P11_PROFILE
     stats.hashUs=EspRes60Profile_nowUs()-phaseAt;
 #endif
@@ -631,7 +633,7 @@ int EspRes60Preview_render(uint16_t* framebuffer, size_t framebufferBytes,
                           uint32_t lineCount, EspRes60PreviewReadLine reader,
                           void* context, EspRes60PreviewStats* outStats) {
     return renderPreview(framebuffer, framebufferBytes, camera, lineCount,
-                         reader, context, outStats, 0);
+                         reader, context, outStats, 0,0);
 }
 #if DOOMRPG_RES60_P25_TEXTURED_PLANES
 int EspRes60Preview_renderWithPlanes(uint16_t* framebuffer, size_t framebufferBytes,
@@ -639,7 +641,15 @@ int EspRes60Preview_renderWithPlanes(uint16_t* framebuffer, size_t framebufferBy
                           uint32_t lineCount, EspRes60PreviewReadLine reader,
                           void* context, EspRes60PreviewStats* outStats) {
     return renderPreview(framebuffer, framebufferBytes, camera, lineCount,
-                         reader, context, outStats, 1);
+                         reader, context, outStats, 1,0);
+}
+#endif
+
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+int EspRes60Preview_renderWithPlanesRetainBottom(uint16_t* framebuffer,size_t framebufferBytes,
+    const EspRes60PreviewCamera* camera,uint32_t lineCount,EspRes60PreviewReadLine reader,
+    void* context,EspRes60PreviewStats* outStats){
+    return renderPreview(framebuffer,framebufferBytes,camera,lineCount,reader,context,outStats,1,1);
 }
 #endif
 

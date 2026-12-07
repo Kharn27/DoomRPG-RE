@@ -812,4 +812,33 @@ int EspRes60Hud_composeBase(uint16_t* framebuffer,size_t bytes,
     report->bottomFNV=res60HudBandFNV(bottom,0);
     return report->topFNV==expectedTop && report->bottomFNV==expectedBottom;
 }
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+int EspRes60Hud_composeTop(uint16_t* framebuffer,size_t bytes,
+    EspNativeGameplayHudStats* stats){
+    EspNativeIndexedBmp bmp;
+    EspNativeIndexedBmpStats local;
+    const size_t bandBytes=ESP_RES60_WIDTH*ESP_RES60_HUD_TOP_ROWS*sizeof(uint16_t);
+    if(stats)memset(stats,0,sizeof(*stats));
+    if(!stats||!framebuffer||bytes!=ESP_RES60_FRAMEBUFFER_BYTES||
+       framebuffer!=(uint16_t*)Esp32PlatformVideo_framebuffer()||
+       bytes!=Esp32PlatformVideo_framebufferSizeBytes()||EspAssetPack_isOpen()||
+       EspNativeTransitionPresentation_isLoadingActive()||
+       !EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH))return 0;
+    EspNativeGameplayHudStatus status=openAsset("k.bmp",&bmp,stats);
+    if(status==ESP_NATIVE_GAMEPLAY_HUD_OK&&validateStatusBar(&bmp)){
+        memset(&local,0,sizeof(local));
+        if(EspNativeIndexedBmp_tile(&bmp,framebuffer,DOOMRPG_LOGICAL_WIDTH,
+            DOOMRPG_LOGICAL_HEIGHT,0,0,DOOMRPG_LOGICAL_WIDTH,HUD_TOP_HEIGHT,
+            HUD_OPAQUE,&local)!=ESP_NATIVE_INDEXED_BMP_OK)
+            status=ESP_NATIVE_GAMEPLAY_HUD_RESOURCE_FAILED;
+        mergeBmpStats(stats,&local);
+        if(status==ESP_NATIVE_GAMEPLAY_HUD_OK)drawTopTouchNotches(framebuffer,stats);
+    }else status=ESP_NATIVE_GAMEPLAY_HUD_RESOURCE_FAILED;
+    EspAssetPack_close();
+    if(status!=ESP_NATIVE_GAMEPLAY_HUD_OK||EspAssetPack_isOpen())return 0;
+    const uint32_t expected=res60HudBandFNV(framebuffer,1);
+    return EspRes60Layout_expandHudBandInPlace(framebuffer,bandBytes)&&
+        res60HudBandFNV(framebuffer,0)==expected;
+}
+#endif
 #endif

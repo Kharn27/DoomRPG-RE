@@ -91,6 +91,8 @@ with tempfile.TemporaryDirectory(prefix="res60-p91-wall-") as d:
 # uncached P91 path with the same arbitrary-angle, material and time ABI.
 RANGE_HARNESS=HARNESS.split("int main(void){")[0]+r"""
 #include "esp_res60_wall_material.h"
+#include "esp_res60_hud_retention.h"
+extern int EspRes60Preview_renderWithPlanesRetainBottom(uint16_t*,size_t,const EspRes60PreviewCamera*,uint32_t,EspRes60PreviewReadLine,void*,EspRes60PreviewStats*);
 extern int EspRes60Preview_renderUnculled(uint16_t*,size_t,const EspRes60PreviewCamera*,
     uint32_t,EspRes60PreviewReadLine,void*,EspRes60PreviewStats*);
 uint32_t EspRes60Profile_nowUs(void){static uint32_t t;return ++t;}
@@ -131,6 +133,17 @@ int main(void){
         const int32_t co=(int32_t)llround(sin((double)((angle+64)&255)*acos(-1.0)/128.0)*65536.0);
         expected(&cam,si,co,96,&d,&w);
         assert(t.centerDepth==d&&t.centerLineIndex==w);
+        /* Same synthetic textured background in both buffers; no real HUD
+         * writes allowed in the retained path, raw stripe hash unchanged. */
+        for(unsigned i=0;i<192*144;++i)a[i+1]=b[i+1]=(uint16_t)(i*137U+angle);
+        const uint32_t bottom=EspRes60Hud_bottomFNV(b+1);
+        assert(EspRes60Preview_renderWithPlanesRetainBottom(b+1,55296,&cam,8,readLine,NULL,&t));
+        assert(EspRes60Hud_bottomFNV(b+1)==bottom);
+        for(unsigned i=0;i<192*120;++i)a[i+1]=b[i+1];
+        for(unsigned y=0;y<24;++y)for(unsigned x=0;x<192;++x)
+            a[1+192*(120+y)+x]=y==0?0xffffU:((x/16)&1)?0xfd20U:0xffe0U;
+        assert(t.frameFNV==EspRes60Layout_fnv(a+1,55296));
+        assert(b[0]==0xdead&&b[192*144+1]==0xdead);
     }
     assert(fast<full);
     printf("PASS P92b: 768 exact raw/material frames, ray tests %llu -> %llu\n",
@@ -145,7 +158,7 @@ with tempfile.TemporaryDirectory(prefix="res60-p92-span-") as d:
         "-DDOOMRPG_RES60_LIVE_PRIME=1","-DDOOMRPG_RES60_P10_WALL_MATERIAL=1",
         "-DDOOMRPG_RES60_P11_PROFILE=1"]
     world=str(ROOT/"ESP32/src/esp_res60_world_preview.c")
-    subprocess.run(cc+["-DEspRes60Preview_render=EspRes60Preview_renderUnculled","-c",world,"-o",str(p/"old.o")],check=True)
+    subprocess.run(cc+["-DEspRes60Preview_render=EspRes60Preview_renderUnculled","-DEspRes60Preview_renderWithPlanesRetainBottom=EspRes60Preview_renderRetainUnculled","-c",world,"-o",str(p/"old.o")],check=True)
     compact=["-DDOOMRPG_RES60_"+v+"=1" for v in ("P12_INVENTORY_CACHE","P13_MAP_LEASE","P14_LINE_SNAPSHOT","P15_COMPACT_SNAPSHOT")]
     subprocess.run(cc+compact+["-c",world,"-o",str(p/"live.o")],check=True)
     exe=p/"test"

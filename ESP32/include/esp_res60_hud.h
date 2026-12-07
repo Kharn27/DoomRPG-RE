@@ -21,6 +21,12 @@ typedef struct EspRes60HudReport_s {
 #if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
 int EspRes60Hud_composeBase(uint16_t* framebuffer, size_t bytes,
     const EspNativeGameplayHudModel* model, EspRes60HudReport* report);
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+/* Repaint only the canonical top base. Caller has already validated
+ * and retained the complete bottom-band model/pixels/backing lease. */
+int EspRes60Hud_composeTop(uint16_t* framebuffer,size_t bytes,
+    EspNativeGameplayHudStats* stats);
+#endif
 #endif
 
 #ifdef __cplusplus

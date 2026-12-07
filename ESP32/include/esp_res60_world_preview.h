@@ -96,6 +96,14 @@ int EspRes60Preview_renderWithPlanes(uint16_t* framebuffer, size_t framebufferBy
                           void* context, EspRes60PreviewStats* outStats);
 #endif
 
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+/* True live compositor only: preserve the caller-owned bottom band.
+ * Its raw fingerprint still describes the historical striped witness. */
+int EspRes60Preview_renderWithPlanesRetainBottom(uint16_t* framebuffer,size_t framebufferBytes,
+    const EspRes60PreviewCamera* camera,uint32_t lineCount,EspRes60PreviewReadLine reader,
+    void* context,EspRes60PreviewStats* outStats);
+#endif
+
 #ifdef __cplusplus
 }
 #endif

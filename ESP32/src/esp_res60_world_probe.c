@@ -522,6 +522,12 @@ camera_ready:
            , deferPlaneClose ? "SHARED-WALLS" : "CLOSED"
 #endif
            );
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+    if(compactLive)
+        success=EspRes60Preview_renderWithPlanesRetainBottom(framebuffer,framebufferBytes,&camera,
+            runtime->lineCount,readCompactLine,(void*)runtime,&report.raster);
+    else
+#endif
     success = EspRes60Preview_renderWithPlanes(framebuffer, framebufferBytes, &camera,
                                      runtime->lineCount, readCompactLine,
                                      (void*)runtime, &report.raster);
