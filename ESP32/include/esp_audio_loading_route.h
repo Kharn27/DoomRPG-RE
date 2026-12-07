@@ -18,7 +18,8 @@ typedef enum EspAudioLoadingTrack_e {
     ESP_AUDIO_LOADING_TRACK_M_E1M3 = 3,
     /* Presentation-only; never returned by the map catalogue. */
     ESP_AUDIO_LOADING_TRACK_M_INTER = 4,
-    ESP_AUDIO_LOADING_TRACK_M_E2M2 = 5
+    ESP_AUDIO_LOADING_TRACK_M_E2M2 = 5,
+    ESP_AUDIO_LOADING_TRACK_M_E1M2 = 6
 } EspAudioLoadingTrack;
 
 static inline EspAudioLoadingTrack EspAudioLoadingRoute_forMap(uint8_t mapId) {
@@ -26,6 +27,7 @@ static inline EspAudioLoadingTrack EspAudioLoadingRoute_forMap(uint8_t mapId) {
         case ESP_MAP_ID_INTRO: return ESP_AUDIO_LOADING_TRACK_M_STALKS;
         case ESP_MAP_ID_SECTOR_1: return ESP_AUDIO_LOADING_TRACK_M_E1M3;
         case 3U: return ESP_AUDIO_LOADING_TRACK_M_E2M2; /* /level02.bsp */
+        case 4U: return ESP_AUDIO_LOADING_TRACK_M_E1M2; /* /level03.bsp */
         case ESP_MAP_ID_JUNCTION: return ESP_AUDIO_LOADING_TRACK_M_DEAD;
         default: return ESP_AUDIO_LOADING_TRACK_DEFERRED;
     }
@@ -45,6 +47,9 @@ static inline EspAudioLoadingTrack EspAudioLoadingRoute_forView(
     /* Sector 2: catalog 3, original BSP header 4 (P3 witness). */
     if (catalogMapId == 3U && bspLoadMapId == 4U)
         return ESP_AUDIO_LOADING_TRACK_M_E2M2;
+    /* Sector 3: CYD witnessed catalogue 4 / BSP 5. */
+    if (catalogMapId == 4U && bspLoadMapId == 5U)
+        return ESP_AUDIO_LOADING_TRACK_M_E1M2;
     if (catalogMapId == ESP_MAP_ID_JUNCTION && bspLoadMapId == 2U)
         return ESP_AUDIO_LOADING_TRACK_M_DEAD;
     return ESP_AUDIO_LOADING_TRACK_DEFERRED;
@@ -63,6 +68,7 @@ static inline const char* EspAudioLoadingRoute_trackName(
         case ESP_AUDIO_LOADING_TRACK_M_DEAD: return "M_DEAD.wav";
         case ESP_AUDIO_LOADING_TRACK_M_E1M3: return "M_E1M3.wav";
         case ESP_AUDIO_LOADING_TRACK_M_E2M2: return "M_E2M2.wav";
+        case ESP_AUDIO_LOADING_TRACK_M_E1M2: return "M_E1M2.wav";
         case ESP_AUDIO_LOADING_TRACK_M_INTER: return "M_INTER.wav";
         default: return "none";
     }

@@ -1,6 +1,7 @@
 #ifndef ESP_AUDIO_PDM_MIX_H
 #define ESP_AUDIO_PDM_MIX_H
 #include <stdint.h>
+#include <string.h>
 // P7h CYD listening adjustment; preserve gameplay/SFX gain; credits have a separate ceiling.
 constexpr uint16_t kPdmMusicBoostPct=250U;
 constexpr uint16_t kPdmCreditsBoostPct=350U;
@@ -59,6 +60,53 @@ static inline int16_t EspPdmMix_add(int16_t music,int16_t sfx,uint16_t divisor,u
     if(sum>32767){sum=32767;if(clipped)++*clipped;}
     if(sum<-32768){sum=-32768;if(clipped)++*clipped;}
     return (int16_t)sum;
+}
+// Production P9d: reuse the existing decode scratch. Expand backwards and
+// compact forwards; the caller owns >=4*frames bytes, with no overlapping
+// SFX read buffer. memcpy avoids typed aliasing/lifetime/alignment UB.
+// Three voices at even divisor=1 plus PCM16 fit comfortably in int32.
+static inline int32_t EspPdmMix_wideGet(const uint8_t* p) {
+    int32_t x;memcpy(&x,p,sizeof x);return x;
+}
+static inline void EspPdmMix_widePut(uint8_t* p,int32_t x) {
+    memcpy(p,&x,sizeof x);
+}
+static inline void EspPdmMix_widen(uint8_t* block,uint32_t frames) {
+    for(uint32_t n=frames;n>0U;--n) {
+        const uint32_t i=n-1U;
+        EspPdmMix_widePut(block+4U*i,EspPdmMix_get(block+2U*i));
+    }
+}
+static inline void EspPdmMix_accumulate(uint8_t* p,int16_t sfx,uint16_t divisor) {
+    if(divisor)EspPdmMix_widePut(p,EspPdmMix_wideGet(p)+(int32_t)sfx*256/divisor);
+}
+// Stateless symmetric final knee above the maximum standalone 250% music
+// gain (31743). Preserve exact sums up to the knee; no per-voice saturation,
+// no attack/release pumping. Track pre-limit overload separately from the
+// intentionally limited frames and any unexpected final PCM saturation.
+static inline int16_t EspPdmMix_limit(int32_t sum,uint32_t* limited,
+        uint32_t* overRange,uint32_t* clipped) {
+    constexpr uint32_t knee=31744U,span=1023U;
+    if((sum>32767||sum<-32768)&&overRange)++*overRange;
+    const bool neg=sum<0;
+    uint32_t mag=neg?0U-(uint32_t)sum:(uint32_t)sum;
+    if(mag>knee) {
+        const uint32_t denominator=mag-knee+span;
+        // Equivalent to floor(over*span/(over+span)), without wide multiply.
+        mag=knee+span-(span*span+denominator-1U)/denominator;
+        if(limited)++*limited;
+    }
+    int32_t result=neg?-(int32_t)mag:(int32_t)mag;
+    if(result>32767){result=32767;if(clipped)++*clipped;}
+    if(result<-32768){result=-32768;if(clipped)++*clipped;}
+    return (int16_t)result;
+}
+static inline void EspPdmMix_finish(uint8_t* block,uint32_t frames,
+        uint32_t* limited,uint32_t* overRange,uint32_t* clipped) {
+    for(uint32_t i=0;i<frames;++i) {
+        const int32_t sum=EspPdmMix_wideGet(block+4U*i);
+        EspPdmMix_put(block+2U*i,EspPdmMix_limit(sum,limited,overRange,clipped));
+    }
 }
 /* ESP32 legacy 16-bit mono TX FIFO reverses adjacent samples.
  * Keep pairs inside a single aligned DMA block. No conversion loss. */

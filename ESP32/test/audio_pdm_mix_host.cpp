@@ -76,6 +76,57 @@ int main(){
  assert(EspPdmMix_add(0,1000,512,&clip)==500&&clip==2);
  assert(EspPdmMix_add(100,0,112,&clip)==100&&clip==2);
  assert(EspPdmMix_music(-10000,2205,50)==-5000);
+ // P9d: real in-place scratch contract, no new buffer in production.
+ alignas(int32_t) uint8_t scratch[2041];
+ const unsigned n=480;
+ uint32_t limitedMix=0,overRange=0,unexpected=0;
+ for(unsigned i=0;i<sizeof scratch;++i)scratch[i]=0xA5;
+ for(unsigned i=0;i<n;++i)EspPdmMix_put(scratch+2*i,(int16_t)(i%2?-30000:30000));
+ EspPdmMix_widen(scratch,n);
+ for(unsigned i=0;i<n;++i){
+   const int sign=i%2?-1:1;
+   assert(EspPdmMix_wideGet(scratch+4*i)==sign*30000);
+   EspPdmMix_accumulate(scratch+4*i,(int16_t)(sign*10000),256);
+   EspPdmMix_accumulate(scratch+4*i,(int16_t)(-sign*12000),256);
+   assert(EspPdmMix_wideGet(scratch+4*i)==sign*28000);
+ }
+ EspPdmMix_finish(scratch,n,&limitedMix,&overRange,&unexpected);
+ for(unsigned i=0;i<n;++i)assert(EspPdmMix_get(scratch+2*i)==(i%2?-28000:28000));
+ for(unsigned i=4*n;i<sizeof scratch;++i)assert(scratch[i]==0xA5);
+ assert(limitedMix==0&&overRange==0&&unexpected==0);
+ // Permutations and integer gain truncation including negative and zero divisor.
+ const int16_t voices[3]={20000,-24000,3000};
+ const unsigned order[6][3]={{0,1,2},{0,2,1},{1,0,2},{1,2,0},{2,0,1},{2,1,0}};
+ for(const auto& indices:order){
+   EspPdmMix_put(scratch,30000);EspPdmMix_widen(scratch,1);
+   for(auto i:indices)EspPdmMix_accumulate(scratch,voices[i],512);
+   EspPdmMix_accumulate(scratch,32767,0);
+   assert(EspPdmMix_wideGet(scratch)==29500);
+   EspPdmMix_finish(scratch,1,&limitedMix,&overRange,&unexpected);
+   assert(EspPdmMix_get(scratch)==29500);
+ }
+ for(int v=-31744;v<=31744;++v)
+   assert(EspPdmMix_limit(v,&limitedMix,&overRange,&unexpected)==v);
+ assert(!limitedMix&&!overRange&&!unexpected);
+ // Standalone production music is unchanged by the final knee, including fade.
+ for(int v=-32768;v<=32767;++v){
+   const int16_t y=EspPdmMix_musicGain((int16_t)v,2205,100,kPdmMusicBoostPct,nullptr);
+   assert(EspPdmMix_limit(y,nullptr,nullptr,nullptr)==y);
+ }
+ int last=31744;
+ for(int v=31745;v<=200000;++v){
+   const int y=EspPdmMix_limit(v,&limitedMix,&overRange,&unexpected);
+   assert(y>=last&&y<32767&&EspPdmMix_limit(-v,nullptr,nullptr,nullptr)==-y);
+   last=y;
+ }
+ assert(limitedMix==200000U-31744U&&overRange==200000U-32767U&&!unexpected);
+ assert(EspPdmMix_limit(INT32_MAX,nullptr,nullptr,nullptr)==32766);
+ assert(EspPdmMix_limit(INT32_MIN,nullptr,nullptr,nullptr)==-32766);
+ EspPdmMix_put(scratch,-32768);EspPdmMix_widen(scratch,1);
+ for(unsigned i=0;i<3;++i)EspPdmMix_accumulate(scratch,-32768,1);
+ assert(EspPdmMix_wideGet(scratch)==-32768-3*8388608);
+ EspPdmMix_finish(scratch,1,nullptr,nullptr,&unexpected);
+ assert(EspPdmMix_get(scratch)==-32766&&!unexpected);
  const int16_t expected[6]={-32768,-1,0,1,12345,32767};
  for(unsigned i=0;i<6;++i)EspPdmMix_put(b+i*2,expected[i]);
  EspPdmMix_stereo(b,6);
