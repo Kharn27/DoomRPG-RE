@@ -25,9 +25,7 @@ with tempfile.TemporaryDirectory() as tmp:
     runpy.run_path(str(root/'ESP32/scripts/generate_level_up_rom.py'))['generate'](root,out)
     generated=out.read_text()
     for name,filename in [('kLevelUpBaseRom','base_p1.rgb565'),('kLevelUpHealthRom','health_restored_p1.rgb565')]:
-        data=re.search(r'\\b'+name+r'\\[[^\\]]+\\] = \\{([^}]+)\\}',generated)
-        # The literal expression below uses single regex escaping in Python.
-        if data is None: data=re.search(name+r'\[[^\]]+\] = \{([^}]+)\}',generated)
+        data=re.search(name+r'\[[^\]]+\] = \{([^}]+)\}',generated)
         assert data
         actual=bytes(int(x,16) for x in re.findall(r'0x([0-9a-f]{2})',data.group(1)))
         assert actual==(base/filename).read_bytes()

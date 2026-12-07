@@ -248,8 +248,14 @@ int EspNativeGameplayLevelUp_begin(
 
 int EspNativeGameplayLevelUp_requestDismiss(int16_t logicalX,
                                             int16_t logicalY) {
-    if (levelUp.active == 0U || levelUp.dismissPending != 0U ||
-        !EspNativeGameplayLevelUp_continueHit(logicalX, logicalY)) return 0;
+    if (levelUp.active == 0U || levelUp.dismissPending != 0U) return 0;
+    if (!EspNativeGameplayLevelUp_continueHit(logicalX, logicalY)) {
+        printf("[LEVELUP-UI] TOUCH rejected=outside-continue logical=%d,%d\n",
+               (int)logicalX, (int)logicalY);
+        return 0;
+    }
+    printf("[LEVELUP-UI] TOUCH accepted=continue logical=%d,%d\n",
+           (int)logicalX, (int)logicalY);
 
     /* Fresh-release barrier remains mandatory. Only the visible CONTINUE
      * button accepts a new deliberate tap; all others remain modal-owned. */
