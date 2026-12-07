@@ -299,6 +299,7 @@ static const char* activeTrackName() {
     if (activeSfxOnly) return "SFX_ONLY";
     if (activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER) return "INTERMISSION";
     if (activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_E2M2) return "SECTOR2";
+    if (activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_E1M2) return "SECTOR3";
     return activeIntroTrack ? "INTRO" :
            (activeMenuTrack ? "MENU" :
             (activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_DEAD
@@ -1371,6 +1372,8 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
         requested="/doomrpg/music/pcm/M_E1M3.wav";activePcm16=true;
     } else if (!activeMenuTrack && activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_E2M2) {
         requested="/doomrpg/music/pcm/M_E2M2.wav";activePcm16=true;
+    } else if (!activeMenuTrack && activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_E1M2) {
+        requested="/doomrpg/music/pcm/M_E1M2.wav";activePcm16=true;
     }
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
     if(cydPdmRouteMap!=0U)

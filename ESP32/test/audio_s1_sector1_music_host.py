@@ -54,6 +54,7 @@ int main(void) {
             map==1 ? ESP_AUDIO_LOADING_TRACK_M_STALKS :
             map==2 ? ESP_AUDIO_LOADING_TRACK_M_E1M3 :
             map==3 ? ESP_AUDIO_LOADING_TRACK_M_E2M2 :
+            map==4 ? ESP_AUDIO_LOADING_TRACK_M_E1M2 :
             map==9 ? ESP_AUDIO_LOADING_TRACK_M_DEAD :
             ESP_AUDIO_LOADING_TRACK_DEFERRED;
         assert(EspAudioLoadingRoute_forMap((uint8_t)map)==plan);
@@ -62,6 +63,7 @@ int main(void) {
                 map==1 && bsp==1 ? ESP_AUDIO_LOADING_TRACK_M_STALKS :
                 map==2 && bsp==3 ? ESP_AUDIO_LOADING_TRACK_M_E1M3 :
                 map==3 && bsp==4 ? ESP_AUDIO_LOADING_TRACK_M_E2M2 :
+                map==4 && bsp==5 ? ESP_AUDIO_LOADING_TRACK_M_E1M2 :
                 map==9 && bsp==2 ? ESP_AUDIO_LOADING_TRACK_M_DEAD :
                 ESP_AUDIO_LOADING_TRACK_DEFERRED;
             assert(EspAudioLoadingRoute_forView(
@@ -71,6 +73,7 @@ int main(void) {
         }
     }
     assert(strcmp(EspAudioLoadingRoute_trackName(ESP_AUDIO_LOADING_TRACK_M_E2M2),"M_E2M2.wav")==0);
+    assert(strcmp(EspAudioLoadingRoute_trackName(ESP_AUDIO_LOADING_TRACK_M_E1M2),"M_E1M2.wav")==0);
     assert(EspAudioLoadingRoute_forView(2,2)==ESP_AUDIO_LOADING_TRACK_DEFERRED);
     assert(EspAudioLoadingRoute_forView(2,1)==ESP_AUDIO_LOADING_TRACK_DEFERRED);
     assert(EspAudioLoadingRoute_forView(2,9)==ESP_AUDIO_LOADING_TRACK_DEFERRED);
@@ -80,6 +83,7 @@ int main(void) {
     assert(strcmp(EspAudioLoadingRoute_trackName(ESP_AUDIO_LOADING_TRACK_M_INTER),"M_INTER.wav")==0);
     for(unsigned v=0;v<=100;v++) {
         assert(EspAudioTrackVolume_effectivePercent(ESP_AUDIO_LOADING_TRACK_M_E2M2,(uint8_t)v)==v);
+        assert(EspAudioTrackVolume_effectivePercent(ESP_AUDIO_LOADING_TRACK_M_E1M2,(uint8_t)v)==v);
         assert(EspAudioTrackVolume_effectivePercent(ESP_AUDIO_LOADING_TRACK_M_INTER,(uint8_t)v)==v);
         assert(EspAudioTrackVolume_effectivePercent(
             ESP_AUDIO_LOADING_TRACK_M_E1M3,(uint8_t)v)==v);
@@ -191,3 +195,5 @@ assert arm.index("EspEntranceMusic_prestartIntermissionBeforeFirstFrame();") < a
 assert arm.index("EspNativeTransitionPresentation_showStats(transition)") < arm.index("EspEntranceMusic_abortIntermissionPresent();") < arm.index("handoff.armed = 1U;")
 assert "[INTERMUSIC] PRESENT ready=%d readyToPresentMs=%u" in handoff
 print("PASS INTER R3: bounded pre-present prime/clock, abort cleanup, ACK ownership")
+
+assert 'requested="/doomrpg/music/pcm/M_E1M2.wav";activePcm16=true;' in music
