@@ -59,6 +59,7 @@ parents = {
     "esp32-cyd-trace": "esp32-cyd",
     "esp32-cyd-test-runner": "esp32-cyd",
     "esp32-cyd-test-runner-inverted": "esp-cyd-inverted",
+    "esp32-cyd-test-runner-audio-inverted": "esp32-cyd-test-runner-inverted",
 }
 sections = re.split(r"(?m)^\[env:([A-Za-z0-9_-]+)\]\s*$", ini)
 assert len(sections) == 1 + 2 * (len(parents) + 1)
