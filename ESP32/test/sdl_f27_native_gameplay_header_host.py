@@ -76,6 +76,7 @@ def original_body_parity() -> None:
         if filename == "esp_native_resident_gameplay.c":
             # GIVEMAP P1: exact modal screen ownership extension, not a new baseline.
             for new, old in (
+                (b'#include "esp_map_automap_state.h"\\n', b""),
                 ("if ((result.codeId == 23U || result.codeId == ESP_MAP_OPCODE_GIVEMAP) && startedInAutomap &&".encode("ascii"), "if (result.codeId == 23U && startedInAutomap &&".encode("ascii")),
                 ("            if (result.codeId == 23U || result.codeId == ESP_MAP_OPCODE_GIVEMAP) {\n                if (startedInAutomap != 0U) {".encode("ascii"), "            if (result.codeId == 23U) {\n                if (startedInAutomap != 0U) {".encode("ascii")),
                 ("if ((result.codeId == 23U || result.codeId == ESP_MAP_OPCODE_GIVEMAP) &&\n            chainStatus == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK &&".encode("ascii"), "if (result.codeId == 23U && chainStatus == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK &&".encode("ascii")),

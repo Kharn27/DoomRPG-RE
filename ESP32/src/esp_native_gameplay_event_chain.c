@@ -674,6 +674,19 @@ static EspNativeGameplayEventChainPreflightStatus giveMapDialogBoundary(
         !EspMapScriptState_getEventState(eventIndex, &state) ||
         !EspMapEventFilter_prepare(&descriptor, state, start, runFlags, keys, &filter))
         return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_INVALID;
+    /* Do not change the pre-existing non-modal synchronous chain contract. */
+    int hasModal = 0;
+    for (uint32_t offset = start; offset < descriptor.commandCount; ++offset) {
+        EspMapEventCommandFilterResult eligible;
+        uint8_t removed;
+        if (!EspMapScriptState_isCommandRemoved(descriptor.firstCommandIndex + offset, &removed) ||
+            !EspMapEventFilter_evaluate(&descriptor, &filter, offset, removed, &eligible))
+            return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_INVALID;
+        if (eligible.decision == ESP_MAP_EVENT_COMMAND_ELIGIBLE &&
+            (eligible.codeId == ESP_MAP_OPCODE_DIALOG || eligible.codeId == ESP_MAP_OPCODE_DIALOG_NO_BACK))
+            hasModal = 1;
+    }
+    if (!hasModal) return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_OK;
     for (uint32_t offset = start; offset < descriptor.commandCount; ++offset) {
         EspMapEventCommandFilterResult eligible;
         EspMapByteCode command;
@@ -718,12 +731,9 @@ static EspNativeGameplayEventChainPreflightStatus giveMapDialogBoundary(
         EspNativeGameplayEventChainPreflightStatus status =
             EspNativeGameplayEventChain_preflightRange(eventIndex, start, *boundary, runFlags);
         if (status != ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_OK) return status;
-        EspNativeGameplayDialogBeginStatus dialogStatus =
-            EspNativeGameplayEventChain_preflightDialogCommand(eventIndex, *boundary, runFlags);
-        if (dialogStatus != ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_OK)
-            return dialogStatus == ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_NOT_READY
-                ? ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_NOT_READY
-                : ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_UNSUPPORTED;
+        /* Suffix plan is pure; the temporary mask belongs to actual begin. */
+        return EspNativeGameplayEventChain_preflightRange(eventIndex,
+            (uint8_t)(*boundary + 1U), descriptor.commandCount, runFlags);
     }
     return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_OK;
 }
@@ -1633,6 +1643,7 @@ EspNativeGameplayEventChain_execute(
             entry.id == ESP_MAP_OPCODE_GIVEMAP) {
             uint8_t boundary;
             EspNativeGameplayDialogResumeStatus status;
+            if (outResult != NULL) memset(outResult, 0, sizeof(*outResult));
             if (outResult == NULL || EspNativeGameplayDialog_isActive() ||
                 (transactionOwner != NULL && transaction.continuation.active) ||
                 giveMapDialogBoundary(eventIndex, commandOffset, runFlags, &boundary) !=

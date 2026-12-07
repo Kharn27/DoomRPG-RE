@@ -68,7 +68,7 @@ def scan():
              "esp_gc_script_cyd_probe.c": 2,
              "cyd_test_script_dialog.c": 2},  # opt-in tests only
         "EspNativeGameplayEventChain_beginDialogCommand":
-            {"esp_native_gameplay_event_chain.c": 2,
+            {"esp_native_gameplay_event_chain.c": 3,
              "esp_native_gameplay_note_prefix.c": 1,
              "esp_native_resident_gameplay.c": 1},
         "EspNativeGameplayEventChain_resumeDialog":

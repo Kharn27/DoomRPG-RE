@@ -18,6 +18,7 @@
 #include "esp_asset_pack.h"
 #include "esp_entity_def_type_catalog.h"
 #include "esp_map_events.h"
+#include "esp_map_automap_state.h"
 #include "esp_map_runtime.h"
 #include "esp_map_resident_lifecycle.h"
 #include "esp_hud_refresh_state.h"
