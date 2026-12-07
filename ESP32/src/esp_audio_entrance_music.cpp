@@ -138,7 +138,7 @@ static uint8_t* ring;
 
 /* Single game-loop owner. These buffers do NOT occupy the audio ISR stack. */
 static uint8_t raw[kMaxBlockBytes];
-static uint8_t decoded[kMaxBlockSamples];
+alignas(int32_t) static uint8_t decoded[kMaxBlockSamples];
 /* Reuse decoded[] as 2040-byte PCM16 SD scratch, never concurrently with IMA. */
 constexpr uint32_t kPcm16ChunkFrames=1020U,kPcm16RefillFrames=2040U;
 static_assert(kPcm16ChunkFrames*2U<=sizeof(decoded),"PCM16 reuse");

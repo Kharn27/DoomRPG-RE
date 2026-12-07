@@ -38,6 +38,18 @@ def worker_boundary(s):
     assert "EspSdAudioGate::requestRefill(reserve.count<=2U)" in body(s,"static bool runtimeMusic(")
     assert "EspPdmFlash_read" in body(s,"static void runtimeMix(")
     assert "xTaskCreatePinnedToCore(runtimeWorker,\"pdm_game\",4096U,nullptr,2,&runtimeTask,0)" in body(s,"static bool runtimeBegin(")
+# P9d: both production routes use one wide accumulation per block, followed
+# by one final limiter, with no voice-local saturation or new PCM allocation.
+coop=(src/"esp_audio_pdm_gameplay.h").read_text()
+for source,sig in ((worker,"static void runtimeMix("),(coop,"static void pdmMixVoices(")):
+    m=body(source,sig)
+    assert m.count("EspPdmMix_widen(decoded,kPdmFrames)")==1
+    assert m.count("EspPdmMix_finish(decoded,kPdmFrames,")==1
+    assert m.index("EspPdmMix_widen(")<m.index("EspPdmMix_accumulate(")<m.index("EspPdmMix_finish(")
+    assert "EspPdmMix_add(" not in m and "malloc(" not in m
+    assert "if(!any)return;" in m
+assert "static_assert(4U*kPdmFrames<=sizeof(decoded)" in coop
+assert "alignas(int32_t) static uint8_t decoded[kMaxBlockSamples];" in audio
 worker_boundary(worker)
 for mutant in (worker.replace("runtimeMix(voices);","EspNativeAudioIntent_count();runtimeMix(voices);",1),
                worker.replace("EspAssetPack_pdmUnpin(runtimePin)","false",1),

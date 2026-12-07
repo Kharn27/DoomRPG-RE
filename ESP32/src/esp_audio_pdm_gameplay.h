@@ -6,7 +6,7 @@ constexpr uint32_t kPdmFrames=480U,kPdmBytes=kPdmFrames*2U;
 static_assert((kPdmFrames&1U)==0U,"classic mono FIFO sample pairs");
 constexpr i2s_port_t kPdmPort=I2S_NUM_0;
 constexpr gpio_num_t kPdmPin=GPIO_NUM_26;
-static_assert(kPdmBytes<=sizeof(decoded),"reuse existing audio scratch");
+static_assert(4U*kPdmFrames<=sizeof(decoded),"in-place wide mix fits existing audio scratch");
 static_assert(kSfxReadBytes<=sizeof(raw),"reuse SFX read scratch");
 static void pdmDrop(uint16_t id,const char* why) {
     ++sfxRejectedCount;EspNativeAudioIntent_notePlaybackDrop();
@@ -21,7 +21,7 @@ struct GameplayPdm {
     uint32_t catchUps,maxCredits,gapsOverReserve;
     uint32_t startMs,lastPumpMs,maxPumpGapMs,reportMs,maxReadUs,maxPumpUs,clipped;
     uint32_t heapOpen,heapDriver,largestDriver;
-    uint32_t rawPeak,musicPeak,prefixFrames,prefixFNV,musicLimited;
+    uint32_t rawPeak,musicPeak,prefixFrames,prefixFNV,musicLimited,mixLimited,mixOverRange;
     uint16_t musicGainPct;
     uint8_t effectiveVolume;
     uint64_t readUs,prepareUs,writeUs;
@@ -50,7 +50,7 @@ static bool pdmEvents(bool measured) {
     return pdm.dmaErrors==0U;
 }
 static void pdmReport(const char* at) {
-    printf("[PDM-GAME] %s path=%s elapsedMs=%u submitted=%u txEvents=%u overflow=%u dmaErrors=%u shortWrites=%u pending=%u loops=%u maxPumpGapMs=%u maxPumpUs=%u maxReadUs=%u readUs=%llu prepareUs=%llu writeUs=%llu clippedMix=%u sfx=%u rejected=%u heap8=%u largest8=%u catchUps=%u maxCredits=%u gapsOverReserve=%u dmaCount=%u urgentPumps=%u budgetHits=%u maxDebtAfter=%u fullRefills=%u rawPeak=%u musicPeak=%u effectiveVolume=%u prefixFrames=%u prefixFNV=%08x musicGainPct=%u musicLimited=%u\n",
+    printf("[PDM-GAME] %s path=%s elapsedMs=%u submitted=%u txEvents=%u overflow=%u dmaErrors=%u shortWrites=%u pending=%u loops=%u maxPumpGapMs=%u maxPumpUs=%u maxReadUs=%u readUs=%llu prepareUs=%llu writeUs=%llu clippedMix=%u sfx=%u rejected=%u heap8=%u largest8=%u catchUps=%u maxCredits=%u gapsOverReserve=%u dmaCount=%u urgentPumps=%u budgetHits=%u maxDebtAfter=%u fullRefills=%u rawPeak=%u musicPeak=%u effectiveVolume=%u prefixFrames=%u prefixFNV=%08x musicGainPct=%u musicLimited=%u mixLimited=%u mixOverRange=%u\n",
         at,path?path:"none",(unsigned)(millis()-pdm.startMs),(unsigned)pdm.submitted,
         (unsigned)pdm.txEvents,(unsigned)pdm.overflows,(unsigned)pdm.dmaErrors,(unsigned)pdm.shortWrites,
         (unsigned)pdm.pending,(unsigned)loops,(unsigned)pdm.maxPumpGapMs,(unsigned)pdm.maxPumpUs,
@@ -62,7 +62,7 @@ static void pdmReport(const char* at) {
         (unsigned)pdm.maxDebtAfter,(unsigned)pdm.fullRefills,
         (unsigned)pdm.rawPeak,(unsigned)pdm.musicPeak,(unsigned)pdm.effectiveVolume,
         (unsigned)pdm.prefixFrames,(unsigned)pdm.prefixFNV,
-        (unsigned)pdm.musicGainPct,(unsigned)pdm.musicLimited);
+        (unsigned)pdm.musicGainPct,(unsigned)pdm.musicLimited,(unsigned)pdm.mixLimited,(unsigned)pdm.mixOverRange);
 }
 static void pdmStop() {
     if(pdm.routed) {
@@ -183,6 +183,7 @@ static void pdmMixVoices() {
     if(!EspAssetPack_isMapFlashActive()||!EspAssetPack_isResident()||!EspAssetPack_musicSdSafe())return;
     const bool own=!EspAssetPack_isOpen();
     if(own&&!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH))return;
+    EspPdmMix_widen(decoded,kPdmFrames);
     for(auto& v:genericSfx) {
         if(!v.active)continue;
         uint32_t cached=UINT32_MAX,count=0U;
@@ -198,8 +199,7 @@ static void pdmMixVoices() {
                 ++v.reads;
             }
             const int16_t sample=EspPdmMix_get(raw+(v.sourceIndex-cached)*2U);
-            EspPdmMix_put(decoded+i*2U,EspPdmMix_add(EspPdmMix_get(decoded+i*2U),sample,
-                EspNativeSfxPcm_gainDiv(v.id),&pdm.clipped));
+            EspPdmMix_accumulate(decoded+i*4U,sample,EspNativeSfxPcm_gainDiv(v.id));
             ++v.next;v.phase+=8000U;
             if(v.phase>=kRate){v.phase-=kRate;++v.sourceIndex;}
         }
@@ -208,6 +208,7 @@ static void pdmMixVoices() {
             printf("[PDM-SFX] END id=%u frames=%u reads=%u\n",(unsigned)v.id,(unsigned)v.next,(unsigned)v.reads);
         }
     }
+    EspPdmMix_finish(decoded,kPdmFrames,&pdm.mixLimited,&pdm.mixOverRange,&pdm.clipped);
     if(own)EspAssetPack_close();
 }
 static bool pdmPrepare() {

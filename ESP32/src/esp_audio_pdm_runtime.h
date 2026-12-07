@@ -18,7 +18,7 @@ struct PdmRuntimeVoice {
 };
 struct PdmRuntimeStats {
     uint32_t submitted,txEvents,overflow,dmaErrors,shortWrites,sdWaitMiss;
-    uint32_t maxGapUs,maxReadUs,maxLockUs,maxWriteUs,stackHwm,clipped,musicLimited;
+    uint32_t maxGapUs,maxReadUs,maxLockUs,maxWriteUs,stackHwm,clipped,musicLimited,mixLimited,mixOverRange;
     uint32_t heapDriver,largestDMA,rawPeak,musicPeak,loops;
     uint32_t reserveBytes,reserveDeferred,reserveEmpty,reserveRefills,maxRefillUs;
 };
@@ -35,7 +35,7 @@ static std::atomic<bool> runtimeStopRequested{false};
 static std::atomic<uint32_t> runtimeFinished{0U},runtimeRejected{0U};
 static void runtimeMax(uint32_t& dst,uint32_t v){if(v>dst)dst=v;}
 static void runtimeReport(const char* at,const char* why) {
-    printf("[PDM-CORE0] %s reason=%s path=%s submitted=%u txEvents=%u overflow=%u dmaErrors=%u shortWrites=%u sdWaitMiss=%u maxGapUs=%u maxReadUs=%u maxLockUs=%u maxWriteUs=%u stackHwm=%u heap8=%u largestDMA=%u clipped=%u rawPeak=%u musicPeak=%u musicLimited=%u loops=%u reserveBytes=%u reserveDeferred=%u reserveEmpty=%u reserveRefills=%u maxRefillUs=%u\n",
+    printf("[PDM-CORE0] %s reason=%s path=%s submitted=%u txEvents=%u overflow=%u dmaErrors=%u shortWrites=%u sdWaitMiss=%u maxGapUs=%u maxReadUs=%u maxLockUs=%u maxWriteUs=%u stackHwm=%u heap8=%u largestDMA=%u clipped=%u rawPeak=%u musicPeak=%u musicLimited=%u loops=%u reserveBytes=%u reserveDeferred=%u reserveEmpty=%u reserveRefills=%u maxRefillUs=%u mixLimited=%u mixOverRange=%u\n",
         at,why,path?path:"none",(unsigned)runtimeStats.submitted,(unsigned)runtimeStats.txEvents,
         (unsigned)runtimeStats.overflow,(unsigned)runtimeStats.dmaErrors,(unsigned)runtimeStats.shortWrites,
         (unsigned)runtimeStats.sdWaitMiss,(unsigned)runtimeStats.maxGapUs,(unsigned)runtimeStats.maxReadUs,
@@ -45,7 +45,7 @@ static void runtimeReport(const char* at,const char* why) {
         (unsigned)runtimeStats.musicLimited,(unsigned)runtimeStats.loops,
         (unsigned)runtimeStats.reserveBytes,(unsigned)runtimeStats.reserveDeferred,
         (unsigned)runtimeStats.reserveEmpty,(unsigned)runtimeStats.reserveRefills,
-        (unsigned)runtimeStats.maxRefillUs);
+        (unsigned)runtimeStats.maxRefillUs,(unsigned)runtimeStats.mixLimited,(unsigned)runtimeStats.mixOverRange);
 }
 static bool runtimeEvents(QueueHandle_t q,bool measured) {
     i2s_event_t e{};
@@ -162,6 +162,9 @@ static void runtimeMix(PdmRuntimeVoice (&voices)[kGenericSfxVoiceCount]) {
         if(!voice||!output){runtimeRejected.fetch_add(1U);continue;}
         *voice=PdmRuntimeVoice{};voice->cue=c;voice->output=output;voice->active=true;
     }
+    bool any=false;for(const auto& v:voices)if(v.active)any=true;
+    if(!any)return;
+    EspPdmMix_widen(decoded,kPdmFrames);
     for(auto& v:voices) {
         if(!v.active)continue;
         uint32_t cached=UINT32_MAX,count=0;
@@ -174,15 +177,15 @@ static void runtimeMix(PdmRuntimeVoice (&voices)[kGenericSfxVoiceCount]) {
                     v.active=false;runtimeRejected.fetch_add(1U);break;
                 }
             }
-            uint8_t* out=decoded+i*2U;
-            EspPdmMix_put(out,EspPdmMix_add(EspPdmMix_get(out),
-                EspPdmMix_get(raw+(v.source-cached)*2U),EspNativeSfxPcm_gainDiv(v.cue.id),
-                &runtimeStats.clipped));
+            EspPdmMix_accumulate(decoded+i*4U,
+                EspPdmMix_get(raw+(v.source-cached)*2U),EspNativeSfxPcm_gainDiv(v.cue.id));
             ++v.next;v.phase+=8000U;
             if(v.phase>=kRate){v.phase-=kRate;++v.source;}
         }
         if(v.active&&v.next==v.output){v.active=false;runtimeFinished.fetch_add(1U);}
     }
+    EspPdmMix_finish(decoded,kPdmFrames,&runtimeStats.mixLimited,
+        &runtimeStats.mixOverRange,&runtimeStats.clipped);
 }
 static void runtimeWorker(void*) {
     constexpr uint32_t dmaCount=4U;
