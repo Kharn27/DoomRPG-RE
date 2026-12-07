@@ -77,6 +77,9 @@
 #include "platform_touch_events.h"
 #include "platform_video_c_bridge.h"
 #include "platform_video_config.h"
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+#include "esp_res60_locomotion_policy.h"
+#endif
 
 typedef struct EspNativeResidentGameplayState_s {
     uint32_t taps;
@@ -330,6 +333,22 @@ static void onGameplayTap(int16_t screenX,
 #if DOOMRPG_PERF_GAME_P1
         EspPerfGameP1_inputAccepted(EspNativeGameplayInput_peek()->sequence,
                                      (uint64_t)esp_timer_get_time());
+#endif
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+        /* A camera frame is the visible acknowledgement for locomotion.
+         * Never paint a journal that would force two full LCD transfers
+         * before dispatch. A previously active lease follows the old path. */
+        if(EspRes60Locomotion_cameraFeedback(hit.action,
+                EspNativeGameplaySession_hdGameplayInventory()!=NULL &&
+                EspNativeResidentGameplay_turnLampWorld() &&
+                !EspNativeGameplayPresentGate_isArmed(),
+                EspNativeGameplayControls_isActive())){
+            printf("[RESIDENTGAMEPLAY] QUEUE tap=%u action=%s zone=%u logical=%d,%d context=WORLD feedback=camera noPrePresent=1\n",
+                   (unsigned)gameplayState.taps,
+                   EspNativeGameplayInput_actionName(hit.action),
+                   (unsigned)hit.zone,logicalX,logicalY);
+            return;
+        }
 #endif
         /* Replace any prior touch pixel lease before drawing a new one.
          * World input is already admitted; no time-based cooldown. */

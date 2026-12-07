@@ -62,6 +62,10 @@ _DELTAS = {
 }
 
 def restore_pre_res60_p87(filename: str, value: bytes) -> bytes:
+    if filename == "esp_native_resident_gameplay.c":
+        for delta in ("#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME\n#include \"esp_res60_locomotion_policy.h\"\n#endif\n".encode("utf-8"), "#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME\n        /* A camera frame is the visible acknowledgement for locomotion.\n         * Never paint a journal that would force two full LCD transfers\n         * before dispatch. A previously active lease follows the old path. */\n        if(EspRes60Locomotion_cameraFeedback(hit.action,\n                EspNativeGameplaySession_hdGameplayInventory()!=NULL &&\n                EspNativeResidentGameplay_turnLampWorld() &&\n                !EspNativeGameplayPresentGate_isArmed(),\n                EspNativeGameplayControls_isActive())){\n            printf(\"[RESIDENTGAMEPLAY] QUEUE tap=%u action=%s zone=%u logical=%d,%d context=WORLD feedback=camera noPrePresent=1\\n\",\n                   (unsigned)gameplayState.taps,\n                   EspNativeGameplayInput_actionName(hit.action),\n                   (unsigned)hit.zone,logicalX,logicalY);\n            return;\n        }\n#endif\n".encode("utf-8")):
+            assert value.count(delta)==1, "P92c resident source drift"
+            value=value.replace(delta,b"",1)
     from res60_p91_pose_history import restore_pre_res60_p91_pose
     value = restore_pre_res60_p91_pose(filename,value)
     if filename == "esp_native_sprite_renderer.c":

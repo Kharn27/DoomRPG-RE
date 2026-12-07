@@ -1,6 +1,7 @@
 #if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
 #include "platform_video_config.h"  /* Resolve all derived RES60 guards before any dependent type. */
 #include <string.h>
+#include <stdio.h>
 #include <esp_timer.h>
 #include "esp_native_gameplay_frame_hd.h"
 #include "esp_res60_layout.h"
@@ -87,6 +88,7 @@ static int renderResidentHD(const EspBspInventory* inventory,
     EspNativeGameplayHudState live;
     EspRes60WorldProbeReport world;
     int64_t start, presentStart;
+    int64_t worldEnd=0,weaponEnd=0,hudEnd=0,composeEnd=0;
     unsigned int suppressed;
     int ok=0;
 
@@ -130,6 +132,7 @@ static int renderResidentHD(const EspBspInventory* inventory,
     }
     if(!rendered||
        world.raster.visibleColumns!=ESP_RES60_WIDTH||EspAssetPack_isOpen())goto done;
+    worldEnd=esp_timer_get_time();
     report->wallPixels=world.raster.wallPixels;
     report->spriteDraws=world.billboards.draws;
     report->spritePixels=world.billboards.pixels;
@@ -145,6 +148,7 @@ static int renderResidentHD(const EspBspInventory* inventory,
        (live.model.weaponsPresent&&!report->weapon.drawn)||
        (!live.model.weaponsPresent&&!report->weapon.skipped))goto done;
     report->weaponWorldFNV=worldFNV(fb);
+    weaponEnd=esp_timer_get_time();
     if(EspNativeGameplayHud_repaintLive(retained,player,(uint8_t)view->viewAngle,
        &report->hudStats)!=ESP_NATIVE_GAMEPLAY_HUD_OK||EspAssetPack_isOpen()||
        worldFNV(fb)!=report->weaponWorldFNV||!publicationReady(priming,render)||
@@ -152,6 +156,7 @@ static int renderResidentHD(const EspBspInventory* inventory,
        EspNativeGameplayPresentGate_suppressedCount()!=suppressed)goto done;
     report->finalFNV=EspRes60Layout_fnv(fb,bytes);
     if(!report->finalFNV)goto done;
+    hudEnd=esp_timer_get_time();
 #if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
     if (render && publish && !preview) {
         EspNativeBspVisibilityState* visibility=malloc(sizeof(*visibility));
@@ -168,6 +173,7 @@ static int renderResidentHD(const EspBspInventory* inventory,
     }
 #endif
     (void)preview;
+    composeEnd=esp_timer_get_time();
     if(publish){
         presentStart=esp_timer_get_time();
         /* Real native public facade, not a diagnostic TFT call. With no
@@ -185,6 +191,14 @@ static int renderResidentHD(const EspBspInventory* inventory,
 done:
     report->totalMicros=(uint32_t)(esp_timer_get_time()-start);
     busy=0U;
+    if(ok&&render&&publish){
+        printf("[RES60P92C] FRAME preview=%u angle=%u worldUs=%lu weaponUs=%lu hudUs=%lu composeUs=%lu presentUs=%lu totalUs=%lu reads=%u final=%08lx\n",
+            (unsigned)preview,(unsigned)(visual?visual->viewAngle:view->viewAngle),
+            (unsigned long)(worldEnd-start),(unsigned long)(weaponEnd-worldEnd),
+            (unsigned long)(hudEnd-weaponEnd),(unsigned long)(composeEnd-hudEnd),
+            (unsigned long)report->presentMicros,(unsigned long)report->totalMicros,
+            (unsigned)report->hudStats.packReads,(unsigned long)report->finalFNV);
+    }
     return ok;
 }
 

@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include "esp_res60_angle_geometry.h"
+#include "esp_res60_locomotion_policy.h"
 static uint32_t seed=0x91a60U;
 static uint32_t next(void){seed^=seed<<13;seed^=seed>>17;seed^=seed<<5;return seed;}
 static int32_t coord(void){return (int32_t)(next()%2049U);}
@@ -12,6 +13,14 @@ static void cardinal(unsigned a,int32_t side,int32_t* x,int32_t* y){
     case 128:*x=-192;*y=-side;break;default:*x=-side;*y=192;break;}
 }
 int main(void){
+    for(unsigned action=0;action<256;++action)
+    for(unsigned hd=0;hd<2;++hd)
+    for(unsigned lease=0;lease<2;++lease){
+        const int expected=hd&&!lease&&
+            (action==1||action==2||action==3||action==4||action==9||action==10);
+        assert(EspRes60Locomotion_cameraFeedback(action,hd,lease)==expected);
+    }
+    puts("PASS P92c locomotion feedback admission: 1024 combinations");
     int32_t trig[256];
     for(unsigned a=0;a<256;++a)
         trig[a]=(int32_t)llround(sin((double)a*acos(-1.0)/128.0)*65536.0);

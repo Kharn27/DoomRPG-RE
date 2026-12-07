@@ -132,6 +132,17 @@ static int renderWorldCore(uint16_t* framebuffer,
     uint8_t mapLeaseHit = 0U;
 #endif
 
+    /* Only the true live HD renderer compacts successful diagnostic lines.
+     * Prime and standalone regression runs retain their complete witnesses. */
+    const int compactLive =
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+        residentInventory && projectedSprites &&
+        residentInventory==EspNativeGameplaySession_hdGameplayInventory() &&
+        EspNativeDynamicLineRender_isHDFrameScopeActive();
+#else
+        0;
+#endif
+    (void)compactLive;
     (void)residentCamera;
     (void)projectedSprites;
     (void)moveLease;
@@ -392,7 +403,7 @@ camera_ready:
     report.spawnAngle = cameraAngle;
     report.cameraX = (uint32_t)viewX;
     report.cameraY = (uint32_t)viewY;
-    printf("[RES60P3] MAP source=PAK map=%s bytes=%lu crc=%08lx arena=%lu arenaFNV=%08lx nodes=%lu lines=%lu spawn=%lu,%lu angle=%lu camera=%lu,%lu heapOwner=compact-only\n",
+    if(!compactLive)printf("[RES60P3] MAP source=PAK map=%s bytes=%lu crc=%08lx arena=%lu arenaFNV=%08lx nodes=%lu lines=%lu spawn=%lu,%lu angle=%lu camera=%lu,%lu heapOwner=compact-only\n",
            mapName, (unsigned long)report.mapBytes,
            (unsigned long)report.mapCrc32, (unsigned long)report.arenaBytes,
            (unsigned long)report.arenaFNV, (unsigned long)report.nodeCount,
@@ -461,7 +472,7 @@ camera_ready:
 #endif
 #if DOOMRPG_RES60_P26_BATCH_INDEX
     const uint32_t planeDoneAt = EspRes60Profile_nowUs();
-    printf("[RES60P26] TIMING angle=%u openUs=%lu rasterUs=%lu closeUs=%lu batchEntries=16"
+    if(!compactLive)printf("[RES60P26] TIMING angle=%u openUs=%lu rasterUs=%lu closeUs=%lu batchEntries=16"
 #if DOOMRPG_RES60_P31_SHARED_PAK
            " sharedPak=%u"
 #endif
@@ -497,7 +508,7 @@ camera_ready:
         success = 0;
         goto done;
     }
-    printf("[RES60P25] PLANES angle=%u rows=%lu pixels=%lu textures=%u cache=%luH/%luM/%luE reads=%luB"
+    if(!compactLive)printf("[RES60P25] PLANES angle=%u rows=%lu pixels=%lu textures=%u cache=%luH/%luM/%luE reads=%luB"
 #if DOOMRPG_RES60_P41_SHARED_WALL_PAK
            " pak=%s\n",
 #else
@@ -612,7 +623,7 @@ camera_ready:
             success=0;
             goto done;
         }
-        printf("[RES60P42] SPRITE-PLAN angle=%u total=%lu hidden=%lu skip=%lu deferred=%lu near=%lu offscreen=%lu centerFront=%lu centerBehind=%lu depthCols=%u depthFNV=%08lx spriteFNV=%08lx depthBss=384 us=%lu backing=%s pixels=0\n",
+        if(!compactLive)printf("[RES60P42] SPRITE-PLAN angle=%u total=%lu hidden=%lu skip=%lu deferred=%lu near=%lu offscreen=%lu centerFront=%lu centerBehind=%lu depthCols=%u depthFNV=%08lx spriteFNV=%08lx depthBss=384 us=%lu backing=%s pixels=0\n",
             (unsigned)camera.angle,(unsigned long)sprites.total,
             (unsigned long)sprites.hidden,(unsigned long)sprites.skipped,
             (unsigned long)sprites.deferred,(unsigned long)sprites.near,
@@ -655,7 +666,7 @@ camera_ready:
             printf("[RES60P43] FAIL CLOSED stage=world-sprites\n");
             goto done;
         }
-        printf("[RES60P43] SPRITES angle=%u candidates=%lu deferred=%lu draws=%lu pixels=%lu occludedCols=%lu loads=%lu reads=%lu us=%lu scratch=borrowed pak=CLOSED\n",
+        if(!compactLive)printf("[RES60P43] SPRITES angle=%u candidates=%lu deferred=%lu draws=%lu pixels=%lu occludedCols=%lu loads=%lu reads=%lu us=%lu scratch=borrowed pak=CLOSED\n",
             (unsigned)camera.angle,(unsigned long)report.billboards.candidates,
             (unsigned long)report.billboards.deferred,(unsigned long)report.billboards.draws,
             (unsigned long)report.billboards.pixels,(unsigned long)report.billboards.occludedColumns,
@@ -670,7 +681,7 @@ camera_ready:
             worldFNV=(worldFNV^(uint8_t)pixel)*16777619U;
             worldFNV=(worldFNV^(uint8_t)(pixel>>8))*16777619U;
         }
-        printf("[RES60P46] EDGES angle=%u added=%lu worldFNV=%08lx\n",
+        if(!compactLive)printf("[RES60P46] EDGES angle=%u added=%lu worldFNV=%08lx\n",
             (unsigned)camera.angle,(unsigned long)report.billboards.edgeCandidates,
             (unsigned long)worldFNV);
 #if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME && DOOMRPG_RES60_P11_PROFILE
@@ -693,7 +704,7 @@ camera_ready:
             printf("[RES60P50] EDGE-PIXELS angle=%u admitted=%lu drawn=%lu pixels=%lu\n",
                 (unsigned)camera.angle,(unsigned long)report.billboards.edgeCandidates,
                 (unsigned long)report.billboards.edgeDraws,(unsigned long)report.billboards.edgePixels);
-        printf("[RES60P44] SPRITE-SOURCE angle=%u sharedPak=%u catalogRebuild=0 directBSP=1 pak=CLOSED\n",
+        if(!compactLive)printf("[RES60P44] SPRITE-SOURCE angle=%u sharedPak=%u catalogRebuild=0 directBSP=1 pak=CLOSED\n",
             (unsigned)camera.angle,(unsigned)report.billboards.sharedPak);
 #endif
     }
