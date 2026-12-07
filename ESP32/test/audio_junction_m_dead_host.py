@@ -37,17 +37,19 @@ int main(void) {
     assert(EspAudioLoadingRoute_forView(1U,1U)==ESP_AUDIO_LOADING_TRACK_M_STALKS);
     assert(EspAudioLoadingRoute_forView(1U,2U)==ESP_AUDIO_LOADING_TRACK_DEFERRED);
     assert(EspAudioLoadingRoute_forView(10U,2U)==ESP_AUDIO_LOADING_TRACK_DEFERRED);
+    assert(EspAudioLoadingRoute_forMap(10U)==ESP_AUDIO_LOADING_TRACK_M_E3M6);
+    assert(EspAudioLoadingRoute_forView(10U,10U)==ESP_AUDIO_LOADING_TRACK_M_E3M6);
     assert(strcmp(EspAudioLoadingRoute_trackName(
         ESP_AUDIO_LOADING_TRACK_M_DEAD),"M_DEAD.wav")==0);
     assert(EspAudioLoadingRoute_forMap(4U)==ESP_AUDIO_LOADING_TRACK_M_E1M2);
     assert(strcmp(EspAudioLoadingRoute_trackName(ESP_AUDIO_LOADING_TRACK_M_E1M2),"M_E1M2.wav")==0);
     for (unsigned i=0U;i<256U;i++) {
-        if (i!=1U && i!=2U && i!=3U && i!=4U && i!=9U) {
+        if (i!=1U && i!=2U && i!=3U && i!=4U && i!=9U && i!=10U) {
             assert(EspAudioLoadingRoute_forMap((uint8_t)i)==
                    ESP_AUDIO_LOADING_TRACK_DEFERRED);
         }
         /* Full matrix of BSP-header discriminators; invalid pairs stay
-         * deferred, including map10 Junction destroyed and zero IDs. */
+         * deferred, including mismatched Junction Destroyed pairs and zero IDs. */
         for (unsigned bsp=0U;bsp<256U;bsp++) {
             const EspAudioLoadingTrack expected=
                 i==1U && bsp==1U ? ESP_AUDIO_LOADING_TRACK_M_STALKS :
@@ -55,6 +57,7 @@ int main(void) {
                 i==2U && bsp==3U ? ESP_AUDIO_LOADING_TRACK_M_E1M3 :
                 i==3U && bsp==4U ? ESP_AUDIO_LOADING_TRACK_M_E2M2 :
                 i==4U && bsp==5U ? ESP_AUDIO_LOADING_TRACK_M_E1M2 :
+                i==10U && bsp==10U ? ESP_AUDIO_LOADING_TRACK_M_E3M6 :
                 ESP_AUDIO_LOADING_TRACK_DEFERRED;
             assert(EspAudioLoadingRoute_forView(
                 (uint8_t)i,(uint8_t)bsp)==expected);

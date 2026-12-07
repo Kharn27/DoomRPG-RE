@@ -56,6 +56,7 @@ int main(void) {
             map==3 ? ESP_AUDIO_LOADING_TRACK_M_E2M2 :
             map==4 ? ESP_AUDIO_LOADING_TRACK_M_E1M2 :
             map==9 ? ESP_AUDIO_LOADING_TRACK_M_DEAD :
+            map==10 ? ESP_AUDIO_LOADING_TRACK_M_E3M6 :
             ESP_AUDIO_LOADING_TRACK_DEFERRED;
         assert(EspAudioLoadingRoute_forMap((uint8_t)map)==plan);
         for(unsigned bsp=0;bsp<256;bsp++) {
@@ -65,6 +66,7 @@ int main(void) {
                 map==3 && bsp==4 ? ESP_AUDIO_LOADING_TRACK_M_E2M2 :
                 map==4 && bsp==5 ? ESP_AUDIO_LOADING_TRACK_M_E1M2 :
                 map==9 && bsp==2 ? ESP_AUDIO_LOADING_TRACK_M_DEAD :
+                map==10 && bsp==10 ? ESP_AUDIO_LOADING_TRACK_M_E3M6 :
                 ESP_AUDIO_LOADING_TRACK_DEFERRED;
             assert(EspAudioLoadingRoute_forView(
                 (uint8_t)map,(uint8_t)bsp)==route);
@@ -80,10 +82,13 @@ int main(void) {
     assert(EspAudioLoadingRoute_forView(9,2)==ESP_AUDIO_LOADING_TRACK_M_DEAD);
     assert(EspAudioLoadingRoute_forView(1,1)==ESP_AUDIO_LOADING_TRACK_M_STALKS);
     assert(EspAudioLoadingRoute_forView(10,3)==ESP_AUDIO_LOADING_TRACK_DEFERRED);
+    assert(EspAudioLoadingRoute_forView(10,10)==ESP_AUDIO_LOADING_TRACK_M_E3M6);
+    assert(strcmp(EspAudioLoadingRoute_trackName(ESP_AUDIO_LOADING_TRACK_M_E3M6),"M_E3M6.wav")==0);
     assert(strcmp(EspAudioLoadingRoute_trackName(ESP_AUDIO_LOADING_TRACK_M_INTER),"M_INTER.wav")==0);
     for(unsigned v=0;v<=100;v++) {
         assert(EspAudioTrackVolume_effectivePercent(ESP_AUDIO_LOADING_TRACK_M_E2M2,(uint8_t)v)==v);
         assert(EspAudioTrackVolume_effectivePercent(ESP_AUDIO_LOADING_TRACK_M_E1M2,(uint8_t)v)==v);
+        assert(EspAudioTrackVolume_effectivePercent(ESP_AUDIO_LOADING_TRACK_M_E3M6,(uint8_t)v)==v);
         assert(EspAudioTrackVolume_effectivePercent(ESP_AUDIO_LOADING_TRACK_M_INTER,(uint8_t)v)==v);
         assert(EspAudioTrackVolume_effectivePercent(
             ESP_AUDIO_LOADING_TRACK_M_E1M3,(uint8_t)v)==v);
@@ -197,3 +202,4 @@ assert "[INTERMUSIC] PRESENT ready=%d readyToPresentMs=%u" in handoff
 print("PASS INTER R3: bounded pre-present prime/clock, abort cleanup, ACK ownership")
 
 assert 'requested="/doomrpg/music/pcm/M_E1M2.wav";activePcm16=true;' in music
+assert 'else if (!activeMenuTrack && activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_E3M6) {\n' + '        requested="/doomrpg/music/pcm/M_E3M6.wav";activePcm16=true;' in music
