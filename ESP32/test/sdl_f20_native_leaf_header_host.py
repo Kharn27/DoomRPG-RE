@@ -51,6 +51,10 @@ for name, old_sha in BASELINE.items():
         current = restore_pre_no_move_publish(name, current.encode("utf-8")).decode("utf-8")
         from perf_game_p1_history import restore_pre_perf_game_p1_movement_probe
         current = restore_pre_perf_game_p1_movement_probe(current)
+    if name == "esp_native_rng_replay_guard.c":
+        replay_close = "/* Replay uses the same scoped reservation as a speculative attack. Do not\n * downgrade a crossed refill to a 1s lease until the world transaction closes.\n * Failed closure restores the exact table and keeps the reserved next table. */\nint EspNativeRngReplayGuard_finishAttackReplay(\n    Random_t* liveRandom, const Random_t* before,\n    const Random_t* expectedAfter, int commit) {\n    int crossed, valid;\n    if (liveRandom == NULL || before == NULL ||\n        rngReplayGuard.attackProbeActive == 0U ||\n        rngReplayGuard.attackProbeRandom != liveRandom) return 0;\n    crossed = rngReplayGuard.attackProbeRefilled != 0U;\n    valid = rngReplayGuard.attackProbeFailed == 0U &&\n        (!crossed || (rngReplayGuard.probeReserved != 0U &&\n                     rngReplayGuard.probeReservedRand == liveRandom));\n    if (!commit || expectedAfter == NULL || !valid ||\n        memcmp(liveRandom, expectedAfter, sizeof(*liveRandom)) != 0) {\n        *liveRandom = *before;\n        valid = EspNativeRngReplayGuard_endAttackProbe(liveRandom, before);\n        return !commit && valid;\n    }\n    rngReplayGuard.attackProbeActive = 0U;\n    rngReplayGuard.attackProbeRandom = NULL;\n    rngReplayGuard.attackProbeRefilled = 0U;\n    rngReplayGuard.attackProbeFailed = 0U;\n    if (crossed) {\n        rngReplayGuard.probeReserved = 0U;\n        rngReplayGuard.probeReservedRand = NULL;\n        rngReplayGuard.valid = 0U;\n        rngReplayGuard.validUntilMs = 0U;\n    }\n    return 1;\n}\n\n"
+        assert current.count(replay_close) == 1, "P1b replay-close drift"
+        current = current.replace(replay_close, "", 1)
     historical = restore_pre_rc17(name, current)
     restored = "#include <SDL.h>\n" + historical[len(host_header):]
     assert git_blob(restored) == old_sha, name

@@ -24,6 +24,9 @@
 #include "esp_native_gameplay_frame.h"
 #include "esp_player_view_state.h"
 #include "esp_perf_game_p1.h"
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_crate_rng.h"
+#endif
 #if DOOMRPG_PERF_GAME_P1
 #include <esp_timer.h>
 #endif
@@ -352,7 +355,11 @@ static void EspNativeGameplayMonsterActiveSequence_serviceBody(struct DoomRPG_s*
             monster->subtype >= ACTIVESEQ_SUBTYPE_LIMIT) {
             continue;
         }
-        if (monster->subtype == ACTIVESEQ_SUBTYPE_SPECIAL_AI) {
+        if (monster->subtype == ACTIVESEQ_SUBTYPE_SPECIAL_AI
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+            && !CydTestCrateRng_subtype10AttackArmed(spriteIndex)
+#endif
+            ) {
             printf("[MONSTERACTIVESEQ] MEMBER-DEFER turn=%u ordinal=%u/%u sprite=%u subtype=%u cause=special-ai-unowned mutation=no rngConsumed=0\n",
                    (unsigned int)activeSeq.expandedTurns,
                    (unsigned int)(ordinal + 1U),
@@ -369,6 +376,13 @@ static void EspNativeGameplayMonsterActiveSequence_serviceBody(struct DoomRPG_s*
         attackBefore = beforeTurn != NULL ? beforeTurn->attackProbes : 0U;
 #if DOOMRPG_PERF_GAME_P1
         EspPerfGameP1_phaseBegin(0, (uint64_t)esp_timer_get_time());
+#endif
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+        if (monster->subtype == ACTIVESEQ_SUBTYPE_SPECIAL_AI)
+            memberStatus = EspNativeGameplayMonsterTurn_cydTestPublishSubtype10Attack(
+                doomRpg,spriteIndex) ? ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_ATTACK_PUBLISHED
+                                    : ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_INVALID;
+        else
 #endif
         memberStatus = EspNativeGameplayMonsterTurn_probeActiveMember(
             doomRpg, spriteIndex);

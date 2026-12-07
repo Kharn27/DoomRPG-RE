@@ -8,12 +8,14 @@ extern DoomRPG_t* doomRpg;
 
 static Random_t before;
 static Random_t* owned;
+static uint16_t armedSubtype10Sprite=0xffffU;
 
 int CydTestCrateRng_begin(void){
     Random_t* rng=EspNativeProcessRng_live();
     if(owned||!rng)return 0;
     before=*rng;
     owned=rng;
+    armedSubtype10Sprite=0xffffU;
     memset(rng->randTable,2,sizeof rng->randTable);
     rng->nextRand=0;
     return 1;
@@ -24,7 +26,14 @@ int CydTestCrateRng_next(void){
 int CydTestCrateRng_exact(int next){
     unsigned i;
     if(next<0||next>=RANDTABLESIZE-1||CydTestCrateRng_next()!=next)return 0;
-    for(i=0;i<RANDTABLESIZE;++i)if(owned->randTable[i]!=2U)return 0;
+    for(i=0;i<RANDTABLESIZE;++i){
+        uint8_t expected=2U;
+        if(armedSubtype10Sprite!=0xffffU){
+            if(i==6U)expected=84U;
+            if(i==8U)expected=0U;
+        }
+        if(owned->randTable[i]!=expected)return 0;
+    }
     return 1;
 }
 int CydTestCrateRng_restore(void){
@@ -32,7 +41,7 @@ int CydTestCrateRng_restore(void){
     if(!owned||!CydTestCrateRng_exact(CydTestCrateRng_next()))return 0;
     *owned=before;
     exact=memcmp(owned,&before,sizeof before)==0;
-    if(exact){owned=0;memset(&before,0,sizeof before);}
+    if(exact){owned=0;armedSubtype10Sprite=0xffffU;memset(&before,0,sizeof before);}
     return exact;
 }
 /* Run the six P1a decisions under the existing exclusive diagnostic lease.
@@ -94,5 +103,30 @@ int CydTestCrateRng_previewSubtype10(uint16_t sprite,uint8_t alternate,
        !CydTestCrateRng_exact(0)||attacks!=2U||ranged!=2U||deferred!=2U)return 0;
     *outMisses=misses;
     return 1;
+}
+/* Real Sector1 turn baseline consumes six bytes before ordinal5. Change
+ * only the special and hit bytes, not any other member's random stream.
+ * Reject any drift in that prefix at the actual admission boundary. */
+int CydTestCrateRng_armSubtype10Attack(uint16_t sprite,int32_t* damage){
+    EspNativeSubtype10Preview planned={0};
+    if(!damage||sprite==0xffffU||armedSubtype10Sprite!=0xffffU||
+       !CydTestCrateRng_exact(0))return 0;
+    const Random_t saved=*owned;
+    owned->randTable[6]=84U;
+    owned->randTable[8]=0U;
+    owned->nextRand=6;
+    if(!EspNativeGameplayMonsterTurn_previewSubtype10Ordinary(doomRpg,sprite,&planned)||
+       planned.decision!=ESP_NATIVE_SUBTYPE10_PREVIEW_ATTACK||
+       planned.draws!=4U||planned.hitLoops!=1U||planned.damage+planned.armorDamage<=0||
+       planned.damage+planned.armorDamage>=30){
+        *owned=saved;return 0;
+    }
+    *damage=planned.damage+planned.armorDamage;
+    owned->nextRand=0;
+    armedSubtype10Sprite=sprite;
+    return CydTestCrateRng_exact(0);
+}
+int CydTestCrateRng_subtype10AttackArmed(uint16_t sprite){
+    return sprite!=0xffffU&&sprite==armedSubtype10Sprite&&CydTestCrateRng_exact(6);
 }
 #endif

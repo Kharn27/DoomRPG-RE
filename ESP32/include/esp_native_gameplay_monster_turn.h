@@ -95,6 +95,11 @@ int EspNativeGameplayMonsterTurn_previewSubtype10Ordinary(
     struct DoomRPG_s* doomRpg, uint16_t spriteIndex,
     EspNativeSubtype10Preview* out);
 
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+int EspNativeGameplayMonsterTurn_cydTestPublishSubtype10Attack(
+    struct DoomRPG_s* doomRpg, uint16_t spriteIndex);
+#endif
+
 /*
  * Ordered active-list leaf. The turn scheduler calls this for exactly one
  * activated monster at a time. It performs only Entity_aiThink's immediate

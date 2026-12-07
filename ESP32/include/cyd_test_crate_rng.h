@@ -14,6 +14,8 @@ int CydTestCrateRng_restore(void);
 /* Same lease; bounded subtype10 preview and exact fixture restoration. */
 int CydTestCrateRng_previewSubtype10(uint16_t sprite,uint8_t alternate,
                                    unsigned* outMisses);
+int CydTestCrateRng_armSubtype10Attack(uint16_t sprite,int32_t* damage);
+int CydTestCrateRng_subtype10AttackArmed(uint16_t sprite);
 #ifdef __cplusplus
 }
 #endif

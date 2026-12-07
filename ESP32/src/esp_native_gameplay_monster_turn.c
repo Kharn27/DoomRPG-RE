@@ -1113,6 +1113,56 @@ static EspNativeGameplayMonsterMemberProbeStatus probeMember(
     return ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_ATTACK_PUBLISHED;
 }
 
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+/* P1b physical admission: real ordered producer, bounded to the already
+ * qualified direct-player, no-refill ordinary attack. Special selection,
+ * movement and impact9 are not yet owned. Only the diagnostic lease calls
+ * this leaf, so no partial subtype10 AI is admitted in normal firmware. */
+int EspNativeGameplayMonsterTurn_cydTestPublishSubtype10Attack(
+    struct DoomRPG_s* doomRpg, uint16_t spriteIndex) {
+    EspNativeSubtype10Preview planned;
+    EspNativeGameplayMonsterRecord* m;
+    const EspNativeGameplayMonsterTurnView* delivered;
+    Random_t* rng=EspNativeProcessRng_live();
+    Random_t before, expected;
+    if(!syncOwner() || rng==NULL) return 0;
+    delivered=EspNativeGameplayMonsterActivation_turnView();
+    if(delivered==NULL || delivered->active!=1U ||
+       delivered->sourceArenaFNV1a!=turnOwner.view.sourceArenaFNV1a ||
+       delivered->attackProbes!=turnOwner.view.attackProbes ||
+       !EspNativeGameplayMonsterTurn_previewSubtype10Ordinary(
+           doomRpg,spriteIndex,&planned) ||
+       planned.decision!=ESP_NATIVE_SUBTYPE10_PREVIEW_ATTACK ||
+       planned.draws!=4U || planned.weapon!=15U || planned.loops!=1U)
+        return 0;
+    m=EspNativeGameplayMonsterState_findMutable(spriteIndex);
+    if(m==NULL || m->alternateAttack!=planned.alternateBefore) return 0;
+    /* The original special prefix and alternate toggle precede the ordinary
+     * attack. The existing retaliation owner replays ONLY the remaining
+     * ordinary AI and combat draws after presenting the attack pose. */
+    before=*rng;
+    expected=before;
+    ++expected.nextRand;
+    if(!EspNativeRngReplayGuard_beginAttackProbe(rng)) return 0;
+    if(DoomRPG_randNextByte(rng)!=planned.specialByte) {
+        (void)EspNativeRngReplayGuard_finishAttackReplay(rng,&before,NULL,0);
+        return 0;
+    }
+    if(!EspNativeRngReplayGuard_finishAttackReplay(rng,&before,&expected,1))
+        return 0;
+    m->alternateAttack=planned.alternateAfter;
+    turnOwner.movementGateStatus=0U;
+    ++turnOwner.view.attackProbes;
+    turnOwner.view.lastAttackerSpriteIndex=spriteIndex;
+    printf("[SUBTYPE10] ATTACK-ARM probe=%u sprite=%u weapon=15 alt=%u->%u special=%u ai=%u hit=%u damage=%d armorDamage=%d prefixBytes=1 remainingBytes=3 impact9=deferred\n",
+           (unsigned)turnOwner.view.attackProbes,(unsigned)spriteIndex,
+           (unsigned)planned.alternateBefore,(unsigned)planned.alternateAfter,
+           (unsigned)planned.specialByte,(unsigned)planned.aiByte,
+           (unsigned)planned.hitLoops,(int)planned.damage,(int)planned.armorDamage);
+    return 1;
+}
+#endif
+
 EspNativeGameplayMonsterMemberProbeStatus
 EspNativeGameplayMonsterTurn_probeActiveMember(
     struct DoomRPG_s* doomRpgBase, uint16_t spriteIndex) {

@@ -31,6 +31,9 @@ struct Context {
     CydTestLive live;
     EspNativeGameplayMonsterRecord monster;
     EspNativeGameplayMonsterPositionRecord position;
+    EspNativeGameplayPlayerState expectedPlayer;
+    uint32_t expectedMonsters, committedBefore;
+    int32_t expectedDamage;
     Fingerprints before;
     uint32_t heapBefore,heapMin,largestMin,dmaMin,seq,turns,probes;
     uint32_t started;
@@ -66,10 +69,11 @@ static bool fingerprints(Fingerprints& f){
     return f.monsters&&f.position&&f.topology&&f.activation&&f.player&&f.script;
 }
 static void printState(const char* stage,const Context& c,const Fingerprints& f){
+    const auto* target=EspNativeGameplayMonsterState_find(c.sprite);
     printf("[CYDTEST] SUBTYPE10-STATE %s map=2 sprite=%u monsters=%08lx position=%08lx topology=%08lx activation=%08lx player=%08lx drops=%08lx script=%08lx target=%08lx\n",
         stage,(unsigned)c.sprite,(unsigned long)f.monsters,(unsigned long)f.position,
         (unsigned long)f.topology,(unsigned long)f.activation,(unsigned long)f.player,
-        (unsigned long)f.drops,(unsigned long)f.script,(unsigned long)hash(&c.monster,sizeof c.monster));
+        (unsigned long)f.drops,(unsigned long)f.script,(unsigned long)(target?hash(target,sizeof *target):0U));
 }
 static CydTestResult fail(const char* reason){
     printf("[CYDTEST] SUBTYPE10-BASELINE FAIL stage=%s\n",reason);
@@ -137,13 +141,32 @@ static CydTestResult step(void* p,uint8_t id){
         if(!CydTestCrateRng_begin())return fail("rng");
         c.rngOwned=true;
         if(!previewOrdinary(c))return fail("ordinary-preview");
+        const auto* pstate=EspNativeGameplayPlayerState_view();
+        const auto* monsters=EspNativeGameplayMonsterState_view();
+        const auto* ret=EspNativeGameplayMonsterRetaliation_view();
+        if(!pstate||!monsters||!monsters->records||!ret||
+           (pstate->param1&255U)!=30U||((pstate->param1>>16)&255U)!=0U||
+           !CydTestCrateRng_armSubtype10Attack(c.sprite,&c.expectedDamage))
+            return fail("live-attack-fixture");
+        c.expectedPlayer=*pstate;
+        c.expectedPlayer.param1=(c.expectedPlayer.param1&0xffffff00U)|
+            (uint32_t)(30-c.expectedDamage);
+        c.committedBefore=ret->committedAttacks;
+        c.expectedMonsters=2166136261U;
+        for(unsigned i=0;i<monsters->count;++i){
+            auto record=monsters->records[i];
+            if(record.spriteIndex==c.sprite)record.alternateAttack^=1U;
+            const auto* bytes=reinterpret_cast<const uint8_t*>(&record);
+            for(unsigned j=0;j<sizeof record;++j)
+                c.expectedMonsters=(c.expectedMonsters^bytes[j])*16777619U;
+        }
         CydTestLcd_reset();
         printState("BEFORE",c,c.before);
         c.started=(uint32_t)esp_timer_get_time();
         if(!CydTestLive_queueWorldTap(&c.live,80,10,ESP_NATIVE_GAMEPLAY_ACTION_PASS_TURN,&c.seq))
             return fail("queue");
         c.phase=1U;
-        printf("[CYDTEST] SUBTYPE10-ARM PASS map=2 sprite=%u tile=%u active=1 seq=%lu turns=%lu rng=fixture-no-refill source=bsp\n",
+        printf("[CYDTEST] SUBTYPE10-ARM PASS map=2 sprite=%u tile=%u active=1 seq=%lu turns=%lu rng=fixture-attack-no-refill source=bsp\n",
             (unsigned)c.sprite,(unsigned)c.tile,(unsigned long)c.seq,(unsigned long)c.turns);
         return CYD_TEST_AGAIN;
     }
@@ -165,21 +188,28 @@ static CydTestResult step(void* p,uint8_t id){
     uint8_t type=0,sub=0,visual=0;uint16_t link=0,order=0;
     Fingerprints after{};CydTestLcdSnapshot lcd{};
     const int cursor=CydTestCrateRng_next();
+    auto expectedMonster=c.monster;expectedMonster.alternateAttack^=1U;
     if(t->scheduledTurns!=c.turns+1U||!v||v->viewX!=c.x||v->viewY!=c.y||v->viewAngle!=c.angle||
        v->destX!=c.x||v->destY!=c.y||v->destAngle!=c.angle||!pstate||!(pstate->param1&255U)||
-       !m||memcmp(m,&c.monster,sizeof c.monster)||!pos||memcmp(pos,&c.position,sizeof c.position)||
+       !m||memcmp(m,&expectedMonster,sizeof expectedMonster)||!pos||memcmp(pos,&c.position,sizeof c.position)||
        !EspNativeGameplayMonsterActivation_isActive(c.sprite)||
        !EspMapSpriteTopology_getEntity(c.sprite,&type,&sub,&link,&order)||type!=1U||sub!=10U||
        link!=c.link||order!=c.order||!EspMapSpriteTopology_getVisualState(c.sprite,&visual)||visual!=c.visual||
-       cursor<0||!CydTestCrateRng_exact(cursor)||!fingerprints(after)||after.script!=c.before.script||
+       cursor!=17||!CydTestCrateRng_exact(cursor)||!fingerprints(after)||after.script!=c.before.script||
+       after.monsters!=c.expectedMonsters||after.activation!=c.before.activation||
+       after.drops!=c.before.drops||memcmp(pstate,&c.expectedPlayer,sizeof c.expectedPlayer)||
+       !ret||ret->committedAttacks!=c.committedBefore+1U||
+       ret->lastAttackerSpriteIndex!=c.sprite||ret->lastResolvedProbe!=c.probes+1U||
+       t->attackProbes!=c.probes+1U||ret->renderRollbacks||
        !CydTestFixture_matchesResidentRuntime(&c.live.source)||!CydTestLcd_snapshot(lcd)||
        !EspNativeResidentGameplay_turnLampWorld())return fail("baseline-state");
     printState("AFTER",c,after);
-    printf("[CYDTEST] SUBTYPE10-BASELINE PASS map=2 sprite=%u seq=%lu turns=%lu->%lu target=exact position=exact link=exact visual=exact active=1 immutable=1 queue=empty rngBytes=%d probes=%lu elapsedUs=%lu heapMin=%lu largestMin=%lu dmaMin=%lu lcdFrames=%lu lcdBytes=%lu audio=not-serviced checkpoint=none\n",
+    printf("[CYDTEST] SUBTYPE10-LIVE PASS map=2 sprite=%u seq=%lu turns=%lu->%lu target=alternate-only position=exact link=exact visual=exact active=1 immutable=1 queue=empty rngBytes=%d probes=%lu elapsedUs=%lu heapMin=%lu largestMin=%lu dmaMin=%lu lcdFrames=%lu lcdBytes=%lu audio=not-serviced checkpoint=none weapon=15 damage=%ld hpBefore=30 hpAfter=%u altBefore=%u altAfter=%u player=exact monsters=exact impact9=deferred\n",
         (unsigned)c.sprite,(unsigned long)c.seq,(unsigned long)c.turns,(unsigned long)t->scheduledTurns,
         cursor,(unsigned long)(t->attackProbes-c.probes),(unsigned long)((uint32_t)esp_timer_get_time()-c.started),
         (unsigned long)c.heapMin,(unsigned long)c.largestMin,(unsigned long)c.dmaMin,
-        (unsigned long)lcd.frames,(unsigned long)lcd.bytes);
+        (unsigned long)lcd.frames,(unsigned long)lcd.bytes,(long)c.expectedDamage,
+        (unsigned)(pstate->param1&255U),(unsigned)c.monster.alternateAttack,(unsigned)m->alternateAttack);
     c.phase=2U;
     return CYD_TEST_PASS;
 }
