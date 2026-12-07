@@ -291,6 +291,13 @@ static int renderPreview(uint16_t* framebuffer, size_t framebufferBytes,
     EspRes60AngleBasis angleBasis;
     if(rotated&&!EspRes60Angle_basis(EspNativeTrig_view(),camera->angle,&angleBasis))return 0;
     const int32_t diagonalFactor=rotated?EspRes60Angle_diagonalFactor(&angleBasis):0;
+#if DOOMRPG_RES60_P15_COMPACT_SNAPSHOT
+    if(!rotated){
+        /* Cardinal projection only needs signs; no dependency on trig load. */
+        const EspRes60AngleBasis cardinal[4]={{0,1},{1,0},{0,-1},{-1,0}};
+        angleBasis=cardinal[camera->angle>>6U];
+    }
+#endif
 #else
         || (camera->angle & 63U) != 0U) return 0;
 #endif
@@ -346,12 +353,28 @@ static int renderPreview(uint16_t* framebuffer, size_t framebufferBytes,
                     RES60_P15_SPRITE_BIT : 0U) |
                 ((line.flags & ESP_RES60_PREVIEW_OCCLUDER_ONLY) ?
                     RES60_P15_OCCLUDER_BIT : 0U));
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+            /* Four coordinates each use 12 bits, including 2048. Store
+             * first/end in the four otherwise unused high nibbles. No
+             * texture/flag/source bits lost, no added snapshot bytes. */
+            EspRes60AngleColumnSpan span={0,192};
+            if(!(line.flags&(ESP_RES60_PREVIEW_SPRITE_SPAN|ESP_RES60_PREVIEW_OCCLUDER_ONLY)))
+                span=EspRes60Angle_columnSpan(&angleBasis,
+                    (int32_t)line.x1-camera->worldX,(int32_t)line.y1-camera->worldY,
+                    (int32_t)line.x2-camera->worldX,(int32_t)line.y2-camera->worldY);
+            const uint16_t x1=(uint16_t)(line.x1|((uint16_t)(span.first&15U)<<12U));
+            const uint16_t y1=(uint16_t)(line.y1|((uint16_t)(span.first>>4U)<<12U));
+            const uint16_t x2=(uint16_t)(line.x2|((uint16_t)(span.end&15U)<<12U));
+            const uint16_t y2=(uint16_t)(line.y2|((uint16_t)(span.end>>4U)<<12U));
+#else
+            const uint16_t x1=line.x1,y1=line.y1,x2=line.x2,y2=line.y2;
+#endif
 #if DOOMRPG_RES60_P18_LOCAL_SNAPSHOT
             frameSnapshot[candidateCount]=(EspRes60P15SnapshotLine){
-                line.x1,line.y1,line.x2,line.y2,line.texture,sourceAndFlags};
+                x1,y1,x2,y2,line.texture,sourceAndFlags};
 #else
             candidateLines[candidateCount]=(EspRes60P15SnapshotLine){
-                line.x1,line.y1,line.x2,line.y2,line.texture,sourceAndFlags};
+                x1,y1,x2,y2,line.texture,sourceAndFlags};
 #endif
             }
 #else
@@ -420,13 +443,23 @@ static int renderPreview(uint16_t* framebuffer, size_t framebufferBytes,
 #else
             const EspRes60P15SnapshotLine* entry=&candidateLines[index];
 #endif
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+            const unsigned first=(entry->x1>>12U)|((entry->y1>>12U)<<4U);
+            const unsigned end=(entry->x2>>12U)|((entry->y2>>12U)<<4U);
+            if(column<first||column>=end)continue;
+#endif
             lineIndex=(uint32_t)(entry->sourceAndFlags & RES60_P15_SOURCE_MASK);
 #if DOOMRPG_RES60_P62_WIDE_SNAPSHOT
             line=(EspRes60PreviewLine){
 #else
             const EspRes60PreviewLine line={
 #endif
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+                (uint16_t)(entry->x1&0xfffU),(uint16_t)(entry->y1&0xfffU),
+                (uint16_t)(entry->x2&0xfffU),(uint16_t)(entry->y2&0xfffU),entry->texture,
+#else
                 entry->x1,entry->y1,entry->x2,entry->y2,entry->texture,
+#endif
                 ((entry->sourceAndFlags & RES60_P15_SPRITE_BIT) ?
                     ESP_RES60_PREVIEW_SPRITE_SPAN : 0U) |
                 ((entry->sourceAndFlags & RES60_P15_OCCLUDER_BIT) ?

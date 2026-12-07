@@ -85,3 +85,70 @@ with tempfile.TemporaryDirectory(prefix="res60-p91-wall-") as d:
     exe=p/"test"
     subprocess.run(cc+[str(p/"test.c"),str(p/"old.o"),str(p/"live.o"),str(ROOT/"ESP32/src/esp_native_trig.c"),"-lm","-o",str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
+
+
+# P92b: independently compile the actual compact path and the actual
+# uncached P91 path with the same arbitrary-angle, material and time ABI.
+RANGE_HARNESS=HARNESS.split("int main(void){")[0]+r"""
+#include "esp_res60_wall_material.h"
+extern int EspRes60Preview_renderUnculled(uint16_t*,size_t,const EspRes60PreviewCamera*,
+    uint32_t,EspRes60PreviewReadLine,void*,EspRes60PreviewStats*);
+uint32_t EspRes60Profile_nowUs(void){static uint32_t t;return ++t;}
+static void paint(uint16_t* fb){
+    uint8_t tex[2048];uint16_t pal[16];
+    for(unsigned i=0;i<2048;++i)tex[i]=(uint8_t)((i*13U)^(i>>3U));
+    for(unsigned i=0;i<16;++i)pal[i]=(uint16_t)(i*4093U);
+    for(unsigned i=10;i<18;++i){
+        EspRes60WallMaterialStats st;
+        assert(EspRes60WallMaterial_overlay(fb,55296,tex,2048,pal,(uint16_t)i,&st));
+    }
+}
+int main(void){
+    uint8_t le[1024];
+    for(unsigned i=0;i<256;++i){
+        const uint32_t bits=(uint32_t)(int32_t)llround(sin((double)i*acos(-1.0)/128.0)*65536.0);
+        for(unsigned j=0;j<4;++j)le[i*4+j]=(uint8_t)(bits>>(8*j));
+    }
+    assert(EspNativeTrig_installLe(le,sizeof(le)));
+    uint64_t full=0,fast=0;
+    for(unsigned pos=0;pos<3;++pos)
+    for(unsigned angle=0;angle<256;++angle){
+        EspRes60PreviewCamera cam={(uint16_t)(1024+pos*113),(uint16_t)(1024-pos*73),(uint8_t)angle,36,0x4444,0x2222};
+        EspRes60PreviewStats s,t;
+        a[0]=b[0]=a[192*144+1]=b[192*144+1]=0xdead;
+        assert(EspRes60Preview_renderUnculled(a+1,55296,&cam,8,readLine,NULL,&s));
+        paint(a+1);
+        assert(EspRes60Preview_render(b+1,55296,&cam,8,readLine,NULL,&t));
+        paint(b+1);
+        assert(!memcmp(a,b,sizeof(a)));
+        assert(a[0]==0xdead&&a[192*144+1]==0xdead);
+        assert(s.frameFNV==t.frameFNV&&s.intersections==t.intersections&&
+            s.visibleColumns==t.visibleColumns&&s.centerDepth==t.centerDepth&&
+            s.centerLineIndex==t.centerLineIndex&&s.wallPixels==t.wallPixels&&
+            s.minDepth==t.minDepth&&s.maxDepth==t.maxDepth&&t.rayTests<=s.rayTests);
+        full+=s.rayTests;fast+=t.rayTests;
+        uint32_t d,w;const int32_t si=(int32_t)llround(sin((double)angle*acos(-1.0)/128.0)*65536.0);
+        const int32_t co=(int32_t)llround(sin((double)((angle+64)&255)*acos(-1.0)/128.0)*65536.0);
+        expected(&cam,si,co,96,&d,&w);
+        assert(t.centerDepth==d&&t.centerLineIndex==w);
+    }
+    assert(fast<full);
+    printf("PASS P92b: 768 exact raw/material frames, ray tests %llu -> %llu\n",
+        (unsigned long long)full,(unsigned long long)fast);
+    return 0;
+}
+"""
+with tempfile.TemporaryDirectory(prefix="res60-p92-span-") as d:
+    p=Path(d); (p/"test.c").write_text(RANGE_HARNESS)
+    cc=["cc","-std=c11","-O2","-Wall","-Wextra","-Werror","-fsanitize=undefined",
+        "-fno-sanitize-recover=all","-I"+str(ROOT/"ESP32/include"),*defs,
+        "-DDOOMRPG_RES60_LIVE_PRIME=1","-DDOOMRPG_RES60_P10_WALL_MATERIAL=1",
+        "-DDOOMRPG_RES60_P11_PROFILE=1"]
+    world=str(ROOT/"ESP32/src/esp_res60_world_preview.c")
+    subprocess.run(cc+["-DEspRes60Preview_render=EspRes60Preview_renderUnculled","-c",world,"-o",str(p/"old.o")],check=True)
+    compact=["-DDOOMRPG_RES60_"+v+"=1" for v in ("P12_INVENTORY_CACHE","P13_MAP_LEASE","P14_LINE_SNAPSHOT","P15_COMPACT_SNAPSHOT")]
+    subprocess.run(cc+compact+["-c",world,"-o",str(p/"live.o")],check=True)
+    exe=p/"test"
+    subprocess.run(cc+[str(p/"test.c"),str(p/"old.o"),str(p/"live.o"),
+        str(ROOT/"ESP32/src/esp_res60_wall_material.c"),str(ROOT/"ESP32/src/esp_native_trig.c"),"-lm","-o",str(exe)],check=True)
+    subprocess.run([str(exe)],check=True)

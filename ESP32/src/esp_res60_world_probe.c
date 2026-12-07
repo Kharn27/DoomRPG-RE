@@ -674,13 +674,17 @@ camera_ready:
             (unsigned)camera.angle,(unsigned long)report.billboards.edgeCandidates,
             (unsigned long)worldFNV);
 #if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME && DOOMRPG_RES60_P11_PROFILE
-        if(camera.angle&63U){
+        if(residentInventory && projectedSprites){
+            int32_t factor=0;
             EspRes60AngleBasis basis;
-            if(EspRes60Angle_basis(EspNativeTrig_view(),camera.angle,&basis))
-                printf("[RES60P92] RAYS angle=%u factor=%ld tests=%lu hits=%lu raysUs=%lu worldFNV=%08lx\n",
-                    (unsigned)camera.angle,(long)EspRes60Angle_diagonalFactor(&basis),
-                    (unsigned long)report.raster.rayTests,(unsigned long)report.raster.intersections,
-                    (unsigned long)report.raster.raysUs,(unsigned long)worldFNV);
+            if((camera.angle&63U)&&EspRes60Angle_basis(EspNativeTrig_view(),camera.angle,&basis))
+                factor=EspRes60Angle_diagonalFactor(&basis);
+            printf("[RES60P92] RAYS angle=%u factor=%ld tests=%lu hits=%lu raysUs=%lu worldFNV=%08lx candidates=%lu skipped=%lu\n",
+                (unsigned)camera.angle,(long)factor,
+                (unsigned long)report.raster.rayTests,(unsigned long)report.raster.intersections,
+                (unsigned long)report.raster.raysUs,(unsigned long)worldFNV,
+                (unsigned long)report.raster.wedgeCandidates,
+                (unsigned long)(report.raster.wedgeCandidates*192U-report.raster.rayTests));
         }
 #endif
         /* P51: retain positive admission witnesses, avoid serial traffic

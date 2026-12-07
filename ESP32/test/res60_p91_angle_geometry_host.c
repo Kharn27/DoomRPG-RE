@@ -74,6 +74,8 @@ int main(void){
                 if(!hit)continue;
                 ++hits;
                 assert(EspRes60Angle_wedge(&b,ax-vx,ay-vy,bx-vx,by-vy));
+                const EspRes60AngleColumnSpan span=EspRes60Angle_columnSpan(&b,ax-vx,ay-vy,bx-vx,by-vy);
+                assert(span.first<=col&&col<span.end);
                 assert(fabsl((long double)h.u/h.denominator-u)<1e-12L);
                 assert(fabsl((long double)h.numerator*12582912/h.denominator-t*192)<1e-9L);
                 assert(!EspRes60Angle_nearer(&h,&h));
