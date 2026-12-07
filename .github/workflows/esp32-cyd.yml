@@ -1175,11 +1175,38 @@ jobs:
         working-directory: ESP32
         run: pio run -e esp32-cyd
 
+      - name: Build scoped CYD audio runner and verify linked registry and binary budget
+        working-directory: ESP32
+        run: |
+          pio run -e esp32-cyd-test-runner-audio-inverted
+          python - <<'PY'
+          from pathlib import Path
+          import subprocess
+          root = Path('.pio/build/esp32-cyd-test-runner-audio-inverted')
+          nm = Path.home()/'.platformio/packages/toolchain-xtensa-esp32/bin/xtensa-esp32-elf-nm'
+          symbols = subprocess.check_output([str(nm), '-C', str(root/'firmware.elf')], text=True)
+          for name in ('cydTestAudioSdGateSuite', 'cydTestAudioNativeSuite', 'CydTestRunner_start'):
+              assert name in symbols, name
+          for name in ('cydTestPdmWorkerSuite', 'cydTestPdmResidentSuite', 'cydTestLcdSuite', 'cydTestMissionSecretSuite'):
+              assert name not in symbols, name
+          size = (root/'firmware.bin').stat().st_size
+          limit = 0x140000
+          print(f'Audio runner image={size} partition={limit} margin={limit-size}')
+          assert size <= limit-32768, 'scoped audio image must leave >=32 KiB'
+          PY
+
       - name: Build opt-in CYD test runner profiles
         working-directory: ESP32
         run: |
           pio run -e esp32-cyd-test-runner
           pio run -e esp32-cyd-test-runner-inverted
+          python - <<'PY'
+          from pathlib import Path
+          for name in ('esp32-cyd-test-runner', 'esp32-cyd-test-runner-inverted'):
+              size = (Path('.pio/build')/name/'firmware.bin').stat().st_size
+              print(f'{name}: image={size} partition={0x140000} margin={0x140000-size}')
+              assert size <= 0x140000, 'actual boot image exceeds app partition'
+          PY
 
       - name: Assert CYD runner symbols and reports are absent from both production ELFs
         run: |
