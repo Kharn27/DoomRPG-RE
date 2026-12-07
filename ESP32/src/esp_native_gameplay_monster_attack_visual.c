@@ -609,14 +609,16 @@ void EspNativeGameplayMonsterAttackVisual_service(struct DoomRPG_s* doomRpgBase)
     /* Let the first sight cry become audible before the first attack pose.
      * This guard is only presentation time; the committed attack probe waits
      * untouched, with world input blocked and gameplay RNG unchanged. */
+    /* Audio installs deadlines in boot milliseconds (millis), NOT engine uptime. */
+    const uint32_t sightCheckMs=DoomRPG_GetTimeMS();
     if (EspNativeMonsterAmbience_sightSettling(
-            monster->spriteIndex,DoomRPG_GetUpTimeMS())) {
+            monster->spriteIndex,sightCheckMs)) {
         if (sightHoldLoggedProbe!=turn->attackProbes) {
             sightHoldLoggedProbe=turn->attackProbes;
             printf("[MONSTERSFX] SIGHT-HOLD probe=%u sprite=%u "
-                   "guardMs=350 turnMutation=no gameplayRng=untouched\n",
+                   "guardMs=350 turnMutation=no gameplayRng=untouched checkMs=%u\n",
                    (unsigned)turn->attackProbes,
-                   (unsigned)monster->spriteIndex);
+                   (unsigned)monster->spriteIndex,(unsigned)sightCheckMs);
         }
         return;
     }
@@ -722,6 +724,10 @@ void EspNativeGameplayMonsterAttackVisual_service(struct DoomRPG_s* doomRpgBase)
     attackVisual.observedAttackProbes = turn->attackProbes;
     attackVisual.clearAtMs = DoomRPG_GetUpTimeMS() + activePhaseMs;
     ++attackVisual.presentedAttacks;
+    printf("[MONSTERSFX] SIGHT-READY probe=%u sprite=%u checkMs=%u presentedMs=%u held=%u\n",
+           (unsigned)turn->attackProbes,(unsigned)monster->spriteIndex,
+           (unsigned)sightCheckMs,(unsigned)DoomRPG_GetTimeMS(),
+           (unsigned)(sightHoldLoggedProbe==turn->attackProbes));
     printf("[MONSTERATKVIS] ARM probe=%u reason=%s sprite=%u subtype=%u alt=%u loops=%u shot=1/%u phase=attack visual=%u fixedAnim=yes phaseMs=%u projectileFrameMs=%u frame=%08x presented=%u rngExact=yes immutableSprite=yes retaliation=blocked-until-final-idle projectile=%s attackMessage=deferred sound=deferred gameplayMutation=no\n",
            (unsigned int)turn->attackProbes,
            reasonName(turn->lastReason),

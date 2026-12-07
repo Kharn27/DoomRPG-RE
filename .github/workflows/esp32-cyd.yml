@@ -37,6 +37,7 @@ jobs:
           python3 ESP32/test/game_complete_script_p3_control_flow_oracle.py --pak /tmp/gc-script-original.pak
           python3 ESP32/test/game_complete_script_p3_cursor_host.py --pak /tmp/gc-script-original.pak
           python3 ESP32/test/game_complete_script_p3g_host.py --pak /tmp/gc-script-original.pak
+          python3 ESP32/test/monster_reveal_fixture_host.py --pak /tmp/gc-script-original.pak
           python3 - <<'PY'
           import json
           from pathlib import Path
