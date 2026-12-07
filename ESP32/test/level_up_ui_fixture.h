@@ -72,10 +72,10 @@ inline bool check(unsigned id){
             }
         }
     }
-    /* Every value/gain occupies all 14 centered physical rows (digits
-     * guarantee a pixel in each row); no hidden shrink-to-fit. */
+    /* Every value/gain occupies exactly 12 centered physical rows:
+     * two clear rows above and below, no hidden shrink-to-fit. */
     for(int row=0;row<2;row++)for(int cell=0;cell<6;cell++)
-        ok=ok && cellRows[row][cell]==0x7ffeU;
+        ok=ok && cellRows[row][cell]==0x3ffcU;
     ok=ok && changes>100 && header && first && last &&
        !EspLevelUpUi_composeBand(raw+1,ESP_LU_PIXELS,1,&v) &&
        !EspLevelUpUi_composeBand(raw+1,ESP_LU_PIXELS-1,0,&v) &&

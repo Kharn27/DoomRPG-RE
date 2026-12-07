@@ -30,7 +30,7 @@ uint32_t EspLevelUpUi_crc(const void* bytes,size_t size){
     return ~crc;
 }
 typedef struct { int x,y,w,h; } Rect;
-/* P4: full-height 2x compact glyphs in the enlarged original three-by-two cards. */
+/* P4b: compact 12px stat glyphs in the enlarged P4 three-by-two cards. */
 static const Rect values[6]={{29,103,52,16},{119,103,52,16},{211,103,52,16},
                              {29,149,52,16},{119,149,52,16},{211,149,52,16}};
 static const Rect deltas[6]={{86,103,18,16},{178,103,18,16},{270,103,18,16},
@@ -85,8 +85,9 @@ static void text(uint16_t* pixels,int top,Rect r,const char* s,int sx,int sy,
             }
     }
 }
-/* Four columns plus one blank column, scaled 2x on both axes. The widest
- * legal old>new value (99>99) occupies 48 px; +5 occupies 18 px. */
+/* P4b: 4x7 source glyphs sampled to 7x12 physical pixels, with two
+ * blank columns. The widest legal old>new value occupies 43 px;
+ * +5 occupies 16 px. Keep glyphs centered within the unchanged P4 cards. */
 static void statText(uint16_t* pixels,int top,Rect r,const char* s,unsigned creamChars){
     static const char chars[]="0123456789+>";
     static const uint8_t rows[][7]={
@@ -94,22 +95,25 @@ static void statText(uint16_t* pixels,int top,Rect r,const char* s,unsigned crea
         {14,1,1,6,1,1,14},{2,6,10,10,15,2,2},{15,8,8,14,1,9,6},
         {6,8,8,14,9,9,6},{15,1,2,2,4,4,4},{6,9,9,6,9,9,6},
         {6,9,9,7,1,1,6},{0,2,2,7,2,2,0},{8,4,2,1,2,4,8}};
+    enum { GLYPH_W=7, GLYPH_H=12, ADVANCE=9 };
     const unsigned n=(unsigned)strlen(s);
-    const int w=(int)n*10-2;
-    if(!n || w>r.w || r.h<14 || r.x<0 || r.x+r.w>ESP_LU_WIDTH ||
+    const int w=(int)n*ADVANCE-(ADVANCE-GLYPH_W);
+    if(!n || w>r.w || r.h<GLYPH_H || r.x<0 || r.x+r.w>ESP_LU_WIDTH ||
        r.y<0 || r.y+r.h>ESP_LU_HEIGHT ||
        top>=r.y+r.h || top+ESP_LU_ROWS<=r.y)return;
-    const int y=r.y+(r.h-14)/2;
+    const int y=r.y+(r.h-GLYPH_H)/2;
     int x=r.x+(r.w-w)/2;
-    for(unsigned k=0;k<n;k++,x+=10){
+    for(unsigned k=0;k<n;k++,x+=ADVANCE){
         const char* g=strchr(chars,s[k]);
         if(!g)continue;
-        for(int j=0;j<7;j++)for(int i=0;i<4;i++)if(rows[g-chars][j]&(8U>>i))
-            for(int dy=0;dy<2;dy++)for(int dx=0;dx<2;dx++){
-                const int yy=y+j*2+dy,xx=x+i*2+dx;
-                if(yy>=top && yy<top+ESP_LU_ROWS)
-                    pixels[(yy-top)*ESP_LU_WIDTH+xx]=k<creamChars?CREAM:GREEN;
-            }
+        for(int dy=0;dy<GLYPH_H;dy++){
+            const int yy=y+dy;
+            if(yy<top || yy>=top+ESP_LU_ROWS)continue;
+            const uint8_t bits=rows[g-chars][dy*7/GLYPH_H];
+            for(int dx=0;dx<GLYPH_W;dx++)
+                if(bits&(8U>>(dx*4/GLYPH_W)))
+                    pixels[(yy-top)*ESP_LU_WIDTH+x+dx]=k<creamChars?CREAM:GREEN;
+        }
     }
 }
 int EspLevelUpUi_composeBand(uint16_t* pixels,size_t count,int top,
