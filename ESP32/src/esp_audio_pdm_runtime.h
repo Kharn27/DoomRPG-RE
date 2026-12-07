@@ -21,6 +21,9 @@ struct PdmRuntimeStats {
     uint32_t maxGapUs,maxReadUs,maxLockUs,maxWriteUs,stackHwm,clipped,musicLimited,mixLimited,mixOverRange;
     uint32_t heapDriver,largestDMA,rawPeak,musicPeak,loops;
     uint32_t reserveBytes,reserveDeferred,reserveEmpty,reserveRefills,maxRefillUs;
+    // Worker-owned cumulative reasons; no per-rejection UART on Core0.
+    uint32_t sfxDropBusy,sfxDropOutput,sfxDropBounds,sfxDropFlash;
+    uint16_t sfxLastBusy,sfxLastOutput,sfxLastBounds,sfxLastFlash;
 };
 static PdmRuntimeStats runtimeStats{};
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
@@ -51,8 +54,11 @@ static std::atomic<uint32_t> runtimeState{RuntimeIdle},runtimeVolume{100U};
 static std::atomic<bool> runtimeStopRequested{false};
 static std::atomic<uint32_t> runtimeFinished{0U},runtimeRejected{0U};
 static void runtimeMax(uint32_t& dst,uint32_t v){if(v>dst)dst=v;}
+static void runtimeReject(uint32_t& reason,uint16_t& lastId,uint16_t id) {
+    ++reason;lastId=id;runtimeRejected.fetch_add(1U);
+}
 static void runtimeReport(const char* at,const char* why) {
-    printf("[PDM-CORE0] %s reason=%s path=%s submitted=%u txEvents=%u overflow=%u dmaErrors=%u shortWrites=%u sdWaitMiss=%u maxGapUs=%u maxReadUs=%u maxLockUs=%u maxWriteUs=%u stackHwm=%u heap8=%u largestDMA=%u clipped=%u rawPeak=%u musicPeak=%u musicLimited=%u loops=%u reserveBytes=%u reserveDeferred=%u reserveEmpty=%u reserveRefills=%u maxRefillUs=%u mixLimited=%u mixOverRange=%u\n",
+    printf("[PDM-CORE0] %s reason=%s path=%s submitted=%u txEvents=%u overflow=%u dmaErrors=%u shortWrites=%u sdWaitMiss=%u maxGapUs=%u maxReadUs=%u maxLockUs=%u maxWriteUs=%u stackHwm=%u heap8=%u largestDMA=%u clipped=%u rawPeak=%u musicPeak=%u musicLimited=%u loops=%u reserveBytes=%u reserveDeferred=%u reserveEmpty=%u reserveRefills=%u maxRefillUs=%u mixLimited=%u mixOverRange=%u sfxDropBusy=%u sfxDropOutput=%u sfxDropBounds=%u sfxDropFlash=%u sfxLastBusy=%u sfxLastOutput=%u sfxLastBounds=%u sfxLastFlash=%u\n",
         at,why,path?path:"none",(unsigned)runtimeStats.submitted,(unsigned)runtimeStats.txEvents,
         (unsigned)runtimeStats.overflow,(unsigned)runtimeStats.dmaErrors,(unsigned)runtimeStats.shortWrites,
         (unsigned)runtimeStats.sdWaitMiss,(unsigned)runtimeStats.maxGapUs,(unsigned)runtimeStats.maxReadUs,
@@ -62,7 +68,11 @@ static void runtimeReport(const char* at,const char* why) {
         (unsigned)runtimeStats.musicLimited,(unsigned)runtimeStats.loops,
         (unsigned)runtimeStats.reserveBytes,(unsigned)runtimeStats.reserveDeferred,
         (unsigned)runtimeStats.reserveEmpty,(unsigned)runtimeStats.reserveRefills,
-        (unsigned)runtimeStats.maxRefillUs,(unsigned)runtimeStats.mixLimited,(unsigned)runtimeStats.mixOverRange);
+        (unsigned)runtimeStats.maxRefillUs,(unsigned)runtimeStats.mixLimited,(unsigned)runtimeStats.mixOverRange,
+        (unsigned)runtimeStats.sfxDropBusy,(unsigned)runtimeStats.sfxDropOutput,
+        (unsigned)runtimeStats.sfxDropBounds,(unsigned)runtimeStats.sfxDropFlash,
+        (unsigned)runtimeStats.sfxLastBusy,(unsigned)runtimeStats.sfxLastOutput,
+        (unsigned)runtimeStats.sfxLastBounds,(unsigned)runtimeStats.sfxLastFlash);
 }
 static bool runtimeEvents(QueueHandle_t q,bool measured) {
     i2s_event_t e{};
@@ -180,7 +190,8 @@ static void runtimeMix(PdmRuntimeVoice (&voices)[kGenericSfxVoiceCount]) {
         PdmRuntimeVoice* voice=nullptr;
         for(auto& v:voices)if(!v.active){voice=&v;break;}
         const uint32_t output=EspNativeSfxPcm_outputFrames(c.frames,kRate);
-        if(!voice||!output){runtimeRejected.fetch_add(1U);continue;}
+        if(!voice){runtimeReject(runtimeStats.sfxDropBusy,runtimeStats.sfxLastBusy,c.id);continue;}
+        if(!output){runtimeReject(runtimeStats.sfxDropOutput,runtimeStats.sfxLastOutput,c.id);continue;}
         *voice=PdmRuntimeVoice{};voice->cue=c;voice->output=output;voice->active=true;
     }
     bool any=false;for(const auto& v:voices)if(v.active)any=true;
@@ -190,12 +201,14 @@ static void runtimeMix(PdmRuntimeVoice (&voices)[kGenericSfxVoiceCount]) {
         if(!v.active)continue;
         uint32_t cached=UINT32_MAX,count=0;
         for(uint32_t i=0;i<kPdmFrames&&v.next<v.output;++i) {
-            if(v.source>=v.cue.frames){v.active=false;runtimeRejected.fetch_add(1U);break;}
+            if(v.source>=v.cue.frames){
+                v.active=false;runtimeReject(runtimeStats.sfxDropBounds,runtimeStats.sfxLastBounds,v.cue.id);break;
+            }
             if(cached==UINT32_MAX||v.source-cached>=count) {
                 cached=v.source;const uint32_t left=v.cue.frames-cached;
                 count=left<kSfxReadBytes/2U?left:kSfxReadBytes/2U;
                 if(!EspPdmFlash_read(v.cue.pcm,cached*2U,raw,count*2U)){
-                    v.active=false;runtimeRejected.fetch_add(1U);break;
+                    v.active=false;runtimeReject(runtimeStats.sfxDropFlash,runtimeStats.sfxLastFlash,v.cue.id);break;
                 }
             }
             EspPdmMix_accumulate(decoded+i*4U,
@@ -412,23 +425,29 @@ static bool runtimeBegin() {
     dacEnabled=false;
     return true;
 }
-static bool runtimeCue(uint16_t id,PdmRuntimeCue& cue) {
-    if(id<5042U||id>5138U||!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH))return false;
+// Core1 only: return the first failed prerequisite, or nullptr on success.
+static const char* runtimeCue(uint16_t id,PdmRuntimeCue& cue) {
+    if(id<5042U||id>5138U)return "runtime_id";
+    if(!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH))return "runtime_pak_open";
     char name[16];snprintf(name,sizeof(name),"%04u.wav",(unsigned)id);
     uint8_t header[512];
     EspAssetPackEntry e{};EspNativeSfxWavInfo w{};
-    bool ok=EspAssetPack_findEntry(name,&e)&&!(e.flags&ESP_ASSET_PACK_FLAG_DIRECTORY)&&e.size>=44U;
-    if(ok){
+    const char* reason=nullptr;
+    if(!EspAssetPack_findEntry(name,&e)||(e.flags&ESP_ASSET_PACK_FLAG_DIRECTORY)||e.size<44U)
+        reason="runtime_entry";
+    else {
         const uint32_t n=e.size<sizeof(header)?e.size:sizeof(header);
-        ok=EspAssetPack_readRange(&e,0U,header,n)&&
-           EspNativeSfxWav_probe(header,n,e.size,&w)==ESP_NATIVE_SFX_WAV_PCM&&
-           w.formatTag==1U&&w.channels==1U&&w.sampleRate==8000U&&w.bitsPerSample==16U&&
-           w.blockAlign==2U&&w.sampleFrames&&w.dataBytes==w.sampleFrames*2U&&
-           EspAssetPack_pdmFlashRange(name,w.dataOffset,w.dataBytes,&cue.pcm);
+        if(!EspAssetPack_readRange(&e,0U,header,n))reason="runtime_header_read";
+        else if(EspNativeSfxWav_probe(header,n,e.size,&w)!=ESP_NATIVE_SFX_WAV_PCM||
+           w.formatTag!=1U||w.channels!=1U||w.sampleRate!=8000U||w.bitsPerSample!=16U||
+           w.blockAlign!=2U||!w.sampleFrames||w.dataBytes!=w.sampleFrames*2U)
+            reason="runtime_pcm";
+        else if(!EspAssetPack_pdmFlashRange(name,w.dataOffset,w.dataBytes,&cue.pcm))
+            reason="runtime_range";
     }
     EspAssetPack_close();
-    if(ok){cue.frames=w.sampleFrames;cue.id=id;}
-    return ok;
+    if(!reason){cue.frames=w.sampleFrames;cue.id=id;}
+    return reason;
 }
 static bool runtimePoll(bool effects) {
     runtimeCollect();
@@ -441,17 +460,17 @@ static bool runtimePoll(bool effects) {
         EspNativeAudioIntent next{};
         if(!EspNativeAudioIntent_nextAfter(sfxSeenSequence,&next))break;
         PdmRuntimeCue cue{};
-        bool ok=true;
+        const char* rejection=nullptr;
         if(next.flags&ESP_NATIVE_AUDIO_STOP_ALL_FLAG)cue.stopAll=true;
         else {
             if(EspAssetPack_isOpen())break; // FIFO remains pending across modal lease
-            ok=runtimeCue(next.resourceId,cue);
+            rejection=runtimeCue(next.resourceId,cue);
         }
-        if(ok) {
+        if(!rejection) {
             if(xQueueSend(runtimeMailbox,&cue,0)!=pdTRUE)break;
             if(!cue.stopAll)printf("[PDM-CORE0] CUE seq=%u id=%u frames=%u\n",
                 (unsigned)next.sequence,(unsigned)cue.id,(unsigned)cue.frames);
-        } else pdmDrop(next.resourceId,"runtime_range");
+        } else pdmDrop(next.resourceId,rejection);
         EspNativeAudioIntent_noteConsumerGap(sfxSeenSequence,next.sequence);
         sfxSeenSequence=next.sequence;EspNativeAudioIntent_acknowledgeThrough(sfxSeenSequence);
     }

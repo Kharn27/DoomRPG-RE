@@ -178,8 +178,10 @@ assert "while(needsRefill()" in gate and "pdMS_TO_TICKS(30U)+1U" in gate
 print("P8d production stats route and urgent checkpoint ownership PASS")
 # Compile the actual ordinary-crate publication gate, with a spy consumer.
 action=(src/"esp_native_gameplay_action_engine.c").read_text()
-start=action.index("if (barrelExplosionArmed == 0U && crateWeapon != NULL &&",action.index("/* P8d: original weapon resource"))
-clause=body(action[start:],"if (barrelExplosionArmed")
+start=action.index("if (barrelExplosionArmed == 0U && crateWeapon != NULL &&",action.index("/* P9h: the desktop plays the axe"))
+first=body(action[start:],"if (barrelExplosionArmed")
+second=body(action[start+len(first):],"else if (barrelExplosionArmed")
+clause=first+"\n"+second
 fixture=r"""
 #include <cassert>
 #include <cstdint>
@@ -189,7 +191,7 @@ static W axe{5044}, pistol{5046}, shotgun{5047}, mute{0};
 static unsigned published=0, pumped=0, last=0;
 constexpr unsigned ESP_NATIVE_GAMEPLAY_CRATE_OUTCOME_INVALID=0;
 static int EspNativeAudioIntent_publish(uint16_t id,unsigned flags,unsigned priority){
-    assert(flags==0&&priority==3);++published;last=id;return 1;
+    assert(flags==0&&priority==(id==5044?5U:3U));++published;last=id;return 1;
 }
 static void EspEntranceMusic_pumpGameplay(){++pumped;}
 static void attempt(const W* crateWeapon,unsigned crateOutcome,unsigned barrelExplosionArmed)
@@ -198,8 +200,10 @@ int main(){
  attempt(&axe,1,0);assert(published==1&&pumped==1&&last==5044);
  attempt(&pistol,1,0);assert(published==2&&pumped==2&&last==5046);
  attempt(&shotgun,1,0);assert(published==3&&pumped==3&&last==5047);
- attempt(&axe,0,0);attempt(&axe,1,1);attempt(nullptr,1,0);attempt(&mute,1,0);
- assert(published==3&&pumped==3);
+ attempt(&axe,0,0);assert(published==4&&pumped==4&&last==5044);
+ attempt(&axe,1,1);attempt(&axe,0,1);attempt(&pistol,0,0);
+ attempt(nullptr,1,0);attempt(&mute,1,0);
+ assert(published==4&&pumped==4);
 }
 """
 with tempfile.TemporaryDirectory() as d:
@@ -207,7 +211,95 @@ with tempfile.TemporaryDirectory() as d:
     exe=Path(d)/"crate"
     subprocess.run(["c++","-std=c++11","-Wall","-Wextra","-Werror",str(p),"-o",str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
-print("P8d actual crate cue: axe/pistol/shotgun, invalid/trapped/null/mute exclusions PASS")
+print("P9h actual crate cue: axe hit/miss priority 5, pistol/shotgun unchanged, trapped/null/mute exclusions PASS")
+
+# P9g: the jammed-door axe cue belongs to the committed action, not the
+# generic door animation or a speculative line-death transaction.
+legacy=(src.parents[1]/"src"/"Combat.c").read_text()
+assert "snd = (combat->attackerWeaponId + 5044);" in legacy
+assert "Sound_playSound(combat->doomRpg->sound, snd, 0, 5);" in legacy
+jam_commit=action.index('printf("[DESTRUCTIBLE] COMMIT')
+jam_start=action.rindex("if (isJammedDoor) {",0,jam_commit)
+jam=body(action[jam_start:],"if (isJammedDoor)")
+cue="EspNativeAudioIntent_publish(5044U,0U,5U)"
+assert action.count(cue)==1
+assert jam.index("rollback=closed")<jam.index(cue)<jam.index("EspEntranceMusic_pumpGameplay();")<jam.index("memset(&actionState.destructibleUndo")
+rollback=action.index("else if (isJammedDoor && destructibleMutated != 0U)")
+present=action.index('logActionFrame(&pending, animateWeapon ? "attack" : "commit"')
+assert rollback<present<jam_start<action.index("if (animateWeapon) {",jam_commit)
+assert cue not in action[rollback:present]
+jam_fixture=r"""
+#include <cassert>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+struct Pending { unsigned sequence=113,lineIndex=201; };
+static struct { unsigned jammedDoorClears=0,deferredXp=0;
+    struct { unsigned eventIndex; } destructibleUndo={72}; } actionState;
+static unsigned published=0,pumped=0;
+static int EspNativeAudioIntent_publish(uint16_t id,unsigned flags,unsigned priority){
+    assert(id==5044&&flags==0&&priority==5);++published;return 1;
+}
+static void EspEntranceMusic_pumpGameplay(){++pumped;}
+static void attempt(bool isJammedDoor,Pending pending)
+"""+ "{" + jam + "}" + r"""
+int main(){
+    attempt(false,Pending{});assert(!published&&!pumped&&!actionState.jammedDoorClears);
+    attempt(true,Pending{});assert(published==1&&pumped==1);
+    assert(actionState.jammedDoorClears==1&&actionState.deferredXp==1);
+    assert(actionState.destructibleUndo.eventIndex==0);
+    attempt(false,Pending{});assert(published==1&&pumped==1);
+}
+"""
+with tempfile.TemporaryDirectory() as d:
+    p=Path(d)/"jammed.cpp";p.write_text(jam_fixture)
+    exe=Path(d)/"jammed"
+    subprocess.run(["c++","-std=c++11","-Wall","-Wextra","-Werror",str(p),"-o",str(exe)],check=True)
+    subprocess.run([str(exe)],check=True)
+print("P9g actual jammed-door commit cue: 5044 priority 5, once, non-route silent, rollback ordering PASS")
+# All other axe routes use actual source witnesses: no override of monster
+# hit/miss, death-blast or barrel/trap sound selection.
+monster=(src/"esp_native_gameplay_monster_combat.c").read_text()
+assert "pending.weapon == 0U\n                ? 5136U : weapon->resourceId" in monster
+assert "pending.weapon==0U ? 5136U : weapon->resourceId" in monster
+assert "EspNativeAudioIntent_publish(shotSound, 0U, 5U)" in monster
+assert "EspNativeAudioIntent_publish(shotSound,0U,5U)" in monster
+assert "combat->curTarget->def->eType == 1" in legacy and "snd = 5136;" in legacy
+math=(src/"esp_native_gameplay_combat_math.c").read_text()
+assert "{5044U," in math
+barrel=body(action,"if ((isBarrel || barrelExplosionArmed != 0U) && frame.finalPresented != 0U")
+assert "crateWeapon->resourceId, 0U, 5U" in barrel
+assert barrel.index("EspNativeAudioIntent_publish")<barrel.index("EspEntranceMusic_pumpGameplay")
+canvas=(src.parents[1]/"src"/"DoomCanvas.c").read_text()
+assert "Sound_playSound(doomCanvas->doomRpg->sound, 5065, 0, 2);" in canvas
+no_use=body(action,"if (pending.worldChanged == 0U)")
+assert no_use.index("if (!EspNativeGameplayActionEngine_presentBase()) return 0;")<no_use.index("EspNativeAudioIntent_publish(5065U,0U,2U)")<no_use.index("memset(&actionState.pending")
+no_clause=body(no_use,"if (pending.feedback == ACTION_FEEDBACK_NOTHING)")
+no_fixture=r"""
+#include <cassert>
+#include <cstdint>
+static unsigned published=0,pumped=0;
+enum {ACTION_FEEDBACK_NOTHING=1};
+struct Pending {unsigned feedback;};
+static int EspNativeAudioIntent_publish(uint16_t id,unsigned flags,unsigned priority){
+    assert(id==5065&&flags==0&&priority==2);++published;return 1;
+}
+static void EspEntranceMusic_pumpGameplay(){++pumped;}
+static void attempt(Pending pending)
+"""+ "{" + no_clause + "}" + r"""
+int main(){
+    attempt(Pending{0});assert(!published&&!pumped);
+    attempt(Pending{1});assert(published==1&&pumped==1);
+}
+"""
+with tempfile.TemporaryDirectory() as d:
+    p=Path(d)/"nothing.cpp";p.write_text(no_fixture)
+    exe=Path(d)/"nothing"
+    subprocess.run(["c++","-std=c++11","-Wall","-Wextra","-Werror",str(p),"-o",str(exe)],check=True)
+    subprocess.run([str(exe)],check=True)
+print("P9h axe monster 5136, barrel/trap 5044, no-use 5065, existing routes and priorities PASS")
+
+
 
 # Every normal V12 mutation opens a measured prefill window; byte-exact
 # verification and historical promotion / rollback expressions remain.
@@ -434,3 +526,80 @@ assert "EspEntranceMusic_stopMenuBeforeStart();" in actions
 assert "EspEntranceMusic_releaseBootOutput(); // failed START" in actions
 assert 'closeMusic("INTRO_EXIT_BEFORE_MAP")' in body(audio,"void EspEntranceMusic_stopIntroAtHandoff(")
 print("CREDITS-AUDIO P6 title-to-intro transport ownership and failure cleanup PASS")
+
+
+# P9f: exercise the actual Core0 mixer and rejection counters with a bounded
+# fake mailbox and flash reader. This preserves existing ACK and drop policy.
+reject_test=r"""
+#include <cassert>
+#include <cstdint>
+#include <cstring>
+#include <atomic>
+#include <cstdio>
+#include "esp_audio_pdm_mix.h"
+constexpr unsigned kGenericSfxVoiceCount=3U,kPdmFrames=480U,kSfxReadBytes=512U,kRate=22050U;
+struct EspPdmFlashRange { uint32_t marker; };
+static uint8_t decoded[4*kPdmFrames],raw[kSfxReadBytes];
+static std::atomic<uint32_t> runtimeRejected{0U},runtimeFinished{0U};
+static uint32_t EspNativeSfxPcm_outputFrames(uint32_t n,uint32_t rate){
+    return (uint32_t)(((uint64_t)n*rate+7999U)/8000U);
+}
+static uint16_t EspNativeSfxPcm_gainDiv(uint16_t){return 256U;}
+static bool EspPdmFlash_read(EspPdmFlashRange p,uint32_t,uint8_t* out,uint32_t bytes){
+    if(p.marker==1U)return false;
+    memset(out,0,bytes);return true;
+}
+"""+body(worker,"struct PdmRuntimeCue {")+";\n"+body(worker,"struct PdmRuntimeVoice {")+";\n"+body(worker,"struct PdmRuntimeStats {")+";\n"+r"""
+static PdmRuntimeStats runtimeStats{};
+static PdmRuntimeCue mailbox[4];
+static unsigned head=0,tail=0;
+static constexpr int pdTRUE=1;
+static int runtimeMailbox=0;
+static int xQueueReceive(int,PdmRuntimeCue* c,unsigned){
+    if(head==tail)return 0;
+    *c=mailbox[head++];return pdTRUE;
+}
+static void enqueue(uint16_t id,uint32_t frames,uint32_t marker=0U,bool stop=false){
+    assert(tail<4U);mailbox[tail++]={{marker},frames,id,stop};
+}
+static void resetQueue(){head=tail=0;}
+"""+body(worker,"static void runtimeReject(")+"\n"+body(worker,"static void runtimeMix(")+r"""
+int main(){
+    PdmRuntimeVoice voices[kGenericSfxVoiceCount]{};
+    for(uint16_t id=5044;id<=5047;++id)enqueue(id,1000U);
+    runtimeMix(voices);
+    assert(runtimeStats.sfxDropBusy==1&&runtimeStats.sfxLastBusy==5047);
+    assert(runtimeRejected.exchange(0)==1&&runtimeFinished.load()==0);
+    for(auto& v:voices)assert(v.active&&v.next==480);
+    resetQueue();enqueue(0,0,0,true);enqueue(5050,0);
+    runtimeMix(voices);
+    assert(runtimeStats.sfxDropOutput==1&&runtimeStats.sfxLastOutput==5050);
+    for(auto& v:voices)assert(!v.active);
+    resetQueue();voices[0]={};voices[0].cue={{0},1,5051,false};
+    voices[0].source=1;voices[0].output=1;voices[0].active=true;
+    enqueue(5060,1000,1);
+    runtimeMix(voices);
+    assert(runtimeStats.sfxDropBounds==1&&runtimeStats.sfxLastBounds==5051);
+    assert(runtimeStats.sfxDropFlash==1&&runtimeStats.sfxLastFlash==5060);
+    assert(runtimeRejected.exchange(0)==3);
+    resetQueue();enqueue(5044,1);
+    runtimeMix(voices);
+    assert(runtimeFinished.exchange(0)==1&&runtimeRejected.load()==0);
+    assert(runtimeStats.sfxDropBusy+runtimeStats.sfxDropOutput+
+           runtimeStats.sfxDropBounds+runtimeStats.sfxDropFlash==4);
+    puts("P9f real runtimeMix rejection classes and completion PASS");
+}
+"""
+with tempfile.TemporaryDirectory() as d:
+    cpp=Path(d)/"reject.cpp";exe=Path(d)/"reject"
+    cpp.write_text(reject_test)
+    subprocess.run(["g++","-std=c++11","-Wall","-Wextra","-Werror","-I",str(src),str(cpp),"-o",str(exe)],check=True)
+    subprocess.run([str(exe)],check=True)
+cue=body(worker,"static const char* runtimeCue(")
+for reason in ("runtime_id","runtime_pak_open","runtime_entry","runtime_header_read","runtime_pcm","runtime_range"):
+    assert '"'+reason+'"' in cue
+assert cue.index("EspAssetPack_close()")<cue.index("if(!reason)")
+assert 'pdmDrop(next.resourceId,rejection)' in body(worker,"static bool runtimePoll(")
+assert body(worker,"static void runtimeReject(").count("runtimeRejected.fetch_add(1U)")==1
+assert "runtimeRejected.fetch_add" not in body(worker,"static void runtimeMix(")
+print("P9f Core1 cue rejection reasons and unchanged one-drop accounting PASS")

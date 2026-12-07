@@ -73,6 +73,19 @@ def original_body_parity() -> None:
     marker = GUARD.encode("ascii")
     for filename, blob in BEFORE.items():
         current = (SOURCES / filename).read_bytes()
+        if filename == "esp_native_gameplay_action_engine.c":
+            # P9g/h: reverse EXACT audio-only deltas before older inverses.
+            # The frozen pre-F27 hashes and all ten source checks stay intact.
+            for new, old in (
+                ("            /* Desktop Combat_playerSeq: axe vs non-enemy = 5044,\n             * priority 5. Publish once, after successful world presentation\n             * and commit, before the idle pose or monster turn. */\n            (void)EspNativeAudioIntent_publish(5044U,0U,5U);\n            EspEntranceMusic_pumpGameplay();\n".encode("ascii"), b""),
+                (b"sound=5044-publish turnAdvance=deferred rollback=closed",
+                 b"sound=5044-deferred turnAdvance=deferred rollback=closed"),
+                ("        /* Desktop SELECT without a usable target: 5065, not a weapon swing.\n         * Only after the feedback has been presented successfully. */\n        if (pending.feedback == ACTION_FEEDBACK_NOTHING) {\n            (void)EspNativeAudioIntent_publish(5065U,0U,2U);\n            EspEntranceMusic_pumpGameplay();\n        }\n".encode("ascii"), b""),
+                ("            /* P9h: the desktop plays the axe even on a committed miss.\n             * Keep trap/barrel attack-frame audio exclusive. Other weapons\n             * retain their existing ordinary-crate policy. */\n            if (barrelExplosionArmed == 0U && crateWeapon != NULL &&\n                crateWeapon->resourceId == 5044U) {\n                (void)EspNativeAudioIntent_publish(5044U, 0U, 5U);\n                EspEntranceMusic_pumpGameplay();\n            }\n            else if (barrelExplosionArmed == 0U && crateWeapon != NULL &&\n                crateWeapon->resourceId != 0U &&\n                crateOutcome != ESP_NATIVE_GAMEPLAY_CRATE_OUTCOME_INVALID) {\n                (void)EspNativeAudioIntent_publish((uint16_t)crateWeapon->resourceId,0U,3U);\n                EspEntranceMusic_pumpGameplay();\n            }\n".encode("ascii"),
+                 "            /* P8d: original weapon resource, only on committed ordinary\n             * crates. Trap/barrel gun audio was already published at the\n             * visible attack frame. Never duplicate that cue. */\n            if (barrelExplosionArmed == 0U && crateWeapon != NULL &&\n                crateWeapon->resourceId != 0U &&\n                crateOutcome != ESP_NATIVE_GAMEPLAY_CRATE_OUTCOME_INVALID) {\n                (void)EspNativeAudioIntent_publish((uint16_t)crateWeapon->resourceId,0U,3U);\n                EspEntranceMusic_pumpGameplay();\n            }\n".encode("ascii")),
+            ):
+                assert current.count(new) == 1, "P9g/h exact audio delta drift"
+                current = current.replace(new, old, 1)
         from end_mission_stats_history import restore_pre_end_mission_stats
         current = restore_pre_end_mission_stats(filename, current)
         if filename == "esp_native_gameplay_action_engine.c":
