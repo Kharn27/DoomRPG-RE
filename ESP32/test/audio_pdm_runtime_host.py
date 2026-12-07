@@ -38,6 +38,18 @@ def worker_boundary(s):
     assert "EspSdAudioGate::requestRefill(reserve.count<=2U)" in body(s,"static bool runtimeMusic(")
     assert "EspPdmFlash_read" in body(s,"static void runtimeMix(")
     assert "xTaskCreatePinnedToCore(runtimeWorker,\"pdm_game\",4096U,nullptr,2,&runtimeTask,0)" in body(s,"static bool runtimeBegin(")
+# P9d: both production routes use one wide accumulation per block, followed
+# by one final limiter, with no voice-local saturation or new PCM allocation.
+coop=(src/"esp_audio_pdm_gameplay.h").read_text()
+for source,sig in ((worker,"static void runtimeMix("),(coop,"static void pdmMixVoices(")):
+    m=body(source,sig)
+    assert m.count("EspPdmMix_widen(decoded,kPdmFrames)")==1
+    assert m.count("EspPdmMix_finish(decoded,kPdmFrames,")==1
+    assert m.index("EspPdmMix_widen(")<m.index("EspPdmMix_accumulate(")<m.index("EspPdmMix_finish(")
+    assert "EspPdmMix_add(" not in m and "malloc(" not in m
+    assert "if(!any)return;" in m
+assert "static_assert(4U*kPdmFrames<=sizeof(decoded)" in coop
+assert "alignas(int32_t) static uint8_t decoded[kMaxBlockSamples];" in audio
 worker_boundary(worker)
 for mutant in (worker.replace("runtimeMix(voices);","EspNativeAudioIntent_count();runtimeMix(voices);",1),
                worker.replace("EspAssetPack_pdmUnpin(runtimePin)","false",1),
@@ -59,7 +71,7 @@ print("P8a production PDM owner, bounded queue, gated SD, join-before-release st
 # P8c: compile the real bounded PCM queue and source-reader/mix path against
 # deterministic SD contention. No RTOS or audio hardware claims.
 import subprocess, tempfile
-queue=worker[worker.index("struct PdmRuntimeReserve {"):worker.index("// Only called under the shared SD gate.")]
+queue=body(worker,"struct PdmRuntimeReserve {")+";"
 harness=r"""
 #include <cassert>
 #include <cstdint>
@@ -114,6 +126,19 @@ int main(){
     assert(runtimeMusic(r)&&r.count==2&&r.play==1177);
     assert(runtimeMusic(r)&&r.count==3&&r.play==1657&&!EspSdAudioGate::urgent);
     assert(runtimeMusic(r)&&r.count==3&&r.play==434&&runtimeStats.loops==2);
+    // Expanded source reserve preserves the same byte order and wrap rules.
+    uint8_t expanded[8*kPdmBytes]; PdmRuntimeReserve e;e.bytes=expanded;e.capacity=8;
+    musicFile.pos=0;runtimeStats.sdWaitMiss=0;runtimeStats.reserveEmpty=0;runtimeStats.loops=0;
+    assert(runtimeRefill(e,8,40)&&e.count==8&&e.play==0);
+    EspSdAudioGate::blocked=true;
+    for(unsigned i=0;i<8;++i){
+        assert(runtimeMusic(e)&&e.count==7-i&&runtimeStats.sdWaitMiss==0);
+        assert(EspSdAudioGate::level==8-i);
+    }
+    assert(e.play==434&&runtimeStats.loops==2);
+    assert(runtimeMusic(e)&&runtimeStats.sdWaitMiss==1&&runtimeStats.reserveEmpty==1);
+    EspSdAudioGate::blocked=false;
+    assert(runtimeMusic(e)&&e.count==1&&e.play==914);
     // Fallback is explicit and retains source cursor on denied lock.
     PdmRuntimeReserve noReserve;musicFile.pos=0;
     EspSdAudioGate::blocked=true;
@@ -199,3 +224,104 @@ assert end.index("EspEntranceMusic_stopBootCredits()")<end.index("releaseCache()
 assert "EspSdAudioGate::Guard guard" in body(credits,"bool readPixels(")
 assert "EspSdAudioGate::Guard" not in body(credits,"bool draw(")
 print("P1f boot credits audio/cache priority and shared SD ownership PASS")
+
+# P9a: the registry's four native-audio cases now exercise the same resident
+# runtime, with independent path/frame witnesses and post-join observations.
+suite=(src/"cyd_test_audio_native_suite.cpp").read_text()
+assert "EspEntranceMusic_prestartGameplayBeforeFirstFrame(route.map)" in suite
+assert "EspEntranceMusic_cydNativeArm(" not in suite
+assert "EspEntranceMusic_cydPdmRoutePlaying(route.path,route.frames)" in suite
+assert "v.mixed==1U" in suite and "!v.sdWaitMiss" in suite
+assert "v.stackHwm>=1024U" in suite and "v.submitted>=minFrames" in suite
+finish=body(audio,"int EspEntranceMusic_cydPdmRouteFinish(")
+assert finish.index('closeMusic("CYD_PDM_ROUTE_RELEASE")')<finish.index("out->submitted=runtimeStats.submitted")
+assert "runtimeLastStopOk" in finish and "EspEntranceMusic_cydNativeRelease()" in finish
+assert "if(cydPdmRouteMap!=0U)" in body(audio,"static void begin(")
+assert '"audio_native",4U,60000U' in suite
+print("P9a real production route TNR, strict post-join witness and unchanged registry count PASS")
+
+# P9a2: no retired A/B diagnostic or cooperative PDM engine in runner.
+assert "nativeAbTrack" not in audio and "NativeAbRefillTimer" not in audio
+assert "EspEntranceMusic_cydNativeArm(" not in audio
+cooperative=(src/"esp_audio_pdm_gameplay.h").read_text()
+assert cooperative.index("static void pdmDrop(")<cooperative.index("#if !defined(DOOMRPG_CYD_TEST_RUNNER)")<cooperative.index("struct GameplayPdm")
+assert "if(!residentWorker||!runtimeBegin())" in body(audio,"static void begin(")
+print("P9a2 retired A/B instrumentation and runner-only cooperative engine exclusion PASS")
+
+# P9a3: only the exact cold retention witnesses may provisionally rebaseline;
+# warm replay must match before and after, without widening any runner guard.
+assert "coldRetention(c.heapBefore,afterHeap)" in suite
+assert "cold=c.id==1U&&!coldExamined&&!c.coldDone" in suite
+assert "c.coldDone&&c.heapBefore!=c.coldAfter" in suite
+assert "afterHeap==c.heapBefore||(cold&&" in suite
+assert "c.coldDone=true;c.coldAfter=afterHeap;c.playing=false;c.sfxSent=false" in suite
+assert "PDM-ROUTE COLD REPLAY PASS" in suite
+print("P9a3 exact cold-candidate replay and warm heap equality PASS")
+
+# P9a5: exercise the exact candidate predicate from the actual runner source.
+# Reject all neighboring deltas, all gains, and unsigned underflow.
+retention=body(suite,"constexpr bool coldRetention(")
+retention_test=r"""
+#include <cassert>
+#include <cstdint>
+""" + retention + r"""
+int main() {
+    for(uint32_t d=0;d<=1024;++d)
+        assert(coldRetention(73000U,73000U-d)==(d==28U||d==472U||d==476U||d==480U));
+    assert(!coldRetention(0U,28U));
+    assert(!coldRetention(27U,0U));
+    assert(coldRetention(28U,0U));
+    assert(!coldRetention(73000U,73001U));
+}
+"""
+with tempfile.TemporaryDirectory() as d:
+    cpp=Path(d)/"retention.cpp";exe=Path(d)/"retention"
+    cpp.write_text(retention_test)
+    subprocess.run(["g++","-std=c++11","-Wall","-Wextra","-Werror",str(cpp),"-o",str(exe)],check=True)
+    subprocess.run([str(exe)],check=True)
+assert "(!c.coldDone||c.completed)" in suite
+assert "rootAfter==c.rootBefore-c.retained" in suite
+assert "if(audio&&live&&memory&&c.completed&&c.id==1U)coldExamined=true" in suite
+print("P9a5 exact cold candidate, mandatory replay and post-world heap witness PASS")
+
+# P9c: compile exact admission selector; preserve original floor and boot budget.
+selector=body(worker,"static constexpr unsigned runtimeReserveCapacity(")
+selection_test=r"""
+#include <cassert>
+#include <cstdint>
+constexpr uint32_t kPdmBytes=960U;
+constexpr uint32_t ESP_AUDIO_MUSIC_POST_MIN_HEAP8=46080U;
+"""+selector+r"""
+int main(){
+  for(uint32_t heap=0;heap<=100000;++heap){
+    assert(runtimeReserveCapacity(heap,true)==4);
+    assert(runtimeReserveCapacity(heap,false)==(heap>=57984U?8U:4U));
+  }
+}
+"""
+with tempfile.TemporaryDirectory() as d:
+    cpp=Path(d)/"selection.cpp";exe=Path(d)/"selection"
+    cpp.write_text(selection_test)
+    subprocess.run(["g++","-std=c++11","-Wall","-Wextra","-Werror",str(cpp),"-o",str(exe)],check=True)
+    subprocess.run([str(exe)],check=True)
+assert "capacity-=4U" in body(worker,"static void runtimeWorker(")
+assert "ESP_AUDIO_MUSIC_POST_MIN_HEAP8+extra" in worker
+assert "setReserveCapacity(reserve.bytes?reserve.capacity:4U)" in worker
+assert "level<target" in body(gate,"void prepareWrite(")
+assert "reserveTarget()" in body(gate,"void prepareWrite(")
+print("P9c bounded 8/4/0 reserve admission, boot exclusion and capacity-aware prefill PASS")
+
+# P9d1: retry only an unallocated pre-open heap refusal, exactly once on a
+# successful WAIT_STATS presentation. Existing guard and handback remain.
+b=body(audio,"static void begin(")
+assert b.index("intermissionHeapRetry=true")<b.index("/* One reader (or none)")
+assert "intermissionPrestartWindow&&gameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER" in b
+svc=body(audio,"void EspEntranceMusic_service(")
+assert "intermissionHeapRetry&&statsPresented&&" in svc
+assert "!intermissionPrestartWindow&&attempted&&phase==kSilent" in svc
+retry=svc[svc.index("if(retryIntermission) {"):svc.index("if (!attempted) {")]
+assert retry.index("intermissionHeapRetry=false")<retry.index("attempted=false")
+assert "!ring&&!fileOpen&&!timerInit&&!runtimeTask&&!EspAssetPack_isOpen()" in retry
+for fn in ("abortIntermissionPresent","stopIntermissionAtAck","stopBeforeLoading"):
+    assert "intermissionHeapRetry=false" in body(audio,"void EspEntranceMusic_"+fn+"(")
+print("P9d1 intermission one-shot pre-open heap retry lifecycle structural PASS")
