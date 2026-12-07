@@ -1,0 +1,255 @@
+/* Host-only scaffolding for actual extracted legacy functions.
+ * No desktop object is imported into an ESP32 firmware translation unit. */
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+typedef uint8_t byte;
+typedef bool boolean;
+#define RANDTABLESIZE 128
+#define MS_PER_CHAR 128
+#define SDL_snprintf snprintf
+typedef struct Entity Entity_t;
+typedef struct DoomRPG DoomRPG_t;
+typedef struct { uint32_t param1; } CombatEntity_t;
+typedef struct {
+    Entity_t *target, *nextAttacker, *nextOnList, *prevOnList;
+    int x, y, frameTime;
+    CombatEntity_t ce;
+} EntityMonster_t;
+typedef struct { int eType, eSubType; const char *name; } Def;
+struct Entity {
+    int info, linkIndex;
+    EntityMonster_t *monster;
+    DoomRPG_t *doomRpg;
+    Def *def;
+    Entity_t *nextOnTile, *prevOnTile;
+};
+typedef struct { int x,y; uint32_t info; } Sprite_t;
+typedef struct { Sprite_t mapSprites[8]; } Render;
+typedef struct { int destX,destY,viewStepX,viewStepY; } DoomCanvas_t;
+typedef struct { char text[MS_PER_CHAR]; } Hud_t;
+typedef struct { byte randTable[RANDTABLESIZE]; int nextRand; } Random_t;
+typedef struct {
+    DoomRPG_t *doomRpg;
+    Entity_t *activeMonsters,*inactiveMonsters,*combatMonsters,*soundMonster;
+    Entity_t *entityDb[1024],*traceEntities[8],entities[8];
+    int numTraceEntities;
+    boolean interpolatingMonsters;
+} Game_t;
+typedef struct {
+    DoomRPG_t *doomRpg;
+    struct { int rangeMin; } weaponInfo[19];
+    Entity_t *curTarget;
+    int attackerWeaponId;
+} Combat_t;
+struct DoomRPG {
+    Render *render;
+    DoomCanvas_t *doomCanvas;
+    Game_t *game;
+    Combat_t *combat;
+    Hud_t *hud;
+    Random_t random;
+};
+static DoomRPG_t root;
+static Game_t game;
+static Combat_t combat;
+static Render render;
+static DoomCanvas_t canvas;
+static Hud_t hud;
+static EntityMonster_t monsters[8];
+static Def defs[8];
+static int refills, traceCalls, moveCalls, continuationCalls, facingCalls;
+static int moveResult;
+static byte refillFirst;
+static void DoomRPG_setRand(Random_t *r) {
+    ++refills;
+    memset(r->randTable,0,sizeof(r->randTable));
+    r->randTable[0]=refillFirst;
+    r->nextRand=0;
+}
+static int EntityMonster_getSoundID(EntityMonster_t *m,int n) {
+    (void)m; (void)n; return 0;
+}
+static void Game_trace(Game_t *g,int sx,int sy,int dx,int dy,Entity_t *e,int mask) {
+    (void)g;(void)sx;(void)sy;(void)dx;(void)dy;(void)e;
+    assert(mask==22151); ++traceCalls;
+}
+static boolean Entity_aiGoal_MOVE(Entity_t *e,int sx,int sy,int dx,int dy) {
+    (void)e;(void)sx;(void)sy;(void)dx;(void)dy;
+    ++moveCalls; return moveResult!=0;
+}
+static boolean Entity_aiMoveToGoal(Entity_t *e) {
+    (void)e; ++continuationCalls; return false;
+}
+static char *Hud_getMessageBuffer(Hud_t *h) {return h->text;}
+static void Hud_finishMessageBuffer(Hud_t *h) {(void)h;}
+static void Hud_addMessage(Hud_t *h,const char *s) {
+    (void)snprintf(h->text,sizeof(h->text),"%s",s);
+}
+static void DoomCanvas_checkFacingEntity(DoomCanvas_t *c) {(void)c;++facingCalls;}
+#include "legacy.inc"
+
+#define E(i) (&game.entities[(i)])
+#define S(i) (&render.mapSprites[(i)])
+#define SPECIAL 0x1000000
+#define RESERVED 0x2000000
+#define ALT 0x800000
+#define ACTIVE 0x80000
+#define ALIVE 0x40000
+#define LINKED 0x4000000
+#define QUEUED 0x10000
+
+static void init(void) {
+    memset(&root,0,sizeof(root)); memset(&game,0,sizeof(game));
+    memset(&combat,0,sizeof(combat)); memset(&render,0,sizeof(render));
+    memset(&canvas,0,sizeof(canvas)); memset(&hud,0,sizeof(hud));
+    memset(monsters,0,sizeof(monsters)); memset(defs,0,sizeof(defs));
+    root.game=&game; root.combat=&combat; root.render=&render;
+    root.doomCanvas=&canvas;root.hud=&hud;game.doomRpg=&root;
+    combat.doomRpg=&root;
+    canvas.destX=352; canvas.destY=160; canvas.viewStepX=64;
+    refills=traceCalls=moveCalls=continuationCalls=facingCalls=0;
+    moveResult=1; refillFirst=0;
+    #include "ranges.inc"
+    for(int i=2;i<=5;++i){
+        E(i)->info=(i+1)|ACTIVE; E(i)->def=&defs[i];
+        E(i)->monster=&monsters[i]; E(i)->doomRpg=&root;
+        defs[i].eType=1; defs[i].eSubType=(i==2||i==5)?10:3;
+        defs[i].name="fixture";
+        S(i)->x=monsters[i].x=160;
+        S(i)->y=monsters[i].y=160;
+        Game_deactivate(&game,E(i));
+    }
+    Game_activate(&game,E(2)); E(2)->info|=ALIVE;
+    assert(game.inactiveMonsters==E(3));
+    assert(monsterAttacks[20]==15 && monsterAttacks[21]==15);
+    assert(combat.weaponInfo[15].rangeMin==3);
+}
+static void corpse(int i,int dx,int dy) {
+    S(i)->x=monsters[i].x=160+dx;
+    S(i)->y=monsters[i].y=160+dy;
+    S(i)->info=SPECIAL|0x800;
+    E(i)->linkIndex=(S(i)->y>>6)*32+(S(i)->x>>6);
+    monsters[i].ce.param1=(9U<<24)|(18U<<8);
+}
+static void decide(byte special,byte normal) {
+    root.random.randTable[0]=special;
+    root.random.randTable[1]=normal;
+    Entity_aiThink(E(2));
+}
+static void ordinary(void) {
+    assert((E(2)->info&SPECIAL)==0);
+    assert((E(2)->info&ALT)!=0);
+    assert(monsters[2].target==NULL);
+    assert(root.random.nextRand==2);
+    assert(traceCalls==1);
+}
+static void raised(int i) {
+    assert((E(2)->info&(SPECIAL|QUEUED))==(SPECIAL|QUEUED));
+    assert((E(2)->info&ALT)==0);
+    assert(monsters[2].target==E(i));
+    assert((E(i)->info&RESERVED)!=0);
+    assert(game.combatMonsters==E(2));
+    assert(root.random.nextRand==1);
+    assert(traceCalls==0 && moveCalls==0);
+}
+int main(void) {
+    for(int i=0;i<256;++i) {
+        init(); decide((byte)i,0); ordinary();
+        assert(game.combatMonsters==E(2));
+        init(); corpse(3,64,0); decide((byte)i,0);
+        if(i<84) raised(3); else ordinary();
+    }
+    /* Exact inclusive squared radius and excluded zero/over-radius. */
+    const int offsets[][3]={{0,0,0},{128,0,1},{-128,0,1},
+        {0,128,1},{128,1,0},{129,0,0},{64,64,1},{0,-128,1}};
+    for(unsigned i=0;i<sizeof(offsets)/sizeof(offsets[0]);++i){
+        init(); corpse(3,offsets[i][0],offsets[i][1]); decide(83,0);
+        if(offsets[i][2]) raised(3); else ordinary();
+    }
+    /* Real occupancy lookup, all entity type bits + player sentinel. */
+    for(int type=0;type<16;++type){
+        init(); corpse(3,64,0);
+        E(6)->def=&defs[6]; defs[6].eType=type;
+        Game_linkEntity(&game,E(6),S(3)->x>>6,S(3)->y>>6);
+        decide(83,0);
+        if(16263&(1<<type)) ordinary(); else raised(3);
+    }
+    init();corpse(3,64,0);canvas.destX=S(3)->x;canvas.destY=S(3)->y;
+    decide(83,0);ordinary();
+    init();corpse(3,64,0);corpse(4,128,0);E(3)->info|=RESERVED;
+    decide(83,0);raised(4);
+    init();corpse(3,64,0);corpse(4,128,0);S(3)->info=0;
+    decide(83,0);raised(4);
+    /* Actual circular list order can differ from sprite and distance order. */
+    init();corpse(3,64,0);corpse(4,128,0);
+    Game_activate(&game,E(3));Game_activate(&game,E(4));
+    Game_deactivate(&game,E(4));Game_deactivate(&game,E(3));
+    assert(game.inactiveMonsters==E(5));
+    assert(monsters[5].nextOnList==E(4));
+    decide(83,0);raised(4);
+    /* Second caster sees first caster's reservation. */
+    init();corpse(3,64,0);corpse(4,128,0);Game_activate(&game,E(5));
+    decide(83,0);raised(3);
+    root.random.randTable[1]=83;Entity_aiThink(E(5));
+    assert(monsters[5].target==E(4) && (E(4)->info&RESERVED));
+    assert(root.random.nextRand==2 && game.combatMonsters==E(5));
+    assert(monsters[5].nextAttacker==E(2));
+    /* Continuation does not clear target/flags or consume RNG. */
+    init();corpse(3,64,0);monsters[2].x+=64;monsters[2].target=E(3);
+    E(2)->info|=SPECIAL|ALT;
+    root.random.nextRand=127;Entity_aiThink(E(2));
+    assert(root.random.nextRand==127 && refills==0);
+    assert((E(2)->info&(SPECIAL|ALT))==(SPECIAL|ALT));
+    assert(monsters[2].target==E(3) && continuationCalls==1);
+    assert(S(2)->x==monsters[2].x);
+    /* Boundary 127 is skipped by the original byte RNG. */
+    init();corpse(3,64,0);root.random.nextRand=127;
+    root.random.randTable[127]=255;refillFirst=83;
+    Entity_aiThink(E(2));raised(3);assert(refills==1);
+    init();root.random.nextRand=126;root.random.randTable[126]=84;
+    root.random.randTable[127]=255;refillFirst=0;
+    Entity_aiThink(E(2));
+    assert(refills==1 && root.random.nextRand==1 && game.combatMonsters==E(2));
+    /* Actual ordinary 217 gate, with alternate frame state retained. */
+    init();decide(84,216);ordinary();assert(moveCalls==0 && game.combatMonsters==E(2));
+    init();decide(84,217);ordinary();assert(moveCalls==1 && game.combatMonsters==NULL);
+    assert(game.interpolatingMonsters);
+    init();moveResult=0;decide(84,217);ordinary();
+    assert(moveCalls==1 && game.combatMonsters==E(2));
+    init();E(2)->info|=ALT|SPECIAL;decide(84,0);
+    assert((E(2)->info&(ALT|SPECIAL))==0 && root.random.nextRand==2);
+    /* Actual raise resolution body: stats, activation, relink, and failure. */
+    init();corpse(3,64,0);decide(83,0);raised(3);
+    combat.curTarget=E(3);combat.attackerWeaponId=18;
+    monsters[3].nextAttacker=E(4);
+    resolve_raise(&combat);
+    assert(CombatEntity_getHealth(&monsters[3].ce)==18);
+    assert(CombatEntity_getArmor(&monsters[3].ce)==9);
+    assert(CombatEntity_getMaxHealth(&monsters[3].ce)==18);
+    assert(CombatEntity_getMaxArmor(&monsters[3].ce)==9);
+    assert((E(3)->info&(ACTIVE|ALIVE|LINKED|RESERVED))==(ACTIVE|ALIVE|LINKED));
+    assert((S(3)->info&(SPECIAL|0x1e00))==0);
+    assert(monsters[3].nextAttacker==NULL && game.inactiveMonsters==E(4));
+    assert(monsters[2].nextOnList==E(3) && monsters[3].nextOnList==E(2));
+    assert(Game_findMapEntityXY(&game,S(3)->x,S(3)->y)==E(3));
+    assert(strcmp(hud.text,"fixture is revived!")==0 && facingCalls==1);
+    assert(root.random.nextRand==1);
+    Game_unlinkEntity(&game,E(3));Game_deactivate(&game,E(3));
+    assert(monsters[5].nextOnList==E(3) && monsters[3].nextOnList==E(4));
+    init();corpse(3,64,0);decide(83,0);raised(3);
+    combat.curTarget=E(3);combat.attackerWeaponId=18;
+    E(6)->def=&defs[6];defs[6].eType=1;
+    Game_linkEntity(&game,E(6),S(3)->x>>6,S(3)->y>>6);
+    resolve_raise(&combat);
+    assert(strcmp(hud.text,"Raise failed!")==0);
+    assert((E(3)->info&(ACTIVE|ALIVE|LINKED))==0);
+    assert((E(3)->info&RESERVED)!=0 && (S(3)->info&SPECIAL)!=0);
+    assert(CombatEntity_getHealth(&monsters[3].ce)==0);
+    assert(root.random.nextRand==1 && facingCalls==0);
+    puts("SUBTYPE10 ORIGINAL PASS: 512 gate fixtures, radius, mask, list order, reservation, continuation, refill, ordinary AI, raise resolution");
+    return 0;
+}

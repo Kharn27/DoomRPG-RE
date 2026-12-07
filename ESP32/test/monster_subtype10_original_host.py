@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""P0: compile the original decision/list/raise bodies in an isolated host fixture.
+
+No native production code is linked. The fixture replaces external trace, path,
+clock, sound and HUD services; RNG refill data are injected, not generated.
+This is a behavioral reference for P1-P3, not native or hardware acceptance.
+"""
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parents[2]
+test = Path(__file__).resolve().parent
+
+def read(name):
+    return (root / "src" / name).read_text(encoding="utf-8")
+
+def function(source, name):
+    matches = list(re.finditer(r"^[A-Za-z_][^\n]*\b" + name + r"\([^\n]*\)\n\{", source, re.M))
+    assert len(matches) == 1, (name, len(matches))
+    start = matches[0].start()
+    end = source.index("\n}", start) + 2
+    return source[start:end]
+
+entity, game, combat, ce, rng = map(read, (
+    "Entity.c", "Game.c", "Combat.c", "CombatEntity.c", "DoomRPG.c"))
+attacks = re.search(r"^byte monsterAttacks\[\]\s*=\s*\{[^}]+\};", ce, re.M)
+assert attacks
+ranges = re.findall(r"Weapon_initWeapon\(&combat->weaponInfo\[(\d+)\],\s*\d+,\s*\d+,\s*(\d+),", combat)
+assert [int(i) for i, _ in ranges] == list(range(19))
+range_setup = "\n".join(f"combat.weaponInfo[{i}].rangeMin = {v};" for i, v in ranges)
+start = combat.index("else if (combat->attackerWeaponId == 18) {")
+end = combat.index("\n\t\t\telse {", start)
+raise_body = combat[start:end].replace("else if", "if", 1)
+assert "Raise failed!" in raise_body and "Game_activate" in raise_body
+pieces = [attacks.group(), function(rng, "DoomRPG_randNextByte")]
+pieces += [function(game, n) for n in ("Game_findMapEntityXY",
+    "Game_findMapEntityXYFlag", "Game_activate", "Game_deactivate",
+    "Game_linkEntity", "Game_unlinkEntity")]
+pieces += [function(ce, n) for n in ("CombatEntity_getHealth",
+    "CombatEntity_getMaxHealth", "CombatEntity_getArmor",
+    "CombatEntity_getMaxArmor", "CombatEntity_setHealth", "CombatEntity_setArmor")]
+pieces += [function(entity, "Entity_attack"), function(entity, "Entity_aiThink")]
+pieces += ["static void resolve_raise(Combat_t* combat) {\n"
+    "Sprite_t* sprite; char* msgBuff; Hud_t* hud = combat->doomRpg->hud;\n"
+    "DoomCanvas_t* doomCanvas = combat->doomRpg->doomCanvas;\n"
+    + raise_body + "\n}"]
+with tempfile.TemporaryDirectory(prefix="subtype10-original-") as directory:
+    d = Path(directory)
+    (d / "legacy.inc").write_text("\n\n".join(pieces), encoding="utf-8")
+    (d / "ranges.inc").write_text(range_setup, encoding="utf-8")
+    exe = d / "oracle"
+    subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+        "-I", str(d), str(test / "monster_subtype10_original_fixture.c"),
+        "-o", str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)
