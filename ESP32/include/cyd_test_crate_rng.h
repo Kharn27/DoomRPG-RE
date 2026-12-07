@@ -1,6 +1,7 @@
 #ifndef DOOMRPG_CYD_TEST_CRATE_RNG_H
 #define DOOMRPG_CYD_TEST_CRATE_RNG_H
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include <stdint.h>
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -10,6 +11,9 @@ int CydTestCrateRng_begin(void);
 int CydTestCrateRng_exact(int next);
 int CydTestCrateRng_next(void);
 int CydTestCrateRng_restore(void);
+/* Same lease; bounded subtype10 preview and exact fixture restoration. */
+int CydTestCrateRng_previewSubtype10(uint16_t sprite,uint8_t alternate,
+                                   unsigned* outMisses);
 #ifdef __cplusplus
 }
 #endif
