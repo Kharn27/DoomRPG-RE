@@ -874,15 +874,19 @@ bool PlatformVideo_present() {
     /* One 640-byte stack scanline, no full-size LCD staging framebuffer.
      * Both physical coordinates map to a native 192x144 source, not a
      * previously rendered 160x120 game world. */
+    static_assert(DOOMRPG_VIDEO_BUFFER_WIDTH == 192 &&
+                  DOOMRPG_VIDEO_BUFFER_HEIGHT == 144 &&
+                  DOOMRPG_PHYSICAL_WIDTH == 320 &&
+                  DOOMRPG_PHYSICAL_HEIGHT == 240,
+                  "HD exact 3:5 scanline geometry");
+    uint16_t previousY = UINT16_MAX;
     for (uint16_t py = 0; py < DOOMRPG_PHYSICAL_HEIGHT; ++py) {
         const uint16_t sy = EspVideoNearest_source(
             py, DOOMRPG_VIDEO_BUFFER_HEIGHT, DOOMRPG_PHYSICAL_HEIGHT);
-        const uint16_t* source = framebuffer +
-            (size_t)sy * DOOMRPG_VIDEO_BUFFER_WIDTH;
-        for (uint16_t px = 0; px < DOOMRPG_PHYSICAL_WIDTH; ++px) {
-            const uint16_t sx = EspVideoNearest_source(
-                px, DOOMRPG_VIDEO_BUFFER_WIDTH, DOOMRPG_PHYSICAL_WIDTH);
-            outputRow[px] = source[sx];
+        if (sy != previousY) {
+            EspVideoNearest_expand192To320(framebuffer +
+                (size_t)sy * DOOMRPG_VIDEO_BUFFER_WIDTH, outputRow);
+            previousY = sy;
         }
         platformDisplay->pushPixels(outputRow, DOOMRPG_PHYSICAL_WIDTH);
     }

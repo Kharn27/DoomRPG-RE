@@ -176,34 +176,47 @@ int EspRes60WallMaterial_overlay(uint16_t* fb, size_t fbBytes,
        fbBytes!=ESP_RES60_FRAMEBUFFER_BYTES ||
        packedBytes!=ESP_RES60_WALL_MATERIAL_SOURCE_BYTES)
         return 0;
+    /* Same bounded span recurrence as the Classic hot wall path, but
+     * preserve HD's exact floor(local*64/height) rather than quantizing
+     * its step. Convert the 16 palette entries once per admitted tile. */
+    uint16_t rgb[16];
+    for(unsigned i=0;i<16U;++i)rgb[i]=framebuffer565(raw[i]);
     for(uint32_t x=0U;x<ESP_RES60_WIDTH;++x) {
         const EspRes60WallColumn* item=&columns[x];
-        uint32_t count=0U;
         if(!item->hit || item->texture!=logicalTexture)continue;
-        for(uint32_t row=0U;row<ESP_RES60_WORLD_ROWS;++row) {
-            int32_t local=(int32_t)row-item->top;
-            uint32_t v,ix;
-            uint8_t packedByte,nibble;
-            uint16_t color;
-            if(local<0 || local>=item->height)continue;
+        int32_t first=item->top<0?0:item->top;
+        int32_t end=(int32_t)item->top+item->height;
+        if(end>(int32_t)ESP_RES60_WORLD_ROWS)end=ESP_RES60_WORLD_ROWS;
 #if !DOOMRPG_RES60_P40_FULL_WALLS
-            /* Keep P8's independently verifiable 48x48 original swatch. */
-            if(x>=ESP_RES60_TEXTURE_INSET_X &&
-               row<ESP_RES60_TEXTURE_INSET_SIZE)continue;
+        if(x>=ESP_RES60_TEXTURE_INSET_X &&
+           first<(int32_t)ESP_RES60_TEXTURE_INSET_SIZE)
+            first=ESP_RES60_TEXTURE_INSET_SIZE;
 #endif
-            v=(uint32_t)(((int64_t)local*64)/item->height);
-            if(v>=64U)return 0; /* never read outside the one 2KiB tile */
-            ix=v*64U+item->sourceU;
-            packedByte=packed[ix>>1U];
-            nibble=(uint8_t)((ix&1U)?(packedByte>>4U):(packedByte&15U));
-            color=framebuffer565(raw[nibble]);
-            fb[((size_t)ESP_RES60_WORLD_Y+row)*ESP_RES60_WIDTH+x]=color;
+        if(first>=end)continue;
+        /* record() admits height 1..2048. Clipping proves local in
+         * [0,height), numerator <= 131008, v < 64 at every write.
+         * rem+stepRem < 2*height, so one carry suffices. */
+        const uint32_t height=(uint32_t)item->height;
+        const uint32_t numerator=(uint32_t)(first-item->top)*64U;
+        uint32_t v=numerator/height, rem=numerator%height;
+        const uint32_t step=64U/height, stepRem=64U%height;
+        const uint32_t u=item->sourceU;
+        uint16_t* dst=fb+((size_t)ESP_RES60_WORLD_Y+(uint32_t)first)*ESP_RES60_WIDTH+x;
+        for(int32_t row=first;row<end;++row) {
+            if(v>=64U)return 0;
+            const uint8_t packedByte=packed[v*32U+(u>>1U)];
+            const uint16_t color=rgb[(packedByte>>((u&1U)*4U))&15U];
+            *dst=color;
             stats.sampledFNV=appendFNV(stats.sampledFNV,(uint8_t)color);
             stats.sampledFNV=appendFNV(stats.sampledFNV,(uint8_t)(color>>8U));
-            ++stats.pixels;
-            ++count;
+            /* Do not form an out-of-array pointer after the last row. */
+            if(row+1<end)dst+=ESP_RES60_WIDTH;
+            v+=step;
+            rem+=stepRem;
+            if(rem>=height){rem-=height;++v;}
         }
-        if(count)++stats.columns;
+        stats.pixels+=(uint32_t)(end-first);
+        ++stats.columns;
     }
     *out=stats;
     return 1;

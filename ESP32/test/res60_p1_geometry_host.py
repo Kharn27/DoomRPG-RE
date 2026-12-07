@@ -95,6 +95,24 @@ int main(void) {
     for (unsigned y = 0; y < 240; ++y) {
         assert(EspVideoNearest_source(y, 120, 240) == y / 2);
     }
+    /* Exercise the actual expansion on every HD scanline, preserving the
+     * historical floor-nearest oracle and both destination canaries. */
+    uint16_t src[192], dst[322];
+    unsigned expanded=0;
+    uint16_t last=UINT16_MAX;
+    for(unsigned py=0;py<240;++py) {
+        uint16_t sy=EspVideoNearest_source(py,144,240);
+        if(sy!=last) {
+            for(unsigned x=0;x<192;++x)src[x]=(uint16_t)(sy*192U+x);
+            dst[0]=0x1234;dst[321]=0x5678;
+            EspVideoNearest_expand192To320(src,dst+1);
+            ++expanded;last=sy;
+        }
+        for(unsigned px=0;px<320;++px)
+            assert(dst[px+1]==(uint16_t)(sy*192U+px*192U/320U));
+        assert(dst[0]==0x1234&&dst[321]==0x5678);
+    }
+    assert(expanded==144);
     puts("PASS 50% parity + 60% fractional exact coverage, bounded output");
     return 0;
 }

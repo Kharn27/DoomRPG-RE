@@ -43,7 +43,50 @@ static int readLine(uint32_t n,EspRes60PreviewLine* line,void* ctx) {
  if(n>=4 || !line)return 0;
  *line=lines[n];return 1;
 }
+/* Independent old scalar formula; compare all output bytes, sample FNV,
+ * count and canaries for heights 1..2048 and varied signed clipping. */
+static void exactWallSpans(void) {
+ for(unsigned i=0;i<2048;++i)packed[i]=(uint8_t)(i*13U^(i>>3U));
+ for(unsigned i=0;i<16;++i)palette[i]=(uint16_t)(i*4093U);
+ for(unsigned base=1;base<=2048;base+=192) {
+   EspRes60WallMaterial_reset();
+   for(unsigned i=0;i<192U*144U;++i)buffer[i+1]=original[i]=(uint16_t)(i*137U+base);
+   uint32_t hash=2166136261U,pixels=0,cols=0;
+   for(unsigned x=0;x<192;++x) {
+     unsigned h=(base+x-1U)%2048U+1U,u=(x*17U+base)%64U;
+     int top=(int)((x*31U+base*7U)%(h+192U))-(int)h;
+     uint16_t id=x%7U==0U?8:7;
+     assert(EspRes60WallMaterial_record(x,id,top,(int)h,(uint8_t)u));
+     if(id!=7)continue;
+     unsigned count=0;
+     for(unsigned y=0;y<96;++y) {
+       int local=(int)y-top;
+       if(local<0||local>=(int)h)continue;
+#if !DOOMRPG_RES60_P40_FULL_WALLS
+       if(x>=144U&&y<48U)continue;
+#endif
+       unsigned ix=(unsigned)(((int64_t)local*64)/h)*64U+u;
+       uint16_t raw=palette[(packed[ix/2U]>>((ix&1U)*4U))&15U];
+       uint16_t color=(uint16_t)(((raw&31U)<<11U)|(raw&0x07e0U)|((raw&0xf800U)>>11U));
+       original[(y+24U)*192U+x]=color;
+       hash=(hash^(uint8_t)color)*16777619U;
+       hash=(hash^(uint8_t)(color>>8U))*16777619U;
+       ++count;++pixels;
+     }
+     if(count)++cols;
+   }
+   EspRes60WallMaterial_publish();
+   buffer[0]=0xface;buffer[192U*144U+1U]=0xbeef;
+   EspRes60WallMaterialStats mat;
+   assert(EspRes60WallMaterial_overlay(buffer+1,55296,packed,sizeof(packed),palette,7,&mat));
+   assert(mat.sampledFNV==hash&&mat.pixels==pixels&&mat.columns==cols);
+   assert(!memcmp(buffer+1,original,sizeof(original)));
+   assert(buffer[0]==0xface&&buffer[192U*144U+1U]==0xbeef);
+ }
+ EspRes60WallMaterial_reset();
+}
 int main(void) {
+ exactWallSpans();
  EspRes60PreviewCamera cam={1024,1024,0,36,0x1111,0x2222};
  EspRes60PreviewStats stats;
  EspRes60WallMaterialStats mat;
