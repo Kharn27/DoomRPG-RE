@@ -2,16 +2,17 @@
 #include <stdio.h>
 #include <string.h>
 
-/* CRC32 of the exact user-pushed little-endian RGB565 blobs. */
+/* CRC32 of the deterministic P4 layout derived from the immutable P1 RGB565 source. */
 const uint32_t EspLevelUpUi_baseCrc[ESP_LU_BANDS]={
 0xa67af64fU,0x22fc9b79U,0x4da34190U,0x56b6b95aU,0xb3ebfb3fU,0x09dbd2c4U,
-0x651d5651U,0x021137c8U,0xb634f555U,0x218e663dU,0x3152641aU,0x4f6a5fa7U,
-0x4489dc65U,0x106c1fbdU,0xa119f797U,0x2ca113a2U,0xfa106f5eU,0xcaa0f4d0U,
-0x0a1a75ffU,0x05ce324fU,0xa518ebc7U,0x457bd948U,0x3a9ca8a2U,0xa7b2f247U,
+0x651d5651U,0xca8542faU,0xa8bfce67U,0x181629edU,0xd0254b24U,0xff10d26aU,
+0xb270f319U,0xee8019faU,0xf8d12b8dU,0x64d4a897U,0x10a92dbfU,0x0f8a3429U,
+0xd4a0727dU,0xfd7aea29U,0x2a264788U,0xde7215caU,0x3a9ca8a2U,0xa7b2f247U,
 0xafe97b07U,0x58a6cffdU,0x1b0de320U,0x2535e651U,0x2df32092U,0xefad5fc2U};
 const uint32_t EspLevelUpUi_healthCrc[ESP_LU_HEALTH_H]={
-0x3afeeb72U,0x96dba93fU,0xa50c948aU,0x3bd90265U,0x4684f635U,0x9f857edcU,
-0xaf640821U,0x63516a06U,0xfba69eb8U,0x48b214dcU,0x5a70e65aU};
+0xa60cf59aU,0xa60cf59aU,0xe03411b2U,0x6d92eae7U,0x6d92eae7U,0x4ce8dbebU,
+0xbd480f40U,0x280c7170U,0x280c7170U,0x3c78b6ebU,0xdd382e04U,0x2fedc5bcU,
+0x2fedc5bcU,0x97dfcae1U,0x26adf6d6U};
 uint32_t EspLevelUpUi_crc(const void* bytes,size_t size){
     const uint8_t* p=(const uint8_t*)bytes;
     uint32_t crc=0xffffffffU;
@@ -29,10 +30,11 @@ uint32_t EspLevelUpUi_crc(const void* bytes,size_t size){
     return ~crc;
 }
 typedef struct { int x,y,w,h; } Rect;
-static const Rect values[6]={{36,122,41,9},{126,122,43,9},{218,122,46,9},
-                             {36,157,41,9},{126,157,43,9},{218,157,46,9}};
-static const Rect deltas[6]={{88,122,16,8},{180,122,15,8},{272,122,15,8},
-                             {88,157,16,8},{180,157,15,8},{272,157,15,8}};
+/* P4: full-height 2x compact glyphs in the enlarged original three-by-two cards. */
+static const Rect values[6]={{29,103,52,16},{119,103,52,16},{211,103,52,16},
+                             {29,149,52,16},{119,149,52,16},{211,149,52,16}};
+static const Rect deltas[6]={{86,103,18,16},{178,103,18,16},{270,103,18,16},
+                             {86,149,18,16},{178,149,18,16},{270,149,18,16}};
 static const Rect header={145,40,107,17};
 static const char glyphs[]="0123456789+-> LEV";
 static const uint8_t ink[][7]={
@@ -83,6 +85,33 @@ static void text(uint16_t* pixels,int top,Rect r,const char* s,int sx,int sy,
             }
     }
 }
+/* Four columns plus one blank column, scaled 2x on both axes. The widest
+ * legal old>new value (99>99) occupies 48 px; +5 occupies 18 px. */
+static void statText(uint16_t* pixels,int top,Rect r,const char* s,unsigned creamChars){
+    static const char chars[]="0123456789+>";
+    static const uint8_t rows[][7]={
+        {6,9,9,9,9,9,6},{2,6,2,2,2,2,7},{6,9,1,2,4,8,15},
+        {14,1,1,6,1,1,14},{2,6,10,10,15,2,2},{15,8,8,14,1,9,6},
+        {6,8,8,14,9,9,6},{15,1,2,2,4,4,4},{6,9,9,6,9,9,6},
+        {6,9,9,7,1,1,6},{0,2,2,7,2,2,0},{8,4,2,1,2,4,8}};
+    const unsigned n=(unsigned)strlen(s);
+    const int w=(int)n*10-2;
+    if(!n || w>r.w || r.h<14 || r.x<0 || r.x+r.w>ESP_LU_WIDTH ||
+       r.y<0 || r.y+r.h>ESP_LU_HEIGHT ||
+       top>=r.y+r.h || top+ESP_LU_ROWS<=r.y)return;
+    const int y=r.y+(r.h-14)/2;
+    int x=r.x+(r.w-w)/2;
+    for(unsigned k=0;k<n;k++,x+=10){
+        const char* g=strchr(chars,s[k]);
+        if(!g)continue;
+        for(int j=0;j<7;j++)for(int i=0;i<4;i++)if(rows[g-chars][j]&(8U>>i))
+            for(int dy=0;dy<2;dy++)for(int dx=0;dx<2;dx++){
+                const int yy=y+j*2+dy,xx=x+i*2+dx;
+                if(yy>=top && yy<top+ESP_LU_ROWS)
+                    pixels[(yy-top)*ESP_LU_WIDTH+xx]=k<creamChars?CREAM:GREEN;
+            }
+    }
+}
 int EspLevelUpUi_composeBand(uint16_t* pixels,size_t count,int top,
                             const EspNativeGameplayLevelUpView* v){
     char label[24],s[12];
@@ -100,9 +129,9 @@ int EspLevelUpUi_composeBand(uint16_t* pixels,size_t count,int top,
         unsigned old=(unsigned)current[i]-gain[i];
         if(top>=values[i].y+values[i].h || top+ESP_LU_ROWS<=values[i].y)continue;
         snprintf(s,sizeof(s),"%u>%u",old,(unsigned)current[i]);
-        text(pixels,top,values[i],s,1,1,old>=10?3U:2U);
+        statText(pixels,top,values[i],s,old>=10?3U:2U);
         snprintf(s,sizeof(s),"+%u",(unsigned)gain[i]);
-        text(pixels,top,deltas[i],s,1,1,0);
+        statText(pixels,top,deltas[i],s,0);
     }
     return 1;
 }

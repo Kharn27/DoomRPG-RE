@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 from pathlib import Path
-import zlib, re
+import zlib, re, runpy, hashlib
 root=Path(__file__).resolve().parents[2]
 src=(root/'ESP32/src/esp_level_up_ui.c').read_text()
 header=(root/'ESP32/include/esp_level_up_ui.h').read_text()
@@ -9,26 +9,34 @@ assert '#define ESP_LU_BASE_PATH "/doomrpg/img/base_p1.rgb565"' in header
 assert '#define ESP_LU_HEALTH_PATH "/doomrpg/img/health_restored_p1.rgb565"' in header
 assert not (base/'level_up'/'base_p1.rgb565').exists()
 assert not (base/'level_up'/'health_restored_p1.rgb565').exists()
-for filename,chunk,count,name in [('base_p1.rgb565',5120,30,'baseCrc'),('health_restored_p1.rgb565',254,11,'healthCrc')]:
-    raw=(base/filename).read_bytes()
+builder=runpy.run_path(str(root/'ESP32/scripts/generate_level_up_rom.py'))
+for filename,chunk,count,name in [('base_p1.rgb565',5120,30,'baseCrc'),('health_restored_p1.rgb565',338,15,'healthCrc')]:
+    original=(base/filename).read_bytes()
+    assert hashlib.sha256(original).hexdigest()==builder['SOURCE_SHA'][filename]
+    raw=builder['recompose'](filename,original)
+    if name=='baseCrc':
+        assert raw[:58*640]==original[:58*640]
+        assert raw[174*640:]==original[174*640:]
+    else:
+        assert len(original)==2794
     assert len(raw)==chunk*count
     table=re.search(r'EspLevelUpUi_'+name+r'\[[^\]]+\]=\{([^}]+)\}',src).group(1)
     expected=[int(x,16) for x in re.findall(r'0x([0-9a-f]+)U',table)]
     assert expected==[zlib.crc32(raw[i:i+chunk]) for i in range(0,len(raw),chunk)]
-print('PASS LEVEL-UP-UI exact SD asset sizes and CRC tables')
+print('PASS LEVEL-UP-UI original artwork SHA and recomposed ROM sizes/CRC tables')
 
 # Verify generated ROM is exactly equal to the canonical byte source and the
 # enlarged app leaves the full PAK cache valid, sector-aligned and disjoint.
-import runpy, tempfile, struct
+import tempfile, struct
 with tempfile.TemporaryDirectory() as tmp:
     out=Path(tmp)/'level_up_rom.h'
-    runpy.run_path(str(root/'ESP32/scripts/generate_level_up_rom.py'))['generate'](root,out)
+    builder['generate'](root,out)
     generated=out.read_text()
     for name,filename in [('kLevelUpBaseRom','base_p1.rgb565'),('kLevelUpHealthRom','health_restored_p1.rgb565')]:
         data=re.search(name+r'\[[^\]]+\] = \{([^}]+)\}',generated)
         assert data
         actual=bytes(int(x,16) for x in re.findall(r'0x([0-9a-f]{2})',data.group(1)))
-        assert actual==(base/filename).read_bytes()
+        assert actual==builder['recompose'](filename,(base/filename).read_bytes())
 parts={}
 for line in (root/'ESP32/partitions_cyd_raw_pak.csv').read_text().splitlines():
     if not line.strip() or line.lstrip().startswith('#'):continue

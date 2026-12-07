@@ -25,9 +25,9 @@ inline EspNativeGameplayLevelUpView sample(unsigned id){
 }
 inline bool permitted(int x,int y){
     if(x>=145 && x<252 && y>=40 && y<57)return true;
-    const int xs[6]={36,126,218,88,180,272};
-    const int xe[6]={77,169,264,104,195,287};
-    if((y>=122 && y<131)||(y>=157 && y<166))
+    const int xs[6]={29,119,211,86,178,270};
+    const int xe[6]={81,171,263,104,196,288};
+    if((y>=103 && y<119)||(y>=149 && y<165))
         for(int i=0;i<6;i++)if(x>=xs[i]&&x<xe[i])return true;
     return false;
 }
@@ -49,6 +49,7 @@ inline bool check(unsigned id){
     uint16_t* raw=(uint16_t*)malloc((ESP_LU_PIXELS+2)*sizeof(uint16_t));
     if(!raw)return false;
     bool ok=true;unsigned changes=0,header=0,first=0,last=0;
+    unsigned cellRows[2][6]={};
     for(int top=0;ok && top<ESP_LU_HEIGHT;top+=ESP_LU_ROWS){
         for(int i=0;i<ESP_LU_PIXELS+2;i++)raw[i]=0x1234;
         ok=EspLevelUpUi_composeBand(raw+1,ESP_LU_PIXELS,top,&v) &&
@@ -58,10 +59,23 @@ inline bool check(unsigned id){
             ok=permitted(x,y);
             ++changes;
             if(y<57)++header;
-            if(y>=122 && y<131)++first;
-            if(y>=157 && y<166)++last;
+            if(y>=103 && y<119)++first;
+            if(y>=149 && y<165)++last;
+            const int xs[6]={29,119,211,86,178,270};
+            const int xe[6]={81,171,263,104,196,288};
+            for(int row=0;row<2;row++){
+                const int start=row?149:103;
+                if(y>=start && y<start+16)
+                    for(int cell=0;cell<6;cell++)
+                        if(x>=xs[cell] && x<xe[cell])
+                            cellRows[row][cell]|=1U<<(y-start);
+            }
         }
     }
+    /* Every value/gain occupies all 14 centered physical rows (digits
+     * guarantee a pixel in each row); no hidden shrink-to-fit. */
+    for(int row=0;row<2;row++)for(int cell=0;cell<6;cell++)
+        ok=ok && cellRows[row][cell]==0x7ffeU;
     ok=ok && changes>100 && header && first && last &&
        !EspLevelUpUi_composeBand(raw+1,ESP_LU_PIXELS,1,&v) &&
        !EspLevelUpUi_composeBand(raw+1,ESP_LU_PIXELS-1,0,&v) &&

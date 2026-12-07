@@ -77,8 +77,8 @@ int render(TFT_eSPI* display,const EspNativeGameplayLevelUpView* view,bool dry){
     }
     heap_caps_free(band);
     ok=ok && bands==ESP_LU_BANDS && rows==ESP_LU_HEALTH_H;
-    Serial.printf("[LEVELUP-UI] %s %s source=app-flash reason=%s bands=%u/30 healthRows=%u/11 physicalFNV=%08lx scratch=5120 rowScratch=0 totalUs=%lu heap8=%u->%u->%u largest8=%u->%u file=NONE scratch=FREE\n",
-                  dry?"VERIFY":"DRAW",ok?"PASS":"FALLBACK",reason,bands,rows,
+    Serial.printf("[LEVELUP-UI] %s %s source=app-flash reason=%s bands=%u/30 healthRows=%u/%u physicalFNV=%08lx scratch=5120 rowScratch=0 totalUs=%lu heap8=%u->%u->%u largest8=%u->%u file=NONE scratch=FREE\n",
+                  dry?"VERIFY":"DRAW",ok?"PASS":"FALLBACK",reason,bands,rows,(unsigned)ESP_LU_HEALTH_H,
                   (unsigned long)fnv,(unsigned long)(micros()-start),
                   before,during,heap8(),largestBefore,largest8());
     Serial.printf("[LEVELUP-ROM] %s assetSdOpens=0 assetSdReads=0 residentRam=0 flashUs=%lu crcUs=%lu composeUs=%lu lcdUs=%lu audioUs=%lu audioPumps=%u\n",

@@ -8,8 +8,8 @@ extern "C" {
 #endif
 enum { ESP_LU_WIDTH=320, ESP_LU_HEIGHT=240, ESP_LU_ROWS=8,
        ESP_LU_PIXELS=2560, ESP_LU_BYTES=5120, ESP_LU_BANDS=30,
-       ESP_LU_HEALTH_X=96, ESP_LU_HEALTH_Y=179,
-       ESP_LU_HEALTH_W=127, ESP_LU_HEALTH_H=11 };
+       ESP_LU_HEALTH_X=75, ESP_LU_HEALTH_Y=176,
+       ESP_LU_HEALTH_W=169, ESP_LU_HEALTH_H=15 };
 #define ESP_LU_BASE_PATH "/doomrpg/img/base_p1.rgb565"
 #define ESP_LU_HEALTH_PATH "/doomrpg/img/health_restored_p1.rgb565"
 extern const uint32_t EspLevelUpUi_baseCrc[ESP_LU_BANDS];
