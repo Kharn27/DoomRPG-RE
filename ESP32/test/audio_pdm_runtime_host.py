@@ -76,7 +76,7 @@ struct {unsigned pos=0,reads=0;bool seek(unsigned x){pos=x/2;return true;}
         EspPdmMix_put(out+2*i,(int16_t)(100+pos++));}return (int)n;}} musicFile;
 static uint8_t decoded[kPdmBytes];
 static std::atomic<uint32_t> runtimeVolume{100U};
-static bool bootCreditsAudio=false;
+static bool bootCreditsAudio=false,activeMenuTrack=false;
 static struct {uint32_t maxReadUs=0,maxLockUs=0,maxRefillUs=0,reserveDeferred=0,reserveRefills=0,
     reserveEmpty=0,sdWaitMiss=0,loops=0,rawPeak=0,musicLimited=0,musicPeak=0;} runtimeStats;
 static int64_t esp_timer_get_time(){static int64_t t=0;return ++t;}
@@ -121,7 +121,17 @@ int main(){
     assert(runtimeMusic(noReserve)&&!noReserve.play&&!noReserve.source);
     EspSdAudioGate::blocked=false;
     assert(runtimeMusic(noReserve)&&noReserve.play==480&&noReserve.source==480);
-    puts("P8c raw lookahead: 4-block contention, zero only after depletion, wrap/order, refill, fallback PASS");
+    // Title finite reader: last partial block is padded, never rewinds.
+    activeMenuTrack=true;musicFile.pos=0;
+    PdmRuntimeReserve title;title.bytes=storage;
+    runtimeStats.loops=0;
+    assert(runtimeRefill(title,4,40)&&title.source==wav.sampleFrames);
+    for(unsigned i=0;i<4;++i)assert(runtimeMusic(title));
+    assert(title.play==wav.sampleFrames&&runtimeStats.loops==0);
+    for(unsigned i=(wav.sampleFrames%kPdmFrames)*2U;i<kPdmBytes;++i)assert(decoded[i]==0);
+    assert(runtimeMusic(title)&&runtimeStats.loops==0);
+    for(auto byte:decoded)assert(byte==0);
+    puts("P8c raw lookahead and finite Core0 title padding/order PASS");
 }
 """
 with tempfile.TemporaryDirectory() as d:
@@ -188,9 +198,9 @@ print("P8e pre-write reserve publication and FAT operation timing boundaries PAS
 
 # P1f: boot-only Core0 audio uses the same worker but no world pin/cue.
 credits=(src/"esp_native_boot_credits.cpp").read_text()
-assert 'if (!bootCreditsAudio)' in body(worker,"static bool runtimeBegin(")
-assert 'if (!bootCreditsAudio) runtimeMix(voices);' in body(worker,"static void runtimeWorker(")
-assert 'if(bootCreditsAudio||!effects||' in body(worker,"static bool runtimePoll(")
+assert 'if (!runtimeNonWorld())' in body(worker,"static bool runtimeBegin(")
+assert 'if (!runtimeNonWorld()) runtimeMix(voices);' in body(worker,"static void runtimeWorker(")
+assert 'if(runtimeNonWorld()||!effects||' in body(worker,"static bool runtimePoll(")
 assert 'M_DOOM.wav' in body(audio,"static void begin(")
 start=body(credits,"bool EspNativeBootCredits_begin(")
 assert start.index("EspEntranceMusic_startBootCredits()")<start.index("allocateCache()")
@@ -209,11 +219,18 @@ assert "EspPdmMix_routeGain(bootCreditsAudio)" in w
 assert "if(ok&&bootCreditsAudio)" in w and "fadeBlocks=2U" in w
 assert w.index("EspPdmMix_fadeOut(")<w.index("n<dmaCount",w.index("EspPdmMix_fadeOut("))<w.index("gpio_reset_pin(")<w.index("i2s_driver_uninstall(")
 assert "ok=faded==fadeBlocks&&zeros==dmaCount" in w
-assert close.index("runtimeJoin();")<close.index("if (bootCreditsAudio && EspNativeAudioIntent_isSoundEnabled())")<close.index("EspEntranceMusic_syncIdleOutput();")<close.index("musicFile.close();")
-pdm=(src/"esp_audio_pdm_gameplay.h").read_text()
-p=body(pdm,"static bool pdmBegin(")
-assert "const bool titleBias=activeMenuTrack&&dacEnabled;" in p
-assert "if(!titleBias)" in p
-late=p.index("if(titleBias)")
-assert p.index("i2s_driver_install(")<p.index("i2s_write(")<late<p.index("dac_output_disable(",late)<p.index("i2s_set_pin(")
-print("CREDITS-AUDIO P1 isolated gain, bounded fade/drain and title bias handoff PASS")
+assert close.index("runtimeJoin();")<close.index("if (runtimeParkedQueue)")<close.index("musicFile.close();")
+assert "runtimeParkedQueue=q;" in w and "if(park)" in w
+assert "QueueHandle_t q=runtimeParkedQueue;" in w and "if(!reused)" in w
+assert "if(!reused){routed=true;if(i2s_set_pin" in w
+assert "runtimeNonWorld()||" in begin
+assert "activeMenuTrack&&EspPdmMix_titleDrained(" in w
+assert "if(activeMenuTrack){memset(dst+done*2U,0" in body(worker,"static bool runtimeReadBlock(")
+assert "EspEntranceMusic_handoffBootCredits();" in end
+assert "EspEntranceMusic_releaseBootOutput();" in body(audio,"int EspEntranceMusic_prestartMenuBeforeFirstFrame(")
+assert "EspEntranceMusic_releaseBootOutput();" in (src/"main.cpp").read_text()
+assert "EspSdAudioGate::MainGuard sdTransaction;" in body(pack,"bool readEntryAt(")
+uac=(src/"esp_uac_menu_preview.cpp").read_text()
+assert "EspSdAudioGate::MainGuard sdTransaction;" in body(uac,"static int readAt(")
+assert "EspSdAudioGate::MainGuard sdTransaction;" in body(uac,"static bool openBmp(")
+print("CREDITS-AUDIO P2 Core0 non-world routes, parked transport, title finite drain and SD arbitration PASS")

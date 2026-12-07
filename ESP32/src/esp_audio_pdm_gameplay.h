@@ -77,14 +77,9 @@ static bool pdmBegin() {
     // The existing bounded soft knee limits peaks before the mix.
     pdm.musicGainPct=kPdmMusicBoostPct;
     pdm.heapOpen=heap_caps_get_free_size(MALLOC_CAP_8BIT);
-    // Keep an existing title idle bias through driver allocation/priming.
-    // Other cooperative routes retain their original admission sequence.
-    const bool titleBias=activeMenuTrack&&dacEnabled;
-    if(!titleBias){
-        if(dac_output_disable(DAC_CHANNEL_2)!=ESP_OK)return false;
-        dacEnabled=false;
-        if(rtc_gpio_deinit(kPdmPin)!=ESP_OK)return false;
-    }
+    if(dac_output_disable(DAC_CHANNEL_2)!=ESP_OK)return false;
+    dacEnabled=false;
+    if(rtc_gpio_deinit(kPdmPin)!=ESP_OK)return false;
     i2s_config_t config{};
     config.mode=(i2s_mode_t)(I2S_MODE_MASTER|I2S_MODE_TX|I2S_MODE_PDM);
     config.sample_rate=kRate;
@@ -122,15 +117,8 @@ static bool pdmBegin() {
     pins.mck_io_num=I2S_PIN_NO_CHANGE;pins.bck_io_num=I2S_PIN_NO_CHANGE;
     pins.ws_io_num=I2S_PIN_NO_CHANGE;pins.data_in_num=I2S_PIN_NO_CHANGE;
     pins.data_out_num=kPdmPin;
-    if(titleBias){
-        // No SD I/O, allocation, or log between release and routing.
-        if(dac_output_disable(DAC_CHANNEL_2)!=ESP_OK)return false;
-        dacEnabled=false;
-        if(rtc_gpio_deinit(kPdmPin)!=ESP_OK)return false;
-    }
     pdm.routed=true;
     if(i2s_set_pin(kPdmPort,&pins)!=ESP_OK)return false;
-    if(titleBias)printf("[CREDITSMUSIC] TITLE-ROUTE primed=yes bias=held-until-route\n");
     pdm.startMs=millis();pdm.lastPumpMs=pdm.startMs;pdm.reportMs=pdm.startMs+10000U;
     printf("[PDM-GAME] PLAY path=%s format=PCM_S16LE rate=%u gain=%u slots=1 pairSwap=1 dmaFrames=%u dmaCount=%u dmaBytes=%u heapBefore=%u heapOpen=%u heapDriver=%u largest8=%u timer=OFF ring=NONE\n",
         path,(unsigned)kRate,(unsigned)pdm.musicGainPct,(unsigned)kPdmFrames,(unsigned)pdm.dmaCount,(unsigned)(kPdmBytes*pdm.dmaCount),

@@ -278,6 +278,7 @@ void clearMapFlashRuntime(bool clearStats)
 void resetPhysicalState()
 {
     if (packFile) {
+        EspSdAudioGate::MainGuard sdTransaction;
         packFile.close();
     }
     entryCount = 0;
@@ -671,6 +672,7 @@ bool readEntryAt(uint32_t index, EspAssetPackEntry* outEntry)
         }
     }
     else {
+        EspSdAudioGate::MainGuard sdTransaction;
         if (!packFile) return false;
         const uint64_t absoluteOffset =
             (uint64_t)indexOffset + ((uint64_t)index * (uint64_t)kEntryBytes);
@@ -1480,6 +1482,7 @@ int EspAssetPack_open(const char* path)
                                !sourceProbeReady && isDefaultPath(path);
     uint32_t bootIndexFNV = 2166136261U;
     suspendFontSdBeforePackOpen();
+    EspSdAudioGate::MainGuard sdTransaction;
     packFile = SD.open(path, FILE_READ);
     if (!packFile) {
         return 0;
@@ -2635,6 +2638,7 @@ static int readRangeCore(const EspAssetPackEntry* entry,
         }
     }
     else {
+        EspSdAudioGate::MainGuard sdTransaction;
 #if defined(DOOMRPG_RA2B_CAPTURE) && DOOMRPG_RA2B_CAPTURE
         /* RA2b only: profile actual SD seek + read, not flash or cache hits.
          * The logical lease is already open. Never start I/O for the probe. */

@@ -1,3 +1,4 @@
+#include <string.h>
 #include "esp_native_boot_legals.h"
 #include "esp_native_boot_legals_sd.h"
 #include "esp_boot_credits_scroll.h"
@@ -159,7 +160,10 @@ bool prefetch(){
 }
 void finish(const char* reason){
     // No SD mutex held at join. No cache or file survives the boot owner.
-    EspEntranceMusic_stopBootCredits();audioActive=false;
+    if(strcmp(reason,"timer")==0||strcmp(reason,"touch")==0)
+        EspEntranceMusic_handoffBootCredits();
+    else EspEntranceMusic_stopBootCredits();
+    audioActive=false;
     releaseCache();EspNativeBootLegalsSd_close();
     Serial.printf("[CREDITSSCROLL] END reason=%s frames=%u maxFrameUs=%u sd=closed audio=%s frameUs=%u sdUs=%u lcdUs=%u bytes=%u sdReads=%u prefetchBytes=%u heapBefore=%u heapDuring=%u heapAfter=%u execBefore=%u execAfter=%u ownedBlocks=%u\n",
         reason,(unsigned)frames,(unsigned)maxFrameUs,audioStarted?"on":"off",(unsigned)totalFrameUs,

@@ -3,7 +3,7 @@
 #include <stdint.h>
 // P7h CYD listening adjustment; preserve SFX gain and the 300% supported ceiling.
 constexpr uint16_t kPdmMusicBoostPct=250U;
-constexpr uint16_t kPdmCreditsBoostPct=300U;
+constexpr uint16_t kPdmCreditsBoostPct=400U;
 static inline uint16_t EspPdmMix_routeGain(bool credits) {
     return credits?kPdmCreditsBoostPct:kPdmMusicBoostPct;
 }
@@ -37,11 +37,11 @@ static inline int16_t EspPdmMix_music(int16_t sample,uint32_t frame,uint8_t volu
     return (int16_t)x;
 }
 // Optional track gain, monotonic soft knee before user volume/fade. Unity
-// is bit exact and SFX never pass here. Products fit signed 32 bits at <=300%.
+// is bit exact and SFX never pass here. Products fit signed 32 bits at <=400%.
 static inline int16_t EspPdmMix_musicGain(int16_t sample,uint32_t frame,uint8_t volume,
         uint16_t gainPct,uint32_t* limited) {
     if(gainPct==100U)return EspPdmMix_music(sample,frame,volume);
-    if(gainPct>300U||volume>100U)return 0;
+    if(gainPct>kPdmCreditsBoostPct||volume>100U)return 0;
     int32_t x=(int32_t)sample*gainPct/100;
     const bool neg=x<0;
     uint32_t mag=(uint32_t)(neg?-x:x);

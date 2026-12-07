@@ -18,6 +18,8 @@ void EspEntranceMusic_syncIdleOutput(void);
 int EspEntranceMusic_startBootCredits(void);
 int EspEntranceMusic_serviceBootCredits(void);
 void EspEntranceMusic_stopBootCredits(void);
+void EspEntranceMusic_handoffBootCredits(void);
+void EspEntranceMusic_releaseBootOutput(void);
 /* Final ST_INTRO Continue: close M_IN_CIT WAV/SD/ring BEFORE BSP/map load. */
 void EspEntranceMusic_stopIntroAtHandoff(void);
 /* I3: called only from confirmed new-game ST_INTRO after story assets
