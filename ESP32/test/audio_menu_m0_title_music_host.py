@@ -43,7 +43,8 @@ a = actions.index("DoomRPG_esp32MainMenuDispatchConfirmed(")
 b = actions.index("switch (action)", a)
 part = actions[a:b]
 assert "if (action == DOOMRPG_ESP32_MAIN_MENU_ACTION_START)" in part
-assert part.count("EspEntranceMusic_stopMenuBeforeAction();") == 1
+assert part.count("EspEntranceMusic_stopMenuBeforeStart();") == 1
+assert "EspEntranceMusic_stopMenuBeforeAction();" not in part
 for key in ("LOAD", "OPTIONS", "HELP"):
     assert "action == DOOMRPG_ESP32_MAIN_MENU_ACTION_"+key not in part
 c = actions.index('if (!EspNativeGameplaySave_hasReadableCheckpoint())', b)

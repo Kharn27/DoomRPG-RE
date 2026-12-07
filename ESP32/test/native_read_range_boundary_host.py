@@ -52,6 +52,7 @@ PREFIX = r'''
 #include <climits>
 #include "esp_asset_pack.h"
 #include "esp_asset_pack_io_probe.h"
+#include "esp_sd_audio_gate.h"
 
 constexpr uint32_t kResidentMaxCachedRangeBytes = 1024U;
 constexpr uint32_t kResidentLargeRangeBytes = 2048U;
@@ -267,7 +268,7 @@ def run(source: str, level: int, expect_ok: bool) -> None:
         src.write_text(source)
         build = subprocess.run(
             [cc, "-std=c++11", "-Wall", "-Wextra", "-Werror",
-             "-I", str(ESP / "include"), "-DDOOMRPG_LOG_TRACE=4",
+             "-I", str(ESP / "include"), "-I", str(ESP / "src"), "-DDOOMRPG_LOG_TRACE=4",
              f"-DDOOMRPG_LOG_LEVEL={level}", "-DDOOMRPG_RA2B_CAPTURE=0",
              str(src), "-o", str(exe)],
             capture_output=True, text=True)

@@ -98,6 +98,8 @@ uint32_t EspAssetPack_dataOffset(void);
  * resident cache or source-probe lease. A V1 header or mismatch triggers staging. Oversize
  * packs fail closed. Gameplay never falls back to SD.
  */
+/* Read-only non-world verification; call with audio stopped, never stages. */
+int EspAssetPack_prepareMenuReadOnly(void);
 int EspAssetPack_mapFlashPrepare(uint8_t targetMapId);
 
 /* Force-stage the complete PAK index and payload into raw "spiffs" (not a
