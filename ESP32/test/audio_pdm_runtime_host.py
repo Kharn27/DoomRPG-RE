@@ -310,3 +310,18 @@ assert "setReserveCapacity(reserve.bytes?reserve.capacity:4U)" in worker
 assert "level<target" in body(gate,"void prepareWrite(")
 assert "reserveTarget()" in body(gate,"void prepareWrite(")
 print("P9c bounded 8/4/0 reserve admission, boot exclusion and capacity-aware prefill PASS")
+
+# P9d1: retry only an unallocated pre-open heap refusal, exactly once on a
+# successful WAIT_STATS presentation. Existing guard and handback remain.
+b=body(audio,"static void begin(")
+assert b.index("intermissionHeapRetry=true")<b.index("/* One reader (or none)")
+assert "intermissionPrestartWindow&&gameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER" in b
+svc=body(audio,"void EspEntranceMusic_service(")
+assert "intermissionHeapRetry&&statsPresented&&" in svc
+assert "!intermissionPrestartWindow&&attempted&&phase==kSilent" in svc
+retry=svc[svc.index("if(retryIntermission) {"):svc.index("if (!attempted) {")]
+assert retry.index("intermissionHeapRetry=false")<retry.index("attempted=false")
+assert "!ring&&!fileOpen&&!timerInit&&!runtimeTask&&!EspAssetPack_isOpen()" in retry
+for fn in ("abortIntermissionPresent","stopIntermissionAtAck","stopBeforeLoading"):
+    assert "intermissionHeapRetry=false" in body(audio,"void EspEntranceMusic_"+fn+"(")
+print("P9d1 intermission one-shot pre-open heap retry lifecycle structural PASS")

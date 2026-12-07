@@ -31,8 +31,9 @@ int EspEntranceMusic_prestartIntroBeforeFirstFrame(void);
 void EspEntranceMusic_stopBeforeLoading(void);
 /* Join only the resident Core0 producer before releasing its pinned backing. */
 void EspEntranceMusic_stopResidentWorker(void);
-/* WAIT_STATS owner: bounded prestart before physical stats frame; no late
- * retry on failure. A failed display explicitly tears down prepared audio. */
+/* WAIT_STATS owner: bounded prestart before physical stats frame. Only a
+ * pre-open heap rejection permits one retry after successful presentation;
+ * a failed display explicitly tears down prepared audio and cancels retry. */
 int EspEntranceMusic_prestartIntermissionBeforeFirstFrame(void);
 /* Same INTER producer, only between completed asset/LCD operations. */
 uint32_t EspEntranceMusic_pumpIntermissionPreview(void);

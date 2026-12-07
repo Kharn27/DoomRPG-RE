@@ -162,6 +162,7 @@ static EspAudioLoadingTrack activeGameplayTrack=ESP_AUDIO_LOADING_TRACK_DEFERRED
 static bool menuSessionLatched; /* one attempt per title-session, survives submenus */
 static bool introPrestartWindow; /* main-task only, prior to ST_INTRO clock arm */
 static bool intermissionPrestartWindow; /* bounded synchronous stats pre-present */
+static bool intermissionHeapRetry; /* one post-presentation retry, main-task only */
 static bool fileOpen;
 static bool timerInit;
 static bool callbackAdded;
@@ -1332,6 +1333,9 @@ static void begin(bool intro,bool menu,EspAudioLoadingTrack gameplayTrack) {
     heapBefore=heap_caps_get_free_size(MALLOC_CAP_8BIT);
     const uint32_t largest=heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
     if (!EspAudioMusic_heapBeforeRingOk(heapBefore,largest)) {
+        // Only a resource-free preflight rejection may earn a second attempt.
+        if(intermissionPrestartWindow&&gameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER)
+            intermissionHeapRetry=true;
         printf("[ENTRANCEMUSIC] SILENT reason=heap_guard "
                "heap8=%u largest8=%u\n",
                (unsigned)heapBefore,(unsigned)largest);
@@ -1670,6 +1674,7 @@ int EspEntranceMusic_prestartIntermissionBeforeFirstFrame(void) {
      * Keep the same clock guard and single SD reader; never wait in ISR. */
     if (attempted && activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER)
         return phase==kPlay ? 1 : 0;
+    intermissionHeapRetry=false;
     if (phase!=kSilent || ring!=nullptr || fileOpen || timerInit)
         closeMusic("INTERMISSION_ENTRY_REPLACE_PRIOR");
     EspEntranceMusic_syncIdleOutput();
@@ -1697,7 +1702,8 @@ int EspEntranceMusic_prestartIntermissionBeforeFirstFrame(void) {
                      activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER) ? 1 : 0;
     if (!ready && (ring!=nullptr || fileOpen || timerInit))
         closeMusic("INTERMISSION_PRESTART_TIMEOUT");
-    /* Missing/invalid WAV, memory or clock failure: no late audio onset. */
+    /* Only the pre-open heap guard can arm one retry after stats artwork
+     * has returned its scratch. Other admission/clock/WAV failures stay silent. */
     attempted=true;
     activeGameplayTrack=ESP_AUDIO_LOADING_TRACK_M_INTER;
     printf("[INTERMUSIC] PRESTART ready=%d elapsedMs=%u beforeStatsPresent=1 phase=%u queued=%u ringBytes=%u\n",
@@ -1708,6 +1714,7 @@ int EspEntranceMusic_prestartIntermissionBeforeFirstFrame(void) {
 }
 
 void EspEntranceMusic_abortIntermissionPresent(void) {
+    intermissionHeapRetry=false;
     if (activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_M_INTER) return;
     if (phase!=kSilent || ring!=nullptr || fileOpen || timerInit)
         closeMusic("INTERMISSION_PRESENT_FAILED");
@@ -1716,6 +1723,7 @@ void EspEntranceMusic_abortIntermissionPresent(void) {
 }
 
 void EspEntranceMusic_stopIntermissionAtAck(void) {
+    intermissionHeapRetry=false;
     if (activeGameplayTrack!=ESP_AUDIO_LOADING_TRACK_M_INTER) return;
     const int wasLive=(phase!=kSilent || ring!=nullptr || fileOpen || timerInit) ? 1 : 0;
     if (wasLive) closeMusic("INTERMISSION_ACK_BEFORE_BSP");
@@ -1737,6 +1745,7 @@ void EspEntranceMusic_stopBeforeLoading(void) {
     menuSessionLatched=false;
     introPrestartWindow=false;
     intermissionPrestartWindow=false;
+    intermissionHeapRetry=false;
     EspEntranceMusic_syncIdleOutput();
     printf("[LOADAUDIO-L1] STOP_FOR_LOADING priorActive=%d "
            "sdFile=CLOSED ring=FREE timer=OFF next=deferred\n",wasLive);
@@ -1897,6 +1906,7 @@ void EspEntranceMusic_service(bool gameplayActive,bool sdReady) {
         activeIntroTrack=false;
         activeMenuTrack=false;
         activeGameplayTrack=ESP_AUDIO_LOADING_TRACK_DEFERRED;
+        intermissionHeapRetry=false;
         if (!menu) menuSessionLatched=false;
         return;
     }
@@ -1904,6 +1914,22 @@ void EspEntranceMusic_service(bool gameplayActive,bool sdReady) {
      * slot that lease is raw internal flash, NOT the SD bus used by music.
      * Only a genuine SD-backed lease blocks the producer. */
     if (!EspAssetPack_musicSdSafe()) return;
+    // The next ordinary service visit is after successful stats presentation
+    // and after the synchronous artwork draw has returned all scratch.
+    // Never open a second reader; consume the retry before invoking begin().
+    const bool retryIntermission=intermissionHeapRetry&&statsPresented&&
+        !intermissionPrestartWindow&&attempted&&phase==kSilent&&
+        activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER;
+    if(retryIntermission) {
+        intermissionHeapRetry=false;
+        if(!ring&&!fileOpen&&!timerInit&&!runtimeTask&&!EspAssetPack_isOpen()&&
+           EspAssetPack_isResident()&&soundOn) {
+            attempted=false;
+            printf("[INTERMUSIC] RETRY reason=preopen_heap_guard afterStatsPresent=1 heap8=%u largest8=%u\n",
+                (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
+                (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
+        }
+    }
     if (!attempted) {
         if (menu)
             printf("[MENUMUSIC] ROUTE track=M_DM2TTL.wav "
@@ -1912,6 +1938,9 @@ void EspEntranceMusic_service(bool gameplayActive,bool sdReady) {
             printf("[INTERMUSIC] ROUTE track=M_INTER.wav owner=%s loop=yes one-reader=yes\n",
                    intermissionPrestartWindow?"prepresent-WAIT_STATS":"presented-WAIT_STATS");
         begin(intro,menu,gameplayTrack);
+        if(retryIntermission)
+            printf("[INTERMUSIC] RETRY-RESULT ready=%u phase=%u afterStatsPresent=1\n",
+                (unsigned)(phase==kPlay),(unsigned)phase);
     }
     if (phase==kSilent) return;
     if(runtimeTask) {

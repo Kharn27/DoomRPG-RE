@@ -26,7 +26,14 @@ def main():
     assert {s for s in config if s.startswith("env:")} == {
         "env:esp32-cyd", "env:esp32-cyd-trace", "env:esp32-cyd-bringup",
         "env:esp-cyd-inverted", "env:esp32-cyd-test-runner",
-        "env:esp32-cyd-test-runner-inverted"}
+        "env:esp32-cyd-test-runner-inverted", "env:esp32-cyd-test-runner-audio-inverted"}
+    focus=config["env:esp32-cyd-test-runner-audio-inverted"]
+    assert focus["extends"]=="env:esp32-cyd-test-runner-inverted"
+    assert focus["build_flags"].split()==[
+        "${env:esp32-cyd-test-runner-inverted.build_flags}", "-D",
+        "DOOMRPG_CYD_TEST_AUDIO_FOCUS=1",
+        "-I.pio/libdeps/esp32-cyd-test-runner-audio-inverted/TFT_eSPI"]
+    assert set(focus)=={"extends","build_flags"}
     for profile, parent in (("esp32-cyd-test-runner", "esp32-cyd"),
                             ("esp32-cyd-test-runner-inverted", "esp-cyd-inverted")):
         diagnostic = config["env:"+profile]
