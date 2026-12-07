@@ -45,6 +45,8 @@ void EspEntranceMusic_abortIntermissionPresent(void);
 void EspEntranceMusic_stopIntermissionAtAck(void);
 /* MENU-M1: close title SD/ring/timer only for real game handoff. */
 void EspEntranceMusic_stopMenuBeforeAction(void);
+/* Confirmed START: close title reader/worker, retain only silent PDM output. */
+void EspEntranceMusic_stopMenuBeforeStart(void);
 /* MENU-M1: synchronous bounded prestart before FIRST physical title present. */
 int EspEntranceMusic_prestartMenuBeforeFirstFrame(void);
 /* LOAD-L1: one-time bounded configured-map music prestart after map/cache/HUD

@@ -33,7 +33,7 @@ static bool runtimeGate=false;
 // Only the installed zero-fed I2S transport survives the boot handoff.
 // Core1 accesses this queue only after the previous Core0 task is joined.
 static QueueHandle_t runtimeParkedQueue=nullptr;
-static bool runtimeKeepOutput=false;
+static std::atomic<bool> runtimeKeepOutput{false};
 static void runtimeReleaseParkedOnCore0(void*) {
     if(gpio_reset_pin(kPdmPin)!=ESP_OK ||
        gpio_set_direction(kPdmPin,GPIO_MODE_INPUT)!=ESP_OK ||
@@ -213,7 +213,7 @@ static void runtimeWorker(void*) {
     QueueHandle_t q=runtimeParkedQueue;
     runtimeParkedQueue=nullptr;
     const bool reused=q!=nullptr;
-    bool installed=reused,routed=reused,ok=false;
+    bool installed=reused,routed=reused,ok=false,titleDrained=false;
     PdmRuntimeReserve reserve;
     const char* why="install";
     do {
@@ -286,6 +286,9 @@ static void runtimeWorker(void*) {
             if(!runtimeWrite()||!runtimeEvents(q,true))break;
             runtimeStats.submitted+=kPdmFrames;
             if(activeMenuTrack&&EspPdmMix_titleDrained(wav.sampleFrames,runtimeStats.submitted,kPdmFrames,dmaCount)){
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
+                titleDrained=!bootCreditsAudio;
+#endif
                 ok=true;break;
             }
             const int64_t now=esp_timer_get_time();
@@ -296,9 +299,11 @@ static void runtimeWorker(void*) {
             }
         }
         ok=ok||runtimeStopRequested.load(std::memory_order_acquire);
-        // Only a requested credits stop. Gameplay/intermission join semantics
-        // stay unchanged. Core0 remains the sole SD/DMA producer through drain.
-        if(ok&&bootCreditsAudio){
+        // Credits and confirmed START share the bounded non-world drain.
+        // Natural title EOF already submitted a complete silent DMA reserve.
+        // Gameplay/intermission join semantics remain unchanged.
+        if(ok&&(bootCreditsAudio||(activeMenuTrack&&!titleDrained&&
+            runtimeKeepOutput.load(std::memory_order_acquire)))){
             constexpr uint32_t fadeBlocks=2U;
             uint32_t faded=0,zeros=0;
             for(uint32_t n=0;n<fadeBlocks;++n){
@@ -319,14 +324,16 @@ static void runtimeWorker(void*) {
                 runtimeStats.submitted+=kPdmFrames;++zeros;
             }
             ok=faded==fadeBlocks&&zeros==dmaCount;
-            why="credits-drain";
-            printf("[CREDITSMUSIC] DRAIN %s fadeBlocks=%u/2 zeroBlocks=%u/4\n",
+            why=bootCreditsAudio?"credits-drain":"title-drain";
+            printf(bootCreditsAudio?"[CREDITSMUSIC] DRAIN %s fadeBlocks=%u/2 zeroBlocks=%u/4\n":
+                "[MENUMUSIC] DRAIN %s fadeBlocks=%u/2 zeroBlocks=%u/4\n",
                 ok?"PASS":"FAIL",(unsigned)faded,(unsigned)zeros);
         }
     } while(false);
     EspSdAudioGate::requestRefill(false);
     EspSdAudioGate::publishReserve(0U,false);
-    const bool park=ok&&bootCreditsAudio&&runtimeKeepOutput&&installed&&routed;
+    const bool park=ok&&installed&&routed&&(titleDrained||
+        ((bootCreditsAudio||activeMenuTrack)&&runtimeKeepOutput.load(std::memory_order_acquire)));
     if(park){
         // tx_desc_auto_clear and the full zero drain keep PDM silence while
         // engine startup owns SD exclusively. No worker/file/gate survives.

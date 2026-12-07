@@ -342,7 +342,7 @@ print("P9d1 intermission one-shot pre-open heap retry lifecycle structural PASS"
 w=body(worker,"static void runtimeWorker(")
 assert "EspPdmMix_routeGain(bootCreditsAudio)" in body(worker,"static bool runtimeMusic(")
 assert "EspPdmMix_routeGain(bootCreditsAudio)" in w
-assert "if(ok&&bootCreditsAudio)" in w and "fadeBlocks=2U" in w
+assert "if(ok&&(bootCreditsAudio||(activeMenuTrack&&!titleDrained&&" in w and "fadeBlocks=2U" in w
 assert w.index("EspPdmMix_fadeOut(")<w.index("n<dmaCount",w.index("EspPdmMix_fadeOut("))<w.index("gpio_reset_pin(")<w.index("i2s_driver_uninstall(")
 assert "ok=faded==fadeBlocks&&zeros==dmaCount" in w
 assert close.index("runtimeJoin();")<close.index("if (runtimeParkedQueue)")<close.index("musicFile.close();")
@@ -415,3 +415,22 @@ font=(src/"esp_native_font_sd.cpp").read_text()
 read=body(font,'int EspNativeFontSd_read(')
 assert "bytes>2048U?2048U:bytes" in read and read.index("EspSdAudioGate::yieldToRefill();")<read.index("EspSdAudioGate::Guard guard;")<read.index("slot->file.seek(offset)")
 print("CREDITS-AUDIO P4 menu read-only flash and bounded override reads PASS")
+
+# P6 title -> START: retain only the transport, including natural EOF.
+stop=body(audio,"static void stopMenuBeforeAction(")
+assert stop.index("runtimeKeepOutput.store(true,std::memory_order_release)")<stop.index('closeMusic("MENU_ACTION_BEFORE_PAK")')
+assert stop.index('closeMusic("MENU_ACTION_BEFORE_PAK")')<stop.index("if (!keepOutput) EspEntranceMusic_releaseBootOutput();")
+assert "stopMenuBeforeAction(true)" in body(audio,"void EspEntranceMusic_stopMenuBeforeStart(")
+assert "stopMenuBeforeAction(false)" in body(audio,"void EspEntranceMusic_stopMenuBeforeAction(")
+assert "titleDrained=!bootCreditsAudio;" in w and "park=ok&&installed&&routed&&(titleDrained||" in w
+assert "std::atomic<bool> runtimeKeepOutput" in worker
+assert "if(!runtimeTask&&runtimeParkedQueue)" in body(audio,"void EspEntranceMusic_releaseBootOutput(")
+intro=body(audio,"int EspEntranceMusic_prestartIntroBeforeFirstFrame(")
+assert intro.count("EspEntranceMusic_releaseBootOutput();")==3
+assert 'if (!ready) EspEntranceMusic_releaseBootOutput();' in intro
+assert 'if(enabled)return;' in body(audio,"void EspEntranceMusic_syncIdleOutput(")
+actions=(src/"native_main_menu_actions.c").read_text()
+assert "EspEntranceMusic_stopMenuBeforeStart();" in actions
+assert "EspEntranceMusic_releaseBootOutput(); // failed START" in actions
+assert 'closeMusic("INTRO_EXIT_BEFORE_MAP")' in body(audio,"void EspEntranceMusic_stopIntroAtHandoff(")
+print("CREDITS-AUDIO P6 title-to-intro transport ownership and failure cleanup PASS")
