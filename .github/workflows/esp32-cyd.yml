@@ -1179,30 +1179,6 @@ jobs:
         working-directory: ESP32
         run: pio run -e esp32-cyd
 
-      - name: Build scoped CYD audio runner and verify linked registry and binary budget
-        working-directory: ESP32
-        run: |
-          pio run -e esp32-cyd-test-runner-audio-inverted
-          python - <<'PY'
-          from pathlib import Path
-          import subprocess
-          root = Path('.pio/build/esp32-cyd-test-runner-audio-inverted')
-          nm = Path.home()/'.platformio/packages/toolchain-xtensa-esp32/bin/xtensa-esp32-elf-nm'
-          symbols = subprocess.check_output([str(nm), '-C', str(root/'firmware.elf')], text=True)
-          for name in ('cydTestAudioSdGateSuite', 'cydTestAudioNativeSuite', 'CydTestRunner_start'):
-              assert name in symbols, name
-          for name in ('cydTestPdmWorkerSuite', 'cydTestPdmResidentSuite', 'cydTestLcdSuite', 'cydTestMissionSecretSuite', 'cydTestLevelUpUiSuite'):
-              assert name not in symbols, name
-          size = (root/'firmware.bin').stat().st_size
-          import csv
-          with Path('partitions_cyd_raw_pak.csv').open() as f:
-              apps = [row for row in csv.reader(line for line in f if line.strip() and not line.lstrip().startswith('#')) if row[0].strip() == 'app0']
-          assert len(apps) == 1 and apps[0][1].strip() == 'app'
-          limit = int(apps[0][4].strip(), 0)
-          print(f'Audio runner image={size} partition={limit} margin={limit-size}')
-          assert size <= limit-32768, 'scoped audio image must leave >=32 KiB'
-          PY
-
       - name: Build opt-in CYD test runner profiles
         working-directory: ESP32
         run: |

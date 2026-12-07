@@ -17,15 +17,10 @@
 #error "runner must embed actual build SHA"
 #endif
 namespace {
-#if defined(DOOMRPG_CYD_TEST_AUDIO_FOCUS) && DOOMRPG_CYD_TEST_AUDIO_FOCUS
-constexpr const char* profile="audio-inverted";
-constexpr const char* fullLabel="AUDIO REGRESSION";
-#elif defined(DOOMRPG_CYD_ALTERNATE_PANEL_INVERSION) && DOOMRPG_CYD_ALTERNATE_PANEL_INVERSION
+#if defined(DOOMRPG_CYD_ALTERNATE_PANEL_INVERSION) && DOOMRPG_CYD_ALTERNATE_PANEL_INVERSION
 constexpr const char* profile="inverted";
-constexpr const char* fullLabel="FULL REGRESSION";
 #else
 constexpr const char* profile="normal";
-constexpr const char* fullLabel="FULL REGRESSION";
 #endif
 struct Context {
     uint32_t heapBefore,heapRun,heapMin,largestMin,stackMin;
@@ -96,7 +91,7 @@ void drawMenu(const char* status){
             char label[32];snprintf(label,sizeof(label),"%s (%u)",cydTestSuites[index].label,cydTestSuites[index].cases);
             button(52+48*i,label);
         }
-        char label[32];snprintf(label,sizeof(label),"%s (%u)",fullLabel,
+        char label[32];snprintf(label,sizeof(label),"FULL REGRESSION (%u)",
             CydTestRunner_expected(cydTestSuites,cydTestSuiteCount,CYD_TEST_ALL));
         button(148,label);
         if(cydTestSuiteCount>perPage){
