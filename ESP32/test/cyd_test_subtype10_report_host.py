@@ -48,8 +48,10 @@ reject(bad)
 live=lines.copy()
 live[11]=live[11].replace("fixture-no-refill","fixture-attack-no-refill")
 live[12]=live[12].replace("monsters=12345678","monsters=23456789").replace("player=12345678","player=34567890").replace("target=12345678","target=45678901")
-live[13]=live[13].replace("SUBTYPE10-BASELINE","SUBTYPE10-LIVE").replace("target=exact","target=alternate-only").replace("rngBytes=0","rngBytes=17").replace("probes=0","probes=1")+" weapon=15 damage=8 hpBefore=30 hpAfter=22 altBefore=0 altAfter=1 player=exact monsters=exact impact9=deferred"
+live[13]=live[13].replace("SUBTYPE10-BASELINE","SUBTYPE10-LIVE").replace("target=exact","target=alternate-only").replace("rngBytes=0","rngBytes=17").replace("probes=0","probes=1")+" weapon=15 damage=8 hpBefore=30 hpAfter=22 altBefore=0 altAfter=1 player=exact monsters=exact impact9=lease187"
+live.insert(12,"SUBTYPE10-IMPACT PASS sprite=149 probe=1 logical=187 mode=7 frame=0 witness=committed-lease")
 assert check(live)["cases"]==1
-for old,new in (("rngBytes=17","rngBytes=16"),("hpAfter=22","hpAfter=23"),("altAfter=1","altAfter=0"),("probes=1","probes=0"),("impact9=deferred","impact9=done"),("target=45678901","target=12345678"),("SUBTYPE10-LIVE PASS","SUBTYPE10-BASELINE PASS")):
+for old,new in (("rngBytes=17","rngBytes=16"),("hpAfter=22","hpAfter=23"),("altAfter=1","altAfter=0"),("probes=1","probes=0"),("impact9=lease187","impact9=done"),("logical=187","logical=184"),("mode=7","mode=0"),("target=45678901","target=12345678"),("SUBTYPE10-LIVE PASS","SUBTYPE10-BASELINE PASS")):
     reject([l.replace(old,new) for l in live])
+reject([l for l in live if not l.startswith("SUBTYPE10-IMPACT ")])
 print("SUBTYPE10 report PASS: baseline and real attack lifecycle, negative witnesses rejected")

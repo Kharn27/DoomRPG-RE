@@ -14,6 +14,7 @@
 #include "esp_native_gameplay_monster_retaliation.h"
 #include "esp_native_gameplay_monster_drop.h"
 #include "esp_native_gameplay_player_state.h"
+#include "esp_native_gameplay_player_pain_visual.h"
 #include "esp_native_resident_gameplay.h"
 #include "esp_map_sprite_topology.h"
 #include "esp_map_script_state.h"
@@ -22,6 +23,8 @@
 #include <esp_heap_caps.h>
 #include <esp_timer.h>
 #include <string.h>
+
+extern "C" unsigned int DoomRPG_GetUpTimeMS(void);
 
 namespace {
 struct Fingerprints {
@@ -41,7 +44,7 @@ struct Context {
     uint16_t sprite,tile,link,order;
     uint8_t visual,phase;
     int soundBefore;
-    bool soundOwned,rngOwned;
+    bool soundOwned,rngOwned,impactSeen;
 };
 static Context* owner;
 static bool seen=false;
@@ -173,6 +176,17 @@ static CydTestResult step(void* p,uint8_t id){
     const auto status=CydTestLive_service(&c.live);
     sample(c);
     if(status!=CYD_TEST_PASS)return status;
+    uint32_t impactProbe=0U;uint16_t impactLogical=0U;uint8_t impactFrame=0U;
+    if(EspNativePlayerPainVisual_impactInfo(DoomRPG_GetUpTimeMS(),
+                                            &impactProbe,&impactLogical,&impactFrame)){
+        if(impactProbe!=c.probes+1U||impactLogical!=187U||impactFrame>2U||
+           EspNativePlayerPainVisual_impactRenderMode(impactLogical)!=7U)
+            return fail("impact9-owner");
+        if(!c.impactSeen)
+            printf("[CYDTEST] SUBTYPE10-IMPACT PASS sprite=149 probe=%lu logical=187 mode=7 frame=%u witness=committed-lease\n",
+                   (unsigned long)impactProbe,(unsigned)impactFrame);
+        c.impactSeen=true;
+    }
     const auto* t=EspNativeGameplayMonsterTurn_view();
     const auto* ret=EspNativeGameplayMonsterRetaliation_view();
     if(!t)return fail("turn");
@@ -200,11 +214,11 @@ static CydTestResult step(void* p,uint8_t id){
        after.drops!=c.before.drops||memcmp(pstate,&c.expectedPlayer,sizeof c.expectedPlayer)||
        !ret||ret->committedAttacks!=c.committedBefore+1U||
        ret->lastAttackerSpriteIndex!=c.sprite||ret->lastResolvedProbe!=c.probes+1U||
-       t->attackProbes!=c.probes+1U||ret->renderRollbacks||
+       t->attackProbes!=c.probes+1U||ret->renderRollbacks||!c.impactSeen||
        !CydTestFixture_matchesResidentRuntime(&c.live.source)||!CydTestLcd_snapshot(lcd)||
        !EspNativeResidentGameplay_turnLampWorld())return fail("baseline-state");
     printState("AFTER",c,after);
-    printf("[CYDTEST] SUBTYPE10-LIVE PASS map=2 sprite=%u seq=%lu turns=%lu->%lu target=alternate-only position=exact link=exact visual=exact active=1 immutable=1 queue=empty rngBytes=%d probes=%lu elapsedUs=%lu heapMin=%lu largestMin=%lu dmaMin=%lu lcdFrames=%lu lcdBytes=%lu audio=not-serviced checkpoint=none weapon=15 damage=%ld hpBefore=30 hpAfter=%u altBefore=%u altAfter=%u player=exact monsters=exact impact9=deferred\n",
+    printf("[CYDTEST] SUBTYPE10-LIVE PASS map=2 sprite=%u seq=%lu turns=%lu->%lu target=alternate-only position=exact link=exact visual=exact active=1 immutable=1 queue=empty rngBytes=%d probes=%lu elapsedUs=%lu heapMin=%lu largestMin=%lu dmaMin=%lu lcdFrames=%lu lcdBytes=%lu audio=not-serviced checkpoint=none weapon=15 damage=%ld hpBefore=30 hpAfter=%u altBefore=%u altAfter=%u player=exact monsters=exact impact9=lease187\n",
         (unsigned)c.sprite,(unsigned long)c.seq,(unsigned long)c.turns,(unsigned long)t->scheduledTurns,
         cursor,(unsigned long)(t->attackProbes-c.probes),(unsigned long)((uint32_t)esp_timer_get_time()-c.started),
         (unsigned long)c.heapMin,(unsigned long)c.largestMin,(unsigned long)c.dmaMin,

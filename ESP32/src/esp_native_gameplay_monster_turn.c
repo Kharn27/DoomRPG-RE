@@ -1116,7 +1116,8 @@ static EspNativeGameplayMonsterMemberProbeStatus probeMember(
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
 /* P1b physical admission: real ordered producer, bounded to the already
  * qualified direct-player, no-refill ordinary attack. Special selection,
- * movement and impact9 are not yet owned. Only the diagnostic lease calls
+ * movement are not yet owned. The existing retaliation/pain owner maps
+ * weapon15 subtype10 to logical187. Only the diagnostic lease calls
  * this leaf, so no partial subtype10 AI is admitted in normal firmware. */
 int EspNativeGameplayMonsterTurn_cydTestPublishSubtype10Attack(
     struct DoomRPG_s* doomRpg, uint16_t spriteIndex) {
@@ -1154,7 +1155,7 @@ int EspNativeGameplayMonsterTurn_cydTestPublishSubtype10Attack(
     turnOwner.movementGateStatus=0U;
     ++turnOwner.view.attackProbes;
     turnOwner.view.lastAttackerSpriteIndex=spriteIndex;
-    printf("[SUBTYPE10] ATTACK-ARM probe=%u sprite=%u weapon=15 alt=%u->%u special=%u ai=%u hit=%u damage=%d armorDamage=%d prefixBytes=1 remainingBytes=3 impact9=deferred\n",
+    printf("[SUBTYPE10] ATTACK-ARM probe=%u sprite=%u weapon=15 alt=%u->%u special=%u ai=%u hit=%u damage=%d armorDamage=%d prefixBytes=1 remainingBytes=3 impact9=existing-pain-owner\n",
            (unsigned)turnOwner.view.attackProbes,(unsigned)spriteIndex,
            (unsigned)planned.alternateBefore,(unsigned)planned.alternateAfter,
            (unsigned)planned.specialByte,(unsigned)planned.aiByte,
