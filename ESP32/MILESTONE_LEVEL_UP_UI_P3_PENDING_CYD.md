@@ -8,3 +8,6 @@ P2a hardware witness: platformio-device-monitor-261207-094759.log, firmware 495c
 
 ## P3a — rebase and diagnostic compatibility (pending CI/CYD)
 Replayed all four LEVEL-UP commits on main 7c53bc73f881f3c606e3b211c21d53e15886c5b2, MONSTER-ACTIVATION-LATENCY P2 (PR #513). Combined both CI additions without changing the new gameplay fix. Pre-rebase P3 CI 47785053989 failed SDL-F18 whole-file historical oracle solely on two resident touch log strings. Restore that translation unit byte-for-byte to main; new precise touch acceptance/rejection diagnostics live in the level-up owner itself. Existing resident log strings remain historical compatibility labels, not the hit-test authority. Historical hash unchanged; no waiver. Simplify the host ROM byte-oracle regex. Same P3 flash layout, assets, rendering and touch semantics. Full CI and device retest still required.
+
+## P3a physical acceptance
+See [normal CYD visual/audio PASS](MILESTONE_LEVEL_UP_UI_P3A_CYD_PASS.md) for exact evidence and remaining coverage.
