@@ -100,6 +100,50 @@ static inline int EspRes60Angle_hit(const EspRes60AngleRay* ray,
     if(num<=0||u<0||u>den||scaled<4*den||scaled>4096*den)return 0;
     *hit=(EspRes60AngleHit){num,den,u};return 1;
 }
+/* P92a: exact diagonal specialization. The original source table must
+ * have equal absolute sine/cosine, otherwise use the general Q16 path.
+ * No assumed 46341 constant and no quantization of non-diagonal angles. */
+static inline int32_t EspRes60Angle_diagonalFactor(const EspRes60AngleBasis* b) {
+    if(!b||b->sin < -65536||b->sin > 65536||
+       b->cos < -65536||b->cos > 65536)return 0;
+    const int32_t s=b->sin<0?-b->sin:b->sin;
+    const int32_t c=b->cos<0?-b->cos:b->cos;
+    return s==c?s:0;
+}
+static inline int EspRes60Angle_diagonalRay(const EspRes60AngleBasis* b,
+    unsigned col,EspRes60AngleRay* r) {
+    if(!r||col>=192U||!EspRes60Angle_diagonalFactor(b))return 0;
+    const int32_t s=b->sin<0?-1:1,c=b->cos<0?-1:1;
+    const int32_t k=(int32_t)(2U*col)-191;
+    r->x=192*c+k*s;r->y=-192*s+k*c;
+    return 1;
+}
+/* Reduced ray has components <=383; both determinant and U fit signed
+ * 32 bits (2*383*2048). World-only numerator <=2*2048*2048.
+ * Reject outside segments before expensive 64-bit products. For admitted
+ * hits restore the original Q16 determinants verbatim, so tie order,
+ * depth clipping, UV, wall pixels and hashes remain EXACTLY P91a.
+ * factor and ray are paired by diagonalFactor/diagonalRay at the caller. */
+static inline int EspRes60Angle_hitDiagonal(const EspRes60AngleRay* ray,
+    int32_t factor,int32_t vx,int32_t vy,int32_t ax,int32_t ay,
+    int32_t bx,int32_t by,EspRes60AngleHit* hit) {
+    if(!ray||!hit||factor<=0||factor>65536||
+       vx<0||vx>=2048||vy<0||vy>=2048||
+       !EspRes60Angle_validPoint(ax,ay)||!EspRes60Angle_validPoint(bx,by)||
+       ray->x < -383||ray->x > 383||ray->y < -383||ray->y > 383)return 0;
+    const int32_t sx=bx-ax,sy=by-ay,dx=ax-vx,dy=ay-vy;
+    int32_t den=ray->x*sy-ray->y*sx;
+    if(!den)return 0;
+    int32_t num=dx*sy-dy*sx;
+    int32_t u=dx*ray->y-dy*ray->x;
+    if(den<0){den=-den;num=-num;u=-u;}
+    if(num<=0||u<0||u>den)return 0;
+    const int64_t fullDen=(int64_t)den*factor;
+    const int64_t scaled=(int64_t)num*INT64_C(12582912);
+    if(scaled<4*fullDen||scaled>4096*fullDen)return 0;
+    *hit=(EspRes60AngleHit){num,fullDen,(int64_t)u*factor};return 1;
+}
+
 static inline int EspRes60Angle_nearer(const EspRes60AngleHit* a,
                                        const EspRes60AngleHit* b) {
     return a->numerator*b->denominator<b->numerator*a->denominator;

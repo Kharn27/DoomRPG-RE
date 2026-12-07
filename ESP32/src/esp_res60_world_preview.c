@@ -290,6 +290,7 @@ static int renderPreview(uint16_t* framebuffer, size_t framebufferBytes,
     const int rotated=(camera->angle&63U)!=0U;
     EspRes60AngleBasis angleBasis;
     if(rotated&&!EspRes60Angle_basis(EspNativeTrig_view(),camera->angle,&angleBasis))return 0;
+    const int32_t diagonalFactor=rotated?EspRes60Angle_diagonalFactor(&angleBasis):0;
 #else
         || (camera->angle & 63U) != 0U) return 0;
 #endif
@@ -392,7 +393,9 @@ static int renderPreview(uint16_t* framebuffer, size_t framebufferBytes,
 #if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
         EspRes60AngleRay angleRay={0,0};
         if(rotated) {
-            if(!EspRes60Angle_ray(&angleBasis,column,&angleRay))return 0;
+            if(diagonalFactor){
+                if(!EspRes60Angle_diagonalRay(&angleBasis,column,&angleRay))return 0;
+            }else if(!EspRes60Angle_ray(&angleBasis,column,&angleRay))return 0;
         }else
 #endif
         rayForColumn(camera->angle, column, &rayX, &rayY);
@@ -465,8 +468,12 @@ static int renderPreview(uint16_t* framebuffer, size_t framebufferBytes,
 #if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
             if(rotated){
                 EspRes60AngleHit h;
-                if(!EspRes60Angle_hit(&angleRay,camera->worldX,camera->worldY,
-                     line.x1,line.y1,line.x2,line.y2,&h))continue;
+                const int angleHit=diagonalFactor?
+                    EspRes60Angle_hitDiagonal(&angleRay,diagonalFactor,camera->worldX,camera->worldY,
+                        line.x1,line.y1,line.x2,line.y2,&h):
+                    EspRes60Angle_hit(&angleRay,camera->worldX,camera->worldY,
+                        line.x1,line.y1,line.x2,line.y2,&h);
+                if(!angleHit)continue;
                 num=h.numerator;den=h.denominator;
 #if DOOMRPG_RES60_P10_WALL_MATERIAL
                 paramNum=h.u;

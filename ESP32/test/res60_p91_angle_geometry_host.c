@@ -18,15 +18,24 @@ int main(void){
     EspRes60AngleBasis bad;
     assert(!EspRes60Angle_basis(NULL,0,&bad));
     int32_t zero[256]={0};assert(!EspRes60Angle_basis(zero,0,&bad));
-    unsigned long hits=0,cardinalHits=0;
+    unsigned long hits=0,cardinalHits=0,diagonalChecks=0,diagonalHits=0;
+    const EspRes60AngleBasis unequal={46340,46341};
+    assert(!EspRes60Angle_diagonalFactor(&unequal));
     for(unsigned a=0;a<256;++a){
         EspRes60AngleBasis b;assert(EspRes60Angle_basis(trig,(uint8_t)a,&b));
+        const int32_t factor=EspRes60Angle_diagonalFactor(&b);
+        assert((factor>0)==((a&63U)==32U));
         int32_t vx,vy;
         assert(EspRes60Angle_camera(&b,1024,1024,&vx,&vy));
         assert(vx==1024-(int32_t)floor(16.0*b.cos/65536.0));
         assert(vy==1024+(int32_t)floor(16.0*b.sin/65536.0));
         for(unsigned col=0;col<192;++col){
             EspRes60AngleRay r;assert(EspRes60Angle_ray(&b,col,&r));
+            EspRes60AngleRay reduced={0,0};
+            if(factor){
+                assert(EspRes60Angle_diagonalRay(&b,col,&reduced));
+                assert(reduced.x*factor==r.x&&reduced.y*factor==r.y);
+            }
             const int32_t k=(int32_t)col*2-191;
             if(!(a&63U)){int32_t x,y;cardinal(a,k,&x,&y);
                 assert(r.x==x*65536&&r.y==y*65536);}
@@ -52,6 +61,16 @@ int main(void){
                 EspRes60AngleHit h;
                 const int hit=EspRes60Angle_hit(&r,vx,vy,ax,ay,bx,by,&h);
                 assert(hit==ref);
+                if(factor){
+                    EspRes60AngleHit fast;
+                    const int same=EspRes60Angle_hitDiagonal(&reduced,factor,vx,vy,ax,ay,bx,by,&fast);
+                    ++diagonalChecks;
+                    assert(same==hit);
+                    if(same){
+                        assert(fast.numerator==h.numerator&&fast.denominator==h.denominator&&fast.u==h.u);
+                        ++diagonalHits;
+                    }
+                }
                 if(!hit)continue;
                 ++hits;
                 assert(EspRes60Angle_wedge(&b,ax-vx,ay-vy,bx-vx,by-vy));
@@ -72,6 +91,8 @@ int main(void){
         }
     }
     assert(hits>100000&&cardinalHits>1000);
+    assert(diagonalChecks==4U*192U*40U&&diagonalHits>0);
+    printf("PASS P92a exact diagonal determinants: %lu cases, %lu hits\n",diagonalChecks,diagonalHits);
     printf("PASS RES60-P91a all 256 angles, 192 rays, %lu hits, %lu exact cardinal hits\n",hits,cardinalHits);
     return 0;
 }
