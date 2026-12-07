@@ -234,3 +234,44 @@ uac=(src/"esp_uac_menu_preview.cpp").read_text()
 assert "EspSdAudioGate::MainGuard sdTransaction;" in body(uac,"static int readAt(")
 assert "EspSdAudioGate::MainGuard sdTransaction;" in body(uac,"static bool openBmp(")
 print("CREDITS-AUDIO P2 Core0 non-world routes, parked transport, title finite drain and SD arbitration PASS")
+
+# P3: only the pinned world worker belongs to a resident-session reset.
+# Compile the actual stopResidentWorker leaf with representative owner states.
+leaf=body(audio,"void EspEntranceMusic_stopResidentWorker(")
+assert "runtimeTask&&runtimePin" in leaf
+assert "else if(runtimeTask&&activeIntroTrack)" in leaf
+assert 'closeMusic("INTRO_EXIT_BEFORE_MAP")' in body(audio,"void EspEntranceMusic_stopIntroAtHandoff(")
+assert "EspNativeStartup_reset();" in body((src/"native_intro_clock.c").read_text(),"int Esp32IntroClock_arm(")
+owner_fixture=r"""
+#include <cassert>
+#include <cstdint>
+#include <cstdio>
+static void* runtimeTask=nullptr;
+static uint32_t runtimePin=0;
+static bool activeIntroTrack=false;
+static unsigned stops=0;
+static void EspEntranceMusic_stopBeforeLoading(){++stops;}
+"""+leaf+r"""
+int main(){
+    EspEntranceMusic_stopResidentWorker();assert(stops==0);
+    runtimeTask=&stops;activeIntroTrack=true;
+    EspEntranceMusic_stopResidentWorker();assert(stops==0);
+    activeIntroTrack=false;
+    EspEntranceMusic_stopResidentWorker();assert(stops==0);
+    runtimePin=6;
+    EspEntranceMusic_stopResidentWorker();assert(stops==1);
+    runtimeTask=nullptr;runtimePin=0;
+    EspEntranceMusic_stopResidentWorker();assert(stops==1);
+}
+"""
+with tempfile.TemporaryDirectory() as d:
+    p=Path(d)/"owner.cpp";p.write_text(owner_fixture)
+    exe=Path(d)/"owner"
+    subprocess.run(["c++","-std=c++11","-Wall","-Wextra","-Werror",str(p),"-o",str(exe)],check=True)
+    subprocess.run([str(exe)],check=True)
+print("CREDITS-AUDIO P3 resident reset cannot stop unpinned intro worker PASS")
+
+menu_read=body((src/"esp_uac_menu_preview.cpp").read_text(),"static int readAt(")
+assert "n>4096U?4096U:n" in menu_read
+assert menu_read.index("f->read(out,chunk)")<menu_read.index("sdTransaction.checkpoint();")
+print("P3 title BMP read chunks release SD at complete transaction boundaries PASS")

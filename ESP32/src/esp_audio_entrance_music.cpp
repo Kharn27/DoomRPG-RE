@@ -1894,7 +1894,12 @@ void EspEntranceMusic_stopBeforeLoading(void) {
 
 void EspEntranceMusic_stopResidentWorker(void) {
 #if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
-    if(runtimeTask)EspEntranceMusic_stopBeforeLoading();
+    // A session reset only retires a worker owning resident world assets.
+    // Intro prestart precedes IntroClock_arm -> Startup_reset -> session reset.
+    // Its unpinned worker must continue until the explicit intro-exit owner.
+    if(runtimeTask&&runtimePin)EspEntranceMusic_stopBeforeLoading();
+    else if(runtimeTask&&activeIntroTrack)
+        printf("[INTROMUSIC] RETAIN reason=resident-reset pinEpoch=0 worker=unchanged\n");
 #endif
 }
 

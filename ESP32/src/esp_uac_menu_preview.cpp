@@ -177,8 +177,18 @@ struct OpenImage { File file; EspUacBmp32 bmp; };
 static int readAt(void* ctx,uint32_t offset,void* dst,size_t n){
     EspSdAudioGate::MainGuard sdTransaction;
     File* f=static_cast<File*>(ctx);
-    return f&&*f&&dst&&offset<=f->size()&&n<=f->size()-offset&&
-           f->seek(offset)&&f->read(static_cast<uint8_t*>(dst),n)==n;
+    if(!f||!*f||!dst||offset>f->size()||n>f->size()-offset||
+       !f->seek(offset))return 0;
+    // The title worker has only four source blocks. A whole 32KiB BMP
+    // read must not monopolize SD until all four have drained.
+    auto* out=static_cast<uint8_t*>(dst);
+    while(n){
+        const size_t chunk=n>4096U?4096U:n;
+        if(f->read(out,chunk)!=chunk)return 0;
+        out+=chunk;n-=chunk;
+        if(n)sdTransaction.checkpoint();
+    }
+    return 1;
 }
 static bool openBmp(OpenImage& i,const char* path,uint16_t w,uint16_t h){
     EspSdAudioGate::MainGuard sdTransaction;
