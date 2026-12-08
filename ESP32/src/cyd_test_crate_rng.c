@@ -30,7 +30,7 @@ int CydTestCrateRng_exact(int next){
         uint8_t expected=2U;
         if(armedSubtype10Sprite!=0xffffU){
             if(i==6U)expected=84U;
-            if(i==8U)expected=0U;
+            if(i==8U)expected=255U;
         }
         if(owned->randTable[i]!=expected)return 0;
     }
@@ -107,21 +107,26 @@ int CydTestCrateRng_previewSubtype10(uint16_t sprite,uint8_t alternate,
 /* Real Sector1 turn baseline consumes six bytes before ordinal5. Change
  * only the special and hit bytes, not any other member's random stream.
  * Reject any drift in that prefix at the actual admission boundary. */
-int CydTestCrateRng_armSubtype10Attack(uint16_t sprite,int32_t* damage){
+int CydTestCrateRng_armSubtype10Attack(uint16_t sprite,int32_t* damage,int32_t* calcHit){
     EspNativeSubtype10Preview planned={0};
-    if(!damage||sprite==0xffffU||armedSubtype10Sprite!=0xffffU||
+    if(!damage||!calcHit||sprite==0xffffU||armedSubtype10Sprite!=0xffffU||
        !CydTestCrateRng_exact(0))return 0;
     const Random_t saved=*owned;
     owned->randTable[6]=84U;
-    owned->randTable[8]=0U;
+    owned->randTable[8]=255U;
     owned->nextRand=6;
     if(!EspNativeGameplayMonsterTurn_previewSubtype10Ordinary(doomRpg,sprite,&planned)||
        planned.decision!=ESP_NATIVE_SUBTYPE10_PREVIEW_ATTACK||
-       planned.draws!=4U||planned.hitLoops!=1U||planned.damage+planned.armorDamage<=0||
-       planned.damage+planned.armorDamage>=30){
+       planned.draws!=4U||planned.calcHit<=0||
+       planned.hitLoops!=(unsigned)(255<planned.calcHit)||
+       planned.missProjectileRng!=(unsigned)!planned.hitLoops||
+       (planned.hitLoops?(planned.damage+planned.armorDamage<=0||
+                          planned.damage+planned.armorDamage>=30):
+                         (planned.damage!=0||planned.armorDamage!=0))){
         *owned=saved;return 0;
     }
     *damage=planned.damage+planned.armorDamage;
+    *calcHit=planned.calcHit;
     owned->nextRand=0;
     armedSubtype10Sprite=sprite;
     return CydTestCrateRng_exact(0);

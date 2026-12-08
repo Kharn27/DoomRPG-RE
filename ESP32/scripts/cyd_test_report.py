@@ -404,21 +404,29 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                         before=case["sub10before"]
                         require(d["script"]==before["script"],"subtype10 script divergence")
                         if case.get("sub10live"):
-                            require(all(d[k]!=before[k] for k in ("target","monsters","player")) and all(d[k]==before[k] for k in ("activation","drops")),"subtype10 live fingerprint divergence")
+                            require(all(d[k]!=before[k] for k in ("target","monsters")) and (d["player"]!=before["player"])==(case.get("sub10damage",1)>0) and all(d[k]==before[k] for k in ("activation","drops")),"subtype10 live fingerprint divergence")
                         else:
                             require(d["target"]==before["target"],"subtype10 baseline divergence")
                         case["sub10after"]=True
                 elif suite=="subtype10" and line.startswith("SUBTYPE10-ARM "):
-                    require(line.startswith("SUBTYPE10-ARM PASS ") and "sub10before" in case and "sub10arm" not in case and num(d,"map")==2 and num(d,"sprite")==149 and num(d,"tile")==case["sub10tile"] and num(d,"seq")>0 and d.get("active")=="1" and d.get("rng") in ("fixture-no-refill","fixture-attack-no-refill") and d.get("source")=="bsp","invalid subtype10 arm")
-                    case["sub10live"]=d["rng"]=="fixture-attack-no-refill"
+                    require(line.startswith("SUBTYPE10-ARM PASS ") and "sub10before" in case and "sub10arm" not in case and num(d,"map")==2 and num(d,"sprite")==149 and num(d,"tile")==case["sub10tile"] and num(d,"seq")>0 and d.get("active")=="1" and d.get("rng") in ("fixture-no-refill","fixture-attack-no-refill","fixture-highroll-no-refill") and d.get("source")=="bsp","invalid subtype10 arm")
+                    case["sub10live"]=d["rng"]!="fixture-no-refill"
+                    if d["rng"]=="fixture-highroll-no-refill":
+                        damage,calc=(num(d,k) for k in ("expectedDamage","calcHit"))
+                        require(num(d,"hitByte")==255 and calc>0 and 0<=damage<30 and (damage>0)==(255<calc),"invalid subtype10 high roll plan")
+                        case["sub10damage"],case["sub10calc"]=damage,calc
                     case["sub10arm"]=(num(d,"seq"),num(d,"turns"))
                 elif suite=="subtype10" and line.startswith("SUBTYPE10-IMPACT "):
-                    require(case.get("sub10live") and "sub10arm" in case and "sub10after" not in case and not case.get("sub10impact") and line.startswith("SUBTYPE10-IMPACT PASS ") and num(d,"sprite")==149 and num(d,"probe")>0 and num(d,"logical")==187 and num(d,"mode")==7 and 0<=num(d,"frame")<=2 and d.get("witness")=="committed-lease","invalid subtype10 impact owner")
+                    require(case.get("sub10live") and case.get("sub10damage",1)>0 and "sub10arm" in case and "sub10after" not in case and not case.get("sub10impact") and line.startswith("SUBTYPE10-IMPACT PASS ") and num(d,"sprite")==149 and num(d,"probe")>0 and num(d,"logical")==187 and num(d,"mode")==7 and 0<=num(d,"frame")<=2 and d.get("witness")=="committed-lease","invalid subtype10 impact owner")
                     case["sub10impact"]=True
                 elif suite=="subtype10" and line.startswith("SUBTYPE10-LIVE "):
-                    require(line.startswith("SUBTYPE10-LIVE PASS ") and case.get("sub10live") and case.get("sub10impact") and case.get("sub10after") and not case["liveActive"] and num(d,"map")==2 and num(d,"sprite")==149 and num(d,"seq")==case["sub10arm"][0],"invalid subtype10 live attack")
+                    require(line.startswith("SUBTYPE10-LIVE PASS ") and case.get("sub10live") and bool(case.get("sub10impact"))==(case.get("sub10damage",1)>0) and case.get("sub10after") and not case["liveActive"] and num(d,"map")==2 and num(d,"sprite")==149 and num(d,"seq")==case["sub10arm"][0],"invalid subtype10 live attack")
                     start=case["sub10arm"][1]
-                    require(d.get("turns")==f"{start}->{start+1}" and num(d,"rngBytes")==17 and num(d,"probes")==1 and num(d,"weapon")==15 and 0<num(d,"damage")<30 and num(d,"hpBefore")==30 and num(d,"hpAfter")==30-num(d,"damage") and num(d,"altBefore") in (0,1) and num(d,"altAfter")==1-num(d,"altBefore") and all(num(d,k)>0 for k in ("elapsedUs","heapMin","largestMin","dmaMin","lcdFrames","lcdBytes")) and all(d.get(k)==v for k,v in {"target":"alternate-only","position":"exact","link":"exact","visual":"exact","active":"1","immutable":"1","queue":"empty","audio":"not-serviced","checkpoint":"none","player":"exact","monsters":"exact","impact9":"lease187"}.items()),"invalid subtype10 live commit")
+                    if "sub10damage" in case:
+                        require(num(d,"damage")==case["sub10damage"] and num(d,"calcHit")==case["sub10calc"] and num(d,"hitByte")==255 and num(d,"misses")==int(case["sub10damage"]==0),"subtype10 high roll divergence")
+                    else:
+                        require(num(d,"damage")>0,"old subtype10 hit must deal damage")
+                    require(d.get("turns")==f"{start}->{start+1}" and num(d,"rngBytes")==17 and num(d,"probes")==1 and num(d,"weapon")==15 and 0<=num(d,"damage")<30 and num(d,"hpBefore")==30 and num(d,"hpAfter")==30-num(d,"damage") and num(d,"altBefore") in (0,1) and num(d,"altAfter")==1-num(d,"altBefore") and all(num(d,k)>0 for k in ("elapsedUs","heapMin","largestMin","dmaMin","lcdFrames","lcdBytes")) and all(d.get(k)==v for k,v in {"target":"alternate-only","position":"exact","link":"exact","visual":"exact","active":"1","immutable":"1","queue":"empty","audio":"not-serviced","checkpoint":"none","player":"exact","monsters":"exact","impact9":"lease187" if case.get("sub10damage",1)>0 else "none"}.items()),"invalid subtype10 live commit")
                     case["liveActive"]=True
                 elif suite=="subtype10" and line.startswith("SUBTYPE10-BASELINE "):
                     require(line.startswith("SUBTYPE10-BASELINE PASS ") and not case.get("sub10live") and case.get("sub10after") and not case["liveActive"] and num(d,"map")==2 and num(d,"sprite")==149 and num(d,"seq")==case["sub10arm"][0],"invalid subtype10 baseline")

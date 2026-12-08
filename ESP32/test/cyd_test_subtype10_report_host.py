@@ -54,4 +54,17 @@ assert check(live)["cases"]==1
 for old,new in (("rngBytes=17","rngBytes=16"),("hpAfter=22","hpAfter=23"),("altAfter=1","altAfter=0"),("probes=1","probes=0"),("impact9=lease187","impact9=done"),("logical=187","logical=184"),("mode=7","mode=0"),("target=45678901","target=12345678"),("SUBTYPE10-LIVE PASS","SUBTYPE10-BASELINE PASS")):
     reject([l.replace(old,new) for l in live])
 reject([l for l in live if not l.startswith("SUBTYPE10-IMPACT ")])
-print("SUBTYPE10 report PASS: baseline and real attack lifecycle, negative witnesses rejected")
+miss=[l for l in live if not l.startswith("SUBTYPE10-IMPACT ")]
+miss[11]=miss[11].replace("fixture-attack-no-refill","fixture-highroll-no-refill")+" hitByte=255 calcHit=245 expectedDamage=0"
+miss[12]=miss[12].replace("player=34567890","player=12345678")
+miss[13]=miss[13].replace("damage=8","damage=0").replace("hpAfter=22","hpAfter=30").replace("impact9=lease187","impact9=none")+" misses=1 hitByte=255 calcHit=245"
+assert check(miss)["cases"]==1
+for old,new in (("misses=1 hitByte","misses=0 hitByte"),("hpAfter=30","hpAfter=29"),("impact9=none","impact9=lease187"),("expectedDamage=0","expectedDamage=1"),("calcHit=245","calcHit=256")):
+    reject([l.replace(old,new) for l in miss])
+reject(miss[:12]+[live[12]]+miss[12:])
+high=live.copy()
+high[11]=high[11].replace("fixture-attack-no-refill","fixture-highroll-no-refill")+" hitByte=255 calcHit=300 expectedDamage=8"
+high[14]+=" misses=0 hitByte=255 calcHit=300"
+assert check(high)["cases"]==1
+reject([l.replace("misses=0 hitByte","misses=1 hitByte") for l in high])
+print("SUBTYPE10 report PASS: baseline, critical hit, high-roll hit/miss lifecycle, negative witnesses rejected")
