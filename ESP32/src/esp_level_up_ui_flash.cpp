@@ -6,25 +6,17 @@
 #include "esp_audio_entrance_music.h"
 #include "esp_native_font_sd.h"
 #include "esp_level_up_rom.generated.h"
-#include "esp_jpeg_rgb565.h"
+#include "esp_lz4_block.h"
 
 namespace {
-static_assert(sizeof(kLevelUpJpegOffsets)/sizeof(uint32_t)==ESP_LU_BANDS+1,"JPEG offsets");
-static_assert(sizeof(kLevelUpJpegCrc)/sizeof(uint32_t)==ESP_LU_BANDS,"JPEG CRCs");
-static_assert(sizeof(kLevelUpJpegRom)+sizeof(kLevelUpJpegOffsets)+sizeof(kLevelUpJpegCrc)<ESP_LU_BYTES*ESP_LU_BANDS,"JPEG flash saving");
-static_assert(ESP_LU_ROWS==8,"JPEG MCU-aligned compositor");
-struct FlashSlice {const uint8_t* data;uint32_t size;};
-bool readFlash(void* opaque,uint32_t offset,void* dest,size_t bytes){
-    const auto& slice=*static_cast<const FlashSlice*>(opaque);
-    if(!dest||offset>slice.size||bytes>slice.size-offset)return false;
-    memcpy(dest,slice.data+offset,bytes);return true;
-}
+static_assert(sizeof(kLevelUpLz4Offsets)/sizeof(uint32_t)==ESP_LU_BANDS+1,"LZ4 offsets");
+static_assert(sizeof(kLevelUpLz4Rom)+sizeof(kLevelUpLz4Offsets)<ESP_LU_BYTES*ESP_LU_BANDS,"LZ4 flash saving");
 static_assert(sizeof(kLevelUpHealthRom)==ESP_LU_HEALTH_W*ESP_LU_HEALTH_H*2U,"health size");
 unsigned heap8(){return (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT);}
 unsigned largest8(){return (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);}
 
-/* Static JPEG base in app flash. Independent 8-row bands match the
- * unchanged compositor; no asset SD handle, raw PAK lease or HD framebuffer. */
+/* Independent lossless blocks in app flash. Decode directly into the
+ * original compositor scratch; no decoder workspace or asset SD handle. */
 int render(TFT_eSPI* display,const EspNativeGameplayLevelUpView* view,bool dry){
     if(!EspLevelUpUi_validate(view) ||
        (!dry && (!display || display->width()!=ESP_LU_WIDTH ||
@@ -32,10 +24,7 @@ int render(TFT_eSPI* display,const EspNativeGameplayLevelUpView* view,bool dry){
     const unsigned before=heap8(), largestBefore=largest8();
     if(!dry)EspNativeFontSd_suspend();
     uint16_t* band=(uint16_t*)heap_caps_malloc(ESP_LU_BYTES,MALLOC_CAP_8BIT|MALLOC_CAP_INTERNAL);
-    auto* workspace=static_cast<EspJpegRgb565::Workspace*>(
-        heap_caps_malloc(sizeof(EspJpegRgb565::Workspace),MALLOC_CAP_8BIT|MALLOC_CAP_INTERNAL));
-    if(!band || !workspace || heap8()<32768U || largest8()<16384U){
-        if(workspace)heap_caps_free(workspace);
+    if(!band || heap8()<32768U || largest8()<16384U){
         if(band)heap_caps_free(band);
         Serial.printf("[LEVELUP-UI] FALLBACK reason=heap heap8=%u largest8=%u\n",before,largestBefore);
         return 0;
@@ -46,24 +35,29 @@ int render(TFT_eSPI* display,const EspNativeGameplayLevelUpView* view,bool dry){
     bool ok=true;
     unsigned bands=0,rows=0,pumps=0;
     uint32_t fnv=2166136261U,flashUs=0,crcUs=0,composeUs=0,lcdUs=0,audioUs=0,decodeUs=0;
-    int decodeStatus=0;
-    if(kLevelUpJpegOffsets[0]!=0||kLevelUpJpegOffsets[ESP_LU_BANDS]!=sizeof(kLevelUpJpegRom)){
-        ok=false;reason="jpeg-index";
+    unsigned compressedBands=0,rawBands=0;
+    if(kLevelUpLz4Offsets[0]!=0||kLevelUpLz4Offsets[ESP_LU_BANDS]!=sizeof(kLevelUpLz4Rom)){
+        ok=false;reason="lz4-index";
     }
     for(int top=0;ok && top<ESP_LU_HEIGHT;top+=ESP_LU_ROWS){
         uint32_t at=micros();
         const unsigned index=top/ESP_LU_ROWS;
-        const uint32_t a=kLevelUpJpegOffsets[index],b=kLevelUpJpegOffsets[index+1U];
-        if(b<=a||b>sizeof(kLevelUpJpegRom)||b-a>32768U){ok=false;reason="jpeg-index";break;}
-        FlashSlice slice={kLevelUpJpegRom+a,b-a};
-        ok=EspLevelUpUi_crc(slice.data,slice.size)==kLevelUpJpegCrc[index];
-        crcUs+=micros()-at;
-        if(!ok){reason="jpeg-crc";break;}
+        const uint32_t a=kLevelUpLz4Offsets[index],b=kLevelUpLz4Offsets[index+1U];
+        if(b<=a||b>sizeof(kLevelUpLz4Rom)||b-a>ESP_LU_BYTES){ok=false;reason="lz4-index";break;}
+        const uint32_t count=b-a;
+        if(count==ESP_LU_BYTES){
+            memcpy(band,kLevelUpLz4Rom+a,count);
+            flashUs+=micros()-at;++rawBands;
+        }else{
+            ok=EspLz4Block::decode(kLevelUpLz4Rom+a,count,reinterpret_cast<uint8_t*>(band),ESP_LU_BYTES);
+            decodeUs+=micros()-at;
+            if(!ok){reason="lz4-decode";break;}
+            ++compressedBands;
+        }
         at=micros();
-        decodeStatus=EspJpegRgb565::decode(*workspace,readFlash,&slice,slice.size,
-            ESP_LU_WIDTH,ESP_LU_ROWS,0,ESP_LU_ROWS,band);
-        decodeUs+=micros()-at;
-        if(decodeStatus){ok=false;reason="jpeg-decode";break;}
+        ok=EspLevelUpUi_crc(band,ESP_LU_BYTES)==EspLevelUpUi_baseCrc[top/ESP_LU_ROWS];
+        crcUs+=micros()-at;
+        if(!ok){reason="base-crc";break;}
         for(int y=top;ok && y<top+ESP_LU_ROWS;y++){
             if(y<ESP_LU_HEALTH_Y || y>=ESP_LU_HEALTH_Y+ESP_LU_HEALTH_H)continue;
             const unsigned index=y-ESP_LU_HEALTH_Y;
@@ -98,21 +92,19 @@ int render(TFT_eSPI* display,const EspNativeGameplayLevelUpView* view,bool dry){
         }
         ++bands;
     }
-    heap_caps_free(workspace);
     heap_caps_free(band);
     ok=ok && bands==ESP_LU_BANDS && rows==ESP_LU_HEALTH_H;
-    Serial.printf("[LEVELUP-UI] %s %s source=app-flash reason=%s bands=%u/30 healthRows=%u/%u physicalFNV=%08lx scratch=11264 rowScratch=0 totalUs=%lu heap8=%u->%u->%u largest8=%u->%u file=NONE scratch=FREE\n",
+    Serial.printf("[LEVELUP-UI] %s %s source=app-flash reason=%s bands=%u/30 healthRows=%u/%u physicalFNV=%08lx scratch=5120 rowScratch=0 totalUs=%lu heap8=%u->%u->%u largest8=%u->%u file=NONE scratch=FREE\n",
                   dry?"VERIFY":"DRAW",ok?"PASS":"FALLBACK",reason,bands,rows,(unsigned)ESP_LU_HEALTH_H,
                   (unsigned long)fnv,(unsigned long)(micros()-start),
                   before,during,heap8(),largestBefore,largest8());
     Serial.printf("[LEVELUP-ROM] %s assetSdOpens=0 assetSdReads=0 residentRam=0 flashUs=%lu crcUs=%lu composeUs=%lu lcdUs=%lu audioUs=%lu audioPumps=%u\n",
                   ok?"PASS":"FAIL",(unsigned long)flashUs,(unsigned long)crcUs,
                   (unsigned long)composeUs,(unsigned long)lcdUs,(unsigned long)audioUs,pumps);
-    Serial.printf("[LEVELUP-JPEG] %s quality=90 sampling=444 compressedBytes=%u indexCrcBytes=%u overlayBytes=%u rawBaseBytes=%u decodeUs=%lu status=%d workspace=6144 workspaceReleased=1\n",
-        ok?"PASS":"FAIL",(unsigned)sizeof(kLevelUpJpegRom),
-        (unsigned)(sizeof(kLevelUpJpegOffsets)+sizeof(kLevelUpJpegCrc)),
+    Serial.printf("[LEVELUP-LZ4] %s compressedBytes=%u indexBytes=%u overlayBytes=%u rawBaseBytes=%u compressedBands=%u rawBands=%u decodeUs=%lu workspace=0\n",
+        ok?"PASS":"FAIL",(unsigned)sizeof(kLevelUpLz4Rom),(unsigned)sizeof(kLevelUpLz4Offsets),
         (unsigned)sizeof(kLevelUpHealthRom),(unsigned)(ESP_LU_BYTES*ESP_LU_BANDS),
-        (unsigned long)decodeUs,decodeStatus);
+        compressedBands,rawBands,(unsigned long)decodeUs);
     return ok?1:0;
 }
 }

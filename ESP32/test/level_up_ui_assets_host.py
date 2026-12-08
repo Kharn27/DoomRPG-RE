@@ -37,30 +37,79 @@ with tempfile.TemporaryDirectory() as tmp:
         assert data
         actual=bytes(int(x,16) for x in re.findall(r'0x([0-9a-f]{2})',data.group(1)))
         assert actual==builder['recompose'](filename,(base/filename).read_bytes())
-    # Production generator emits only compressed base + unchanged exact overlay.
+    # Compile the real bounded decoder on host, then verify every byte of
+    # every generated block, including overlap and corrupted stream guards.
+    import subprocess
     builder['generate'](root,out)
-    generated=out.read_text()
-    assert 'kLevelUpBaseRom[' not in generated
-    def array(name):
-        match=re.search(name+r'\[[^\]]+\] = \{([^}]+)\}',generated)
-        assert match, name
-        return [int(x,16) for x in re.findall(r'0x([0-9a-f]+)',match.group(1))]
-    pack=bytes(array('kLevelUpJpegRom'))
-    offsets=array('kLevelUpJpegOffsets')
-    crcs=array('kLevelUpJpegCrc')
-    assert len(offsets)==31 and offsets[0]==0 and offsets[-1]==len(pack)
-    assert len(crcs)==30 and len(pack)+244<153600
-    from PIL import Image
-    from PIL.JpegImagePlugin import get_sampling
-    import io
-    for i,(a,b) in enumerate(zip(offsets,offsets[1:])):
-        assert 0<b-a<=32768 and zlib.crc32(pack[a:b])==crcs[i]
-        with Image.open(io.BytesIO(pack[a:b])) as im:
-            assert im.size==(320,8) and get_sampling(im)==0 and not im.info.get('progressive')
-            im.load()
-    assert bytes(array('kLevelUpHealthRom'))==builder['recompose'](
-        'health_restored_p1.rgb565',(base/'health_restored_p1.rgb565').read_bytes())
-    print('PASS LEVEL-UP JPEG 30 bounded baseline bands, CRC, exact overlay, no duplicate raw base')
+    assert 'kLevelUpBaseRom[' not in out.read_text()
+    raw=builder['recompose']('base_p1.rgb565',(base/'base_p1.rgb565').read_bytes())
+    health=builder['recompose']('health_restored_p1.rgb565',(base/'health_restored_p1.rgb565').read_bytes())
+    oracle=Path(tmp)/'oracle.cpp'
+    oracle.write_text(r'''
+#include "esp_lz4_block.h"
+#include "level_up_rom.h"
+#include <cstdio>
+#include <cassert>
+int main(){
+    uint8_t out[5122]={};
+    out[0]=0x71;out[5121]=0x72;
+    assert(kLevelUpLz4Offsets[0]==0&&kLevelUpLz4Offsets[30]==sizeof(kLevelUpLz4Rom));
+    for(unsigned i=0;i<30;++i){
+        const auto a=kLevelUpLz4Offsets[i],b=kLevelUpLz4Offsets[i+1];
+        assert(b>a&&b-a<=5120&&b<=sizeof(kLevelUpLz4Rom));
+        if(b-a==5120)memcpy(out+1,kLevelUpLz4Rom+a,5120);
+        else assert(EspLz4Block::decode(kLevelUpLz4Rom+a,b-a,out+1,5120));
+        assert(out[0]==0x71&&out[5121]==0x72);
+        assert(fwrite(out+1,1,5120,stdout)==5120);
+    }
+    assert(fwrite(kLevelUpHealthRom,1,sizeof(kLevelUpHealthRom),stdout)==sizeof(kLevelUpHealthRom));
+    const uint8_t overlap[]={0x15,'A',1,0,0x50,'B','C','D','E','F'};
+    uint8_t small[17]={};small[0]=1;small[16]=2;
+    assert(EspLz4Block::decode(overlap,sizeof overlap,small+1,15));
+    assert(memcmp(small+1,"AAAAAAAAAABCDEF",15)==0&&small[0]==1&&small[16]==2);
+    for(size_t n=0;n<sizeof overlap;++n)
+        assert(!EspLz4Block::decode(overlap,n,small+1,15));
+    const uint8_t badOffset[]={0x10,'A',0,0,0x50,'B','C','D','E','F'};
+    const uint8_t badFar[]={0x10,'A',2,0,0x50,'B','C','D','E','F'};
+    const uint8_t badLen[]={0xf0,255,255};
+    assert(!EspLz4Block::decode(badOffset,sizeof badOffset,small+1,15));
+    assert(!EspLz4Block::decode(badFar,sizeof badFar,small+1,15));
+    assert(!EspLz4Block::decode(badLen,sizeof badLen,small+1,15));
+    assert(!EspLz4Block::decode(overlap,sizeof overlap,small+1,14));
+    assert(small[0]==1&&small[16]==2);
+}
+''')
+    exe=Path(tmp)/'oracle'
+    subprocess.run(['c++','-std=c++11','-Wall','-Wextra','-Werror','-O2',
+                    '-I'+str(root/'ESP32/include'),str(oracle),'-o',str(exe)],check=True)
+    assert subprocess.check_output([str(exe)])==raw+health
+    print('PASS LEVEL UP LZ4 production decoder / byte-exact full image and overlay / malformed blocks')
+    # Optional host-only palette comparison. No Pillow dependency in firmware build.
+    try:
+        from PIL import Image,ImageChops,ImageStat
+    except ImportError:
+        print('SKIP host palette comparison: Pillow unavailable')
+    else:
+        rgb=bytearray()
+        for (p,) in struct.iter_unpack('<H',raw):
+            r,g,b=p>>11,(p>>5)&63,p&31
+            rgb.extend(((r<<3)|(r>>2),(g<<2)|(g>>4),(b<<3)|(b>>2)))
+        original=Image.frombytes('RGB',(320,240),bytes(rgb))
+        for rows in (240,40,8):
+            restored=Image.new('RGB',original.size)
+            for y in range(0,240,rows):
+                crop=original.crop((0,y,320,y+rows))
+                quant=crop.quantize(colors=256,dither=Image.Dither.NONE)
+                pal=quant.getpalette()
+                # Measure the actual RGB565 palette, not 24-bit ideal colors.
+                for i in range(0,len(pal),3):
+                    r,g,b=pal[i]>>3,pal[i+1]>>2,pal[i+2]>>3
+                    pal[i:i+3]=[(r<<3)|(r>>2),(g<<2)|(g>>4),(b<<3)|(b>>2)]
+                quant.putpalette(pal)
+                restored.paste(quant.convert('RGB'),(0,y))
+            rms=ImageStat.Stat(ImageChops.difference(original,restored)).rms
+            print('[LEVELUP-INDEX8-HOST] paletteRows=%d bytes=%d RGB_RMS=%s' %
+                  (rows,76800+(240//rows)*512,rms))
 parts={}
 for line in (root/'ESP32/partitions_cyd_raw_pak.csv').read_text().splitlines():
     if not line.strip() or line.lstrip().startswith('#'):continue

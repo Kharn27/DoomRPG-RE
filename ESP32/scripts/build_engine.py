@@ -286,7 +286,7 @@ if os.path.isfile(join(project_src_dir, "esp_load_save_ui.cpp")):
                                  join(loadui_include_dir, "esp_load_save_rom.generated.h"))
     env.Append(CPPPATH=[loadui_include_dir])
 
-# UI-ASSET-JPEG P1: canonical LEVEL UP base encoded at build time (Pillow); exact overlay.
+# UI-ASSET-JPEG P2: lossless LZ4 blocks, stdlib-only generation, exact overlay.
 if os.path.isfile(join(project_src_dir, "esp_level_up_ui_flash.cpp")):
     import runpy
     levelup_generator = runpy.run_path(join(project_dir, "scripts", "generate_level_up_rom.py"))
