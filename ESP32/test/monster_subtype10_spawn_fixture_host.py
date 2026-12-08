@@ -57,6 +57,7 @@ def verify_movement(raw):
     require(not any(e["tile"] in (839,871,903) for e in events),"movement event free")
     def tile(x,y): return (y>>6)*32+(x>>6)
     spr_rows=[]
+    occupied=set()
     for i,b in enumerate(sprites):
         info=b[2]|b[3]<<16|b[4]<<24
         if info&0x1010000: continue
@@ -78,6 +79,7 @@ def verify_movement(raw):
         elif info&0x80000: ly+=32
         elif info&0x400000: lx+=32
         t=tile(lx,ly)
+        occupied.add(t)
         if t in local:
             spr_rows.append((i,t,*definition,x,y,info))
     line_rows=[]
@@ -97,6 +99,7 @@ def verify_movement(raw):
         elif flags&0x1000: y+=1
         elif flags&0x4000: x-=1
         t=tile(x,y)
+        occupied.add(t)
         if t in local:
             line_rows.append((i,t,*definition,x1,y1,x2,y2))
     require([r[0] for r in spr_rows]==[117,127,128,129,131,155],"local sprite link census")
@@ -105,6 +108,15 @@ def verify_movement(raw):
             [r[0] for r in spr_rows if r[1]==871]==[129] and
             not any(r[1]==903 for r in spr_rows) and
             not any(r[1] in (839,871,903) for r in line_rows),"source/spawn/goal links")
+    # Player spawn must be an unoccupied, unblocked original cell, not a
+    # scripted event tile. Keep all local path leaves exactly as in P2c.
+    event_tiles={e["tile"] for e in events}
+    spawns=sorted((t for t in range(1024)
+        if t%32!=7 and t//32!=27 and
+        abs(t%32-7)+abs(t//32-27)<=6 and
+        cell(t)==0 and t not in occupied and t not in event_tiles),
+        key=lambda t:(abs(t%32-7)+abs(t//32-27),t))
+    require(spawns,"no original diagonal spawn around Infernis129")
     root=Path(__file__).resolve().parents[2]
     def read(name): return (root/"src"/name).read_text(encoding="latin-1")
     def extract(c,name):
@@ -149,7 +161,7 @@ typedef struct {struct {int rangeMin;} weaponInfo[19];} Combat;
 struct DoomRPG {Game_t *game;Render *render;Canvas *doomCanvas;Combat *combat;Random_t random;};
 static Game_t g;static Render render;static Canvas canvas;static Combat combat;
 static DoomRPG_t root;static Monster m;static Def defs[1024],wall={9,0},player={8,0};
-static int allowed[1024],goalCalls,traceCalls,closeByte;
+static int allowed[1024],goalCalls,traceCalls,closeByte,diagonal,attackTraceCalls;
 static void DoomRPG_setRand(Random_t *r) {(void)r;abort();}
 static void Entity_attack(Entity_t *e) {(void)e;abort();}
 static boolean Entity_aiMoveToGoal(Entity_t *e) {(void)e;abort();}
@@ -163,12 +175,18 @@ static void Game_trace(Game_t *game,int sx,int sy,int dx,int dy,Entity_t *e,int 
     assert((sx==dx||sy==dy)&&(mask==22151||mask==0xfb87));
     /* Only the adjacent attack or one cardinal path step is admitted. */
     assert(abs(sx-dx)+abs(sy-dy)==64);
+    if(mask==22151)++attackTraceCalls;
     ++traceCalls;OriginalTrace(game,sx,sy,dx,dy,e,mask);
 }
 """
     goal_wrapper=r"""
 static boolean Entity_aiGoal_MOVE(Entity_t *e,int sx,int sy,int dx,int dy) {
-    assert(sx==480&&sy==1760&&dx==480&&dy==(closeByte==37?1824:1760));
+    assert(sx==480&&sy==1760);
+    if(diagonal){
+        assert(dx==canvas.destX+canvas.viewStepX&&dy==canvas.destY+canvas.viewStepY);
+    }else{
+        assert(dx==480&&dy==(closeByte==37?1824:1760));
+    }
     ++goalCalls;
     return OriginalGoal(e,sx,sy,dx,dy);
 }
@@ -191,11 +209,12 @@ static boolean Entity_aiGoal_MOVE(Entity_t *e,int sx,int sy,int dx,int dy) {
     for t in sorted(local):
         if cell(t)&1: init.append(f"if(!g.entityDb[{t}]||!(g.entityDb[{t}]->info&0x200000))g.entityDb[{t}]=&g.entities[0];")
     for i,r in ranges: init.append(f"combat.weaponInfo[{i}].rangeMin={r};")
+    # Share the exact original reconstruction between the pinned P2c case
+    # and P2e candidate enumeration; no altered collision or path leaves.
     body.append(r"""
-int main(void) {
-    for(closeByte=37;closeByte<=38;++closeByte) {
+static Entity_t *setup(void) {
         memset(&g,0,sizeof(g)); memset(&render,0,sizeof(render)); memset(&root,0,sizeof(root));
-        memset(&m,0,sizeof(m)); goalCalls=traceCalls=0;
+        memset(&m,0,sizeof(m)); goalCalls=traceCalls=attackTraceCalls=0;
         root.game=&g;root.render=&render;root.doomCanvas=&canvas;root.combat=&combat;g.doomRpg=&root;
         g.entities[0].def=&wall;g.entities[1].def=&player;
         canvas=(Canvas){480,1696,0,64};
@@ -203,6 +222,12 @@ int main(void) {
 """+ "\n".join(init)+r"""
         assert(e&&g.entityDb[871]==e&&g.entityDb[903]==NULL);
         e->doomRpg=&root;e->monster=&m;e->info|=0x40000;
+        m.x=480;m.y=1760;m.frameTime=9;
+        return e;
+}
+int main(void) {
+    for(closeByte=37;closeByte<=38;++closeByte) {
+        Entity_t *e=setup();
         const int before=closeByte==37?0:0x800000;
         e->info|=before;m.x=480;m.y=1760;m.frameTime=9;
         root.random.randTable[0]=84;root.random.randTable[1]=217;
@@ -215,6 +240,50 @@ int main(void) {
         assert(render.mapSprites[129].x==480&&render.mapSprites[129].y==1760);
         printf("[SUBTYPE10-MOVE-SOURCE] PASS map=3 sprite=129 spawn=839 source=871 dest=903 close=%d rng=4 tie=2 mask=fb87 scope=original-initial-local\n",closeByte);
     }
+    diagonal=1;
+    const int spawns[]={"""+ ",".join(map(str,spawns))+r"""};
+    const int step[4][2]={{64,0},{0,-64},{-64,0},{0,64}};
+    unsigned tested=0,moved=0,blocked=0;
+    for(unsigned i=0;i<sizeof(spawns)/sizeof(spawns[0]);++i){
+        for(unsigned direction=0;direction<4;++direction){
+            const int t=spawns[i], px=(t%32)*64+32,py=(t/32)*64+32;
+            const int tx=px+step[direction][0],ty=py+step[direction][1];
+            if(tx<0||tx>=2048||ty<0||ty>=2048)continue;
+            int dest=-1,visits=-1,choice=-1;
+            for(int alt=0;alt<2;++alt){
+                Entity_t *e=setup();
+                canvas=(Canvas){px,py,step[direction][0],step[direction][1]};
+                const int before=alt?0x800000:0;
+                e->info|=before;
+                root.random.randTable[0]=84;
+                root.random.randTable[1]=2;
+                Entity_aiThink(e);
+                assert(goalCalls==1&&attackTraceCalls==0&&traceCalls>0);
+                assert((e->info&0x800000)==(before^0x800000)&&!m.target);
+                const int didMove=e->visitOrderCount!=0;
+                assert(root.random.nextRand==(didMove?2:1));
+                assert(g.interpolatingMonsters==didMove);
+                const int actual=(m.y>>6)*32+(m.x>>6);
+                if(didMove){
+                    assert(abs(m.x-480)+abs(m.y-1760)==64);
+                    assert(actual!=t&&e->linkIndex==actual&&g.entityDb[actual]==e);
+                    assert(g.entityDb[871]==NULL&&m.frameTime==0);
+                }else{
+                    assert(actual==871&&g.entityDb[871]==e&&m.frameTime==9);
+                }
+                assert(render.mapSprites[129].x==480&&render.mapSprites[129].y==1760);
+                const int selected=didMove?e->visitOrder[2%e->visitOrderCount]:-1;
+                if(!alt){dest=actual;visits=e->visitOrderCount;choice=selected;}
+                else assert(dest==actual&&visits==e->visitOrderCount&&choice==selected);
+            }
+            ++tested;
+            if(visits)++moved;else ++blocked;
+            printf("[SUBTYPE10-DIAGONAL-SOURCE] PASS map=3 sprite=129 spawn=%d angle=%u source=871 target=%d,%d dest=%d visits=%d choice=%d rng=%d alternate=both scope=original-initial-local\\n",
+                   t,direction*64,tx,ty,dest,visits,choice,visits?2:1);
+        }
+    }
+    assert(tested&&moved);
+    printf("[SUBTYPE10-DIAGONAL-CENSUS] PASS candidates=%u move=%u blocked=%u activation=unqualified\\n",tested,moved,blocked);
     return 0;
 }
 """)
