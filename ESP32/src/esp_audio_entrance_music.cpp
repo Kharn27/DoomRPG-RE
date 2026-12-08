@@ -1782,6 +1782,7 @@ void EspEntranceMusic_stopIntermissionAtAck(void) {
 }
 
 void EspEntranceMusic_stopBeforeLoading(void) {
+    runtimeModalOwner=false; // never resume a superseded source session
     /* The next BSP/SD->flash loader owns the backing store exclusively.
      * A live source-map soundtrack must never survive into that loader. */
     const int wasLive=(phase!=kSilent || ring!=nullptr ||
@@ -1801,6 +1802,7 @@ void EspEntranceMusic_stopBeforeLoading(void) {
 }
 
 void EspEntranceMusic_stopResidentWorker(void) {
+    runtimeModalOwner=false;
     // A session reset only retires a worker owning resident world assets.
     // Intro prestart precedes IntroClock_arm -> Startup_reset -> session reset.
     // Its unpinned worker must continue until the explicit intro-exit owner.
@@ -1959,6 +1961,8 @@ void EspEntranceMusic_service(bool gameplayActive,bool sdReady) {
     if ((!configuredGameplay && !intro && !menu) || !soundOn ||
         (attempted && (activeIntroTrack!=intro || activeMenuTrack!=menu ||
             (!intro && !menu && activeGameplayTrack!=gameplayTrack)))) {
+        if(!configuredGameplay||intro||menu||statsAudioOwner||
+           (attempted&&activeGameplayTrack!=gameplayTrack))runtimeModalOwner=false;
         if (phase!=kSilent||ring||timerInit||fileOpen)
             closeMusic(!soundOn?"SOUND_OFF":"TRACK_OR_SESSION_EXIT");
         EspEntranceMusic_syncIdleOutput(); /* SOUND ON -> 128, OFF -> disabled */
@@ -1990,6 +1994,9 @@ void EspEntranceMusic_service(bool gameplayActive,bool sdReady) {
                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
         }
     }
+    // SOUND ON while the HUB owns SD must not start a new music reader.
+    // The usual session/route teardown above still has priority.
+    if (runtimeModalOwner && configuredGameplay && !statsAudioOwner && !attempted) return;
     if (!attempted) {
         if (menu)
             printf("[MENUMUSIC] ROUTE track=M_DM2TTL.wav "
@@ -2153,6 +2160,86 @@ void EspEntranceMusic_service(bool gameplayActive,bool sdReady) {
  * is still the SAME Arduino main task and the SAME SD File instance.
  * No background thread, reentrant SD access, or renderer-side buffering.
  * A busy ring means O(1) no-I/O; otherwise publish up to 4082 samples. */
+int EspEntranceMusic_modalOwned(void) {
+    return xPortGetCoreID()==1&&runtimeModalOwner;
+}
+
+void EspEntranceMusic_modalDiscard(void) {
+    if(xPortGetCoreID()==1&&runtimeModalOwner)EspEntranceMusic_stopResidentWorker();
+}
+
+int EspEntranceMusic_modalSdReady(void) {
+    if(xPortGetCoreID()!=1||!runtimeModalOwner)return 0;
+    if(!runtimeTask)return !fileOpen;
+    return runtimePin&&runtimeState.load(std::memory_order_acquire)==RuntimePlaying&&
+        runtimeModalState.load(std::memory_order_acquire)==ModalPaused;
+}
+
+int EspEntranceMusic_modalWitness(EspPdmModalWitness* out) {
+    if(!out||!EspEntranceMusic_modalSdReady()||!runtimeTask)return 0;
+    *out=runtimeModalFrozen;
+    out->silentBlocks=runtimeModalSilent.load(std::memory_order_relaxed);
+    out->zeroBlocks=runtimeModalZero.load(std::memory_order_relaxed);
+    return 1;
+}
+
+int EspEntranceMusic_modalPause(void) {
+    // No wait while a main SD transaction or a PAK lease is held.
+    if(xPortGetCoreID()!=1||EspSdAudioGate::mainDepth()||EspAssetPack_isOpen())return 0;
+    if(runtimeModalOwner)return EspEntranceMusic_modalSdReady();
+    runtimeModalOwner=true;
+    if(!runtimeTask){
+        printf("[AUDIO-MODAL] ADMIT source=%s sd=%u\n",fileOpen?"unsupported":"no-wav",(unsigned)!fileOpen);
+        return !fileOpen;
+    }
+    if(!runtimePin||runtimeNonWorld()||activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER||
+        runtimeState.load(std::memory_order_acquire)!=RuntimePlaying)return 0;
+    uint32_t expected=ModalRunning;
+    if(!runtimeModalState.compare_exchange_strong(expected,ModalPauseRequested))return 0;
+    runtimeModalExact.store(false,std::memory_order_relaxed);
+    const int64_t start=esp_timer_get_time();
+    while(runtimeState.load(std::memory_order_acquire)==RuntimePlaying&&
+          runtimeModalState.load(std::memory_order_acquire)==ModalPauseRequested&&
+          esp_timer_get_time()-start<180000LL)vTaskDelay(1);
+    EspPdmModalWitness v{};
+    if(!EspEntranceMusic_modalWitness(&v)){
+        // Cancel even if Core0 has just submitted its fade block. It must
+        // acknowledge Running before another request can be admitted.
+        runtimeModalState.store(ModalResumeRequested,std::memory_order_release);
+        printf("[AUDIO-MODAL] TIMEOUT sd=denied us=%u\n",(unsigned)(esp_timer_get_time()-start));
+        return 0;
+    }
+    printf("[AUDIO-MODAL] ACK core=0 us=%u source=%u play=%u head=%u queued=%u reads=%u loops=%u pcm=%08x fadeFrames=%u silent=%u zero=%u\n",
+        (unsigned)(esp_timer_get_time()-start),(unsigned)v.source,(unsigned)v.play,(unsigned)v.head,
+        (unsigned)v.queued,(unsigned)v.reads,(unsigned)v.loops,(unsigned)v.pcmFNV,
+        (unsigned)kPdmFrames,(unsigned)v.silentBlocks,(unsigned)v.zeroBlocks);
+    return 1;
+}
+
+int EspEntranceMusic_modalResume(void) {
+    if(xPortGetCoreID()!=1||EspSdAudioGate::mainDepth()||EspAssetPack_isOpen())return 0;
+    // A prior timed-out resume is still pending, not an idempotent success.
+    if(!runtimeModalOwner&&(!runtimeTask||
+        runtimeModalState.load(std::memory_order_acquire)==ModalRunning))return 1;
+    runtimeModalOwner=false;
+    if(!runtimeTask)return 1;
+    const uint32_t state=runtimeModalState.load(std::memory_order_acquire);
+    if(state==ModalRunning)return 1;
+    const bool acknowledged=state==ModalPaused;
+    runtimeModalState.store(ModalResumeRequested,std::memory_order_release);
+    const int64_t start=esp_timer_get_time();
+    while(runtimeState.load(std::memory_order_acquire)==RuntimePlaying&&
+          runtimeModalState.load(std::memory_order_acquire)!=ModalRunning&&
+          esp_timer_get_time()-start<180000LL)vTaskDelay(1);
+    const bool running=runtimeState.load(std::memory_order_acquire)==RuntimePlaying&&
+        runtimeModalState.load(std::memory_order_acquire)==ModalRunning;
+    const bool exact=runtimeModalExact.load(std::memory_order_acquire);
+    printf("[AUDIO-MODAL] RESUME %s us=%u cursorExact=%u acknowledged=%u silent=%u zero=%u driver=retained\n",
+        running&&(!acknowledged||exact)?"PASS":"FAIL",(unsigned)(esp_timer_get_time()-start),
+        (unsigned)exact,(unsigned)acknowledged,(unsigned)runtimeModalSilent.load(),(unsigned)runtimeModalZero.load());
+    return running&&(!acknowledged||exact);
+}
+
 void EspEntranceMusic_pumpGameplay(void) {
     if(runtimeTask) {
         if(activeGameplayTrack==ESP_AUDIO_LOADING_TRACK_M_INTER)return;
@@ -2436,7 +2523,8 @@ uint32_t EspEntranceMusic_pumpMenuPreview(void) {
 
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
 int EspEntranceMusic_cydNativeIdle(void) {
-    if (cydPdmRouteMap || runtimeTask || runtimePin || runtimeGate || runtimeMailbox ||
+    if (runtimeModalOwner || runtimeModalState.load()!=ModalRunning ||
+        cydPdmRouteMap || runtimeTask || runtimePin || runtimeGate || runtimeMailbox ||
         runtimeState.load()!=RuntimeIdle || phase!=kSilent || ring || fileOpen || musicFile ||
         timerInit || callbackAdded || callbackCore!=-1 || dacEnabled || attempted ||
         activeIntroTrack || activeMenuTrack || activeSfxOnly ||
@@ -2480,6 +2568,7 @@ int EspEntranceMusic_cydPdmRouteFinish(EspPdmRouteCydResult* out) {
     return EspEntranceMusic_cydNativeRelease()&&playing&&stopped;
 }
 int EspEntranceMusic_cydNativeRelease(void) {
+    runtimeModalOwner=false;
     if (!cydPdmRouteMap) return EspEntranceMusic_cydNativeIdle();
     if (phase!=kSilent || ring || fileOpen || timerInit || callbackAdded || dacEnabled)
         closeMusic("CYD_NATIVE_RELEASE");

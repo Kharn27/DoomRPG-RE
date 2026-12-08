@@ -20,7 +20,7 @@ struct PdmRuntimeStats {
     uint32_t submitted,txEvents,overflow,dmaErrors,shortWrites,sdWaitMiss;
     uint32_t maxGapUs,maxReadUs,maxLockUs,maxWriteUs,stackHwm,clipped,musicLimited,mixLimited,mixOverRange;
     uint32_t heapDriver,largestDMA,rawPeak,musicPeak,loops;
-    uint32_t reserveBytes,reserveDeferred,reserveEmpty,reserveRefills,maxRefillUs;
+    uint32_t reserveBytes,reserveDeferred,reserveEmpty,reserveRefills,maxRefillUs,musicReads;
     // Worker-owned cumulative reasons; no per-rejection UART on Core0.
     uint32_t sfxDropBusy,sfxDropOutput,sfxDropBounds,sfxDropFlash;
     uint16_t sfxLastBusy,sfxLastOutput,sfxLastBounds,sfxLastFlash;
@@ -52,6 +52,16 @@ static void runtimeReleaseParked(){
 static bool runtimeNonWorld(){return bootCreditsAudio||activeMenuTrack||activeIntroTrack;}
 static std::atomic<uint32_t> runtimeState{RuntimeIdle},runtimeVolume{100U};
 static std::atomic<bool> runtimeStopRequested{false};
+// Core1 owns the modal lease; Core0 alone owns the PCM cursors and ACK.
+// ResumeRequested also cancels a timed-out request. No second acquire
+// can succeed until Core0 has acknowledged Running again.
+enum PdmModalState : uint32_t { ModalRunning,ModalPauseRequested,ModalPaused,ModalResumeRequested };
+static std::atomic<uint32_t> runtimeModalState{ModalRunning};
+static std::atomic<uint32_t> runtimeModalSilent{0U},runtimeModalZero{0U};
+static std::atomic<bool> runtimeModalExact{false};
+static bool runtimeModalOwner=false; // Core1 only; survives SOUND OFF, not session replacement
+static EspPdmModalWitness runtimeModalFrozen{}; // published by release ACK, immutable until next ACK
+
 static std::atomic<uint32_t> runtimeFinished{0U},runtimeRejected{0U};
 static void runtimeMax(uint32_t& dst,uint32_t v){if(v>dst)dst=v;}
 static void runtimeReject(uint32_t& reason,uint16_t& lastId,uint16_t id) {
@@ -106,6 +116,22 @@ struct PdmRuntimeReserve {
         head=(head+1U)%capacity;--count;
     }
 };
+// Fingerprint only initialized queued blocks, in playback order. No extra
+// PCM allocation; the snapshot is taken after fade-out, before ACK.
+static EspPdmModalWitness runtimeModalCapture(const PdmRuntimeReserve& r) {
+    EspPdmModalWitness v{};
+    v.source=r.source;v.play=r.play;v.head=r.head;v.queued=r.count;
+    v.reads=runtimeStats.musicReads;v.loops=runtimeStats.loops;v.pcmFNV=2166136261U;
+    for(unsigned n=0;r.bytes&&n<r.count;++n){
+        const uint8_t* b=r.bytes+((r.head+n)%r.capacity)*kPdmBytes;
+        for(unsigned i=0;i<kPdmBytes;++i)v.pcmFNV=(v.pcmFNV^b[i])*16777619U;
+    }
+    return v;
+}
+static bool runtimeModalSame(const EspPdmModalWitness& a,const EspPdmModalWitness& b) {
+    return a.source==b.source&&a.play==b.play&&a.head==b.head&&a.queued==b.queued&&
+        a.reads==b.reads&&a.loops==b.loops&&a.pcmFNV==b.pcmFNV;
+}
 // Expanded reserve retains an additional 4 KiB live margin beyond the
 // unchanged post-admission floor. Boot credits keep their validated budget.
 static constexpr unsigned runtimeReserveCapacity(uint32_t heap,bool credits) {
@@ -123,7 +149,9 @@ static bool runtimeReadBlock(uint8_t* dst,uint32_t& cursor) {
             cursor=0;
         }
         const uint32_t left=wav.sampleFrames-cursor,need=kPdmFrames-done,n=left<need?left:need;
-        if(!n||musicFile.read(dst+done*2U,n*2U)!=(int)(n*2U))return false;
+        if(!n)return false;
+        ++runtimeStats.musicReads;
+        if(musicFile.read(dst+done*2U,n*2U)!=(int)(n*2U))return false;
         cursor+=n;done+=n;
     }
     runtimeMax(runtimeStats.maxReadUs,(uint32_t)(esp_timer_get_time()-start));
@@ -292,12 +320,57 @@ static void runtimeWorker(void*) {
         int64_t prior=esp_timer_get_time();
         PdmRuntimeVoice voices[kGenericSfxVoiceCount]{};
         why="stream";
+        bool modalFrozen=false;
         while(!runtimeStopRequested.load(std::memory_order_acquire)) {
-            if(!runtimeEvents(q,true)||!runtimeMusic(reserve))break;
+            if(!runtimeEvents(q,true))break;
+            const uint32_t modal=runtimeModalState.load(std::memory_order_acquire);
+            const bool silent=modal==ModalPaused;
+            const bool fadeOut=modal==ModalPauseRequested;
+            const bool fadeIn=modal==ModalResumeRequested&&modalFrozen;
+            if(silent) {
+                // No runtimeMusic/refill/read/seek here. Keep flash SFX and
+                // the installed PDM transport alive; this is not starvation.
+                memset(decoded,0,kPdmBytes);
+            } else {
+                if(fadeIn) {
+                    const bool exact=runtimeModalSame(runtimeModalFrozen,runtimeModalCapture(reserve));
+                    runtimeModalExact.store(exact,std::memory_order_release);
+                    if(!exact){why="modal-cursor";break;}
+                    EspSdAudioGate::publishReserve(reserve.count,reserve.bytes!=nullptr);
+                }
+                const uint32_t misses=runtimeStats.sdWaitMiss;
+                if(!runtimeMusic(reserve))break;
+                if((fadeIn||fadeOut)&&runtimeStats.sdWaitMiss!=misses){why="modal-sd-miss";break;}
+                if(fadeOut||fadeIn)for(uint32_t i=0;i<kPdmFrames;++i){
+                    uint8_t* sample=decoded+2U*i;
+                    EspPdmMix_put(sample,EspPdmMix_fadeOut(EspPdmMix_get(sample),
+                        fadeOut?i:kPdmFrames-1U-i,kPdmFrames));
+                }
+            }
             if (!runtimeNonWorld()) runtimeMix(voices);
+            bool zero=silent;
+            if(silent)for(unsigned i=0;i<kPdmBytes;++i)if(decoded[i]){zero=false;break;}
             EspPdmMix_monoPairs(decoded,kPdmFrames);
             if(!runtimeWrite()||!runtimeEvents(q,true))break;
             runtimeStats.submitted+=kPdmFrames;
+            if(silent){
+                runtimeModalSilent.fetch_add(1U,std::memory_order_relaxed);
+                if(zero)runtimeModalZero.fetch_add(1U,std::memory_order_relaxed);
+            }
+            if(fadeOut){
+                // All SD guards from runtimeMusic have left scope. Hide the
+                // frozen reserve from SAVE prefill waiters without freeing it.
+                EspSdAudioGate::requestRefill(false);
+                EspSdAudioGate::publishReserve(0U,false);
+                runtimeModalFrozen=runtimeModalCapture(reserve);
+                modalFrozen=true;
+                uint32_t expected=ModalPauseRequested;
+                runtimeModalState.compare_exchange_strong(expected,ModalPaused,
+                    std::memory_order_release,std::memory_order_relaxed);
+            }else if(modal==ModalResumeRequested){
+                modalFrozen=false;
+                runtimeModalState.store(ModalRunning,std::memory_order_release);
+            }
             if(activeMenuTrack&&EspPdmMix_titleDrained(wav.sampleFrames,runtimeStats.submitted,kPdmFrames,dmaCount)){
 #if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
                 titleDrained=!bootCreditsAudio;
@@ -391,6 +464,7 @@ static void runtimeJoin() {
     if(runtimeMailbox){vQueueDelete(runtimeMailbox);runtimeMailbox=nullptr;}
     if(runtimeGate){EspSdAudioGate::stop();runtimeGate=false;}
     if(runtimePin){if(!EspAssetPack_pdmUnpin(runtimePin))abort();runtimePin=0;}
+    runtimeModalState.store(ModalRunning,std::memory_order_release);
     runtimeState.store(RuntimeIdle,std::memory_order_release);
 }
 static bool runtimeBegin() {
@@ -404,6 +478,8 @@ static bool runtimeBegin() {
         if(!runtimePin)return false;
     }
     runtimeStats=PdmRuntimeStats{};
+    runtimeModalState.store(ModalRunning);
+    runtimeModalSilent.store(0U);runtimeModalZero.store(0U);runtimeModalExact.store(false);
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
     runtimeLastStopOk=false;
 #endif

@@ -59,6 +59,12 @@ unsigned largest8(){return (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP
 // The base remains draw-local; no pixel cache, no worker or SD lock change.
 File retainedOverlay;
 bool retainOverlay=false;
+// Separate read-only production handles, released at selector exit or
+// whenever the measured next-draw headroom cannot admit the lease.
+File sdBase,sdPack;
+bool selectorSd=false;
+uint32_t modalSelectorSerial=0U; // diagnostic A/B, not persistent settings
+
 // Physical LCD authority is separate from the optional filesystem lease.
 // No pixel cache: one exact prior report, only during the selector lifetime.
 bool selectorOwner=false, priorValid=false;
@@ -108,7 +114,7 @@ void releaseOverlay(const char* reason){
 // P7a wall-clock observation, split by operation. One Arduino SD owner.
 struct DrawTiming {
     uint32_t open=0, seek=0, read=0, close=0, crc=0, compose=0, lcd=0, audio=0, maxAudio=0;
-    unsigned seeks=0, bytesRead=0, maxRead=0;
+    unsigned seeks=0, bytesRead=0, maxRead=0, opens=0;
     uint32_t sd() const {return open+seek+read+close;}
 };
 // Immutable, memory-mapped app flash; no handle, allocation, or raw PAK lease.
@@ -127,6 +133,61 @@ struct RomReader {
     }
 };
 static_assert(sizeof(kLoadBaseRom)==kBaseBytes && sizeof(kLoadPackRom)==kPackBytes,"exact ROM asset size");
+// Each File has exactly one draw-local range cursor. No seek/read across
+// LCD ownership or the worker ACK wait; only the FAT operation is locked.
+struct SdReader {
+    File* file;
+    uint32_t size;
+    uint32_t position;
+    bool seek(uint32_t offset) {
+        if(!file||offset>size)return false;
+        if(position==offset)return true;
+        EspSdAudioGate::MainGuard transaction;
+        if(!file->seek(offset)){position=UINT32_MAX;return false;}
+        position=offset;return true;
+    }
+    size_t read(uint8_t* dst,size_t count) {
+        if(!file||!dst||position>size||count>size-position)return 0;
+        EspSdAudioGate::MainGuard transaction;
+        const int got=file->read(dst,count);
+        if(got<0||(size_t)got!=count){position=UINT32_MAX;return got>0?(size_t)got:0U;}
+        position+=(uint32_t)got;
+        return count;
+    }
+};
+// Both sources use the *same* readBaseBand/composeOverlays/paint/LCD path.
+struct UiReader {
+    RomReader rom;
+    SdReader sd;
+    bool useSd;
+    bool seek(uint32_t offset){return useSd?sd.seek(offset):rom.seek(offset);}
+    size_t read(uint8_t* dst,size_t n){return useSd?sd.read(dst,n):rom.read(dst,n);}
+};
+constexpr const char* kSdBasePath="/doomrpg/img/load_save/base_p3.rgb565";
+constexpr const char* kSdPackPath="/doomrpg/img/load_save/overlays_p3.rgb565";
+bool openArtFile(File& f,const char* path,uint32_t bytes,DrawTiming& timing) {
+    if(f)return true;
+    const uint32_t at=micros();
+    bool ok;
+    {
+        EspSdAudioGate::MainGuard transaction;
+        ok=openExact(f,path,bytes);
+        if(!ok&&f)f.close();
+    }
+    timing.open+=micros()-at;++timing.opens;
+    return ok;
+}
+void closeArtFiles(DrawTiming* timing=nullptr) {
+    if(!sdBase&&!sdPack)return;
+    const uint32_t at=micros();
+    {
+        EspSdAudioGate::MainGuard transaction;
+        if(sdBase)sdBase.close();
+        if(sdPack)sdPack.close();
+    }
+    if(timing)timing->close+=micros()-at;
+}
+
 template<class Reader>
 bool readRaw(Reader& file,uint8_t* dst,size_t n,unsigned& reads,DrawTiming& t) {
     const uint32_t at=micros();
@@ -294,12 +355,21 @@ void paint(uint16_t* band,int top,const EspLoadSaveReport& r) {
 }
 
 extern "C" void EspLoadSave_release(void){
-    selectorOwner=false;priorValid=false;
+    selectorOwner=false;priorValid=false;selectorSd=false;
+    closeArtFiles();
     releaseOverlay("owner-release");
 }
 extern "C" void EspLoadSave_begin(void){
+    closeArtFiles();
     releaseOverlay("owner-rebegin");
     selectorOwner=true;priorValid=false;
+    // P0 one-flash paired test: odd gameplay selector visits use SD, even
+    // visits use ROM, under the SAME HUB pause. MAIN and unsupported audio
+    // routes remain ROM. Never switch source per band or per redraw.
+    const bool ready=EspEntranceMusic_modalSdReady()!=0;
+    selectorSd=ready&&((++modalSelectorSerial&1U)!=0U);
+    if(ready)Serial.printf("[LOADUI-BACKING] visit=%u source=%s modal=sd-safe\n",
+        (unsigned)modalSelectorSerial,selectorSd?"sd":"rom");
     // Legacy SD lease is retained solely for the Runner regression oracle.
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
     retainOverlay=true;
@@ -311,8 +381,16 @@ int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
        r->focus>=ESP_LOAD_SAVE_ROWS || !r->rows[r->focus].slot ||
        display->width()!=W || display->height()!=H ||
        !display->getSwapBytes() || !EspAssetPack_musicSdSafe()){
-        priorValid=false;releaseOverlay("draw-guard");return 0;
+        priorValid=false;closeArtFiles();releaseOverlay("draw-guard");return 0;
     }
+    // A lost ACK never grants SD permission. A full classic fallback is
+    // safer than drawing another region from a different backing.
+    if(selectorSd&&!EspEntranceMusic_modalSdReady()){
+        closeArtFiles();priorValid=false;
+        Serial.printf("[LOADUI-SD] FAIL reason=modal-lease-lost\n");
+        return 0;
+    }
+    const bool useSd=selectorOwner&&selectorSd;
     const uint32_t dirty=!r->pulseOnly && selectorOwner && priorValid?
         selectionBands(priorReport,*r):kAllBands;
     const bool regional=!r->pulseOnly && dirty!=kAllBands;
@@ -325,14 +403,25 @@ int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
     unsigned during=0,largestDuring=0;
     unsigned bands=0,reads=0,pumps=0,blocks=0;
     uint32_t cursor=UINT32_MAX;
-    RomReader base{kLoadBaseRom,sizeof(kLoadBaseRom),0};
-    RomReader pack{kLoadPackRom,sizeof(kLoadPackRom),0};
+    UiReader base{{kLoadBaseRom,sizeof(kLoadBaseRom),0},{&sdBase,kBaseBytes,UINT32_MAX},useSd};
+    UiReader pack{{kLoadPackRom,sizeof(kLoadPackRom),0},{&sdPack,kPackBytes,UINT32_MAX},useSd};
     bool ok=true;
-    // Keep font/audio ownership and scratch floors. No UI SD file is opened.
-    releaseOverlay("rom-draw");
+    // Keep font/audio ownership and scratch floors. ROM never opens SD.
+    if(!useSd)closeArtFiles(&timing);
+    releaseOverlay(useSd?"sd-draw":"rom-draw");
     const uint32_t fontStart=micros();
     EspNativeFontSd_suspend();
     const uint32_t fontUs=micros()-fontStart;
+    if(useSd){
+        ok=(r->pulseOnly||openArtFile(sdBase,kSdBasePath,kBaseBytes,timing))&&
+            openArtFile(sdPack,kSdPackPath,kPackBytes,timing);
+        if(!ok){
+            closeArtFiles(&timing);priorValid=false;
+            Serial.printf("[LOADUI-SD] FAIL reason=open-or-size openUs=%u opens=%u\n",
+                (unsigned)timing.open,timing.opens);
+            return 0;
+        }
+    }
     scratchBytes=kBatchScratchBytes;
     scratch=(uint8_t*)heap_caps_malloc(scratchBytes,MALLOC_CAP_8BIT|MALLOC_CAP_INTERNAL);
     if(!scratch || heap8()<32768U || largest8()<16384U){
@@ -342,7 +431,9 @@ int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
     }
     if(!scratch || heap8()<32768U || largest8()<16384U){
         if(scratch)heap_caps_free(scratch);
-        Serial.printf("[LOADUI] FALLBACK reason=heap heap8=%u largest8=%u\n",before,largestBefore);
+        closeArtFiles(&timing);
+        Serial.printf("[LOADUI] FALLBACK reason=heap heap8=%u largest8=%u source=%s\n",
+            before,largestBefore,useSd?"sd":"rom");
         priorValid=false;return 0;
     }
     during=heap8();largestDuring=largest8();
@@ -353,7 +444,8 @@ int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
     const int rowTop=ESP_LOAD_SAVE_ROW_TOP+ESP_LOAD_SAVE_ROW_PITCH*r->focus;
     const int first=r->pulseOnly?(rowTop/B)*B:0;
     const int end=r->pulseOnly?((rowTop+ESP_LOAD_SAVE_ROW_H+B-1)/B)*B:H;
-    uint32_t baseCursor=0;
+    uint32_t baseCursor=useSd?UINT32_MAX:0U;
+    uint32_t firstLcdUs=0U;
     unsigned expected=0;
     for(int top=first;top<end;top+=B)if(dirty&(1U<<(top/B)))++expected;
     for(int top=first;ok && top<end;top+=B){
@@ -372,6 +464,7 @@ int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
         timing.compose+=micros()-at;
         at=micros();
         display->startWrite();
+        if(!bands)firstLcdUs=micros()-started; // first LCD transaction, not photodiode timing
         if(r->pulseOnly){
             const int y0=top>rowTop?top:rowTop;
             const int y1=top+B<rowTop+ESP_LOAD_SAVE_ROW_H?top+B:rowTop+ESP_LOAD_SAVE_ROW_H;
@@ -392,6 +485,10 @@ int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
         if(audioUs>timing.maxAudio)timing.maxAudio=audioUs;
     }
     heap_caps_free(scratch);
+    // Keep at most the two read-only handles, never pixel memory. Historical
+    // P1b next-draw gate is intentionally NOT relaxed for this experiment.
+    if(useSd&&(!ok||!selectorOwner||!EspEntranceMusic_modalSdReady()||
+        !overlayRetentionFits(heap8(),largest8())))closeArtFiles(&timing);
     const uint32_t elapsed=micros()-started;
     const uint32_t accounted=fontUs+timing.sd()+timing.crc+timing.compose+timing.lcd+timing.audio;
     const uint32_t other=elapsed>=accounted?elapsed-accounted:0U;
@@ -399,11 +496,13 @@ int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
         r->pulseOnly?"PULSE":"DRAW",ok?"PASS":"FALLBACK",r->saving?"SAVE":"LOAD",
         (unsigned)r->page+1U,(unsigned)r->rows[r->focus].slot,(unsigned)r->armed,
         (unsigned)r->loadEnabled,bands,expected,reads,(unsigned)scratchBytes,(unsigned long)elapsed,
-        pumps,blocks,before,during,heap8(),largestBefore,largestDuring,largest8(),retainedOverlay?"OVERLAY":"NONE");
+        pumps,blocks,before,during,heap8(),largestBefore,largestDuring,largest8(),
+        sdBase&&sdPack?"BASE+OVERLAY":(sdPack||retainedOverlay)?"OVERLAY":"NONE");
     Serial.printf("[LOADUI-PERF] %s %s sound=%u mode=%s page=%u slot=%u armed=%u bright=%u bands=%u reads=%u totalUs=%lu sdUs=%lu flashUs=%lu fontUs=%lu crcUs=%lu composeUs=%lu lcdUs=%lu audioUs=%lu maxAudioUs=%lu otherUs=%lu\n",
         r->pulseOnly?"PULSE":"DRAW",ok?"PASS":"FALLBACK",sound,r->saving?"SAVE":"LOAD",
         (unsigned)r->page+1U,(unsigned)r->rows[r->focus].slot,(unsigned)r->armed,
-        (unsigned)r->bright,bands,reads,(unsigned long)elapsed,0UL,(unsigned long)(timing.read+timing.seek),(unsigned long)fontUs,
+        (unsigned)r->bright,bands,reads,(unsigned long)elapsed,
+        useSd?(unsigned long)timing.sd():0UL,useSd?0UL:(unsigned long)(timing.read+timing.seek),(unsigned long)fontUs,
         (unsigned long)timing.crc,(unsigned long)timing.compose,(unsigned long)timing.lcd,
         (unsigned long)timing.audio,(unsigned long)timing.maxAudio,(unsigned long)other);
     Serial.printf("[LOADUI-IO] %s path=%s openUs=%lu seekUs=%lu readUs=%lu closeUs=%lu seeks=%u reads=%u bytes=%u maxRead=%u stackHWM=%lu\n",
@@ -411,8 +510,11 @@ int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
         (unsigned long)timing.open,(unsigned long)timing.seek,(unsigned long)timing.read,
         (unsigned long)timing.close,timing.seeks,reads,timing.bytesRead,timing.maxRead,
         (unsigned long)uxTaskGetStackHighWaterMark(nullptr));
-    Serial.printf("[LOADUI-ROM] %s source=app-flash bytes=%u assetSdOpens=0 assetSdReads=0 residentRam=0 fontUs=%lu\n",
-        ok?"PASS":"FAIL",timing.bytesRead,(unsigned long)fontUs);
+    if(useSd)Serial.printf("[LOADUI-SD] %s source=sd bytes=%u assetSdOpens=%u assetSdReads=%u residentRam=0 firstLcdUs=%u retainedBase=%u retainedPack=%u modal=%u\n",
+        ok?"PASS":"FAIL",timing.bytesRead,timing.opens,reads,(unsigned)firstLcdUs,
+        sdBase?1U:0U,sdPack?1U:0U,(unsigned)EspEntranceMusic_modalSdReady());
+    else Serial.printf("[LOADUI-ROM] %s source=app-flash bytes=%u assetSdOpens=0 assetSdReads=0 residentRam=0 fontUs=%lu firstLcdUs=%u\n",
+        ok?"PASS":"FAIL",timing.bytesRead,(unsigned long)fontUs,(unsigned)firstLcdUs);
     if(!ok || !selectorOwner)priorValid=false;
     else if(!r->pulseOnly){priorReport=*r;priorValid=true;}
     else if(priorValid && priorReport.page==r->page &&
@@ -508,6 +610,53 @@ bool compareDraw(const EspLoadSaveReport& r,uint8_t* fast,uint8_t* slow,size_t c
         (unsigned)r.bright,bands,fastReads,slowReads,(unsigned)capacity);
     return ok;
 }
+// Same production SD reader + same production compositor versus ROM.
+// No extra image buffer; exercise sparse regional ranges, grouped reads,
+// pulse and both scratch capacities with the existing isolated fixture.
+bool compareSdBatched(const EspLoadSaveReport& r,uint8_t* fast,uint8_t* slow,
+                      size_t capacity,uint32_t mask){
+    File fBase,fPack;
+    DrawTiming sd,rom;
+    bool ok=(r.pulseOnly||openArtFile(fBase,kSdBasePath,kBaseBytes,sd))&&
+        openArtFile(fPack,kSdPackPath,kPackBytes,sd);
+    SdReader base{&fBase,kBaseBytes,UINT32_MAX},pack{&fPack,kPackBytes,UINT32_MAX};
+    RomReader rb{kLoadBaseRom,sizeof(kLoadBaseRom),0},rp{kLoadPackRom,sizeof(kLoadPackRom),0};
+    uint32_t bc=UINT32_MAX,pc=UINT32_MAX,rbc=0,rpc=UINT32_MAX;
+    unsigned reads=0,romReads=0,bands=0,expected=0;
+    const int rowTop=ESP_LOAD_SAVE_ROW_TOP+ESP_LOAD_SAVE_ROW_PITCH*r.focus;
+    const int first=r.pulseOnly?(rowTop/B)*B:0;
+    const int end=r.pulseOnly?((rowTop+ESP_LOAD_SAVE_ROW_H+B-1)/B)*B:H;
+    for(int top=first;top<end;top+=B)if(mask&(1U<<(top/B)))++expected;
+    for(int top=first;ok&&top<end;top+=B){
+        if(!(mask&(1U<<(top/B))))continue;
+        if(r.pulseOnly){memset(fast,0,kBandBytes);memset(slow,0,kBandBytes);}
+        else ok=readBaseBand(base,fast,top,bc,reads,sd)&&
+            readBaseBand(rb,slow,top,rbc,romReads,rom)&&memcmp(fast,slow,kBandBytes)==0;
+        if(!ok)break;
+        ok=composeOverlays(pack,reinterpret_cast<uint16_t*>(fast),fast+kBandBytes,
+                           capacity,pc,top,r,reads,sd)&&
+            composeOverlays(rp,reinterpret_cast<uint16_t*>(slow),slow+kBandBytes,
+                            kOverlayBytes,rpc,top,r,romReads,rom);
+        if(!ok)break;
+        paint(reinterpret_cast<uint16_t*>(fast),top,r);
+        paint(reinterpret_cast<uint16_t*>(slow),top,r);
+        ok=memcmp(fast,slow,kBandBytes)==0;
+        if(ok)++bands;
+    }
+    // Actual bounded reader must reject beyond EOF without a FAT read.
+    ok=ok&&!pack.seek(kPackBytes+1U)&&pack.seek(kPackBytes-1U)&&
+        pack.read(fast,2U)==0U&&pack.read(fast,1U)==1U&&pack.read(fast,1U)==0U;
+    {EspSdAudioGate::MainGuard transaction;
+        if(fBase)fBase.close();
+        if(fPack)fPack.close();
+    }
+    ok=ok&&expected&&bands==expected&&sd.opens==(r.pulseOnly?1U:2U);
+    Serial.printf("[CYDTEST] LOADUI-SD-RGB %s page=%u mode=%s mask=%08lx pulse=%u bands=%u/%u sdReads=%u romReads=%u bytes=%u openUs=%u seekUs=%u readUs=%u crcUs=%u capacity=%u userIO=0\n",
+        ok?"PASS":"FAIL",(unsigned)r.page+1U,r.saving?"SAVE":"LOAD",(unsigned long)mask,
+        (unsigned)r.pulseOnly,bands,expected,reads,romReads,sd.bytesRead,
+        (unsigned)sd.open,(unsigned)sd.seek,(unsigned)sd.read,(unsigned)sd.crc,(unsigned)capacity);
+    return ok;
+}
 // Bytewise old/new oracle: reconstruct the new screen using only the
 // planned dirty bands; every omitted band must equal the previous image.
 bool compareSelection(const EspLoadSaveReport& old,const EspLoadSaveReport& next,
@@ -578,21 +727,27 @@ CydTestResult stepUi(void*,uint8_t id){
         ok=ok && crc32(sample,9)==0xcbf43926U && referenceCrc(sample,9)==crc32(sample,9) &&
            crc32(sample,8)!=0xcbf43926U &&
            compareDraw(r,fast,slow,kBatchOverlayBytes) &&
-           compareDraw(r,fast,slow,kOverlayBytes);
+           compareDraw(r,fast,slow,kOverlayBytes) &&
+           compareSdBatched(r,fast,slow,kBatchOverlayBytes,kAllBands) &&
+           compareSdBatched(r,fast,slow,kOverlayBytes,kAllBands);
         r.pulseOnly=1U;
-        ok=ok && compareDraw(r,fast,slow,kBatchOverlayBytes);
+        ok=ok && compareDraw(r,fast,slow,kBatchOverlayBytes) &&
+            compareSdBatched(r,fast,slow,kBatchOverlayBytes,kAllBands);
         r.bright=0U;
-        ok=ok && compareDraw(r,fast,slow,kBatchOverlayBytes);
+        ok=ok && compareDraw(r,fast,slow,kBatchOverlayBytes) &&
+            compareSdBatched(r,fast,slow,kBatchOverlayBytes,kAllBands);
     }
     if(ok){
         r.pulseOnly=0U;r.armed=0U;r.bright=0U;
         EspLoadSaveReport next=r;
         next.armed=1U;next.bright=1U;
-        ok=compareSelection(r,next,fast,slow);
+        ok=compareSelection(r,next,fast,slow) &&
+            compareSdBatched(next,fast,slow,kBatchOverlayBytes,selectionBands(r,next));
         r=next;
         if(r.page!=3U)next.focus=(r.focus+1U)%ESP_LOAD_SAVE_ROWS;
         next.rejected=1U;next.armed=0U;next.bright=0U;
-        ok=ok && compareSelection(r,next,fast,slow);
+        ok=ok && compareSelection(r,next,fast,slow) &&
+            compareSdBatched(next,fast,slow,kBatchOverlayBytes,selectionBands(r,next));
         next.rows[next.focus].credits++;
         ok=ok && selectionBands(r,next)==kAllBands;
         next=r;next.page=(r.page+1U)%ESP_LOAD_SAVE_PAGES;
@@ -638,7 +793,7 @@ CydTestResult stepUi(void*,uint8_t id){
     if(slow)heap_caps_free(slow);
     return ok?CYD_TEST_PASS:CYD_TEST_FAIL;
 }
-int teardownUi(void*,uint8_t){EspLoadSave_release();return !retainedOverlay && !retainOverlay && !selectorOwner && !priorValid && CydTestFixture_idle();}
+int teardownUi(void*,uint8_t){EspLoadSave_release();return !retainedOverlay && !sdBase && !sdPack && !selectorSd && !retainOverlay && !selectorOwner && !priorValid && CydTestFixture_idle();}
 }
 extern const CydTestSuite cydTestLoadUiSuite={
     "load_ui_rgb",8,30000U,setupUi,stepUi,teardownUi,
