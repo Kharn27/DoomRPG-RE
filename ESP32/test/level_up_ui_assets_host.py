@@ -146,3 +146,55 @@ align=lambda x:(x+4095)&~4095
 end=align(align(4096+count*20)+len(pak)-data_offset)
 assert 0<data_offset<len(pak) and end<=parts['spiffs'][1]
 print('PASS LEVELUP ROM exact bytes / full PAK fits, remaining=%d'% (parts['spiffs'][1]-end))
+
+# LOAD/SAVE P5: exact lossless base and independent regional access.
+with tempfile.TemporaryDirectory() as tmp:
+    tmp=Path(tmp)
+    load=runpy.run_path(str(root/'ESP32/scripts/generate_load_save_rom.py'))
+    load['generate'](root,tmp/'load.h')
+    generated=(tmp/'load.h').read_text()
+    assert 'kLoadBaseRom[' not in generated
+    def load_array(name):
+        match=re.search(name+r'\[[^\]]+\] = \{([^}]+)\}',generated)
+        assert match,name
+        return [int(x,16) for x in re.findall(r'0x([0-9a-f]+)',match.group(1))]
+    pack=bytes(load_array('kLoadBaseLz4Rom'))
+    offsets=load_array('kLoadBaseOffsets')
+    overlays=bytes(load_array('kLoadPackRom'))
+    raw=(base/'load_save'/'base_p3.rgb565').read_bytes()
+    assert overlays==(base/'load_save'/'overlays_p3.rgb565').read_bytes()
+    assert len(offsets)==31 and offsets[0]==0 and offsets[-1]==len(pack)
+    assert len(pack)+124<len(raw)
+    oracle=tmp/'load.cpp'
+    oracle.write_text(r'''
+#include "load.h"
+#include "esp_ui_asset_block.h"
+#include <cassert>
+#include <cstdio>
+#include <cstring>
+int main(){
+    uint8_t guard[5122],*band=guard+1;
+    for(unsigned order=0;order<30;++order){
+        const unsigned block=(order*7)%30;
+        const size_t a=kLoadBaseOffsets[block],b=kLoadBaseOffsets[block+1];
+        memset(guard,0xa5,sizeof guard);
+        assert(EspUiAssetBlock::decode(kLoadBaseLz4Rom,sizeof(kLoadBaseLz4Rom),a,b,band,5120,5120));
+        assert(guard[0]==0xa5&&guard[5121]==0xa5);
+        assert(fwrite(band,1,5120,stdout)==5120);
+        if(b-a<5120)for(size_t cut=a;cut<b;++cut){
+            assert(!EspUiAssetBlock::decode(kLoadBaseLz4Rom,sizeof(kLoadBaseLz4Rom),a,cut,band,5120,5120));
+            assert(guard[0]==0xa5&&guard[5121]==0xa5);
+        }
+        assert(!EspUiAssetBlock::decode(kLoadBaseLz4Rom,sizeof(kLoadBaseLz4Rom),a,b,band,5120,5119));
+        assert(!EspUiAssetBlock::decode(kLoadBaseLz4Rom,sizeof(kLoadBaseLz4Rom),b,a,band,5120,5120));
+        assert(!EspUiAssetBlock::decode(kLoadBaseLz4Rom,sizeof(kLoadBaseLz4Rom),a,sizeof(kLoadBaseLz4Rom)+1,band,5120,5120));
+        assert(guard[0]==0xa5&&guard[5121]==0xa5);
+    }
+    assert(fwrite(kLoadPackRom,1,sizeof(kLoadPackRom),stdout)==sizeof(kLoadPackRom));
+}
+''')
+    exe=tmp/'load'
+    subprocess.run(['c++','-std=c++11','-Wall','-Wextra','-Werror','-O2','-I',str(root/'ESP32/include'),str(oracle),'-o',str(exe)],check=True)
+    actual=subprocess.check_output([str(exe)])
+    assert actual==b''.join(raw[i*5120:(i+1)*5120] for i in [(n*7)%30 for n in range(30)])+overlays
+    print('PASS LOAD/SAVE exact lossless RGB565 random-access bands, raw overlays, bounds, truncations, canaries')
