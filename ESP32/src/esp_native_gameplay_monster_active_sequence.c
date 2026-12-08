@@ -388,6 +388,15 @@ static void EspNativeGameplayMonsterActiveSequence_serviceBody(struct DoomRPG_s*
             monster->subtype >= ACTIVESEQ_SUBTYPE_LIMIT) {
             continue;
         }
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+        if(!CydTestCrateRng_subtype10PathPrepare(spriteIndex,ordinal+1U,
+              activeSeq.turnDelivered,activationCount)){
+            ++activeSeq.deferredTurns;activeSeq.turnInProgress=0U;
+            EspPerfGameP1_abort();
+            releaseDeferredDoorVisual(doomRpg,"subtype10-path-prefix");
+            return;
+        }
+#endif
         if (monster->subtype == ACTIVESEQ_SUBTYPE_SPECIAL_AI
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
             && !CydTestCrateRng_subtype10AttackArmed(spriteIndex)
@@ -500,7 +509,15 @@ static void EspNativeGameplayMonsterActiveSequence_serviceBody(struct DoomRPG_s*
          * members may see a changed topology; their unrelated decisions
          * are not part of this fixture. Do not claim a complete full turn. */
         if(CydTestCrateRng_subtype10MoveArmed(spriteIndex)&&
-           (!transactionStatus||committed||attackAfter!=attackBefore+1U)){
+           CydTestCrateRng_subtype10PathPrefix()>=0&&transactionStatus&&
+           committed&&attackAfter==attackBefore&&activeSeq.turnOrdinal==2U&&
+           activeSeq.turnDelivered==2U&&activationCount==2U&&
+           CydTestCrateRng_subtype10MoveCommitted(spriteIndex,committed)){
+            printf("[CYDTEST] SUBTYPE10-PATH-COMMIT PASS ordinal=2 delivered=2 cohortRng=%d memberRng=4 probes=0\n",
+                   CydTestCrateRng_subtype10PathPrefix());
+        }else if(CydTestCrateRng_subtype10MoveArmed(spriteIndex)&&
+           (!transactionStatus||committed||attackAfter!=attackBefore+1U||
+            CydTestCrateRng_subtype10PathPrefix()>=0)){
             const int ok=0;
             activeSeq.turnInProgress=0U;activeSeq.pauseProbe=0U;
             if(!ok)++activeSeq.deferredTurns;

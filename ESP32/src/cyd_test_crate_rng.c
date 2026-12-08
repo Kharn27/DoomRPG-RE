@@ -16,6 +16,8 @@ static uint32_t hiddenBefore[2],hiddenExpected[2];
 static unsigned refillMode,refillStage,hiddenOwned,faultInjected;
 static unsigned moveMode,moveStage;
 static uint16_t moveDest;
+static int pathPrefix;
+static unsigned pathClose;
 static int hiddenExact(const uint32_t expected[2]){
     uint32_t current[2];
     EspNativeProcessRng_cydTestReadHidden(current);
@@ -29,7 +31,7 @@ int CydTestCrateRng_begin(void){
     owned=rng;
     armedSubtype10Sprite=0xffffU;
     refillMode=refillStage=hiddenOwned=faultInjected=0U;
-    moveMode=moveStage=0U;moveDest=0xffffU;
+    moveMode=moveStage=0U;moveDest=0xffffU;pathPrefix=-1;pathClose=0U;
     memset(rng->randTable,2,sizeof rng->randTable);
     rng->nextRand=0;
     return 1;
@@ -50,7 +52,13 @@ int CydTestCrateRng_exact(int next){
             if(owned->randTable[i]!=expected)return 0;
             continue;
         }
-        if(armedSubtype10Sprite!=0xffffU){
+        if(pathClose){
+            if(pathPrefix>=0){
+                if(i==(unsigned)pathPrefix)expected=84U;
+                if(i==(unsigned)pathPrefix+1U)expected=217U;
+                if(i==(unsigned)pathPrefix+2U)expected=(uint8_t)pathClose;
+            }
+        }else if(armedSubtype10Sprite!=0xffffU){
             if(i==6U)expected=84U;
             if(moveMode){
                 if(i==7U)expected=217U;
@@ -75,7 +83,7 @@ int CydTestCrateRng_restore(void){
     exact=memcmp(owned,&before,sizeof before)==0&&exact;
     owned=0;armedSubtype10Sprite=0xffffU;memset(&before,0,sizeof before);
     refillMode=refillStage=hiddenOwned=faultInjected=0U;
-    moveMode=moveStage=0U;moveDest=0xffffU;
+    moveMode=moveStage=0U;moveDest=0xffffU;pathPrefix=-1;pathClose=0U;
     return exact;
 }
 /* Run the six P1a decisions under the existing exclusive diagnostic lease.
@@ -167,7 +175,7 @@ int CydTestCrateRng_armSubtype10Attack(uint16_t sprite,int32_t* damage,int32_t* 
 }
 int CydTestCrateRng_subtype10AttackArmed(uint16_t sprite){
     return sprite!=0xffffU&&sprite==armedSubtype10Sprite&&
-           CydTestCrateRng_exact(refillMode?125:6);
+           CydTestCrateRng_exact(pathClose?pathPrefix:refillMode?125:6);
 }
 
 /* Six ordinary bytes before ordinal5. Start119 -> special125 -> AI126 ->
@@ -278,15 +286,35 @@ int CydTestCrateRng_armSubtype10Move(uint16_t sprite,unsigned mode,
     armedSubtype10Sprite=sprite;moveMode=mode;
     return CydTestCrateRng_exact(0);
 }
+int CydTestCrateRng_armSubtype10Path(unsigned close){
+    if((close!=37U&&close!=38U)||!CydTestCrateRng_exact(0)||
+       armedSubtype10Sprite!=0xffffU)return 0;
+    pathClose=close;moveMode=6U;armedSubtype10Sprite=129U;return 1;
+}
+/* Only at the real ordered member boundary. The preceding unmodified
+ * diagonal Hellhound can consume zero (blocked) or one (tie) byte. */
+int CydTestCrateRng_subtype10PathPrepare(uint16_t sprite,unsigned ordinal,
+    unsigned delivered,unsigned count){
+    if(!pathClose||sprite!=129U)return 1;
+    const int cursor=CydTestCrateRng_next();
+    if(pathPrefix>=0||ordinal!=2U||delivered!=1U||count!=2U||
+       cursor<0||cursor>1||!CydTestCrateRng_exact(cursor))return 0;
+    pathPrefix=cursor;
+    owned->randTable[cursor]=84U;owned->randTable[cursor+1]=217U;
+    owned->randTable[cursor+2]=(uint8_t)pathClose;
+    return CydTestCrateRng_exact(cursor);
+}
+int CydTestCrateRng_subtype10PathPrefix(void){return pathPrefix;}
 int CydTestCrateRng_subtype10MoveArmed(uint16_t sprite){
     return moveMode!=0U&&sprite==armedSubtype10Sprite;
 }
 int CydTestCrateRng_subtype10MovePlan(uint16_t sprite,int32_t x,int32_t y,
     uint16_t mask,uint16_t source,uint16_t dest,unsigned calls){
-    /* P2b qualifies only the physically observed blocked fixture.
-     * An unexpected legal path fails closed, not a synthetic success. */
-    (void)sprite;(void)x;(void)y;(void)mask;(void)source;(void)dest;(void)calls;
-    return 0;
+    if(!pathClose||pathPrefix<0||sprite!=129U||moveStage||
+       !CydTestCrateRng_exact(pathPrefix+1)||x!=480||
+       y!=(pathClose==37U?1824:1760)||mask!=0xfb87U||
+       source!=871U||dest!=903U||calls!=3U)return 0;
+    moveStage=1U;moveDest=dest;return 1;
 }
 int CydTestCrateRng_subtype10NoMovePlan(uint16_t sprite,int32_t x,int32_t y,
     uint16_t mask,uint16_t source,unsigned calls){
@@ -305,11 +333,12 @@ int CydTestCrateRng_subtype10FallbackResolved(uint16_t sprite){
     moveStage=2U;return 1;
 }
 int CydTestCrateRng_subtype10MoveCommitted(uint16_t sprite,int committed){
-    (void)sprite;(void)committed;
-    return 0;
+    if(!pathClose||sprite!=129U||moveStage!=1U||!committed||
+       !CydTestCrateRng_exact(pathPrefix+4))return 0;
+    moveStage=2U;return 1;
 }
 int CydTestCrateRng_subtype10MoveResult(uint16_t sprite,uint16_t tile){
     return CydTestCrateRng_subtype10MoveArmed(sprite)&&moveStage==2U&&
-           tile==moveDest&&CydTestCrateRng_exact(11);
+           tile==moveDest&&CydTestCrateRng_exact(pathClose?pathPrefix+4:11);
 }
 #endif

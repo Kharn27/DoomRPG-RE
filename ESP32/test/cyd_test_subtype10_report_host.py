@@ -128,3 +128,18 @@ for i in range(6,14):
 for old,new in (("dest=903","dest=871"),("mask=fb87","mask=f287"),("localRng=1","localRng=2"),("publication=no","publication=yes"),("close=38","close=37"),("count=2","count=3"),("ordinal=2","ordinal=1"),("liveRng=0","liveRng=1"),("turns=0","turns=1"),("arenaFNV=e1cc1826","arenaFNV=82d2ee25")):
     reject([l.replace(old,new) for l in path])
 print("SUBTYPE10 P2c path report PASS: original geometry, two native path results, activation order, zero live draws")
+
+livepath=[l.replace("dmaMin=30000","dmaMin=30000 next=live") if l.startswith("SUBTYPE10-PATH-CENSUS ") else l for l in path]
+livepath=[l.replace("sprite=117 subtype=3 tile=805","sprite=109 subtype=1 tile=933") for l in livepath]
+idx=next(i for i,l in enumerate(livepath) if l.startswith("LIVE-RECLAIM "))
+livepath[idx:idx]=[
+    "SUBTYPE10-PATH-LIVE-ARM PASS close=37 seq=2 turns=4",
+    "SUBTYPE10-PATH-COMMIT PASS ordinal=2 delivered=2 cohortRng=1 memberRng=4 probes=0",
+    "SUBTYPE10-PATH-LIVE PASS map=3 sprite=129 close=37 seq=2 turns=4->5 source=871 dest=903 cohortDest=901 cohortRng=1 memberRng=4 rngBytes=5 probes=0 player=exact monsters=exact positions=exact link=destination projected=yes visual=exact immutable=1 queue=empty lcdFrames=3",
+]
+assert check(livepath)["cases"]==1
+for i in range(idx,idx+3):
+    reject(livepath[:i]+livepath[i+1:])
+for old,new in (("rngBytes=5","rngBytes=4"),("cohortDest=901","cohortDest=933"),("delivered=2","delivered=1"),("projected=yes","projected=no"),("memberRng=4","memberRng=3")):
+    reject([l.replace(old,new) for l in livepath])
+print("SUBTYPE10 P2d live path report PASS")

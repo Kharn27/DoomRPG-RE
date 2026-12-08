@@ -30,6 +30,9 @@ int CydTestCrateRng_subtype10NoMovePlan(uint16_t sprite,int32_t x,int32_t y,
     uint16_t mask,uint16_t source,unsigned calls);
 int CydTestCrateRng_subtype10FallbackReady(uint16_t sprite);
 int CydTestCrateRng_subtype10FallbackResolved(uint16_t sprite);
+int CydTestCrateRng_armSubtype10Path(unsigned close);
+int CydTestCrateRng_subtype10PathPrepare(uint16_t sprite,unsigned ordinal,unsigned delivered,unsigned count);
+int CydTestCrateRng_subtype10PathPrefix(void);
 int CydTestCrateRng_subtype10MoveArmed(uint16_t sprite);
 int CydTestCrateRng_subtype10MovePlan(uint16_t sprite,int32_t x,int32_t y,
     uint16_t mask,uint16_t source,uint16_t dest,unsigned calls);
