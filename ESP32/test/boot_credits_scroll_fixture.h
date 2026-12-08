@@ -1,6 +1,8 @@
 #ifndef DOOMRPG_BOOT_CREDITS_SCROLL_FIXTURE_H
 #define DOOMRPG_BOOT_CREDITS_SCROLL_FIXTURE_H
 #include "esp_boot_credits_scroll.h"
+#include "esp_boot_credits_jpeg.h"
+#include "esp_jpeg_rgb565.h"
 namespace CreditsFixture {
 using namespace EspBootCredits;
 inline void put(uint8_t* p,uint32_t v){for(unsigned n=0;n<4;++n)p[n]=uint8_t(v>>(8*n));}
@@ -61,8 +63,42 @@ inline bool lookahead(){
     for(unsigned i=0;i<4;++i)if(out[i]!=in[i])return false;
     return true;
 }
+inline bool jpeg(){
+    uint8_t h[jpegHeaderBytes]={};
+    memcpy(h,"DRJPG001",8);
+    for(unsigned i=0;i<=jpegBands;++i)put(h+8+4*i,jpegHeaderBytes+i*100);
+    JpegIndex index={};
+    const unsigned size=jpegHeaderBytes+jpegBands*100;
+    if(!index.parse(h,sizeof h,size)||index.offsets[jpegBands]!=size)return false;
+    h[0]^=1;if(index.parse(h,sizeof h,size))return false;h[0]^=1;
+    put(h+12,jpegHeaderBytes);
+    if(index.parse(h,sizeof h,size))return false;
+    put(h+12,jpegHeaderBytes+100);
+    if(index.parse(h,sizeof h,size-1))return false;
+    for(unsigned n=cacheBlocks;n<=maxBlocks;++n){
+        const unsigned capacity=n*cacheRows;
+        unsigned slots[maxBlocks*cacheRows]={},end=0;
+        for(unsigned y=0;y<=sheet-height;++y){
+            const unsigned next=jpegFillEnd(y,y+height,capacity);
+            if(next<y+height||next>y+capacity||next>sheet)return false;
+            if(end<next){
+                for(unsigned row=readStart(end,y);row<next;++row)slots[row%capacity]=row+1;
+                end=next;
+            }
+            if(y%height==0){
+                const unsigned reserve=reserveEnd(y,capacity);
+                for(unsigned row=end;row<reserve;++row)slots[row%capacity]=row+1;
+                end=reserve;
+            }
+            for(unsigned k=y;k<y+height;++k)if(slots[k%capacity]!=k+1)return false;
+        }
+    }
+    using EspJpegRgb565::rgb565;
+    return rgb565(255,0,0)==0xf800&&rgb565(0,255,0)==0x07e0&&
+        rgb565(0,0,255)==0x001f&&rgb565(255,255,255)==0xffff;
+}
 inline bool header(){
-    if(!ring()||!lookahead())return false;
+    if(!ring()||!lookahead()||!jpeg())return false;
     // Physical viewport range proof for every scroll offset and all four strips.
     if(stripRows*rowBytes!=38400U || height/stripRows!=4U)return false;
     for(unsigned y=0;y<=sheet-height;++y){

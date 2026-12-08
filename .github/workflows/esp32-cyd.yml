@@ -102,6 +102,14 @@ jobs:
           python artwork/menu-uac/generic/tools/render_options_120.py --check
           python ESP32/test/uac_default_mode_host.py
 
+      - name: UI-ASSET-JPEG P0 credits offline export and quality measurements
+        run: python ESP32/tools/export_credits_jpeg.py --out /tmp/credits-jpeg-p0
+      - name: UI-ASSET-JPEG P0 SD test assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: credits-jpeg-p0
+          path: /tmp/credits-jpeg-p0/
+
       - name: END-MISSION P1 real BMP integrity, physical compositor and fault matrix
         run: |
           python artwork/end_mission/tools/export_bmp.py
