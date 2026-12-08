@@ -368,7 +368,7 @@ extern "C" void EspLoadSave_begin(void){
     // routes remain ROM. Never switch source per band or per redraw.
     const bool ready=EspEntranceMusic_modalSdReady()!=0;
     selectorSd=ready&&((++modalSelectorSerial&1U)!=0U);
-    if(ready)Serial.printf("[LOADUI-BACKING] visit=%u source=%s modal=acknowledged\n",
+    if(ready)Serial.printf("[LOADUI-BACKING] visit=%u source=%s modal=sd-safe\n",
         (unsigned)modalSelectorSerial,selectorSd?"sd":"rom");
     // Legacy SD lease is retained solely for the Runner regression oracle.
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER

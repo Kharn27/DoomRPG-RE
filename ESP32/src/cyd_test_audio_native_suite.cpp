@@ -4,6 +4,7 @@
 #include <esp_heap_caps.h>
 #include "cyd_test_live.h"
 #include "esp_audio_entrance_music.h"
+#include "esp_sd_audio_gate.h"
 #include "esp_native_audio_intent.h"
 #include "esp_native_gameplay_player_state.h"
 #include <cstring>
@@ -72,6 +73,8 @@ CydTestResult step(void* p,uint8_t) {
     // inside the existing AUDIO NATIVE route cases. No new profile or save.
     if(!c.modalTested&&elapsed>=2000U){
         if(!c.modalPaused){
+            {EspSdAudioGate::MainGuard guard;
+             if(EspEntranceMusic_modalPause()||EspEntranceMusic_modalSdReady())return fail("modal_locked_admission",c);}
             if(!EspEntranceMusic_modalPause()||!EspEntranceMusic_modalPause()||
                !EspEntranceMusic_modalWitness(&c.modalBefore))return fail("modal_ack",c);
             c.modalAt=millis();c.modalPaused=true;

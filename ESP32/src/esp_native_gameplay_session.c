@@ -14,7 +14,8 @@
 
 #include "doomrpg_log.h"
 #include "esp_asset_pack.h"
-#include "esp_audio_entrance_music.h" /* LOAD-L1: after full loading, before gameplay present */
+#include "esp_audio_entrance_music.h"
+#include "esp_load_save_ui.h" /* LOAD-L1: after full loading, before gameplay present */
 #include "esp_audio_loading_route.h"
 #include "esp_native_audio_intent.h" /* SOUND OFF never scans PAK before first frame */
 #include "esp_native_sfx_probe.h" /* drain one-shot PAK metadata before music starts */
@@ -210,6 +211,7 @@ static int renderCacheWitness(struct DoomRPG_s* doomRpgBase,
 
 void EspNativeGameplaySession_reset(void) {
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    EspLoadSave_release();
     EspEntranceMusic_stopResidentWorker();
 #endif
     /* These owners contain map-local presentation/runtime references and must

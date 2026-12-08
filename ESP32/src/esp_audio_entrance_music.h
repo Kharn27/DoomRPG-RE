@@ -66,6 +66,8 @@ int EspEntranceMusic_modalPause(void);
 int EspEntranceMusic_modalSdReady(void);
 int EspEntranceMusic_modalWitness(EspPdmModalWitness*);
 int EspEntranceMusic_modalResume(void);
+int EspEntranceMusic_modalOwned(void);
+void EspEntranceMusic_modalDiscard(void);
 /* AUDIO-PICKUP #419: after a successful world/player pickup commit and its
  * 5060 intent publish, but BEFORE first-weapon standalone dialog opens the
  * PAK lease. Same Arduino audio owner; bounded PCM/ring reads. Returns 1

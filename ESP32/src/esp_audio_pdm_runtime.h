@@ -338,7 +338,9 @@ static void runtimeWorker(void*) {
                     if(!exact){why="modal-cursor";break;}
                     EspSdAudioGate::publishReserve(reserve.count,reserve.bytes!=nullptr);
                 }
+                const uint32_t misses=runtimeStats.sdWaitMiss;
                 if(!runtimeMusic(reserve))break;
+                if((fadeIn||fadeOut)&&runtimeStats.sdWaitMiss!=misses){why="modal-sd-miss";break;}
                 if(fadeOut||fadeIn)for(uint32_t i=0;i<kPdmFrames;++i){
                     uint8_t* sample=decoded+2U*i;
                     EspPdmMix_put(sample,EspPdmMix_fadeOut(EspPdmMix_get(sample),

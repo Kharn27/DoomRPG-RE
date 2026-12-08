@@ -1961,6 +1961,8 @@ void EspEntranceMusic_service(bool gameplayActive,bool sdReady) {
     if ((!configuredGameplay && !intro && !menu) || !soundOn ||
         (attempted && (activeIntroTrack!=intro || activeMenuTrack!=menu ||
             (!intro && !menu && activeGameplayTrack!=gameplayTrack)))) {
+        if(!configuredGameplay||intro||menu||statsAudioOwner||
+           (attempted&&activeGameplayTrack!=gameplayTrack))runtimeModalOwner=false;
         if (phase!=kSilent||ring||timerInit||fileOpen)
             closeMusic(!soundOn?"SOUND_OFF":"TRACK_OR_SESSION_EXIT");
         EspEntranceMusic_syncIdleOutput(); /* SOUND ON -> 128, OFF -> disabled */
@@ -2158,6 +2160,14 @@ void EspEntranceMusic_service(bool gameplayActive,bool sdReady) {
  * is still the SAME Arduino main task and the SAME SD File instance.
  * No background thread, reentrant SD access, or renderer-side buffering.
  * A busy ring means O(1) no-I/O; otherwise publish up to 4082 samples. */
+int EspEntranceMusic_modalOwned(void) {
+    return xPortGetCoreID()==1&&runtimeModalOwner;
+}
+
+void EspEntranceMusic_modalDiscard(void) {
+    if(xPortGetCoreID()==1&&runtimeModalOwner)EspEntranceMusic_stopResidentWorker();
+}
+
 int EspEntranceMusic_modalSdReady(void) {
     if(xPortGetCoreID()!=1||!runtimeModalOwner)return 0;
     if(!runtimeTask)return !fileOpen;
@@ -2511,7 +2521,8 @@ uint32_t EspEntranceMusic_pumpMenuPreview(void) {
 
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
 int EspEntranceMusic_cydNativeIdle(void) {
-    if (cydPdmRouteMap || runtimeTask || runtimePin || runtimeGate || runtimeMailbox ||
+    if (runtimeModalOwner || runtimeModalState.load()!=ModalRunning ||
+        cydPdmRouteMap || runtimeTask || runtimePin || runtimeGate || runtimeMailbox ||
         runtimeState.load()!=RuntimeIdle || phase!=kSilent || ring || fileOpen || musicFile ||
         timerInit || callbackAdded || callbackCore!=-1 || dacEnabled || attempted ||
         activeIntroTrack || activeMenuTrack || activeSfxOnly ||

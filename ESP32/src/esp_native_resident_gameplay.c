@@ -102,6 +102,9 @@ typedef struct EspNativeResidentGameplayState_s {
 } EspNativeResidentGameplayState;
 
 static EspNativeResidentGameplayState gameplayState;
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+static int64_t modalMenuAcceptedAt=0;
+#endif
 
 #define RESIDENT_MODE_AUTOMAP 0x01U
 
@@ -113,7 +116,7 @@ static void disableGameplay(const char* reason) {
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
     EspLoadSave_release();
     // Failure is not a normal resume of the old session.
-    EspEntranceMusic_stopResidentWorker();
+    EspEntranceMusic_modalDiscard();
 #endif
     if (EspNativeGameplayControls_isActive()) {
         (void)EspNativeGameplayControls_restore(1, NULL);
@@ -338,6 +341,10 @@ static void onGameplayTap(int16_t screenX,
         EspPerfGameP1_inputAccepted(EspNativeGameplayInput_peek()->sequence,
                                      (uint64_t)esp_timer_get_time());
 #endif
+        #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+        if(hit.action==ESP_NATIVE_GAMEPLAY_ACTION_MENU_OPEN&&!EspNativeGameplayHub_isActive())
+            modalMenuAcceptedAt=esp_timer_get_time();
+        #endif
         /* Replace any prior touch pixel lease before drawing a new one.
          * World input is already admitted; no time-based cooldown. */
         if (EspNativeGameplayControls_isActive() &&
@@ -1980,12 +1987,13 @@ static int restoreWorldAfterHub(Render_t* render, const char* reason) {
         return 0;
     }
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
-    EspLoadSave_release();
     const int64_t modalRestoreStart=esp_timer_get_time();
+    const int modalOwned=EspEntranceMusic_modalOwned();
+    EspLoadSave_release();
 #endif
     const int restored=renderCurrent(render, (uint8_t)view->viewAngle, reason);
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
-    if(restored){
+    if(restored&&modalOwned){
         const int resumed=EspEntranceMusic_modalResume();
         printf("[AUDIO-MODAL] WORLD-RESTORED us=%u resumed=%u\n",
             (unsigned)(esp_timer_get_time()-modalRestoreStart),(unsigned)resumed);
@@ -1995,6 +2003,11 @@ static int restoreWorldAfterHub(Render_t* render, const char* reason) {
 }
 
 void EspNativeResidentGameplay_reset(void) {
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    EspLoadSave_release();
+    EspEntranceMusic_modalDiscard();
+    modalMenuAcceptedAt=0;
+#endif
     PlatformInput_setTapCallback(NULL);
     if (EspNativeGameplayControls_isActive()) {
         (void)EspNativeGameplayControls_restore(0, NULL);
@@ -2732,7 +2745,12 @@ static void EspNativeResidentGameplay_serviceBody(struct DoomRPG_s* doomRpgBase)
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
         // The direct weapon panel is deliberately not a gameplay HUB lease.
         const int64_t modalOpenStart=esp_timer_get_time();
-        if(!weaponPanel)(void)EspEntranceMusic_modalPause();
+        if(!weaponPanel){
+            printf("[AUDIO-MODAL] REQUEST touchAcceptedToRequestUs=%u\n",
+                modalMenuAcceptedAt?(unsigned)(modalOpenStart-modalMenuAcceptedAt):0U);
+            modalMenuAcceptedAt=0;
+            (void)EspEntranceMusic_modalPause();
+        }
 #endif
         EspNativeGameplayHubStatus hubStatus =
             weaponPanel ? EspNativeGameplayHub_openWeapons()
