@@ -324,7 +324,12 @@ assert start.index("EspEntranceMusic_startBootCredits()")<start.index("allocateC
 assert start.index("EspEntranceMusic_stopBootCredits()")<start.rindex("allocateCache()")
 end=body(credits,"void finish(")
 assert end.index("EspEntranceMusic_stopBootCredits()")<end.index("releaseCache()")<end.index("EspNativeBootLegalsSd_close()")
-assert "EspSdAudioGate::Guard guard" in body(credits,"bool readPixels(")
+read_range=body(credits,"bool readRange(")
+assert "EspSdAudioGate::Guard guard" in read_range
+assert read_range.index("EspSdAudioGate::Guard guard")<read_range.index("EspNativeBootLegalsSd_read(")
+assert "readRange(pixelOffset+first*rowBytes" in body(credits,"bool readPixels(")
+assert "readRange(base+offset,dest,bytes)" in body(credits,"bool readJpeg(")
+assert "EspJpegRgb565::decode(*jpegWork,readJpeg" in body(credits,"bool readPixels(")
 assert "EspSdAudioGate::Guard" not in body(credits,"bool draw(")
 print("P1f boot credits audio/cache priority and shared SD ownership PASS")
 
