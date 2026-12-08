@@ -467,17 +467,18 @@ owner_fixture=r"""
 static void* runtimeTask=nullptr;
 static uint32_t runtimePin=0;
 static bool activeIntroTrack=false;
+static bool runtimeModalOwner=true;
 static unsigned stops=0;
 static void EspEntranceMusic_stopBeforeLoading(){++stops;}
 """+leaf+r"""
 int main(){
-    EspEntranceMusic_stopResidentWorker();assert(stops==0);
+    EspEntranceMusic_stopResidentWorker();assert(stops==0&&!runtimeModalOwner);
     runtimeTask=&stops;activeIntroTrack=true;
     EspEntranceMusic_stopResidentWorker();assert(stops==0);
     activeIntroTrack=false;
     EspEntranceMusic_stopResidentWorker();assert(stops==0);
-    runtimePin=6;
-    EspEntranceMusic_stopResidentWorker();assert(stops==1);
+    runtimePin=6;runtimeModalOwner=true;
+    EspEntranceMusic_stopResidentWorker();assert(stops==1&&!runtimeModalOwner);
     runtimeTask=nullptr;runtimePin=0;
     EspEntranceMusic_stopResidentWorker();assert(stops==1);
 }

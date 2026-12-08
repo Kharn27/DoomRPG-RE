@@ -58,6 +58,12 @@ CydTestResult step(void* p,uint8_t) {
            !EspNativeGameplayPlayerState_snapshot(&c.player))return fail("settings_or_player",c);
         c.heapBefore=heap8();
         if(c.coldDone&&c.heapBefore!=c.coldAfter){c.cleanupUnsafe=true;return fail("cold_baseline_drift",c);}
+        // No WAV yet: the same logical owner must be idempotent and must
+        // not leave a pause attached to the worker which starts next.
+        if(!EspEntranceMusic_modalPause()||!EspEntranceMusic_modalPause()||
+           !EspEntranceMusic_modalSdReady()||!EspEntranceMusic_modalResume()||
+           !EspEntranceMusic_modalResume()||EspEntranceMusic_modalSdReady())
+            return fail("modal_no_wav",c);
         if(!EspEntranceMusic_cydPdmRouteArm(route.map))return fail("arm",c);
         c.audioOwned=true;
         if(!EspEntranceMusic_prestartGameplayBeforeFirstFrame(route.map))return fail("admission",c);
@@ -81,12 +87,21 @@ CydTestResult step(void* p,uint8_t) {
             return CYD_TEST_AGAIN;
         }
         if(millis()-c.modalAt<220U)return CYD_TEST_AGAIN;
+        // Move the existing one-cue check into the frozen interval in case
+        // 1. Other routes keep their historical mid-stream cue timing.
+        if(c.id==1U&&!c.sfxSent){
+            if(!EspNativeAudioIntent_publish(5063U,0U,0U))return fail("modal_sfx_publish",c);
+            c.sfxSent=true;
+            return CYD_TEST_AGAIN;
+        }
+        if(c.id==1U&&millis()-c.modalAt<900U)return CYD_TEST_AGAIN;
         EspPdmModalWitness after{};
         const auto& b=c.modalBefore;
         const bool same=EspEntranceMusic_modalWitness(&after)&&
             b.source==after.source&&b.play==after.play&&b.head==after.head&&
             b.queued==after.queued&&b.reads==after.reads&&b.loops==after.loops&&b.pcmFNV==after.pcmFNV&&
-            after.silentBlocks>b.silentBlocks&&after.zeroBlocks>b.zeroBlocks;
+            after.silentBlocks>b.silentBlocks&&after.zeroBlocks>b.zeroBlocks&&
+            (c.id!=1U||after.silentBlocks-b.silentBlocks>after.zeroBlocks-b.zeroBlocks);
         const bool resumed=EspEntranceMusic_modalResume()&&EspEntranceMusic_modalResume()&&
             !EspEntranceMusic_modalSdReady();
         Serial.printf("[CYDTEST] PDM-MODAL %s case=%u reads=%u->%u play=%u->%u queue=%u->%u silent=%u zero=%u\n",
