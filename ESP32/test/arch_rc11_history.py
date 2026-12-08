@@ -5,6 +5,8 @@ must find its unique RC11 addition before the older RC10 oracle runs.
 """
 
 def restore_pre_rc11_resident(source):
+    from game_givemap_history import restore_pre_givemap_resident
+    source = restore_pre_givemap_resident(source)
     binary = isinstance(source, bytes)
     if binary: source = source.decode("utf-8")
     from arch_rc12_history import restore_pre_rc12_resident
@@ -16,6 +18,8 @@ def restore_pre_rc11_resident(source):
     return source.encode("utf-8") if binary else source
 
 def restore_pre_rc11_event_chain(source):
+    from game_givemap_history import restore_pre_givemap_event_chain
+    source = restore_pre_givemap_event_chain(source)
     binary = isinstance(source, bytes)
     if binary: source = source.decode("utf-8")
     from game_complete_script_p1_history import restore_pre_gc_script_p1
