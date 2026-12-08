@@ -9,6 +9,7 @@
 #include "DoomRPG.h"
 #include "Render.h"
 #include "esp_map_automap_state.h"
+#include "cyd_test_givemap_cases.h"
 #include "esp_map_catalog.h"
 #include "esp_map_line_texture_state.h"
 #include "esp_map_sprite_topology.h"
@@ -40,9 +41,11 @@ static EspPlayerViewState view;
 static int failRemoveIndex = -1;
 static unsigned scriptMessages;
 static char scriptText[2][24];
-static EspMapByteCode commands[200];
-static uint32_t events[70], clockMs;
-static uint8_t states[70], removedBits[200], topology[16];
+static EspMapByteCode commands[400];
+static uint32_t events[140], clockMs;
+static uint8_t states[140], removedBits[400], topology[16];
+static const GiveMapFixture* giveFixture;
+static uint8_t giveRevealed, giveOwnerReady, giveApplyOk;
 static EspMapSpriteTopologyView topologyView;
 static uint16_t pixels[160 * 120 + 2];
 static int dialogActive, dialogOk = 1, standalone, frameOk = 1, presentOk = 1;
@@ -66,28 +69,28 @@ unsigned int DoomRPG_GetUpTimeMS(void) { return clockMs; }
 int64_t esp_timer_get_time(void) { return (int64_t)clockMs * 1000; }
 const EspMapRuntimeView* EspMapRuntime_view(void) { return &runtime; }
 int EspMapRuntime_getEvent(uint32_t index, uint32_t* value) {
-    if (index >= 70U || value == NULL) return 0;
+    if (index >= runtime.eventCount || value == NULL) return 0;
     *value = events[index]; return 1;
 }
 int EspMapRuntime_getByteCode(uint32_t index, EspMapByteCode* out) {
-    if (index >= 200U || out == NULL) return 0;
+    if (index >= runtime.byteCodeCount || out == NULL) return 0;
     *out = commands[index]; return 1;
 }
 int EspMapScriptState_isReady(void) { return 1; }
 int EspMapScriptState_getEventState(uint32_t index, uint8_t* out) {
-    if (index >= 70U) return 0;
+    if (index >= runtime.eventCount) return 0;
     *out = states[index]; return 1;
 }
 int EspMapScriptState_setEventState(uint32_t index, uint8_t value) {
-    if (index >= 70U) return 0;
+    if (index >= runtime.eventCount) return 0;
     states[index] = value; return 1;
 }
 int EspMapScriptState_isCommandRemoved(uint32_t index, uint8_t* out) {
-    if (index >= 200U) return 0;
+    if (index >= runtime.byteCodeCount) return 0;
     *out = removedBits[index]; return 1;
 }
 int EspMapScriptState_setCommandRemoved(uint32_t index, uint8_t value) {
-    if (index >= 200U || (value == 1U && (int)index == failRemoveIndex)) return 0;
+    if (index >= runtime.byteCodeCount || (value == 1U && (int)index == failRemoveIndex)) return 0;
     removedBits[index] = value; return 1;
 }
 /* Link the real persistent PlayerState owner. Only its new-game save hook is external. */
@@ -141,13 +144,23 @@ EspMapLineUnlockStatus EspMapLineTextureState_applyUnlockCommand(
     const EspMapEventDescriptor* d, uint32_t offset, EspMapLineUnlockResult* out) {
     (void)d; (void)offset; (void)out; return ESP_MAP_LINE_UNLOCK_INVALID;
 }
-int EspMapAutomapState_isReady(void) { return 1; }
-int EspMapState_isReady(void) { return 1; }
-int EspMapAutomapState_snapshot(EspMapAutomapSnapshot* out) { (void)out; return 0; }
-int EspMapAutomapState_restore(const EspMapAutomapSnapshot* out) { (void)out; return 0; }
+int EspMapAutomapState_isReady(void) { return !giveFixture || giveOwnerReady; }
+int EspMapState_isReady(void) { return !giveFixture || giveOwnerReady; }
+int EspMapAutomapState_snapshot(EspMapAutomapSnapshot* out) {
+    if (!giveFixture || !giveOwnerReady) return 0;
+    memset(out,0,sizeof(*out)); out->visitedBits[0]=giveRevealed; return 1;
+}
+int EspMapAutomapState_restore(const EspMapAutomapSnapshot* out) {
+    if (!giveFixture || !giveOwnerReady) return 0;
+    giveRevealed=out->visitedBits[0]; return 1;
+}
 EspMapGiveMapStatus EspMapAutomapState_applyGiveMapCommand(
     const EspMapEventDescriptor* d, uint32_t offset, EspMapGiveMapResult* out) {
-    (void)d; (void)offset; (void)out; return ESP_MAP_GIVEMAP_INVALID;
+    if (!giveFixture || !giveOwnerReady || !giveApplyOk) return ESP_MAP_GIVEMAP_INVALID;
+    assert(d->eventIndex==giveFixture->event && commands[d->firstCommandIndex+offset].id==9U);
+    memset(out,0,sizeof(*out)); out->sourceEventIndex=d->eventIndex;
+    out->sourceCommandOffset=(uint8_t)offset; out->mutated=!giveRevealed;
+    giveRevealed=1U; return ESP_MAP_GIVEMAP_OK;
 }
 EspMapUiIntentStatus EspMapUiIntent_build(const EspMapEventDescriptor* d, uint32_t offset, EspMapUiIntent* out) {
     memset(out, 0, sizeof(*out)); out->kind = ESP_MAP_UI_INTENT_DIALOG;
@@ -205,7 +218,11 @@ EspNativeIndexedBmpStatus EspNativeIndexedBmp_blit(
 EspNativeGameplayDialogBeginStatus EspNativeGameplayDialog_begin(
     uint16_t event, uint8_t offset, uint32_t flags) {
     assert(flags == 0x500U);
-    if (view.targetMapId == 3U) {
+    if (giveFixture) {
+        assert(event==giveFixture->event && (offset==giveFixture->firstDialog || offset==giveFixture->count-1U));
+        for (unsigned i=offset+1U;i<giveFixture->count;++i)
+            assert(removedBits[giveFixture->first+i]==(states[event]==0U && i<giveFixture->count-1U));
+    } else if (view.targetMapId == 3U) {
         assert(event == 29U && (offset == 0U || offset == 3U || offset == 10U));
         unsigned end = offset == 10U ? 11U : 4U;
         for (unsigned i = offset + 1U; i <= end; ++i) assert(removedBits[67U+i] == 1U);
@@ -348,6 +365,7 @@ EspNativeFirstFrameStatus EspNativeFirstFrame_renderGameplayViewport(
 }
 static void seed(unsigned credits) {
     EspNativeGameplayEventChain_reset();
+    giveFixture=NULL; giveRevealed=0; giveOwnerReady=giveApplyOk=1;
     memset(&runtime, 0, sizeof(runtime));
     runtime.eventCount = 70; runtime.byteCodeCount = 200; runtime.mapSpriteCount = 44;
     runtime.eventBytes = 70U * ESP_MAP_EVENT_RECORD_BYTES;
@@ -752,7 +770,111 @@ static void p2Cases(void) {
     puts("[GC-SCRIPT-P2] PASS unsupported gate resource / WAIT duration rejected before UI");
 }
 
+/* Real EventChain/filter/executor, original raw terminal bytecodes and exact
+ * source/other target identities. Only the UI and automap hardware owners
+ * are mocked; existing automap host tests and CYD exercise actual reveal bits. */
+static void seedGiveMap(const GiveMapFixture* f) {
+    seed(10);
+    giveFixture=f; view.targetMapId=f->map;
+    runtime.eventCount=(f->otherEvent!=UINT16_MAX && f->otherEvent>f->event?f->otherEvent:f->event)+1U;
+    runtime.eventBytes=runtime.eventCount*ESP_MAP_EVENT_RECORD_BYTES;
+    runtime.byteCodeCount=f->first+f->count;
+    runtime.byteCodeBytes=runtime.byteCodeCount*ESP_MAP_BYTECODE_RECORD_BYTES;
+    memset(states,0,sizeof(states)); memset(events,0,sizeof(events));
+    memset(commands,0,sizeof(commands));
+    unsigned tile=0;
+    for (unsigned i=0;i<runtime.eventCount;++i) {
+        if (i==f->event) tile=f->tile;
+        else if (i==f->otherEvent) tile=f->otherTile;
+        else if (i!=0U) ++tile;
+        events[i]=tile;
+        if (i==f->event) events[i]|=(uint32_t)f->first<<10U | (uint32_t)f->count<<19U;
+    }
+    memcpy(commands+f->first,f->code,f->count*sizeof(f->code[0]));
+}
+static void openGiveMap(const GiveMapFixture* f, unsigned offset) {
+    EspNativeGameplayDialogResumeResult result;
+    if (offset==f->firstDialog && offset!=0U) {
+        assert(EspNativeGameplayEventChain_preflight(f->event,0U,0x500U)==ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_OK);
+        assert(EspNativeGameplayEventChain_execute(f->event,0U,0x500U,&result)==ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_PAUSED);
+        assert(!result.rollbackAvailable && !EspNativeGameplayEventChain_rollbackDialogResume(&result));
+    } else assert(EspNativeGameplayEventChain_beginDialogCommand(f->event,(uint8_t)offset,0x500U)==ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_OK);
+    assert(dialogActive && openedOffset==offset);
+}
+static EspNativeGameplayDialogResumeStatus closeGiveMap(const GiveMapFixture* f,unsigned offset,EspNativeGameplayDialogResumeResult* result) {
+    EspNativeGameplayDialogClose close={0};
+    close.sourceEventIndex=f->event; close.sourceCommandOffset=(uint8_t)offset;
+    close.resumeCommandOffset=(uint8_t)(offset+1U); close.runFlags=0x500U;
+    close.resumeRequested=1U; close.dialogCodeId=f->code[offset].id;
+    close.backAllowed=(uint8_t)(close.dialogCodeId==8U);
+    dialogActive=0;
+    return EspNativeGameplayEventChain_resumeDialog(&close,result);
+}
+static void givemapOriginalCases(void) {
+    for (unsigned i=0;i<GIVEMAP_CASE_COUNT;++i) {
+        const GiveMapFixture* f=&giveMapCases[i];
+        EspNativeGameplayDialogResumeResult result;
+        seedGiveMap(f); dialogOk=0;
+        if (f->firstDialog) {
+            assert(EspNativeGameplayEventChain_execute(f->event,0,0x500,&result)==ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_EXEC_FAILED);
+        } else assert(EspNativeGameplayEventChain_beginDialogCommand(f->event,0,0x500)==ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_IO_FAILED);
+        assert(!dialogActive && !giveRevealed && states[f->event]==0);
+        if(f->otherEvent!=UINT16_MAX)assert(states[f->otherEvent]==0);
+        for(unsigned j=0;j<f->count;++j)assert(!removedBits[f->first+j]);
+        dialogOk=1;
+        openGiveMap(f,f->firstDialog);
+        assert(giveRevealed==(f->firstDialog!=0U) && states[f->event]==0U);
+        if(f->firstDialog)assert(states[f->otherEvent]==1U);
+        if(f->code[f->firstDialog].id==8U) {
+            /* BACK cancels the suffix, never the published prefix. */
+            dialogActive=0;
+            assert(giveRevealed==(f->firstDialog!=0U) && states[f->event]==0U);
+            openGiveMap(f,f->firstDialog);
+        }
+        assert(closeGiveMap(f,f->firstDialog,&result)==ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK);
+        assert(giveRevealed && states[f->event]==f->finalState);
+        if(f->otherEvent!=UINT16_MAX)assert(states[f->otherEvent]==1U);
+        if(f->map==6U)assert(result.opcode.targetTile==248U && result.opcode.targetEventIndex==UINT16_MAX && !result.opcode.mutated);
+        assert(result.rollbackAvailable);
+        assert(EspNativeGameplayEventChain_rollbackDialogResume(&result));
+        assert(states[f->event]==0U && giveRevealed==(f->firstDialog!=0U));
+        if(f->otherEvent!=UINT16_MAX)assert(states[f->otherEvent]==(f->firstDialog!=0U));
+        openGiveMap(f,f->firstDialog);
+        assert(closeGiveMap(f,f->firstDialog,&result)==ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK);
+        assert(EspNativeGameplayEventChain_commit(&result));
+        assert(!EspNativeGameplayEventChain_rollbackDialogResume(&result));
+        assert(giveRevealed && states[f->event]==f->finalState);
+        if(f->otherEvent!=UINT16_MAX)assert(states[f->otherEvent]==1U);
+        unsigned repeat=f->finalState?f->count-1U:f->firstDialog;
+        openGiveMap(f,repeat);
+        assert(closeGiveMap(f,repeat,&result)==(f->finalState?ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_NO_COMMAND:ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK));
+        assert(!result.mutated && EspNativeGameplayEventChain_commit(&result));
+        assert(giveRevealed && states[f->event]==f->finalState);
+        for(unsigned j=0;j<f->count;++j)assert(!removedBits[f->first+j]);
+    }
+    const GiveMapFixture* f=&giveMapCases[1];
+    EspNativeGameplayDialogResumeResult result;
+    seedGiveMap(f); commands[f->first+1U].arg1=0x105ffU;
+    assert(EspNativeGameplayEventChain_preflight(f->event,0,0x500)!=ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_OK);
+    assert(!giveRevealed && !dialogActive);
+    seedGiveMap(f); commands[f->first+3U].id=38U;
+    assert(EspNativeGameplayEventChain_preflight(f->event,0,0x500)!=ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_OK);
+    seedGiveMap(f); commands[f->first+1U].arg1=0x110509U;
+    assert(EspNativeGameplayEventChain_preflight(f->event,0,0x500)!=ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_OK);
+    seedGiveMap(f); giveOwnerReady=0U;
+    assert(EspNativeGameplayEventChain_preflight(f->event,0,0x500)==ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_NOT_READY);
+    seedGiveMap(f); giveApplyOk=0U;
+    assert(EspNativeGameplayEventChain_execute(f->event,0,0x500,&result)==ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_EXEC_FAILED);
+    assert(!giveRevealed && !dialogActive && states[f->otherEvent]==0U);
+    seedGiveMap(&giveMapCases[5]); commands[giveFixture->first+2U].arg1=0x106ffU;
+    assert(EspNativeGameplayEventChain_beginDialogCommand(giveFixture->event,0,0x500)!=ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_OK);
+    assert(!giveRevealed && !dialogActive);
+    seed(10);
+    puts("[GIVEMAP-HOST] PASS 9 original command sequences, rollback, repeat, BACK boundary, invalid target/opcode/owner");
+}
+
 int main(void) {
+    givemapOriginalCases();
     creditCases();
     doctorCases();
     p2Cases();

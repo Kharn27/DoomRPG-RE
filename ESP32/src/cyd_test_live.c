@@ -4,6 +4,8 @@
 #include "Render.h"
 #include "engine_metrics.h"
 #include "cyd_test_live.h"
+#include "cyd_test_crate_rng.h"
+#include "esp_native_gameplay_action_engine.h"
 #include "esp_asset_pack.h"
 #include "esp_entity_def_type_catalog.h"
 #include "esp_legacy_asset_source.h"
@@ -515,9 +517,11 @@ int CydTestLive_release(CydTestLive* c){
     return CydTestLive_idle();
 }
 static CydTestLive* suiteContextOwner;
-static const uint8_t maps[]={9U,1U};
+static const uint8_t maps[]={9U,1U,4U};
+static uint8_t barrelSafe=1U;
 static CydTestResult setup(void* p,uint8_t id){
     if(!id||id>sizeof(maps))return CYD_TEST_FAIL;
+    if(id==3U)barrelSafe=1U;
     return CydTestLive_begin((CydTestLive*)p,maps[id-1U],
         (uint32_t)(esp_timer_get_time()/1000LL))?CYD_TEST_PASS:CYD_TEST_FAIL;
 }
@@ -528,6 +532,72 @@ static uint32_t framebufferFNV(void){
     if(!bytes||!count)return 0;
     for(size_t i=0;i<count;++i)fnv=(fnv^bytes[i])*16777619U;
     return fnv;
+}
+/* Real Sector 3 resident, original barrel pair and lamp. Exercise the
+ * production enemy-origin blast executor (no synthetic player shot, no
+ * teleport, no checkpoint) from the header spawn outside the radius.
+ * The normal firmware separately exercises the user's pistol/shotgun path. */
+static int barrelCase(CydTestLive* live){
+    const EspMapRuntimeView* runtime=EspMapRuntime_view();
+    const EspMapSpriteTopologyView* topology=EspMapSpriteTopology_view();
+    EspMapSprite lamp,root,second;
+    EspNativeGameplayActionRemovedSnapshot before,after;
+    EspNativeGameplayPlayerState playerBefore,playerAfter;
+    uint8_t type,sub,visualBefore,visualAfter;
+    uint16_t linkBefore,linkAfter,orderBefore,orderAfter;
+    int32_t parm;
+    if(!runtime||runtime->sourceCrc32!=0x08b56a9eU||!topology||
+       !EspMapRuntime_getMapSpriteBase(156U,&lamp)||(lamp.info&511U)!=135U||
+       lamp.x!=800U||lamp.y!=1568U||
+       !EspMapRuntime_getMapSpriteBase(166U,&root)||(root.info&511U)!=130U||
+       root.x!=864U||root.y!=1632U||
+       !EspMapRuntime_getMapSpriteBase(182U,&second)||(second.info&511U)!=130U||
+       ((second.y>>6U)*32U+(second.x>>6U))!=846U||
+       !EspEntityDefTypeCatalog_getMetadata(135U,&type,&sub,&parm)||
+       type!=7U||sub!=0U||parm!=0||
+       !EspNativeGameplayActionEngine_getEntity(156U,&type,&sub,&linkBefore,&orderBefore)||
+       type!=7U||sub!=0U||!(linkBefore&ESP_MAP_SPRITE_TOPOLOGY_LINKED)||
+       (linkBefore&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK)!=780U||
+       !EspNativeGameplayActionEngine_getVisualState(156U,&visualBefore)||
+       !EspNativeGameplayActionEngine_snapshotRemoved(&before)||
+       before.spriteCount<=182U||before.removedCount>UINT16_MAX-2U||
+       (before.removedBits[166U>>3U]&(1U<<(166U&7U)))||
+       (before.removedBits[182U>>3U]&(1U<<(182U&7U)))||
+       !EspNativeGameplayPlayerState_snapshot(&playerBefore)||
+       !EspNativeGameplayActionEngine_enemyBarrelReady(166U))return 0;
+    const uint32_t script=EspMapScriptState_fingerprint();
+    const uint32_t topo=topology->stateFNV1a;
+    const int sound=EspNativeAudioIntent_isSoundEnabled();
+    if(!EspNativeAudioIntent_setSoundEnabled(0))return 0;
+    if(!CydTestCrateRng_begin()){
+        barrelSafe=(uint8_t)(EspNativeAudioIntent_setSoundEnabled(sound)!=0);
+        return 0;
+    }
+    const int impact=EspNativeGameplayActionEngine_enemyBarrelImpact(doomRpg,1U,166U);
+    const int exactRng=CydTestCrateRng_exact(8);
+    const int restoredRng=CydTestCrateRng_restore();
+    const int restoredSound=EspNativeAudioIntent_setSoundEnabled(sound)&&
+        EspNativeAudioIntent_isSoundEnabled()==sound;
+    barrelSafe=(uint8_t)(restoredRng&&restoredSound&&impact>=0);
+    if(!barrelSafe||impact!=1||!exactRng||
+       !EspNativeGameplayPlayerState_snapshot(&playerAfter)||
+       memcmp(&playerBefore,&playerAfter,sizeof(playerBefore))||
+       !EspNativeGameplayActionEngine_snapshotRemoved(&after)||
+       after.removedCount!=before.removedCount+2U||
+       after.removedBytes!=before.removedBytes||
+       after.sourceArenaFNV1a!=before.sourceArenaFNV1a||
+       !EspNativeGameplayActionEngine_getEntity(156U,&type,&sub,&linkAfter,&orderAfter)||
+       type!=7U||sub!=0U||linkBefore!=linkAfter||orderBefore!=orderAfter||
+       !EspNativeGameplayActionEngine_getVisualState(156U,&visualAfter)||visualAfter!=visualBefore||
+       EspMapScriptState_fingerprint()!=script||
+       EspMapSpriteTopology_view()!=topology||topology->stateFNV1a!=topo||
+       !CydTestFixture_matchesResidentRuntime(&live->source)||!rootValid()||
+       EspAssetPack_isOpen())return 0;
+    before.removedBits[166U>>3U]|=(uint8_t)(1U<<(166U&7U));
+    before.removedBits[182U>>3U]|=(uint8_t)(1U<<(182U&7U));
+    if(memcmp(before.removedBits,after.removedBits,sizeof(before.removedBits)))return 0;
+    printf("[CYDTEST] BARREL-RADIUS PASS map=4 root=166 second=182 lamp=156 tile=780 def=135 parm=0 chain=2 rngBytes=8 player=exact topology=exact script=exact lampState=exact removed=exact immutable=1 soundRestored=1 rngRestored=1 route=enemy-origin\n");
+    return 1;
 }
 static CydTestResult step(void* p,uint8_t id){
     CydTestLive* c=(CydTestLive*)p;
@@ -552,10 +622,12 @@ static CydTestResult step(void* p,uint8_t id){
        framebufferFNV()!=frame)return CYD_TEST_FAIL;
     printf("[CYDTEST] LIVE-ACTIVE PASS map=%u session=1 hud=1 resident=1 frameFNV=%08lx playerRollback=1 audio=not-serviced checkpoint=none\n",
         maps[id-1U],(unsigned long)frame);
+    if(id==3U&&!barrelCase(c))return CYD_TEST_FAIL;
     return CYD_TEST_PASS;
 }
 static int teardown(void* p,uint8_t id){
-    const int ok=CydTestLive_release((CydTestLive*)p);
+    const int released=CydTestLive_release((CydTestLive*)p);
+    const int ok=released&&(id!=3U||barrelSafe);
     printf("[CYDTEST] LIVE-OWNER map=%u idle=%u root=retained\n",
         id&&id<=sizeof(maps)?maps[id-1U]:0U,(unsigned)ok);
     return ok;

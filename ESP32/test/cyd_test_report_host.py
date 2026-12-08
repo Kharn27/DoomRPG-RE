@@ -118,6 +118,27 @@ for old,new in (("entry=real","entry=bypassed"),("session=1","session=0"),("play
 rejects(capture([l for l in live_specs if not l.startswith("LIVE-ACTIVE PASS map=9 ")]),min_full=0)
 print("CYD report live session and exact rollback witnesses PASS")
 
+# BARREL P1: preserve historical captures and require the new original witness.
+barrel_specs=[l.replace("cases=2 mode=live-gameplay","cases=3 mode=live-gameplay").replace("expected=2 schema=2","expected=3 schema=2") for l in live_specs[:-1]]
+barrel_record="BARREL-RADIUS PASS map=4 root=166 second=182 lamp=156 tile=780 def=135 parm=0 chain=2 rngBytes=8 player=exact topology=exact script=exact lampState=exact removed=exact immutable=1 soundRestored=1 rngRestored=1 route=enemy-origin"
+barrel_specs += ["CASE BEGIN run=1 suite=live_session id=3 mode=live-gameplay heapBefore=208856",
+    "ENTRY-STATUS map=4 ready=1 active=0 stage=before-entry",
+    "LIVE-SPAWN map=4 tile=638 angle=64 arenaFNV=8ebd1b09 source=header entry=real checkpoint=none",
+    "LIVE-ACTIVE PASS map=4 session=1 hud=1 resident=1 frameFNV=abcdef03 playerRollback=1 audio=not-serviced checkpoint=none",
+    barrel_record,
+    "LIVE-RECLAIM map=4 weaponIdle=1 fontIdle=1 heapBefore=201832 afterWeapon=204492 afterFont=208856",
+    "LIVE-OWNER map=4 idle=1 root=retained",
+    "CLEAN suite=live_session id=3 heapBefore=208856 heapAfter=208856 memory=1 stackHWM=5900",
+    "CASE run=1 suite=live_session id=3 result=PASS reason=0 ms=100",
+    "RUN PASS run=1 pass=3 fail=0 skip=0 expected=3 unsafe=0 heapMin=100000 largestMin=65536 stackMin=5900"]
+assert parse(capture(barrel_specs),sha,"inverted",min_full=0,required=("live_session",))["cases"]==3
+for old,new in (("lamp=156","lamp=157"),("chain=2","chain=1"),("parm=0","parm=1"),
+                ("rngBytes=8","rngBytes=4"),("lampState=exact","lampState=changed"),
+                ("rngRestored=1","rngRestored=0")):
+    rejects(capture(barrel_specs).replace(old,new,1),min_full=0)
+rejects(capture([l for l in barrel_specs if l!=barrel_record]),min_full=0)
+print("BARREL P1 serial proof TNR PASS")
+
 # P5a physical TNR: active frame + ordinary owner idle alone are insufficient.
 for old,new in (("weaponIdle=1","weaponIdle=0"),("fontIdle=1","fontIdle=0"),("afterWeapon=204492","afterWeapon=199000"),("heapAfter=208856","heapAfter=201832")):
     rejects(capture(live_specs).replace(old,new,1),min_full=0)
@@ -307,6 +328,42 @@ for record in modal:
     if record.startswith(("SCRIPT-MODAL ","SCRIPT-DOCTOR ","SCRIPT-DIALOG ")):
         rejects(capture([l for l in modal if l!=record]),min_full=0)
 print("P1/P2-R modal report TNR PASS")
+
+# GIVEMAP P1: preserve historical four cases and require all nine new cases.
+terminal=[l.replace("cases=4 mode=live-gameplay","cases=13 mode=live-gameplay").replace("expected=4 schema=2","expected=13 schema=2") for l in modal[:-1]]
+for i,(m,fnv,tile,angle,event,target,first,count,crc,offset,state,repeat,missing,back) in enumerate((
+    (1,"c3882516",904,64,14,217,42,5,"623f34e4",0,1,4,0,"ignored"),
+    (2,"82d2ee25",477,192,25,296,70,5,"f60dfb2b",2,1,4,0,"cancel"),
+    (3,"e1cc1826",93,128,68,908,198,4,"f39f0256",0,1,3,0,"ignored"),
+    (4,"8ebd1b09",638,64,67,743,181,4,"08b56a9e",0,1,3,0,"ignored"),
+    (5,"f674ae16",880,128,12,169,17,4,"14e47619",0,1,3,0,"ignored"),
+    (6,"3626820d",892,128,29,418,101,5,"58fbefae",0,0,0,2,"cancel"),
+    (7,"b7bfe544",120,0,94,662,275,4,"867c5466",0,1,3,0,"ignored"),
+    (8,"cec370dd",764,0,36,558,191,4,"2ab2d682",0,1,3,0,"ignored"),
+    (12,"1dfcf8c7",229,192,34,793,192,4,"982c391d",0,1,3,0,"ignored")),5):
+    terminal += [f"CASE BEGIN run=1 suite=scripts_dialog id={i} mode=live-gameplay heapBefore=208856",
+        f"ENTRY-STATUS map={m} ready=1 active=0 stage=before-entry",
+        f"LIVE-SPAWN map={m} tile={tile} angle={angle} arenaFNV={fnv} source=header entry=real checkpoint=none",
+        f"SCRIPT-GIVEMAP BEGIN map={m} event={event} tile={target} first={first} count={count} crc={crc} firstDialog={offset} baselineBytes=3400 session=1 checkpoint=none",
+        f"SCRIPT-GIVEMAP ROLLBACK map={m} event={event} prefix=exact back={back}",
+        f"SCRIPT-GIVEMAP COMMIT map={m} event={event} state={state} reveal=exact",
+        f"SCRIPT-GIVEMAP PASS map={m} event={event} state={state} repeat={repeat} missingTargets={missing} reveal=exact script=exact player=exact rng=exact rollback=exact immutable=1 saveFileIO=none",
+        f"LIVE-RECLAIM map={m} weaponIdle=1 fontIdle=1 heapBefore=201832 afterWeapon=204492 afterFont=208856",
+        f"LIVE-OWNER map={m} idle=1 root=retained",
+        f"CLEAN suite=scripts_dialog id={i} heapBefore=208856 heapAfter=208856 memory=1 stackHWM=5900",
+        f"CASE run=1 suite=scripts_dialog id={i} result=PASS reason=0 ms=100"]
+terminal += ["RUN PASS run=1 pass=13 fail=0 skip=0 expected=13 unsafe=0 heapMin=100000 largestMin=65536 stackMin=5900"]
+assert parse(capture(terminal),sha,"inverted",min_full=0,required=("scripts_dialog",),first_suite="scripts_dialog")["cases"]==13
+for old,new in (("missingTargets=2","missingTargets=0"),("firstDialog=2","firstDialog=0"),
+    ("prefix=exact back=cancel","prefix=exact back=ignored"),("rollback=exact immutable=1","rollback=bad immutable=1"),
+    ("COMMIT map=6 event=29 state=0","COMMIT map=6 event=29 state=1")):
+    assert old in capture(terminal)
+    rejects(capture(terminal).replace(old,new,1),min_full=0)
+for record in terminal:
+    if record.startswith("SCRIPT-GIVEMAP "):
+        rejects(capture([l for l in terminal if l!=record]),min_full=0)
+print("GIVEMAP report TNR PASS")
+
 
 # P3f-R synthetic report: ACK-only, missing drain, wrong identity, losses,
 # under-reserve admission and missing owner must fail closed.

@@ -97,6 +97,9 @@ def original_body_parity() -> None:
     for filename, blob in BEFORE.items():
         current = (SOURCES / filename).read_bytes()
         if filename == "esp_native_gameplay_action_engine.c":
+            from game_barrel_radius_history import restore_pre_barrel_radius
+            current = restore_pre_barrel_radius(current)
+        if filename == "esp_native_gameplay_action_engine.c":
             # P9g/h: reverse EXACT audio-only deltas before older inverses.
             # The frozen pre-F27 hashes and all ten source checks stay intact.
             for new, old in (
