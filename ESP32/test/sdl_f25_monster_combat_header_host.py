@@ -39,6 +39,8 @@ def git_blob(data: bytes) -> str:
 def source_gate() -> None:
     for name, sha in BEFORE.items():
         data = (SRC / name).read_bytes()
+        from game_ai14_subtype10_p1d_history import restore_pre_subtype10_p1d
+        data = restore_pre_subtype10_p1d(name, data)
         if name == "esp_native_gameplay_monster_active_sequence.c":
             # Reverse exactly the three P1b runner-only additions, before
             # older PERF-GAME history. Original source SHA stays unchanged.

@@ -18,6 +18,9 @@
 #include "esp_native_gameplay_monster_movement.h"
 #include "esp_native_gameplay_monster_movement_probe.h"
 #include "esp_native_gameplay_monster_retaliation.h"
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "esp_native_subtype10_replay.h"
+#endif
 #include "esp_native_gameplay_monster_state.h"
 #include "esp_native_gameplay_monster_turn.h"
 #include "esp_native_gameplay_player_death.h"
@@ -258,6 +261,16 @@ static void EspNativeGameplayMonsterActiveSequence_serviceBody(struct DoomRPG_s*
 
         if (activeSeq.pauseProbe != 0U) {
             retaliation = EspNativeGameplayMonsterRetaliation_view();
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+            if(EspNativeGameplayMonsterRetaliation_cydTestRejectedProbe()==activeSeq.pauseProbe){
+                ++activeSeq.deferredTurns;
+                activeSeq.turnInProgress=0U;
+                activeSeq.pauseProbe=0U;
+                EspPerfGameP1_abort();
+                releaseDeferredDoorVisual(doomRpg,"subtype10-suffix-rollback");
+                return;
+            }
+#endif
             if (retaliation == NULL ||
                 retaliation->lastResolvedProbe < activeSeq.pauseProbe) {
                 return;

@@ -20,6 +20,9 @@
 #include "esp_native_gameplay_monster_state.h"
 #include "esp_native_gameplay_monster_position.h"
 #include "esp_native_gameplay_monster_turn.h"
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "esp_native_subtype10_replay.h"
+#endif
 #include "esp_native_gameplay_player_state.h"
 #include "esp_native_gameplay_player_death.h"
 #include "esp_native_gameplay_player_pain_visual.h"
@@ -97,6 +100,9 @@ static const MonsterWeaponSpec monsterWeapons[RETALIATION_MONSTER_WEAPON_COUNT] 
 
 static EspNativeGameplayMonsterRetaliationView retaliationView;
 static uint32_t waitingVisualProbe;
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+static uint32_t rejectedSubtype10Probe;
+#endif
 
 static uint8_t p1Health(uint32_t p) { return (uint8_t)(p & 0xffU); }
 static uint8_t p1Armor(uint32_t p) { return (uint8_t)((p >> 16) & 0xffU); }
@@ -274,6 +280,9 @@ static int syncOwner(void) {
         retaliationView.sourceArenaFNV1a != turn->sourceArenaFNV1a) {
         memset(&retaliationView, 0, sizeof(retaliationView));
         waitingVisualProbe = 0U;
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+        rejectedSubtype10Probe = 0U;
+#endif
         retaliationView.sourceArenaFNV1a = turn->sourceArenaFNV1a;
         retaliationView.observedAttackProbes = turn->attackProbes;
         retaliationView.lastAttackerSpriteIndex = RETALIATION_NO_SPRITE;
@@ -288,6 +297,9 @@ static int syncOwner(void) {
 void EspNativeGameplayMonsterRetaliation_reset(void) {
     memset(&retaliationView, 0, sizeof(retaliationView));
     waitingVisualProbe = 0U;
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    rejectedSubtype10Probe = 0U;
+#endif
     retaliationView.lastAttackerSpriteIndex = RETALIATION_NO_SPRITE;
 }
 
@@ -295,6 +307,55 @@ const EspNativeGameplayMonsterRetaliationView*
 EspNativeGameplayMonsterRetaliation_view(void) {
     return syncOwner() ? &retaliationView : NULL;
 }
+
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+uint32_t EspNativeGameplayMonsterRetaliation_cydTestRejectedProbe(void) {
+    return rejectedSubtype10Probe;
+}
+
+/* The special prefix is already committed. Roll back only the suffix, and
+ * retain the exact reserved refill for a subsequent real consumer. */
+static void rejectSubtype10Replay(uint32_t probe, const char* cause) {
+    rejectedSubtype10Probe=probe;
+    printf("[SUBTYPE10] REPLAY-REJECT probe=%u cause=%s prefix=retained\n",
+           (unsigned)probe,cause);
+}
+static void restoreRetaliationRng(const Random_t* before,
+                                  const EspNativeSubtype10ReplayPlan* plan,
+                                  int* open, uint32_t probe) {
+    Random_t* rng=EspNativeProcessRng_live();
+    int exact=1;
+    if(*open){
+        exact=EspNativeRngReplayGuard_finishAttackReplay(rng,before,NULL,0);
+        *open=0;
+    }else{
+        *rng=*before;
+    }
+    if(plan!=NULL){
+        rejectSubtype10Replay(probe,exact?"suffix-rollback":"suffix-guard-failure");
+    }
+}
+static int closeSubtype10Replay(const Random_t* before,
+                                 const EspNativeSubtype10ReplayPlan* plan,
+                                 int* open, uint32_t probe) {
+    int ok;
+    if(plan==NULL)return 1;
+    if(!*open)return 0;
+    *open=0;
+    ok=EspNativeRngReplayGuard_finishAttackReplay(
+        EspNativeProcessRng_live(),before,&plan->after,1);
+    printf("[SUBTYPE10] REPLAY-CLOSE probe=%u result=%s suffix=3 prefix=retained refill=%u\n",
+           (unsigned)probe,ok?"commit":"reject",
+           (unsigned)(plan->before.nextRand+3>=RANDTABLESIZE));
+    if(!ok)rejectSubtype10Replay(probe,"suffix-close");
+    return ok;
+}
+#define RETALIATION_RESTORE_RNG() restoreRetaliationRng(&randomBefore,subtype10Plan,&replayOpen,turn->attackProbes)
+#define RETALIATION_CLOSE_REPLAY() closeSubtype10Replay(&randomBefore,subtype10Plan,&replayOpen,turn->attackProbes)
+#else
+#define RETALIATION_RESTORE_RNG() ((*EspNativeProcessRng_live()) = randomBefore)
+#define RETALIATION_CLOSE_REPLAY() 1
+#endif
 
 void EspNativeGameplayMonsterRetaliation_service(struct DoomRPG_s* doomRpgBase) {
     DoomRPG_t* doomRpg = (DoomRPG_t*)doomRpgBase;
@@ -331,6 +392,10 @@ void EspNativeGameplayMonsterRetaliation_service(struct DoomRPG_s* doomRpgBase) 
     uint8_t dogDied = 0U;
     uint8_t dogCorpseCommitted = 0U;
     uint8_t dogHpAfter = 0U;
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    const EspNativeSubtype10ReplayPlan* subtype10Plan=NULL;
+    int replayOpen=0;
+#endif
 
     if (!syncOwner()) return;
     turn = EspNativeGameplayMonsterActivation_turnView();
@@ -368,6 +433,10 @@ void EspNativeGameplayMonsterRetaliation_service(struct DoomRPG_s* doomRpgBase) 
     waitingVisualProbe = 0U;
     retaliationView.observedAttackProbes = turn->attackProbes;
     retaliationView.lastAttackerSpriteIndex = turn->lastAttackerSpriteIndex;
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    subtype10Plan=EspNativeGameplayMonsterTurn_cydTestReplayPlan(
+        turn->attackProbes,turn->lastAttackerSpriteIndex);
+#endif
 
     if (doomRpg == NULL || EspNativeRootOwners_live()->render == NULL ||
         turn->lastAttackerSpriteIndex == RETALIATION_NO_SPRITE ||
@@ -375,6 +444,9 @@ void EspNativeGameplayMonsterRetaliation_service(struct DoomRPG_s* doomRpgBase) 
         printf("[MONSTERRETAL] DEFER probe=%u reason=%s cause=not-ready mutation=no rngConsumed=0\n",
                (unsigned int)turn->attackProbes,
                reasonName(turn->lastReason));
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+        if(subtype10Plan!=NULL)rejectSubtype10Replay(turn->attackProbes,"not-ready");
+#endif
         return;
     }
 
@@ -386,6 +458,9 @@ void EspNativeGameplayMonsterRetaliation_service(struct DoomRPG_s* doomRpgBase) 
         printf("[MONSTERRETAL] DEFER probe=%u reason=%s cause=unsettled-player-view mutation=no rngConsumed=0\n",
                (unsigned int)turn->attackProbes,
                reasonName(turn->lastReason));
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+        if(subtype10Plan!=NULL)rejectSubtype10Replay(turn->attackProbes,"unsettled-player");
+#endif
         return;
     }
 
@@ -395,6 +470,9 @@ void EspNativeGameplayMonsterRetaliation_service(struct DoomRPG_s* doomRpgBase) 
                (unsigned int)turn->attackProbes,
                reasonName(turn->lastReason),
                (unsigned int)turn->lastAttackerSpriteIndex);
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+        if(subtype10Plan!=NULL)rejectSubtype10Replay(turn->attackProbes,"attacker-not-live");
+#endif
         return;
     }
 
@@ -412,12 +490,31 @@ void EspNativeGameplayMonsterRetaliation_service(struct DoomRPG_s* doomRpgBase) 
                reasonName(turn->lastReason),
                (unsigned int)monster->spriteIndex,
                (unsigned int)weaponId);
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+        if(subtype10Plan!=NULL)rejectSubtype10Replay(turn->attackProbes,"weapon-not-owned");
+#endif
         return;
     }
 
     randomBefore = (*EspNativeProcessRng_live());
     randomFNVBefore = randomFNV(&randomBefore);
     playerFNVBefore = EspNativeGameplayPlayerState_fingerprint();
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    if(monster->subtype==10U){
+        uint16_t barrelSprite,barrelTile;
+        if(subtype10Plan==NULL||weaponId!=15U||loops!=1U||dogCandidate!=0U||
+           EspNativeGameplayMonsterTurn_isFallbackProbe(turn->attackProbes)||
+           EspNativeGameplayMonsterTurn_barrelTarget(turn->attackProbes,&barrelSprite,&barrelTile)||
+           monster->alternateAttack!=subtype10Plan->preview.alternateAfter||
+           playerFNVBefore!=subtype10Plan->playerFNV||
+           memcmp(&randomBefore,&subtype10Plan->before,sizeof randomBefore)!=0||
+           !EspNativeRngReplayGuard_beginAttackProbe(EspNativeProcessRng_live())){
+            rejectSubtype10Replay(turn->attackProbes,"suffix-admission");
+            return;
+        }
+        replayOpen=1;
+    }
+#endif
 
     /* Replay the exact AI byte consumed by the proven probe. The probe restored
      * Random_t before returning, so the live replay must obtain the same value.
@@ -427,7 +524,7 @@ void EspNativeGameplayMonsterRetaliation_service(struct DoomRPG_s* doomRpgBase) 
         aiDecision = DoomRPG_randNextByte(EspNativeProcessRng_live());
         ++aiRngCalls;
         if (aiDecision >= 217U) {
-            (*EspNativeProcessRng_live()) = randomBefore;
+            RETALIATION_RESTORE_RNG();
             printf("[MONSTERRETAL] REPLAY-DIVERGED probe=%u reason=%s sprite=%u weapon=%u aiRand=%u expected=<217 rngRollback=yes mutation=no\n",
                    (unsigned int)turn->attackProbes,
                    reasonName(turn->lastReason),
@@ -459,7 +556,7 @@ void EspNativeGameplayMonsterRetaliation_service(struct DoomRPG_s* doomRpgBase) 
     memset(&roll, 0, sizeof(roll));
     if (!rollMonsterAttack(doomRpg, monster, &playerBefore,
                            weaponId, loops, &roll)) {
-        (*EspNativeProcessRng_live()) = randomBefore;
+        RETALIATION_RESTORE_RNG();
         printf("[MONSTERRETAL] DEFER probe=%u reason=%s sprite=%u cause=roll-failed rngRollback=yes mutation=no\n",
                (unsigned int)turn->attackProbes,
                reasonName(turn->lastReason),
@@ -468,6 +565,19 @@ void EspNativeGameplayMonsterRetaliation_service(struct DoomRPG_s* doomRpgBase) 
     }
 
     randomAfterRoll = (*EspNativeProcessRng_live());
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    if(subtype10Plan!=NULL&&
+       (aiRngCalls!=1U||aiDecision!=subtype10Plan->preview.aiByte||
+        roll.rngCalls!=2U||roll.firstCalcHit!=subtype10Plan->preview.calcHit||
+        roll.hitLoops!=subtype10Plan->preview.hitLoops||
+        roll.totalDamage!=subtype10Plan->preview.damage||
+        roll.totalArmorDamage!=subtype10Plan->preview.armorDamage||
+        roll.missProjectileRngCalls!=subtype10Plan->preview.missProjectileRng||
+        memcmp(&randomAfterRoll,&subtype10Plan->after,sizeof randomAfterRoll)!=0)){
+        RETALIATION_RESTORE_RNG();
+        return;
+    }
+#endif
     if (dogCandidate != 0U && roll.hitLoops != 0U) {
         const uint32_t total =
             (uint32_t)roll.totalDamage + (uint32_t)roll.totalArmorDamage;
@@ -499,7 +609,7 @@ void EspNativeGameplayMonsterRetaliation_service(struct DoomRPG_s* doomRpgBase) 
                    (unsigned int)dogDeathPlan.nextWeapon);
         }
         else {
-            (*EspNativeProcessRng_live()) = randomBefore;
+            RETALIATION_RESTORE_RNG();
             ++retaliationView.dogFamiliarDeferred;
             printf("[MONSTERRETAL] DOG-DEFER probe=%u sprite=%u reason=%s dogHP=%u damage=%u cause=dog-death-preflight-failed rngRollback=yes playerMutation=no worldMutation=no blood=no\n",
                    (unsigned int)turn->attackProbes,
@@ -517,6 +627,15 @@ void EspNativeGameplayMonsterRetaliation_service(struct DoomRPG_s* doomRpgBase) 
                               roll.totalArmorDamage,
                               &healthAfter,&armorAfter);
     }
+
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    /* P1d only owns the nonlethal player transaction. Do not silently
+     * admit dog/terminal death owners into the new refill contract. */
+    if(subtype10Plan!=NULL&&healthAfter==0U&&roll.hitLoops!=0U){
+        RETALIATION_RESTORE_RNG();
+        return;
+    }
+#endif
 
     /* Attribute the impact to THIS resolved attacker, including its final
      * post-movement position. Never infer the source from a rendered sprite.
@@ -545,7 +664,7 @@ void EspNativeGameplayMonsterRetaliation_service(struct DoomRPG_s* doomRpgBase) 
         if (playerView->destX < 0 || playerView->destY < 0 ||
             ((uint32_t)playerView->destX >> 6) >= 32U ||
             ((uint32_t)playerView->destY >> 6) >= 32U) {
-            (*EspNativeProcessRng_live()) = randomBefore;
+            RETALIATION_RESTORE_RNG();
             ++retaliationView.lethalDeferred;
             printf("[MONSTERRETAL] LETHAL-DEFER probe=%u reason=%s sprite=%u cause=player-tile-out-of-range rngRollback=yes mutation=no\n",
                    (unsigned int)turn->attackProbes,
@@ -557,7 +676,7 @@ void EspNativeGameplayMonsterRetaliation_service(struct DoomRPG_s* doomRpgBase) 
                                ((uint32_t)playerView->destX >> 6));
 
         if (!commitPlayerPain(&playerBefore, healthAfter, armorAfter)) {
-            (*EspNativeProcessRng_live()) = randomBefore;
+            RETALIATION_RESTORE_RNG();
             (void)EspNativeGameplayPlayerState_restore(&playerBefore);
             ++retaliationView.lethalDeferred;
             printf("[MONSTERRETAL] LETHAL-DEFER probe=%u reason=%s sprite=%u cause=playerstate-commit rngRollback=yes playerRollback=yes mutation=no\n",
@@ -579,7 +698,7 @@ void EspNativeGameplayMonsterRetaliation_service(struct DoomRPG_s* doomRpgBase) 
                 damageText, RETALIATION_DAMAGE_FLASH_MS);
         if (!feedbackQueued) {
             (void)EspNativeGameplayPlayerState_restore(&playerBefore);
-            (*EspNativeProcessRng_live()) = randomBefore;
+            RETALIATION_RESTORE_RNG();
             ++retaliationView.lethalDeferred;
             printf("[MONSTERRETAL] LETHAL-DEFER probe=%u reason=%s sprite=%u cause=damage-feedback playerRollback=yes rngRollback=yes mutation=no\n",
                    (unsigned int)turn->attackProbes,
@@ -595,7 +714,7 @@ void EspNativeGameplayMonsterRetaliation_service(struct DoomRPG_s* doomRpgBase) 
                 EspNativeGameplayActionEngine_cancelQueuedFeedback(
                     ESP_NATIVE_GAMEPLAY_ACTION_FEEDBACK_DAMAGE);
             (void)EspNativeGameplayPlayerState_restore(&playerBefore);
-            (*EspNativeProcessRng_live()) = randomBefore;
+            RETALIATION_RESTORE_RNG();
             ++retaliationView.lethalDeferred;
             printf("[MONSTERRETAL] LETHAL-DEFER probe=%u reason=%s sprite=%u cause=death-arm playerRollback=yes rngRollback=yes feedbackRollback=%s mutation=no\n",
                    (unsigned int)turn->attackProbes,
@@ -656,6 +775,10 @@ void EspNativeGameplayMonsterRetaliation_service(struct DoomRPG_s* doomRpgBase) 
          * bounded top-bar message is presentation-only and must not mutate the
          * player or consume additional gameplay RNG.
          */
+        if(!RETALIATION_CLOSE_REPLAY()){
+            RETALIATION_RESTORE_RNG();
+            return;
+        }
         dodgeQueued = EspNativeGameplayActionEngine_queueTextFeedback(
             ESP_NATIVE_GAMEPLAY_ACTION_FEEDBACK_COMBAT_TEXT,
             "Dodged!", 0U);
@@ -710,7 +833,7 @@ void EspNativeGameplayMonsterRetaliation_service(struct DoomRPG_s* doomRpgBase) 
               : (dogAbsorbed != 0U
                      ? EspNativeGameplayPlayerState_restore(&dogAfterState)
                      : commitPlayerPain(&playerBefore,healthAfter,armorAfter)))) {
-        (*EspNativeProcessRng_live()) = randomBefore;
+        RETALIATION_RESTORE_RNG();
         (void)EspNativeGameplayPlayerState_restore(&playerBefore);
         printf("[MONSTERRETAL] ROLLBACK probe=%u reason=%s sprite=%u cause=playerstate-commit rngRollback=yes playerRollback=yes mutation=no\n",
                (unsigned int)turn->attackProbes,
@@ -737,7 +860,7 @@ void EspNativeGameplayMonsterRetaliation_service(struct DoomRPG_s* doomRpgBase) 
             ESP_NATIVE_GAMEPLAY_ACTION_FEEDBACK_DAMAGE,
             damageText, RETALIATION_DAMAGE_FLASH_MS)) {
         (void)EspNativeGameplayPlayerState_restore(&playerBefore);
-        (*EspNativeProcessRng_live()) = randomBefore;
+        RETALIATION_RESTORE_RNG();
         printf("[MONSTERRETAL] ROLLBACK probe=%u reason=%s sprite=%u cause=player-pain-feedback playerExact=%s rngExact=%s damageTotal=%d crit=%u mutation=no\n",
                (unsigned int)turn->attackProbes,
                reasonName(turn->lastReason),
@@ -767,7 +890,7 @@ void EspNativeGameplayMonsterRetaliation_service(struct DoomRPG_s* doomRpgBase) 
         feedbackRollback = EspNativeGameplayActionEngine_cancelQueuedFeedback(
             ESP_NATIVE_GAMEPLAY_ACTION_FEEDBACK_DAMAGE);
         (void)EspNativeGameplayPlayerState_restore(&playerBefore);
-        (*EspNativeProcessRng_live()) = randomBefore;
+        RETALIATION_RESTORE_RNG();
         printf("[PLAYERPAINFX] DEFER probe=%u cause=stage-busy feedbackRollback=%s playerRollback=yes rngRollback=yes\n",
                (unsigned int)turn->attackProbes,
                feedbackRollback ? "yes" : "NO");
@@ -793,7 +916,7 @@ void EspNativeGameplayMonsterRetaliation_service(struct DoomRPG_s* doomRpgBase) 
         feedbackRollback = EspNativeGameplayActionEngine_cancelQueuedFeedback(
             ESP_NATIVE_GAMEPLAY_ACTION_FEEDBACK_DAMAGE);
         (void)EspNativeGameplayPlayerState_restore(&playerBefore);
-        (*EspNativeProcessRng_live()) = randomBefore;
+        RETALIATION_RESTORE_RNG();
         printf("[DOGDEATH] ROLLBACK probe=%u cause=corpse-commit failed=fail-closed rngRollback=yes playerRollback=yes feedbackRollback=%s corpseRollback=not-written\n",
                (unsigned int)turn->attackProbes,
                feedbackRollback?"yes":"NO");
@@ -805,7 +928,8 @@ void EspNativeGameplayMonsterRetaliation_service(struct DoomRPG_s* doomRpgBase) 
     if (!EspNativeGameplayFrame_renderTurn(EspNativeRootOwners_live()->render,
                                            (uint8_t)playerView->viewAngle,
                                            &frame) ||
-        memcmp(EspNativeProcessRng_live(), &randomAfterRoll, sizeof(randomAfterRoll)) != 0) {
+        memcmp(EspNativeProcessRng_live(), &randomAfterRoll, sizeof(randomAfterRoll)) != 0 ||
+        !RETALIATION_CLOSE_REPLAY()) {
         int renderChangedRng =
             memcmp(EspNativeProcessRng_live(), &randomAfterRoll, sizeof(randomAfterRoll)) != 0;
         int corpseRollbackExact = 1;
@@ -819,7 +943,7 @@ void EspNativeGameplayMonsterRetaliation_service(struct DoomRPG_s* doomRpgBase) 
                     dogCorpseBefore.stateFNV1a;
         }
         (void)EspNativeGameplayPlayerState_restore(&playerBefore);
-        (*EspNativeProcessRng_live()) = randomBefore;
+        RETALIATION_RESTORE_RNG();
         if (dogDied != 0U) {
             printf("[DOGDEATH] ROLLBACK probe=%u corpseExact=%s playerExact=%s rngExact=%s feedbackRollback=%s\n",
                    (unsigned int)turn->attackProbes,

@@ -25,6 +25,9 @@
 #include "esp_native_gameplay_monster_turn.h"
 #include "esp_native_monster_projectile204_contract.h"
 #include "esp_native_rng_replay_guard.h"
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "esp_native_subtype10_replay.h"
+#endif
 #include "esp_native_gameplay_player_state.h"
 #include "esp_player_view_state.h"
 #include "esp_player_fresh_map_state.h"
@@ -168,6 +171,9 @@ typedef struct MonsterTurnOwner_s {
     uint8_t movementGateWeapon;
     uint8_t movementGateAiByte;
     uint8_t movementGateBarrel;
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    EspNativeSubtype10ReplayPlan subtype10Replay;
+#endif
 } MonsterTurnOwner;
 
 static MonsterTurnOwner turnOwner;
@@ -589,14 +595,12 @@ static void prospectivePlayerPain(const EspNativeGameplayPlayerState* player,
     *outArmor = (uint8_t)armor;
 }
 
-/* This leaf is deliberately not yet wired to ActiveSequence. The ordinary
- * weapon is identical in both variants, but the prospective pose alternates.
- * Use the real native combat and LOS leaves; do not publish their result.
- * The no-refill admission avoids creating a hidden generator reservation
- * until the eventual live prefix transaction owns its whole continuation. */
-int EspNativeGameplayMonsterTurn_previewSubtype10Ordinary(
+/* Public preview remains bounded and non-refilling. The diagnostic live
+ * producer can additionally own an exact post-suffix state and reservation.
+ * The special prefix itself may not cross the refill boundary in P1d. */
+static int previewSubtype10Ordinary(
     struct DoomRPG_s* doomRpg, uint16_t spriteIndex,
-    EspNativeSubtype10Preview* out) {
+    EspNativeSubtype10Preview* out, Random_t* expectedAfter) {
     const EspNativeGameplayMonsterRecord* m=
         EspNativeGameplayMonsterState_find(spriteIndex);
     const EspNativeGameplayPlayerState* player=
@@ -617,7 +621,7 @@ int EspNativeGameplayMonsterTurn_previewSubtype10Ordinary(
        m->alternateAttack>1U||player==NULL||!p1Health(player->param1)||
        v==NULL||v->active!=1U||v->viewX!=v->destX||v->viewY!=v->destY||
        v->viewAngle!=v->destAngle||rng==NULL||rng->nextRand<0||
-       rng->nextRand>RANDTABLESIZE-5||
+       rng->nextRand>(expectedAfter!=NULL?RANDTABLESIZE-2:RANDTABLESIZE-5)||
        !EspNativeGameplayMonsterActivation_isActive(spriteIndex)||
        !EspMapSpriteTopology_getEntity(spriteIndex,&type,&sub,&link,&order)||
        type!=TURN_TYPE_ENEMY||sub!=m->subtype||!order||
@@ -665,14 +669,27 @@ int EspNativeGameplayMonsterTurn_previewSubtype10Ordinary(
             }
         }
     }
-    ok=ok&&rng->nextRand==before.nextRand+(int)out->draws&&
-        memcmp(rng->randTable,before.randTable,RANDTABLESIZE)==0;
+    {
+        const int end=before.nextRand+(int)out->draws;
+        const int crossed=end>=RANDTABLESIZE;
+        ok=ok&&out->draws>0U&&out->draws<=4U&&
+            rng->nextRand==(crossed?end-(RANDTABLESIZE-1):end)&&
+            (crossed?expectedAfter!=NULL:
+             memcmp(rng->randTable,before.randTable,RANDTABLESIZE)==0);
+        if(ok&&expectedAfter!=NULL)*expectedAfter=*rng;
+    }
     *rng=before;
     if(!EspNativeRngReplayGuard_endAttackProbe(rng,&before)||!ok){
         memset(out,0,sizeof(*out));
         return 0;
     }
     return 1;
+}
+
+int EspNativeGameplayMonsterTurn_previewSubtype10Ordinary(
+    struct DoomRPG_s* doomRpg, uint16_t spriteIndex,
+    EspNativeSubtype10Preview* out) {
+    return previewSubtype10Ordinary(doomRpg,spriteIndex,out,NULL);
 }
 
 static int syncOwner(void) {
@@ -1114,25 +1131,22 @@ static EspNativeGameplayMonsterMemberProbeStatus probeMember(
 }
 
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-/* P1b physical admission: real ordered producer, bounded to the already
- * qualified direct-player, no-refill ordinary attack. Special selection,
- * movement are not yet owned. The existing retaliation/pain owner maps
- * weapon15 subtype10 to logical187. Only the diagnostic lease calls
- * this leaf, so no partial subtype10 AI is admitted in normal firmware. */
+/* P1d keeps the P1b diagnostic-only producer. The special byte commits
+ * separately; the ordinary suffix has its own persistent replay plan.
+ * Movement, corpse selection and production admission remain closed. */
 int EspNativeGameplayMonsterTurn_cydTestPublishSubtype10Attack(
     struct DoomRPG_s* doomRpg, uint16_t spriteIndex) {
     EspNativeSubtype10Preview planned;
     EspNativeGameplayMonsterRecord* m;
     const EspNativeGameplayMonsterTurnView* delivered;
     Random_t* rng=EspNativeProcessRng_live();
-    Random_t before, expected;
+    Random_t before, expected, afterSuffix;
     if(!syncOwner() || rng==NULL) return 0;
     delivered=EspNativeGameplayMonsterActivation_turnView();
     if(delivered==NULL || delivered->active!=1U ||
        delivered->sourceArenaFNV1a!=turnOwner.view.sourceArenaFNV1a ||
        delivered->attackProbes!=turnOwner.view.attackProbes ||
-       !EspNativeGameplayMonsterTurn_previewSubtype10Ordinary(
-           doomRpg,spriteIndex,&planned) ||
+       !previewSubtype10Ordinary(doomRpg,spriteIndex,&planned,&afterSuffix) ||
        planned.decision!=ESP_NATIVE_SUBTYPE10_PREVIEW_ATTACK ||
        planned.draws!=4U || planned.weapon!=15U || planned.loops!=1U)
         return 0;
@@ -1155,12 +1169,26 @@ int EspNativeGameplayMonsterTurn_cydTestPublishSubtype10Attack(
     turnOwner.movementGateStatus=0U;
     ++turnOwner.view.attackProbes;
     turnOwner.view.lastAttackerSpriteIndex=spriteIndex;
+    turnOwner.subtype10Replay.before=*rng;
+    turnOwner.subtype10Replay.after=afterSuffix;
+    turnOwner.subtype10Replay.preview=planned;
+    turnOwner.subtype10Replay.probe=turnOwner.view.attackProbes;
+    turnOwner.subtype10Replay.sprite=spriteIndex;
+    turnOwner.subtype10Replay.playerFNV=EspNativeGameplayPlayerState_fingerprint();
     printf("[SUBTYPE10] ATTACK-ARM probe=%u sprite=%u weapon=15 alt=%u->%u special=%u ai=%u hit=%u damage=%d armorDamage=%d prefixBytes=1 remainingBytes=3 impact9=existing-pain-owner\n",
            (unsigned)turnOwner.view.attackProbes,(unsigned)spriteIndex,
            (unsigned)planned.alternateBefore,(unsigned)planned.alternateAfter,
            (unsigned)planned.specialByte,(unsigned)planned.aiByte,
            (unsigned)planned.hitLoops,(int)planned.damage,(int)planned.armorDamage);
     return 1;
+}
+
+const EspNativeSubtype10ReplayPlan* EspNativeGameplayMonsterTurn_cydTestReplayPlan(
+    uint32_t probe, uint16_t sprite) {
+    return turnOwner.view.active!=0U&&probe!=0U&&
+           probe==turnOwner.view.attackProbes&&probe==turnOwner.subtype10Replay.probe&&
+           sprite==turnOwner.subtype10Replay.sprite?
+           &turnOwner.subtype10Replay:NULL;
 }
 #endif
 

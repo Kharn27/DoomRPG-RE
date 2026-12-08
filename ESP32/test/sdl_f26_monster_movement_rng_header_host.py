@@ -39,6 +39,8 @@ def source_gate() -> None:
     guard = HOST_GUARD.encode("ascii")
     for name, sha in BEFORE.items():
         current = (SRC / name).read_bytes()
+        from game_ai14_subtype10_p1d_history import restore_pre_subtype10_p1d
+        current = restore_pre_subtype10_p1d(name, current)
         if name == "esp_native_gameplay_monster_turn.c":
             # P1a adds only the bounded subtype10 preview. Reverse that
             # exact insertion, leaving the full historical proof intact.

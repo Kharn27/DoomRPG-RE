@@ -304,6 +304,58 @@ int main(void) {
         }
     }
     assert(replayCases==15U);
+    /* P1d: the original special byte commits BEFORE the delayed suffix.
+     * Reserve a refill prospectively, commit the prefix separately, then
+     * replay the three-byte suffix across all possible boundary positions.
+     * On failure retain the committed prefix and the exact next refill. */
+    unsigned splitCases=0;
+    const int splitOffsets[]={0,123,124,125,126};
+    for(unsigned o=0;o<sizeof splitOffsets/sizeof splitOffsets[0];++o){
+        for(unsigned outcome=0;outcome<3U;++outcome){
+            EspNativeRngReplayGuard_reset();
+            DoomRPG_setRand(live);Legacy_DoomRPG_setRand(&ref);exact(live,&ref);
+            live->nextRand=ref.nextRand=splitOffsets[o];
+            const Random_t start=*live;
+            uint8_t bytes[4];
+            assert(EspNativeRngReplayGuard_beginAttackProbe(live));
+            for(unsigned k=0;k<4U;++k)bytes[k]=DoomRPG_randNextByte(live);
+            const Random_t planned=*live;
+            *live=start;
+            assert(EspNativeRngReplayGuard_endAttackProbe(live,&start));
+            Random_t prefix=start;
+            ++prefix.nextRand;
+            assert(EspNativeRngReplayGuard_beginAttackProbe(live));
+            assert(DoomRPG_randNextByte(live)==bytes[0]);
+            assert(EspNativeRngReplayGuard_finishAttackReplay(live,&start,&prefix,1));
+            assert(legacyByte(&ref)==bytes[0]);exact(live,&ref);
+            tick+=4000;
+            assert(EspNativeRngReplayGuard_beginAttackProbe(live));
+            for(unsigned k=1;k<4U;++k)assert(DoomRPG_randNextByte(live)==bytes[k]);
+            exact(live,&planned);
+            tick+=4000;
+            Random_t expected=planned;
+            if(outcome==2U)expected.randTable[0]^=1U;
+            assert(EspNativeRngReplayGuard_finishAttackReplay(
+                live,&prefix,&expected,outcome!=1U)==(outcome!=2U));
+            if(outcome==0U){
+                for(unsigned k=1;k<4U;++k)assert(legacyByte(&ref)==bytes[k]);
+                exact(live,&ref);
+            }else{
+                exact(live,&prefix);
+                tick+=4000;
+                for(unsigned k=1;k<4U;++k)
+                    assert(DoomRPG_randNextByte(live)==legacyByte(&ref));
+                exact(live,&ref);
+            }
+            tick+=4000;
+            assert(DoomRPG_randNextByte(live)==legacyByte(&ref));exact(live,&ref);
+            assert(Random_Get()==Legacy_Random_Get());
+            ++splitCases;
+        }
+    }
+    assert(splitCases==15U);
+    puts("PASS SUBTYPE10 P1d split special-prefix/suffix replay: 15 commit/rollback/mismatch cases; exact original stream and hidden generator");
+
     puts("PASS SUBTYPE10 P1b delayed replay close: 15 commit/rollback/mismatch cases; exact original stream and hidden generator");
 
     puts("PASS SUBTYPE10 P0c late attack failure: 10 real movement transaction cases; committed prefix and hidden RNG preserved");
