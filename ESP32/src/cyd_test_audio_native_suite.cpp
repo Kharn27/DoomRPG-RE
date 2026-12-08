@@ -60,10 +60,13 @@ CydTestResult step(void* p,uint8_t) {
         if(c.coldDone&&c.heapBefore!=c.coldAfter){c.cleanupUnsafe=true;return fail("cold_baseline_drift",c);}
         // No WAV yet: the same logical owner must be idempotent and must
         // not leave a pause attached to the worker which starts next.
-        if(!EspEntranceMusic_modalPause()||!EspEntranceMusic_modalPause()||
-           !EspEntranceMusic_modalSdReady()||!EspEntranceMusic_modalResume()||
-           !EspEntranceMusic_modalResume()||EspEntranceMusic_modalSdReady())
-            return fail("modal_no_wav",c);
+        if(!EspNativeAudioIntent_setSoundEnabled(0))return fail("modal_mute",c);
+        const bool muteModal=EspEntranceMusic_modalPause()&&EspEntranceMusic_modalPause()&&
+           EspEntranceMusic_modalSdReady()&&EspEntranceMusic_modalResume()&&
+           EspEntranceMusic_modalResume()&&!EspEntranceMusic_modalSdReady();
+        const bool soundRestored=EspNativeAudioIntent_setSoundEnabled(1)!=0;
+        if(!muteModal||!soundRestored)return fail("modal_no_wav",c);
+        Serial.println("[CYDTEST] PDM-MODAL SOUND-OFF PASS noWav=1 settingsRestored=1");
         if(!EspEntranceMusic_cydPdmRouteArm(route.map))return fail("arm",c);
         c.audioOwned=true;
         if(!EspEntranceMusic_prestartGameplayBeforeFirstFrame(route.map))return fail("admission",c);

@@ -2218,7 +2218,9 @@ int EspEntranceMusic_modalPause(void) {
 
 int EspEntranceMusic_modalResume(void) {
     if(xPortGetCoreID()!=1||EspSdAudioGate::mainDepth()||EspAssetPack_isOpen())return 0;
-    if(!runtimeModalOwner)return 1;
+    // A prior timed-out resume is still pending, not an idempotent success.
+    if(!runtimeModalOwner&&(!runtimeTask||
+        runtimeModalState.load(std::memory_order_acquire)==ModalRunning))return 1;
     runtimeModalOwner=false;
     if(!runtimeTask)return 1;
     const uint32_t state=runtimeModalState.load(std::memory_order_acquire);

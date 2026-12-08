@@ -604,3 +604,83 @@ assert 'pdmDrop(next.resourceId,rejection)' in body(worker,"static bool runtimeP
 assert body(worker,"static void runtimeReject(").count("runtimeRejected.fetch_add(1U)")==1
 assert "runtimeRejected.fetch_add" not in body(worker,"static void runtimeMix(")
 print("P9f Core1 cue rejection reasons and unchanged one-drop accounting PASS")
+
+# UI-ASSET P0: exercise actual Core1 lease functions with a deterministic
+# clock/worker handshake. No physical DMA or scheduling claim from this fixture.
+modal_api="\n".join(body(audio,"int EspEntranceMusic_"+name+"(") for name in
+    ("modalSdReady","modalWitness","modalPause","modalResume"))
+modal_fixture=r"""
+#include <cassert>
+#include <atomic>
+#include <cstdint>
+#include <cstdio>
+enum { RuntimePlaying=1, RuntimeFailed=2 };
+enum { ModalRunning, ModalPauseRequested, ModalPaused, ModalResumeRequested };
+enum { ESP_AUDIO_LOADING_TRACK_M_INTER=3 };
+struct EspPdmModalWitness {
+    uint32_t source,play,head,queued,reads,loops,pcmFNV,silentBlocks,zeroBlocks;
+};
+static constexpr uint32_t kPdmFrames=480;
+static EspPdmModalWitness runtimeModalFrozen{1200,480,1,3,7,0,42,0,0};
+static std::atomic<uint32_t> runtimeState{RuntimePlaying},runtimeModalState{ModalRunning};
+static std::atomic<uint32_t> runtimeModalSilent{2},runtimeModalZero{2};
+static std::atomic<bool> runtimeModalExact{false};
+static bool runtimeModalOwner=false,runtimeTask=true,fileOpen=true;
+static bool nonWorld=false,packOpen=false,ack=true;
+static unsigned core=1,depth=0,activeGameplayTrack=1,delays=0,runtimePin=1;
+static int64_t nowUs=0;
+namespace EspSdAudioGate { static unsigned mainDepth(){return depth;} }
+static unsigned xPortGetCoreID(){return core;}
+static bool EspAssetPack_isOpen(){return packOpen;}
+static bool runtimeNonWorld(){return nonWorld;}
+static int64_t esp_timer_get_time(){return nowUs;}
+static void vTaskDelay(unsigned ticks){
+    assert(!depth&&!packOpen);
+    nowUs+=1000*ticks;++delays;
+    if(ack&&runtimeModalState.load()==ModalPauseRequested)runtimeModalState.store(ModalPaused);
+    if(ack&&runtimeModalState.load()==ModalResumeRequested){
+        runtimeModalExact.store(true);runtimeModalState.store(ModalRunning);
+    }
+}
+"""+modal_api+r"""
+int main(){
+    depth=1;assert(!EspEntranceMusic_modalPause()&&!runtimeModalOwner&&!delays);
+    depth=0;packOpen=true;assert(!EspEntranceMusic_modalPause()&&!delays);
+    packOpen=false;core=0;assert(!EspEntranceMusic_modalPause()&&!delays);core=1;
+    runtimeTask=false;fileOpen=false;
+    assert(EspEntranceMusic_modalPause()&&EspEntranceMusic_modalPause()&&EspEntranceMusic_modalSdReady());
+    assert(EspEntranceMusic_modalResume()&&EspEntranceMusic_modalResume()&&!EspEntranceMusic_modalSdReady());
+    fileOpen=true;assert(!EspEntranceMusic_modalPause()&&!EspEntranceMusic_modalSdReady());
+    assert(EspEntranceMusic_modalResume());runtimeTask=true;
+    nonWorld=true;assert(!EspEntranceMusic_modalPause()&&!EspEntranceMusic_modalSdReady());
+    assert(EspEntranceMusic_modalResume());nonWorld=false;
+    assert(EspEntranceMusic_modalPause());unsigned before=delays;
+    assert(EspEntranceMusic_modalPause()&&delays==before);
+    EspPdmModalWitness witness{};
+    assert(EspEntranceMusic_modalWitness(&witness)&&witness.play==480&&witness.reads==7);
+    depth=1;assert(!EspEntranceMusic_modalResume()&&EspEntranceMusic_modalSdReady());depth=0;
+    assert(EspEntranceMusic_modalResume()&&EspEntranceMusic_modalResume()&&!EspEntranceMusic_modalSdReady());
+    ack=false;before=delays;
+    assert(!EspEntranceMusic_modalPause()&&delays-before==180);
+    assert(runtimeModalState==ModalResumeRequested&&!EspEntranceMusic_modalSdReady());
+    assert(!EspEntranceMusic_modalPause());
+    assert(!EspEntranceMusic_modalResume());
+    assert(!EspEntranceMusic_modalResume()); // pending is not success
+    ack=true;assert(EspEntranceMusic_modalResume()&&runtimeModalState==ModalRunning);
+    assert(EspEntranceMusic_modalPause()&&EspEntranceMusic_modalResume());
+    runtimeState=RuntimeFailed;
+    assert(!EspEntranceMusic_modalPause()&&!EspEntranceMusic_modalSdReady());
+    assert(EspEntranceMusic_modalResume());
+}
+"""
+with tempfile.TemporaryDirectory() as d:
+    p=Path(d)/"modal.cpp";p.write_text(modal_fixture)
+    exe=Path(d)/"modal"
+    subprocess.run(["c++","-std=c++11","-Wall","-Wextra","-Werror",str(p),"-o",str(exe)],check=True)
+    subprocess.run([str(exe)],check=True)
+loop=body(worker,"static void runtimeWorker(")
+assert "if(silent)" in loop and "memset(decoded,0,kPdmBytes)" in loop
+assert loop.index("runtimeModalSame(")<loop.index("if(!runtimeMusic(reserve))")
+assert loop.index("runtimeWrite()")<loop.index("runtimeModalState.compare_exchange_strong")
+assert "runtimeModalState.store(ModalRunning" in body(worker,"static void runtimeJoin(")
+print("UI-ASSET P0 modal owner: lock rejection, no WAV, unsupported route, exact ACK, bounded cancellation and retry PASS")
