@@ -7,6 +7,9 @@
 #include <string.h>
 
 #include "DoomRPG.h"
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_crate_rng.h"
+#endif
 #include "esp_native_process_rng_owner.h"
 
 #include "doomrpg_log.h"
@@ -249,7 +252,11 @@ static int movementRngCalls(const char* trigger,
     if (outCalls != NULL) *outCalls = 0U;
     if (trigger == NULL || monster == NULL || player == NULL || before == NULL ||
         outCalls == NULL || monster->subtype >= 14U ||
-        monster->subtype == PUBLISH_MOVE_SPECIAL_AI) {
+        (monster->subtype == PUBLISH_MOVE_SPECIAL_AI
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+         && !CydTestCrateRng_subtype10MoveArmed(monster->spriteIndex)
+#endif
+        )) {
         return 0;
     }
 

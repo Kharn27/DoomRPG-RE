@@ -86,3 +86,14 @@ for mode,name,hit,damage,calc in ((1,"hit",0,8,300),(2,"miss",255,0,180),(3,"rol
     reject([l.replace("prefix=retained","prefix=rewound") for l in rows])
     reject([l.replace("outcome=rollback","outcome=commit") if mode==3 else l.replace("outcome=commit","outcome=rollback") for l in rows])
 print("SUBTYPE10 refill report PASS: hit, miss, rollback and mandatory real-refill witnesses")
+
+for close in (37,38):
+    rows=lines.copy()
+    rows[11]=rows[11].replace("fixture-no-refill","fixture-ranged-move")+f" aiByte=217 closeByte={close} tieByte=2"
+    rows[12]=rows[12].replace("monsters=12345678","monsters=23456789").replace("target=12345678","target=23456789").replace("position=12345678","position=23456789").replace("topology=12345678","topology=23456789")
+    rows[13]=f"SUBTYPE10-MOVE PASS map=2 sprite=149 seq=2 turns=4->5 sourceTile=268 destTile=300 aiByte=217 closeByte={close} targetX={864 if close==37 else 800} targetY=544 mask=fb87 tieByte=2 rngBytes=10 memberBytes=4 probes=0 player=exact monsters=exact link=destination projected=yes visual=exact immutable=1 prefix=5 suffix=not-executed lcdFrames=2 heapMin=60000 largestMin=50000 dmaMin=30000"
+    assert check(rows)["cases"]==1
+    for old,new in (("mask=fb87","mask=ff87"),("destTile=300","destTile=268"),("rngBytes=10","rngBytes=11"),("memberBytes=4","memberBytes=3"),("projected=yes","projected=no"),("suffix=not-executed","suffix=completed"),("probes=0","probes=1"),("targetX="+str(864 if close==37 else 800),"targetX=999")):
+        reject([l.replace(old,new) for l in rows])
+    reject(rows[:13]+rows[14:])
+print("SUBTYPE10 P2a report PASS: both close thresholds, bounded prefix, negative witnesses")

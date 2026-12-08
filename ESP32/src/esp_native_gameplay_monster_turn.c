@@ -27,6 +27,7 @@
 #include "esp_native_rng_replay_guard.h"
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
 #include "esp_native_subtype10_replay.h"
+#include "cyd_test_crate_rng.h"
 #endif
 #include "esp_native_gameplay_player_state.h"
 #include "esp_player_view_state.h"
@@ -1131,6 +1132,52 @@ static EspNativeGameplayMonsterMemberProbeStatus probeMember(
 }
 
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+/* P2a: publish only the already-qualified special prefix, then transfer
+ * the ordinary ranged decision to the existing movement transaction.
+ * The fixture has no corpse branch and no refill. Do not admit fallback
+ * or an unsupported geometry as a successful move. */
+int EspNativeGameplayMonsterTurn_cydTestPublishSubtype10Move(
+    struct DoomRPG_s* doomRpg,uint16_t spriteIndex) {
+    EspNativeSubtype10Preview planned;
+    MonsterTurnCandidate candidate={0};
+    EspNativeGameplayMonsterRecord* m;
+    const EspPlayerViewState* v=EspPlayerView_view();
+    const EspNativeGameplayMonsterTurnView* delivered;
+    Random_t* rng=EspNativeProcessRng_live();
+    Random_t before,expected;
+    uint16_t link,order;uint8_t type,sub;
+    if(!syncOwner()||!v||!rng||
+       !CydTestCrateRng_subtype10MoveArmed(spriteIndex)||
+       !previewSubtype10Ordinary(doomRpg,spriteIndex,&planned,NULL)||
+       planned.decision!=ESP_NATIVE_SUBTYPE10_PREVIEW_RANGED_MOVE||
+       planned.specialByte<84U||planned.aiByte<217U||planned.draws!=2U||
+       planned.weapon!=15U||planned.loops!=1U||
+       !EspMapSpriteTopology_getEntity(spriteIndex,&type,&sub,&link,&order))
+        return 0;
+    delivered=EspNativeGameplayMonsterActivation_turnView();
+    if(!delivered||delivered->active!=1U||
+       delivered->sourceArenaFNV1a!=turnOwner.view.sourceArenaFNV1a||
+       delivered->attackProbes!=turnOwner.view.attackProbes)return 0;
+    m=EspNativeGameplayMonsterState_findMutable(spriteIndex);
+    if(!m||m->alternateAttack!=planned.alternateBefore)return 0;
+    candidate.monster=m;
+    candidate.tileIndex=(uint16_t)(link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK);
+    candidate.weaponId=15U;
+    before=*rng;expected=before;++expected.nextRand;
+    if(!EspNativeRngReplayGuard_beginAttackProbe(rng))return 0;
+    if(DoomRPG_randNextByte(rng)!=planned.specialByte){
+        (void)EspNativeRngReplayGuard_finishAttackReplay(rng,&before,NULL,0);return 0;
+    }
+    if(!EspNativeRngReplayGuard_finishAttackReplay(rng,&before,&expected,1))return 0;
+    if(!retainMovementGate(spriteIndex,v,&candidate,
+         ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_RANGED_MOVE,planned.aiByte))return 0;
+    m->alternateAttack=planned.alternateAfter;
+    printf("[SUBTYPE10] MOVE-ARM sprite=%u tile=%u special=%u ai=%u alt=%u->%u prefixBytes=1 suffix=shared-movement\n",
+           (unsigned)spriteIndex,(unsigned)candidate.tileIndex,(unsigned)planned.specialByte,
+           (unsigned)planned.aiByte,(unsigned)planned.alternateBefore,(unsigned)planned.alternateAfter);
+    return 1;
+}
+
 /* P1d keeps the P1b diagnostic-only producer. The special byte commits
  * separately; the ordinary suffix has its own persistent replay plan.
  * Movement, corpse selection and production admission remain closed. */

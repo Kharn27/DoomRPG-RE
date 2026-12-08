@@ -22,6 +22,14 @@ int CydTestCrateRng_armSubtype10Refill(uint16_t sprite,unsigned mode,
 int CydTestCrateRng_subtype10Resume(uint16_t sprite);
 int CydTestCrateRng_subtype10InjectFailure(uint16_t sprite);
 int CydTestCrateRng_subtype10CheckReplay(unsigned mode);
+struct DoomRPG_s;
+int EspNativeGameplayMonsterTurn_cydTestPublishSubtype10Move(struct DoomRPG_s*,uint16_t sprite);
+int CydTestCrateRng_armSubtype10Move(uint16_t sprite,unsigned mode);
+int CydTestCrateRng_subtype10MoveArmed(uint16_t sprite);
+int CydTestCrateRng_subtype10MovePlan(uint16_t sprite,int32_t x,int32_t y,
+    uint16_t mask,uint16_t source,uint16_t dest,unsigned calls);
+int CydTestCrateRng_subtype10MoveCommitted(uint16_t sprite,int committed);
+int CydTestCrateRng_subtype10MoveResult(uint16_t sprite,uint16_t tile);
 void EspNativeProcessRng_cydTestReadHidden(uint32_t state[2]);
 void EspNativeProcessRng_cydTestWriteHidden(const uint32_t state[2]);
 #ifdef __cplusplus

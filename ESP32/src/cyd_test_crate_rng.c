@@ -14,6 +14,8 @@ static uint16_t armedSubtype10Sprite=0xffffU;
 static Random_t refillExpected;
 static uint32_t hiddenBefore[2],hiddenExpected[2];
 static unsigned refillMode,refillStage,hiddenOwned,faultInjected;
+static unsigned moveMode,moveStage;
+static uint16_t moveDest;
 static int hiddenExact(const uint32_t expected[2]){
     uint32_t current[2];
     EspNativeProcessRng_cydTestReadHidden(current);
@@ -27,6 +29,7 @@ int CydTestCrateRng_begin(void){
     owned=rng;
     armedSubtype10Sprite=0xffffU;
     refillMode=refillStage=hiddenOwned=faultInjected=0U;
+    moveMode=moveStage=0U;moveDest=0xffffU;
     memset(rng->randTable,2,sizeof rng->randTable);
     rng->nextRand=0;
     return 1;
@@ -49,7 +52,10 @@ int CydTestCrateRng_exact(int next){
         }
         if(armedSubtype10Sprite!=0xffffU){
             if(i==6U)expected=84U;
-            if(i==8U)expected=255U;
+            if(moveMode){
+                if(i==7U)expected=217U;
+                if(i==8U)expected=(uint8_t)(moveMode==4U?37U:38U);
+            }else if(i==8U)expected=255U;
         }
         if(owned->randTable[i]!=expected)return 0;
     }
@@ -68,6 +74,7 @@ int CydTestCrateRng_restore(void){
     exact=memcmp(owned,&before,sizeof before)==0&&exact;
     owned=0;armedSubtype10Sprite=0xffffU;memset(&before,0,sizeof before);
     refillMode=refillStage=hiddenOwned=faultInjected=0U;
+    moveMode=moveStage=0U;moveDest=0xffffU;
     return exact;
 }
 /* Run the six P1a decisions under the existing exclusive diagnostic lease.
@@ -239,5 +246,47 @@ int CydTestCrateRng_subtype10CheckReplay(unsigned mode){
        !bytes||!hiddenExact(hiddenExpected))return 0;
     refillStage=2U;
     return CydTestCrateRng_exact(2);
+}
+
+/* Sector1 source149 at tile268: six cohort bytes, special84, AI217,
+ * close37/38, tie2. No hidden refill or synthetic geometry. */
+int CydTestCrateRng_armSubtype10Move(uint16_t sprite,unsigned mode){
+    EspNativeSubtype10Preview planned={0};
+    if((mode!=4U&&mode!=5U)||sprite!=149U||!CydTestCrateRng_exact(0)||
+       armedSubtype10Sprite!=0xffffU)return 0;
+    const Random_t saved=*owned;
+    owned->randTable[6]=84U;owned->randTable[7]=217U;
+    owned->randTable[8]=(uint8_t)(mode==4U?37U:38U);
+    owned->nextRand=6;
+    if(!EspNativeGameplayMonsterTurn_previewSubtype10Ordinary(doomRpg,sprite,&planned)||
+       planned.decision!=ESP_NATIVE_SUBTYPE10_PREVIEW_RANGED_MOVE||
+       planned.draws!=2U||planned.aiByte!=217U||planned.weapon!=15U||
+       planned.alternateAfter!=(planned.alternateBefore^1U)){
+        *owned=saved;return 0;
+    }
+    owned->nextRand=0;armedSubtype10Sprite=sprite;moveMode=mode;
+    return CydTestCrateRng_exact(0);
+}
+int CydTestCrateRng_subtype10MoveArmed(uint16_t sprite){
+    return moveMode!=0U&&sprite==armedSubtype10Sprite;
+}
+int CydTestCrateRng_subtype10MovePlan(uint16_t sprite,int32_t x,int32_t y,
+    uint16_t mask,uint16_t source,uint16_t dest,unsigned calls){
+    if(!CydTestCrateRng_subtype10MoveArmed(sprite)||moveStage||
+       !CydTestCrateRng_exact(7)||x!=(moveMode==4U?864:800)||y!=544||
+       mask!=0xfb87U||source!=268U||calls!=3U||
+       (dest!=236U&&dest!=300U&&dest!=269U&&dest!=267U))return 0;
+    moveDest=dest;moveStage=1U;
+    return 1;
+}
+int CydTestCrateRng_subtype10MoveCommitted(uint16_t sprite,int committed){
+    if(!CydTestCrateRng_subtype10MoveArmed(sprite)||!committed||
+       moveStage!=1U||!CydTestCrateRng_exact(10))return 0;
+    moveStage=2U;
+    return 1;
+}
+int CydTestCrateRng_subtype10MoveResult(uint16_t sprite,uint16_t tile){
+    return CydTestCrateRng_subtype10MoveArmed(sprite)&&moveStage==2U&&
+           tile==moveDest&&CydTestCrateRng_exact(10);
 }
 #endif

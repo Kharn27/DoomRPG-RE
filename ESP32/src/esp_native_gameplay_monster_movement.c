@@ -7,6 +7,9 @@
 #include <string.h>
 
 #include "DoomRPG.h"
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_crate_rng.h"
+#endif
 #include "esp_perf_game_p1.h"
 #if DOOMRPG_PERF_GAME_P1
 #include "esp_perf_trace_cache.h"
@@ -1063,7 +1066,11 @@ static int findCandidate(const EspPlayerViewState* playerView,
         int64_t dy;
 
         if (monster->alive == 0U || monster->subtype >= 14U ||
-            monster->subtype == MOVE_SUBTYPE_SPECIAL_AI ||
+            (monster->subtype == MOVE_SUBTYPE_SPECIAL_AI
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+             && !CydTestCrateRng_subtype10MoveArmed(monster->spriteIndex)
+#endif
+            ) ||
             !EspNativeGameplayMonsterActivation_isActive(monster->spriteIndex)) {
             continue;
         }
@@ -1482,6 +1489,11 @@ void EspNativeGameplayMonsterMovement_service(struct DoomRPG_s* doomRpgBase) {
         return;
     }
 
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    if(candidate.monster->subtype==MOVE_SUBTYPE_SPECIAL_AI &&
+       !CydTestCrateRng_subtype10MovePlan(candidate.monster->spriteIndex,targetX,targetY,
+            plan.traceMask,plan.sourceTile,plan.destTile,probeRng.calls))return;
+#endif
     positionFNVBefore = EspNativeGameplayMonsterPosition_fingerprint();
     if (!EspNativeGameplayMonsterMovementActivation_prepareCardinalMove(
             candidate.monster->spriteIndex, plan.deltaX, plan.deltaY,
