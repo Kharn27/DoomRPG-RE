@@ -41,7 +41,13 @@ pieces += [function(game, n) for n in ("Game_findMapEntityXY",
 pieces += [function(ce, n) for n in ("CombatEntity_getHealth",
     "CombatEntity_getMaxHealth", "CombatEntity_getArmor",
     "CombatEntity_getMaxArmor", "CombatEntity_setHealth", "CombatEntity_setArmor")]
-pieces += [function(entity, "Entity_attack"), function(entity, "Entity_aiThink")]
+# Preserve the original pointer-low-byte animation arithmetic on 64-bit hosts.
+# Only the explicit cast is adapted to avoid -Wpointer-to-int-cast.
+continuation = function(entity, "Entity_aiMoveToGoal")
+assert continuation.count("(byte)sprite->ent") == 2
+continuation = continuation.replace("(byte)sprite->ent", "(byte)(uintptr_t)sprite->ent")
+continuation = continuation.replace("int Entity_aiMoveToGoal(", "static int Original_aiMoveToGoal(", 1)
+pieces += [function(entity, "Entity_attack"), continuation, function(entity, "Entity_aiThink")]
 pieces += ["static void resolve_raise(Combat_t* combat) {\n"
     "Sprite_t* sprite; char* msgBuff; Hud_t* hud = combat->doomRpg->hud;\n"
     "DoomCanvas_t* doomCanvas = combat->doomRpg->doomCanvas;\n"

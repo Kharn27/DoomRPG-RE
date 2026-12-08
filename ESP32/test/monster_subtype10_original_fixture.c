@@ -16,7 +16,7 @@ typedef struct DoomRPG DoomRPG_t;
 typedef struct { uint32_t param1; } CombatEntity_t;
 typedef struct {
     Entity_t *target, *nextAttacker, *nextOnList, *prevOnList;
-    int x, y, frameTime;
+    int x, y, frameTime, animFrameTime;
     CombatEntity_t ce;
 } EntityMonster_t;
 typedef struct { int eType, eSubType; const char *name; } Def;
@@ -27,9 +27,9 @@ struct Entity {
     Def *def;
     Entity_t *nextOnTile, *prevOnTile;
 };
-typedef struct { int x,y; uint32_t info; } Sprite_t;
+typedef struct { int x,y; uint32_t info; Entity_t* ent; } Sprite_t;
 typedef struct { Sprite_t mapSprites[8]; } Render;
-typedef struct { int destX,destY,viewStepX,viewStepY; } DoomCanvas_t;
+typedef struct { int destX,destY,viewStepX,viewStepY,viewX,viewY,time; } DoomCanvas_t;
 typedef struct { char text[MS_PER_CHAR]; } Hud_t;
 typedef struct { byte randTable[RANDTABLESIZE]; int nextRand; } Random_t;
 typedef struct {
@@ -52,6 +52,7 @@ struct DoomRPG {
     Combat_t *combat;
     Hud_t *hud;
     Random_t random;
+    void* sound;
 };
 static DoomRPG_t root;
 static Game_t game;
@@ -62,7 +63,7 @@ static Hud_t hud;
 static EntityMonster_t monsters[8];
 static Def defs[8];
 static int refills, traceCalls, moveCalls, continuationCalls, facingCalls;
-static int moveResult;
+static int moveResult,moveTargetX,moveTargetY,traceBlock;
 static byte refillFirst;
 static void DoomRPG_setRand(Random_t *r) {
     ++refills;
@@ -76,14 +77,18 @@ static int EntityMonster_getSoundID(EntityMonster_t *m,int n) {
 static void Game_trace(Game_t *g,int sx,int sy,int dx,int dy,Entity_t *e,int mask) {
     (void)g;(void)sx;(void)sy;(void)dx;(void)dy;(void)e;
     assert(mask==22151); ++traceCalls;
+    g->numTraceEntities=traceBlock?1:0;
+    if(traceBlock)g->traceEntities[0]=&g->entities[6];
 }
 static boolean Entity_aiGoal_MOVE(Entity_t *e,int sx,int sy,int dx,int dy) {
-    (void)e;(void)sx;(void)sy;(void)dx;(void)dy;
+    (void)e;(void)sx;(void)sy;
+    moveTargetX=dx;moveTargetY=dy;
     ++moveCalls; return moveResult!=0;
 }
-static boolean Entity_aiMoveToGoal(Entity_t *e) {
-    (void)e; ++continuationCalls; return false;
+static void Sound_playSound(void* sound,int id,int a,int b) {
+    (void)sound;(void)id;(void)a;(void)b; assert(0);
 }
+static int Entity_aiMoveToGoal(Entity_t *e);
 static char *Hud_getMessageBuffer(Hud_t *h) {return h->text;}
 static void Hud_finishMessageBuffer(Hud_t *h) {(void)h;}
 static void Hud_addMessage(Hud_t *h,const char *s) {
@@ -91,6 +96,10 @@ static void Hud_addMessage(Hud_t *h,const char *s) {
 }
 static void DoomCanvas_checkFacingEntity(DoomCanvas_t *c) {(void)c;++facingCalls;}
 #include "legacy.inc"
+
+static int Entity_aiMoveToGoal(Entity_t *e) {
+    ++continuationCalls;return Original_aiMoveToGoal(e);
+}
 
 #define E(i) (&game.entities[(i)])
 #define S(i) (&render.mapSprites[(i)])
@@ -112,7 +121,8 @@ static void init(void) {
     combat.doomRpg=&root;
     canvas.destX=352; canvas.destY=160; canvas.viewStepX=64;
     refills=traceCalls=moveCalls=continuationCalls=facingCalls=0;
-    moveResult=1; refillFirst=0;
+    moveResult=1; refillFirst=0;moveTargetX=moveTargetY=traceBlock=0;
+    canvas.viewX=canvas.destX;canvas.viewY=canvas.destY;canvas.time=1000;
     #include "ranges.inc"
     for(int i=2;i<=5;++i){
         E(i)->info=(i+1)|ACTIVE; E(i)->def=&defs[i];
@@ -120,7 +130,7 @@ static void init(void) {
         defs[i].eType=1; defs[i].eSubType=(i==2||i==5)?10:3;
         defs[i].name="fixture";
         S(i)->x=monsters[i].x=160;
-        S(i)->y=monsters[i].y=160;
+        S(i)->y=monsters[i].y=160;S(i)->ent=E(i);
         Game_deactivate(&game,E(i));
     }
     Game_activate(&game,E(2)); E(2)->info|=ALIVE;
@@ -206,6 +216,9 @@ int main(void) {
     assert((E(2)->info&(SPECIAL|ALT))==(SPECIAL|ALT));
     assert(monsters[2].target==E(3) && continuationCalls==1);
     assert(S(2)->x==monsters[2].x);
+    assert(monsters[2].frameTime==1&&moveCalls==0&&traceCalls==0);
+    assert((S(2)->info&0x1e00)==0x600);
+    assert(game.combatMonsters==NULL);
     /* Boundary 127 is skipped by the original byte RNG. */
     init();corpse(3,64,0);root.random.nextRand=127;
     root.random.randTable[127]=255;refillFirst=83;
@@ -222,6 +235,45 @@ int main(void) {
     assert(moveCalls==1 && game.combatMonsters==E(2));
     init();E(2)->info|=ALT|SPECIAL;decide(84,0);
     assert((E(2)->info&(ALT|SPECIAL))==0 && root.random.nextRand==2);
+    /* P2e: no immediate attack => no >=217 decision draw.
+     * Actual aiThink and aiMoveToGoal; path and trace leaf results are
+     * controlled fixtures, not a PAK geometry or native-publication proof. */
+    for(int alt=0;alt<2;++alt){
+        for(int success=0;success<2;++success){
+            init();canvas.destX=224;canvas.destY=224;canvas.viewStepX=0;canvas.viewStepY=64;
+            canvas.viewX=224;canvas.viewY=224;
+            moveResult=success;E(2)->info|=alt?ALT:0;
+            decide(84,217);
+            assert(root.random.nextRand==1&&traceCalls==0&&moveCalls==1);
+            assert(moveTargetX==224&&moveTargetY==288);
+            assert((E(2)->info&ALT)==(alt?0:ALT));
+            assert(game.combatMonsters==NULL&&game.interpolatingMonsters==success);
+        }
+    }
+    /* Cardinal blocked target: close roll exists, but AI roll does not. */
+    for(int close=37;close<=38;++close){
+        init();canvas.destX=224;canvas.destY=160;canvas.viewX=224;
+        E(6)->def=&defs[6];defs[6].eType=9;traceBlock=1;
+        moveResult=0;decide(84,(byte)close);
+        assert(traceCalls==1&&moveCalls==1&&root.random.nextRand==2);
+        assert(moveTargetX==(close==37?224:288)&&moveTargetY==160);
+        assert(game.combatMonsters==NULL&&!game.interpolatingMonsters);
+    }
+    /* Real continuation body for subtype10: one terminal frame, no
+     * new path/attack/trace/RNG even when adjacent to player. */
+    for(int alt=0;alt<2;++alt){
+        init();canvas.destX=canvas.viewX=288;canvas.destY=canvas.viewY=160;
+        monsters[2].x=224;monsters[2].frameTime=0;
+        E(2)->info|=alt?ALT:0;root.random.nextRand=127;
+        Entity_aiThink(E(2));
+        assert(S(2)->x==224&&S(2)->y==160&&monsters[2].frameTime==1);
+        assert(continuationCalls==1&&traceCalls==0&&moveCalls==0&&refills==0);
+        assert(root.random.nextRand==127&&game.combatMonsters==NULL);
+        assert((E(2)->info&ALT)==(alt?ALT:0));
+        assert((S(2)->info&0x1e00)==0x600);
+        assert(monsters[2].animFrameTime==canvas.time+4000+8*(byte)(uintptr_t)E(2));
+    }
+    puts("[SUBTYPE10-P2E-ORIGINAL] PASS diagonal=4 blocked=2 terminalContinuation=2 scope=actual-ai-bodies-controlled-leaves");
     /* Actual raise resolution body: stats, activation, relink, and failure. */
     init();corpse(3,64,0);decide(83,0);raised(3);
     combat.curTarget=E(3);combat.attackerWeaponId=18;
