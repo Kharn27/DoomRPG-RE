@@ -331,6 +331,15 @@ assert "readRange(pixelOffset+first*rowBytes" in body(credits,"bool readPixels("
 assert "readRange(base+offset,dest,bytes)" in body(credits,"bool readJpeg(")
 assert "EspJpegRgb565::decode(*jpegWork,readJpeg" in body(credits,"bool readPixels(")
 assert "EspSdAudioGate::Guard" not in body(credits,"bool draw(")
+# P0a diagnostic paired boot: switching graphics must not change music ownership.
+switch=body(credits,"bool beginJpegPass(")
+assert "EspEntranceMusic_" not in switch
+assert switch.index("EspSdAudioGate::Guard")<switch.index("EspNativeBootLegalsSd_close()")<switch.index("releaseCache()")<switch.index('reportPass("ab-switch")')<switch.index("resetPass()")<switch.index("readJpegIndex(size)")<switch.index("allocateCache()")<switch.index("draw(lcd,0)")<switch.index("clockState.reset(millis())")
+assert "EspSdAudioGate::Guard" in body(credits,"bool readJpegIndex(")
+assert start.index("compareRequested=readJpegIndex(size)")<start.index("EspNativeBootLegalsSd_open(&size)")<start.index("EspEntranceMusic_startBootCredits()")
+service=body(credits,"int EspNativeBootCredits_service(")
+assert service.index("if(touchEdge)")<service.index("if(compareRequested&&!jpeg)")<service.index("beginJpegPass(lcd)")<service.index('finish("timer")')
+assert "compareRequested=false" in switch and "jpeg=true" in switch
 print("P1f boot credits audio/cache priority and shared SD ownership PASS")
 
 # P9a: the registry's four native-audio cases now exercise the same resident

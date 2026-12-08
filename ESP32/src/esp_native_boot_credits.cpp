@@ -18,7 +18,7 @@ Clock clockState;
 JpegIndex jpegIndex={};
 EspJpegRgb565::Workspace* jpegWork=nullptr;
 uint32_t jpegFileBytes=0,jpegDecodeUs=0,jpegDecodes=0,firstFrameUs=0;
-bool jpeg=false;
+bool jpeg=false,compareRequested=false;
 struct Block { uint32_t* data; bool wordOnly; bool owned; };
 Block blocks[maxBlocks]={};
 uint32_t* staging=nullptr;
@@ -186,6 +186,18 @@ bool prefetch(){
             clockState.page+1U,loadedEnd-(top+height),(unsigned)prefetchBytes,(unsigned)millis());
     return true;
 }
+void reportPass(const char* reason){
+    if(jpegWork){heap_caps_free(jpegWork);jpegWork=nullptr;}
+    Serial.printf("[CREDITSJPEG] END mode=%s fileBytes=%u bandsDecoded=%u decodeInclSdUs=%u firstFrameUs=%u workspaceReleased=1\n",
+        jpeg?"jpeg-bands":"bmp",(unsigned)jpegFileBytes,(unsigned)jpegDecodes,(unsigned)jpegDecodeUs,(unsigned)firstFrameUs);
+    Serial.printf("[CREDITSSCROLL] END reason=%s frames=%u maxFrameUs=%u sd=closed audio=%s frameUs=%u sdUs=%u lcdUs=%u bytes=%u sdReads=%u prefetchBytes=%u heapBefore=%u heapDuring=%u heapAfter=%u execBefore=%u execAfter=%u ownedBlocks=%u\n",
+        reason,(unsigned)frames,(unsigned)maxFrameUs,audioStarted?"on":"off",(unsigned)totalFrameUs,
+        (unsigned)totalSdUs,(unsigned)totalLcdUs,(unsigned)sdBytes,
+        (unsigned)sdReads,(unsigned)prefetchBytes,(unsigned)heapBefore,(unsigned)heapDuring,
+        (unsigned)heap8(),(unsigned)execBefore,(unsigned)heapExec(),owned);
+    Serial.printf("[CREDITSAB] PASS-END mode=%s reason=%s audioRetained=%u\n",
+        jpeg?"jpeg-bands":"bmp",reason,audioActive?1U:0U);
+}
 void finish(const char* reason){
     // No SD mutex held at join. No cache or file survives the boot owner.
     if(strcmp(reason,"timer")==0||strcmp(reason,"touch")==0)
@@ -193,16 +205,22 @@ void finish(const char* reason){
     else EspEntranceMusic_stopBootCredits();
     audioActive=false;
     releaseCache();EspNativeBootLegalsSd_close();
-    if(jpegWork){heap_caps_free(jpegWork);jpegWork=nullptr;}
-    Serial.printf("[CREDITSJPEG] END mode=%s fileBytes=%u bandsDecoded=%u decodeInclSdUs=%u firstFrameUs=%u workspaceReleased=1\n",
-        jpeg?"jpeg-bands":"bmp",(unsigned)jpegFileBytes,(unsigned)jpegDecodes,(unsigned)jpegDecodeUs,(unsigned)firstFrameUs);
-    jpeg=false;
-    Serial.printf("[CREDITSSCROLL] END reason=%s frames=%u maxFrameUs=%u sd=closed audio=%s frameUs=%u sdUs=%u lcdUs=%u bytes=%u sdReads=%u prefetchBytes=%u heapBefore=%u heapDuring=%u heapAfter=%u execBefore=%u execAfter=%u ownedBlocks=%u\n",
-        reason,(unsigned)frames,(unsigned)maxFrameUs,audioStarted?"on":"off",(unsigned)totalFrameUs,
-        (unsigned)totalSdUs,(unsigned)totalLcdUs,(unsigned)sdBytes,
-        (unsigned)sdReads,(unsigned)prefetchBytes,(unsigned)heapBefore,(unsigned)heapDuring,
-        (unsigned)heap8(),(unsigned)execBefore,(unsigned)heapExec(),owned);
-    active=false;
+    reportPass(reason);
+    jpeg=false;compareRequested=false;active=false;
+}
+void resetPass(){
+    jpegFileBytes=jpegDecodeUs=jpegDecodes=firstFrameUs=0;
+    frames=maxFrameUs=totalFrameUs=totalSdUs=totalLcdUs=sdReads=sdBytes=prefetchBytes=0;
+    lastPageFrames=lastPageAt=heapDuring=0;
+    heapBefore=heap8();execBefore=heapExec();
+}
+// Only FAT operations are gated; no allocation, decoder or LCD under mutex.
+bool readJpegIndex(uint32_t& size){
+    uint8_t header[jpegHeaderBytes];
+    EspSdAudioGate::yieldToRefill();
+    EspSdAudioGate::Guard guard(80U);
+    return guard&&EspNativeBootLegalsSd_openPath("/doomrpg/img/credits.jpb",&size)&&
+        EspNativeBootLegalsSd_read(0,header,sizeof(header))&&jpegIndex.parse(header,sizeof(header),size);
 }
 void pageLog(){
     Serial.printf("[CREDITSSCROLL] PAGE %u/4 y=%u holdMs=3000 at=%u holdStart=%u frames=%u maxFrameUs=%u\n",
@@ -213,30 +231,51 @@ void pageLog(){
             clockState.page+1U,(unsigned)(frames-lastPageFrames),(unsigned)(lastFrameMs-lastPageAt));
     lastPageFrames=frames;lastPageAt=lastFrameMs;
 }
+bool beginJpegPass(TFT_eSPI& lcd){
+    // Diagnostic A/B: retain the original music task, file, cursor and DMA.
+    EspSdAudioGate::yieldToRefill();
+    {
+        EspSdAudioGate::Guard guard(80U);
+        if(!guard)return false;
+        EspNativeBootLegalsSd_close();
+    }
+    releaseCache();
+    reportPass("ab-switch");
+    compareRequested=false;
+    resetPass();jpeg=true;
+    uint32_t size=0;
+    if(!readJpegIndex(size))return false;
+    jpegFileBytes=size;
+    jpegWork=static_cast<EspJpegRgb565::Workspace*>(heap_caps_malloc(sizeof(EspJpegRgb565::Workspace),byteCaps));
+    if(!jpegWork)return false;
+    Serial.printf("[CREDITSJPEG] SELECT mode=jpeg-bands fileBytes=%u workspace=%u\n",
+        (unsigned)jpegFileBytes,(unsigned)sizeof(EspJpegRgb565::Workspace));
+    if(!allocateCache())return false;
+    Serial.printf("[CREDITSAB] SWITCH bmp->jpeg-bands audioRetained=%u reserveStatus=%u\n",
+        audioActive?1U:0U,EspSdAudioGate::reserveStatus());
+    Serial.printf("[CREDITSSCROLL] BEGIN audio=%s cache=ring-rgb565 ringRows=%u prefetchRows=%u\n",
+        audioActive?"on":"off",blockCount*cacheRows,blockCount*cacheRows-height);
+    const uint32_t firstStart=micros();
+    if(!draw(lcd,0))return false;
+    firstFrameUs=micros()-firstStart;
+    clockState.reset(millis());pageLog();return true;
+}
 }
 bool EspNativeBootCredits_active(){return active;}
 bool EspNativeBootCredits_begin(TFT_eSPI& lcd){
     if(active||EspAssetPack_isOpen()||EspSdAudioGate::active())return false;
     uint8_t header[66];uint32_t size=0;
-    jpeg=false;jpegFileBytes=jpegDecodeUs=jpegDecodes=firstFrameUs=0;
-    frames=maxFrameUs=totalFrameUs=totalSdUs=totalLcdUs=sdReads=sdBytes=prefetchBytes=0;
-    lastPageFrames=lastPageAt=heapDuring=0;
-    heapBefore=heap8();execBefore=heapExec();audioActive=audioStarted=false;
-    // P0 opt-in: presence of the generated band pack selects JPEG. BMP is
-    // untouched and is the paired baseline when the pack is absent.
-    uint8_t jpegHeader[jpegHeaderBytes];
-    if(EspNativeBootLegalsSd_openPath("/doomrpg/img/credits.jpb",&size)&&
-       EspNativeBootLegalsSd_read(0,jpegHeader,sizeof(jpegHeader))&&
-       jpegIndex.parse(jpegHeader,sizeof(jpegHeader),size)){
-        jpegWork=static_cast<EspJpegRgb565::Workspace*>(heap_caps_malloc(sizeof(EspJpegRgb565::Workspace),byteCaps));
-        if(jpegWork){jpeg=true;jpegFileBytes=size;}
-    }
-    if(!jpeg)EspNativeBootLegalsSd_close();
-    Serial.printf("[CREDITSJPEG] SELECT mode=%s fileBytes=%u workspace=%u\n",
-        jpeg?"jpeg-bands":"bmp",(unsigned)jpegFileBytes,jpeg?(unsigned)sizeof(EspJpegRgb565::Workspace):0U);
-    if(!jpeg&&(!EspNativeBootLegalsSd_open(&size)||
+    jpeg=false;audioActive=audioStarted=false;
+    resetPass();
+    // Valid JPB opts into double intro. No JPB means single BMP boot.
+    compareRequested=readJpegIndex(size);
+    EspNativeBootLegalsSd_close();
+    Serial.printf("[CREDITSAB] BEGIN mode=%s order=bmp-first\n",
+        compareRequested?"paired":"bmp-only");
+    Serial.println("[CREDITSJPEG] SELECT mode=bmp fileBytes=0 workspace=0");
+    if(!EspNativeBootLegalsSd_open(&size)||
        !EspNativeBootLegalsSd_read(0,header,sizeof(header))||
-       !EspBootCredits::parse(header,sizeof(header),size,pixelOffset))){
+       !EspBootCredits::parse(header,sizeof(header),size,pixelOffset)){
         EspNativeBootLegalsSd_close();
         Serial.println("[CREDITSSCROLL] FALLBACK reason=missing-invalid-or-read g.bmp");
         return false;
@@ -273,7 +312,16 @@ int EspNativeBootCredits_service(TFT_eSPI& lcd,bool touchEdge){
         Serial.println("[CREDITSMUSIC] FALLBACK reason=worker-stopped");
     }
     const int y=clockState.target(millis());
-    if(y==-2){finish("timer");return 2;}
+    if(y==-2){
+        if(compareRequested&&!jpeg){
+            if(beginJpegPass(lcd))return 1;
+            Serial.println("[CREDITSAB] FAIL reason=jpeg-switch-or-admission");
+            finish("ab-switch-failed");return 0;
+        }
+        Serial.printf("[CREDITSAB] COMPLETE paired=%u audioStillActive=%u\n",
+            jpeg?1U:0U,audioActive?1U:0U);
+        finish("timer");return 2;
+    }
     if(y<0){
         if(!prefetch()){finish("prefetch-failed");return 0;}
         return 1;
