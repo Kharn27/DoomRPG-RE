@@ -24,6 +24,9 @@ struct Context {
     uint32_t started,heapBefore,coldAfter,rootBefore,retained;
     uint8_t id;
     bool audioOwned,playing,sfxSent,coldDone,cleanupUnsafe,completed;
+    bool modalTested,modalPaused;
+    uint32_t modalAt;
+    EspPdmModalWitness modalBefore;
 };
 static Context* ctxOwner;
 static bool coldExamined=false;
@@ -65,6 +68,31 @@ CydTestResult step(void* p,uint8_t) {
     }
     if(!EspEntranceMusic_cydPdmRoutePoll()||!EspEntranceMusic_cydPdmRoutePlaying(route.path,route.frames))return fail("transport",c);
     const uint32_t elapsed=millis()-c.started;
+    // Exercise both admitted reserve sizes and the zero-reserve direct path
+    // inside the existing AUDIO NATIVE route cases. No new profile or save.
+    if(!c.modalTested&&elapsed>=2000U){
+        if(!c.modalPaused){
+            if(!EspEntranceMusic_modalPause()||!EspEntranceMusic_modalPause()||
+               !EspEntranceMusic_modalWitness(&c.modalBefore))return fail("modal_ack",c);
+            c.modalAt=millis();c.modalPaused=true;
+            return CYD_TEST_AGAIN;
+        }
+        if(millis()-c.modalAt<220U)return CYD_TEST_AGAIN;
+        EspPdmModalWitness after{};
+        const auto& b=c.modalBefore;
+        const bool same=EspEntranceMusic_modalWitness(&after)&&
+            b.source==after.source&&b.play==after.play&&b.head==after.head&&
+            b.queued==after.queued&&b.reads==after.reads&&b.loops==after.loops&&b.pcmFNV==after.pcmFNV&&
+            after.silentBlocks>b.silentBlocks&&after.zeroBlocks>b.zeroBlocks;
+        const bool resumed=EspEntranceMusic_modalResume()&&EspEntranceMusic_modalResume()&&
+            !EspEntranceMusic_modalSdReady();
+        Serial.printf("[CYDTEST] PDM-MODAL %s case=%u reads=%u->%u play=%u->%u queue=%u->%u silent=%u zero=%u\n",
+            same&&resumed?"PASS":"FAIL",(unsigned)c.id,(unsigned)b.reads,(unsigned)after.reads,
+            (unsigned)b.play,(unsigned)after.play,(unsigned)b.queued,(unsigned)after.queued,
+            (unsigned)(after.silentBlocks-b.silentBlocks),(unsigned)(after.zeroBlocks-b.zeroBlocks));
+        if(!same||!resumed)return fail("modal_witness",c);
+        c.modalTested=true;c.modalPaused=false;
+    }
     if(!c.sfxSent&&elapsed>=cueMs) {
         if(!EspNativeAudioIntent_publish(5063U,0U,0U))return fail("sfx_publish",c);
         c.sfxSent=true;
@@ -97,7 +125,7 @@ CydTestResult step(void* p,uint8_t) {
         (unsigned)v.mixed,(unsigned)v.rejected,(unsigned)v.effectiveVolume,(unsigned)c.heapBefore,(unsigned)afterHeap,(unsigned)elapsed);
     if(!stream||!memory)return fail(stream?"heap_witness":"stream_witness",c);
     if(cold&&afterHeap!=c.heapBefore) {
-        c.coldDone=true;c.coldAfter=afterHeap;c.playing=false;c.sfxSent=false;
+        c.coldDone=true;c.coldAfter=afterHeap;c.playing=false;c.sfxSent=false;c.modalTested=false;
         c.retained=c.heapBefore-afterHeap;
         Serial.printf("[CYDTEST] PDM-ROUTE COLD retained=%u recheck=required\n",(unsigned)(c.heapBefore-afterHeap));
         return CYD_TEST_AGAIN;
@@ -108,6 +136,7 @@ CydTestResult step(void* p,uint8_t) {
 }
 int teardown(void* p,uint8_t) {
     auto& c=*static_cast<Context*>(p);
+    if(c.modalPaused)(void)EspEntranceMusic_modalResume();
     const int audio=c.audioOwned?EspEntranceMusic_cydNativeRelease():EspEntranceMusic_cydNativeIdle();
     const bool audioMemory=!c.cleanupUnsafe&&(!c.audioOwned||heap8()==c.heapBefore)&&
         (!c.coldDone||c.completed);

@@ -90,7 +90,7 @@ static uint8_t decoded[kPdmBytes];
 static std::atomic<uint32_t> runtimeVolume{100U};
 static bool bootCreditsAudio=false,activeMenuTrack=false;
 static struct {uint32_t maxReadUs=0,maxLockUs=0,maxRefillUs=0,reserveDeferred=0,reserveRefills=0,
-    reserveEmpty=0,sdWaitMiss=0,loops=0,rawPeak=0,musicLimited=0,musicPeak=0;} runtimeStats;
+    reserveEmpty=0,sdWaitMiss=0,loops=0,rawPeak=0,musicLimited=0,musicPeak=0,musicReads=0;} runtimeStats;
 static int64_t esp_timer_get_time(){static int64_t t=0;return ++t;}
 static void runtimeMax(uint32_t& a,uint32_t b){if(b>a)a=b;}
 namespace EspSdAudioGate {

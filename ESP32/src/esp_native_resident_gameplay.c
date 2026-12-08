@@ -58,6 +58,7 @@
 #include "esp_native_gameplay_select.h"
 #include "esp_native_gameplay_session.h"
 #include "esp_native_gameplay_save_ui.h"
+#include "esp_load_save_ui.h"
 #include "esp_native_gameplay_present_gate.h"
 #include "esp_native_transition_presentation.h"
 #include "esp_native_gameplay_transition.h"
@@ -109,6 +110,11 @@ static int automapActive(void) {
 }
 
 static void disableGameplay(const char* reason) {
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    EspLoadSave_release();
+    // Failure is not a normal resume of the old session.
+    EspEntranceMusic_stopResidentWorker();
+#endif
     if (EspNativeGameplayControls_isActive()) {
         (void)EspNativeGameplayControls_restore(1, NULL);
     }
@@ -1973,7 +1979,19 @@ static int restoreWorldAfterHub(Render_t* render, const char* reason) {
         view->viewAngle != view->destAngle || (view->viewAngle & 63) != 0) {
         return 0;
     }
-    return renderCurrent(render, (uint8_t)view->viewAngle, reason);
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    EspLoadSave_release();
+    const int64_t modalRestoreStart=esp_timer_get_time();
+#endif
+    const int restored=renderCurrent(render, (uint8_t)view->viewAngle, reason);
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    if(restored){
+        const int resumed=EspEntranceMusic_modalResume();
+        printf("[AUDIO-MODAL] WORLD-RESTORED us=%u resumed=%u\n",
+            (unsigned)(esp_timer_get_time()-modalRestoreStart),(unsigned)resumed);
+    }
+#endif
+    return restored;
 }
 
 void EspNativeResidentGameplay_reset(void) {
@@ -2711,9 +2729,21 @@ static void EspNativeResidentGameplay_serviceBody(struct DoomRPG_s* doomRpgBase)
     case ESP_NATIVE_GAMEPLAY_ACTION_WEAPON_MENU: {
         const int weaponPanel =
             intent.action == ESP_NATIVE_GAMEPLAY_ACTION_WEAPON_MENU;
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+        // The direct weapon panel is deliberately not a gameplay HUB lease.
+        const int64_t modalOpenStart=esp_timer_get_time();
+        if(!weaponPanel)(void)EspEntranceMusic_modalPause();
+#endif
         EspNativeGameplayHubStatus hubStatus =
             weaponPanel ? EspNativeGameplayHub_openWeapons()
                         : EspNativeGameplayHub_open();
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+        if(!weaponPanel){
+            if(hubStatus!=ESP_NATIVE_GAMEPLAY_HUB_OK)(void)EspEntranceMusic_modalResume();
+            printf("[AUDIO-MODAL] HUB-OPEN us=%u sd=%u\n",
+                (unsigned)(esp_timer_get_time()-modalOpenStart),(unsigned)EspEntranceMusic_modalSdReady());
+        }
+#endif
         if (hubStatus == ESP_NATIVE_GAMEPLAY_HUB_OK) {
             printf("[RESIDENTGAMEPLAY] HUB-OPEN seq=%u page=%s source=%s openMutation=no turnAdvance=no worldDispatch=blocked packClosed=yes\n",
                    (unsigned int)intent.sequence,

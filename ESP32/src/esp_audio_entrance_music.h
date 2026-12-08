@@ -56,6 +56,16 @@ int EspEntranceMusic_prestartMenuBeforeFirstFrame(void);
 int EspEntranceMusic_prestartGameplayBeforeFirstFrame(uint8_t targetMapId);
 void EspEntranceMusic_service(bool gameplayActive,bool sdReady);
 void EspEntranceMusic_pumpGameplay(void);
+// Core1 only, one exclusive gameplay HUB lease (not per child selector).
+// Return 1 only when no music File can contend with the UI SD transaction.
+// An unsupported/cooperative route or bounded timeout keeps ROM available.
+typedef struct EspPdmModalWitness {
+    uint32_t source,play,head,queued,reads,loops,pcmFNV,silentBlocks,zeroBlocks;
+} EspPdmModalWitness;
+int EspEntranceMusic_modalPause(void);
+int EspEntranceMusic_modalSdReady(void);
+int EspEntranceMusic_modalWitness(EspPdmModalWitness*);
+int EspEntranceMusic_modalResume(void);
 /* AUDIO-PICKUP #419: after a successful world/player pickup commit and its
  * 5060 intent publish, but BEFORE first-weapon standalone dialog opens the
  * PAK lease. Same Arduino audio owner; bounded PCM/ring reads. Returns 1
