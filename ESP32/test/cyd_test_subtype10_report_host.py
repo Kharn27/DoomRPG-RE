@@ -97,3 +97,16 @@ for close in (37,38):
         reject([l.replace(old,new) for l in rows])
     reject(rows[:13]+rows[14:])
 print("SUBTYPE10 P2a report PASS: both close thresholds, bounded prefix, negative witnesses")
+
+for hit,damage,calc in ((0,8,300),(255,0,180)):
+    rows=high.copy() if hit==0 else miss.copy()
+    rows[11]=rows[11].split(" hitByte=")[0].replace("fixture-highroll-no-refill","fixture-fallback-"+("hit" if hit==0 else "miss"))+f" aiByte=217 closeByte=37 hitByte={hit} calcHit={calc} expectedDamage={damage}"
+    idx=next(i for i,l in enumerate(rows) if l.startswith("SUBTYPE10-STATE AFTER"))
+    rows.insert(idx,"SUBTYPE10-FALLBACK PASS sprite=149 probe=1 tile=268 targetX=864 targetY=544 mask=fb87 aiByte=217 closeByte=37 visitCount=0 prefixBytes=3 combatBytes=2 tieRng=0 aiReroll=no prefix=5 suffix=not-executed rng=exact")
+    i=next(i for i,l in enumerate(rows) if l.startswith("SUBTYPE10-LIVE PASS"))
+    rows[i]=rows[i].replace("rngBytes=17","rngBytes=11").replace("hitByte=255",f"hitByte={hit}").replace("calcHit=245",f"calcHit={calc}")+" outcome=commit"
+    assert check(rows)["cases"]==1
+    reject([l for l in rows if not l.startswith("SUBTYPE10-FALLBACK ")])
+    for old,new in (("tieRng=0","tieRng=1"),("aiReroll=no","aiReroll=yes"),("prefixBytes=3","prefixBytes=2"),("combatBytes=2","combatBytes=3"),("visitCount=0","visitCount=1"),("rngBytes=11","rngBytes=12")):
+        reject([l.replace(old,new) for l in rows])
+print("SUBTYPE10 P2b fallback report PASS: hit/miss, exact prefix and combat suffix")

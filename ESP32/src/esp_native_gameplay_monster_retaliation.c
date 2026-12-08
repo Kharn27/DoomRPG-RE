@@ -345,9 +345,10 @@ static int closeSubtype10Replay(const Random_t* before,
     *open=0;
     ok=EspNativeRngReplayGuard_finishAttackReplay(
         EspNativeProcessRng_live(),before,&plan->after,1);
-    printf("[SUBTYPE10] REPLAY-CLOSE probe=%u result=%s suffix=3 prefix=retained refill=%u\n",
-           (unsigned)probe,ok?"commit":"reject",
-           (unsigned)(plan->before.nextRand+3>=RANDTABLESIZE));
+    const unsigned draws=EspNativeGameplayMonsterTurn_isFallbackProbe(probe)?2U:3U;
+    printf("[SUBTYPE10] REPLAY-CLOSE probe=%u result=%s suffix=%u prefix=retained refill=%u\n",
+           (unsigned)probe,ok?"commit":"reject",draws,
+           (unsigned)(plan->before.nextRand+(int)draws>=RANDTABLESIZE));
     if(!ok)rejectSubtype10Replay(probe,"suffix-close");
     return ok;
 }
@@ -504,7 +505,10 @@ void EspNativeGameplayMonsterRetaliation_service(struct DoomRPG_s* doomRpgBase) 
     if(monster->subtype==10U){
         uint16_t barrelSprite,barrelTile;
         if(subtype10Plan==NULL||weaponId!=15U||loops!=1U||dogCandidate!=0U||
-           EspNativeGameplayMonsterTurn_isFallbackProbe(turn->attackProbes)||
+           (EspNativeGameplayMonsterTurn_isFallbackProbe(turn->attackProbes)?
+             (subtype10Plan->preview.draws!=2U||
+              !CydTestCrateRng_subtype10FallbackReady(monster->spriteIndex)):
+             subtype10Plan->preview.draws!=4U)||
            EspNativeGameplayMonsterTurn_barrelTarget(turn->attackProbes,&barrelSprite,&barrelTile)||
            monster->alternateAttack!=subtype10Plan->preview.alternateAfter||
            playerFNVBefore!=subtype10Plan->playerFNV||
@@ -568,7 +572,8 @@ void EspNativeGameplayMonsterRetaliation_service(struct DoomRPG_s* doomRpgBase) 
     randomAfterRoll = (*EspNativeProcessRng_live());
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
     if(subtype10Plan!=NULL&&
-       (aiRngCalls!=1U||aiDecision!=subtype10Plan->preview.aiByte||
+       ((EspNativeGameplayMonsterTurn_isFallbackProbe(turn->attackProbes)?
+           aiRngCalls!=0U:(aiRngCalls!=1U||aiDecision!=subtype10Plan->preview.aiByte))||
         roll.rngCalls!=2U||roll.firstCalcHit!=subtype10Plan->preview.calcHit||
         roll.hitLoops!=subtype10Plan->preview.hitLoops||
         roll.totalDamage!=subtype10Plan->preview.damage||

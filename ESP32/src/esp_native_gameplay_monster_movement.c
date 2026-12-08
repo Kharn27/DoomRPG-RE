@@ -1476,6 +1476,12 @@ void EspNativeGameplayMonsterMovement_service(struct DoomRPG_s* doomRpgBase) {
     if (planStatus == 0) {
         /* No legal direction is a real legacy outcome, not a failed render
          * or ambiguous trace. Capture only the AI prefix (no tie draw). */
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+        if(candidate.monster->subtype==MOVE_SUBTYPE_SPECIAL_AI &&
+           !CydTestCrateRng_subtype10NoMovePlan(candidate.monster->spriteIndex,
+              targetX,targetY,movementMaskForSubtype(candidate.monster->subtype),
+              candidate.position->tileIndex,probeRng.calls))return;
+#endif
         EspNativeGameplayMonsterMovementPublish_captureNoMove(
             candidate.position,(uint8_t)probeRng.calls);
         ++movementView.collisionDeferred;

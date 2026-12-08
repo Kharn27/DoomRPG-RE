@@ -24,7 +24,12 @@ int CydTestCrateRng_subtype10InjectFailure(uint16_t sprite);
 int CydTestCrateRng_subtype10CheckReplay(unsigned mode);
 struct DoomRPG_s;
 int EspNativeGameplayMonsterTurn_cydTestPublishSubtype10Move(struct DoomRPG_s*,uint16_t sprite);
-int CydTestCrateRng_armSubtype10Move(uint16_t sprite,unsigned mode);
+int CydTestCrateRng_armSubtype10Move(uint16_t sprite,unsigned mode,
+    int32_t* damage,int32_t* calcHit);
+int CydTestCrateRng_subtype10NoMovePlan(uint16_t sprite,int32_t x,int32_t y,
+    uint16_t mask,uint16_t source,unsigned calls);
+int CydTestCrateRng_subtype10FallbackReady(uint16_t sprite);
+int CydTestCrateRng_subtype10FallbackResolved(uint16_t sprite);
 int CydTestCrateRng_subtype10MoveArmed(uint16_t sprite);
 int CydTestCrateRng_subtype10MovePlan(uint16_t sprite,int32_t x,int32_t y,
     uint16_t mask,uint16_t source,uint16_t dest,unsigned calls);

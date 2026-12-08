@@ -276,6 +276,16 @@ static void EspNativeGameplayMonsterActiveSequence_serviceBody(struct DoomRPG_s*
                 return;
             }
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+            if(CydTestCrateRng_subtype10MoveArmed(retaliation->lastAttackerSpriteIndex)){
+                const int ok=CydTestCrateRng_subtype10FallbackResolved(retaliation->lastAttackerSpriteIndex);
+                activeSeq.turnInProgress=0U;activeSeq.pauseProbe=0U;
+                if(!ok)++activeSeq.deferredTurns;
+                EspPerfGameP1_abort();
+                printf("[SUBTYPE10] FALLBACK-PREFIX %s ordinal=%u delivered=%u suffix=not-executed\n",
+                       ok?"PASS":"FAIL",(unsigned)activeSeq.turnOrdinal,(unsigned)activeSeq.turnDelivered);
+                releaseDeferredDoorVisual(doomRpg,"subtype10-fallback-fixture");
+                return;
+            }
             if(!CydTestCrateRng_subtype10Resume(retaliation->lastAttackerSpriteIndex)){
                 ++activeSeq.deferredTurns;
                 activeSeq.turnInProgress=0U;
@@ -489,9 +499,9 @@ static void EspNativeGameplayMonsterActiveSequence_serviceBody(struct DoomRPG_s*
         /* Bound P2a to the real ordered prefix through ordinal5. Later
          * members may see a changed topology; their unrelated decisions
          * are not part of this fixture. Do not claim a complete full turn. */
-        if(CydTestCrateRng_subtype10MoveArmed(spriteIndex)){
-            const int ok=transactionStatus&&attackAfter==attackBefore&&
-                CydTestCrateRng_subtype10MoveCommitted(spriteIndex,committed);
+        if(CydTestCrateRng_subtype10MoveArmed(spriteIndex)&&
+           (!transactionStatus||committed||attackAfter!=attackBefore+1U)){
+            const int ok=0;
             activeSeq.turnInProgress=0U;activeSeq.pauseProbe=0U;
             if(!ok)++activeSeq.deferredTurns;
             EspPerfGameP1_abort();

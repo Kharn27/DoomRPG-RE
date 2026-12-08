@@ -39,6 +39,8 @@ def source_gate() -> None:
     guard = HOST_GUARD.encode("ascii")
     for name, sha in BEFORE.items():
         current = (SRC / name).read_bytes()
+        from game_ai14_subtype10_p2b_history import restore_pre_subtype10_p2b
+        current = restore_pre_subtype10_p2b(name, current)
         from game_ai14_subtype10_p2a_history import restore_pre_subtype10_p2a
         current = restore_pre_subtype10_p2a(name, current)
         from game_ai14_subtype10_p1d_history import restore_pre_subtype10_p1d

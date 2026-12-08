@@ -54,7 +54,8 @@ int CydTestCrateRng_exact(int next){
             if(i==6U)expected=84U;
             if(moveMode){
                 if(i==7U)expected=217U;
-                if(i==8U)expected=(uint8_t)(moveMode==4U?37U:38U);
+                if(i==8U)expected=37U;
+                if(i==9U)expected=(uint8_t)(moveMode==4U?0U:255U);
             }else if(i==8U)expected=255U;
         }
         if(owned->randTable[i]!=expected)return 0;
@@ -248,23 +249,33 @@ int CydTestCrateRng_subtype10CheckReplay(unsigned mode){
     return CydTestCrateRng_exact(2);
 }
 
-/* Sector1 source149 at tile268: six cohort bytes, special84, AI217,
- * close37/38, tie2. No hidden refill or synthetic geometry. */
-int CydTestCrateRng_armSubtype10Move(uint16_t sprite,unsigned mode){
+/* P2b: the physical P2a fixture has no legal direction. Preserve its
+ * geometry and compare the actual two-byte fallback combat suffix against
+ * an ordinary preview with the same combat bytes, before arming AI217. */
+int CydTestCrateRng_armSubtype10Move(uint16_t sprite,unsigned mode,
+    int32_t* damage,int32_t* calcHit){
     EspNativeSubtype10Preview planned={0};
-    if((mode!=4U&&mode!=5U)||sprite!=149U||!CydTestCrateRng_exact(0)||
-       armedSubtype10Sprite!=0xffffU)return 0;
+    const uint8_t hit=mode==4U?0U:255U;
+    if((mode!=4U&&mode!=5U)||!damage||!calcHit||sprite!=149U||
+       !CydTestCrateRng_exact(0)||armedSubtype10Sprite!=0xffffU)return 0;
     const Random_t saved=*owned;
-    owned->randTable[6]=84U;owned->randTable[7]=217U;
-    owned->randTable[8]=(uint8_t)(mode==4U?37U:38U);
-    owned->nextRand=6;
+    owned->randTable[6]=84U;owned->randTable[7]=2U;
+    owned->randTable[8]=hit;owned->nextRand=6;
     if(!EspNativeGameplayMonsterTurn_previewSubtype10Ordinary(doomRpg,sprite,&planned)||
-       planned.decision!=ESP_NATIVE_SUBTYPE10_PREVIEW_RANGED_MOVE||
-       planned.draws!=2U||planned.aiByte!=217U||planned.weapon!=15U||
-       planned.alternateAfter!=(planned.alternateBefore^1U)){
+       planned.decision!=ESP_NATIVE_SUBTYPE10_PREVIEW_ATTACK||
+       planned.draws!=4U||planned.weapon!=15U||planned.calcHit<=0||
+       planned.hitLoops!=(unsigned)(mode==4U)||
+       planned.missProjectileRng!=(unsigned)(mode==5U)||
+       (mode==4U?(planned.damage+planned.armorDamage<=0||
+                  planned.damage+planned.armorDamage>=30):
+                 (planned.damage!=0||planned.armorDamage!=0))){
         *owned=saved;return 0;
     }
-    owned->nextRand=0;armedSubtype10Sprite=sprite;moveMode=mode;
+    *damage=planned.damage+planned.armorDamage;*calcHit=planned.calcHit;
+    *owned=saved;
+    owned->randTable[6]=84U;owned->randTable[7]=217U;
+    owned->randTable[8]=37U;owned->randTable[9]=hit;
+    armedSubtype10Sprite=sprite;moveMode=mode;
     return CydTestCrateRng_exact(0);
 }
 int CydTestCrateRng_subtype10MoveArmed(uint16_t sprite){
@@ -272,21 +283,33 @@ int CydTestCrateRng_subtype10MoveArmed(uint16_t sprite){
 }
 int CydTestCrateRng_subtype10MovePlan(uint16_t sprite,int32_t x,int32_t y,
     uint16_t mask,uint16_t source,uint16_t dest,unsigned calls){
+    /* P2b qualifies only the physically observed blocked fixture.
+     * An unexpected legal path fails closed, not a synthetic success. */
+    (void)sprite;(void)x;(void)y;(void)mask;(void)source;(void)dest;(void)calls;
+    return 0;
+}
+int CydTestCrateRng_subtype10NoMovePlan(uint16_t sprite,int32_t x,int32_t y,
+    uint16_t mask,uint16_t source,unsigned calls){
     if(!CydTestCrateRng_subtype10MoveArmed(sprite)||moveStage||
-       !CydTestCrateRng_exact(7)||x!=(moveMode==4U?864:800)||y!=544||
-       mask!=0xfb87U||source!=268U||calls!=3U||
-       (dest!=236U&&dest!=300U&&dest!=269U&&dest!=267U))return 0;
-    moveDest=dest;moveStage=1U;
-    return 1;
+       !CydTestCrateRng_exact(7)||x!=864||y!=544||mask!=0xfb87U||
+       source!=268U||calls!=2U)return 0;
+    moveStage=1U;moveDest=source;return 1;
+}
+int CydTestCrateRng_subtype10FallbackReady(uint16_t sprite){
+    return CydTestCrateRng_subtype10MoveArmed(sprite)&&moveStage==1U&&
+           moveDest==268U&&CydTestCrateRng_exact(9);
+}
+int CydTestCrateRng_subtype10FallbackResolved(uint16_t sprite){
+    if(!CydTestCrateRng_subtype10MoveArmed(sprite)||moveStage!=1U||
+       !CydTestCrateRng_exact(11))return 0;
+    moveStage=2U;return 1;
 }
 int CydTestCrateRng_subtype10MoveCommitted(uint16_t sprite,int committed){
-    if(!CydTestCrateRng_subtype10MoveArmed(sprite)||!committed||
-       moveStage!=1U||!CydTestCrateRng_exact(10))return 0;
-    moveStage=2U;
-    return 1;
+    (void)sprite;(void)committed;
+    return 0;
 }
 int CydTestCrateRng_subtype10MoveResult(uint16_t sprite,uint16_t tile){
     return CydTestCrateRng_subtype10MoveArmed(sprite)&&moveStage==2U&&
-           tile==moveDest&&CydTestCrateRng_exact(10);
+           tile==moveDest&&CydTestCrateRng_exact(11);
 }
 #endif

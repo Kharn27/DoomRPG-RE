@@ -1178,6 +1178,61 @@ int EspNativeGameplayMonsterTurn_cydTestPublishSubtype10Move(
     return 1;
 }
 
+/* P2b: only a committed native NO-MOVE prefix can admit this fallback.
+ * No repeat special/alternate/AI/close draw; combat only, under P1d guard. */
+static int cydTestPublishSubtype10Fallback(struct DoomRPG_s* doomRpg,
+    uint16_t spriteIndex,uint16_t sourceTile,uint8_t aiByte){
+    const EspNativeGameplayMonsterRecord* m=EspNativeGameplayMonsterState_find(spriteIndex);
+    const EspNativeGameplayPlayerState* player=EspNativeGameplayPlayerState_view();
+    const EspPlayerViewState* v=EspPlayerView_view();
+    const EspNativeGameplayMonsterTurnView* delivered=EspNativeGameplayMonsterActivation_turnView();
+    Random_t* rng=EspNativeProcessRng_live();
+    Random_t before,after;
+    MonsterTurnRoll roll;
+    EspNativeSubtype10Preview planned={0};
+    uint16_t link,order;uint8_t type,sub;
+    int32_t x,y;
+    if(!doomRpg||!m||m->subtype!=TURN_SUBTYPE_SPECIAL_AI||!m->alive||
+       !player||!p1Health(player->param1)||!v||!rng||!delivered||
+       delivered->attackProbes!=turnOwner.view.attackProbes||
+       turnOwner.movementGateWeapon!=15U||turnOwner.movementGateBarrel||
+       aiByte!=217U||!CydTestCrateRng_subtype10FallbackReady(spriteIndex)||
+       !EspMapSpriteTopology_getEntity(spriteIndex,&type,&sub,&link,&order)||
+       type!=TURN_TYPE_ENEMY||sub!=TURN_SUBTYPE_SPECIAL_AI||!order||
+       (link&(ESP_MAP_SPRITE_TOPOLOGY_LINKED|ESP_MAP_SPRITE_TOPOLOGY_ALIVE))!=
+        (ESP_MAP_SPRITE_TOPOLOGY_LINKED|ESP_MAP_SPRITE_TOPOLOGY_ALIVE)||
+       (link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK)!=sourceTile||
+       !tileCenter(sourceTile,&x,&y)||
+       !cardinalLosClear(x,y,v->destX,v->destY,spriteIndex))return 0;
+    before=*rng;
+    if(!EspNativeRngReplayGuard_beginAttackProbe(rng))return 0;
+    const int ok=rollMonsterAttack(doomRpg,m,player,15U,1U,&roll);
+    after=*rng;*rng=before;
+    if(!EspNativeRngReplayGuard_endAttackProbe(rng,&before)||!ok||
+       roll.rngCalls!=2U||after.nextRand!=before.nextRand+2||
+       memcmp(after.randTable,before.randTable,RANDTABLESIZE))return 0;
+    planned.decision=ESP_NATIVE_SUBTYPE10_PREVIEW_ATTACK;
+    planned.draws=2U;planned.weapon=15U;planned.loops=1U;
+    planned.alternateBefore=m->alternateAttack^1U;
+    planned.alternateAfter=m->alternateAttack;planned.specialByte=84U;
+    planned.aiByte=aiByte;planned.calcHit=roll.firstCalcHit;
+    planned.damage=roll.totalDamage;planned.armorDamage=roll.totalArmorDamage;
+    planned.hitLoops=roll.hitLoops;planned.missProjectileRng=(uint8_t)roll.missProjectileRngCalls;
+    turnOwner.movementGateStatus=0U;
+    ++turnOwner.view.attackProbes;
+    turnOwner.fallbackProbe=turnOwner.view.attackProbes;
+    turnOwner.view.lastAttackerSpriteIndex=spriteIndex;
+    turnOwner.subtype10Replay.before=before;
+    turnOwner.subtype10Replay.after=after;
+    turnOwner.subtype10Replay.preview=planned;
+    turnOwner.subtype10Replay.probe=turnOwner.view.attackProbes;
+    turnOwner.subtype10Replay.sprite=spriteIndex;
+    turnOwner.subtype10Replay.playerFNV=EspNativeGameplayPlayerState_fingerprint();
+    printf("[SUBTYPE10] FALLBACK-ARM probe=%u sprite=%u tile=%u prefixBytes=3 remainingBytes=2 aiReroll=no tieRng=0\n",
+           (unsigned)turnOwner.fallbackProbe,(unsigned)spriteIndex,(unsigned)sourceTile);
+    return 1;
+}
+
 /* P1d keeps the P1b diagnostic-only producer. The special byte commits
  * separately; the ordinary suffix has its own persistent replay plan.
  * Movement, corpse selection and production admission remain closed. */
@@ -1253,6 +1308,10 @@ int EspNativeGameplayMonsterTurn_fallbackNoMove(struct DoomRPG_s* doomRpg,
     if (!EspNativeGameplayMonsterTurn_movementGate(spriteIndex,sourceTile,
                                                   &ready,&aiByte) ||
         !ready || aiByte<217U) return 0;
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    if(CydTestCrateRng_subtype10MoveArmed(spriteIndex))
+        return cydTestPublishSubtype10Fallback(doomRpg,spriteIndex,sourceTile,aiByte);
+#endif
     return probeMember(doomRpg,spriteIndex,1)==
         ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_ATTACK_PUBLISHED;
 }
