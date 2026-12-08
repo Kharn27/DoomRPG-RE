@@ -7,13 +7,9 @@ File creditsFile;
 }
 
 extern "C" int EspNativeBootLegalsSd_open(uint32_t* fileSize) {
-    return EspNativeBootLegalsSd_openPath(ESP_NATIVE_BOOT_LEGALS_SD_PATH,fileSize);
-}
-
-extern "C" int EspNativeBootLegalsSd_openPath(const char* path,uint32_t* fileSize) {
     if (fileSize != nullptr) *fileSize = 0U;
     if (creditsFile) creditsFile.close();
-    creditsFile = SD.open(path, FILE_READ);
+    creditsFile = SD.open(ESP_NATIVE_BOOT_LEGALS_SD_PATH, FILE_READ);
     if (!creditsFile || creditsFile.isDirectory()) {
         if (creditsFile) creditsFile.close();
         return 0;

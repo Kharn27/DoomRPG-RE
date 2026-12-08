@@ -41,11 +41,48 @@ def recompose(filename, source):
         return bytes(output)
     raise ValueError(filename)
 
-def generate(root, out):
+def encode_bands(raw):
+    """Independent 8-row 4:4:4 baseline JPEGs; same P4 geometry."""
+    import io
+    import struct
+    try:
+        from PIL import Image, ImageChops, ImageStat
+    except ImportError as exc:
+        raise RuntimeError("Install Pillow==11.3.0 in the PlatformIO Python environment") from exc
+    assert len(raw) == 153600
+    rgb = bytearray()
+    for (p,) in struct.iter_unpack("<H", raw):
+        r, g, b = p >> 11, (p >> 5) & 63, p & 31
+        rgb.extend(((r << 3) | (r >> 2), (g << 2) | (g >> 4), (b << 3) | (b >> 2)))
+    image = Image.frombytes("RGB", (320, 240), bytes(rgb))
+    pack = bytearray()
+    offsets, crcs = [0], []
+    reconstructed = Image.new("RGB", image.size)
+    for y in range(0, 240, 8):
+        out = io.BytesIO()
+        image.crop((0, y, 320, y+8)).save(out, format="JPEG", quality=90,
+                                          subsampling=0, progressive=False, optimize=False)
+        data = out.getvalue()
+        assert 0 < len(data) <= 32768 and data[:2] == bytes((255,216)) and data[-2:] == bytes((255,217))
+        with Image.open(io.BytesIO(data)) as decoded:
+            assert decoded.size == (320, 8) and not decoded.info.get("progressive")
+            reconstructed.paste(decoded.convert("RGB"), (0, y))
+        pack.extend(data)
+        offsets.append(len(pack))
+        crcs.append(zlib.crc32(data))
+    assert len(offsets) == 31 and len(crcs) == 30
+    assert len(pack) + 4*(len(offsets)+len(crcs)) < len(raw), "JPEG must save flash"
+    rms = ImageStat.Stat(ImageChops.difference(image, reconstructed)).rms
+    print("[LEVELUP-JPEG-BUILD] Q90 4:4:4 bytes=%d metadata=%d maxBand=%d RGB_RMS=%s SHA256=%s" %
+          (len(pack),4*(len(offsets)+len(crcs)),max(b-a for a,b in zip(offsets,offsets[1:])),
+           rms,hashlib.sha256(pack).hexdigest()))
+    return bytes(pack), offsets, crcs
+
+def generate(root, out, reference=False):
     root, out = Path(root), Path(out)
     src = (root / "ESP32/src/esp_level_up_ui.c").read_text()
     folder = root / "sdroot/doomrpg/img"
-    lines = ["#pragma once", "#include <stdint.h>", "// P4 recomposed RGB565 LE in app flash."]
+    lines = ["#pragma once", "#include <stdint.h>", "// P4 canonical art; P1 JPEG base, exact RGB565 health overlay."]
     total = 0
     for name, filename, table, stride, count in [
         ("kLevelUpBaseRom", "base_p1.rgb565", "baseCrc", 5120, 30),
@@ -58,6 +95,12 @@ def generate(root, out):
         if len(raw) != stride*count or actual != expected:
             raise ValueError("LEVELUP ROM asset mismatch: " + filename)
         total += len(raw)
+        if name == "kLevelUpBaseRom" and not reference:
+            raw, offsets, crcs = encode_bands(raw)
+            name = "kLevelUpJpegRom"
+            for table_name, values in (("kLevelUpJpegOffsets", offsets), ("kLevelUpJpegCrc", crcs)):
+                lines.append("static const uint32_t %s[%d] = {%s};" %
+                             (table_name, len(values), ",".join("0x%08xU" % v for v in values)))
         lines.append("alignas(4) static const uint8_t %s[%d] = {" % (name, len(raw)))
         for i in range(0,len(raw),24):
             lines.append("    " + ",".join("0x%02x" % x for x in raw[i:i+24]) + ",")
