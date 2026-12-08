@@ -429,7 +429,7 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                 elif suite=="subtype10" and line.startswith("SUBTYPE10-PATH-CENSUS "):
                     members=case.get("sub10members",[])
                     ordinal=num(d,"ordinal")
-                    require(case.get("sub10map")==3 and case["liveSpawn"] and not case["liveActive"] and case.get("sub10paths")==[37,38] and line.startswith("SUBTYPE10-PATH-CENSUS PASS ") and num(d,"count")==len(members) and 1<=ordinal<=len(members) and members[ordinal-1]==(129,10,871,1) and HEX.fullmatch(d.get("activation","")) and d["activation"]!="00000000" and all(d.get(k)==v for k,v in {"map":"3","sprite":"129","world":"exact","rng":"exact","liveRng":"0","turns":"0","immutable":"1","queue":"empty"}.items()) and all(num(d,k)>0 for k in ("heapMin","largestMin","dmaMin")),"invalid subtype10 path census")
+                    require(case.get("sub10map")==3 and case["liveSpawn"] and not case["liveActive"] and not case.get("sub10pathCensus") and case.get("sub10paths")==[37,38] and line.startswith("SUBTYPE10-PATH-CENSUS PASS ") and num(d,"count")==len(members) and 1<=ordinal<=len(members) and members[ordinal-1]==(129,10,871,1) and HEX.fullmatch(d.get("activation","")) and d["activation"]!="00000000" and all(d.get(k)==v for k,v in {"map":"3","sprite":"129","world":"exact","rng":"exact","liveRng":"0","turns":"0","immutable":"1","queue":"empty"}.items()) and all(num(d,k)>0 for k in ("heapMin","largestMin","dmaMin")),"invalid subtype10 path census")
                     case["sub10pathCensus"]=True
                     case["sub10pathLive"]=d.get("next","none")=="live"
                     require(d.get("next","none") in ("none","live"),"invalid path next")

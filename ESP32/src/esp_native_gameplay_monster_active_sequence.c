@@ -505,6 +505,13 @@ static void EspNativeGameplayMonsterActiveSequence_serviceBody(struct DoomRPG_s*
                "closed-before-next");
 
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+        if(!CydTestCrateRng_subtype10PathCohort(spriteIndex,ordinal+1U,
+              transactionStatus,committed,attackAfter==attackBefore)){
+            ++activeSeq.deferredTurns;activeSeq.turnInProgress=0U;
+            EspPerfGameP1_abort();
+            releaseDeferredDoorVisual(doomRpg,"subtype10-path-cohort");
+            return;
+        }
         /* Bound P2a to the real ordered prefix through ordinal5. Later
          * members may see a changed topology; their unrelated decisions
          * are not part of this fixture. Do not claim a complete full turn. */

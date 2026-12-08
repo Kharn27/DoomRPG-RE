@@ -17,7 +17,7 @@ static unsigned refillMode,refillStage,hiddenOwned,faultInjected;
 static unsigned moveMode,moveStage;
 static uint16_t moveDest;
 static int pathPrefix;
-static unsigned pathClose;
+static unsigned pathClose,pathCohortClosed;
 static int hiddenExact(const uint32_t expected[2]){
     uint32_t current[2];
     EspNativeProcessRng_cydTestReadHidden(current);
@@ -31,7 +31,7 @@ int CydTestCrateRng_begin(void){
     owned=rng;
     armedSubtype10Sprite=0xffffU;
     refillMode=refillStage=hiddenOwned=faultInjected=0U;
-    moveMode=moveStage=0U;moveDest=0xffffU;pathPrefix=-1;pathClose=0U;
+    moveMode=moveStage=0U;moveDest=0xffffU;pathPrefix=-1;pathClose=pathCohortClosed=0U;
     memset(rng->randTable,2,sizeof rng->randTable);
     rng->nextRand=0;
     return 1;
@@ -83,7 +83,7 @@ int CydTestCrateRng_restore(void){
     exact=memcmp(owned,&before,sizeof before)==0&&exact;
     owned=0;armedSubtype10Sprite=0xffffU;memset(&before,0,sizeof before);
     refillMode=refillStage=hiddenOwned=faultInjected=0U;
-    moveMode=moveStage=0U;moveDest=0xffffU;pathPrefix=-1;pathClose=0U;
+    moveMode=moveStage=0U;moveDest=0xffffU;pathPrefix=-1;pathClose=pathCohortClosed=0U;
     return exact;
 }
 /* Run the six P1a decisions under the existing exclusive diagnostic lease.
@@ -297,12 +297,20 @@ int CydTestCrateRng_subtype10PathPrepare(uint16_t sprite,unsigned ordinal,
     unsigned delivered,unsigned count){
     if(!pathClose||sprite!=129U)return 1;
     const int cursor=CydTestCrateRng_next();
-    if(pathPrefix>=0||ordinal!=2U||delivered!=1U||count!=2U||
+    if(pathPrefix>=0||!pathCohortClosed||ordinal!=2U||delivered!=1U||count!=2U||
        cursor<0||cursor>1||!CydTestCrateRng_exact(cursor))return 0;
     pathPrefix=cursor;
     owned->randTable[cursor]=84U;owned->randTable[cursor+1]=217U;
     owned->randTable[cursor+2]=(uint8_t)pathClose;
     return CydTestCrateRng_exact(cursor);
+}
+int CydTestCrateRng_subtype10PathCohort(uint16_t sprite,unsigned ordinal,
+    int status,int committed,int noAttack){
+    if(!pathClose||sprite==129U)return 1;
+    const int cursor=CydTestCrateRng_next();
+    if(sprite!=109U||ordinal!=1U||pathCohortClosed||!status||!noAttack||
+       cursor!=(committed?1:0)||!CydTestCrateRng_exact(cursor))return 0;
+    pathCohortClosed=1U;return 1;
 }
 int CydTestCrateRng_subtype10PathPrefix(void){return pathPrefix;}
 int CydTestCrateRng_subtype10MoveArmed(uint16_t sprite){
