@@ -935,6 +935,7 @@ static EspNativeGameplayHubStatus previewArsenal(uint8_t target){
     if(prior==target)return ESP_NATIVE_GAMEPLAY_HUB_IGNORED;
     if(!EspArsenalUi_present(&p,target,prior)){
         arsenalPhysical=0U;
+        hub.selectedRow=p.weapon; // logical backup was composed at open
         // The intact logical frame is the fallback authority.
         return Esp32PlatformVideo_present()?ESP_NATIVE_GAMEPLAY_HUB_REDRAWN:ESP_NATIVE_GAMEPLAY_HUB_IO_FAILED;
     }

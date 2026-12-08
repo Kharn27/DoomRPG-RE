@@ -294,3 +294,12 @@ if os.path.isfile(join(project_src_dir, "esp_level_up_ui_flash.cpp")):
     levelup_generator["generate"](join(project_dir, ".."),
                                  join(levelup_include_dir, "esp_level_up_rom.generated.h"))
     env.Append(CPPPATH=[levelup_include_dir])
+
+# ARSENAL P1b: embed only neutral dirty patches, not the full background.
+if os.path.isfile(join(project_src_dir, "esp_arsenal_ui.cpp")):
+    import runpy
+    arsenal_generator = runpy.run_path(join(project_dir, "scripts", "generate_arsenal_focus_rom.py"))
+    arsenal_include_dir = join(build_dir, "arsenal_generated")
+    arsenal_generator["generate"](join(project_dir, ".."),
+                                 join(arsenal_include_dir, "esp_arsenal_focus.generated.h"))
+    env.Append(CPPPATH=[arsenal_include_dir])

@@ -500,7 +500,9 @@ void PlatformVideo_clear(uint16_t color) {
  * No SD/PAK access, heap allocation, framebuffer copy or hidden full redraw. */
 bool PlatformVideo_presentRegion(int logicalLeft, int logicalTop,
                                  int logicalWidth, int logicalHeight) {
+#if defined(ESP_ARSENAL_NATIVE) && ESP_ARSENAL_NATIVE
     if(EspArsenalUi_active())return true; // physical modal owns all LCD pixels
+#endif
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
     EspRedrawAudit_event(ESP_REDRAW_REGION);
 #endif
@@ -668,7 +670,9 @@ extern "C" int EspArsenalUi_present(const EspNativeGameplayPlayerState* p,uint8_
     return ok;
 }
 bool PlatformVideo_present() {
+#if defined(ESP_ARSENAL_NATIVE) && ESP_ARSENAL_NATIVE
     if(EspArsenalUi_active())return true; // retain physical modal through logical feedback
+#endif
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
     EspRedrawAudit_event(ESP_REDRAW_FULL);
 #endif
