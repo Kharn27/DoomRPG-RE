@@ -5,6 +5,7 @@
 #include "esp_asset_pack.h"
 #include "esp_main_menu_skin.h"
 #include "esp_native_gameplay_hub.h"
+#include "esp_arsenal_ui.h"
 #include "esp_native_gameplay_hub_content.h"
 #include "esp_native_gameplay_hub_nonweapon.h"
 #include "esp_native_gameplay_hub_theme.h"
@@ -796,6 +797,17 @@ int EspNativeGameplayHubTouchUi_classifyBase(
         logicalY < 0 || logicalY >= DOOMRPG_LOGICAL_HEIGHT) return 0;
     if (logicalY > HUB_UI_BOTTOM) return 0;
     memset(outHit, 0, sizeof(*outHit));
+#if ESP_ARSENAL_NATIVE
+    if(EspArsenalUi_active()){
+        const uint8_t hit=EspArsenalUi_hit(logicalX,logicalY);
+        if(hit==ESP_ARSENAL_MISS)return -1;
+        if(hit==ESP_ARSENAL_BACK)setHit(outHit,ESP_NATIVE_GAMEPLAY_ACTION_MENU_OPEN,ESP_NATIVE_GAMEPLAY_ZONE_MENU,92,104,137,116);
+        else if(hit==ESP_ARSENAL_CONFIRM)setHit(outHit,ESP_NATIVE_GAMEPLAY_ACTION_SELECT,ESP_NATIVE_GAMEPLAY_ZONE_SELECT,23,104,89,116);
+        else {int x,y,h;EspArsenalUi_bounds(EspArsenalUi_slotForWeapon(hit),&x,&y,&h);
+            setHit(outHit,ESP_NATIVE_GAMEPLAY_ACTION_SELECT,ESP_NATIVE_GAMEPLAY_ZONE_SELECT,(x+1)/2,(y+1)/2,(x+58)/2,(y+h-1)/2);}
+        return 1;
+    }
+#endif
 
     if (logicalY < HUB_UI_TOP) {
         int k;
@@ -914,6 +926,7 @@ int EspNativeGameplayHubTouchUi_consumedWeaponTarget(uint8_t* outWeaponId) {
         input->active == 0U || input->pending != 0U ||
         input->action != ESP_NATIVE_GAMEPLAY_ACTION_SELECT ||
         input->zone != ESP_NATIVE_GAMEPLAY_ZONE_SELECT) return 0;
+    if(EspArsenalUi_active())return 0; /* confirm uses the previewed native ID */
     return EspNativeGameplayHubWeaponGrid_hitTest(
         input->logicalX, input->logicalY, outWeaponId);
 }
