@@ -92,6 +92,46 @@ with tempfile.TemporaryDirectory(prefix="res60-p91-wall-") as d:
 RANGE_HARNESS=HARNESS.split("int main(void){")[0]+r"""
 #include "esp_res60_wall_material.h"
 #include "esp_res60_hud_retention.h"
+/* The original lease is valid only when logically open, exactly as on
+ * hardware. Test the actual adapter, balanced ownership and rejection. */
+static int packOpen,resident=1,flash=1,sourceProbe,refuseOpen;
+static unsigned opens,closes;
+static uint32_t epoch=7;
+int EspAssetPack_isOpen(void){return packOpen;}
+int EspAssetPack_isResident(void){return resident;}
+int EspAssetPack_isMapFlashActive(void){return flash;}
+int EspAssetPack_isSourceProbeActive(void){return sourceProbe;}
+int EspAssetPack_open(const char* path){
+    assert(!packOpen&&resident&&flash&&!sourceProbe);
+    assert(strcmp(path,ESP_ASSET_PACK_DEFAULT_PATH)==0);
+    ++opens;
+    if(refuseOpen)return 0;
+    packOpen=1;return 1;
+}
+void EspAssetPack_close(void){assert(packOpen);++closes;packOpen=0;}
+uint32_t EspAssetPack_verifiedFlashLeaseEpoch(void){return packOpen?epoch:0U;}
+static void testResidentHudEpoch(void){
+    EspRes60HudRetention cache={0};
+    EspNativeGameplayHudModel model={0};
+    assert(!EspAssetPack_verifiedFlashLeaseEpoch());
+    uint32_t e=EspRes60Hud_residentEpoch();
+    assert(e==7&&opens==1&&closes==1&&!packOpen);
+    EspRes60Hud_rememberBottom(&cache,a+1,e,&model);
+    assert(EspRes60Hud_canRetainBottom(&cache,a+1,EspRes60Hud_residentEpoch(),&model));
+    ++epoch;
+    assert(!EspRes60Hud_canRetainBottom(&cache,a+1,EspRes60Hud_residentEpoch(),&model));
+    assert(opens==3&&closes==3&&!packOpen);
+    resident=0;assert(!EspRes60Hud_residentEpoch());resident=1;
+    flash=0;assert(!EspRes60Hud_residentEpoch());flash=1;
+    sourceProbe=1;assert(!EspRes60Hud_residentEpoch());sourceProbe=0;
+    packOpen=1;assert(!EspRes60Hud_residentEpoch()&&packOpen);packOpen=0;
+    assert(opens==3&&closes==3);
+    refuseOpen=1;assert(!EspRes60Hud_residentEpoch()&&!packOpen);refuseOpen=0;
+    epoch=0;assert(!EspRes60Hud_residentEpoch()&&!packOpen);
+    assert(opens==5&&closes==4);
+    epoch=7;
+    puts("PASS P92f resident HUD epoch: logical reopen/close, reuse and revocation");
+}
 extern int EspRes60Preview_renderWithPlanesRetainBottom(uint16_t*,size_t,const EspRes60PreviewCamera*,uint32_t,EspRes60PreviewReadLine,void*,EspRes60PreviewStats*);
 extern int EspRes60Preview_renderUnculled(uint16_t*,size_t,const EspRes60PreviewCamera*,
     uint32_t,EspRes60PreviewReadLine,void*,EspRes60PreviewStats*);
@@ -106,6 +146,7 @@ static void paint(uint16_t* fb){
     }
 }
 int main(void){
+    testResidentHudEpoch();
     uint8_t le[1024];
     for(unsigned i=0;i<256;++i){
         const uint32_t bits=(uint32_t)(int32_t)llround(sin((double)i*acos(-1.0)/128.0)*65536.0);

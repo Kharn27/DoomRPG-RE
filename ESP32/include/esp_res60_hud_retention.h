@@ -3,6 +3,20 @@
 #include <string.h>
 #include "esp_native_gameplay_hud.h"
 #include "esp_res60_layout.h"
+#include "esp_asset_pack.h"
+
+/* Resident physical ownership survives logical close. Sample the existing
+ * verified lease only while it is logically open; never loosen the asset
+ * API or open SD/nonresident data for a HUD optimization. The default
+ * resident reopen and close perform no physical I/O or allocation. */
+static inline uint32_t EspRes60Hud_residentEpoch(void) {
+    if(EspAssetPack_isOpen() || !EspAssetPack_isResident() ||
+       !EspAssetPack_isMapFlashActive() || EspAssetPack_isSourceProbeActive() ||
+       !EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH))return 0U;
+    const uint32_t epoch=EspAssetPack_verifiedFlashLeaseEpoch();
+    EspAssetPack_close();
+    return epoch;
+}
 /* Witness only, not a second pixel owner. Valid only on the same verified
  * immutable flash backing lease, with identical canonical HUD model and
  * the actual retained bottom-band pixels matching the last clean paint. */

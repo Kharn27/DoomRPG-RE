@@ -97,6 +97,7 @@ static int renderResidentHD(const EspBspInventory* inventory,
     unsigned int suppressed;
     int ok=0;
     int reusedBottom=0;
+    uint32_t hudEpoch=0U;
 
     if(report) memset(report,0,sizeof(*report));
     if(busy||!inventory||!report||publish>1U||priming>1U||
@@ -118,7 +119,7 @@ static int renderResidentHD(const EspBspInventory* inventory,
     start=esp_timer_get_time();
     suppressed=EspNativeGameplayPresentGate_suppressedCount();
 #if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
-    const uint32_t hudEpoch=render?EspAssetPack_verifiedFlashLeaseEpoch():0U;
+    hudEpoch=render?EspRes60Hud_residentEpoch():0U;
     const int retainBottom=EspRes60Hud_canRetainBottom(&bottomRetention,fb,hudEpoch,&live.model);
     /* Any unsuccessful compose loses its witness. */
     bottomRetention.epoch=0U;
@@ -163,7 +164,7 @@ static int renderResidentHD(const EspBspInventory* inventory,
     weaponEnd=esp_timer_get_time();
     int hudOk;
 #if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
-    if(retainBottom && hudEpoch==EspAssetPack_verifiedFlashLeaseEpoch() &&
+    if(retainBottom && hudEpoch==EspRes60Hud_residentEpoch() &&
        EspRes60Hud_bottomFNV(fb)==bottomRetention.bottomFNV){
         hudOk=EspRes60Hud_composeTop(fb,bytes,&report->hudStats);
         reusedBottom=hudOk && EspRes60Hud_bottomFNV(fb)==bottomRetention.bottomFNV;
@@ -180,7 +181,7 @@ static int renderResidentHD(const EspBspInventory* inventory,
     if(!report->finalFNV)goto done;
     hudEnd=esp_timer_get_time();
 #if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
-    if(render && hudEpoch==EspAssetPack_verifiedFlashLeaseEpoch())
+    if(render && hudEpoch==EspRes60Hud_residentEpoch())
         EspRes60Hud_rememberBottom(&bottomRetention,fb,hudEpoch,&live.model);
 #endif
 #if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
@@ -221,12 +222,13 @@ done:
     report->totalMicros=(uint32_t)(esp_timer_get_time()-start);
     busy=0U;
     if(ok&&render&&publish){
-        printf("[RES60P92C] FRAME preview=%u angle=%u worldUs=%lu weaponUs=%lu hudUs=%lu composeUs=%lu presentUs=%lu totalUs=%lu reads=%u hudRetained=%u final=%08lx\n",
+        printf("[RES60P92C] FRAME preview=%u angle=%u worldUs=%lu weaponUs=%lu hudUs=%lu composeUs=%lu presentUs=%lu totalUs=%lu reads=%u hudRetained=%u hudEpoch=%lu final=%08lx\n",
             (unsigned)preview,(unsigned)(visual?visual->viewAngle:view->viewAngle),
             (unsigned long)(worldEnd-start),(unsigned long)(weaponEnd-worldEnd),
             (unsigned long)(hudEnd-weaponEnd),(unsigned long)(composeEnd-hudEnd),
             (unsigned long)report->presentMicros,(unsigned long)report->totalMicros,
-            (unsigned)report->hudStats.packReads,(unsigned)reusedBottom,(unsigned long)report->finalFNV);
+            (unsigned)report->hudStats.packReads,(unsigned)reusedBottom,
+            (unsigned long)hudEpoch,(unsigned long)report->finalFNV);
     }
     return ok;
 }
