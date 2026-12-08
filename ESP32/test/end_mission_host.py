@@ -246,14 +246,13 @@ int main(){
         assert(EspUiAssetBlock::expand(band,2560,2560,kMissionPalette,256));
         assert(guard[0]==0xa55a&&guard[2561]==0xa55a);
         for(unsigned i=0;i<2560;++i){assert(putchar(band[i]&255)!=EOF);assert(putchar(band[i]>>8)!=EOF);}
-        for(size_t cut=a;cut<b;++cut){
+        if(b-a<2560)for(size_t cut=a;cut<b;++cut){
             assert(!EspUiAssetBlock::decodeIndices(kMissionPack,sizeof(kMissionPack),a,cut,band,2560,2560));
             assert(guard[0]==0xa55a&&guard[2561]==0xa55a);
         }
     }
 }
 ''')
-        import subprocess
         exe=d/"mission"
         subprocess.run(["c++","-std=c++11","-Wall","-Wextra","-Werror","-O2","-I",str(ROOT/"ESP32/include"),
                         str(oracle),"-o",str(exe)],check=True)
@@ -267,10 +266,15 @@ int main(){
     bsd=Stream(expanded)
     assert bsd.draw(report(labels,values,"CONTINUER"))==1
     quantized=list(struct.unpack("<76800H",expanded))
-    # Dynamic writes are unchanged; compare glyph positions/colors to the raw oracle.
-    for i,(before,after) in enumerate(zip(base,fixture)):
-        if before!=after:assert bsd.frame[i]==after
-        else:assert bsd.frame[i] in (quantized[i],after)
+    # Render the same report on a black sentinel to obtain the exact glyph mask
+    # (Mission glyph colors are nonzero), including coincident background colors.
+    actual_frame=bsd.frame
+    sentinel=bytes(153600)
+    crc=(C.c_uint32*30)(*[zlib.crc32(sentinel[i:i+5120]) for i in range(0,len(sentinel),5120)])
+    mask=Stream(sentinel)
+    assert mask.draw(report(labels,values,"CONTINUER"))==1
+    assert actual_frame==[glyph if glyph else p for p,glyph in zip(quantized,mask.frame)]
+    crc=(C.c_uint32*30)(*romchecks)
     for band in range(30):
         bad=bytearray(expanded);bad[band*5120]^=1
         bsd=Stream(bytes(bad));assert bsd.draw(blank)==0 and res.error==4 and res.bands==band

@@ -18,7 +18,8 @@ constexpr size_t kStripPixels=ESP_EM_WIDTH*ESP_EM_ROWS;
 constexpr size_t kStripBytes=kStripPixels*sizeof(uint16_t);
 constexpr size_t kMinHeapAfterScratch=32768;
 constexpr size_t kMinLargestAfterScratch=16384;
-static_assert(sizeof(kEndMissionStripCrc)==120U,"30 physical CRC32 values");
+static_assert(sizeof(kPlayerDeathStripCrc)==120U && sizeof(kPlayerDeathFourStripCrc)==120U,
+              "30 physical CRC32 values per death variant");
 static_assert(kStripBytes==5120U,"bounded physical scratch");
 static_assert(sizeof(kMissionOffsets)==124U && sizeof(kMissionPalette)==512U &&
               sizeof(kMissionCrc)==120U,"Mission INDEX8 geometry");
@@ -40,14 +41,13 @@ static unsigned heap8(){return (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT
 static unsigned largest8(){return (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);}
 static int openBackground(void* context,const char*,uint32_t* size){
     SdIo& s=*static_cast<SdIo*>(context);
-    if(!EspAssetPack_musicSdSafe())return 0;
+    if(!s.death||!EspAssetPack_musicSdSafe())return 0;
     EspNativeFontSd_suspend();
     EspSdAudioGate::MainGuard sdTransaction;
     const uint32_t start=micros();
     ++s.opens;
-    s.file=SD.open(s.death?(s.fourActions?"/doomrpg/img/player_death_four_actions.rgb565":
-        "/doomrpg/img/player_death_background.rgb565"):
-        "/doomrpg/img/end_mission_background.rgb565",FILE_READ);
+    s.file=SD.open(s.fourActions?"/doomrpg/img/player_death_four_actions.rgb565":
+        "/doomrpg/img/player_death_background.rgb565",FILE_READ);
     const bool ok=s.file && !s.file.isDirectory() && s.file.size()<=UINT32_MAX;
     if(ok)*size=static_cast<uint32_t>(s.file.size());
     s.sdUs+=micros()-start;
