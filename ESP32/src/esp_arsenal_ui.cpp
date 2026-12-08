@@ -134,7 +134,7 @@ int EspArsenalUi_draw(TFT_eSPI* display,const EspNativeGameplayPlayerState* p,ui
     if(ok)ok=openExact(base,"/doomrpg/img/arsenal/background.rgb565",153600U);
     unsigned bands=0;uint32_t fnv=2166136261U;
     for(int top=0;ok&&top<H;top+=B){
-        if(!full&&!intersects(top,38,148)&&!intersects(top,208,26))continue;
+        if(!full&&!intersects(top,38,158)&&!intersects(top,208,26))continue;
         ok=readExact(base,top*W*2U,scratch,BandBytes)&&crc(scratch,BandBytes)==baseCrc[top/B];
         if(!ok)break;
         Band b{scratch,top};compose(b,*p,focus,art,ah);
