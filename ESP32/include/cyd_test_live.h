@@ -32,6 +32,7 @@ int CydTestLive_beginCratePair(CydTestLive*,uint32_t nowMs,uint16_t* target,uint
 int CydTestLive_beginMonsterPair(CydTestLive*,uint32_t nowMs,uint16_t* target,uint16_t* sprite);
 /* Sector1, exact historical sprite149, collision-checked adjacent spawn. */
 int CydTestLive_beginSubtype10Pair(CydTestLive*,uint32_t nowMs,uint16_t* target,uint16_t* sprite);
+int CydTestLive_beginSubtype10Diagonal(CydTestLive* c,uint32_t nowMs,uint16_t* target,uint16_t* sprite);
 int CydTestLive_beginSubtype10Path(CydTestLive*,uint32_t nowMs,uint16_t* target,uint16_t* sprite);
 /* Real SELECT-only door batch, chosen without mutating map state. */
 typedef struct CydTestSecretPlan {

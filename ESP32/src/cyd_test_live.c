@@ -204,6 +204,16 @@ static int attackPair(EspPlayerSpawnState* spawn,uint16_t* target,uint16_t* spri
         const uint16_t def=(uint16_t)((sprite.info&511U)+((sprite.info&0x00040000UL)?305U:0U));
         if((!monster&&(!EspEntityDefTypeCatalog_getParm(def,&parm)||!((uint32_t)parm&(1UL<<2))))||
            !pickupCellExcept(tile,i))continue;
+        if(monster==4){
+            if(tile!=871U||!pickupCell(837U)||!pickupCell(903U))continue;
+            spawn->tileIndex=837U;spawn->tileX=5;spawn->tileY=26;
+            spawn->worldX=352;spawn->worldY=1696;spawn->angle=0;
+            spawn->sourceSpawnParam=837U;
+            spawn->spawnSource=ESP_PLAYER_SPAWN_SOURCE_OVERRIDE;spawn->overrideUsed=1U;
+            *target=tile;*spriteIndex=(uint16_t)i;
+            printf("[CYDTEST] SUBTYPE10-DIAGONAL-PAIR PASS spawn=837 target=871 sprite=129 goal=903 cells=exact mutation=no\n");
+            return 1;
+        }
         const int tx=tile%32U,ty=tile/32U;
         for(unsigned j=0;j<4U;++j){
             const int x=tx-dx[j],y=ty-dy[j];
@@ -301,7 +311,7 @@ static int secretPair(EspPlayerSpawnState* spawn,CydTestSecretPlan* plan){
     printf("[CYDTEST] ASSERT FAIL check=secret_pair none=1\n");return 0;
 }
 static int beginMode(CydTestLive* c,uint8_t map,uint32_t nowMs,uint16_t* pickupTarget,uint16_t* crateSprite,CydTestSecretPlan* secret,
-    CydTestLiveEntryWitness before,CydTestLiveEntryWitness after,void* context){
+    CydTestLiveEntryWitness before,CydTestLiveEntryWitness after,void* context,int diagonal){
     EspMapResidentSnapshot resident={0};
     EspPlayerSpawnState spawn={0};
     const EspNativeGameplaySessionConfig config={30,30,0,20,8,2,1,1};
@@ -331,7 +341,7 @@ static int beginMode(CydTestLive* c,uint8_t map,uint32_t nowMs,uint16_t* pickupT
        EspPlayerSpawn_prepareInitial(map,&c->source.inventory,0U,0U,&spawn)!=ESP_PLAYER_SPAWN_OK||
        spawn.tileIndex!=w->spawn||spawn.angle!=w->angle||spawn.overrideUsed||
        (secret&&!secretPair(&spawn,secret))||
-       (pickupTarget&&!(crateSprite?attackPair(&spawn,pickupTarget,crateSprite,map==3U?3:map==2U?2:map==1U?1:0):pickupPair(&spawn,pickupTarget)))||
+       (pickupTarget&&!(crateSprite?attackPair(&spawn,pickupTarget,crateSprite,map==3U?(diagonal?4:3):map==2U?2:map==1U?1:0):pickupPair(&spawn,pickupTarget)))||
        EspPlayerView_applySpawn(&spawn)!=ESP_PLAYER_VIEW_APPLY_OK||
        EspHudRefresh_routePostSpawn()!=ESP_HUD_REFRESH_OK||
        EspPlayerFreshMap_route(nowMs,0U)!=ESP_PLAYER_FRESH_MAP_OK){
@@ -367,6 +377,8 @@ static int beginMode(CydTestLive* c,uint8_t map,uint32_t nowMs,uint16_t* pickupT
     if(!result)goto entryFailed;
     if(secret)
         printf("[CYDTEST] LIVE-SPAWN map=1 tile=%u angle=%u arenaFNV=%08lx source=fixture-secret entry=real checkpoint=none pairTile=%u event=%u doors=%u secrets=%u\n",spawn.tileIndex,spawn.angle,(unsigned long)w->fnv,secret->tile,secret->event,secret->count,secret->secrets);
+    else if(crateSprite&&map==3U&&diagonal)
+        printf("[CYDTEST] LIVE-SPAWN map=3 tile=%u angle=%u arenaFNV=%08lx source=fixture-subtype10-diagonal entry=real checkpoint=none pairTile=%u monsterSprite=%u\n",spawn.tileIndex,spawn.angle,(unsigned long)w->fnv,*pickupTarget,*crateSprite);
     else if(crateSprite&&map==3U)
         printf("[CYDTEST] LIVE-SPAWN map=3 tile=%u angle=%u arenaFNV=%08lx source=fixture-subtype10-path entry=real checkpoint=none pairTile=%u monsterSprite=%u\n",spawn.tileIndex,spawn.angle,(unsigned long)w->fnv,*pickupTarget,*crateSprite);
     else if(crateSprite&&map==2U)
@@ -390,39 +402,44 @@ entryFailed:
     return 0;
 }
 int CydTestLive_begin(CydTestLive* c,uint8_t map,uint32_t nowMs){
-    return beginMode(c,map,nowMs,NULL,NULL,NULL,NULL,NULL,NULL);
+    return beginMode(c,map,nowMs,NULL,NULL,NULL,NULL,NULL,NULL,0);
 }
 int CydTestLive_beginPickupPair(CydTestLive* c,uint32_t nowMs,uint16_t* target){
     if(!target)return 0;
     *target=1024U;
-    return beginMode(c,9U,nowMs,target,NULL,NULL,NULL,NULL,NULL);
+    return beginMode(c,9U,nowMs,target,NULL,NULL,NULL,NULL,NULL,0);
 }
 int CydTestLive_beginCratePair(CydTestLive* c,uint32_t nowMs,uint16_t* target,uint16_t* sprite){
     if(!target||!sprite)return 0;
     *target=1024U;*sprite=UINT16_MAX;
-    return beginMode(c,9U,nowMs,target,sprite,NULL,NULL,NULL,NULL);
+    return beginMode(c,9U,nowMs,target,sprite,NULL,NULL,NULL,NULL,0);
 }
 int CydTestLive_beginMonsterPair(CydTestLive* c,uint32_t nowMs,uint16_t* target,uint16_t* sprite){
     if(!target||!sprite)return 0;
     *target=1024U;*sprite=UINT16_MAX;
-    return beginMode(c,1U,nowMs,target,sprite,NULL,NULL,NULL,NULL);
+    return beginMode(c,1U,nowMs,target,sprite,NULL,NULL,NULL,NULL,0);
 }
 int CydTestLive_beginSubtype10Pair(CydTestLive* c,uint32_t nowMs,uint16_t* target,uint16_t* sprite){
     if(!target||!sprite)return 0;
     *target=1024U;*sprite=UINT16_MAX;
-    return beginMode(c,2U,nowMs,target,sprite,NULL,NULL,NULL,NULL);
+    return beginMode(c,2U,nowMs,target,sprite,NULL,NULL,NULL,NULL,0);
 }
 int CydTestLive_beginSubtype10Path(CydTestLive* c,uint32_t nowMs,uint16_t* target,uint16_t* sprite){
     if(!target||!sprite)return 0;
     *target=1024U;*sprite=UINT16_MAX;
-    return beginMode(c,3U,nowMs,target,sprite,NULL,NULL,NULL,NULL);
+    return beginMode(c,3U,nowMs,target,sprite,NULL,NULL,NULL,NULL,0);
+}
+int CydTestLive_beginSubtype10Diagonal(CydTestLive* c,uint32_t nowMs,uint16_t* target,uint16_t* sprite){
+    if(!target||!sprite)return 0;
+    *target=1024U;*sprite=UINT16_MAX;
+    return beginMode(c,3U,nowMs,target,sprite,NULL,NULL,NULL,NULL,1);
 }
 int CydTestLive_beginSecretPair(CydTestLive* c,uint32_t nowMs,CydTestSecretPlan* plan){
-    return plan&&beginMode(c,1U,nowMs,NULL,NULL,plan,NULL,NULL,NULL);
+    return plan&&beginMode(c,1U,nowMs,NULL,NULL,plan,NULL,NULL,NULL,0);
 }
 int CydTestLive_beginObserved(CydTestLive* c,uint8_t map,uint32_t nowMs,
     CydTestLiveEntryWitness before,CydTestLiveEntryWitness after,void* context){
-    return beginMode(c,map,nowMs,NULL,NULL,NULL,before,after,context);
+    return beginMode(c,map,nowMs,NULL,NULL,NULL,before,after,context,0);
 }
 CydTestResult CydTestLive_service(CydTestLive* c){
     if(!c||lease!=c||!c->owns||!rootValid()||

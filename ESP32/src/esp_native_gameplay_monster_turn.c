@@ -630,12 +630,13 @@ static int previewSubtype10Ordinary(
          (ESP_MAP_SPRITE_TOPOLOGY_LINKED|ESP_MAP_SPRITE_TOPOLOGY_ALIVE)||
        !tileCenter((uint16_t)(link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK),&x,&y))
         return 0;
-    /* P1a is restricted to the direct, cardinal player target. */
+    /* P2f: non-cardinal player geometry has no immediate attack.
+     * Cardinal blocked/out-of-range targets remain fail-closed. */
     dx=(int64_t)x-v->destX;
     dy=(int64_t)y-v->destY;
-    if((dx!=0&&dy!=0)||(dx==0&&dy==0)||
-       dx*dx+dy*dy>65536||
-       !cardinalLosClear(x,y,v->destX,v->destY,spriteIndex))return 0;
+    const int diagonal=dx!=0&&dy!=0;
+    if((dx==0&&dy==0)||(!diagonal&&(dx*dx+dy*dy>65536||
+       !cardinalLosClear(x,y,v->destX,v->destY,spriteIndex))))return 0;
     before=*rng;
     if(!EspNativeRngReplayGuard_beginAttackProbe(rng))return 0;
     alternate=*m;
@@ -651,7 +652,10 @@ static int previewSubtype10Ordinary(
         out->weapon=monsterAttacks[(uint32_t)alternate.subtype*2U+
                                   alternate.alternateAttack];
         out->loops=monsterShots[alternate.subtype];
-        if(out->weapon==15U&&out->loops==1U){
+        if(out->weapon==15U&&out->loops==1U&&diagonal){
+            out->decision=ESP_NATIVE_SUBTYPE10_PREVIEW_NO_IMMEDIATE_MOVE;
+            ok=1;
+        }else if(out->weapon==15U&&out->loops==1U){
             out->aiByte=DoomRPG_randNextByte(rng);
             ++out->draws;
             if(out->aiByte>=217U){
@@ -1145,12 +1149,14 @@ int EspNativeGameplayMonsterTurn_cydTestPublishSubtype10Move(
     const EspNativeGameplayMonsterTurnView* delivered;
     Random_t* rng=EspNativeProcessRng_live();
     Random_t before,expected;
-    uint16_t link,order;uint8_t type,sub;
-    if(!syncOwner()||!v||!rng||
+    uint16_t link,order,playerTile;uint8_t type,sub;
+    const int diagonal=CydTestCrateRng_subtype10DiagonalArmed(spriteIndex);
+    if(!syncOwner()||!v||!rng||!tileIndexFor(v->destX,v->destY,&playerTile)||
        !CydTestCrateRng_subtype10MoveArmed(spriteIndex)||
        !previewSubtype10Ordinary(doomRpg,spriteIndex,&planned,NULL)||
-       planned.decision!=ESP_NATIVE_SUBTYPE10_PREVIEW_RANGED_MOVE||
-       planned.specialByte<84U||planned.aiByte<217U||planned.draws!=2U||
+       planned.specialByte<84U||
+       (diagonal?(planned.decision!=ESP_NATIVE_SUBTYPE10_PREVIEW_NO_IMMEDIATE_MOVE||planned.draws!=1U):
+        (planned.decision!=ESP_NATIVE_SUBTYPE10_PREVIEW_RANGED_MOVE||planned.aiByte<217U||planned.draws!=2U))||
        planned.weapon!=15U||planned.loops!=1U||
        !EspMapSpriteTopology_getEntity(spriteIndex,&type,&sub,&link,&order))
         return 0;
@@ -1170,7 +1176,8 @@ int EspNativeGameplayMonsterTurn_cydTestPublishSubtype10Move(
     }
     if(!EspNativeRngReplayGuard_finishAttackReplay(rng,&before,&expected,1))return 0;
     if(!retainMovementGate(spriteIndex,v,&candidate,
-         ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_RANGED_MOVE,planned.aiByte))return 0;
+         diagonal?ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_NO_IMMEDIATE_ATTACK:
+                  ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_RANGED_MOVE,planned.aiByte))return 0;
     m->alternateAttack=planned.alternateAfter;
     printf("[SUBTYPE10] MOVE-ARM sprite=%u tile=%u special=%u ai=%u alt=%u->%u prefixBytes=1 suffix=shared-movement\n",
            (unsigned)spriteIndex,(unsigned)candidate.tileIndex,(unsigned)planned.specialByte,

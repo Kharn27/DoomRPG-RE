@@ -423,7 +423,8 @@ static void EspNativeGameplayMonsterActiveSequence_serviceBody(struct DoomRPG_s*
         if (monster->subtype == ACTIVESEQ_SUBTYPE_SPECIAL_AI &&
             CydTestCrateRng_subtype10MoveArmed(spriteIndex))
             memberStatus = EspNativeGameplayMonsterTurn_cydTestPublishSubtype10Move(
-                doomRpg,spriteIndex) ? ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_RANGED_MOVE
+                doomRpg,spriteIndex) ? (CydTestCrateRng_subtype10DiagonalArmed(spriteIndex)?
+                    ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_NO_IMMEDIATE_ATTACK:ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_RANGED_MOVE)
                                     : ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_INVALID;
         else if (monster->subtype == ACTIVESEQ_SUBTYPE_SPECIAL_AI)
             memberStatus = EspNativeGameplayMonsterTurn_cydTestPublishSubtype10Attack(
@@ -517,11 +518,13 @@ static void EspNativeGameplayMonsterActiveSequence_serviceBody(struct DoomRPG_s*
          * are not part of this fixture. Do not claim a complete full turn. */
         if(CydTestCrateRng_subtype10MoveArmed(spriteIndex)&&
            CydTestCrateRng_subtype10PathPrefix()>=0&&transactionStatus&&
-           committed&&attackAfter==attackBefore&&activeSeq.turnOrdinal==2U&&
-           activeSeq.turnDelivered==2U&&activationCount==2U&&
+           committed&&attackAfter==attackBefore&&activeSeq.turnOrdinal==activationCount&&
+           activeSeq.turnDelivered==activationCount&&
+           (activationCount==2U||(activationCount==1U&&CydTestCrateRng_subtype10DiagonalArmed(spriteIndex)))&&
            CydTestCrateRng_subtype10MoveCommitted(spriteIndex,committed)){
-            printf("[CYDTEST] SUBTYPE10-PATH-COMMIT PASS ordinal=2 delivered=2 cohortRng=%d memberRng=4 probes=0\n",
-                   CydTestCrateRng_subtype10PathPrefix());
+            printf("[CYDTEST] SUBTYPE10-PATH-COMMIT PASS ordinal=%u delivered=%u cohortRng=%d memberRng=%u probes=0\n",
+                   (unsigned)activeSeq.turnOrdinal,(unsigned)activeSeq.turnDelivered,
+                   CydTestCrateRng_subtype10PathPrefix(),CydTestCrateRng_subtype10DiagonalArmed(spriteIndex)?2U:4U);
         }else if(CydTestCrateRng_subtype10MoveArmed(spriteIndex)&&
            (!transactionStatus||committed||attackAfter!=attackBefore+1U||
             CydTestCrateRng_subtype10PathPrefix()>=0)){

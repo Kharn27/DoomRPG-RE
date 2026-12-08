@@ -39,6 +39,8 @@ def git_blob(data: bytes) -> str:
 def source_gate() -> None:
     for name, sha in BEFORE.items():
         data = (SRC / name).read_bytes()
+        from game_ai14_subtype10_p2f_history import restore_pre_subtype10_p2f
+        data = restore_pre_subtype10_p2f(name, data)
         from game_ai14_subtype10_p2d_history import restore_pre_subtype10_p2d
         data = restore_pre_subtype10_p2d(name, data)
         from game_ai14_subtype10_p2b_history import restore_pre_subtype10_p2b
