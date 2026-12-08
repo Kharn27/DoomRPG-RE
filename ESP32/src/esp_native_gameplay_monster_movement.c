@@ -1022,6 +1022,40 @@ static int aiGoalPlan(uint16_t attackerSprite,
     return 1;
 }
 
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+/* P2c read-only differential on original Sector2 geometry. Use the actual
+ * native planner, not the player collision mask or a synthetic destination.
+ * Local tie byte only: no live RNG, publication or activation selection. */
+int EspNativeGameplayMonsterMovement_cydTestSubtype10Path(unsigned closeByte) {
+    const EspNativeGameplayMonsterPositionRecord* pos=EspNativeGameplayMonsterPosition_find(129U);
+    const EspPlayerViewState* player=EspPlayerView_view();
+    const EspNativeGameplayMonsterRecord* m=EspNativeGameplayMonsterState_find(129U);
+    ProbeRng rng={0};
+    MovePlan plan={0};
+    int32_t dx=0,dy=0;
+    if((closeByte!=37U&&closeByte!=38U)||!pos||pos->tileIndex!=871U||
+       pos->worldX!=480U||pos->worldY!=1760U||!m||!m->alive||m->subtype!=10U||
+       !player||player->targetMapId!=3U||player->destX!=480||player->destY!=1696||
+       player->destAngle!=192||!EspPlayerView_cardinalBasis(192U,NULL,NULL,&dx,&dy,NULL)||
+       dx!=0||dy!=64)return 0;
+    const int32_t tx=player->destX+(closeByte<38U?2:1)*dx;
+    const int32_t ty=player->destY+(closeByte<38U?2:1)*dy;
+    const uint16_t oldClear=originPlaneClear,oldBlocked=originPlaneBlocked;
+    rng.state.randTable[0]=2U;
+    const int result=aiGoalPlan(129U,10U,pos->worldX,pos->worldY,tx,ty,&rng,&plan);
+    originPlaneClear=oldClear;originPlaneBlocked=oldBlocked;
+    const int ok=result==1&&plan.sourceTile==871U&&plan.destTile==903U&&
+        plan.traceMask==0xfb87U&&plan.visitCount==1U&&plan.choice==1U&&
+        plan.tieRandUsed==1U&&plan.tieRand==2U&&rng.calls==1U&&
+        rng.state.nextRand==1&&!rng.boundary;
+    printf("[CYDTEST] SUBTYPE10-PATH %s sprite=129 close=%u targetX=%d targetY=%d source=%u dest=%u mask=%04x visits=%u choice=%u tie=%u localRng=%u status=%d publication=no\n",
+           ok?"PASS":"FAIL",closeByte,(int)tx,(int)ty,(unsigned)plan.sourceTile,
+           (unsigned)plan.destTile,(unsigned)plan.traceMask,(unsigned)plan.visitCount,
+           (unsigned)plan.choice,(unsigned)plan.tieRand,(unsigned)rng.calls,result);
+    return ok;
+}
+#endif
+
 static int findCandidate(const EspPlayerViewState* playerView,
                          MovementCandidate* outCandidate,
                          uint32_t* outCandidates) {

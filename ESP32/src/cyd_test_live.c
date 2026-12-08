@@ -198,7 +198,7 @@ static int attackPair(EspPlayerSpawnState* spawn,uint16_t* target,uint16_t* spri
         int32_t parm=0;
         if(!EspMapSpriteTopology_getEntity(i,&type,&subtype,&link,&order))return 0;
         if(!(link&ESP_MAP_SPRITE_TOPOLOGY_LINKED)||
-           (monster==2?(i!=149U||type!=1U||subtype!=10U):monster?(type!=1U||subtype>3U):(type!=12U||subtype!=2U)))continue;
+           (monster>=2?(i!=(monster==2?149U:129U)||type!=1U||subtype!=10U):monster?(type!=1U||subtype>3U):(type!=12U||subtype!=2U)))continue;
         if(!EspMapRuntime_getMapSpriteBase(i,&sprite))return 0;
         const uint16_t tile=link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK;
         const uint16_t def=(uint16_t)((sprite.info&511U)+((sprite.info&0x00040000UL)?305U:0U));
@@ -223,6 +223,15 @@ static int attackPair(EspPlayerSpawnState* spawn,uint16_t* target,uint16_t* spri
                    !(clipLink&ESP_MAP_SPRITE_TOPOLOGY_LINKED)||
                    (clipLink&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK)!=cell||
                    !pickupCellExcept(cell,133U))continue;
+            }else if(monster==3){
+                uint8_t clipType=0,clipSub=0;
+                uint16_t clipLink=0,clipOrder=0;
+                if(tile!=871U||cell!=839U||angles[j]!=192U||
+                   !EspMapSpriteTopology_getEntity(128U,&clipType,&clipSub,&clipLink,&clipOrder)||
+                   clipType!=6U||clipSub!=1U||!clipOrder||
+                   !(clipLink&ESP_MAP_SPRITE_TOPOLOGY_LINKED)||
+                   (clipLink&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK)!=cell||
+                   !pickupCellExcept(cell,128U)||!pickupCell(903U))continue;
             }else if(!pickupCell(cell))continue;
             EspNativeGameplayCollisionResult hit={0};
             if(EspNativeGameplayCollision_traceCardinalStep(x*64+32,y*64+32,tx*64+32,ty*64+32,&hit)!=ESP_NATIVE_GAMEPLAY_COLLISION_BLOCKED_ENTITY||
@@ -233,6 +242,7 @@ static int attackPair(EspPlayerSpawnState* spawn,uint16_t* target,uint16_t* spri
             if(!spawn->sourceSpawnParam)continue;
             spawn->spawnSource=ESP_PLAYER_SPAWN_SOURCE_OVERRIDE;spawn->overrideUsed=1U;
             if(monster==2)printf("[CYDTEST] SUBTYPE10-PAIR PASS spawn=267 target=268 sprite=149 pickup=133 type=6 subtype=2 collision=exact mutation=no\n");
+            if(monster==3)printf("[CYDTEST] SUBTYPE10-PATH-PAIR PASS spawn=839 target=871 sprite=129 pickup=128 goal=903 collision=exact mutation=no\n");
             *target=tile;*spriteIndex=(uint16_t)i;return 1;
         }
     }
@@ -321,7 +331,7 @@ static int beginMode(CydTestLive* c,uint8_t map,uint32_t nowMs,uint16_t* pickupT
        EspPlayerSpawn_prepareInitial(map,&c->source.inventory,0U,0U,&spawn)!=ESP_PLAYER_SPAWN_OK||
        spawn.tileIndex!=w->spawn||spawn.angle!=w->angle||spawn.overrideUsed||
        (secret&&!secretPair(&spawn,secret))||
-       (pickupTarget&&!(crateSprite?attackPair(&spawn,pickupTarget,crateSprite,map==2U?2:map==1U?1:0):pickupPair(&spawn,pickupTarget)))||
+       (pickupTarget&&!(crateSprite?attackPair(&spawn,pickupTarget,crateSprite,map==3U?3:map==2U?2:map==1U?1:0):pickupPair(&spawn,pickupTarget)))||
        EspPlayerView_applySpawn(&spawn)!=ESP_PLAYER_VIEW_APPLY_OK||
        EspHudRefresh_routePostSpawn()!=ESP_HUD_REFRESH_OK||
        EspPlayerFreshMap_route(nowMs,0U)!=ESP_PLAYER_FRESH_MAP_OK){
@@ -357,6 +367,8 @@ static int beginMode(CydTestLive* c,uint8_t map,uint32_t nowMs,uint16_t* pickupT
     if(!result)goto entryFailed;
     if(secret)
         printf("[CYDTEST] LIVE-SPAWN map=1 tile=%u angle=%u arenaFNV=%08lx source=fixture-secret entry=real checkpoint=none pairTile=%u event=%u doors=%u secrets=%u\n",spawn.tileIndex,spawn.angle,(unsigned long)w->fnv,secret->tile,secret->event,secret->count,secret->secrets);
+    else if(crateSprite&&map==3U)
+        printf("[CYDTEST] LIVE-SPAWN map=3 tile=%u angle=%u arenaFNV=%08lx source=fixture-subtype10-path entry=real checkpoint=none pairTile=%u monsterSprite=%u\n",spawn.tileIndex,spawn.angle,(unsigned long)w->fnv,*pickupTarget,*crateSprite);
     else if(crateSprite&&map==2U)
         printf("[CYDTEST] LIVE-SPAWN map=2 tile=%u angle=%u arenaFNV=%08lx source=fixture-subtype10 entry=real checkpoint=none pairTile=%u monsterSprite=%u\n",spawn.tileIndex,spawn.angle,(unsigned long)w->fnv,*pickupTarget,*crateSprite);
     else if(crateSprite&&map==1U)
@@ -399,6 +411,11 @@ int CydTestLive_beginSubtype10Pair(CydTestLive* c,uint32_t nowMs,uint16_t* targe
     if(!target||!sprite)return 0;
     *target=1024U;*sprite=UINT16_MAX;
     return beginMode(c,2U,nowMs,target,sprite,NULL,NULL,NULL,NULL);
+}
+int CydTestLive_beginSubtype10Path(CydTestLive* c,uint32_t nowMs,uint16_t* target,uint16_t* sprite){
+    if(!target||!sprite)return 0;
+    *target=1024U;*sprite=UINT16_MAX;
+    return beginMode(c,3U,nowMs,target,sprite,NULL,NULL,NULL,NULL);
 }
 int CydTestLive_beginSecretPair(CydTestLive* c,uint32_t nowMs,CydTestSecretPlan* plan){
     return plan&&beginMode(c,1U,nowMs,NULL,NULL,plan,NULL,NULL,NULL);

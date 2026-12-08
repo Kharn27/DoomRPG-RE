@@ -110,3 +110,21 @@ for hit,damage,calc in ((0,8,300),(255,0,180)):
     for old,new in (("tieRng=0","tieRng=1"),("aiReroll=no","aiReroll=yes"),("prefixBytes=3","prefixBytes=2"),("combatBytes=2","combatBytes=3"),("visitCount=0","visitCount=1"),("rngBytes=11","rngBytes=12")):
         reject([l.replace(old,new) for l in rows])
 print("SUBTYPE10 P2b fallback report PASS: hit/miss, exact prefix and combat suffix")
+
+# Sector2 differential and real activation census. No turn or movement commit.
+path=lines[:6]+[
+    "ENTRY-STATUS map=3 ready=1 active=0 stage=before-entry",
+    "SUBTYPE10-PATH-PAIR PASS spawn=839 target=871 sprite=129 pickup=128 goal=903 collision=exact mutation=no",
+    "LIVE-SPAWN map=3 tile=839 angle=192 arenaFNV=e1cc1826 source=fixture-subtype10-path entry=real checkpoint=none pairTile=871 monsterSprite=129",
+    "SUBTYPE10-PATH-MEMBER ordinal=1 sprite=117 subtype=3 tile=805 alive=1",
+    "SUBTYPE10-PATH-MEMBER ordinal=2 sprite=129 subtype=10 tile=871 alive=1",
+    "SUBTYPE10-PATH PASS sprite=129 close=37 targetX=480 targetY=1824 source=871 dest=903 mask=fb87 visits=1 choice=1 tie=2 localRng=1 status=1 publication=no",
+    "SUBTYPE10-PATH PASS sprite=129 close=38 targetX=480 targetY=1760 source=871 dest=903 mask=fb87 visits=1 choice=1 tie=2 localRng=1 status=1 publication=no",
+    "SUBTYPE10-PATH-CENSUS PASS map=3 sprite=129 ordinal=2 count=2 activation=12345678 world=exact rng=exact liveRng=0 turns=0 immutable=1 queue=empty heapMin=60000 largestMin=50000 dmaMin=30000",
+]+[l.replace("map=2","map=3") for l in lines[14:]]
+assert check(path)["cases"]==1
+for i in range(6,14):
+    reject(path[:i]+path[i+1:])
+for old,new in (("dest=903","dest=871"),("mask=fb87","mask=f287"),("localRng=1","localRng=2"),("publication=no","publication=yes"),("close=38","close=37"),("count=2","count=3"),("ordinal=2","ordinal=1"),("liveRng=0","liveRng=1"),("turns=0","turns=1"),("arenaFNV=e1cc1826","arenaFNV=82d2ee25")):
+    reject([l.replace(old,new) for l in path])
+print("SUBTYPE10 P2c path report PASS: original geometry, two native path results, activation order, zero live draws")

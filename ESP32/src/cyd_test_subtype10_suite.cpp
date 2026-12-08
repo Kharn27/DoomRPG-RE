@@ -15,6 +15,7 @@
 #include "esp_native_gameplay_monster_retaliation.h"
 /* C-only replay layout stays out of this C++ adapter. */
 extern "C" uint32_t EspNativeGameplayMonsterRetaliation_cydTestRejectedProbe(void);
+extern "C" int EspNativeGameplayMonsterMovement_cydTestSubtype10Path(unsigned closeByte);
 #include "esp_native_gameplay_monster_drop.h"
 #include "esp_native_gameplay_player_state.h"
 #include "esp_native_gameplay_player_pain_visual.h"
@@ -53,7 +54,7 @@ struct Context {
 };
 static Context* owner;
 static bool seen=false;
-static unsigned nextMode=4U;
+static unsigned nextMode=6U;
 static uint32_t hash(const void* data,size_t n){
     uint32_t h=2166136261U;const auto* p=static_cast<const uint8_t*>(data);
     for(size_t i=0;i<n;++i)h=(h^p[i])*16777619U;
@@ -115,7 +116,65 @@ static CydTestResult setup(void* p,uint8_t id){
     c.mode=nextMode;
     c.heapBefore=heap_caps_get_free_size(MALLOC_CAP_8BIT);
     c.heapMin=c.largestMin=c.dmaMin=UINT32_MAX;sample(c);
-    return CydTestLive_beginSubtype10Pair(&c.live,millis(),&c.tile,&c.sprite)?CYD_TEST_PASS:fail("pair");
+    const int ok=c.mode>=6U?CydTestLive_beginSubtype10Path(&c.live,millis(),&c.tile,&c.sprite):
+        CydTestLive_beginSubtype10Pair(&c.live,millis(),&c.tile,&c.sprite);
+    return ok?CYD_TEST_PASS:fail("pair");
+}
+/* No scheduled turn here: capture the real activation order before
+ * assigning RNG offsets for the next live movement transaction. */
+static CydTestResult pathCensus(Context& c){
+    const auto* v=EspPlayerView_view();
+    const auto* m=EspNativeGameplayMonsterState_find(c.sprite);
+    const auto* pos=EspNativeGameplayMonsterPosition_find(c.sprite);
+    const auto* turn=EspNativeGameplayMonsterTurn_view();
+    EspNativeGameplayMonsterActivationSnapshot activation{};
+    uint8_t type=0,sub=0,visual=0;uint16_t link=0,order=0;
+    if(c.sprite!=129U||c.tile!=871U||!v||v->targetMapId!=3U||
+       v->viewX!=480||v->viewY!=1696||v->viewAngle!=192||
+       v->destX!=480||v->destY!=1696||v->destAngle!=192||
+       !m||!m->alive||m->subtype!=10U||!pos||pos->tileIndex!=871U||
+       !turn||!turn->active||!EspNativeGameplayMonsterActivation_isActive(c.sprite)||
+       !EspMapSpriteTopology_getEntity(c.sprite,&type,&sub,&link,&order)||
+       type!=1U||sub!=10U||!order||
+       (link&(ESP_MAP_SPRITE_TOPOLOGY_LINKED|ESP_MAP_SPRITE_TOPOLOGY_ALIVE))!=
+        (ESP_MAP_SPRITE_TOPOLOGY_LINKED|ESP_MAP_SPRITE_TOPOLOGY_ALIVE)||
+       (link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK)!=871U||
+       !EspMapSpriteTopology_getVisualState(c.sprite,&visual)||
+       !EspNativeGameplayMonsterActivation_snapshot(&activation)||
+       !fingerprints(c.before)||!CydTestCrateRng_begin())return fail("path-admission");
+    c.rngOwned=true;
+    const auto savedView=*v;const auto savedTurn=*turn;
+    const auto savedMonster=*m;const auto savedPosition=*pos;
+    unsigned ordinal=0;
+    const unsigned count=EspNativeGameplayMonsterActivation_count();
+    if(!count||count>ESP_NATIVE_GAMEPLAY_MONSTER_ACTIVATION_MAX_ORDER||
+       count!=activation.activeOrderCount)return fail("path-order-count");
+    for(unsigned i=0;i<count;++i){
+        uint16_t sprite=0xffffU;
+        if(!EspNativeGameplayMonsterActivation_getOrdered(i,&sprite))return fail("path-order");
+        const auto* member=EspNativeGameplayMonsterState_find(sprite);
+        const auto* position=EspNativeGameplayMonsterPosition_find(sprite);
+        if(!member||!position)return fail("path-member");
+        if(sprite==c.sprite){if(ordinal)return fail("path-duplicate");ordinal=i+1U;}
+        printf("[CYDTEST] SUBTYPE10-PATH-MEMBER ordinal=%u sprite=%u subtype=%u tile=%u alive=%u\n",
+               i+1U,(unsigned)sprite,(unsigned)member->subtype,(unsigned)position->tileIndex,(unsigned)member->alive);
+    }
+    Fingerprints after{};
+    if(!ordinal||!CydTestCrateRng_exact(0)||
+       !EspNativeGameplayMonsterMovement_cydTestSubtype10Path(37U)||
+       !EspNativeGameplayMonsterMovement_cydTestSubtype10Path(38U)||
+       !CydTestCrateRng_exact(0)||!fingerprints(after)||memcmp(&after,&c.before,sizeof after)||
+       memcmp(v,&savedView,sizeof savedView)||memcmp(turn,&savedTurn,sizeof savedTurn)||
+       memcmp(m,&savedMonster,sizeof savedMonster)||memcmp(pos,&savedPosition,sizeof savedPosition)||
+       !CydTestFixture_matchesResidentRuntime(&c.live.source)||
+       EspNativeGameplayInput_peek()->pending||EspNativeGameplayMonsterActiveSequence_isBusy()||
+       !EspNativeResidentGameplay_turnLampWorld())return fail("path-census");
+    sample(c);
+    printf("[CYDTEST] SUBTYPE10-PATH-CENSUS PASS map=3 sprite=129 ordinal=%u count=%u activation=%08lx world=exact rng=exact liveRng=0 turns=0 immutable=1 queue=empty heapMin=%lu largestMin=%lu dmaMin=%lu\n",
+           ordinal,count,(unsigned long)activation.stateFNV1a,(unsigned long)c.heapMin,
+           (unsigned long)c.largestMin,(unsigned long)c.dmaMin);
+    c.phase=2U;
+    return CYD_TEST_PASS;
 }
 static CydTestResult step(void* p,uint8_t id){
     auto& c=*static_cast<Context*>(p);
@@ -128,6 +187,7 @@ static CydTestResult step(void* p,uint8_t id){
             const auto s=CydTestLive_service(&c.live);
             return s==CYD_TEST_FAIL?s:CYD_TEST_AGAIN;
         }
+        if(c.mode>=6U)return pathCensus(c);
         const auto* v=EspPlayerView_view();
         const auto* m=EspNativeGameplayMonsterState_find(c.sprite);
         const auto* pos=EspNativeGameplayMonsterPosition_find(c.sprite);
@@ -291,9 +351,9 @@ static int teardown(void* p,uint8_t){
     CydTestLcd_reset();
     const uint32_t after=heap_caps_get_free_size(MALLOC_CAP_8BIT);
     const int ok=released&&rngRestored&&soundRestored&&(!seen||after==c.heapBefore);
-    if(ok&&c.phase==2U){seen=true;nextMode=(c.mode+1U)%6U;}
-    printf("[CYDTEST] LIVE-OWNER map=2 idle=%u root=retained soundRestored=%u rngRestored=%u heapBefore=%lu heapAfter=%lu\n",
-        (unsigned)ok,(unsigned)soundRestored,(unsigned)rngRestored,(unsigned long)c.heapBefore,(unsigned long)after);
+    if(ok&&c.phase==2U){seen=true;nextMode=(c.mode+1U)%8U;}
+    printf("[CYDTEST] LIVE-OWNER map=%u idle=%u root=retained soundRestored=%u rngRestored=%u heapBefore=%lu heapAfter=%lu\n",
+        c.mode>=6U?3U:2U,(unsigned)ok,(unsigned)soundRestored,(unsigned)rngRestored,(unsigned long)c.heapBefore,(unsigned long)after);
     return ok;
 }
 }
