@@ -30,7 +30,205 @@ def verify(raw):
     require(tuple(cell(i) for i in (267,268,236,269,300))==(0,0,0,0,1),"block cells")
     print("[SUBTYPE10-SPAWN-SOURCE] PASS map=2 spawn=267 angle=0 pickup=133 target=268 monster=149 scope=immutable-only")
 
+
+def verify_movement(raw):
+    """P2c host gate: original map geometry, original C AI/trace/path/link.
+    No ESP32 publication or activation-order claim."""
+    import re
+    import struct
+    import subprocess
+    import tempfile
+
+    require(hashlib.sha256(raw).hexdigest()==PACK_SHA,"original PAK SHA256")
+    entries=parse_pack(raw)
+    crc,flags,bsp=entries[name_hash("level02.bsp")]
+    require((crc,flags,len(bsp))==(0xf39f0256,0,18777),"Sector2 BSP identity")
+    events,sprites,lines=parse_bsp(bsp)
+    _,flags,defs_raw=entries[name_hash("entities.db")]
+    require(flags==0,"entity definitions missing")
+    defs=entity_defs(defs_raw)
+    require(sprites[129]==bytes([60,220,47,0,0]) and defs[47]==(1,10),"Infernis129 identity")
+    require(sprites[128]==bytes([60,212,83,0,0]) and defs[83]==(6,1),"pickup128 identity")
+    # All cells reachable by first cardinal + two greedy path steps.
+    local={t for t in range(1024) if abs(t%32-7)+abs(t//32-27)<=3}
+    block=bsp[-2304:-2048]
+    def cell(t): return (block[t>>2]>>((t&3)*2))&3
+    require(tuple(cell(t) for t in (839,870,871,872,903))==(0,1,0,1,0),"movement block cells")
+    require(not any(e["tile"] in (839,871,903) for e in events),"movement event free")
+    def tile(x,y): return (y>>6)*32+(x>>6)
+    spr_rows=[]
+    for i,b in enumerate(sprites):
+        info=b[2]|b[3]<<16|b[4]<<24
+        if info&0x1010000: continue
+        key=(info&511)+(305 if info&0x40000 else 0)
+        definition=defs.get(key)
+        if definition is None:
+            if not info&0x20000: continue
+            definition=(15 if (info&511)==216 else 14,0)
+        x,y=b[0]*8,b[1]*8
+        # Original Render directional nudge, then Game_loadMapEntities link.
+        if info&0x800000:
+            if info&0x100000: y+=1
+            elif info&0x80000: y-=1
+            elif info&0x200000: x+=1
+            elif info&0x400000: x-=1
+        lx,ly=x,y
+        if info&0x200000: lx-=64
+        elif info&0x100000: ly-=64
+        elif info&0x80000: ly+=32
+        elif info&0x400000: lx+=32
+        t=tile(lx,ly)
+        if t in local:
+            spr_rows.append((i,t,*definition,x,y,info))
+    line_rows=[]
+    for i,b in enumerate(lines):
+        texture,flags=struct.unpack_from("<HI",b,4)
+        definition=defs.get(305+texture)
+        if definition is None:
+            if not flags&24: continue
+            definition=(9,0)
+        x1,y1,x2,y2=(v*8 for v in b[:4])
+        delta=3 if flags&8 else -3 if flags&16 else 0
+        if flags&512: x1+=delta; x2+=delta
+        elif flags&256: y1+=delta; y2+=delta
+        x,y=(x1+x2)//2,(y1+y2)//2
+        if flags&0x800: y-=1
+        elif flags&0x2000: x+=1
+        elif flags&0x1000: y+=1
+        elif flags&0x4000: x-=1
+        t=tile(x,y)
+        if t in local:
+            line_rows.append((i,t,*definition,x1,y1,x2,y2))
+    require([r[0] for r in spr_rows]==[117,127,128,129,131,155],"local sprite link census")
+    require([r[0] for r in line_rows]==[280,297,298],"local line link census")
+    require([r[0] for r in spr_rows if r[1]==839]==[128] and
+            [r[0] for r in spr_rows if r[1]==871]==[129] and
+            not any(r[1]==903 for r in spr_rows) and
+            not any(r[1] in (839,871,903) for r in line_rows),"source/spawn/goal links")
+    root=Path(__file__).resolve().parents[2]
+    def read(name): return (root/"src"/name).read_text(encoding="latin-1")
+    def extract(c,name):
+        matches=list(re.finditer(r"^[A-Za-z_][^\n]*\b"+name+r"\([^\n]*\)\n\{",c,re.M))
+        require(len(matches)==1,"original function "+name)
+        p=matches[0].start()
+        return c[p:c.index("\n}",p)+2]
+    entity,game,rng,combat,ce=map(read,("Entity.c","Game.c","DoomRPG.c","Combat.c","CombatEntity.c"))
+    attacks=re.search(r"^byte monsterAttacks\[\]\s*=\s*\{[^}]+\};",ce,re.M)
+    ranges=re.findall(r"Weapon_initWeapon\(&combat->weaponInfo\[(\d+)\],\s*\d+,\s*\d+,\s*(\d+),",combat)
+    require(attacks is not None and [int(i) for i,_ in ranges]==list(range(19)),"original weapons")
+    require(dict(ranges)["15"]=="3","original range")
+    pre=r"""
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+typedef uint8_t byte;
+typedef bool boolean;
+#define RANDTABLESIZE 128
+typedef struct Entity Entity_t;
+typedef struct DoomRPG DoomRPG_t;
+typedef struct {int eType,eSubType;} Def;
+typedef struct {int x,y; unsigned info;} Sprite_t;
+typedef struct {struct {int x,y;} vert1,vert2;} Line_t;
+typedef struct {Sprite_t mapSprites[1024];Line_t lines[1024];} Render;
+typedef struct {int destX,destY,viewStepX,viewStepY;} Canvas;
+typedef struct {byte randTable[128];int nextRand;} Random_t;
+typedef struct {Entity_t *target,*nextOnList;int x,y,frameTime;} Monster;
+struct Entity {
+    int info,linkIndex,visitOrderCount,visitOrder[4],visitDist[4];
+    Entity_t *nextOnTile,*prevOnTile;
+    Monster *monster; DoomRPG_t *doomRpg; Def *def;
+};
+typedef struct {
+    Entity_t entities[1024],*entityDb[1024],*traceEntities[8],*inactiveMonsters;
+    int numTraceEntities; boolean interpolatingMonsters; DoomRPG_t *doomRpg;
+} Game_t;
+typedef struct {struct {int rangeMin;} weaponInfo[19];} Combat;
+struct DoomRPG {Game_t *game;Render *render;Canvas *doomCanvas;Combat *combat;Random_t random;};
+static Game_t g;static Render render;static Canvas canvas;static Combat combat;
+static DoomRPG_t root;static Monster m;static Def defs[1024],wall={9,0},player={8,0};
+static int allowed[1024],goalCalls,traceCalls,closeByte;
+static void DoomRPG_setRand(Random_t *r) {(void)r;abort();}
+static void Entity_attack(Entity_t *e) {(void)e;abort();}
+static boolean Entity_aiMoveToGoal(Entity_t *e) {(void)e;abort();}
+"""
+    trace=extract(game,"Game_trace").replace("void Game_trace(","void OriginalTrace(",1)
+    goal=extract(entity,"Entity_aiGoal_MOVE").replace("boolean Entity_aiGoal_MOVE(","boolean OriginalGoal(",1)
+    trace_wrapper=r"""
+static void Game_trace(Game_t *game,int sx,int sy,int dx,int dy,Entity_t *e,int mask) {
+    int a=(sy>>6)*32+(sx>>6),b=(dy>>6)*32+(dx>>6);
+    assert(a>=0&&a<1024&&b>=0&&b<1024&&allowed[a]&&allowed[b]);
+    assert((sx==dx||sy==dy)&&(mask==22151||mask==0xfb87));
+    /* Only the adjacent attack or one cardinal path step is admitted. */
+    assert(abs(sx-dx)+abs(sy-dy)==64);
+    ++traceCalls;OriginalTrace(game,sx,sy,dx,dy,e,mask);
+}
+"""
+    goal_wrapper=r"""
+static boolean Entity_aiGoal_MOVE(Entity_t *e,int sx,int sy,int dx,int dy) {
+    assert(sx==480&&sy==1760&&dx==480&&dy==(closeByte==37?1824:1760));
+    ++goalCalls;
+    return OriginalGoal(e,sx,sy,dx,dy);
+}
+"""
+    body=[pre,attacks.group(),extract(rng,"DoomRPG_randNextByte")]
+    body.extend(extract(game,n) for n in ("Game_linkEntity","Game_unlinkEntity","Game_findMapEntityXY","Game_findMapEntityXYFlag"))
+    body.extend([trace,trace_wrapper,extract(entity,"Entity_checkLineOfSight"),
+                 '#pragma GCC diagnostic push\n#pragma GCC diagnostic ignored "-Wunused-parameter"',
+                 extract(entity,"Entity_calcPath"),'#pragma GCC diagnostic pop',
+                 goal,goal_wrapper,extract(entity,"Entity_aiThink")])
+    init=[]
+    for t in sorted(local): init.append(f"allowed[{t}]=1;")
+    for n,(i,t,kind,sub,x,y,info) in enumerate(spr_rows,2):
+        init.append(f"defs[{n}]=(Def){{{kind},{sub}}}; g.entities[{n}].def=&defs[{n}]; g.entities[{n}].info={i+1};")
+        init.append(f"render.mapSprites[{i}]=(Sprite_t){{{x},{y},{info}U}}; Game_linkEntity(&g,&g.entities[{n}],{t%32},{t//32});")
+        if i==129: init.append(f"e=&g.entities[{n}];")
+    for n,(i,t,kind,sub,x1,y1,x2,y2) in enumerate(line_rows,2+len(spr_rows)):
+        init.append(f"defs[{n}]=(Def){{{kind},{sub}}}; g.entities[{n}].def=&defs[{n}]; g.entities[{n}].info=0x200000|{i+1};")
+        init.append(f"render.lines[{i}]=(Line_t){{{{{x1},{y1}}},{{{x2},{y2}}}}}; Game_linkEntity(&g,&g.entities[{n}],{t%32},{t//32});")
+    for t in sorted(local):
+        if cell(t)&1: init.append(f"if(!g.entityDb[{t}]||!(g.entityDb[{t}]->info&0x200000))g.entityDb[{t}]=&g.entities[0];")
+    for i,r in ranges: init.append(f"combat.weaponInfo[{i}].rangeMin={r};")
+    body.append(r"""
+int main(void) {
+    for(closeByte=37;closeByte<=38;++closeByte) {
+        memset(&g,0,sizeof(g)); memset(&render,0,sizeof(render)); memset(&root,0,sizeof(root));
+        memset(&m,0,sizeof(m)); goalCalls=traceCalls=0;
+        root.game=&g;root.render=&render;root.doomCanvas=&canvas;root.combat=&combat;g.doomRpg=&root;
+        g.entities[0].def=&wall;g.entities[1].def=&player;
+        canvas=(Canvas){480,1696,0,64};
+        Entity_t *e=NULL;
+"""+ "\n".join(init)+r"""
+        assert(e&&g.entityDb[871]==e&&g.entityDb[903]==NULL);
+        e->doomRpg=&root;e->monster=&m;e->info|=0x40000;
+        const int before=closeByte==37?0:0x800000;
+        e->info|=before;m.x=480;m.y=1760;m.frameTime=9;
+        root.random.randTable[0]=84;root.random.randTable[1]=217;
+        root.random.randTable[2]=(byte)closeByte;root.random.randTable[3]=2;
+        Entity_aiThink(e);
+        assert(goalCalls==1&&traceCalls>0&&root.random.nextRand==4);
+        assert((e->info&0x800000)==(before^0x800000)&&!m.target);
+        assert(m.frameTime==0&&g.interpolatingMonsters&&e->visitOrderCount==1&&e->visitOrder[0]==1);
+        assert(m.x==480&&m.y==1824&&e->linkIndex==903&&g.entityDb[903]==e&&g.entityDb[871]==NULL);
+        assert(render.mapSprites[129].x==480&&render.mapSprites[129].y==1760);
+        printf("[SUBTYPE10-MOVE-SOURCE] PASS map=3 sprite=129 spawn=839 source=871 dest=903 close=%d rng=4 tie=2 mask=fb87 scope=original-initial-local\n",closeByte);
+    }
+    return 0;
+}
+""")
+    with tempfile.TemporaryDirectory(prefix="subtype10-move-source-") as directory:
+        p=Path(directory)
+        (p/"oracle.c").write_text("\n".join(body),encoding="utf-8")
+        exe=p/"oracle"
+        subprocess.run(["cc","-std=c11","-O2","-Wall","-Wextra","-Werror",str(p/"oracle.c"),"-o",str(exe)],check=True)
+        subprocess.run([str(exe)],check=True)
+
+
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--pak",type=Path,required=True)
-    verify(p.parse_args().pak.read_bytes())
+    raw=p.parse_args().pak.read_bytes()
+    verify(raw)
+    verify_movement(raw)
