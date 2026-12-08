@@ -46,6 +46,10 @@ pieces += [function(ce, n) for n in ("CombatEntity_getHealth",
 continuation = function(entity, "Entity_aiMoveToGoal")
 assert continuation.count("(byte)sprite->ent") == 2
 continuation = continuation.replace("(byte)sprite->ent", "(byte)(uintptr_t)sprite->ent")
+# Explicit original C operator precedence, without disabling -Werror.
+assert continuation.count("sprite->info & 0xffffe1ffU | iVar4 << 9") == 1
+continuation = continuation.replace("sprite->info & 0xffffe1ffU | iVar4 << 9",
+    "(sprite->info & 0xffffe1ffU) | (iVar4 << 9)")
 continuation = continuation.replace("int Entity_aiMoveToGoal(", "static int Original_aiMoveToGoal(", 1)
 pieces += [function(entity, "Entity_attack"), continuation, function(entity, "Entity_aiThink")]
 pieces += ["static void resolve_raise(Combat_t* combat) {\n"
