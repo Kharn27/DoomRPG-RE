@@ -98,11 +98,39 @@ def encode_bands(raw):
           (len(pack),max(b-a for a,b in zip(offsets,offsets[1:])),hashlib.sha256(pack).hexdigest()))
     return bytes(pack),offsets
 
+def encode_index8(raw):
+    """Global 256-color palette, no dithering. RGB565 palette is the runtime truth."""
+    import struct
+    from PIL import Image, ImageChops, ImageStat
+    rgb=bytearray()
+    for (p,) in struct.iter_unpack("<H",raw):
+        r,g,b=p>>11,(p>>5)&63,p&31
+        rgb.extend(((r<<3)|(r>>2),(g<<2)|(g>>4),(b<<3)|(b>>2)))
+    original=Image.frombytes("RGB",(320,240),bytes(rgb))
+    quant=original.quantize(colors=256,method=Image.Quantize.MEDIANCUT,dither=Image.Dither.NONE)
+    indices=quant.tobytes()
+    pal=quant.getpalette()
+    assert len(indices)==76800 and len(pal)==768
+    palette=[((pal[i]>>3)<<11)|((pal[i+1]>>2)<<5)|(pal[i+2]>>3) for i in range(0,768,3)]
+    words=[struct.pack("<H",p) for p in palette]
+    expanded=b"".join(words[i] for i in indices)
+    crcs=[zlib.crc32(expanded[i:i+5120]) for i in range(0,len(expanded),5120)]
+    rgb565pal=[]
+    for p in palette:
+        r,g,b=p>>11,(p>>5)&63,p&31
+        rgb565pal.extend(((r<<3)|(r>>2),(g<<2)|(g>>4),(b<<3)|(b>>2)))
+    quant.putpalette(rgb565pal)
+    rms=ImageStat.Stat(ImageChops.difference(original,quant.convert("RGB"))).rms
+    future=sum(min(2560,len(encode_lz4(indices[i:i+2560]))) for i in range(0,76800,2560))
+    print("[LEVELUP-INDEX8-BUILD] indices=76800 palette=512 crc=120 RGB_RMS=%s indexSHA256=%s futureLz4Payload=%d futureTotal=%d" %
+          (rms,hashlib.sha256(indices).hexdigest(),future,future+512+124+120))
+    return indices,palette,crcs,expanded
+
 def generate(root, out, reference=False):
     root, out = Path(root), Path(out)
     src = (root / "ESP32/src/esp_level_up_ui.c").read_text()
     folder = root / "sdroot/doomrpg/img"
-    lines = ["#pragma once", "#include <stdint.h>", "// P4 canonical RGB565 LE, independent P2 lossless LZ4 bands."]
+    lines = ["#pragma once", "#include <stdint.h>", "// P3 global INDEX8 base, RGB565 palette, exact health overlay."]
     total = 0
     for name, filename, table, stride, count in [
         ("kLevelUpBaseRom", "base_p1.rgb565", "baseCrc", 5120, 30),
@@ -116,10 +144,12 @@ def generate(root, out, reference=False):
             raise ValueError("LEVELUP ROM asset mismatch: " + filename)
         total += len(raw)
         if name == "kLevelUpBaseRom" and not reference:
-            raw, offsets = encode_bands(raw)
-            name = "kLevelUpLz4Rom"
-            lines.append("static const uint32_t kLevelUpLz4Offsets[31] = {%s};" %
-                         ",".join("0x%08xU" % v for v in offsets))
+            raw, palette, crcs, _ = encode_index8(raw)
+            name = "kLevelUpIndexRom"
+            lines.append("alignas(4) static const uint16_t kLevelUpIndexPalette[256] = {%s};" %
+                         ",".join("0x%04xU" % v for v in palette))
+            lines.append("static const uint32_t kLevelUpIndexCrc[30] = {%s};" %
+                         ",".join("0x%08xU" % v for v in crcs))
         lines.append("alignas(4) static const uint8_t %s[%d] = {" % (name, len(raw)))
         for i in range(0,len(raw),24):
             lines.append("    " + ",".join("0x%02x" % x for x in raw[i:i+24]) + ",")
