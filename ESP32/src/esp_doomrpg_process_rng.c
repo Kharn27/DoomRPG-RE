@@ -70,3 +70,16 @@ void DoomRPG_setRand(Random_t* rand)
 	Random_getRand(rand->randTable, RANDTABLESIZE);
 	rand->nextRand = 0;
 }
+
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+/* Exclusive runner lease only. Production never snapshots or seeds these
+ * hidden globals; the real refill algorithm above is unchanged. */
+void EspNativeProcessRng_cydTestReadHidden(uint32_t state[2]) {
+    state[0]=_seed;
+    state[1]=(uint32_t)resetRand;
+}
+void EspNativeProcessRng_cydTestWriteHidden(const uint32_t state[2]) {
+    _seed=state[0];
+    resetRand=(int)state[1];
+}
+#endif

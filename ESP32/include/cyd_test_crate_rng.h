@@ -16,6 +16,14 @@ int CydTestCrateRng_previewSubtype10(uint16_t sprite,uint8_t alternate,
                                    unsigned* outMisses);
 int CydTestCrateRng_armSubtype10Attack(uint16_t sprite,int32_t* damage,int32_t* calcHit);
 int CydTestCrateRng_subtype10AttackArmed(uint16_t sprite);
+/* Diagnostic only: modes 1 hit, 2 miss, 3 injected rollback. */
+int CydTestCrateRng_armSubtype10Refill(uint16_t sprite,unsigned mode,
+                                      int32_t* damage,int32_t* calcHit);
+int CydTestCrateRng_subtype10Resume(uint16_t sprite);
+int CydTestCrateRng_subtype10InjectFailure(uint16_t sprite);
+int CydTestCrateRng_subtype10CheckReplay(unsigned mode);
+void EspNativeProcessRng_cydTestReadHidden(uint32_t state[2]);
+void EspNativeProcessRng_cydTestWriteHidden(const uint32_t state[2]);
 #ifdef __cplusplus
 }
 #endif

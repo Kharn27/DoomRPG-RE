@@ -2,6 +2,7 @@
 #include "cyd_test_crate_rng.h"
 #include "esp_native_process_rng_owner.h"
 #include "esp_native_gameplay_monster_turn.h"
+#include "esp_native_rng_replay_guard.h"
 
 extern DoomRPG_t* doomRpg;
 #include <string.h>
@@ -9,6 +10,15 @@ extern DoomRPG_t* doomRpg;
 static Random_t before;
 static Random_t* owned;
 static uint16_t armedSubtype10Sprite=0xffffU;
+/* Only the diagnostic lease owns this real-generator fixture. */
+static Random_t refillExpected;
+static uint32_t hiddenBefore[2],hiddenExpected[2];
+static unsigned refillMode,refillStage,hiddenOwned,faultInjected;
+static int hiddenExact(const uint32_t expected[2]){
+    uint32_t current[2];
+    EspNativeProcessRng_cydTestReadHidden(current);
+    return memcmp(current,expected,sizeof current)==0;
+}
 
 int CydTestCrateRng_begin(void){
     Random_t* rng=EspNativeProcessRng_live();
@@ -16,6 +26,7 @@ int CydTestCrateRng_begin(void){
     before=*rng;
     owned=rng;
     armedSubtype10Sprite=0xffffU;
+    refillMode=refillStage=hiddenOwned=faultInjected=0U;
     memset(rng->randTable,2,sizeof rng->randTable);
     rng->nextRand=0;
     return 1;
@@ -28,6 +39,14 @@ int CydTestCrateRng_exact(int next){
     if(next<0||next>=RANDTABLESIZE-1||CydTestCrateRng_next()!=next)return 0;
     for(i=0;i<RANDTABLESIZE;++i){
         uint8_t expected=2U;
+        if(refillMode!=0U){
+            if(refillStage!=0U){
+                expected=refillExpected.randTable[i];
+                if(refillStage==1U&&i>=2U&&i<9U)expected=2U;
+            }else if(i==125U)expected=84U;
+            if(owned->randTable[i]!=expected)return 0;
+            continue;
+        }
         if(armedSubtype10Sprite!=0xffffU){
             if(i==6U)expected=84U;
             if(i==8U)expected=255U;
@@ -38,10 +57,17 @@ int CydTestCrateRng_exact(int next){
 }
 int CydTestCrateRng_restore(void){
     int exact;
-    if(!owned||!CydTestCrateRng_exact(CydTestCrateRng_next()))return 0;
+    if(!owned)return 0;
+    exact=CydTestCrateRng_exact(CydTestCrateRng_next());
+    if(hiddenOwned){
+        exact=exact&&hiddenExact(hiddenExpected)&&refillStage!=0U;
+        EspNativeProcessRng_cydTestWriteHidden(hiddenBefore);
+        exact=hiddenExact(hiddenBefore)&&exact;
+    }
     *owned=before;
-    exact=memcmp(owned,&before,sizeof before)==0;
-    if(exact){owned=0;armedSubtype10Sprite=0xffffU;memset(&before,0,sizeof before);}
+    exact=memcmp(owned,&before,sizeof before)==0&&exact;
+    owned=0;armedSubtype10Sprite=0xffffU;memset(&before,0,sizeof before);
+    refillMode=refillStage=hiddenOwned=faultInjected=0U;
     return exact;
 }
 /* Run the six P1a decisions under the existing exclusive diagnostic lease.
@@ -132,6 +158,86 @@ int CydTestCrateRng_armSubtype10Attack(uint16_t sprite,int32_t* damage,int32_t* 
     return CydTestCrateRng_exact(0);
 }
 int CydTestCrateRng_subtype10AttackArmed(uint16_t sprite){
-    return sprite!=0xffffU&&sprite==armedSubtype10Sprite&&CydTestCrateRng_exact(6);
+    return sprite!=0xffffU&&sprite==armedSubtype10Sprite&&
+           CydTestCrateRng_exact(refillMode?125:6);
+}
+
+/* Six ordinary bytes before ordinal5. Start119 -> special125 -> AI126 ->
+ * hit0 (actual refill), damage/miss jitter1. Fixed seeds exercise the real
+ * original provider, not a synthetic reserved table. Predict the generated
+ * table once locally, restore the hidden seed, then let the live guard
+ * independently materialize the very same table. */
+int CydTestCrateRng_armSubtype10Refill(uint16_t sprite,unsigned mode,
+                                      int32_t* damage,int32_t* calcHit){
+    EspNativeSubtype10Preview planned={0};
+    uint32_t seed[2]={mode==2U?1568U:140665U,1U};
+    const uint8_t hit=mode==2U?255U:0U;
+    if(mode<1U||mode>3U||!damage||!calcHit||sprite==0xffffU||
+       armedSubtype10Sprite!=0xffffU||!CydTestCrateRng_exact(0))return 0;
+    EspNativeProcessRng_cydTestReadHidden(hiddenBefore);
+    hiddenOwned=1U;
+    EspNativeProcessRng_cydTestWriteHidden(seed);
+    DoomRPG_setRand(&refillExpected);
+    EspNativeProcessRng_cydTestReadHidden(hiddenExpected);
+    EspNativeProcessRng_cydTestWriteHidden(seed);
+    if(refillExpected.randTable[0]!=hit||refillExpected.randTable[1]!=2U)return 0;
+    const Random_t saved=*owned;
+    owned->randTable[0]=84U;owned->randTable[1]=2U;
+    owned->randTable[2]=hit;owned->randTable[3]=2U;
+    const int ok=EspNativeGameplayMonsterTurn_previewSubtype10Ordinary(
+        doomRpg,sprite,&planned);
+    *owned=saved;
+    if(!ok||planned.decision!=ESP_NATIVE_SUBTYPE10_PREVIEW_ATTACK||
+       planned.draws!=4U||planned.calcHit<=0||
+       planned.hitLoops!=(unsigned)(mode!=2U)||
+       planned.missProjectileRng!=(unsigned)(mode==2U)||
+       (mode==2U?(planned.damage!=0||planned.armorDamage!=0):
+          (planned.damage+planned.armorDamage<=0||planned.damage+planned.armorDamage>=30)))
+        return 0;
+    *damage=planned.damage+planned.armorDamage;*calcHit=planned.calcHit;
+    owned->randTable[125]=84U;owned->nextRand=119;
+    armedSubtype10Sprite=sprite;refillMode=mode;
+    return CydTestCrateRng_exact(119);
+}
+
+/* After the real combat transaction has closed, isolate the remaining
+ * seven ordinary cohort draws from unrelated randomized behavior. The full
+ * actual refill table and both hidden globals MUST match first. Only the
+ * unused test tail is overwritten; neither the attack nor replay is faked. */
+int CydTestCrateRng_subtype10Resume(uint16_t sprite){
+    if(!refillMode||sprite!=armedSubtype10Sprite)return 1;
+    if(refillMode==3U||refillStage||!owned||owned->nextRand!=2||
+       memcmp(owned->randTable,refillExpected.randTable,RANDTABLESIZE)||
+       !hiddenExact(hiddenExpected))return 0;
+    memset(owned->randTable+2,2,7);
+    refillStage=1U;
+    return 1;
+}
+int CydTestCrateRng_subtype10InjectFailure(uint16_t sprite){
+    if(refillMode!=3U||sprite!=armedSubtype10Sprite||faultInjected)return 0;
+    faultInjected=1U;
+    return 1;
+}
+int CydTestCrateRng_subtype10CheckReplay(unsigned mode){
+    if(mode!=refillMode||!owned)return 0;
+    if(!mode)return CydTestCrateRng_exact(17);
+    if(mode!=3U)return refillStage==1U&&CydTestCrateRng_exact(9)&&
+                          hiddenExact(hiddenExpected);
+    if(!faultInjected||refillStage||!CydTestCrateRng_exact(126)||
+       !hiddenExact(hiddenExpected))return 0;
+    /* The gameplay suffix has rolled back to126. Replay after the runner's
+     * deliberate delay using the existing reservation, not the generator. */
+    const Random_t saved=*owned;
+    Random_t expected=refillExpected;expected.nextRand=2;
+    if(!EspNativeRngReplayGuard_beginAttackProbe(owned))return 0;
+    const uint8_t ai=DoomRPG_randNextByte(owned);
+    const uint8_t hit=DoomRPG_randNextByte(owned);
+    const uint8_t damage=DoomRPG_randNextByte(owned);
+    const int bytes=ai==2U&&hit==refillExpected.randTable[0]&&
+                    damage==refillExpected.randTable[1];
+    if(!EspNativeRngReplayGuard_finishAttackReplay(owned,&saved,&expected,bytes)||
+       !bytes||!hiddenExact(hiddenExpected))return 0;
+    refillStage=2U;
+    return CydTestCrateRng_exact(2);
 }
 #endif

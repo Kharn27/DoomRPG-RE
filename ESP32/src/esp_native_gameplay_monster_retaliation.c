@@ -22,6 +22,7 @@
 #include "esp_native_gameplay_monster_turn.h"
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
 #include "esp_native_subtype10_replay.h"
+#include "cyd_test_crate_rng.h"
 #endif
 #include "esp_native_gameplay_player_state.h"
 #include "esp_native_gameplay_player_death.h"
@@ -880,7 +881,11 @@ void EspNativeGameplayMonsterRetaliation_service(struct DoomRPG_s* doomRpgBase) 
      * Lethal retirement and early rollback branches never enter this opt-in. */
     /* The legacy pain palette and face belong to the same reversible world
      * transaction as the hit. They must NOT survive render/RNG rollback. */
-    if (!((dogAbsorbed != 0U || dogDied != 0U)
+    if (
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+        (subtype10Plan!=NULL&&CydTestCrateRng_subtype10InjectFailure(monster->spriteIndex)) ||
+#endif
+        !((dogAbsorbed != 0U || dogDied != 0U)
           ? EspNativePlayerPainVisual_stageDog(
                 turn->attackProbes,(EspNativePlayerPainSide)damageSide,
                 DoomRPG_GetUpTimeMS())

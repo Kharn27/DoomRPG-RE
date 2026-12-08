@@ -68,3 +68,21 @@ high[14]+=" misses=0 hitByte=255 calcHit=300"
 assert check(high)["cases"]==1
 reject([l.replace("misses=0 hitByte","misses=1 hitByte") for l in high])
 print("SUBTYPE10 report PASS: baseline, critical hit, high-roll hit/miss lifecycle, negative witnesses rejected")
+
+# Refill witnesses are required only for the new fixture modes; historical
+# P0/P1 reports still retain their original admission rules.
+for mode,name,hit,damage,calc in ((1,"hit",0,8,300),(2,"miss",255,0,180),(3,"rollback",0,8,300)):
+    rows=high.copy() if mode==1 else miss.copy()
+    rows[11]=rows[11].replace("fixture-highroll-no-refill","fixture-refill-"+name).split(" hitByte=")[0]+f" hitByte={hit} calcHit={calc} expectedDamage={damage}"
+    idx=next(i for i,l in enumerate(rows) if l.startswith("SUBTYPE10-STATE AFTER"))
+    rows.insert(idx,f"SUBTYPE10-REPLAY PASS sprite=149 mode={mode} probe=1 refill=real hidden=exact table=exact prefix=retained suffix={'rollback' if mode==3 else 'commit'} cursor={126 if mode==3 else 9} tail={'none' if mode==3 else 'fixture7'} delayMs={1500 if mode==3 else 0}")
+    i=next(i for i,l in enumerate(rows) if l.startswith("SUBTYPE10-LIVE PASS"))
+    rows[i]=rows[i].replace("hitByte=255",f"hitByte={hit}").replace("calcHit=245",f"calcHit={calc}")+" outcome="+("rollback" if mode==3 else "commit")
+    if mode==3:rows[i]=rows[i].replace("rngBytes=17","rngBytes=7").replace("misses=1","misses=0")
+    assert check(rows)["cases"]==1
+    reject([l for l in rows if not l.startswith("SUBTYPE10-REPLAY ")])
+    reject([l.replace("hidden=exact","hidden=changed") for l in rows])
+    reject([l.replace("refill=real","refill=fake") for l in rows])
+    reject([l.replace("prefix=retained","prefix=rewound") for l in rows])
+    reject([l.replace("outcome=rollback","outcome=commit") if mode==3 else l.replace("outcome=commit","outcome=rollback") for l in rows])
+print("SUBTYPE10 refill report PASS: hit, miss, rollback and mandatory real-refill witnesses")

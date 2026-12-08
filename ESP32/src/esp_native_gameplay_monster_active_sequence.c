@@ -275,6 +275,16 @@ static void EspNativeGameplayMonsterActiveSequence_serviceBody(struct DoomRPG_s*
                 retaliation->lastResolvedProbe < activeSeq.pauseProbe) {
                 return;
             }
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+            if(!CydTestCrateRng_subtype10Resume(retaliation->lastAttackerSpriteIndex)){
+                ++activeSeq.deferredTurns;
+                activeSeq.turnInProgress=0U;
+                activeSeq.pauseProbe=0U;
+                EspPerfGameP1_abort();
+                releaseDeferredDoorVisual(doomRpg,"subtype10-refill-witness");
+                return;
+            }
+#endif
             /* The previous retaliation is committed; only that gameplay
              * barrier matters. The directional overlay is an asynchronous
              * compositor lease and MUST NOT extend the monster's turn.
