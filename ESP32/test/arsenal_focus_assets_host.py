@@ -1,32 +1,27 @@
 #!/usr/bin/env python3
-"""Exact dirty-patch geometry and source reconstruction, no image dependencies."""
+"""All source CRCs, packed index reconstruction and deterministic ROM bounds."""
 from pathlib import Path
 import runpy
 import tempfile
 import zlib
 root=Path(__file__).resolve().parents[2]
 g=runpy.run_path(str(root/"ESP32/scripts/generate_arsenal_focus_rom.py"))
-raw=(root/"sdroot/doomrpg/img/arsenal/background.rgb565").read_bytes()
-data,table=g["patches"](raw)
-for x,y,w,h,off,crc in table:
-    assert zlib.crc32(data[off:off+w*h*2])==crc
-    for j in range(h):
-        assert data[off+j*w*2:off+(j+1)*w*2]==raw[((y+j)*320+x)*2:((y+j)*320+x+w)*2]
-# Ring restoration must never overlap the tinted interior or another slot.
-for s in range(12):
-    x,y=(13,73,134)[s%3],(40,80,119,158)[s//3]
-    h=36 if s//3==1 else 37
-    region=set()
-    for l,t,w,r,_,_ in table[s*4:s*4+4]:
-        points={(i,j) for i in range(l,l+w) for j in range(t,t+r)}
-        assert not region.intersection(points)
-        assert not any(x+3<=i<x+56 and y+3<=j<y+23 for i,j in points)
-        region.update(points)
-    assert len(region)==220+4*(h-4)
+blocks=g["encoded_blocks"](root)
+assert len(blocks)==60
+for blob,pixels,bits,crc,error in blocks:
+    raw=g["decode"](blob,pixels,bits)
+    assert len(raw)==pixels*2 and zlib.crc32(raw)==crc
+    assert error>=0
+# Synthetic known palette: exact reconstruction for <= palette size.
+sample=bytes([0,0,255,255,0,248,224,7])*13
+blob,decoded,error=g["encode"](sample,5)
+assert decoded==sample and error==0 and g["decode"](blob,52,5)==sample
+normal,n=g["variant"](blocks,range(60))
+fixture,f=g["variant"](blocks,g["FIXTURE"])
+assert n<=72000 and f<=9000
+assert sum("0xffffffffU" in v for v in fixture)==53
 with tempfile.TemporaryDirectory() as d:
     p=Path(d)/"focus.h"
     g["generate"](root,p)
-    first=p.read_bytes()
-    g["generate"](root,p)
-    assert p.read_bytes()==first
-print("ARSENAL focus ROM: 12 rings, 8 exact field patches, CRC and deterministic generation PASS")
+    assert p.read_text().count("static const ArsenalRomBlock kArsenalBlocks[60]")==2
+print("ARSENAL indexed ROM: all 60 blocks, source CRC, decoder and size budget PASS")
