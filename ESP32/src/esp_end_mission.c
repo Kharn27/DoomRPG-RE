@@ -233,7 +233,7 @@ static int renderSd(const EspEndMissionIo* io,const char* name,
                            const void* report,StripPaint paint,unsigned assetsCount,
                            const uint32_t* crc,size_t crcCount,
                            uint16_t* strip,size_t stripPixels,
-                           EspEndMissionResult* r) {
+                           EspEndMissionResult* r,EspEndMissionBandTiming* timing) {
     uint32_t size=0;
     int top,error=ESP_EM_OK;
     resetResult(r);
@@ -249,10 +249,13 @@ static int renderSd(const EspEndMissionIo* io,const char* name,
             if(!io->read(io->context,(uint32_t)top*ESP_EM_WIDTH*2U,strip,bytes)){
                 error=ESP_EM_READ;break;
             }
-            if(stripCrc((const uint8_t*)strip,bytes)!=crc[top/ESP_EM_ROWS]){
-                error=ESP_EM_HASH;break;
-            }
+            uint32_t at=timing&&timing->nowUs?timing->nowUs():0;
+            const int crcOk=stripCrc((const uint8_t*)strip,bytes)==crc[top/ESP_EM_ROWS];
+            if(timing&&timing->nowUs)timing->crcUs+=timing->nowUs()-at;
+            if(!crcOk){error=ESP_EM_HASH;break;}
+            at=timing&&timing->nowUs?timing->nowUs():0;
             paint(strip,top,ESP_EM_ROWS,report);
+            if(timing&&timing->nowUs)timing->composeUs+=timing->nowUs()-at;
             if(!io->present(io->context,(uint16_t)top,ESP_EM_ROWS,strip)){
                 error=ESP_EM_PRESENT;break;
             }
@@ -272,9 +275,15 @@ static void paintEnd(uint16_t* p,int y,int n,const void* report){
 int EspEndMission_renderSd(const EspEndMissionIo* io,const EspEndMissionReport* report,
                            const uint32_t* crc,size_t count,uint16_t* strip,size_t capacity,
                            EspEndMissionResult* r){
+    return EspEndMission_renderBands(io,report,crc,count,strip,capacity,r,NULL);
+}
+int EspEndMission_renderBands(const EspEndMissionIo* io,const EspEndMissionReport* report,
+                           const uint32_t* crc,size_t count,uint16_t* strip,size_t capacity,
+                           EspEndMissionResult* r,EspEndMissionBandTiming* timing){
+    if(timing){timing->crcUs=0;timing->composeUs=0;}
     if(!reportValid(report)){resetResult(r);return fail(r,ESP_EM_TEXT,-1);}
     return renderSd(io,"end_mission_background",report,paintEnd,ESP_EM_ASSETS,
-                    crc,count,strip,capacity,r);
+                    crc,count,strip,capacity,r,timing);
 }
 /* Catalog IDs, not the BSP gameplayLoadMapId. No map-specific image.
  * The Entrance footer remains byte-identical to V2. Other maps use one
@@ -398,5 +407,5 @@ int EspPlayerDeath_renderSd(const EspEndMissionIo* io,const EspPlayerDeathReport
     if(!deathValid(report)){resetResult(r);return fail(r,ESP_EM_TEXT,-1);}
     return renderSd(io,report->mapId==ESP_MAP_ID_INTRO?"player_death_background":
                     "player_death_four_actions",report,paintDeath,31,
-                    crc,count,strip,capacity,r);
+                    crc,count,strip,capacity,r,NULL);
 }

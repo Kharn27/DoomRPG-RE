@@ -275,6 +275,8 @@ if os.path.isfile(join(project_src_dir, "esp_end_mission_flash.cpp")):
     artwork_include_dir = join(build_dir, "end_mission_generated")
     generator["generate_sd_crc"](join(project_dir, ".."),
                           join(artwork_include_dir, "esp_end_mission_sd.generated.h"))
+    generator["generate_index_rom"](join(project_dir, ".."),
+                          join(artwork_include_dir, "esp_end_mission_rom.generated.h"))
     env.Append(CPPPATH=[artwork_include_dir])
 
 # PERF-UI P1f: exact immutable RGB565 assets in the existing application partition.

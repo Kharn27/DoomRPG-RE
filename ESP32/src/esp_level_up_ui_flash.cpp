@@ -124,13 +124,14 @@ int EspLevelUpUi_draw(TFT_eSPI* display,const EspNativeGameplayLevelUpView* view
 #include "cyd_test_runner.h"
 #include "cyd_test_fixture.h"
 #include "../test/level_up_ui_fixture.h"
+extern bool EspEndMission_verifyRom();
 namespace {
 CydTestResult setupLu(void*,uint8_t id){
     return id>=1U && id<=3U && CydTestFixture_idle()?CYD_TEST_PASS:CYD_TEST_FAIL;
 }
 CydTestResult stepLu(void*,uint8_t id){
     if(!LevelUpUiFixture::check(id))return CYD_TEST_FAIL;
-    if(id==3U){const auto v=LevelUpUiFixture::sample(1U);if(!render(nullptr,&v,true))return CYD_TEST_FAIL;}
+    if(id==3U){const auto v=LevelUpUiFixture::sample(1U);if(!render(nullptr,&v,true)||!EspEndMission_verifyRom())return CYD_TEST_FAIL;}
     Serial.printf("[CYDTEST] LEVEL-UP-UI PASS case=%u\n",(unsigned)id);
     return CYD_TEST_PASS;
 }

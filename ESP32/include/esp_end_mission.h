@@ -52,6 +52,13 @@ int EspEndMission_renderFlash(const EspEndMissionIo*,const EspEndMissionReport*,
  * open but idle. The caller owns the scratch and expected CRC table. */
 int EspEndMission_renderSd(const EspEndMissionIo*,const EspEndMissionReport*,
     const uint32_t*,size_t,uint16_t*,size_t,EspEndMissionResult*);
+/* Packed backing uses the same validated strip compositor, with optional timing. */
+typedef struct {
+    uint32_t (*nowUs)(void);
+    uint32_t crcUs,composeUs;
+} EspEndMissionBandTiming;
+int EspEndMission_renderBands(const EspEndMissionIo*,const EspEndMissionReport*,
+    const uint32_t*,size_t,uint16_t*,size_t,EspEndMissionResult*,EspEndMissionBandTiming*);
 /* Graphical death report: two cause lines, two location lines, duration,
  * enemies, secrets, items used, XP. All strings are caller-owned ASCII. */
 typedef struct {
