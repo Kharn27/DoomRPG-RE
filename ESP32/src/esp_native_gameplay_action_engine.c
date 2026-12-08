@@ -930,6 +930,33 @@ static int findRadiusSpriteOnTile(uint16_t tile, uint16_t ignoredSprite,
     return 1;
 }
 
+/* A selected decoration is inert only when its original definition is
+ * known and parm==0 (Entity_initspawn). Never search behind it or treat a
+ * hypothetical hurtable type 7 as already implemented. The catalog is
+ * immutable/resident; this adds no retained owner, I/O or RNG draw. */
+static int spriteDefinition
+    (uint16_t spriteIndex, uint16_t* outDefTile, uint8_t* outType,
+     uint8_t* outSubtype, int32_t* outParm);
+
+static int radiusDecorationNoop(const ActionTarget* target) {
+    uint8_t type, subtype;
+    int32_t parm;
+    if (target == NULL || target->type != 7U) return 0;
+    if (target->isLine) {
+        EspMapLine line;
+        uint32_t lookup;
+        if (!EspMapRuntime_getLine(target->lineIndex, &line)) return 0;
+        lookup = LINE_ENTITY_DEF_BASE + (uint32_t)line.texture;
+        if (lookup >= ESP_ENTITY_DEF_TYPE_CATALOG_LIMIT ||
+            !EspEntityDefTypeCatalog_getMetadata((uint16_t)lookup,
+                &type, &subtype, &parm)) return 0;
+    } else if (!spriteDefinition(target->spriteIndex, NULL,
+                                 &type, &subtype, &parm)) {
+        return 0;
+    }
+    return type == target->type && subtype == target->subtype && parm == 0;
+}
+
 static int barrelRadiusCellSupportedExcept(uint16_t tile,
                                      const EspPlayerViewState* view,
                                      uint16_t ignoredSprite,
@@ -979,6 +1006,7 @@ static int barrelRadiusCellSupportedExcept(uint16_t tile,
          * Jammed doors / power couplings are also no-ops. Keep every other
          * line family fail-closed rather than destroying it implicitly.
          */
+        if (lineType == 7U) return radiusDecorationNoop(outTarget);
         return EspNativeGameplayBarrelRadius_lineNoop(lineType, lineSubtype);
     }
 
@@ -988,6 +1016,7 @@ static int barrelRadiusCellSupportedExcept(uint16_t tile,
 
     if (EspNativeGameplayBarrelRadius_entityNoop(outTarget->type,
                                                 outTarget->subtype)) return 1;
+    if (outTarget->type == 7U) return radiusDecorationNoop(outTarget);
     if (outTarget->type == ACTION_ENTITY_ENEMY) {
         const EspNativeGameplayMonsterRecord* victim =
             EspNativeGameplayMonsterState_find(outTarget->spriteIndex);
@@ -1239,6 +1268,15 @@ static int explosionTriggerNeighborsAt(uint16_t sourceSprite,
                    (unsigned int)damageResult.stateFNVBefore,
                    (unsigned int)damageResult.stateFNVAfter,
                    *outLethal ? "pending-death-arm" : "no");
+            continue;
+        }
+        if (target.type == 7U) {
+            /* The selected entity was already validated as inert by the
+             * same radius admission used during preflight. It still owns
+             * this cell: no damage, removal, extra lookup or RNG. */
+            printf("[BARRELRADIUS] DECOR-NOOP source=%u sprite=%u line=%u tile=%u parm=0 mutation=no\n",
+                   (unsigned)sourceSprite, (unsigned)target.spriteIndex,
+                   (unsigned)target.lineIndex, (unsigned)tile);
             continue;
         }
         if (target.type == ACTION_ENTITY_ENEMY) {
