@@ -1,3 +1,11 @@
 # GAME-AI-14 SUBTYPE10 P2d — live movement pending CYD
 
 P2c physical 2/2 PASS; initial activation order 109/129 count2. Existing SUBTYPE10 first two presses now exercise close37/38 in Sector2 with real PASS_TURN. The Hellhound is serviced normally first, with all fixture bytes=2; at actual ordinal2 the runner requires delivered1 and count2 and exact cursor0 or1 (blocked/one tie), then arms special84/AI217/close37 or38/tie2. Target planning requires source871/dest903, mask fb87 and three local movement bytes after committed special. Actual native publication and original ordered completion required; exact target alternate, player, all monster records, all other positions, relink flags, projected renderer, no attack, queue empty, heap handback. Diagnostic only; no corpse/continuation/production admission; no local PlatformIO claim.
+
+## Physical qualification — PASS (2026-12-08)
+
+Exact embedded SHA 919aefea56524e0c35b8f055707af258b1fb3e3e, esp32-cyd-test-runner-inverted, log platformio-device-monitor-261208-215232.log (47678 bytes, SHA256 b10426e885a38fc843229d5260ad0bd4f02f1528971f0d0136f74e8b0de4ba41). One POWERON, two consecutive runs, both PASS, fail/skip/unsafe=0. CI push48113524471 and PR48113543396 SUCCESS.
+
+Both map3 CRC f39f0256 arena e1cc1826, player839 south192, original pickup128, activation fingerprint63eca921 and initial order109/129. Hellhound109 actually moves933->934 with one RNG byte2; Infernis129 actually moves871->903 with four bytes84/217/close37 or38/2, alternate1->0 and 0->1 respectively. Both full native turns 0->1, count2/delivered2, no attack probes, target relink and renderer projection, 3 LCD frames each, player/all monster records/other positions exact per fixture, immutable source, queue empty. No claim of independent original Hellhound oracle beyond native observed prefix. 
+
+CLEAN112288->112288 twice, heapMin61096, largest/DMA40948, stackHWM2124 both, elapsed14251/14118ms. Sound/RNG restored, shapeData/mediaTexels NULL; saves untouched. No production admission; audio muted for test. Next: qualify ordinary subtype10 non-cardinal continuation and original corpse branch, then remove diagnostic-only admission with general transactional replay and regressions. Do not equate P2d with complete subtype10 AI.
