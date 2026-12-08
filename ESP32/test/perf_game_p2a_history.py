@@ -526,6 +526,17 @@ P2_CLEAN_WIRING_EDITS = {
 }
 
 def restore_pre_perf_game_p2a(name, data):
+    if name == "esp_native_gameplay_session.c":
+        # UI-ASSET P0: release artwork before the historical worker join.
+        for newer, older in (
+            ("\n#include \"doomrpg_log.h\"\n#include \"esp_asset_pack.h\"\n#include \"esp_audio_entrance_music.h\"\n#include \"esp_load_save_ui.h\" /* LOAD-L1: after full loading, before gameplay present */\n#include \"esp_audio_loading_route.h\"\n#include \"esp_native_audio_intent.h\" /* SOUND OFF never scans PAK before first frame */\n#include \"esp_native_sfx_probe.h\" /* drain one-shot PAK metadata before music starts */\n",
+             "\n#include \"doomrpg_log.h\"\n#include \"esp_asset_pack.h\"\n#include \"esp_audio_entrance_music.h\" /* LOAD-L1: after full loading, before gameplay present */\n#include \"esp_audio_loading_route.h\"\n#include \"esp_native_audio_intent.h\" /* SOUND OFF never scans PAK before first frame */\n#include \"esp_native_sfx_probe.h\" /* drain one-shot PAK metadata before music starts */\n"),
+            ("\nvoid EspNativeGameplaySession_reset(void) {\n#if defined(ARDUINO) && defined(DOOMRPG_ESP32)\n    EspLoadSave_release();\n    EspEntranceMusic_stopResidentWorker();\n#endif\n    /* These owners contain map-local presentation/runtime references and must\n",
+             "\nvoid EspNativeGameplaySession_reset(void) {\n#if defined(ARDUINO) && defined(DOOMRPG_ESP32)\n    EspEntranceMusic_stopResidentWorker();\n#endif\n    /* These owners contain map-local presentation/runtime references and must\n"),
+        ):
+            a, b = newer.encode("utf-8"), older.encode("utf-8")
+            assert data.count(a) == 1, (name, "UI-ASSET P0 session inverse")
+            data = data.replace(a, b, 1)
     if name == "esp_native_resident_gameplay.c":
         # UI-ASSET P0: exact inverse verified against the pre-P0 main blob.
         for newer, older in (
