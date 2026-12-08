@@ -278,12 +278,12 @@ int main(void) {
             }
             ++tested;
             if(visits)++moved;else ++blocked;
-            printf("[SUBTYPE10-DIAGONAL-SOURCE] PASS map=3 sprite=129 spawn=%d angle=%u source=871 target=%d,%d dest=%d visits=%d choice=%d rng=%d alternate=both scope=original-initial-local\\n",
+            printf("[SUBTYPE10-DIAGONAL-SOURCE] PASS map=3 sprite=129 spawn=%d angle=%u source=871 target=%d,%d dest=%d visits=%d choice=%d rng=%d alternate=both scope=original-initial-local\n",
                    t,direction*64,tx,ty,dest,visits,choice,visits?2:1);
         }
     }
     assert(tested&&moved);
-    printf("[SUBTYPE10-DIAGONAL-CENSUS] PASS candidates=%u move=%u blocked=%u activation=unqualified\\n",tested,moved,blocked);
+    printf("[SUBTYPE10-DIAGONAL-CENSUS] PASS candidates=%u move=%u blocked=%u activation=unqualified\n",tested,moved,blocked);
     return 0;
 }
 """)
