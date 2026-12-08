@@ -126,11 +126,32 @@ def encode_index8(raw):
           (rms,hashlib.sha256(indices).hexdigest(),future,future+512+124+120))
     return indices,palette,crcs,expanded
 
+# Immutable P3 physical candidate / CI witness. Fail rather than silently
+# accepting a different quantizer result or changing the P4 comparison.
+P3_INDEX_SHA = "8c1e40f5d543e84da18aa9e051923f4960e203cef9956fc21121e352c211c301"
+
+def encode_index_bands(indices):
+    if len(indices)!=76800 or hashlib.sha256(indices).hexdigest()!=P3_INDEX_SHA:
+        raise ValueError("LEVELUP P3 INDEX8 identity mismatch")
+    pack=bytearray()
+    offsets=[0]
+    for i in range(0,len(indices),2560):
+        band=indices[i:i+2560]
+        block=encode_lz4(band)
+        pack.extend(block if len(block)<len(band) else band)
+        offsets.append(len(pack))
+    if len(offsets)!=31 or len(pack)!=57912:
+        raise ValueError("LEVELUP P4 payload differs from P3 CI witness")
+    print("[LEVELUP-INDEX8-LZ4-BUILD] payload=%d palette=512 offsets=124 crc=120 overlay=5070 assets=%d rawBands=%d maxBand=%d packSHA256=%s" %
+          (len(pack),len(pack)+5826,sum(b-a==2560 for a,b in zip(offsets,offsets[1:])),
+           max(b-a for a,b in zip(offsets,offsets[1:])),hashlib.sha256(pack).hexdigest()))
+    return bytes(pack),offsets
+
 def generate(root, out, reference=False):
     root, out = Path(root), Path(out)
     src = (root / "ESP32/src/esp_level_up_ui.c").read_text()
     folder = root / "sdroot/doomrpg/img"
-    lines = ["#pragma once", "#include <stdint.h>", "// P3 global INDEX8 base, RGB565 palette, exact health overlay."]
+    lines = ["#pragma once", "#include <stdint.h>", "// P4 same P3 global INDEX8, LZ4 bands, RGB565 palette, exact health overlay."]
     total = 0
     for name, filename, table, stride, count in [
         ("kLevelUpBaseRom", "base_p1.rgb565", "baseCrc", 5120, 30),
@@ -145,7 +166,10 @@ def generate(root, out, reference=False):
         total += len(raw)
         if name == "kLevelUpBaseRom" and not reference:
             raw, palette, crcs, _ = encode_index8(raw)
-            name = "kLevelUpIndexRom"
+            raw, offsets = encode_index_bands(raw)
+            name = "kLevelUpIndexLz4Rom"
+            lines.append("static const uint32_t kLevelUpIndexOffsets[31] = {%s};" %
+                         ",".join("0x%08xU" % v for v in offsets))
             lines.append("alignas(4) static const uint16_t kLevelUpIndexPalette[256] = {%s};" %
                          ",".join("0x%04xU" % v for v in palette))
             lines.append("static const uint32_t kLevelUpIndexCrc[30] = {%s};" %

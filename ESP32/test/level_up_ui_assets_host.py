@@ -40,40 +40,97 @@ with tempfile.TemporaryDirectory() as tmp:
     # Production arrays must reconstruct exactly the quantized RGB565 image.
     builder['generate'](root,out)
     generated=out.read_text()
-    assert 'kLevelUpBaseRom[' not in generated and 'kLevelUpLz4Rom[' not in generated
+    assert all(n+'[' not in generated for n in ('kLevelUpBaseRom','kLevelUpLz4Rom','kLevelUpIndexRom'))
     def array(name):
         match=re.search(name+r'\[[^\]]+\] = \{([^}]+)\}',generated)
         assert match,name
         return [int(x,16) for x in re.findall(r'0x([0-9a-f]+)',match.group(1))]
-    indices=bytes(array('kLevelUpIndexRom'))
+    pack=bytes(array('kLevelUpIndexLz4Rom'))
+    offsets=array('kLevelUpIndexOffsets')
     palette=array('kLevelUpIndexPalette')
     crcs=array('kLevelUpIndexCrc')
-    assert len(indices)==76800 and len(palette)==256 and len(crcs)==30
+    assert len(pack)==57912 and len(offsets)==31 and len(palette)==256 and len(crcs)==30
+    assert offsets[0]==0 and offsets[-1]==len(pack)
+    assert all(0<b-a<=2560 for a,b in zip(offsets,offsets[1:]))
     assert all(0<=p<=65535 for p in palette)
     raw=builder['recompose']('base_p1.rgb565',(base/'base_p1.rgb565').read_bytes())
     ref_indices,ref_palette,ref_crcs,expanded=builder['encode_index8'](raw)
-    assert indices==ref_indices and palette==ref_palette and crcs==ref_crcs
+    assert hashlib.sha256(ref_indices).hexdigest()==builder['P3_INDEX_SHA']
+    assert palette==ref_palette and crcs==ref_crcs
     # Compile a host expansion oracle over the real generated flash arrays.
     import subprocess
     oracle=Path(tmp)/'index.cpp'
     oracle.write_text(r'''
 #include "level_up_rom.h"
+#include "esp_level_up_index_lz4.h"
 #include <cstdio>
 #include <cassert>
+#include <cstring>
+#include <initializer_list>
+using namespace EspLevelUpIndexLz4;
 int main(){
-    for(unsigned i=0;i<sizeof(kLevelUpIndexRom);++i){
-        const uint16_t p=kLevelUpIndexPalette[kLevelUpIndexRom[i]];
-        assert(putchar(p&255)!=EOF&&putchar(p>>8)!=EOF);
+    uint16_t guarded[Pixels+2], *band=guarded+1;
+    auto reset=[&](){for(auto &p:guarded)p=0xa55a;};
+    auto guards=[&](){assert(guarded[0]==0xa55a && guarded[Pixels+1]==0xa55a);};
+    for(unsigned b=0;b<30;++b){
+        reset();
+        const size_t begin=kLevelUpIndexOffsets[b],end=kLevelUpIndexOffsets[b+1];
+        assert(decodeIndices(kLevelUpIndexLz4Rom,sizeof(kLevelUpIndexLz4Rom),begin,end,band,Pixels));
+        guards();
+        for(unsigned i=Pixels/2;i<Pixels;++i)assert(band[i]==0xa55a);
+        assert(fwrite(band,1,Pixels,stdout)==Pixels);
+        assert(expand(band,Pixels,kLevelUpIndexPalette));
+        guards();
+        for(unsigned i=0;i<Pixels;++i){
+            const uint16_t p=band[i];
+            assert(putchar(p&255)!=EOF&&putchar(p>>8)!=EOF);
+        }
+        // Every proper prefix of each compressed block must fail.
+        if(end-begin<Pixels)for(size_t cut=begin;cut<end;++cut){
+            reset();
+            assert(!decodeIndices(kLevelUpIndexLz4Rom,sizeof(kLevelUpIndexLz4Rom),begin,cut,band,Pixels));
+            guards();
+            for(unsigned i=Pixels/2;i<Pixels;++i)assert(band[i]==0xa55a);
+        }
     }
+    reset();
+    uint8_t raw[Pixels+1];
+    for(unsigned i=0;i<Pixels+1;++i)raw[i]=uint8_t(i);
+    assert(decodeIndices(raw,sizeof(raw),0,Pixels,band,Pixels));
+    assert(memcmp(band,raw,Pixels)==0);
+    assert(expand(band,Pixels,kLevelUpIndexPalette));
+    for(unsigned i=0;i<Pixels;++i)assert(band[i]==kLevelUpIndexPalette[raw[i]]);
+    guards();
+    reset();
+    const uint8_t zeroOffset[]={0x10,0x42,0,0,0};
+    const uint8_t farOffset[]={0x10,0x42,2,0,0};
+    const uint8_t truncated[]={0xf0,255};
+    const uint8_t tooLong[]={0x1f,0x42,1,0,255,255,255,255,255,255,255,255,255,255,255,0,0};
+    for(const auto* p:{zeroOffset,farOffset})assert(!decodeIndices(p,5,0,5,band,Pixels));
+    assert(!decodeIndices(truncated,sizeof(truncated),0,sizeof(truncated),band,Pixels));
+    assert(!decodeIndices(tooLong,sizeof(tooLong),0,sizeof(tooLong),band,Pixels));
+    assert(!decodeIndices(raw,sizeof(raw),0,Pixels+1,band,Pixels));
+    assert(!decodeIndices(raw,sizeof(raw),1,0,band,Pixels));
+    assert(!decodeIndices(raw,sizeof(raw),0,sizeof(raw)+1,band,Pixels));
+    assert(!decodeIndices(raw,sizeof(raw),0,Pixels,band,Pixels-1));
+    assert(!decodeIndices(nullptr,sizeof(raw),0,Pixels,band,Pixels));
+    assert(!decodeIndices(raw,sizeof(raw),0,Pixels,nullptr,Pixels));
+    assert(!expand(band,Pixels-1,kLevelUpIndexPalette));
+    assert(!expand(band,Pixels,nullptr));
+    guards();
+    for(unsigned i=Pixels/2;i<Pixels;++i)assert(band[i]==0xa55a);
     assert(fwrite(kLevelUpHealthRom,1,sizeof(kLevelUpHealthRom),stdout)==sizeof(kLevelUpHealthRom));
 }
 ''')
     exe=Path(tmp)/'index'
-    subprocess.run(['c++','-std=c++11','-Wall','-Wextra','-Werror','-O2',str(oracle),'-o',str(exe)],check=True)
+    subprocess.run(['c++','-std=c++11','-Wall','-Wextra','-Werror','-O2','-I',str(root/'ESP32/include'),str(oracle),'-o',str(exe)],check=True)
     health=builder['recompose']('health_restored_p1.rgb565',(base/'health_restored_p1.rgb565').read_bytes())
-    assert subprocess.check_output([str(exe)])==expanded+health
+    actual=subprocess.check_output([str(exe)])
+    expected=b''.join(ref_indices[i*2560:(i+1)*2560]+expanded[i*5120:(i+1)*5120] for i in range(30))+health
+    assert actual==expected
+    assert len(pack)+512+124+120+len(health)==63738
     assert crcs==[zlib.crc32(expanded[i:i+5120]) for i in range(0,len(expanded),5120)]
-    print('PASS LEVEL UP INDEX8 global palette, exact quantized RGB565 expansion, canonical health overlay')
+    print('PASS LEVEL UP INDEX8 LZ4 exact P3 indices and RGB565, raw passthrough, truncations, bounds, canaries and canonical health overlay')
 parts={}
 for line in (root/'ESP32/partitions_cyd_raw_pak.csv').read_text().splitlines():
     if not line.strip() or line.lstrip().startswith('#'):continue
