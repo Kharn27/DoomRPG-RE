@@ -118,3 +118,7 @@ AUDIO PDM CORE0 now mixes two actual PAK cues (5063 and 5045) using a two-comman
 
 ## P7o integration registry — pending revalidation
 Combined SCRIPT/STATS main 81 cases plus 10 audio cases = FULL 91. Historical suite totals above are not current. PDM RESIDENT (4) twice on one boot first, then FULL twice, with original strict witnesses. No production PDM lifecycle claim.
+
+## GAME-GIVEMAP P1 — physical runner acceptance (8 December 2026)
+
+Active SCRIPTS DIALOG 13 cases (four historical + nine original terminal closures), FULL 111 cases / 30 suites. Exact head `a0c9415b3631da878ad37eebfe1f949741e0644b`, one inverted cold boot 13+111=124/124 PASS, no fail/skip/unsafe. Nine terminal cases each pass twice, all 26 modal heap handbacks exact. See [milestone](MILESTONE_GAME_GIVEMAP_P1_PENDING_CYD.md). Normal spatial SELECT and terminal SAVE/LOAD not proven by this direct semantic runner. No new profile or flags. Historical counts above are retained as history.
