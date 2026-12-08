@@ -223,63 +223,6 @@ def run(lib,preview):
     for count,capacity in [(29,8*W),(30,8*W-1)]:
         bsd=Stream();assert bsd.draw(blank,count,capacity)==0 and res.error==1 and bsd.opens==0
     bsd=Stream();assert bsd.draw(report(["X"*16]*6,["0"]*6,"CONTINUER"))==0 and res.error==7 and bsd.opens==0
-    # Decode the production generated Mission arrays with the shared C++ helper.
-    # Compare every output byte to the quantizer and exercise the real C compositor.
-    with tempfile.TemporaryDirectory() as d:
-        d=Path(d)
-        idx,palette,romchecks,expanded=generator["generate_index_rom"](ROOT,d/"mission.h")
-        oracle=d/"mission.cpp"
-        oracle.write_text(r'''
-#include "mission.h"
-#include "esp_ui_asset_block.h"
-#include <cassert>
-#include <cstdio>
-int main(){
-    uint16_t guard[2562],*band=guard+1;
-    for(int order=29;order>=0;--order){
-        for(auto& p:guard)p=0xa55a;
-        const size_t a=kMissionOffsets[order],b=kMissionOffsets[order+1];
-        assert(EspUiAssetBlock::decodeIndices(kMissionPack,sizeof(kMissionPack),a,b,band,2560,2560));
-        assert(guard[0]==0xa55a&&guard[2561]==0xa55a);
-        for(unsigned i=1280;i<2560;++i)assert(band[i]==0xa55a);
-        assert(fwrite(band,1,2560,stdout)==2560);
-        assert(EspUiAssetBlock::expand(band,2560,2560,kMissionPalette,256));
-        assert(guard[0]==0xa55a&&guard[2561]==0xa55a);
-        for(unsigned i=0;i<2560;++i){assert(putchar(band[i]&255)!=EOF);assert(putchar(band[i]>>8)!=EOF);}
-        if(b-a<2560)for(size_t cut=a;cut<b;++cut){
-            assert(!EspUiAssetBlock::decodeIndices(kMissionPack,sizeof(kMissionPack),a,cut,band,2560,2560));
-            assert(guard[0]==0xa55a&&guard[2561]==0xa55a);
-        }
-    }
-}
-''')
-        exe=d/"mission"
-        subprocess.run(["c++","-std=c++11","-Wall","-Wextra","-Werror","-O2","-I",str(ROOT/"ESP32/include"),
-                        str(oracle),"-o",str(exe)],check=True)
-        actual=subprocess.check_output([str(exe)])
-        assert actual==b"".join(idx[i*2560:(i+1)*2560]+expanded[i*5120:(i+1)*5120] for i in reversed(range(30)))
-    # Existing compositor and CRC guard, on the exact decoded production image.
-    original_crc=crc
-    crc=(C.c_uint32*30)(*romchecks)
-    bsd=Stream(expanded)
-    assert bsd.draw(blank)==1 and bsd.frame==list(struct.unpack("<76800H",expanded))
-    bsd=Stream(expanded)
-    assert bsd.draw(report(labels,values,"CONTINUER"))==1
-    quantized=list(struct.unpack("<76800H",expanded))
-    # Render the same report on a black sentinel to obtain the exact glyph mask
-    # (Mission glyph colors are nonzero), including coincident background colors.
-    actual_frame=bsd.frame
-    sentinel=bytes(153600)
-    crc=(C.c_uint32*30)(*[zlib.crc32(sentinel[i:i+5120]) for i in range(0,len(sentinel),5120)])
-    mask=Stream(sentinel)
-    assert mask.draw(report(labels,values,"CONTINUER"))==1
-    assert actual_frame==[glyph if glyph else p for p,glyph in zip(quantized,mask.frame)]
-    crc=(C.c_uint32*30)(*romchecks)
-    for band in range(30):
-        bad=bytearray(expanded);bad[band*5120]^=1
-        bsd=Stream(bytes(bad));assert bsd.draw(blank)==0 and res.error==4 and res.bands==band
-    crc=original_crc
-    print("ENDMISSION INDEX8 LZ4 PASS: independent blocks, exact quantized bytes, canaries, CRC and dynamic text")
     class DeathReport(C.Structure):
         _fields_=[("lines",C.c_char_p*9),("loadEnabled",C.c_uint8),("retryEnabled",C.c_uint8),("mapId",C.c_uint8),("junctionEnabled",C.c_uint8),("junctionConfirm",C.c_uint8)]
     lib.EspPlayerDeath_renderSd.argtypes=[C.POINTER(Io),C.POINTER(DeathReport),C.POINTER(C.c_uint32),C.c_size_t,C.POINTER(C.c_uint16),C.c_size_t,C.POINTER(Result)]

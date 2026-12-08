@@ -39,6 +39,8 @@ UAC source colors (ignoring alpha only for count): frame120 624, generic120 214,
 
 P4 timings: MAIN 58ms / BUTTONS 12ms; LOAD 103258us / region 31465us (8/30). PERF-UI P1f medians LOAD full118396/region77845/pulse12541.5us; SAVE121872.5/70442/12135us. Historical P1f audio is cooperative, not current Core0 baseline. Existing P4 normal post-close samples no new transport faults; physical runner still pending.
 
-## Gates / decision
+## Revised scope — explicit user decision
 
-P5b extract only bounded block/INDEX8 primitives, preserve P3 pin and P4 exact arrays, CRC and owner. P5c use Mission as first new owner provided CI partition headroom and pixel oracle pass; current SD death remains unchanged. Mission quantization candidate must use the existing Pillow no-dither median-cut path and separately report actual pack and CRC, not screening estimate. Do not copy SD. No gameplay, partitions, PAK, saves, credits or audio routing changes. P6 death only after acceptance; P7 LOAD/SAVE is key net flash reclaim; P8 after #528 integration; P9 UAC alpha/regions and HELP; P10 global qualification. No merge authorization.
+Mission Complete and You Died already work on SD: leave them there, including both death variants, all compositors, audio and artwork. Credits BMP also excluded. P5b generic bounded primitives remain; next production consumer LOAD/SAVE static RGB565 base lossless LZ4 only, raw overlays preserve pulse. No quantization or visual change. P8 Arsenal after #528; menu/HELP separately audited, no automatic move from working SD. No merge authorization.
+
+Additional source measurements: LEVEL UP source 4411 RGB565 colors, recomposed 4063, health source 294. Death variants share 25/30 identical bands, differences 24–28 only (not a migration plan). UAC nonbinary alpha: 143/75 levels frame/generic 120, 177/129 levels 240. HELP is logical procedural animated: c.bmp 192x128 4bpp 12406 B SD/PAK, k.bmp HUD, miniatures BSS 4096+17280 B; star cadence157ms, weapon sweep320ms. No full HD background to quantize.

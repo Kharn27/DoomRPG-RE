@@ -98,7 +98,7 @@ def encode_bands(raw):
           (len(pack),max(b-a for a,b in zip(offsets,offsets[1:])),hashlib.sha256(pack).hexdigest()))
     return bytes(pack),offsets
 
-def encode_index8(raw,tag="LEVELUP"):
+def encode_index8(raw):
     """Global 256-color palette, no dithering. RGB565 palette is the runtime truth."""
     import struct
     from PIL import Image, ImageChops, ImageStat
@@ -122,8 +122,8 @@ def encode_index8(raw,tag="LEVELUP"):
     quant.putpalette(rgb565pal)
     rms=ImageStat.Stat(ImageChops.difference(original,quant.convert("RGB"))).rms
     future=sum(min(2560,len(encode_lz4(indices[i:i+2560]))) for i in range(0,76800,2560))
-    print("[%s-INDEX8-BUILD] indices=76800 palette=512 crc=120 RGB_RMS=%s indexSHA256=%s futureLz4Payload=%d futureTotal=%d" %
-          (tag,rms,hashlib.sha256(indices).hexdigest(),future,future+512+124+120))
+    print("[LEVELUP-INDEX8-BUILD] indices=76800 palette=512 crc=120 RGB_RMS=%s indexSHA256=%s futureLz4Payload=%d futureTotal=%d" %
+          (rms,hashlib.sha256(indices).hexdigest(),future,future+512+124+120))
     return indices,palette,crcs,expanded
 
 # Immutable P3 physical candidate / CI witness. Fail rather than silently
