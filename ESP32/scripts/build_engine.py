@@ -286,7 +286,7 @@ if os.path.isfile(join(project_src_dir, "esp_load_save_ui.cpp")):
                                  join(loadui_include_dir, "esp_load_save_rom.generated.h"))
     env.Append(CPPPATH=[loadui_include_dir])
 
-# LEVEL-UP-UI P3: exact art in app flash, same build-time pattern as LOAD/SAVE.
+# UI-ASSET-JPEG P3: global INDEX8 artwork (Pillow), exact RGB565 health overlay.
 if os.path.isfile(join(project_src_dir, "esp_level_up_ui_flash.cpp")):
     import runpy
     levelup_generator = runpy.run_path(join(project_dir, "scripts", "generate_level_up_rom.py"))
