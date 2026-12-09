@@ -435,8 +435,9 @@ static bool cacheNativeBmp(BufferedBmp& target,const char* path,
 }
 static bool preflight(int m){
     if(m==kRom240){
-        Serial.printf("[MAIN-HD] READY ROM baked240 payload=%u cache=0 artworkSd=0\n",
-                      (unsigned)sizeof(kMenuHdRom));
+        if(!prepareMenuFont())return false;
+        Serial.printf("[MAIN-HD] READY ROM generic240 payload=%u cache=%u artworkSd=0\n",
+                      (unsigned)sizeof(kMenuHdRom),(unsigned)sizeof(FontInkCache));
         return true;
     }
     if(m==kNative120){
@@ -514,53 +515,81 @@ static bool drawHdLogo(const uint16_t* fb,uint16_t stride,TFT_eSPI* lcd,DrawStat
     Serial.printf("[MAIN-HD] LOGO source=%s rows=240 bytes=%u\n",native?"SD-DML1":"legacy-fallback",native?97208U:0U);
     return finish(true);
 }
-/* P2: the exact historic V4 baked button states, precomposed once in ROM.
- * The selected state alternates with its original inactive art. */
+/* P3b: the original direct-240 comparator is unchanged. All static
+ * rail pixels are precomposed exactly against kMatte by the host generator.
+ * Reuse the existing scanout buffer; no extra artwork workspace or heap. */
 static bool drawRom240(const uint16_t* fb,uint16_t stride,TFT_eSPI* lcd,
                        int selected,int previous,bool dark,DrawStats* stats){
-    if(optionsPage!=ESP_UAC_OPTIONS_NONE)return false;
+    if(!fontReady || optionsPage!=ESP_UAC_OPTIONS_NONE)return false;
     static_assert(kRows==EspMainMenuHd::Rows && kPanelX+EspMainMenuHd::Width==kWidth,
                   "HD scanout geometry");
     const bool patch=previous>=0&&previous<4;
     if(!patch&&!drawHdLogo(fb,stride,lcd,stats))return false;
-    const unsigned mask=patch?EspMainMenuHd::dirtyButtons(previous,selected,paintedDark,dark):0U;
-    unsigned decoded=0;
-    uint32_t decodeUs=0;
+    static_assert(EspMainMenuHd::TextY==(40-kMainGlyphH)/2+kMainLabelYOffset &&
+                  EspMainMenuHd::TextHeight==kMainGlyphH &&
+                  EspMainMenuHd::TextWidth>=7*kMainGlyphAdvance+kMainGlyphW-kMainGlyphAdvance,
+                  "ROM text corridor must cover every MAIN glyph");
+    const unsigned mask=patch?EspMainMenuHd::dirtyLabels(previous,selected,paintedDark,dark):0U;
+    unsigned expected=0,decoded=0;
+    uint32_t decodeUs=0,composeUs=0;
+    static unsigned pulseCount=0;
+    if(!patch)pulseCount=0;
     for(const auto& q:kMenuHdBands){
         const int target=q.button;
         if(target < -1 || target>3)return false;
-        if(patch&&(target<0||!(mask&(1U<<target))))continue;
-        if(bool(q.active)!=(target>=0&&target==selected&&!dark))continue;
+        int first=0,end=q.rows;
+        if(patch){
+            if(target<0||!(mask&(1U<<target)))continue;
+            first=EspMainMenuHd::textFirst(buttonTop(optionsPage,target),q.top);
+            end=EspMainMenuHd::textEnd(buttonTop(optionsPage,target),q.top,q.rows);
+            if(first>=end)continue;
+        }
+        const int rows=end-first;
+        expected+=rows;
         const uint32_t d=micros();
         if(!EspMainMenuHd::decode(q,kMenuHdRom,sizeof(kMenuHdRom),
                kMenuHdPalettes,kMenuHdPaletteCount,outRows,kRows*kWidth) ||
            EspLevelUpUi_crc(outRows,EspMainMenuHd::Width*q.rows*2U)!=q.crc)
             return false;
-        decodeUs+=micros()-d;++decoded;
-        const int x=patch?kPanelX+ESP_UAC_BUTTON_INSET:kPanelX;
-        const int width=patch?ESP_UAC_BUTTON_WIDTH:EspMainMenuHd::Width;
+        decodeUs+=micros()-d;
+        ++decoded;
+        const uint32_t c=micros();
+        for(int row=first;row<end;++row){
+            if(target>=0)
+                paintLargerTextRow(outRows+row*EspMainMenuHd::Width+ESP_UAC_BUTTON_INSET,
+                                   q.top+row,target,selected,dark,true,optionsPage);
+        }
+        composeUs+=micros()-c;
+        const int x=patch?kPanelX+ESP_UAC_BUTTON_INSET+EspMainMenuHd::TextX:kPanelX;
+        const int width=patch?EspMainMenuHd::TextWidth:EspMainMenuHd::Width;
         const uint32_t l=micros();
-        lcd->startWrite();lcd->setAddrWindow(x,q.top,width,q.rows);
-        for(int row=0;row<q.rows;++row)
-            lcd->pushPixels(outRows+row*EspMainMenuHd::Width+(patch?ESP_UAC_BUTTON_INSET:0),width);
+        lcd->startWrite();
+        lcd->setAddrWindow(x,q.top+first,width,rows);
+        for(int row=first;row<end;++row)
+            lcd->pushPixels(outRows+row*EspMainMenuHd::Width+
+                            (patch?ESP_UAC_BUTTON_INSET+EspMainMenuHd::TextX:0),width);
         lcd->endWrite();
         stats->lcdUs+=micros()-l;
-        stats->rowsSent+=q.rows;
-        ++stats->batches;++stats->audioPumps;
+        stats->rowsSent+=rows;
+        ++stats->batches;
+        ++stats->audioPumps;
         stats->audioBlocks+=(unsigned)EspEntranceMusic_pumpMenuPreview();
         if(((q.top+q.rows)&15)==0)yield();
     }
     unsigned wanted=240U;
-    if(patch){wanted=0;for(int i=0;i<4;++i)if(mask&(1U<<i))wanted+=40U;}
-    const bool ok=stats->rowsSent==wanted;
-    static unsigned pulseCount=0;
-    if(!patch)pulseCount=0;
+    if(patch){
+        wanted=0;
+        for(int i=0;i<4;++i)if(mask&(1U<<i))wanted+=EspMainMenuHd::TextHeight;
+    }
+    const bool ok=expected==wanted&&stats->rowsSent==wanted;
     const bool pulse=patch&&previous==selected&&mask!=0U;
     if(pulse)++pulseCount;
     if(!ok||!patch||previous!=selected||(pulse&&(pulseCount<=3U||pulseCount%8U==0U)))
-        Serial.printf("[MAIN-HD] %s paint=%s rows=%u bands=%u decodeCrcUs=%lu lcdUs=%lu railSd=0 logoRows=%u extraArtworkRam=0 mask=%x phase=%u pulse=%u\n",
-                      ok?"PASS":"FAIL",patch?(pulse?"PULSE":"BUTTONS"):"FULL",stats->rowsSent,decoded,
-                      (unsigned long)decodeUs,(unsigned long)stats->lcdUs,patch?0U:240U,mask,(unsigned)dark,pulseCount);
+        Serial.printf("[MAIN-HD] %s paint=%s rows=%u bands=%u decodeCrcUs=%lu composeUs=%lu lcdUs=%lu railSd=0 logoRows=%u extraArtworkRam=0 mask=%x phase=%u pulse=%u railBytes=%u\n",
+                      ok?"PASS":"FAIL",patch?(pulse?"PULSE":"LABELS"):"FULL",stats->rowsSent,decoded,
+                      (unsigned long)decodeUs,(unsigned long)composeUs,
+                      (unsigned long)stats->lcdUs,patch?0U:240U,mask,(unsigned)dark,pulseCount,
+                      stats->rowsSent*(unsigned)(patch?EspMainMenuHd::TextWidth:EspMainMenuHd::Width)*2U);
     return ok;
 }
 /* Full paint only on mode entry. On selection changes the physical
@@ -711,7 +740,7 @@ static bool draw(const uint16_t* fb,uint16_t stride,TFT_eSPI* lcd,
 extern "C" int EspUacMenuPreview_mode(void){return mode;}
 extern "C" int EspUacMenuPreview_needsBlink(void){
     const uint32_t nowMs=millis();
-    return (mode==kRom240 || (mode==kNative120 && fontReady)) && paintedMode==mode &&
+    return (mode==kNative120 || mode==kRom240) && paintedMode==mode && fontReady &&
            (((nowMs-blinkEpochMs)/kBlinkHalfPeriodMs)&1U)!=(unsigned)paintedDark;
 }
 extern "C" void EspUacMenuPreview_armOptions(void){
@@ -787,16 +816,16 @@ extern "C" int EspUacMenuPreview_enterDefault(void){
     const unsigned largestBefore=(unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
     mode=kClassic;paintedMode=0;paintedSelection=-1;
     releaseMenuFont();
-    if(!preflight(kNative120)){
+    if(!preflight(kRom240)){
         releaseMenuFont();
         Serial.printf("[UAC] DEFAULT FALLBACK mode=CLASSIC reason=assets-or-font heap8=%u largest8=%u\n",
                       (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
                       (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
         return kClassic;
     }
-    mode=kNative120;
-    Serial.printf("[UAC] DEFAULT READY mode=120 generic=1 font=a.bmp inkBytes=%u glyphPaint=%dx%d heap8=%u->%u largest8=%u->%u\n",
-                  (unsigned)sizeof(FontInkCache),kPaintGlyphW,kPaintGlyphH,
+    mode=kRom240;
+    Serial.printf("[UAC] DEFAULT READY mode=ROM240 generic=1 font=a.bmp inkBytes=%u glyphPaint=%dx%d heap8=%u->%u largest8=%u->%u\n",
+                  (unsigned)sizeof(FontInkCache),kMainGlyphW,kMainGlyphH,
                   heapBefore,(unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
                   largestBefore,(unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
     return mode;
@@ -804,8 +833,8 @@ extern "C" int EspUacMenuPreview_enterDefault(void){
 extern "C" int EspUacMenuPreview_cycle(void){
     defaultPending=false;
     /* Classic is never offered as a normal mode; in fallback tap the logo
-     * to reattempt 120 after repairing/remounting SD. */
-    const int next=mode==kNative120?kRom240:
+     * to reattempt ROM240 after repairing/remounting SD. */
+    const int next=(mode==kClassic||mode==kNative120)?kRom240:
                    mode==kRom240?kDirect240:mode==kDirect240?k240As120:kNative120;
     if(mode==kNative120 || mode==kRom240)releaseMenuAssets();
     if(!preflight(next)){
@@ -821,7 +850,7 @@ extern "C" int EspUacMenuPreview_cycle(void){
                     mode==k240As120?"240->120":mode==kRom240?"ROM240":"240",
                   mode==kClassic?"fallback":mode==kNative120?
                     "59x120 nearest-x2":mode==k240As120?
-                    "118x240 decimate2x+nearest-x2":mode==kRom240?"118x240 ROM baked":"118x240 DIRECT");
+                    "118x240 decimate2x+nearest-x2":mode==kRom240?"118x240 ROM generic":"118x240 DIRECT");
     return mode;
 }
 bool EspUacMenuPreview_draw(TFT_eSPI* lcd,const uint16_t* fb,uint16_t stride){
@@ -837,8 +866,11 @@ bool EspUacMenuPreview_draw(TFT_eSPI* lcd,const uint16_t* fb,uint16_t stride){
     const bool changedSelection=current!=paintedMode ||
                                sel!=paintedSelection || paintedPage!=page;
     if(changedSelection){
-        // Restart in bright phase so the real active artwork appears immediately.
-        blinkEpochMs=now;
+        // ROM MAIN only: give the first selection tap immediate visible
+        // feedback instead of waiting up to 450ms for the first dark phase.
+        const bool immediate=current==kRom240&&paintedMode==current&&
+                             paintedPage==page&&sel!=paintedSelection;
+        blinkEpochMs=now-(immediate?kBlinkHalfPeriodMs:0U);
     }
     const bool darkWanted=(current==kNative120 || current==kRom240) &&
                 (((now-blinkEpochMs)/kBlinkHalfPeriodMs)&1U)!=0U;

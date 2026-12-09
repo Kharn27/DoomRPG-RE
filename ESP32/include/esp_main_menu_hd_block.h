@@ -5,13 +5,6 @@
 namespace EspMainMenuHd {
 enum { Width=118, Height=240, Rows=4, Pixels=Width*Rows, NoPalette=65535,
        TextX=6, TextWidth=98, TextY=9, TextHeight=27 };
-/* Exact baked state: only the selected button in the bright phase is active. */
-inline unsigned dirtyButtons(int previous,int selected,bool wasDark,bool dark){
-    if(previous<0||previous>3||selected<0||selected>3)return 0U;
-    const unsigned before=wasDark?0U:1U<<previous;
-    const unsigned after=dark?0U:1U<<selected;
-    return before^after;
-}
 /* Static metal and all unselected labels are always bright. Only a
  * previously dark label needs restoration; only a newly dark label
  * needs dimming. Same-label identical phases need no LCD transaction. */
@@ -33,14 +26,13 @@ struct Band {
     uint16_t bytes, palette;
     uint8_t top, rows;
     int8_t button;
-    uint8_t active;
 };
 static_assert(sizeof(Band)==16U,"MAIN HD descriptor ABI");
 inline bool decode(const Band& q,const uint8_t* pack,size_t packSize,
                    const uint16_t (*palettes)[256],size_t paletteCount,
                    uint16_t* out,size_t capacity) {
     if(!q.rows||q.rows>Rows||q.top>=Height||q.rows>Height-q.top||
-       q.button < -1 || q.button>3||q.active>1||(q.button<0&&q.active)||q.offset>packSize||
+       q.button < -1 || q.button>3||q.offset>packSize||
        q.bytes>packSize-q.offset||capacity<size_t(Width)*q.rows||!out)return false;
     const size_t n=Width*q.rows,end=size_t(q.offset)+q.bytes;
     if(q.palette==NoPalette)

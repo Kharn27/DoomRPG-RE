@@ -131,15 +131,15 @@ assert 'if(!defaultPending)return mode;' in enter
 assert 'defaultPending=false;' in enter
 assert 'mode=kClassic;paintedMode=0;paintedSelection=-1;' in enter
 assert 'releaseMenuFont();' in enter
-assert 'if(!preflight(kNative120)){' in enter
-assert 'mode=kNative120;' in enter
-assert enter.index('if(!preflight(kNative120)){') < enter.index('mode=kNative120;')
+assert 'if(!preflight(kRom240)){' in enter
+assert 'mode=kRom240;' in enter
+assert enter.index('if(!preflight(kRom240)){') < enter.index('mode=kRom240;')
 assert '[UAC] DEFAULT FALLBACK' in enter
 assert '[UAC] DEFAULT READY' in enter
 assert 'MALLOC_CAP_8BIT' in enter
 cycle=section(preview,'extern "C" int EspUacMenuPreview_cycle(void){',
               'bool EspUacMenuPreview_draw(')
-assert 'mode==kNative120?kRom240:' in cycle
+assert '(mode==kClassic||mode==kNative120)?kRom240:' in cycle
 assert 'mode==kRom240?kDirect240:mode==kDirect240?k240As120:kNative120;' in cycle
 assert '(mode+1)%4' not in cycle
 assert 'if(!preflight(next)){' in cycle and 'mode=kClassic;' in cycle
@@ -220,3 +220,24 @@ for y in range(32):
 assert 'esp_uac_menu_preview.h' in options and 'EspUacMenuPreview_optionsPage(' in options
 print("UAC-DEFAULT+OPTIONS HOST PASS: same a.bmp as HELP, MAIN 17x27 / submenu 15x25, 1500B bounded font cache,")
 print("                              cached SD BMP, two-tap navigation, one-tap percentages only, bounded rows")
+
+# P3b: ROM generic default with the exact streamed P2 logo, not old 120 cache.
+rom=section(preview,'static bool drawRom240(', '/* Full paint only')
+logo=section(preview,'static bool drawHdLogo(', '/* P3b:')
+preflight=section(preview,'static bool preflight(int m){','/* SD logo:')
+assert 'if(!prepareMenuFont())return false;' in preflight
+assert 'if(!patch&&!drawHdLogo(fb,stride,lcd,stats))return false;' in rom
+assert 'EspMainMenuHd::dirtyLabels(' in rom
+assert 'paintLargerTextRow(' in rom and 'q.crc' in rom
+assert 'SD.open(' not in rom and 'readAt(' not in rom
+assert 'EspLevelUpUi_crc(frameRows+4,bytes)!=crc' in logo
+assert 'EspSdAudioGate::MainGuard' in logo and 'return finish(false);' in logo
+assert 'source=%s rows=240 bytes=%u' in logo
+assert 'mode=kNative120;optionsPage=ESP_UAC_OPTIONS_ROOT;' in preview
+import struct, zlib
+art=(root/'sdroot/doomrpg/img/menu_logo_240.rgb565').read_bytes()
+assert len(art)==97208 and art[:8]==b'DML1'+struct.pack('<HH',202,240)
+for i in range(60):
+    p=8+i*1620
+    assert struct.unpack_from('<I',art,p)[0]==zlib.crc32(art[p+4:p+1620])
+print("MAIN-HD P3b DML1: 60 strip CRCs, guarded full-only logo and generic default source contract PASS")
