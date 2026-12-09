@@ -16,7 +16,7 @@ inline bool decode(const Band& q,const uint8_t* pack,size_t packSize,
                    uint16_t* out,size_t capacity) {
     if(!q.rows||q.rows>Rows||q.top>=Height||q.rows>Height-q.top||
        q.button < -1 || q.button>3||q.offset>packSize||
-       q.bytes>packSize-q.offset||capacity<Width*q.rows||!out)return false;
+       q.bytes>packSize-q.offset||capacity<size_t(Width)*q.rows||!out)return false;
     const size_t n=Width*q.rows,end=size_t(q.offset)+q.bytes;
     if(q.palette==NoPalette)
         return EspUiAssetBlock::decode(pack,packSize,q.offset,end,
