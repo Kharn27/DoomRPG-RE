@@ -187,7 +187,7 @@ int EspArsenalUi_draw(TFT_eSPI* display,const EspNativeGameplayPlayerState* p,ui
     heap_caps_free(scratch);
     Serial.printf("[ARSENAL] %s mode=%s focus=%u prior=%u owned=%03x bands=%u scratch=%u FNV=%08lx heap8=%u->%u us=%lu asset=ROM-lossless file=NONE scratch=FREE turn=no\n",ok?"PASS":"FALLBACK",dry?"verify":full?"full":"regional",(unsigned)focus,(unsigned)prior,(unsigned)p->weapons,bands,Scratch,(unsigned long)fnv,before,(unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),(unsigned long)(micros()-start));
     Serial.printf("[ARSENAL-IO] %s baseSdReads=0 assetSdReads=0 assetSdBytes=0 opens=0 seeks=0 lcdBytes=%u windows=%u decodeBytes=%u romBytes=%u\n",ok?"PASS":"FAIL",lcdBytes,windows,decodeBytes,(unsigned)sizeof(kArsenalRom));
-    Serial.printf("[ARSENAL-LZ4] %s mode=%s decodedBands=%u expectedBands=%u detailBlocks=1 decodeCrcUs=%lu paletteBytes=%u descriptorBytes=%u workspace=0 residentRam=0\\n",
+    Serial.printf("[ARSENAL-LZ4] %s mode=%s decodedBands=%u expectedBands=%u detailBlocks=1 decodeCrcUs=%lu paletteBytes=%u descriptorBytes=%u workspace=0 residentRam=0\n",
                   ok?"PASS":"FAIL",full?"full":"regional",bands,expectedBands,(unsigned long)decodeUs,
                   (unsigned)sizeof(kArsenalPalettes),(unsigned)sizeof(kArsenalBlocks));
     return ok?1:0;
