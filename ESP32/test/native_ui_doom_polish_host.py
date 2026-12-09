@@ -165,7 +165,13 @@ assert "if (luminositeOpen)" in options
 assert "if (armedItem != item && !uacInstant)" in options
 assert "const int uacInstant=EspUacMenuPreview_optionsActive();" in options
 assert options.count("if (armedItem != item && !uacInstant)") == 2
-assert options.count("if (armedItem != item)") == 4
+assert options.count("if (armedItem != item)") == 3
+theme_route = options[options.index("if (themeOpen) {"):
+                      options.index("/* VIDEO has its own four spacious touch zones.")]
+assert "if (armedItem != item)" not in theme_route
+assert theme_route.count("themeOpen = 0U;") == 1
+assert "confirmation=single-tap stay=THEME" in theme_route
+assert "if (!paintThemeState())" in theme_route
 assert "if (item == OPTIONS_VIDEO_ITEM)" in options
 assert "luminositeOpen = 1U;" in options
 assert "if (item == 0)" in options

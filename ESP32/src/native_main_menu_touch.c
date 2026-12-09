@@ -420,6 +420,8 @@ void DoomRPG_esp32MainMenuTouchOnTap(int16_t screenX,
 static PlatformTapCallback downstreamTapCallback = NULL;
 static int gateSelectedItem = 0;
 static int lastTappedItem = -1;
+/* Read-only view of the existing confirmation gate; no second arm owner. */
+int EspUacMenuPreview_armedItem(void) { return lastTappedItem; }
 static uint32_t gateTapCount = 0;
 
 void PlatformInput_setTapCallbackBase(PlatformTapCallback callback);
@@ -526,10 +528,13 @@ static void gatedTap(int16_t screenX,
         ? EspUacMenu_hitPhysical(screenX, screenY)
         : gateHitItem(screenX, screenY);
     if (hit < 0) {
+        const int wasArmed = lastTappedItem >= 0;
         lastTappedItem = -1;
         /* Invisible legacy rail MUST NOT accept touches behind UAC. */
         if (EspUacMenuPreview_mode() == 0)
             downstreamTapCallback(screenX, screenY, pressure, rawX, rawY);
+        else if (wasArmed)
+            (void)Esp32PlatformVideo_present();
         return;
     }
     if (EspUacMenuPreview_mode() != 0)

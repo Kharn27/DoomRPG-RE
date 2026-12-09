@@ -15,7 +15,10 @@
 #include "esp_native_font_tint.h"
 #include "esp_native_indexed_bmp.h"
 #include "esp_main_menu_skin.h"
+#include "esp_native_orientation.h"
 #include "esp_uac_font_theme.h"
+#include "esp_level_up_ui.h"
+#include "esp_main_menu_hd.generated.h"
 
 namespace {
 constexpr int kPanelX=ESP_UAC_PANEL_LEFT,kWidth=320,kHeight=240;
@@ -97,6 +100,8 @@ static bool optionsPending=false;
 static int paintedPage=ESP_UAC_OPTIONS_NONE,paintedArmed=0;
 static uint8_t paintedEnabledMask=0U;
 static uint8_t paintedTheme=0xffU;
+static uint8_t paintedOrientation=0xffU;
+static bool nativeLogoRetained=false;
 constexpr uint32_t kBlinkHalfPeriodMs=450U;
 static uint32_t blinkEpochMs=0U;
 static bool paintedDark=false;
@@ -156,9 +161,9 @@ const char* const kSha256[2][9] = {
   }
 };
 /* 0 CLASSIC is now strictly a fail-closed fallback. Normal MENU_MAIN opens
- * native-120 first; optional logo comparisons cycle 120 -> 240->120 ->
- * direct-240 -> 120, NEVER into CLASSIC without an asset/paint failure. */
-enum { kClassic=0,kNative120=1,k240As120=2,kDirect240=3 };
+ * native-120 first; optional logo comparisons cycle 120 ->
+ * ROM-240 -> direct-240 -> 240->120 -> 120, NEVER into CLASSIC without an asset/paint failure. */
+enum { kClassic=0,kNative120=1,k240As120=2,kDirect240=3,kRom240=4 };
 constexpr bool kStrictSha256=false;
 static int assetTier(int m){return m==kNative120?120:240;}
 int mode=kClassic;
@@ -352,7 +357,7 @@ static bool prepareMenuFont(){
  * lower only in MENU_MAIN; submenus retain their proven 15x25 text boxes.
  * No new atlas, RAM, code path or changes to game presentation. */
 static void paintLargerTextRow(uint16_t* dst,int py,int index,int selected,
-                               bool darkPhase,bool patch,int page){
+                               bool darkPhase,bool patch,int page,const uint8_t* plate=nullptr){
     if(!fontReady||index<0||index>=pageCount(page))return;
     const char* label=labelAt(page,index);
     if(!label)return;
@@ -389,6 +394,12 @@ static void paintLargerTextRow(uint16_t* dst,int py,int index,int selected,
             EspNativeFontTint_apply(fontSourcePalette[k],modR,modG,modB,
                                     fontSourceIsSD?1U:0U):
             EspUacFontTheme_tintColor(fontSourcePalette[k],tone);
+    // MAIN glyphs can overlap (17px ink / 13px advance). Stage the
+    // last nontransparent ink index for each pixel so 80% alpha is applied
+    // exactly once to the decoded metal, never accumulated on overlap.
+    // 110 bytes of transient row scratch, no persistent asset or cache.
+    const bool alphaText=mode==kRom240 && patch;
+    uint8_t inkRow[ESP_UAC_BUTTON_WIDTH]={};
     for(int i=0;i<len;++i){
         /* Main-menu labels are lowercase, OPTIONS labels already uppercase.
          * An unconditional ASCII transform turns 'U' into '5'. */
@@ -404,6 +415,7 @@ static void paintLargerTextRow(uint16_t* dst,int py,int index,int selected,
             if(ink==0U)continue; /* atlas transparent magenta */
             const int dx=destOrigin+xStart+i*advance+x;
             if(dx<0||dx>=(patch?ESP_UAC_BUTTON_WIDTH:kWidth))continue;
+            if(alphaText){inkRow[dx]=(uint8_t)ink;continue;}
             uint16_t color=rowInk[ink];
             /* Unselected = full, legible three-stop gradient. Only the
              * selected label pulses light/dark, retaining a static button
@@ -414,6 +426,19 @@ static void paintLargerTextRow(uint16_t* dst,int py,int index,int selected,
             else if(index==selected && darkPhase)
                 color=EspUacFontTheme_scale565(color,2U,5U);
             dst[dx]=color;
+        }
+    }
+    if(alphaText){
+        const bool disabled=page!=ESP_UAC_OPTIONS_NONE &&
+                            !(optionsEnabledMask&(1U<<index));
+        for(int x=0;x<ESP_UAC_BUTTON_WIDTH;++x){
+            const unsigned ink=inkRow[x];
+            if(!ink||(plate&&!plate[x*4+3]))continue;
+            uint16_t color=rowInk[ink];
+            if(disabled)color=EspUacFontTheme_scale565(color,1U,2U);
+            else if(index==selected && darkPhase)
+                color=EspUacFontTheme_scale565(color,2U,5U);
+            dst[x]=EspMainMenuHd::blendText80(dst[x],color);
         }
     }
 }
@@ -432,6 +457,24 @@ static bool cacheNativeBmp(BufferedBmp& target,const char* path,
     target.bmp=source.bmp;target.pixels=data;return true;
 }
 static bool preflight(int m){
+    if(m==kRom240){
+        releaseBufferedBmps();
+        if(!cacheNativeBmp(genericCache,"/doomrpg/img/menu_generic_240.bmp",110U,40U,nullptr)){
+            releaseMenuAssets();return false;
+        }
+        const uint32_t plateCrc=EspLevelUpUi_crc(genericCache.pixels,17600U);
+        if(plateCrc!=kMenuHdPlateCrc){
+            Serial.printf("[MAIN-HD] BUTTON FAIL reason=SD-pixel-crc actual=%08lx expected=%08lx\n",
+                          (unsigned long)plateCrc,(unsigned long)kMenuHdPlateCrc);
+            releaseMenuAssets();return false;
+        }
+        if(!prepareMenuFont()){releaseMenuAssets();return false;}
+        Serial.printf("[MAIN-HD] BUTTON source=SD-BMP-V4 rawBytes=17600 cache=menu-only crc=%08lx alpha=verified\n",
+                      (unsigned long)plateCrc);
+        Serial.printf("[MAIN-HD] READY ROM frame240 payload=%u cache=%u artworkSd=0 button=SD-BMP-V4 blink=alpha-spans textOpacity=80\n",
+                      (unsigned)sizeof(kMenuHdRom),(unsigned)(sizeof(FontInkCache)+17600U));
+        return true;
+    }
     if(m==kNative120){
         releaseBufferedBmps();
         char frameName[72];
@@ -467,12 +510,168 @@ static bool preflight(int m){
                   m,assetTier(m),kStrictSha256?"strict-sha256":"structure+dimensions");
     return true;
 }
+/* SD logo: DML1 + LE dimensions + 60 (LE CRC32, four RGB565 rows).
+ * One transient handle, existing scratch, no logo read on button patches.
+ * Missing/invalid header falls back to original logical logo; corrupt
+ * payload fails closed to CLASSIC through the existing presentation owner. */
+static bool drawHdLogo(const uint16_t* fb,uint16_t stride,TFT_eSPI* lcd,DrawStats* stats){
+    constexpr unsigned bytes=202U*kRows*2U;
+    static_assert(sizeof(frameRows)>=bytes+4U,"logo strip scratch");
+    File file;
+    {EspSdAudioGate::MainGuard gate;file=SD.open("/doomrpg/img/menu_logo_240.rgb565",FILE_READ);}
+    auto finish=[&](bool ok){EspSdAudioGate::MainGuard gate;if(file)file.close();return ok;};
+    const uint8_t expected[8]={'D','M','L','1',202,0,240,0};
+    uint8_t header[8]={};
+    const bool native=file&&file.size()==8U+60U*(bytes+4U)&&
+        readAt(&file,0,header,sizeof(header))&&memcmp(header,expected,sizeof(header))==0;
+    for(int y=0;y<240;y+=kRows){
+        if(native){
+            const uint32_t s=micros();
+            if(!readAt(&file,8U+(unsigned)(y/kRows)*(bytes+4U),frameRows,bytes+4U))
+                return finish(false);
+            const uint32_t crc=(uint32_t)frameRows[0]|((uint32_t)frameRows[1]<<8)|
+                ((uint32_t)frameRows[2]<<16)|((uint32_t)frameRows[3]<<24);
+            if(EspLevelUpUi_crc(frameRows+4,bytes)!=crc)return finish(false);
+            memcpy(outRows,frameRows+4,bytes);
+            stats->sdUs+=micros()-s;
+        }else{
+            for(int row=0;row<kRows;++row)for(int x=0;x<kPanelX;++x)
+                outRows[row*kPanelX+x]=fb[((y+row)/2)*stride+(x*102/kPanelX)];
+        }
+        const uint32_t l=micros();
+        lcd->startWrite();lcd->setAddrWindow(0,y,kPanelX,kRows);
+        for(int row=0;row<kRows;++row)lcd->pushPixels(outRows+row*kPanelX,kPanelX);
+        lcd->endWrite();
+        stats->lcdUs+=micros()-l;
+        ++stats->batches;++stats->audioPumps;
+        stats->audioBlocks+=(unsigned)EspEntranceMusic_pumpMenuPreview();
+        if((y&15)==0)yield();
+    }
+    Serial.printf("[MAIN-HD] LOGO source=%s rows=240 bytes=%u\n",native?"SD-DML1":"legacy-fallback",native?97208U:0U);
+    nativeLogoRetained=native;
+    return finish(true);
+}
+/* P4: shared ROM240 frame plus actual SD generic BMP (P4d). All static
+ * rail pixels are precomposed exactly against kMatte by the host generator.
+ * Reuse the existing scanout buffer; no extra artwork workspace or heap. */
+static bool drawRom240(const uint16_t* fb,uint16_t stride,TFT_eSPI* lcd,
+                       int selected,int previous,bool dark,DrawStats* stats){
+    if(!fontReady || !genericCache.pixels || pageSlotCount(optionsPage)!=4 || selected<0 ||
+       selected>=pageCount(optionsPage))return false;
+    static_assert(kRows==EspMainMenuHd::Rows && kPanelX+EspMainMenuHd::Width==kWidth,
+                  "HD scanout geometry");
+    const bool patch=previous>=0&&previous<pageCount(optionsPage);
+    // Retain the native left panel within a continuous ROM owner, including
+    // page/theme changes. Repaint on owner entry or hardware rotation;
+    // the logical fallback is deliberately never assumed to be retained.
+    const bool logoNeeded=!patch && (!nativeLogoRetained || paintedMode!=kRom240 ||
+                                     paintedOrientation!=Esp32Orientation_get());
+    if(logoNeeded&&!drawHdLogo(fb,stride,lcd,stats))return false;
+    static_assert(EspMainMenuHd::TextY==(40-kMainGlyphH)/2+kMainLabelYOffset &&
+                  EspMainMenuHd::TextHeight==kMainGlyphH &&
+                  EspMainMenuHd::TextWidth>=7*kMainGlyphAdvance+kMainGlyphW-kMainGlyphAdvance,
+                  "ROM text corridor must cover every MAIN glyph");
+    const bool mainPage=optionsPage==ESP_UAC_OPTIONS_NONE;
+    static_assert(static_cast<int>(EspMainMenuHd::ButtonInset)==static_cast<int>(ESP_UAC_BUTTON_INSET) &&
+                  static_cast<int>(EspMainMenuHd::ButtonWidth)==static_cast<int>(ESP_UAC_BUTTON_WIDTH) &&
+                  EspMainMenuHd::ButtonHeight==40,"ROM blink plate geometry");
+    const unsigned valid=(1U<<pageCount(optionsPage))-1U;
+    const unsigned oldEnabled=mainPage?valid:(paintedEnabledMask&valid);
+    const unsigned enabled=mainPage?valid:(optionsEnabledMask&valid);
+    const unsigned black=EspMainMenuHd::blackMask(selected,dark,enabled);
+    // All four physical sockets are black, independent of theme and focus.
+    // The original frame overlay is preserved; only plate and ink pulse.
+    const uint16_t socketTone=0x0000U;
+    const unsigned mask=patch?EspMainMenuHd::dirtyButtons(previous,selected,
+                              paintedDark,dark,oldEnabled,enabled):0U;
+    unsigned expected=0,decoded=0,railBytes=0,spans=0;
+    uint32_t decodeUs=0,composeUs=0;
+    static unsigned pulseCount=0;
+    if(!patch)pulseCount=0;
+    for(const auto& q:kMenuHdBands){
+        const int target=q.button;
+        if(target < -1 || target>3)return false;
+        if(patch&&(target<0||!(mask&(1U<<target))))continue;
+        const int rows=q.rows;
+        expected+=rows;
+        const uint32_t d=micros();
+        if(!EspMainMenuHd::decode(q,kMenuHdRom,sizeof(kMenuHdRom),
+               kMenuHdPalettes,kMenuHdPaletteCount,outRows,kRows*kWidth) ||
+           EspLevelUpUi_crc(outRows,EspMainMenuHd::Width*q.rows*2U)!=q.crc)
+            return false;
+        decodeUs+=micros()-d;
+        ++decoded;
+        const uint32_t c=micros();
+        for(int row=0;row<rows;++row){
+            if(target<0)continue;
+            uint16_t* rail=outRows+row*EspMainMenuHd::Width;
+            const int py=q.top+row;
+            const int localY=py-buttonTop(optionsPage,target);
+            if(localY<0||localY>=40)return false;
+            const bool dim=(black&(1U<<target))!=0U;
+            const uint8_t* bgra=genericCache.pixels+(39-localY)*110U*4U;
+            EspMainMenuHd::composePlateRow(rail,bgra,dim,
+                kMenuHdOverlay+kMenuHdOverlayOffsets[py],
+                kMenuHdOverlay+kMenuHdOverlayOffsets[py+1],
+                socketTone);
+            paintLargerTextRow(rail+ESP_UAC_BUTTON_INSET,py,
+                               target,selected,dim,true,optionsPage,bgra);
+        }
+        composeUs+=micros()-c;
+        const uint32_t l=micros();
+        lcd->startWrite();
+        if(patch){
+            // Only source-alpha spans may change. Leave every transparent
+            // pixel, including disconnected corner/centre holes, on the TFT.
+            for(int row=0;row<rows;++row){
+                const int localY=q.top+row-buttonTop(optionsPage,target);
+                const uint8_t* bgra=genericCache.pixels+(39-localY)*110U*4U;
+                uint16_t* pixels=outRows+row*EspMainMenuHd::Width+ESP_UAC_BUTTON_INSET;
+                int cursor=0,first=0,count=0;
+                while(EspMainMenuHd::nextPlateSpan(bgra,cursor,first,count)){
+                    lcd->setAddrWindow(kPanelX+ESP_UAC_BUTTON_INSET+first,q.top+row,count,1);
+                    lcd->pushPixels(pixels+first,count);
+                    railBytes+=(unsigned)count*2U;
+                    ++spans;
+                }
+            }
+        }else{
+            lcd->setAddrWindow(kPanelX,q.top,EspMainMenuHd::Width,rows);
+            for(int row=0;row<rows;++row)
+                lcd->pushPixels(outRows+row*EspMainMenuHd::Width,EspMainMenuHd::Width);
+            railBytes+=(unsigned)rows*EspMainMenuHd::Width*2U;
+        }
+        lcd->endWrite();
+        stats->lcdUs+=micros()-l;
+        stats->rowsSent+=rows;
+        ++stats->batches;
+        ++stats->audioPumps;
+        stats->audioBlocks+=(unsigned)EspEntranceMusic_pumpMenuPreview();
+        if(((q.top+q.rows)&15)==0)yield();
+    }
+    unsigned wanted=240U;
+    if(patch){
+        wanted=0;
+        for(int i=0;i<pageCount(optionsPage);++i)if(mask&(1U<<i))wanted+=EspMainMenuHd::ButtonHeight;
+    }
+    const bool ok=expected==wanted&&stats->rowsSent==wanted;
+    const bool pulse=patch&&previous==selected&&mask!=0U;
+    if(pulse)++pulseCount;
+    if(!ok||!patch||previous!=selected||(pulse&&(pulseCount<=3U||pulseCount%8U==0U)))
+        Serial.printf("[MAIN-HD] %s paint=%s rows=%u bands=%u decodeCrcUs=%lu composeUs=%lu lcdUs=%lu railSd=0 logoRows=%u extraArtworkRam=17600 mask=%x phase=%u pulse=%u railBytes=%u spans=%u page=%d dimMask=%x socketMask=f socketTone=%04x\n",
+                      ok?"PASS":"FAIL",patch?(pulse?"PULSE":"BUTTONS"):"FULL",stats->rowsSent,decoded,
+                      (unsigned long)decodeUs,(unsigned long)composeUs,
+                      (unsigned long)stats->lcdUs,logoNeeded?240U:0U,mask,(unsigned)dark,pulseCount,
+                      railBytes,spans,optionsPage,black,(unsigned)socketTone);
+    return ok;
+}
 /* Full paint only on mode entry. On selection changes the physical
  * difference is confined to two 110x40 button rectangles: the opaque matte,
  * button BMP and fixed frame overlay are reproduced pixel-for-pixel there.
  * Preserve the original 160x120 framebuffer and all native input owners. */
 static bool draw(const uint16_t* fb,uint16_t stride,TFT_eSPI* lcd,
                  int m,int selected,int previous,bool darkPhase,DrawStats* stats){
+    if(m==kRom240)return drawRom240(fb,stride,lcd,selected,previous,darkPhase,stats);
     OpenImage frame{},button{};
     char path[72];
     const int scale=m==kDirect240?1:2;
@@ -612,16 +811,23 @@ static bool draw(const uint16_t* fb,uint16_t stride,TFT_eSPI* lcd,
 } // namespace
 
 extern "C" int EspUacMenuPreview_mode(void){return mode;}
+static bool blinkArmed(){
+    return optionsPage==ESP_UAC_OPTIONS_NONE?
+        EspUacMenuPreview_armedItem()==EspUacMenuPreview_selectedIndex() &&
+        EspUacMenuPreview_armedItem()>=0:optionsArmed!=0;
+}
 extern "C" int EspUacMenuPreview_needsBlink(void){
     const uint32_t nowMs=millis();
-    return mode==kNative120 && paintedMode==kNative120 && fontReady &&
-           (((nowMs-blinkEpochMs)/kBlinkHalfPeriodMs)&1U)!=(unsigned)paintedDark;
+    const bool dark=(mode!=kRom240||blinkArmed()) &&
+        (((nowMs-blinkEpochMs)/kBlinkHalfPeriodMs)&1U)!=0U;
+    return (mode==kNative120 || mode==kRom240) && paintedMode==mode && fontReady &&
+           dark!=paintedDark;
 }
 extern "C" void EspUacMenuPreview_armOptions(void){
     optionsPending=true; /* preflight deferred until after root FNV/heap oracles */
 }
 extern "C" int EspUacMenuPreview_optionsActive(void){
-    return mode==kNative120 && optionsPage!=ESP_UAC_OPTIONS_NONE;
+    return mode==kRom240 && optionsPage!=ESP_UAC_OPTIONS_NONE;
 }
 extern "C" int EspUacMenuPreview_optionsHit(int16_t x,int16_t y){
     if(!EspUacMenuPreview_optionsActive() ||
@@ -654,14 +860,15 @@ extern "C" int EspUacMenuPreview_enterOptions(void){
     optionsPending=false;
     optionsPage=ESP_UAC_OPTIONS_NONE;
     if(mode!=kClassic)EspUacMenuPreview_reset();
-    if(!preflight(kNative120)){
+    if(!preflight(kRom240)){
+        releaseMenuAssets();
         Serial.println("[UAC] OPTIONS fallback=procedural reason=sd-or-font");
         return 0;
     }
-    mode=kNative120;optionsPage=ESP_UAC_OPTIONS_ROOT;
+    mode=kRom240;optionsPage=ESP_UAC_OPTIONS_ROOT;
     optionsSelection=0;optionsArmed=0;optionsEnabledMask=0x07U;
     paintedMode=0;paintedSelection=-1;paintedPage=ESP_UAC_OPTIONS_NONE;
-    Serial.printf("[UAC] OPTIONS ready=1 generic=menu_generic_120 buttons=1 fontBytes=%u\n",
+    Serial.printf("[UAC] OPTIONS ready=1 mode=ROM240 generic=menu_generic_240 buttons=1 fontBytes=%u\n",
                   (unsigned)sizeof(FontInkCache));
     return 1;
 }
@@ -676,7 +883,8 @@ extern "C" void EspUacMenuPreview_reset(void){
     mode=kClassic;paintedMode=0;paintedSelection=-1;defaultPending=false;
     optionsPending=false;optionsPage=ESP_UAC_OPTIONS_NONE;
     paintedPage=ESP_UAC_OPTIONS_NONE;paintedEnabledMask=0U;paintedArmed=0;
-    paintedTheme=0xffU;paintedDark=false;blinkEpochMs=0U;
+    paintedTheme=0xffU;paintedOrientation=0xffU;nativeLogoRetained=false;
+    paintedDark=false;blinkEpochMs=0U;
     releaseMenuAssets();
 }
 /* Called ONLY after MENU_MAIN's strict heap-equality and framebuffer FNV
@@ -690,16 +898,16 @@ extern "C" int EspUacMenuPreview_enterDefault(void){
     const unsigned largestBefore=(unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
     mode=kClassic;paintedMode=0;paintedSelection=-1;
     releaseMenuFont();
-    if(!preflight(kNative120)){
+    if(!preflight(kRom240)){
         releaseMenuFont();
         Serial.printf("[UAC] DEFAULT FALLBACK mode=CLASSIC reason=assets-or-font heap8=%u largest8=%u\n",
                       (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
                       (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
         return kClassic;
     }
-    mode=kNative120;
-    Serial.printf("[UAC] DEFAULT READY mode=120 generic=1 font=a.bmp inkBytes=%u glyphPaint=%dx%d heap8=%u->%u largest8=%u->%u\n",
-                  (unsigned)sizeof(FontInkCache),kPaintGlyphW,kPaintGlyphH,
+    mode=kRom240;
+    Serial.printf("[UAC] DEFAULT READY mode=ROM240 generic=1 font=a.bmp inkBytes=%u glyphPaint=%dx%d heap8=%u->%u largest8=%u->%u\n",
+                  (unsigned)sizeof(FontInkCache),kMainGlyphW,kMainGlyphH,
                   heapBefore,(unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
                   largestBefore,(unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
     return mode;
@@ -707,10 +915,10 @@ extern "C" int EspUacMenuPreview_enterDefault(void){
 extern "C" int EspUacMenuPreview_cycle(void){
     defaultPending=false;
     /* Classic is never offered as a normal mode; in fallback tap the logo
-     * to reattempt 120 after repairing/remounting SD. */
-    const int next=mode==kNative120?k240As120:
-                   mode==k240As120?kDirect240:kNative120;
-    if(mode==kNative120 && next!=kNative120)releaseMenuAssets();
+     * to reattempt ROM240 after repairing/remounting SD. */
+    const int next=(mode==kClassic||mode==kNative120)?kRom240:
+                   mode==kRom240?kDirect240:mode==kDirect240?k240As120:kNative120;
+    if(mode==kNative120 || mode==kRom240)releaseMenuAssets();
     if(!preflight(next)){
         releaseMenuAssets();
         mode=kClassic;paintedMode=0;paintedSelection=-1;
@@ -721,10 +929,10 @@ extern "C" int EspUacMenuPreview_cycle(void){
     paintedMode=0;paintedSelection=-1;
     Serial.printf("[UAC] MODE %s source=%s physical=320x240 buttons=110x40 RAM=6680B-BSS+1428B-menu-only\n",
                   mode==kClassic?"CLASSIC":mode==kNative120?"120":
-                    mode==k240As120?"240->120":"240",
+                    mode==k240As120?"240->120":mode==kRom240?"ROM240":"240",
                   mode==kClassic?"fallback":mode==kNative120?
                     "59x120 nearest-x2":mode==k240As120?
-                    "118x240 decimate2x+nearest-x2":"118x240 DIRECT");
+                    "118x240 decimate2x+nearest-x2":mode==kRom240?"118x240 ROM generic":"118x240 DIRECT");
     return mode;
 }
 bool EspUacMenuPreview_draw(TFT_eSPI* lcd,const uint16_t* fb,uint16_t stride){
@@ -736,29 +944,38 @@ bool EspUacMenuPreview_draw(TFT_eSPI* lcd,const uint16_t* fb,uint16_t stride){
                   EspUacMenuPreview_selectedIndex():optionsSelection;
     if(sel<0||sel>=pageCount(page))return false;
     const uint8_t theme=EspMainMenuSkin_getTheme();
+    const uint8_t orientation=Esp32Orientation_get();
     const uint32_t now=millis();
+    const int armed=current==kRom240?(blinkArmed()?1:0):optionsArmed;
     const bool changedSelection=current!=paintedMode ||
                                sel!=paintedSelection || paintedPage!=page;
-    if(changedSelection)blinkEpochMs=now;
-    const bool darkWanted=current==kNative120 &&
+    const bool changedArm=paintedArmed!=armed;
+    if(changedSelection||changedArm){
+        // A genuine first tap gets immediate feedback even on default START.
+        const bool immediate=current==kRom240&&armed&&paintedMode==current&&
+                             paintedPage==page&&(sel!=paintedSelection||changedArm);
+        blinkEpochMs=now-(immediate?kBlinkHalfPeriodMs:0U);
+    }
+    const bool darkWanted=(current==kNative120 || current==kRom240) &&
+                (current!=kRom240||armed) &&
                 (((now-blinkEpochMs)/kBlinkHalfPeriodMs)&1U)!=0U;
     if(current==paintedMode && sel==paintedSelection &&
-       paintedPage==page && paintedArmed==optionsArmed &&
+       paintedPage==page && paintedArmed==armed &&
        paintedEnabledMask==optionsEnabledMask &&
-       paintedTheme==theme && paintedDark==darkWanted)return true;
-    const bool blinkOnly=!changedSelection && current==paintedMode &&
-        paintedArmed==optionsArmed && paintedEnabledMask==optionsEnabledMask &&
-        paintedTheme==theme && paintedDark!=darkWanted;
+       paintedTheme==theme && paintedOrientation==orientation && paintedDark==darkWanted)return true;
+    const bool blinkOnly=!changedSelection && !changedArm && current==paintedMode &&
+        paintedArmed==armed && paintedEnabledMask==optionsEnabledMask &&
+        paintedTheme==theme && paintedOrientation==orientation && paintedDark!=darkWanted;
     /* Repaint all labels when the palette changes, not only the armed button. */
     const int previous=(current==paintedMode && paintedPage==page &&
-                        paintedTheme==theme)?
+                        paintedTheme==theme && paintedOrientation==orientation)?
                        paintedSelection:-1;
     const uint32_t start=millis();
     DrawStats stats{};
     const bool ok=draw(fb,stride,lcd,current,sel,previous,darkWanted,&stats);
     if(ok){paintedMode=current;paintedSelection=sel;paintedPage=page;
-           paintedArmed=optionsArmed;paintedEnabledMask=optionsEnabledMask;
-           paintedTheme=theme;paintedDark=darkWanted;}
+           paintedArmed=armed;paintedEnabledMask=optionsEnabledMask;
+           paintedTheme=theme;paintedOrientation=orientation;paintedDark=darkWanted;}
     if(!blinkOnly)Serial.printf("[UAC] PRESENT mode=%d page=%d selected=%d prior=%d paint=%s result=%s ms=%lu sdMs=%lu lcdMs=%lu batches=%u rows=%u buttonOpens=%u audioPumps=%u audioBlocks=%u heap=%u framebuffer=unchanged\n",
                   current,page,sel,previous,previous>=0?"BUTTONS":"FULL",
                   ok?"OK":"FAIL",static_cast<unsigned long>(millis()-start),
