@@ -25,13 +25,6 @@ inline unsigned dirtyButtons(int previous,int selected,bool wasDark,bool dark,
     return (blackMask(previous,wasDark,oldEnabled)^blackMask(selected,dark,enabled))|
            ((oldEnabled^enabled)&15U);
 }
-/* The armed socket keeps the same matte in both pulse phases.
- * A focus change is distinct from a dim transition: restore old socket
- * and paint new socket including zero-alpha pixels exactly once. */
-inline unsigned socketChanges(int previous,int selected,bool wasArmed,bool armed,
-                              unsigned oldEnabled,unsigned enabled){
-    return blackMask(previous,wasArmed,oldEnabled)^blackMask(selected,armed,enabled);
-}
 /* Actual SD V4 plate, dim RGB only; preserve alpha. Sparse frame
  * overlay restores original matte -> plate -> frame compositing order. */
 struct FramePixel { uint8_t x,b,g,r,a; };

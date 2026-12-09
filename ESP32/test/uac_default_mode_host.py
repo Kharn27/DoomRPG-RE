@@ -273,10 +273,13 @@ assert 'wanted+=EspMainMenuHd::ButtonHeight;' in rom
 assert 'while(EspMainMenuHd::nextPlateSpan(bgra,cursor,first,count))' in rom
 assert 'lcd->setAddrWindow(kPanelX+ESP_UAC_BUTTON_INSET+first,q.top+row,count,1)' in rom
 assert 'EspMainMenuSkin_letterTone(4,9)' in rom
-assert 'EspMainMenuHd::socketChanges(' in rom
-assert '(focus&(1U<<target))?socketTone:kMatte' in rom
-assert 'if(patch && (socketDirty&(1U<<target)))' in rom
-assert 'socketDirty==0U' in rom
+# All four sockets use the same tone, independent of selection or phase.
+assert 'kMenuHdOverlay+kMenuHdOverlayOffsets[py+1],\n                socketTone);' in rom
+assert 'socketChanges' not in rom and 'socketDirty' not in rom
+assert 'const unsigned mask=patch?EspMainMenuHd::dirtyButtons(previous,selected,' in rom
+assert 'socketMask=f socketTone=%04x' in rom
+assert 'if(patch){\n            // Only source-alpha spans may change.' in rom
+assert 'paintedTheme==theme && paintedOrientation==orientation)?' in preview
 assert 'dimMask=%x' in rom
 assert 'const bool alphaText=mode==kRom240 && patch;' in preview
 assert 'uint8_t inkRow[ESP_UAC_BUTTON_WIDTH]={};' in preview
