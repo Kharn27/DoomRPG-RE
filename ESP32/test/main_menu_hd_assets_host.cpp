@@ -94,9 +94,15 @@ int main(int argc,char** argv){
         }
         assert(rows==27U);
     }
-    // Real decoded rail pixels: black is exact 0x0000, side frame and
-    // guards untouched; restoring a band is the same verified ROM decode.
-    unsigned blackPixels=0;
+    // Real V4 source alpha + decoded rail: the chamfered aperture is
+    // strictly inside the opaque button and never covers the frame.
+    // Preserve all pixels outside it; restore exact ROM in bright phase.
+    unsigned aperturePixels=0,blackPixels=0,featherPixels=0;
+    const int expectedInset[40]={
+        55,55,55,55,55,55,55,27,13,9,
+        8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,
+        11,15,24,55,55,55,55,55,55
+    };
     for(const auto& q:kMenuHdBands)if(q.button>=0){
         uint16_t guard[EspMainMenuHd::Pixels+2]={};
         guard[0]=0xbeef;guard[EspMainMenuHd::Pixels+1]=0xcafe;
@@ -106,10 +112,27 @@ int main(int argc,char** argv){
         uint16_t original[EspMainMenuHd::Pixels]={};
         memcpy(original,out,q.rows*118U*2U);
         for(unsigned row=0;row<q.rows;++row){
-            EspMainMenuHd::blackenButtonRow(out+row*118U);
-            for(unsigned x=0;x<118;++x){
-                if(x>=4&&x<114){assert(out[row*118U+x]==0);++blackPixels;}
-                else assert(out[row*118U+x]==original[row*118U+x]);
+            const int py=q.top+row;
+            const int localY=py-tops[q.button];
+            assert(localY>=0&&localY<40);
+            const int inset=expectedInset[localY];
+            assert(EspMainMenuHd::apertureInset(localY)==inset);
+            EspMainMenuHd::blackenButtonRow(out+row*118U,localY);
+            for(int x=0;x<118;++x){
+                const int bx=x-4;
+                const uint16_t before=original[row*118U+x];
+                const uint16_t after=out[row*118U+x];
+                if(bx>=inset&&bx<110-inset){
+                    ++aperturePixels;
+                    assert(button[122U+4U*((39U-localY)*110U+bx)+3U]==255U);
+                    assert(frame[122U+4U*((239U-py)*118U+x)+3U]==0U);
+                    if(bx==inset||bx==109-inset||localY==7||localY==33){
+                        const unsigned r=(before>>11U)/2U;
+                        const unsigned g=((before>>5U)&63U)/2U;
+                        const unsigned b=(before&31U)/2U;
+                        assert(after==((r<<11U)|(g<<5U)|b));++featherPixels;
+                    }else{assert(after==0U);++blackPixels;}
+                }else assert(after==before);
             }
         }
         assert(guard[0]==0xbeef&&guard[EspMainMenuHd::Pixels+1]==0xcafe);
@@ -117,7 +140,19 @@ int main(int argc,char** argv){
                kMenuHdPalettes,kMenuHdPaletteCount,out,EspMainMenuHd::Pixels));
         assert(memcmp(out,original,q.rows*118U*2U)==0);
     }
-    assert(blackPixels==17600U);
+    assert(aperturePixels==9744U&&blackPixels==9072U&&featherPixels==672U);
+    // Exhaustive per-channel blend witness; 90% is a rounded native
+    // RGB565 mix, not a brightness multiplier or a repeated alpha pass.
+    for(unsigned a=0;a<64;++a)for(unsigned b=0;b<64;++b){
+        const unsigned expected=(9U*b+a+5U)/10U;
+        assert(EspMainMenuHd::blendText90((uint16_t)(a<<5U),(uint16_t)(b<<5U))==(expected<<5U));
+        if(a<32&&b<32){
+            assert(EspMainMenuHd::blendText90((uint16_t)((a<<11U)|a),(uint16_t)((b<<11U)|b))==
+                   ((expected<<11U)|expected));
+        }
+    }
+    assert(EspMainMenuHd::blendText90(0xffffU,0xffffU)==0xffffU);
+    assert(EspMainMenuHd::blendText90(0U,0U)==0U);
     unsigned transitions=0;
     for(int old=0;old<4;++old)for(int next=0;next<4;++next)
         for(int before=0;before<2;++before)for(int after=0;after<2;++after)
@@ -131,6 +166,6 @@ int main(int argc,char** argv){
                 ++transitions;
             }
     assert(transitions==16384U);
-    std::printf("MAIN-HD BLACK HOST PASS: 17600 black pixels, exact ROM restore, 16384 dirty transitions\n");
+    std::printf("MAIN-HD APERTURE HOST PASS: 9744 interior pixels, 9072 black, 672 feathered; frame alpha zero; exact ROM restore, 90% RGB565 ink, 16384 dirty transitions\n");
     std::printf("MAIN-MENU-HD HOST PASS: 28320 exact pixels, all 4 regions, CRC and bounds\n");
 }

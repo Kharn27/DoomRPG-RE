@@ -394,6 +394,12 @@ static void paintLargerTextRow(uint16_t* dst,int py,int index,int selected,
             EspNativeFontTint_apply(fontSourcePalette[k],modR,modG,modB,
                                     fontSourceIsSD?1U:0U):
             EspUacFontTheme_tintColor(fontSourcePalette[k],tone);
+    // MAIN glyphs can overlap (17px ink / 13px advance). Stage the
+    // last nontransparent ink index for each pixel so 90% alpha is applied
+    // exactly once to the decoded metal, never accumulated on overlap.
+    // 110 bytes of transient row scratch, no persistent asset or cache.
+    const bool alphaText=mode==kRom240 && patch;
+    uint8_t inkRow[ESP_UAC_BUTTON_WIDTH]={};
     for(int i=0;i<len;++i){
         /* Main-menu labels are lowercase, OPTIONS labels already uppercase.
          * An unconditional ASCII transform turns 'U' into '5'. */
@@ -409,6 +415,7 @@ static void paintLargerTextRow(uint16_t* dst,int py,int index,int selected,
             if(ink==0U)continue; /* atlas transparent magenta */
             const int dx=destOrigin+xStart+i*advance+x;
             if(dx<0||dx>=(patch?ESP_UAC_BUTTON_WIDTH:kWidth))continue;
+            if(alphaText){inkRow[dx]=(uint8_t)ink;continue;}
             uint16_t color=rowInk[ink];
             /* Unselected = full, legible three-stop gradient. Only the
              * selected label pulses light/dark, retaining a static button
@@ -419,6 +426,17 @@ static void paintLargerTextRow(uint16_t* dst,int py,int index,int selected,
             else if(index==selected && darkPhase)
                 color=EspUacFontTheme_scale565(color,2U,5U);
             dst[dx]=color;
+        }
+    }
+    if(alphaText){
+        const bool disabled=page!=ESP_UAC_OPTIONS_NONE &&
+                            !(optionsEnabledMask&(1U<<index));
+        for(int x=0;x<ESP_UAC_BUTTON_WIDTH;++x){
+            const unsigned ink=inkRow[x];
+            if(!ink)continue;
+            uint16_t color=rowInk[ink];
+            if(disabled)color=EspUacFontTheme_scale565(color,1U,2U);
+            dst[x]=EspMainMenuHd::blendText90(dst[x],color);
         }
     }
 }
@@ -439,7 +457,7 @@ static bool cacheNativeBmp(BufferedBmp& target,const char* path,
 static bool preflight(int m){
     if(m==kRom240){
         if(!prepareMenuFont())return false;
-        Serial.printf("[MAIN-HD] READY ROM generic240 payload=%u cache=%u artworkSd=0\n",
+        Serial.printf("[MAIN-HD] READY ROM generic240 payload=%u cache=%u artworkSd=0 blink=aperture textOpacity=90\n",
                       (unsigned)sizeof(kMenuHdRom),(unsigned)sizeof(FontInkCache));
         return true;
     }
@@ -519,7 +537,7 @@ static bool drawHdLogo(const uint16_t* fb,uint16_t stride,TFT_eSPI* lcd,DrawStat
     nativeLogoRetained=native;
     return finish(true);
 }
-/* P4: shared ROM240 with whole-button black blink (P4b). All static
+/* P4: shared ROM240 with framed aperture blink and 90% ink (P4c). All static
  * rail pixels are precomposed exactly against kMatte by the host generator.
  * Reuse the existing scanout buffer; no extra artwork workspace or heap. */
 static bool drawRom240(const uint16_t* fb,uint16_t stride,TFT_eSPI* lcd,
@@ -571,7 +589,7 @@ static bool drawRom240(const uint16_t* fb,uint16_t stride,TFT_eSPI* lcd,
             if(target<0)continue;
             uint16_t* rail=outRows+row*EspMainMenuHd::Width;
             if(black&(1U<<target))
-                EspMainMenuHd::blackenButtonRow(rail);
+                EspMainMenuHd::blackenButtonRow(rail,q.top+row-buttonTop(optionsPage,target));
             else
                 paintLargerTextRow(rail+ESP_UAC_BUTTON_INSET,q.top+row,
                                    target,selected,false,true,optionsPage);

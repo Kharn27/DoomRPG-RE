@@ -265,11 +265,16 @@ for top in (20,74,128,182):
     assert sum(max(0,min(top+33,b+4)-max(top+8,b)) for b in range(top,top+40,4))==25
 print("MAIN-HD P4: shared OPTIONS ROM240, 25-row label bounds, orientation and logo lease guards PASS")
 
-# Whole plate blink; legacy font dimming is kept only for comparison mode.
-assert 'EspMainMenuHd::blackenButtonRow(rail)' in rom
+# Framed aperture blink; legacy font dimming is kept only for comparison mode.
+assert 'EspMainMenuHd::blackenButtonRow(rail,q.top+row-buttonTop(optionsPage,target))' in rom
 assert 'EspMainMenuHd::blackMask(selected,dark,enabled)' in rom
 assert 'target,selected,false,true,optionsPage' in rom
 assert 'wanted+=EspMainMenuHd::ButtonHeight;' in rom
 assert 'patch?EspMainMenuHd::ButtonWidth:EspMainMenuHd::Width' in rom
 assert 'blackMask=%x' in rom
-print("MAIN-HD P4b: whole button black, same ROM restore, zero new graphics assets")
+assert 'const bool alphaText=mode==kRom240 && patch;' in preview
+assert 'uint8_t inkRow[ESP_UAC_BUTTON_WIDTH]={};' in preview
+assert 'if(alphaText){inkRow[dx]=(uint8_t)ink;continue;}' in preview
+assert 'dst[x]=EspMainMenuHd::blendText90(dst[x],color);' in preview
+assert 'blink=aperture textOpacity=90' in preview
+print("MAIN-HD P4c: framed aperture, 90% single-pass RGB565 ink, same ROM restore")
