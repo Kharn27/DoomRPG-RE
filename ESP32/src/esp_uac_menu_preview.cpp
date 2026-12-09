@@ -15,6 +15,7 @@
 #include "esp_native_font_tint.h"
 #include "esp_native_indexed_bmp.h"
 #include "esp_main_menu_skin.h"
+#include "esp_native_orientation.h"
 #include "esp_uac_font_theme.h"
 #include "esp_level_up_ui.h"
 #include "esp_main_menu_hd.generated.h"
@@ -99,6 +100,8 @@ static bool optionsPending=false;
 static int paintedPage=ESP_UAC_OPTIONS_NONE,paintedArmed=0;
 static uint8_t paintedEnabledMask=0U;
 static uint8_t paintedTheme=0xffU;
+static uint8_t paintedOrientation=0xffU;
+static bool nativeLogoRetained=false;
 constexpr uint32_t kBlinkHalfPeriodMs=450U;
 static uint32_t blinkEpochMs=0U;
 static bool paintedDark=false;
@@ -513,23 +516,35 @@ static bool drawHdLogo(const uint16_t* fb,uint16_t stride,TFT_eSPI* lcd,DrawStat
         if((y&15)==0)yield();
     }
     Serial.printf("[MAIN-HD] LOGO source=%s rows=240 bytes=%u\n",native?"SD-DML1":"legacy-fallback",native?97208U:0U);
+    nativeLogoRetained=native;
     return finish(true);
 }
-/* P3b: the original direct-240 comparator is unchanged. All static
+/* P4: the original direct-240 comparator is unchanged. All static
  * rail pixels are precomposed exactly against kMatte by the host generator.
  * Reuse the existing scanout buffer; no extra artwork workspace or heap. */
 static bool drawRom240(const uint16_t* fb,uint16_t stride,TFT_eSPI* lcd,
                        int selected,int previous,bool dark,DrawStats* stats){
-    if(!fontReady || optionsPage!=ESP_UAC_OPTIONS_NONE)return false;
+    if(!fontReady || pageSlotCount(optionsPage)!=4 || selected<0 ||
+       selected>=pageCount(optionsPage))return false;
     static_assert(kRows==EspMainMenuHd::Rows && kPanelX+EspMainMenuHd::Width==kWidth,
                   "HD scanout geometry");
-    const bool patch=previous>=0&&previous<4;
-    if(!patch&&!drawHdLogo(fb,stride,lcd,stats))return false;
+    const bool patch=previous>=0&&previous<pageCount(optionsPage);
+    // Retain the native left panel within a continuous ROM owner, including
+    // page/theme changes. Repaint on owner entry or hardware rotation;
+    // the logical fallback is deliberately never assumed to be retained.
+    const bool logoNeeded=!patch && (!nativeLogoRetained || paintedMode!=kRom240 ||
+                                     paintedOrientation!=Esp32Orientation_get());
+    if(logoNeeded&&!drawHdLogo(fb,stride,lcd,stats))return false;
     static_assert(EspMainMenuHd::TextY==(40-kMainGlyphH)/2+kMainLabelYOffset &&
                   EspMainMenuHd::TextHeight==kMainGlyphH &&
                   EspMainMenuHd::TextWidth>=7*kMainGlyphAdvance+kMainGlyphW-kMainGlyphAdvance,
                   "ROM text corridor must cover every MAIN glyph");
-    const unsigned mask=patch?EspMainMenuHd::dirtyLabels(previous,selected,paintedDark,dark):0U;
+    const bool mainPage=optionsPage==ESP_UAC_OPTIONS_NONE;
+    const int textY=mainPage?EspMainMenuHd::TextY:(40-kPaintGlyphH)/2+kLabelYOffset;
+    const int textHeight=mainPage?EspMainMenuHd::TextHeight:kPaintGlyphH;
+    const unsigned enabledChanges=mainPage?0U:
+        (unsigned)(paintedEnabledMask^optionsEnabledMask)&((1U<<pageCount(optionsPage))-1U);
+    const unsigned mask=patch?(EspMainMenuHd::dirtyLabels(previous,selected,paintedDark,dark)|enabledChanges):0U;
     unsigned expected=0,decoded=0;
     uint32_t decodeUs=0,composeUs=0;
     static unsigned pulseCount=0;
@@ -540,8 +555,10 @@ static bool drawRom240(const uint16_t* fb,uint16_t stride,TFT_eSPI* lcd,
         int first=0,end=q.rows;
         if(patch){
             if(target<0||!(mask&(1U<<target)))continue;
-            first=EspMainMenuHd::textFirst(buttonTop(optionsPage,target),q.top);
-            end=EspMainMenuHd::textEnd(buttonTop(optionsPage,target),q.top,q.rows);
+            const int top=buttonTop(optionsPage,target)+textY;
+            first=top>(int)q.top?top-q.top:0;
+            const int limit=top+textHeight-q.top;
+            end=limit<(int)q.rows?limit:q.rows;
             if(first>=end)continue;
         }
         const int rows=end-first;
@@ -579,17 +596,17 @@ static bool drawRom240(const uint16_t* fb,uint16_t stride,TFT_eSPI* lcd,
     unsigned wanted=240U;
     if(patch){
         wanted=0;
-        for(int i=0;i<4;++i)if(mask&(1U<<i))wanted+=EspMainMenuHd::TextHeight;
+        for(int i=0;i<pageCount(optionsPage);++i)if(mask&(1U<<i))wanted+=(unsigned)textHeight;
     }
     const bool ok=expected==wanted&&stats->rowsSent==wanted;
     const bool pulse=patch&&previous==selected&&mask!=0U;
     if(pulse)++pulseCount;
     if(!ok||!patch||previous!=selected||(pulse&&(pulseCount<=3U||pulseCount%8U==0U)))
-        Serial.printf("[MAIN-HD] %s paint=%s rows=%u bands=%u decodeCrcUs=%lu composeUs=%lu lcdUs=%lu railSd=0 logoRows=%u extraArtworkRam=0 mask=%x phase=%u pulse=%u railBytes=%u\n",
+        Serial.printf("[MAIN-HD] %s paint=%s rows=%u bands=%u decodeCrcUs=%lu composeUs=%lu lcdUs=%lu railSd=0 logoRows=%u extraArtworkRam=0 mask=%x phase=%u pulse=%u railBytes=%u page=%d\n",
                       ok?"PASS":"FAIL",patch?(pulse?"PULSE":"LABELS"):"FULL",stats->rowsSent,decoded,
                       (unsigned long)decodeUs,(unsigned long)composeUs,
-                      (unsigned long)stats->lcdUs,patch?0U:240U,mask,(unsigned)dark,pulseCount,
-                      stats->rowsSent*(unsigned)(patch?EspMainMenuHd::TextWidth:EspMainMenuHd::Width)*2U);
+                      (unsigned long)stats->lcdUs,logoNeeded?240U:0U,mask,(unsigned)dark,pulseCount,
+                      stats->rowsSent*(unsigned)(patch?EspMainMenuHd::TextWidth:EspMainMenuHd::Width)*2U,optionsPage);
     return ok;
 }
 /* Full paint only on mode entry. On selection changes the physical
@@ -747,7 +764,7 @@ extern "C" void EspUacMenuPreview_armOptions(void){
     optionsPending=true; /* preflight deferred until after root FNV/heap oracles */
 }
 extern "C" int EspUacMenuPreview_optionsActive(void){
-    return mode==kNative120 && optionsPage!=ESP_UAC_OPTIONS_NONE;
+    return mode==kRom240 && optionsPage!=ESP_UAC_OPTIONS_NONE;
 }
 extern "C" int EspUacMenuPreview_optionsHit(int16_t x,int16_t y){
     if(!EspUacMenuPreview_optionsActive() ||
@@ -780,14 +797,15 @@ extern "C" int EspUacMenuPreview_enterOptions(void){
     optionsPending=false;
     optionsPage=ESP_UAC_OPTIONS_NONE;
     if(mode!=kClassic)EspUacMenuPreview_reset();
-    if(!preflight(kNative120)){
+    if(!preflight(kRom240)){
+        releaseMenuAssets();
         Serial.println("[UAC] OPTIONS fallback=procedural reason=sd-or-font");
         return 0;
     }
-    mode=kNative120;optionsPage=ESP_UAC_OPTIONS_ROOT;
+    mode=kRom240;optionsPage=ESP_UAC_OPTIONS_ROOT;
     optionsSelection=0;optionsArmed=0;optionsEnabledMask=0x07U;
     paintedMode=0;paintedSelection=-1;paintedPage=ESP_UAC_OPTIONS_NONE;
-    Serial.printf("[UAC] OPTIONS ready=1 generic=menu_generic_120 buttons=1 fontBytes=%u\n",
+    Serial.printf("[UAC] OPTIONS ready=1 mode=ROM240 generic=menu_generic_240 buttons=1 fontBytes=%u\n",
                   (unsigned)sizeof(FontInkCache));
     return 1;
 }
@@ -802,7 +820,8 @@ extern "C" void EspUacMenuPreview_reset(void){
     mode=kClassic;paintedMode=0;paintedSelection=-1;defaultPending=false;
     optionsPending=false;optionsPage=ESP_UAC_OPTIONS_NONE;
     paintedPage=ESP_UAC_OPTIONS_NONE;paintedEnabledMask=0U;paintedArmed=0;
-    paintedTheme=0xffU;paintedDark=false;blinkEpochMs=0U;
+    paintedTheme=0xffU;paintedOrientation=0xffU;nativeLogoRetained=false;
+    paintedDark=false;blinkEpochMs=0U;
     releaseMenuAssets();
 }
 /* Called ONLY after MENU_MAIN's strict heap-equality and framebuffer FNV
@@ -862,6 +881,7 @@ bool EspUacMenuPreview_draw(TFT_eSPI* lcd,const uint16_t* fb,uint16_t stride){
                   EspUacMenuPreview_selectedIndex():optionsSelection;
     if(sel<0||sel>=pageCount(page))return false;
     const uint8_t theme=EspMainMenuSkin_getTheme();
+    const uint8_t orientation=Esp32Orientation_get();
     const uint32_t now=millis();
     const bool changedSelection=current!=paintedMode ||
                                sel!=paintedSelection || paintedPage!=page;
@@ -877,20 +897,20 @@ bool EspUacMenuPreview_draw(TFT_eSPI* lcd,const uint16_t* fb,uint16_t stride){
     if(current==paintedMode && sel==paintedSelection &&
        paintedPage==page && paintedArmed==optionsArmed &&
        paintedEnabledMask==optionsEnabledMask &&
-       paintedTheme==theme && paintedDark==darkWanted)return true;
+       paintedTheme==theme && paintedOrientation==orientation && paintedDark==darkWanted)return true;
     const bool blinkOnly=!changedSelection && current==paintedMode &&
         paintedArmed==optionsArmed && paintedEnabledMask==optionsEnabledMask &&
-        paintedTheme==theme && paintedDark!=darkWanted;
+        paintedTheme==theme && paintedOrientation==orientation && paintedDark!=darkWanted;
     /* Repaint all labels when the palette changes, not only the armed button. */
     const int previous=(current==paintedMode && paintedPage==page &&
-                        paintedTheme==theme)?
+                        paintedTheme==theme && paintedOrientation==orientation)?
                        paintedSelection:-1;
     const uint32_t start=millis();
     DrawStats stats{};
     const bool ok=draw(fb,stride,lcd,current,sel,previous,darkWanted,&stats);
     if(ok){paintedMode=current;paintedSelection=sel;paintedPage=page;
            paintedArmed=optionsArmed;paintedEnabledMask=optionsEnabledMask;
-           paintedTheme=theme;paintedDark=darkWanted;}
+           paintedTheme=theme;paintedOrientation=orientation;paintedDark=darkWanted;}
     if(!blinkOnly)Serial.printf("[UAC] PRESENT mode=%d page=%d selected=%d prior=%d paint=%s result=%s ms=%lu sdMs=%lu lcdMs=%lu batches=%u rows=%u buttonOpens=%u audioPumps=%u audioBlocks=%u heap=%u framebuffer=unchanged\n",
                   current,page,sel,previous,previous>=0?"BUTTONS":"FULL",
                   ok?"OK":"FAIL",static_cast<unsigned long>(millis()-start),

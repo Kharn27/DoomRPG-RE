@@ -89,9 +89,9 @@ assert 'const int regions=patch?(previous==selected?1:2):1;' in preview
 assert 'const int previous=(current==paintedMode && paintedPage==page &&' in preview
 assert 'if(selected<1||selected>4)return;' in preview
 assert 'selected-=1;mask=0x0fU;' in preview
-assert 'paintedTheme==theme)?' in preview
+assert 'paintedTheme==theme && paintedOrientation==orientation)?' in preview
 assert 'paintedTheme=theme;' in preview
-assert 'paintedTheme==theme && paintedDark==darkWanted)return true;' in preview
+assert 'paintedTheme==theme && paintedOrientation==orientation && paintedDark==darkWanted)return true;' in preview
 assert 'const bool blinkOnly=' in preview
 assert 'if(!blinkOnly)Serial.printf(' in preview
 assert 'EspUacMenuPreview_needsBlink()' in (root/'ESP32/src/native_main_menu_actions.c').read_text()
@@ -223,17 +223,17 @@ print("                              cached SD BMP, two-tap navigation, one-tap 
 
 # P3b: ROM generic default with the exact streamed P2 logo, not old 120 cache.
 rom=section(preview,'static bool drawRom240(', '/* Full paint only')
-logo=section(preview,'static bool drawHdLogo(', '/* P3b:')
+logo=section(preview,'static bool drawHdLogo(', '/* P4:')
 preflight=section(preview,'static bool preflight(int m){','/* SD logo:')
 assert 'if(!prepareMenuFont())return false;' in preflight
-assert 'if(!patch&&!drawHdLogo(fb,stride,lcd,stats))return false;' in rom
+assert 'if(logoNeeded&&!drawHdLogo(fb,stride,lcd,stats))return false;' in rom
 assert 'EspMainMenuHd::dirtyLabels(' in rom
 assert 'paintLargerTextRow(' in rom and 'q.crc' in rom
 assert 'SD.open(' not in rom and 'readAt(' not in rom
 assert 'EspLevelUpUi_crc(frameRows+4,bytes)!=crc' in logo
 assert 'EspSdAudioGate::MainGuard' in logo and 'return finish(false);' in logo
 assert 'source=%s rows=240 bytes=%u' in logo
-assert 'mode=kNative120;optionsPage=ESP_UAC_OPTIONS_ROOT;' in preview
+assert 'mode=kRom240;optionsPage=ESP_UAC_OPTIONS_ROOT;' in preview
 import struct, zlib
 art=(root/'sdroot/doomrpg/img/menu_logo_240.rgb565').read_bytes()
 assert len(art)==97208 and art[:8]==b'DML1'+struct.pack('<HH',202,240)
@@ -241,3 +241,25 @@ for i in range(60):
     p=8+i*1620
     assert struct.unpack_from('<I',art,p)[0]==zlib.crc32(art[p+4:p+1620])
 print("MAIN-HD P3b DML1: 60 strip CRCs, guarded full-only logo and generic default source contract PASS")
+
+# P4 shared ROM owner: all eight OPTIONS pages, the blank fourth rail,
+# changed enable bits, retained native logo and orientation invalidation.
+opts=section(preview,'extern "C" int EspUacMenuPreview_enterOptions(void){','extern "C" void EspUacMenuPreview_armDefault')
+assert 'if(!preflight(kRom240)){' in opts and 'preflight(kNative120)' not in opts
+assert 'return mode==kRom240 && optionsPage!=ESP_UAC_OPTIONS_NONE;' in preview
+assert 'pageSlotCount(optionsPage)!=4' in rom and 'previous<pageCount(optionsPage)' in rom
+assert 'paintedEnabledMask^optionsEnabledMask' in rom and '|enabledChanges' in rom
+assert 'paintedOrientation!=Esp32Orientation_get()' in rom
+assert 'nativeLogoRetained=native;' in logo and 'nativeLogoRetained=false;' in preview
+assert 'paintedMode!=kRom240' in rom and 'logoRows=%u' in rom
+assert 'logoNeeded?240U:0U' in rom
+for label in labels[4:]:
+    adv=min(13,98//len(label)); w=15 if adv==13 else adv
+    h=25 if adv==13 else 21
+    x=(110-(len(label)*adv+w-adv))//2; y=(40-h)//2+1
+    assert x>=6 and x+len(label)*adv+w-adv<=104,(label,x)
+    assert 8<=y and y+h<=33,(label,y,h)
+for top in (20,74,128,182):
+    # ROM 4-row bands intersect the whole 25-row options corridor once.
+    assert sum(max(0,min(top+33,b+4)-max(top+8,b)) for b in range(top,top+40,4))==25
+print("MAIN-HD P4: shared OPTIONS ROM240, 25-row label bounds, orientation and logo lease guards PASS")
