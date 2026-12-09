@@ -25,6 +25,13 @@ inline unsigned dirtyButtons(int previous,int selected,bool wasDark,bool dark,
     return (blackMask(previous,wasDark,oldEnabled)^blackMask(selected,dark,enabled))|
            ((oldEnabled^enabled)&15U);
 }
+/* The armed socket keeps the same matte in both pulse phases.
+ * A focus change is distinct from a dim transition: restore old socket
+ * and paint new socket including zero-alpha pixels exactly once. */
+inline unsigned socketChanges(int previous,int selected,bool wasArmed,bool armed,
+                              unsigned oldEnabled,unsigned enabled){
+    return blackMask(previous,wasArmed,oldEnabled)^blackMask(selected,armed,enabled);
+}
 /* Actual SD V4 plate, dim RGB only; preserve alpha. Sparse frame
  * overlay restores original matte -> plate -> frame compositing order. */
 struct FramePixel { uint8_t x,b,g,r,a; };
@@ -40,12 +47,13 @@ inline uint16_t blendV4(uint16_t dst,unsigned b,unsigned g,unsigned r,unsigned a
     return (uint16_t)(((r&248U)<<8U)|((g&252U)<<3U)|(b>>3U));
 }
 inline void composePlateRow(uint16_t* rail,const uint8_t* bgra,bool dark,
-                            const FramePixel* first,const FramePixel* last){
+                            const FramePixel* first,const FramePixel* last,
+                            uint16_t matte=0x1925U){
     for(int x=0;x<ButtonWidth;++x){
         const uint8_t* p=bgra+4*x;
         unsigned b=p[0],g=p[1],r=p[2];
         if(dark){b=b*2U/5U;g=g*2U/5U;r=r*2U/5U;}
-        rail[ButtonInset+x]=blendV4(0x1925U,b,g,r,p[3]);
+        rail[ButtonInset+x]=blendV4(matte,b,g,r,p[3]);
     }
     for(;first!=last;++first){
         const FramePixel& p=*first;

@@ -92,21 +92,29 @@ int main(int argc,char** argv){
             overlayCount+=last-first;
             if(owner>=0){
                 ++buttonRows[owner];
-                for(int dark=0;dark<2;++dark){
+                const uint16_t mattes[]={0x1925U,0xa534U,0xf800U,0x87e0U};
+                for(uint16_t matte:mattes)for(int dark=0;dark<2;++dark){
                     uint16_t actual[118];
                     memcpy(actual,out+row*118,sizeof(actual));
                     const unsigned local=y-tops[owner];
                     EspMainMenuHd::composePlateRow(actual,button.data()+122+(39-local)*440,
-                        dark,kMenuHdOverlay+first,kMenuHdOverlay+last);
-                    for(auto& p:expected)p=0x1925;
+                        dark,kMenuHdOverlay+first,kMenuHdOverlay+last,matte);
+                    for(int x=0;x<118;++x)expected[x]=(x>=4&&x<114)?matte:0x1925U;
                     assert(EspUacBmp32_blendRow(&b,readAt,dark?&dimButton:&button,local,4,1,
                         expected,118,scratch,sizeof(scratch)));
                     assert(EspUacBmp32_blendRow(&f,readAt,&frame,y,0,1,
                         expected,118,scratch,sizeof(scratch)));
                     assert(memcmp(actual,expected,sizeof(actual))==0);
                     const uint8_t* bgra=button.data()+122+(39-local)*440;
+                    uint16_t bright[118];
+                    memcpy(bright,out+row*118,sizeof(bright));
+                    EspMainMenuHd::composePlateRow(bright,bgra,false,
+                        kMenuHdOverlay+first,kMenuHdOverlay+last,matte);
                     for(unsigned x=0;x<110;++x)
-                        if(!bgra[4*x+3])assert(actual[4+x]==out[row*118+4+x]);
+                        if(!bgra[4*x+3]){
+                            assert(actual[4+x]==bright[4+x]);
+                            if(matte==0x1925U)assert(actual[4+x]==out[row*118+4+x]);
+                        }
                 }
             }else assert(first==last);
         }
@@ -150,6 +158,17 @@ int main(int argc,char** argv){
                 ++transitions;
             }
     assert(transitions==16384U);
+    for(int old=0;old<4;++old)for(int next=0;next<4;++next)
+        for(int before=0;before<2;++before)for(int after=0;after<2;++after)
+            for(unsigned a=0;a<16;++a)for(unsigned bmask=0;bmask<16;++bmask){
+                const unsigned dirty=EspMainMenuHd::socketChanges(old,next,before,after,a,bmask);
+                for(int i=0;i<4;++i){
+                    const bool oldFocus=before&&old==i&&(a&(1U<<i));
+                    const bool newFocus=after&&next==i&&(bmask&(1U<<i));
+                    assert(bool(dirty&(1U<<i))==(oldFocus!=newFocus));
+                }
+            }
+    std::puts("MAIN-HD SOCKET HOST PASS: 3 exact theme mattes, alpha-invariant pulse, 16384 focus transitions");
     for(unsigned a=0;a<64;++a)for(unsigned b=0;b<64;++b){
         const unsigned expected=(4U*b+a+2U)/5U;
         assert(EspMainMenuHd::blendText80((uint16_t)(a<<5U),(uint16_t)(b<<5U))==(expected<<5U));

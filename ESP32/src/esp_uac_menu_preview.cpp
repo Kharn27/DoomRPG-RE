@@ -579,8 +579,13 @@ static bool drawRom240(const uint16_t* fb,uint16_t stride,TFT_eSPI* lcd,
     const unsigned oldEnabled=mainPage?valid:(paintedEnabledMask&valid);
     const unsigned enabled=mainPage?valid:(optionsEnabledMask&valid);
     const unsigned black=EspMainMenuHd::blackMask(selected,dark,enabled);
-    const unsigned mask=patch?EspMainMenuHd::dirtyButtons(previous,selected,
-                              paintedDark,dark,oldEnabled,enabled):0U;
+    const bool armed=mainPage?EspUacMenuPreview_armedItem()==selected:optionsArmed!=0;
+    const unsigned focus=EspMainMenuHd::blackMask(selected,armed,enabled);
+    const unsigned socketDirty=patch?EspMainMenuHd::socketChanges(previous,selected,
+                            paintedArmed!=0,armed,oldEnabled,enabled):0U;
+    const uint16_t socketTone=EspMainMenuSkin_letterTone(4,9);
+    const unsigned mask=patch?(EspMainMenuHd::dirtyButtons(previous,selected,
+                              paintedDark,dark,oldEnabled,enabled)|socketDirty):0U;
     unsigned expected=0,decoded=0,railBytes=0,spans=0;
     uint32_t decodeUs=0,composeUs=0;
     static unsigned pulseCount=0;
@@ -609,14 +614,21 @@ static bool drawRom240(const uint16_t* fb,uint16_t stride,TFT_eSPI* lcd,
             const uint8_t* bgra=genericCache.pixels+(39-localY)*110U*4U;
             EspMainMenuHd::composePlateRow(rail,bgra,dim,
                 kMenuHdOverlay+kMenuHdOverlayOffsets[py],
-                kMenuHdOverlay+kMenuHdOverlayOffsets[py+1]);
+                kMenuHdOverlay+kMenuHdOverlayOffsets[py+1],
+                (focus&(1U<<target))?socketTone:kMatte);
             paintLargerTextRow(rail+ESP_UAC_BUTTON_INSET,py,
                                target,selected,dim,true,optionsPage,bgra);
         }
         composeUs+=micros()-c;
         const uint32_t l=micros();
         lcd->startWrite();
-        if(patch){
+        if(patch && (socketDirty&(1U<<target))){
+            // The socket color changes only on arm/disarm or selection.
+            lcd->setAddrWindow(kPanelX+ESP_UAC_BUTTON_INSET,q.top,EspMainMenuHd::ButtonWidth,rows);
+            for(int row=0;row<rows;++row)
+                lcd->pushPixels(outRows+row*EspMainMenuHd::Width+ESP_UAC_BUTTON_INSET,EspMainMenuHd::ButtonWidth);
+            railBytes+=(unsigned)rows*EspMainMenuHd::ButtonWidth*2U;
+        }else if(patch){
             // Only source-alpha spans may change. Leave every transparent
             // pixel, including disconnected corner/centre holes, on the TFT.
             for(int row=0;row<rows;++row){
@@ -651,14 +663,14 @@ static bool drawRom240(const uint16_t* fb,uint16_t stride,TFT_eSPI* lcd,
         for(int i=0;i<pageCount(optionsPage);++i)if(mask&(1U<<i))wanted+=EspMainMenuHd::ButtonHeight;
     }
     const bool ok=expected==wanted&&stats->rowsSent==wanted;
-    const bool pulse=patch&&previous==selected&&mask!=0U;
+    const bool pulse=patch&&previous==selected&&mask!=0U&&socketDirty==0U;
     if(pulse)++pulseCount;
-    if(!ok||!patch||previous!=selected||(pulse&&(pulseCount<=3U||pulseCount%8U==0U)))
-        Serial.printf("[MAIN-HD] %s paint=%s rows=%u bands=%u decodeCrcUs=%lu composeUs=%lu lcdUs=%lu railSd=0 logoRows=%u extraArtworkRam=17600 mask=%x phase=%u pulse=%u railBytes=%u spans=%u page=%d dimMask=%x\n",
+    if(!ok||!patch||previous!=selected||socketDirty||(pulse&&(pulseCount<=3U||pulseCount%8U==0U)))
+        Serial.printf("[MAIN-HD] %s paint=%s rows=%u bands=%u decodeCrcUs=%lu composeUs=%lu lcdUs=%lu railSd=0 logoRows=%u extraArtworkRam=17600 mask=%x phase=%u pulse=%u railBytes=%u spans=%u page=%d dimMask=%x focus=%x socketDirty=%x socketTone=%04x\n",
                       ok?"PASS":"FAIL",patch?(pulse?"PULSE":"BUTTONS"):"FULL",stats->rowsSent,decoded,
                       (unsigned long)decodeUs,(unsigned long)composeUs,
                       (unsigned long)stats->lcdUs,logoNeeded?240U:0U,mask,(unsigned)dark,pulseCount,
-                      railBytes,spans,optionsPage,black);
+                      railBytes,spans,optionsPage,black,focus,socketDirty,(unsigned)socketTone);
     return ok;
 }
 /* Full paint only on mode entry. On selection changes the physical

@@ -270,13 +270,19 @@ assert 'EspMainMenuHd::composePlateRow(rail,bgra,dim,' in rom
 assert 'EspMainMenuHd::blackMask(selected,dark,enabled)' in rom
 assert 'target,selected,dim,true,optionsPage' in rom
 assert 'wanted+=EspMainMenuHd::ButtonHeight;' in rom
-assert 'patch?EspMainMenuHd::ButtonWidth:EspMainMenuHd::Width' in rom
+assert 'while(EspMainMenuHd::nextPlateSpan(bgra,cursor,first,count))' in rom
+assert 'lcd->setAddrWindow(kPanelX+ESP_UAC_BUTTON_INSET+first,q.top+row,count,1)' in rom
+assert 'EspMainMenuSkin_letterTone(4,9)' in rom
+assert 'EspMainMenuHd::socketChanges(' in rom
+assert '(focus&(1U<<target))?socketTone:kMatte' in rom
+assert 'if(patch && (socketDirty&(1U<<target)))' in rom
+assert 'socketDirty==0U' in rom
 assert 'dimMask=%x' in rom
 assert 'const bool alphaText=mode==kRom240 && patch;' in preview
 assert 'uint8_t inkRow[ESP_UAC_BUTTON_WIDTH]={};' in preview
 assert 'if(alphaText){inkRow[dx]=(uint8_t)ink;continue;}' in preview
 assert 'dst[x]=EspMainMenuHd::blendText80(dst[x],color);' in preview
-assert 'blink=layer textOpacity=80' in preview
+assert 'blink=alpha-spans textOpacity=80' in preview
 assert 'cacheNativeBmp(genericCache,"/doomrpg/img/menu_generic_240.bmp",110U,40U,nullptr)' in preflight
 assert 'genericCache.pixels+(39-localY)*110U*4U' in rom
 assert 'kMenuHdOverlayOffsets[py+1]' in rom
