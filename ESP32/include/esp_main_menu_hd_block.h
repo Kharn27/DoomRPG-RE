@@ -3,7 +3,24 @@
 #include "esp_ui_asset_block.h"
 
 namespace EspMainMenuHd {
-enum { Width=118, Height=240, Rows=4, Pixels=Width*Rows, NoPalette=65535 };
+enum { Width=118, Height=240, Rows=4, Pixels=Width*Rows, NoPalette=65535,
+       TextX=6, TextWidth=98, TextY=9, TextHeight=27 };
+/* Static metal and all unselected labels are always bright. Only a
+ * previously dark label needs restoration; only a newly dark label
+ * needs dimming. Same-label identical phases need no LCD transaction. */
+inline unsigned dirtyLabels(int previous,int selected,bool wasDark,bool dark){
+    if(previous<0||previous>3||selected<0||selected>3)return 0U;
+    if(previous==selected)return wasDark!=dark?(1U<<selected):0U;
+    return (wasDark?(1U<<previous):0U)|(dark?(1U<<selected):0U);
+}
+inline int textFirst(int buttonTop,int bandTop){
+    const int first=buttonTop+TextY-bandTop;
+    return first>0?first:0;
+}
+inline int textEnd(int buttonTop,int bandTop,int bandRows){
+    const int end=buttonTop+TextY+TextHeight-bandTop;
+    return end<bandRows?end:bandRows;
+}
 struct Band {
     uint32_t offset, crc;
     uint16_t bytes, palette;

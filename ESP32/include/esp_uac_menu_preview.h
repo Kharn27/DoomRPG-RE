@@ -6,7 +6,7 @@ extern "C" {
 #endif
 /* MENU_MAIN only: generic-120 is the default, classic=0 is fail-closed
  * fallback when SD assets, SD/PAK font or physical scanout are unusable.
- * Optional logo comparison cycles modes 1,2,3; never enters classic. */
+ * Optional logo comparison cycles 1,4,3,2; never enters classic. */
 int EspUacMenuPreview_mode(void);
 /* Allocation-free menu-only clock guard; asks loop to present one selected
  * 110x40 patch at the next dark/light phase, never during gameplay. */

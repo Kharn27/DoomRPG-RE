@@ -70,5 +70,29 @@ int main(int argc,char** argv){
         assert(guard[0]==0xbeef&&guard[EspMainMenuHd::Pixels+1]==0xcafe);
     }
     assert(y==240);for(auto n:buttonRows)assert(n==40);
+    // Exhaustive physical dirty-label transitions, including no-op phases.
+    for(int old=0;old<4;++old)for(int next=0;next<4;++next)
+        for(int before=0;before<2;++before)for(int after=0;after<2;++after){
+            unsigned mask=EspMainMenuHd::dirtyLabels(old,next,before,after);
+            for(int i=0;i<4;++i){
+                bool changed=(i==old&&before)!=(i==next&&after);
+                assert(bool(mask&(1U<<i))==changed);
+            }
+        }
+    assert(EspMainMenuHd::dirtyLabels(-1,0,true,true)==0);
+    for(int i=0;i<4;++i){
+        unsigned rows=0;
+        for(const auto& q:kMenuHdBands)if(q.button==i){
+            int first=EspMainMenuHd::textFirst(tops[i],q.top);
+            int end=EspMainMenuHd::textEnd(tops[i],q.top,q.rows);
+            if(first>=end)continue;
+            for(int row=first;row<end;++row){
+                assert(q.top+row>=tops[i]+EspMainMenuHd::TextY);
+                assert(q.top+row<tops[i]+EspMainMenuHd::TextY+EspMainMenuHd::TextHeight);
+                ++rows;
+            }
+        }
+        assert(rows==27U);
+    }
     std::printf("MAIN-MENU-HD HOST PASS: 28320 exact pixels, all 4 regions, CRC and bounds\n");
 }

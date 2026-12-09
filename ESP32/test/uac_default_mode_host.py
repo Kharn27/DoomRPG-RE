@@ -139,8 +139,8 @@ assert '[UAC] DEFAULT READY' in enter
 assert 'MALLOC_CAP_8BIT' in enter
 cycle=section(preview,'extern "C" int EspUacMenuPreview_cycle(void){',
               'bool EspUacMenuPreview_draw(')
-assert 'mode==kNative120?k240As120:' in cycle
-assert 'mode==k240As120?kDirect240:mode==kDirect240?kRom240:kNative120;' in cycle
+assert 'mode==kNative120?kRom240:' in cycle
+assert 'mode==kRom240?kDirect240:mode==kDirect240?k240As120:kNative120;' in cycle
 assert '(mode+1)%4' not in cycle
 assert 'if(!preflight(next)){' in cycle and 'mode=kClassic;' in cycle
 assert 'return kClassic;' in cycle
