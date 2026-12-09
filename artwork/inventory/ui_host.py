@@ -214,10 +214,11 @@ int main(){
         assert(equalRect(zero,one,expectedRects[9])&&equalRect(one,max,expectedRects[9]));
         assert(equalRect(one,max,expectedRects[10]));
         assert(!equalRect(zero,one,expectedRects[6])&&!equalRect(one,max,expectedRects[7]));
-        p.param1=1U|(45U<<8);p.param2=0xffffffffU;p.currentXP=0xffffffffU;p.nextLevelXP=0;
+        p.param1=1U|(99U<<8)|(99U<<24);p.param2=0xffffffffU;p.currentXP=0xffffffffU;p.nextLevelXP=0;
         p.credits=0xffffffffU;p.keys=15;
         assert(EspHubHd_draw(&ref,&p,2,nullptr));
-        assert(!equalRect(one,ref,{29,103,104,123})&&!equalRect(one,ref,{119,103,196,123}));
+        assert(!equalRect(one,ref,{29,103,108,119})&&!equalRect(one,ref,{119,103,201,119}));
+        assert(!equalRect(one,ref,{16,59,153,74})&&!equalRect(one,ref,{167,59,304,74}));
         assert(equalRect(one,ref,{0,0,320,40})&&equalRect(one,ref,{0,190,320,240}));
         sys.selected=2;sys.confirmExit=1;sys.labels[2]="EXIT TO MENU?";
         assert(EspHubHd_draw(&ref,&p,3,&sys));

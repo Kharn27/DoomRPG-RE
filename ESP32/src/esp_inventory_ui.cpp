@@ -128,25 +128,39 @@ void statusBody(Band& b,const EspNativeGameplayPlayerState& p){
         plate(b,{9,42,311,79},false);
         char s[32];
         snprintf(s,sizeof s,"LEVEL %u",(unsigned)p.level);
-        b.text({14,47,105,66},s,strlen(s)>7?1:2,ink);
+        b.text({14,46,105,59},s,1,ink);
         snprintf(s,sizeof s,"XP %lu/%lu",(unsigned long)p.currentXP,(unsigned long)p.nextLevelXP);
-        b.text({106,47,306,65},s,1,ink);
-        gauge(b,{109,68,300,74},p.currentXP,p.nextLevelXP,accent);
+        b.text({106,46,306,54},s,1,ink);
+        gauge(b,{109,55,300,58},p.currentXP,p.nextLevelXP,accent);
+        const uint16_t healthColor=mhp&&hp*4U<=mhp?0xf800:0x8fea;
+        snprintf(s,sizeof s,"HP %u/%u",hp,mhp);
+        b.text({16,59,153,70},s,1,healthColor);
+        gauge(b,{17,70,153,74},hp,mhp,healthColor);
+        snprintf(s,sizeof s,"ARMOR %u/%u",ar,mar);
+        b.text({167,59,304,70},s,1,0x5dff);
+        gauge(b,{167,70,303,74},ar,mar,0x5dff);
     }else if(b.top<176){
-        // The six original card faces stay at their native LEVEL UP coordinates.
-        static const EspInventoryRect vals[6]={{29,103,104,119},{119,103,196,119},{211,103,288,119},
-                                             {29,149,104,165},{119,149,196,165},{211,149,288,165}};
+        // Preserve the actual six LEVEL UP cards and baked MAX HP / MAX ARM
+        // labels. Remove only the empty +delta sockets by sampling the same
+        // card's adjacent dark interior; no separate image or event overlay.
+        static const EspInventoryRect sockets[6]={{83,102,108,121},{175,102,201,121},{267,102,294,121},
+                                                {83,148,108,167},{175,148,201,167},{267,148,294,167}};
+        static const EspInventoryRect vals[6]={{29,103,108,119},{119,103,201,119},{211,103,294,119},
+                                             {29,149,108,165},{119,149,201,165},{211,149,294,165}};
         for(unsigned i=0;i<6;++i){
+            const auto d=sockets[i];
+            if(overlaps(d,b.top,b.rows)){
+                const int width=d.r-d.l;
+                for(int y=d.t>b.top?d.t:b.top;y<d.b&&y<b.top+b.rows;++y){
+                    uint16_t* row=b.p+(y-b.top)*W;
+                    memmove(row+d.l,row+d.l-width-3,(size_t)width*sizeof(uint16_t));
+                }
+            }
             const auto q=vals[i];if(!overlaps(q,b.top,b.rows))continue;
-            char s[12];
-            if(i==0)snprintf(s,sizeof s,"%u/%u",hp,mhp);
-            else if(i==1)snprintf(s,sizeof s,"%u/%u",ar,mar);
-            else snprintf(s,sizeof s,"%u",(unsigned)((p.param2>>(8U*(i-2)))&255U));
-            b.fill(q,Black);
-            b.text(q,s,strlen(s)>6?1:2,i==0?(mhp&&hp*4U<=mhp?0xf800:0x8fea):i==1?0x5dff:ink);
+            const unsigned v=i==0?mhp:i==1?mar:(unsigned)((p.param2>>(8U*(i-2)))&255U);
+            char s[12];snprintf(s,sizeof s,"%u",v);
+            b.text(q,s,2,ink);
         }
-        gauge(b,{29,120,104,123},hp,mhp,mhp&&hp*4U<=mhp?0xf800:0x8fea);
-        gauge(b,{119,120,196,123},ar,mar,0x5dff);
     }else{
         char s[24];snprintf(s,sizeof s,"CREDITS %lu",(unsigned long)p.credits);
         b.text({10,177,177,190},s,1,ink);
@@ -249,7 +263,7 @@ int EspHubHd_draw(TFT_eSPI* display,const EspNativeGameplayPlayerState* p,uint8_
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
     if(!dry)return 0;
 #endif
-    const unsigned scratchBytes=status?ESP_LU_BYTES:Scratch,before=heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    const unsigned scratchBytes=status?(unsigned)ESP_LU_BYTES:Scratch,before=heap_caps_get_free_size(MALLOC_CAP_8BIT);
     auto* scratch=(uint16_t*)heap_caps_malloc(scratchBytes,MALLOC_CAP_8BIT|MALLOC_CAP_INTERNAL);
     if(!scratch||heap_caps_get_free_size(MALLOC_CAP_8BIT)<32768U||
        heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)<16384U){
