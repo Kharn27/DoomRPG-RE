@@ -362,11 +362,11 @@ int main(void) {
         static const uint16_t menu[9] = {
             0x73b0U, 0x73b0U, 0x73b0U,
             0xe240U, 0xe240U, 0xe240U,
-            0xfe63U, 0xfe63U, 0xfe63U
+            0xff82U, 0xff82U, 0xff82U
         };
         static const uint16_t loading[5] = {
             0x73b0U, 0xe240U, 0xe240U,
-            0xfe63U, 0xfe63U
+            0xff82U, 0xff82U
         };
         int row;
         for (row = 0; row < 9; ++row)
@@ -380,10 +380,10 @@ int main(void) {
         assert(EspMainMenuSkin_letterTone(0, 6) == 0U);
         assert(EspMainMenuSkin_letterTone(0, 7) == 0x73b0U);
         assert(EspMainMenuSkin_letterTone(3, 7) == 0xe240U);
-        assert(EspMainMenuSkin_letterTone(6, 7) == 0xfe63U);
+        assert(EspMainMenuSkin_letterTone(6, 7) == 0xff82U);
         static const uint16_t classicFill[6] = {
             0x39c8U, 0x73b0U, 0x73b0U,
-            0xe240U, 0xe240U, 0xfe63U
+            0xe240U, 0xe240U, 0xff82U
         };
         for (int y=0;y<6;++y)
             assert(EspMainMenuSkin_progressTone(y,6) == classicFill[y]);
@@ -395,10 +395,10 @@ int main(void) {
     assert(EspMainMenuSkin_uiAccent() == 0xfd20U);
     assert(EspMainMenuSkin_uiAccentDim() == 0x7a80U);
     assert(EspMainMenuSkin_uiInk() == 0xfe8aU);
-    /* P4i blue-steel adjustment and exact retained artwork ember/gold.
+    /* P4i blue steel, artwork ember and P4j brighter yellow.
      * RGB888 -> RGB565 truncation; flat modal palette stays historical. */
     {
-        const unsigned samples[3][3]={{115,117,132},{225,74,6},{254,207,25}};
+        const unsigned samples[3][3]={{115,117,132},{225,74,6},{255,243,16}};
         const int rows[3]={0,4,8};
         for(int i=0;i<3;++i){
             const unsigned* p=samples[i];
@@ -580,7 +580,7 @@ int main(void) {
                     for (int xx = l + 6; xx <= r - 6; ++xx) {
                         const uint16_t pixel = fb[yy * W + xx];
                         const int isFace = state == ESP_MAIN_MENU_SKIN_IDLE
-                            ? pixel == 0xfe63U || pixel == 0xe240U ||
+                            ? pixel == 0xff82U || pixel == 0xe240U ||
                               pixel == 0x73b0U
                             : pixel == 0xffffU;
                         if (isFace) {

@@ -125,7 +125,7 @@ assert "row < 9" in skin and "bit < 5" in skin
 # CLASSIC logo-inspired steel/ember/gold; upper steel adjusted in P4i.
 assert "#define CLASSIC_HOT_STEEL  0x73b0U" in skin
 assert "#define CLASSIC_EMBER      0xe240U" in skin
-assert "#define CLASSIC_LAVA_GOLD  0xfe63U" in skin
+assert "#define CLASSIC_LAVA_GOLD  0xff82U" in skin
 assert "#define CLASSIC_PALE_AMBER 0xfe8aU" in skin
 assert "#define INFERNO_DEEP_VIOLET 0xda6fU" in skin
 assert "#define INFERNO_MID_RED     0xf800U" in skin

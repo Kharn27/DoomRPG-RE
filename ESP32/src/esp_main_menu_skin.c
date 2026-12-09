@@ -19,11 +19,11 @@ typedef struct {
  * of flash, no font atlas, texture, cache, mutable state or heap. */
 /* CLASSIC: logo-inspired blue steel -> molten ember -> golden lava.
  * P4i adjusts the upper stop to a slightly brighter, cooler steel on
- * user request. The two molten stops retain P4h's exact artwork samples.
+ * user request. P4j brightens the yellow foot; ember stays artwork-exact.
  * Keep flat modal ink and historical chassis independent of the gradient. */
 #define CLASSIC_HOT_STEEL  0x73b0U /* P4i: slightly brighter, blue steel */
 #define CLASSIC_EMBER      0xe240U /* (420,493) RGB 225,74,6 */
-#define CLASSIC_LAVA_GOLD  0xfe63U /* (494,605) RGB 254,207,25 */
+#define CLASSIC_LAVA_GOLD  0xff82U /* P4j: brighter saturated yellow */
 #define CLASSIC_METAL_GRAY 0xa534U /* historical procedural idle plate face */
 #define CLASSIC_PALE_AMBER 0xfe8aU /* existing flat modal ink, unchanged */
 #define CLASSIC_DIM_STEEL  0x39c8U /* darker blue steel for LOADING first row */
