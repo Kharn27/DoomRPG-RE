@@ -7,6 +7,7 @@ from pathlib import Path
 from PIL import Image, ImageOps
 
 SOURCE_SHA256 = "f84e42c2e587dd02e3af42a4c38ac1862f33973752c9b2eb4fc7618653935f96"
+MASTER_SHA256 = "5b36fe0ba281570cb3bb401f4fb087b056567758b3e7b6f4af197789843b9d47"
 # Coordinates are measured in the 1408x1056 reference view and mapped
 # to the actual 1448x1086 source without changing its aspect ratio.
 REF = (1408, 1056)
@@ -67,20 +68,20 @@ def main():
     parser.add_argument("--out", type=Path, default=Path(__file__).parent / "generated")
     args = parser.parse_args()
     digest = hashlib.sha256(args.source.read_bytes()).hexdigest()
-    if digest != SOURCE_SHA256:
+    if digest not in (SOURCE_SHA256, MASTER_SHA256):
         raise SystemExit("Unapproved source SHA256: " + digest)
     with Image.open(args.source) as original:
-        if original.size != (1448,1086):
+        if original.size != ((1280,960) if digest == MASTER_SHA256 else (1448,1086)):
             raise SystemExit("Unexpected source dimensions")
         if "A" in original.getbands() and original.getchannel("A").getextrema() != (255,255):
             raise SystemExit("Expected opaque source")
         source = original.convert("RGB")
     args.out.mkdir(parents=True, exist_ok=True)
-    master = compose(source, 4)
+    master = source if digest == MASTER_SHA256 else compose(source, 4)
     master.save(args.out / "reference_1280x960.png")
     master.resize((320,240), FILTER).save(args.out / "reference_320x240.png")
     manifest = {
-        "source_sha256": digest, "size": [320,240], "rectangles": "half-open",
+        "source_sha256": digest, "source_is_composed_master": digest == MASTER_SHA256, "size": [320,240], "rectangles": "half-open",
         "tabs": dict(zip(("inventory","status","system"), TAB_DST)),
         "items": dict(zip(("sm_medkit","lg_medkit","soul_sphere","berserker","dog_collar","notebook"),
                           map(body_rect, CARDS))),

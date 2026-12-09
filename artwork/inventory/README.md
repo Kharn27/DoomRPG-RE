@@ -1,17 +1,18 @@
-# INVENTORY HD P1a — approved artwork layout preparation
+# INVENTORY HD P1a/P1b — artwork and host ROM candidates
 
-Base: `99a568280d4d27a62377d366e735809f063dc9fe`. This is an asset-only preparation milestone, not a firmware candidate.
+Branch agent/esp32-inventory-hd-p1, PR #534. Main base `99a568280d4d27a62377d366e735809f063dc9fe`.
 
-The user supplied the approved opaque 1448×1086 PNG in chat (3,204,305 bytes), SHA-256 `f84e42c2e587dd02e3af42a4c38ac1862f33973752c9b2eb4fc7618653935f96`. The chat-to-GitHub binary transfer is not available in this session. Place that exact file at `artwork/inventory/source.png`; do not substitute a different generated image or claim it is committed.
+The user-pushed `source.png` is the already recomposed 1280×960 master (2,020,287 B; blob `e24e807c17c07a6e895ef0114fb5e9500423581f`; SHA256 `5b36fe0ba281570cb3bb401f4fb087b056567758b3e7b6f4af197789843b9d47`). It is byte-identical to the chat-generated master, not the original 1448×1086 artwork. Do not crop it a second time. compose.py also accepts the exact historical original if separately supplied.
 
-Run from repository root with Pillow installed:
+From repository root, with Pillow:
 
 ```sh
-python artwork/inventory/compose.py --source artwork/inventory/source.png
+python artwork/inventory/compose.py
+python artwork/inventory/rom_audit.py
 ```
 
-Outputs: 1280×960 master, 320×240 preview, and half-open pixel layout JSON in `artwork/inventory/generated/`. The original is never overwritten. The unused description strip and top UAC logo are removed; tabs receive full-width dedicated hit targets. Existing item illustrations, counter recesses and four passive access cards are retained. The button artwork is aspect-preserving. Review the visual result before freezing dimensions.
+Generated (host only): master, 320×240 preview, half-open layout JSON, two candidate ROM headers, RGB565 previews and ROM audit JSON. The audit uses the repository's existing deterministic P4 LZ4 and P6 exact hybrid encoder; an independent host block decoder verifies all 48 five-row bands per candidate. The exact candidate must reconstruct every RGB565 byte; INDEX8 uses a global 256-entry quantized palette and is intentionally lossy relative to RGB565. Candidate CRCs describe the actual reconstructed pixels. The headers are deliberately not included in the firmware yet. No source artwork is overwritten.
 
-Native contract: five inventory slots (subtypes 25–29, 0–99 each), Notebook always available, four passive key bits in Green/Yellow/Blue/Red order. Weapons remain Arsenal; credits remain Status. Fixed slots, no pagination. USE/READ and disabled/unowned states must be dynamic. Do not silently enable deferred Berserker or Dog Collar actions: current HUB only consumes slots 0–2. Preserve gameplay turn semantics, existing tab/system routes, audio ownership, and save format.
+Fixed slots: five consumables (subtypes 25–29, 0–99 each), Notebook always available, four passive key bits Green/Yellow/Blue/Red. Weapons remain Arsenal; credits remain Status. No pagination or information strip. USE/READ, quantity, selection and ownership states remain runtime work. Keep existing gameplay transaction: HUB slots 0–2 only; Berserker and Dog Collar remain deferred. Keys must never select or consume a turn.
 
-P1b after visual review: split dynamic regions, compare exact hybrid RGB565/INDEX8 raw/LZ4 vs lossy quantization where appropriate; select by measured flash/quality, reuse bounded band decoder, no additional permanent HD framebuffer. Keep logical fallback and no artwork SD access if flash budget permits. Test normal and targeted runner partitions, input mapping, empty/unowned/owned/max quantities, key masks, notebook, BACK, and audio continuity. No physical PASS or merge readiness claimed here.
+Next P1c: inspect candidate previews, choose actual budget based on current normal AND runner ELF headroom; design band-local grayscale/quantity/focus overlays (no duplicate full-screen art), dynamic USE/READ and disabled states. Reuse shared bounded decoder and audio pump, logical fallback, no extra permanent HD framebuffer or artwork SD IO if flash permits. Existing tab and notebook routes, save format and gameplay ownership unchanged. Test actual production decoder CRCs, fixed slot/empty/max counts, all key masks, touch edges, BACK, and audio continuity. No physical CYD PASS or merge readiness claimed.
