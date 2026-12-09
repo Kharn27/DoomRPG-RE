@@ -566,7 +566,7 @@ int main(void) {
                 const int textY = t + 8 +
                     (state == ESP_MAIN_MENU_SKIN_CONFIRM ? 1 : 0);
                 const uint16_t topColor =
-                    state == ESP_MAIN_MENU_SKIN_IDLE ? 0x19b6U : 0xffffU;
+                    state == ESP_MAIN_MENU_SKIN_IDLE ? 0x6b2bU : 0xffffU;
                 assert(fb[t * W + l + 10] ==
                        (state == ESP_MAIN_MENU_SKIN_IDLE ? 0x838dU :
                         state == ESP_MAIN_MENU_SKIN_ARMED ? 0xa4d1U : 0x83ceU));
@@ -581,8 +581,8 @@ int main(void) {
                     for (int xx = l + 6; xx <= r - 6; ++xx) {
                         const uint16_t pixel = fb[yy * W + xx];
                         const int isFace = state == ESP_MAIN_MENU_SKIN_IDLE
-                            ? pixel == 0xfe8aU || pixel == 0xa534U ||
-                              pixel == 0x19b6U
+                            ? pixel == 0xfe63U || pixel == 0xe240U ||
+                              pixel == 0x6b2bU
                             : pixel == 0xffffU;
                         if (isFace) {
                             ++faces;
