@@ -1,0 +1,159 @@
+{
+  "labels": 18,
+  "states": 36,
+  "rawBytes": 316800,
+  "maskBytes": 13051,
+  "baseBytes": 17600,
+  "descriptorBytes": 540,
+  "paletteBytes": 32,
+  "prototypeBytes": 31223,
+  "checkedPixels": 158400,
+  "changedPixels": 30626,
+  "sourceFontKey": 2,
+  "report": [
+    {
+      "label": "BACK",
+      "maskBytes": 608,
+      "crc": [
+        "3d6f8113",
+        "ddaf19d5"
+      ]
+    },
+    {
+      "label": "VIDEO",
+      "maskBytes": 696,
+      "crc": [
+        "9a2ac2cc",
+        "3b51188b"
+      ]
+    },
+    {
+      "label": "SOUND",
+      "maskBytes": 727,
+      "crc": [
+        "bd2edc56",
+        "b9c70910"
+      ]
+    },
+    {
+      "label": "LUMINOSITE",
+      "maskBytes": 1068,
+      "crc": [
+        "0fc793b4",
+        "8ae6a3ea"
+      ]
+    },
+    {
+      "label": "ORIENTATION",
+      "maskBytes": 906,
+      "crc": [
+        "289632fc",
+        "d327d18b"
+      ]
+    },
+    {
+      "label": "THEME",
+      "maskBytes": 711,
+      "crc": [
+        "81049b02",
+        "5759faec"
+      ]
+    },
+    {
+      "label": "25%",
+      "maskBytes": 481,
+      "crc": [
+        "2dc94645",
+        "66368fe9"
+      ]
+    },
+    {
+      "label": "50%",
+      "maskBytes": 487,
+      "crc": [
+        "32f9f3e9",
+        "2596acee"
+      ]
+    },
+    {
+      "label": "75%",
+      "maskBytes": 475,
+      "crc": [
+        "6bff4754",
+        "358227a7"
+      ]
+    },
+    {
+      "label": "100%",
+      "maskBytes": 574,
+      "crc": [
+        "4ae39c3a",
+        "24ef8d95"
+      ]
+    },
+    {
+      "label": "NORMAL",
+      "maskBytes": 860,
+      "crc": [
+        "11db58dc",
+        "060a6995"
+      ]
+    },
+    {
+      "label": "INVERSE",
+      "maskBytes": 953,
+      "crc": [
+        "b98b1e49",
+        "36c0e76d"
+      ]
+    },
+    {
+      "label": "CLASSIC",
+      "maskBytes": 903,
+      "crc": [
+        "d3918433",
+        "1ee27940"
+      ]
+    },
+    {
+      "label": "INFERNO",
+      "maskBytes": 926,
+      "crc": [
+        "4b979f2b",
+        "9fa4a010"
+      ]
+    },
+    {
+      "label": "PHOSPHORE",
+      "maskBytes": 1037,
+      "crc": [
+        "ee67c673",
+        "90859bc8"
+      ]
+    },
+    {
+      "label": "ON",
+      "maskBytes": 375,
+      "crc": [
+        "2ebaad69",
+        "b7470572"
+      ]
+    },
+    {
+      "label": "OFF",
+      "maskBytes": 415,
+      "crc": [
+        "b9e56d0a",
+        "59ec04b5"
+      ]
+    },
+    {
+      "label": "VOLUME",
+      "maskBytes": 849,
+      "crc": [
+        "44619055",
+        "3cc728ce"
+      ]
+    }
+  ]
+}

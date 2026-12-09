@@ -103,6 +103,9 @@ jobs:
           python ESP32/test/uac_default_mode_host.py
           python ESP32/test/main_menu_hd_assets_host.py
 
+      - name: MAIN-MENU-HD P3 shared plates and bounded baked label proof (host Node)
+        run: node ESP32/scripts/audit_main_menu_submenus_hd.mjs
+
       - name: END-MISSION P1 real BMP integrity, physical compositor and fault matrix
         run: |
           python artwork/end_mission/tools/export_bmp.py
