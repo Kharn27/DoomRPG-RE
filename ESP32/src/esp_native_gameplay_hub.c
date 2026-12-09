@@ -687,6 +687,10 @@ static EspNativeGameplayHubStatus paintCurrentPage(void) {
         arsenalPhysical=EspArsenalUi_present(&before,hub.selectedRow,ESP_ARSENAL_MISS)?1U:0U;
 #endif
 #if ESP_INVENTORY_NATIVE
+    /* SYSTEM is painted synchronously by the public checkpoint wrapper.
+     * When arriving from a physical HUB page, do not flash its logical
+     * placeholder in between. The wrapper still owns the fallback draw. */
+    const int deferSystemPresent=inventoryPhysical&&hub.page==ESP_NATIVE_GAMEPLAY_HUB_PAGE_SYSTEM;
     inventoryPhysical=0U;
     if(hub.page==ESP_NATIVE_GAMEPLAY_HUB_PAGE_INVENTORY&&!notebookOpen&&!inventoryRejected){
         inventoryBright=1U;inventoryPulseAt=0U;
@@ -695,7 +699,7 @@ static EspNativeGameplayHubStatus paintCurrentPage(void) {
     }else if(hub.page==ESP_NATIVE_GAMEPLAY_HUB_PAGE_STATUS){
         inventoryPhysical=EspHubHd_present(&before,hub.page,NULL)?1U:0U;
     }
-    if (!EspHubHd_active())
+    if (!EspHubHd_active() && !deferSystemPresent)
 #endif
     if (!EspArsenalUi_active() && !Esp32PlatformVideo_present()) {
         return ESP_NATIVE_GAMEPLAY_HUB_IO_FAILED;

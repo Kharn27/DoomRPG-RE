@@ -128,7 +128,7 @@ void statusBody(Band& b,const EspNativeGameplayPlayerState& p){
         plate(b,{9,42,311,79},false);
         char s[32];
         snprintf(s,sizeof s,"LEVEL %u",(unsigned)p.level);
-        b.text({14,47,105,66},s,2,ink);
+        b.text({14,47,105,66},s,strlen(s)>7?1:2,ink);
         snprintf(s,sizeof s,"XP %lu/%lu",(unsigned long)p.currentXP,(unsigned long)p.nextLevelXP);
         b.text({106,47,306,65},s,1,ink);
         gauge(b,{109,68,300,74},p.currentXP,p.nextLevelXP,accent);
@@ -298,7 +298,7 @@ int EspHubHd_draw(TFT_eSPI* display,const EspNativeGameplayPlayerState* p,uint8_
 #include "cyd_test_runner.h"
 #include "cyd_test_fixture.h"
 namespace {
-CydTestResult setup(void*,uint8_t id){return id>=1U&&id<=4U&&CydTestFixture_idle()?CYD_TEST_PASS:CYD_TEST_FAIL;}
+CydTestResult setup(void*,uint8_t id){return id>=1U&&id<=6U&&CydTestFixture_idle()?CYD_TEST_PASS:CYD_TEST_FAIL;}
 CydTestResult step(void*,uint8_t id){
     EspNativeGameplayPlayerState p{};p.active=1;
     if(id==1U){
@@ -339,10 +339,34 @@ CydTestResult step(void*,uint8_t id){
             if(!draw((uint8_t)s,(uint8_t)((s+1U)%6U),true)||
                !draw((uint8_t)s,(uint8_t)s,false))return CYD_TEST_FAIL;
         }
+    }else if(id==5U||id==6U){
+        const unsigned page=id==5U?ESP_NATIVE_GAMEPLAY_HUB_PAGE_STATUS:ESP_NATIVE_GAMEPLAY_HUB_PAGE_SYSTEM;
+        for(unsigned t=ESP_INVENTORY_TAB_INV;t<=ESP_INVENTORY_BACK;++t){
+            const auto q=EspInventoryUi_rect(t);
+            if(EspHubHd_hit(page,(q.l+q.r)/4,(q.t+q.b)/4)!=t)return CYD_TEST_FAIL;
+        }
+        const auto footer=EspInventoryUi_rect(ESP_INVENTORY_USE);
+        if(EspHubHd_hit(page,(footer.l+footer.r)/4,(footer.t+footer.b)/4)!=ESP_INVENTORY_MISS)return CYD_TEST_FAIL;
+        EspHubHdSystemView sys={{"SAVE","LOAD","EXIT TO MENU"},{0xffff,0xffff,0xffff},0,0};
+        const unsigned heap=heap_caps_get_free_size(MALLOC_CAP_8BIT);
+        for(unsigned i=0;i<3U;++i){
+            p.param1=(i==0U?0U:38U)|(45U<<8)|(15U<<16)|(27U<<24);
+            p.param2=i==2U?0xffffffffU:0x0e0d0c0bU;
+            p.currentXP=i==2U?0xffffffffU:123U;p.nextLevelXP=i==2U?0U:456U;
+            p.credits=i==2U?0xffffffffU:47U;p.keys=i==2U?15U:5U;
+            p.level=i==2U?99U:3U;
+            sys.selected=(uint8_t)i;sys.confirmExit=(i==2U);sys.labels[2]=i==2U?"EXIT TO MENU?":"EXIT TO MENU";
+            const auto q=EspHubHd_systemRect(i);
+            if(page==ESP_NATIVE_GAMEPLAY_HUB_PAGE_SYSTEM&&
+               EspHubHd_hit(page,(q.l+q.r)/4,(q.t+q.b)/4)!=ESP_HUB_HD_SYS_FIRST+i)return CYD_TEST_FAIL;
+            const auto before=p;
+            if(!EspHubHd_draw(nullptr,&p,(uint8_t)page,id==5U?nullptr:&sys,true)||
+               memcmp(&before,&p,sizeof(p))||heap!=heap_caps_get_free_size(MALLOC_CAP_8BIT))return CYD_TEST_FAIL;
+        }
     }else return CYD_TEST_FAIL;
     return CYD_TEST_PASS;
 }
 int teardown(void*,uint8_t){return CydTestFixture_idle();}
 }
-extern const CydTestSuite cydTestInventoryUiSuite={"inventory_ui",4U,15000U,setup,step,teardown,"INVENTORY UI",CYD_TEST_RUNTIME_ONLY,nullptr};
+extern const CydTestSuite cydTestInventoryUiSuite={"inventory_ui",6U,15000U,setup,step,teardown,"INVENTORY UI",CYD_TEST_RUNTIME_ONLY,nullptr};
 #endif
