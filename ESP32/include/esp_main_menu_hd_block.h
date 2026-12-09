@@ -52,6 +52,16 @@ inline void composePlateRow(uint16_t* rail,const uint8_t* bgra,bool dark,
         rail[p.x]=blendV4(rail[p.x],p.b,p.g,p.r,p.a);
     }
 }
+/* Enumerate the actual nonzero-alpha runs of the V4 source row.
+ * Transparent holes (including the top and bottom centre) are never sent
+ * to the LCD by a pulse. No rectangular mask or extra bitmap. */
+inline bool nextPlateSpan(const uint8_t* bgra,int& cursor,int& first,int& count){
+    while(cursor<ButtonWidth && !bgra[4*cursor+3])++cursor;
+    first=cursor;
+    while(cursor<ButtonWidth && bgra[4*cursor+3])++cursor;
+    count=cursor-first;
+    return count!=0;
+}
 inline uint16_t blendText80(uint16_t bg,uint16_t fg){
     const unsigned r=(4U*(fg>>11U)+(bg>>11U)+2U)/5U;
     const unsigned g=(4U*((fg>>5U)&63U)+((bg>>5U)&63U)+2U)/5U;

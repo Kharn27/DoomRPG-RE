@@ -357,7 +357,7 @@ static bool prepareMenuFont(){
  * lower only in MENU_MAIN; submenus retain their proven 15x25 text boxes.
  * No new atlas, RAM, code path or changes to game presentation. */
 static void paintLargerTextRow(uint16_t* dst,int py,int index,int selected,
-                               bool darkPhase,bool patch,int page){
+                               bool darkPhase,bool patch,int page,const uint8_t* plate=nullptr){
     if(!fontReady||index<0||index>=pageCount(page))return;
     const char* label=labelAt(page,index);
     if(!label)return;
@@ -433,7 +433,7 @@ static void paintLargerTextRow(uint16_t* dst,int py,int index,int selected,
                             !(optionsEnabledMask&(1U<<index));
         for(int x=0;x<ESP_UAC_BUTTON_WIDTH;++x){
             const unsigned ink=inkRow[x];
-            if(!ink)continue;
+            if(!ink||(plate&&!plate[x*4+3]))continue;
             uint16_t color=rowInk[ink];
             if(disabled)color=EspUacFontTheme_scale565(color,1U,2U);
             else if(index==selected && darkPhase)
@@ -459,12 +459,19 @@ static bool cacheNativeBmp(BufferedBmp& target,const char* path,
 static bool preflight(int m){
     if(m==kRom240){
         releaseBufferedBmps();
-        if(!cacheNativeBmp(genericCache,"/doomrpg/img/menu_generic_240.bmp",110U,40U,nullptr) ||
-           !prepareMenuFont()){
+        if(!cacheNativeBmp(genericCache,"/doomrpg/img/menu_generic_240.bmp",110U,40U,nullptr)){
             releaseMenuAssets();return false;
         }
-        Serial.println("[MAIN-HD] BUTTON source=SD-BMP-V4 rawBytes=17600 cache=menu-only");
-        Serial.printf("[MAIN-HD] READY ROM frame240 payload=%u cache=%u artworkSd=0 button=SD-BMP-V4 blink=layer textOpacity=80\n",
+        const uint32_t plateCrc=EspLevelUpUi_crc(genericCache.pixels,17600U);
+        if(plateCrc!=kMenuHdPlateCrc){
+            Serial.printf("[MAIN-HD] BUTTON FAIL reason=SD-pixel-crc actual=%08lx expected=%08lx\n",
+                          (unsigned long)plateCrc,(unsigned long)kMenuHdPlateCrc);
+            releaseMenuAssets();return false;
+        }
+        if(!prepareMenuFont()){releaseMenuAssets();return false;}
+        Serial.printf("[MAIN-HD] BUTTON source=SD-BMP-V4 rawBytes=17600 cache=menu-only crc=%08lx alpha=verified\n",
+                      (unsigned long)plateCrc);
+        Serial.printf("[MAIN-HD] READY ROM frame240 payload=%u cache=%u artworkSd=0 button=SD-BMP-V4 blink=alpha-spans textOpacity=80\n",
                       (unsigned)sizeof(kMenuHdRom),(unsigned)(sizeof(FontInkCache)+17600U));
         return true;
     }
@@ -574,7 +581,7 @@ static bool drawRom240(const uint16_t* fb,uint16_t stride,TFT_eSPI* lcd,
     const unsigned black=EspMainMenuHd::blackMask(selected,dark,enabled);
     const unsigned mask=patch?EspMainMenuHd::dirtyButtons(previous,selected,
                               paintedDark,dark,oldEnabled,enabled):0U;
-    unsigned expected=0,decoded=0;
+    unsigned expected=0,decoded=0,railBytes=0,spans=0;
     uint32_t decodeUs=0,composeUs=0;
     static unsigned pulseCount=0;
     if(!patch)pulseCount=0;
@@ -604,17 +611,32 @@ static bool drawRom240(const uint16_t* fb,uint16_t stride,TFT_eSPI* lcd,
                 kMenuHdOverlay+kMenuHdOverlayOffsets[py],
                 kMenuHdOverlay+kMenuHdOverlayOffsets[py+1]);
             paintLargerTextRow(rail+ESP_UAC_BUTTON_INSET,py,
-                               target,selected,dim,true,optionsPage);
+                               target,selected,dim,true,optionsPage,bgra);
         }
         composeUs+=micros()-c;
-        const int x=patch?kPanelX+ESP_UAC_BUTTON_INSET:kPanelX;
-        const int width=patch?EspMainMenuHd::ButtonWidth:EspMainMenuHd::Width;
         const uint32_t l=micros();
         lcd->startWrite();
-        lcd->setAddrWindow(x,q.top,width,rows);
-        for(int row=0;row<rows;++row)
-            lcd->pushPixels(outRows+row*EspMainMenuHd::Width+
-                            (patch?ESP_UAC_BUTTON_INSET:0),width);
+        if(patch){
+            // Only source-alpha spans may change. Leave every transparent
+            // pixel, including disconnected corner/centre holes, on the TFT.
+            for(int row=0;row<rows;++row){
+                const int localY=q.top+row-buttonTop(optionsPage,target);
+                const uint8_t* bgra=genericCache.pixels+(39-localY)*110U*4U;
+                uint16_t* pixels=outRows+row*EspMainMenuHd::Width+ESP_UAC_BUTTON_INSET;
+                int cursor=0,first=0,count=0;
+                while(EspMainMenuHd::nextPlateSpan(bgra,cursor,first,count)){
+                    lcd->setAddrWindow(kPanelX+ESP_UAC_BUTTON_INSET+first,q.top+row,count,1);
+                    lcd->pushPixels(pixels+first,count);
+                    railBytes+=(unsigned)count*2U;
+                    ++spans;
+                }
+            }
+        }else{
+            lcd->setAddrWindow(kPanelX,q.top,EspMainMenuHd::Width,rows);
+            for(int row=0;row<rows;++row)
+                lcd->pushPixels(outRows+row*EspMainMenuHd::Width,EspMainMenuHd::Width);
+            railBytes+=(unsigned)rows*EspMainMenuHd::Width*2U;
+        }
         lcd->endWrite();
         stats->lcdUs+=micros()-l;
         stats->rowsSent+=rows;
@@ -632,11 +654,11 @@ static bool drawRom240(const uint16_t* fb,uint16_t stride,TFT_eSPI* lcd,
     const bool pulse=patch&&previous==selected&&mask!=0U;
     if(pulse)++pulseCount;
     if(!ok||!patch||previous!=selected||(pulse&&(pulseCount<=3U||pulseCount%8U==0U)))
-        Serial.printf("[MAIN-HD] %s paint=%s rows=%u bands=%u decodeCrcUs=%lu composeUs=%lu lcdUs=%lu railSd=0 logoRows=%u extraArtworkRam=17600 mask=%x phase=%u pulse=%u railBytes=%u page=%d dimMask=%x\n",
+        Serial.printf("[MAIN-HD] %s paint=%s rows=%u bands=%u decodeCrcUs=%lu composeUs=%lu lcdUs=%lu railSd=0 logoRows=%u extraArtworkRam=17600 mask=%x phase=%u pulse=%u railBytes=%u spans=%u page=%d dimMask=%x\n",
                       ok?"PASS":"FAIL",patch?(pulse?"PULSE":"BUTTONS"):"FULL",stats->rowsSent,decoded,
                       (unsigned long)decodeUs,(unsigned long)composeUs,
                       (unsigned long)stats->lcdUs,logoNeeded?240U:0U,mask,(unsigned)dark,pulseCount,
-                      stats->rowsSent*(unsigned)(patch?EspMainMenuHd::ButtonWidth:EspMainMenuHd::Width)*2U,optionsPage,black);
+                      railBytes,spans,optionsPage,black);
     return ok;
 }
 /* Full paint only on mode entry. On selection changes the physical

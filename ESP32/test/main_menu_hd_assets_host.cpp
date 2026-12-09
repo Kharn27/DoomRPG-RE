@@ -35,6 +35,29 @@ int main(int argc,char** argv){
     EspUacBmp32 f{},b{};
     assert(EspUacBmp32_open(&f,readAt,&frame,frame.size(),118,240));
     assert(EspUacBmp32_open(&b,readAt,&button,button.size(),110,40));
+    assert(crc(button.data()+122,17600)==kMenuHdPlateCrc);
+    unsigned covered=0,spanCount=0,transparent=0;
+    for(int local=0;local<40;++local){
+        const uint8_t* bgra=button.data()+122+(39-local)*440;
+        bool sent[110]={};
+        int cursor=0,first=0,count=0;
+        while(EspMainMenuHd::nextPlateSpan(bgra,cursor,first,count)){
+            assert(first>=0&&count>0&&first+count<=110);
+            ++spanCount;
+            for(int x=first;x<first+count;++x){
+                assert(!sent[x]&&bgra[4*x+3]);sent[x]=true;++covered;
+            }
+        }
+        for(int x=0;x<110;++x){
+            assert(sent[x]==(bgra[4*x+3]!=0));
+            if(!sent[x])++transparent;
+        }
+    }
+    assert(covered==3767&&transparent==633&&spanCount==49);
+    // A nonrectangular mask must also preserve arbitrary disconnected holes.
+    uint8_t empty[440]={};
+    int cursor=0,first=0,count=0;
+    assert(!EspMainMenuHd::nextPlateSpan(empty,cursor,first,count));
     auto dimButton=button;
     for(size_t p=122;p<dimButton.size();p+=4)
         for(unsigned c=0;c<3;++c)dimButton[p+c]=(uint8_t)(dimButton[p+c]*2U/5U);
@@ -81,6 +104,9 @@ int main(int argc,char** argv){
                     assert(EspUacBmp32_blendRow(&f,readAt,&frame,y,0,1,
                         expected,118,scratch,sizeof(scratch)));
                     assert(memcmp(actual,expected,sizeof(actual))==0);
+                    const uint8_t* bgra=button.data()+122+(39-local)*440;
+                    for(unsigned x=0;x<110;++x)
+                        if(!bgra[4*x+3])assert(actual[4+x]==out[row*118+4+x]);
                 }
             }else assert(first==last);
         }
@@ -132,5 +158,6 @@ int main(int argc,char** argv){
                    ((expected<<11U)|expected));
     }
     std::printf("MAIN-HD LAYER HOST PASS: exact bright/dim V4 composition, 244 frame pixels, 80 percent ink, 16384 dirty transitions\n");
+    std::printf("MAIN-HD ALPHA HOST PASS: 3767 covered, 633 untouched, 49 spans, exact SD CRC\n");
     std::printf("MAIN-MENU-HD HOST PASS: 28320 exact pixels, all 4 regions, CRC and bounds\n");
 }

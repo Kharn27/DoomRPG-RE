@@ -1,0 +1,7 @@
+# MAIN-MENU-HD P4e — exact alpha spans (pending CYD)
+
+User observed the P4d rectangle pulsing instead of the shaped plate. The supplied 110x40 PNG and repository menu_generic_240.bmp have identical bottom-up BGRA CRC32 294d2f3a; 3387 opaque, 380 partially transparent and 633 fully transparent pixels. The P4d compositor already preserved alpha mathematically, but transmitted the entire rectangular patch and SD preflight only checked BMP structure. Actual SD contents and physical cause remain unverified.
+
+P4e verifies the cached SD payload against the build's canonical CRC, failing closed with actual/expected values on mismatch. Full paint retains the original matte -> plate -> frame -> text order. Patch paint uses the actual nonzero-alpha runs (including disconnected holes), never writes zero-alpha pixels, and clips text to the same support. One plate has 49 runs and 3767 transmitted pixels (7534 B instead of 8800 B). No new heap, SD access during pulses, or gameplay changes. Host oracle checks exact span coverage, untouched transparent frame pixels, canonical payload and existing compositor/dirty mask invariants. The SDL-F2 audit count includes the P4d outside-tap disarm present call (17 sites, unchanged native bridge).
+
+Pending CI and normal firmware CYD visual and serial checks: source CRC, MAIN and OPTIONS armed/unarmed pulse, frame/background stable, full/pulse timing and music. If CRC mismatch, copy the existing canonical SD file only; no new SD asset is shipped in this commit. No hardware PASS claimed.

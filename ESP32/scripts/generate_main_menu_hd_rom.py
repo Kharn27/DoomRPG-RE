@@ -79,6 +79,7 @@ def generate(root,out):
         table.append("    {%d,0x%08xU,%d,%d,%d,%d,%d},"%
                      (offset,zlib.crc32(raw),size,pi,top,rows,button))
     frame=load(Path(root)/"sdroot/doomrpg/img",*SOURCES[0])
+    plate=load(Path(root)/"sdroot/doomrpg/img",*SOURCES[1])
     overlay=[]
     offsets=[0]
     for y in range(HEIGHT):
@@ -93,6 +94,7 @@ def generate(root,out):
     if total>58000:
         raise ValueError("MAIN-HD ROM budget exceeded: "+str(total))
     lines=["#pragma once",'#include "esp_main_menu_hd_block.h"',
+           "static constexpr uint32_t kMenuHdPlateCrc=0x%08xU;"%zlib.crc32(plate),
            "static const EspMainMenuHd::Band kMenuHdBands[]={",*table,"};",
            "static constexpr unsigned kMenuHdPaletteCount=%d;"%len(palettes),
            "alignas(4) static const uint16_t kMenuHdPalettes[%d][256]={"%max(1,len(palettes))]
