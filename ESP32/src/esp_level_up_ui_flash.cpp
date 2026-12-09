@@ -6,15 +6,22 @@
 #include "esp_audio_entrance_music.h"
 #include "esp_native_font_sd.h"
 #include "esp_level_up_rom.generated.h"
+#include "esp_level_up_index_lz4.h"
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 
 namespace {
-static_assert(sizeof(kLevelUpBaseRom)==ESP_LU_BYTES*ESP_LU_BANDS,"base size");
+static_assert((unsigned)EspLevelUpIndexLz4::Pixels==(unsigned)ESP_LU_PIXELS,"INDEX8 band geometry");
+static_assert(sizeof(kLevelUpIndexLz4Rom)==57912,"P3 CI payload witness");
+static_assert(sizeof(kLevelUpIndexOffsets)/sizeof(uint32_t)==ESP_LU_BANDS+1,"INDEX8 offset count");
+static_assert(sizeof(kLevelUpIndexPalette)==512,"palette size");
+static_assert(sizeof(kLevelUpIndexCrc)/sizeof(uint32_t)==ESP_LU_BANDS,"INDEX8 CRC size");
 static_assert(sizeof(kLevelUpHealthRom)==ESP_LU_HEALTH_W*ESP_LU_HEALTH_H*2U,"health size");
 unsigned heap8(){return (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT);}
 unsigned largest8(){return (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);}
 
-/* Same immutable app-flash backing as LOAD/SAVE. No asset SD handle,
- * SD/audio gate, raw PAK lease, decoder, or resident framebuffer. */
+/* P3 INDEX8 artwork compressed in independent flash bands. Decode into
+ * the first half of existing RGB565 scratch, expand backwards in place. */
 int render(TFT_eSPI* display,const EspNativeGameplayLevelUpView* view,bool dry){
     if(!EspLevelUpUi_validate(view) ||
        (!dry && (!display || display->width()!=ESP_LU_WIDTH ||
@@ -32,13 +39,30 @@ int render(TFT_eSPI* display,const EspNativeGameplayLevelUpView* view,bool dry){
     const char* reason="none";
     bool ok=true;
     unsigned bands=0,rows=0,pumps=0;
-    uint32_t fnv=2166136261U,flashUs=0,crcUs=0,composeUs=0,lcdUs=0,audioUs=0;
+    uint32_t fnv=2166136261U,flashUs=0,crcUs=0,composeUs=0,lcdUs=0,audioUs=0,expandUs=0,decodeUs=0;
+    unsigned rawBands=0;
+    // Same P3 palette fits in 512B on stack; no additional decode workspace.
+    uint16_t palette[256];
+    uint32_t paletteAt=micros();
+    memcpy(palette,kLevelUpIndexPalette,sizeof palette);
+    flashUs+=micros()-paletteAt;
     for(int top=0;ok && top<ESP_LU_HEIGHT;top+=ESP_LU_ROWS){
         uint32_t at=micros();
-        memcpy(band,kLevelUpBaseRom+top*ESP_LU_WIDTH*2U,ESP_LU_BYTES);
-        flashUs+=micros()-at;
+        const unsigned block=top/ESP_LU_ROWS;
+        const size_t begin=kLevelUpIndexOffsets[block],end=kLevelUpIndexOffsets[block+1];
+        ok=kLevelUpIndexOffsets[0]==0 &&
+           kLevelUpIndexOffsets[ESP_LU_BANDS]==sizeof(kLevelUpIndexLz4Rom) &&
+           EspLevelUpIndexLz4::decodeIndices(kLevelUpIndexLz4Rom,sizeof(kLevelUpIndexLz4Rom),
+                                            begin,end,band,ESP_LU_PIXELS);
+        decodeUs+=micros()-at;
+        if(!ok){reason="index-lz4";break;}
+        if(end-begin==ESP_LU_PIXELS)++rawBands;
         at=micros();
-        ok=EspLevelUpUi_crc(band,ESP_LU_BYTES)==EspLevelUpUi_baseCrc[top/ESP_LU_ROWS];
+        ok=EspLevelUpIndexLz4::expand(band,ESP_LU_PIXELS,palette);
+        expandUs+=micros()-at;
+        if(!ok){reason="index-expand";break;}
+        at=micros();
+        ok=EspLevelUpUi_crc(band,ESP_LU_BYTES)==kLevelUpIndexCrc[top/ESP_LU_ROWS];
         crcUs+=micros()-at;
         if(!ok){reason="base-crc";break;}
         for(int y=top;ok && y<top+ESP_LU_ROWS;y++){
@@ -84,6 +108,12 @@ int render(TFT_eSPI* display,const EspNativeGameplayLevelUpView* view,bool dry){
     Serial.printf("[LEVELUP-ROM] %s assetSdOpens=0 assetSdReads=0 residentRam=0 flashUs=%lu crcUs=%lu composeUs=%lu lcdUs=%lu audioUs=%lu audioPumps=%u\n",
                   ok?"PASS":"FAIL",(unsigned long)flashUs,(unsigned long)crcUs,
                   (unsigned long)composeUs,(unsigned long)lcdUs,(unsigned long)audioUs,pumps);
+    Serial.printf("[LEVELUP-INDEX8-LZ4] %s payloadBytes=%u indicesBytes=%u paletteBytes=%u offsetsBytes=%u crcBytes=%u overlayBytes=%u assetsBytes=%u rawBands=%u decodeUs=%lu expandUs=%lu paletteStack=512 workspace=0 stackHwm=%u\n",
+        ok?"PASS":"FAIL",(unsigned)sizeof(kLevelUpIndexLz4Rom),(unsigned)(ESP_LU_PIXELS*ESP_LU_BANDS),
+        (unsigned)sizeof(kLevelUpIndexPalette),(unsigned)sizeof(kLevelUpIndexOffsets),
+        (unsigned)sizeof(kLevelUpIndexCrc),(unsigned)sizeof(kLevelUpHealthRom),
+        (unsigned)(sizeof(kLevelUpIndexLz4Rom)+sizeof(kLevelUpIndexPalette)+sizeof(kLevelUpIndexOffsets)+sizeof(kLevelUpIndexCrc)+sizeof(kLevelUpHealthRom)),
+        rawBands,(unsigned long)decodeUs,(unsigned long)expandUs,(unsigned)uxTaskGetStackHighWaterMark(nullptr));
     return ok?1:0;
 }
 }
