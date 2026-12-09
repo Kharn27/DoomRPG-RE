@@ -93,7 +93,7 @@ int main(int argc,char** argv){
             overlayCount+=last-first;
             if(owner>=0){
                 ++buttonRows[owner];
-                const uint16_t mattes[]={0x1925U,0xa534U,0xf800U,0x87e0U};
+                const uint16_t mattes[]={0x1925U,0xe240U,0xf800U,0x87e0U};
                 for(unsigned mi=0;mi<4;++mi)for(int dark=0;dark<2;++dark){
                     const uint16_t matte=mattes[mi];
                     if(mi && !dark)++themeRows[mi-1][owner];

@@ -360,13 +360,13 @@ int main(void) {
     /* Exact menu and LOADING face bands, no halo or second text pass. */
     {
         static const uint16_t menu[9] = {
-            0x19b6U, 0x19b6U, 0x19b6U,
-            0xa534U, 0xa534U, 0xa534U,
-            0xfe8aU, 0xfe8aU, 0xfe8aU
+            0x6b2bU, 0x6b2bU, 0x6b2bU,
+            0xe240U, 0xe240U, 0xe240U,
+            0xfe63U, 0xfe63U, 0xfe63U
         };
         static const uint16_t loading[5] = {
-            0x19b6U, 0xa534U, 0xa534U,
-            0xfe8aU, 0xfe8aU
+            0x6b2bU, 0xe240U, 0xe240U,
+            0xfe63U, 0xfe63U
         };
         int row;
         for (row = 0; row < 9; ++row)
@@ -378,12 +378,12 @@ int main(void) {
         assert(EspMainMenuSkin_letterTone(9, 9) == 0U);
         assert(EspMainMenuSkin_letterTone(0, 0) == 0U);
         assert(EspMainMenuSkin_letterTone(0, 6) == 0U);
-        assert(EspMainMenuSkin_letterTone(0, 7) == 0x19b6U);
-        assert(EspMainMenuSkin_letterTone(3, 7) == 0xa534U);
-        assert(EspMainMenuSkin_letterTone(6, 7) == 0xfe8aU);
+        assert(EspMainMenuSkin_letterTone(0, 7) == 0x6b2bU);
+        assert(EspMainMenuSkin_letterTone(3, 7) == 0xe240U);
+        assert(EspMainMenuSkin_letterTone(6, 7) == 0xfe63U);
         static const uint16_t classicFill[6] = {
-            0x42f0U, 0x19b6U, 0x19b6U,
-            0xa534U, 0xa534U, 0xfe8aU
+            0x39c5U, 0x6b2bU, 0x6b2bU,
+            0xe240U, 0xe240U, 0xfe63U
         };
         for (int y=0;y<6;++y)
             assert(EspMainMenuSkin_progressTone(y,6) == classicFill[y]);
@@ -395,41 +395,17 @@ int main(void) {
     assert(EspMainMenuSkin_uiAccent() == 0xfd20U);
     assert(EspMainMenuSkin_uiAccentDim() == 0x7a80U);
     assert(EspMainMenuSkin_uiInk() == 0xfe8aU);
-    /* CLASSIC: lighter royal blue -> neutral industrial steel-gray
-     * middle -> unchanged golden yellow; no washed-out cyan. */
+    /* Independent artwork pixel witnesses: exact RGB888 -> RGB565
+     * truncation, warm metal at top, orange ember in the centre and
+     * golden molten foot. Flat modal palette remains historical. */
     {
-        const uint16_t top = EspMainMenuSkin_letterTone(0, 9);
-        const uint16_t mid = EspMainMenuSkin_letterTone(4, 9);
-        const uint16_t foot = EspMainMenuSkin_letterTone(8, 9);
-        assert(top==0x19b6U && mid==0xa534U && foot==0xfe8aU);
-        const unsigned tr=(top>>11)&31U,tg=(top>>5)&63U,tb=top&31U;
-        const unsigned mr=(mid>>11)&31U,mg=(mid>>5)&63U,mb=mid&31U;
-        const unsigned fr=(foot>>11)&31U,fg=(foot>>5)&63U,fb=foot&31U;
-        /* Blue is modestly brighter but still dominant; the center is
-         * darker, near-achromatic steel (R~G~B), not cool silver.
-         * Golden-yellow bottom remains byte-exact. */
-        const unsigned topR = tr*255U/31U;
-        const unsigned topG = tg*255U/63U;
-        const unsigned topB = tb*255U/31U;
-        const unsigned midR = mr*255U/31U;
-        const unsigned midG = mg*255U/63U;
-        const unsigned midB = mb*255U/31U;
-        const unsigned footR = fr*255U/31U;
-        const unsigned footG = fg*255U/63U;
-        const unsigned footB = fb*255U/31U;
-        assert(tb >= 21U && tb <= 23U); /* lighter blue, not cyan */
-        assert(topR > 8U && topR <= 32U);
-        assert(topG > 40U && topG <= 65U);
-        assert(topB > 164U && topB <= 190U);
-        assert(topB > topG + 110U && topG >= topR + 20U);
-        assert(midR >= 155U && midR <= 175U);
-        assert(midG >= 155U && midG <= 175U);
-        assert(midB >= 155U && midB <= 175U);
-        assert(midR == midB && midG >= midR && midG - midR <= 3U);
-        assert(midR > topR && midG > topG);
-        assert(footR >= 245U && footG >= 190U);
-        assert(footB < 100U && footG > footB + 110U);
-        assert(footR > footG && footG > footB);
+        const unsigned samples[3][3]={{109,101,93},{225,74,6},{254,207,25}};
+        const int rows[3]={0,4,8};
+        for(int i=0;i<3;++i){
+            const unsigned* p=samples[i];
+            const uint16_t color=(uint16_t)(((p[0]>>3)<<11)|((p[1]>>2)<<5)|(p[2]>>3));
+            assert(EspMainMenuSkin_letterTone(rows[i],9)==color);
+        }
     }
     assert(EspMainMenuSkin_setTheme(ESP_MAIN_MENU_THEME_INFERNO));
     assert(EspMainMenuSkin_uiAccent() == 0xf926U);
