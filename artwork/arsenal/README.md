@@ -1,0 +1,9 @@
+# ARSENAL-UI P1 — kit graphique prototype
+Base GitHub : 2af0d96f4686d1440038120236934fd447f8487e
+Branche : agent/esp32-arsenal-ui-p1
+
+Source : maquette fournie par le joueur. `compose.py` (Pillow) régénère les PNG et les RGB565 little-endian sans en-tête. `manifest.json` donne les rectangles physiques, dimensions et tailles. Les rectangles dynamiques sont [x0,y0,x1,y1) ; les hitboxes des cartes sont [x,y,w,h]. Les noms sont graphiques, pas des IDs gameplay. Les associer aux IDs natifs après vérification du code et des noms originaux.
+
+`reference_320x240.png` est la maquette réduite ; `preview.png` est une recomposition de démonstration utilisant les valeurs fictives de la maquette. `assets/background` est une plaque neutralisée par prélèvements de texture, avec cartes non sélectionnées. Les cartes et illustrations sont des crops rectangulaires (fond inclus), pas des sprites transparents. Le shotgun neutralisé conserve un peu de coloration de la sélection originale. Les bandes de sélection doivent être redimensionnées aux dimensions du slot si nécessaire. Les textes intégrés aux cartes peuvent nécessiter une nouvelle typographie à 320x240. Les champs dynamiques doivent être dessinés depuis le vrai état, jamais depuis les chiffres de la maquette. Le portrait reste à connecter au vrai HUD. Pas d'implémentation firmware ni de validation CYD.
+
+Proposition runtime : utiliser une plaque statique stockée hors RAM, lue par bandes de 8 lignes (5120 octets) ou via la ROM si le budget flash le permet ; aucune allocation de framebuffer HD. Réutiliser la politique LCD/modal et l'arbitrage audio existants. Redessiner seulement les rectangles modifiés. Le budget flash actuel doit être vérifié avant d'ajouter la plaque brute : 153600 octets, hors cartes. Les doublons PNG/RGB565 sont des sources de travail, pas des fichiers à embarquer tous ensemble. Ne pas modifier les règles gameplay, le PAK ou les partitions dans ce P1 graphique.

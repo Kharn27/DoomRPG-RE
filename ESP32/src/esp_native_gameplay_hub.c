@@ -6,6 +6,7 @@
 #include "esp_asset_pack.h"
 #include "esp_main_menu_skin.h"
 #include "esp_native_gameplay_hub.h"
+#include "esp_arsenal_ui.h"
 
 /* Native raw HUB leaf: internal close paths intentionally bypass SAVE routing. */
 EspNativeGameplayHubStatus EspNativeGameplayHub_handleActionBase(uint8_t action);
@@ -69,6 +70,10 @@ typedef struct EspNativeGameplayHubMenuOverlay_s {
 } EspNativeGameplayHubMenuOverlay;
 
 static EspNativeGameplayHubView hub;
+#if ESP_ARSENAL_NATIVE
+static uint8_t arsenalPhysical;
+int EspArsenalUi_active(void){return arsenalPhysical && hub.active && hub.page==ESP_NATIVE_GAMEPLAY_HUB_PAGE_WEAPONS;}
+#endif
 static EspNativeGameplayHubMenuOverlay menuOverlay;
 /* UI-only, not a gameplay owner; HUB remains the original 28-byte view. */
 static uint8_t notebookOpen;
@@ -656,7 +661,13 @@ static EspNativeGameplayHubStatus paintCurrentPage(void) {
     }
 
     paintedFNV = frameFNV();
-    if (paintedFNV == 0U || !Esp32PlatformVideo_present()) {
+    if (paintedFNV == 0U) return ESP_NATIVE_GAMEPLAY_HUB_IO_FAILED;
+#if ESP_ARSENAL_NATIVE
+    arsenalPhysical=0U;
+    if(hub.page==ESP_NATIVE_GAMEPLAY_HUB_PAGE_WEAPONS)
+        arsenalPhysical=EspArsenalUi_present(&before,hub.selectedRow,ESP_ARSENAL_MISS)?1U:0U;
+#endif
+    if (!EspArsenalUi_active() && !Esp32PlatformVideo_present()) {
         return ESP_NATIVE_GAMEPLAY_HUB_IO_FAILED;
     }
     ++hub.paints;
@@ -673,6 +684,9 @@ static EspNativeGameplayHubStatus paintCurrentPage(void) {
 }
 
 void EspNativeGameplayHub_reset(void) {
+#if ESP_ARSENAL_NATIVE
+    arsenalPhysical=0U;
+#endif
     uint16_t* framebuffer = (uint16_t*)Esp32PlatformVideo_framebuffer();
     if (menuOverlay.active && framebufferReady()) {
         (void)menuOverlayRestore(framebuffer);
@@ -912,6 +926,24 @@ static EspNativeGameplayHubStatus handleInventorySelect(void) {
     return ESP_NATIVE_GAMEPLAY_HUB_ITEM_USED;
 }
 
+#if ESP_ARSENAL_NATIVE
+static EspNativeGameplayHubStatus previewArsenal(uint8_t target){
+    EspNativeGameplayPlayerState p;
+    const uint8_t prior=hub.selectedRow;
+    if(target>=12U||!EspNativeGameplayPlayerState_snapshot(&p)||
+       EspNativeGameplayPlayerState_fingerprint()!=hub.lastPlayerFNV)return ESP_NATIVE_GAMEPLAY_HUB_NOT_READY;
+    if(prior==target)return ESP_NATIVE_GAMEPLAY_HUB_IGNORED;
+    if(!EspArsenalUi_present(&p,target,prior)){
+        arsenalPhysical=0U;
+        hub.selectedRow=p.weapon; // logical backup was composed at open
+        // The intact logical frame is the fallback authority.
+        return Esp32PlatformVideo_present()?ESP_NATIVE_GAMEPLAY_HUB_REDRAWN:ESP_NATIVE_GAMEPLAY_HUB_IO_FAILED;
+    }
+    hub.selectedRow=target;
+    printf("[ARSENAL] FOCUS weapon=%u owned=%u mutation=no turn=no\n",(unsigned)target,(unsigned)((p.weapons>>target)&1U));
+    return ESP_NATIVE_GAMEPLAY_HUB_REDRAWN;
+}
+#endif
 static EspNativeGameplayHubStatus handleWeaponGridSelect(void) {
     EspNativeGameplayPlayerState before;
     EspNativeGameplayPlayerState after;
@@ -1066,6 +1098,9 @@ EspNativeGameplayHubStatus EspNativeGameplayHub_handleActionBase(uint8_t action)
         expectedProtected = menuOverlay.baselineProtectedFNV;
         menuRestored = framebufferReady() && menuOverlayRestore(framebuffer);
         hub.active = 0U;
+#if ESP_ARSENAL_NATIVE
+        arsenalPhysical=0U;
+#endif
         hudRepainted = menuRestored && repaintGameplayHud();
         restoredHudBands = hudBandsFNV();
         restoredProtected = hudProtectedFNV();
@@ -1134,6 +1169,15 @@ EspNativeGameplayHubStatus EspNativeGameplayHub_handleActionBase(uint8_t action)
 
     if (action == ESP_NATIVE_GAMEPLAY_ACTION_SELECT) {
         if (hub.page == ESP_NATIVE_GAMEPLAY_HUB_PAGE_WEAPONS) {
+#if ESP_ARSENAL_NATIVE
+            if(EspArsenalUi_active()){
+                const EspNativeGameplayInputState* input=EspNativeGameplayInput_peek();
+                if(!input||!input->active||input->pending||input->action!=ESP_NATIVE_GAMEPLAY_ACTION_SELECT||input->zone!=ESP_NATIVE_GAMEPLAY_ZONE_SELECT)return ESP_NATIVE_GAMEPLAY_HUB_IGNORED;
+                const uint8_t hit=EspArsenalUi_hit(input->logicalX,input->logicalY);
+                if(hit<12U)return previewArsenal(hit);
+                if(hit!=ESP_ARSENAL_CONFIRM)return ESP_NATIVE_GAMEPLAY_HUB_IGNORED;
+            }
+#endif
             return handleWeaponGridSelect();
         }
         if (hub.page == ESP_NATIVE_GAMEPLAY_HUB_PAGE_INVENTORY) {
