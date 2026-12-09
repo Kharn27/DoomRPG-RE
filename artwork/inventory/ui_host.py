@@ -19,6 +19,14 @@ with tempfile.TemporaryDirectory(prefix="inventory-ui-") as directory:
         ",".join("{"+",".join(map(str,r))+"}" for r in rects)+"};\n")
     g=runpy.run_path(str(ROOT/"artwork/inventory/rom_audit.py"))
     g["generate"](ROOT,tmp/"esp_inventory.generated.h")
+    lu=runpy.run_path(str(ROOT/"ESP32/scripts/generate_level_up_rom.py"))
+    lu["generate"](ROOT,tmp/"esp_level_up_rom.generated.h")
+    # Compile the exact production LEVEL UP ROM decode leaf with real CRC
+    # and shared LZ4 primitives, rather than a synthetic art fixture.
+    flash=(ROOT/"ESP32/src/esp_level_up_ui_flash.cpp").read_text()
+    start=flash.index('extern "C" int EspLevelUpUi_decodeArtworkBand(')
+    stop=flash.index("\nint EspLevelUpUi_draw(",start)
+    decode=flash[start:stop]
     # Exact unmodified compositor source; only external LCD/heap/clock/audio
     # adapters are replaced. No fake asset decoder or fake font.
     (tmp/"renderer.cpp").write_text((ROOT/"ESP32/src/esp_inventory_ui.cpp").read_text())
@@ -68,11 +76,11 @@ extern unsigned live;
 inline unsigned heap_caps_get_free_size(unsigned){return 80000U-live;}
 inline unsigned heap_caps_get_largest_free_block(unsigned){return 60000U-live;}
 inline void* heap_caps_malloc(size_t n,unsigned){
-    assert(n==3200U&&!live);
+    assert((n==3200U||n==5120U)&&!live);
     if(failAlloc)return nullptr;
     void* p=malloc(n);if(p)live=(unsigned)n;return p;
 }
-inline void heap_caps_free(void* p){assert(p&&live==3200U);free(p);live=0;}
+inline void heap_caps_free(void* p){assert(p&&(live==3200U||live==5120U));free(p);live=0;}
 ''')
     (tmp/"esp_audio_entrance_music.h").write_text(r'''
 #pragma once
@@ -90,6 +98,10 @@ inline uint32_t EspLevelUpUi_crc(const void* ptr,size_t n){
     return ~crc;
 }
 ''')
+    with (tmp/"esp_level_up_ui.h").open("a") as out:
+        out.write('\n#include "esp_level_up_rom.generated.h"\n#include "esp_level_up_index_lz4.h"\n'
+                  'enum {ESP_LU_ROWS=8,ESP_LU_PIXELS=2560,ESP_LU_BYTES=5120,ESP_LU_BANDS=30};\n'
+                  +decode.replace('extern "C" int','inline int',1)+"\n")
     (tmp/"test.cpp").write_text(r'''
 #include "esp_inventory_ui.h"
 #include "esp_main_menu_skin.h"
@@ -174,6 +186,48 @@ int main(){
             assert(ref.pixels==regional.pixels);
         }
     }
+    // Every HD page uses precisely the same tab and BACK hitboxes.
+    for(unsigned page: {2U,3U})for(int y=-1;y<=120;++y)for(int x=-1;x<=160;++x){
+        unsigned e=255;
+        if(x>=0&&x<160&&y>=0&&y<120){
+            for(unsigned i=6;i<=9;++i)if(inside(expectedRects[i],x*2,y*2))e=i;
+            if(page==3)for(unsigned i=0;i<3;++i){
+                const int t=48+48*i;
+                if(x*2>=20&&x*2<300&&y*2>=t&&y*2<t+40){assert(e==255);e=20+i;}
+            }
+        }
+        assert(EspHubHd_hit(page,x,y)==e);
+    }
+    EspHubHdSystemView sys={{"SAVE","LOAD","EXIT TO MENU"},{0xffff,0xffff,0xffff},0,0};
+    for(theme=0;theme<3;++theme){
+        p.param1=38U|(45U<<8)|(15U<<16)|(27U<<24);
+        p.param2=11U|(12U<<8)|(13U<<16)|(14U<<24);
+        p.level=3;p.currentXP=123;p.nextLevelXP=456;p.credits=47;p.keys=5;
+        const auto snapshot=p;
+        draw(zero,p,5,255,true);
+        const unsigned statusBytes=one.bytes;
+        assert(EspHubHd_draw(&one,&p,2,nullptr));
+        assert(one.bytes-statusBytes==153600U&&!live&&!memcmp(&p,&snapshot,sizeof p));
+        const unsigned systemBytes=max.bytes;
+        assert(EspHubHd_draw(&max,&p,3,&sys));
+        assert(max.bytes-systemBytes==153600U&&!live&&!memcmp(&p,&snapshot,sizeof p));
+        assert(equalRect(zero,one,expectedRects[9])&&equalRect(one,max,expectedRects[9]));
+        assert(equalRect(one,max,expectedRects[10]));
+        assert(!equalRect(zero,one,expectedRects[6])&&!equalRect(one,max,expectedRects[7]));
+        p.param1=1U|(45U<<8);p.param2=0xffffffffU;p.currentXP=0xffffffffU;p.nextLevelXP=0;
+        p.credits=0xffffffffU;p.keys=15;
+        assert(EspHubHd_draw(&ref,&p,2,nullptr));
+        assert(!equalRect(one,ref,{29,103,104,123})&&!equalRect(one,ref,{119,103,196,123}));
+        assert(equalRect(one,ref,{0,0,320,40})&&equalRect(one,ref,{0,190,320,240}));
+        sys.selected=2;sys.confirmExit=1;sys.labels[2]="EXIT TO MENU?";
+        assert(EspHubHd_draw(&ref,&p,3,&sys));
+        assert(!equalRect(ref,max,EspHubHd_systemRect(2))&&equalRect(ref,max,{0,0,320,40}));
+        sys.selected=0;sys.confirmExit=0;sys.labels[2]="EXIT TO MENU";
+    }
+    failAlloc=true;assert(!EspHubHd_draw(&ref,&p,2,nullptr)&&!live);
+    failAlloc=false;
+    assert(!EspHubHd_draw(&ref,&p,3,nullptr)&&!live);
+    puts("PASS HUB HD STATUS/SYSTEM: actual LEVEL UP ROM bands, live values, all touch coordinates, shared footer, three themes, confirmation display, scratch release");
     const auto before=regional.pixels;
     const unsigned writes=regional.writes;
     failAlloc=true;assert(!EspInventoryUi_draw(&regional,&p,5,255,true,false));

@@ -799,15 +799,17 @@ int EspNativeGameplayHubTouchUi_classifyBase(
     if (logicalY > HUB_UI_BOTTOM) return 0;
     memset(outHit, 0, sizeof(*outHit));
 #if ESP_INVENTORY_NATIVE
-    if(EspInventoryUi_active()){
-        const uint8_t hit=EspInventoryUi_hit(logicalX,logicalY);
-        if(hit==ESP_INVENTORY_MISS||hit==ESP_INVENTORY_TAB_INV)return -1;
+    if(EspHubHd_active()){
+        const uint8_t hit=EspHubHd_hit(view->page,logicalX,logicalY);
+        if(hit==ESP_INVENTORY_MISS||hit>=ESP_HUB_HD_SYS_FIRST)return -1;
         const EspInventoryRect q=EspInventoryUi_rect(hit);
         uint8_t action=ESP_NATIVE_GAMEPLAY_ACTION_SELECT,zone=ESP_NATIVE_GAMEPLAY_ZONE_SELECT;
         if(hit==ESP_INVENTORY_BACK){action=ESP_NATIVE_GAMEPLAY_ACTION_MENU_OPEN;zone=ESP_NATIVE_GAMEPLAY_ZONE_MENU;}
-        else if(hit==ESP_INVENTORY_TAB_STATUS||hit==ESP_INVENTORY_TAB_SYSTEM){
-            action=tabAction(view->page,hit==ESP_INVENTORY_TAB_STATUS?
-                ESP_NATIVE_GAMEPLAY_HUB_PAGE_STATUS:ESP_NATIVE_GAMEPLAY_HUB_PAGE_SYSTEM);
+        else if(hit>=ESP_INVENTORY_TAB_INV&&hit<=ESP_INVENTORY_TAB_SYSTEM){
+            const uint8_t page=hit==ESP_INVENTORY_TAB_INV?ESP_NATIVE_GAMEPLAY_HUB_PAGE_INVENTORY:
+                hit==ESP_INVENTORY_TAB_STATUS?ESP_NATIVE_GAMEPLAY_HUB_PAGE_STATUS:ESP_NATIVE_GAMEPLAY_HUB_PAGE_SYSTEM;
+            if(page==view->page)return -1;
+            action=tabAction(view->page,page);
             zone=zoneForAction(action);
         }
         setHit(outHit,action,zone,(q.l+1)/2,(q.t+1)/2,(q.r-1)/2,(q.b-1)/2);
@@ -956,11 +958,12 @@ int EspNativeGameplayHubTouchUi_consumedPageTarget(uint8_t* outPage) {
         (input->action != ESP_NATIVE_GAMEPLAY_ACTION_TURN_LEFT &&
          input->action != ESP_NATIVE_GAMEPLAY_ACTION_TURN_RIGHT)) return 0;
 #if ESP_INVENTORY_NATIVE
-    if(EspInventoryUi_active()){
-        const uint8_t hit=EspInventoryUi_hit(input->logicalX,input->logicalY);
-        if(hit==ESP_INVENTORY_TAB_STATUS||hit==ESP_INVENTORY_TAB_SYSTEM){
-            *outPage=hit==ESP_INVENTORY_TAB_STATUS?ESP_NATIVE_GAMEPLAY_HUB_PAGE_STATUS:
-                ESP_NATIVE_GAMEPLAY_HUB_PAGE_SYSTEM;return 1;
+    if(EspHubHd_active()){
+        const uint8_t hit=EspHubHd_hit(view->page,input->logicalX,input->logicalY);
+        if(hit>=ESP_INVENTORY_TAB_INV&&hit<=ESP_INVENTORY_TAB_SYSTEM){
+            *outPage=hit==ESP_INVENTORY_TAB_INV?ESP_NATIVE_GAMEPLAY_HUB_PAGE_INVENTORY:
+                hit==ESP_INVENTORY_TAB_STATUS?ESP_NATIVE_GAMEPLAY_HUB_PAGE_STATUS:ESP_NATIVE_GAMEPLAY_HUB_PAGE_SYSTEM;
+            return *outPage!=view->page;
         }
         return 0;
     }

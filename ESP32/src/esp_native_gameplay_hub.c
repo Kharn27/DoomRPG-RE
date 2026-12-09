@@ -82,8 +82,15 @@ static uint8_t notebookPage;
 #if ESP_INVENTORY_NATIVE
 static uint8_t inventoryPhysical,inventoryRejected,inventoryFocus,inventoryBright;
 static uint32_t inventoryPulseAt;
+int EspHubHd_active(void){
+    return inventoryPhysical&&hub.active&&hub.page!=ESP_NATIVE_GAMEPLAY_HUB_PAGE_WEAPONS&&!notebookOpen;
+}
 int EspInventoryUi_active(void){
-    return inventoryPhysical&&hub.active&&hub.page==ESP_NATIVE_GAMEPLAY_HUB_PAGE_INVENTORY&&!notebookOpen;
+    return EspHubHd_active()&&hub.page==ESP_NATIVE_GAMEPLAY_HUB_PAGE_INVENTORY;
+}
+void EspHubHd_systemActive(int active){
+    if(hub.active&&hub.page==ESP_NATIVE_GAMEPLAY_HUB_PAGE_SYSTEM)
+        inventoryPhysical=active?1U:0U;
 }
 static void inventoryFallbackRow(const EspNativeGameplayPlayerState* p){
     const uint8_t row=EspInventoryUi_legacyRow(p,inventoryFocus);
@@ -685,8 +692,10 @@ static EspNativeGameplayHubStatus paintCurrentPage(void) {
         inventoryBright=1U;inventoryPulseAt=0U;
         inventoryPhysical=EspInventoryUi_present(&before,inventoryFocus,ESP_INVENTORY_MISS,1U)?1U:0U;
         if(!inventoryPhysical)inventoryRejected=1U;
+    }else if(hub.page==ESP_NATIVE_GAMEPLAY_HUB_PAGE_STATUS){
+        inventoryPhysical=EspHubHd_present(&before,hub.page,NULL)?1U:0U;
     }
-    if (!EspInventoryUi_active())
+    if (!EspHubHd_active())
 #endif
     if (!EspArsenalUi_active() && !Esp32PlatformVideo_present()) {
         return ESP_NATIVE_GAMEPLAY_HUB_IO_FAILED;

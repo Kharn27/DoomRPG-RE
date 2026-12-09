@@ -3,6 +3,7 @@
 #include <TFT_eSPI.h>
 #include <esp_heap_caps.h>
 #include <cstring>
+#include <cstdio>
 #include "esp_native_crisp_font.h"
 #include "esp_main_menu_skin.h"
 #include "esp_audio_entrance_music.h"
@@ -17,8 +18,8 @@ static_assert(sizeof(kInventoryBlocks)/sizeof(kInventoryBlocks[0])==48U,"invento
 static_assert(Scratch==3200U,"bounded scratch");
 static_assert(kInventoryPaletteCount==1U,"one global palette");
 constexpr uint16_t Black=0x1082,Muted=0x9492;
-bool overlaps(const EspInventoryRect& q,int top){
-    return q.t<top+B&&q.b>top;
+bool overlaps(const EspInventoryRect& q,int top,int rows=B){
+    return q.t<top+rows&&q.b>top;
 }
 uint16_t grey(uint16_t c){
     const unsigned r=(c>>11)*255U/31U,g=((c>>5)&63U)*255U/63U,b=(c&31U)*255U/31U;
@@ -27,32 +28,33 @@ uint16_t grey(uint16_t c){
 }
 struct Band {
     uint16_t* p;
-    int top;
+    int top,rows;
     void pixel(int x,int y,uint16_t c){
-        if(x>=0&&x<W&&y>=top&&y<top+B)p[(y-top)*W+x]=c;
+        if(x>=0&&x<W&&y>=top&&y<top+rows)p[(y-top)*W+x]=c;
     }
     void fill(EspInventoryRect q,uint16_t c){
-        if(!overlaps(q,top))return;
-        for(int y=q.t>top?q.t:top;y<q.b&&y<top+B;++y)
+        if(!overlaps(q,top,rows))return;
+        for(int y=q.t>top?q.t:top;y<q.b&&y<top+rows;++y)
             for(int x=q.l;x<q.r;++x)pixel(x,y,c);
     }
     void dim(EspInventoryRect q){
-        if(!overlaps(q,top))return;
-        for(int y=q.t>top?q.t:top;y<q.b&&y<top+B;++y)
+        if(!overlaps(q,top,rows))return;
+        for(int y=q.t>top?q.t:top;y<q.b&&y<top+rows;++y)
             for(int x=q.l;x<q.r;++x){
                 auto& c=p[(y-top)*W+x];c=grey(c);
             }
     }
     void frame(EspInventoryRect q,uint16_t c){
-        if(!overlaps(q,top))return;
+        if(!overlaps(q,top,rows))return;
         fill({q.l,q.t,q.r,(int16_t)(q.t+2)},c);
         fill({q.l,(int16_t)(q.b-2),q.r,q.b},c);
         fill({q.l,(int16_t)(q.t+2),(int16_t)(q.l+2),(int16_t)(q.b-2)},c);
         fill({(int16_t)(q.r-2),(int16_t)(q.t+2),q.r,(int16_t)(q.b-2)},c);
     }
     void text(EspInventoryRect q,const char* s,unsigned scale,uint16_t color){
+        if(!s||!*s)return;
         const int tw=(int)((strlen(s)*6U-1U)*scale),th=(int)(7U*scale);
-        if(tw>q.r-q.l||th>q.b-q.t||!overlaps(q,top))return;
+        if(tw>q.r-q.l||th>q.b-q.t||!overlaps(q,top,rows))return;
         int x=q.l+(q.r-q.l-tw)/2;
         const int y=q.t+(q.b-q.t-th)/2;
         for(;*s;++s,x+=6*(int)scale){
@@ -64,6 +66,19 @@ struct Band {
         }
     }
 };
+void shell(Band& b,unsigned page){
+    const unsigned selected=page==ESP_NATIVE_GAMEPLAY_HUB_PAGE_INVENTORY?ESP_INVENTORY_TAB_INV:
+        page==ESP_NATIVE_GAMEPLAY_HUB_PAGE_STATUS?ESP_INVENTORY_TAB_STATUS:ESP_INVENTORY_TAB_SYSTEM;
+    for(unsigned i=ESP_INVENTORY_TAB_INV;i<=ESP_INVENTORY_TAB_SYSTEM;++i){
+        const auto q=EspInventoryUi_rect(i);
+        if(i==selected)b.frame(q,EspMainMenuSkin_uiAccent());
+        else b.dim(q);
+    }
+    if(page!=ESP_NATIVE_GAMEPLAY_HUB_PAGE_INVENTORY){
+        b.dim(EspInventoryUi_rect(ESP_INVENTORY_USE));
+        b.fill({179,201,299,230},Black);
+    }
+}
 void compose(Band& b,const EspNativeGameplayPlayerState& p,unsigned focus,bool bright){
     const uint16_t accent=EspMainMenuSkin_uiAccent(),ink=EspMainMenuSkin_uiInk();
     for(unsigned i=0;i<6U;++i){
@@ -80,13 +95,79 @@ void compose(Band& b,const EspNativeGameplayPlayerState& p,unsigned focus,bool b
         if(i==focus&&bright)b.frame(q,accent);
     }
     for(unsigned i=0;i<4U;++i)if(!(p.keys&(1UL<<i)))b.dim(EspInventoryUi_rect(16U+i));
-    b.frame(EspInventoryUi_rect(ESP_INVENTORY_TAB_INV),accent);
+    shell(b,ESP_NATIVE_GAMEPLAY_HUB_PAGE_INVENTORY);
     if(!EspInventoryUi_canUse(&p,focus))b.dim(EspInventoryUi_rect(ESP_INVENTORY_USE));
     // Keep the approved steel button, replace only its central label plate.
     constexpr EspInventoryRect label={179,201,299,230};
     b.fill(label,Black);
     b.text(label,focus==ESP_INVENTORY_NOTEBOOK?"READ":"USE",2U,
            EspInventoryUi_canUse(&p,focus)?ink:Muted);
+}
+/* Central STATUS art is the actual already-linked LEVEL UP card region.
+ * No duplication of its palette, payload, CRCs, or level-up event logic. */
+void gauge(Band& b,EspInventoryRect q,uint32_t value,uint32_t max,uint16_t color){
+    b.fill(q,0x0000);
+    if(!max)return;
+    const uint32_t bounded=value>max?max:value;
+    q.r=(int16_t)(q.l+(uint64_t)(q.r-q.l)*bounded/max);
+    b.fill(q,color);
+}
+void plate(Band& b,EspInventoryRect q,bool selected){
+    b.fill(q,0x2945);
+    b.frame(q,selected?EspMainMenuSkin_uiAccent():0x6b4d);
+    b.fill({(int16_t)(q.l+3),(int16_t)(q.t+3),(int16_t)(q.r-3),(int16_t)(q.t+5)},0x9492);
+    b.fill({(int16_t)(q.l+4),(int16_t)(q.b-5),(int16_t)(q.r-4),(int16_t)(q.b-3)},0x1082);
+    b.fill({(int16_t)(q.l+6),(int16_t)(q.t+7),(int16_t)(q.l+10),(int16_t)(q.t+11)},0x9cd3);
+    b.fill({(int16_t)(q.r-10),(int16_t)(q.t+7),(int16_t)(q.r-6),(int16_t)(q.t+11)},0x9cd3);
+}
+void statusBody(Band& b,const EspNativeGameplayPlayerState& p){
+    const auto ink=EspMainMenuSkin_uiInk();
+    const auto accent=EspMainMenuSkin_uiAccent();
+    const unsigned hp=p.param1&255U,mhp=(p.param1>>8)&255U,ar=(p.param1>>16)&255U,mar=p.param1>>24;
+    if(b.top<80){
+        plate(b,{9,42,311,79},false);
+        char s[32];
+        snprintf(s,sizeof s,"LEVEL %u",(unsigned)p.level);
+        b.text({14,47,105,66},s,2,ink);
+        snprintf(s,sizeof s,"XP %lu/%lu",(unsigned long)p.currentXP,(unsigned long)p.nextLevelXP);
+        b.text({106,47,306,65},s,1,ink);
+        gauge(b,{109,68,300,74},p.currentXP,p.nextLevelXP,accent);
+    }else if(b.top<176){
+        // The six original card faces stay at their native LEVEL UP coordinates.
+        static const EspInventoryRect vals[6]={{29,103,104,119},{119,103,196,119},{211,103,288,119},
+                                             {29,149,104,165},{119,149,196,165},{211,149,288,165}};
+        for(unsigned i=0;i<6;++i){
+            const auto q=vals[i];if(!overlaps(q,b.top,b.rows))continue;
+            char s[12];
+            if(i==0)snprintf(s,sizeof s,"%u/%u",hp,mhp);
+            else if(i==1)snprintf(s,sizeof s,"%u/%u",ar,mar);
+            else snprintf(s,sizeof s,"%u",(unsigned)((p.param2>>(8U*(i-2)))&255U));
+            b.fill(q,Black);
+            b.text(q,s,strlen(s)>6?1:2,i==0?(mhp&&hp*4U<=mhp?0xf800:0x8fea):i==1?0x5dff:ink);
+        }
+        gauge(b,{29,120,104,123},hp,mhp,mhp&&hp*4U<=mhp?0xf800:0x8fea);
+        gauge(b,{119,120,196,123},ar,mar,0x5dff);
+    }else{
+        char s[24];snprintf(s,sizeof s,"CREDITS %lu",(unsigned long)p.credits);
+        b.text({10,177,177,190},s,1,ink);
+        b.text({179,177,222,190},"KEYS",1,Muted);
+        static const uint16_t colors[]={0x07e0,0xffe0,0x051f,0xf800};
+        for(unsigned i=0;i<4;++i){
+            const int16_t x=(int16_t)(225+20*i);
+            const EspInventoryRect q={x,178,(int16_t)(x+15),189};
+            b.fill(q,p.keys&(1UL<<i)?colors[i]:0x4208);b.frame(q,0x8410);
+        }
+    }
+}
+void systemBody(Band& b,const EspHubHdSystemView& s){
+    for(unsigned i=0;i<3;++i){
+        const auto q=EspHubHd_systemRect(i);if(!overlaps(q,b.top,b.rows))continue;
+        plate(b,q,s.selected==i);
+        EspInventoryRect label={(int16_t)(q.l+14),(int16_t)(q.t+6),(int16_t)(q.r-14),(int16_t)(q.b-6)};
+        if(i==2&&s.confirmExit)label.b=(int16_t)(q.t+25);
+        b.text(label,s.labels[i],2,s.colors[i]);
+        if(i==2&&s.confirmExit)b.text({36,(int16_t)(q.t+26),284,(int16_t)(q.b-4)},"UNSAVED CHANGES LOST",1,0xf800);
+    }
 }
 }
 int EspInventoryUi_draw(TFT_eSPI* display,const EspNativeGameplayPlayerState* p,
@@ -129,7 +210,7 @@ int EspInventoryUi_draw(TFT_eSPI* display,const EspNativeGameplayPlayerState* p,
            EspLevelUpUi_crc(scratch,Scratch)==q.crc;
         if(!ok)break;
         ++bands;
-        Band b{scratch,top};compose(b,*p,focus,bright);
+        Band b{scratch,top,B};compose(b,*p,focus,bright);
         for(unsigned j=0;j<count;++j){
             const auto rect=dirty[j];
             if(!overlaps(rect,top))continue;
@@ -154,6 +235,63 @@ int EspInventoryUi_draw(TFT_eSPI* display,const EspNativeGameplayPlayerState* p,
         (unsigned)bright,(unsigned long)(p->keys&15U),(unsigned)EspInventoryUi_canUse(p,focus),
         bands,expected,(unsigned long)fnv,Scratch,before,(unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
         (unsigned long)(micros()-start),windows,lcdBytes);
+    return ok?1:0;
+}
+/* STATUS and SYSTEM consume the existing shell bands and no new asset pack.
+ * STATUS needs one 8-row buffer for LEVEL UP; SYSTEM uses the 5-row scratch.
+ * Use one full physical draw on page entry, preserving logical fallback. */
+int EspHubHd_draw(TFT_eSPI* display,const EspNativeGameplayPlayerState* p,uint8_t page,
+                 const EspHubHdSystemView* sys,bool dry){
+    const bool status=page==ESP_NATIVE_GAMEPLAY_HUB_PAGE_STATUS;
+    if(!p||p->active!=1U||(!status&&(page!=ESP_NATIVE_GAMEPLAY_HUB_PAGE_SYSTEM||!sys||sys->selected>=3U))||
+       (!dry&&(!display||display->width()!=W||display->height()!=H||!display->getSwapBytes())))return 0;
+    if(!status)for(unsigned i=0;i<3;++i)if(!sys->labels[i]||strlen(sys->labels[i])>20U)return 0;
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    if(!dry)return 0;
+#endif
+    const unsigned scratchBytes=status?ESP_LU_BYTES:Scratch,before=heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    auto* scratch=(uint16_t*)heap_caps_malloc(scratchBytes,MALLOC_CAP_8BIT|MALLOC_CAP_INTERNAL);
+    if(!scratch||heap_caps_get_free_size(MALLOC_CAP_8BIT)<32768U||
+       heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)<16384U){
+        if(scratch)heap_caps_free(scratch);
+        Serial.printf("[HUB-HD] FALLBACK page=%u reason=heap free=%u\n",(unsigned)page,before);
+        return 0;
+    }
+    const uint32_t start=micros();uint32_t fnv=2166136261U;unsigned bands=0,art=0,rowsDone=0;
+    bool ok=true;
+    for(int top=0;ok&&top<H;){
+        int rows=B;
+        if(top<40||top>=190){
+            const auto& q=kInventoryBlocks[top/B];
+            ok=EspArsenalAsset::decode(q,kInventoryRom,sizeof(kInventoryRom),
+                kInventoryPalettes,kInventoryPaletteCount,scratch,Pixels,Pixels)&&EspLevelUpUi_crc(scratch,Scratch)==q.crc;
+        }else if(status&&top>=80&&top<176){
+            rows=ESP_LU_ROWS;
+            ok=EspLevelUpUi_decodeArtworkBand(scratch,ESP_LU_PIXELS,(unsigned)top/ESP_LU_ROWS);
+            if(ok)++art;
+        }else{
+            if(top+rows>190)rows=190-top;
+            for(int i=0;i<rows*W;++i)scratch[i]=Black;
+        }
+        if(!ok)break;
+        Band b{scratch,top,rows};
+        if(top<40||top>=190)shell(b,page);
+        else if(status)statusBody(b,*p);
+        else systemBody(b,*sys);
+        const uint8_t* bytes=(const uint8_t*)scratch;
+        for(int i=0;i<rows*W*2;++i){fnv^=bytes[i];fnv*=16777619U;}
+        if(!dry){
+            display->startWrite();display->setAddrWindow(0,top,W,rows);
+            for(int y=0;y<rows;++y)display->pushPixels(scratch+y*W,W);
+            display->endWrite();EspEntranceMusic_pumpGameplay();
+        }
+        top+=rows;rowsDone+=rows;++bands;
+    }
+    heap_caps_free(scratch);
+    ok=ok&&rowsDone==240U&&art==(status?12U:0U);
+    Serial.printf("[HUB-HD] %s page=%s dry=%u rows=%u bands=%u reusedLevelUpBands=%u scratch=%u freed=1 heap8=%u->%u us=%lu FNV=%08lx newArtwork=0 sdReads=0 mutation=no turn=no\n",
+        ok?"PASS":"FALLBACK",status?"status":"system",(unsigned)dry,rowsDone,bands,art,scratchBytes,before,
+        (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),(unsigned long)(micros()-start),(unsigned long)fnv);
     return ok?1:0;
 }
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER

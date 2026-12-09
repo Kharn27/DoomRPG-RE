@@ -502,7 +502,7 @@ void PlatformVideo_clear(uint16_t color) {
 bool PlatformVideo_presentRegion(int logicalLeft, int logicalTop,
                                  int logicalWidth, int logicalHeight) {
 #if defined(ESP_ARSENAL_NATIVE) && ESP_ARSENAL_NATIVE
-    if(EspArsenalUi_active()||EspInventoryUi_active())return true; // physical modal owns all LCD pixels
+    if(EspArsenalUi_active()||EspHubHd_active())return true; // physical modal owns all LCD pixels
 #endif
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
     EspRedrawAudit_event(ESP_REDRAW_REGION);
@@ -691,9 +691,25 @@ extern "C" int EspInventoryUi_present(const EspNativeGameplayPlayerState* p,uint
 #endif
     return ok;
 }
+extern "C" int EspHubHd_present(const EspNativeGameplayPlayerState* p,uint8_t page,const EspHubHdSystemView* sys){
+    if(!platformDisplay||!framebuffer||!p)return 0;
+    if(!EspNativeResidentGameplay_pickupWorldPresent())EspPickupMini_suspend();
+    lampWorldFrame=false;EspTurnLamp_replaced(&lampState);
+#if DOOMRPG_PERF_LCD_REGION_P1
+    regionAudit.invalidate(LcdRegionAudit::Modal);regionReport();
+#endif
+#if LCDREG2_ACTIVE
+    region2Invalidate();
+#endif
+    const int ok=EspHubHd_draw(platformDisplay,p,page,sys);
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    if(ok){EspRedrawAudit_event(ESP_REDRAW_FULL);EspRedrawAudit_event(ESP_REDRAW_FULL_COMMIT);}
+#endif
+    return ok;
+}
 bool PlatformVideo_present() {
 #if defined(ESP_ARSENAL_NATIVE) && ESP_ARSENAL_NATIVE
-    if(EspArsenalUi_active()||EspInventoryUi_active())return true; // retain physical modal through logical feedback
+    if(EspArsenalUi_active()||EspHubHd_active())return true; // retain physical modal through logical feedback
 #endif
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
     EspRedrawAudit_event(ESP_REDRAW_FULL);
