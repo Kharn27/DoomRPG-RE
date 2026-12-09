@@ -245,3 +245,10 @@ int main(){
                     "-I",str(tmp),"-I",str(ROOT/"ESP32/include"),str(tmp/"renderer.cpp"),
                     str(tmp/"test.cpp"),"-o",str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
+    route=tmp/"sys-touch-hd"
+    subprocess.run(["cc","-std=c11","-O2","-Wall","-Wextra","-Werror",
+                    "-DARDUINO=1","-DDOOMRPG_ESP32=1",
+                    "-I",str(ROOT/"ESP32/test/oracles"),"-I",str(ROOT/"ESP32/include"),
+                    str(ROOT/"ESP32/test/test_sys_touch.c"),
+                    str(ROOT/"ESP32/src/esp_native_gameplay_save_touch.c"),"-o",str(route)],check=True)
+    subprocess.run([str(route)],check=True)
