@@ -409,6 +409,7 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                     case["sub10diagPose"]=pose
                     case["sub10diagGoal"]=candidates[pose]
                     case["sub10diagCount"]=num(d,"count")
+                    require(case["sub10diagCount"]==1 or (pose[0]%32!=933%32 and pose[0]//32!=933//32),"cardinal Hellhound prefix not qualified")
                     case["sub10pair"]=True
                     case["sub10diagonal"]=True
                 elif suite=="subtype10" and line.startswith("SUBTYPE10-PATH-PAIR "):

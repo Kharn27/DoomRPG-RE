@@ -169,6 +169,7 @@ static CydTestResult pathCensus(Context& c){
     printf("[SUBTYPE10] PATH-ACTIVATION count=%u ordinal=%u targetActive=%u spawn=%ld,%ld angle=%ld\n",
            count,ordinal,(unsigned)EspNativeGameplayMonsterActivation_isActive(c.sprite),(long)c.x,(long)c.y,(long)c.angle);
     if(!ordinal||!EspNativeGameplayMonsterActivation_isActive(c.sprite))return fail("path-activation-missing");
+    if(diagonal&&count!=c.live.diagonalExpectedCount)return fail("diagonal-activation-census-drift");
     Fingerprints after{};
     if(!CydTestCrateRng_exact(0)||
        (diagonal?!EspNativeGameplayMonsterMovement_cydTestSubtype10Path(0U):

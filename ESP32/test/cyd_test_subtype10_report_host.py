@@ -149,12 +149,12 @@ print("SUBTYPE10 P2d live path report PASS")
 diagonal=[]
 for l in livepath:
     if l.startswith("SUBTYPE10-PATH-PAIR "):
-        l="SUBTYPE10-DIAGONAL-PAIR PASS spawn=837 angle=0 target=871 sprite=129 goal=903 cells=exact mutation=no visibility=readonly count=2"
+        l="SUBTYPE10-DIAGONAL-PAIR PASS spawn=842 angle=128 target=871 sprite=129 goal=903 cells=exact mutation=no visibility=readonly count=2"
     elif l.startswith("LIVE-SPAWN "):
-        l=l.replace("tile=839 angle=192","tile=837 angle=0").replace("fixture-subtype10-path","fixture-subtype10-diagonal")
+        l=l.replace("tile=839 angle=192","tile=842 angle=128").replace("fixture-subtype10-path","fixture-subtype10-diagonal")
     elif l.startswith("SUBTYPE10-PATH "):
         if "close=38" in l: continue
-        l=l.replace("close=37 targetX=480 targetY=1824","close=0 targetX=416 targetY=1696").replace("visits=1","visits=2")
+        l=l.replace("close=37 targetX=480 targetY=1824","close=0 targetX=608 targetY=1696").replace("visits=1","visits=2")
     elif l.startswith(("SUBTYPE10-PATH-LIVE-ARM ","SUBTYPE10-PATH-LIVE ","SUBTYPE10-PATH-COMMIT ")):
         l=l.replace("close=37","close=0").replace("memberRng=4","memberRng=2").replace("rngBytes=5","rngBytes=3")
     diagonal.append(l)
@@ -168,7 +168,7 @@ for source,target in (("memberRng=2","memberRng=4"),("rngBytes=3","rngBytes=5"),
 print("SUBTYPE10 P2f diagonal report PASS")
 
 # P2g alternative actual source geometry and read-only visibility witness.
-south=[l.replace("spawn=837 angle=0","spawn=934 angle=64").replace("tile=837 angle=0","tile=934 angle=64").replace("targetX=416 targetY=1696","targetX=416 targetY=1824") for l in solo]
+south=[l.replace("spawn=842 angle=128","spawn=934 angle=64").replace("tile=842 angle=128","tile=934 angle=64").replace("targetX=608 targetY=1696","targetX=416 targetY=1824") for l in solo]
 assert check(south)["cases"]==1
 for source,target in (("visibility=readonly","visibility=forced"),("spawn=934 angle=64","spawn=934 angle=0"),("targetY=1824","targetY=1696"),("visibility=readonly count=1","visibility=readonly count=2")):
     reject([l.replace(source,target) for l in south])

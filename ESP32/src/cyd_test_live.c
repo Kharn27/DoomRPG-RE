@@ -191,7 +191,7 @@ static int pickupPair(EspPlayerSpawnState* spawn,uint16_t* target){
 /* Choose an actual renderer-visible original pose, without publishing
  * activation, touching PlayerView or presenting any frame. The settled
  * session still has to activate the exact ordered cohort independently. */
-static int diagonalPair(EspPlayerSpawnState* spawn,uint16_t* target,uint16_t* spriteIndex){
+static int diagonalPair(CydTestLive* c,EspPlayerSpawnState* spawn,uint16_t* target,uint16_t* spriteIndex){
     const EspMapSpriteTopologyView* topology=EspMapSpriteTopology_view();
     const EspNativeRootOwners_t* root=EspNativeRootOwners_live();
     if(!topology||!root||!root->render||!pickupCellExcept(871U,129U)||!pickupCell(903U))return 0;
@@ -247,7 +247,7 @@ static int diagonalPair(EspPlayerSpawnState* spawn,uint16_t* target,uint16_t* sp
     spawn->worldX=spawn->tileX*64+32;spawn->worldY=spawn->tileY*64+32;spawn->angle=best->angle;
     spawn->sourceSpawnParam=(uint32_t)best->tile|((uint32_t)best->angle<<10);
     spawn->spawnSource=ESP_PLAYER_SPAWN_SOURCE_OVERRIDE;spawn->overrideUsed=1U;
-    *target=871U;*spriteIndex=129U;
+    *target=871U;*spriteIndex=129U;c->diagonalExpectedCount=(uint8_t)bestCount;
     printf("[CYDTEST] SUBTYPE10-DIAGONAL-PAIR PASS spawn=%u angle=%u target=871 sprite=129 goal=903 cells=exact mutation=no visibility=readonly count=%u\n",
            (unsigned)best->tile,(unsigned)best->angle,bestCount);
     return 1;
@@ -381,6 +381,7 @@ static int beginMode(CydTestLive* c,uint8_t map,uint32_t nowMs,uint16_t* pickupT
     lease=c;
     c->owns=1;
     c->active=0;
+    c->diagonalExpectedCount=0;
     // Reset player and intent owners but not the process RNG identity.
     EspNativeAudioIntent_reset();
     EspNativeGameplayPlayerState_resetFresh();
@@ -397,7 +398,7 @@ static int beginMode(CydTestLive* c,uint8_t map,uint32_t nowMs,uint16_t* pickupT
        EspPlayerSpawn_prepareInitial(map,&c->source.inventory,0U,0U,&spawn)!=ESP_PLAYER_SPAWN_OK||
        spawn.tileIndex!=w->spawn||spawn.angle!=w->angle||spawn.overrideUsed||
        (secret&&!secretPair(&spawn,secret))||
-       (pickupTarget&&!(crateSprite?(diagonal?diagonalPair(&spawn,pickupTarget,crateSprite):attackPair(&spawn,pickupTarget,crateSprite,map==3U?3:map==2U?2:map==1U?1:0)):pickupPair(&spawn,pickupTarget)))||
+       (pickupTarget&&!(crateSprite?(diagonal?diagonalPair(c,&spawn,pickupTarget,crateSprite):attackPair(&spawn,pickupTarget,crateSprite,map==3U?3:map==2U?2:map==1U?1:0)):pickupPair(&spawn,pickupTarget)))||
        EspPlayerView_applySpawn(&spawn)!=ESP_PLAYER_VIEW_APPLY_OK||
        EspHudRefresh_routePostSpawn()!=ESP_HUD_REFRESH_OK||
        EspPlayerFreshMap_route(nowMs,0U)!=ESP_PLAYER_FRESH_MAP_OK){

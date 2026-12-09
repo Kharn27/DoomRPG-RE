@@ -15,6 +15,7 @@ typedef struct CydTestLive {
     CydTestFixture source;
     uint8_t owns;
     uint8_t active;
+    uint8_t diagonalExpectedCount; /* read-only BSP census, runner only */
 } CydTestLive;
 int CydTestLive_boot(void);
 int CydTestLive_idle(void);
