@@ -295,7 +295,7 @@ if os.path.isfile(join(project_src_dir, "esp_level_up_ui_flash.cpp")):
                                  join(levelup_include_dir, "esp_level_up_rom.generated.h"))
     env.Append(CPPPATH=[levelup_include_dir])
 
-# ARSENAL P1c: compact indexed ROM, with small runner fixture.
+# ARSENAL P6: exact bounded ROM, same full pack in normal and runner.
 if os.path.isfile(join(project_src_dir, "esp_arsenal_ui.cpp")):
     import runpy
     arsenal_generator = runpy.run_path(join(project_dir, "scripts", "generate_arsenal_focus_rom.py"))

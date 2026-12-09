@@ -19,26 +19,15 @@ const char* const labels[12]={"PISTOL","SHOTGUN","SUPER SHOTGUN","CHAINGUN","ROC
 const uint32_t baseCrc[48]={0x5c816996U,0xcad82334U,0x4e5f5664U,0x98c94dddU,0xb236a6f9U,0xc2f11f59U,0x5194f3c8U,0x9a91ba1aU,0x1a3399f4U,0xb91318b3U,0x0555d68aU,0x0612ab84U,0x6005c837U,0x36263d88U,0x844751bcU,0x33f3e399U,0xf2caa427U,0x1c0b445eU,0xe6cf3b1dU,0xf413038eU,0x56c2608eU,0xb31e1678U,0x96b28a81U,0x0adf65f0U,0xddc0cb75U,0x69af656cU,0x5b7f6053U,0x5c2a6597U,0xc0d97f6fU,0x7c74ab23U,0xe539704eU,0xd7be49c3U,0xeeabc56bU,0xec90ba08U,0xea53734cU,0x147f63a0U,0xdd79b916U,0x873a6e34U,0x32159af6U,0xca8a9c43U,0x48d91a90U,0x38d57e98U,0x0008d308U,0xc6a750a4U,0x39e9a768U,0x7a7db8c9U,0x7afdbf35U,0xc84fa579U};
 const uint32_t artCrc[12]={0x3bdddaa9U,0xb6018deaU,0x79a7e315U,0x1e328a2eU,0x9bfed859U,0xfae944ffU,0xaba02603U,0xb5c1f5cfU,0x56c3b4c7U,0xcd9fa6b6U,0xb1354d6bU,0xe787e44cU};
 uint32_t crc(const void* ptr,unsigned n){return EspLevelUpUi_crc(ptr,n);}
-// Each independently encoded RGB565 block has a local palette and packed
-// 5/6-bit indices. Only the existing output scratch is used to decode.
-bool hasBlock(unsigned index){return index<60U&&kArsenalBlocks[index].offset!=0xffffffffU;}
+// Every production and runner block uses the same lossless P5 primitive.
+static_assert(sizeof(EspArsenalAsset::Block)==16U,"ROM descriptor ABI");
+static_assert(sizeof(kArsenalBlocks)/sizeof(kArsenalBlocks[0])==60U,"ROM block count");
 bool decodeBlock(unsigned index,uint16_t* out,unsigned pixels){
-    if(!hasBlock(index))return false;
+    if(index>=60U)return false;
     const auto& q=kArsenalBlocks[index];
-    if(q.pixels!=pixels||(q.bits!=5U&&q.bits!=6U)||
-       q.offset>sizeof(kArsenalRom)||q.bytes>sizeof(kArsenalRom)-q.offset)return false;
-    const unsigned colors=1U<<q.bits, paletteBytes=colors*2U;
-    if(q.bytes!=paletteBytes+(pixels*q.bits+7U)/8U)return false;
-    const uint8_t* src=kArsenalRom+q.offset;
-    const uint8_t* packed=src+paletteBytes;
-    unsigned acc=0,bits=0,pos=0;
-    for(unsigned i=0;i<pixels;++i){
-        if(bits<q.bits){acc|=(unsigned)packed[pos++]<<bits;bits+=8U;}
-        const unsigned color=(acc&(colors-1U))*2U;
-        out[i]=(uint16_t)(src[color]|((unsigned)src[color+1U]<<8));
-        acc>>=q.bits;bits-=q.bits;
-    }
-    return crc(out,pixels*2U)==q.crc;
+    return EspArsenalAsset::decode(q,kArsenalRom,sizeof(kArsenalRom),
+             kArsenalPalettes,kArsenalPaletteCount,out,pixels,pixels) &&
+           crc(out,pixels*2U)==q.crc;
 }
 uint16_t grey(uint16_t c){
     unsigned v=(((c>>11)*77U+((c>>5)&63U)*75U+(c&31U)*29U)>>8)*3U/5U;
@@ -139,13 +128,12 @@ int EspArsenalUi_draw(TFT_eSPI* display,const EspNativeGameplayPlayerState* p,ui
     const int ah=slot<3U?18:19;const unsigned ab=50U*ah*2U;
     const uint32_t start=micros();
     bool ok=decodeBlock(48U+slot,art,ab/2U);
+    uint32_t decodeUs=micros()-start;
     unsigned bands=0,windows=0,lcdBytes=0,decodeBytes=0;uint32_t fnv=2166136261U;
     const unsigned old=EspArsenalUi_slotForWeapon(prior);
     if(!full&&old>=12U)ok=false;
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-    // The existing runner has a smaller app-flash margin. It includes a
-    // representative subset of the SAME encoded blocks and decoder, not a
-    // second renderer. Never use subset data for real LCD presentation.
+    // Keep historical runner LCD ownership; dry draws use the full production pack.
     if(!dry)ok=false;
 #endif
     for(int top=0;ok&&top<H;top+=B){
@@ -161,10 +149,9 @@ int EspArsenalUi_draw(TFT_eSPI* display,const EspNativeGameplayPlayerState* p,ui
         bool dirty=false;
         for(unsigned j=0;j<count;++j)if(top<rects[j].y+rects[j].h&&top+B>rects[j].y)dirty=true;
         if(!dirty)continue;
-#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-        if(!hasBlock(top/B))continue;
-#endif
+        const uint32_t decodeAt=micros();
         ok=decodeBlock(top/B,scratch,W*B);
+        decodeUs+=micros()-decodeAt;
         if(!ok)break;
         ++bands;decodeBytes+=BandBytes;
         Band band{scratch,top,0,W,B};compose(band,*p,focus,art,ah);
@@ -185,19 +172,31 @@ int EspArsenalUi_draw(TFT_eSPI* display,const EspNativeGameplayPlayerState* p,ui
         }
         if(!dry)EspEntranceMusic_pumpGameplay();
     }
-#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-    if(bands!=(full?5U:4U))ok=false;
-#endif
+    // Independently count the vertical union of the requested regions.
+    unsigned expectedBands=H/B;
+    if(!full && old<12U){
+        int x0,y0,h0,x1,y1,h1;
+        EspArsenalUi_bounds(old,&x0,&y0,&h0);
+        EspArsenalUi_bounds(slot,&x1,&y1,&h1);
+        expectedBands=0;
+        for(int y=0;y<H;y+=B)
+            if((y<174&&y+B>40)||(y<229&&y+B>214)||
+               (y<y0+h0&&y+B>y0)||(y<y1+h1&&y+B>y1))++expectedBands;
+    }
+    ok=ok&&bands==expectedBands;
     heap_caps_free(scratch);
-    Serial.printf("[ARSENAL] %s mode=%s focus=%u prior=%u owned=%03x bands=%u scratch=%u FNV=%08lx heap8=%u->%u us=%lu asset=ROM-indexed file=NONE scratch=FREE turn=no\n",ok?"PASS":"FALLBACK",dry?"verify":full?"full":"regional",(unsigned)focus,(unsigned)prior,(unsigned)p->weapons,bands,Scratch,(unsigned long)fnv,before,(unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),(unsigned long)(micros()-start));
+    Serial.printf("[ARSENAL] %s mode=%s focus=%u prior=%u owned=%03x bands=%u scratch=%u FNV=%08lx heap8=%u->%u us=%lu asset=ROM-lossless file=NONE scratch=FREE turn=no\n",ok?"PASS":"FALLBACK",dry?"verify":full?"full":"regional",(unsigned)focus,(unsigned)prior,(unsigned)p->weapons,bands,Scratch,(unsigned long)fnv,before,(unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),(unsigned long)(micros()-start));
     Serial.printf("[ARSENAL-IO] %s baseSdReads=0 assetSdReads=0 assetSdBytes=0 opens=0 seeks=0 lcdBytes=%u windows=%u decodeBytes=%u romBytes=%u\n",ok?"PASS":"FAIL",lcdBytes,windows,decodeBytes,(unsigned)sizeof(kArsenalRom));
+    Serial.printf("[ARSENAL-LZ4] %s mode=%s decodedBands=%u expectedBands=%u detailBlocks=1 decodeCrcUs=%lu paletteBytes=%u descriptorBytes=%u workspace=0 residentRam=0\\n",
+                  ok?"PASS":"FAIL",full?"full":"regional",bands,expectedBands,(unsigned long)decodeUs,
+                  (unsigned)sizeof(kArsenalPalettes),(unsigned)sizeof(kArsenalBlocks));
     return ok?1:0;
 }
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
 #include "cyd_test_runner.h"
 #include "cyd_test_fixture.h"
 namespace {
-CydTestResult setup(void*,uint8_t id){return id>=1U&&id<=2U&&CydTestFixture_idle()?CYD_TEST_PASS:CYD_TEST_FAIL;}
+CydTestResult setup(void*,uint8_t id){return id>=1U&&id<=4U&&CydTestFixture_idle()?CYD_TEST_PASS:CYD_TEST_FAIL;}
 CydTestResult step(void*,uint8_t id){
     if(id==1U){
         unsigned seen=0;
@@ -206,11 +205,23 @@ CydTestResult step(void*,uint8_t id){
             seen|=1U<<w;}
         return seen==0xfffU&&EspArsenalUi_hit(80,110)==ESP_ARSENAL_CONFIRM&&EspArsenalUi_hit(110,110)==ESP_ARSENAL_BACK&&EspArsenalUi_hit(100,50)==ESP_ARSENAL_MISS?CYD_TEST_PASS:CYD_TEST_FAIL;
     }
-    EspNativeGameplayPlayerState p{};p.active=1;p.weapon=2;p.weapons=4;p.param1=30U|(30U<<8);p.ammo[1]=8;
-    const auto before=p;
-    return EspArsenalUi_draw(nullptr,&p,2,255,true)&&EspArsenalUi_draw(nullptr,&p,9,2,true)&&memcmp(&before,&p,sizeof(p))==0?CYD_TEST_PASS:CYD_TEST_FAIL;
+    if(id<2U||id>4U)return CYD_TEST_FAIL;
+    // All twelve IDs, each owned and unowned, with a different previous row.
+    for(unsigned focus=(id-2U)*4U;focus<(id-1U)*4U;++focus){
+        for(unsigned owned=0;owned<2U;++owned){
+            EspNativeGameplayPlayerState p{};
+            p.active=1;p.weapon=(focus==2U?0U:2U);
+            p.weapons=(1U<<p.weapon)|(owned?(1U<<focus):0U);
+            p.param1=30U|(30U<<8);p.ammo[1]=8;
+            const auto before=p;
+            if(!EspArsenalUi_draw(nullptr,&p,focus,255,true)||
+               !EspArsenalUi_draw(nullptr,&p,focus,(focus+5U)%12U,true)||
+               memcmp(&before,&p,sizeof(p))!=0)return CYD_TEST_FAIL;
+        }
+    }
+    return CYD_TEST_PASS;
 }
 int teardown(void*,uint8_t){return CydTestFixture_idle();}
 }
-extern const CydTestSuite cydTestArsenalUiSuite={"arsenal_ui",2U,15000U,setup,step,teardown,"ARSENAL UI",CYD_TEST_RUNTIME_ONLY,nullptr};
+extern const CydTestSuite cydTestArsenalUiSuite={"arsenal_ui",4U,15000U,setup,step,teardown,"ARSENAL UI",CYD_TEST_RUNTIME_ONLY,nullptr};
 #endif
