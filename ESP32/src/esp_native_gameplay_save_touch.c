@@ -121,10 +121,11 @@ int EspNativeGameplayHubTouchUi_classify(
     /* Preserve tabs/header Back, but never let blank SYS content synthesize a
      * generic SELECT that could confirm Exit outside its own button. */
 #if ESP_INVENTORY_NATIVE
-    if(EspHubHd_active()&&!EspNativeGameplaySave_slotSelectorActive())
-        return EspNativeGameplayHubTouchUi_classifyBase(logicalX,logicalY,outHitBase);
+    if(!EspHubHd_active()||EspNativeGameplaySave_slotSelectorActive())
 #endif
-    if (logicalY >= 21 && logicalY < 120) return -1;
+    {
+        if (logicalY >= 21 && logicalY < 120) return -1;
+    }
     return EspNativeGameplayHubTouchUi_classifyBase(
         logicalX, logicalY, outHitBase);
 }
