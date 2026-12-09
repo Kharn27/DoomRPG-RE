@@ -16,6 +16,8 @@
 #include "esp_native_indexed_bmp.h"
 #include "esp_main_menu_skin.h"
 #include "esp_uac_font_theme.h"
+#include "esp_level_up_ui.h"
+#include "esp_main_menu_hd.generated.h"
 
 namespace {
 constexpr int kPanelX=ESP_UAC_PANEL_LEFT,kWidth=320,kHeight=240;
@@ -157,8 +159,8 @@ const char* const kSha256[2][9] = {
 };
 /* 0 CLASSIC is now strictly a fail-closed fallback. Normal MENU_MAIN opens
  * native-120 first; optional logo comparisons cycle 120 -> 240->120 ->
- * direct-240 -> 120, NEVER into CLASSIC without an asset/paint failure. */
-enum { kClassic=0,kNative120=1,k240As120=2,kDirect240=3 };
+ * direct-240 -> ROM-240 -> 120, NEVER into CLASSIC without an asset/paint failure. */
+enum { kClassic=0,kNative120=1,k240As120=2,kDirect240=3,kRom240=4 };
 constexpr bool kStrictSha256=false;
 static int assetTier(int m){return m==kNative120?120:240;}
 int mode=kClassic;
@@ -432,6 +434,12 @@ static bool cacheNativeBmp(BufferedBmp& target,const char* path,
     target.bmp=source.bmp;target.pixels=data;return true;
 }
 static bool preflight(int m){
+    if(m==kRom240){
+        if(!prepareMenuFont())return false;
+        Serial.printf("[MAIN-HD] READY ROM generic240 payload=%u cache=%u artworkSd=0\n",
+                      (unsigned)sizeof(kMenuHdRom),(unsigned)sizeof(FontInkCache));
+        return true;
+    }
     if(m==kNative120){
         releaseBufferedBmps();
         char frameName[72];
@@ -467,12 +475,82 @@ static bool preflight(int m){
                   m,assetTier(m),kStrictSha256?"strict-sha256":"structure+dimensions");
     return true;
 }
+/* P1 opt-in: the original direct-240 comparator is unchanged. All static
+ * rail pixels are precomposed exactly against kMatte by the host generator.
+ * Reuse the existing scanout buffer; no extra artwork workspace or heap. */
+static bool drawRom240(const uint16_t* fb,uint16_t stride,TFT_eSPI* lcd,
+                       int selected,int previous,bool dark,DrawStats* stats){
+    if(!fontReady || optionsPage!=ESP_UAC_OPTIONS_NONE)return false;
+    static_assert(kRows==EspMainMenuHd::Rows && kPanelX+EspMainMenuHd::Width==kWidth,
+                  "HD scanout geometry");
+    const bool patch=previous>=0&&previous<4;
+    unsigned expected=0,decoded=0;
+    uint32_t decodeUs=0,composeUs=0;
+    for(const auto& q:kMenuHdBands){
+        const int target=q.button;
+        if(patch&&(target<0||(target!=previous&&target!=selected)))continue;
+        expected+=q.rows;
+        const uint32_t d=micros();
+        if(!EspMainMenuHd::decode(q,kMenuHdRom,sizeof(kMenuHdRom),
+               kMenuHdPalettes,kMenuHdPaletteCount,outRows,kRows*kWidth) ||
+           EspLevelUpUi_crc(outRows,EspMainMenuHd::Width*q.rows*2U)!=q.crc)
+            return false;
+        decodeUs+=micros()-d;
+        ++decoded;
+        const uint32_t c=micros();
+        if(!patch){
+            // Packed rail -> strided full rows, backwards to avoid overlap.
+            for(int row=q.rows-1;row>=0;--row)
+                memmove(outRows+row*kWidth+kPanelX,
+                        outRows+row*EspMainMenuHd::Width,
+                        EspMainMenuHd::Width*sizeof(uint16_t));
+            for(int row=0;row<q.rows;++row){
+                const int py=q.top+row;
+                uint16_t* out=outRows+row*kWidth;
+                for(int x=0;x<kPanelX;++x)
+                    out[x]=fb[(py/2)*stride+(x*102/kPanelX)];
+                if(target>=0)paintLargerTextRow(out,py,target,selected,dark,false,optionsPage);
+            }
+        }else{
+            for(int row=0;row<q.rows;++row)
+                paintLargerTextRow(outRows+row*EspMainMenuHd::Width+ESP_UAC_BUTTON_INSET,
+                                   q.top+row,target,selected,dark,true,optionsPage);
+        }
+        composeUs+=micros()-c;
+        const int x=patch?kPanelX+ESP_UAC_BUTTON_INSET:0;
+        const int width=patch?ESP_UAC_BUTTON_WIDTH:kWidth;
+        const uint32_t l=micros();
+        lcd->startWrite();
+        lcd->setAddrWindow(x,q.top,width,q.rows);
+        for(int row=0;row<q.rows;++row)
+            lcd->pushPixels(patch?outRows+row*EspMainMenuHd::Width+ESP_UAC_BUTTON_INSET:
+                                  outRows+row*kWidth,width);
+        lcd->endWrite();
+        stats->lcdUs+=micros()-l;
+        stats->rowsSent+=q.rows;
+        ++stats->batches;
+        ++stats->audioPumps;
+        stats->audioBlocks+=(unsigned)EspEntranceMusic_pumpMenuPreview();
+        if(((q.top+q.rows)&15)==0)yield();
+    }
+    const unsigned wanted=patch?(previous==selected?40U:80U):240U;
+    const bool ok=expected==wanted&&stats->rowsSent==wanted;
+    // Do not flood Serial on the 450ms pulse; report the first/full or
+    // selection draw here; a pulse is still accounted by the row guard.
+    if(!patch||previous!=selected)
+        Serial.printf("[MAIN-HD] %s paint=%s rows=%u bands=%u decodeCrcUs=%lu composeUs=%lu lcdUs=%lu artworkSd=0 logoRows=%u extraArtworkRam=0\n",
+                      ok?"PASS":"FAIL",patch?"BUTTONS":"FULL",stats->rowsSent,decoded,
+                      (unsigned long)decodeUs,(unsigned long)composeUs,
+                      (unsigned long)stats->lcdUs,patch?0U:240U);
+    return ok;
+}
 /* Full paint only on mode entry. On selection changes the physical
  * difference is confined to two 110x40 button rectangles: the opaque matte,
  * button BMP and fixed frame overlay are reproduced pixel-for-pixel there.
  * Preserve the original 160x120 framebuffer and all native input owners. */
 static bool draw(const uint16_t* fb,uint16_t stride,TFT_eSPI* lcd,
                  int m,int selected,int previous,bool darkPhase,DrawStats* stats){
+    if(m==kRom240)return drawRom240(fb,stride,lcd,selected,previous,darkPhase,stats);
     OpenImage frame{},button{};
     char path[72];
     const int scale=m==kDirect240?1:2;
@@ -614,7 +692,7 @@ static bool draw(const uint16_t* fb,uint16_t stride,TFT_eSPI* lcd,
 extern "C" int EspUacMenuPreview_mode(void){return mode;}
 extern "C" int EspUacMenuPreview_needsBlink(void){
     const uint32_t nowMs=millis();
-    return mode==kNative120 && paintedMode==kNative120 && fontReady &&
+    return (mode==kNative120 || mode==kRom240) && paintedMode==mode && fontReady &&
            (((nowMs-blinkEpochMs)/kBlinkHalfPeriodMs)&1U)!=(unsigned)paintedDark;
 }
 extern "C" void EspUacMenuPreview_armOptions(void){
@@ -709,8 +787,8 @@ extern "C" int EspUacMenuPreview_cycle(void){
     /* Classic is never offered as a normal mode; in fallback tap the logo
      * to reattempt 120 after repairing/remounting SD. */
     const int next=mode==kNative120?k240As120:
-                   mode==k240As120?kDirect240:kNative120;
-    if(mode==kNative120 && next!=kNative120)releaseMenuAssets();
+                   mode==k240As120?kDirect240:mode==kDirect240?kRom240:kNative120;
+    if(mode==kNative120 || mode==kRom240)releaseMenuAssets();
     if(!preflight(next)){
         releaseMenuAssets();
         mode=kClassic;paintedMode=0;paintedSelection=-1;
@@ -721,10 +799,10 @@ extern "C" int EspUacMenuPreview_cycle(void){
     paintedMode=0;paintedSelection=-1;
     Serial.printf("[UAC] MODE %s source=%s physical=320x240 buttons=110x40 RAM=6680B-BSS+1428B-menu-only\n",
                   mode==kClassic?"CLASSIC":mode==kNative120?"120":
-                    mode==k240As120?"240->120":"240",
+                    mode==k240As120?"240->120":mode==kRom240?"ROM240":"240",
                   mode==kClassic?"fallback":mode==kNative120?
                     "59x120 nearest-x2":mode==k240As120?
-                    "118x240 decimate2x+nearest-x2":"118x240 DIRECT");
+                    "118x240 decimate2x+nearest-x2":mode==kRom240?"118x240 ROM generic":"118x240 DIRECT");
     return mode;
 }
 bool EspUacMenuPreview_draw(TFT_eSPI* lcd,const uint16_t* fb,uint16_t stride){
@@ -740,7 +818,7 @@ bool EspUacMenuPreview_draw(TFT_eSPI* lcd,const uint16_t* fb,uint16_t stride){
     const bool changedSelection=current!=paintedMode ||
                                sel!=paintedSelection || paintedPage!=page;
     if(changedSelection)blinkEpochMs=now;
-    const bool darkWanted=current==kNative120 &&
+    const bool darkWanted=(current==kNative120 || current==kRom240) &&
                 (((now-blinkEpochMs)/kBlinkHalfPeriodMs)&1U)!=0U;
     if(current==paintedMode && sel==paintedSelection &&
        paintedPage==page && paintedArmed==optionsArmed &&

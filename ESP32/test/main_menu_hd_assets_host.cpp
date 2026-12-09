@@ -1,0 +1,74 @@
+#include "esp_main_menu_hd.generated.h"
+#include "esp_uac_bmp32.h"
+#include <cassert>
+#include <cstdio>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <vector>
+
+using Bytes=std::vector<uint8_t>;
+static Bytes load(const std::string& path){
+    std::ifstream f(path,std::ios::binary);
+    assert(f);
+    return Bytes(std::istreambuf_iterator<char>(f),std::istreambuf_iterator<char>());
+}
+static int readAt(void* ctx,uint32_t offset,void* out,size_t n){
+    const auto& b=*static_cast<const Bytes*>(ctx);
+    if(offset>b.size()||n>b.size()-offset)return 0;
+    memcpy(out,b.data()+offset,n);
+    return 1;
+}
+static uint32_t crc(const void* ptr,size_t n){
+    auto p=static_cast<const uint8_t*>(ptr);
+    uint32_t c=~0U;
+    while(n--){
+        c^=*p++;
+        for(int k=0;k<8;++k)c=(c>>1)^((c&1U)?0xedb88320U:0U);
+    }
+    return ~c;
+}
+int main(int argc,char** argv){
+    assert(argc==2);
+    const std::string dir=argv[1];
+    auto frame=load(dir+"/menu_frame_240.bmp"),button=load(dir+"/menu_generic_240.bmp");
+    EspUacBmp32 f{},b{};
+    assert(EspUacBmp32_open(&f,readAt,&frame,frame.size(),118,240));
+    assert(EspUacBmp32_open(&b,readAt,&button,button.size(),110,40));
+    unsigned y=0,buttonRows[4]={};
+    const int tops[]={20,74,128,182};
+    for(const auto& q:kMenuHdBands){
+        assert(q.top==y);
+        uint16_t guard[EspMainMenuHd::Pixels+2]={};
+        guard[0]=0xbeef;guard[EspMainMenuHd::Pixels+1]=0xcafe;
+        auto out=guard+1;
+        const size_t n=q.rows*118U;
+        assert(EspMainMenuHd::decode(q,kMenuHdRom,sizeof(kMenuHdRom),
+               kMenuHdPalettes,kMenuHdPaletteCount,out,EspMainMenuHd::Pixels));
+        assert(crc(out,n*2U)==q.crc);
+        assert(!EspMainMenuHd::decode(q,kMenuHdRom,sizeof(kMenuHdRom),
+               kMenuHdPalettes,kMenuHdPaletteCount,out,n-1));
+        auto invalid=q;invalid.offset=sizeof(kMenuHdRom);
+        assert(!EspMainMenuHd::decode(invalid,kMenuHdRom,sizeof(kMenuHdRom),
+               kMenuHdPalettes,kMenuHdPaletteCount,out,EspMainMenuHd::Pixels));
+        for(unsigned row=0;row<q.rows;++row,++y){
+            int owner=-1;
+            for(int i=0;i<4;++i)
+                if(int(y)>=tops[i]&&int(y)<tops[i]+40)owner=i;
+            assert(owner==q.button);
+            uint16_t expected[118];for(auto& p:expected)p=0x1925;
+            uint8_t scratch[118*4];
+            if(owner>=0){
+                ++buttonRows[owner];
+                assert(EspUacBmp32_blendRow(&b,readAt,&button,y-tops[owner],4,1,
+                           expected,118,scratch,sizeof(scratch)));
+            }
+            assert(EspUacBmp32_blendRow(&f,readAt,&frame,y,0,1,
+                       expected,118,scratch,sizeof(scratch)));
+            assert(memcmp(out+row*118,expected,sizeof(expected))==0);
+        }
+        assert(guard[0]==0xbeef&&guard[EspMainMenuHd::Pixels+1]==0xcafe);
+    }
+    assert(y==240);for(auto n:buttonRows)assert(n==40);
+    std::printf("MAIN-MENU-HD HOST PASS: 28320 exact pixels, all 4 regions, CRC and bounds\n");
+}

@@ -101,6 +101,7 @@ jobs:
           python artwork/menu-uac/generic/tools/render_corrected_120.py --check
           python artwork/menu-uac/generic/tools/render_options_120.py --check
           python ESP32/test/uac_default_mode_host.py
+          python ESP32/test/main_menu_hd_assets_host.py
 
       - name: END-MISSION P1 real BMP integrity, physical compositor and fault matrix
         run: |

@@ -303,3 +303,12 @@ if os.path.isfile(join(project_src_dir, "esp_arsenal_ui.cpp")):
     arsenal_generator["generate"](join(project_dir, ".."),
                                  join(arsenal_include_dir, "esp_arsenal_focus.generated.h"))
     env.Append(CPPPATH=[arsenal_include_dir])
+
+# MAIN-MENU-HD P1: exact precomposed physical rail, same pack in all profiles.
+if os.path.isfile(join(project_src_dir, "esp_uac_menu_preview.cpp")):
+    import runpy
+    main_hd_generator = runpy.run_path(join(project_dir, "scripts", "generate_main_menu_hd_rom.py"))
+    main_hd_include_dir = join(build_dir, "main_menu_hd_generated")
+    main_hd_generator["generate"](join(project_dir, ".."),
+                                 join(main_hd_include_dir, "esp_main_menu_hd.generated.h"))
+    env.Append(CPPPATH=[main_hd_include_dir])
