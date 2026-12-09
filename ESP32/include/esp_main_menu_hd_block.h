@@ -14,7 +14,7 @@ inline unsigned dirtyLabels(int previous,int selected,bool wasDark,bool dark){
     if(previous==selected)return wasDark!=dark?(1U<<selected):0U;
     return (wasDark?(1U<<previous):0U)|(dark?(1U<<selected):0U);
 }
-/* ROM240 aperture blink: only enabled selected plates go dark.
+/* ROM240 layer blink: only enabled selected plates go dark.
  * Enabled-state transitions must also restore the themed text. */
 inline unsigned blackMask(int selected,bool dark,unsigned enabled){
     return selected>=0&&selected<4&&dark?(1U<<selected)&enabled:0U;
@@ -25,37 +25,37 @@ inline unsigned dirtyButtons(int previous,int selected,bool wasDark,bool dark,
     return (blackMask(previous,wasDark,oldEnabled)^blackMask(selected,dark,enabled))|
            ((oldEnabled^enabled)&15U);
 }
-/* P4c: art-specific chamfered aperture inside the 110x40 generic plate.
- * The rim, top steps, bottom corners and screws are never overwritten.
- * All covered source pixels are fully opaque; the overlaid frame has
- * zero alpha there (checked against the real V4 BMPs by the host oracle).
- * One-pixel feather at the aperture sides avoids a hard rectangular cut. */
-inline int apertureInset(int y){
-    if(y<7||y>33)return ButtonWidth/2;
-    if(y==7)return 27;
-    if(y==8)return 13;
-    if(y==9)return 9;
-    if(y<=30)return 8;
-    if(y==31)return 11;
-    if(y==32)return 15;
-    return 24;
+/* Actual SD V4 plate, dim RGB only; preserve alpha. Sparse frame
+ * overlay restores original matte -> plate -> frame compositing order. */
+struct FramePixel { uint8_t x,b,g,r,a; };
+static_assert(sizeof(FramePixel)==5U,"sparse frame overlay ABI");
+inline uint16_t blendV4(uint16_t dst,unsigned b,unsigned g,unsigned r,unsigned a){
+    if(!a)return dst;
+    if(a!=255U){
+        const unsigned inv=255U-a;
+        r=(r*a+((dst>>11U)&31U)*255U/31U*inv+127U)/255U;
+        g=(g*a+((dst>>5U)&63U)*255U/63U*inv+127U)/255U;
+        b=(b*a+(dst&31U)*255U/31U*inv+127U)/255U;
+    }
+    return (uint16_t)(((r&248U)<<8U)|((g&252U)<<3U)|(b>>3U));
 }
-inline uint16_t half565(uint16_t c){
-    return (uint16_t)((c>>1U)&0x7befU);
-}
-inline void blackenButtonRow(uint16_t* rail,int localY){
-    const int inset=apertureInset(localY);
-    const int last=ButtonWidth-inset-1;
-    for(int x=inset;x<=last;++x){
-        uint16_t& c=rail[ButtonInset+x];
-        c=(x==inset||x==last||localY==7||localY==33)?half565(c):0U;
+inline void composePlateRow(uint16_t* rail,const uint8_t* bgra,bool dark,
+                            const FramePixel* first,const FramePixel* last){
+    for(int x=0;x<ButtonWidth;++x){
+        const uint8_t* p=bgra+4*x;
+        unsigned b=p[0],g=p[1],r=p[2];
+        if(dark){b=b*2U/5U;g=g*2U/5U;r=r*2U/5U;}
+        rail[ButtonInset+x]=blendV4(0x1925U,b,g,r,p[3]);
+    }
+    for(;first!=last;++first){
+        const FramePixel& p=*first;
+        rail[p.x]=blendV4(rail[p.x],p.b,p.g,p.r,p.a);
     }
 }
-/* Round each native RGB565 component once: 90% tinted ink, 10% metal. */
-inline uint16_t blendText90(uint16_t bg,uint16_t fg){
-    const unsigned r=(9U*(fg>>11U)+(bg>>11U)+5U)/10U;
-    const unsigned g=(9U*((fg>>5U)&63U)+((bg>>5U)&63U)+5U)/10U;
-    const unsigned b=(9U*(fg&31U)+(bg&31U)+5U)/10U;
+inline uint16_t blendText80(uint16_t bg,uint16_t fg){
+    const unsigned r=(4U*(fg>>11U)+(bg>>11U)+2U)/5U;
+    const unsigned g=(4U*((fg>>5U)&63U)+((bg>>5U)&63U)+2U)/5U;
+    const unsigned b=(4U*(fg&31U)+(bg&31U)+2U)/5U;
     return (uint16_t)((r<<11U)|(g<<5U)|b);
 }
 static_assert(ButtonInset*2+ButtonWidth==Width,"black plate within rail");

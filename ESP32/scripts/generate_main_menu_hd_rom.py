@@ -42,7 +42,7 @@ def pixel(src,w,h,x,y):
 
 def source_bands(root):
     folder=Path(root)/"sdroot/doomrpg/img"
-    frame,plate=(load(folder,*s) for s in SOURCES)
+    frame,_plate=(load(folder,*s) for s in SOURCES)
     y=0
     while y<HEIGHT:
         button=next((i for i,t in enumerate(TOPS) if t<=y<t+40),-1)
@@ -53,8 +53,6 @@ def source_bands(root):
         for py in range(y,y+n):
             for x in range(WIDTH):
                 d=MATTE
-                if button>=0 and 4<=x<114:
-                    d=blend(d,pixel(plate,110,40,x-4,py-TOPS[button]))
                 d=blend(d,pixel(frame,WIDTH,HEIGHT,x,py))
                 raw.extend(struct.pack("<H",d))
         yield y,n,button,bytes(raw)
@@ -80,7 +78,18 @@ def generate(root,out):
         offset,size,pi=seen[raw]
         table.append("    {%d,0x%08xU,%d,%d,%d,%d,%d},"%
                      (offset,zlib.crc32(raw),size,pi,top,rows,button))
-    total=len(data)+512*max(1,len(palettes))+16*len(table)
+    frame=load(Path(root)/"sdroot/doomrpg/img",*SOURCES[0])
+    overlay=[]
+    offsets=[0]
+    for y in range(HEIGHT):
+        if any(t<=y<t+40 for t in TOPS):
+            for x in range(4,114):
+                b,g,r,a=pixel(frame,WIDTH,HEIGHT,x,y)
+                if a:overlay.append((x,b,g,r,a))
+        offsets.append(len(overlay))
+    assert len(overlay)==244 and len(offsets)==241
+    overlay_bytes=5*len(overlay)+2*len(offsets)
+    total=len(data)+512*max(1,len(palettes))+16*len(table)+overlay_bytes
     if total>58000:
         raise ValueError("MAIN-HD ROM budget exceeded: "+str(total))
     lines=["#pragma once",'#include "esp_main_menu_hd_block.h"',
@@ -91,10 +100,14 @@ def generate(root,out):
         lines.append("    {"+",".join("0x%04xU"%v for v in p)+"},")
     lines+=["};","alignas(4) static const uint8_t kMenuHdRom[%d]={"%len(data)]
     lines.extend("    "+",".join("0x%02x"%v for v in data[i:i+24])+"," for i in range(0,len(data),24))
+    lines+=["};","static const uint16_t kMenuHdOverlayOffsets[241]={",
+            ",".join(str(v) for v in offsets),"};",
+            "static const EspMainMenuHd::FramePixel kMenuHdOverlay[]={"]
+    lines.extend("    {%d,%d,%d,%d,%d},"%p for p in overlay)
     lines+=["};",""]
     out=Path(out)
     out.parent.mkdir(parents=True,exist_ok=True)
     s="\n".join(lines)
     if not out.exists() or out.read_text()!=s:out.write_text(s,encoding="ascii")
-    print("[MAIN-HD-ROM-BUILD] source=generic240 raw=56640 rgbOnly=%d payload=%d paletteBytes=%d descriptors=%d total=%d bands=%d unique=%d"%
+    print("[MAIN-HD-ROM-BUILD] source=frame240-only+overlay raw=56640 rgbOnly=%d payload=%d paletteBytes=%d descriptors=%d total=%d bands=%d unique=%d"%
           (rgb_only,len(data),512*max(1,len(palettes)),16*len(table),total,len(table),len(seen)))

@@ -18,6 +18,8 @@ int EspUacMenuPreview_enterDefault(void);
 int EspUacMenuPreview_cycle(void);
 void EspUacMenuPreview_reset(void);
 int EspUacMenuPreview_selectedIndex(void);
+/* Existing MAIN two-tap gate, -1 when no item is armed. */
+int EspUacMenuPreview_armedItem(void);
 /* Physical-only UAC submenu: no change to original 160x120 render/model. */
 enum {
     ESP_UAC_OPTIONS_NONE=0, ESP_UAC_OPTIONS_ROOT=1,

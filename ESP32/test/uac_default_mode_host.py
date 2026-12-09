@@ -225,7 +225,7 @@ print("                              cached SD BMP, two-tap navigation, one-tap 
 rom=section(preview,'static bool drawRom240(', '/* Full paint only')
 logo=section(preview,'static bool drawHdLogo(', '/* P4:')
 preflight=section(preview,'static bool preflight(int m){','/* SD logo:')
-assert 'if(!prepareMenuFont())return false;' in preflight
+assert '!prepareMenuFont()){' in preflight
 assert 'if(logoNeeded&&!drawHdLogo(fb,stride,lcd,stats))return false;' in rom
 assert 'EspMainMenuHd::dirtyButtons(' in rom
 assert 'paintLargerTextRow(' in rom and 'q.crc' in rom
@@ -265,16 +265,24 @@ for top in (20,74,128,182):
     assert sum(max(0,min(top+33,b+4)-max(top+8,b)) for b in range(top,top+40,4))==25
 print("MAIN-HD P4: shared OPTIONS ROM240, 25-row label bounds, orientation and logo lease guards PASS")
 
-# Framed aperture blink; legacy font dimming is kept only for comparison mode.
-assert 'EspMainMenuHd::blackenButtonRow(rail,q.top+row-buttonTop(optionsPage,target))' in rom
+# Layer blink: genuine cached SD V4 plate, exact frame replay.
+assert 'EspMainMenuHd::composePlateRow(rail,bgra,dim,' in rom
 assert 'EspMainMenuHd::blackMask(selected,dark,enabled)' in rom
-assert 'target,selected,false,true,optionsPage' in rom
+assert 'target,selected,dim,true,optionsPage' in rom
 assert 'wanted+=EspMainMenuHd::ButtonHeight;' in rom
 assert 'patch?EspMainMenuHd::ButtonWidth:EspMainMenuHd::Width' in rom
-assert 'blackMask=%x' in rom
+assert 'dimMask=%x' in rom
 assert 'const bool alphaText=mode==kRom240 && patch;' in preview
 assert 'uint8_t inkRow[ESP_UAC_BUTTON_WIDTH]={};' in preview
 assert 'if(alphaText){inkRow[dx]=(uint8_t)ink;continue;}' in preview
-assert 'dst[x]=EspMainMenuHd::blendText90(dst[x],color);' in preview
-assert 'blink=aperture textOpacity=90' in preview
-print("MAIN-HD P4c: framed aperture, 90% single-pass RGB565 ink, same ROM restore")
+assert 'dst[x]=EspMainMenuHd::blendText80(dst[x],color);' in preview
+assert 'blink=layer textOpacity=80' in preview
+assert 'cacheNativeBmp(genericCache,"/doomrpg/img/menu_generic_240.bmp",110U,40U,nullptr)' in preflight
+assert 'genericCache.pixels+(39-localY)*110U*4U' in rom
+assert 'kMenuHdOverlayOffsets[py+1]' in rom
+assert 'EspUacMenuPreview_armedItem()' in preview
+assert 'int EspUacMenuPreview_armedItem(void) { return lastTappedItem; }' in touch
+assert '(current!=kRom240||armed)' in preview
+assert 'changedSelection||changedArm' in preview
+assert 'else if (wasArmed)' in touch
+print("MAIN-HD P4d: SD V4 layer, frame replay, 80 percent ink, genuine arm gate")
