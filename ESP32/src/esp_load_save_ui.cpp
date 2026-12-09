@@ -13,6 +13,7 @@
 #include "esp_native_font_sd.h"
 #include "esp_load_save_assets.generated.h"
 #include "esp_load_save_rom.generated.h"
+#include "esp_ui_asset_block.h"
 
 namespace {
 constexpr int W=320,H=240,B=8;
@@ -126,7 +127,32 @@ struct RomReader {
         position+=count;return count;
     }
 };
-static_assert(sizeof(kLoadBaseRom)==kBaseBytes && sizeof(kLoadPackRom)==kPackBytes,"exact ROM asset size");
+// Direct band access, no extra scratch or decode during PULSE.
+static_assert(sizeof(kLoadBaseOffsets)==31U*sizeof(uint32_t) &&
+              sizeof(kLoadPackRom)==kPackBytes,"exact ROM metadata and overlays");
+static_assert(kBandBytes==EspUiAssetBlock::MaxBytes,"bounded base decode");
+struct BaseRomReader {
+    size_t position=0;
+    uint32_t decodeUs=0;
+    unsigned decodedBands=0;
+    bool seek(uint32_t offset) {
+        if(offset>kBaseBytes || offset%kBandBytes)return false;
+        position=offset;return true;
+    }
+    size_t read(uint8_t* dst,size_t count) {
+        if(!dst||count!=kBandBytes||position>=kBaseBytes||position%kBandBytes||
+           kLoadBaseOffsets[0]!=0||kLoadBaseOffsets[30]!=sizeof(kLoadBaseLz4Rom))return 0;
+        const size_t block=position/kBandBytes;
+        const uint32_t at=micros();
+        const bool ok=EspUiAssetBlock::decode(kLoadBaseLz4Rom,sizeof(kLoadBaseLz4Rom),
+            kLoadBaseOffsets[block],kLoadBaseOffsets[block+1],dst,kBandBytes,count);
+        decodeUs+=micros()-at;
+        if(!ok)return 0;
+        position+=count;
+        ++decodedBands;
+        return count;
+    }
+};
 template<class Reader>
 bool readRaw(Reader& file,uint8_t* dst,size_t n,unsigned& reads,DrawTiming& t) {
     const uint32_t at=micros();
@@ -325,7 +351,7 @@ int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
     unsigned during=0,largestDuring=0;
     unsigned bands=0,reads=0,pumps=0,blocks=0;
     uint32_t cursor=UINT32_MAX;
-    RomReader base{kLoadBaseRom,sizeof(kLoadBaseRom),0};
+    BaseRomReader base;
     RomReader pack{kLoadPackRom,sizeof(kLoadPackRom),0};
     bool ok=true;
     // Keep font/audio ownership and scratch floors. No UI SD file is opened.
@@ -413,6 +439,10 @@ int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
         (unsigned long)uxTaskGetStackHighWaterMark(nullptr));
     Serial.printf("[LOADUI-ROM] %s source=app-flash bytes=%u assetSdOpens=0 assetSdReads=0 residentRam=0 fontUs=%lu\n",
         ok?"PASS":"FAIL",timing.bytesRead,(unsigned long)fontUs);
+    Serial.printf("[LOADUI-LZ4] %s %s payload=%u offsets=124 overlays=%u assets=%u decodedBands=%u decodeUs=%lu expandUs=0 workspace=0 residentRam=0\n",
+        r->pulseOnly?"PULSE":"DRAW",ok?"PASS":"FAIL",(unsigned)sizeof(kLoadBaseLz4Rom),
+        (unsigned)sizeof(kLoadPackRom),(unsigned)(sizeof(kLoadBaseLz4Rom)+sizeof(kLoadBaseOffsets)+sizeof(kLoadPackRom)),
+        base.decodedBands,(unsigned long)base.decodeUs);
     if(!ok || !selectorOwner)priorValid=false;
     else if(!r->pulseOnly){priorReport=*r;priorValid=true;}
     else if(priorValid && priorReport.page==r->page &&
@@ -465,7 +495,7 @@ bool referenceOverlays(File& pack,uint16_t* band,uint8_t* scratch,int top,
     return true;
 }
 bool compareDraw(const EspLoadSaveReport& r,uint8_t* fast,uint8_t* slow,size_t capacity) {
-    RomReader base{kLoadBaseRom,sizeof(kLoadBaseRom),0};
+    BaseRomReader base;
     RomReader pack{kLoadPackRom,sizeof(kLoadPackRom),0};
     File referenceBase,reference;
     bool ok=(r.pulseOnly || openExact(referenceBase,"/doomrpg/img/load_save/base_p3.rgb565",kBaseBytes)) &&
@@ -502,6 +532,7 @@ bool compareDraw(const EspLoadSaveReport& r,uint8_t* fast,uint8_t* slow,size_t c
     if(referenceBase)referenceBase.close();
     if(reference)reference.close();
     ok=ok && bands==(unsigned)((end-first)/B) &&
+        base.decodedBands==(r.pulseOnly?0U:bands) &&
         (capacity==kOverlayBytes?fastReads==slowReads:fastReads<slowReads);
     Serial.printf("[CYDTEST] LOADUI-RGB %s page=%u mode=%s pulse=%u bright=%u bands=%u fastReads=%u rowReads=%u capacity=%u fastSource=ROM referenceSource=SD userIO=0\n",
         ok?"PASS":"FAIL",(unsigned)r.page+1U,r.saving?"SAVE":"LOAD",(unsigned)r.pulseOnly,
@@ -513,7 +544,7 @@ bool compareDraw(const EspLoadSaveReport& r,uint8_t* fast,uint8_t* slow,size_t c
 bool compareSelection(const EspLoadSaveReport& old,const EspLoadSaveReport& next,
                       uint8_t* fast,uint8_t* slow){
     const uint32_t mask=selectionBands(old,next);
-    RomReader base{kLoadBaseRom,sizeof(kLoadBaseRom),0};
+    BaseRomReader base;
     RomReader pack{kLoadPackRom,sizeof(kLoadPackRom),0};
     File referenceBase,reference;
     bool ok=mask!=kAllBands && openExact(referenceBase,"/doomrpg/img/load_save/base_p3.rgb565",kBaseBytes) &&
@@ -571,8 +602,16 @@ CydTestResult stepUi(void*,uint8_t id){
         row.credits=1234;row.elapsedMs=12345678U;row.elapsedStatus=r.saving?ESP_LOAD_SAVE_TIME_PARTIAL:ESP_LOAD_SAVE_TIME_COMPLETE;
     }
     if(ok){
+        BaseRomReader baseBounds;
+        ok=!baseBounds.seek(1U) && !baseBounds.seek(kBaseBytes+1U) &&
+            baseBounds.seek(kBaseBytes) && baseBounds.read(fast,kBandBytes)==0U &&
+            baseBounds.seek(kBaseBytes-kBandBytes) && baseBounds.read(fast,kBandBytes-1U)==0U &&
+            baseBounds.read(fast,kBandBytes)==kBandBytes &&
+            referenceCrc(fast,kBandBytes)==kLoadBaseCrc[29] &&
+            baseBounds.seek(0U) && baseBounds.read(fast,kBandBytes)==kBandBytes &&
+            referenceCrc(fast,kBandBytes)==kLoadBaseCrc[0];
         RomReader bounds{kLoadPackRom,sizeof(kLoadPackRom),0};
-        ok=!bounds.seek(kPackBytes+1U) && bounds.seek(kPackBytes-1U) &&
+        ok=ok && !bounds.seek(kPackBytes+1U) && bounds.seek(kPackBytes-1U) &&
             bounds.read(fast,2U)==0U && bounds.read(fast,1U)==1U && bounds.read(fast,1U)==0U;
         const uint8_t sample[]="123456789";
         ok=ok && crc32(sample,9)==0xcbf43926U && referenceCrc(sample,9)==crc32(sample,9) &&

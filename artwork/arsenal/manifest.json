@@ -1,0 +1,374 @@
+{
+  "resolution": [
+    320,
+    240
+  ],
+  "byte_order": "little",
+  "format": "RGB565",
+  "slots": [
+    {
+      "file": "card_pistol.rgb565",
+      "width": 59,
+      "height": 37,
+      "bytes": 4366,
+      "x": 13,
+      "y": 40,
+      "name": "pistol",
+      "hitbox": [
+        13,
+        40,
+        59,
+        37
+      ]
+    },
+    {
+      "file": "card_shotgun.rgb565",
+      "width": 59,
+      "height": 37,
+      "bytes": 4366,
+      "x": 73,
+      "y": 40,
+      "name": "shotgun",
+      "hitbox": [
+        73,
+        40,
+        59,
+        37
+      ]
+    },
+    {
+      "file": "card_super_shotgun.rgb565",
+      "width": 59,
+      "height": 37,
+      "bytes": 4366,
+      "x": 134,
+      "y": 40,
+      "name": "super_shotgun",
+      "hitbox": [
+        134,
+        40,
+        59,
+        37
+      ]
+    },
+    {
+      "file": "card_chaingun.rgb565",
+      "width": 59,
+      "height": 36,
+      "bytes": 4248,
+      "x": 13,
+      "y": 80,
+      "name": "chaingun",
+      "hitbox": [
+        13,
+        80,
+        59,
+        36
+      ]
+    },
+    {
+      "file": "card_rocket_launcher.rgb565",
+      "width": 59,
+      "height": 36,
+      "bytes": 4248,
+      "x": 73,
+      "y": 80,
+      "name": "rocket_launcher",
+      "hitbox": [
+        73,
+        80,
+        59,
+        36
+      ]
+    },
+    {
+      "file": "card_plasma_gun.rgb565",
+      "width": 59,
+      "height": 36,
+      "bytes": 4248,
+      "x": 134,
+      "y": 80,
+      "name": "plasma_gun",
+      "hitbox": [
+        134,
+        80,
+        59,
+        36
+      ]
+    },
+    {
+      "file": "card_bfg9000.rgb565",
+      "width": 59,
+      "height": 37,
+      "bytes": 4366,
+      "x": 13,
+      "y": 119,
+      "name": "bfg9000",
+      "hitbox": [
+        13,
+        119,
+        59,
+        37
+      ]
+    },
+    {
+      "file": "card_axe.rgb565",
+      "width": 59,
+      "height": 37,
+      "bytes": 4366,
+      "x": 73,
+      "y": 119,
+      "name": "axe",
+      "hitbox": [
+        73,
+        119,
+        59,
+        37
+      ]
+    },
+    {
+      "file": "card_extinguisher.rgb565",
+      "width": 59,
+      "height": 37,
+      "bytes": 4366,
+      "x": 134,
+      "y": 119,
+      "name": "extinguisher",
+      "hitbox": [
+        134,
+        119,
+        59,
+        37
+      ]
+    },
+    {
+      "file": "card_hellhound_collar.rgb565",
+      "width": 59,
+      "height": 37,
+      "bytes": 4366,
+      "x": 13,
+      "y": 158,
+      "name": "hellhound_collar",
+      "hitbox": [
+        13,
+        158,
+        59,
+        37
+      ]
+    },
+    {
+      "file": "card_cerberus_collar.rgb565",
+      "width": 59,
+      "height": 37,
+      "bytes": 4366,
+      "x": 73,
+      "y": 158,
+      "name": "cerberus_collar",
+      "hitbox": [
+        73,
+        158,
+        59,
+        37
+      ]
+    },
+    {
+      "file": "card_demon_wolf_collar.rgb565",
+      "width": 59,
+      "height": 37,
+      "bytes": 4366,
+      "x": 134,
+      "y": 158,
+      "name": "demon_wolf_collar",
+      "hitbox": [
+        134,
+        158,
+        59,
+        37
+      ]
+    }
+  ],
+  "regions": {
+    "selection_top": {
+      "file": "selection_top.rgb565",
+      "width": 59,
+      "height": 5,
+      "bytes": 590
+    },
+    "selection_bottom": {
+      "file": "selection_bottom.rgb565",
+      "width": 59,
+      "height": 5,
+      "bytes": 590
+    },
+    "selection_left": {
+      "file": "selection_left.rgb565",
+      "width": 5,
+      "height": 27,
+      "bytes": 270
+    },
+    "selection_right": {
+      "file": "selection_right.rgb565",
+      "width": 5,
+      "height": 27,
+      "bytes": 270
+    },
+    "art_pistol": {
+      "file": "art_pistol.rgb565",
+      "width": 50,
+      "height": 18,
+      "bytes": 1800
+    },
+    "art_shotgun": {
+      "file": "art_shotgun.rgb565",
+      "width": 50,
+      "height": 18,
+      "bytes": 1800
+    },
+    "art_super_shotgun": {
+      "file": "art_super_shotgun.rgb565",
+      "width": 50,
+      "height": 18,
+      "bytes": 1800
+    },
+    "art_chaingun": {
+      "file": "art_chaingun.rgb565",
+      "width": 50,
+      "height": 19,
+      "bytes": 1900
+    },
+    "art_rocket_launcher": {
+      "file": "art_rocket_launcher.rgb565",
+      "width": 50,
+      "height": 19,
+      "bytes": 1900
+    },
+    "art_plasma_gun": {
+      "file": "art_plasma_gun.rgb565",
+      "width": 50,
+      "height": 19,
+      "bytes": 1900
+    },
+    "art_bfg9000": {
+      "file": "art_bfg9000.rgb565",
+      "width": 50,
+      "height": 19,
+      "bytes": 1900
+    },
+    "art_axe": {
+      "file": "art_axe.rgb565",
+      "width": 50,
+      "height": 19,
+      "bytes": 1900
+    },
+    "art_extinguisher": {
+      "file": "art_extinguisher.rgb565",
+      "width": 50,
+      "height": 19,
+      "bytes": 1900
+    },
+    "art_hellhound_collar": {
+      "file": "art_hellhound_collar.rgb565",
+      "width": 50,
+      "height": 19,
+      "bytes": 1900
+    },
+    "art_cerberus_collar": {
+      "file": "art_cerberus_collar.rgb565",
+      "width": 50,
+      "height": 19,
+      "bytes": 1900
+    },
+    "art_demon_wolf_collar": {
+      "file": "art_demon_wolf_collar.rgb565",
+      "width": 50,
+      "height": 19,
+      "bytes": 1900
+    }
+  },
+  "background": {
+    "file": "background.rgb565",
+    "width": 320,
+    "height": 240,
+    "bytes": 153600
+  },
+  "dynamic_rects": {
+    "ammo_total": [
+      173,
+      14,
+      210,
+      22
+    ],
+    "credits": [
+      229,
+      14,
+      259,
+      22
+    ],
+    "health": [
+      287,
+      4,
+      319,
+      15
+    ],
+    "health_bar": [
+      287,
+      16,
+      319,
+      24
+    ],
+    "face": [
+      267,
+      3,
+      286,
+      24
+    ],
+    "title": [
+      207,
+      38,
+      311,
+      51
+    ],
+    "art": [
+      208,
+      55,
+      311,
+      94
+    ],
+    "damage": [
+      262,
+      100,
+      307,
+      110
+    ],
+    "ammo": [
+      277,
+      112,
+      307,
+      121
+    ],
+    "range": [
+      262,
+      125,
+      307,
+      135
+    ],
+    "description": [
+      211,
+      144,
+      309,
+      186
+    ],
+    "select": [
+      46,
+      208,
+      179,
+      234
+    ],
+    "back": [
+      183,
+      208,
+      275,
+      234
+    ]
+  }
+}

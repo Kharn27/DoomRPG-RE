@@ -118,6 +118,7 @@ jobs:
           c++ -std=c++11 -Wall -Wextra -Werror -IESP32/include ESP32/test/level_up_ui_host.cpp /tmp/level-up-ui.o -o /tmp/level-up-ui-host
           /tmp/level-up-ui-host
           python ESP32/test/level_up_ui_assets_host.py
+          python ESP32/test/arsenal_focus_assets_host.py
       - name: END-MISSION P1 host compositor preview
         uses: actions/upload-artifact@v4
         with:

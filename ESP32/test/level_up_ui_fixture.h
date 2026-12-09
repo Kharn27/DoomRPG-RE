@@ -1,6 +1,7 @@
 #ifndef LEVEL_UP_UI_FIXTURE_H
 #define LEVEL_UP_UI_FIXTURE_H
 #include "esp_level_up_ui.h"
+#include "esp_level_up_index_lz4.h"
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -81,6 +82,29 @@ inline bool check(unsigned id){
        !EspLevelUpUi_composeBand(raw+1,ESP_LU_PIXELS-1,0,&v) &&
        !EspLevelUpUi_composeBand(raw+1,ESP_LU_PIXELS,240,&v) &&
        memcmp(&v,&copy,sizeof(v))==0;
+    if(ok && id==3U){
+        // Reuse existing fixture allocation, no extra band or runner profile.
+        const uint8_t invalid[]={0x10,0x42,0,0,0};
+        raw[0]=raw[ESP_LU_PIXELS+1]=0x1234;
+        for(unsigned i=0;i<ESP_LU_PIXELS;i++)raw[i+1]=0xa55a;
+        ok=!EspLevelUpIndexLz4::decodeIndices(invalid,sizeof(invalid),0,sizeof(invalid),raw+1,ESP_LU_PIXELS) &&
+           !EspLevelUpIndexLz4::decodeIndices(invalid,sizeof(invalid),0,sizeof(invalid)+1,raw+1,ESP_LU_PIXELS);
+        for(unsigned i=ESP_LU_PIXELS/2;i<ESP_LU_PIXELS;i++)ok=ok && raw[i+1]==0xa55a;
+        ok=ok && raw[0]==0x1234 && raw[ESP_LU_PIXELS+1]==0x1234;
+        // Generic smaller blocks, direct random access and exact RGB565 raw path.
+        const uint8_t pack[]={1,2,3,4,5,6,7,8};
+        uint16_t palette[256]={};
+        palette[5]=0x1235;palette[6]=0x1236;palette[7]=0x1237;palette[8]=0x1238;
+        ok=ok && EspUiAssetBlock::decodeIndices(pack,sizeof(pack),4,8,raw+1,4,4) &&
+           EspUiAssetBlock::expand(raw+1,4,4,palette,256) &&
+           raw[1]==0x1235 && raw[4]==0x1238 && raw[5]==0xa55a &&
+           EspUiAssetBlock::decodeIndices(pack,sizeof(pack),0,4,raw+1,4,4) &&
+           memcmp(raw+1,pack,4)==0 &&
+           !EspUiAssetBlock::decodeIndices(pack,sizeof(pack),4,8,raw+1,4,3) &&
+           !EspUiAssetBlock::expand(raw+1,4,4,palette,255) &&
+           EspUiAssetBlock::decode(pack,sizeof(pack),4,8,reinterpret_cast<uint8_t*>(raw+1),4,8) &&
+           memcmp(raw+1,pack+4,4)==0 && raw[0]==0x1234 && raw[ESP_LU_PIXELS+1]==0x1234;
+    }
     free(raw);
     return ok;
 }

@@ -15,6 +15,7 @@
 #include "esp_end_mission.h"
 #include "esp_load_save_ui.h"
 #include "esp_level_up_ui.h"
+#include "esp_arsenal_ui.h"
 #include "esp_native_gameplay_pickup_miniature.h"
 #include "doomrpg_log.h"
 #include "esp_native_resident_gameplay.h"
@@ -499,6 +500,9 @@ void PlatformVideo_clear(uint16_t color) {
  * No SD/PAK access, heap allocation, framebuffer copy or hidden full redraw. */
 bool PlatformVideo_presentRegion(int logicalLeft, int logicalTop,
                                  int logicalWidth, int logicalHeight) {
+#if defined(ESP_ARSENAL_NATIVE) && ESP_ARSENAL_NATIVE
+    if(EspArsenalUi_active())return true; // physical modal owns all LCD pixels
+#endif
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
     EspRedrawAudit_event(ESP_REDRAW_REGION);
 #endif
@@ -649,7 +653,26 @@ extern "C" int EspLoadSave_present(const EspLoadSaveReport* report) {
     return ok;
 }
 
+extern "C" int EspArsenalUi_present(const EspNativeGameplayPlayerState* p,uint8_t focus,uint8_t prior){
+    if(!platformDisplay||!framebuffer||!p)return 0;
+    if(!EspNativeResidentGameplay_pickupWorldPresent())EspPickupMini_suspend();
+    lampWorldFrame=false;EspTurnLamp_replaced(&lampState);
+#if DOOMRPG_PERF_LCD_REGION_P1
+    regionAudit.invalidate(LcdRegionAudit::Modal);regionReport();
+#endif
+#if LCDREG2_ACTIVE
+    region2Invalidate();
+#endif
+    const int ok=EspArsenalUi_draw(platformDisplay,p,focus,prior);
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    if(ok){EspRedrawAudit_event(ESP_REDRAW_FULL);EspRedrawAudit_event(ESP_REDRAW_FULL_COMMIT);}
+#endif
+    return ok;
+}
 bool PlatformVideo_present() {
+#if defined(ESP_ARSENAL_NATIVE) && ESP_ARSENAL_NATIVE
+    if(EspArsenalUi_active())return true; // retain physical modal through logical feedback
+#endif
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
     EspRedrawAudit_event(ESP_REDRAW_FULL);
 #endif
