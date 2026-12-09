@@ -41,7 +41,6 @@
 #include "esp_native_dynamic_line_render.h"
 #include "esp_native_sprite_renderer.h"
 #include "esp_native_gameplay_hub.h"
-#include "esp_inventory_ui.h"
 #include "esp_native_gameplay_hud.h"
 #include "esp_native_gameplay_input.h"
 #include "esp_perf_game_p1.h"
@@ -2554,12 +2553,7 @@ static void EspNativeResidentGameplay_serviceBody(struct DoomRPG_s* doomRpgBase)
      * fall through this branch, including PASS_TURN, SELECT or weapon cycling. */
     if (EspNativeGameplayHub_isActive()) {
         EspNativeGameplayHubStatus hubStatus;
-        if (pending == NULL || pending->pending == 0U) {
-#if ESP_INVENTORY_NATIVE
-            EspInventoryUi_service((uint32_t)(esp_timer_get_time()/1000));
-#endif
-            return;
-        }
+        if (pending == NULL || pending->pending == 0U) return;
         memset(&intent, 0, sizeof(intent));
         inputStatus = EspNativeGameplayInput_consume(&intent);
         if (inputStatus != ESP_NATIVE_GAMEPLAY_INPUT_OK) {
