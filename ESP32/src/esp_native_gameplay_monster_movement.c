@@ -1048,8 +1048,8 @@ int EspNativeGameplayMonsterMovement_cydTestSubtype10Path(unsigned closeByte) {
     rng.state.randTable[0]=2U;
     const int result=aiGoalPlan(129U,10U,pos->worldX,pos->worldY,tx,ty,&rng,&plan);
     originPlaneClear=oldClear;originPlaneBlocked=oldBlocked;
-    const int ok=result==1&&plan.sourceTile==871U&&plan.destTile==903U&&
-        plan.traceMask==0xfb87U&&plan.visitCount==(witness?witness->visits:1U)&&plan.choice==1U&&
+    const int ok=result==1&&plan.sourceTile==871U&&plan.destTile==(witness?witness->dest:903U)&&
+        plan.traceMask==0xfb87U&&plan.visitCount==(witness?witness->visits:1U)&&plan.choice==(witness?witness->choice:1U)&&
         plan.tieRandUsed==1U&&plan.tieRand==2U&&rng.calls==1U&&
         rng.state.nextRand==1&&!rng.boundary;
     printf("[CYDTEST] SUBTYPE10-PATH %s sprite=129 close=%u targetX=%d targetY=%d source=%u dest=%u mask=%04x visits=%u choice=%u tie=%u localRng=%u status=%d publication=no\n",

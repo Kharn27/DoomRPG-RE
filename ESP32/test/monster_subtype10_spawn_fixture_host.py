@@ -213,8 +213,8 @@ static boolean Entity_aiGoal_MOVE(Entity_t *e,int sx,int sy,int dx,int dy) {
     # and P2e candidate enumeration; no altered collision or path leaves.
     # Cross-check every firmware visibility candidate against real original C.
     candidates=(root/"ESP32/include/cyd_test_subtype10_diagonal.h").read_text()
-    pinned=[tuple(map(int,m)) for m in re.findall(r"\{(\d+),(\d+),(\d+),(\d+),(\d+)\}",candidates)]
-    require(len(pinned)==13 and len({(t,a) for t,a,*_ in pinned})==13,"diagonal candidates")
+    pinned=[tuple(map(int,m)) for m in re.findall(r"\{(\d+),(\d+),(\d+),(\d+),(\d+),(\d+),(\d+)\}",candidates)]
+    require(len(pinned)==44 and len({(t,a) for t,a,*_ in pinned})==44,"diagonal candidates")
     body.append(r"""
 static Entity_t *setup(void) {
         memset(&g,0,sizeof(g)); memset(&render,0,sizeof(render)); memset(&root,0,sizeof(root));
@@ -247,7 +247,7 @@ int main(void) {
     diagonal=1;
     const int spawns[]={"""+ ",".join(map(str,spawns))+r"""};
     const int step[4][2]={{64,0},{0,-64},{-64,0},{0,64}};
-    const int pinned[][5]={"""+ ",".join("{"+",".join(map(str,row))+"}" for row in pinned)+r"""};
+    const int pinned[][7]={"""+ ",".join("{"+",".join(map(str,row))+"}" for row in pinned)+r"""};
     unsigned tested=0,moved=0,blocked=0,pinnedSeen=0;
     for(unsigned i=0;i<sizeof(spawns)/sizeof(spawns[0]);++i){
         for(unsigned direction=0;direction<4;++direction){
@@ -283,7 +283,7 @@ int main(void) {
             }
             for(unsigned k=0;k<sizeof(pinned)/sizeof(pinned[0]);++k){
                 if(pinned[k][0]==t&&pinned[k][1]==(int)(direction*64U)){
-                    assert(tx==pinned[k][2]&&ty==pinned[k][3]&&visits==pinned[k][4]&&dest==903&&choice==1);
+                    assert(tx==pinned[k][2]&&ty==pinned[k][3]&&dest==pinned[k][4]&&visits==pinned[k][5]&&choice==pinned[k][6]);
                     ++pinnedSeen;
                 }
             }
@@ -293,7 +293,7 @@ int main(void) {
                    t,direction*64,tx,ty,dest,visits,choice,visits?2:1);
         }
     }
-    assert(tested&&moved&&pinnedSeen==sizeof(pinned)/sizeof(pinned[0]));
+    assert(tested==44&&moved==44&&pinnedSeen==tested&&pinnedSeen==sizeof(pinned)/sizeof(pinned[0]));
     printf("[SUBTYPE10-DIAGONAL-CENSUS] PASS candidates=%u move=%u blocked=%u activation=unqualified\n",tested,moved,blocked);
     return 0;
 }

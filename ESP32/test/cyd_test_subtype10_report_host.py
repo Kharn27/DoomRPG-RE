@@ -173,3 +173,10 @@ assert check(south)["cases"]==1
 for source,target in (("visibility=readonly","visibility=forced"),("spawn=934 angle=64","spawn=934 angle=0"),("targetY=1824","targetY=1696"),("visibility=readonly count=1","visibility=readonly count=2")):
     reject([l.replace(source,target) for l in south])
 print("SUBTYPE10 P2g visibility-selected report PASS")
+
+# P2h: original north-moving witness with pickup128 retained at tile839.
+north=[l.replace("spawn=934 angle=64","spawn=837 angle=64").replace("tile=934 angle=64","tile=837 angle=64").replace("goal=903","goal=839").replace("targetX=416 targetY=1824","targetX=352 targetY=1632").replace("dest=903","dest=839").replace("visits=2","visits=1").replace("choice=1","choice=0") for l in south]
+assert check(north)["cases"]==1
+for source,target in (("goal=839","goal=903"),("dest=839","dest=903"),("choice=0","choice=1"),("targetY=1632","targetY=1696")):
+    reject([l.replace(source,target) for l in north])
+print("SUBTYPE10 P2h north/south report PASS")

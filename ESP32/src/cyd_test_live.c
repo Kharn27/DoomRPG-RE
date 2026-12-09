@@ -194,19 +194,24 @@ static int pickupPair(EspPlayerSpawnState* spawn,uint16_t* target){
 static int diagonalPair(CydTestLive* c,EspPlayerSpawnState* spawn,uint16_t* target,uint16_t* spriteIndex){
     const EspMapSpriteTopologyView* topology=EspMapSpriteTopology_view();
     const EspNativeRootOwners_t* root=EspNativeRootOwners_live();
-    if(!topology||!root||!root->render||!pickupCellExcept(871U,129U)||!pickupCell(903U))return 0;
+    if(!topology||!root||!root->render||!pickupCellExcept(871U,129U)||!pickupCell(903U)||!pickupCellExcept(839U,128U))return 0;
     uint8_t type,sub;uint16_t link,order;
     if(!EspMapSpriteTopology_getEntity(129U,&type,&sub,&link,&order)||type!=1U||sub!=10U||!order||
        (link&(ESP_MAP_SPRITE_TOPOLOGY_LINKED|ESP_MAP_SPRITE_TOPOLOGY_ALIVE))!=
         (ESP_MAP_SPRITE_TOPOLOGY_LINKED|ESP_MAP_SPRITE_TOPOLOGY_ALIVE)||
        (link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK)!=871U)return 0;
+    if(!EspMapSpriteTopology_getEntity(128U,&type,&sub,&link,&order)||type!=6U||sub!=1U||!order||
+       !(link&ESP_MAP_SPRITE_TOPOLOGY_LINKED)||(link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK)!=839U)return 0;
     EspNativeBspVisibilityState* state=heap_caps_malloc(sizeof(*state),MALLOC_CAP_8BIT);
     if(!state)return 0;
     const CydTestSubtype10Diagonal* best=NULL;
     unsigned bestCount=3U;
     for(unsigned i=0;i<CYD_SUBTYPE10_DIAGONAL_COUNT;++i){
         const CydTestSubtype10Diagonal* p=&cydSubtype10Diagonals[i];
-        if(!pickupCell(p->tile))continue;
+        if(!pickupCell(p->tile)){
+            printf("[SUBTYPE10] DIAGONAL-VIS SKIP tile=%u angle=%u cause=spawn-cell\n",(unsigned)p->tile,(unsigned)p->angle);
+            continue;
+        }
         EspPlayerViewState pose={0};
         pose.viewX=pose.destX=(p->tile%32U)*64+32;
         pose.viewY=pose.destY=(p->tile/32U)*64+32;
@@ -218,6 +223,8 @@ static int diagonalPair(CydTestLive* c,EspPlayerSpawnState* spawn,uint16_t* targ
         }
         unsigned count=0,targetVisible=0,other=0,hound=0;
         uint32_t leaf=UINT32_MAX;
+        targetVisible=EspNativeBspVisibility_mapSpriteVisibleReadOnly(state,129U,&leaf)!=0;
+        if(leaf==UINT32_MAX){heap_caps_free(state);return 0;}
         for(uint32_t s=0;s<topology->spriteCount;++s){
             if(!EspMapSpriteTopology_getEntity(s,&type,&sub,&link,&order)){
                 heap_caps_free(state);return 0;
@@ -228,7 +235,10 @@ static int diagonalPair(CydTestLive* c,EspPlayerSpawnState* spawn,uint16_t* targ
             uint32_t here=UINT32_MAX;
             if(!EspNativeBspVisibility_mapSpriteVisibleReadOnly(state,s,&here))continue;
             ++count;
-            if(s==129U){targetVisible=1U;leaf=here;}
+            if(targetVisible)printf("[SUBTYPE10] DIAGONAL-MEMBER spawn=%u angle=%u sprite=%lu subtype=%u tile=%u leaf=%lu\n",
+                (unsigned)p->tile,(unsigned)p->angle,(unsigned long)s,(unsigned)sub,
+                (unsigned)(link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK),(unsigned long)here);
+            if(s==129U){if(!targetVisible||leaf!=here){heap_caps_free(state);return 0;}}
             else if(s==109U&&sub==1U&&(link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK)==933U)hound=1U;
             else ++other;
         }
@@ -237,7 +247,7 @@ static int diagonalPair(CydTestLive* c,EspPlayerSpawnState* spawn,uint16_t* targ
         const int houndDiagonal=(p->tile%32U!=933U%32U&&p->tile/32U!=933U/32U);
         printf("[SUBTYPE10] DIAGONAL-VIS tile=%u angle=%u target=%u leaf=%lu count=%u hound=%u other=%u\n",
                (unsigned)p->tile,(unsigned)p->angle,targetVisible,(unsigned long)leaf,count,hound,other);
-        if(targetVisible&&!other&&(!hound||houndDiagonal)&&count<bestCount){
+        if(targetVisible&&!other&&(!hound||houndDiagonal)&&count<bestCount&&p->dest!=p->tile){
             best=p;bestCount=count;
         }
     }
@@ -248,8 +258,8 @@ static int diagonalPair(CydTestLive* c,EspPlayerSpawnState* spawn,uint16_t* targ
     spawn->sourceSpawnParam=(uint32_t)best->tile|((uint32_t)best->angle<<10);
     spawn->spawnSource=ESP_PLAYER_SPAWN_SOURCE_OVERRIDE;spawn->overrideUsed=1U;
     *target=871U;*spriteIndex=129U;c->diagonalExpectedCount=(uint8_t)bestCount;
-    printf("[CYDTEST] SUBTYPE10-DIAGONAL-PAIR PASS spawn=%u angle=%u target=871 sprite=129 goal=903 cells=exact mutation=no visibility=readonly count=%u\n",
-           (unsigned)best->tile,(unsigned)best->angle,bestCount);
+    printf("[CYDTEST] SUBTYPE10-DIAGONAL-PAIR PASS spawn=%u angle=%u target=871 sprite=129 goal=%u cells=exact mutation=no visibility=readonly count=%u\n",
+           (unsigned)best->tile,(unsigned)best->angle,(unsigned)best->dest,bestCount);
     return 1;
 }
 static int attackPair(EspPlayerSpawnState* spawn,uint16_t* target,uint16_t* spriteIndex,int monster){

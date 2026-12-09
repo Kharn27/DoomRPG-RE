@@ -334,7 +334,7 @@ int CydTestCrateRng_subtype10MovePlan(uint16_t sprite,int32_t x,int32_t y,
     if((!pathClose&&!pathDiagonal)||pathPrefix<0||sprite!=129U||moveStage||
        (pathDiagonal&&!witness)||!CydTestCrateRng_exact(pathPrefix+1)||
        x!=(witness?witness->goalX:480)||y!=(witness?witness->goalY:pathClose==37U?1824:1760)||mask!=0xfb87U||
-       source!=871U||dest!=903U||calls!=(pathDiagonal?1U:3U))return 0;
+       source!=871U||dest!=(witness?witness->dest:903U)||calls!=(pathDiagonal?1U:3U))return 0;
     moveStage=1U;moveDest=dest;return 1;
 }
 int CydTestCrateRng_subtype10NoMovePlan(uint16_t sprite,int32_t x,int32_t y,
