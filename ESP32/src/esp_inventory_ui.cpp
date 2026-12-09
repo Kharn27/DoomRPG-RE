@@ -9,6 +9,7 @@
 #include "esp_audio_entrance_music.h"
 #include "esp_level_up_ui.h"
 #include "esp_inventory.generated.h"
+#include "esp_status.generated.h"
 
 namespace {
 constexpr int W=320,H=240,B=5;
@@ -103,8 +104,8 @@ void compose(Band& b,const EspNativeGameplayPlayerState& p,unsigned focus,bool b
     b.text(label,focus==ESP_INVENTORY_NOTEBOOK?"READ":"USE",2U,
            EspInventoryUi_canUse(&p,focus)?ink:Muted);
 }
-/* Central STATUS art is the actual already-linked LEVEL UP card region.
- * No duplication of its palette, payload, CRCs, or level-up event logic. */
+/* STATUS uses its dedicated, immutable INDEX4 artwork. The shell still
+ * comes from INVENTORY; no additional framebuffer or runtime SD access. */
 void gauge(Band& b,EspInventoryRect q,uint32_t value,uint32_t max,uint16_t color){
     b.fill(q,0x0000);
     if(!max)return;
@@ -120,58 +121,92 @@ void plate(Band& b,EspInventoryRect q,bool selected){
     b.fill({(int16_t)(q.l+6),(int16_t)(q.t+7),(int16_t)(q.l+10),(int16_t)(q.t+11)},0x9cd3);
     b.fill({(int16_t)(q.r-10),(int16_t)(q.t+7),(int16_t)(q.r-6),(int16_t)(q.t+11)},0x9cd3);
 }
+// Backward nibble expansion is safe in the caller's single RGB565 buffer.
+bool decodeStatus(unsigned id,uint16_t* out,size_t pixels,size_t capacity){
+    if(id>=34U||!out||pixels>capacity||!pixels||(pixels&1U))return false;
+    const auto& q=kStatusBlocks[id];
+    if(q.pixels!=pixels||q.palette>=5U||q.offset>sizeof(kStatusRom)||
+       q.bytes>sizeof(kStatusRom)-q.offset)return false;
+    auto* packed=reinterpret_cast<uint8_t*>(out);
+    if(!EspUiAssetBlock::decode(kStatusRom,sizeof(kStatusRom),q.offset,
+          size_t(q.offset)+q.bytes,packed,pixels/2U,capacity*2U))return false;
+    const auto* palette=kStatusPalettes[q.palette];
+    for(size_t i=pixels;i!=0;){
+        --i;
+        const uint8_t v=packed[i/2U];
+        out[i]=palette[(i&1U)?v&15U:v>>4];
+    }
+    return EspLevelUpUi_crc(out,pixels*2U)==q.crc;
+}
+// 3x5 digits only for ratios that cannot fit the shared 5x7 face.
+// Long XP values retain exact decimal digits on two lines, not rounded K/M.
+void tinyNumber(Band& b,EspInventoryRect q,const char* s,uint16_t ink){
+    static const uint16_t glyphs[]={0x7b6f,0x2492,0x73e7,0x73cf,0x5bc9,
+                                   0x79cf,0x79ef,0x7249,0x7bef,0x7bcf,0x12a4};
+    const int width=int(strlen(s))*4-1;
+    if(width<=0||width>q.r-q.l||q.b-q.t<5||!overlaps(q,b.top,b.rows))return;
+    int x=q.l+(q.r-q.l-width)/2;
+    const int y=q.t+(q.b-q.t-5)/2;
+    for(;*s;++s,x+=4){
+        const unsigned n=*s=='/'?10U:unsigned(*s-'0');
+        if(n>10U)continue;
+        for(int j=0;j<5;++j)for(int i=0;i<3;++i)
+            if(glyphs[n]&(1U<<(14-j*3-i)))b.pixel(x+i,y+j,ink);
+    }
+}
+void statusRatio(Band& b,EspInventoryRect q,uint32_t now,uint32_t max,uint16_t ink){
+    char s[24];
+    snprintf(s,sizeof s,"%lu/%lu",(unsigned long)now,(unsigned long)max);
+    if(strlen(s)*6U-1U<=unsigned(q.r-q.l)){b.text(q,s,1,ink);return;}
+    if(strlen(s)*4U-1U<=unsigned(q.r-q.l)){tinyNumber(b,q,s,ink);return;}
+    // The XP socket is 39 x 11: both uint32 decimal values fit exactly.
+    const int16_t middle=(int16_t)(q.t+5);
+    snprintf(s,sizeof s,"%lu",(unsigned long)now);
+    tinyNumber(b,{q.l,q.t,q.r,middle},s,ink);
+    snprintf(s,sizeof s,"%lu",(unsigned long)max);
+    tinyNumber(b,{q.l,(int16_t)(middle+1),q.r,q.b},s,ink);
+}
 void statusBody(Band& b,const EspNativeGameplayPlayerState& p){
     const auto ink=EspMainMenuSkin_uiInk();
     const auto accent=EspMainMenuSkin_uiAccent();
     const unsigned hp=p.param1&255U,mhp=(p.param1>>8)&255U,ar=(p.param1>>16)&255U,mar=p.param1>>24;
+    const uint16_t healthColor=mhp&&hp*4U<=mhp?0xf800:0x8fea;
     if(b.top<80){
-        plate(b,{9,42,311,79},false);
-        char s[32];
-        snprintf(s,sizeof s,"LEVEL %u",(unsigned)p.level);
-        b.text({14,46,105,59},s,1,ink);
-        snprintf(s,sizeof s,"XP %lu/%lu",(unsigned long)p.currentXP,(unsigned long)p.nextLevelXP);
-        b.text({106,46,306,54},s,1,ink);
-        gauge(b,{109,55,300,58},p.currentXP,p.nextLevelXP,accent);
-        const uint16_t healthColor=mhp&&hp*4U<=mhp?0xf800:0x8fea;
-        snprintf(s,sizeof s,"HP %u/%u",hp,mhp);
-        b.text({16,59,153,70},s,1,healthColor);
-        gauge(b,{17,70,153,74},hp,mhp,healthColor);
-        snprintf(s,sizeof s,"ARMOR %u/%u",ar,mar);
-        b.text({167,59,304,70},s,1,0x5dff);
-        gauge(b,{167,70,303,74},ar,mar,0x5dff);
-    }else if(b.top<176){
-        // Preserve the actual six LEVEL UP cards and baked MAX HP / MAX ARM
-        // labels. Remove only the empty +delta sockets by sampling the same
-        // card's adjacent dark interior; no separate image or event overlay.
-        static const EspInventoryRect sockets[6]={{83,102,108,121},{175,102,201,121},{267,102,294,121},
-                                                {83,148,108,167},{175,148,201,167},{267,148,294,167}};
-        static const EspInventoryRect vals[6]={{29,103,108,119},{119,103,201,119},{211,103,294,119},
-                                             {29,149,108,165},{119,149,201,165},{211,149,294,165}};
+        char s[12];snprintf(s,sizeof s,"%u",(unsigned)p.level);
+        b.text({22,61,52,72},s,1,ink);
+        statusRatio(b,{98,50,137,61},p.currentXP,p.nextLevelXP,ink);
+        gauge(b,{70,65,137,71},p.currentXP,p.nextLevelXP,accent);
+        statusRatio(b,{186,50,220,61},hp,mhp,healthColor);
+        gauge(b,{153,65,221,71},hp,mhp,healthColor);
+        statusRatio(b,{267,50,301,61},ar,mar,0x5dff);
+        gauge(b,{236,65,302,71},ar,mar,0x5dff);
+    }else if(b.top<170){
+        static const EspInventoryRect vals[6]={{58,99,101,114},{160,99,202,114},{261,99,303,114},
+                                             {58,142,101,157},{160,142,202,157},{261,142,303,157}};
         for(unsigned i=0;i<6;++i){
-            const auto d=sockets[i];
-            if(overlaps(d,b.top,b.rows)){
-                const int width=d.r-d.l;
-                for(int y=d.t>b.top?d.t:b.top;y<d.b&&y<b.top+b.rows;++y){
-                    uint16_t* row=b.p+(y-b.top)*W;
-                    memmove(row+d.l,row+d.l-width-3,(size_t)width*sizeof(uint16_t));
-                }
-            }
             const auto q=vals[i];if(!overlaps(q,b.top,b.rows))continue;
             const unsigned v=i==0?mhp:i==1?mar:(unsigned)((p.param2>>(8U*(i-2)))&255U);
             char s[12];snprintf(s,sizeof s,"%u",v);
             b.text(q,s,2,ink);
         }
     }else{
-        char s[24];snprintf(s,sizeof s,"CREDITS %lu",(unsigned long)p.credits);
-        b.text({10,177,177,190},s,1,ink);
-        b.text({179,177,222,190},"KEYS",1,Muted);
-        static const uint16_t colors[]={0x07e0,0xffe0,0x051f,0xf800};
-        for(unsigned i=0;i<4;++i){
-            const int16_t x=(int16_t)(225+20*i);
-            const EspInventoryRect q={x,178,(int16_t)(x+15),189};
-            b.fill(q,p.keys&(1UL<<i)?colors[i]:0x4208);b.frame(q,0x8410);
-        }
+        char s[12];snprintf(s,sizeof s,"%lu",(unsigned long)p.credits);
+        b.text({78,174,303,185},s,1,ink);
     }
+}
+bool statusFooter(Band& b,const EspNativeGameplayPlayerState& p,uint16_t* workspace){
+    b.fill({169,200,311,234},Black);
+    b.text({169,200,311,210},"ACCESS KEYS",1,EspMainMenuSkin_uiInk());
+    for(unsigned i=0;i<4;++i){
+        const int16_t x=(int16_t)(171+34*i);
+        const EspInventoryRect q={x,211,(int16_t)(x+34),231};
+        if(!overlaps(q,b.top,b.rows))continue;
+        if(!decodeStatus(30U+i,workspace,680,960))return false;
+        for(int y=q.t>b.top?q.t:b.top;y<q.b&&y<b.top+b.rows;++y)
+            memcpy(b.p+(y-b.top)*W+q.l,workspace+(y-q.t)*34,34U*sizeof(uint16_t));
+        if(!(p.keys&(1UL<<i)))b.dim(q);
+    }
+    return true;
 }
 void systemBody(Band& b,const EspHubHdSystemView& s){
     for(unsigned i=0;i<3;++i){
@@ -251,9 +286,8 @@ int EspInventoryUi_draw(TFT_eSPI* display,const EspNativeGameplayPlayerState* p,
         (unsigned long)(micros()-start),windows,lcdBytes);
     return ok?1:0;
 }
-/* STATUS and SYSTEM consume the existing shell bands and no new asset pack.
- * STATUS needs one 8-row buffer for LEVEL UP; SYSTEM uses the 5-row scratch.
- * Use one full physical draw on page entry, preserving logical fallback. */
+/* STATUS and SYSTEM share the original INVENTORY shell. STATUS uses the
+ * same 5-row body band plus a bounded key sprite workspace (5120 B total). */
 int EspHubHd_draw(TFT_eSPI* display,const EspNativeGameplayPlayerState* p,uint8_t page,
                  const EspHubHdSystemView* sys,bool dry){
     const bool status=page==ESP_NATIVE_GAMEPLAY_HUB_PAGE_STATUS;
@@ -279,9 +313,8 @@ int EspHubHd_draw(TFT_eSPI* display,const EspNativeGameplayPlayerState* p,uint8_
             const auto& q=kInventoryBlocks[top/B];
             ok=EspArsenalAsset::decode(q,kInventoryRom,sizeof(kInventoryRom),
                 kInventoryPalettes,kInventoryPaletteCount,scratch,Pixels,Pixels)&&EspLevelUpUi_crc(scratch,Scratch)==q.crc;
-        }else if(status&&top>=80&&top<176){
-            rows=ESP_LU_ROWS;
-            ok=EspLevelUpUi_decodeArtworkBand(scratch,ESP_LU_PIXELS,(unsigned)top/ESP_LU_ROWS);
+        }else if(status&&top>=40&&top<190){
+            ok=decodeStatus((unsigned)(top-40)/5U,scratch,Pixels,Pixels);
             if(ok)++art;
         }else{
             if(top+rows>190)rows=190-top;
@@ -289,8 +322,10 @@ int EspHubHd_draw(TFT_eSPI* display,const EspNativeGameplayPlayerState* p,uint8_
         }
         if(!ok)break;
         Band b{scratch,top,rows};
-        if(top<40||top>=190)shell(b,page);
-        else if(status)statusBody(b,*p);
+        if(top<40||top>=190){
+            shell(b,page);
+            if(status&&top>=190&&!statusFooter(b,*p,scratch+Pixels)){ok=false;break;}
+        }else if(status)statusBody(b,*p);
         else systemBody(b,*sys);
         const uint8_t* bytes=(const uint8_t*)scratch;
         for(int i=0;i<rows*W*2;++i){fnv^=bytes[i];fnv*=16777619U;}
@@ -302,10 +337,10 @@ int EspHubHd_draw(TFT_eSPI* display,const EspNativeGameplayPlayerState* p,uint8_
         top+=rows;rowsDone+=rows;++bands;
     }
     heap_caps_free(scratch);
-    ok=ok&&rowsDone==240U&&art==(status?12U:0U);
-    Serial.printf("[HUB-HD] %s page=%s dry=%u rows=%u bands=%u reusedLevelUpBands=%u scratch=%u freed=1 heap8=%u->%u us=%lu FNV=%08lx newArtwork=0 sdReads=0 mutation=no turn=no\n",
+    ok=ok&&rowsDone==240U&&art==(status?30U:0U);
+    Serial.printf("[HUB-HD] %s page=%s dry=%u rows=%u bands=%u statusArtBands=%u scratch=%u freed=1 heap8=%u->%u us=%lu FNV=%08lx statusArtworkBytes=%u sdReads=0 mutation=no turn=no\n",
         ok?"PASS":"FALLBACK",status?"status":"system",(unsigned)dry,rowsDone,bands,art,scratchBytes,before,
-        (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),(unsigned long)(micros()-start),(unsigned long)fnv);
+        (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),(unsigned long)(micros()-start),(unsigned long)fnv,status?16129U:0U);
     return ok?1:0;
 }
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER

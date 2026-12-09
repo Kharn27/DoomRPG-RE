@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """INVENTORY P1b host-only candidate pack; no runtime build wiring."""
 import argparse
+import base64
 import hashlib
 import json
 import runpy
@@ -122,6 +123,45 @@ def header(path, data, palettes, entries):
     lines += ["    "+",".join("0x%02x" % v for v in data[i:i+24])+"," for i in range(0,len(data),24)]
     path.write_text("\n".join(lines+["};",""]), encoding="ascii")
 
+def generate_status(root, out):
+    """Frozen quantized STATUS artwork: 30 body strips + four key sprites.
+    4-bit packed indices, independent raw/LZ4 blocks, five RGB565 palettes.
+    The immutable authoring snapshot is audited before generating the header.
+    """
+    src = Path(root) / "artwork/status/pack.json"
+    payload = src.read_bytes()
+    if hashlib.sha256(payload).hexdigest() != "c8ab25a23cebb5458d975baef76f88c23ddf00bf3d74895a58d7bb6a10e0befd":
+        raise ValueError("STATUS artwork SHA mismatch")
+    pack = json.loads(payload)
+    data = base64.b64decode(pack["data"], validate=True)
+    entries, palettes = pack["blocks"], pack["palettes"]
+    if len(data) != 15425 or len(entries) != 34 or len(palettes) != 5:
+        raise ValueError("STATUS artwork geometry")
+    if any(len(p) != 16 or any(not 0 <= v <= 65535 for v in p) for p in palettes):
+        raise ValueError("STATUS palette range")
+    end = 0
+    for i, (offset, crc, pixels, stored, pi) in enumerate(entries):
+        if (offset != end or not 0 < stored <= pixels//2 or
+                pixels != (1600 if i < 30 else 680) or pi != (0 if i < 30 else i-29)):
+            raise ValueError("STATUS descriptor range")
+        end = offset+stored
+        packed = decode(data[offset:end], pixels//2)
+        words = [palettes[pi][n] for v in packed for n in (v>>4, v&15)]
+        raw = struct.pack("<%dH"%pixels, *words)
+        if zlib.crc32(raw) != crc:
+            raise ValueError("STATUS decoded band CRC")
+    if end != len(data) or len(data)+len(entries)*16+len(palettes)*32 != pack["total"] or pack["total"] != 16129:
+        raise ValueError("STATUS asset budget")
+    lines = ["#pragma once", '#include "esp_arsenal_asset_block.h"',
+             "static const EspArsenalAsset::Block kStatusBlocks[34]={"]
+    lines += ["    {%d,0x%08xU,%d,%d,%d}," % tuple(e) for e in entries]
+    lines += ["};", "alignas(4) static const uint16_t kStatusPalettes[5][16]={"]
+    lines += ["    {"+",".join("0x%04xU"%v for v in p)+"}," for p in palettes]
+    lines += ["};", "alignas(4) static const uint8_t kStatusRom[%d]={"%len(data)]
+    lines += ["    "+",".join("0x%02x"%v for v in data[i:i+24])+"," for i in range(0,len(data),24)]
+    Path(out).write_text("\n".join(lines+["};",""]), encoding="ascii")
+    print("[STATUS-ROM-BUILD] assets=16129 bodyBands=30 keys=4 index4=1 verifiedCRC=34 scratch=5120")
+
 def generate(root, out):
     """Firmware build: one immutable INDEX8 pack, no preview/SD output."""
     source = Path(root) / "artwork/inventory/source.png"
@@ -138,6 +178,7 @@ def generate(root, out):
     out = Path(out)
     out.parent.mkdir(parents=True,exist_ok=True)
     header(out,data,palettes,entries)
+    generate_status(root, out.with_name("esp_status.generated.h"))
     print("[INVENTORY-ROM-BUILD] assets=72097 bands=48 crc=036f28a4 scratch=3200")
 
 def main():

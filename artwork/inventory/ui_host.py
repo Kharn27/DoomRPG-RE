@@ -213,7 +213,7 @@ int main(){
         assert(EspHubHd_draw(&max,&p,3,&sys));
         assert(max.bytes-systemBytes==153600U&&!live&&!memcmp(&p,&snapshot,sizeof p));
         assert(equalRect(zero,one,expectedRects[9])&&equalRect(one,max,expectedRects[9]));
-        assert(equalRect(one,max,expectedRects[10]));
+        assert(!equalRect(one,max,expectedRects[10])); // passive keys replace blank STATUS footer
         assert(!equalRect(zero,one,expectedRects[6])&&!equalRect(one,max,expectedRects[7]));
         // Selected tab must match immutable artwork exactly in every theme.
         const TFT_eSPI* pages[]={&zero,&one,&max};
@@ -231,9 +231,24 @@ int main(){
         p.param1=1U|(99U<<8)|(99U<<24);p.param2=0xffffffffU;p.currentXP=0xffffffffU;p.nextLevelXP=0;
         p.credits=0xffffffffU;p.keys=15;
         assert(EspHubHd_draw(&ref,&p,2,nullptr));
-        assert(!equalRect(one,ref,{29,103,108,119})&&!equalRect(one,ref,{119,103,201,119}));
-        assert(!equalRect(one,ref,{16,59,153,74})&&!equalRect(one,ref,{167,59,304,74}));
-        assert(equalRect(one,ref,{0,0,320,40})&&equalRect(one,ref,{0,190,320,240}));
+        assert(!equalRect(one,ref,{58,99,101,114})&&!equalRect(one,ref,{160,99,202,114}));
+        assert(!equalRect(one,ref,{98,50,137,71})&&!equalRect(one,ref,{186,50,220,61}));
+        assert(!equalRect(one,ref,{267,50,301,61})&&!equalRect(one,ref,{78,174,303,185}));
+        assert(equalRect(one,ref,{0,0,320,40})&&equalRect(one,ref,expectedRects[9]));
+        assert(equalRect(one,ref,{169,200,311,210}));
+        // Every key mask changes only the relevant passive sprite, and the
+        // actual system/footer touch mapping remains inert.
+        const TFT_eSPI allKeys=ref;
+        for(unsigned mask=0;mask<16U;++mask){
+            p.keys=mask;assert(EspHubHd_draw(&regional,&p,2,nullptr));
+            for(unsigned i=0;i<4;++i){
+                const int16_t x=(int16_t)(171+34*i);
+                const EspInventoryRect q={x,211,(int16_t)(x+34),231};
+                assert(equalRect(allKeys,regional,q)==bool(mask&(1U<<i)));
+                assert(EspHubHd_hit(2,(q.l+q.r)/4,(q.t+q.b)/4)==ESP_INVENTORY_MISS);
+            }
+            assert(equalRect(allKeys,regional,{0,0,320,190}));
+        }
         sys.selected=2;sys.confirmExit=1;sys.labels[2]="EXIT TO MENU?";
         assert(EspHubHd_draw(&ref,&p,3,&sys));
         assert(!equalRect(ref,max,EspHubHd_systemRect(2))&&equalRect(ref,max,{0,0,320,40}));
@@ -242,7 +257,7 @@ int main(){
     failAlloc=true;assert(!EspHubHd_draw(&ref,&p,2,nullptr)&&!live);
     failAlloc=false;
     assert(!EspHubHd_draw(&ref,&p,3,nullptr)&&!live);
-    puts("PASS HUB HD STATUS/SYSTEM: actual LEVEL UP ROM bands, live values, all touch coordinates, shared footer, three themes, confirmation display, scratch release");
+    puts("PASS HUB HD STATUS/SYSTEM: actual INDEX4 art CRCs, live values, all touch coordinates, shared BACK, 16 passive key masks, three themes, confirmation display, scratch release");
     const auto before=regional.pixels;
     const unsigned writes=regional.writes;
     failAlloc=true;assert(!EspInventoryUi_draw(&regional,&p,5,255,true,false));
