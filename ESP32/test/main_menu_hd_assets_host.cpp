@@ -62,7 +62,7 @@ int main(int argc,char** argv){
     for(size_t p=122;p<dimButton.size();p+=4)
         for(unsigned c=0;c<3;++c)dimButton[p+c]=(uint8_t)(dimButton[p+c]*2U/5U);
     unsigned y=0,buttonRows[4]={},overlayCount=0;
-    unsigned themeRows[3][4]={};
+    unsigned matteRows[4][4]={};
     const int tops[]={20,74,128,182};
     for(const auto& q:kMenuHdBands){
         assert(q.top==y);
@@ -93,10 +93,10 @@ int main(int argc,char** argv){
             overlayCount+=last-first;
             if(owner>=0){
                 ++buttonRows[owner];
-                const uint16_t mattes[]={0x1925U,0xe240U,0xf800U,0x87e0U};
-                for(unsigned mi=0;mi<4;++mi)for(int dark=0;dark<2;++dark){
+                const uint16_t mattes[]={0x1925U,0x0000U,0xe240U,0xf800U,0x87e0U};
+                for(unsigned mi=0;mi<5;++mi)for(int dark=0;dark<2;++dark){
                     const uint16_t matte=mattes[mi];
-                    if(mi && !dark)++themeRows[mi-1][owner];
+                    if(mi && !dark)++matteRows[mi-1][owner];
                     uint16_t actual[118];
                     memcpy(actual,out+row*118,sizeof(actual));
                     const unsigned local=y-tops[owner];
@@ -124,7 +124,7 @@ int main(int argc,char** argv){
         assert(guard[0]==0xbeef&&guard[EspMainMenuHd::Pixels+1]==0xcafe);
     }
     assert(y==240&&overlayCount==244);for(auto n:buttonRows)assert(n==40);
-    for(const auto& theme:themeRows)for(auto rows:theme)assert(rows==40U);
+    for(const auto& matte:matteRows)for(auto rows:matte)assert(rows==40U);
     // Exhaustive physical dirty-label transitions, including no-op phases.
     for(int old=0;old<4;++old)for(int next=0;next<4;++next)
         for(int before=0;before<2;++before)for(int after=0;after<2;++after){
@@ -162,7 +162,7 @@ int main(int argc,char** argv){
                 ++transitions;
             }
     assert(transitions==16384U);
-    std::puts("MAIN-HD SOCKET HOST PASS: 3 exact theme mattes on all 4 sockets, alpha-invariant pulse");
+    std::puts("MAIN-HD SOCKET HOST PASS: black and 3 historical theme mattes on all 4 sockets, alpha-invariant pulse");
     for(unsigned a=0;a<64;++a)for(unsigned b=0;b<64;++b){
         const unsigned expected=(4U*b+a+2U)/5U;
         assert(EspMainMenuHd::blendText80((uint16_t)(a<<5U),(uint16_t)(b<<5U))==(expected<<5U));

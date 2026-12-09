@@ -579,11 +579,9 @@ static bool drawRom240(const uint16_t* fb,uint16_t stride,TFT_eSPI* lcd,
     const unsigned oldEnabled=mainPage?valid:(paintedEnabledMask&valid);
     const unsigned enabled=mainPage?valid:(optionsEnabledMask&valid);
     const unsigned black=EspMainMenuHd::blackMask(selected,dark,enabled);
-    // All four physical sockets share the active theme midpoint, including
-    // the unlabelled fourth plate on three-item pages. Neither focus nor
-    // pulse affects this matte. The existing theme invalidation forces
-    // a full rail repaint when the palette changes.
-    const uint16_t socketTone=EspMainMenuSkin_letterTone(4,9);
+    // All four physical sockets are black, independent of theme and focus.
+    // The original frame overlay is preserved; only plate and ink pulse.
+    const uint16_t socketTone=0x0000U;
     const unsigned mask=patch?EspMainMenuHd::dirtyButtons(previous,selected,
                               paintedDark,dark,oldEnabled,enabled):0U;
     unsigned expected=0,decoded=0,railBytes=0,spans=0;

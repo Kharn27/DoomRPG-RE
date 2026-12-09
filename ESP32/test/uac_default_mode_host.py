@@ -112,17 +112,23 @@ assert 'executeConfirmedAction(hit);' in touch
 # ONLY brightness/volume percentage buttons have a one-tap UAC shortcut.
 # Both physical pages have four 110x40 cards and map to semantic 1..4.
 assert options.count('if (armedItem != item && !uacInstant) {')==2
-assert options.count('if (armedItem != item) {')==4
+assert options.count('if (armedItem != item) {')==3
 for lower,upper in [
     ('if (soundOpen) {','if (soundMenuOpen) {'),
     ('if (luminositeOpen) {','if (orientationOpen) {')]:
     assert section(options,lower,upper).count('if (armedItem != item && !uacInstant) {')==1
 for lower,upper in [
     ('if (orientationOpen) {','if (themeOpen) {'),
-    ('if (themeOpen) {','if (videoOpen) {'),
     ('if (videoOpen) {','/* SOUND is a native ON/OFF + VOLUME intermediate child. */'),
     ('/* SOUND is a native ON/OFF + VOLUME intermediate child. */','if (item == OPTIONS_VIDEO_ITEM) {')]:
     assert 'if (armedItem != item) {' in section(options,lower,upper)
+theme_route=section(options,'if (themeOpen) {','/* VIDEO has its own four spacious touch zones.')
+assert 'if (armedItem != item)' not in theme_route
+assert theme_route.count('themeOpen = 0U;')==1
+assert theme_route.index('if (item == 0)')<theme_route.index('themeOpen = 0U;')<theme_route.index('if (item >= 1')
+assert 'paintThemeState()' in theme_route and 'stay=THEME' in theme_route
+assert 'confirmation=single-tap' in theme_route
+assert theme_route.count('PlatformInput_requireFreshTapAfterRelease();')==2
 for i in range(32): assert 0<=i*20//32<20
 
 enter=section(preview,'extern "C" int EspUacMenuPreview_enterDefault(void){',
@@ -272,8 +278,8 @@ assert 'target,selected,dim,true,optionsPage' in rom
 assert 'wanted+=EspMainMenuHd::ButtonHeight;' in rom
 assert 'while(EspMainMenuHd::nextPlateSpan(bgra,cursor,first,count))' in rom
 assert 'lcd->setAddrWindow(kPanelX+ESP_UAC_BUTTON_INSET+first,q.top+row,count,1)' in rom
-assert 'EspMainMenuSkin_letterTone(4,9)' in rom
-# All four sockets use the same tone, independent of selection or phase.
+assert 'const uint16_t socketTone=0x0000U;' in rom
+# All four sockets stay black, independent of selection, theme or phase.
 assert 'kMenuHdOverlay+kMenuHdOverlayOffsets[py+1],\n                socketTone);' in rom
 assert 'socketChanges' not in rom and 'socketDirty' not in rom
 assert 'const unsigned mask=patch?EspMainMenuHd::dirtyButtons(previous,selected,' in rom

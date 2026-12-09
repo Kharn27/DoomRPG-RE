@@ -360,12 +360,12 @@ int main(void) {
     /* Exact menu and LOADING face bands, no halo or second text pass. */
     {
         static const uint16_t menu[9] = {
-            0x6b2bU, 0x6b2bU, 0x6b2bU,
+            0x73b0U, 0x73b0U, 0x73b0U,
             0xe240U, 0xe240U, 0xe240U,
             0xfe63U, 0xfe63U, 0xfe63U
         };
         static const uint16_t loading[5] = {
-            0x6b2bU, 0xe240U, 0xe240U,
+            0x73b0U, 0xe240U, 0xe240U,
             0xfe63U, 0xfe63U
         };
         int row;
@@ -378,11 +378,11 @@ int main(void) {
         assert(EspMainMenuSkin_letterTone(9, 9) == 0U);
         assert(EspMainMenuSkin_letterTone(0, 0) == 0U);
         assert(EspMainMenuSkin_letterTone(0, 6) == 0U);
-        assert(EspMainMenuSkin_letterTone(0, 7) == 0x6b2bU);
+        assert(EspMainMenuSkin_letterTone(0, 7) == 0x73b0U);
         assert(EspMainMenuSkin_letterTone(3, 7) == 0xe240U);
         assert(EspMainMenuSkin_letterTone(6, 7) == 0xfe63U);
         static const uint16_t classicFill[6] = {
-            0x39c5U, 0x6b2bU, 0x6b2bU,
+            0x39c8U, 0x73b0U, 0x73b0U,
             0xe240U, 0xe240U, 0xfe63U
         };
         for (int y=0;y<6;++y)
@@ -395,11 +395,10 @@ int main(void) {
     assert(EspMainMenuSkin_uiAccent() == 0xfd20U);
     assert(EspMainMenuSkin_uiAccentDim() == 0x7a80U);
     assert(EspMainMenuSkin_uiInk() == 0xfe8aU);
-    /* Independent artwork pixel witnesses: exact RGB888 -> RGB565
-     * truncation, warm metal at top, orange ember in the centre and
-     * golden molten foot. Flat modal palette remains historical. */
+    /* P4i blue-steel adjustment and exact retained artwork ember/gold.
+     * RGB888 -> RGB565 truncation; flat modal palette stays historical. */
     {
-        const unsigned samples[3][3]={{109,101,93},{225,74,6},{254,207,25}};
+        const unsigned samples[3][3]={{115,117,132},{225,74,6},{254,207,25}};
         const int rows[3]={0,4,8};
         for(int i=0;i<3;++i){
             const unsigned* p=samples[i];
@@ -566,7 +565,7 @@ int main(void) {
                 const int textY = t + 8 +
                     (state == ESP_MAIN_MENU_SKIN_CONFIRM ? 1 : 0);
                 const uint16_t topColor =
-                    state == ESP_MAIN_MENU_SKIN_IDLE ? 0x6b2bU : 0xffffU;
+                    state == ESP_MAIN_MENU_SKIN_IDLE ? 0x73b0U : 0xffffU;
                 assert(fb[t * W + l + 10] ==
                        (state == ESP_MAIN_MENU_SKIN_IDLE ? 0x838dU :
                         state == ESP_MAIN_MENU_SKIN_ARMED ? 0xa4d1U : 0x83ceU));
@@ -582,7 +581,7 @@ int main(void) {
                         const uint16_t pixel = fb[yy * W + xx];
                         const int isFace = state == ESP_MAIN_MENU_SKIN_IDLE
                             ? pixel == 0xfe63U || pixel == 0xe240U ||
-                              pixel == 0x6b2bU
+                              pixel == 0x73b0U
                             : pixel == 0xffffU;
                         if (isFace) {
                             ++faces;

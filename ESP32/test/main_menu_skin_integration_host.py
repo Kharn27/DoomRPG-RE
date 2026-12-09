@@ -122,14 +122,14 @@ assert 'word(fb, stride, l, t, r, b, first, p,' in skin
 assert "glyphs[][9]" in skin
 assert "length * 6 - 1" in skin
 assert "row < 9" in skin and "bit < 5" in skin
-# CLASSIC samples the actual DOOM artwork; unrelated theme colors retained.
-assert "#define CLASSIC_HOT_STEEL  0x6b2bU" in skin
+# CLASSIC logo-inspired steel/ember/gold; upper steel adjusted in P4i.
+assert "#define CLASSIC_HOT_STEEL  0x73b0U" in skin
 assert "#define CLASSIC_EMBER      0xe240U" in skin
 assert "#define CLASSIC_LAVA_GOLD  0xfe63U" in skin
 assert "#define CLASSIC_PALE_AMBER 0xfe8aU" in skin
 assert "#define INFERNO_DEEP_VIOLET 0xda6fU" in skin
 assert "#define INFERNO_MID_RED     0xf800U" in skin
-assert "#define CLASSIC_DIM_STEEL  0x39c5U" in skin
+assert "#define CLASSIC_DIM_STEEL  0x39c8U" in skin
 assert "return CLASSIC_LAVA_GOLD;" in skin
 assert "return CLASSIC_EMBER;" in skin
 assert "return CLASSIC_HOT_STEEL;" in skin
