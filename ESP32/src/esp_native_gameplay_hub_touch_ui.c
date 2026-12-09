@@ -6,6 +6,7 @@
 #include "esp_main_menu_skin.h"
 #include "esp_native_gameplay_hub.h"
 #include "esp_arsenal_ui.h"
+#include "esp_inventory_ui.h"
 #include "esp_native_gameplay_hub_content.h"
 #include "esp_native_gameplay_hub_nonweapon.h"
 #include "esp_native_gameplay_hub_theme.h"
@@ -797,6 +798,22 @@ int EspNativeGameplayHubTouchUi_classifyBase(
         logicalY < 0 || logicalY >= DOOMRPG_LOGICAL_HEIGHT) return 0;
     if (logicalY > HUB_UI_BOTTOM) return 0;
     memset(outHit, 0, sizeof(*outHit));
+#if ESP_INVENTORY_NATIVE
+    if(EspInventoryUi_active()){
+        const uint8_t hit=EspInventoryUi_hit(logicalX,logicalY);
+        if(hit==ESP_INVENTORY_MISS||hit==ESP_INVENTORY_TAB_INV)return -1;
+        const EspInventoryRect q=EspInventoryUi_rect(hit);
+        uint8_t action=ESP_NATIVE_GAMEPLAY_ACTION_SELECT,zone=ESP_NATIVE_GAMEPLAY_ZONE_SELECT;
+        if(hit==ESP_INVENTORY_BACK){action=ESP_NATIVE_GAMEPLAY_ACTION_MENU_OPEN;zone=ESP_NATIVE_GAMEPLAY_ZONE_MENU;}
+        else if(hit==ESP_INVENTORY_TAB_STATUS||hit==ESP_INVENTORY_TAB_SYSTEM){
+            action=tabAction(view->page,hit==ESP_INVENTORY_TAB_STATUS?
+                ESP_NATIVE_GAMEPLAY_HUB_PAGE_STATUS:ESP_NATIVE_GAMEPLAY_HUB_PAGE_SYSTEM);
+            zone=zoneForAction(action);
+        }
+        setHit(outHit,action,zone,(q.l+1)/2,(q.t+1)/2,(q.r-1)/2,(q.b-1)/2);
+        return 1;
+    }
+#endif
 #if ESP_ARSENAL_NATIVE
     if(EspArsenalUi_active()){
         const uint8_t hit=EspArsenalUi_hit(logicalX,logicalY);
@@ -938,6 +955,16 @@ int EspNativeGameplayHubTouchUi_consumedPageTarget(uint8_t* outPage) {
         view->active == 0U || input->active == 0U || input->pending != 0U ||
         (input->action != ESP_NATIVE_GAMEPLAY_ACTION_TURN_LEFT &&
          input->action != ESP_NATIVE_GAMEPLAY_ACTION_TURN_RIGHT)) return 0;
+#if ESP_INVENTORY_NATIVE
+    if(EspInventoryUi_active()){
+        const uint8_t hit=EspInventoryUi_hit(input->logicalX,input->logicalY);
+        if(hit==ESP_INVENTORY_TAB_STATUS||hit==ESP_INVENTORY_TAB_SYSTEM){
+            *outPage=hit==ESP_INVENTORY_TAB_STATUS?ESP_NATIVE_GAMEPLAY_HUB_PAGE_STATUS:
+                ESP_NATIVE_GAMEPLAY_HUB_PAGE_SYSTEM;return 1;
+        }
+        return 0;
+    }
+#endif
     if (view->page == ESP_NATIVE_GAMEPLAY_HUB_PAGE_WEAPONS ||
         input->logicalY < ESP_NATIVE_HUB_TOP_TAB_TOP ||
         input->logicalY > ESP_NATIVE_HUB_TOP_TAB_BOTTOM) return 0;

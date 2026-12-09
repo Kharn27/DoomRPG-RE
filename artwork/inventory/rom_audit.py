@@ -122,6 +122,24 @@ def header(path, data, palettes, entries):
     lines += ["    "+",".join("0x%02x" % v for v in data[i:i+24])+"," for i in range(0,len(data),24)]
     path.write_text("\n".join(lines+["};",""]), encoding="ascii")
 
+def generate(root, out):
+    """Firmware build: one immutable INDEX8 pack, no preview/SD output."""
+    source = Path(root) / "artwork/inventory/source.png"
+    if hashlib.sha256(source.read_bytes()).hexdigest() != MASTER_SHA:
+        raise ValueError("inventory approved master mismatch")
+    with Image.open(source) as im:
+        if im.size != (1280,960) or im.mode != "RGB":
+            raise ValueError("inventory master format")
+        raw = rgb565(im.resize((WIDTH,HEIGHT),Image.Resampling.LANCZOS))
+    data,palettes,entries,reconstructed = build(raw,"index8")
+    if (zlib.crc32(raw)!=0xaf97ebdf or zlib.crc32(reconstructed)!=0x036f28a4
+            or len(data)+512*len(palettes)+16*len(entries)!=72097):
+        raise ValueError("inventory ROM identity mismatch")
+    out = Path(out)
+    out.parent.mkdir(parents=True,exist_ok=True)
+    header(out,data,palettes,entries)
+    print("[INVENTORY-ROM-BUILD] assets=72097 bands=48 crc=036f28a4 scratch=3200")
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, default=ROOT/"artwork/inventory/source.png")

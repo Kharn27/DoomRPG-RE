@@ -304,6 +304,15 @@ if os.path.isfile(join(project_src_dir, "esp_arsenal_ui.cpp")):
                                  join(arsenal_include_dir, "esp_arsenal_focus.generated.h"))
     env.Append(CPPPATH=[arsenal_include_dir])
 
+# Inventory HD: same immutable INDEX8 pack in production and runner.
+if os.path.isfile(join(project_src_dir, "esp_inventory_ui.cpp")):
+    import runpy
+    inventory_generator = runpy.run_path(join(project_dir, "..", "artwork", "inventory", "rom_audit.py"))
+    inventory_include_dir = join(build_dir, "inventory_generated")
+    inventory_generator["generate"](join(project_dir, ".."),
+                                    join(inventory_include_dir, "esp_inventory.generated.h"))
+    env.Append(CPPPATH=[inventory_include_dir])
+
 # MAIN-MENU-HD P1: exact precomposed physical rail, same pack in all profiles.
 if os.path.isfile(join(project_src_dir, "esp_uac_menu_preview.cpp")):
     import runpy
