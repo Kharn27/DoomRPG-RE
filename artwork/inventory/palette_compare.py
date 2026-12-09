@@ -18,12 +18,7 @@ NO_PALETTE = inv["NO_PALETTE"]
 def image(raw, size):
     return Image.frombytes("RGB", size, bytes(c for (p,) in struct.iter_unpack("<H",raw) for c in (((p>>11)<<3)|((p>>11)>>2), (((p>>5)&63)<<2)|(((p>>5)&63)>>4), ((p&31)<<3)|((p&31)>>2))))
 
-def quantize(raw):
-    im = image(raw, (len(raw)//2,1))
-    q = im.quantize(colors=256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
-    rgb = q.getpalette()
-    palette = [inv["word"](*rgb[i:i+3]) for i in range(0,768,3)]
-    return q.tobytes(), palette
+quantize = ars["quantize"]
 
 def pack(raws, mode):
     data, palettes, entries, decoded = bytearray(), [], [], []
@@ -164,6 +159,8 @@ def main():
             "details_exact":expected[48:]==raws[48:],
         }
     assert arsenal["exact"]["total_bytes"]==127482
+    assert arsenal["base_index8"]["total_bytes"]==84969
+    assert arsenal["base_index8"]["base_crc"]=="516f9420"
     combined={"inventory":report,"arsenal":arsenal}
     for mode, value in arsenal.items():
         value["saving_vs_exact"]=arsenal["exact"]["total_bytes"]-value["total_bytes"]
