@@ -572,8 +572,8 @@ static bool drawRom240(const uint16_t* fb,uint16_t stride,TFT_eSPI* lcd,
                   EspMainMenuHd::TextWidth>=7*kMainGlyphAdvance+kMainGlyphW-kMainGlyphAdvance,
                   "ROM text corridor must cover every MAIN glyph");
     const bool mainPage=optionsPage==ESP_UAC_OPTIONS_NONE;
-    static_assert(EspMainMenuHd::ButtonInset==ESP_UAC_BUTTON_INSET &&
-                  EspMainMenuHd::ButtonWidth==ESP_UAC_BUTTON_WIDTH &&
+    static_assert(static_cast<int>(EspMainMenuHd::ButtonInset)==static_cast<int>(ESP_UAC_BUTTON_INSET) &&
+                  static_cast<int>(EspMainMenuHd::ButtonWidth)==static_cast<int>(ESP_UAC_BUTTON_WIDTH) &&
                   EspMainMenuHd::ButtonHeight==40,"ROM blink plate geometry");
     const unsigned valid=(1U<<pageCount(optionsPage))-1U;
     const unsigned oldEnabled=mainPage?valid:(paintedEnabledMask&valid);

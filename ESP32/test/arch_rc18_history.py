@@ -38,6 +38,13 @@ def restore_pre_uac_p1_menu_touch(source: str) -> str:
         '    EspUacMenuPreview_reset();\n\n',
         ''
     )
+    # P4d exposes the existing confirmation gate to the physical overlay.
+    # The getter is a new presentation-only delta, not part of frozen F29.
+    undo(
+        '/* Read-only view of the existing confirmation gate; no second arm owner. */\n'
+        'int EspUacMenuPreview_armedItem(void) { return lastTappedItem; }\n',
+        ''
+    )
     start = '    /* The original logo was a no-op tap area.'
     stop = '\n    if (hit != gateSelectedItem) {'
     assert source.count(start) == 1 and source.count(stop) == 1
