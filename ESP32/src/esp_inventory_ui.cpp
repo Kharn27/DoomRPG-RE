@@ -71,8 +71,8 @@ void shell(Band& b,unsigned page){
         page==ESP_NATIVE_GAMEPLAY_HUB_PAGE_STATUS?ESP_INVENTORY_TAB_STATUS:ESP_INVENTORY_TAB_SYSTEM;
     for(unsigned i=ESP_INVENTORY_TAB_INV;i<=ESP_INVENTORY_TAB_SYSTEM;++i){
         const auto q=EspInventoryUi_rect(i);
-        if(i==selected)b.frame(q,EspMainMenuSkin_uiAccent());
-        else b.dim(q);
+        // Active tab keeps its original artwork, never a theme outline.
+        if(i!=selected)b.dim(q);
     }
     if(page!=ESP_NATIVE_GAMEPLAY_HUB_PAGE_INVENTORY){
         b.dim(EspInventoryUi_rect(ESP_INVENTORY_USE));

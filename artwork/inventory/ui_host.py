@@ -107,6 +107,7 @@ inline uint32_t EspLevelUpUi_crc(const void* ptr,size_t n){
 #include "esp_main_menu_skin.h"
 #include "TFT_eSPI.h"
 #include "layout.h"
+#include "esp_inventory.generated.h"
 #include <cassert>
 #include <cstring>
 #include <cstdio>
@@ -214,6 +215,19 @@ int main(){
         assert(equalRect(zero,one,expectedRects[9])&&equalRect(one,max,expectedRects[9]));
         assert(equalRect(one,max,expectedRects[10]));
         assert(!equalRect(zero,one,expectedRects[6])&&!equalRect(one,max,expectedRects[7]));
+        // Selected tab must match immutable artwork exactly in every theme.
+        const TFT_eSPI* pages[]={&zero,&one,&max};
+        uint16_t band[1600];
+        for(unsigned block=0;block<8;++block){
+            assert(EspArsenalAsset::decode(kInventoryBlocks[block],kInventoryRom,sizeof(kInventoryRom),
+                       kInventoryPalettes,kInventoryPaletteCount,band,1600,1600));
+            for(unsigned page=0;page<3;++page){
+                const auto q=expectedRects[6+page];
+                for(int y=block*5;y<(int)(block*5+5);++y)
+                    if(y>=q.t&&y<q.b)for(int x=q.l;x<q.r;++x)
+                        assert(pages[page]->pixels[y*320+x]==band[(y-block*5)*320+x]);
+            }
+        }
         p.param1=1U|(99U<<8)|(99U<<24);p.param2=0xffffffffU;p.currentXP=0xffffffffU;p.nextLevelXP=0;
         p.credits=0xffffffffU;p.keys=15;
         assert(EspHubHd_draw(&ref,&p,2,nullptr));
