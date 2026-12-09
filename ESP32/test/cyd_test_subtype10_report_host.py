@@ -149,7 +149,7 @@ print("SUBTYPE10 P2d live path report PASS")
 diagonal=[]
 for l in livepath:
     if l.startswith("SUBTYPE10-PATH-PAIR "):
-        l="SUBTYPE10-DIAGONAL-PAIR PASS spawn=837 target=871 sprite=129 goal=903 cells=exact mutation=no"
+        l="SUBTYPE10-DIAGONAL-PAIR PASS spawn=837 angle=0 target=871 sprite=129 goal=903 cells=exact mutation=no visibility=readonly count=2"
     elif l.startswith("LIVE-SPAWN "):
         l=l.replace("tile=839 angle=192","tile=837 angle=0").replace("fixture-subtype10-path","fixture-subtype10-diagonal")
     elif l.startswith("SUBTYPE10-PATH "):
@@ -159,10 +159,17 @@ for l in livepath:
         l=l.replace("close=37","close=0").replace("memberRng=4","memberRng=2").replace("rngBytes=5","rngBytes=3")
     diagonal.append(l)
 assert check(diagonal)["cases"]==1
-solo=[l.replace("ordinal=2","ordinal=1").replace("count=2 activation=","count=1 activation=").replace("delivered=2","delivered=1").replace("cohortRng=1","cohortRng=0").replace("cohortDest=901","cohortDest=933").replace("rngBytes=3","rngBytes=2") for l in diagonal if not l.startswith("SUBTYPE10-PATH-MEMBER ordinal=1 ")]
+solo=[l.replace("visibility=readonly count=2","visibility=readonly count=1").replace("ordinal=2","ordinal=1").replace("count=2 activation=","count=1 activation=").replace("delivered=2","delivered=1").replace("cohortRng=1","cohortRng=0").replace("cohortDest=901","cohortDest=933").replace("rngBytes=3","rngBytes=2") for l in diagonal if not l.startswith("SUBTYPE10-PATH-MEMBER ordinal=1 ")]
 assert check(solo)["cases"]==1
 for source,target in (("memberRng=2","memberRng=4"),("rngBytes=3","rngBytes=5"),("visits=2","visits=1"),("close=0","close=37"),("probes=0","probes=1")):
     try: check([l.replace(source,target) for l in diagonal])
     except ValueError: pass
     else: raise AssertionError("accepted diagonal mutant: "+target)
 print("SUBTYPE10 P2f diagonal report PASS")
+
+# P2g alternative actual source geometry and read-only visibility witness.
+south=[l.replace("spawn=837 angle=0","spawn=934 angle=64").replace("tile=837 angle=0","tile=934 angle=64").replace("targetX=416 targetY=1696","targetX=416 targetY=1824") for l in solo]
+assert check(south)["cases"]==1
+for source,target in (("visibility=readonly","visibility=forced"),("spawn=934 angle=64","spawn=934 angle=0"),("targetY=1824","targetY=1696"),("visibility=readonly count=1","visibility=readonly count=2")):
+    reject([l.replace(source,target) for l in south])
+print("SUBTYPE10 P2g visibility-selected report PASS")

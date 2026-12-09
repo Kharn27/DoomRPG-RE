@@ -403,7 +403,12 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                     case["sub10map"]=num(d,"map")
                     case["entryStatus"]=True
                 elif suite=="subtype10" and line.startswith("SUBTYPE10-DIAGONAL-PAIR "):
-                    require(case["entryStatus"] and case.get("sub10map")==3 and not case["liveSpawn"] and not case.get("sub10pair") and line.startswith("SUBTYPE10-DIAGONAL-PAIR PASS ") and all(d.get(k)==v for k,v in {"spawn":"837","target":"871","sprite":"129","goal":"903","cells":"exact","mutation":"no"}.items()),"invalid subtype10 diagonal pair")
+                    candidates={(934,64):(416,1824,2),(901,0):(416,1824,2),(842,128):(608,1696,2),(837,0):(416,1696,2),(836,0):(352,1696,2),(900,0):(352,1824,1),(899,0):(288,1824,1),(805,192):(352,1696,2),(900,64):(288,1760,2),(804,192):(288,1696,2),(835,0):(288,1696,2),(899,64):(224,1760,2),(803,192):(224,1696,2)}
+                    pose=(num(d,"spawn"),num(d,"angle"))
+                    require(case["entryStatus"] and case.get("sub10map")==3 and not case["liveSpawn"] and not case.get("sub10pair") and pose in candidates and num(d,"count") in (1,2) and line.startswith("SUBTYPE10-DIAGONAL-PAIR PASS ") and all(d.get(k)==v for k,v in {"target":"871","sprite":"129","goal":"903","cells":"exact","mutation":"no","visibility":"readonly"}.items()),"invalid subtype10 diagonal pair")
+                    case["sub10diagPose"]=pose
+                    case["sub10diagGoal"]=candidates[pose]
+                    case["sub10diagCount"]=num(d,"count")
                     case["sub10pair"]=True
                     case["sub10diagonal"]=True
                 elif suite=="subtype10" and line.startswith("SUBTYPE10-PATH-PAIR "):
@@ -416,7 +421,7 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                     path=case.get("sub10map")==3
                     require(case["entryStatus"] and case.get("sub10pair") and not case["liveSpawn"] and num(d,"map")==case.get("sub10map") and num(d,"monsterSprite")== (129 if path else 149) and d.get("arenaFNV")==("e1cc1826" if path else "82d2ee25") and d.get("source")==("fixture-subtype10-diagonal" if case.get("sub10diagonal") else "fixture-subtype10-path" if path else "fixture-subtype10") and d.get("entry")=="real" and d.get("checkpoint")=="none","invalid subtype10 spawn")
                     tile,target,angle=(num(d,k) for k in ("tile","pairTile","angle"))
-                    require((tile,target,angle)==((837,871,0) if case.get("sub10diagonal") else (839,871,192) if path else (267,268,0)),"invalid subtype10 firing pair")
+                    require((tile,target,angle)==((case["sub10diagPose"][0],871,case["sub10diagPose"][1]) if case.get("sub10diagonal") else (839,871,192) if path else (267,268,0)),"invalid subtype10 firing pair")
                     case["liveSpawn"]=True
                     case["sub10tile"]=target
                 elif suite=="subtype10" and line.startswith("SUBTYPE10-PATH-MEMBER "):
@@ -429,12 +434,12 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                     paths=case.setdefault("sub10paths",[])
                     diagonal=case.get("sub10diagonal",False)
                     close=0 if diagonal else 37+len(paths)
-                    require(case.get("sub10map")==3 and case["liveSpawn"] and not case["liveActive"] and case.get("sub10members") and len(paths)<(1 if diagonal else 2) and line.startswith("SUBTYPE10-PATH PASS ") and num(d,"close")==close and num(d,"targetY")== (1696 if diagonal else 1824 if close==37 else 1760) and all(d.get(k)==v for k,v in {"sprite":"129","targetX":"416" if diagonal else "480","source":"871","dest":"903","mask":"fb87","visits":"2" if diagonal else "1","choice":"1","tie":"2","localRng":"1","status":"1","publication":"no"}.items()),"invalid subtype10 native path")
+                    require(case.get("sub10map")==3 and case["liveSpawn"] and not case["liveActive"] and case.get("sub10members") and len(paths)<(1 if diagonal else 2) and line.startswith("SUBTYPE10-PATH PASS ") and num(d,"close")==close and num(d,"targetY")== (case["sub10diagGoal"][1] if diagonal else 1824 if close==37 else 1760) and all(d.get(k)==v for k,v in {"sprite":"129","targetX":str(case["sub10diagGoal"][0]) if diagonal else "480","source":"871","dest":"903","mask":"fb87","visits":str(case["sub10diagGoal"][2]) if diagonal else "1","choice":"1","tie":"2","localRng":"1","status":"1","publication":"no"}.items()),"invalid subtype10 native path")
                     paths.append(close)
                 elif suite=="subtype10" and line.startswith("SUBTYPE10-PATH-CENSUS "):
                     members=case.get("sub10members",[])
                     ordinal=num(d,"ordinal")
-                    require(case.get("sub10map")==3 and case["liveSpawn"] and not case["liveActive"] and not case.get("sub10pathCensus") and case.get("sub10paths")==([0] if case.get("sub10diagonal") else [37,38]) and line.startswith("SUBTYPE10-PATH-CENSUS PASS ") and num(d,"count")==len(members) and 1<=ordinal<=len(members) and members[ordinal-1]==(129,10,871,1) and HEX.fullmatch(d.get("activation","")) and d["activation"]!="00000000" and all(d.get(k)==v for k,v in {"map":"3","sprite":"129","world":"exact","rng":"exact","liveRng":"0","turns":"0","immutable":"1","queue":"empty"}.items()) and all(num(d,k)>0 for k in ("heapMin","largestMin","dmaMin")),"invalid subtype10 path census")
+                    require(case.get("sub10map")==3 and case["liveSpawn"] and not case["liveActive"] and not case.get("sub10pathCensus") and case.get("sub10paths")==([0] if case.get("sub10diagonal") else [37,38]) and line.startswith("SUBTYPE10-PATH-CENSUS PASS ") and num(d,"count")==len(members) and (not case.get("sub10diagonal") or len(members)==case["sub10diagCount"]) and 1<=ordinal<=len(members) and members[ordinal-1]==(129,10,871,1) and HEX.fullmatch(d.get("activation","")) and d["activation"]!="00000000" and all(d.get(k)==v for k,v in {"map":"3","sprite":"129","world":"exact","rng":"exact","liveRng":"0","turns":"0","immutable":"1","queue":"empty"}.items()) and all(num(d,k)>0 for k in ("heapMin","largestMin","dmaMin")),"invalid subtype10 path census")
                     case["sub10pathCensus"]=True
                     case["sub10pathLive"]=d.get("next","none")=="live"
                     require(d.get("next","none") in (("live",) if case.get("sub10diagonal") else ("none","live")),"invalid path next")
@@ -450,7 +455,7 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                     require("sub10pathCommit" in case and not case["liveActive"] and line.startswith("SUBTYPE10-PATH-LIVE PASS "),"invalid path live lifecycle")
                     close,seq,start=case["sub10pathArm"]
                     prefix=case["sub10pathCommit"]
-                    require(num(d,"close")==close and num(d,"seq")==seq and d.get("turns")==f"{start}->{start+1}" and num(d,"cohortRng")==prefix and num(d,"rngBytes")==prefix+(2 if case.get("sub10diagonal") else 4) and num(d,"cohortDest") in ((933,) if prefix==0 else (901,965,932,934)) and num(d,"lcdFrames")>0 and all(d.get(k)==val for k,val in {"map":"3","sprite":"129","source":"871","dest":"903","memberRng":"2" if case.get("sub10diagonal") else "4","probes":"0","player":"exact","monsters":"exact","positions":"exact","link":"destination","projected":"yes","visual":"exact","immutable":"1","queue":"empty"}.items()),"invalid path live result")
+                    require(num(d,"close")==close and num(d,"seq")==seq and d.get("turns")==f"{start}->{start+1}" and num(d,"cohortRng")==prefix and num(d,"rngBytes")==prefix+(2 if case.get("sub10diagonal") else 4) and num(d,"cohortDest") in ((933,) if prefix==0 else (901,965,932,934)) and (not case.get("sub10diagonal") or num(d,"cohortDest")!=case["sub10diagPose"][0]) and num(d,"lcdFrames")>0 and all(d.get(k)==val for k,val in {"map":"3","sprite":"129","source":"871","dest":"903","memberRng":"2" if case.get("sub10diagonal") else "4","probes":"0","player":"exact","monsters":"exact","positions":"exact","link":"destination","projected":"yes","visual":"exact","immutable":"1","queue":"empty"}.items()),"invalid path live result")
                     case["liveActive"]=True
                 elif suite=="subtype10" and line.startswith("SUBTYPE10-PREVIEW "):
                     require(case["liveSpawn"] and not case.get("sub10preview") and "sub10before" not in case and line.startswith("SUBTYPE10-PREVIEW PASS ") and all(d.get(k)==v for k,v in {"sprite":"149","cases":"6","attacks":"2","ranged":"2","deferred":"2","weapon":"15","alt":"toggle","rng":"exact","world":"exact","boundary":"reject","probes":"0","publication":"no"}.items()) and 0<=num(d,"misses")<=1,"invalid subtype10 ordinary preview")

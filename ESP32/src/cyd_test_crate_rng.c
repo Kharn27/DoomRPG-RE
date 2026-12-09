@@ -3,6 +3,8 @@
 #include "esp_native_process_rng_owner.h"
 #include "esp_native_gameplay_monster_turn.h"
 #include "esp_native_rng_replay_guard.h"
+#include "esp_player_view_state.h"
+#include "cyd_test_subtype10_diagonal.h"
 
 extern DoomRPG_t* doomRpg;
 #include <string.h>
@@ -289,6 +291,10 @@ int CydTestCrateRng_armSubtype10Move(uint16_t sprite,unsigned mode,
 int CydTestCrateRng_armSubtype10Path(unsigned close){
     if((close!=0U&&close!=37U&&close!=38U)||!CydTestCrateRng_exact(0)||
        armedSubtype10Sprite!=0xffffU)return 0;
+    if(close==0U){
+        const EspPlayerViewState* view=EspPlayerView_view();
+        if(!view||!CydTestSubtype10Diagonal_find(view->destX,view->destY,view->destAngle))return 0;
+    }
     pathClose=close;pathDiagonal=close==0U;moveMode=6U;armedSubtype10Sprite=129U;return 1;
 }
 /* Only at the real ordered member boundary. The preceding unmodified
@@ -323,9 +329,11 @@ int CydTestCrateRng_subtype10MoveArmed(uint16_t sprite){
 }
 int CydTestCrateRng_subtype10MovePlan(uint16_t sprite,int32_t x,int32_t y,
     uint16_t mask,uint16_t source,uint16_t dest,unsigned calls){
+    const EspPlayerViewState* view=EspPlayerView_view();
+    const CydTestSubtype10Diagonal* witness=pathDiagonal&&view?CydTestSubtype10Diagonal_find(view->destX,view->destY,view->destAngle):NULL;
     if((!pathClose&&!pathDiagonal)||pathPrefix<0||sprite!=129U||moveStage||
-       !CydTestCrateRng_exact(pathPrefix+1)||x!=(pathDiagonal?416:480)||
-       y!=(pathDiagonal?1696:pathClose==37U?1824:1760)||mask!=0xfb87U||
+       (pathDiagonal&&!witness)||!CydTestCrateRng_exact(pathPrefix+1)||
+       x!=(witness?witness->goalX:480)||y!=(witness?witness->goalY:pathClose==37U?1824:1760)||mask!=0xfb87U||
        source!=871U||dest!=903U||calls!=(pathDiagonal?1U:3U))return 0;
     moveStage=1U;moveDest=dest;return 1;
 }

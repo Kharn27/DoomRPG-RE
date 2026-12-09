@@ -3,6 +3,7 @@
 #include "cyd_test_live.h"
 #include "cyd_test_crate_rng.h"
 #include "cyd_test_lcd.h"
+#include "cyd_test_subtype10_diagonal.h"
 #include "esp_audio_entrance_music.h"
 #include "esp_native_audio_intent.h"
 #include "esp_native_gameplay_input.h"
@@ -132,7 +133,9 @@ static CydTestResult pathCensus(Context& c){
     EspNativeGameplayMonsterActivationSnapshot activation{};
     uint8_t type=0,sub=0,visual=0;uint16_t link=0,order=0;
     const bool diagonal=c.mode>=10U;
-    c.x=diagonal?352:480;c.y=1696;c.angle=diagonal?0:192;
+    const auto* witness=diagonal&&v?CydTestSubtype10Diagonal_find(v->destX,v->destY,v->destAngle):nullptr;
+    if(diagonal&&!witness)return fail("diagonal-spawn-witness");
+    c.x=diagonal?v->destX:480;c.y=diagonal?v->destY:1696;c.angle=diagonal?v->destAngle:192;
     if(c.sprite!=129U||c.tile!=871U||!v||v->targetMapId!=3U||
        v->viewX!=c.x||v->viewY!=c.y||v->viewAngle!=c.angle||
        v->destX!=c.x||v->destY!=c.y||v->destAngle!=c.angle||
@@ -163,8 +166,11 @@ static CydTestResult pathCensus(Context& c){
         printf("[CYDTEST] SUBTYPE10-PATH-MEMBER ordinal=%u sprite=%u subtype=%u tile=%u alive=%u\n",
                i+1U,(unsigned)sprite,(unsigned)member->subtype,(unsigned)position->tileIndex,(unsigned)member->alive);
     }
+    printf("[SUBTYPE10] PATH-ACTIVATION count=%u ordinal=%u targetActive=%u spawn=%ld,%ld angle=%ld\n",
+           count,ordinal,(unsigned)EspNativeGameplayMonsterActivation_isActive(c.sprite),(long)c.x,(long)c.y,(long)c.angle);
+    if(!ordinal||!EspNativeGameplayMonsterActivation_isActive(c.sprite))return fail("path-activation-missing");
     Fingerprints after{};
-    if(!ordinal||!EspNativeGameplayMonsterActivation_isActive(c.sprite)||!CydTestCrateRng_exact(0)||
+    if(!CydTestCrateRng_exact(0)||
        (diagonal?!EspNativeGameplayMonsterMovement_cydTestSubtype10Path(0U):
        (!EspNativeGameplayMonsterMovement_cydTestSubtype10Path(37U)||
         !EspNativeGameplayMonsterMovement_cydTestSubtype10Path(38U)))||
@@ -181,7 +187,8 @@ static CydTestResult pathCensus(Context& c){
     if(c.mode>=8U){
         uint16_t first=0;
         if(!EspNativeGameplayMonsterActivation_getOrdered(0,&first)||
-           (diagonal?(ordinal!=count||!((count==1U&&first==129U)||(count==2U&&first==109U))):
+           (diagonal?(ordinal!=count||!((count==1U&&first==129U)||(count==2U&&first==109U&&
+                witness->tile%32U!=933U%32U&&witness->tile/32U!=933U/32U))):
             (count!=2U||ordinal!=2U||activation.stateFNV1a!=0x63eca921U))||
            !EspNativeGameplayMonsterPosition_snapshot(&c.pathPositions))
             return fail("path-live-cohort");

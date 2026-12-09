@@ -211,6 +211,10 @@ static boolean Entity_aiGoal_MOVE(Entity_t *e,int sx,int sy,int dx,int dy) {
     for i,r in ranges: init.append(f"combat.weaponInfo[{i}].rangeMin={r};")
     # Share the exact original reconstruction between the pinned P2c case
     # and P2e candidate enumeration; no altered collision or path leaves.
+    # Cross-check every firmware visibility candidate against real original C.
+    candidates=(root/"ESP32/include/cyd_test_subtype10_diagonal.h").read_text()
+    pinned=[tuple(map(int,m)) for m in re.findall(r"\{(\d+),(\d+),(\d+),(\d+),(\d+)\}",candidates)]
+    require(len(pinned)==13 and len({(t,a) for t,a,*_ in pinned})==13,"diagonal candidates")
     body.append(r"""
 static Entity_t *setup(void) {
         memset(&g,0,sizeof(g)); memset(&render,0,sizeof(render)); memset(&root,0,sizeof(root));
@@ -243,7 +247,8 @@ int main(void) {
     diagonal=1;
     const int spawns[]={"""+ ",".join(map(str,spawns))+r"""};
     const int step[4][2]={{64,0},{0,-64},{-64,0},{0,64}};
-    unsigned tested=0,moved=0,blocked=0;
+    const int pinned[][5]={"""+ ",".join("{"+",".join(map(str,row))+"}" for row in pinned)+r"""};
+    unsigned tested=0,moved=0,blocked=0,pinnedSeen=0;
     for(unsigned i=0;i<sizeof(spawns)/sizeof(spawns[0]);++i){
         for(unsigned direction=0;direction<4;++direction){
             const int t=spawns[i], px=(t%32)*64+32,py=(t/32)*64+32;
@@ -276,13 +281,19 @@ int main(void) {
                 if(!alt){dest=actual;visits=e->visitOrderCount;choice=selected;}
                 else assert(dest==actual&&visits==e->visitOrderCount&&choice==selected);
             }
+            for(unsigned k=0;k<sizeof(pinned)/sizeof(pinned[0]);++k){
+                if(pinned[k][0]==t&&pinned[k][1]==(int)(direction*64U)){
+                    assert(tx==pinned[k][2]&&ty==pinned[k][3]&&visits==pinned[k][4]&&dest==903&&choice==1);
+                    ++pinnedSeen;
+                }
+            }
             ++tested;
             if(visits)++moved;else ++blocked;
             printf("[SUBTYPE10-DIAGONAL-SOURCE] PASS map=3 sprite=129 spawn=%d angle=%u source=871 target=%d,%d dest=%d visits=%d choice=%d rng=%d alternate=both scope=original-initial-local\n",
                    t,direction*64,tx,ty,dest,visits,choice,visits?2:1);
         }
     }
-    assert(tested&&moved);
+    assert(tested&&moved&&pinnedSeen==sizeof(pinned)/sizeof(pinned[0]));
     printf("[SUBTYPE10-DIAGONAL-CENSUS] PASS candidates=%u move=%u blocked=%u activation=unqualified\n",tested,moved,blocked);
     return 0;
 }

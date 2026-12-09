@@ -9,6 +9,7 @@
 #include "DoomRPG.h"
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
 #include "cyd_test_crate_rng.h"
+#include "cyd_test_subtype10_diagonal.h"
 #endif
 #include "esp_perf_game_p1.h"
 #if DOOMRPG_PERF_GAME_P1
@@ -1034,20 +1035,21 @@ int EspNativeGameplayMonsterMovement_cydTestSubtype10Path(unsigned closeByte) {
     MovePlan plan={0};
     int32_t dx=0,dy=0;
     const int diagonal=closeByte==0U;
-    const int angle=diagonal?0:192;
-    if((!diagonal&&closeByte!=37U&&closeByte!=38U)||!pos||pos->tileIndex!=871U||
+    const CydTestSubtype10Diagonal* witness=diagonal&&player?CydTestSubtype10Diagonal_find(player->destX,player->destY,player->destAngle):NULL;
+    if((diagonal?!witness:(closeByte!=37U&&closeByte!=38U))||!pos||pos->tileIndex!=871U||
        pos->worldX!=480U||pos->worldY!=1760U||!m||!m->alive||m->subtype!=10U||
-       !player||player->targetMapId!=3U||player->destX!=(diagonal?352:480)||player->destY!=1696||
-       player->destAngle!=angle||!EspPlayerView_cardinalBasis((uint8_t)angle,NULL,NULL,&dx,&dy,NULL)||
-       dx!=(diagonal?64:0)||dy!=(diagonal?0:64))return 0;
+       !player||player->targetMapId!=3U||
+       (!diagonal&&(player->destX!=480||player->destY!=1696||player->destAngle!=192))||
+       !EspPlayerView_cardinalBasis((uint8_t)player->destAngle,NULL,NULL,&dx,&dy,NULL))return 0;
     const int32_t tx=player->destX+(!diagonal&&closeByte<38U?2:1)*dx;
     const int32_t ty=player->destY+(!diagonal&&closeByte<38U?2:1)*dy;
+    if(witness&&(tx!=witness->goalX||ty!=witness->goalY))return 0;
     const uint16_t oldClear=originPlaneClear,oldBlocked=originPlaneBlocked;
     rng.state.randTable[0]=2U;
     const int result=aiGoalPlan(129U,10U,pos->worldX,pos->worldY,tx,ty,&rng,&plan);
     originPlaneClear=oldClear;originPlaneBlocked=oldBlocked;
     const int ok=result==1&&plan.sourceTile==871U&&plan.destTile==903U&&
-        plan.traceMask==0xfb87U&&plan.visitCount==(diagonal?2U:1U)&&plan.choice==1U&&
+        plan.traceMask==0xfb87U&&plan.visitCount==(witness?witness->visits:1U)&&plan.choice==1U&&
         plan.tieRandUsed==1U&&plan.tieRand==2U&&rng.calls==1U&&
         rng.state.nextRand==1&&!rng.boundary;
     printf("[CYDTEST] SUBTYPE10-PATH %s sprite=129 close=%u targetX=%d targetY=%d source=%u dest=%u mask=%04x visits=%u choice=%u tie=%u localRng=%u status=%d publication=no\n",

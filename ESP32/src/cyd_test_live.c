@@ -36,6 +36,8 @@
 #include "esp_native_font_sd.h"
 #include "esp_native_graphics_catalog.h"
 #include "esp_native_first_frame.h"
+#include "esp_native_bsp_visibility.h"
+#include "cyd_test_subtype10_diagonal.h"
 #include "esp_native_transition_presentation.h"
 #include "esp_native_audio_intent.h"
 #include "esp_player_spawn_state.h"
@@ -186,6 +188,70 @@ static int pickupPair(EspPlayerSpawnState* spawn,uint16_t* target){
 /* Find a real linked pistol-breakable crate, sole entity on its cell,
  * with an empty adjacent firing cell. Collision must identify that very
  * crate, not a wall/door/other blocker. No world mutation during selection. */
+/* Choose an actual renderer-visible original pose, without publishing
+ * activation, touching PlayerView or presenting any frame. The settled
+ * session still has to activate the exact ordered cohort independently. */
+static int diagonalPair(EspPlayerSpawnState* spawn,uint16_t* target,uint16_t* spriteIndex){
+    const EspMapSpriteTopologyView* topology=EspMapSpriteTopology_view();
+    const EspNativeRootOwners_t* root=EspNativeRootOwners_live();
+    if(!topology||!root||!root->render||!pickupCellExcept(871U,129U)||!pickupCell(903U))return 0;
+    uint8_t type,sub;uint16_t link,order;
+    if(!EspMapSpriteTopology_getEntity(129U,&type,&sub,&link,&order)||type!=1U||sub!=10U||!order||
+       (link&(ESP_MAP_SPRITE_TOPOLOGY_LINKED|ESP_MAP_SPRITE_TOPOLOGY_ALIVE))!=
+        (ESP_MAP_SPRITE_TOPOLOGY_LINKED|ESP_MAP_SPRITE_TOPOLOGY_ALIVE)||
+       (link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK)!=871U)return 0;
+    EspNativeBspVisibilityState* state=heap_caps_malloc(sizeof(*state),MALLOC_CAP_8BIT);
+    if(!state)return 0;
+    const CydTestSubtype10Diagonal* best=NULL;
+    unsigned bestCount=3U;
+    for(unsigned i=0;i<CYD_SUBTYPE10_DIAGONAL_COUNT;++i){
+        const CydTestSubtype10Diagonal* p=&cydSubtype10Diagonals[i];
+        if(!pickupCell(p->tile))continue;
+        EspPlayerViewState pose={0};
+        pose.viewX=pose.destX=(p->tile%32U)*64+32;
+        pose.viewY=pose.destY=(p->tile/32U)*64+32;
+        pose.viewAngle=pose.destAngle=p->angle;
+        pose.viewZ=spawn->viewZ;pose.viewZOld=spawn->viewZOld;
+        pose.targetMapId=spawn->targetMapId;pose.active=1U;
+        if(!EspNativeBspVisibility_buildForView(root->render,&pose,state)){
+            heap_caps_free(state);return 0;
+        }
+        unsigned count=0,targetVisible=0,other=0,hound=0;
+        uint32_t leaf=UINT32_MAX;
+        for(uint32_t s=0;s<topology->spriteCount;++s){
+            if(!EspMapSpriteTopology_getEntity(s,&type,&sub,&link,&order)){
+                heap_caps_free(state);return 0;
+            }
+            if(type!=1U||!order||
+               (link&(ESP_MAP_SPRITE_TOPOLOGY_LINKED|ESP_MAP_SPRITE_TOPOLOGY_ALIVE))!=
+               (ESP_MAP_SPRITE_TOPOLOGY_LINKED|ESP_MAP_SPRITE_TOPOLOGY_ALIVE))continue;
+            uint32_t here=UINT32_MAX;
+            if(!EspNativeBspVisibility_mapSpriteVisibleReadOnly(state,s,&here))continue;
+            ++count;
+            if(s==129U){targetVisible=1U;leaf=here;}
+            else if(s==109U&&sub==1U&&(link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK)==933U)hound=1U;
+            else ++other;
+        }
+        /* An ordinary prefix must itself have no immediate cardinal target.
+         * Do not assume a Hellhound on the same row/column will only move. */
+        const int houndDiagonal=(p->tile%32U!=933U%32U&&p->tile/32U!=933U/32U);
+        printf("[SUBTYPE10] DIAGONAL-VIS tile=%u angle=%u target=%u leaf=%lu count=%u hound=%u other=%u\n",
+               (unsigned)p->tile,(unsigned)p->angle,targetVisible,(unsigned long)leaf,count,hound,other);
+        if(targetVisible&&!other&&(!hound||houndDiagonal)&&count<bestCount){
+            best=p;bestCount=count;
+        }
+    }
+    heap_caps_free(state);
+    if(!best){printf("[SUBTYPE10] DIAGONAL-VIS FAIL cause=no-visible-qualified-cohort\n");return 0;}
+    spawn->tileIndex=best->tile;spawn->tileX=best->tile%32U;spawn->tileY=best->tile/32U;
+    spawn->worldX=spawn->tileX*64+32;spawn->worldY=spawn->tileY*64+32;spawn->angle=best->angle;
+    spawn->sourceSpawnParam=(uint32_t)best->tile|((uint32_t)best->angle<<10);
+    spawn->spawnSource=ESP_PLAYER_SPAWN_SOURCE_OVERRIDE;spawn->overrideUsed=1U;
+    *target=871U;*spriteIndex=129U;
+    printf("[CYDTEST] SUBTYPE10-DIAGONAL-PAIR PASS spawn=%u angle=%u target=871 sprite=129 goal=903 cells=exact mutation=no visibility=readonly count=%u\n",
+           (unsigned)best->tile,(unsigned)best->angle,bestCount);
+    return 1;
+}
 static int attackPair(EspPlayerSpawnState* spawn,uint16_t* target,uint16_t* spriteIndex,int monster){
     const EspMapSpriteTopologyView* topology=EspMapSpriteTopology_view();
     static const int dx[]={0,1,0,-1},dy[]={-1,0,1,0};
@@ -204,16 +270,6 @@ static int attackPair(EspPlayerSpawnState* spawn,uint16_t* target,uint16_t* spri
         const uint16_t def=(uint16_t)((sprite.info&511U)+((sprite.info&0x00040000UL)?305U:0U));
         if((!monster&&(!EspEntityDefTypeCatalog_getParm(def,&parm)||!((uint32_t)parm&(1UL<<2))))||
            !pickupCellExcept(tile,i))continue;
-        if(monster==4){
-            if(tile!=871U||!pickupCell(837U)||!pickupCell(903U))continue;
-            spawn->tileIndex=837U;spawn->tileX=5;spawn->tileY=26;
-            spawn->worldX=352;spawn->worldY=1696;spawn->angle=0;
-            spawn->sourceSpawnParam=837U;
-            spawn->spawnSource=ESP_PLAYER_SPAWN_SOURCE_OVERRIDE;spawn->overrideUsed=1U;
-            *target=tile;*spriteIndex=(uint16_t)i;
-            printf("[CYDTEST] SUBTYPE10-DIAGONAL-PAIR PASS spawn=837 target=871 sprite=129 goal=903 cells=exact mutation=no\n");
-            return 1;
-        }
         const int tx=tile%32U,ty=tile/32U;
         for(unsigned j=0;j<4U;++j){
             const int x=tx-dx[j],y=ty-dy[j];
@@ -341,7 +397,7 @@ static int beginMode(CydTestLive* c,uint8_t map,uint32_t nowMs,uint16_t* pickupT
        EspPlayerSpawn_prepareInitial(map,&c->source.inventory,0U,0U,&spawn)!=ESP_PLAYER_SPAWN_OK||
        spawn.tileIndex!=w->spawn||spawn.angle!=w->angle||spawn.overrideUsed||
        (secret&&!secretPair(&spawn,secret))||
-       (pickupTarget&&!(crateSprite?attackPair(&spawn,pickupTarget,crateSprite,map==3U?(diagonal?4:3):map==2U?2:map==1U?1:0):pickupPair(&spawn,pickupTarget)))||
+       (pickupTarget&&!(crateSprite?(diagonal?diagonalPair(&spawn,pickupTarget,crateSprite):attackPair(&spawn,pickupTarget,crateSprite,map==3U?3:map==2U?2:map==1U?1:0)):pickupPair(&spawn,pickupTarget)))||
        EspPlayerView_applySpawn(&spawn)!=ESP_PLAYER_VIEW_APPLY_OK||
        EspHudRefresh_routePostSpawn()!=ESP_HUD_REFRESH_OK||
        EspPlayerFreshMap_route(nowMs,0U)!=ESP_PLAYER_FRESH_MAP_OK){
