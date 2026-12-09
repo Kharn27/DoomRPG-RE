@@ -4,7 +4,8 @@
 
 namespace EspMainMenuHd {
 enum { Width=118, Height=240, Rows=4, Pixels=Width*Rows, NoPalette=65535,
-       TextX=6, TextWidth=98, TextY=9, TextHeight=27 };
+       TextX=6, TextWidth=98, TextY=9, TextHeight=27,
+       ButtonInset=4, ButtonWidth=110, ButtonHeight=40 };
 /* Static metal and all unselected labels are always bright. Only a
  * previously dark label needs restoration; only a newly dark label
  * needs dimming. Same-label identical phases need no LCD transaction. */
@@ -13,6 +14,21 @@ inline unsigned dirtyLabels(int previous,int selected,bool wasDark,bool dark){
     if(previous==selected)return wasDark!=dark?(1U<<selected):0U;
     return (wasDark?(1U<<previous):0U)|(dark?(1U<<selected):0U);
 }
+/* ROM240 whole-button blink: only enabled selected plates go black.
+ * Enabled-state transitions must also restore the themed text. */
+inline unsigned blackMask(int selected,bool dark,unsigned enabled){
+    return selected>=0&&selected<4&&dark?(1U<<selected)&enabled:0U;
+}
+inline unsigned dirtyButtons(int previous,int selected,bool wasDark,bool dark,
+                             unsigned oldEnabled,unsigned enabled){
+    if(previous<0||previous>3||selected<0||selected>3)return 0U;
+    return (blackMask(previous,wasDark,oldEnabled)^blackMask(selected,dark,enabled))|
+           ((oldEnabled^enabled)&15U);
+}
+inline void blackenButtonRow(uint16_t* rail){
+    for(int x=ButtonInset;x<ButtonInset+ButtonWidth;++x)rail[x]=0U;
+}
+static_assert(ButtonInset*2+ButtonWidth==Width,"black plate within rail");
 inline int textFirst(int buttonTop,int bandTop){
     const int first=buttonTop+TextY-bandTop;
     return first>0?first:0;

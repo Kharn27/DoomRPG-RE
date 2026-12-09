@@ -34,5 +34,5 @@ assert s.count('rowInk[k]=fontIsNeutral?')==1
 assert 'kDoomFontInk' not in s, 'old colored-font non-theme fallback resurrected'
 assert 'index!=selected || !optionsArmed' not in s, 'inactive labels dimmed again'
 assert 'const int previous=(current==paintedMode && paintedPage==page &&' in s
-assert 'paintedTheme==theme)?' in s
+assert 'paintedTheme==theme && paintedOrientation==orientation)?' in s
 print("UAC theme/blink source PASS: 3-stop ramps for neutral + colored SD/PAK, selected-only pulse")

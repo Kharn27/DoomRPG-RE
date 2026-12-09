@@ -227,7 +227,7 @@ logo=section(preview,'static bool drawHdLogo(', '/* P4:')
 preflight=section(preview,'static bool preflight(int m){','/* SD logo:')
 assert 'if(!prepareMenuFont())return false;' in preflight
 assert 'if(logoNeeded&&!drawHdLogo(fb,stride,lcd,stats))return false;' in rom
-assert 'EspMainMenuHd::dirtyLabels(' in rom
+assert 'EspMainMenuHd::dirtyButtons(' in rom
 assert 'paintLargerTextRow(' in rom and 'q.crc' in rom
 assert 'SD.open(' not in rom and 'readAt(' not in rom
 assert 'EspLevelUpUi_crc(frameRows+4,bytes)!=crc' in logo
@@ -248,7 +248,8 @@ opts=section(preview,'extern "C" int EspUacMenuPreview_enterOptions(void){','ext
 assert 'if(!preflight(kRom240)){' in opts and 'preflight(kNative120)' not in opts
 assert 'return mode==kRom240 && optionsPage!=ESP_UAC_OPTIONS_NONE;' in preview
 assert 'pageSlotCount(optionsPage)!=4' in rom and 'previous<pageCount(optionsPage)' in rom
-assert 'paintedEnabledMask^optionsEnabledMask' in rom and '|enabledChanges' in rom
+assert 'paintedEnabledMask&valid' in rom and 'optionsEnabledMask&valid' in rom
+assert 'paintedDark,dark,oldEnabled,enabled' in rom
 assert 'paintedOrientation!=Esp32Orientation_get()' in rom
 assert 'nativeLogoRetained=native;' in logo and 'nativeLogoRetained=false;' in preview
 assert 'paintedMode!=kRom240' in rom and 'logoRows=%u' in rom
@@ -263,3 +264,12 @@ for top in (20,74,128,182):
     # ROM 4-row bands intersect the whole 25-row options corridor once.
     assert sum(max(0,min(top+33,b+4)-max(top+8,b)) for b in range(top,top+40,4))==25
 print("MAIN-HD P4: shared OPTIONS ROM240, 25-row label bounds, orientation and logo lease guards PASS")
+
+# Whole plate blink; legacy font dimming is kept only for comparison mode.
+assert 'EspMainMenuHd::blackenButtonRow(rail)' in rom
+assert 'EspMainMenuHd::blackMask(selected,dark,enabled)' in rom
+assert 'target,selected,false,true,optionsPage' in rom
+assert 'wanted+=EspMainMenuHd::ButtonHeight;' in rom
+assert 'patch?EspMainMenuHd::ButtonWidth:EspMainMenuHd::Width' in rom
+assert 'blackMask=%x' in rom
+print("MAIN-HD P4b: whole button black, same ROM restore, zero new graphics assets")

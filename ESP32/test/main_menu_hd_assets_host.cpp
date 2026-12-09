@@ -94,5 +94,43 @@ int main(int argc,char** argv){
         }
         assert(rows==27U);
     }
+    // Real decoded rail pixels: black is exact 0x0000, side frame and
+    // guards untouched; restoring a band is the same verified ROM decode.
+    unsigned blackPixels=0;
+    for(const auto& q:kMenuHdBands)if(q.button>=0){
+        uint16_t guard[EspMainMenuHd::Pixels+2]={};
+        guard[0]=0xbeef;guard[EspMainMenuHd::Pixels+1]=0xcafe;
+        auto out=guard+1;
+        assert(EspMainMenuHd::decode(q,kMenuHdRom,sizeof(kMenuHdRom),
+               kMenuHdPalettes,kMenuHdPaletteCount,out,EspMainMenuHd::Pixels));
+        uint16_t original[EspMainMenuHd::Pixels]={};
+        memcpy(original,out,q.rows*118U*2U);
+        for(unsigned row=0;row<q.rows;++row){
+            EspMainMenuHd::blackenButtonRow(out+row*118U);
+            for(unsigned x=0;x<118;++x){
+                if(x>=4&&x<114){assert(out[row*118U+x]==0);++blackPixels;}
+                else assert(out[row*118U+x]==original[row*118U+x]);
+            }
+        }
+        assert(guard[0]==0xbeef&&guard[EspMainMenuHd::Pixels+1]==0xcafe);
+        assert(EspMainMenuHd::decode(q,kMenuHdRom,sizeof(kMenuHdRom),
+               kMenuHdPalettes,kMenuHdPaletteCount,out,EspMainMenuHd::Pixels));
+        assert(memcmp(out,original,q.rows*118U*2U)==0);
+    }
+    assert(blackPixels==17600U);
+    unsigned transitions=0;
+    for(int old=0;old<4;++old)for(int next=0;next<4;++next)
+        for(int before=0;before<2;++before)for(int after=0;after<2;++after)
+            for(unsigned a=0;a<16;++a)for(unsigned bmask=0;bmask<16;++bmask){
+                const unsigned dirty=EspMainMenuHd::dirtyButtons(old,next,before,after,a,bmask);
+                for(int i=0;i<4;++i){
+                    const bool ea=(a&(1U<<i))!=0,eb=(bmask&(1U<<i))!=0;
+                    const bool ba=ea&&i==old&&before,bb=eb&&i==next&&after;
+                    assert(bool(dirty&(1U<<i))==(ba!=bb||ea!=eb));
+                }
+                ++transitions;
+            }
+    assert(transitions==16384U);
+    std::printf("MAIN-HD BLACK HOST PASS: 17600 black pixels, exact ROM restore, 16384 dirty transitions\n");
     std::printf("MAIN-MENU-HD HOST PASS: 28320 exact pixels, all 4 regions, CRC and bounds\n");
 }
