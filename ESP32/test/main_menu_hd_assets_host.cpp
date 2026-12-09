@@ -31,14 +31,19 @@ static uint32_t crc(const void* ptr,size_t n){
 int main(int argc,char** argv){
     assert(argc==2);
     const std::string dir=argv[1];
-    auto frame=load(dir+"/menu_frame_240.bmp"),button=load(dir+"/menu_generic_240.bmp");
-    EspUacBmp32 f{},b{};
+    auto frame=load(dir+"/menu_frame_240.bmp");
+    EspUacBmp32 f{},b[8]{};
+    Bytes buttons[8];
+    const char* names[]={"start","load","options","help"};
     assert(EspUacBmp32_open(&f,readAt,&frame,frame.size(),118,240));
-    assert(EspUacBmp32_open(&b,readAt,&button,button.size(),110,40));
-    unsigned y=0,buttonRows[4]={};
+    for(int i=0;i<8;++i){
+        buttons[i]=load(dir+"/menu_"+names[i/2]+(i%2?"_active_240.bmp":"_inactive_240.bmp"));
+        assert(EspUacBmp32_open(&b[i],readAt,&buttons[i],buttons[i].size(),110,40));
+    }
+    unsigned buttonRows[8]={},chassisRows=0;
     const int tops[]={20,74,128,182};
     for(const auto& q:kMenuHdBands){
-        assert(q.top==y);
+        unsigned y=q.top;
         uint16_t guard[EspMainMenuHd::Pixels+2]={};
         guard[0]=0xbeef;guard[EspMainMenuHd::Pixels+1]=0xcafe;
         auto out=guard+1;
@@ -59,30 +64,31 @@ int main(int argc,char** argv){
             uint16_t expected[118];for(auto& p:expected)p=0x1925;
             uint8_t scratch[118*4];
             if(owner>=0){
-                ++buttonRows[owner];
-                assert(EspUacBmp32_blendRow(&b,readAt,&button,y-tops[owner],4,1,
+                const int i=owner*2+q.active;
+                ++buttonRows[i];
+                assert(EspUacBmp32_blendRow(&b[i],readAt,&buttons[i],y-tops[owner],4,1,
                            expected,118,scratch,sizeof(scratch)));
-            }
+            }else{assert(!q.active);++chassisRows;}
             assert(EspUacBmp32_blendRow(&f,readAt,&frame,y,0,1,
                        expected,118,scratch,sizeof(scratch)));
             assert(memcmp(out+row*118,expected,sizeof(expected))==0);
         }
         assert(guard[0]==0xbeef&&guard[EspMainMenuHd::Pixels+1]==0xcafe);
     }
-    assert(y==240);for(auto n:buttonRows)assert(n==40);
+    assert(chassisRows==80);for(auto n:buttonRows)assert(n==40);
     // Exhaustive physical dirty-label transitions, including no-op phases.
     for(int old=0;old<4;++old)for(int next=0;next<4;++next)
         for(int before=0;before<2;++before)for(int after=0;after<2;++after){
-            unsigned mask=EspMainMenuHd::dirtyLabels(old,next,before,after);
+            unsigned mask=EspMainMenuHd::dirtyButtons(old,next,before,after);
             for(int i=0;i<4;++i){
-                bool changed=(i==old&&before)!=(i==next&&after);
+                bool changed=(i==old&&!before)!=(i==next&&!after);
                 assert(bool(mask&(1U<<i))==changed);
             }
         }
     assert(EspMainMenuHd::dirtyLabels(-1,0,true,true)==0);
     for(int i=0;i<4;++i){
         unsigned rows=0;
-        for(const auto& q:kMenuHdBands)if(q.button==i){
+        for(const auto& q:kMenuHdBands)if(q.button==i&&!q.active){
             int first=EspMainMenuHd::textFirst(tops[i],q.top);
             int end=EspMainMenuHd::textEnd(tops[i],q.top,q.rows);
             if(first>=end)continue;
@@ -94,5 +100,5 @@ int main(int argc,char** argv){
         }
         assert(rows==27U);
     }
-    std::printf("MAIN-MENU-HD HOST PASS: 28320 exact pixels, all 4 regions, CRC and bounds\n");
+    std::printf("MAIN-MENU-HD HOST PASS: 47200 exact pixels, all 4 regions, CRC and bounds\n");
 }
