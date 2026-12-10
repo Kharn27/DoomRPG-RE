@@ -53,7 +53,23 @@ with tempfile.TemporaryDirectory(prefix="inventory-ui-") as directory:
     decode=flash[start:stop]
     # Exact unmodified compositor source; only external LCD/heap/clock/audio
     # adapters are replaced. No fake asset decoder or fake font.
-    (tmp/"renderer.cpp").write_text((ROOT/"ESP32/src/esp_inventory_ui.cpp").read_text())
+    renderer=(ROOT/"ESP32/src/esp_inventory_ui.cpp").read_text()
+    # Independently unpack the committed canonical BMP and compare the exact
+    # native atlas cells with the renderer's immutable INDEX4 data.
+    from PIL import Image
+    with Image.open(ROOT/"sdroot/doomrpg/img/a.bmp") as font:
+        assert font.size==(144,72) and font.mode=="P"
+        chars=re.search(r'kSystemFontChars\[\]="([^"]+)"',renderer).group(1)
+        packed=renderer.split("kSystemFontGlyphs[][60]={",1)[1].split("};",1)[0]
+        actual=bytes(int(v,16) for v in re.findall(r"0x([0-9a-f]{2})",packed))
+        expected=bytearray()
+        for ch in chars:
+            cell=ord(ch)-33
+            for y in range(12):
+                row=[font.getpixel((cell%16*9+x,cell//16*12+y)) for x in range(9)]+[0]
+                expected.extend(row[x]*16+row[x+1] for x in range(0,10,2))
+        assert actual==expected and len(actual)==60*len(chars)
+    (tmp/"renderer.cpp").write_text(renderer)
     (tmp/"Arduino.h").write_text(r'''
 #pragma once
 #include <cstdint>
@@ -301,16 +317,33 @@ int main(){
                 colors+=max.pixels[yy*320+x]!=first;
             assert(colors>400U);
         }
+        // Changing selection alone may recolor the old/new glyphs only.
+        for(unsigned row=1;row<3;++row){
+            auto v=sys;v.selected=(uint8_t)row;
+            assert(EspHubHd_draw(&regional,&p,3,&v)&&!live);
+            unsigned changed=0;
+            for(int y=0;y<240;++y)for(int x=0;x<320;++x){
+                if(max.pixels[y*320+x]==regional.pixels[y*320+x])continue;
+                ++changed;
+                const bool labelX=x>=100&&x<288;
+                const int t=48+48*(int)row;
+                assert(labelX&&((y>=54&&y<82)||(y>=t+6&&y<t+34)));
+            }
+            assert(changed>100U);
+        }
         const char* labels[3][3]={{"SAVE?","SAVED","FAILED"},{"LOAD?","NO SAVE","FAILED"},{"EXIT TO MENU?","EXIT FAILED","EXIT TO MENU"}};
         for(unsigned row=0;row<3;++row)for(unsigned j=0;j<3;++j){
-            auto v=sys;v.labels[row]=labels[row][j];v.selected=(uint8_t)row;
+            auto v=sys;v.selected=(uint8_t)row;
+            TFT_eSPI baseline=max;
+            assert(EspHubHd_draw(&baseline,&p,3,&v)&&!live);
+            v.labels[row]=labels[row][j];
             assert(EspHubHd_draw(&regional,&p,3,&v)&&!live);
             const int16_t t=(int16_t)(48+48*row);
             const EspInventoryRect caption={100,(int16_t)(t+6),288,(int16_t)(t+34)};
-            if(row!=2||j!=2)assert(!equalRect(max,regional,caption));
+            if(row!=2||j!=2)assert(!equalRect(baseline,regional,caption));
             for(unsigned k=0;k<3;++k)if(k!=row){
                 const int16_t ty=(int16_t)(48+48*k);
-                assert(equalRect(max,regional,{100,(int16_t)(ty+6),288,(int16_t)(ty+34)}));
+                assert(equalRect(baseline,regional,{100,(int16_t)(ty+6),288,(int16_t)(ty+34)}));
             }
             for(unsigned i=0;i<3;++i){
                 const int16_t y=(int16_t)(52+48*i);
