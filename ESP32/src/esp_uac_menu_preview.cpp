@@ -811,10 +811,16 @@ static bool draw(const uint16_t* fb,uint16_t stride,TFT_eSPI* lcd,
 } // namespace
 
 extern "C" int EspUacMenuPreview_mode(void){return mode;}
-/* Fresh root entry only. Selection, blink, theme changes and options
- * navigation never blank the display. The physical presenter owns PWM. */
+/* Explicit boot/game-exit permission, never inferred from cache reset.
+ * The synchronous caller cancels even if composition fails before present. */
+static bool rootRevealRequested=false;
+extern "C" void EspUacMenuPreview_requestRootReveal(int enabled){
+    rootRevealRequested=enabled!=0;
+}
 extern "C" int EspUacMenuPreview_needsRootReveal(void){
-    return mode==kRom240 && optionsPage==ESP_UAC_OPTIONS_NONE &&
+    const bool requested=rootRevealRequested;
+    rootRevealRequested=false; // consume even on CLASSIC preflight fallback
+    return requested && mode==kRom240 && optionsPage==ESP_UAC_OPTIONS_NONE &&
            paintedMode!=kRom240;
 }
 static bool blinkArmed(){

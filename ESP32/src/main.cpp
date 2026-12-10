@@ -20,6 +20,7 @@
 #include "native_main_menu_model.h"
 #include "native_main_menu_actions.h"
 #include "native_main_menu_touch_layout.h"
+#include "esp_uac_menu_preview.h"
 #include "platform_input.h"
 #include "platform_video.h"
 #include "esp_legacy_prerender_startup.h"
@@ -356,9 +357,11 @@ namespace
             doomRpg != nullptr &&
             DoomRPG_esp32MainMenuModelBuildMain(doomRpg) != 0;
         if (menuBuilt) (void)EspEntranceMusic_prestartMenuBeforeFirstFrame();
+        EspUacMenuPreview_requestRootReveal(menuBuilt ? 1 : 0);
         engineMainMenuReady =
             menuBuilt &&
             DoomRPG_esp32RepaintOpaqueMainMenu(doomRpg, &frameFNV) != 0;
+        EspUacMenuPreview_requestRootReveal(0);
         if (!engineMainMenuReady && menuBuilt)
             EspEntranceMusic_stopMenuBeforeAction();
 

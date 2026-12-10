@@ -761,7 +761,7 @@ bool PlatformVideo_present() {
                     (unsigned long)(millis()-started),(unsigned)backlightPercent,(unsigned)duty);
             }
         }
-    } rootReveal(backlightReady && EspUacMenuPreview_needsRootReveal());
+    } rootReveal(EspUacMenuPreview_needsRootReveal() && backlightReady);
 
     /* Experimental UAC owns the *physical* scanout only while MENU_MAIN is
      * active. Do not briefly display the old dashboard before every UAC
