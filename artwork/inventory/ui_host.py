@@ -267,6 +267,27 @@ int main(){
             }
             assert(equalRect(allKeys,regional,{0,0,320,190}));
         }
+        // SYSTEM: all three source icons, dynamic captions, passive footer.
+        for(unsigned i=0;i<3;++i){
+            const int16_t y=(int16_t)(52+48*i);
+            const EspInventoryRect icon={28,y,84,(int16_t)(y+32)};
+            unsigned colors=0;const auto first=max.pixels[y*320+28];
+            for(int yy=icon.t;yy<icon.b;++yy)for(int x=icon.l;x<icon.r;++x)
+                colors+=max.pixels[yy*320+x]!=first;
+            assert(colors>400U);
+        }
+        const char* labels[3][3]={{"SAVE?","SAVED","FAILED"},{"LOAD?","NO SAVE","FAILED"},{"EXIT TO MENU?","EXIT FAILED","EXIT TO MENU"}};
+        for(unsigned row=0;row<3;++row)for(unsigned j=0;j<3;++j){
+            auto v=sys;v.labels[row]=labels[row][j];v.selected=(uint8_t)row;
+            assert(EspHubHd_draw(&regional,&p,3,&v)&&!live);
+            for(unsigned i=0;i<3;++i){
+                const int16_t y=(int16_t)(52+48*i);
+                assert(equalRect(max,regional,{28,y,84,(int16_t)(y+32)}));
+            }
+            assert(equalRect(max,regional,{0,0,320,40})&&equalRect(max,regional,expectedRects[9]));
+        }
+        for(int y=194;y<237;++y)for(int x=163;x<315;++x)
+            assert(max.pixels[y*320+x]==0x1082);
         sys.selected=2;sys.confirmExit=1;sys.labels[2]="EXIT TO MENU?";
         assert(EspHubHd_draw(&ref,&p,3,&sys));
         assert(!equalRect(ref,max,EspHubHd_systemRect(2))&&equalRect(ref,max,{0,0,320,40}));

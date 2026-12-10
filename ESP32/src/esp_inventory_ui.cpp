@@ -10,6 +10,7 @@
 #include "esp_level_up_ui.h"
 #include "esp_inventory.generated.h"
 #include "esp_status.generated.h"
+#include "esp_system_art.h"
 
 namespace {
 constexpr int W=320,H=240,B=5;
@@ -138,14 +139,6 @@ void gauge(Band& b,EspInventoryRect q,uint32_t value,uint32_t max,uint16_t color
     q.r=(int16_t)(q.l+(uint64_t)(q.r-q.l)*bounded/max);
     b.fill(q,color);
 }
-void plate(Band& b,EspInventoryRect q,bool selected){
-    b.fill(q,0x2945);
-    b.frame(q,selected?EspMainMenuSkin_uiAccent():0x6b4d);
-    b.fill({(int16_t)(q.l+3),(int16_t)(q.t+3),(int16_t)(q.r-3),(int16_t)(q.t+5)},0x9492);
-    b.fill({(int16_t)(q.l+4),(int16_t)(q.b-5),(int16_t)(q.r-4),(int16_t)(q.b-3)},0x1082);
-    b.fill({(int16_t)(q.l+6),(int16_t)(q.t+7),(int16_t)(q.l+10),(int16_t)(q.t+11)},0x9cd3);
-    b.fill({(int16_t)(q.r-10),(int16_t)(q.t+7),(int16_t)(q.r-6),(int16_t)(q.t+11)},0x9cd3);
-}
 // Backward nibble expansion is safe in the caller's single RGB565 buffer.
 bool decodeStatus(unsigned id,uint16_t* out,size_t pixels,size_t capacity){
     if(id>=34U||!out||pixels>capacity||!pixels||(pixels&1U))return false;
@@ -235,15 +228,51 @@ bool statusFooter(Band& b,const EspNativeGameplayPlayerState& p,uint16_t* worksp
     }
     return true;
 }
-void systemBody(Band& b,const EspHubHdSystemView& s){
-    for(unsigned i=0;i<3;++i){
+// Three independent source icons. A single 448-byte stack strip is
+// decoded and CRC-checked before copying its intersecting scanlines.
+bool systemBody(Band& b,const EspHubHdSystemView& s){
+    for(unsigned i=0;i<3U;++i){
         const auto q=EspHubHd_systemRect(i);if(!overlaps(q,b.top,b.rows))continue;
-        plate(b,q,s.selected==i);
-        EspInventoryRect label={(int16_t)(q.l+14),(int16_t)(q.t+6),(int16_t)(q.r-14),(int16_t)(q.b-6)};
-        if(i==2&&s.confirmExit)label.b=(int16_t)(q.t+25);
+        const uint16_t edge=i==2?0x7800:0x630c;
+        // Shared chamfered plate; no second full-screen artwork.
+        for(int y=q.t;y<q.b;++y){
+            const int d=y-q.t<q.b-1-y?y-q.t:q.b-1-y;
+            const int inset=d<4?4-d:0;
+            const int16_t l=(int16_t)(q.l+inset),r=(int16_t)(q.r-inset);
+            const uint16_t rim=d==0?0xad34:d==1?edge:d==2?0x39c7:0x18c3;
+            b.fill({l,(int16_t)y,r,(int16_t)(y+1)},rim);
+            if(d>=3){
+                b.pixel(l,y,edge);b.pixel(r-1,y,edge);
+            }
+        }
+        const int16_t t=(int16_t)(q.t+4);
+        uint16_t strip[224];
+        for(unsigned j=0;j<8U;++j){
+            const int16_t y=(int16_t)(t+4*j);
+            if(!overlaps({28,y,84,(int16_t)(y+4)},b.top,b.rows))continue;
+            const auto& a=kSystemBlocks[i*8+j];
+            auto* packed=reinterpret_cast<uint8_t*>(strip);
+            if(a.pixels!=224U||a.palette!=i||
+               !EspUiAssetBlock::decode(kSystemRom,sizeof(kSystemRom),a.offset,
+                size_t(a.offset)+a.bytes,packed,112U,sizeof(strip)))return false;
+            for(unsigned k=224U;k!=0;){--k;const uint8_t v=packed[k/2U];
+                strip[k]=kSystemPalettes[i][(k&1U)?v&15U:v>>4];}
+            if(EspLevelUpUi_crc(strip,sizeof(strip))!=a.crc)return false;
+            for(int row=0;row<4;++row)for(int x=0;x<56;++x)
+                b.pixel(28+x,y+row,strip[row*56+x]);
+        }
+        const EspInventoryRect field={92,(int16_t)(q.t+5),292,(int16_t)(q.b-5)};
+        b.fill(field,0x4a49);
+        b.fill({94,(int16_t)(q.t+7),290,(int16_t)(q.b-7)},0x0841);
+        // Keep all action plates lit; only a small selection marker and
+        // live caption respond to state. Never change the save owner.
+        if(s.selected==i)b.fill({94,(int16_t)(q.t+8),97,(int16_t)(q.b-8)},EspMainMenuSkin_uiAccent());
+        EspInventoryRect label={100,(int16_t)(q.t+6),288,(int16_t)(q.b-6)};
+        if(i==2&&s.confirmExit)label.b=(int16_t)(q.t+24);
         b.text(label,s.labels[i],2,s.colors[i]);
-        if(i==2&&s.confirmExit)b.text({36,(int16_t)(q.t+26),284,(int16_t)(q.b-4)},"UNSAVED CHANGES LOST",1,0xf800);
+        if(i==2&&s.confirmExit)b.text({100,(int16_t)(q.t+24),288,(int16_t)(q.b-4)},"UNSAVED CHANGES LOST",1,0xf800);
     }
+    return true;
 }
 }
 int EspInventoryUi_draw(TFT_eSPI* display,const EspNativeGameplayPlayerState* p,
@@ -352,8 +381,9 @@ int EspHubHd_draw(TFT_eSPI* display,const EspNativeGameplayPlayerState* p,uint8_
         if(top<40||top>=190){
             shell(b,page);
             if(status&&top>=190&&!statusFooter(b,*p,scratch+Pixels)){ok=false;break;}
+            if(!status&&top>=190)b.fill({163,194,315,237},Black);
         }else if(status)statusBody(b,*p);
-        else systemBody(b,*sys);
+        else if(!systemBody(b,*sys)){ok=false;break;}
         const uint8_t* bytes=(const uint8_t*)scratch;
         for(int i=0;i<rows*W*2;++i){fnv^=bytes[i];fnv*=16777619U;}
         if(!dry){
@@ -365,9 +395,9 @@ int EspHubHd_draw(TFT_eSPI* display,const EspNativeGameplayPlayerState* p,uint8_
     }
     heap_caps_free(scratch);
     ok=ok&&rowsDone==240U&&art==(status?30U:0U);
-    Serial.printf("[HUB-HD] %s page=%s dry=%u rows=%u bands=%u statusArtBands=%u scratch=%u freed=1 heap8=%u->%u us=%lu FNV=%08lx statusArtworkBytes=%u sdReads=0 mutation=no turn=no\n",
+    Serial.printf("[HUB-HD] %s page=%s dry=%u rows=%u bands=%u statusArtBands=%u scratch=%u freed=1 heap8=%u->%u us=%lu FNV=%08lx statusArtworkBytes=%u systemArtworkBytes=%u sdReads=0 mutation=no turn=no\n",
         ok?"PASS":"FALLBACK",status?"status":"system",(unsigned)dry,rowsDone,bands,art,scratchBytes,before,
-        (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),(unsigned long)(micros()-start),(unsigned long)fnv,status?kStatusArtworkBytes:0U);
+        (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),(unsigned long)(micros()-start),(unsigned long)fnv,status?kStatusArtworkBytes:0U,status?0U:kSystemArtworkBytes);
     return ok?1:0;
 }
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
