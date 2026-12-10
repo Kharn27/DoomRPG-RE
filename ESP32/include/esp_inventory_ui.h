@@ -102,10 +102,14 @@ static inline void EspInventoryUi_service(uint32_t now){(void)now;}
 #endif
 int EspInventoryUi_present(const EspNativeGameplayPlayerState*,uint8_t focus,uint8_t prior,uint8_t bright);
 int EspHubHd_present(const EspNativeGameplayPlayerState*,uint8_t page,const EspHubHdSystemView*);
+#if ESP_INVENTORY_NATIVE
+void EspHubHd_backFeedback(void);
+#endif
 #ifdef __cplusplus
 }
 class TFT_eSPI;
 int EspInventoryUi_draw(TFT_eSPI*,const EspNativeGameplayPlayerState*,uint8_t,uint8_t,bool,bool dry=false);
+int EspHubHd_drawBack(TFT_eSPI*,bool dry=false);
 int EspHubHd_draw(TFT_eSPI*,const EspNativeGameplayPlayerState*,uint8_t page,const EspHubHdSystemView*,bool dry=false);
 #endif
 #endif

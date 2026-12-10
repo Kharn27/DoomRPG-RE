@@ -4236,6 +4236,12 @@ EspNativeGameplayHub_handleAction(uint8_t action) {
         slotMode!=0U && mainArtVisible && before!=nullptr &&
         before->active==1U && beforePage==ESP_NATIVE_GAMEPLAY_HUB_PAGE_SYSTEM;
     if(slotMode!=0U && !consumedArtTouch)EspLoadSave_release();
+#if ESP_INVENTORY_NATIVE
+    // Only the public navigation path, after slot selector ownership has
+    // returned. Internal item/weapon/save closes bypass this feedback.
+    if(action==ESP_NATIVE_GAMEPLAY_ACTION_MENU_OPEN&&slotMode==0U&&EspHubHd_active())
+        EspHubHd_backFeedback();
+#endif
     status = EspNativeGameplayHub_handleActionBase(action);
     {
         const EspNativeGameplayHubView* after = EspNativeGameplayHub_view();

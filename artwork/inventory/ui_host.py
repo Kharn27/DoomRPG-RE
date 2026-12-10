@@ -19,6 +19,30 @@ with tempfile.TemporaryDirectory(prefix="inventory-ui-") as directory:
         ",".join("{"+",".join(map(str,r))+"}" for r in rects)+"};\n")
     g=runpy.run_path(str(ROOT/"artwork/inventory/rom_audit.py"))
     g["generate"](ROOT,tmp/"esp_inventory.generated.h")
+    # Verify the checked-in SYSTEM ROM exactly mirrors the frozen pack;
+    # all expanded CRCs are independently recomputed before C++ runs.
+    import base64, re, struct, zlib
+    system=json.loads((ROOT/"artwork/system/pack.json").read_text())
+    payload=base64.b64decode(system["data"],validate=True)
+    header=(ROOT/"ESP32/include/esp_system_art.h").read_text()
+    assert len(payload)==2665 and len(system["blocks"])==24 and len(system["palettes"])==3
+    rom=header.split("kSystemRom[2665]={",1)[1].split("};",1)[0]
+    assert bytes(int(v,16) for v in re.findall(r"0x([0-9a-f]{2})",rom))==payload
+    end=0
+    for i,(off,crc,stored) in enumerate(system["blocks"]):
+        assert off==end and 0<stored<=112
+        end=off+stored
+        packed=g["decode"](payload[off:end],112)
+        pal=system["palettes"][i//8]
+        assert len(pal)==16
+        rgb=struct.pack("<224H",*(pal[n] for v in packed for n in (v>>4,v&15)))
+        assert zlib.crc32(rgb)==crc
+        assert "{%d,0x%xU,224,%d,%d}"%(off,crc,stored,i//8) in header
+    assert end==len(payload)
+    for pal in system["palettes"]:
+        assert "{"+",".join(map(str,pal))+"}" in header
+    print("[SYSTEM-ROM-AUDIT] assets=3145 strips=24 CRC=24 palettes=3 exact-header=PASS")
+
     lu=runpy.run_path(str(ROOT/"ESP32/scripts/generate_level_up_rom.py"))
     lu["generate"](ROOT,tmp/"esp_level_up_rom.generated.h")
     # Compile the exact production LEVEL UP ROM decode leaf with real CRC
@@ -29,7 +53,23 @@ with tempfile.TemporaryDirectory(prefix="inventory-ui-") as directory:
     decode=flash[start:stop]
     # Exact unmodified compositor source; only external LCD/heap/clock/audio
     # adapters are replaced. No fake asset decoder or fake font.
-    (tmp/"renderer.cpp").write_text((ROOT/"ESP32/src/esp_inventory_ui.cpp").read_text())
+    renderer=(ROOT/"ESP32/src/esp_inventory_ui.cpp").read_text()
+    # Independently unpack the committed canonical BMP and compare the exact
+    # native atlas cells with the renderer's immutable INDEX4 data.
+    from PIL import Image
+    with Image.open(ROOT/"sdroot/doomrpg/img/a.bmp") as font:
+        assert font.size==(144,72) and font.mode=="P"
+        chars=re.search(r'kSystemFontChars\[\]="([^"]+)"',renderer).group(1)
+        packed=renderer.split("kSystemFontGlyphs[][60]={",1)[1].split("};",1)[0]
+        actual=bytes(int(v,16) for v in re.findall(r"0x([0-9a-f]{2})",packed))
+        expected=bytearray()
+        for ch in chars:
+            cell=ord(ch)-33
+            for y in range(12):
+                row=[font.getpixel((cell%16*9+x,cell//16*12+y)) for x in range(9)]+[0]
+                expected.extend(row[x]*16+row[x+1] for x in range(0,10,2))
+        assert actual==expected and len(actual)==60*len(chars)
+    (tmp/"renderer.cpp").write_text(renderer)
     (tmp/"Arduino.h").write_text(r'''
 #pragma once
 #include <cstdint>
@@ -114,6 +154,7 @@ inline uint32_t EspLevelUpUi_crc(const void* ptr,size_t n){
 bool failAlloc=false;
 unsigned live=0,pumps=0;
 static unsigned theme=0;
+extern "C" uint8_t EspMainMenuSkin_getTheme(void){return (uint8_t)theme;}
 extern "C" uint16_t EspMainMenuSkin_uiAccent(void){
     static const uint16_t colors[]={0xff20,0xf900,0x07e0};return colors[theme];
 }
@@ -267,12 +308,93 @@ int main(){
             }
             assert(equalRect(allKeys,regional,{0,0,320,190}));
         }
+        // SYSTEM: all three source icons, dynamic captions, passive footer.
+        for(unsigned i=0;i<3;++i){
+            const int16_t y=(int16_t)(52+48*i);
+            const EspInventoryRect icon={28,y,84,(int16_t)(y+32)};
+            unsigned colors=0;const auto first=max.pixels[y*320+28];
+            for(int yy=icon.t;yy<icon.b;++yy)for(int x=icon.l;x<icon.r;++x)
+                colors+=max.pixels[yy*320+x]!=first;
+            assert(colors>400U);
+        }
+        // Changing selection alone may recolor the old/new glyphs only.
+        for(unsigned row=1;row<3;++row){
+            auto v=sys;v.selected=(uint8_t)row;
+            assert(EspHubHd_draw(&regional,&p,3,&v)&&!live);
+            unsigned changed=0;
+            for(int y=0;y<240;++y)for(int x=0;x<320;++x){
+                if(max.pixels[y*320+x]==regional.pixels[y*320+x])continue;
+                ++changed;
+                const bool labelX=x>=100&&x<288;
+                const int t=48+48*(int)row;
+                assert(labelX&&((y>=54&&y<82)||(y>=t+6&&y<t+34)));
+            }
+            assert(changed>100U);
+        }
+        const char* labels[3][3]={{"SAVE?","SAVED","FAILED"},{"LOAD?","NO SAVE","FAILED"},{"EXIT TO MENU?","EXIT FAILED","EXIT TO MENU"}};
+        for(unsigned row=0;row<3;++row)for(unsigned j=0;j<3;++j){
+            auto v=sys;v.selected=(uint8_t)row;
+            TFT_eSPI baseline=max;
+            assert(EspHubHd_draw(&baseline,&p,3,&v)&&!live);
+            v.labels[row]=labels[row][j];
+            assert(EspHubHd_draw(&regional,&p,3,&v)&&!live);
+            const int16_t t=(int16_t)(48+48*row);
+            const EspInventoryRect caption={100,(int16_t)(t+6),288,(int16_t)(t+34)};
+            if(row!=2||j!=2)assert(!equalRect(baseline,regional,caption));
+            for(unsigned k=0;k<3;++k)if(k!=row){
+                const int16_t ty=(int16_t)(48+48*k);
+                assert(equalRect(baseline,regional,{100,(int16_t)(ty+6),288,(int16_t)(ty+34)}));
+            }
+            for(unsigned i=0;i<3;++i){
+                const int16_t y=(int16_t)(52+48*i);
+                assert(equalRect(max,regional,{28,y,84,(int16_t)(y+32)}));
+            }
+            assert(equalRect(max,regional,{0,0,320,40})&&equalRect(max,regional,expectedRects[9]));
+        }
+        for(int y=194;y<237;++y)for(int x=163;x<315;++x)
+            assert(max.pixels[y*320+x]==0x1082);
+        // The common BACK press affects exactly the footer button, not any
+        // live player values, tab, adjacent footer, or body pixel.
+        for(const auto* page : {&zero,&one,&max}){
+            regional=*page;
+            const auto priorBytes=regional.bytes;
+            assert(EspHubHd_drawBack(&regional)&&!live);
+            assert(regional.bytes-priorBytes==13072U);
+            assert(!equalRect(*page,regional,expectedRects[9]));
+            unsigned changed=0;
+            uint32_t hash=2166136261U;
+            for(int y=0;y<240;++y)for(int x=0;x<320;++x){
+                const auto beforePixel=page->pixels[y*320+x];
+                const auto afterPixel=regional.pixels[y*320+x];
+                // Explicit independently specified sprite envelope; no writes
+                // to surrounding chassis, other footer or live body pixels.
+                bool face=false;
+                if(y>=200&&y<=230){
+                    const int d=y-200<230-y?y-200:230-y;
+                    const int margin=d==0?7:d==1?5:d<6?6-d:0;
+                    face=x>=8+margin&&x<156-margin;
+                }
+                if(!face)assert(beforePixel==afterPixel);
+                else {
+                    if(beforePixel!=afterPixel)++changed;
+                    hash=(hash^(afterPixel&255U))*16777619U;
+                    hash=(hash^(afterPixel>>8))*16777619U;
+                }
+            }
+            // Offline RGB565 hashes pin the actual sprite, including the
+            // dark textured interior, illuminated rim and glyph silhouettes.
+            static const uint32_t expected[]={0x81aa7793U,0x29ab3e44U,0x01fab748U};
+            assert(hash==expected[theme]&&changed>1000U);
+        }
         sys.selected=2;sys.confirmExit=1;sys.labels[2]="EXIT TO MENU?";
         assert(EspHubHd_draw(&ref,&p,3,&sys));
         assert(!equalRect(ref,max,EspHubHd_systemRect(2))&&equalRect(ref,max,{0,0,320,40}));
         sys.selected=0;sys.confirmExit=0;sys.labels[2]="EXIT TO MENU";
     }
     failAlloc=true;assert(!EspHubHd_draw(&ref,&p,2,nullptr)&&!live);
+    const auto backBefore=ref.pixels;
+    const auto backWrites=ref.writes;
+    assert(!EspHubHd_drawBack(&ref)&&!live&&ref.pixels==backBefore&&ref.writes==backWrites);
     failAlloc=false;
     assert(!EspHubHd_draw(&ref,&p,3,nullptr)&&!live);
     puts("PASS HUB HD STATUS/SYSTEM: actual INDEX4 art CRCs, live values, all touch coordinates, shared BACK, 16 passive key masks, three themes, confirmation display, scratch release");
