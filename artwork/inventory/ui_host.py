@@ -19,6 +19,30 @@ with tempfile.TemporaryDirectory(prefix="inventory-ui-") as directory:
         ",".join("{"+",".join(map(str,r))+"}" for r in rects)+"};\n")
     g=runpy.run_path(str(ROOT/"artwork/inventory/rom_audit.py"))
     g["generate"](ROOT,tmp/"esp_inventory.generated.h")
+    # Verify the checked-in SYSTEM ROM exactly mirrors the frozen pack;
+    # all expanded CRCs are independently recomputed before C++ runs.
+    import base64, re, struct, zlib
+    system=json.loads((ROOT/"artwork/system/pack.json").read_text())
+    payload=base64.b64decode(system["data"],validate=True)
+    header=(ROOT/"ESP32/include/esp_system_art.h").read_text()
+    assert len(payload)==2665 and len(system["blocks"])==24 and len(system["palettes"])==3
+    rom=header.split("kSystemRom[2665]={",1)[1].split("};",1)[0]
+    assert bytes(int(v,16) for v in re.findall(r"0x([0-9a-f]{2})",rom))==payload
+    end=0
+    for i,(off,crc,stored) in enumerate(system["blocks"]):
+        assert off==end and 0<stored<=112
+        end=off+stored
+        packed=g["decode"](payload[off:end],112)
+        pal=system["palettes"][i//8]
+        assert len(pal)==16
+        rgb=struct.pack("<224H",*(pal[n] for v in packed for n in (v>>4,v&15)))
+        assert zlib.crc32(rgb)==crc
+        assert "{%d,0x%xU,224,%d,%d}"%(off,crc,stored,i//8) in header
+    assert end==len(payload)
+    for pal in system["palettes"]:
+        assert "{"+",".join(map(str,pal))+"}" in header
+    print("[SYSTEM-ROM-AUDIT] assets=3145 strips=24 CRC=24 palettes=3 exact-header=PASS")
+
     lu=runpy.run_path(str(ROOT/"ESP32/scripts/generate_level_up_rom.py"))
     lu["generate"](ROOT,tmp/"esp_level_up_rom.generated.h")
     # Compile the exact production LEVEL UP ROM decode leaf with real CRC
@@ -280,6 +304,13 @@ int main(){
         for(unsigned row=0;row<3;++row)for(unsigned j=0;j<3;++j){
             auto v=sys;v.labels[row]=labels[row][j];v.selected=(uint8_t)row;
             assert(EspHubHd_draw(&regional,&p,3,&v)&&!live);
+            const int16_t t=(int16_t)(48+48*row);
+            const EspInventoryRect caption={100,(int16_t)(t+6),288,(int16_t)(t+34)};
+            if(row!=2||j!=2)assert(!equalRect(max,regional,caption));
+            for(unsigned k=0;k<3;++k)if(k!=row){
+                const int16_t ty=(int16_t)(48+48*k);
+                assert(equalRect(max,regional,{100,(int16_t)(ty+6),288,(int16_t)(ty+34)}));
+            }
             for(unsigned i=0;i<3;++i){
                 const int16_t y=(int16_t)(52+48*i);
                 assert(equalRect(max,regional,{28,y,84,(int16_t)(y+32)}));
