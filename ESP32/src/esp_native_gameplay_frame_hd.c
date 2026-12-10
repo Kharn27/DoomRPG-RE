@@ -94,6 +94,10 @@ static int renderResidentHD(const EspBspInventory* inventory,
     EspRes60WorldProbeReport world;
     int64_t start, presentStart;
     int64_t worldEnd=0,weaponEnd=0,hudEnd=0,composeEnd=0;
+#if DOOMRPG_RES60_P11_PROFILE
+    int64_t hashesStart=0;
+    uint32_t frameHashUs=0U;
+#endif
     unsigned int suppressed;
     int ok=0;
     int reusedBottom=0;
@@ -154,8 +158,14 @@ static int renderResidentHD(const EspBspInventory* inventory,
     report->resourceIndexPlusOne=world.billboards.resourceIndexPlusOne;
     report->resourceType=world.billboards.resourceType;
     report->resourcePixels=world.billboards.resourcePixels;
+#if DOOMRPG_RES60_P11_PROFILE
+    hashesStart=esp_timer_get_time();
+#endif
     report->rawFrameFNV=render?EspRes60Layout_rawPreviewFNV(fb,bytes):EspRes60Layout_fnv(fb,bytes);
     report->worldFNV=worldFNV(fb);
+#if DOOMRPG_RES60_P11_PROFILE
+    frameHashUs=(uint32_t)(esp_timer_get_time()-hashesStart);
+#endif
     if(!EspNativeGameplayWeapon_renderHD(fb,bytes,live.model.weapon,
        live.model.weaponsPresent,&report->weapon)||EspAssetPack_isOpen()||
        (live.model.weaponsPresent&&!report->weapon.drawn)||
@@ -222,13 +232,27 @@ done:
     report->totalMicros=(uint32_t)(esp_timer_get_time()-start);
     busy=0U;
     if(ok&&render&&publish){
-        printf("[RES60P92C] FRAME preview=%u angle=%u worldUs=%lu weaponUs=%lu hudUs=%lu composeUs=%lu presentUs=%lu totalUs=%lu reads=%u hudRetained=%u hudEpoch=%lu final=%08lx\n",
+        printf("[RES60P92C] FRAME preview=%u angle=%u worldUs=%lu weaponUs=%lu hudUs=%lu composeUs=%lu presentUs=%lu totalUs=%lu reads=%u hudRetained=%u hudEpoch=%lu final=%08lx"
+#if DOOMRPG_RES60_P11_PROFILE
+            " planesUs=%lu rayStageUs=%lu raysUs=%lu rawHashUs=%lu wallUs=%lu spritePlanUs=%lu spriteDrawUs=%lu worldHashUs=%lu frameHashUs=%lu spriteReads=%lu spriteLoads=%lu"
+#endif
+            "\n",
             (unsigned)preview,(unsigned)(visual?visual->viewAngle:view->viewAngle),
             (unsigned long)(worldEnd-start),(unsigned long)(weaponEnd-worldEnd),
             (unsigned long)(hudEnd-weaponEnd),(unsigned long)(composeEnd-hudEnd),
             (unsigned long)report->presentMicros,(unsigned long)report->totalMicros,
             (unsigned)report->hudStats.packReads,(unsigned)reusedBottom,
-            (unsigned long)hudEpoch,(unsigned long)report->finalFNV);
+            (unsigned long)hudEpoch,(unsigned long)report->finalFNV
+#if DOOMRPG_RES60_P11_PROFILE
+            ,(unsigned long)world.planesUs,
+            (unsigned long)(world.p3Us>=world.planesUs?world.p3Us-world.planesUs:0U),
+            (unsigned long)world.raster.raysUs,(unsigned long)world.raster.hashUs,
+            (unsigned long)world.textureUs,(unsigned long)world.spritePlanUs,
+            (unsigned long)world.spriteDrawUs,(unsigned long)world.worldHashUs,
+            (unsigned long)frameHashUs,(unsigned long)world.billboards.packReads,
+            (unsigned long)world.billboards.frameLoads
+#endif
+            );
     }
     return ok;
 }

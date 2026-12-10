@@ -522,6 +522,9 @@ camera_ready:
            , deferPlaneClose ? "SHARED-WALLS" : "CLOSED"
 #endif
            );
+#if DOOMRPG_RES60_P11_PROFILE
+    report.planesUs=EspRes60Profile_nowUs()-phaseAt;
+#endif
 #if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
     if(compactLive)
         success=EspRes60Preview_renderWithPlanesRetainBottom(framebuffer,framebufferBytes,&camera,
@@ -629,6 +632,9 @@ camera_ready:
             success=0;
             goto done;
         }
+#if DOOMRPG_RES60_P11_PROFILE
+        report.spritePlanUs=EspRes60Profile_nowUs()-spriteAt;
+#endif
         if(!compactLive)printf("[RES60P42] SPRITE-PLAN angle=%u total=%lu hidden=%lu skip=%lu deferred=%lu near=%lu offscreen=%lu centerFront=%lu centerBehind=%lu depthCols=%u depthFNV=%08lx spriteFNV=%08lx depthBss=384 us=%lu backing=%s pixels=0\n",
             (unsigned)camera.angle,(unsigned long)sprites.total,
             (unsigned long)sprites.hidden,(unsigned long)sprites.skipped,
@@ -672,6 +678,9 @@ camera_ready:
             printf("[RES60P43] FAIL CLOSED stage=world-sprites\n");
             goto done;
         }
+#if DOOMRPG_RES60_P11_PROFILE
+        report.spriteDrawUs=EspRes60Profile_nowUs()-spriteAt;
+#endif
         if(!compactLive)printf("[RES60P43] SPRITES angle=%u candidates=%lu deferred=%lu draws=%lu pixels=%lu occludedCols=%lu loads=%lu reads=%lu us=%lu scratch=borrowed pak=CLOSED\n",
             (unsigned)camera.angle,(unsigned long)report.billboards.candidates,
             (unsigned long)report.billboards.deferred,(unsigned long)report.billboards.draws,
@@ -680,6 +689,9 @@ camera_ready:
             (unsigned long)(EspRes60Profile_nowUs()-spriteAt));
 #if DOOMRPG_RES60_P44_SHARED_SPRITES
         /* Separate world-only fingerprint from navigation/chrome. */
+#if DOOMRPG_RES60_P11_PROFILE
+        const uint32_t hashAt=EspRes60Profile_nowUs();
+#endif
         uint32_t worldFNV=2166136261U;
         for(size_t i=ESP_RES60_WORLD_Y*ESP_RES60_WIDTH;
             i<(ESP_RES60_WORLD_Y+ESP_RES60_WORLD_ROWS)*ESP_RES60_WIDTH;++i) {
@@ -687,6 +699,9 @@ camera_ready:
             worldFNV=(worldFNV^(uint8_t)pixel)*16777619U;
             worldFNV=(worldFNV^(uint8_t)(pixel>>8))*16777619U;
         }
+#if DOOMRPG_RES60_P11_PROFILE
+        report.worldHashUs=EspRes60Profile_nowUs()-hashAt;
+#endif
         if(!compactLive)printf("[RES60P46] EDGES angle=%u added=%lu worldFNV=%08lx\n",
             (unsigned)camera.angle,(unsigned long)report.billboards.edgeCandidates,
             (unsigned long)worldFNV);

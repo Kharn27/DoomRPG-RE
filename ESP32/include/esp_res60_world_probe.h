@@ -40,6 +40,8 @@ typedef struct EspRes60WorldProbeReport_s {
 #endif
 #if DOOMRPG_RES60_P11_PROFILE
     uint32_t inventoryUs, loadUs, p3Us, textureUs, releaseUs;
+    /* P92g: disjoint coarse phases, current frame only (p3Us includes planes). */
+    uint32_t planesUs, spritePlanUs, spriteDrawUs, worldHashUs;
 #endif
 #if DOOMRPG_RES60_P12_INVENTORY_CACHE
     uint8_t inventoryCacheHit;
