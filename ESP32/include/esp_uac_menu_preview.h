@@ -8,6 +8,13 @@ extern "C" {
  * fallback when SD assets, SD/PAK font or physical scanout are unusable.
  * Optional logo comparison cycles 1,4,3,2; never enters classic. */
 int EspUacMenuPreview_mode(void);
+/* Explicit boot/game-exit permission, consumed once by the presenter.
+ * Cancel after synchronous composition, including pre-present failures. */
+/* 0 cancels, 1 fresh MAIN, 2 initial full-screen HELP/LOAD. */
+void EspUacMenuPreview_requestRootReveal(int enabled);
+/* Synchronous MAIN/OPTIONS-only handoff of the physical logo, no cache. */
+void EspUacMenuPreview_logoHandoff(int enabled);
+int EspUacMenuPreview_needsRootReveal(void);
 /* Allocation-free menu-only clock guard; asks loop to present one selected
  * 110x40 patch at the next dark/light phase, never during gameplay. */
 int EspUacMenuPreview_needsBlink(void);

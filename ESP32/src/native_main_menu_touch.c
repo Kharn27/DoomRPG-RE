@@ -465,6 +465,12 @@ static void executeConfirmedAction(int item) {
         return;
     }
 
+    /* OPTIONS keeps the physical logo, never the menu-only heap cache. */
+    if(item==DOOMRPG_ESP32_MAIN_MENU_ACTION_OPTIONS)
+        EspUacMenuPreview_logoHandoff(1);
+    const int fullChild=item==DOOMRPG_ESP32_MAIN_MENU_ACTION_HELP ||
+        (item==DOOMRPG_ESP32_MAIN_MENU_ACTION_LOAD && !EspNativeGameplaySave_mainSelectorActive());
+    EspUacMenuPreview_requestRootReveal(fullChild?2:0);
     /* A transition or LOAD modal must never inherit the physical SD overlay. */
     EspUacMenuPreview_reset();
 
@@ -477,6 +483,8 @@ static void executeConfirmedAction(int item) {
     }
 
     result = DoomRPG_esp32MainMenuDispatchConfirmed(doomRpg, item);
+    EspUacMenuPreview_logoHandoff(0);
+    EspUacMenuPreview_requestRootReveal(0);
     if (result == DOOMRPG_ESP32_MAIN_MENU_DISPATCH_FAILED) {
         printf("[MAINACTION] FAILED dispatch item=%d; recovery=attempt\n", item);
         if (!DoomRPG_esp32MainMenuRecover(doomRpg, "dispatch-failed")) {
@@ -511,8 +519,11 @@ static void gatedTap(int16_t screenX,
     if (EspNativeGameplaySave_mainSelectorActive()) {
         const int result = EspNativeGameplaySave_mainSelectorTapPhysical(screenX, screenY);
         if (result == 1) executeConfirmedAction(DOOMRPG_ESP32_MAIN_MENU_ACTION_LOAD);
-        else if (result == -1 && touchActive && touchDoomRpg != NULL)
+        else if (result == -1 && touchActive && touchDoomRpg != NULL) {
+            EspUacMenuPreview_requestRootReveal(1);
             (void)DoomRPG_esp32MainMenuRecover(touchDoomRpg, "slot-selector-back");
+            EspUacMenuPreview_requestRootReveal(0);
+        }
         return;
     }
     /* The original logo was a no-op tap area. Here it is the reversible

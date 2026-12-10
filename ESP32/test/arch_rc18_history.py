@@ -15,6 +15,10 @@ def restore_pre_uac_p1_menu_touch(source: str) -> str:
         assert source.count(new) == 1, ("UAC-P1 menu delta drift", new[:90])
         source = source.replace(new, old, 1)
 
+    # P5c: exact inverse of the logo handoff and reveal requests.
+    undo("    /* OPTIONS keeps the physical logo, never the menu-only heap cache. */\n    if(item==DOOMRPG_ESP32_MAIN_MENU_ACTION_OPTIONS)\n        EspUacMenuPreview_logoHandoff(1);\n    const int fullChild=item==DOOMRPG_ESP32_MAIN_MENU_ACTION_HELP ||\n        (item==DOOMRPG_ESP32_MAIN_MENU_ACTION_LOAD && !EspNativeGameplaySave_mainSelectorActive());\n    EspUacMenuPreview_requestRootReveal(fullChild?2:0);\n", "")
+    undo("    EspUacMenuPreview_logoHandoff(0);\n    EspUacMenuPreview_requestRootReveal(0);\n", "")
+    undo("        else if (result == -1 && touchActive && touchDoomRpg != NULL) {\n            EspUacMenuPreview_requestRootReveal(1);\n            (void)DoomRPG_esp32MainMenuRecover(touchDoomRpg, \"slot-selector-back\");\n            EspUacMenuPreview_requestRootReveal(0);\n        }", "        else if (result == -1 && touchActive && touchDoomRpg != NULL)\n            (void)DoomRPG_esp32MainMenuRecover(touchDoomRpg, \"slot-selector-back\");")
     # LOAD-SAVE-UI P1 forwards exact physical coordinates to its modal owner.
     undo('EspNativeGameplaySave_mainSelectorTapPhysical(screenX, screenY)',
          'EspNativeGameplaySave_mainSelectorTap(screenX / 2, screenY / 2)')

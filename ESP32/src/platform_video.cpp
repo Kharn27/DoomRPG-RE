@@ -632,8 +632,28 @@ extern "C" int EspLevelUpUi_present(const EspNativeGameplayLevelUpView* view) {
 
 /* Physical LOAD owner uses the same modal invalidation boundary as UAC.
  * Caller owns fallback: any failed strip causes a complete classic redraw. */
+struct RootRevealGuard {
+    bool hidden;
+    uint32_t started;
+    explicit RootRevealGuard(bool hide):hidden(hide),started(0U) {
+        if(hidden){
+            started=millis();
+            ledcWrite(kBacklightChannel,0U);
+        }
+    }
+    ~RootRevealGuard(){
+        if(hidden){
+            const uint32_t duty=((uint32_t)backlightPercent*255U+50U)/100U;
+            ledcWrite(kBacklightChannel,duty);
+            Serial.printf("[MAIN-REVEAL] COMPLETE hiddenMs=%lu percent=%u duty=%u framebufferExtra=0\n",
+                (unsigned long)(millis()-started),(unsigned)backlightPercent,(unsigned)duty);
+        }
+    }
+};
+
 extern "C" int EspLoadSave_present(const EspLoadSaveReport* report) {
     if(!platformDisplay || !framebuffer || !report)return 0;
+    RootRevealGuard rootReveal(!report->pulseOnly && EspUacMenuPreview_needsRootReveal() && backlightReady);
     if(!report->pulseOnly){
     lampWorldFrame=false;
     EspTurnLamp_replaced(&lampState);
@@ -740,6 +760,11 @@ bool PlatformVideo_present() {
      * this marker and chooses UAC-120 or the fail-closed classic fallback. */
     (void)EspUacMenuPreview_enterDefault();
     (void)EspUacMenuPreview_enterOptions();
+
+    /* Hide the streamed logo + button rail until the first root frame is
+     * complete. This scope also covers CLASSIC repaint on HD failure.
+     * Do not change the persisted brightness, panel power or audio path. */
+    RootRevealGuard rootReveal(EspUacMenuPreview_needsRootReveal() && backlightReady);
 
     /* Experimental UAC owns the *physical* scanout only while MENU_MAIN is
      * active. Do not briefly display the old dashboard before every UAC

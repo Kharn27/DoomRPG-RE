@@ -38,7 +38,14 @@ def restore_pre_menu_audio_actions(text: str) -> str:
 
 
 def restore_pre_menu_audio_resident(text: str) -> str:
-    """Undo only M1's post-teardown pre-title sound hook in resident owner."""
+    """Undo P5b reveal permission, then M1 post-teardown title sound."""
+    # Shared strict inverse for SDL-F18 and F27. Keep frozen Git SHAs.
+    before = "    if (!DoomRPG_esp32RepaintOpaqueMainMenu(doomRpg, &finalFNV) &&\n        !DoomRPG_esp32MainMenuRecover(doomRpg, \"exit-to-menu-paint\")) {"
+    after = "    EspUacMenuPreview_requestRootReveal(1);\n    const int painted = DoomRPG_esp32RepaintOpaqueMainMenu(doomRpg, &finalFNV);\n    EspUacMenuPreview_requestRootReveal(0);\n    if (!painted &&\n        !DoomRPG_esp32MainMenuRecover(doomRpg, \"exit-to-menu-paint\")) {"
+    assert text.count(after) == 1
+    text = text.replace(after, before, 1)
+    assert text.count('#include "esp_uac_menu_preview.h"\n') == 1
+    text = text.replace('#include "esp_uac_menu_preview.h"\n', '', 1)
     include = '#include "esp_audio_entrance_music.h" /* title prestart before menu present */\n'
     hook = (
         "    /* MENU-M1: after gameplay teardown, start the fresh title visit before\n"
