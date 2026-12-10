@@ -640,7 +640,11 @@ int EspNativeGameplayMonsterMovementPublish_afterProbeWithView(
     topology = EspMapSpriteTopology_view();
     currentPosition = EspNativeGameplayMonsterPosition_find(
         publishCapture.after.spriteIndex);
-    if (topology == NULL || currentPosition == NULL ||
+    if (
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+        (subtype10TerminalMove && !frame.finalPresented) ||
+#endif
+        topology == NULL || currentPosition == NULL ||
         memcmp(currentPosition, &publishCapture.after,
                sizeof(publishCapture.after)) != 0 ||
         !EspNativeGameplayMonsterMovementPublish_isProjected(

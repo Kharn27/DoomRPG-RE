@@ -44,6 +44,10 @@ PAIRS = {
     [
       "    outResult->committed = 1U;\n#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER\n    if (subtype10TerminalMove)\n        EspNativeSpriteRenderer_cydTestCommitSubtype10Terminal(monster->spriteIndex);\n#endif\n#if defined(ARDUINO) && defined(DOOMRPG_ESP32)\n    /* Seed/re-arm",
       "    outResult->committed = 1U;\n#if defined(ARDUINO) && defined(DOOMRPG_ESP32)\n    /* Seed/re-arm"
+    ],
+    [
+      "    if (\n#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER\n        (subtype10TerminalMove && !frame.finalPresented) ||\n#endif\n        topology == NULL || currentPosition == NULL ||\n        memcmp(currentPosition, &publishCapture.after,",
+      "    if (topology == NULL || currentPosition == NULL ||\n        memcmp(currentPosition, &publishCapture.after,"
     ]
   ]
 }
