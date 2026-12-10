@@ -327,9 +327,26 @@ int main(){
             assert(EspHubHd_drawBack(&regional)&&!live);
             assert(regional.bytes-priorBytes==13072U);
             assert(!equalRect(*page,regional,expectedRects[9]));
-            for(int y=0;y<240;++y)for(int x=0;x<320;++x)
-                if(!inside(expectedRects[9],x,y))
-                    assert(page->pixels[y*320+x]==regional.pixels[y*320+x]);
+            unsigned changed=0,ink=0,metal=0;
+            for(int y=0;y<240;++y)for(int x=0;x<320;++x){
+                const auto beforePixel=page->pixels[y*320+x];
+                const auto afterPixel=regional.pixels[y*320+x];
+                // Independent explicit scanline oracle for the approved
+                // inner face: full steel frame and chamfer corners are
+                // byte-exact, not merely the area outside the hitbox.
+                bool face=false;
+                if(y>=204&&y<=225){
+                    static const int margin[22]={4,3,2,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,2,3,4};
+                    face=x>=13+margin[y-204]&&x<149-margin[y-204];
+                }
+                if(!face)assert(beforePixel==afterPixel);
+                else if(beforePixel!=afterPixel){
+                    ++changed;
+                    if(((beforePixel>>5)&63U)>18U)++ink;
+                    else ++metal;
+                }
+            }
+            assert(changed>1000U&&ink>100U&&metal>400U);
         }
         sys.selected=2;sys.confirmExit=1;sys.labels[2]="EXIT TO MENU?";
         assert(EspHubHd_draw(&ref,&p,3,&sys));

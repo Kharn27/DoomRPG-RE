@@ -234,21 +234,31 @@ bool systemBody(Band& b,const EspHubHdSystemView& s){
     for(unsigned i=0;i<3U;++i){
         const auto q=EspHubHd_systemRect(i);if(!overlaps(q,b.top,b.rows))continue;
         const uint16_t edge=i==2?0xb104:0x9a83;
-        const uint16_t light=i==2?0xe9a6:0xd5cc;
+        const uint16_t light=i==2?0xfa28:0xfcc6;
         // Shared chamfered plate; no second full-screen artwork.
         for(int y=q.t;y<q.b;++y){
             const int d=y-q.t<q.b-1-y?y-q.t:q.b-1-y;
             const int inset=d<4?4-d:0;
             const int16_t l=(int16_t)(q.l+inset),r=(int16_t)(q.r-inset);
             const uint16_t rim=d==0?(y==q.t?0xce38:0x4208):
-                d==1?edge:d==2?light:d==3?0x3186:0x10a2;
+                d==1?edge:d==2?light:d==3?0x3186:
+                (y<q.t+10?0x2945:y>=q.b-9?0x0861:0x10a2);
             b.fill({l,(int16_t)y,r,(int16_t)(y+1)},rim);
             if(d>=3){
                 b.pixel(l,y,edge);b.pixel(l+1,y,light);
                 b.pixel(r-2,y,edge);b.pixel(r-1,y,0x4208);
             }
         }
-        // Small recessed rivets and hazard-stripe divider, not a new texture.
+        // Four tiny steel fasteners in the shared plate, outside artwork
+        // and captions; retain distinct warm/red industrial accents.
+        for(int y=q.t+7;y<q.b-5;y+=24){
+            for(int x=q.l+4;x<q.r-2;x+=q.r-q.l-9){
+                b.fill({(int16_t)x,(int16_t)y,(int16_t)(x+3),(int16_t)(y+3)},0x4228);
+                b.pixel(x,y,0xb596);b.pixel(x+1,y+1,0x8c71);
+                b.pixel(x+2,y+2,0x0841);
+            }
+        }
+        // Hazard-stripe divider, not a new texture.
         for(int y=q.t+7;y<q.b-7;++y){
             b.pixel(87,y,((y-q.t)/3)&1?0x2945:light);
             b.pixel(88,y,((y-q.t)/3)&1?0x2945:edge);
@@ -385,9 +395,22 @@ int EspHubHd_drawBack(TFT_eSPI* display,bool dry){
             auto* row=scratch+(y-top)*W+q.l;
             for(int x=q.l;x<q.r;++x){
                 auto& c=row[x-q.l];
-                // Preserve the baked steel and arrow/letter silhouettes.
+                // The approved 320x240 artwork has a chamfered inner
+                // BACK face. Never tint its surrounding steel, bevel,
+                // or background. Feather the light INSIDE the face.
+                if(y<204||y>=226)continue;
+                const int dy=y-204<225-y?y-204:225-y;
+                const int inset=dy<4?4-dy:0;
+                const int left=13+inset,right=149-inset;
+                if(x<left||x>=right)continue;
+                const int dx=x-left<right-1-x?x-left:right-1-x;
+                const int d=dx<dy?dx:dy;
+                const unsigned fade=d>=3?4U:(unsigned)(d+1);
                 const unsigned green=(c>>5)&63U;
-                const unsigned a=(y>=201&&y<230&&x>=16&&x<146&&green>18U)?24U:7U;
+                // Bright original lettering/arrow gets a stronger glow;
+                // dark textured metal receives a softer themed backlight.
+                const unsigned strength=green>18U?28U:12U;
+                const unsigned a=strength*fade/4U;
                 const unsigned inv=31U-a;
                 c=(uint16_t)(((((c>>11)*inv+(accent>>11)*a)/31U)<<11)|
                     (((((c>>5)&63U)*inv+((accent>>5)&63U)*a)/31U)<<5)|
