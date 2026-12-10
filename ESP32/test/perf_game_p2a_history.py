@@ -526,6 +526,8 @@ P2_CLEAN_WIRING_EDITS = {
 }
 
 def restore_pre_perf_game_p2a(name, data):
+    from game_ai14_subtype10_p2i_history import restore_pre_subtype10_p2i
+    data = restore_pre_subtype10_p2i(name, data)
     if name == "esp_native_gameplay_action_engine.c":
         # PICKUP-BLINK P1: exact source inverse, all historical hashes retained.
         for newer, older, count in (

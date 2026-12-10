@@ -12,6 +12,7 @@
 #include "esp_native_gameplay_monster_state.h"
 #include "esp_native_gameplay_monster_position.h"
 #include "esp_native_gameplay_monster_movement_publish.h"
+#include "esp_native_sprite_renderer.h"
 #include "esp_native_gameplay_monster_turn.h"
 #include "esp_native_gameplay_monster_retaliation.h"
 /* C-only replay layout stays out of this C++ adapter. */
@@ -211,8 +212,8 @@ static CydTestResult pathCensus(Context& c){
         CydTestLcd_reset();
         if(!CydTestLive_queueWorldTap(&c.live,80,10,ESP_NATIVE_GAMEPLAY_ACTION_PASS_TURN,&c.seq))
             return fail("path-queue");
-        printf("[CYDTEST] SUBTYPE10-PATH-LIVE-ARM PASS close=%u seq=%lu turns=%lu\n",
-               c.mode>=10U?0U:c.mode==8U?37U:38U,(unsigned long)c.seq,(unsigned long)c.turns);
+        printf("[CYDTEST] SUBTYPE10-PATH-LIVE-ARM PASS close=%u seq=%lu turns=%lu terminal=%s\n",
+               c.mode>=10U?0U:c.mode==8U?37U:38U,(unsigned long)c.seq,(unsigned long)c.turns,c.mode>=10U?"required":"none");
         c.phase=1U;
         return CYD_TEST_AGAIN;
     }
@@ -268,6 +269,25 @@ static CydTestResult pathLive(Context& c){
        (c.pathCount==1U?first!=129U:
         (!EspNativeGameplayMonsterActivation_getOrdered(1,&second)||first!=109U||second!=129U)))
         return fail("path-activation-prefix");
+    if(c.mode>=10U){
+        EspNativeSubtype10TerminalWitness w{};
+        const uint32_t delay=4000U+8U*(129U&255U);
+        if(!EspNativeSpriteRenderer_cydTestSubtype10Terminal(&w)||
+           !w.active||!w.committed||w.sprite!=129U||w.state.frameTime!=1U||
+           (w.beforePose!=0U&&w.beforePose!=3U)||
+           w.initialPose!=(w.beforePose==0U?3U:0U)||w.state.pose!=w.initialPose||
+           w.state.phase!=(129U&255U)||w.state.dueMs-w.startedMs!=delay||
+           w.startedMs-w.sourceMs>=delay||w.selected>1U||w.rasterized>1U||
+           (w.selected?(w.selectedPose!=w.initialPose||
+                       w.selectedMs-w.startedMs>delay):
+                      (w.selectedMs!=0U||w.selectedPose!=0U||w.rasterized)))
+            return fail("terminal-state");
+        printf("[CYDTEST] SUBTYPE10-TERMINAL PASS sprite=129 before=%u pose=%u frameTime=%u phase=%u delay=%lu sourceMs=%lu startedMs=%lu dueMs=%lu selected=%u selectedMs=%lu selectedPose=%u raster=%u committed=1 rng=unchanged\n",
+            (unsigned)w.beforePose,(unsigned)w.initialPose,(unsigned)w.state.frameTime,
+            (unsigned)w.state.phase,(unsigned long)delay,(unsigned long)w.sourceMs,
+            (unsigned long)w.startedMs,(unsigned long)w.state.dueMs,(unsigned)w.selected,
+            (unsigned long)w.selectedMs,(unsigned)w.selectedPose,(unsigned)w.rasterized);
+    }
     printf("[CYDTEST] SUBTYPE10-PATH-LIVE PASS map=3 sprite=129 close=%u seq=%lu turns=%lu->%lu source=871 dest=%u cohortDest=%u cohortRng=%d memberRng=%u rngBytes=%d probes=0 player=exact monsters=exact positions=exact link=destination projected=yes visual=exact immutable=1 queue=empty lcdFrames=%lu\n",
            c.mode>=10U?0U:c.mode==8U?37U:38U,(unsigned long)c.seq,(unsigned long)c.turns,
            (unsigned long)t->scheduledTurns,dest,cohortDest,prefix,c.mode>=10U?2U:4U,prefix+(c.mode>=10U?2:4),(unsigned long)lcd.frames);

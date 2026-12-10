@@ -180,3 +180,17 @@ assert check(north)["cases"]==1
 for source,target in (("goal=839","goal=903"),("dest=839","dest=903"),("choice=0","choice=1"),("targetY=1632","targetY=1696")):
     reject([l.replace(source,target) for l in north])
 print("SUBTYPE10 P2h north/south report PASS")
+
+# P2i: the new candidate explicitly requires a terminal record; old P2h
+# logs without that admission marker remain historical evidence.
+terminal_line="SUBTYPE10-TERMINAL PASS sprite=129 before=0 pose=3 frameTime=1 phase=129 delay=5032 sourceMs=1000 startedMs=1200 dueMs=6232 selected=1 selectedMs=1300 selectedPose=3 raster=0 committed=1 rng=unchanged"
+terminal=[]
+for l in north:
+    if l.startswith("SUBTYPE10-PATH-LIVE-ARM "): l+=" terminal=required"
+    if l.startswith("SUBTYPE10-PATH-LIVE "): terminal.append(terminal_line)
+    terminal.append(l)
+assert check(terminal)["cases"]==1
+reject([l for l in terminal if l!=terminal_line])
+for source,target in (("pose=3","pose=0"),("frameTime=1","frameTime=2"),("delay=5032","delay=5031"),("dueMs=6232","dueMs=6231"),("selectedPose=3","selectedPose=0"),("rng=unchanged","rng=changed")):
+    reject([l.replace(source,target) if l==terminal_line else l for l in terminal])
+print("SUBTYPE10 P2i terminal report PASS")

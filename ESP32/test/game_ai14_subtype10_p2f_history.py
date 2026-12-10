@@ -5,6 +5,8 @@ P2G = [["#include \"cyd_test_crate_rng.h\"\n#include \"cyd_test_subtype10_diagon
 P2H = [["plan.destTile==(witness?witness->dest:903U)&&","plan.destTile==903U&&"],["plan.choice==(witness?witness->choice:1U)&&\n        plan.tieRandUsed","plan.choice==1U&&\n        plan.tieRandUsed"]]
 
 def restore_pre_subtype10_p2f(name,data):
+    from game_ai14_subtype10_p2i_history import restore_pre_subtype10_p2i
+    data=restore_pre_subtype10_p2i(name,data)
     if name=="esp_native_gameplay_monster_movement.c":
         for new,old in reversed(P2H):
             new,old=new.encode(),old.encode()

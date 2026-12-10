@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include "../include/esp_native_subtype10_terminal.h"
 
 typedef uint8_t byte;
 typedef bool boolean;
@@ -274,6 +275,43 @@ int main(void) {
         assert(monsters[2].animFrameTime==canvas.time+4000+8*(byte)(uintptr_t)E(2));
     }
     puts("[SUBTYPE10-P2E-ORIGINAL] PASS diagonal=4 blocked=2 terminalContinuation=2 scope=actual-ai-bodies-controlled-leaves");
+    /* Actual legacy terminal body versus the native leaf: every four-bit
+     * input pose, both alternate flags, and an explicit original phase byte. */
+    for(int alt=0;alt<2;++alt)for(unsigned pose=0;pose<16;++pose){
+        init();canvas.destX=canvas.viewX=288;canvas.destY=canvas.viewY=160;
+        monsters[2].x=224;monsters[2].frameTime=0;
+        E(2)->info|=alt?ALT:0;root.random.nextRand=127;
+        S(2)->info=UINT32_C(0x80000000)|(pose<<9)|77U;
+        const uint32_t other=S(2)->info&~UINT32_C(0x1e00);
+        const uint8_t phase=(byte)(uintptr_t)E(2);
+        EspNativeSubtype10TerminalState native={0};
+        assert(EspNativeSubtype10Terminal_arrive(&native,(uint8_t)pose,phase,(uint32_t)canvas.time));
+        Entity_aiThink(E(2));
+        assert(native.pose==((S(2)->info&0x1e00U)>>9));
+        assert(native.dueMs==(uint32_t)monsters[2].animFrameTime);
+        assert(native.frameTime==monsters[2].frameTime);
+        assert((S(2)->info&~UINT32_C(0x1e00))==other);
+        assert(root.random.nextRand==127&&refills==0&&traceCalls==0&&moveCalls==0);
+        assert(continuationCalls==1&&game.combatMonsters==NULL);
+        assert((E(2)->info&ALT)==(alt?ALT:0));
+    }
+    /* Native wrap-safe timer: strict boundary, one toggle after a long gap,
+     * all explicit phase tokens. The original C uses strict <, not >=. */
+    for(unsigned phase=0;phase<256;++phase){
+        EspNativeSubtype10TerminalState native={0};
+        const uint32_t start=UINT32_MAX-2000U;
+        assert(EspNativeSubtype10Terminal_arrive(&native,0U,(uint8_t)phase,start));
+        const uint32_t delay=4000U+8U*phase,due=start+delay;
+        assert(native.pose==3U&&native.dueMs==due&&native.frameTime==1U);
+        assert(EspNativeSubtype10Terminal_sample(&native,due-1U)&&native.pose==3U);
+        assert(EspNativeSubtype10Terminal_sample(&native,due)&&native.pose==3U);
+        assert(EspNativeSubtype10Terminal_sample(&native,due+1U)&&native.pose==0U);
+        assert(native.dueMs==due+1U+delay&&native.frameTime==1U);
+        const uint32_t late=native.dueMs+3U*delay;
+        assert(EspNativeSubtype10Terminal_sample(&native,late)&&native.pose==3U);
+        assert(native.dueMs==late+delay&&native.frameTime==1U);
+    }
+    puts("[SUBTYPE10-P2I-ORIGINAL] PASS terminal=32 timerPhases=256 wrap=exact source=original-continuation native=explicit-phase");
     /* Actual raise resolution body: stats, activation, relink, and failure. */
     init();corpse(3,64,0);decide(83,0);raised(3);
     combat.curTarget=E(3);combat.attackerWeaponId=18;

@@ -1,0 +1,9 @@
+# P2i — terminal pose/timer after native snap (pending CI/CYD)
+
+P2h physical PASS 2/2 at 021374b9356e592fb0f655a0e1fc2fb8966b81b7; docs-only 9522e5edd22e742d6f2f4413445801f7fc2d55c9. Preserve P2h historical results.
+
+Legacy Entity_aiMoveToGoal toggles pose to 3 if old four-bit pose is zero, else 0; frameTime 0->1; timer canvas.time+4000+8*low byte of entity pointer. Subtype10 has one goal and no terminal attack, trace, path or RNG. Native phase explicitly uses existing BSP-index low-byte stagger (129 -> 5032ms), not an invented equality to host address. Strict due < sample, one toggle per eligible render, re-arm relative to sample, wrap-safe arithmetic. Host actual C continuation differential 32 cases, native 256 phase boundary tests. No claim about identical pointer address or scheduler cadence.
+
+Runner-only one-slot visual lease staged before the existing movement redraw and cleared on owner rollback/reset; sampled via real sprite draw path, previews do not publish timer. Renderer records first pose selection and whether actual masked pixels were drawn; an occluded target can have no raster witness and must not be described as pixel validation. Existing topology visual byte remains exact. No production admission, no new save format, no persistent allocations, no new profile. Existing SUBTYPE10 modes10/11 now require terminal record after committed movement. Reporter accepts historical P2h without the new explicit marker and rejects missing/malformed P2i evidence. Expiration on physical LCD, fully generic visual owner, blocked paths, corpse/reservation and main synchronization still pending. No local PlatformIO claim.
+
+Flash only after current CI passes; two SUBTYPE10 presses following POWERON on esp32-cyd-test-runner-inverted. Record embedded SHA, timer fields, selected/raster, unchanged RNG/turn/positions, LCD, stack and heap handback.
