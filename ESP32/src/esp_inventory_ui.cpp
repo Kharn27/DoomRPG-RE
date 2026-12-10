@@ -280,7 +280,7 @@ bool systemBody(Band& b,const EspHubHdSystemView& s){
         if(s.selected==i){
             const uint16_t accent=EspMainMenuSkin_uiAccent();
             b.fill({94,(int16_t)(q.t+8),97,(int16_t)(q.b-8)},accent);
-            b.fill({98,(int16_t)(q.b-8),286,(int16_t)(q.b-7)},accent);
+            b.fill({98,(int16_t)(q.b-6),286,(int16_t)(q.b-5)},accent);
         }
         EspInventoryRect label={100,(int16_t)(q.t+6),288,(int16_t)(q.b-6)};
         if(i==2&&s.confirmExit)label.b=(int16_t)(q.t+24);
