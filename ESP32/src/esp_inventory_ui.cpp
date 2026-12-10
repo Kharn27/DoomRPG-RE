@@ -233,17 +233,25 @@ bool statusFooter(Band& b,const EspNativeGameplayPlayerState& p,uint16_t* worksp
 bool systemBody(Band& b,const EspHubHdSystemView& s){
     for(unsigned i=0;i<3U;++i){
         const auto q=EspHubHd_systemRect(i);if(!overlaps(q,b.top,b.rows))continue;
-        const uint16_t edge=i==2?0x7800:0x630c;
+        const uint16_t edge=i==2?0xb104:0x9a83;
+        const uint16_t light=i==2?0xe9a6:0xd5cc;
         // Shared chamfered plate; no second full-screen artwork.
         for(int y=q.t;y<q.b;++y){
             const int d=y-q.t<q.b-1-y?y-q.t:q.b-1-y;
             const int inset=d<4?4-d:0;
             const int16_t l=(int16_t)(q.l+inset),r=(int16_t)(q.r-inset);
-            const uint16_t rim=d==0?0xad34:d==1?edge:d==2?0x39c7:0x18c3;
+            const uint16_t rim=d==0?(y==q.t?0xce38:0x4208):
+                d==1?edge:d==2?light:d==3?0x3186:0x10a2;
             b.fill({l,(int16_t)y,r,(int16_t)(y+1)},rim);
             if(d>=3){
-                b.pixel(l,y,edge);b.pixel(r-1,y,edge);
+                b.pixel(l,y,edge);b.pixel(l+1,y,light);
+                b.pixel(r-2,y,edge);b.pixel(r-1,y,0x4208);
             }
+        }
+        // Small recessed rivets and hazard-stripe divider, not a new texture.
+        for(int y=q.t+7;y<q.b-7;++y){
+            b.pixel(87,y,((y-q.t)/3)&1?0x2945:light);
+            b.pixel(88,y,((y-q.t)/3)&1?0x2945:edge);
         }
         const int16_t t=(int16_t)(q.t+4);
         uint16_t strip[224];
@@ -262,11 +270,18 @@ bool systemBody(Band& b,const EspHubHdSystemView& s){
                 b.pixel(28+x,y+row,strip[row*56+x]);
         }
         const EspInventoryRect field={92,(int16_t)(q.t+5),292,(int16_t)(q.b-5)};
-        b.fill(field,0x4a49);
+        b.fill(field,0x6b6d);
+        b.fill({93,(int16_t)(q.t+6),291,(int16_t)(q.b-6)},0x2104);
         b.fill({94,(int16_t)(q.t+7),290,(int16_t)(q.b-7)},0x0841);
+        b.fill({94,(int16_t)(q.t+7),290,(int16_t)(q.t+8)},0x39c7);
+        b.fill({94,(int16_t)(q.b-8),290,(int16_t)(q.b-7)},0x2104);
         // Keep all action plates lit; only a small selection marker and
         // live caption respond to state. Never change the save owner.
-        if(s.selected==i)b.fill({94,(int16_t)(q.t+8),97,(int16_t)(q.b-8)},EspMainMenuSkin_uiAccent());
+        if(s.selected==i){
+            const uint16_t accent=EspMainMenuSkin_uiAccent();
+            b.fill({94,(int16_t)(q.t+8),97,(int16_t)(q.b-8)},accent);
+            b.fill({98,(int16_t)(q.b-8),286,(int16_t)(q.b-7)},accent);
+        }
         EspInventoryRect label={100,(int16_t)(q.t+6),288,(int16_t)(q.b-6)};
         if(i==2&&s.confirmExit)label.b=(int16_t)(q.t+24);
         b.text(label,s.labels[i],2,s.colors[i]);
@@ -341,6 +356,52 @@ int EspInventoryUi_draw(TFT_eSPI* display,const EspNativeGameplayPlayerState* p,
         bands,expected,(unsigned long)fnv,Scratch,before,(unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
         (unsigned long)(micros()-start),windows,lcdBytes);
     return ok?1:0;
+}
+// BACK feedback is a physical-only repaint of the common immutable button.
+int EspHubHd_drawBack(TFT_eSPI* display,bool dry){
+    if(!dry&&(!display||display->width()!=W||display->height()!=H||!display->getSwapBytes()))return 0;
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    if(!dry)return 0;
+#endif
+    const auto q=EspInventoryUi_rect(ESP_INVENTORY_BACK);
+    const unsigned before=heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    auto* scratch=(uint16_t*)heap_caps_malloc(Scratch,MALLOC_CAP_8BIT|MALLOC_CAP_INTERNAL);
+    if(!scratch||heap_caps_get_free_size(MALLOC_CAP_8BIT)<32768U||
+       heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)<16384U){
+        if(scratch)heap_caps_free(scratch);
+        return 0;
+    }
+    const uint16_t accent=EspMainMenuSkin_uiAccent();
+    bool ok=true;unsigned bytes=0;
+    for(int top=q.t/B*B;ok&&top<q.b;top+=B){
+        const auto& a=kInventoryBlocks[top/B];
+        ok=EspArsenalAsset::decode(a,kInventoryRom,sizeof(kInventoryRom),
+             kInventoryPalettes,kInventoryPaletteCount,scratch,Pixels,Pixels)&&
+             EspLevelUpUi_crc(scratch,Scratch)==a.crc;
+        if(!ok)break;
+        const int first=top>q.t?top:q.t,last=top+B<q.b?top+B:q.b;
+        if(!dry){display->startWrite();display->setAddrWindow(q.l,first,q.r-q.l,last-first);}
+        for(int y=first;y<last;++y){
+            auto* row=scratch+(y-top)*W+q.l;
+            for(int x=q.l;x<q.r;++x){
+                auto& c=row[x-q.l];
+                // Preserve the baked steel and arrow/letter silhouettes.
+                const unsigned green=(c>>5)&63U;
+                const unsigned a=(y>=201&&y<230&&x>=16&&x<146&&green>18U)?24U:7U;
+                const unsigned inv=31U-a;
+                c=(uint16_t)(((((c>>11)*inv+(accent>>11)*a)/31U)<<11)|
+                    (((((c>>5)&63U)*inv+((accent>>5)&63U)*a)/31U)<<5)|
+                    (((c&31U)*inv+(accent&31U)*a)/31U));
+            }
+            if(!dry)display->pushPixels(row,q.r-q.l);
+            bytes+=(q.r-q.l)*2U;
+        }
+        if(!dry){display->endWrite();EspEntranceMusic_pumpGameplay();}
+    }
+    heap_caps_free(scratch);
+    Serial.printf("[HUB-BACK] %s paint=region bytes=%u heap8=%u->%u dry=%u\n",
+        ok?"PASS":"FALLBACK",bytes,before,(unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),(unsigned)dry);
+    return ok&&bytes==13072U;
 }
 /* STATUS and SYSTEM share the original INVENTORY shell. STATUS uses the
  * same 5-row body band plus a bounded key sprite workspace (5120 B total). */

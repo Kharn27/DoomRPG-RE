@@ -17,6 +17,7 @@
 #include "esp_level_up_ui.h"
 #include "esp_arsenal_ui.h"
 #include "esp_inventory_ui.h"
+#include "esp_audio_entrance_music.h"
 #include "esp_native_gameplay_pickup_miniature.h"
 #include "doomrpg_log.h"
 #include "esp_native_resident_gameplay.h"
@@ -691,6 +692,20 @@ extern "C" int EspInventoryUi_present(const EspNativeGameplayPlayerState* p,uint
 #endif
     return ok;
 }
+#if ESP_INVENTORY_NATIVE
+extern "C" void EspHubHd_backFeedback(void){
+    if(!platformDisplay||!framebuffer||!EspHubHd_active())return;
+    if(!EspHubHd_drawBack(platformDisplay))return;
+    const uint32_t start=millis();
+    // Only the already consumed BACK action is in flight. Yield to audio
+    // and FreeRTOS; do not dispatch another touch or a world turn here.
+    while((uint32_t)(millis()-start)<200U){
+        EspEntranceMusic_pumpGameplay();
+        delay(5);
+    }
+    Serial.printf("[HUB-BACK] HOLD ms=%lu audio=serviced turn=no\n",(unsigned long)(millis()-start));
+}
+#endif
 extern "C" int EspHubHd_present(const EspNativeGameplayPlayerState* p,uint8_t page,const EspHubHdSystemView* sys){
     if(!platformDisplay||!framebuffer||!p)return 0;
     if(!EspNativeResidentGameplay_pickupWorldPresent())EspPickupMini_suspend();

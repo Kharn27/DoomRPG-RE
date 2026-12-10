@@ -319,12 +319,27 @@ int main(){
         }
         for(int y=194;y<237;++y)for(int x=163;x<315;++x)
             assert(max.pixels[y*320+x]==0x1082);
+        // The common BACK press affects exactly the footer button, not any
+        // live player values, tab, adjacent footer, or body pixel.
+        for(const auto* page : {&zero,&one,&max}){
+            regional=*page;
+            const auto priorBytes=regional.bytes;
+            assert(EspHubHd_drawBack(&regional)&&!live);
+            assert(regional.bytes-priorBytes==13072U);
+            assert(!equalRect(*page,regional,expectedRects[9]));
+            for(int y=0;y<240;++y)for(int x=0;x<320;++x)
+                if(!inside(expectedRects[9],x,y))
+                    assert(page->pixels[y*320+x]==regional.pixels[y*320+x]);
+        }
         sys.selected=2;sys.confirmExit=1;sys.labels[2]="EXIT TO MENU?";
         assert(EspHubHd_draw(&ref,&p,3,&sys));
         assert(!equalRect(ref,max,EspHubHd_systemRect(2))&&equalRect(ref,max,{0,0,320,40}));
         sys.selected=0;sys.confirmExit=0;sys.labels[2]="EXIT TO MENU";
     }
     failAlloc=true;assert(!EspHubHd_draw(&ref,&p,2,nullptr)&&!live);
+    const auto backBefore=ref.pixels;
+    const auto backWrites=ref.writes;
+    assert(!EspHubHd_drawBack(&ref)&&!live&&ref.pixels==backBefore&&ref.writes==backWrites);
     failAlloc=false;
     assert(!EspHubHd_draw(&ref,&p,3,nullptr)&&!live);
     puts("PASS HUB HD STATUS/SYSTEM: actual INDEX4 art CRCs, live values, all touch coordinates, shared BACK, 16 passive key masks, three themes, confirmation display, scratch release");
