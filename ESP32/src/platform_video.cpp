@@ -757,7 +757,7 @@ bool PlatformVideo_present() {
             if(hidden){
                 const uint32_t duty=((uint32_t)backlightPercent*255U+50U)/100U;
                 ledcWrite(kBacklightChannel,duty);
-                Serial.printf("[MAIN-REVEAL] COMPLETE hiddenMs=%lu percent=%u duty=%u framebufferExtra=0\\n",
+                Serial.printf("[MAIN-REVEAL] COMPLETE hiddenMs=%lu percent=%u duty=%u framebufferExtra=0\n",
                     (unsigned long)(millis()-started),(unsigned)backlightPercent,(unsigned)duty);
             }
         }
