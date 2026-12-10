@@ -741,6 +741,28 @@ bool PlatformVideo_present() {
     (void)EspUacMenuPreview_enterDefault();
     (void)EspUacMenuPreview_enterOptions();
 
+    /* Hide the streamed logo + button rail until the first root frame is
+     * complete. This scope also covers CLASSIC repaint on HD failure.
+     * Do not change the persisted brightness, panel power or audio path. */
+    struct RootRevealGuard {
+        bool hidden;
+        uint32_t started;
+        explicit RootRevealGuard(bool hide):hidden(hide),started(0U) {
+            if(hidden){
+                started=millis();
+                ledcWrite(kBacklightChannel,0U);
+            }
+        }
+        ~RootRevealGuard(){
+            if(hidden){
+                const uint32_t duty=((uint32_t)backlightPercent*255U+50U)/100U;
+                ledcWrite(kBacklightChannel,duty);
+                Serial.printf("[MAIN-REVEAL] COMPLETE hiddenMs=%lu percent=%u duty=%u framebufferExtra=0\\n",
+                    (unsigned long)(millis()-started),(unsigned)backlightPercent,(unsigned)duty);
+            }
+        }
+    } rootReveal(backlightReady && EspUacMenuPreview_needsRootReveal());
+
     /* Experimental UAC owns the *physical* scanout only while MENU_MAIN is
      * active. Do not briefly display the old dashboard before every UAC
      * selection (flicker/two SPI frame writes). The proven normal presenter

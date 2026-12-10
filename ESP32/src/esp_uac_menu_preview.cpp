@@ -811,6 +811,12 @@ static bool draw(const uint16_t* fb,uint16_t stride,TFT_eSPI* lcd,
 } // namespace
 
 extern "C" int EspUacMenuPreview_mode(void){return mode;}
+/* Fresh root entry only. Selection, blink, theme changes and options
+ * navigation never blank the display. The physical presenter owns PWM. */
+extern "C" int EspUacMenuPreview_needsRootReveal(void){
+    return mode==kRom240 && optionsPage==ESP_UAC_OPTIONS_NONE &&
+           paintedMode!=kRom240;
+}
 static bool blinkArmed(){
     return optionsPage==ESP_UAC_OPTIONS_NONE?
         EspUacMenuPreview_armedItem()==EspUacMenuPreview_selectedIndex() &&

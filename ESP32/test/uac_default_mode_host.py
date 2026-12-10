@@ -301,3 +301,22 @@ assert '(current!=kRom240||armed)' in preview
 assert 'changedSelection||changedArm' in preview
 assert 'else if (wasArmed)' in touch
 print("MAIN-HD P4d: SD V4 layer, frame replay, 80 percent ink, genuine arm gate")
+
+# MAIN reveal: only fresh root ownership may gate the physical PWM. The
+# guard lives across both successful HD presentation and CLASSIC fallback.
+reveal=section(preview,'extern "C" int EspUacMenuPreview_needsRootReveal(void){','}')
+assert 'mode==kRom240 && optionsPage==ESP_UAC_OPTIONS_NONE &&' in reveal
+assert 'paintedMode!=kRom240' in reveal
+assert 'int EspUacMenuPreview_needsRootReveal(void);' in header
+guard=section(present,'struct RootRevealGuard {','} rootReveal(')
+assert 'ledcWrite(kBacklightChannel,0U);' in guard
+assert '~RootRevealGuard()' in guard
+assert '((uint32_t)backlightPercent*255U+50U)/100U' in guard
+assert 'ledcWrite(kBacklightChannel,duty);' in guard
+assert 'backlightPercent =' not in guard and 'Esp32Backlight_setPercent' not in guard
+assert 'rootReveal(backlightReady && EspUacMenuPreview_needsRootReveal());' in present
+assert present.index('EspUacMenuPreview_enterOptions();') < present.index('rootReveal(')
+assert present.index('rootReveal(') < present.index('EspUacMenuPreview_draw(')
+assert present.index('EspUacMenuPreview_draw(') < present.index('EspUacMenuPreview_reset();')
+assert present.index('EspUacMenuPreview_reset();') < present.index('platformDisplay->endWrite();')
+print("MAIN-REVEAL: fresh ROM root only; scoped PWM restore also on fallback; no new frame buffer")

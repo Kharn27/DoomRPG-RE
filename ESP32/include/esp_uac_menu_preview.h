@@ -8,6 +8,8 @@ extern "C" {
  * fallback when SD assets, SD/PAK font or physical scanout are unusable.
  * Optional logo comparison cycles 1,4,3,2; never enters classic. */
 int EspUacMenuPreview_mode(void);
+/* Hide only the first HD root scanout after owner entry/reset. */
+int EspUacMenuPreview_needsRootReveal(void);
 /* Allocation-free menu-only clock guard; asks loop to present one selected
  * 110x40 patch at the next dark/light phase, never during gameplay. */
 int EspUacMenuPreview_needsBlink(void);
