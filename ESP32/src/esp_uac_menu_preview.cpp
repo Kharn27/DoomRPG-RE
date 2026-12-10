@@ -102,6 +102,8 @@ static uint8_t paintedEnabledMask=0U;
 static uint8_t paintedTheme=0xffU;
 static uint8_t paintedOrientation=0xffU;
 static bool nativeLogoRetained=false;
+static bool logoHandoff=false;
+static uint8_t logoHandoffOrientation=0xffU;
 constexpr uint32_t kBlinkHalfPeriodMs=450U;
 static uint32_t blinkEpochMs=0U;
 static bool paintedDark=false;
@@ -564,7 +566,10 @@ static bool drawRom240(const uint16_t* fb,uint16_t stride,TFT_eSPI* lcd,
     // Retain the native left panel within a continuous ROM owner, including
     // page/theme changes. Repaint on owner entry or hardware rotation;
     // the logical fallback is deliberately never assumed to be retained.
-    const bool logoNeeded=!patch && (!nativeLogoRetained || paintedMode!=kRom240 ||
+    const bool handoff=!patch && logoHandoff && logoHandoffOrientation==Esp32Orientation_get();
+    logoHandoff=false;
+    if(handoff)nativeLogoRetained=true;
+    const bool logoNeeded=!patch && !handoff && (!nativeLogoRetained || paintedMode!=kRom240 ||
                                      paintedOrientation!=Esp32Orientation_get());
     if(logoNeeded&&!drawHdLogo(fb,stride,lcd,stats))return false;
     static_assert(EspMainMenuHd::TextY==(40-kMainGlyphH)/2+kMainLabelYOffset &&
@@ -813,15 +818,22 @@ static bool draw(const uint16_t* fb,uint16_t stride,TFT_eSPI* lcd,
 extern "C" int EspUacMenuPreview_mode(void){return mode;}
 /* Explicit boot/game-exit permission, never inferred from cache reset.
  * The synchronous caller cancels even if composition fails before present. */
-static bool rootRevealRequested=false;
+static int rootRevealRequested=0;
 extern "C" void EspUacMenuPreview_requestRootReveal(int enabled){
-    rootRevealRequested=enabled!=0;
+    rootRevealRequested=enabled;
 }
 extern "C" int EspUacMenuPreview_needsRootReveal(void){
-    const bool requested=rootRevealRequested;
-    rootRevealRequested=false; // consume even on CLASSIC preflight fallback
-    return requested && mode==kRom240 && optionsPage==ESP_UAC_OPTIONS_NONE &&
-           paintedMode!=kRom240;
+    const int requested=rootRevealRequested;
+    rootRevealRequested=0;
+    // 2 = full-screen HELP/LOAD entry; 1 = fresh HD MAIN entry.
+    return (requested==2 && mode==kClassic) ||
+           (requested==1 && mode==kRom240 && optionsPage==ESP_UAC_OPTIONS_NONE &&
+            paintedMode!=kRom240);
+}
+extern "C" void EspUacMenuPreview_logoHandoff(int enabled){
+    logoHandoff=enabled && mode==kRom240 && paintedMode==kRom240 &&
+                nativeLogoRetained && paintedOrientation==Esp32Orientation_get();
+    logoHandoffOrientation=logoHandoff?paintedOrientation:0xffU;
 }
 static bool blinkArmed(){
     return optionsPage==ESP_UAC_OPTIONS_NONE?

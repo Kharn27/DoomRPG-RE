@@ -305,12 +305,13 @@ print("MAIN-HD P4d: SD V4 layer, frame replay, 80 percent ink, genuine arm gate"
 # MAIN reveal: only fresh root ownership may gate the physical PWM. The
 # guard lives across both successful HD presentation and CLASSIC fallback.
 reveal=section(preview,'extern "C" int EspUacMenuPreview_needsRootReveal(void){','}')
-assert 'return requested && mode==kRom240 && optionsPage==ESP_UAC_OPTIONS_NONE &&' in reveal
-assert 'const bool requested=rootRevealRequested;' in reveal
-assert 'rootRevealRequested=false;' in reveal
+assert '(requested==2 && mode==kClassic)' in reveal
+assert '(requested==1 && mode==kRom240 && optionsPage==ESP_UAC_OPTIONS_NONE &&' in reveal
+assert 'const int requested=rootRevealRequested;' in reveal
+assert 'rootRevealRequested=0;' in reveal
 assert 'paintedMode!=kRom240' in reveal
 assert 'int EspUacMenuPreview_needsRootReveal(void);' in header
-guard=section(present,'struct RootRevealGuard {','} rootReveal(')
+guard=section(video,'struct RootRevealGuard {','extern "C" int EspLoadSave_present(')
 assert 'ledcWrite(kBacklightChannel,0U);' in guard
 assert '~RootRevealGuard()' in guard
 assert '((uint32_t)backlightPercent*255U+50U)/100U' in guard
@@ -334,8 +335,16 @@ for route in (boot_init,exit_route):
     assert route.index('DoomRPG_esp32RepaintOpaqueMainMenu(')<route.index('EspUacMenuPreview_requestRootReveal(0);')
 assert 'EspUacMenuPreview_requestRootReveal(menuBuilt ? 1 : 0);' in boot_init
 assert 'EspUacMenuPreview_requestRootReveal(1);' in exit_route
-for path in ('native_main_menu_touch.c','native_main_menu_actions.c',
-             'native_main_menu_options_back.c','native_main_menu_touch_layout.c',
+for path in ('native_main_menu_options_back.c','native_main_menu_touch_layout.c',
              'esp_native_gameplay_save.cpp'):
     assert 'EspUacMenuPreview_requestRootReveal(' not in (root/'ESP32/src'/path).read_text()
-print("MAIN-REVEAL P5b: explicit boot and gameplay exit only, no blanking on submenu returns")
+assert 'EspUacMenuPreview_requestRootReveal(fullChild?2:0);' in touch
+assert 'EspUacMenuPreview_requestRootReveal(1);' in touch
+assert 'EspUacMenuPreview_logoHandoff(1);' in touch and 'EspUacMenuPreview_logoHandoff(0);' in touch
+assert options.index('EspUacMenuPreview_logoHandoff(1);') < options.index('const int returned=returnToMainMenu(')
+assert 'EspUacMenuPreview_logoHandoff(0);' in options
+assert 'logoHandoff=false;' in rom and '!handoff && (!nativeLogoRetained' in rom
+assert 'logoHandoffOrientation==Esp32Orientation_get()' in rom
+assert 'if(handoff)nativeLogoRetained=true;' in rom
+assert 'RootRevealGuard rootReveal(!report->pulseOnly && EspUacMenuPreview_needsRootReveal() && backlightReady);' in video
+print("MAIN-REVEAL P5c: OPTIONS LCD logo handoff; one-shot HELP/LOAD and root reveals")

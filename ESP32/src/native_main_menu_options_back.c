@@ -930,8 +930,11 @@ static void optionsBackTap(int16_t screenX,
     }
     printf("[OPTIONBACK] CONFIRM Back action=native-semantic-return\n");
     optionsBackActive = 0;
+    EspUacMenuPreview_logoHandoff(1);
     PlatformInput_setTapCallback(NULL);
-    if (!returnToMainMenu(optionsDoomRpg)) {
+    const int returned=returnToMainMenu(optionsDoomRpg);
+    EspUacMenuPreview_logoHandoff(0);
+    if (!returned) {
         printf("[OPTIONBACK] FAILED executing fast Back roundtrip\n");
         DoomRPG_esp32MainMenuRecover(optionsDoomRpg, "options-back-failed");
     }

@@ -68,6 +68,11 @@ def git_blob(content: str) -> str:
 
 def restore(filename: str, current: str) -> str:
     original = current
+    if filename == "native_main_menu_actions.c":
+        before = "        if (!DoomRPG_esp32MainMenuReturnToMain(\n                doomRpg,\n                MENU_MAIN_HELP_ABOUT,\n                \"help\",\n                &finalFNV)) {"
+        after = "        EspUacMenuPreview_requestRootReveal(1);\n        const int returned=DoomRPG_esp32MainMenuReturnToMain(\n                doomRpg,\n                MENU_MAIN_HELP_ABOUT,\n                \"help\",\n                &finalFNV);\n        EspUacMenuPreview_requestRootReveal(0);\n        if (!returned) {"
+        assert original.count(after) == 1
+        original = original.replace(after, before, 1)
     # SDL-F29 guards all imports, including headers repeated by consolidated
     # menu source chunks. Unwind those gates only in the history oracle before
     # reconstructing the exact pre-F17 Git blob.
