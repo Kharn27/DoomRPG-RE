@@ -140,19 +140,62 @@ def generate_status(root, out):
     if any(len(p) != 16 or any(not 0 <= v <= 65535 for v in p) for p in palettes):
         raise ValueError("STATUS palette range")
     end = 0
+    original = []
     for i, (offset, crc, pixels, stored, pi) in enumerate(entries):
         if (offset != end or not 0 < stored <= pixels//2 or
                 pixels != (1600 if i < 30 else 680) or pi != (0 if i < 30 else i-29)):
             raise ValueError("STATUS descriptor range")
         end = offset+stored
         packed = decode(data[offset:end], pixels//2)
+        original.append(packed)
         words = [palettes[pi][n] for v in packed for n in (v>>4, v&15)]
         raw = struct.pack("<%dH"%pixels, *words)
         if zlib.crc32(raw) != crc:
             raise ValueError("STATUS decoded band CRC")
     if end != len(data) or len(data)+len(entries)*16+len(palettes)*32 != pack["total"] or pack["total"] != 16129:
         raise ValueError("STATUS asset budget")
+    # P2c: remove the redundant MAX HP / MAX ARM cards; retain the
+    # frozen authoring input and all header/footer/key pixels. Expand the four
+    # original stat cards to 2x2 by inserting texture into blank areas, not
+    # scaling the icons or raster label glyphs.
+    body = bytes(n for packed in original[:30] for v in packed for n in (v>>4, v&15))
+    result = bytearray(body)
+    for sx, sy, dx, dy in ((210,40,9,40),(9,85,160,40),
+                           (109,85,9,85),(210,85,160,85)):
+        for y in range(45):
+            row = body[(sy+y)*320+sx:(sy+y)*320+sx+101]
+            if 5 <= y < 16:
+                wide = row[:44] + row[44:45]*25 + row[44:96] + row[96:97]*25 + row[96:]
+            else:
+                wide = row[:70] + row[70:71]*50 + row[70:]
+            assert len(wide) == 151
+            result[(dy+y)*320+dx:(dy+y)*320+dx+151] = wide
+    for y in range(40,130):
+        result[y*320+158:y*320+160] = body[y*320+109:y*320+110]*2
+    assert result[:40*320] == body[:40*320] and result[130*320:] == body[130*320:]
+    new_data = bytearray()
+    new_entries = []
+    for i, (_, old_crc, pixels, _, pi) in enumerate(entries):
+        if i < 30:
+            indices = result[i*1600:(i+1)*1600]
+            packed = bytes((indices[k]<<4)|indices[k+1] for k in range(0,1600,2))
+        else:
+            packed = original[i]
+        blob = store(packed)
+        if decode(blob,pixels//2) != packed:
+            raise ValueError("P2c STATUS recomposition decode")
+        words = [palettes[pi][n] for v in packed for n in (v>>4,v&15)]
+        crc = zlib.crc32(struct.pack("<%dH"%pixels,*words))
+        if (i<8 or i>=26) and crc != old_crc:
+            raise ValueError("P2c STATUS header/credits/key drift")
+        new_entries.append((len(new_data),crc,pixels,len(blob),pi))
+        new_data.extend(blob)
+    data, entries = new_data, new_entries
+    total = len(data)+len(entries)*16+len(palettes)*32
+    if total > 16129:
+        raise ValueError("P2c STATUS exceeded previous asset budget")
     lines = ["#pragma once", '#include "esp_arsenal_asset_block.h"',
+             "static constexpr unsigned kStatusArtworkBytes=%dU;"%total,
              "static const EspArsenalAsset::Block kStatusBlocks[34]={"]
     lines += ["    {%d,0x%08xU,%d,%d,%d}," % tuple(e) for e in entries]
     lines += ["};", "alignas(4) static const uint16_t kStatusPalettes[5][16]={"]
@@ -160,7 +203,7 @@ def generate_status(root, out):
     lines += ["};", "alignas(4) static const uint8_t kStatusRom[%d]={"%len(data)]
     lines += ["    "+",".join("0x%02x"%v for v in data[i:i+24])+"," for i in range(0,len(data),24)]
     Path(out).write_text("\n".join(lines+["};",""]), encoding="ascii")
-    print("[STATUS-ROM-BUILD] assets=16129 bodyBands=30 keys=4 index4=1 verifiedCRC=34 scratch=5120")
+    print("[STATUS-ROM-BUILD] assets=%d bodyBands=30 keys=4 index4=1 verifiedCRC=34 scratch=5120 stats=4"%total)
 
 def generate(root, out):
     """Firmware build: one immutable INDEX8 pack, no preview/SD output."""

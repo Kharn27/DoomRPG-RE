@@ -215,23 +215,41 @@ int main(){
         assert(equalRect(zero,one,expectedRects[9])&&equalRect(one,max,expectedRects[9]));
         assert(!equalRect(one,max,expectedRects[10])); // passive keys replace blank STATUS footer
         assert(!equalRect(zero,one,expectedRects[6])&&!equalRect(one,max,expectedRects[7]));
-        // Selected tab must match immutable artwork exactly in every theme.
+        // The shared illuminated plate is always on, independent of page.
+        // Only the baked glyph silhouettes within the label region may vary.
         const TFT_eSPI* pages[]={&zero,&one,&max};
+        unsigned changed[3]={};
         uint16_t band[1600];
         for(unsigned block=0;block<8;++block){
             assert(EspArsenalAsset::decode(kInventoryBlocks[block],kInventoryRom,sizeof(kInventoryRom),
                        kInventoryPalettes,kInventoryPaletteCount,band,1600,1600));
-            for(unsigned page=0;page<3;++page){
-                const auto q=expectedRects[6+page];
-                for(int y=block*5;y<(int)(block*5+5);++y)
-                    if(y>=q.t&&y<q.b)for(int x=q.l;x<q.r;++x)
-                        assert(pages[page]->pixels[y*320+x]==band[(y-block*5)*320+x]);
+            for(int y=block*5;y<(int)(block*5+5);++y)if(y>=3&&y<37){
+                for(unsigned tab=0;tab<3;++tab)for(int x=0;x<100;++x){
+                    const int pos=y*320+5+tab*105+x;
+                    const bool label=y>=12&&y<27&&x>=12&&x<94;
+                    const auto a=pages[tab]->pixels[pos];
+                    const auto b=pages[(tab+1)%3]->pixels[pos];
+                    const auto c=pages[(tab+2)%3]->pixels[pos];
+                    assert(b==c);
+                    if(!label)assert(a==b&&a==band[(y-block*5)*320+5+x]);
+                    else if(a!=b)++changed[tab];
+                }
             }
         }
+        for(unsigned n:changed)assert(n>40U);
         p.param1=1U|(99U<<8)|(99U<<24);p.param2=0xffffffffU;p.currentXP=0xffffffffU;p.nextLevelXP=0;
         p.credits=0xffffffffU;p.keys=15;
         assert(EspHubHd_draw(&ref,&p,2,nullptr));
-        assert(!equalRect(one,ref,{58,99,101,114})&&!equalRect(one,ref,{160,99,202,114}));
+        const EspInventoryRect stats[4]={{60,99,152,114},{209,99,302,114},{60,142,152,157},{211,142,303,157}};
+        for(const auto& q:stats)assert(!equalRect(one,ref,q));
+        // Each param2 byte owns exactly one of the enlarged cards.
+        for(unsigned i=0;i<4;++i){
+            auto single=snapshot;single.param2^=(0xffU<<(8U*i));
+            assert(EspHubHd_draw(&regional,&single,2,nullptr));
+            for(unsigned j=0;j<4;++j)assert(equalRect(one,regional,stats[j])==(i!=j));
+            assert(equalRect(one,regional,{0,40,320,80}));
+            assert(equalRect(one,regional,{0,170,320,240}));
+        }
         assert(!equalRect(one,ref,{98,50,137,71})&&!equalRect(one,ref,{186,50,220,61}));
         assert(!equalRect(one,ref,{267,50,301,61})&&!equalRect(one,ref,{78,174,303,185}));
         assert(equalRect(one,ref,{0,0,320,40})&&equalRect(one,ref,expectedRects[9]));

@@ -67,13 +67,38 @@ struct Band {
         }
     }
 };
+// Every tab shares the illuminated INVENTORY steel plate. Preserve the
+// original label silhouettes from the three immutable source tabs. Only the
+// inset label ink responds to selection, never the outer metal or glow.
 void shell(Band& b,unsigned page){
-    const unsigned selected=page==ESP_NATIVE_GAMEPLAY_HUB_PAGE_INVENTORY?ESP_INVENTORY_TAB_INV:
-        page==ESP_NATIVE_GAMEPLAY_HUB_PAGE_STATUS?ESP_INVENTORY_TAB_STATUS:ESP_INVENTORY_TAB_SYSTEM;
-    for(unsigned i=ESP_INVENTORY_TAB_INV;i<=ESP_INVENTORY_TAB_SYSTEM;++i){
-        const auto q=EspInventoryUi_rect(i);
-        // Active tab keeps its original artwork, never a theme outline.
-        if(i!=selected)b.dim(q);
+    const unsigned selected=page==ESP_NATIVE_GAMEPLAY_HUB_PAGE_INVENTORY?0U:
+        page==ESP_NATIVE_GAMEPLAY_HUB_PAGE_STATUS?1U:2U;
+    const uint16_t lit=EspMainMenuSkin_uiAccent(),idle=0xad55;
+    for(int y=b.top;y<b.top+b.rows&&y<37;++y){
+        if(y<3)continue;
+        uint16_t* row=b.p+(y-b.top)*W;
+        const uint16_t texture[3]={row[16],row[17],row[18]};
+        for(int x=0;x<100;++x){
+            const uint16_t source[3]={row[5+x],row[110+x],row[215+x]};
+            const bool label=y>=12&&y<27&&x>=12&&x<94;
+            const unsigned baseGreen=(source[0]>>5)&63U;
+            // Remove the baked gold INVENTORY glyph before using this plate
+            // under the other two labels. Sample adjacent unlettered texture.
+            const uint16_t base=label&&baseGreen>18U?texture[(x+y)%3]:source[0];
+            for(unsigned i=0;i<3U;++i){
+                uint16_t color=base;
+                const unsigned green=(source[i]>>5)&63U;
+                if(label&&green>18U&&(source[i]>>11)>10U){
+                    const uint16_t ink=i==selected?lit:idle;
+                    const unsigned alpha=(green-18U)*2U>31U?31U:(green-18U)*2U;
+                    const unsigned inv=31U-alpha;
+                    color=(uint16_t)(((((base>>11)*inv+(ink>>11)*alpha)/31U)<<11)|
+                         (((((base>>5)&63U)*inv+((ink>>5)&63U)*alpha)/31U)<<5)|
+                         (((base&31U)*inv+(ink&31U)*alpha)/31U));
+                }
+                row[5+i*105+x]=color;
+            }
+        }
     }
     if(page!=ESP_NATIVE_GAMEPLAY_HUB_PAGE_INVENTORY){
         b.dim(EspInventoryUi_rect(ESP_INVENTORY_USE));
@@ -181,11 +206,13 @@ void statusBody(Band& b,const EspNativeGameplayPlayerState& p){
         statusRatio(b,{267,50,301,61},ar,mar,0x5dff);
         gauge(b,{236,65,302,71},ar,mar,0x5dff);
     }else if(b.top<170){
-        static const EspInventoryRect vals[6]={{58,99,101,114},{160,99,202,114},{261,99,303,114},
-                                             {58,142,101,157},{160,142,202,157},{261,142,303,157}};
-        for(unsigned i=0;i<6;++i){
+        // HP/MAX HP and armor/MAX ARM already appear in the live ratios.
+        // Four enlarged cards retain the original param2 byte ordering.
+        static const EspInventoryRect vals[4]={{60,99,152,114},{209,99,302,114},
+                                             {60,142,152,157},{211,142,303,157}};
+        for(unsigned i=0;i<4;++i){
             const auto q=vals[i];if(!overlaps(q,b.top,b.rows))continue;
-            const unsigned v=i==0?mhp:i==1?mar:(unsigned)((p.param2>>(8U*(i-2)))&255U);
+            const unsigned v=(unsigned)((p.param2>>(8U*i))&255U);
             char s[12];snprintf(s,sizeof s,"%u",v);
             b.text(q,s,2,ink);
         }
@@ -340,7 +367,7 @@ int EspHubHd_draw(TFT_eSPI* display,const EspNativeGameplayPlayerState* p,uint8_
     ok=ok&&rowsDone==240U&&art==(status?30U:0U);
     Serial.printf("[HUB-HD] %s page=%s dry=%u rows=%u bands=%u statusArtBands=%u scratch=%u freed=1 heap8=%u->%u us=%lu FNV=%08lx statusArtworkBytes=%u sdReads=0 mutation=no turn=no\n",
         ok?"PASS":"FALLBACK",status?"status":"system",(unsigned)dry,rowsDone,bands,art,scratchBytes,before,
-        (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),(unsigned long)(micros()-start),(unsigned long)fnv,status?16129U:0U);
+        (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),(unsigned long)(micros()-start),(unsigned long)fnv,status?kStatusArtworkBytes:0U);
     return ok?1:0;
 }
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
