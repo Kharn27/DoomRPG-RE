@@ -83,12 +83,6 @@ for filename, (sha, aliases) in REFERENCES.items():
         restored = restore_pre_rc12_note_prefix(restored)
     else:
         if filename == "esp_native_resident_gameplay.c":
-            before = "    if (!DoomRPG_esp32RepaintOpaqueMainMenu(doomRpg, &finalFNV) &&\n        !DoomRPG_esp32MainMenuRecover(doomRpg, \"exit-to-menu-paint\")) {"
-            after = "    EspUacMenuPreview_requestRootReveal(1);\n    const int painted = DoomRPG_esp32RepaintOpaqueMainMenu(doomRpg, &finalFNV);\n    EspUacMenuPreview_requestRootReveal(0);\n    if (!painted &&\n        !DoomRPG_esp32MainMenuRecover(doomRpg, \"exit-to-menu-paint\")) {"
-            assert current.count(after) == 1
-            current = current.replace(after, before, 1)
-            assert current.count('#include "esp_uac_menu_preview.h"\n') == 1
-            current = current.replace('#include "esp_uac_menu_preview.h"\n', '', 1)
             from perf_game_p2a_history import restore_pre_perf_game_p2a
             current = restore_pre_perf_game_p2a(filename, current.encode("utf-8")).decode("utf-8")
             from perf_game_p1_history import restore_pre_perf_game_p1_resident
