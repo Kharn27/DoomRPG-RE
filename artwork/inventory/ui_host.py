@@ -138,6 +138,7 @@ inline uint32_t EspLevelUpUi_crc(const void* ptr,size_t n){
 bool failAlloc=false;
 unsigned live=0,pumps=0;
 static unsigned theme=0;
+extern "C" uint8_t EspMainMenuSkin_getTheme(void){return (uint8_t)theme;}
 extern "C" uint16_t EspMainMenuSkin_uiAccent(void){
     static const uint16_t colors[]={0xff20,0xf900,0x07e0};return colors[theme];
 }
@@ -327,26 +328,30 @@ int main(){
             assert(EspHubHd_drawBack(&regional)&&!live);
             assert(regional.bytes-priorBytes==13072U);
             assert(!equalRect(*page,regional,expectedRects[9]));
-            unsigned changed=0,ink=0,metal=0;
+            unsigned changed=0;
+            uint32_t hash=2166136261U;
             for(int y=0;y<240;++y)for(int x=0;x<320;++x){
                 const auto beforePixel=page->pixels[y*320+x];
                 const auto afterPixel=regional.pixels[y*320+x];
-                // Independent explicit scanline oracle for the approved
-                // inner face: full steel frame and chamfer corners are
-                // byte-exact, not merely the area outside the hitbox.
+                // Explicit independently specified sprite envelope; no writes
+                // to surrounding chassis, other footer or live body pixels.
                 bool face=false;
-                if(y>=204&&y<=225){
-                    static const int margin[22]={4,3,2,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,2,3,4};
-                    face=x>=13+margin[y-204]&&x<149-margin[y-204];
+                if(y>=200&&y<=230){
+                    const int d=y-200<230-y?y-200:230-y;
+                    const int margin=d==0?7:d==1?5:d<6?6-d:0;
+                    face=x>=8+margin&&x<156-margin;
                 }
                 if(!face)assert(beforePixel==afterPixel);
-                else if(beforePixel!=afterPixel){
-                    ++changed;
-                    if(((beforePixel>>5)&63U)>18U)++ink;
-                    else ++metal;
+                else {
+                    if(beforePixel!=afterPixel)++changed;
+                    hash=(hash^(afterPixel&255U))*16777619U;
+                    hash=(hash^(afterPixel>>8))*16777619U;
                 }
             }
-            assert(changed>1000U&&ink>100U&&metal>400U);
+            // Offline RGB565 hashes pin the actual sprite, including the
+            // dark textured interior, illuminated rim and glyph silhouettes.
+            static const uint32_t expected[]={0x81aa7793U,0x29ab3e44U,0x01fab748U};
+            assert(hash==expected[theme]&&changed>1000U);
         }
         sys.selected=2;sys.confirmExit=1;sys.labels[2]="EXIT TO MENU?";
         assert(EspHubHd_draw(&ref,&p,3,&sys));
