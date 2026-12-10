@@ -7,6 +7,7 @@
 #include "esp_main_menu_skin.h"
 #include "esp_native_gameplay_hub.h"
 #include "esp_arsenal_ui.h"
+#include "esp_inventory_ui.h"
 
 /* Native raw HUB leaf: internal close paths intentionally bypass SAVE routing. */
 EspNativeGameplayHubStatus EspNativeGameplayHub_handleActionBase(uint8_t action);
@@ -78,6 +79,24 @@ static EspNativeGameplayHubMenuOverlay menuOverlay;
 /* UI-only, not a gameplay owner; HUB remains the original 28-byte view. */
 static uint8_t notebookOpen;
 static uint8_t notebookPage;
+#if ESP_INVENTORY_NATIVE
+static uint8_t inventoryPhysical,inventoryRejected,inventoryFocus,inventoryBright;
+static uint32_t inventoryPulseAt;
+int EspHubHd_active(void){
+    return inventoryPhysical&&hub.active&&hub.page!=ESP_NATIVE_GAMEPLAY_HUB_PAGE_WEAPONS&&!notebookOpen;
+}
+int EspInventoryUi_active(void){
+    return EspHubHd_active()&&hub.page==ESP_NATIVE_GAMEPLAY_HUB_PAGE_INVENTORY;
+}
+void EspHubHd_systemActive(int active){
+    if(hub.active&&hub.page==ESP_NATIVE_GAMEPLAY_HUB_PAGE_SYSTEM)
+        inventoryPhysical=active?1U:0U;
+}
+static void inventoryFallbackRow(const EspNativeGameplayPlayerState* p){
+    const uint8_t row=EspInventoryUi_legacyRow(p,inventoryFocus);
+    hub.selectedRow=row==ESP_INVENTORY_MISS?0U:row;
+}
+#endif
 
 /* WPN is no longer an inventory tab. Only INV, STAT, SYS cycle. */
 static uint8_t hubNextMenuPage(uint8_t page) {
@@ -667,6 +686,21 @@ static EspNativeGameplayHubStatus paintCurrentPage(void) {
     if(hub.page==ESP_NATIVE_GAMEPLAY_HUB_PAGE_WEAPONS)
         arsenalPhysical=EspArsenalUi_present(&before,hub.selectedRow,ESP_ARSENAL_MISS)?1U:0U;
 #endif
+#if ESP_INVENTORY_NATIVE
+    /* SYSTEM is painted synchronously by the public checkpoint wrapper.
+     * When arriving from a physical HUB page, do not flash its logical
+     * placeholder in between. The wrapper still owns the fallback draw. */
+    const int deferSystemPresent=inventoryPhysical&&hub.page==ESP_NATIVE_GAMEPLAY_HUB_PAGE_SYSTEM;
+    inventoryPhysical=0U;
+    if(hub.page==ESP_NATIVE_GAMEPLAY_HUB_PAGE_INVENTORY&&!notebookOpen&&!inventoryRejected){
+        inventoryBright=1U;inventoryPulseAt=0U;
+        inventoryPhysical=EspInventoryUi_present(&before,inventoryFocus,ESP_INVENTORY_MISS,1U)?1U:0U;
+        if(!inventoryPhysical)inventoryRejected=1U;
+    }else if(hub.page==ESP_NATIVE_GAMEPLAY_HUB_PAGE_STATUS){
+        inventoryPhysical=EspHubHd_present(&before,hub.page,NULL)?1U:0U;
+    }
+    if (!EspHubHd_active() && !deferSystemPresent)
+#endif
     if (!EspArsenalUi_active() && !Esp32PlatformVideo_present()) {
         return ESP_NATIVE_GAMEPLAY_HUB_IO_FAILED;
     }
@@ -683,7 +717,39 @@ static EspNativeGameplayHubStatus paintCurrentPage(void) {
     return ESP_NATIVE_GAMEPLAY_HUB_OK;
 }
 
+#if ESP_INVENTORY_NATIVE
+/* On failed physical draw, restore the existing logical menu and its touch
+ * projection, then stay logical for the remainder of this HUB session. */
+static EspNativeGameplayHubStatus inventoryFallback(const EspNativeGameplayPlayerState* p){
+    inventoryPhysical=0U;inventoryRejected=1U;inventoryFallbackRow(p);
+    return paintCurrentPage()==ESP_NATIVE_GAMEPLAY_HUB_OK?
+        ESP_NATIVE_GAMEPLAY_HUB_REDRAWN:ESP_NATIVE_GAMEPLAY_HUB_IO_FAILED;
+}
+void EspInventoryUi_service(uint32_t now){
+    EspNativeGameplayPlayerState p;
+    if(!EspInventoryUi_active()||EspAssetPack_isOpen())return;
+    if(!inventoryPulseAt){inventoryPulseAt=now;return;}
+    if((uint32_t)(now-inventoryPulseAt)<500U)return;
+    if(!EspNativeGameplayPlayerState_snapshot(&p)||p.active!=1U||
+       EspNativeGameplayPlayerState_fingerprint()!=hub.lastPlayerFNV)return;
+    inventoryPulseAt=now;inventoryBright=!inventoryBright;
+    if(!EspInventoryUi_present(&p,inventoryFocus,inventoryFocus,inventoryBright)){
+        /* The normal resident error/recovery path remains responsible for
+         * returning to the world if the logical redraw cannot be composed. */
+        const uint8_t priorRow=hub.selectedRow;
+        if(inventoryFallback(&p)!=ESP_NATIVE_GAMEPLAY_HUB_REDRAWN){
+            hub.selectedRow=priorRow;
+            (void)Esp32PlatformVideo_present();
+        }
+    }
+}
+#endif
+
 void EspNativeGameplayHub_reset(void) {
+#if ESP_INVENTORY_NATIVE
+    inventoryPhysical=inventoryRejected=0U;inventoryFocus=ESP_INVENTORY_NOTEBOOK;
+    inventoryBright=1U;inventoryPulseAt=0U;
+#endif
 #if ESP_ARSENAL_NATIVE
     arsenalPhysical=0U;
 #endif
@@ -759,6 +825,10 @@ static EspNativeGameplayHubStatus openPage(uint8_t firstPage) {
     if (!menuOverlayCapture(framebuffer)) return ESP_NATIVE_GAMEPLAY_HUB_NOT_READY;
 
     ++hub.opens;
+#if ESP_INVENTORY_NATIVE
+    inventoryPhysical=inventoryRejected=0U;inventoryFocus=ESP_INVENTORY_NOTEBOOK;
+    inventoryBright=1U;inventoryPulseAt=0U;
+#endif
     hub.selectedRow = firstPage == ESP_NATIVE_GAMEPLAY_HUB_PAGE_WEAPONS &&
                               player.weapon < ESP_NATIVE_GAMEPLAY_HUB_WEAPON_GRID_COUNT
                           ? player.weapon : 0U;
@@ -1098,6 +1168,9 @@ EspNativeGameplayHubStatus EspNativeGameplayHub_handleActionBase(uint8_t action)
         expectedProtected = menuOverlay.baselineProtectedFNV;
         menuRestored = framebufferReady() && menuOverlayRestore(framebuffer);
         hub.active = 0U;
+#if ESP_INVENTORY_NATIVE
+        inventoryPhysical=0U;
+#endif
 #if ESP_ARSENAL_NATIVE
         arsenalPhysical=0U;
 #endif
@@ -1181,6 +1254,29 @@ EspNativeGameplayHubStatus EspNativeGameplayHub_handleActionBase(uint8_t action)
             return handleWeaponGridSelect();
         }
         if (hub.page == ESP_NATIVE_GAMEPLAY_HUB_PAGE_INVENTORY) {
+#if ESP_INVENTORY_NATIVE
+            if(EspInventoryUi_active()){
+                const EspNativeGameplayInputState* input=EspNativeGameplayInput_peek();
+                if(!input||!input->active||input->pending||input->action!=ESP_NATIVE_GAMEPLAY_ACTION_SELECT||
+                   input->zone!=ESP_NATIVE_GAMEPLAY_ZONE_SELECT)return ESP_NATIVE_GAMEPLAY_HUB_IGNORED;
+                const uint8_t hit=EspInventoryUi_hit(input->logicalX,input->logicalY);
+                if(!EspNativeGameplayPlayerState_snapshot(&player)||player.active!=1U||
+                   EspNativeGameplayPlayerState_fingerprint()!=hub.lastPlayerFNV||EspAssetPack_isOpen())
+                    return ESP_NATIVE_GAMEPLAY_HUB_NOT_READY;
+                if(hit<=ESP_INVENTORY_NOTEBOOK){
+                    const uint8_t prior=inventoryFocus;
+                    inventoryFocus=hit;inventoryBright=1U;inventoryPulseAt=0U;
+                    if(!EspInventoryUi_present(&player,hit,prior,1U))
+                        return inventoryFallback(&player);
+                    return ESP_NATIVE_GAMEPLAY_HUB_REDRAWN;
+                }
+                if(hit!=ESP_INVENTORY_USE||!EspInventoryUi_canUse(&player,inventoryFocus))
+                    return ESP_NATIVE_GAMEPLAY_HUB_IGNORED;
+                const uint8_t row=EspInventoryUi_legacyRow(&player,inventoryFocus);
+                if(row==ESP_INVENTORY_MISS)return ESP_NATIVE_GAMEPLAY_HUB_IGNORED;
+                hub.selectedRow=row;
+            }
+#endif
             return handleInventorySelect();
         }
         printf("[HUB] SELECT-DEFER page=%s row=%u cause=unsupported-page mutation=no turn=no\n",

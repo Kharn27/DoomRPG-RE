@@ -6,6 +6,7 @@
 #include "esp_native_gameplay_hub_touch_ui.h"
 #include "esp_native_gameplay_input.h"
 #include "esp_native_gameplay_save_ui.h"
+#include "esp_inventory_ui.h"
 
 static const char* targetName(uint8_t target) {
     return target == ESP_NATIVE_SYS_SAVE ? "SAVE" :
@@ -25,6 +26,17 @@ static int targetForPoint(int logicalX,
                           uint8_t* outTarget,
                           uint8_t* outTop,
                           uint8_t* outBottom) {
+#if ESP_INVENTORY_NATIVE
+    if(EspHubHd_active()&&!EspNativeGameplaySave_slotSelectorActive()){
+        if(!outTarget||!outTop||!outBottom)return 0;
+        const uint8_t hit=EspHubHd_hit(ESP_NATIVE_GAMEPLAY_HUB_PAGE_SYSTEM,logicalX,logicalY);
+        if(hit<ESP_HUB_HD_SYS_FIRST||hit>=ESP_HUB_HD_SYS_FIRST+3U)return 0;
+        *outTarget=(uint8_t)(hit-ESP_HUB_HD_SYS_FIRST);
+        const EspInventoryRect q=EspHubHd_systemRect(*outTarget);
+        *outTop=(uint8_t)((q.t+1)/2);*outBottom=(uint8_t)((q.b-1)/2);
+        return 1;
+    }
+#endif
     if (outTarget == NULL || outTop == NULL || outBottom == NULL ||
         logicalX < ESP_NATIVE_SYS_BUTTON_LEFT ||
         logicalX > ESP_NATIVE_SYS_BUTTON_RIGHT) {
@@ -94,6 +106,12 @@ int EspNativeGameplayHubTouchUi_classify(
         outHit->top = top;
         outHit->right = ESP_NATIVE_SYS_BUTTON_RIGHT;
         outHit->bottom = bottom;
+#if ESP_INVENTORY_NATIVE
+        if(EspHubHd_active()){
+            const EspInventoryRect q=EspHubHd_systemRect(target);
+            outHit->left=(uint8_t)((q.l+1)/2);outHit->right=(uint8_t)((q.r-1)/2);
+        }
+#endif
         printf("[NATIVESAVE] TOUCH-HIT row=%s logical=%d,%d action=SELECT direct=yes\n",
                targetName(target),
                logicalX, logicalY);
@@ -102,7 +120,12 @@ int EspNativeGameplayHubTouchUi_classify(
 
     /* Preserve tabs/header Back, but never let blank SYS content synthesize a
      * generic SELECT that could confirm Exit outside its own button. */
-    if (logicalY >= 21 && logicalY < 120) return -1;
+#if ESP_INVENTORY_NATIVE
+    if(!EspHubHd_active()||EspNativeGameplaySave_slotSelectorActive())
+#endif
+    {
+        if (logicalY >= 21 && logicalY < 120) return -1;
+    }
     return EspNativeGameplayHubTouchUi_classifyBase(
         logicalX, logicalY, outHitBase);
 }

@@ -15,6 +15,8 @@ enum { ESP_LU_WIDTH=320, ESP_LU_HEIGHT=240, ESP_LU_ROWS=8,
 extern const uint32_t EspLevelUpUi_baseCrc[ESP_LU_BANDS];
 extern const uint32_t EspLevelUpUi_healthCrc[ESP_LU_HEALTH_H];
 uint32_t EspLevelUpUi_crc(const void* bytes,size_t size);
+/* Same immutable LEVEL UP ROM, no level event or overlay required. */
+int EspLevelUpUi_decodeArtworkBand(uint16_t* pixels,size_t count,unsigned block);
 int EspLevelUpUi_validate(const EspNativeGameplayLevelUpView* view);
 /* Native XP results retain LAST level deltas, not the aggregate delta.
  * Thus the graphical header and old values describe the final level. */

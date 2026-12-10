@@ -18,6 +18,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+
+  inventory-rom-audit:
+    name: INVENTORY P1c and Arsenal palette audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compare ROM candidates and exercise the production C++ block decoder
+        if: ${{ hashFiles('artwork/inventory/source.png') != '' }}
+        run: |
+          python -m pip install --quiet Pillow==11.3.0
+          python artwork/inventory/palette_compare.py --out /tmp/doomrpg-inventory-audit
+          python artwork/inventory/ui_host.py
+      - uses: actions/upload-artifact@v4
+        if: ${{ success() && hashFiles('artwork/inventory/source.png') != '' }}
+        with:
+          name: inventory-palette-audit-${{ github.sha }}
+          path: /tmp/doomrpg-inventory-audit
+          if-no-files-found: error
+          retention-days: 14
+
   gc-script-p3-original-corpus:
     name: GC-SCRIPT P3 original PAK witness extraction
     runs-on: ubuntu-latest

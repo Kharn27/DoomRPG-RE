@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""All 60 actual source blocks, production C++ decoder, exact bytes and bounds."""
+"""Arsenal P1c: quantized base, exact details, production decoder and bounds."""
 from pathlib import Path
 import runpy
 import tempfile
@@ -7,10 +7,13 @@ import subprocess
 import zlib
 root=Path(__file__).resolve().parents[2]
 g=runpy.run_path(str(root/"ESP32/scripts/generate_arsenal_focus_rom.py"))
-blocks=g["encoded_blocks"](root)
+sources=g["source_blocks"](root)
+blocks=g["production_blocks"](root)
 assert len(blocks)==60
 assert sum(len(raw) for raw,_,_ in blocks)==176100
-assert sum(len(blob)+(512 if palette is not None else 0) for _,blob,palette in blocks)<=132108
+assert [raw for raw,_,_ in blocks[48:]]==sources[48:]
+assert zlib.crc32(b"".join(raw for raw,_,_ in blocks[:48]))==0x516f9420
+assert sum(len(blob) for _,blob,_ in blocks)+512*len({tuple(p) for _,_,p in blocks if p is not None})+960==84969
 with tempfile.TemporaryDirectory() as d:
     p=Path(d)
     g["generate"](root,p/"focus.h")
@@ -54,4 +57,4 @@ int main(){
     actual=subprocess.check_output([str(exe)])
     assert actual==b"".join(raw for raw,_,_ in blocks)
     assert [zlib.crc32(raw) for raw,_,_ in blocks]==[zlib.crc32(actual[i:i+3200]) for i in range(0,153600,3200)]+[zlib.crc32(actual[153600+1800*i:153600+1800*(i+1)]) for i in range(3)]+[zlib.crc32(actual[159000+1900*i:159000+1900*(i+1)]) for i in range(9)]
-print("PASS ARSENAL P6 exact 60-block production decoder, source CRC, truncations, bounds, canaries; same pack in normal and runner")
+print("PASS ARSENAL P1c 60-block production decoder, reconstructed base CRC, exact details, truncations, bounds, canaries; same pack in normal and runner")
