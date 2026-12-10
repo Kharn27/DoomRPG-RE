@@ -53,6 +53,8 @@ PAIRS = {
 }
 
 def restore_pre_subtype10_p2i(name,data):
+    from game_ai14_subtype10_p2j_history import restore_pre_subtype10_p2j
+    data=restore_pre_subtype10_p2j(name,data)
     pairs=PAIRS.get(name,[])
     if not pairs: return data
     # Some historical proof pipelines already strip this exact delta upstream.

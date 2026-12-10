@@ -259,6 +259,8 @@ static uint16_t source565(uint16_t c) {
 
 /* Renderer-owned presentation clock and visible candidates. No frame loop. */
 static uint32_t ambientSampleMs, ambientPresentedMs;
+static uint8_t ambientCandidates, ambientFastCandidates, ambientRapidCandidates;
+static uint8_t ambientSuspended;
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
 static EspNativeSubtype10TerminalWitness subtype10Terminal, subtype10TerminalFrame;
 static uint32_t subtype10LastSettledSampleMs;
@@ -307,8 +309,6 @@ int EspNativeSpriteRenderer_cydTestSubtype10Terminal(
     return 1;
 }
 #endif
-static uint8_t ambientCandidates, ambientFastCandidates, ambientRapidCandidates;
-static uint8_t ambientSuspended;
 int EspNativeSpriteRenderer_ambientDue(uint32_t now) {
     return !ambientSuspended &&
            (EspNativeFirstFrame_indicatorDue(now) ||
@@ -1706,6 +1706,9 @@ static int drawAt(Render_t* render,
             (void)EspNativeSubtype10Terminal_sample(
                 &subtype10TerminalFrame.state, ambientSampleMs);
         animation = subtype10TerminalFrame.state.pose;
+        subtype10TerminalFrame.lastSelected = 1U;
+        subtype10TerminalFrame.lastSelectedMs = ambientSampleMs;
+        subtype10TerminalFrame.lastPose = (uint8_t)animation;
         if (!subtype10TerminalFrame.selected) {
             subtype10TerminalFrame.selected = 1U;
             subtype10TerminalFrame.selectedMs = ambientSampleMs;
@@ -1981,11 +1984,14 @@ static int drawAt(Render_t* render,
     if (!glow && entityType == 1U && entitySubtype == 10U &&
         subtype10TerminalFrame.active &&
         subtype10TerminalFrame.sprite == parent->index &&
-        subtype10TerminalFrame.selected &&
-        subtype10TerminalFrame.selectedMs == ambientSampleMs &&
-        animation == subtype10TerminalFrame.selectedPose &&
-        stats->pixelsDrawn > rasterPixelsBefore)
-        subtype10TerminalFrame.rasterized = 1U;
+        subtype10TerminalFrame.lastSelected &&
+        subtype10TerminalFrame.lastSelectedMs == ambientSampleMs &&
+        animation == subtype10TerminalFrame.lastPose &&
+        stats->pixelsDrawn > rasterPixelsBefore) {
+        subtype10TerminalFrame.lastRaster = 1U;
+        if (subtype10TerminalFrame.selectedMs == ambientSampleMs)
+            subtype10TerminalFrame.rasterized = 1U;
+    }
 #endif
     if (EspNativeAmbientSprite_rasterCandidate(
             parent->info, entityType, rasterPixelsBefore,
@@ -2215,6 +2221,10 @@ static int renderImpl(struct Render_s* renderBase,
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
     /* A failed frame or visual preview never publishes the sampled timer. */
     subtype10TerminalFrame = subtype10Terminal;
+    subtype10TerminalFrame.lastSelected = 0U;
+    subtype10TerminalFrame.lastSelectedMs = 0U;
+    subtype10TerminalFrame.lastPose = 0U;
+    subtype10TerminalFrame.lastRaster = 0U;
 #endif
     if (!(preview
               ? EspNativeBspVisibility_buildForView(

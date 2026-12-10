@@ -44,7 +44,10 @@ struct Context {
     EspNativeGameplayPlayerState expectedPlayer;
     uint32_t expectedMonsters, committedBefore, missesBefore;
     int32_t expectedDamage, calcHit;
-    Fingerprints before;
+    Fingerprints before, terminalWorld;
+    EspNativeSubtype10TerminalWitness initialTerminal;
+    uint32_t holdSample, holdLcd;
+    uint8_t holdRaster;
     uint32_t heapBefore,heapMin,largestMin,dmaMin,seq,turns,probes;
     uint32_t started,rollbackAt;
     unsigned mode,pathCount;
@@ -213,7 +216,7 @@ static CydTestResult pathCensus(Context& c){
         if(!CydTestLive_queueWorldTap(&c.live,80,10,ESP_NATIVE_GAMEPLAY_ACTION_PASS_TURN,&c.seq))
             return fail("path-queue");
         printf("[CYDTEST] SUBTYPE10-PATH-LIVE-ARM PASS close=%u seq=%lu turns=%lu terminal=%s\n",
-               c.mode>=10U?0U:c.mode==8U?37U:38U,(unsigned long)c.seq,(unsigned long)c.turns,c.mode>=10U?"required":"none");
+               c.mode>=10U?0U:c.mode==8U?37U:38U,(unsigned long)c.seq,(unsigned long)c.turns,c.mode>=10U?"expiry":"none");
         c.phase=1U;
         return CYD_TEST_AGAIN;
     }
@@ -269,7 +272,7 @@ static CydTestResult pathLive(Context& c){
        (c.pathCount==1U?first!=129U:
         (!EspNativeGameplayMonsterActivation_getOrdered(1,&second)||first!=109U||second!=129U)))
         return fail("path-activation-prefix");
-    if(c.mode>=10U){
+    if(c.mode>=10U&&c.phase==1U){
         EspNativeSubtype10TerminalWitness w{};
         const uint32_t delay=4000U+8U*(129U&255U);
         if(!EspNativeSpriteRenderer_cydTestSubtype10Terminal(&w)||
@@ -287,6 +290,59 @@ static CydTestResult pathLive(Context& c){
             (unsigned)w.state.phase,(unsigned long)delay,(unsigned long)w.sourceMs,
             (unsigned long)w.startedMs,(unsigned long)w.state.dueMs,(unsigned)w.selected,
             (unsigned long)w.selectedMs,(unsigned)w.selectedPose,(unsigned)w.rasterized);
+        if(!w.selected)return fail("terminal-not-selected");
+        c.initialTerminal=w;c.terminalWorld=after;c.phase=3U;
+        return CYD_TEST_AGAIN;
+    }
+    if(c.mode>=10U){
+        const auto& initial=c.initialTerminal;
+        const uint32_t delay=4000U+8U*initial.state.phase;
+        const uint32_t now=(uint32_t)(esp_timer_get_time()/1000LL);
+        const uint32_t elapsed=now-initial.startedMs;
+        if(memcmp(&after,&c.terminalWorld,sizeof after))return fail("terminal-idle-world");
+        if(c.phase!=3U&&c.phase!=4U)return fail("terminal-expiry-phase");
+        const bool hold=c.phase==3U;
+        if(hold?elapsed<1000U:elapsed<=delay)return CYD_TEST_AGAIN;
+        if(hold?elapsed>=delay:elapsed>delay+2000U)return fail("terminal-expiry-timeout");
+        EspNativeSubtype10TerminalWitness pre{},w{};
+        CydTestLcdSnapshot painted{};
+        if(!EspNativeSpriteRenderer_cydTestSubtype10Terminal(&pre)||
+           pre.state.pose!=initial.initialPose||pre.state.dueMs!=initial.state.dueMs||
+           !CydTestLive_redrawSubtype10Terminal(&c.live)||
+           !EspNativeSpriteRenderer_cydTestSubtype10Terminal(&w)||
+           !w.active||!w.committed||w.sprite!=129U||!w.lastSelected||
+           w.state.frameTime!=1U||w.state.phase!=initial.state.phase||
+           w.lastPose!=w.state.pose||w.lastRaster>1U||
+           w.lastSelectedMs-initial.startedMs>delay+2000U||
+           !fingerprints(after)||memcmp(&after,&c.terminalWorld,sizeof after)||
+           !CydTestCrateRng_subtype10MoveResult(129U,dest)||
+           t->scheduledTurns!=c.turns+1U||t->attackProbes!=c.probes||
+           EspNativeGameplayInput_peek()->pending||EspNativeGameplayMonsterActiveSequence_isBusy()||
+           !CydTestLcd_snapshot(painted)||painted.frames<=lcd.frames)
+            return fail("terminal-expiry-redraw");
+        if(hold){
+            if(w.lastSelectedMs-initial.startedMs<1000U||
+               w.lastSelectedMs-initial.startedMs>delay||
+               w.state.pose!=initial.initialPose||w.state.dueMs!=initial.state.dueMs)
+                return fail("terminal-hold");
+            c.holdSample=w.lastSelectedMs;c.holdRaster=w.lastRaster;
+            c.holdLcd=painted.frames;c.phase=4U;
+            printf("[CYDTEST] SUBTYPE10-TERMINAL-HOLD PASS sprite=129 pose=%u sampleMs=%lu dueMs=%lu raster=%u lcdBefore=%lu lcdAfter=%lu world=exact rng=exact turns=unchanged\n",
+                (unsigned)w.state.pose,(unsigned long)c.holdSample,
+                (unsigned long)w.state.dueMs,(unsigned)c.holdRaster,
+                (unsigned long)lcd.frames,(unsigned long)c.holdLcd);
+            return CYD_TEST_AGAIN;
+        }
+        if(w.lastSelectedMs-initial.startedMs<=delay||
+           w.state.pose!=3U-initial.initialPose||
+           w.state.dueMs-w.lastSelectedMs!=delay||
+           lcd.frames<c.holdLcd)return fail("terminal-expiry");
+        printf("[CYDTEST] SUBTYPE10-TERMINAL-EXPIRY PASS sprite=129 before=%u pose=%u sampleMs=%lu oldDueMs=%lu newDueMs=%lu delay=%lu frameTime=1 raster=%u lcdBefore=%lu lcdAfter=%lu world=exact rng=exact turns=unchanged\n",
+            (unsigned)initial.initialPose,(unsigned)w.state.pose,
+            (unsigned long)w.lastSelectedMs,(unsigned long)initial.state.dueMs,
+            (unsigned long)w.state.dueMs,(unsigned long)delay,(unsigned)w.lastRaster,
+            (unsigned long)lcd.frames,(unsigned long)painted.frames);
+        lcd=painted;
     }
     printf("[CYDTEST] SUBTYPE10-PATH-LIVE PASS map=3 sprite=129 close=%u seq=%lu turns=%lu->%lu source=871 dest=%u cohortDest=%u cohortRng=%d memberRng=%u rngBytes=%d probes=0 player=exact monsters=exact positions=exact link=destination projected=yes visual=exact immutable=1 queue=empty lcdFrames=%lu\n",
            c.mode>=10U?0U:c.mode==8U?37U:38U,(unsigned long)c.seq,(unsigned long)c.turns,

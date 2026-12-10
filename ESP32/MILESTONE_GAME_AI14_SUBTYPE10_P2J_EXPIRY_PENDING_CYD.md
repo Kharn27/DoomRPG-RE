@@ -1,0 +1,7 @@
+# P2j — real elapsed terminal hold and expiry (pending CI/CYD)
+
+P2i scoped material 2/2 PASS at 48b1470ec9663b6597637604f77dd251d935d90d; docs-only c7fc6721a8bee61b1b5c891a61a06ad66866cfec. Both terminal transitions and alternate flags witnessed, raster0. P2i push CI failed on FIRE-VIS historical contiguous ambient declaration assertion; restore original declaration adjacency without changing the assertion. Keep actual C scheduler untouched.
+
+P2j runner requires initial pose selection, then one canonical settled redraw after >=1000ms but <=5032ms (hold), and one after strictly >5032ms (expiry). No artificial clock, no additional input or turn. Use same world lease, actual compositor and successful LCD presentation. Record actual target selection sample and per-frame raster flag, exact world fingerprints, RNG and turn count. Strict expiry toggles once and rearms from actual sample. Ambient preview does not publish timer; explicit canonical diagnostic redraws do not qualify automatic idle scheduling, interpolation or enemy-visible pixel parity. Occlusion remains a reported limitation, not a reason to synthesize pixels. No production changes, no new profile, no new save format. Historical P2i report remains supported; new explicit expiry marker requires both additional records. No local PlatformIO claim.
+
+After both CI checks pass, flash existing esp32-cyd-test-runner-inverted, POWERON, press SUBTYPE10 twice (index31). Expect HOLD and EXPIRY records before PATH-LIVE. Blocked movement and resurrection remain next gameplay families.

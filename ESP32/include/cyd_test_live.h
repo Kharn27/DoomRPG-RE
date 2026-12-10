@@ -49,6 +49,8 @@ CydTestResult CydTestLive_pollResume(CydTestLive*);
 /* After activation, an adapter may explicitly advance the real coordinator
  * for a pending action/WAIT. Does not itself inject actions or service audio. */
 CydTestResult CydTestLive_service(CydTestLive*);
+/* Diagnostic settled redraw, no new input or monster turn. */
+int CydTestLive_redrawSubtype10Terminal(CydTestLive*);
 /* World-only semantic injection using real classifier + one-slot queue.
  * No modal routing, cosmetic tap feedback or direct dispatch bypass.
  * Coordinates are logical pixels for the current renderer profile.

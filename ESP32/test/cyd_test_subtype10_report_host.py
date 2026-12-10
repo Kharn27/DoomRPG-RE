@@ -194,3 +194,19 @@ reject([l for l in terminal if l!=terminal_line])
 for source,target in (("pose=3","pose=0"),("frameTime=1","frameTime=2"),("delay=5032","delay=5031"),("dueMs=6232","dueMs=6231"),("selectedPose=3","selectedPose=0"),("rng=unchanged","rng=changed")):
     reject([l.replace(source,target) if l==terminal_line else l for l in terminal])
 print("SUBTYPE10 P2i terminal report PASS")
+
+# P2j: actual clock hold and expiry, separate physical redraws, historic P2i preserved.
+hold_line="SUBTYPE10-TERMINAL-HOLD PASS sprite=129 pose=3 sampleMs=2500 dueMs=6232 raster=0 lcdBefore=2 lcdAfter=3 world=exact rng=exact turns=unchanged"
+expiry_line="SUBTYPE10-TERMINAL-EXPIRY PASS sprite=129 before=3 pose=0 sampleMs=6233 oldDueMs=6232 newDueMs=11265 delay=5032 frameTime=1 raster=0 lcdBefore=3 lcdAfter=4 world=exact rng=exact turns=unchanged"
+expiry=[]
+for l in terminal:
+    if l.startswith("SUBTYPE10-PATH-LIVE-ARM "): l=l.replace("terminal=required","terminal=expiry")
+    if l.startswith("SUBTYPE10-PATH-LIVE "):
+        expiry.extend((hold_line,expiry_line))
+        l=l.replace("lcdFrames=3","lcdFrames=4")
+    expiry.append(l)
+assert check(expiry)["cases"]==1
+for bad in (hold_line,expiry_line): reject([l for l in expiry if l!=bad])
+for source,target in (("sampleMs=6233","sampleMs=6232"),("newDueMs=11265","newDueMs=11264"),("pose=0","pose=3"),("lcdAfter=4","lcdAfter=3"),("rng=exact","rng=changed")):
+    reject([l.replace(source,target) if l==expiry_line else l for l in expiry])
+print("SUBTYPE10 P2j terminal hold/expiry report PASS")

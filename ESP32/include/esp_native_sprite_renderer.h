@@ -81,10 +81,11 @@ void EspNativeSpriteRenderer_resetAmbient(void);
 #include "esp_native_subtype10_terminal.h"
 typedef struct EspNativeSubtype10TerminalWitness_s {
     EspNativeSubtype10TerminalState state;
-    uint32_t sourceMs, startedMs, selectedMs;
+    uint32_t sourceMs, startedMs, selectedMs, lastSelectedMs;
     uint16_t sprite;
     uint8_t beforePose, initialPose, selectedPose;
     uint8_t active, committed, selected, rasterized;
+    uint8_t lastSelected, lastPose, lastRaster;
 } EspNativeSubtype10TerminalWitness;
 /* One diagnostic-only settled movement lease, never an entity/save owner. */
 int EspNativeSpriteRenderer_cydTestStageSubtype10Terminal(uint16_t sprite);

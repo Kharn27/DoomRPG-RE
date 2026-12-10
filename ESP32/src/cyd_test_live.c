@@ -30,6 +30,7 @@
 #include "esp_native_gameplay_player_state.h"
 #include "esp_native_gameplay_save_ui.h"
 #include "esp_native_gameplay_present_gate.h"
+#include "esp_native_gameplay_frame.h"
 #include "esp_native_gameplay_hud.h"
 #include "esp_native_gameplay_status_message.h"
 #include "esp_native_gameplay_weapon.h"
@@ -515,6 +516,18 @@ CydTestResult CydTestLive_service(CydTestLive* c){
     EspNativeGameplaySessionCoordinator_service(doomRpg);
     if(EspNativeGameplaySession_hasFailed())return CYD_TEST_FAIL;
     return EspNativeGameplaySession_isActive()?CYD_TEST_PASS:CYD_TEST_AGAIN;
+}
+int CydTestLive_redrawSubtype10Terminal(CydTestLive* c){
+    const EspPlayerViewState* v=EspPlayerView_view();
+    EspNativeGameplayFrameStats frame={0};
+    if(!c||lease!=c||!c->owns||!c->active||!rootValid()||
+       !EspNativeGameplaySession_isActive()||!EspNativeResidentGameplay_turnLampWorld()||
+       EspNativeResidentGameplay_turnLampBusy()||EspNativeGameplayInput_peek()->pending||
+       EspNativeGameplayPresentGate_isArmed()||EspAssetPack_isOpen()||
+       !v||v->targetMapId!=3U||v->viewX!=v->destX||v->viewY!=v->destY||
+       v->viewAngle!=v->destAngle)return 0;
+    return EspNativeGameplayFrame_renderTurn(EspNativeRootOwners_live()->render,
+        (uint8_t)v->viewAngle,&frame)&&frame.finalPresented&&rootValid();
 }
 int CydTestLive_queueWorldTap(CydTestLive* c,int x,int y,uint8_t expected,uint32_t* sequence){
     EspNativeGameplayTouchHit hit={0};
