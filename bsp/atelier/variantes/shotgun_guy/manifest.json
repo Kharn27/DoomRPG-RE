@@ -1,0 +1,141 @@
+{
+  "status": "offline candidate; not wired into runtime",
+  "base_logical_id": 17,
+  "palette_rgb565": [
+    "0000",
+    "1082",
+    "2104",
+    "39c7",
+    "5acb",
+    "8430",
+    "3983",
+    "5ac6",
+    "4082",
+    "78c3",
+    "b944",
+    "f202",
+    "7205",
+    "b3aa",
+    "edb1",
+    "ff76"
+  ],
+  "palette_source_bgr565": [
+    "0000",
+    "1082",
+    "2104",
+    "39c7",
+    "5acb",
+    "8430",
+    "1987",
+    "32cb",
+    "1088",
+    "18cf",
+    "2157",
+    "121e",
+    "2a0e",
+    "53b6",
+    "8dbd",
+    "b77f"
+  ],
+  "transparent_index": 16,
+  "source_sheet_sha256": "9b4788cb1918dd48aecb872cd5d92e6aa920a5bca187d85e28b310a983cb4fc5",
+  "frames": [
+    {
+      "frame": 0,
+      "aliases": [
+        0
+      ],
+      "width": 50,
+      "height": 55,
+      "x_min": 14,
+      "y_min": 9,
+      "opaque_pixels": 1019,
+      "mask_bytes_manifest_original": 350,
+      "packed_bytes_estimate": 510,
+      "png": "frame_00.png",
+      "sha256": "791700b494dda2bc5dbb76e9e3fcabbd6edd5f7da36aac99e9468635f0db854a",
+      "git_blob_sha": "1a47fa880d26e4ec0623b7c3e55e6a36853e4761"
+    },
+    {
+      "frame": 1,
+      "aliases": [
+        1,
+        5
+      ],
+      "width": 41,
+      "height": 55,
+      "x_min": 18,
+      "y_min": 9,
+      "opaque_pixels": 959,
+      "mask_bytes_manifest_original": 287,
+      "packed_bytes_estimate": 480,
+      "png": "frame_01.png",
+      "sha256": "3ecce1b0aaf0a5450ed296c0090d475ba5f01332b229ee46899eb7f0d1662320",
+      "git_blob_sha": "81b8134ca33da2c6e950522e4da94f39552e2ab7"
+    },
+    {
+      "frame": 2,
+      "aliases": [
+        2
+      ],
+      "width": 53,
+      "height": 17,
+      "x_min": 8,
+      "y_min": 47,
+      "opaque_pixels": 576,
+      "mask_bytes_manifest_original": 159,
+      "packed_bytes_estimate": 288,
+      "png": "frame_02.png",
+      "sha256": "09569ae86beba5977070d35fec6dcf01546b13edff181b9b6ee29a8ad443ebe9",
+      "git_blob_sha": "5cb6298cc08c3df1f2828d2d03956110a2ddea36"
+    },
+    {
+      "frame": 3,
+      "aliases": [
+        3
+      ],
+      "width": 46,
+      "height": 55,
+      "x_min": 16,
+      "y_min": 9,
+      "opaque_pixels": 999,
+      "mask_bytes_manifest_original": 322,
+      "packed_bytes_estimate": 500,
+      "png": "frame_03.png",
+      "sha256": "33544f4b8c02d23b355bbc95f1b1903ca47506cb807f3012bd23de4d22d9d59e",
+      "git_blob_sha": "42dce32263404d668fdd5964449f8d2dc6042833"
+    },
+    {
+      "frame": 4,
+      "aliases": [
+        4
+      ],
+      "width": 50,
+      "height": 55,
+      "x_min": 12,
+      "y_min": 9,
+      "opaque_pixels": 1184,
+      "mask_bytes_manifest_original": 350,
+      "packed_bytes_estimate": 592,
+      "png": "frame_04.png",
+      "sha256": "1ed65b9e4e1d0c6cc0e8e84e7f5f67db398207a7e51e6cf82f66091998786e4f",
+      "git_blob_sha": "738daf85d77af2c7876498ef255141f36d7b6353"
+    },
+    {
+      "frame": 6,
+      "aliases": [
+        6
+      ],
+      "width": 51,
+      "height": 55,
+      "x_min": 12,
+      "y_min": 9,
+      "opaque_pixels": 1338,
+      "mask_bytes_manifest_original": 357,
+      "packed_bytes_estimate": 669,
+      "png": "frame_06.png",
+      "sha256": "0d506e77d9b7a97ba7b707db8117bdfa381cc67bedb2b02d2ddbf68facd526a7",
+      "git_blob_sha": "20a1544daff13ec4ebc4e5d7fb6659e014823473"
+    }
+  ]
+}
