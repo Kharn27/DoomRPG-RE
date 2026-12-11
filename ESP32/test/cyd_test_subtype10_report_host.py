@@ -237,3 +237,17 @@ for row in native+live_blocked: reject([l for l in blocked if l!=row])
 for old,new in (("suffixRng=0","suffixRng=1"),("tieUsed=0","tieUsed=1"),("fallback=none","fallback=attack"),("movement=none","movement=committed"),("rngBytes=1","rngBytes=2"),("altAfter=1","altAfter=0"),("order=exact","order=changed"),("projected=no","projected=yes"),("terminal=none","terminal=lease"),("restored=1","restored=0")):
     reject([l.replace(old,new) for l in blocked])
 print("SUBTYPE10 P2l-b report PASS: exact planner, no-move publication, delivered member and negative witnesses")
+
+# P3b-a extends the solo fresh-map census; older captures retain their ABI.
+p3b_row="SUBTYPE10-P3B-ORDER PASS map=3 sprite=129 total=47 inactive=46 active=1 lifecycle=4 selection=5 rejects=2 near=4 far=15 initial=12345678 reordered=87654321 order=exact fixture=synthetic publication=no"
+p3b=[]
+for l in blocked:
+    if l.startswith("SUBTYPE10-PATH-CENSUS "):
+        p3b.append(p3b_row)
+        l+=" p3b=required"
+    p3b.append(l)
+assert check(p3b)["cases"]==1
+reject([l for l in p3b if l!=p3b_row])
+for old,new in (("inactive=46","inactive=45"),("lifecycle=4","lifecycle=3"),("selection=5","selection=4"),("fixture=synthetic","fixture=real"),("reordered=87654321","reordered=12345678"),("near=4","near=15"),("publication=no","publication=yes")):
+    reject([l.replace(old,new) if l==p3b_row else l for l in p3b])
+print("SUBTYPE10 P3b-a report PASS: fresh roster, controlled order, selection and fail-closed witness")

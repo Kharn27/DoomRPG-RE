@@ -7,6 +7,7 @@
 #include <string.h>
 #include "../include/esp_native_subtype10_terminal.h"
 #include "../include/esp_native_subtype10_corpse.h"
+#include "../include/esp_native_subtype10_inactive_order.h"
 
 typedef uint8_t byte;
 typedef bool boolean;
@@ -235,6 +236,53 @@ static void raised(int i) {
     assert(root.random.nextRand==1);
     assert(traceCalls==0 && moveCalls==0);
 }
+static void compareInactive(const EspNativeSubtype10InactiveOrder* order) {
+    assert(order->count==corpseCount());
+    Entity_t* e=game.inactiveMonsters;
+    for(uint16_t i=0;i<order->count;++i){
+        assert(e==E(order->sprites[i]));
+        e=e->monster->nextOnList;
+    }
+    assert(e==game.inactiveMonsters);
+}
+static void inactiveOrderFixtures(void) {
+    unsigned transitions=0;
+    /* All 4^5 activation/deactivation histories, including head, tail,
+     * middle, singleton and empty transitions on actual legacy rings. */
+    for(unsigned history=0;history<1024;++history){
+        init();
+        EspNativeSubtype10InactiveOrder order={0};
+        for(unsigned i=3;i<=5;++i)assert(EspNativeSubtype10Inactive_append(&order,(uint16_t)i));
+        compareInactive(&order);
+        unsigned choices=history;
+        for(unsigned step=0;step<5;++step){
+            const uint16_t sprite=(uint16_t)(2U+(choices&3U));choices>>=2;
+            if(E(sprite)->info&ACTIVE){
+                Game_deactivate(&game,E(sprite));
+                assert(EspNativeSubtype10Inactive_append(&order,sprite));
+            }else{
+                Game_activate(&game,E(sprite));
+                assert(EspNativeSubtype10Inactive_remove(&order,sprite));
+            }
+            compareInactive(&order);++transitions;
+        }
+    }
+    EspNativeSubtype10InactiveOrder full={0};
+    for(uint16_t i=0;i<ESP_SUBTYPE10_INACTIVE_MAX;++i)
+        assert(EspNativeSubtype10Inactive_append(&full,i));
+    EspNativeSubtype10InactiveOrder before=full;
+    assert(!EspNativeSubtype10Inactive_append(&full,100));
+    assert(!EspNativeSubtype10Inactive_remove(&full,100));
+    assert(memcmp(&full,&before,sizeof full)==0);
+    assert(EspNativeSubtype10Inactive_remove(&full,0));
+    before=full;
+    assert(!EspNativeSubtype10Inactive_append(&full,1));
+    assert(!EspNativeSubtype10Inactive_append(&full,1024));
+    assert(memcmp(&full,&before,sizeof full)==0);
+    assert(EspNativeSubtype10Inactive_append(&full,100));
+    assert(full.count==100&&full.sprites[0]==1&&full.sprites[99]==100);
+    printf("[SUBTYPE10-P3B-ORIGINAL] PASS histories=1024 transitions=%u capacity=100 rejects=4 order=exact\n",transitions);
+}
 int main(void) {
     for(int i=0;i<256;++i) {
         init(); decide((byte)i,0); ordinary();
@@ -409,6 +457,7 @@ int main(void) {
     assert(CombatEntity_getHealth(&monsters[3].ce)==0);
     assert(root.random.nextRand==1 && facingCalls==0);
     corpseInvalidFixtures();
+    inactiveOrderFixtures();
     assert(corpseComparisons>=190);
     printf("[SUBTYPE10-P3A-ORIGINAL] PASS differential=%u invalid=5 empty=1 scope=original-ring-and-occupancy-adapter nativeOwner=deferred\n",corpseComparisons);
     puts("SUBTYPE10 ORIGINAL PASS: 512 gate fixtures, radius, mask, list order, reservation, continuation, refill, ordinary AI, raise resolution");
