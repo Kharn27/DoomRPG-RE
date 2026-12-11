@@ -437,6 +437,16 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                     close=0 if diagonal else 37+len(paths)
                     require(case.get("sub10map")==3 and case["liveSpawn"] and not case["liveActive"] and case.get("sub10members") and len(paths)<(1 if diagonal else 2) and line.startswith("SUBTYPE10-PATH PASS ") and num(d,"close")==close and num(d,"targetY")== (case["sub10diagGoal"][1] if diagonal else 1824 if close==37 else 1760) and all(d.get(k)==v for k,v in {"sprite":"129","targetX":str(case["sub10diagGoal"][0]) if diagonal else "480","source":"871","dest":str(case["sub10diagGoal"][3]) if diagonal else "903","mask":"fb87","visits":str(case["sub10diagGoal"][2]) if diagonal else "1","choice":str(case["sub10diagGoal"][4]) if diagonal else "1","tie":"2","localRng":"1","status":"1","publication":"no"}.items()),"invalid subtype10 native path")
                     paths.append(close)
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-BLOCKED-NATIVE "):
+                    rows=case.setdefault("sub10blockedNative",[])
+                    occupancy=num(d,"occupancy")
+                    require(case.get("sub10diagPose")== (805,0) and case.get("sub10paths")==[0] and not case.get("sub10pathCensus") and occupancy==len(rows) and 0<=occupancy<=3 and line.startswith("SUBTYPE10-BLOCKED-NATIVE PASS "),"invalid native blocked planner lifecycle")
+                    blocked=occupancy==3
+                    require(num(d,"north")==25 and num(d,"south")==44 and num(d,"source")==871 and num(d,"dest")==[839,903,839,871][occupancy] and num(d,"status")==int(not blocked) and num(d,"visits")==int(not blocked) and num(d,"localRng")==1+int(not blocked) and num(d,"tieUsed")==int(not blocked) and d.get("restored")=="1" and d.get("publication")=="no","invalid native blocked planner")
+                    rows.append(occupancy)
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-BLOCKED-NATIVE-CENSUS "):
+                    require(case.get("sub10blockedNative")==[0,1,2,3] and not case.get("sub10blockedNativeCensus") and not case.get("sub10pathCensus") and line.startswith("SUBTYPE10-BLOCKED-NATIVE-CENSUS PASS ") and all(d.get(k)==v for k,v in {"open":"3","blocked":"1","topology":"exact","localPrefix":"84","liveRng":"0","turns":"0","publication":"no"}.items()),"invalid native blocked census")
+                    case["sub10blockedNativeCensus"]=True
                 elif suite=="subtype10" and line.startswith("SUBTYPE10-PATH-CENSUS "):
                     members=case.get("sub10members",[])
                     ordinal=num(d,"ordinal")
@@ -446,8 +456,25 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                     require(d.get("next","none") in (("live",) if case.get("sub10diagonal") else ("none","live")),"invalid path next")
                     if not case["sub10pathLive"]:
                         case["liveActive"]=True
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-BLOCKED-LIVE-ARM "):
+                    require(case.get("sub10pathLive") and case.get("sub10pathCensus") and case.get("sub10blockedNativeCensus") and case.get("sub10members")==[(129,10,871,1)] and case.get("sub10diagPose")== (805,0) and not case.get("sub10pathArm") and not case.get("sub10blockedArm") and not case["liveActive"] and line.startswith("SUBTYPE10-BLOCKED-LIVE-ARM PASS ") and num(d,"sprite")==129 and num(d,"seq")>0 and num(d,"turns")==0 and num(d,"altBefore") in (0,1) and num(d,"occupancy")==3,"invalid blocked live arm")
+                    case["sub10blockedArm"]=(num(d,"seq"),num(d,"turns"),num(d,"altBefore"))
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-BLOCKED-LIVE-PLAN "):
+                    require(case.get("sub10blockedArm") and not case.get("sub10blockedPlan") and not case["liveActive"] and line.startswith("SUBTYPE10-BLOCKED-LIVE-PLAN PASS ") and all(d.get(k)==v for k,v in {"sprite":"129","north":"25","south":"44","source":"871","dest":"871","status":"0","visits":"0","suffixRng":"0","tieUsed":"0","restored":"1"}.items()),"invalid blocked live plan")
+                    case["sub10blockedPlan"]=True
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-BLOCKED-LIVE-PUBLISH "):
+                    require(case.get("sub10blockedPlan") and not case.get("sub10blockedPublish") and not case["liveActive"] and line.startswith("SUBTYPE10-BLOCKED-LIVE-PUBLISH PASS ") and all(d.get(k)==v for k,v in {"sprite":"129","tile":"871","suffixRng":"0","tieRng":"0","fallback":"none","move":"0"}.items()),"invalid blocked live publisher")
+                    case["sub10blockedPublish"]=True
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-BLOCKED-LIVE-COMMIT "):
+                    require(case.get("sub10blockedPublish") and not case.get("sub10blockedCommit") and not case["liveActive"] and line.startswith("SUBTYPE10-BLOCKED-LIVE-COMMIT PASS ") and all(d.get(k)==v for k,v in {"ordinal":"1","delivered":"1","memberRng":"1","probes":"0","movement":"none"}.items()),"invalid blocked live delivery")
+                    case["sub10blockedCommit"]=True
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-BLOCKED-LIVE "):
+                    require(case.get("sub10blockedCommit") and not case["liveActive"] and line.startswith("SUBTYPE10-BLOCKED-LIVE PASS "),"invalid blocked live result lifecycle")
+                    seq,start,alt=case["sub10blockedArm"]
+                    require(num(d,"seq")==seq and d.get("turns")==f"{start}->{start+1}" and num(d,"altBefore")==alt and num(d,"altAfter")==1-alt and num(d,"lcdFrames")>0 and all(d.get(k)==v for k,v in {"map":"3","sprite":"129","source":"871","dest":"871","rngBytes":"1","probes":"0","player":"exact","monsters":"exact","positions":"exact","topology":"exact","order":"exact","activation":"exact","projected":"no","terminal":"none","immutable":"1","queue":"empty"}.items()),"invalid blocked live result")
+                    case["liveActive"]=True
                 elif suite=="subtype10" and line.startswith("SUBTYPE10-PATH-LIVE-ARM "):
-                    require(case.get("sub10pathLive") and case.get("sub10pathCensus") and not case.get("sub10pathArm") and not case["liveActive"] and line.startswith("SUBTYPE10-PATH-LIVE-ARM PASS ") and case["sub10members"] in ([[(129,10,871,1)],[(109,1,933,1),(129,10,871,1)]] if case.get("sub10diagonal") else [[(109,1,933,1),(129,10,871,1)]]) and num(d,"close") in ((0,) if case.get("sub10diagonal") else (37,38)) and num(d,"seq")>0,"invalid path live arm")
+                    require(case.get("sub10pathLive") and case.get("sub10pathCensus") and not case.get("sub10pathArm") and not case.get("sub10blockedArm") and not case["liveActive"] and line.startswith("SUBTYPE10-PATH-LIVE-ARM PASS ") and case["sub10members"] in ([[(129,10,871,1)],[(109,1,933,1),(129,10,871,1)]] if case.get("sub10diagonal") else [[(109,1,933,1),(129,10,871,1)]]) and num(d,"close") in ((0,) if case.get("sub10diagonal") else (37,38)) and num(d,"seq")>0,"invalid path live arm")
                     case["sub10pathArm"]=(num(d,"close"),num(d,"seq"),num(d,"turns"))
                     require(d.get("terminal","none") in (("none","required","expiry") if case.get("sub10diagonal") else ("none",)),"invalid terminal admission")
                     case["sub10terminalRequired"]=d.get("terminal") in ("required","expiry")

@@ -210,3 +210,30 @@ for bad in (hold_line,expiry_line): reject([l for l in expiry if l!=bad])
 for source,target in (("sampleMs=6233","sampleMs=6232"),("newDueMs=11265","newDueMs=11264"),("pose=0","pose=3"),("lcdAfter=4","lcdAfter=3"),("rng=exact","rng=changed")):
     reject([l.replace(source,target) if l==expiry_line else l for l in expiry])
 print("SUBTYPE10 P2j terminal hold/expiry report PASS")
+
+# P2l-b uses the physical solo spawn, four independently rolled-back native
+# plans, then a distinct real no-immediate/no-path publication and delivery.
+blocked=[]
+native=[]
+for occupancy,dest in enumerate((839,903,839,871)):
+    open_path=int(occupancy!=3)
+    native.append(f"SUBTYPE10-BLOCKED-NATIVE PASS occupancy={occupancy} north=25 south=44 source=871 dest={dest} status={open_path} visits={open_path} localRng={1+open_path} tieUsed={open_path} restored=1 publication=no")
+native.append("SUBTYPE10-BLOCKED-NATIVE-CENSUS PASS open=3 blocked=1 topology=exact localPrefix=84 liveRng=0 turns=0 publication=no")
+live_blocked=[
+    "SUBTYPE10-BLOCKED-LIVE-ARM PASS sprite=129 seq=2 turns=0 altBefore=0 occupancy=3",
+    "SUBTYPE10-BLOCKED-LIVE-PLAN PASS sprite=129 north=25 south=44 source=871 dest=871 status=0 visits=0 suffixRng=0 tieUsed=0 restored=1",
+    "SUBTYPE10-BLOCKED-LIVE-PUBLISH PASS sprite=129 tile=871 suffixRng=0 tieRng=0 fallback=none move=0",
+    "SUBTYPE10-BLOCKED-LIVE-COMMIT PASS ordinal=1 delivered=1 memberRng=1 probes=0 movement=none",
+    "SUBTYPE10-BLOCKED-LIVE PASS map=3 sprite=129 seq=2 turns=0->1 source=871 dest=871 altBefore=0 altAfter=1 rngBytes=1 probes=0 player=exact monsters=exact positions=exact topology=exact order=exact activation=exact projected=no terminal=none immutable=1 queue=empty lcdFrames=1",
+]
+for l in north:
+    l=l.replace("spawn=837 angle=64","spawn=805 angle=0").replace("tile=837 angle=64","tile=805 angle=0").replace("targetX=352 targetY=1632","targetX=416 targetY=1632")
+    if l.startswith("SUBTYPE10-PATH-CENSUS "): blocked.extend(native)
+    if l.startswith("SUBTYPE10-PATH-LIVE-ARM "): blocked.extend(live_blocked); continue
+    if l.startswith(("SUBTYPE10-PATH-COMMIT ","SUBTYPE10-PATH-LIVE ")): continue
+    blocked.append(l)
+assert check(blocked)["cases"]==1
+for row in native+live_blocked: reject([l for l in blocked if l!=row])
+for old,new in (("suffixRng=0","suffixRng=1"),("tieUsed=0","tieUsed=1"),("fallback=none","fallback=attack"),("movement=none","movement=committed"),("rngBytes=1","rngBytes=2"),("altAfter=1","altAfter=0"),("order=exact","order=changed"),("projected=no","projected=yes"),("terminal=none","terminal=lease"),("restored=1","restored=0")):
+    reject([l.replace(old,new) for l in blocked])
+print("SUBTYPE10 P2l-b report PASS: exact planner, no-move publication, delivered member and negative witnesses")

@@ -12,6 +12,7 @@
 #include "esp_native_gameplay_monster_state.h"
 #include "esp_native_gameplay_monster_position.h"
 #include "esp_native_gameplay_monster_movement_publish.h"
+#include "esp_native_gameplay_monster_movement.h"
 #include "esp_native_sprite_renderer.h"
 #include "esp_native_gameplay_monster_turn.h"
 #include "esp_native_gameplay_monster_retaliation.h"
@@ -48,6 +49,8 @@ struct Context {
     Fingerprints before, terminalWorld;
     EspNativeSubtype10TerminalWitness initialTerminal;
     uint32_t holdSample, holdLcd;
+    uint32_t blockedPlanned,blockedRollback;
+    uint16_t blockedNextOrder;
     uint8_t holdRaster;
     uint32_t heapBefore,heapMin,largestMin,dmaMin,seq,turns,probes;
     uint32_t started,rollbackAt;
@@ -200,7 +203,20 @@ static CydTestResult pathCensus(Context& c){
            !EspNativeGameplayMonsterPosition_snapshot(&c.pathPositions))
             return fail("path-live-cohort");
         c.pathCount=count;
-        c.monster=*m;c.position=*pos;c.link=link;c.visual=visual;
+        c.monster=*m;c.position=*pos;c.link=link;c.visual=visual;c.order=order;
+        if(c.mode>=12U){
+            const auto* movement=EspNativeGameplayMonsterMovement_view();
+            const auto* topology=EspMapSpriteTopology_view();
+            EspNativeSubtype10TerminalWitness terminal{};
+            if(!witness||witness->tile!=805U||c.angle!=0||count!=1U||
+               activation.stateFNV1a!=0xb42b578aU||!movement||!topology||
+               EspNativeGameplayMonsterMovementPublish_isProjected(129U)||
+               EspNativeSpriteRenderer_cydTestSubtype10Terminal(&terminal))
+                return fail("blocked-live-admission");
+            c.blockedPlanned=movement->plannedMoves;
+            c.blockedRollback=movement->rollbackMoves;
+            c.blockedNextOrder=topology->nextLinkOrder;
+        }
         c.turns=turn->scheduledTurns;c.probes=turn->attackProbes;
         const auto* monsters=EspNativeGameplayMonsterState_view();
         c.expectedMonsters=2166136261U;
@@ -213,11 +229,16 @@ static CydTestResult pathCensus(Context& c){
         c.soundBefore=EspNativeAudioIntent_isSoundEnabled();c.soundOwned=true;
         if(!EspNativeAudioIntent_setSoundEnabled(0))return fail("path-sound");
         EspEntranceMusic_stopBeforeLoading();
-        if(!CydTestCrateRng_armSubtype10Path(c.mode>=10U?0U:c.mode==8U?37U:38U))return fail("path-arm");
+        if(!(c.mode>=12U?CydTestCrateRng_armSubtype10BlockedPath():
+             CydTestCrateRng_armSubtype10Path(c.mode>=10U?0U:c.mode==8U?37U:38U)))return fail("path-arm");
         CydTestLcd_reset();
         if(!CydTestLive_queueWorldTap(&c.live,80,10,ESP_NATIVE_GAMEPLAY_ACTION_PASS_TURN,&c.seq))
             return fail("path-queue");
-        printf("[CYDTEST] SUBTYPE10-PATH-LIVE-ARM PASS close=%u seq=%lu turns=%lu terminal=%s\n",
+        if(c.mode>=12U)
+            printf("[CYDTEST] SUBTYPE10-BLOCKED-LIVE-ARM PASS sprite=129 seq=%lu turns=%lu altBefore=%u occupancy=3\n",
+                (unsigned long)c.seq,(unsigned long)c.turns,(unsigned)c.monster.alternateAttack);
+        else
+            printf("[CYDTEST] SUBTYPE10-PATH-LIVE-ARM PASS close=%u seq=%lu turns=%lu terminal=%s\n",
                c.mode>=10U?0U:c.mode==8U?37U:38U,(unsigned long)c.seq,(unsigned long)c.turns,c.mode>=10U?"expiry":"none");
         c.phase=1U;
         return CYD_TEST_AGAIN;
@@ -225,7 +246,52 @@ static CydTestResult pathCensus(Context& c){
     c.phase=2U;
     return CYD_TEST_PASS;
 }
+static CydTestResult blockedLive(Context& c){
+    const auto* t=EspNativeGameplayMonsterTurn_view();
+    if(!t)return fail("blocked-turn");
+    if(t->scheduledTurns==c.turns||EspNativeGameplayInput_peek()->pending||
+       EspNativeResidentGameplay_turnLampBusy()||EspNativeGameplayMonsterActiveSequence_isBusy())
+        return CYD_TEST_AGAIN;
+    const auto* m=EspNativeGameplayMonsterState_find(129U);
+    const auto* pos=EspNativeGameplayMonsterPosition_find(129U);
+    const auto* positions=EspNativeGameplayMonsterPosition_view();
+    const auto* v=EspPlayerView_view();
+    const auto* movement=EspNativeGameplayMonsterMovement_view();
+    const auto* topology=EspMapSpriteTopology_view();
+    auto expected=c.monster;expected.alternateAttack^=1U;
+    auto world=c.before;world.monsters=c.expectedMonsters;
+    Fingerprints after{};CydTestLcdSnapshot lcd{};
+    EspNativeSubtype10TerminalWitness terminal{};
+    uint8_t type=0,sub=0,visual=0;uint16_t link=0,order=0,first=0;
+    if(t->scheduledTurns!=c.turns+1U||t->attackProbes!=c.probes||
+       !m||memcmp(m,&expected,sizeof expected)||!pos||memcmp(pos,&c.position,sizeof c.position)||
+       !positions||positions->count!=c.pathPositions.count||
+       !v||v->viewX!=c.x||v->viewY!=c.y||v->viewAngle!=c.angle||
+       v->destX!=c.x||v->destY!=c.y||v->destAngle!=c.angle||
+       !movement||movement->plannedMoves!=c.blockedPlanned||
+       movement->rollbackMoves!=c.blockedRollback||!topology||
+       topology->nextLinkOrder!=c.blockedNextOrder||
+       !EspMapSpriteTopology_getEntity(129U,&type,&sub,&link,&order)||
+       type!=1U||sub!=10U||link!=c.link||order!=c.order||
+       !EspMapSpriteTopology_getVisualState(129U,&visual)||visual!=c.visual||
+       EspNativeGameplayMonsterMovementPublish_isProjected(129U)||
+       EspNativeSpriteRenderer_cydTestSubtype10Terminal(&terminal)||
+       !CydTestCrateRng_subtype10MoveResult(129U,871U)||
+       !fingerprints(after)||memcmp(&after,&world,sizeof world)||
+       EspNativeGameplayMonsterActivation_count()!=1U||
+       !EspNativeGameplayMonsterActivation_getOrdered(0,&first)||first!=129U||
+       !CydTestFixture_matchesResidentRuntime(&c.live.source)||!CydTestLcd_snapshot(lcd)||!lcd.frames)
+        return fail("blocked-live-state");
+    for(unsigned i=0;i<positions->count;++i)
+        if(memcmp(&positions->records[i],&c.pathPositions.records[i],sizeof positions->records[i]))
+            return fail("blocked-live-position");
+    printf("[CYDTEST] SUBTYPE10-BLOCKED-LIVE PASS map=3 sprite=129 seq=%lu turns=%lu->%lu source=871 dest=871 altBefore=%u altAfter=%u rngBytes=1 probes=0 player=exact monsters=exact positions=exact topology=exact order=exact activation=exact projected=no terminal=none immutable=1 queue=empty lcdFrames=%lu\n",
+        (unsigned long)c.seq,(unsigned long)c.turns,(unsigned long)t->scheduledTurns,
+        (unsigned)c.monster.alternateAttack,(unsigned)m->alternateAttack,(unsigned long)lcd.frames);
+    c.phase=2U;return CYD_TEST_PASS;
+}
 static CydTestResult pathLive(Context& c){
+    if(c.mode>=12U)return blockedLive(c);
     const auto* t=EspNativeGameplayMonsterTurn_view();
     if(!t)return fail("path-turn");
     if(t->scheduledTurns==c.turns||EspNativeGameplayInput_peek()->pending||
@@ -527,7 +593,7 @@ static int teardown(void* p,uint8_t){
     CydTestLcd_reset();
     const uint32_t after=heap_caps_get_free_size(MALLOC_CAP_8BIT);
     const int ok=released&&rngRestored&&soundRestored&&(!seen||after==c.heapBefore);
-    if(ok&&c.phase==2U){seen=true;nextMode=(c.mode+1U)%12U;}
+    if(ok&&c.phase==2U){seen=true;nextMode=(c.mode+1U)%14U;}
     printf("[CYDTEST] LIVE-OWNER map=%u idle=%u root=retained soundRestored=%u rngRestored=%u heapBefore=%lu heapAfter=%lu\n",
         c.mode>=6U?3U:2U,(unsigned)ok,(unsigned)soundRestored,(unsigned)rngRestored,(unsigned long)c.heapBefore,(unsigned long)after);
     return ok;

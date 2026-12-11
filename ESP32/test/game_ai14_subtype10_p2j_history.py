@@ -31,6 +31,8 @@ PAIRS = {
 }
 
 def restore_pre_subtype10_p2j(name,data):
+    from game_ai14_subtype10_p2l_b_history import restore_pre_subtype10_p2l_b
+    data=restore_pre_subtype10_p2l_b(name,data)
     pairs=PAIRS.get(name,[])
     if not pairs or pairs[0][0].encode() not in data: return data
     for new,old in reversed(pairs):

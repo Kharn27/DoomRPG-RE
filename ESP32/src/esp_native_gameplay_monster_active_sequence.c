@@ -516,7 +516,18 @@ static void EspNativeGameplayMonsterActiveSequence_serviceBody(struct DoomRPG_s*
         /* Bound P2a to the real ordered prefix through ordinal5. Later
          * members may see a changed topology; their unrelated decisions
          * are not part of this fixture. Do not claim a complete full turn. */
-        if(CydTestCrateRng_subtype10MoveArmed(spriteIndex)&&
+        if(CydTestCrateRng_subtype10BlockedArmed(spriteIndex)){
+            if(!transactionStatus||committed||attackAfter!=attackBefore||
+               activationCount!=1U||activeSeq.turnOrdinal!=1U||activeSeq.turnDelivered!=1U||
+               !CydTestCrateRng_subtype10BlockedDelivered(spriteIndex)){
+                ++activeSeq.deferredTurns;activeSeq.turnInProgress=0U;
+                EspPerfGameP1_abort();
+                printf("[CYDTEST] SUBTYPE10-BLOCKED-LIVE-COMMIT FAIL\n");
+                releaseDeferredDoorVisual(doomRpg,"subtype10-blocked-fixture");
+                return;
+            }
+            printf("[CYDTEST] SUBTYPE10-BLOCKED-LIVE-COMMIT PASS ordinal=1 delivered=1 memberRng=1 probes=0 movement=none\n");
+        }else if(CydTestCrateRng_subtype10MoveArmed(spriteIndex)&&
            CydTestCrateRng_subtype10PathPrefix()>=0&&transactionStatus&&
            committed&&attackAfter==attackBefore&&activeSeq.turnOrdinal==activationCount&&
            activeSeq.turnDelivered==activationCount&&

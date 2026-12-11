@@ -297,6 +297,28 @@ int CydTestCrateRng_armSubtype10Path(unsigned close){
     }
     pathClose=close;pathDiagonal=close==0U;moveMode=6U;armedSubtype10Sprite=129U;return 1;
 }
+/* A separate path mode keeps ranged fallback and the historical open paths
+ * disjoint. The same real ordered prefix lease owns special84. */
+int CydTestCrateRng_armSubtype10BlockedPath(void){
+    if(!CydTestCrateRng_armSubtype10Path(0U))return 0;
+    moveMode=7U;
+    return 1;
+}
+int CydTestCrateRng_subtype10BlockedArmed(uint16_t sprite){
+    return moveMode==7U&&sprite==129U&&sprite==armedSubtype10Sprite;
+}
+int CydTestCrateRng_subtype10BlockedPublished(uint16_t sprite,unsigned suffixCalls){
+    if(!CydTestCrateRng_subtype10BlockedArmed(sprite)||moveStage!=1U||
+       moveDest!=871U||pathPrefix!=0||suffixCalls||!CydTestCrateRng_exact(1))return 0;
+    moveStage=2U;
+    return 1;
+}
+int CydTestCrateRng_subtype10BlockedDelivered(uint16_t sprite){
+    if(!CydTestCrateRng_subtype10BlockedArmed(sprite)||moveStage!=2U||
+       !CydTestCrateRng_exact(1))return 0;
+    moveStage=3U;
+    return 1;
+}
 /* Only at the real ordered member boundary. The preceding unmodified
  * diagonal Hellhound can consume zero (blocked) or one (tie) byte. */
 int CydTestCrateRng_subtype10DiagonalArmed(uint16_t sprite){
@@ -331,7 +353,8 @@ int CydTestCrateRng_subtype10MovePlan(uint16_t sprite,int32_t x,int32_t y,
     uint16_t mask,uint16_t source,uint16_t dest,unsigned calls){
     const EspPlayerViewState* view=EspPlayerView_view();
     const CydTestSubtype10Diagonal* witness=pathDiagonal&&view?CydTestSubtype10Diagonal_find(view->destX,view->destY,view->destAngle):NULL;
-    if((!pathClose&&!pathDiagonal)||pathPrefix<0||sprite!=129U||moveStage||
+    if(CydTestCrateRng_subtype10BlockedArmed(sprite)||
+       (!pathClose&&!pathDiagonal)||pathPrefix<0||sprite!=129U||moveStage||
        (pathDiagonal&&!witness)||!CydTestCrateRng_exact(pathPrefix+1)||
        x!=(witness?witness->goalX:480)||y!=(witness?witness->goalY:pathClose==37U?1824:1760)||mask!=0xfb87U||
        source!=871U||dest!=(witness?witness->dest:903U)||calls!=(pathDiagonal?1U:3U))return 0;
@@ -339,6 +362,11 @@ int CydTestCrateRng_subtype10MovePlan(uint16_t sprite,int32_t x,int32_t y,
 }
 int CydTestCrateRng_subtype10NoMovePlan(uint16_t sprite,int32_t x,int32_t y,
     uint16_t mask,uint16_t source,unsigned calls){
+    if(CydTestCrateRng_subtype10BlockedArmed(sprite)){
+        if(moveStage||pathPrefix!=0||!CydTestCrateRng_exact(1)||
+           x!=416||y!=1632||mask!=0xfb87U||source!=871U||calls)return 0;
+        moveStage=1U;moveDest=source;return 1;
+    }
     if(!CydTestCrateRng_subtype10MoveArmed(sprite)||moveStage||
        !CydTestCrateRng_exact(7)||x!=864||y!=544||mask!=0xfb87U||
        source!=268U||calls!=2U)return 0;
@@ -359,6 +387,8 @@ int CydTestCrateRng_subtype10MoveCommitted(uint16_t sprite,int committed){
     moveStage=2U;return 1;
 }
 int CydTestCrateRng_subtype10MoveResult(uint16_t sprite,uint16_t tile){
+    if(CydTestCrateRng_subtype10BlockedArmed(sprite))
+        return moveStage==3U&&tile==871U&&moveDest==tile&&CydTestCrateRng_exact(1);
     return CydTestCrateRng_subtype10MoveArmed(sprite)&&moveStage==2U&&
            tile==moveDest&&CydTestCrateRng_exact(pathDiagonal?pathPrefix+2:pathClose?pathPrefix+4:11);
 }

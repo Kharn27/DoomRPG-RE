@@ -342,6 +342,13 @@ static int publishNoMove(const char* trigger,
     result->spriteIndex=before->spriteIndex;
     result->sourceTile=result->destTile=before->tileIndex;
     result->rngCalls=calls;
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    if(CydTestCrateRng_subtype10BlockedArmed(before->spriteIndex)){
+        if(strcmp(trigger,"NO-IMMEDIATE-ATTACK")!=0||boundaryPrepared||
+           !CydTestCrateRng_subtype10BlockedPublished(before->spriteIndex,calls))return 0;
+        printf("[CYDTEST] SUBTYPE10-BLOCKED-LIVE-PUBLISH PASS sprite=129 tile=871 suffixRng=0 tieRng=0 fallback=none move=0\n");
+    }
+#endif
     printf("[AI14NOMOVE] COMMIT sprite=%u tile=%u prefixRng=%u tieRng=0 fallback=%s worldMutation=no\n",
            (unsigned)before->spriteIndex,(unsigned)before->tileIndex,
            (unsigned)calls,strcmp(trigger,"RANGED-AI")==0?"attack":"none");
