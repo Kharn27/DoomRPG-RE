@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "../include/esp_native_subtype10_terminal.h"
+#include "../include/esp_native_subtype10_corpse.h"
 
 typedef uint8_t byte;
 typedef bool boolean;
@@ -146,10 +147,77 @@ static void corpse(int i,int dx,int dy) {
     E(i)->linkIndex=(S(i)->y>>6)*32+(S(i)->x>>6);
     monsters[i].ce.param1=(9U<<24)|(18U<<8);
 }
+/* P3a differential adapter: actual original inactive ring and occupancy
+ * leaf. This is NOT a native topology adapter or inactive-order owner. */
+static unsigned corpseComparisons;
+static int corpseRead(void* context,uint16_t ordinal,EspNativeSubtype10CorpseCandidate* row) {
+    Game_t* g=context;
+    Entity_t* e=g->inactiveMonsters;
+    if(!e)return 0;
+    for(uint16_t i=0;i<ordinal;++i){
+        e=e->monster->nextOnList;
+        if(!e||e==g->inactiveMonsters)return 0;
+    }
+    unsigned sprite=(unsigned)((e->info&65535)-1);
+    if(sprite>=8)return 0;
+    *row=(EspNativeSubtype10CorpseCandidate){(uint16_t)sprite,
+        (int16_t)S(sprite)->x,(int16_t)S(sprite)->y,
+        (uint8_t)((S(sprite)->info&SPECIAL)!=0),
+        (uint8_t)((e->info&RESERVED)!=0)};
+    return 1;
+}
+static int corpseOccupied(void* context,int16_t x,int16_t y,uint16_t mask) {
+    assert(mask==16263);
+    return Game_findMapEntityXYFlag(context,x,y,mask)!=NULL;
+}
+static uint16_t corpseCount(void) {
+    uint16_t count=0;
+    Entity_t* e=game.inactiveMonsters;
+    if(e)do{
+        assert(e&&e->monster&&count<8);
+        ++count;
+        e=e->monster->nextOnList;
+    }while(e!=game.inactiveMonsters);
+    return count;
+}
+static void thinkCompared(int caster,byte special) {
+    uint16_t selected=UINT16_MAX;
+    EspNativeSubtype10CorpseResult result=ESP_SUBTYPE10_CORPSE_NONE;
+    if(special<84){
+        const Random_t before=root.random;
+        result=EspNativeSubtype10Corpse_select((int16_t)S(caster)->x,
+            (int16_t)S(caster)->y,corpseCount(),corpseRead,corpseOccupied,&game,&selected);
+        assert(result!=ESP_SUBTYPE10_CORPSE_INVALID);
+        assert(memcmp(&before,&root.random,sizeof(before))==0);
+        ++corpseComparisons;
+    }
+    Entity_aiThink(E(caster));
+    if(special<84){
+        assert(((E(caster)->info&SPECIAL)!=0)==(result==ESP_SUBTYPE10_CORPSE_FOUND));
+        if(result==ESP_SUBTYPE10_CORPSE_FOUND)assert(monsters[caster].target==E(selected));
+        else assert(selected==UINT16_MAX);
+    }
+}
 static void decide(byte special,byte normal) {
     root.random.randTable[0]=special;
     root.random.randTable[1]=normal;
-    Entity_aiThink(E(2));
+    thinkCompared(2,special);
+}
+static int corpseUnavailable(void* context,int16_t x,int16_t y,uint16_t mask) {
+    (void)context;(void)x;(void)y;(void)mask;return -1;
+}
+static void corpseInvalidFixtures(void) {
+    init();corpse(3,64,0);
+    uint16_t selected=UINT16_MAX;
+    assert(EspNativeSubtype10Corpse_select(160,160,0,corpseRead,corpseOccupied,&game,&selected)==ESP_SUBTYPE10_CORPSE_NONE);
+    assert(EspNativeSubtype10Corpse_select(160,160,1025,corpseRead,corpseOccupied,&game,&selected)==ESP_SUBTYPE10_CORPSE_INVALID);
+    assert(EspNativeSubtype10Corpse_select(-1,160,1,corpseRead,corpseOccupied,&game,&selected)==ESP_SUBTYPE10_CORPSE_INVALID);
+    assert(EspNativeSubtype10Corpse_select(160,160,1,NULL,corpseOccupied,&game,&selected)==ESP_SUBTYPE10_CORPSE_INVALID);
+    assert(EspNativeSubtype10Corpse_select(160,160,1,corpseRead,corpseUnavailable,&game,&selected)==ESP_SUBTYPE10_CORPSE_INVALID);
+    assert(selected==UINT16_MAX);
+    S(3)->info=0;S(4)->info=0;S(5)->info=0;
+    assert(EspNativeSubtype10Corpse_select(160,160,4,corpseRead,corpseOccupied,&game,&selected)==ESP_SUBTYPE10_CORPSE_INVALID);
+    assert(selected==UINT16_MAX);
 }
 static void ordinary(void) {
     assert((E(2)->info&SPECIAL)==0);
@@ -205,7 +273,7 @@ int main(void) {
     /* Second caster sees first caster's reservation. */
     init();corpse(3,64,0);corpse(4,128,0);Game_activate(&game,E(5));
     decide(83,0);raised(3);
-    root.random.randTable[1]=83;Entity_aiThink(E(5));
+    root.random.randTable[1]=83;thinkCompared(5,83);
     assert(monsters[5].target==E(4) && (E(4)->info&RESERVED));
     assert(root.random.nextRand==2 && game.combatMonsters==E(5));
     assert(monsters[5].nextAttacker==E(2));
@@ -223,7 +291,7 @@ int main(void) {
     /* Boundary 127 is skipped by the original byte RNG. */
     init();corpse(3,64,0);root.random.nextRand=127;
     root.random.randTable[127]=255;refillFirst=83;
-    Entity_aiThink(E(2));raised(3);assert(refills==1);
+    thinkCompared(2,83);raised(3);assert(refills==1);
     init();root.random.nextRand=126;root.random.randTable[126]=84;
     root.random.randTable[127]=255;refillFirst=0;
     Entity_aiThink(E(2));
@@ -340,6 +408,9 @@ int main(void) {
     assert((E(3)->info&RESERVED)!=0 && (S(3)->info&SPECIAL)!=0);
     assert(CombatEntity_getHealth(&monsters[3].ce)==0);
     assert(root.random.nextRand==1 && facingCalls==0);
+    corpseInvalidFixtures();
+    assert(corpseComparisons>=190);
+    printf("[SUBTYPE10-P3A-ORIGINAL] PASS differential=%u invalid=5 empty=1 scope=original-ring-and-occupancy-adapter nativeOwner=deferred\n",corpseComparisons);
     puts("SUBTYPE10 ORIGINAL PASS: 512 gate fixtures, radius, mask, list order, reservation, continuation, refill, ordinary AI, raise resolution");
     return 0;
 }
