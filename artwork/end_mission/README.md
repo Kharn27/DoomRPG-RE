@@ -4,8 +4,7 @@ Pack graphique extrait de la maquette fournie, pour écran physique 320×240. 29
 
 - `png_320x240/` : sprites à leur taille LCD, sans redimensionnement runtime.
 - `png_master_4x/` : variantes de travail à 4× la grille LCD (1280×960 recomposé), issues de la source 1448×1086.
-- `rgb565le/` : données RGB565 LE sans en-tête, row-major ; masques binaires séparés, un bit par pixel, MSB d'abord, chaque ligne arrondie à l'octet. Un bit à 1 autorise le dessin. Aucun pixel transparent n'est destiné à être affiché.
-- `rgb565_spans/` : variante compacte sans pixels transparents. Pour chaque ligne : u16 nombre de segments ; pour chaque segment : u16 x, u16 longueur, pixels RGB565 LE. Tous les entiers sont little-endian. Taille et coordonnées externes dans le manifest.
+- Les exports alternatifs historiques `rgb565le/` et `rgb565_spans/` sont retirés de l'arbre courant (voir [snapshot P1 avant nettoyage](https://github.com/Kharn27/DoomRPG-RE/tree/84fc7db07c0c208f7815ff682bd62716e8d69339/artwork/end_mission)). Les PNG natifs et les masters restent les sources.
 - `manifest.json` : positions, dimensions, ordre de composition, champs de texte et hitbox.
 - `uac_layout.h` : rectangles C pour le placement.
 - `preview_empty_320x240.png` : recomposition sans textes dynamiques.
@@ -20,7 +19,7 @@ Titres FIN DE NIVEAU et MISSION ACCOMPLIE inclus dans leurs sprites. Le sigle UA
 
 ## Mémoire CYD
 
-Les exports bruts représentent 300,752 octets au stockage (RGB565 + masques), hors index ; la variante par segments représente 165,286 octets. Ne pas tout charger en heap ; un blit par lignes peut travailler avec au plus 640 octets de pixels RGB565 et 40 octets de masque, sans compter les buffers du driver/PAK. Un framebuffer physique supplémentaire de 320×240 en RGB565 coûterait 153600 octets : ne pas l'allouer sur le classic CYD sans PSRAM. L'intégration doit choisir une route de présentation native adaptée et conserver les invariants mémoire du projet. Les données brutes ne sont pas un PAK compilé et ne présument pas du format de ressources existant.
+Les anciens exports bruts représentaient 300,752 octets au stockage (RGB565 + masques), hors index ; la variante par segments représente 165,286 octets. Ne pas tout charger en heap ; un blit par lignes peut travailler avec au plus 640 octets de pixels RGB565 et 40 octets de masque, sans compter les buffers du driver/PAK. Un framebuffer physique supplémentaire de 320×240 en RGB565 coûterait 153600 octets : ne pas l'allouer sur le classic CYD sans PSRAM. L'intégration doit choisir une route de présentation native adaptée et conserver les invariants mémoire du projet. Les données brutes ne sont pas un PAK compilé et ne présument pas du format de ressources existant.
 
 ## Vérifications
 
@@ -28,7 +27,7 @@ Couverture de tous les pixels de l'écran par les éléments statiques, absence 
 
 ## Déploiement dans le dépôt
 
-Les 29 BMP finaux sont dans `../../sdroot/doomrpg/img/`, sous les noms `end_mission_<id>.bmp`, au format BMP V4 32 bits BI_BITFIELDS, BGRA, masques RGBA identiques à ceux des images du menu UAC. Sur la carte SD, le dossier cible est `/doomrpg/img/`. Les PNG, variantes RGB565, manifestes, aperçus et outils restent exclusivement dans l'atelier. Le manifest décrit les coordonnées physiques 320×240, pas celles du framebuffer logique. Aucune intégration firmware n'est activée par cet import.
+Les 29 BMP finaux sont dans `../../sdroot/doomrpg/img/`, sous les noms `end_mission_<id>.bmp`, au format BMP V4 32 bits BI_BITFIELDS, BGRA, masques RGBA identiques à ceux des images du menu UAC. Sur la carte SD, le dossier cible est `/doomrpg/img/`. Les PNG, manifestes, aperçus et outils restent exclusivement dans l'atelier. Le manifest conserve les dimensions et descriptions des exports historiques à titre documentaire ; ces chemins alternatifs ne font plus partie du kit courant. Le manifest décrit les coordonnées physiques 320×240, pas celles du framebuffer logique. Aucune intégration firmware n'est activée par cet import.
 
 Vérifier depuis la racine du dépôt (Python 3 + Pillow) :
 
