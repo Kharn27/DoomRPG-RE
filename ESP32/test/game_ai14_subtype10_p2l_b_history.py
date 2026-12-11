@@ -29,7 +29,13 @@ PAIRS = {
 }
 
 def restore_pre_subtype10_p2l_b(name,data):
-    for new,old in reversed(PAIRS.get(name,[])):
+    pairs=PAIRS.get(name,[])
+    # Both F25/F26 and the nested PERF-GAME history can call this inverse.
+    # An already restored source must remain unchanged; partial inverse drift
+    # still fails exact anchor counts and the caller's frozen blob SHA.
+    if not any(new.encode() in data for new,old in pairs):
+        return data
+    for new,old in reversed(pairs):
         new,old=new.encode(),old.encode()
         assert data.count(new)==1,(name,"P2l-b inverse drift")
         data=data.replace(new,old,1)
