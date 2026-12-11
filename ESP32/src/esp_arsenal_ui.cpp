@@ -19,7 +19,7 @@ const char* const labels[12]={"PISTOL","SHOTGUN","SUPER SHOTGUN","CHAINGUN","ROC
 const uint32_t baseCrc[48]={0x5c816996U,0xcad82334U,0x4e5f5664U,0x98c94dddU,0xb236a6f9U,0xc2f11f59U,0x5194f3c8U,0x9a91ba1aU,0x1a3399f4U,0xb91318b3U,0x0555d68aU,0x0612ab84U,0x6005c837U,0x36263d88U,0x844751bcU,0x33f3e399U,0xf2caa427U,0x1c0b445eU,0xe6cf3b1dU,0xf413038eU,0x56c2608eU,0xb31e1678U,0x96b28a81U,0x0adf65f0U,0xddc0cb75U,0x69af656cU,0x5b7f6053U,0x5c2a6597U,0xc0d97f6fU,0x7c74ab23U,0xe539704eU,0xd7be49c3U,0xeeabc56bU,0xec90ba08U,0xea53734cU,0x147f63a0U,0xdd79b916U,0x873a6e34U,0x32159af6U,0xca8a9c43U,0x48d91a90U,0x38d57e98U,0x0008d308U,0xc6a750a4U,0x39e9a768U,0x7a7db8c9U,0x7afdbf35U,0xc84fa579U};
 const uint32_t artCrc[12]={0x3bdddaa9U,0xb6018deaU,0x79a7e315U,0x1e328a2eU,0x9bfed859U,0xfae944ffU,0xaba02603U,0xb5c1f5cfU,0x56c3b4c7U,0xcd9fa6b6U,0xb1354d6bU,0xe787e44cU};
 uint32_t crc(const void* ptr,unsigned n){return EspLevelUpUi_crc(ptr,n);}
-// Every production and runner block uses the same lossless P5 primitive.
+// Every production and runner block uses the same P5 primitive; base CRCs are reconstructed, detail CRCs remain exact.
 static_assert(sizeof(EspArsenalAsset::Block)==16U,"ROM descriptor ABI");
 static_assert(sizeof(kArsenalBlocks)/sizeof(kArsenalBlocks[0])==60U,"ROM block count");
 bool decodeBlock(unsigned index,uint16_t* out,unsigned pixels){
@@ -185,7 +185,7 @@ int EspArsenalUi_draw(TFT_eSPI* display,const EspNativeGameplayPlayerState* p,ui
     }
     ok=ok&&bands==expectedBands;
     heap_caps_free(scratch);
-    Serial.printf("[ARSENAL] %s mode=%s focus=%u prior=%u owned=%03x bands=%u scratch=%u FNV=%08lx heap8=%u->%u us=%lu asset=ROM-lossless file=NONE scratch=FREE turn=no\n",ok?"PASS":"FALLBACK",dry?"verify":full?"full":"regional",(unsigned)focus,(unsigned)prior,(unsigned)p->weapons,bands,Scratch,(unsigned long)fnv,before,(unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),(unsigned long)(micros()-start));
+    Serial.printf("[ARSENAL] %s mode=%s focus=%u prior=%u owned=%03x bands=%u scratch=%u FNV=%08lx heap8=%u->%u us=%lu asset=ROM-index8-base details=lossless file=NONE scratch=FREE turn=no\n",ok?"PASS":"FALLBACK",dry?"verify":full?"full":"regional",(unsigned)focus,(unsigned)prior,(unsigned)p->weapons,bands,Scratch,(unsigned long)fnv,before,(unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),(unsigned long)(micros()-start));
     Serial.printf("[ARSENAL-IO] %s baseSdReads=0 assetSdReads=0 assetSdBytes=0 opens=0 seeks=0 lcdBytes=%u windows=%u decodeBytes=%u romBytes=%u\n",ok?"PASS":"FAIL",lcdBytes,windows,decodeBytes,(unsigned)sizeof(kArsenalRom));
     Serial.printf("[ARSENAL-LZ4] %s mode=%s decodedBands=%u expectedBands=%u detailBlocks=1 decodeCrcUs=%lu paletteBytes=%u descriptorBytes=%u workspace=0 residentRam=0\n",
                   ok?"PASS":"FAIL",full?"full":"regional",bands,expectedBands,(unsigned long)decodeUs,

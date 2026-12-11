@@ -1193,11 +1193,14 @@ static void helpTap(int16_t screenX,
         PlatformInput_setTapCallback(NULL);
         helpStop();
 
-        if (!DoomRPG_esp32MainMenuReturnToMain(
+        EspUacMenuPreview_requestRootReveal(1);
+        const int returned=DoomRPG_esp32MainMenuReturnToMain(
                 doomRpg,
                 MENU_MAIN_HELP_ABOUT,
                 "help",
-                &finalFNV)) {
+                &finalFNV);
+        EspUacMenuPreview_requestRootReveal(0);
+        if (!returned) {
             printf("[MAINHELP] FAILED native Back to MENU_MAIN menu=%d\n",
                    menuSystem->menu);
             helpDoomRpg = NULL;

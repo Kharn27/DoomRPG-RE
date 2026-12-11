@@ -420,6 +420,8 @@ void DoomRPG_esp32MainMenuTouchOnTap(int16_t screenX,
 static PlatformTapCallback downstreamTapCallback = NULL;
 static int gateSelectedItem = 0;
 static int lastTappedItem = -1;
+/* Read-only view of the existing confirmation gate; no second arm owner. */
+int EspUacMenuPreview_armedItem(void) { return lastTappedItem; }
 static uint32_t gateTapCount = 0;
 
 void PlatformInput_setTapCallbackBase(PlatformTapCallback callback);
@@ -463,6 +465,12 @@ static void executeConfirmedAction(int item) {
         return;
     }
 
+    /* OPTIONS keeps the physical logo, never the menu-only heap cache. */
+    if(item==DOOMRPG_ESP32_MAIN_MENU_ACTION_OPTIONS)
+        EspUacMenuPreview_logoHandoff(1);
+    const int fullChild=item==DOOMRPG_ESP32_MAIN_MENU_ACTION_HELP ||
+        (item==DOOMRPG_ESP32_MAIN_MENU_ACTION_LOAD && !EspNativeGameplaySave_mainSelectorActive());
+    EspUacMenuPreview_requestRootReveal(fullChild?2:0);
     /* A transition or LOAD modal must never inherit the physical SD overlay. */
     EspUacMenuPreview_reset();
 
@@ -475,6 +483,8 @@ static void executeConfirmedAction(int item) {
     }
 
     result = DoomRPG_esp32MainMenuDispatchConfirmed(doomRpg, item);
+    EspUacMenuPreview_logoHandoff(0);
+    EspUacMenuPreview_requestRootReveal(0);
     if (result == DOOMRPG_ESP32_MAIN_MENU_DISPATCH_FAILED) {
         printf("[MAINACTION] FAILED dispatch item=%d; recovery=attempt\n", item);
         if (!DoomRPG_esp32MainMenuRecover(doomRpg, "dispatch-failed")) {
@@ -509,8 +519,11 @@ static void gatedTap(int16_t screenX,
     if (EspNativeGameplaySave_mainSelectorActive()) {
         const int result = EspNativeGameplaySave_mainSelectorTapPhysical(screenX, screenY);
         if (result == 1) executeConfirmedAction(DOOMRPG_ESP32_MAIN_MENU_ACTION_LOAD);
-        else if (result == -1 && touchActive && touchDoomRpg != NULL)
+        else if (result == -1 && touchActive && touchDoomRpg != NULL) {
+            EspUacMenuPreview_requestRootReveal(1);
             (void)DoomRPG_esp32MainMenuRecover(touchDoomRpg, "slot-selector-back");
+            EspUacMenuPreview_requestRootReveal(0);
+        }
         return;
     }
     /* The original logo was a no-op tap area. Here it is the reversible
@@ -526,10 +539,13 @@ static void gatedTap(int16_t screenX,
         ? EspUacMenu_hitPhysical(screenX, screenY)
         : gateHitItem(screenX, screenY);
     if (hit < 0) {
+        const int wasArmed = lastTappedItem >= 0;
         lastTappedItem = -1;
         /* Invisible legacy rail MUST NOT accept touches behind UAC. */
         if (EspUacMenuPreview_mode() == 0)
             downstreamTapCallback(screenX, screenY, pressure, rawX, rawY);
+        else if (wasArmed)
+            (void)Esp32PlatformVideo_present();
         return;
     }
     if (EspUacMenuPreview_mode() != 0)

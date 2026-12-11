@@ -16,6 +16,8 @@
 #include "esp_load_save_ui.h"
 #include "esp_level_up_ui.h"
 #include "esp_arsenal_ui.h"
+#include "esp_inventory_ui.h"
+#include "esp_audio_entrance_music.h"
 #include "esp_native_gameplay_pickup_miniature.h"
 #include "doomrpg_log.h"
 #include "esp_native_resident_gameplay.h"
@@ -501,7 +503,7 @@ void PlatformVideo_clear(uint16_t color) {
 bool PlatformVideo_presentRegion(int logicalLeft, int logicalTop,
                                  int logicalWidth, int logicalHeight) {
 #if defined(ESP_ARSENAL_NATIVE) && ESP_ARSENAL_NATIVE
-    if(EspArsenalUi_active())return true; // physical modal owns all LCD pixels
+    if(EspArsenalUi_active()||EspHubHd_active())return true; // physical modal owns all LCD pixels
 #endif
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
     EspRedrawAudit_event(ESP_REDRAW_REGION);
@@ -630,8 +632,28 @@ extern "C" int EspLevelUpUi_present(const EspNativeGameplayLevelUpView* view) {
 
 /* Physical LOAD owner uses the same modal invalidation boundary as UAC.
  * Caller owns fallback: any failed strip causes a complete classic redraw. */
+struct RootRevealGuard {
+    bool hidden;
+    uint32_t started;
+    explicit RootRevealGuard(bool hide):hidden(hide),started(0U) {
+        if(hidden){
+            started=millis();
+            ledcWrite(kBacklightChannel,0U);
+        }
+    }
+    ~RootRevealGuard(){
+        if(hidden){
+            const uint32_t duty=((uint32_t)backlightPercent*255U+50U)/100U;
+            ledcWrite(kBacklightChannel,duty);
+            Serial.printf("[MAIN-REVEAL] COMPLETE hiddenMs=%lu percent=%u duty=%u framebufferExtra=0\n",
+                (unsigned long)(millis()-started),(unsigned)backlightPercent,(unsigned)duty);
+        }
+    }
+};
+
 extern "C" int EspLoadSave_present(const EspLoadSaveReport* report) {
     if(!platformDisplay || !framebuffer || !report)return 0;
+    RootRevealGuard rootReveal(!report->pulseOnly && EspUacMenuPreview_needsRootReveal() && backlightReady);
     if(!report->pulseOnly){
     lampWorldFrame=false;
     EspTurnLamp_replaced(&lampState);
@@ -669,9 +691,60 @@ extern "C" int EspArsenalUi_present(const EspNativeGameplayPlayerState* p,uint8_
 #endif
     return ok;
 }
+extern "C" int EspInventoryUi_present(const EspNativeGameplayPlayerState* p,uint8_t focus,uint8_t prior,uint8_t bright){
+    if(!platformDisplay||!framebuffer||!p)return 0;
+    if(prior==ESP_INVENTORY_MISS){
+        if(!EspNativeResidentGameplay_pickupWorldPresent())EspPickupMini_suspend();
+        lampWorldFrame=false;EspTurnLamp_replaced(&lampState);
+#if DOOMRPG_PERF_LCD_REGION_P1
+        regionAudit.invalidate(LcdRegionAudit::Modal);regionReport();
+#endif
+#if LCDREG2_ACTIVE
+        region2Invalidate();
+#endif
+    }
+    const int ok=EspInventoryUi_draw(platformDisplay,p,focus,prior,bright!=0);
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    if(ok){
+        if(prior==ESP_INVENTORY_MISS){EspRedrawAudit_event(ESP_REDRAW_FULL);EspRedrawAudit_event(ESP_REDRAW_FULL_COMMIT);}
+        else EspRedrawAudit_event(ESP_REDRAW_REGION);
+    }
+#endif
+    return ok;
+}
+#if ESP_INVENTORY_NATIVE
+extern "C" void EspHubHd_backFeedback(void){
+    if(!platformDisplay||!framebuffer||!EspHubHd_active())return;
+    if(!EspHubHd_drawBack(platformDisplay))return;
+    const uint32_t start=millis();
+    // Only the already consumed BACK action is in flight. Yield to audio
+    // and FreeRTOS; do not dispatch another touch or a world turn here.
+    while((uint32_t)(millis()-start)<200U){
+        EspEntranceMusic_pumpGameplay();
+        delay(5);
+    }
+    Serial.printf("[HUB-BACK] HOLD ms=%lu audio=serviced turn=no\n",(unsigned long)(millis()-start));
+}
+#endif
+extern "C" int EspHubHd_present(const EspNativeGameplayPlayerState* p,uint8_t page,const EspHubHdSystemView* sys){
+    if(!platformDisplay||!framebuffer||!p)return 0;
+    if(!EspNativeResidentGameplay_pickupWorldPresent())EspPickupMini_suspend();
+    lampWorldFrame=false;EspTurnLamp_replaced(&lampState);
+#if DOOMRPG_PERF_LCD_REGION_P1
+    regionAudit.invalidate(LcdRegionAudit::Modal);regionReport();
+#endif
+#if LCDREG2_ACTIVE
+    region2Invalidate();
+#endif
+    const int ok=EspHubHd_draw(platformDisplay,p,page,sys);
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    if(ok){EspRedrawAudit_event(ESP_REDRAW_FULL);EspRedrawAudit_event(ESP_REDRAW_FULL_COMMIT);}
+#endif
+    return ok;
+}
 bool PlatformVideo_present() {
 #if defined(ESP_ARSENAL_NATIVE) && ESP_ARSENAL_NATIVE
-    if(EspArsenalUi_active())return true; // retain physical modal through logical feedback
+    if(EspArsenalUi_active()||EspHubHd_active())return true; // retain physical modal through logical feedback
 #endif
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
     EspRedrawAudit_event(ESP_REDRAW_FULL);
@@ -687,6 +760,11 @@ bool PlatformVideo_present() {
      * this marker and chooses UAC-120 or the fail-closed classic fallback. */
     (void)EspUacMenuPreview_enterDefault();
     (void)EspUacMenuPreview_enterOptions();
+
+    /* Hide the streamed logo + button rail until the first root frame is
+     * complete. This scope also covers CLASSIC repaint on HD failure.
+     * Do not change the persisted brightness, panel power or audio path. */
+    RootRevealGuard rootReveal(EspUacMenuPreview_needsRootReveal() && backlightReady);
 
     /* Experimental UAC owns the *physical* scanout only while MENU_MAIN is
      * active. Do not briefly display the old dashboard before every UAC

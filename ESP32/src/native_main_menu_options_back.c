@@ -736,6 +736,7 @@ static void optionsBackTap(int16_t screenX,
     }
 
     if (themeOpen) {
+        /* Immediate persistent selector: BACK alone exits normally. */
         if (item == 0) {
             if (!paintVideoState(VIDEO_BACK_ITEM, 0)) {
                 optionsBackActive = 0;
@@ -746,24 +747,15 @@ static void optionsBackTap(int16_t screenX,
             }
             themeOpen = 0U;
             armedItem = -1;
+            PlatformInput_requireFreshTapAfterRelease();
 #if DOOMRPG_ESP32_TOUCH_HITBOX_OVERLAY
             registerOptionsHitboxOverlay();
 #endif
-            printf("[OPTIONSTHEME] BACK to=VIDEO theme=%u state=unchanged\n",
+            printf("[OPTIONSTHEME] BACK to=VIDEO theme=%u state=unchanged confirmation=single-tap\n",
                    (unsigned)EspMainMenuSkin_getTheme());
             return;
         }
         if (item >= 1 && item < DOOMRPG_ESP32_THEME_CARD_COUNT) {
-            if (armedItem != item) {
-                if (!paintArmedPreference(3, item)) {
-                    optionsBackActive = 0;
-                    PlatformInput_setTapCallback(NULL);
-                    DoomRPG_esp32MainMenuRecover(optionsDoomRpg, "theme-arm-failed");
-                    return;
-                }
-                armedItem = item;
-                return;
-            }
             const uint8_t before = EspMainMenuSkin_getTheme();
             const uint8_t after = (uint8_t)(item - 1);
             if (after != before) {
@@ -779,38 +771,25 @@ static void optionsBackTap(int16_t screenX,
                     return;
                 }
             }
-            if (!paintVideoState(VIDEO_BACK_ITEM, 0)) {
+            if (!paintThemeState()) {
                 if (after != before) {
                     (void)EspMainMenuSkin_setTheme(before);
                     const int restored = EspNativeConfig_saveTheme(before);
-                    printf("[OPTIONSTHEME] ROLLBACK reason=video-repaint restored=%d\n",
+                    printf("[OPTIONSTHEME] ROLLBACK reason=theme-repaint restored=%d\n",
                            restored);
                 }
                 optionsBackActive = 0;
                 PlatformInput_setTapCallback(NULL);
                 DoomRPG_esp32MainMenuRecover(optionsDoomRpg,
-                                             "theme-autoback-failed");
+                                             "theme-selection-repaint-failed");
                 return;
             }
-            themeOpen = 0U;
             armedItem = -1;
             PlatformInput_requireFreshTapAfterRelease();
-#if DOOMRPG_ESP32_TOUCH_HITBOX_OVERLAY
-            registerOptionsHitboxOverlay();
-#endif
-            printf("[OPTIONSTHEME] SELECT %u->%u changed=%s confirmation=two-tap autoBack=VIDEO persistence=sd-v3\n",
+            printf("[OPTIONSTHEME] SELECT %u->%u changed=%s confirmation=single-tap stay=THEME persistence=sd-v3\n",
                    (unsigned)before, (unsigned)after,
                    before == after ? "no" : "yes");
             return;
-        }
-        if (armedItem != -1) {
-            if (!paintThemeState()) {
-                optionsBackActive = 0;
-                PlatformInput_setTapCallback(NULL);
-                DoomRPG_esp32MainMenuRecover(optionsDoomRpg, "theme-disarm-failed");
-                return;
-            }
-            armedItem = -1;
         }
         printf("[OPTIONSTHEME] MISS outside-choices no-action\n");
         return;
@@ -883,7 +862,7 @@ static void optionsBackTap(int16_t screenX,
                 return;
             }
             themeOpen = 1U;
-            printf("[OPTIONSTHEME] OPEN from=VIDEO theme=%u choices=CLASSIC/INFERNO/PHOSPHORE confirmTap=2 autoBack=VIDEO\n",
+            printf("[OPTIONSTHEME] OPEN from=VIDEO theme=%u choices=CLASSIC/INFERNO/PHOSPHORE confirmTap=1 stay=THEME backTap=1\n",
                    (unsigned)EspMainMenuSkin_getTheme());
         }
 #if DOOMRPG_ESP32_TOUCH_HITBOX_OVERLAY
@@ -951,8 +930,11 @@ static void optionsBackTap(int16_t screenX,
     }
     printf("[OPTIONBACK] CONFIRM Back action=native-semantic-return\n");
     optionsBackActive = 0;
+    EspUacMenuPreview_logoHandoff(1);
     PlatformInput_setTapCallback(NULL);
-    if (!returnToMainMenu(optionsDoomRpg)) {
+    const int returned=returnToMainMenu(optionsDoomRpg);
+    EspUacMenuPreview_logoHandoff(0);
+    if (!returned) {
         printf("[OPTIONBACK] FAILED executing fast Back roundtrip\n");
         DoomRPG_esp32MainMenuRecover(optionsDoomRpg, "options-back-failed");
     }

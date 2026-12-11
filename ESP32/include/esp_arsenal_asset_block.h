@@ -6,7 +6,8 @@ namespace EspArsenalAsset {
 enum { NoPalette=0xffffU };
 struct Block { uint32_t offset,crc; uint16_t pixels,bytes,palette; };
 // The generated pack is immutable. RGB565 and INDEX8 share the P5 decoder;
-// indexed blocks use an exact RGB565 palette in flash, not extra RAM.
+// indexed blocks use a RGB565 palette in flash, not extra RAM. CRC checks
+// refer to the reconstructed pixels; quantization is host-only.
 inline bool decode(const Block& q,const uint8_t* pack,size_t packSize,
                    const uint16_t (*palettes)[256],size_t paletteCount,
                    uint16_t* out,size_t pixels,size_t capacityPixels){

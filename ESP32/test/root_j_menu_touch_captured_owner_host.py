@@ -98,7 +98,12 @@ typedef enum {
     DOOMRPG_ESP32_MAIN_MENU_DISPATCH_STAY_MAIN = 0,
     DOOMRPG_ESP32_MAIN_MENU_DISPATCH_TRANSITIONED = 1
 } DoomRpgEsp32MainMenuDispatchResult;
-enum { DOOMRPG_ESP32_MAIN_MENU_ACTION_LOAD = 1 };
+enum {
+    DOOMRPG_ESP32_MAIN_MENU_ACTION_START = 0,
+    DOOMRPG_ESP32_MAIN_MENU_ACTION_LOAD = 1,
+    DOOMRPG_ESP32_MAIN_MENU_ACTION_OPTIONS = 2,
+    DOOMRPG_ESP32_MAIN_MENU_ACTION_HELP = 3
+};
 typedef struct { int state; } Canvas;
 typedef struct { int menu; } Menu;
 typedef struct { Canvas* doomCanvas; Menu* menuSystem; } Owners;
@@ -111,17 +116,24 @@ static int touchActive;
 static int dispatchCount, recoveryCount, disabledCount;
 static int nextResult, nextRecover;
 static int lastItem;
+static int selectorActive, revealRequested, handoffRequested;
+static int revealAtDispatch, handoffAtDispatch, resetCount;
 static DoomRPG_t* lastDispatchOwner;
 static DoomRPG_t* lastRecoveryOwner;
 
 static Owners* EspNativeRootOwners_live(void) { return &owners; }
 static void disableMainMenuTouchForTransition(void) { ++disabledCount; }
-static void EspUacMenuPreview_reset(void) { /* host-only no-op: optional preview */ }
+static void EspUacMenuPreview_reset(void) { ++resetCount; }
+static int EspNativeGameplaySave_mainSelectorActive(void) { return selectorActive; }
+static void EspUacMenuPreview_logoHandoff(int enabled) { handoffRequested = enabled; }
+static void EspUacMenuPreview_requestRootReveal(int enabled) { revealRequested = enabled; }
 static DoomRpgEsp32MainMenuDispatchResult
 DoomRPG_esp32MainMenuDispatchConfirmed(DoomRPG_t* root, int item) {
     assert(root != NULL);
     lastDispatchOwner = root;
     lastItem = item;
+    revealAtDispatch = revealRequested;
+    handoffAtDispatch = handoffRequested;
     ++dispatchCount;
     return (DoomRpgEsp32MainMenuDispatchResult)nextResult;
 }
@@ -137,7 +149,10 @@ __PRODUCTION_DISPATCH__
 int main(void) {
     for (int i = 0; i < 4096; ++i) {
         DoomRPG_t* owner = (i & 1) ? &rootA : &rootB;
-        int action = (i % 4 == 0) ? DOOMRPG_ESP32_MAIN_MENU_ACTION_LOAD : 0;
+        int action = (i / 2) % 4;
+        selectorActive = (i / 8) & 1;
+        revealRequested = handoffRequested = resetCount = 0;
+        revealAtDispatch = handoffAtDispatch = -1;
         touchDoomRpg = owner;
         touchActive = 1;
         dispatchCount = recoveryCount = disabledCount = 0;
@@ -151,6 +166,11 @@ int main(void) {
         executeConfirmedAction(action);
         assert(dispatchCount == 1 && lastDispatchOwner == owner);
         assert(lastItem == action);
+        assert(resetCount == 1);
+        assert(handoffAtDispatch == (action == DOOMRPG_ESP32_MAIN_MENU_ACTION_OPTIONS));
+        assert(revealAtDispatch == ((action == DOOMRPG_ESP32_MAIN_MENU_ACTION_HELP ||
+               (action == DOOMRPG_ESP32_MAIN_MENU_ACTION_LOAD && !selectorActive)) ? 2 : 0));
+        assert(revealRequested == 0 && handoffRequested == 0);
         assert(disabledCount == (action != DOOMRPG_ESP32_MAIN_MENU_ACTION_LOAD));
         assert(recoveryCount == (nextResult == DOOMRPG_ESP32_MAIN_MENU_DISPATCH_FAILED));
         if (recoveryCount) assert(lastRecoveryOwner == owner);
@@ -158,15 +178,17 @@ int main(void) {
         // No bound owner, or a gate no longer active: neither dispatch nor
         // callback removal may occur. No global fallback exists to rescue it.
         touchDoomRpg = NULL;
-        dispatchCount = recoveryCount = disabledCount = 0;
+        dispatchCount = recoveryCount = disabledCount = resetCount = 0;
         executeConfirmedAction(action);
         assert(dispatchCount == 0 && recoveryCount == 0 && disabledCount == 0);
+        assert(resetCount == 0 && revealRequested == 0 && handoffRequested == 0);
         touchDoomRpg = owner;
         touchActive = 0;
         executeConfirmedAction(action);
         assert(dispatchCount == 0 && recoveryCount == 0 && disabledCount == 0);
+        assert(resetCount == 0 && revealRequested == 0 && handoffRequested == 0);
     }
-    puts("PASS Root-J captured touch owner: 4096 cycles, 2 roots, LOAD/START,");
+    puts("PASS Root-J captured touch owner: 4096 cycles, 2 roots, all four actions,");
     puts("     fail/recover, NULL/inactive fail-closed; no global owner ABI");
     return 0;
 }

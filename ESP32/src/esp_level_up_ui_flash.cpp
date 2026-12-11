@@ -117,6 +117,13 @@ int render(TFT_eSPI* display,const EspNativeGameplayLevelUpView* view,bool dry){
     return ok?1:0;
 }
 }
+extern "C" int EspLevelUpUi_decodeArtworkBand(uint16_t* pixels,size_t count,unsigned block){
+    if(!pixels||count!=ESP_LU_PIXELS||block>=ESP_LU_BANDS)return 0;
+    return EspLevelUpIndexLz4::decodeIndices(kLevelUpIndexLz4Rom,sizeof(kLevelUpIndexLz4Rom),
+           kLevelUpIndexOffsets[block],kLevelUpIndexOffsets[block+1],pixels,count)&&
+           EspLevelUpIndexLz4::expand(pixels,count,kLevelUpIndexPalette)&&
+           EspLevelUpUi_crc(pixels,ESP_LU_BYTES)==kLevelUpIndexCrc[block];
+}
 int EspLevelUpUi_draw(TFT_eSPI* display,const EspNativeGameplayLevelUpView* view){
     return render(display,view,false);
 }

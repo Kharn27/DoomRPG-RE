@@ -78,6 +78,11 @@ STARFIELD_CADENCE_REVERSE = [
 ]
 
 def restore_pre_help_fullscreen_nav(source: str) -> str:
+    # P5c: reverse only the explicit one-shot reveal on HELP close.
+    before = "        if (!DoomRPG_esp32MainMenuReturnToMain(\n                doomRpg,\n                MENU_MAIN_HELP_ABOUT,\n                \"help\",\n                &finalFNV)) {"
+    after = "        EspUacMenuPreview_requestRootReveal(1);\n        const int returned=DoomRPG_esp32MainMenuReturnToMain(\n                doomRpg,\n                MENU_MAIN_HELP_ABOUT,\n                \"help\",\n                &finalFNV);\n        EspUacMenuPreview_requestRootReveal(0);\n        if (!returned) {"
+    assert source.count(after) == 1, "P5c HELP reveal drift"
+    source = source.replace(after, before, 1)
     # LOAD-SAVE-UI P3a moved the existing declaration before its first use.
     # Reconstruct the original consolidated LOAD include position before
     # matching the older HELP header hunk (keep frozen blob SHAs unchanged).

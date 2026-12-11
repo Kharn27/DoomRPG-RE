@@ -52,7 +52,7 @@ assert '(luminositeOpen || soundOpen) ? luminositeItemAt' in route
 assert '(videoOpen ? videoItemAt(screenX, screenY)' in route
 assert route.count("if (!paintVideoState(VIDEO_BACK_ITEM, 0))") >= 4
 assert route.count('if (armedItem != item && !uacInstant)')==2
-assert route.count('if (armedItem != item)')==4
+assert route.count('if (armedItem != item)')==3
 assert 'const int uacInstant=EspUacMenuPreview_optionsActive();' in route
 assert 'videoOpen = 1U;' in route
 assert 'videoOpen = 0U;' in route
@@ -80,7 +80,16 @@ assert 'DoomRPG_esp32MainMenuReturnToMain(' in touch
 assert 'videoOpen != 0U || luminositeOpen != 0U' in touch
 assert 'paintArmedPreference(1, item)' in route
 assert 'paintArmedPreference(2, item)' in route
-assert 'paintArmedPreference(3, item)' in route
+theme = route[route.index("if (themeOpen) {"):route.index("/* VIDEO has its own four spacious touch zones.")]
+assert 'paintArmedPreference(3, item)' not in theme
+assert 'if (armedItem != item)' not in theme
+assert theme.count("themeOpen = 0U;")==1
+selection=theme[theme.index("if (item >= 1"):]
+assert "themeOpen = 0U;" not in selection and "paintVideoState(" not in selection
+assert selection.index("if (after != before)") < selection.index("EspNativeConfig_saveTheme(after)") < selection.index("EspMainMenuSkin_setTheme(after)") < selection.index("paintThemeState()")
+assert "EspNativeConfig_saveTheme(before)" in selection
+assert "confirmation=single-tap stay=THEME" in selection
+assert theme.count("PlatformInput_requireFreshTapAfterRelease();")==2
 assert 'confirmation=two-tap autoBack=VIDEO' in route
 assert 'PlatformInput_requireFreshTapAfterRelease();' in route
 assert 'luminositeOpen = 0U;' in route

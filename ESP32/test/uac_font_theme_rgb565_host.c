@@ -5,7 +5,7 @@
 #include <stdio.h>
 int main(void) {
     const uint16_t themes[][3] = {
-        {0x19b6U, 0xa534U, 0xfe8aU},
+        {0x73b0U, 0xe240U, 0xff82U},
         {0xda6fU, 0xf800U, 0xfd34U},
         {0x2638U, 0x87e0U, 0xc7b8U}
     };
@@ -20,14 +20,14 @@ int main(void) {
             assert(EspUacFontTheme_tintGray(0xffffU,tone)==tone);
         }
     }
-    /* Actual royal blue / neutral steel / golden-yellow stop coordinates
+    /* CLASSIC blue-steel / DOOM ember / golden-lava stop coordinates
      * flow unchanged through the MENU_MAIN / OPTIONS UAC tint helper. */
     assert(EspUacFontTheme_verticalTone(themes[0][0],themes[0][1],
-                                        themes[0][2],0,25)==0x19b6U);
+                                        themes[0][2],0,25)==0x73b0U);
     assert(EspUacFontTheme_verticalTone(themes[0][0],themes[0][1],
-                                        themes[0][2],12,25)==0xa534U);
+                                        themes[0][2],12,25)==0xe240U);
     assert(EspUacFontTheme_verticalTone(themes[0][0],themes[0][1],
-                                        themes[0][2],24,25)==0xfe8aU);
+                                        themes[0][2],24,25)==0xff82U);
     for (int row=0;row<23;++row) {
         uint16_t a=EspUacFontTheme_verticalTone(themes[0][0],themes[0][1],themes[0][2],row,23);
         uint16_t b=EspUacFontTheme_verticalTone(themes[1][0],themes[1][1],themes[1][2],row,23);
