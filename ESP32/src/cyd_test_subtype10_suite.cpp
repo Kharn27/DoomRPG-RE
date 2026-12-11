@@ -18,6 +18,7 @@
 /* C-only replay layout stays out of this C++ adapter. */
 extern "C" uint32_t EspNativeGameplayMonsterRetaliation_cydTestRejectedProbe(void);
 extern "C" int EspNativeGameplayMonsterMovement_cydTestSubtype10Path(unsigned closeByte);
+extern "C" int EspNativeGameplayMonsterMovement_cydTestSubtype10BlockedPath(void);
 #include "esp_native_gameplay_monster_drop.h"
 #include "esp_native_gameplay_player_state.h"
 #include "esp_native_gameplay_player_pain_visual.h"
@@ -179,6 +180,7 @@ static CydTestResult pathCensus(Context& c){
        (diagonal?!EspNativeGameplayMonsterMovement_cydTestSubtype10Path(0U):
        (!EspNativeGameplayMonsterMovement_cydTestSubtype10Path(37U)||
         !EspNativeGameplayMonsterMovement_cydTestSubtype10Path(38U)))||
+       (diagonal&&witness->tile==805U&&!EspNativeGameplayMonsterMovement_cydTestSubtype10BlockedPath())||
        !CydTestCrateRng_exact(0)||!fingerprints(after)||memcmp(&after,&c.before,sizeof after)||
        memcmp(v,&savedView,sizeof savedView)||memcmp(turn,&savedTurn,sizeof savedTurn)||
        memcmp(m,&savedMonster,sizeof savedMonster)||memcmp(pos,&savedPosition,sizeof savedPosition)||

@@ -1060,6 +1060,90 @@ int EspNativeGameplayMonsterMovement_cydTestSubtype10Path(unsigned closeByte) {
 }
 #endif
 
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+/* P2l-a: controlled occupancy on real native topology, strictly synchronous.
+ * No position owner edits, renderer, live RNG, scheduler or publication.
+ * Two distant inactive enemies act only as temporary linked blockers. */
+int EspNativeGameplayMonsterMovement_cydTestSubtype10BlockedPath(void) {
+    const EspMapSpriteTopologyView* topology=EspMapSpriteTopology_view();
+    const EspPlayerViewState* player=EspPlayerView_view();
+    const EspNativeGameplayMonsterPositionRecord* pos=EspNativeGameplayMonsterPosition_find(129U);
+    uint16_t blockers[2]={MOVE_NO_SPRITE,MOVE_NO_SPRITE};
+    const uint16_t exits[2]={839U,903U};
+    const uint16_t expected[4]={839U,903U,839U,871U};
+    unsigned found=0U;
+    if(!topology||!player||player->targetMapId!=3U||player->destX!=352||
+       player->destY!=1632||player->destAngle!=0||!pos||pos->tileIndex!=871U||
+       pos->worldX!=480U||pos->worldY!=1760U||
+       EspNativeGameplayMonsterActivation_count()!=1U||
+       !EspNativeGameplayMonsterActivation_isActive(129U))return 0;
+    const uint32_t before=topology->stateFNV1a;
+    const uint16_t nextOrder=topology->nextLinkOrder;
+    const uint16_t oldClear=originPlaneClear,oldBlocked=originPlaneBlocked;
+    for(uint32_t i=0U;i<topology->spriteCount&&found<2U;++i){
+        uint8_t type,sub;
+        uint16_t link,order,baseLink,baseOrder;
+        if(!EspMapSpriteTopology_getEntity(i,&type,&sub,&link,&order))return 0;
+        if(i==129U||type!=MOVE_TYPE_ENEMY||
+           (link&(ESP_MAP_SPRITE_TOPOLOGY_LINKED|ESP_MAP_SPRITE_TOPOLOGY_ALIVE))!=
+             (ESP_MAP_SPRITE_TOPOLOGY_LINKED|ESP_MAP_SPRITE_TOPOLOGY_ALIVE)||
+           !order||EspNativeGameplayMonsterActivation_isActive((uint16_t)i)||
+           EspNativeGameplayMonsterMovementPublish_isProjected((uint16_t)i))continue;
+        const uint16_t tile=link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK;
+        const int dx=(int)(tile%32U)-7,dy=(int)(tile/32U)-27;
+        if(dx*dx+dy*dy<64)continue;
+        if(!EspMapSpriteTopology_getEntityBase(i,NULL,NULL,&baseLink,&baseOrder)||
+           baseLink!=link||baseOrder!=order)continue;
+        blockers[found++]=(uint16_t)i;
+    }
+    if(found!=2U)return 0;
+    for(unsigned occupancy=0U;occupancy<4U;++occupancy){
+        EspMapSpriteTopologyRelink tx[2]={{0}};
+        unsigned applied=0U;
+        int ok=1;
+        for(unsigned j=0U;j<2U;++j){
+            if(!(occupancy&(1U<<j)))continue;
+            if(!EspMapSpriteTopology_prepareRelink(blockers[j],exits[j],&tx[j])||
+               !EspMapSpriteTopology_commitPreparedRelink(&tx[j])){ok=0;break;}
+            applied|=1U<<j;
+            uint8_t type;
+            uint16_t link,order;
+            if(!EspMapSpriteTopology_getEntity(blockers[j],&type,NULL,&link,&order)||
+               type!=MOVE_TYPE_ENEMY||link!=tx[j].linkStateAfter||
+               order!=tx[j].linkOrderAfter){ok=0;break;}
+        }
+        ProbeRng rng={0};
+        MovePlan plan={0};
+        rng.state.randTable[0]=84U;
+        rng.state.randTable[1]=2U;
+        uint8_t special=0U;
+        int result=-1;
+        if(ok&&probeNextByte(&rng,&special)&&special==84U)
+            result=aiGoalPlan(129U,10U,480,1760,416,1632,&rng,&plan);
+        const int blocked=occupancy==3U;
+        ok=ok&&result==(blocked?0:1)&&plan.sourceTile==871U&&
+           plan.traceMask==0xfb87U&&rng.calls==(blocked?1U:2U)&&
+           rng.state.nextRand==(blocked?1:2)&&!rng.boundary&&
+           (blocked?(!plan.visitCount&&!plan.tieRandUsed&&!plan.deltaX&&!plan.deltaY):
+            (plan.destTile==expected[occupancy]&&plan.visitCount&&
+             plan.tieRandUsed==1U&&plan.tieRand==2U));
+        for(unsigned j=2U;j>0U;--j){
+            if((applied&(1U<<(j-1U)))&&
+               !EspMapSpriteTopology_rollbackPreparedRelink(&tx[j-1U]))ok=0;
+        }
+        originPlaneClear=oldClear;originPlaneBlocked=oldBlocked;
+        const int restored=topology->stateFNV1a==before&&topology->nextLinkOrder==nextOrder;
+        printf("[CYDTEST] SUBTYPE10-BLOCKED-NATIVE %s occupancy=%u north=%u south=%u source=871 dest=%u status=%d visits=%u localRng=%u tieUsed=%u restored=%u publication=no\n",
+               ok&&restored?"PASS":"FAIL",occupancy,(unsigned)blockers[0],(unsigned)blockers[1],
+               (unsigned)(blocked&&result==0?871U:plan.destTile),result,
+               (unsigned)plan.visitCount,(unsigned)rng.calls,(unsigned)plan.tieRandUsed,(unsigned)restored);
+        if(!ok||!restored)return 0;
+    }
+    printf("[CYDTEST] SUBTYPE10-BLOCKED-NATIVE-CENSUS PASS open=3 blocked=1 topology=exact localPrefix=84 liveRng=0 turns=0 publication=no\n");
+    return 1;
+}
+#endif
+
 static int findCandidate(const EspPlayerViewState* playerView,
                          MovementCandidate* outCandidate,
                          uint32_t* outCandidates) {
