@@ -1,0 +1,191 @@
+[
+  {
+    "bsp": "intro.bsp",
+    "name": "Entrance",
+    "bytes": 21823,
+    "sha256": "d33c4c1ed7b04737f1fc2fdf670a5c1d8f3e26f8bb0efb1f33b1826d222c7b3d",
+    "sprite_records": 344,
+    "resolved_groups": 46,
+    "frame_pngs": 205,
+    "unresolved_ids": [],
+    "change_sprite_ids": [],
+    "trailing_bytes": 0
+  },
+  {
+    "bsp": "level01.bsp",
+    "name": "Sector 1",
+    "bytes": 16521,
+    "sha256": "568c589ab70c213297d9bd0a2e4d102af28c14a1e43d0255139566dd5887f5ef",
+    "sprite_records": 278,
+    "resolved_groups": 50,
+    "frame_pngs": 236,
+    "unresolved_ids": [],
+    "change_sprite_ids": [],
+    "trailing_bytes": 0
+  },
+  {
+    "bsp": "level02.bsp",
+    "name": "Sector 2",
+    "bytes": 18777,
+    "sha256": "04ff3f2436c23f9b3e501c6ac680bb1c31962dccc5221e440e260e872329e038",
+    "sprite_records": 377,
+    "resolved_groups": 53,
+    "frame_pngs": 260,
+    "unresolved_ids": [],
+    "change_sprite_ids": [
+      18
+    ],
+    "trailing_bytes": 0
+  },
+  {
+    "bsp": "level03.bsp",
+    "name": "Sector 3",
+    "bytes": 19615,
+    "sha256": "208db388a3c2fd4ee207a7364962c3e110092ab2226a98f2bbbd565420dac2eb",
+    "sprite_records": 342,
+    "resolved_groups": 46,
+    "frame_pngs": 229,
+    "unresolved_ids": [],
+    "change_sprite_ids": [],
+    "trailing_bytes": 0
+  },
+  {
+    "bsp": "level04.bsp",
+    "name": "Sector 4",
+    "bytes": 21628,
+    "sha256": "b9e92206797c2e82414eed8bf389020ca32a7b790aef96054cbdd30de8bb5598",
+    "sprite_records": 408,
+    "resolved_groups": 50,
+    "frame_pngs": 227,
+    "unresolved_ids": [],
+    "change_sprite_ids": [],
+    "trailing_bytes": 0
+  },
+  {
+    "bsp": "level05.bsp",
+    "name": "Sector 5",
+    "bytes": 25706,
+    "sha256": "3b3d6a8638d22d9eb7b6988bd14bee24c6536f28f6b32b998f0d834994b466f2",
+    "sprite_records": 504,
+    "resolved_groups": 42,
+    "frame_pngs": 204,
+    "unresolved_ids": [],
+    "change_sprite_ids": [],
+    "trailing_bytes": 0
+  },
+  {
+    "bsp": "level06.bsp",
+    "name": "Sector 6",
+    "bytes": 23860,
+    "sha256": "72cb3bc2431e1a461e9745f4f4bb4554b23b00f77d0ded99f6a13bceab4a250b",
+    "sprite_records": 336,
+    "resolved_groups": 50,
+    "frame_pngs": 230,
+    "unresolved_ids": [],
+    "change_sprite_ids": [
+      19,
+      18
+    ],
+    "trailing_bytes": 0
+  },
+  {
+    "bsp": "level07.bsp",
+    "name": "Sector 7",
+    "bytes": 20841,
+    "sha256": "76a37a389c447db1e5ccefac25ef0a42dc7dc6f55b84a36c0e50d0dcd3f4a0c4",
+    "sprite_records": 354,
+    "resolved_groups": 49,
+    "frame_pngs": 226,
+    "unresolved_ids": [],
+    "change_sprite_ids": [
+      17,
+      18,
+      19,
+      17,
+      19,
+      17,
+      18,
+      17,
+      19,
+      17,
+      18,
+      17
+    ],
+    "trailing_bytes": 0
+  },
+  {
+    "bsp": "junction.bsp",
+    "name": "Junction",
+    "bytes": 21051,
+    "sha256": "09f6dcbec0bd0c4e67f319dedb1429858fb2fe423f6302e8819d99dd28dcdf69",
+    "sprite_records": 48,
+    "resolved_groups": 17,
+    "frame_pngs": 68,
+    "unresolved_ids": [],
+    "change_sprite_ids": [],
+    "trailing_bytes": 0
+  },
+  {
+    "bsp": "junction_destroyed.bsp",
+    "name": "Junction",
+    "bytes": 15496,
+    "sha256": "cd2cf5efe5962e77d8b4f354308eda33303b0a0ee328fe49ecd570f23bee8b5a",
+    "sprite_records": 215,
+    "resolved_groups": 44,
+    "frame_pngs": 209,
+    "unresolved_ids": [],
+    "change_sprite_ids": [
+      18,
+      17
+    ],
+    "trailing_bytes": 0
+  },
+  {
+    "bsp": "items.bsp",
+    "name": "Items",
+    "bytes": 3294,
+    "sha256": "2ba50dccbd15c3072a5d786dcec7bf58eb87ded6b8a75188ad93c7807442a6ce",
+    "sprite_records": 179,
+    "resolved_groups": 34,
+    "frame_pngs": 136,
+    "unresolved_ids": [],
+    "change_sprite_ids": [],
+    "trailing_bytes": 0
+  },
+  {
+    "bsp": "reactor.bsp",
+    "name": "Reactor",
+    "bytes": 13978,
+    "sha256": "c5f9464b4fadb4478135d6eac2ed02a3a355b533944c09c6a5896e7f2a715d38",
+    "sprite_records": 251,
+    "resolved_groups": 43,
+    "frame_pngs": 211,
+    "unresolved_ids": [],
+    "change_sprite_ids": [],
+    "trailing_bytes": 0
+  },
+  {
+    "bsp": "endgame.bsp",
+    "name": "Monster Cast",
+    "bytes": 3044,
+    "sha256": "3e5093569881d251229860b26865c81da4a92cbc7853186d7aa9092e5fcbe523",
+    "sprite_records": 49,
+    "resolved_groups": 41,
+    "frame_pngs": 278,
+    "unresolved_ids": [],
+    "change_sprite_ids": [],
+    "trailing_bytes": 0
+  },
+  {
+    "bsp": "menu.bsp",
+    "name": "DoomRPG",
+    "bytes": 4494,
+    "sha256": "1d36d4b2b1d696639a536202f77134a0327929f0dea627a28d48a55aab3b8ef2",
+    "sprite_records": 44,
+    "resolved_groups": 15,
+    "frame_pngs": 75,
+    "unresolved_ids": [],
+    "change_sprite_ids": [],
+    "trailing_bytes": 0
+  }
+]
