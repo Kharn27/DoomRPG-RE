@@ -1081,7 +1081,7 @@ int EspNativeGameplayMonsterMovement_cydTestSubtype10BlockedPath(void) {
     const uint16_t nextOrder=topology->nextLinkOrder;
     const uint16_t oldClear=originPlaneClear,oldBlocked=originPlaneBlocked;
     for(uint32_t i=0U;i<topology->spriteCount&&found<2U;++i){
-        uint8_t type,sub;
+        uint8_t type,sub,baseType,baseSub;
         uint16_t link,order,baseLink,baseOrder;
         if(!EspMapSpriteTopology_getEntity(i,&type,&sub,&link,&order))return 0;
         if(i==129U||type!=MOVE_TYPE_ENEMY||
@@ -1092,8 +1092,8 @@ int EspNativeGameplayMonsterMovement_cydTestSubtype10BlockedPath(void) {
         const uint16_t tile=link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK;
         const int dx=(int)(tile%32U)-7,dy=(int)(tile/32U)-27;
         if(dx*dx+dy*dy<64)continue;
-        if(!EspMapSpriteTopology_getEntityBase(i,NULL,NULL,&baseLink,&baseOrder)||
-           baseLink!=link||baseOrder!=order)continue;
+        if(!EspMapSpriteTopology_getEntityBase(i,&baseType,&baseSub,&baseLink,&baseOrder)||
+           baseType!=type||baseSub!=sub||baseLink!=link||baseOrder!=order)continue;
         blockers[found++]=(uint16_t)i;
     }
     if(found!=2U)return 0;
@@ -1106,9 +1106,9 @@ int EspNativeGameplayMonsterMovement_cydTestSubtype10BlockedPath(void) {
             if(!EspMapSpriteTopology_prepareRelink(blockers[j],exits[j],&tx[j])||
                !EspMapSpriteTopology_commitPreparedRelink(&tx[j])){ok=0;break;}
             applied|=1U<<j;
-            uint8_t type;
+            uint8_t type,sub;
             uint16_t link,order;
-            if(!EspMapSpriteTopology_getEntity(blockers[j],&type,NULL,&link,&order)||
+            if(!EspMapSpriteTopology_getEntity(blockers[j],&type,&sub,&link,&order)||
                type!=MOVE_TYPE_ENEMY||link!=tx[j].linkStateAfter||
                order!=tx[j].linkOrderAfter){ok=0;break;}
         }
