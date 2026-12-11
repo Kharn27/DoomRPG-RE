@@ -22,6 +22,7 @@
 extern "C" uint32_t EspNativeGameplayMonsterRetaliation_cydTestRejectedProbe(void);
 extern "C" int EspNativeGameplayMonsterMovement_cydTestSubtype10Path(unsigned closeByte);
 extern "C" int EspNativeGameplayMonsterMovement_cydTestSubtype10BlockedPath(void);
+extern "C" int CydTestSubtype10_probeDeathProjection(void);
 #include "esp_native_gameplay_monster_drop.h"
 #include "esp_native_gameplay_player_state.h"
 #include "esp_native_gameplay_player_pain_visual.h"
@@ -267,7 +268,7 @@ static CydTestResult pathCensus(Context& c){
        (!EspNativeGameplayMonsterMovement_cydTestSubtype10Path(37U)||
         !EspNativeGameplayMonsterMovement_cydTestSubtype10Path(38U)))||
        (diagonal&&witness->tile==805U&&(!EspNativeGameplayMonsterMovement_cydTestSubtype10BlockedPath()||
-        !p3bOrderCensus(activation)))||
+        !p3bOrderCensus(activation)||!CydTestSubtype10_probeDeathProjection()))||
        !CydTestCrateRng_exact(0)||!fingerprints(after)||memcmp(&after,&c.before,sizeof after)||
        memcmp(v,&savedView,sizeof savedView)||memcmp(turn,&savedTurn,sizeof savedTurn)||
        memcmp(m,&savedMonster,sizeof savedMonster)||memcmp(pos,&savedPosition,sizeof savedPosition)||
@@ -275,9 +276,9 @@ static CydTestResult pathCensus(Context& c){
        EspNativeGameplayInput_peek()->pending||EspNativeGameplayMonsterActiveSequence_isBusy()||
        !EspNativeResidentGameplay_turnLampWorld())return fail("path-census");
     sample(c);
-    printf("[CYDTEST] SUBTYPE10-PATH-CENSUS PASS map=3 sprite=129 ordinal=%u count=%u activation=%08lx world=exact rng=exact liveRng=0 turns=0 immutable=1 queue=empty heapMin=%lu largestMin=%lu dmaMin=%lu next=%s p3b=%s\n",
+    printf("[CYDTEST] SUBTYPE10-PATH-CENSUS PASS map=3 sprite=129 ordinal=%u count=%u activation=%08lx world=exact rng=exact liveRng=0 turns=0 immutable=1 queue=empty heapMin=%lu largestMin=%lu dmaMin=%lu next=%s p3b=%s p3death=%s\n",
            ordinal,count,(unsigned long)activation.stateFNV1a,(unsigned long)c.heapMin,
-           (unsigned long)c.largestMin,(unsigned long)c.dmaMin,c.mode>=8U?"live":"none",diagonal&&witness->tile==805U?"required":"none");
+           (unsigned long)c.largestMin,(unsigned long)c.dmaMin,c.mode>=8U?"live":"none",diagonal&&witness->tile==805U?"required":"none",diagonal&&witness->tile==805U?"required":"none");
     if(c.mode>=8U){
         uint16_t first=0;
         if(!EspNativeGameplayMonsterActivation_getOrdered(0,&first)||

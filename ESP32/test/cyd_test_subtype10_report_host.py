@@ -251,3 +251,17 @@ reject([l for l in p3b if l!=p3b_row])
 for old,new in (("inactive=46","inactive=45"),("lifecycle=4","lifecycle=3"),("selection=5","selection=4"),("fixture=synthetic","fixture=real"),("reordered=87654321","reordered=12345678"),("near=4","near=15"),("publication=no","publication=yes")):
     reject([l.replace(old,new) if l==p3b_row else l for l in p3b])
 print("SUBTYPE10 P3b-a report PASS: fresh roster, controlled order, selection and fail-closed witness")
+
+# P3b-b1: real death projection in a cancellable native splash sequence.
+death_row="SUBTYPE10-P3B-DEATH PASS map=3 first=77 second=109 deaths=2 pending=4 settled=2 linked=masked cursor=10 rollback=1 rng=exact scope=splash-probe publication=no"
+p3death=[]
+for l in p3b:
+    if l.startswith("SUBTYPE10-PATH-CENSUS "):
+        p3death.append(death_row)
+        l+=" p3death=required"
+    p3death.append(l)
+assert check(p3death)["cases"]==1
+reject([l for l in p3death if l!=death_row])
+for old,new in (("second=109","second=77"),("deaths=2","deaths=1"),("pending=4","pending=2"),("settled=2","settled=4"),("linked=masked","linked=yes"),("cursor=10","cursor=64"),("rollback=1","rollback=0"),("rng=exact","rng=changed"),("publication=no","publication=yes")):
+    reject([l.replace(old,new) if l==death_row else l for l in p3death])
+print("SUBTYPE10 P3b-b1 report PASS: real native death projection and cancellation witness")
