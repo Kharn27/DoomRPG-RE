@@ -8,6 +8,7 @@
 #include "../include/esp_native_subtype10_terminal.h"
 #include "../include/esp_native_subtype10_corpse.h"
 #include "../include/esp_native_subtype10_inactive_order.h"
+#include "../include/esp_native_subtype10_corpse_trim.h"
 
 typedef uint8_t byte;
 typedef bool boolean;
@@ -283,6 +284,76 @@ static void inactiveOrderFixtures(void) {
     assert(full.count==100&&full.sprites[0]==1&&full.sprites[99]==100);
     printf("[SUBTYPE10-P3B-ORIGINAL] PASS histories=1024 transitions=%u capacity=100 rejects=4 order=exact\n",transitions);
 }
+static unsigned trimCases,trimmedTotal;
+static void trimFixture(const uint16_t ids[4],unsigned n,unsigned pattern){
+    init();
+    /* Remove every member, then rebuild the exact requested prefix.
+     * E(6) is only the caller supplying doomRpg; it is not on either ring. */
+    for(unsigned i=3;i<=5;++i)Game_activate(&game,E(i));
+    assert(game.inactiveMonsters==NULL);
+    E(6)->doomRpg=&root;
+    EspNativeSubtype10InactiveOrder order={0};
+    uint32_t spriteBefore[4]={0};
+    int entityBefore[4]={0};
+    for(unsigned i=0;i<n;++i){
+        const unsigned id=ids[i],state=(pattern>>(2U*i))&3U;
+        Game_deactivate(&game,E(id));
+        assert(EspNativeSubtype10Inactive_append(&order,(uint16_t)id));
+        S(id)->x=state==2U?224:160; S(id)->y=160;
+        S(id)->info=UINT32_C(0x80000800)|(state?SPECIAL:0U);
+        if(state==3U)E(id)->info|=RESERVED;
+        spriteBefore[i]=S(id)->info; entityBefore[i]=E(id)->info;
+    }
+    compareInactive(&order);
+    const Random_t rngBefore=root.random;
+    EspNativeSubtype10TrimPlan plan={{0},0};
+    assert(EspNativeSubtype10Trim_plan(160,160,&order,corpseRead,&game,&plan));
+    for(unsigned i=0;i<n;++i){
+        assert(S(ids[i])->info==spriteBefore[i]&&E(ids[i])->info==entityBefore[i]);
+    }
+    Entity_trimCorpsePile(E(6),160,160);
+    unsigned actual=0;
+    for(unsigned i=0;i<n;++i){
+        const unsigned id=ids[i];
+        const int hide=(plan.bits[i>>3]>>(i&7U))&1U;
+        assert(S(id)->info==(hide?((spriteBefore[i]&~(uint32_t)SPECIAL)|UINT32_C(0x10000)):spriteBefore[i]));
+        assert(E(id)->info==(entityBefore[i]|(hide?0x20000:0)));
+        if(hide)++actual;
+        if(!i)assert(!hide);
+    }
+    assert(actual==plan.count&&memcmp(&rngBefore,&root.random,sizeof rngBefore)==0);
+    compareInactive(&order);
+    trimmedTotal+=actual;++trimCases;
+}
+static void trimFixtures(void){
+    /* 24 complete permutations x 256 flag/geometry rows, plus all
+     * empty/singleton/pair/triple prefix permutations and patterns. */
+    uint16_t ids[4];
+    for(uint16_t a=2;a<=5;++a)for(uint16_t b=2;b<=5;++b)if(a!=b)
+        for(uint16_t c=2;c<=5;++c)if(c!=a&&c!=b)
+            for(uint16_t d=2;d<=5;++d)if(d!=a&&d!=b&&d!=c){
+                ids[0]=a;ids[1]=b;ids[2]=c;ids[3]=d;
+                for(unsigned n=0;n<=4;++n)
+                    for(unsigned p=0;p<(1U<<(2U*n));++p)trimFixture(ids,n,p);
+            }
+    assert(trimCases==8184U&&trimmedTotal>0U);
+    init();
+    EspNativeSubtype10InactiveOrder order={0};
+    assert(EspNativeSubtype10Inactive_append(&order,3));
+    assert(EspNativeSubtype10Inactive_append(&order,4));
+    assert(EspNativeSubtype10Inactive_append(&order,5));
+    EspNativeSubtype10TrimPlan sentinel,before;
+    memset(&sentinel,0xa5,sizeof sentinel);before=sentinel;
+    assert(!EspNativeSubtype10Trim_plan(-1,160,&order,corpseRead,&game,&sentinel));
+    order.sprites[1]=3;
+    assert(!EspNativeSubtype10Trim_plan(160,160,&order,corpseRead,&game,&sentinel));
+    order.sprites[1]=4;order.count=4;order.sprites[3]=2;
+    assert(!EspNativeSubtype10Trim_plan(160,160,&order,corpseRead,&game,&sentinel));
+    order.count=101;
+    assert(!EspNativeSubtype10Trim_plan(160,160,&order,corpseRead,&game,&sentinel));
+    assert(memcmp(&sentinel,&before,sizeof sentinel)==0);
+    printf("[SUBTYPE10-P3B-TRIM-ORIGINAL] PASS cases=%u trimmed=%u rejects=4 head=excluded reserved=not-exempt order=exact publication=no\n",trimCases,trimmedTotal);
+}
 int main(void) {
     for(int i=0;i<256;++i) {
         init(); decide((byte)i,0); ordinary();
@@ -458,6 +529,7 @@ int main(void) {
     assert(root.random.nextRand==1 && facingCalls==0);
     corpseInvalidFixtures();
     inactiveOrderFixtures();
+    trimFixtures();
     assert(corpseComparisons>=190);
     printf("[SUBTYPE10-P3A-ORIGINAL] PASS differential=%u invalid=5 empty=1 scope=original-ring-and-occupancy-adapter nativeOwner=deferred\n",corpseComparisons);
     puts("SUBTYPE10 ORIGINAL PASS: 512 gate fixtures, radius, mask, list order, reservation, continuation, refill, ordinary AI, raise resolution");

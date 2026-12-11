@@ -51,7 +51,8 @@ assert continuation.count("sprite->info & 0xffffe1ffU | iVar4 << 9") == 1
 continuation = continuation.replace("sprite->info & 0xffffe1ffU | iVar4 << 9",
     "(sprite->info & 0xffffe1ffU) | (iVar4 << 9)")
 continuation = continuation.replace("int Entity_aiMoveToGoal(", "static int Original_aiMoveToGoal(", 1)
-pieces += [function(entity, "Entity_attack"), continuation, function(entity, "Entity_aiThink")]
+pieces += [function(entity, "Entity_attack"), continuation, function(entity, "Entity_aiThink"),
+    function(entity, "Entity_trimCorpsePile")]
 pieces += ["static void resolve_raise(Combat_t* combat) {\n"
     "Sprite_t* sprite; char* msgBuff; Hud_t* hud = combat->doomRpg->hud;\n"
     "DoomCanvas_t* doomCanvas = combat->doomRpg->doomCanvas;\n"
