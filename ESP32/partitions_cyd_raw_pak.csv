@@ -2,9 +2,10 @@
 # The partition labelled "spiffs" is intentionally NOT mounted as a filesystem;
 # esp_asset_pack.cpp owns it as raw flash via esp_partition_* for this milestone.
 # LEVEL-UP-UI P3: +192 KiB app; full original PAK still fits raw slot.
+# GAME-AI-14 P2k: +64 KiB app for combined runner; pinned complete PAK CI guard.
 # Name,    Type, SubType, Offset,   Size,      Flags
 nvs,       data, nvs,     0x9000,   0x5000,
 otadata,   data, ota,     0xe000,   0x2000,
-app0,      app,  factory, 0x10000,  0x170000,
-spiffs,    data, spiffs,  0x180000, 0x270000,
+app0,      app,  factory, 0x10000,  0x180000,
+spiffs,    data, spiffs,  0x190000, 0x260000,
 coredump,  data, coredump,0x3F0000, 0x10000,
