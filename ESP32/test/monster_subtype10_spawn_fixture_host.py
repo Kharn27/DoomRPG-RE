@@ -295,6 +295,52 @@ int main(void) {
     }
     assert(tested==44&&moved==44&&pinnedSeen==tested&&pinnedSeen==sizeof(pinned)/sizeof(pinned[0]));
     printf("[SUBTYPE10-DIAGONAL-CENSUS] PASS candidates=%u move=%u blocked=%u activation=unqualified\n",tested,moved,blocked);
+    /* P2k: keep original PAK geometry and real trace/link/goal bodies.
+       Inject ONLY explicit host-side dynamic occupancy on the two open exits.
+       This is not a claim that the original fresh map contains these enemies. */
+    unsigned blockedCases=0,openCases=0;
+    for(unsigned occupiedMask=0;occupiedMask<4;++occupiedMask){
+        for(unsigned alt=0;alt<2;++alt){
+            Entity_t *e=setup();
+            canvas=(Canvas){352,1632,64,0}; /* original spawn805/angle0 */
+            e->info|=alt?0x800000:0;
+            const int exits[2]={839,903};
+            for(unsigned k=0;k<2;++k){
+                if(!(occupiedMask&(1U<<k)))continue;
+                const int slot=900+(int)k,t=exits[k];
+                defs[slot]=(Def){1,1};
+                g.entities[slot].def=&defs[slot];
+                g.entities[slot].info=slot+1;
+                render.mapSprites[slot]=(Sprite_t){(t%32)*64+32,(t/32)*64+32,20U};
+                Game_linkEntity(&g,&g.entities[slot],t%32,t/32);
+            }
+            Entity_t *north=g.entityDb[839],*south=g.entityDb[903];
+            root.random.randTable[0]=84;
+            root.random.randTable[1]=2;
+            Entity_aiThink(e);
+            assert(goalCalls==1&&attackTraceCalls==0&&traceCalls>=4);
+            assert((e->info&0x800000)==(alt?0:0x800000)&&!m.target);
+            assert(render.mapSprites[129].x==480&&render.mapSprites[129].y==1760);
+            if(occupiedMask==3U){
+                assert(!e->visitOrderCount&&!g.interpolatingMonsters&&m.frameTime==9);
+                assert(root.random.nextRand==1&&e->linkIndex==871&&g.entityDb[871]==e);
+                assert(m.x==480&&m.y==1760&&g.entityDb[839]==north&&g.entityDb[903]==south);
+                ++blockedCases;
+            }else{
+                const int dest=(occupiedMask&1U)?903:839;
+                assert(e->visitOrderCount>0&&g.interpolatingMonsters&&m.frameTime==0);
+                assert(root.random.nextRand==2&&e->linkIndex==dest&&g.entityDb[dest]==e);
+                assert(m.x==480&&m.y==(dest==839?1696:1824)&&!g.entityDb[871]);
+                if(occupiedMask&1U)assert(g.entityDb[839]==north);
+                if(occupiedMask&2U)assert(g.entityDb[903]==south);
+                ++openCases;
+            }
+            printf("[SUBTYPE10-BLOCKED-SOURCE] PASS map=3 sprite=129 spawn=805 angle=0 occupancy=%u alt=%u visits=%d dest=%d rng=%d interpolation=%d scope=original-C-controlled-dynamic-links\n",
+                   occupiedMask,alt,e->visitOrderCount,e->linkIndex,root.random.nextRand,g.interpolatingMonsters);
+        }
+    }
+    assert(blockedCases==2&&openCases==6);
+    printf("[SUBTYPE10-BLOCKED-CENSUS] PASS blocked=%u open=%u source=original-PAK controlledOccupancy=yes publication=no\n",blockedCases,openCases);
     return 0;
 }
 """)
