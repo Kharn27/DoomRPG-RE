@@ -103,13 +103,26 @@ static int scriptEquals(const EspMapScriptStateSnapshot* expected) {
            memcmp(expected, &afterScript, sizeof(afterScript)) == 0;
 }
 
+/* Preserve each historical caller's initialization and the post-action
+ * limit: action 201 is performed but must never qualify as a close. */
+static __attribute__((noinline,noclone)) int selectUntilClose(
+    EspNativeGameplayDialogClose* close, EspNativeGameplayDialogInputStatus* input,
+    int clearBeforeAction) {
+    unsigned clicks=0U;
+    do {
+        if(clearBeforeAction)memset(close,0,sizeof(*close));
+        *input=EspNativeGameplayDialog_handleAction(ESP_NATIVE_GAMEPLAY_ACTION_SELECT,close);
+        if(++clicks>200U)return 0;
+    } while(*input==ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_REDRAWN);
+    return 1;
+}
+
 static int doctor(uint8_t offset, uint8_t nextState, int heal, int rollback) {
     EspNativeGameplayPlayerState before, expected;
     EspNativeGameplayDialogClose close;
     EspNativeGameplayDialogResumeResult result;
     EspNativeGameplayDialogInputStatus input;
     uint32_t audioBefore = EspNativeAudioIntent_count();
-    unsigned clicks = 0U;
     if (!EspNativeGameplayPlayerState_snapshot(&before) ||
         !EspMapScriptState_snapshot(&beforeScript)) return 0;
     expected = before;
@@ -119,12 +132,7 @@ static int doctor(uint8_t offset, uint8_t nextState, int heal, int rollback) {
             ESP_NATIVE_GAMEPLAY_SELECT_RUN_FLAGS) !=
             ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_OK || !playerEquals(&before) ||
         !scriptEquals(&beforeScript)) return 0;
-    do {
-        memset(&close, 0, sizeof(close));
-        input = EspNativeGameplayDialog_handleAction(
-            ESP_NATIVE_GAMEPLAY_ACTION_SELECT, &close);
-        if (++clicks > 200U) return 0;
-    } while (input == ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_REDRAWN);
+    if (!selectUntilClose(&close,&input,1)) return 0;
     if (input != ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_CLOSE_RESUME ||
         close.sourceEventIndex != DOCTOR || close.sourceCommandOffset != offset ||
         !playerEquals(&before) || !scriptEquals(&beforeScript)) return 0;
@@ -228,12 +236,7 @@ static int p2Close(const P2Case* c, uint8_t offset, int standalone,
     EspNativeGameplayDialogClose close;
     EspNativeGameplayDialogResumeResult result;
     EspNativeGameplayDialogInputStatus input;
-    unsigned clicks = 0;
-    do {
-        memset(&close, 0, sizeof(close));
-        input = EspNativeGameplayDialog_handleAction(ESP_NATIVE_GAMEPLAY_ACTION_SELECT, &close);
-        if (++clicks > 200U) return 0;
-    } while (input == ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_REDRAWN);
+    if(!selectUntilClose(&close,&input,1))return 0;
     printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-DIALOG CLOSE event=%u offset=%u input=%u expectedResume=%u packOpen=%u\n", "[CYDTEST] W1 1008 %u %u %u %u %u !\n"),
            (unsigned)c->event,(unsigned)offset,(unsigned)input,
            (unsigned)expected,(unsigned)EspAssetPack_isOpen());
@@ -347,11 +350,7 @@ static int giveClose(const GiveMapFixture* f,uint8_t offset,
     EspNativeGameplayDialogResumeResult* result,EspNativeGameplayDialogResumeStatus expected){
     EspNativeGameplayDialogClose close;
     EspNativeGameplayDialogInputStatus input;
-    unsigned clicks=0;
-    do{
-        input=EspNativeGameplayDialog_handleAction(ESP_NATIVE_GAMEPLAY_ACTION_SELECT,&close);
-        if(++clicks>200U)return 0;
-    }while(input==ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_REDRAWN);
+    if(!selectUntilClose(&close,&input,0))return 0;
     return input==ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_CLOSE_RESUME&&
         close.sourceEventIndex==f->event&&close.sourceCommandOffset==offset&&
         close.dialogCodeId==f->code[offset].id&&

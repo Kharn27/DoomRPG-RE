@@ -54,3 +54,32 @@ def restore_script(path, source):
         data=source.encode()
         assert hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest()==SOURCE_BLOBS[path],path
     return source
+
+# P7h3b: undo SELECT pagination consolidation before P7h3a world helpers.
+MIGRATIONS["ESP32/src/cyd_test_script_dialog.c"].extend([
+    [
+        "static int doctor(uint8_t offset, uint8_t nextState, int heal, int rollback) {",
+        "/* Preserve each historical caller's initialization and the post-action\n * limit: action 201 is performed but must never qualify as a close. */\nstatic __attribute__((noinline,noclone)) int selectUntilClose(\n    EspNativeGameplayDialogClose* close, EspNativeGameplayDialogInputStatus* input,\n    int clearBeforeAction) {\n    unsigned clicks=0U;\n    do {\n        if(clearBeforeAction)memset(close,0,sizeof(*close));\n        *input=EspNativeGameplayDialog_handleAction(ESP_NATIVE_GAMEPLAY_ACTION_SELECT,close);\n        if(++clicks>200U)return 0;\n    } while(*input==ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_REDRAWN);\n    return 1;\n}\n\nstatic int doctor(uint8_t offset, uint8_t nextState, int heal, int rollback) {",
+        1
+    ],
+    [
+        "    unsigned clicks = 0U;\n    if (!EspNativeGameplayPlayerState_snapshot(&before) ||",
+        "    if (!EspNativeGameplayPlayerState_snapshot(&before) ||",
+        1
+    ],
+    [
+        "    do {\n        memset(&close, 0, sizeof(close));\n        input = EspNativeGameplayDialog_handleAction(\n            ESP_NATIVE_GAMEPLAY_ACTION_SELECT, &close);\n        if (++clicks > 200U) return 0;\n    } while (input == ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_REDRAWN);",
+        "    if (!selectUntilClose(&close,&input,1)) return 0;",
+        1
+    ],
+    [
+        "    unsigned clicks = 0;\n    do {\n        memset(&close, 0, sizeof(close));\n        input = EspNativeGameplayDialog_handleAction(ESP_NATIVE_GAMEPLAY_ACTION_SELECT, &close);\n        if (++clicks > 200U) return 0;\n    } while (input == ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_REDRAWN);",
+        "    if(!selectUntilClose(&close,&input,1))return 0;",
+        1
+    ],
+    [
+        "    unsigned clicks=0;\n    do{\n        input=EspNativeGameplayDialog_handleAction(ESP_NATIVE_GAMEPLAY_ACTION_SELECT,&close);\n        if(++clicks>200U)return 0;\n    }while(input==ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_REDRAWN);",
+        "    if(!selectUntilClose(&close,&input,0))return 0;",
+        1
+    ]
+])

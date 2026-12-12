@@ -158,3 +158,80 @@ with tempfile.TemporaryDirectory() as tmp:
                     str(path),"-o",str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
 print("P7h3a shared world snapshot and exact guards: 16384 owner combinations PASS")
+
+
+# P7h3b: execute actual shared SELECT loop against independent historical
+# loops. Include the action on the failing 201st iteration and preserve
+# caller-side zeroing (the real dialog owner also clears its output).
+dialog=(root/"src/cyd_test_script_dialog.c").read_text()
+dialog_header=(root/"include/esp_native_gameplay_dialog.h").read_text()
+input_enum=dialog_header[dialog_header.index("typedef enum EspNativeGameplayDialogInputStatus_e"):dialog_header.index("typedef enum EspNativeGameplayDialogResumeStatus_e")]
+close_type=dialog_header[dialog_header.index("typedef struct EspNativeGameplayDialogClose_s"):dialog_header.index("typedef struct EspNativeGameplayDialogResumeResult_s")]
+select_leaf=body(dialog,"int selectUntilClose(")
+select_program=r"""
+#include <assert.h>
+#include <stdint.h>
+#include <string.h>
+""" + input_enum + close_type + r"""
+enum { ESP_NATIVE_GAMEPLAY_ACTION_SELECT=7 };
+static unsigned calls,redraws,terminal,zeroInputs;
+static EspNativeGameplayDialogInputStatus EspNativeGameplayDialog_handleAction(
+    uint8_t action,EspNativeGameplayDialogClose* close){
+    assert(action==ESP_NATIVE_GAMEPLAY_ACTION_SELECT);
+    const unsigned char* bytes=(const unsigned char*)close;
+    unsigned zero=1;
+    for(unsigned i=0;i<sizeof(*close);++i)if(bytes[i])zero=0;
+    zeroInputs+=zero;
+    memset(close,(int)(calls%254U+1U),sizeof(*close));
+    return calls++<redraws?ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_REDRAWN:
+        (EspNativeGameplayDialogInputStatus)terminal;
+}
+""" + select_leaf + r"""
+static int historical(EspNativeGameplayDialogClose* close,
+    EspNativeGameplayDialogInputStatus* input,int clear){
+    unsigned clicks=0;
+    if(clear){
+        do {
+            memset(close,0,sizeof(*close));
+            *input=EspNativeGameplayDialog_handleAction(ESP_NATIVE_GAMEPLAY_ACTION_SELECT,close);
+            if(++clicks>200U)return 0;
+        } while(*input==ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_REDRAWN);
+    } else {
+        do{
+            *input=EspNativeGameplayDialog_handleAction(ESP_NATIVE_GAMEPLAY_ACTION_SELECT,close);
+            if(++clicks>200U)return 0;
+        }while(*input==ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_REDRAWN);
+    }
+    return 1;
+}
+int main(void){
+    for(int clear=0;clear<2;++clear)
+    for(redraws=0;redraws<=202;++redraws)
+    for(terminal=0;terminal<=5;++terminal){
+        EspNativeGameplayDialogClose a,b;
+        EspNativeGameplayDialogInputStatus x,y;
+        memset(&a,0xa5,sizeof(a));memcpy(&b,&a,sizeof(a));
+        calls=zeroInputs=0;
+        const int expected=historical(&a,&x,clear);
+        const unsigned expectedCalls=calls, expectedZeros=zeroInputs;
+        calls=zeroInputs=0;
+        assert(selectUntilClose(&b,&y,clear)==expected);
+        assert(calls==expectedCalls&&zeroInputs==expectedZeros&&x==y);
+        assert(!memcmp(&a,&b,sizeof(a)));
+    }
+    return 0;
+}
+"""
+with tempfile.TemporaryDirectory() as tmp:
+    path=Path(tmp)/"select.c"; exe=Path(tmp)/"select"
+    for old,new in (("if(++clicks>200U)","if(++clicks>=200U)"),
+                    ("if(clearBeforeAction)memset","if(0)memset"),
+                    ("while(*input==ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_REDRAWN)","while(0)")):
+        assert old in select_leaf
+        path.write_text(select_program.replace(select_leaf,select_leaf.replace(old,new,1),1))
+        subprocess.run(["cc","-std=c11","-Wall","-Wextra",str(path),"-o",str(exe)],check=True)
+        assert subprocess.run([str(exe)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,cwd=tmp).returncode!=0,old
+    path.write_text(select_program)
+    subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror",str(path),"-o",str(exe)],check=True)
+    subprocess.run([str(exe)],check=True)
+print("P7h3b SELECT pagination: 2436 historical outcomes and 3 negative mutants PASS")
