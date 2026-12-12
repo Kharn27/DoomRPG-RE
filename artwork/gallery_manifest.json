@@ -1,0 +1,101 @@
+{
+  "base": "9e899752bdae80ffe2c30511dbb5c9cf38f4b378",
+  "description": "Documentation-only previews; not firmware/SD assets. BMP sheets are numbered by the respective README, decoded from source bytes at base; raw backgrounds are RGB565 expanded by bit replication. STATUS P2b/P2c and SYSTEM icons decoded from JSON packs (58 input block CRCs verified); logo DML1 60 strip CRCs verified.",
+  "previews": [
+    {
+      "path": "artwork/status/previews/body_p2b.png",
+      "git_blob": "c8c7d3b914663297f6038655935bb7899b2cd07d",
+      "bytes": 48278
+    },
+    {
+      "path": "artwork/status/previews/body_p2c.png",
+      "git_blob": "897955d0a15bd373f3d78cb250bbf12b9fbfad38",
+      "bytes": 48278
+    },
+    {
+      "path": "artwork/status/previews/keys.png",
+      "git_blob": "c796d2f3a4829cfdb1490fb2673c850f1a1c32a9",
+      "bytes": 3012
+    },
+    {
+      "path": "artwork/system/previews/icons.png",
+      "git_blob": "9b8bc61781c3e9efbaf04d987a1aa3e451ca3427",
+      "bytes": 5632
+    },
+    {
+      "path": "artwork/player_death/gallery/bmp_01.png",
+      "git_blob": "a97e031062bd1f147affafcd18d2d26acc22df97",
+      "bytes": 67183
+    },
+    {
+      "path": "artwork/player_death/gallery/bmp_02.png",
+      "git_blob": "7b39553c1a830a4ebc99b316011653818115ef24",
+      "bytes": 48037
+    },
+    {
+      "path": "artwork/load_save/gallery/bmp_01.png",
+      "git_blob": "3ff5273121dc089129f8c1ef97d75c2a793c16fe",
+      "bytes": 74364
+    },
+    {
+      "path": "artwork/load_save/gallery/bmp_02.png",
+      "git_blob": "6a6c7637ebde99ae6afee5ef89d57a9393c4d589",
+      "bytes": 51116
+    },
+    {
+      "path": "artwork/fonts/gallery/bmp_01.png",
+      "git_blob": "b57bb4be88eea762076d97a4180de2af1f4afa51",
+      "bytes": 139755
+    },
+    {
+      "path": "artwork/wallpaper/gallery/bmp_01.png",
+      "git_blob": "38c55ad7a74af0dedd6cc66908a46e655c29dedd",
+      "bytes": 26654
+    },
+    {
+      "path": "artwork/credits/previews/credits.png",
+      "git_blob": "1638b7eb29e0eef1f290c0c4a28843fd3399fe9e",
+      "bytes": 539606
+    },
+    {
+      "path": "artwork/menu-uac/gallery/logo.png",
+      "git_blob": "c067feb5bbd52d4d4a6f17d767b4150517141d31",
+      "bytes": 104500
+    },
+    {
+      "path": "artwork/player_up/gallery/base_p1.png",
+      "git_blob": "2a09ad86a35ffeea0d6f165e00e354ee26ae129d",
+      "bytes": 125216
+    },
+    {
+      "path": "artwork/load_save/gallery/base_p3.png",
+      "git_blob": "361629039ae4418b50a69cfb3fb8fcfe4a48e6dd",
+      "bytes": 54163
+    },
+    {
+      "path": "artwork/end_mission/gallery/background.png",
+      "git_blob": "7a258bd3a01c39eb1b895335fc8b68dd8f0f2528",
+      "bytes": 112800
+    },
+    {
+      "path": "artwork/player_death/gallery/background.png",
+      "git_blob": "ec6e5837c366567c84c323d48bdb3f5b05e982c9",
+      "bytes": 101270
+    },
+    {
+      "path": "artwork/player_death/gallery/four_actions.png",
+      "git_blob": "d94d355ff3bb51f047adf2ba20975711ece1f53a",
+      "bytes": 98724
+    }
+  ],
+  "protected": [
+    "sdroot/doomrpg/img/a_doom.bmp",
+    "sdroot/doomrpg/img/larger_font_doom_24bit.bmp"
+  ],
+  "coverage": {
+    "artwork_png_bmp": 247,
+    "sd_png_bmp": 87,
+    "unique_sprites": 202,
+    "shotgun_guy": 6
+  }
+}

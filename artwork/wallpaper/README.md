@@ -1,5 +1,28 @@
 # Wallpapers de l'introduction — source PNG, BMP CYD à mémoire bornée
 
+[← Catalogue graphique général](../README.md)
+
+## Galerie visuelle
+
+| Image | Image |
+| :---: | :---: |
+| <img src="c.png" width="220" alt="c.png"><br>[c.png](c.png)<br>44.9 Ko · PNG | <img src="e.png" width="220" alt="e.png"><br>[e.png](e.png)<br>19.7 Ko · PNG |
+
+### Versions BMP SD
+
+Planches PNG dérivées des vrais BMP. Les numéros suivent la table ; les pixels transparents sont présentés sur damier. Les vignettes ne remplacent pas les originaux.
+
+<img src="gallery/bmp_01.png" width="560" alt="bmp_01.png">
+
+| N° | BMP original | Taille | Rôle |
+|---:|---|---:|---|
+| 01 | [c.bmp](../../sdroot/doomrpg/img/c.bmp) | 12.4 Ko | SD actif |
+| 02 | [e.bmp](../../sdroot/doomrpg/img/e.bmp) | 17.5 Ko | Référence corrigée, sélection runtime PAK-only |
+
+---
+
+## Documentation technique et historique
+
 Les PNG de référence restent `artwork/wallpaper/c.png` (ciel étoilé,
 192×128) et `e.png` (illustrations, 128×128).
 

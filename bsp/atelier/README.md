@@ -1,5 +1,18 @@
 # SPRITE-REMASTER — atelier sans doublons
 
+## Galerie visuelle
+
+[← Catalogue graphique général](../../artwork/README.md)
+
+- [202 PNG uniques, groupés par famille sur une page](sprites_uniques/README.md)
+- [Shotgun Guy — six PNG, sept frames logiques](variantes/shotgun_guy/README.md)
+
+Les sources originales restent dans `bsp/original/` sans changement.
+
+---
+
+## Documentation technique et historique
+
 Sources originales : `../original/` (ne pas modifier). Atelier établi depuis le commit `1611397a1bad596069c93dce22ad830df43674b8`.
 
 - **202 PNG** : une forme par offset physique dans bitshapes.bin, pas une image par entrée logique.
