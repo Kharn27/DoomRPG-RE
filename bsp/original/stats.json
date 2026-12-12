@@ -1,0 +1,11 @@
+{
+  "bsp": 14,
+  "logical_groups": 134,
+  "frames": 650,
+  "distinct_shape_offsets": 202,
+  "distinct_mapping_pairs": 381,
+  "palette_offsets": 134,
+  "roundtrip_png": 650,
+  "map_png_copies": 2794,
+  "input_sha256": "9e783fd6fae7185c2fd62f5578f3a8e58e7ca775e99780cd738a1030eac7baed"
+}

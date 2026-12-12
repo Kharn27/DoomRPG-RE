@@ -1,0 +1,137 @@
+{
+  "bsp": "endgame.bsp",
+  "name": "Monster Cast",
+  "bytes": 3044,
+  "sha256": "3e5093569881d251229860b26865c81da4a92cbc7853186d7aa9092e5fcbe523",
+  "sprite_records": 49,
+  "resolved_groups": 41,
+  "frame_pngs": 278,
+  "unresolved_ids": [],
+  "change_sprite_ids": [],
+  "trailing_bytes": 0,
+  "resource_reasons": {
+    "17": [
+      "BSP sprite"
+    ],
+    "47": [
+      "BSP sprite"
+    ],
+    "18": [
+      "BSP sprite"
+    ],
+    "48": [
+      "BSP sprite"
+    ],
+    "19": [
+      "BSP sprite"
+    ],
+    "49": [
+      "BSP sprite"
+    ],
+    "20": [
+      "BSP sprite"
+    ],
+    "50": [
+      "BSP sprite"
+    ],
+    "21": [
+      "BSP sprite"
+    ],
+    "51": [
+      "BSP sprite"
+    ],
+    "22": [
+      "BSP sprite"
+    ],
+    "52": [
+      "BSP sprite"
+    ],
+    "23": [
+      "BSP sprite"
+    ],
+    "54": [
+      "BSP sprite"
+    ],
+    "24": [
+      "BSP sprite"
+    ],
+    "53": [
+      "BSP sprite"
+    ],
+    "25": [
+      "BSP sprite"
+    ],
+    "26": [
+      "BSP sprite"
+    ],
+    "131": [
+      "BSP sprite"
+    ],
+    "27": [
+      "BSP sprite"
+    ],
+    "137": [
+      "BSP sprite"
+    ],
+    "28": [
+      "BSP sprite"
+    ],
+    "29": [
+      "BSP sprite"
+    ],
+    "30": [
+      "BSP sprite"
+    ],
+    "31": [
+      "BSP sprite"
+    ],
+    "32": [
+      "BSP sprite"
+    ],
+    "33": [
+      "BSP sprite"
+    ],
+    "34": [
+      "BSP sprite"
+    ],
+    "35": [
+      "BSP sprite"
+    ],
+    "36": [
+      "BSP sprite"
+    ],
+    "37": [
+      "BSP sprite"
+    ],
+    "38": [
+      "BSP sprite"
+    ],
+    "39": [
+      "BSP sprite"
+    ],
+    "40": [
+      "BSP sprite"
+    ],
+    "41": [
+      "BSP sprite"
+    ],
+    "42": [
+      "BSP sprite"
+    ],
+    "43": [
+      "BSP sprite"
+    ],
+    "44": [
+      "BSP sprite"
+    ],
+    "45": [
+      "BSP sprite"
+    ],
+    "46": [
+      "BSP sprite"
+    ],
+    "144": [
+      "glow dependency"
+    ]
+  }
+}

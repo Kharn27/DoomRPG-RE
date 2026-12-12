@@ -1,0 +1,65 @@
+{
+  "bsp": "junction.bsp",
+  "name": "Junction",
+  "bytes": 21051,
+  "sha256": "09f6dcbec0bd0c4e67f319dedb1429858fb2fe423f6302e8819d99dd28dcdf69",
+  "sprite_records": 48,
+  "resolved_groups": 17,
+  "frame_pngs": 68,
+  "unresolved_ids": [],
+  "change_sprite_ids": [],
+  "trailing_bytes": 0,
+  "resource_reasons": {
+    "137": [
+      "BSP sprite"
+    ],
+    "148": [
+      "BSP sprite"
+    ],
+    "141": [
+      "BSP sprite"
+    ],
+    "145": [
+      "BSP sprite"
+    ],
+    "147": [
+      "BSP sprite"
+    ],
+    "162": [
+      "BSP sprite"
+    ],
+    "161": [
+      "BSP sprite"
+    ],
+    "140": [
+      "BSP sprite"
+    ],
+    "150": [
+      "BSP sprite"
+    ],
+    "135": [
+      "BSP sprite"
+    ],
+    "146": [
+      "BSP sprite"
+    ],
+    "142": [
+      "BSP sprite"
+    ],
+    "134": [
+      "BSP sprite"
+    ],
+    "151": [
+      "BSP sprite"
+    ],
+    "139": [
+      "BSP sprite"
+    ],
+    "152": [
+      "BSP sprite"
+    ],
+    "136": [
+      "glow dependency"
+    ]
+  }
+}
