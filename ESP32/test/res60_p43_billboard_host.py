@@ -386,6 +386,7 @@ static void depthBlocksTest(void){
     assert(EspRes60SpriteDepthBlocks_visible(&blocks,20,0,0,256)==-1);
     depthFault=191;assert(!EspRes60SpriteDepthBlocks_build(&blocks));depthFault=-1;
     assert(optimized<baseline);
+    memset(depths,0,sizeof(depths));
     printf("RES60-P92j DEPTH BLOCKS PASS cases=131072 calls=%lu->%lu bytes=48\n",baseline,optimized);
 }
 static inline int referencePaint(uint16_t* fb,size_t bytes,

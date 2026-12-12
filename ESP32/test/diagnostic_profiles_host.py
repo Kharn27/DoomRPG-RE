@@ -83,9 +83,16 @@ def main():
                             ("esp32-cyd-res60-test-runner-inverted", "esp32-cyd-res60-inverted")):
         diagnostic = config["env:"+profile]
         assert diagnostic["extends"] == "env:"+parent
-        assert diagnostic["build_flags"].split() == [
+        expected = [
             "${env:"+parent+".build_flags}", "-D", "DOOMRPG_CYD_TEST_RUNNER=1",
-            "-D", "DOOMRPG_RES60_TEST_RUNNER=1",
+            "-D", "DOOMRPG_RES60_TEST_RUNNER=1"]
+        # P92i: UART-only A/B on the existing inverted HD runner.
+        if profile == "esp32-cyd-res60-test-runner-inverted":
+            expected += ["-D", "DOOMRPG_RES60_SERIAL_BAUD=460800"]
+            assert diagnostic["monitor_speed"] == "460800"
+        else:
+            assert "monitor_speed" not in diagnostic
+        assert diagnostic["build_flags"].split() == expected + [
             "-I.pio/libdeps/"+profile+"/TFT_eSPI"]
         assert "pre:scripts/cyd_test_sha.py" in diagnostic["extra_scripts"]
     for profile in ("esp32-cyd", "esp-cyd-inverted", "esp32-cyd-bringup", "esp32-cyd-trace",
@@ -94,6 +101,7 @@ def main():
     assert config["platformio"]["default_envs"] == "esp32-cyd"
     base = config["env:esp32-cyd"]
     assert base["build_type"] == "release"
+    assert base["monitor_speed"] == "115200"
     assert base["upload_port"] == base["monitor_port"] == "/dev/ttyUSB0"
     trace = config["env:esp32-cyd-trace"]
     assert trace["extends"] == "env:esp32-cyd"
