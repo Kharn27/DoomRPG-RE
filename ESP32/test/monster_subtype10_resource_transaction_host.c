@@ -8,6 +8,7 @@
 #undef EspNativeGameplayPlayerResources_isConsumed
 
 static unsigned draws,failFirst,feedback,cancels,cues,minis;
+void hostResourceFailName(unsigned fail);
 static Render_t testRender;
 static DoomRPG_t testRoot;
 
@@ -97,6 +98,16 @@ void hostResourceExercise(uint16_t tile,uint16_t sprite,uint8_t mixed,const char
     assert(targetFound==1U);
     if(mixed)assert(count>=3U&&candidates[0].dynamicDrop&&candidates[1].dynamicDrop);
 
+    /* A real catalog name read failure occurs after tentative consumed/taken
+     * writes but before any presentation or feedback. */
+    clearEffects(0U);hostResourceFailName(1U);
+    assert(processCommittedMove(&testRoot,&before,&after));
+    hostResourceFailName(0U);
+    assert(!draws&&!feedback&&!cancels&&!cues&&!minis&&!resources.view.fatal);
+    assert(EspNativeGameplayPlayerState_snapshot(&player)&&!memcmp(&fixture,&player,sizeof player));
+    assert(EspNativeGameplayPlayerResources_snapshot(&check)&&!memcmp(&start,&check,sizeof check));
+    assert(EspNativeGameplayMonsterDrop_snapshot(&dropCheck)&&!memcmp(&dropStart,&dropCheck,sizeof dropCheck));
+
     /* Synchronous presentation failure after real world/player mutations;
      * rollback renders once, cancels feedback and publishes no success cues. */
     clearEffects(1U);
@@ -161,6 +172,6 @@ void hostResourceExercise(uint16_t tile,uint16_t sprite,uint8_t mixed,const char
     assert(EspMapRuntime_getMapSpriteBase(sprite,&projected)&&!memcmp(&raw,&projected,sizeof raw));
     EspNativeGameplayPlayerResources_reset();
     EspNativeRootOwners_live()->render=oldRender;
-    printf("[SUBTYPE10-P3B-B4F-B5A-TX] PASS map=%s tile=%u sprite=%u candidates=%u bsp=%u dynamic=%u credits=%u rollback=exact repeat=noop restore=exact renderer=controlled\n",
+    printf("[SUBTYPE10-P3B-B4F-B5A-TX] PASS map=%s tile=%u sprite=%u candidates=%u bsp=%u dynamic=%u credits=%u nameRollback=exact renderRollback=exact repeat=noop restore=exact renderer=controlled\n",
            map,(unsigned)tile,(unsigned)sprite,(unsigned)count,(unsigned)bsp,(unsigned)dynamic,(unsigned)creditDelta);
 }

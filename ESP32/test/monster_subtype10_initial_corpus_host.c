@@ -78,7 +78,7 @@ static EspMapRuntimeView runtime;
 static uint8_t rawSprites[5*N],rawLines[10*N],rawDefs[2+24*1024],block[256];
 static unsigned defBytes, allocCalls, packReads, overlayCalls;
 static uint32_t consumedIndex=UINT32_MAX;
-static unsigned resourceProjection;
+static unsigned resourceProjection,resourcePackOpen,resourcePackFail;
 int hostRealResourceConsumed(uint32_t index);
 void hostResourceExercise(uint16_t tile,uint16_t sprite,uint8_t mixed,const char* map);
 static uint16_t le16(const uint8_t* b){return (uint16_t)(b[0]|(unsigned)b[1]<<8);}
@@ -87,9 +87,22 @@ int EspMapRuntime_isLoaded(void){return runtime.arena!=NULL;}
 const EspMapRuntimeView* EspMapRuntime_view(void){return &runtime;}
 /* Controlled non-rendering public line decoder: actual canonical raw leaf. */
 int EspMapRuntime_getLine(uint32_t index,EspMapLine* out){return EspMapRuntime_getLineBase(index,out);}
-int EspAssetPack_isOpen(void){return 1;}
+/* Historical corpus keeps its pre-opened fixture. Only the resource
+ * transaction exercises the real catalog's explicit name-read lease. */
+int EspAssetPack_isOpen(void){return resourceProjection?(int)resourcePackOpen:1;}
+int EspAssetPack_open(const char* path){
+    assert(resourceProjection&&!resourcePackOpen&&path&&!strcmp(path,ESP_ASSET_PACK_DEFAULT_PATH));
+    resourcePackOpen=1U;return 1;
+}
+void EspAssetPack_close(void){assert(resourceProjection&&resourcePackOpen);resourcePackOpen=0U;}
+int EspAssetPack_findEntry(const char* name,EspAssetPackEntry* entry){
+    assert(resourceProjection&&resourcePackOpen&&entry&&name&&!strcmp(name,"/entities.db"));
+    memset(entry,0,sizeof *entry);entry->size=defBytes;return 1;
+}
+void hostResourceFailName(unsigned fail){assert(resourceProjection&&!resourcePackOpen);resourcePackFail=fail;}
 int EspAssetPack_readRange(const EspAssetPackEntry* e,uint32_t offset,void* out,size_t len){
     if (!e||e->size!=defBytes||offset>defBytes||len>defBytes-offset) return 0;
+    if(resourceProjection){assert(resourcePackOpen);if(resourcePackFail)return 0;}
     ++packReads;memcpy(out,rawDefs+offset,len);return 1;
 }
 void* heap_caps_realloc(void* ptr,size_t bytes,unsigned int caps){(void)caps;++allocCalls;return realloc(ptr,bytes);}
@@ -787,6 +800,7 @@ static void compareResourceTransactions(unsigned ns,const char* map){
     assert(mixed==(crates+credits?1U:0U));
     EspNativeGameplayMonsterDrop_reset();
     EspNativeGameplayCrateState_reset();
+    assert(!resourcePackOpen&&!resourcePackFail);
     crateProjection=resourceProjection=0U;
     assert(crateAllocCalls==crateFreeCalls);
     printf("[SUBTYPE10-P3B-B4F-B5A-RESOURCE] PASS map=%s crates=%u sourceCredits=%u mixed=%u provider=INVALID\n",map,crates,credits,mixed);
