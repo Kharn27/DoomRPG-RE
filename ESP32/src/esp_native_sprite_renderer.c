@@ -798,6 +798,7 @@ static int loadMapFrame(const Sources* sources, uint16_t logical,
                             variants, variant, animation, usedVariant);
 }
 
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER /* P2e normal-play witness */
 /* Capped raster witnesses, not gameplay state and not an LCD-present claim.
  * At most one line per weapon/pose/fallback class per boot (21 bits). */
 static void logVariantWitness(const EspNativeGameplayMonsterRecord* monster,
@@ -822,6 +823,7 @@ static void logVariantWitness(const EspNativeGameplayMonsterRecord* monster,
            (monster->alternateAttack != 0U ? "original-fallback" : "original"),
            (unsigned)pixels);
 }
+#endif /* P2e normal-play witness */
 
 /* Original Combat_updateProjectile() impact: source sprite 180..190
  * via Game_gsprite_allocAnim() and Game.c's sprite->info table. We reuse
@@ -1646,7 +1648,9 @@ static int drawTransientBatch(Render_t* render,
         const EspNativeSpriteTransient* item = &transientWorldBatch.items[i];
         Vertex_t center;
         Line_t line;
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER /* P2e normal-play witness */
         uint32_t pixelsBefore = stats->pixelsDrawn;
+#endif /* P2e normal-play witness */
 
         memset(&line, 0, sizeof(line));
         memset(&center, 0, sizeof(center));
@@ -1658,6 +1662,7 @@ static int drawTransientBatch(Render_t* render,
         &center.x, &center.y);
         center.x -= 0x100000;
         if (center.x < 0x40000) {
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER /* P2e normal-play witness */
             printf("[NATIVESPRITE] TRANSIENT logical=%u anim=%u batch=%u/%u pos=%d,%d result=near-culled source=bounded-world-effect\n",
                    (unsigned int)transientWorldBatch.logical,
                    (unsigned int)transientWorldBatch.animation,
@@ -1665,6 +1670,7 @@ static int drawTransientBatch(Render_t* render,
                    (unsigned int)transientWorldBatch.count,
                    (int)item->worldX,
                    (int)item->worldY);
+#endif /* P2e normal-play witness */
             continue;
         }
 
@@ -1675,6 +1681,7 @@ static int drawTransientBatch(Render_t* render,
         line.vert1.y += minimum << 16;
 
         if (!EspNativeDynamicLineRender_clipLine(&line)) {
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER /* P2e normal-play witness */
             printf("[NATIVESPRITE] TRANSIENT logical=%u anim=%u batch=%u/%u pos=%d,%d result=clip-culled source=bounded-world-effect\n",
                    (unsigned int)transientWorldBatch.logical,
                    (unsigned int)transientWorldBatch.animation,
@@ -1682,6 +1689,7 @@ static int drawTransientBatch(Render_t* render,
                    (unsigned int)transientWorldBatch.count,
                    (int)item->worldX,
                    (int)item->worldY);
+#endif /* P2e normal-play witness */
             continue;
         }
         EspNativeRenderGeometry_projectVertex(
@@ -1700,6 +1708,7 @@ static int drawTransientBatch(Render_t* render,
         /* Transients are not immutable BSP candidates. Keep their real
          * span/pixel work in the shared diagnostics, while one frame decode is
          * shared by every simultaneous item in this bounded batch. */
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER /* P2e normal-play witness */
         printf("[NATIVESPRITE] TRANSIENT logical=%u anim=%u batch=%u/%u pos=%d,%d pixels=%u accounting=out-of-bsp source=bounded-world-effect\n",
                (unsigned int)transientWorldBatch.logical,
                (unsigned int)transientWorldBatch.animation,
@@ -1708,6 +1717,7 @@ static int drawTransientBatch(Render_t* render,
                (int)item->worldX,
                (int)item->worldY,
                (unsigned int)(stats->pixelsDrawn - pixelsBefore));
+#endif /* P2e normal-play witness */
     }
     return 1;
 }
@@ -2039,9 +2049,11 @@ static int drawAt(Render_t* render,
             return 0;
         }
     }
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER /* P2e normal-play witness */
     if (visualMonster != NULL)
         logVariantWitness(visualMonster, logical, animation, usedVariant,
                           stats->pixelsDrawn - rasterPixelsBefore);
+#endif /* P2e normal-play witness */
     TRACE_SPRITE(parent->index, "[SPRITETRACE] DRAW sprite=%u result=rasterized pos=%d,%d logical=%u animation=%u actual=%u glow=%u pixels=%u\n",
                  (unsigned int)parent->index, spriteX, spriteY,
                  (unsigned int)logical, (unsigned int)animation,

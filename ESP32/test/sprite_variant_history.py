@@ -33,6 +33,12 @@ EDITS = (
 
 
 def restore_pre_sprite_variant(value: bytes) -> bytes:
+    # P2e guards only optional normal-play telemetry. Reverse exactly before
+    # applying the frozen P2b inverse, preserving all historical hashes.
+    start = "#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER /* P2e normal-play witness */\n".encode("utf-8")
+    end = "#endif /* P2e normal-play witness */\n".encode("utf-8")
+    assert value.count(start) == value.count(end) == 6, "P2e witness guards"
+    value = value.replace(start, b"").replace(end, b"")
     for newer, older in EDITS:
         a, b = newer.encode("utf-8"), older.encode("utf-8")
         assert value.count(a) == 1, "SPRITE-REMASTER P2b exact inverse anchor"
