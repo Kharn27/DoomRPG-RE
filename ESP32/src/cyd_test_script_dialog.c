@@ -4,6 +4,7 @@
 #include "cyd_test_wire.h"
 #include "cyd_test_lazy_case.h"
 #include "cyd_test_live.h"
+#include "cyd_test_script_common.h"
 #include "cyd_test_givemap_cases.h"
 #include "DoomRPG.h"
 #include "Render.h"
@@ -75,27 +76,9 @@ static CydTestResult failure(const char* why){
     printf("[CYDTEST] ASSERT FAIL check=script_dialog reason=%s\n",why);
     return CYD_TEST_FAIL;
 }
-static int snapshotWorld(uint32_t out[4]) {
-    const EspMapStateView* map = EspMapState_view();
-    const EspMapLineStateView* lines = EspMapLineState_view();
-    const EspMapSpriteTopologyView* sprites = EspMapSpriteTopology_view();
-    const EspMapAutomapStateView* automap = EspMapAutomapState_view();
-    if (!map || !lines || !sprites || !automap) return 0;
-    out[0] = map->stateFNV1a; out[1] = lines->stateFNV1a;
-    out[2] = sprites->stateFNV1a; out[3] = automap->stateFNV1a;
-    return 1;
-}
-
 static int invariants(void) {
-    uint32_t now[4];
     Render_t* render = EspNativeRootOwners_live()->render;
-    return render && !render->shapeData && !render->mediaTexels &&
-           Esp32PlatformVideo_framebufferSizeBytes() == 38400U &&
-           !EspAssetPack_isOpen() && !EspNativeGameplayDialog_isActive() &&
-           !EspNativeGameplayStore_isActive() &&
-           !EspNativeGameplayStore_closePending() &&
-           memcmp(&originalRng, EspNativeProcessRng_live(), sizeof(originalRng)) == 0 &&
-           snapshotWorld(now) && memcmp(now, world, sizeof(now)) == 0;
+    return CydTestScript_worldExact(render,&originalRng,world);
 }
 
 static int paint(void) {
@@ -298,7 +281,7 @@ static int giveExpected(GiveMapBaseline* b,const GiveMapFixture* f){
        !EspMapAutomapState_snapshot(&b->initialMap)||
        !EspMapScriptState_snapshot(&b->initialScript)||
        !EspNativeGameplayPlayerState_snapshot(&b->player)||
-       !snapshotWorld(b->initialWorld))return 0;
+       !CydTestScript_snapshotWorld(b->initialWorld))return 0;
     for(uint8_t i=0;i<f->count;++i){
         EspMapByteCode code;
         if(!EspMapEvents_getCommand(&d,i,&code)||code.id!=f->code[i].id||
@@ -345,7 +328,7 @@ static int giveExact(GiveMapBaseline* b,const GiveMapFixture* f,int granted,int 
         memcmp(&b->expectedScript,&b->actualScript,sizeof(b->actualScript))==0&&
         EspMapAutomapState_snapshot(&b->actualMap)&&
         memcmp(granted?&b->grantedMap:&b->initialMap,&b->actualMap,sizeof(b->actualMap))==0&&
-        snapshotWorld(now)&&now[1]==b->initialWorld[1]&&now[2]==b->initialWorld[2]&&
+        CydTestScript_snapshotWorld(now)&&now[1]==b->initialWorld[1]&&now[2]==b->initialWorld[2]&&
         (granted||memcmp(now,b->initialWorld,sizeof(now))==0);
 }
 static int giveOpen(const GiveMapFixture* f,uint8_t offset){
@@ -551,7 +534,7 @@ static CydTestResult step(void* p,uint8_t id){
         c->base=(DialogBaseline*)calloc(1,sizeof(*c->base));
         if(!c->base||!runtime||runtime->sourceCrc32!=(id==1U?0x4a2c5800U:p2Cases[starts[id-1U]].crc)||
            !EspNativeGameplayPlayerState_snapshot(&originalPlayer)||
-           !EspMapScriptState_snapshot(&originalScript)||!snapshotWorld(world))return failure("baseline");
+           !EspMapScriptState_snapshot(&originalScript)||!CydTestScript_snapshotWorld(world))return failure("baseline");
         originalRng=*EspNativeProcessRng_live();
         captured=1U;
         p2Case=starts[id-1U];

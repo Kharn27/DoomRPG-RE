@@ -12,6 +12,7 @@ from cyd_test_wire import FORMATS, SPEC, decode, wire_format, fixture_encoder
 import cyd_test_report as report
 from cyd_test_lazy_inverse import MIGRATIONS, restore_lazy
 from cyd_test_mission_inverse import MIGRATIONS as MISSION_MIGRATIONS, restore_mission
+from cyd_test_script_inverse import MIGRATIONS as SCRIPT_MIGRATIONS, restore_script
 
 SOURCE_BLOBS = {
     "ESP32/src/cyd_test_script_cursor.c": "afbf418af4d1ea8bf6d577f2d05bce71dc8f37f4",
@@ -48,6 +49,14 @@ call=re.compile(r'CYD_TEST_WIRE\(('+literal+r'), ('+literal+r')\)')
 seen=set()
 for path,sha in SOURCE_BLOBS.items():
     current=(root/path).read_text()
+    for old,new,count in SCRIPT_MIGRATIONS.get(path,()):
+        try:
+            restore_script(path,current.replace(new,'!'+new[1:],1))
+        except AssertionError:
+            pass
+        else:
+            raise AssertionError('changed script common leaf accepted: '+path)
+    current=restore_script(path,current)
     source=restore_mission(path,current)
     for old,new in MISSION_MIGRATIONS.get(path,()):
         try:

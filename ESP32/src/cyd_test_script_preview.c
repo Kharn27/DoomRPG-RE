@@ -3,6 +3,7 @@
 #include "cyd_test_wire.h"
 #include "cyd_test_lazy_case.h"
 #include "cyd_test_live.h"
+#include "cyd_test_script_common.h"
 #include "DoomRPG.h"
 #include "Render.h"
 #include "esp_asset_pack.h"
@@ -41,18 +42,6 @@ typedef struct {
 } PreviewCase;
 static void* contextOwner;
 static const uint8_t maps[]={8U,12U};
-static int snapshotWorld(uint32_t out[4]) {
-    const EspMapStateView* map = EspMapState_view();
-    const EspMapLineStateView* lines = EspMapLineState_view();
-    const EspMapSpriteTopologyView* sprites = EspMapSpriteTopology_view();
-    const EspMapAutomapStateView* automap = EspMapAutomapState_view();
-    if (!map || !lines || !sprites || !automap) return 0;
-    out[0] = map->stateFNV1a; out[1] = lines->stateFNV1a;
-    out[2] = sprites->stateFNV1a; out[3] = automap->stateFNV1a;
-    return 1;
-}
-
-
 static int p3eArrival(const EspScriptPoseTransaction* tx,
                       uint16_t* eventIndex, unsigned* eligible, uint8_t* gate) {
     EspMapEventRef ref;
@@ -117,14 +106,8 @@ static int p3eSame(const EspPlayerViewState* view,
 
 static int exact(PreviewCase* c){
     PreviewBaseline* b=c->base;
-    uint32_t now[4];
     Render_t* render=EspNativeRootOwners_live()->render;
-    return b&&render&&!render->shapeData&&!render->mediaTexels&&
-        Esp32PlatformVideo_framebufferSizeBytes()==38400U&&
-        !EspAssetPack_isOpen()&&!EspNativeGameplayDialog_isActive()&&
-        !EspNativeGameplayStore_isActive()&&!EspNativeGameplayStore_closePending()&&
-        !memcmp(&b->rng,EspNativeProcessRng_live(),sizeof(b->rng))&&
-        snapshotWorld(now)&&!memcmp(now,b->world,sizeof(now))&&
+    return b&&CydTestScript_worldExact(render,&b->rng,b->world)&&
         EspNativeGameplayPlayerState_snapshot(&b->afterPlayer)&&
         !memcmp(&b->player,&b->afterPlayer,sizeof(b->player))&&
         EspMapScriptState_snapshot(&b->afterScript)&&
@@ -147,7 +130,7 @@ static CydTestResult step(void* p,uint8_t id){
     if(!c->base){
         c->base=(PreviewBaseline*)calloc(1,sizeof(*c->base));
         if(!c->base||!EspNativeGameplayPlayerState_snapshot(&c->base->player)||
-           !EspMapScriptState_snapshot(&c->base->script)||!snapshotWorld(c->base->world))return CYD_TEST_FAIL;
+           !EspMapScriptState_snapshot(&c->base->script)||!CydTestScript_snapshotWorld(c->base->world))return CYD_TEST_FAIL;
         c->base->rng=*EspNativeProcessRng_live();
         if(!exact(c))return CYD_TEST_FAIL;
         printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-PREVIEW BEGIN map=%u session=1 framebuffer=38400 entry=real audio=not-serviced checkpoint=none baselineBytes=%u\n", "[CYDTEST] W1 1017 %u %u !\n"),

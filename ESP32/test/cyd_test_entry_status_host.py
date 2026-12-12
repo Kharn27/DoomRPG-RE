@@ -100,3 +100,61 @@ with tempfile.TemporaryDirectory() as tmp:
                     "-I"+str(root/"include"),str(path),"-o",str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
 print("P7h2b shared fixture projection: 262144 exact historical placements including zero rejection PASS")
+
+# P7h3a: real shared read-only world invariant, with instrumented independent
+# owner views. Exhaust every combination of admitted/refused state.
+common=(root/"src/cyd_test_script_common.c").read_text()
+world_program=r"""
+#include <assert.h>
+#include <stdint.h>
+#include <string.h>
+typedef struct { uint32_t stateFNV1a; } EspMapStateView;
+typedef EspMapStateView EspMapLineStateView;
+typedef EspMapStateView EspMapSpriteTopologyView;
+typedef EspMapStateView EspMapAutomapStateView;
+typedef struct { void* shapeData; void* mediaTexels; } Render_t;
+typedef struct { uint32_t value[8]; } Random_t;
+static EspMapStateView views[4]={{11},{22},{33},{44}};
+static Random_t liveRng;
+static unsigned mask, calls, viewCalls;
+static const EspMapStateView* get(unsigned n){viewCalls|=1U<<n;return (mask&(1U<<(8+n)))?0:&views[n];}
+static const EspMapStateView* EspMapState_view(void){return get(0);}
+static const EspMapLineStateView* EspMapLineState_view(void){return get(1);}
+static const EspMapSpriteTopologyView* EspMapSpriteTopology_view(void){return get(2);}
+static const EspMapAutomapStateView* EspMapAutomapState_view(void){return get(3);}
+static unsigned Esp32PlatformVideo_framebufferSizeBytes(void){calls|=1;return mask&8?0:38400;}
+static int EspAssetPack_isOpen(void){calls|=2;return !!(mask&16);}
+static int EspNativeGameplayDialog_isActive(void){calls|=4;return !!(mask&32);}
+static int EspNativeGameplayStore_isActive(void){calls|=8;return !!(mask&64);}
+static int EspNativeGameplayStore_closePending(void){calls|=16;return !!(mask&128);}
+static const Random_t* EspNativeProcessRng_live(void){calls|=32;return &liveRng;}
+""" + body(common,"int CydTestScript_snapshotWorld(") + "\n" + body(common,"int CydTestScript_worldExact(") + r"""
+int main(void){
+    for(mask=0;mask<16384;++mask){
+        Render_t render={mask&2?(void*)&mask:0,mask&4?(void*)&mask:0};
+        Random_t expectedRng={{0}};
+        liveRng.value[7]=!!(mask&4096);
+        const uint32_t expected[4]={11,22,33,(mask&8192)?45:44};
+        uint32_t out[4]={91,92,93,94};
+        viewCalls=0;
+        assert(CydTestScript_snapshotWorld(out)==!(mask&3840));
+        assert(viewCalls==15);
+        if(mask&3840)assert(out[0]==91&&out[1]==92&&out[2]==93&&out[3]==94);
+        else assert(out[0]==11&&out[1]==22&&out[2]==33&&out[3]==44);
+        calls=viewCalls=0;
+        assert(CydTestScript_worldExact(mask&1?0:&render,&expectedRng,expected)==(mask==0));
+        const unsigned expectedCalls=(mask&7)?0:(mask&8)?1:(mask&16)?3:(mask&32)?7:(mask&64)?15:(mask&128)?31:63;
+        assert(calls==expectedCalls);
+        assert(viewCalls==((mask&4351)?0:15));
+    }
+    return 0;
+}
+"""
+with tempfile.TemporaryDirectory() as tmp:
+    path=Path(tmp)/"world.c"
+    exe=Path(tmp)/"world"
+    path.write_text(world_program)
+    subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror",
+                    str(path),"-o",str(exe)],check=True)
+    subprocess.run([str(exe)],check=True)
+print("P7h3a shared world snapshot and exact guards: 16384 owner combinations PASS")
