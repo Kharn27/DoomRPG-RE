@@ -138,7 +138,7 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None, manifest
                                      "saveIsolation":False,"saveOwner":False,
                                      "audioBegin":False,"audioPass":False,"audioOwner":False,"audioDoctor":[],"modalRecords":[],"modalWait":[],"modalCase":None,"modalCloses":[],"previewFrames":[],"poseBegin":False,"posePass":False,"poseVerified":False,"poseOwner":False,"cursorBegin":False,"cursorCorpus":False,"cursorRecords":[],"cursorPass":False,"cursorOwner":False,"spriteBefore":False,"corpses":[],"entryStatus":False,"scriptEntry":False,"liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],"blinkEdges":[],"blinkReal":False,"blinkLogical":-1,"blinkDelay":False,"blinkModal":False,"blinkAt":0,"blinkLcd":1,"lcdRollover":False,"lcdDone":False,"lcdModal":False,"lcdReturn":False,"missionResource":False,"missionDynamic":False,"missionFinal":False,"missionStorageStage":0,"missionReloadStage":0,"pickupStage":0,"pickupTile":0,"pickupSeq":0,"pickupOrigin":0,"crateSprite":-1,"secretFixture":False,"secretCommand":False,"secretLine":-1,"secretFNV":"","monsterVisibility":False,"monsterHp":0,"monsterShots":0,"monsterRng":0,"memoryBegin":False,"memoryMeasured":False,"memoryOwner":False,"memoryPre":0,"audioStream":False,"audioClean":False,"audioCold":None,"pdmBegin":False,"pdmStream":False,"pdmClean":False,"pdmSfx":False,"pdmResidentReady":False,"pdmResidentClean":False,
                                      "owner":False,"bsp":False,"replays":[], "scripts":[], "pak":False}
-            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "BARREL-RADIUS ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "ENTRY-STATUS ", "SCRIPT-ENTRY ", "SCRIPT-SPRITE ", "SCRIPT-CURSOR ", "SCRIPT-POSE ", "SCRIPT-PREVIEW ", "SCRIPT-GIVEMAP ", "SCRIPT-MODAL ", "SCRIPT-DOCTOR ", "SCRIPT-DIALOG ", "SCRIPT-AUDIO ", "AUDIO-MEMORY ", "SCRIPT-ACTIVE ", "LCD-BEGIN ", "LCD-ROLLOVER ", "LCD-ENDURANCE ", "LCD-OWNER-BEGIN ", "LCD-OWNER-MODAL ", "LCD-OWNER-RETURN ", "PICKUP-BLINK ", "MISSION-RESOURCE ", "MISSION-DYNAMIC ", "MISSION-FINAL ", "MISSION-V12 ", "MISSION-REJECT ", "MISSION-V11 ", "MISSION-UPGRADE ", "MISSION-STORAGE ", "MISSION-RELOAD-SAVE ", "MISSION-RELOAD-LOAD ",  "MISSION-RELOAD-ACTIVE ", "MISSION-PICKUP-SEED ", "MISSION-PICKUP-MOVE ", "MISSION-CRATE-ARM ", "MISSION-CRATE-HIT ",  "MISSION-CRATE-MOVE ",   "MISSION-SECRET ", "MISSION-SECRET-COMMAND ", "MISSION-SECRET-LIVE-ARM ", "MISSION-SECRET-LIVE ", "MISSION-MONSTER-VISIBILITY ", "MISSION-MONSTER-ARM ", "MISSION-MONSTER-HIT ",  "MISSION-MONSTER-FINAL ", "MISSION-MONSTER-SAVE ", "MISSION-MONSTER-LOAD ", "MISSION-MONSTER-RESUME ", "PDM-ROUTE ", "AUDIO-NATIVE-COLD ", "AUDIO-NATIVE-BEGIN ", "AUDIO-NATIVE-STREAM ", "AUDIO-NATIVE-CLEAN ", "PDM-BEGIN ", "PDM-STREAM ", "PDM-CLEAN ", "PDM-WORKER-BEGIN ", "PDM-LEASE ", "PDM-FIXTURE ", "PDM-ACTIVE-FIXTURE ", "PDM-ACTIVE-TURN ", "PDM-LIVE-TURN ", "PDM-LIVE-MOVE ", "PDM-WORKER-SFX ", "PDM-WORKER-STREAM ", "PDM-WORKER-CLEAN ", "PDM-RESIDENT-READY ", "PDM-RESIDENT-CLEAN ", "AUDIO-SD-GATE ", "CLEAN ", "CASE ")):
+            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "BARREL-RADIUS ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "ENTRY-STATUS ", "SCRIPT-ENTRY ", "SCRIPT-SPRITE ", "SCRIPT-CURSOR ", "SCRIPT-POSE ", "SCRIPT-PREVIEW ", "SCRIPT-GIVEMAP ", "SCRIPT-MODAL ", "SCRIPT-DOCTOR ", "SCRIPT-DIALOG ", "SCRIPT-AUDIO ", "AUDIO-MEMORY ", "SCRIPT-ACTIVE ", "LCD-BEGIN ", "LCD-ROLLOVER ", "LCD-ENDURANCE ", "LCD-OWNER-BEGIN ", "LCD-OWNER-MODAL ", "LCD-OWNER-RETURN ", "PICKUP-BLINK ", "MISSION-RESOURCE ", "MISSION-DYNAMIC ", "MISSION-FINAL ", "MISSION-V12 ", "MISSION-REJECT ", "MISSION-V11 ", "MISSION-UPGRADE ", "MISSION-STORAGE ", "MISSION-RELOAD-SAVE ", "MISSION-RELOAD-LOAD ",  "MISSION-RELOAD-ACTIVE ", "MISSION-PICKUP-SEED ", "MISSION-PICKUP-MOVE ", "MISSION-CRATE-ARM ", "MISSION-CRATE-HIT ",  "MISSION-CRATE-MOVE ",   "MISSION-SECRET ", "MISSION-SECRET-COMMAND ", "MISSION-SECRET-LIVE-ARM ", "MISSION-SECRET-LIVE ", "MISSION-MONSTER-VISIBILITY ", "MISSION-MONSTER-ARM ", "MISSION-MONSTER-HIT ",  "MISSION-MONSTER-FINAL ", "MISSION-MONSTER-SAVE ", "MISSION-MONSTER-LOAD ", "MISSION-MONSTER-RESUME ", "PDM-ROUTE ", "AUDIO-NATIVE-COLD ", "AUDIO-NATIVE-BEGIN ", "AUDIO-NATIVE-STREAM ", "AUDIO-NATIVE-CLEAN ", "PDM-BEGIN ", "PDM-STREAM ", "PDM-CLEAN ", "PDM-WORKER-BEGIN ", "PDM-LEASE ", "PDM-FIXTURE ", "PDM-ACTIVE-FIXTURE ", "PDM-ACTIVE-TURN ", "PDM-LIVE-TURN ", "PDM-LIVE-MOVE ", "PDM-WORKER-SFX ", "PDM-WORKER-STREAM ", "PDM-WORKER-CLEAN ", "PDM-RESIDENT-READY ", "PDM-RESIDENT-CLEAN ", "AUDIO-SD-GATE ", "CREDITS-SCROLL ", "CLEAN ", "CASE ")):
                 require(current and current["active"], "case record outside case")
                 case = current["active"]
                 suite, i = case["key"]
@@ -660,21 +660,11 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None, manifest
                 elif suite=="audio_pdm" and line.startswith("PDM-CLEAN "):
                     require(case["pdmBegin"] and case["pdmStream"] and not case["pdmClean"] and num(d,"idle")==num(d,"ok")==1 and num(d,"heapBefore")==case["pdmHeap"] and num(d,"dmaBefore")==case["pdmDma"] and num(d,"heapAfter")+512>=case["pdmHeap"] and num(d,"dmaAfter")+512>=case["pdmDma"],"bad PDM cleanup")
                     case["pdmClean"]=True
-                elif suite=="audio_native" and line.startswith("ENTRY-STATUS "):
-                    map_id = (9,1,3,2)[i-1]
-                    require(not case["entryStatus"] and not case["liveSpawn"] and num(d,"map")==map_id
-                            and d.get("ready")=="1" and d.get("active")=="0" and d.get("stage")=="before-entry",
-                            "invalid PDM route entry owner")
-                    case["entryStatus"]=True
-                elif suite=="audio_native" and line.startswith("LIVE-SPAWN "):
-                    map_id = (9,1,3,2)[i-1]
-                    _,fnv,tile,angle=next(w for w in memory_spawns if w[0]==map_id)
-                    require(case["entryStatus"] and not case["liveSpawn"] and num(d,"map")==map_id
-                            and num(d,"tile")==tile and num(d,"angle")==angle and d.get("arenaFNV")==fnv
-                            and (map_id not in arena or arena[map_id]==fnv)
-                            and d.get("source")=="header" and d.get("entry")=="real" and d.get("checkpoint")=="none",
-                            "invalid PDM route spawn")
-                    case["liveSpawn"]=True
+                elif suite=="audio_native" and line.startswith(("ENTRY-STATUS ","LIVE-SPAWN ")):
+                    # The historic DAC route used a different map order. Retain
+                    # the entry records until the current PDM schema is identified.
+                    require(case.get("routeStage") is None, "late PDM route spawn")
+                    case.setdefault("routeEntryRecords",[]).append((line.split()[0],d))
                 elif suite=="audio_native" and line.startswith("LIVE-RECLAIM "):
                     if case.get("routeStage") is not None:
                         require(case["routeStage"] in ("stream","replay") and not case["liveReclaim"]
@@ -684,7 +674,7 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None, manifest
                                 "invalid PDM route reclaim")
                         case["liveReclaim"]=True
                 elif line.startswith("PDM-ROUTE "):
-                    require(suite=="audio_native" and not case["audioBegin"] and not case["audioClean"],
+                    require(suite=="audio_native" and not case["audioBegin"] and not case["audioClean"] and case["audioCold"] is None,
                             "unexpected PDM route witness")
                     if not line.startswith(("PDM-ROUTE COLD ","PDM-ROUTE COLD REPLAY ")):
                         require(num(d,"case")==i, "wrong PDM route case")
@@ -693,6 +683,19 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None, manifest
                     path,map_id,frames,volume=route
                     stage=case.get("routeStage")
                     if line.startswith("PDM-ROUTE BEGIN PASS "):
+                        if stage is None:
+                            records=case.get("routeEntryRecords",[])
+                            require([tag for tag,_ in records]==["ENTRY-STATUS","LIVE-SPAWN"], "missing or duplicated PDM route entry")
+                            entry,spawn=(data for _,data in records)
+                            _,fnv,tile,angle=next(w for w in memory_spawns if w[0]==map_id)
+                            require(num(entry,"map")==map_id and entry.get("ready")=="1"
+                                    and entry.get("active")=="0" and entry.get("stage")=="before-entry",
+                                    "invalid PDM route entry owner")
+                            require(num(spawn,"map")==map_id and num(spawn,"tile")==tile and num(spawn,"angle")==angle
+                                    and spawn.get("arenaFNV")==fnv and (map_id not in arena or arena[map_id]==fnv)
+                                    and spawn.get("source")=="header" and spawn.get("entry")=="real"
+                                    and spawn.get("checkpoint")=="none", "invalid PDM route spawn")
+                            case["liveSpawn"]=True
                         require(case["liveSpawn"] and stage in (None,"cold") and not case["liveReclaim"]
                                 and num(d,"map")==map_id and d.get("path")=="/doomrpg/music/pcm/"+path
                                 and num(d,"sourceFrames")==frames and num(d,"heapBefore")>0 and num(d,"heapPlay")>0,

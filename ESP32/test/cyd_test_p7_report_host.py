@@ -68,3 +68,21 @@ reject(header+campaign(29))
 # Truncated registry, even for an isolated selection that still exists.
 reject(header[:-1]+campaign(0))
 print("P7 PDM route and strict 32-suite/122-case registry: cold/no-cold, repeat and negative witnesses PASS")
+
+# Credits already has physical witnesses and a handler; ensure its dispatch
+# cannot silently discard the witnesses before the handler.
+credits_selection=next(j for j,(name,_) in enumerate(expected) if name=="credits_scroll")
+credits=header+[f"RUN BEGIN run=1 sha={sha} profile=inverted mode=runtime-only selection={credits_selection} expected=2 schema=2"]
+for i,witness in enumerate(("CREDITS-SCROLL PASS case=1 header=1 negative=14",
+                           "CREDITS-SCROLL PASS case=2 holds=4 transitions=3 wrap=1 delayedPresent=1"),1):
+    credits += [f"CASE BEGIN run=1 suite=credits_scroll id={i} mode=runtime-only heapBefore=113000",
+                witness,
+                f"CLEAN suite=credits_scroll id={i} heapBefore=113000 heapAfter=113000 memory=1 stackHWM=2716",
+                f"CASE run=1 suite=credits_scroll id={i} result=PASS reason=0 ms=100"]
+credits += ["RUN PASS run=1 pass=2 fail=0 skip=0 expected=2 unsafe=0 heapMin=110000 largestMin=80000 stackMin=2716"]
+assert check(credits)["cases"]==2
+for i in (1,2):
+    reject([l for l in credits if not l.startswith(f"CREDITS-SCROLL PASS case={i} ")])
+reject([l.replace("negative=14","negative=13") for l in credits])
+reject([l.replace("delayedPresent=1","delayedPresent=0") for l in credits])
+print("P7 credits dispatch: both existing witnesses required")
