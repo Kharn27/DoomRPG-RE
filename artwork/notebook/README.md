@@ -4,7 +4,11 @@ Le lecteur natif existant utilise le corpus EV_NOTE et les commandes BACK/PREV/N
 
 ## Maquette originale
 
-Maquette fournie par le joueur : PNG RGBA 1448 × 1086, 2 545 812 octets, SHA256 `ec0e1bc1a589c1151d590e465577e99d851a521d1820d3f3551ac08a436cffff`. Le fichier `source.png` reste à importer ; conserver ses octets exacts. L'aperçu 320 × 240 est documentaire et ne sera pas compilé.
+Maquette fournie par le joueur : PNG RGBA 1448 × 1086, 2 545 812 octets, SHA256 `ec0e1bc1a589c1151d590e465577e99d851a521d1820d3f3551ac08a436cffff`. Le fichier [`source.png`](source.png) est conservé sans modification. L'aperçu 320 × 240 est documentaire et ne sera pas compilé.
+
+[![Maquette originale Notebook](preview_320x240.png)](source.png)
+
+*Aperçu documentaire à 320 × 240, issu du redimensionnement de la maquette ; pas une capture du jeu.*
 
 ## Intégration future
 

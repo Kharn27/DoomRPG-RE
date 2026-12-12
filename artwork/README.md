@@ -1,6 +1,6 @@
 # DOOM RPG — atelier graphique
 
-Catalogue visuel des ressources du projet ESP32 CYD. Ouvrir une famille pour consulter ses masters, découpes, variantes et exports sur **une seule page GitHub**. Les images sont des ressources existantes ou des aperçus décodés de données réelles ; aucun visuel génératif ni capture matérielle simulée.
+Catalogue visuel des ressources du projet ESP32 CYD. Ouvrir une famille pour consulter ses masters, découpes, variantes et exports sur **une seule page GitHub**. Les images sont des ressources existantes, des maquettes identifiées ou des aperçus décodés de données réelles ; aucune capture matérielle simulée.
 
 | Aperçu | Famille | Contenu |
 |:---:|---|---|
@@ -8,6 +8,7 @@ Catalogue visuel des ressources du projet ESP32 CYD. Ouvrir une famille pour con
 | <img src="end_mission/gallery/background.png" width="145" alt="Mission Complete"> | [**Mission Complete**](end_mission/README.md) | 62 images historiques dans artwork ; voir les variantes SD et aperçus dans la galerie. |
 | <img src="fonts/gallery/bmp_01.png" width="145" alt="Polices Doom"> | [**Polices Doom**](fonts/README.md) | 5 images historiques dans artwork ; voir les variantes SD et aperçus dans la galerie. |
 | <img src="inventory/source.png" width="145" alt="Inventaire"> | [**Inventaire**](inventory/README.md) | 1 images historiques dans artwork ; voir les variantes SD et aperçus dans la galerie. |
+| <img src="notebook/preview_320x240.png" width="145" alt="Notebook"> | [**Notebook**](notebook/README.md) | Maquette originale et aperçu documentaire 320 × 240 ; intégration à venir. |
 | <img src="load_save/gallery/base_p3.png" width="145" alt="Load / Save"> | [**Load / Save**](load_save/README.md) | 92 images historiques dans artwork ; voir les variantes SD et aperçus dans la galerie. |
 | <img src="loading/loading_160_preview.png" width="145" alt="Loading"> | [**Loading**](loading/README.md) | 9 images historiques dans artwork ; voir les variantes SD et aperçus dans la galerie. |
 | <img src="menu-uac/gallery/logo.png" width="145" alt="Menu principal UAC"> | [**Menu principal UAC**](menu-uac/README.md) | 26 images historiques dans artwork ; voir les variantes SD et aperçus dans la galerie. |
