@@ -64,3 +64,39 @@ with tempfile.TemporaryDirectory() as work:
     subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-I"+str(root/"include"),str(src),"-o",str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
 print("P3h-R TNR PASS: BSS cold and 100 stale status owners reset; missing/late reset rejected")
+
+# P7h2b: use the actual shared projection leaf and the historical
+# independent assignment oracle across every tile and angle. No collision
+# or entry-route simulation is used to qualify the physical fixtures.
+projection = r"""
+#include <assert.h>
+#include <string.h>
+#include "esp_player_spawn_state.h"
+""" + body(live,"static __attribute__((noinline)) int publishFixtureSpawn(") + r"""
+static int historical(EspPlayerSpawnState* spawn,int x,int y,uint8_t angle){
+    spawn->tileIndex=(uint16_t)(y*32+x);spawn->tileX=x;spawn->tileY=y;
+    spawn->worldX=x*64+32;spawn->worldY=y*64+32;spawn->angle=angle;
+    spawn->sourceSpawnParam=(uint32_t)spawn->tileIndex|((uint32_t)spawn->angle<<10);
+    if(!spawn->sourceSpawnParam)return 0;
+    spawn->spawnSource=ESP_PLAYER_SPAWN_SOURCE_OVERRIDE;spawn->overrideUsed=1U;
+    return 1;
+}
+int main(void){
+    for(unsigned tile=0;tile<1024;++tile)for(unsigned angle=0;angle<256;++angle){
+        EspPlayerSpawnState a,b;
+        memset(&a,0xa5,sizeof a);memcpy(&b,&a,sizeof a);
+        assert(publishFixtureSpawn(&a,(uint16_t)tile,(uint8_t)angle)==
+               historical(&b,(int)(tile%32),(int)(tile/32),(uint8_t)angle));
+        assert(memcmp(&a,&b,sizeof a)==0);
+    }
+    return 0;
+}
+"""
+with tempfile.TemporaryDirectory() as tmp:
+    path=Path(tmp)/"projection.c"
+    exe=Path(tmp)/"projection"
+    path.write_text(projection)
+    subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror",
+                    "-I"+str(root/"include"),str(path),"-o",str(exe)],check=True)
+    subprocess.run([str(exe)],check=True)
+print("P7h2b shared fixture projection: 262144 exact historical placements including zero rejection PASS")

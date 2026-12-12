@@ -49,13 +49,32 @@ MIGRATIONS = {
             "        const auto status=CydTestLive_poll(&c.live);\n        if(status!=CYD_TEST_PASS)return status;\n        if(EspNativeResidentGameplay_turnLampBusy()){\n            const auto service=CydTestLive_service(&c.live);\n            return service==CYD_TEST_FAIL?service:CYD_TEST_AGAIN;\n        }",
             "        const auto status=CydTestMission_pollSettled(c.live);\n        if(status!=CYD_TEST_PASS)return status;"
         ]
+    ],
+    "ESP32/src/cyd_test_live.c": [
+        [
+            "static int pickupPair(EspPlayerSpawnState* spawn,uint16_t* target){",
+            "/* Only publish the placement already admitted by the scenario's own\n * collision/event/topology checks. Zero spawnParam must not become an\n * override; preserve the historical writes before this refusal. */\nstatic __attribute__((noinline)) int publishFixtureSpawn(EspPlayerSpawnState* spawn,uint16_t tile,uint8_t angle){\n    spawn->tileIndex=tile;spawn->tileX=tile%32U;spawn->tileY=tile/32U;\n    spawn->worldX=spawn->tileX*64U+32U;spawn->worldY=spawn->tileY*64U+32U;\n    spawn->angle=angle;spawn->sourceSpawnParam=(uint32_t)tile|((uint32_t)angle<<10);\n    if(!spawn->sourceSpawnParam)return 0;\n    spawn->spawnSource=ESP_PLAYER_SPAWN_SOURCE_OVERRIDE;spawn->overrideUsed=1U;\n    return 1;\n}\nstatic int pickupPair(EspPlayerSpawnState* spawn,uint16_t* target){"
+        ],
+        [
+            "    spawn->tileIndex=best;spawn->tileX=best%32U;spawn->tileY=best/32U;\n    spawn->worldX=spawn->tileX*64U+32U;spawn->worldY=spawn->tileY*64U+32U;\n    spawn->angle=64U;spawn->sourceSpawnParam=(uint32_t)best|(64UL<<10);\n    spawn->spawnSource=ESP_PLAYER_SPAWN_SOURCE_OVERRIDE;spawn->overrideUsed=1U;",
+            "    (void)publishFixtureSpawn(spawn,best,64U); // nonzero by construction"
+        ],
+        [
+            "            spawn->tileIndex=(uint16_t)(y*32+x);spawn->tileX=x;spawn->tileY=y;\n            spawn->worldX=x*64+32;spawn->worldY=y*64+32;spawn->angle=angles[j];\n            spawn->sourceSpawnParam=(uint32_t)spawn->tileIndex|((uint32_t)spawn->angle<<10);\n            if(!spawn->sourceSpawnParam)continue;\n            spawn->spawnSource=ESP_PLAYER_SPAWN_SOURCE_OVERRIDE;spawn->overrideUsed=1U;\n            *target=tile;*spriteIndex=(uint16_t)i;return 1;",
+            "            if(!publishFixtureSpawn(spawn,(uint16_t)(y*32+x),angles[j]))continue;\n            *target=tile;*spriteIndex=(uint16_t)i;return 1;"
+        ],
+        [
+            "            spawn->tileIndex=(uint16_t)(y*32+x);spawn->tileX=x;spawn->tileY=y;\n            spawn->worldX=x*64+32;spawn->worldY=y*64+32;spawn->angle=angles[j];\n            spawn->sourceSpawnParam=(uint32_t)spawn->tileIndex|((uint32_t)spawn->angle<<10);\n            if(!spawn->sourceSpawnParam)continue;\n            spawn->spawnSource=ESP_PLAYER_SPAWN_SOURCE_OVERRIDE;spawn->overrideUsed=1U;\n            return 1;",
+            "            if(!publishFixtureSpawn(spawn,(uint16_t)(y*32+x),angles[j]))continue;\n            return 1;"
+        ]
     ]
 }
 SOURCE_BLOBS = {
     "ESP32/src/cyd_test_mission_monster_suite.cpp": "390892c760b9e71c72126495c0c6d6bd82243a55",
     "ESP32/src/cyd_test_mission_crate_suite.cpp": "97894ff2fbee9a28b7ccf8ebe406462c7eced624",
     "ESP32/src/cyd_test_mission_secret_suite.cpp": "f2b4e6a662fdafee5ea0f6c3fd48e89b7158c610",
-    "ESP32/src/cyd_test_mission_stats_suite.cpp": "e4550d16de3328fd9acbfdd3ebbd260c5e3698f3"
+    "ESP32/src/cyd_test_mission_stats_suite.cpp": "e4550d16de3328fd9acbfdd3ebbd260c5e3698f3",
+    "ESP32/src/cyd_test_live.c": "3b47e65cad8188bea430a287bd96533c4d06d105"
 }
 def restore_mission(path, source):
     for old,new in MIGRATIONS.get(path, ()):

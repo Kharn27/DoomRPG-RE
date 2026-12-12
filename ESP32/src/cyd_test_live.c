@@ -154,6 +154,17 @@ static int pickupCellExcept(uint16_t tile,uint32_t except){
     return 1;
 }
 static int pickupCell(uint16_t tile){return pickupCellExcept(tile,UINT32_MAX);}
+/* Only publish the placement already admitted by the scenario's own
+ * collision/event/topology checks. Zero spawnParam must not become an
+ * override; preserve the historical writes before this refusal. */
+static __attribute__((noinline)) int publishFixtureSpawn(EspPlayerSpawnState* spawn,uint16_t tile,uint8_t angle){
+    spawn->tileIndex=tile;spawn->tileX=tile%32U;spawn->tileY=tile/32U;
+    spawn->worldX=spawn->tileX*64U+32U;spawn->worldY=spawn->tileY*64U+32U;
+    spawn->angle=angle;spawn->sourceSpawnParam=(uint32_t)tile|((uint32_t)angle<<10);
+    if(!spawn->sourceSpawnParam)return 0;
+    spawn->spawnSource=ESP_PLAYER_SPAWN_SOURCE_OVERRIDE;spawn->overrideUsed=1U;
+    return 1;
+}
 static int pickupPair(EspPlayerSpawnState* spawn,uint16_t* target){
     uint16_t best=1024U,bestTarget=1024U;
     int bestDistance=65;
@@ -177,10 +188,7 @@ static int pickupPair(EspPlayerSpawnState* spawn,uint16_t* target){
     if(best>=1024U){printf("[CYDTEST] ASSERT FAIL check=pickup_pair none=1\n");return 0;}
     /* Shape the already identity-checked initial spawn as an explicit test
      * override BEFORE publishing it through the ordinary view/spawn routes. */
-    spawn->tileIndex=best;spawn->tileX=best%32U;spawn->tileY=best/32U;
-    spawn->worldX=spawn->tileX*64U+32U;spawn->worldY=spawn->tileY*64U+32U;
-    spawn->angle=64U;spawn->sourceSpawnParam=(uint32_t)best|(64UL<<10);
-    spawn->spawnSource=ESP_PLAYER_SPAWN_SOURCE_OVERRIDE;spawn->overrideUsed=1U;
+    (void)publishFixtureSpawn(spawn,best,64U); // nonzero by construction
     *target=bestTarget;
     return 1;
 }
@@ -212,11 +220,7 @@ static int attackPair(EspPlayerSpawnState* spawn,uint16_t* target,uint16_t* spri
             EspNativeGameplayCollisionResult hit={0};
             if(EspNativeGameplayCollision_traceCardinalStep(x*64+32,y*64+32,tx*64+32,ty*64+32,&hit)!=ESP_NATIVE_GAMEPLAY_COLLISION_BLOCKED_ENTITY||
                hit.blockerSpriteIndex!=i||hit.blockerType!=type||hit.blockerSubType!=subtype||hit.linkedBlockers!=1U)continue;
-            spawn->tileIndex=(uint16_t)(y*32+x);spawn->tileX=x;spawn->tileY=y;
-            spawn->worldX=x*64+32;spawn->worldY=y*64+32;spawn->angle=angles[j];
-            spawn->sourceSpawnParam=(uint32_t)spawn->tileIndex|((uint32_t)spawn->angle<<10);
-            if(!spawn->sourceSpawnParam)continue;
-            spawn->spawnSource=ESP_PLAYER_SPAWN_SOURCE_OVERRIDE;spawn->overrideUsed=1U;
+            if(!publishFixtureSpawn(spawn,(uint16_t)(y*32+x),angles[j]))continue;
             *target=tile;*spriteIndex=(uint16_t)i;return 1;
         }
     }
@@ -264,11 +268,7 @@ static int secretPair(EspPlayerSpawnState* spawn,CydTestSecretPlan* plan){
         for(unsigned j=0;j<4U;++j){
             int x=(int)(tile%32U)-dx[j],y=(int)(tile/32U)-dy[j];
             if(x<0||x>=32||y<0||y>=32||!pickupCell((uint16_t)(y*32+x)))continue;
-            spawn->tileIndex=(uint16_t)(y*32+x);spawn->tileX=x;spawn->tileY=y;
-            spawn->worldX=x*64+32;spawn->worldY=y*64+32;spawn->angle=angles[j];
-            spawn->sourceSpawnParam=(uint32_t)spawn->tileIndex|((uint32_t)spawn->angle<<10);
-            if(!spawn->sourceSpawnParam)continue;
-            spawn->spawnSource=ESP_PLAYER_SPAWN_SOURCE_OVERRIDE;spawn->overrideUsed=1U;
+            if(!publishFixtureSpawn(spawn,(uint16_t)(y*32+x),angles[j]))continue;
             return 1;
         }
     }
