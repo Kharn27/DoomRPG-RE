@@ -128,7 +128,9 @@ def main():
             obj = d / (unit.stem + ".o")
             rename = []
             if unit.name == "esp_native_gameplay_monster_state.c":
-                rename = ["-DEspNativeGameplayMonsterState_view=hostRealMonsterView",
+                # Existing production scaledRandomValue retains its unused legacy root.
+                rename = ["-Wno-unused-parameter",
+                          "-DEspNativeGameplayMonsterState_view=hostRealMonsterView",
                           "-DEspNativeGameplayMonsterState_find=hostRealMonsterFind"]
             if unit.name == "esp_native_gameplay_monster_combat.c":
                 rename = ["-DEspMapSpriteTopology_getEntity=hostCombatEntity",
