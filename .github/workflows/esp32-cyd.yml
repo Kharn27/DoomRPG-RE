@@ -65,6 +65,7 @@ jobs:
           python3 ESP32/test/game_givemap_corpus.py --pak /tmp/gc-script-original.pak
           python3 ESP32/test/monster_subtype10_spawn_fixture_host.py --pak /tmp/gc-script-original.pak
           python3 ESP32/test/monster_subtype10_initial_corpus_host.py --pak /tmp/gc-script-original.pak --delivery sdroot/DoomRPG-ESP32.pak
+          python3 ESP32/test/monster_subtype10_mutable_sprite_host.py
           python3 ESP32/test/game_barrel_radius_corpus_host.py --pak /tmp/gc-script-original.pak
           python3 ESP32/test/mapflash_partition_budget_host.py --pak /tmp/gc-script-original.pak
           python3 - <<'PY'
