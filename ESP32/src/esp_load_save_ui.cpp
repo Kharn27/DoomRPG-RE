@@ -457,6 +457,7 @@ int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
 
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
 #include "cyd_test_runner.h"
+#include "cyd_test_wire.h"
 #include "cyd_test_fixture.h"
 namespace {
 // Independent historical bitwise oracle, diagnostic ELF only.
@@ -534,7 +535,7 @@ bool compareDraw(const EspLoadSaveReport& r,uint8_t* fast,uint8_t* slow,size_t c
     ok=ok && bands==(unsigned)((end-first)/B) &&
         base.decodedBands==(r.pulseOnly?0U:bands) &&
         (capacity==kOverlayBytes?fastReads==slowReads:fastReads<slowReads);
-    Serial.printf("[CYDTEST] LOADUI-RGB %s page=%u mode=%s pulse=%u bright=%u bands=%u fastReads=%u rowReads=%u capacity=%u fastSource=ROM referenceSource=SD userIO=0\n",
+    Serial.printf(CYD_TEST_WIRE("[CYDTEST] LOADUI-RGB %s page=%u mode=%s pulse=%u bright=%u bands=%u fastReads=%u rowReads=%u capacity=%u fastSource=ROM referenceSource=SD userIO=0\n", "[CYDTEST] W1 1102 %s %u %s %u %u %u %u %u %u !\n"),
         ok?"PASS":"FAIL",(unsigned)r.page+1U,r.saving?"SAVE":"LOAD",(unsigned)r.pulseOnly,
         (unsigned)r.bright,bands,fastReads,slowReads,(unsigned)capacity);
     return ok;
@@ -576,7 +577,7 @@ bool compareSelection(const EspLoadSaveReport& old,const EspLoadSaveReport& next
     if(referenceBase)referenceBase.close();
     if(reference)reference.close();
     ok=ok && bands+skips==30U && skips>0U;
-    Serial.printf("[CYDTEST] LOADUI-REGION %s page=%u mode=%s mask=%08lx bands=%u skipped=%u fastSource=ROM referenceSource=SD userIO=0\n",
+    Serial.printf(CYD_TEST_WIRE("[CYDTEST] LOADUI-REGION %s page=%u mode=%s mask=%08lx bands=%u skipped=%u fastSource=ROM referenceSource=SD userIO=0\n", "[CYDTEST] W1 1103 %s %u %s %08lx %u %u !\n"),
                   ok?"PASS":"FAIL",(unsigned)next.page+1U,next.saving?"SAVE":"LOAD",
                   (unsigned long)mask,bands,skips);
     return ok;
@@ -657,7 +658,7 @@ CydTestResult stepUi(void*,uint8_t id){
            readRaw(retainedOverlay,fast,370U,reads,lt) && checkCrc(fast,370U,kLoadPart0Crc[0],lt);
         EspLoadSave_release();
         ok=ok && !retainedOverlay && !retainOverlay;
-        Serial.printf("[CYDTEST] LOADUI-LEASE %s reads=%u open=0 userIO=0\n",ok?"PASS":"FAIL",reads);
+        Serial.printf(CYD_TEST_WIRE("[CYDTEST] LOADUI-LEASE %s reads=%u open=0 userIO=0\n", "[CYDTEST] W1 1104 %s %u !\n"),ok?"PASS":"FAIL",reads);
     }
     // Real read-only negative witnesses: a wrong row CRC and a short read at EOF.
     if(ok){

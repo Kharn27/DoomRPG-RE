@@ -203,7 +203,9 @@ CydTestResult step(void*,uint8_t id){
         for(unsigned s=0;s<12U;++s){int x,y,h;EspArsenalUi_bounds(s,&x,&y,&h);const unsigned w=EspArsenalUi_weaponForSlot(s);
             if(w>=12U||(seen&(1U<<w))||EspArsenalUi_slotForWeapon(w)!=s||EspArsenalUi_hit((x+29)/2,(y+h/2)/2)!=w)return CYD_TEST_FAIL;
             seen|=1U<<w;}
-        return seen==0xfffU&&EspArsenalUi_hit(80,110)==ESP_ARSENAL_CONFIRM&&EspArsenalUi_hit(110,110)==ESP_ARSENAL_BACK&&EspArsenalUi_hit(100,50)==ESP_ARSENAL_MISS?CYD_TEST_PASS:CYD_TEST_FAIL;
+        if(!(seen==0xfffU&&EspArsenalUi_hit(80,110)==ESP_ARSENAL_CONFIRM&&EspArsenalUi_hit(110,110)==ESP_ARSENAL_BACK&&EspArsenalUi_hit(100,50)==ESP_ARSENAL_MISS))return CYD_TEST_FAIL;
+        Serial.printf("[CYDTEST] ARSENAL-UI PASS case=%u\n",(unsigned)id);
+        return CYD_TEST_PASS;
     }
     if(id<2U||id>4U)return CYD_TEST_FAIL;
     // All twelve IDs, each owned and unowned, with a different previous row.
@@ -219,6 +221,7 @@ CydTestResult step(void*,uint8_t id){
                memcmp(&before,&p,sizeof(p))!=0)return CYD_TEST_FAIL;
         }
     }
+    Serial.printf("[CYDTEST] ARSENAL-UI PASS case=%u\n",(unsigned)id);
     return CYD_TEST_PASS;
 }
 int teardown(void*,uint8_t){return CydTestFixture_idle();}

@@ -1,4 +1,5 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_wire.h"
 #include <Arduino.h>
 #include <SD.h>
 #include <driver/i2s.h>
@@ -73,7 +74,7 @@ CydTestResult setup(void*,uint8_t id) {
     ctx=new(std::nothrow) Context{};
     if(!ctx)return fail("workspace_alloc");
     auto& c=*ctx;
-    Serial.printf("[CYDTEST] PDM-WORKSPACE bytes=%u lifetime=case\n",(unsigned)sizeof(Context));
+    Serial.printf(CYD_TEST_WIRE("[CYDTEST] PDM-WORKSPACE bytes=%u lifetime=case\n", "[CYDTEST] W1 1050 %u !\n"),(unsigned)sizeof(Context));
     c.heapBefore=heap8();c.dmaBefore=dma();
     c.sourceFnv=2166136261U;c.minSample=32767;c.maxSample=-32768;
     if(c.heapBefore<61440U||c.dmaBefore<24576U)return fail("heap_pre");
@@ -123,7 +124,7 @@ CydTestResult setup(void*,uint8_t id) {
     const esp_err_t routed=i2s_set_pin(kPort,&pins);
     if(routed!=ESP_OK)return fail("pdm_pin",routed);
     c.writeUs=0;c.maxWriteUs=0;c.startMs=millis();
-    Serial.printf("[CYDTEST] PDM-BEGIN PASS sourceFrames=%u rate=%u gain=%u gpio=26 slots=2 dmaCount=%u dmaFrames=%u heapBefore=%u heapOpen=%u heapDriver=%u dmaBefore=%u dmaDriver=%u largestDMA=%u driver=legacy-idf44\n",
+    Serial.printf(CYD_TEST_WIRE("[CYDTEST] PDM-BEGIN PASS sourceFrames=%u rate=%u gain=%u gpio=26 slots=2 dmaCount=%u dmaFrames=%u heapBefore=%u heapOpen=%u heapDriver=%u dmaBefore=%u dmaDriver=%u largestDMA=%u driver=legacy-idf44\n", "[CYDTEST] W1 1051 %u %u %u %u %u %u %u %u %u %u %u !\n"),
         (unsigned)wav.frames,(unsigned)kRate,(unsigned)kGain,(unsigned)kDmaCount,(unsigned)kBlock,
         (unsigned)c.heapBefore,(unsigned)c.heapOpen,(unsigned)c.heapDriver,(unsigned)c.dmaBefore,(unsigned)c.dmaDriver,(unsigned)c.largestDriver);
     return CYD_TEST_PASS;
@@ -169,7 +170,7 @@ CydTestResult step(void*,uint8_t) {
     if(c.submitted!=kFrames||c.txBytes<c.submitted*4U||
        c.txBytes!=c.txEvents*kBytes||elapsed<11800U||elapsed>13000U||
        !c.nonzero||c.minSample>=0||c.maxSample<=0)return fail("transport_witness");
-    Serial.printf("[CYDTEST] PDM-STREAM PASS submitted=%u sourceBytes=%u sourceFNV=%08x txEvents=%u txBytes=%u elapsedMs=%u overflow=%u dmaErrors=%u nonzero=%u min=%d max=%d readUs=%llu prepareUs=%llu writeUs=%llu maxReadUs=%u maxWriteUs=%u drain=%u\n",
+    Serial.printf(CYD_TEST_WIRE("[CYDTEST] PDM-STREAM PASS submitted=%u sourceBytes=%u sourceFNV=%08x txEvents=%u txBytes=%u elapsedMs=%u overflow=%u dmaErrors=%u nonzero=%u min=%d max=%d readUs=%llu prepareUs=%llu writeUs=%llu maxReadUs=%u maxWriteUs=%u drain=%u\n", "[CYDTEST] W1 1085 %u %u %08x %u %u %u %u %u %u %d %d %llu %llu %llu %u %u %u !\n"),
         (unsigned)c.submitted,(unsigned)(c.submitted*2U),(unsigned)c.sourceFnv,(unsigned)c.txEvents,(unsigned)c.txBytes,(unsigned)elapsed,
         (unsigned)c.overflows,(unsigned)c.dmaErrors,(unsigned)c.nonzero,(int)c.minSample,(int)c.maxSample,
         (unsigned long long)c.readUs,(unsigned long long)c.prepareUs,(unsigned long long)c.writeUs,
@@ -199,7 +200,7 @@ int teardown(void*,uint8_t) {
     const bool idle=!c.installed&&!c.pinRouted&&!c.fileOpen&&!c.file&&
         EspEntranceMusic_cydNativeIdle()&&CydTestLive_idle()&&!EspAssetPack_isOpen();
     const uint32_t after=heap8(),dmaAfter=dma();
-    Serial.printf("[CYDTEST] PDM-CLEAN idle=%u ok=%u heapBefore=%u heapAfter=%u dmaBefore=%u dmaAfter=%u\n",
+    Serial.printf(CYD_TEST_WIRE("[CYDTEST] PDM-CLEAN idle=%u ok=%u heapBefore=%u heapAfter=%u dmaBefore=%u dmaAfter=%u\n", "[CYDTEST] W1 1052 %u %u %u %u %u %u !\n"),
         (unsigned)idle,(unsigned)ok,(unsigned)c.heapBefore,(unsigned)after,(unsigned)c.dmaBefore,(unsigned)dmaAfter);
     // Global runner retains its existing heap guard; exact deltas reported.
     const bool memory=(!c.heapBefore||after+512U>=c.heapBefore)&&(!c.dmaBefore||dmaAfter+512U>=c.dmaBefore);

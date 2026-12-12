@@ -1,9 +1,11 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_wire.h"
 #include "cyd_test_lazy_case.h"
 #include <Arduino.h>
 #include <string.h>
 #include <esp_heap_caps.h>
 #include "cyd_test_live.h"
+#include "cyd_test_mission_transaction.h"
 #include "esp_native_gameplay_player_resources.h"
 #include "esp_native_gameplay_monster_drop.h"
 #include "esp_native_gameplay_player_state.h"
@@ -69,15 +71,11 @@ CydTestResult step(void* p,uint8_t id){
         c.script=EspMapScriptState_fingerprint();
         if(!EspMapScriptState_isReady())return CYD_TEST_FAIL;
         c.unsafe=true;
-        c.soundBefore=EspNativeAudioIntent_isSoundEnabled();c.soundOwned=true;
-        if(!EspNativeAudioIntent_setSoundEnabled(0))return CYD_TEST_FAIL;
-        EspEntranceMusic_stopBeforeLoading();
-        if(!CydTestCrateRng_begin())return CYD_TEST_FAIL;
-        c.rngOwned=true;
+        if(!CydTestMission_arm(c.soundOwned,c.soundBefore,&c.rngOwned))return CYD_TEST_FAIL;
         if(!queue(c,ESP_NATIVE_GAMEPLAY_ACTION_SELECT,59))return CYD_TEST_FAIL;
         --c.expected.ammo[1];
         c.started=millis();c.phase=1;
-        Serial.printf("[CYDTEST] MISSION-CRATE-ARM PASS map=9 sprite=%u tile=%u seq=%lu source=bsp rng=fixture-no-refill weapon=2 bsp=0 dynamic=0\n",c.sprite,c.tile,(unsigned long)c.seq);
+        Serial.printf(CYD_TEST_WIRE("[CYDTEST] MISSION-CRATE-ARM PASS map=9 sprite=%u tile=%u seq=%lu source=bsp rng=fixture-no-refill weapon=2 bsp=0 dynamic=0\n", "[CYDTEST] W1 1059 %u %u %lu !\n"),c.sprite,c.tile,(unsigned long)c.seq);
         return CYD_TEST_AGAIN;
     }
     const auto status=CydTestLive_service(&c.live);
@@ -110,10 +108,10 @@ CydTestResult step(void* p,uint8_t id){
         return CYD_TEST_FAIL;
     }
     if(c.phase==1U){
-        Serial.printf("[CYDTEST] MISSION-CRATE-HIT PASS map=9 sprite=%u seq=%lu tile=%u def=%u transformed=1 bsp=0 dynamic=0 ammoDelta=1 creditDelta=0 rngBytes=3 immutable=1 script=exact\n",c.sprite,(unsigned long)c.seq,c.origin,def);
+        Serial.printf(CYD_TEST_WIRE("[CYDTEST] MISSION-CRATE-HIT PASS map=9 sprite=%u seq=%lu tile=%u def=%u transformed=1 bsp=0 dynamic=0 ammoDelta=1 creditDelta=0 rngBytes=3 immutable=1 script=exact\n", "[CYDTEST] W1 1060 %u %lu %u %u !\n"),c.sprite,(unsigned long)c.seq,c.origin,def);
         c.expected.credits+=5U;
     }else{
-        Serial.printf("[CYDTEST] MISSION-CRATE-MOVE PASS map=9 sprite=%u step=%u seq=%lu tile=%u bsp=1 dynamic=0 creditDelta=5 ammoDelta=1 consumed=1 rngBytes=3 immutable=1 script=exact queue=empty\n",c.sprite,c.phase-1U,(unsigned long)c.seq,tile);
+        Serial.printf(CYD_TEST_WIRE("[CYDTEST] MISSION-CRATE-MOVE PASS map=9 sprite=%u step=%u seq=%lu tile=%u bsp=1 dynamic=0 creditDelta=5 ammoDelta=1 consumed=1 rngBytes=3 immutable=1 script=exact queue=empty\n", "[CYDTEST] W1 1061 %u %u %lu %u !\n"),c.sprite,c.phase-1U,(unsigned long)c.seq,tile);
     }
     if(c.phase==4U){c.phase=5;c.unsafe=false;return CYD_TEST_PASS;}
     if(!queue(c,c.phase==2U?ESP_NATIVE_GAMEPLAY_ACTION_MOVE_BACK:ESP_NATIVE_GAMEPLAY_ACTION_MOVE_FORWARD,c.phase==2U?86:32))return CYD_TEST_FAIL;
@@ -121,21 +119,13 @@ CydTestResult step(void* p,uint8_t id){
 }
 int teardown(void* p,uint8_t){
     auto& c=*static_cast<CrateContext*>(p);
-    if(c.soundOwned)EspEntranceMusic_stopBeforeLoading();
-    const int released=CydTestLive_release(&c.live);
-    bool rngRestored=true,soundRestored=true;
-    if(c.rngOwned){
-        rngRestored=CydTestCrateRng_restore()!=0;
-        c.rngOwned=false;
-    }
-    if(c.soundOwned){
-        soundRestored=EspNativeAudioIntent_setSoundEnabled(c.soundBefore)&&EspNativeAudioIntent_isSoundEnabled()==c.soundBefore;
-        c.soundOwned=false;
-    }
+    const auto closure=CydTestMission_release(c.live,c.soundOwned,c.soundBefore,&c.rngOwned);
+    const int released=closure.released;
+    const bool rngRestored=closure.rngRestored,soundRestored=closure.soundRestored;
     const uint32_t after=heap_caps_get_free_size(MALLOC_CAP_8BIT);
     const int ok=released&&!c.unsafe&&rngRestored&&soundRestored&&(!seen||after==c.heapBefore);
     if(ok&&c.phase==5U)seen=true;
-    Serial.printf("[CYDTEST] LIVE-OWNER map=9 idle=%u root=retained soundRestored=%u rngRestored=%u\n",(unsigned)ok,(unsigned)soundRestored,(unsigned)rngRestored);
+    CydTestMission_reportOwner(9U,ok,closure,true);
     return ok;
 }
 }

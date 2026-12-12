@@ -1,0 +1,627 @@
+{
+  "baseline_sha": "9e899752bdae80ffe2c30511dbb5c9cf38f4b378",
+  "registered_suites": 32,
+  "registered_cases": 122,
+  "note": "Families are editorial only. Sub-scenarios, assertion conditions, historical witness templates and inverse hashes live in the exact reference source blobs and full baseline tree. A registered case is not a unit of semantic coverage. No semantic sub-scenario count is asserted.",
+  "suites": [
+    {
+      "name": "bsp_catalog",
+      "cases": 13,
+      "case_ids": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13
+      ],
+      "timeout_ms": 30000,
+      "label": "BSP CATALOG",
+      "mode": "RUNTIME_ONLY",
+      "family": "CORE & MAPS",
+      "source": "ESP32/src/cyd_test_registry.cpp",
+      "symbol": null
+    },
+    {
+      "name": "runtime_replay",
+      "cases": 13,
+      "case_ids": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13
+      ],
+      "timeout_ms": 30000,
+      "label": "RUNTIME REPLAY",
+      "mode": "RUNTIME_ONLY",
+      "family": "CORE & MAPS",
+      "source": "ESP32/src/cyd_test_registry.cpp",
+      "symbol": null
+    },
+    {
+      "name": "resident_rollback",
+      "cases": 11,
+      "case_ids": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ],
+      "timeout_ms": 30000,
+      "label": "RESIDENT ROLLBACK",
+      "mode": "RUNTIME_ONLY",
+      "family": "CORE & MAPS",
+      "source": "ESP32/src/cyd_test_resident_suite.cpp",
+      "symbol": "cydTestResidentSuite"
+    },
+    {
+      "name": "save_isolation",
+      "cases": 10,
+      "case_ids": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "timeout_ms": 30000,
+      "label": "SAVE ISOLATION",
+      "mode": "RUNTIME_ONLY",
+      "family": "PERSISTENCE",
+      "source": "ESP32/src/cyd_test_save_suite.cpp",
+      "symbol": "cydTestSaveSuite"
+    },
+    {
+      "name": "live_session",
+      "cases": 3,
+      "case_ids": [
+        1,
+        2,
+        3
+      ],
+      "timeout_ms": 60000,
+      "label": "LIVE SESSION",
+      "mode": "LIVE_GAMEPLAY",
+      "family": "GAMEPLAY & MISSION",
+      "source": "ESP32/src/cyd_test_live.c",
+      "symbol": "cydTestLiveSuite"
+    },
+    {
+      "name": "live_turn",
+      "cases": 1,
+      "case_ids": [
+        1
+      ],
+      "timeout_ms": 60000,
+      "label": "LIVE TURN",
+      "mode": "LIVE_GAMEPLAY",
+      "family": "GAMEPLAY & MISSION",
+      "source": "ESP32/src/cyd_test_live.c",
+      "symbol": "cydTestTurnSuite"
+    },
+    {
+      "name": "scripts_entry",
+      "cases": 1,
+      "case_ids": [
+        1
+      ],
+      "timeout_ms": 60000,
+      "label": "SCRIPTS ENTRY",
+      "mode": "LIVE_GAMEPLAY",
+      "family": "SCRIPTS & EVENTS",
+      "source": "ESP32/src/cyd_test_script_entry.c",
+      "symbol": "cydTestScriptEntrySuite"
+    },
+    {
+      "name": "scripts_sprite",
+      "cases": 1,
+      "case_ids": [
+        1
+      ],
+      "timeout_ms": 60000,
+      "label": "SCRIPTS SPRITE",
+      "mode": "LIVE_GAMEPLAY",
+      "family": "SCRIPTS & EVENTS",
+      "source": "ESP32/src/cyd_test_script_sprite.c",
+      "symbol": "cydTestScriptSpriteSuite"
+    },
+    {
+      "name": "scripts_cursor",
+      "cases": 3,
+      "case_ids": [
+        1,
+        2,
+        3
+      ],
+      "timeout_ms": 30000,
+      "label": "SCRIPTS CURSOR",
+      "mode": "RUNTIME_ONLY",
+      "family": "SCRIPTS & EVENTS",
+      "source": "ESP32/src/cyd_test_script_cursor.c",
+      "symbol": "cydTestScriptCursorSuite"
+    },
+    {
+      "name": "scripts_pose",
+      "cases": 2,
+      "case_ids": [
+        1,
+        2
+      ],
+      "timeout_ms": 30000,
+      "label": "SCRIPTS POSE",
+      "mode": "RUNTIME_ONLY",
+      "family": "SCRIPTS & EVENTS",
+      "source": "ESP32/src/cyd_test_script_cursor.c",
+      "symbol": "cydTestScriptPoseSuite"
+    },
+    {
+      "name": "scripts_preview",
+      "cases": 2,
+      "case_ids": [
+        1,
+        2
+      ],
+      "timeout_ms": 60000,
+      "label": "SCRIPTS PREVIEW",
+      "mode": "LIVE_GAMEPLAY",
+      "family": "SCRIPTS & EVENTS",
+      "source": "ESP32/src/cyd_test_script_preview.c",
+      "symbol": "cydTestScriptPreviewSuite"
+    },
+    {
+      "name": "scripts_dialog",
+      "cases": 13,
+      "case_ids": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13
+      ],
+      "timeout_ms": 60000,
+      "label": "SCRIPTS DIALOG",
+      "mode": "LIVE_GAMEPLAY",
+      "family": "SCRIPTS & EVENTS",
+      "source": "ESP32/src/cyd_test_script_dialog.c",
+      "symbol": "cydTestScriptDialogSuite"
+    },
+    {
+      "name": "lcd_endurance",
+      "cases": 1,
+      "case_ids": [
+        1
+      ],
+      "timeout_ms": 180000,
+      "label": "LCD ENDURANCE",
+      "mode": "LIVE_GAMEPLAY",
+      "family": "RENDERER & LCD",
+      "source": "ESP32/src/cyd_test_lcd_suite.cpp",
+      "symbol": "cydTestLcdSuite"
+    },
+    {
+      "name": "lcd_owners",
+      "cases": 1,
+      "case_ids": [
+        1
+      ],
+      "timeout_ms": 60000,
+      "label": "LCD OWNERS",
+      "mode": "LIVE_GAMEPLAY",
+      "family": "RENDERER & LCD",
+      "source": "ESP32/src/cyd_test_lcd_suite.cpp",
+      "symbol": "cydTestLcdOwnersSuite"
+    },
+    {
+      "name": "load_ui_rgb",
+      "cases": 8,
+      "case_ids": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "timeout_ms": 30000,
+      "label": "LOAD UI RGB",
+      "mode": "RUNTIME_ONLY",
+      "family": "UI",
+      "source": "ESP32/src/esp_load_save_ui.cpp",
+      "symbol": "cydTestLoadUiSuite"
+    },
+    {
+      "name": "mission_stats",
+      "cases": 1,
+      "case_ids": [
+        1
+      ],
+      "timeout_ms": 60000,
+      "label": "MISSION STATS",
+      "mode": "LIVE_GAMEPLAY",
+      "family": "GAMEPLAY & MISSION",
+      "source": "ESP32/src/cyd_test_mission_stats_suite.cpp",
+      "symbol": "cydTestMissionStatsSuite"
+    },
+    {
+      "name": "mission_storage",
+      "cases": 1,
+      "case_ids": [
+        1
+      ],
+      "timeout_ms": 60000,
+      "label": "MISSION STORAGE",
+      "mode": "LIVE_GAMEPLAY",
+      "family": "PERSISTENCE",
+      "source": "ESP32/src/cyd_test_mission_stats_suite.cpp",
+      "symbol": "cydTestMissionStorageSuite"
+    },
+    {
+      "name": "mission_reload",
+      "cases": 2,
+      "case_ids": [
+        1,
+        2
+      ],
+      "timeout_ms": 60000,
+      "label": "MISSION RELOAD",
+      "mode": "LIVE_GAMEPLAY",
+      "family": "PERSISTENCE",
+      "source": "ESP32/src/cyd_test_mission_stats_suite.cpp",
+      "symbol": "cydTestMissionReloadSuite"
+    },
+    {
+      "name": "mission_pickup",
+      "cases": 1,
+      "case_ids": [
+        1
+      ],
+      "timeout_ms": 60000,
+      "label": "MISSION PICKUP",
+      "mode": "LIVE_GAMEPLAY",
+      "family": "GAMEPLAY & MISSION",
+      "source": "ESP32/src/cyd_test_mission_stats_suite.cpp",
+      "symbol": "cydTestMissionPickupSuite"
+    },
+    {
+      "name": "mission_crate",
+      "cases": 1,
+      "case_ids": [
+        1
+      ],
+      "timeout_ms": 60000,
+      "label": "MISSION CRATE",
+      "mode": "LIVE_GAMEPLAY",
+      "family": "GAMEPLAY & MISSION",
+      "source": "ESP32/src/cyd_test_mission_crate_suite.cpp",
+      "symbol": "cydTestMissionCrateSuite"
+    },
+    {
+      "name": "mission_monster",
+      "cases": 1,
+      "case_ids": [
+        1
+      ],
+      "timeout_ms": 60000,
+      "label": "MISSION MONSTER",
+      "mode": "LIVE_GAMEPLAY",
+      "family": "MONSTERS & AI",
+      "source": "ESP32/src/cyd_test_mission_monster_suite.cpp",
+      "symbol": "cydTestMissionMonsterSuite"
+    },
+    {
+      "name": "mission_secret",
+      "cases": 1,
+      "case_ids": [
+        1
+      ],
+      "timeout_ms": 60000,
+      "label": "MISSION SECRET",
+      "mode": "LIVE_GAMEPLAY",
+      "family": "GAMEPLAY & MISSION",
+      "source": "ESP32/src/cyd_test_mission_secret_suite.cpp",
+      "symbol": "cydTestMissionSecretSuite"
+    },
+    {
+      "name": "pickup_blink",
+      "cases": 5,
+      "case_ids": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "timeout_ms": 60000,
+      "label": "PICKUP BLINK",
+      "mode": "LIVE_GAMEPLAY",
+      "family": "RENDERER & LCD",
+      "source": "ESP32/src/cyd_test_pickup_blink_suite.cpp",
+      "symbol": "cydTestPickupBlinkSuite"
+    },
+    {
+      "name": "audio_native",
+      "cases": 4,
+      "case_ids": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "timeout_ms": 60000,
+      "label": "AUDIO NATIVE",
+      "mode": "LIVE_GAMEPLAY",
+      "family": "AUDIO",
+      "source": "ESP32/src/cyd_test_audio_native_suite.cpp",
+      "symbol": "cydTestAudioNativeSuite"
+    },
+    {
+      "name": "audio_pdm",
+      "cases": 1,
+      "case_ids": [
+        1
+      ],
+      "timeout_ms": 20000,
+      "label": "AUDIO PDM",
+      "mode": "RUNTIME_ONLY",
+      "family": "AUDIO",
+      "source": "ESP32/src/cyd_test_pdm_suite.cpp",
+      "symbol": "cydTestPdmSuite"
+    },
+    {
+      "name": "audio_pdm_worker",
+      "cases": 1,
+      "case_ids": [
+        1
+      ],
+      "timeout_ms": 25000,
+      "label": "AUDIO PDM CORE0",
+      "mode": "RUNTIME_ONLY",
+      "family": "AUDIO",
+      "source": "ESP32/src/cyd_test_pdm_worker_suite.cpp",
+      "symbol": "cydTestPdmWorkerSuite"
+    },
+    {
+      "name": "audio_pdm_resident",
+      "cases": 4,
+      "case_ids": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "timeout_ms": 60000,
+      "label": "PDM RESIDENT",
+      "mode": "LIVE_GAMEPLAY",
+      "family": "AUDIO",
+      "source": "ESP32/src/cyd_test_pdm_worker_suite.cpp",
+      "symbol": "cydTestPdmResidentSuite"
+    },
+    {
+      "name": "audio_sd_gate",
+      "cases": 1,
+      "case_ids": [
+        1
+      ],
+      "timeout_ms": 10000,
+      "label": "AUDIO SD GATE",
+      "mode": "RUNTIME_ONLY",
+      "family": "AUDIO",
+      "source": "ESP32/src/cyd_test_sd_gate_suite.cpp",
+      "symbol": "cydTestAudioSdGateSuite"
+    },
+    {
+      "name": "credits_scroll",
+      "cases": 2,
+      "case_ids": [
+        1,
+        2
+      ],
+      "timeout_ms": 5000,
+      "label": "CREDITS SCROLL",
+      "mode": "RUNTIME_ONLY",
+      "family": "UI",
+      "source": "ESP32/src/cyd_test_credits_scroll_suite.cpp",
+      "symbol": "cydTestCreditsScrollSuite"
+    },
+    {
+      "name": "level_up_ui",
+      "cases": 3,
+      "case_ids": [
+        1,
+        2,
+        3
+      ],
+      "timeout_ms": 5000,
+      "label": "LEVEL UP UI",
+      "mode": "RUNTIME_ONLY",
+      "family": "UI",
+      "source": "ESP32/src/esp_level_up_ui_flash.cpp",
+      "symbol": "cydTestLevelUpUiSuite"
+    },
+    {
+      "name": "arsenal_ui",
+      "cases": 4,
+      "case_ids": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "timeout_ms": 15000,
+      "label": "ARSENAL UI",
+      "mode": "RUNTIME_ONLY",
+      "family": "UI",
+      "source": "ESP32/src/esp_arsenal_ui.cpp",
+      "symbol": "cydTestArsenalUiSuite"
+    },
+    {
+      "name": "inventory_ui",
+      "cases": 6,
+      "case_ids": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "timeout_ms": 15000,
+      "label": "INVENTORY UI",
+      "mode": "RUNTIME_ONLY",
+      "family": "UI",
+      "source": "ESP32/src/esp_inventory_ui.cpp",
+      "symbol": "cydTestInventoryUiSuite"
+    }
+  ],
+  "source_blobs": {
+    "ESP32/include/cyd_test_app.h": "0279be1e7f5c369055a472c2dee7b056c5373821",
+    "ESP32/include/cyd_test_crate_rng.h": "90590ff1dd07c60baee28c69cd5f773d0e732fbe",
+    "ESP32/include/cyd_test_fixture.h": "b99b92c8a725c0b2447d5a5826ee04a065456569",
+    "ESP32/include/cyd_test_givemap_cases.h": "5134af790a0c92c6f905fbec71a7a3c3d2067784",
+    "ESP32/include/cyd_test_lazy_case.h": "1dce20eb69ab231e1ef2ddd623a4887bcee0fe6d",
+    "ESP32/include/cyd_test_lcd.h": "2b862458640dc96e8e07b38b3af6cdb5a65bbe4d",
+    "ESP32/include/cyd_test_live.h": "417bd9d337e87d7aa8618f5c8529d21710042635",
+    "ESP32/include/cyd_test_registry.h": "7a91d4d201b360eb5aa2234da8d5df7a219e1fa5",
+    "ESP32/include/cyd_test_resident_suite.h": "e6e9b92526a3c0818da512127b7f1c45f50d9a05",
+    "ESP32/include/cyd_test_runner.h": "2fe16f91424eb5bb34e90b624b68d0890a06a67a",
+    "ESP32/include/cyd_test_runtime_suite.h": "66b380e750daece5ae1e019d5794179a432989a4",
+    "ESP32/include/cyd_test_storage.h": "a37eabda238546c646367c1b202a7b5b19b1dca8",
+    "ESP32/include/esp_map_catalog.h": "ddab79e725371493726c5883e2464c675f0e10e9",
+    "ESP32/scripts/cyd_test_report.py": "046b58a8f8eceb922c1a6b9081d1e30edf8f516b",
+    "ESP32/scripts/cyd_test_sha.py": "8096a60ce6b1230599966c8a974302926965eb3c",
+    "ESP32/src/cyd_test_app.cpp": "aa9858088fee65928aef5b6dfd85ebdb1708a42b",
+    "ESP32/src/cyd_test_audio_native_suite.cpp": "2a79514cea3185e6b5003d5635e5dcbc51e2bb33",
+    "ESP32/src/cyd_test_crate_rng.c": "e69b3a691443b3404d2fb439adc8ac2dcc33cbac",
+    "ESP32/src/cyd_test_credits_scroll_suite.cpp": "9bce7a36fd9f8b5a2fac917d6f937ba6404cf833",
+    "ESP32/src/cyd_test_fixture.c": "8a01629dc9cfe05db92450c3c99d001e37389299",
+    "ESP32/src/cyd_test_lcd_suite.cpp": "e740d2b545721b66e20a05e560a75c398b0f2403",
+    "ESP32/src/cyd_test_live.c": "92ca162620d602bfcd055367aa6290d26c6d6807",
+    "ESP32/src/cyd_test_mission_crate_suite.cpp": "51541f35c04dc59aa7b9513dc29005c376503b7b",
+    "ESP32/src/cyd_test_mission_monster_suite.cpp": "934573b0f591a468fe7d18c0612846812629dce0",
+    "ESP32/src/cyd_test_mission_secret_suite.cpp": "ba3c49a5b8eff91b2a281ba5306e8f63219266cd",
+    "ESP32/src/cyd_test_mission_stats_suite.cpp": "fe6bab362e0c343d87203b13c8cb992af0921faf",
+    "ESP32/src/cyd_test_pdm_suite.cpp": "a08966c9d2a9f36f79ba04e8f0d3e3759475302b",
+    "ESP32/src/cyd_test_pdm_worker_suite.cpp": "8bb99bd22ed7f29b069639f9d996663a97b790a6",
+    "ESP32/src/cyd_test_pickup_blink_rng.c": "cdf187a27b4f4a83aa653552672d60b0e2fea30a",
+    "ESP32/src/cyd_test_pickup_blink_suite.cpp": "05629a587d2c4d866026b093933e54503123da5f",
+    "ESP32/src/cyd_test_registry.cpp": "b109dd56e09ec063a502d1f5ba4d3750b33a34ad",
+    "ESP32/src/cyd_test_resident_suite.cpp": "ee4a366b121ce2d784f2ef0b939a95504c892529",
+    "ESP32/src/cyd_test_runner.c": "b1cb06c6abedbcfe4a973f6939893ab6a53a6a2e",
+    "ESP32/src/cyd_test_runtime_suite.cpp": "1381ab249eb173b4e3a9a38350b56efb9579094a",
+    "ESP32/src/cyd_test_save_suite.cpp": "553909f2577e793015fa8f64eb5dfacd3bbeff5b",
+    "ESP32/src/cyd_test_script_cursor.c": "afbf418af4d1ea8bf6d577f2d05bce71dc8f37f4",
+    "ESP32/src/cyd_test_script_dialog.c": "04e36d4250dafe5ded023254c2efe6a005aa8d22",
+    "ESP32/src/cyd_test_script_entry.c": "3925e3dd49e6bbdf350fe86c0fa659600aff1cab",
+    "ESP32/src/cyd_test_script_preview.c": "f81b9641aea2125698c112344d097bc4f607bae6",
+    "ESP32/src/cyd_test_script_sprite.c": "76ebb0911ff24515e031cfe77d29a16be1a488d4",
+    "ESP32/src/cyd_test_sd_gate_suite.cpp": "e4f52aee9ba7a3dc68b3cbac482dc0a58c01c938",
+    "ESP32/src/esp_arsenal_ui.cpp": "a644ce49271910c34ceff1a896ea1de67aa2243f",
+    "ESP32/src/esp_inventory_ui.cpp": "af411c7282bf30b4153989caa5843a1b9235f1b8",
+    "ESP32/src/esp_level_up_ui_flash.cpp": "4639826f8c9924593c5151f55f8226129c704127",
+    "ESP32/src/esp_load_save_ui.cpp": "4f36f23947fb5c6300cc6922a20b90bfeaf8bcec",
+    "ESP32/test/arch_rc10_history.py": "fc9d21b908f3b40c94d9364fd55f1e7eb14e529e",
+    "ESP32/test/arch_rc11_history.py": "1b8c5d8c30f156dd23eaed04b72397742689fa77",
+    "ESP32/test/arch_rc12_history.py": "bc642274b3454100f41e25dcfe2d0c87e7bb697e",
+    "ESP32/test/arch_rc13_history.py": "b5ad59e2da25e9156126aefe2048ba58bdaa5bfe",
+    "ESP32/test/arch_rc14_history.py": "63523dfdb228db670f71cc453b255ea7ea1b4370",
+    "ESP32/test/arch_rc17_history.py": "7cf3cde874dc79d42f08cb743737e73f809c5fe8",
+    "ESP32/test/arch_rc18_history.py": "cd58f65fc301dad6fd8aabae2b1b5e989aa352d7",
+    "ESP32/test/arch_rc19_history.py": "26d29e344dc49e7e184a6bc3da8a35ac7c910531",
+    "ESP32/test/arch_rc20_history.py": "798bcf2f42ff11699569799c4adceb5020c61693",
+    "ESP32/test/arch_rc21_history.py": "ded68390188dbf41d52c63a33324b904b6ebbb63",
+    "ESP32/test/arch_rc22_history.py": "e63a229f055dedd0bd637e703877d6a6fe409d0e",
+    "ESP32/test/arch_rc23_history.py": "b4a766a3fc0f1ee89730d68a7e45b00d53aee803",
+    "ESP32/test/arch_rc24_history.py": "bc921002d68c158b84db4d03d8c654c8ac3eb92b",
+    "ESP32/test/audio_barrel_splash_history.py": "bd2657f5dcf039834be7a6a210b74b3e280b010f",
+    "ESP32/test/audio_door_history.py": "374e943ea6788967c9f88ebc502bb98a3bcbeba1",
+    "ESP32/test/audio_menu_m1_history.py": "0cc11df6e644c99e0eedda2cf9e0215405046f9b",
+    "ESP32/test/audio_monster_sfx_history.py": "f426f54e63e938ae30dd82c79173ad2a18522a2a",
+    "ESP32/test/audio_pickup_modal_history.py": "af38bc94fbf1ec649844c90d784c482496331ee3",
+    "ESP32/test/cyd_test_empty_string_runtime_host.py": "ec5d043cd21969afde8276f429089a9fe58ea331",
+    "ESP32/test/cyd_test_entry_status_host.py": "5edf7d5ba168af54e57b59db62c8f578c79db311",
+    "ESP32/test/cyd_test_fixture_host.c": "5c64ef0297c42158426fac88131a6e6248f145ec",
+    "ESP32/test/cyd_test_lazy_case_host.c": "6d5163442e1d07e7ed3b66f3f90eb524cd07043f",
+    "ESP32/test/cyd_test_live_lazy_owners_host.py": "dd2a2e86aa11c247439d053dc31f7754334d2042",
+    "ESP32/test/cyd_test_mission_monster_hash_host.py": "06beb5ab00e2a4de68a896709bbb4248be504341",
+    "ESP32/test/cyd_test_report_host.py": "166fa1a5ee807505c3ce269ac2a29bb0649152ae",
+    "ESP32/test/cyd_test_runner_history.py": "43268b0acfbfe621a0a5af2e517c10d0b6b1cb6e",
+    "ESP32/test/cyd_test_runner_history_host.py": "96945e2a9b6f29e41f3ad43ea07d2d188516ecfb",
+    "ESP32/test/cyd_test_runner_host.c": "53af21498247e539e0af01c46212392b8e6719a3",
+    "ESP32/test/cyd_test_storage_host.py": "d6d74ea9aa41ec45c6f180685b4c7eff647fedee",
+    "ESP32/test/end_mission_stats_history.py": "25f54f5a4be710c3bbdc239e63a7fe0109b68c46",
+    "ESP32/test/game_ai14_a2_blast_shake_history.py": "9b2af6fbe926edf950cf3d5d914eaddf6f3cd36d",
+    "ESP32/test/game_ai14_a2_blast_source_history.py": "b8f318246d228808e2771f63a65567e9833fe60a",
+    "ESP32/test/game_ai14_a2_direct_death_action_history.py": "53dd485d32a22ed0808ce32494cbb4503f9b05fe",
+    "ESP32/test/game_ai14_a2_direct_death_combat_history.py": "cea25898a0ac368d5f3e47308604fdcaaaad9181",
+    "ESP32/test/game_ai14_a2_ordered_radius_history.py": "531c2f8e02fb99cba2360d77177d2bbff02c546e",
+    "ESP32/test/game_ai14_a2_terminal_splash_history.py": "d03bb0829deefa4ee97cb63441e6d98dd1bc3539",
+    "ESP32/test/game_ai14_a4_history.py": "6951178ef636f8cacbeb5eec554c09d7b02f332c",
+    "ESP32/test/game_ai14_a4_p2_history.py": "a94c1fac3dac2585d7bc6a2bd18cdf5369e55c56",
+    "ESP32/test/game_ai14_a4_p3_history.py": "f695306f887aea0e2b2f3605853dd7fa3c956a38",
+    "ESP32/test/game_ai14_barrel_weapon_history.py": "bcc579ce9d672b099aa3a65752a359fc155f88a9",
+    "ESP32/test/game_ai14_enemy_barrel_history.py": "cfbd29353c48727d16f3aeb4cc5e2aec47a3cde4",
+    "ESP32/test/game_ai14_nav_history.py": "64eb7b7b23f4d07ae7e203cbcd63bba3ca41cbe5",
+    "ESP32/test/game_ai14_no_move_publish_history.py": "e25d9fa984aca94311e286f6a5894910aa23bca2",
+    "ESP32/test/game_ai14_no_move_turn_history.py": "a71e39d8c9effab85ac748f01f82c5bed0151280",
+    "ESP32/test/game_barrel_radius_history.py": "603e997c35bbe05fbce4662bba57cadc069a6463",
+    "ESP32/test/game_combat_multiloop_history.py": "7fe369b0ef09b779cb31e1fae8b050b283b0e0da",
+    "ESP32/test/game_complete_script_p1_history.py": "83aaa2c08d24f0501fbe31dc8551d41f36e696d9",
+    "ESP32/test/game_complete_script_p1b_history.py": "52c83d63ac690752f8a6367488b9c3a9a57f9954",
+    "ESP32/test/game_complete_script_p2_history.py": "e6fcf75db258609c31b291aa824c132cfa64c6f1",
+    "ESP32/test/game_givemap_history.py": "755284d50706f7366fd2ecf5ccb52ad950ca4c08",
+    "ESP32/test/game_pickup_redraw_history.py": "38d0d02bb5fc4ef78639a88cacbf2f402a74a5dc",
+    "ESP32/test/monster_death_p1_history.py": "8c7fba28bd55943840f3313840bcdb11831f7f60",
+    "ESP32/test/native_boot_legals_history.py": "35fba583f9ea1a1f7f16e82ebdba4ddc4f6ad57e",
+    "ESP32/test/native_help_bottom_history.py": "955f7fdb8e988dcab9dc0749145254d2735853cf",
+    "ESP32/test/native_help_fullscreen_history.py": "04f39ad68cde2e3a2fdfda12555c3839485310ae",
+    "ESP32/test/perf_game_p1_history.py": "5e765956cef76a22abf80476e14e252a92647bb2",
+    "ESP32/test/perf_game_p2a_history.py": "65d6040ac16760d9c1aceb83dd4c4da555a9cbeb",
+    "ESP32/test/perf_game_p3g_history.py": "2980c5e60118f0772f401970fc90e1136166ceb0",
+    "ESP32/test/perf_game_p3h_history.py": "b130ee276ff0c0cecb1ed1983af45628bf4b9137",
+    "ESP32/test/perf_game_p3i_history.py": "c30676dc4d147fc5ac202a3f49ff91dc9d5181b8",
+    "ESP32/test/perf_game_p3k_history.py": "752b22306b43a4df6182173aab162d1a2c911f9f",
+    "ESP32/test/perf_game_p3m_history.py": "d146c91e3a9df28ed74abc0164db1a0a9ae7f7c4",
+    "ESP32/test/sprite_variant_history.py": "6ca067f171bd7f642ba587793f2770341fa6bc5e",
+    "ESP32/test/uac_blink_history.py": "cb3dd0e7ce626f3cf3cf746ac5ce6da5a3c1995c",
+    "ESP32/test/uac_options_history.py": "263c3444f3f9da2b921baf01c90156b8ed460eab",
+    "ESP32/test/uac_sd_history.py": "7b700900ab07b4336a32047e5472e3a88e39d446"
+  }
+}

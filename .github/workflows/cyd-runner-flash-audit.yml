@@ -1,0 +1,247 @@
+name: CYD runner P7 linked flash audit
+
+on:
+  push:
+    branches: [agent/esp32-cyd-test-runner-p7]
+    paths:
+      - '.github/workflows/cyd-runner-flash-audit.yml'
+      - 'ESP32/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linked-footprint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        source:
+          - {name: main-baseline, ref: '9e899752bdae80ffe2c30511dbb5c9cf38f4b378'}
+          - {name: candidate, ref: '${{ github.sha }}'}
+        panel:
+          - {name: classic, normal: esp32-cyd, runner: esp32-cyd-test-runner}
+          - {name: inverted, normal: esp-cyd-inverted, runner: esp32-cyd-test-runner-inverted}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.source.ref }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio/.cache
+            ~/.platformio/packages
+            ~/.platformio/platforms
+          key: ${{ runner.os }}-cyd-audit-${{ matrix.source.name }}-${{ matrix.panel.name }}
+      - name: Install build dependencies (match main CI)
+        run: python -m pip install 'platformio>=6.1,<7' Pillow==11.3.0
+      - name: Build unchanged profiles and preserve linked evidence even on overflow
+        working-directory: ESP32
+        env:
+          NORMAL: ${{ matrix.panel.normal }}
+          RUNNER: ${{ matrix.panel.runner }}
+          EXPECTED: ${{ matrix.source.ref }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          out="$RUNNER_TEMP/cyd-audit"
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/source-sha.txt"
+          pio --version > "$out/platformio.txt"
+          python -m pip freeze > "$out/python-dependencies.txt"
+          cp partitions_cyd_raw_pak.csv "$out/"
+          cp platformio.ini "$out/"
+          cp src/cyd_test_registry.cpp "$out/"
+          git ls-files src include test scripts | grep -E 'cyd_test|cydTest|(^test/.*(_host|inverse))' > "$out/test-files.txt"
+          while IFS= read -r f; do sha256sum "$f"; done < "$out/test-files.txt" > "$out/test-sources.sha256"
+          for profile in "$NORMAL" "$RUNNER"; do
+            mkdir -p "$out/$profile"
+            set +e
+            pio run -e "$profile" 2>&1 | tee "$out/$profile/build.log"
+            status=("${PIPESTATUS[@]}")
+            set -e
+            test "${status[1]}" = 0
+            printf '%s\n' "${status[0]}" > "$out/$profile/build-exit.txt"
+            build=".pio/build/$profile"
+            if [ ! -s "$build/firmware.elf" ]; then
+              echo "No linked ELF: $profile" | tee "$out/$profile/no-elf.txt"
+              continue
+            fi
+            bin="$HOME/.platformio/packages/toolchain-xtensa-esp32/bin/xtensa-esp32-elf"
+            "$bin-nm" -S --size-sort --radix=d -C "$build/firmware.elf" > "$out/$profile/symbols.txt"
+            "$bin-objdump" -h "$build/firmware.elf" > "$out/$profile/sections.txt"
+            "$bin-objdump" -p "$build/firmware.elf" > "$out/$profile/program-headers.txt"
+            "$bin-objdump" -t -C "$build/firmware.elf" > "$out/$profile/section-symbols.txt"
+            # Keep individual linked address ranges; never add homonymous
+            # symbols or count RAM as flash. addr2line records inline origins.
+            python - "$out/$profile/section-symbols.txt" "$build/firmware.elf" "$bin-addr2line" "$out/$profile/linked-executors.tsv" <<'PY'
+          from collections import defaultdict
+          from pathlib import Path
+          import re, subprocess, sys
+          table, elf, addr2line, output = sys.argv[1:]
+          ranges=defaultdict(list)
+          for line in Path(table).read_text().splitlines():
+              m=re.fullmatch(r"([0-9a-fA-F]+)\s+.*?\s+(\.(?:flash|iram0)\.text)\s+([0-9a-fA-F]+)\s+(.+)",line.strip())
+              if not m:
+                  continue
+              address,section,size,name=m.groups()
+              if int(size,16) and re.search(r"\b(?:step(?:Ui)?|worker|readRecordPath)\b|Lazy_(?:setup|step|teardown)",name):
+                  ranges[section,int(address,16)].append((int(size,16),name))
+          ranked=sorted(ranges.items(),key=lambda item:-max(n for n,_ in item[1]))
+          with Path(output).open("w") as f:
+              f.write("section\taddress\tlargest_symbol_bytes\taliases\tinline_origins\n")
+              for index,((section,address),aliases) in enumerate(ranked):
+                  size=max(n for n,_ in aliases)
+                  names=" | ".join(f"{n}:{name}" for n,name in aliases)
+                  origins=subprocess.check_output([addr2line,"-e",elf,"-f","-C","-i",hex(address)],text=True).strip().replace("\n"," | ")
+                  f.write(f"{section}\t{address:08x}\t{size}\t{names}\t{origins}\n")
+                  if index<16:
+                      print("Executor range (overlaps not additive):",section,f"{address:08x}",size,names,origins)
+          PY
+            find "$build" -type f -name '*.o' -print0 | sort -z | xargs -0 -r "$bin-size" -A -d > "$out/$profile/object-sections.txt"
+            stat -c '%s' "$build/firmware.elf" > "$out/$profile/elf-file-size.txt"
+            "$bin-size" -A -d "$build/firmware.elf" > "$out/$profile/section-sizes.txt"
+            "$bin-g++" --version > "$out/$profile/compiler.txt"
+            cp "$build/firmware.elf" "$out/$profile/"
+            if [ -f "$build/firmware.map" ]; then cp "$build/firmware.map" "$out/$profile/"; fi
+            if [ -f "$build/firmware.bin" ]; then
+              stat -c '%s' "$build/firmware.bin" > "$out/$profile/image-size.txt"
+              cp "$build/firmware.bin" "$out/$profile/"
+            fi
+          done
+      - name: Summarize linked symbols and image-size budgets
+        if: always()
+        env:
+          NORMAL: ${{ matrix.panel.normal }}
+          RUNNER: ${{ matrix.panel.runner }}
+        run: |
+          python - <<'PY'
+          from collections import Counter
+          import csv, json, os, re
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"]) / "cyd-audit"
+          if not root.is_dir():
+              raise SystemExit("missing audit output")
+          normal, runner = (os.environ[k] for k in ("NORMAL", "RUNNER"))
+          def read_symbols(profile):
+              path = root / profile / "symbols.txt"
+              if not path.is_file():
+                  return None
+              result = Counter()
+              for line in path.read_text().splitlines():
+                  fields = line.split(maxsplit=3)
+                  if len(fields) == 4 and fields[0].isdigit() and fields[1].isdigit():
+                      # Aggregate by type/name, not address. Includes RAM and
+                      # potential aliases: symbol deltas are not image deltas.
+                      result[(fields[2], fields[3])] += int(fields[1])
+              if not result:
+                  raise ValueError(f"empty symbol table: {profile}")
+              return result
+          budget = {}
+          with (root / "partitions_cyd_raw_pak.csv").open() as f:
+              rows = [r for r in csv.reader(f) if r and r[0].strip() == "app0"]
+          assert len(rows) == 1
+          limit = int(rows[0][4].strip(), 0)
+          for profile in (normal, runner):
+              directory = root / profile
+              log = directory / "build.log"
+              sizes = re.findall(r"Flash:.*?used\s+(\d+)\s+bytes\s+from\s+(\d+)\s+bytes", log.read_text()) if log.exists() else []
+              reported = int(sizes[-1][0]) if sizes else None
+              if sizes:
+                  assert int(sizes[-1][1]) == limit
+              ram = re.findall(r"RAM:.*?used\s+(\d+)\s+bytes\s+from\s+(\d+)\s+bytes", log.read_text()) if log.exists() else []
+              elf = directory / "elf-file-size.txt"
+              image = directory / "image-size.txt"
+              status = directory / "build-exit.txt"
+              budget[profile] = {
+                  "build_exit": int(status.read_text()) if status.exists() else None,
+                  "reported_flash_bytes": reported,
+                  "reported_ram_bytes": int(ram[-1][0]) if ram else None,
+                  "elf_file_bytes": int(elf.read_text()) if elf.exists() else None,
+                  "partition_bytes": limit,
+                  "reported_margin_bytes": limit - reported if reported is not None else None,
+                  "image_bytes": int(image.read_text()) if image.exists() else None,
+                  "image_margin_bytes": limit - int(image.read_text()) if image.exists() else None,
+              }
+          a, b = read_symbols(normal), read_symbols(runner)
+          if a is not None and b is not None:
+              keys = set(a) | set(b)
+              changes = sorted(((b[k]-a[k], k, a[k], b[k]) for k in keys if b[k]!=a[k]), key=lambda r: (-r[0], r[1]))
+              with (root / "symbol-delta.tsv").open("w") as f:
+                  f.write("delta_bytes\ttype\tnormal_bytes\trunner_bytes\tsymbol\n")
+                  for delta, (kind, name), old, new in changes:
+                      f.write(f"{delta}\t{kind}\t{old}\t{new}\t{name}\n")
+              print("Largest positive linked symbol deltas (not flash attribution):")
+              for delta, (kind, name), old, new in changes[:40]:
+                  print(delta, kind, old, new, name)
+          else:
+              print("Incomplete ELF pair; no symbol comparison claimed")
+          print(json.dumps(budget, indent=2))
+          (root / "budget.json").write_text(json.dumps(budget, indent=2)+"\n")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cyd-runner-audit-${{ matrix.source.name }}-${{ matrix.panel.name }}
+          path: ${{ runner.temp }}/cyd-audit
+          if-no-files-found: error
+          retention-days: 14
+      - name: Preserve strict build and partition gate
+        if: always()
+        env:
+          NORMAL: ${{ matrix.panel.normal }}
+          RUNNER: ${{ matrix.panel.runner }}
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"]) / "cyd-audit"
+          report = json.loads((root / "budget.json").read_text())
+          for profile in (os.environ["NORMAL"], os.environ["RUNNER"]):
+              row = report[profile]
+              assert row["build_exit"] == 0, (profile, row)
+              assert row["reported_margin_bytes"] is not None and row["reported_margin_bytes"] >= 0, (profile, row)
+              assert row["image_bytes"] is not None and row["image_bytes"] <= row["partition_bytes"], (profile, row)
+          assert (root / "symbol-delta.tsv").is_file()
+          for profile in (os.environ["NORMAL"], os.environ["RUNNER"]):
+              assert report[profile]["reported_ram_bytes"] is not None, profile
+              for name in ("firmware.elf", "firmware.bin", "section-symbols.txt", "object-sections.txt", "linked-executors.tsv"):
+                  assert (root / profile / name).stat().st_size > 0, (profile, name)
+          PY
+
+  compare-footprint:
+    needs: linked-footprint
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/cyd-audit-comparison
+      - name: Compare linked allocations, boot images and resident witness strings
+        env:
+          BASELINE: 9e899752bdae80ffe2c30511dbb5c9cf38f4b378
+          CANDIDATE: ${{ github.sha }}
+        run: |
+          python ESP32/test/cyd_test_identity_host.py
+          python ESP32/tools/cyd_test_compare_audit.py "$RUNNER_TEMP/cyd-audit-comparison" "$BASELINE" "$CANDIDATE"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cyd-runner-audit-comparison
+          path: |
+            ${{ runner.temp }}/cyd-audit-comparison/comparison.json
+            ${{ runner.temp }}/cyd-audit-comparison/*-witness-strings.tsv
+          if-no-files-found: error
+          retention-days: 14

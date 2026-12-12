@@ -1,4 +1,5 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_wire.h"
 #include "cyd_test_lazy_case.h"
 #include "cyd_test_live.h"
 #include "esp_gc_script_entry_witness.h"
@@ -31,7 +32,7 @@ static int capture(void* p,const EspPlayerSpawnState* spawn){
        !top||top->linkedCount!=214U||
        !EspMapScriptState_getEventState(53U,&state)||state!=0U||EspAssetPack_isOpen())return 0;
     c->linkedBefore=top->linkedCount;
-    printf("[CYDTEST] SCRIPT-SPRITE BEFORE map=8 tile=764 angle=0 event=53 state=0 linked=214 override=no\n");
+    printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-SPRITE BEFORE map=8 tile=764 angle=0 event=53 state=0 linked=214 override=no\n", "[CYDTEST] W1 1020 !\n"));
     return 1;
 }
 static int validate(void* p,const EspPlayerSpawnState* spawn){
@@ -65,7 +66,7 @@ static CydTestResult step(void* p,uint8_t id){
     uint8_t state=255U;
     if(!Esp32PlatformVideo_framebuffer()||Esp32PlatformVideo_framebufferSizeBytes()!=38400U||
        !EspMapScriptState_getEventState(53U,&state)||state!=1U)return CYD_TEST_FAIL;
-    printf("[CYDTEST] SCRIPT-ACTIVE PASS map=8 session=1 immutable=1 framebuffer=38400 audio=not-serviced checkpoint=none\n");
+    printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-ACTIVE PASS map=8 session=1 immutable=1 framebuffer=38400 audio=not-serviced checkpoint=none\n", "[CYDTEST] W1 1021 !\n"));
     return CYD_TEST_PASS;
 }
 static int teardown(void* p,uint8_t id){

@@ -1,4 +1,5 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_wire.h"
 #include <Arduino.h>
 #include <SD.h>
 #include <driver/i2s.h>
@@ -223,7 +224,7 @@ void worker(void*) {
         routed=true;
         if(i2s_set_pin(port,&pins)!=ESP_OK)break;
         ctx.maxWriteUs=0;ctx.fnv=2166136261U;
-        Serial.printf("[CYDTEST] PDM-WORKER-BEGIN PASS core=%u rate=22050 gain=%u dmaCount=%u dmaFrames=480 stackBytes=4096 heapBefore=%u heapTask=%u heapOpen=%u heapDriver=%u largest8=%u largestDMA=%u sourceFrames=%u\n",
+        Serial.printf(CYD_TEST_WIRE("[CYDTEST] PDM-WORKER-BEGIN PASS core=%u rate=22050 gain=%u dmaCount=%u dmaFrames=480 stackBytes=4096 heapBefore=%u heapTask=%u heapOpen=%u heapDriver=%u largest8=%u largestDMA=%u sourceFrames=%u\n", "[CYDTEST] W1 1038 %u %u %u %u %u %u %u %u %u %u !\n"),
             (unsigned)ctx.workerCore,(unsigned)ctx.gainPct,(unsigned)ctx.dmaCount,(unsigned)ctx.heapBefore,(unsigned)ctx.heapTask,
             (unsigned)ctx.heapOpen,(unsigned)ctx.heapDriver,(unsigned)ctx.largest8,
             (unsigned)ctx.largestDMA,(unsigned)ctx.sourceFrames);
@@ -371,7 +372,7 @@ __attribute__((noinline)) bool liveTurn() {
           count*sizeof(*monsters->records))!=recordsBefore||
           EspNativeGameplayMonsterPosition_fingerprint()!=posBefore)))return false;
     ++ctx.liveTurns;
-    Serial.printf("[CYDTEST] PDM-LIVE-TURN PASS step=%u seq=%u angle=%u frameFNV=%08x beforeFNV=%08x us=%u heap=%u epoch=%u playing=1 position=stable player=exact immutable=1 queue=empty closed=1 map=%u monsters=%u monsterStable=1 activeBefore=%u activeAfter=%u\n",
+    Serial.printf(CYD_TEST_WIRE("[CYDTEST] PDM-LIVE-TURN PASS step=%u seq=%u angle=%u frameFNV=%08x beforeFNV=%08x us=%u heap=%u epoch=%u playing=1 position=stable player=exact immutable=1 queue=empty closed=1 map=%u monsters=%u monsterStable=1 activeBefore=%u activeAfter=%u\n", "[CYDTEST] W1 1039 %u %u %u %08x %08x %u %u %u %u %u %u %u !\n"),
         (unsigned)ctx.liveTurns,(unsigned)seq,(unsigned)to,(unsigned)frame,(unsigned)previous,
         (unsigned)us,(unsigned)heap8(),(unsigned)ctx.pinEpoch,
         (unsigned)resident.map,(unsigned)count,(unsigned)activeBefore,(unsigned)activeAfter);
@@ -475,12 +476,12 @@ __attribute__((noinline)) bool fixtureMove(bool setup) {
         // Check the actual next cardinal step using native dispatch while
         // still facing north and before charging the audio worker.
         if(!planFixtureMove(ESP_NATIVE_GAMEPLAY_ACTION_MOVE_FORWARD,moveOrigin,moveNeighbor,false))return false;
-        Serial.printf("[CYDTEST] PDM-FIXTURE PASS map=1 seq=%u from=904 to=872 next=840 angle=64 worker=idle sourceCommand=262 opcode=16 line=258 lineStable=1 player=exact monsterStable=1 active=0 preflight=1 closed=1 us=%u heap=%u\n",
+        Serial.printf(CYD_TEST_WIRE("[CYDTEST] PDM-FIXTURE PASS map=1 seq=%u from=904 to=872 next=840 angle=64 worker=idle sourceCommand=262 opcode=16 line=258 lineStable=1 player=exact monsterStable=1 active=0 preflight=1 closed=1 us=%u heap=%u\n", "[CYDTEST] W1 1040 %u %u %u !\n"),
             (unsigned)seq,(unsigned)us,(unsigned)heap8());
         return true;
     }
     ++ctx.liveMoves;
-    Serial.printf("[CYDTEST] PDM-LIVE-MOVE PASS step=%u seq=%u map=1 action=%u from=%u to=%u x=%d y=%d us=%u heap=%u epoch=%u playing=1 player=exact monsterStable=1 active=0 empty=1 events=0 closed=1 lineStable=1\n",
+    Serial.printf(CYD_TEST_WIRE("[CYDTEST] PDM-LIVE-MOVE PASS step=%u seq=%u map=1 action=%u from=%u to=%u x=%d y=%d us=%u heap=%u epoch=%u playing=1 player=exact monsterStable=1 active=0 empty=1 events=0 closed=1 lineStable=1\n", "[CYDTEST] W1 1041 %u %u %u %u %u %d %d %u %u %u !\n"),
         (unsigned)ctx.liveMoves,(unsigned)seq,(unsigned)action,(unsigned)src,(unsigned)dst,
         (int)v->viewX,(int)v->viewY,(unsigned)us,(unsigned)heap8(),(unsigned)ctx.pinEpoch);
     return true;
@@ -569,7 +570,7 @@ __attribute__((noinline)) bool captureActiveFixture(unsigned steps,uint32_t seq)
     }
     resident.fixtureTile=activeTile();resident.fixtureSprite=sprite;resident.fixtureSeq=seq;
     resident.playerFNV=EspNativeGameplayPlayerState_fingerprint();
-    Serial.printf("[CYDTEST] PDM-ACTIVE-FIXTURE PASS map=10 route=spawn-north-v1 steps=%u seq=%u tile=%u angle=%u active=%u sprite=%u monsters=%u playerFNV=%08x heap=%u worker=idle immutable=1 closed=1\n",
+    Serial.printf(CYD_TEST_WIRE("[CYDTEST] PDM-ACTIVE-FIXTURE PASS map=10 route=spawn-north-v1 steps=%u seq=%u tile=%u angle=%u active=%u sprite=%u monsters=%u playerFNV=%08x heap=%u worker=idle immutable=1 closed=1\n", "[CYDTEST] W1 1042 %u %u %u %u %u %u %u %08x %u !\n"),
         steps,(unsigned)seq,(unsigned)resident.fixtureTile,(unsigned)v->viewAngle,count,
         (unsigned)sprite,(unsigned)monsters->count,(unsigned)resident.playerFNV,(unsigned)heap8());
     return true;
@@ -636,7 +637,7 @@ __attribute__((noinline)) bool liveActiveTurn() {
             (unsigned)seq,(unsigned)EspNativeGameplayPlayerState_health(),(unsigned)heap8(),(unsigned)uxTaskGetStackHighWaterMark(nullptr));return false;
     }
     resident.playerFNV=EspNativeGameplayPlayerState_fingerprint();resident.activeDone=true;
-    Serial.printf("[CYDTEST] PDM-ACTIVE-TURN PASS map=10 seq=%u tile=%u angle=%u sprite=%u activeBefore=%u activeAfter=%u scheduledBefore=%u scheduledAfter=%u attacksBefore=%u attacksAfter=%u posBefore=%08x posAfter=%08x hpBefore=%u hpAfter=%u playerFNV=%08x epoch=%u us=%u heap=%u playing=1 immutable=1 closed=1 settled=1 resolved=%u\n",
+    Serial.printf(CYD_TEST_WIRE("[CYDTEST] PDM-ACTIVE-TURN PASS map=10 seq=%u tile=%u angle=%u sprite=%u activeBefore=%u activeAfter=%u scheduledBefore=%u scheduledAfter=%u attacksBefore=%u attacksAfter=%u posBefore=%08x posAfter=%08x hpBefore=%u hpAfter=%u playerFNV=%08x epoch=%u us=%u heap=%u playing=1 immutable=1 closed=1 settled=1 resolved=%u\n", "[CYDTEST] W1 1043 %u %u %u %u %u %u %u %u %u %u %08x %08x %u %u %08x %u %u %u %u !\n"),
         (unsigned)seq,(unsigned)resident.fixtureTile,angle,(unsigned)resident.fixtureSprite,count,
         (unsigned)EspNativeGameplayMonsterActivation_count(),scheduled,(unsigned)turn->scheduledTurns,attacks,(unsigned)turn->attackProbes,
         (unsigned)pos,(unsigned)afterPos,hp,(unsigned)EspNativeGameplayPlayerState_health(),(unsigned)resident.playerFNV,(unsigned)ctx.pinEpoch,
@@ -715,14 +716,14 @@ __attribute__((noinline)) CydTestResult step(void*,uint8_t) {
             Serial.printf("[CYDTEST] PDM-STACK-REFUSED map=%u runnerHwm=%u min=1024\n",(unsigned)resident.map,runnerHwm);
             return CYD_TEST_FAIL;
         }
-        if(ctx.pinEpoch)Serial.printf("[CYDTEST] PDM-LEASE PASS epoch=%u cycles=%u refusals=%u closed=1 valid=1\n",
+        if(ctx.pinEpoch)Serial.printf(CYD_TEST_WIRE("[CYDTEST] PDM-LEASE PASS epoch=%u cycles=%u refusals=%u closed=1 valid=1\n", "[CYDTEST] W1 1044 %u %u %u !\n"),
             (unsigned)ctx.pinEpoch,(unsigned)ctx.leaseCycles,(unsigned)ctx.pinRefusals);
-        Serial.printf("[CYDTEST] PDM-WORKER-SFX PASS sent=%u started=%u completed=%u matched=%u mixed=%u clipped=%u flashReads=%u mainFlashReads=%u musicPeak=%u mainFlashFNV=%08x rawPeak=%u musicLimited=%u fontReads=%u fontFNV=%08x\n",
+        Serial.printf(CYD_TEST_WIRE("[CYDTEST] PDM-WORKER-SFX PASS sent=%u started=%u completed=%u matched=%u mixed=%u clipped=%u flashReads=%u mainFlashReads=%u musicPeak=%u mainFlashFNV=%08x rawPeak=%u musicLimited=%u fontReads=%u fontFNV=%08x\n", "[CYDTEST] W1 1045 %u %u %u %u %u %u %u %u %u %08x %u %u %u %08x !\n"),
             (unsigned)ctx.queued,(unsigned)ctx.started,(unsigned)ctx.completed,(unsigned)ctx.matched,
             (unsigned)ctx.mixed,(unsigned)ctx.clipped,(unsigned)ctx.flashReads,(unsigned)ctx.mainFlashReads,
             (unsigned)ctx.musicPeak,(unsigned)ctx.mainFlashFNV,(unsigned)ctx.rawPeak,
             (unsigned)ctx.musicLimited,(unsigned)ctx.fontReads,(unsigned)ctx.fontFNV);
-        Serial.printf("[CYDTEST] PDM-WORKER-STREAM PASS submitted=%u txEvents=%u txBytes=%u overflow=%u dmaErrors=%u shortWrites=%u elapsedMs=%u maxGapUs=%u stackHwm=%u mainBursts=%u mainReads=%u mainMaxBusyUs=%u mainMaxLockUs=%u maxReadUs=%u maxLockUs=%u maxWriteUs=%u sourceFNV=%08x mainFNV=%08x runnerHwm=%u\n",
+        Serial.printf(CYD_TEST_WIRE("[CYDTEST] PDM-WORKER-STREAM PASS submitted=%u txEvents=%u txBytes=%u overflow=%u dmaErrors=%u shortWrites=%u elapsedMs=%u maxGapUs=%u stackHwm=%u mainBursts=%u mainReads=%u mainMaxBusyUs=%u mainMaxLockUs=%u maxReadUs=%u maxLockUs=%u maxWriteUs=%u sourceFNV=%08x mainFNV=%08x runnerHwm=%u\n", "[CYDTEST] W1 1046 %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %08x %08x %u !\n"),
             (unsigned)ctx.submitted,(unsigned)ctx.txEvents,(unsigned)ctx.txBytes,(unsigned)ctx.overflow,
             (unsigned)ctx.errors,(unsigned)ctx.shortWrites,(unsigned)ctx.elapsedMs,(unsigned)ctx.maxGapUs,
             (unsigned)ctx.stackHwm,(unsigned)ctx.mainBursts,(unsigned)ctx.mainReads,(unsigned)ctx.mainMaxBusyUs,
@@ -786,7 +787,7 @@ int stopWorker(bool withResident) {
     const bool idle=owner&&EspEntranceMusic_cydNativeIdle()&&!EspAssetPack_isOpen()&&
         !EspAssetPack_isSourceProbeActive()&&!task&&!EspSdAudioGate::active()&&!mailbox;
     state.store(Idle);
-    Serial.printf("[CYDTEST] PDM-WORKER-CLEAN idle=%u heapBefore=%u heapAfter=%u\n",
+    Serial.printf(CYD_TEST_WIRE("[CYDTEST] PDM-WORKER-CLEAN idle=%u heapBefore=%u heapAfter=%u\n", "[CYDTEST] W1 1047 %u %u %u !\n"),
         (unsigned)idle,(unsigned)ctx.heapBefore,(unsigned)after);
     return idle&&(!ctx.heapBefore||after+512U>=ctx.heapBefore);
 }
@@ -813,7 +814,7 @@ __attribute__((noinline)) CydTestResult residentLaunch() {
            !EspNativeFontSd_read(ctx.fontSource,0,header,sizeof(header)))return CYD_TEST_FAIL;
         ctx.fontFNV=hashBytes(2166136261U,header,sizeof(header));
         ctx.heapBefore=heap8();
-        Serial.printf("[CYDTEST] PDM-FONT-BASELINE source=%u bytes=54 fnv=%08x heapBefore=%u heapAfter=%u\n",
+        Serial.printf(CYD_TEST_WIRE("[CYDTEST] PDM-FONT-BASELINE source=%u bytes=54 fnv=%08x heapBefore=%u heapAfter=%u\n", "[CYDTEST] W1 1048 %u %08x %u %u !\n"),
             (unsigned)ctx.fontSource,(unsigned)ctx.fontFNV,(unsigned)before,(unsigned)ctx.heapBefore);
     }
     const uint32_t dma=largerDMA(),largest=larger8();
@@ -838,7 +839,7 @@ __attribute__((noinline)) CydTestResult residentLaunch() {
         EspAssetPack_close();ctx.leaseOpen=false;
         if(!EspAssetPack_cydPdmPinValid(ctx.pinEpoch))return CYD_TEST_FAIL;
     }
-    Serial.printf("[CYDTEST] PDM-RESIDENT-READY PASS map=%u arenaFNV=%08lx playerFNV=%08lx epoch=%lu heapBefore=%u largest8=%u largestDMA=%u rootHeap=%u resident=1 gameplayService=paused checkpoint=none lease=%s workload=%s fixture=%u stackPolicy=%s\n",
+    Serial.printf(CYD_TEST_WIRE("[CYDTEST] PDM-RESIDENT-READY PASS map=%u arenaFNV=%08lx playerFNV=%08lx epoch=%lu heapBefore=%u largest8=%u largestDMA=%u rootHeap=%u resident=1 gameplayService=paused checkpoint=none lease=%s workload=%s fixture=%u stackPolicy=%s\n", "[CYDTEST] W1 1086 %u %08lx %08lx %lu %u %u %u %u %s %s %u %s !\n"),
         (unsigned)resident.map,(unsigned long)CydTestFixture_witness(resident.map)->fnv,(unsigned long)resident.playerFNV,
         (unsigned long)resident.epoch,(unsigned)ctx.heapBefore,(unsigned)largest,(unsigned)dma,(unsigned)resident.rootHeap,ctx.pinEpoch?"pinned":"logical",ctx.pinEpoch?(resident.activeCase?"active-turn":(resident.map==1U?"turn-move-pair":"turn-pair")):"synthetic",(unsigned)(resident.activeCase?resident.fixtureTile:(resident.map==1U?moveOrigin:943U)),ctx.pinEpoch?"split-v1":"legacy");
     const auto launch=startWorker();
@@ -890,7 +891,7 @@ int residentTeardown(void*,uint8_t) {
     const bool worldClean=CydTestLive_release(&resident.live)!=0;
     const uint32_t after=heap8();
     const bool memory=resident.rootHeap&&after+512U>=resident.rootHeap;
-    Serial.printf("[CYDTEST] PDM-RESIDENT-CLEAN map=%u workerIdle=%u worldIdle=%u baseline=%u immutable=%u rootHeap=%u heapAfter=%u\n",
+    Serial.printf(CYD_TEST_WIRE("[CYDTEST] PDM-RESIDENT-CLEAN map=%u workerIdle=%u worldIdle=%u baseline=%u immutable=%u rootHeap=%u heapAfter=%u\n", "[CYDTEST] W1 1049 %u %u %u %u %u %u %u !\n"),
         (unsigned)resident.map,(unsigned)workerClean,(unsigned)worldClean,(unsigned)resident.baseline,(unsigned)immutable,
         (unsigned)resident.rootHeap,(unsigned)after);
     // A setup/stream failure remains FAIL; cleanup success is independent of

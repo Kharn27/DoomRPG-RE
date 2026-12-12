@@ -705,6 +705,7 @@ CydTestResult step(void*,uint8_t id){
             const auto r=EspInventoryUi_rect(i);
             if(EspInventoryUi_hit((r.l+r.r)/4,(r.t+r.b)/4)!=ESP_INVENTORY_MISS)return CYD_TEST_FAIL;
         }
+        Serial.printf("[CYDTEST] INVENTORY-UI PASS case=%u\n",(unsigned)id);
         return CYD_TEST_PASS;
     }
     auto draw=[&](uint8_t f,uint8_t prior,bool bright){
@@ -758,6 +759,7 @@ CydTestResult step(void*,uint8_t id){
                memcmp(&before,&p,sizeof(p))||heap!=heap_caps_get_free_size(MALLOC_CAP_8BIT))return CYD_TEST_FAIL;
         }
     }else return CYD_TEST_FAIL;
+    Serial.printf("[CYDTEST] INVENTORY-UI PASS case=%u\n",(unsigned)id);
     return CYD_TEST_PASS;
 }
 int teardown(void*,uint8_t){return CydTestFixture_idle();}

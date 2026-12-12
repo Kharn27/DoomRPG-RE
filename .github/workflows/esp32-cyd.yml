@@ -1192,6 +1192,10 @@ jobs:
           python ESP32/test/cyd_test_empty_string_runtime_host.py
           python ESP32/test/cyd_test_report_host.py
           python ESP32/test/cyd_test_mission_monster_hash_host.py
+          python ESP32/test/cyd_test_mission_transaction_host.py
+          python ESP32/test/cyd_test_coverage_host.py
+          python ESP32/test/cyd_test_wire_host.py
+          python ESP32/test/cyd_test_p7_report_host.py
           python ESP32/test/cyd_test_storage_host.py
           python ESP32/test/cyd_test_live_lazy_owners_host.py
           python ESP32/test/cyd_test_entry_status_host.py
@@ -1248,33 +1252,56 @@ jobs:
           python - <<'PY'
           from pathlib import Path
           import subprocess
+          import sys
+          sys.path[:0] = ['ESP32/scripts', 'ESP32/tools']
+          from cyd_test_wire import FORMATS, wire_format
+          from compare_elf_alloc import allocated_sections
           nm = Path.home()/'.platformio/packages/toolchain-xtensa-esp32/bin/xtensa-esp32-elf-nm'
           for env, diagnostic in (('esp32-cyd',False),('esp-cyd-inverted',False),
                                   ('esp32-cyd-test-runner',True),('esp32-cyd-test-runner-inverted',True)):
               elf = Path('ESP32/.pio/build')/env/'firmware.elf'
               symbols = subprocess.check_output([str(nm),'-C',str(elf)],text=True)
-              for marker in ('CydTestRunner_start','CydTestFixture_acquire','CydTestApp_service','cydTestSuites','CydTestRuntimeSuite::setupCase','cydTestResidentSuite','EspEntityDefTypeCatalog_cydTestRelease','EspNativeGameplaySave_cydTestSlot','cydTestSaveSuite','CydTestLive_boot','CydTestLive_begin','CydTestLive_poll','CydTestLive_release','cydTestLiveSuite','CydTestLive_queueWorldTap','cydTestTurnSuite','cydTestLcdSuite','cydTestLcdOwnersSuite','CydTestLive_queueAutomapClose','CydTestLcd_snapshot','CydTestLcd_reset','EspNativeGameplayWeapon_cydTestIdle','EspNativeGameplayWeapon_cydTestRelease','EspNativeFontSd_cydTestIdle','CydTestLive_beginObserved','cydTestScriptEntrySuite','EspGcScriptEntry_validateReactor','EspGcScriptEntry_validateSector7','cydTestScriptSpriteSuite','cydTestScriptCursorSuite','EspGcScriptP3_cases','cydTestScriptPoseSuite','EspGcScriptP3_pose','cydTestScriptPreviewSuite','cydTestScriptDialogSuite','CydTestLive_beginPickupPair','cydTestMissionStatsSuite','cydTestMissionStorageSuite','cydTestMissionReloadSuite','cydTestMissionPickupSuite','cydTestMissionCrateSuite','cydTestMissionMonsterSuite','cydTestMissionSecretSuite','cydTestPickupBlinkSuite','EspPickupMini_cydTestSnapshot','EspPickupMini_cydTestLcdFrame','CydTestPickupBlink_rngBytes','CydTestLive_beginSecretPair','CydTestLive_secretPlan','CydTestLive_beginMonsterPair','CydTestLive_beginCratePair','CydTestCrateRng_begin','CydTestCrateRng_restore','EspNativeGameplaySave_cydTestMonsterReload','EspNativeGameplaySave_cydTestMissionReload','EspNativeGameplaySave_cydTestMissionStorage','EspNativeGameplayPlayerResources_probeMissionStats','EspNativeGameplayMonsterDrop_probeMissionStats','cydTestAudioNativeSuite','EspEntranceMusic_cydPdmRouteArm','EspEntranceMusic_cydPdmRoutePlaying','EspEntranceMusic_cydPdmRoutePoll','EspEntranceMusic_cydPdmRouteFinish','EspEntranceMusic_cydNativeRelease','cydTestPdmSuite','cydTestPdmWorkerSuite','cydTestPdmResidentSuite','cydTestAudioSdGateSuite','cydTestCreditsScrollSuite','cydTestLevelUpUiSuite'):
+              raw = elf.read_bytes()
+              _, _, sections = allocated_sections(raw)
+              payloads = [section[-1] for section in sections.values() if section[-1] is not None]
+              def linked_wire(code):
+                  fmt = wire_format(code).encode()
+                  # printf includes LF; println adds it after the linked literal.
+                  return any(fmt+b'\0' in data or fmt[:-1]+b'\0' in data for data in payloads)
+              for code in FORMATS:
+                  assert linked_wire(code) == diagnostic, (env, 'wire format', code)
+              if not diagnostic:
+                  assert not any(b'[CYDTEST] ' in data for data in payloads), (env, 'linked diagnostic')
+              # The historical marker gate still requires the corresponding
+              # witness. Only reviewed dictionary entries may replace a long
+              # marker; every exact wire literal is checked separately above.
+              def witness_present(marker):
+                  prefix = b'[CYDTEST] '
+                  codes = [code for code, template in FORMATS.items()
+                           if (prefix + template.encode()).startswith(marker)]
+                  return marker in raw or any(linked_wire(code) for code in codes)
+              for marker in ('CydTestRunner_start','CydTestFixture_acquire','CydTestApp_service','cydTestSuites','CydTestRuntimeSuite::setupCase','cydTestResidentSuite','EspEntityDefTypeCatalog_cydTestRelease','EspNativeGameplaySave_cydTestSlot','cydTestSaveSuite','CydTestLive_boot','CydTestLive_begin','CydTestLive_poll','CydTestLive_release','cydTestLiveSuite','CydTestLive_queueWorldTap','cydTestTurnSuite','cydTestLcdSuite','cydTestLcdOwnersSuite','CydTestLive_queueAutomapClose','CydTestLcd_snapshot','CydTestLcd_reset','EspNativeGameplayWeapon_cydTestIdle','EspNativeGameplayWeapon_cydTestRelease','EspNativeFontSd_cydTestIdle','CydTestLive_beginObserved','cydTestScriptEntrySuite','EspGcScriptEntry_validateReactor','EspGcScriptEntry_validateSector7','cydTestScriptSpriteSuite','cydTestScriptCursorSuite','EspGcScriptP3_cases','cydTestScriptPoseSuite','EspGcScriptP3_pose','cydTestScriptPreviewSuite','cydTestScriptDialogSuite','CydTestLive_beginPickupPair','cydTestMissionStatsSuite','CydTestMission_arm','CydTestMission_release','CydTestMission_reportOwner','cydTestMissionStorageSuite','cydTestMissionReloadSuite','cydTestMissionPickupSuite','cydTestMissionCrateSuite','cydTestMissionMonsterSuite','cydTestMissionSecretSuite','cydTestPickupBlinkSuite','EspPickupMini_cydTestSnapshot','EspPickupMini_cydTestLcdFrame','CydTestPickupBlink_rngBytes','CydTestLive_beginSecretPair','CydTestLive_secretPlan','CydTestLive_beginMonsterPair','CydTestLive_beginCratePair','CydTestCrateRng_begin','CydTestCrateRng_restore','EspNativeGameplaySave_cydTestMonsterReload','EspNativeGameplaySave_cydTestMissionReload','EspNativeGameplaySave_cydTestMissionStorage','EspNativeGameplayPlayerResources_probeMissionStats','EspNativeGameplayMonsterDrop_probeMissionStats','cydTestAudioNativeSuite','EspEntranceMusic_cydPdmRouteArm','EspEntranceMusic_cydPdmRoutePlaying','EspEntranceMusic_cydPdmRoutePoll','EspEntranceMusic_cydPdmRouteFinish','EspEntranceMusic_cydNativeRelease','cydTestPdmSuite','cydTestPdmWorkerSuite','cydTestPdmResidentSuite','cydTestAudioSdGateSuite','cydTestCreditsScrollSuite','cydTestLevelUpUiSuite'):
                   assert (marker in symbols)==diagnostic,(env,marker)
               assert 'EspEntranceMusic_cydNativeArm' not in symbols,env
-              assert (b'[CYDTEST] PDM-ROUTE COLD REPLAY PASS' in elf.read_bytes())==diagnostic,env
-              assert (b'[CYDTEST] RUN BEGIN' in elf.read_bytes())==diagnostic,env
-              assert (b'[CYDTEST] LCD-ENDURANCE PASS' in elf.read_bytes())==diagnostic,env
-              assert (b'[CYDTEST] LCD-OWNER-RETURN PASS' in elf.read_bytes())==diagnostic,env
-              assert (b'[CYDTEST] PICKUP-BLINK EDGE PASS' in elf.read_bytes())==diagnostic,env
+              assert witness_present(b'[CYDTEST] PDM-ROUTE COLD REPLAY PASS')==diagnostic,(env,b'[CYDTEST] PDM-ROUTE COLD REPLAY PASS')
+              assert witness_present(b'[CYDTEST] RUN BEGIN')==diagnostic,(env,b'[CYDTEST] RUN BEGIN')
+              assert witness_present(b'[CYDTEST] LCD-ENDURANCE PASS')==diagnostic,(env,b'[CYDTEST] LCD-ENDURANCE PASS')
+              assert witness_present(b'[CYDTEST] LCD-OWNER-RETURN PASS')==diagnostic,(env,b'[CYDTEST] LCD-OWNER-RETURN PASS')
+              assert witness_present(b'[CYDTEST] PICKUP-BLINK EDGE PASS')==diagnostic,(env,b'[CYDTEST] PICKUP-BLINK EDGE PASS')
               assert b'[CYDTEST] AUDIO-MEMORY MEASURE' not in elf.read_bytes(),env
-              assert (b'[CYDTEST] MISSION-FINAL PASS' in elf.read_bytes())==diagnostic,env
-              assert (b'[CYDTEST] MISSION-STORAGE PASS' in elf.read_bytes())==diagnostic,env
-              assert (b'[CYDTEST] MISSION-RELOAD-ACTIVE PASS' in elf.read_bytes())==diagnostic,env
-              assert (b'[CYDTEST] MISSION-PICKUP-MOVE PASS' in elf.read_bytes())==diagnostic,env
-              assert (b'[CYDTEST] MISSION-CRATE-MOVE PASS' in elf.read_bytes())==diagnostic,env
-              assert (b'[CYDTEST] MISSION-MONSTER-FINAL PASS' in elf.read_bytes())==diagnostic,env
-              assert (b'[CYDTEST] MISSION-MONSTER-RESUME PASS' in elf.read_bytes())==diagnostic,env
-              assert (b'[CYDTEST] MISSION-MONSTER-VISIBILITY PASS' in elf.read_bytes())==diagnostic,env
-              assert (b'[CYDTEST] MISSION-SECRET PASS' in elf.read_bytes())==diagnostic,env
-              assert (b'[CYDTEST] MISSION-SECRET-COMMAND PASS' in elf.read_bytes())==diagnostic,env
-              assert (b'[CYDTEST] MISSION-SECRET-LIVE PASS' in elf.read_bytes())==diagnostic,env
+              assert witness_present(b'[CYDTEST] MISSION-FINAL PASS')==diagnostic,(env,b'[CYDTEST] MISSION-FINAL PASS')
+              assert witness_present(b'[CYDTEST] MISSION-STORAGE PASS')==diagnostic,(env,b'[CYDTEST] MISSION-STORAGE PASS')
+              assert witness_present(b'[CYDTEST] MISSION-RELOAD-ACTIVE PASS')==diagnostic,(env,b'[CYDTEST] MISSION-RELOAD-ACTIVE PASS')
+              assert witness_present(b'[CYDTEST] MISSION-PICKUP-MOVE PASS')==diagnostic,(env,b'[CYDTEST] MISSION-PICKUP-MOVE PASS')
+              assert witness_present(b'[CYDTEST] MISSION-CRATE-MOVE PASS')==diagnostic,(env,b'[CYDTEST] MISSION-CRATE-MOVE PASS')
+              assert witness_present(b'[CYDTEST] MISSION-MONSTER-FINAL PASS')==diagnostic,(env,b'[CYDTEST] MISSION-MONSTER-FINAL PASS')
+              assert witness_present(b'[CYDTEST] MISSION-MONSTER-RESUME PASS')==diagnostic,(env,b'[CYDTEST] MISSION-MONSTER-RESUME PASS')
+              assert witness_present(b'[CYDTEST] MISSION-MONSTER-VISIBILITY PASS')==diagnostic,(env,b'[CYDTEST] MISSION-MONSTER-VISIBILITY PASS')
+              assert witness_present(b'[CYDTEST] MISSION-SECRET PASS')==diagnostic,(env,b'[CYDTEST] MISSION-SECRET PASS')
+              assert witness_present(b'[CYDTEST] MISSION-SECRET-COMMAND PASS')==diagnostic,(env,b'[CYDTEST] MISSION-SECRET-COMMAND PASS')
+              assert witness_present(b'[CYDTEST] MISSION-SECRET-LIVE PASS')==diagnostic,(env,b'[CYDTEST] MISSION-SECRET-LIVE PASS')
               assert (b'/CYDTEST-slot' in elf.read_bytes())==diagnostic,env
-          print('CYD test runner ELF isolation PASS')
+          print('CYD test runner ELF isolation PASS: exact historical/compact linked witnesses', len(FORMATS))
           PY
 
       - name: CYD runner delivery gate — isolate production cost from zero-string runtime fix

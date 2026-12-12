@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""Reject every unexplained production payload byte, including app descriptor fields."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"))
+from cyd_test_compare_audit import identity_changes
+
+base="a"*40
+head="b"*40
+addr=0x3f400020
+a=bytearray(512)
+a[:4]=bytes.fromhex("3254cdab")
+a[80:96]=b"12:34:56".ljust(16,b"\0")
+a[96:112]=b"Dec  9 2026".ljust(16,b"\0")
+a[300:341]=base.encode()+b"\0"
+b=bytearray(a)
+b[80:96]=b"12:35:00".ljust(16,b"\0")
+b[96:112]=b"Dec 12 2026".ljust(16,b"\0")
+b[300:341]=head.encode()+b"\0"
+def sections(buf):
+    return {".flash.rodata":(1,2,addr,len(buf),4,bytes(buf)),
+            ".flash.text":(1,6,0x400d0000,4,4,b"code")}
+with TemporaryDirectory() as tmp:
+    sym=Path(tmp)/"symbols.txt"
+    sym.write_text("3f400020 g     O .flash.rodata 00000100 esp_app_desc\n")
+    assert len(identity_changes(sections(a),sections(b),base,head,sym,sym))==3
+    for offset in (0,16,48,112,144,250,299,340,400):
+        mutant=bytearray(b); mutant[offset]^=1
+        try:
+            identity_changes(sections(a),sections(mutant),base,head,sym,sym)
+        except AssertionError:
+            pass
+        else:
+            raise AssertionError(f"unattributed change accepted at {offset}")
+    c=sections(b); c[".flash.text"]=(*c[".flash.text"][:-1],b"bad!")
+    try:
+        identity_changes(sections(a),c,base,head,sym,sym)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError("code mutation accepted")
+print("P7 identity attribution host PASS: SHA, app time/date, unrelated bytes rejected")

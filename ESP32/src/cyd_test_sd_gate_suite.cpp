@@ -1,4 +1,5 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_wire.h"
 #include <Arduino.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -99,7 +100,7 @@ CydTestResult step(void*,uint8_t){
     depthRestored=EspSdAudioGate::mainDepth()==0U;
     const bool clean=join();
     if(!(blocked&&granted&&outerHeld&&depthRestored&&prefill&&clean))return CYD_TEST_FAIL;
-    Serial.println("[CYDTEST] AUDIO-SD-GATE PASS core=0 blocked=1 granted=1 outerHeld=1 depthRestored=1 joined=1 gateIdle=1 prefill=1");
+    Serial.println(CYD_TEST_WIRE("[CYDTEST] AUDIO-SD-GATE PASS core=0 blocked=1 granted=1 outerHeld=1 depthRestored=1 joined=1 gateIdle=1 prefill=1", "[CYDTEST] W1 1101 !"));
     return CYD_TEST_PASS;
 }
 int teardown(void*,uint8_t){return join();}

@@ -1,4 +1,5 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_wire.h"
 #include "cyd_test_lazy_case.h"
 #include "cyd_test_live.h"
 #include "esp_gc_script_entry_witness.h"
@@ -21,7 +22,7 @@ static int validate(void* p,const EspPlayerSpawnState* spawn){
     ScriptEntryCase* c=(ScriptEntryCase*)p;
     if(!EspGcScriptEntry_validateReactor(spawn,&c->before))return 0;
     c->checked=1U;
-    printf("[CYDTEST] SCRIPT-ENTRY PASS map=12 tile=229 angle=192 event=4 global=83 initial=1 rotation=1 flags=4000040f/40000400 string=2 empty=yes state=0 script=exact world=exact facing=real hudClear=real override=no\n");
+    printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-ENTRY PASS map=12 tile=229 angle=192 event=4 global=83 initial=1 rotation=1 flags=4000040f/40000400 string=2 empty=yes state=0 script=exact world=exact facing=real hudClear=real override=no\n", "[CYDTEST] W1 1015 !\n"));
     return 1;
 }
 static CydTestResult setup(void* p,uint8_t id){
@@ -39,7 +40,7 @@ static CydTestResult step(void* p,uint8_t id){
     if(status!=CYD_TEST_PASS)return status;
     if(!Esp32PlatformVideo_framebuffer()||Esp32PlatformVideo_framebufferSizeBytes()!=38400U)
         return CYD_TEST_FAIL;
-    printf("[CYDTEST] SCRIPT-ACTIVE PASS map=12 session=1 immutable=1 framebuffer=38400 audio=not-serviced checkpoint=none\n");
+    printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-ACTIVE PASS map=12 session=1 immutable=1 framebuffer=38400 audio=not-serviced checkpoint=none\n", "[CYDTEST] W1 1016 !\n"));
     return CYD_TEST_PASS;
 }
 static int teardown(void* p,uint8_t id){

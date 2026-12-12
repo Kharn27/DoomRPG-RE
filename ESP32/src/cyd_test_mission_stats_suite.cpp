@@ -1,9 +1,11 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_wire.h"
 #include "cyd_test_lazy_case.h"
 #include <Arduino.h>
 #include <string.h>
 #include <esp_heap_caps.h>
 #include "cyd_test_live.h"
+#include "cyd_test_mission_transaction.h"
 #include "esp_native_gameplay_player_resources.h"
 #include "esp_native_gameplay_monster_drop.h"
 #include "esp_native_gameplay_player_state.h"
@@ -50,9 +52,9 @@ CydTestResult step(void* p,uint8_t id){
     // if exact restoration cannot be proven.
     c.unsafe=true;
     if(!EspNativeGameplayPlayerResources_probeMissionStats())return CYD_TEST_FAIL;
-    Serial.println("[CYDTEST] MISSION-RESOURCE PASS accepted=8 refused=4 rollbackCount=6 restored=1");
+    Serial.println(CYD_TEST_WIRE("[CYDTEST] MISSION-RESOURCE PASS accepted=8 refused=4 rollbackCount=6 restored=1", "[CYDTEST] W1 1053 !"));
     if(!EspNativeGameplayMonsterDrop_probeMissionStats())return CYD_TEST_FAIL;
-    Serial.println("[CYDTEST] MISSION-DYNAMIC PASS spawned=12 picked=11 slots=8 legacyUnknown=1 restored=1");
+    Serial.println(CYD_TEST_WIRE("[CYDTEST] MISSION-DYNAMIC PASS spawned=12 picked=11 slots=8 legacyUnknown=1 restored=1", "[CYDTEST] W1 1054 !"));
     v=EspPlayerView_view();
     if(!v||v->viewX!=x||v->viewY!=y||v->viewAngle!=64U||v->destAngle!=64U||
        EspNativeGameplayInput_peek()->pending||
@@ -60,7 +62,7 @@ CydTestResult step(void* p,uint8_t id){
        !EspNativeGameplayMonsterDrop_snapshot(&dropsAfter)||memcmp(&dropsBefore,&dropsAfter,sizeof dropsBefore)||
        !CydTestFixture_matchesResidentRuntime(&c.live.source))return CYD_TEST_FAIL;
     c.unsafe=false;
-    Serial.println("[CYDTEST] MISSION-FINAL PASS map=9 player=exact drops=exact immutable=1 queue=empty checkpoint=none");
+    Serial.println(CYD_TEST_WIRE("[CYDTEST] MISSION-FINAL PASS map=9 player=exact drops=exact immutable=1 queue=empty checkpoint=none", "[CYDTEST] W1 1055 !"));
     return CYD_TEST_PASS;
 }
 static Context* storageContextOwner;
@@ -95,7 +97,7 @@ CydTestResult storageStep(void* p,uint8_t id){
        !CydTestFixture_matchesResidentRuntime(&c.live.source))return CYD_TEST_FAIL;
     c.unsafe=false;
     if(!ok)return CYD_TEST_FAIL;
-    Serial.println("[CYDTEST] MISSION-STORAGE PASS map=9 slot=10 namespace=CYDTEST player=exact drops=exact immutable=1 queue=empty removed=1 userIO=0 load=section-only");
+    Serial.println(CYD_TEST_WIRE("[CYDTEST] MISSION-STORAGE PASS map=9 slot=10 namespace=CYDTEST player=exact drops=exact immutable=1 queue=empty removed=1 userIO=0 load=section-only", "[CYDTEST] W1 1056 !"));
     storagePassed=true;
     return CYD_TEST_PASS;
 }
@@ -155,10 +157,7 @@ CydTestResult reloadStep(void* p,uint8_t id){
         c.base.unsafe=true;
         // Match other gameplay diagnostics: no actual audio consumer.
         // Scope the real SOUND gate to the lease; no production bypass.
-        c.soundBefore=EspNativeAudioIntent_isSoundEnabled();
-        c.soundOwned=true;
-        if(!EspNativeAudioIntent_setSoundEnabled(0))return CYD_TEST_FAIL;
-        EspEntranceMusic_stopBeforeLoading();
+        if(!CydTestMission_arm(c.soundOwned,c.soundBefore))return CYD_TEST_FAIL;
         int clean=0;
         if(!EspNativeGameplaySave_cydTestMissionReload(&c.player,&c.drops,&clean,version)||!clean)
             return CYD_TEST_FAIL;
@@ -182,28 +181,23 @@ CydTestResult reloadStep(void* p,uint8_t id){
        !CydTestFixture_matchesResidentRuntime(&c.base.live.source))return CYD_TEST_FAIL;
     c.base.unsafe=false;
     c.phase=2U;
-    Serial.printf("[CYDTEST] MISSION-RELOAD-ACTIVE PASS map=9 session=1 loading=0 picked=%s bsp=0 player=exact drops=exact pose=exact immutable=1 queue=empty freshFrame=skipped sound=off\n",version==12U?"1":"unknown");
+    Serial.printf(CYD_TEST_WIRE("[CYDTEST] MISSION-RELOAD-ACTIVE PASS map=9 session=1 loading=0 picked=%s bsp=0 player=exact drops=exact pose=exact immutable=1 queue=empty freshFrame=skipped sound=off\n", "[CYDTEST] W1 1087 %s !\n"),version==12U?"1":"unknown");
     return CYD_TEST_PASS;
 }
 int reloadTeardown(void* p,uint8_t){
     auto& c=*static_cast<ReloadContext*>(p);
     // Close audio before map/PAK release even on failure. Restore runtime
     // SOUND setting exactly, without any config write.
-    if(c.soundOwned)EspEntranceMusic_stopBeforeLoading();
-    const int released=CydTestLive_release(&c.base.live);
-    bool soundRestored=true;
-    if(c.soundOwned){
-        soundRestored=EspNativeAudioIntent_setSoundEnabled(c.soundBefore)&&
-            EspNativeAudioIntent_isSoundEnabled()==c.soundBefore;
-        c.soundOwned=false;
-    }
+    const auto closure=CydTestMission_release(c.base.live,c.soundOwned,c.soundBefore);
+    const int released=closure.released;
+    const bool soundRestored=closure.soundRestored;
     const uint32_t after=heap_caps_get_free_size(MALLOC_CAP_8BIT);
     const bool plateau=!reloadSeen||after==c.heapBefore;
     Serial.printf("[MISSION-HEAP] stage=reload-release before=%lu after=%lu repeat=%u exact=%u\n",
                   (unsigned long)c.heapBefore,(unsigned long)after,(unsigned)reloadSeen,(unsigned)(after==c.heapBefore));
     const int ok=released&&!c.base.unsafe&&plateau&&soundRestored;
     if(ok&&c.phase==2U)reloadSeen=true;
-    Serial.printf("[CYDTEST] LIVE-OWNER map=9 idle=%u root=retained soundRestored=%u\n",(unsigned)ok,(unsigned)soundRestored);
+    CydTestMission_reportOwner(9U,ok,closure);
     return ok;
 }
 
@@ -283,14 +277,11 @@ CydTestResult pickupStep(void* p,uint8_t id){
         seed.record.worldX=(uint16_t)c.tx;seed.record.worldY=(uint16_t)c.ty;
         seed.record.type=3U;seed.record.subtype=23U;seed.record.active=1U;
         c.base.unsafe=true;
-        c.soundBefore=EspNativeAudioIntent_isSoundEnabled();
-        c.soundOwned=true;
-        if(!EspNativeAudioIntent_setSoundEnabled(0))return CYD_TEST_FAIL;
-        EspEntranceMusic_stopBeforeLoading();
+        if(!CydTestMission_arm(c.soundOwned,c.soundBefore))return CYD_TEST_FAIL;
         if(!EspNativeGameplayMonsterDrop_commit(&seed)||
            !EspNativeGameplayMonsterDrop_pickupCount(c.arena,&count)||count||
            !pickupQueue(c,c.choice))return CYD_TEST_FAIL;
-        Serial.printf("[CYDTEST] MISSION-PICKUP-SEED PASS map=9 tile=%u serial=1 picked=0 credits=5 source=synthetic-drop seq=%lu\n",c.tile,(unsigned long)c.seq);
+        Serial.printf(CYD_TEST_WIRE("[CYDTEST] MISSION-PICKUP-SEED PASS map=9 tile=%u serial=1 picked=0 credits=5 source=synthetic-drop seq=%lu\n", "[CYDTEST] W1 1057 %u %lu !\n"),c.tile,(unsigned long)c.seq);
         c.phase=1U;return CYD_TEST_AGAIN;
     }
     const auto status=CydTestLive_service(&c.base.live);
@@ -314,7 +305,7 @@ CydTestResult pickupStep(void* p,uint8_t id){
         Serial.printf("[CYDTEST] ASSERT FAIL check=pickup_move phase=%u count=%lu bsp=%lu\n",c.phase,(unsigned long)count,(unsigned long)bsp);
         return CYD_TEST_FAIL;
     }
-    Serial.printf("[CYDTEST] MISSION-PICKUP-MOVE PASS map=9 step=%u seq=%lu tile=%u picked=1 bsp=0 creditDelta=5 serial=1 taken=1 immutable=1 queue=empty script=exact sound=off\n",
+    Serial.printf(CYD_TEST_WIRE("[CYDTEST] MISSION-PICKUP-MOVE PASS map=9 step=%u seq=%lu tile=%u picked=1 bsp=0 creditDelta=5 serial=1 taken=1 immutable=1 queue=empty script=exact sound=off\n", "[CYDTEST] W1 1058 %u %lu %u !\n"),
                   c.phase,(unsigned long)c.seq,c.phase==2U?c.origin:c.tile);
     if(c.phase==3U){c.phase=4U;c.base.unsafe=false;return CYD_TEST_PASS;}
     if(!pickupQueue(c,c.phase==1U?pickupMoves[c.choice].reverse:c.choice))return CYD_TEST_FAIL;
@@ -322,18 +313,13 @@ CydTestResult pickupStep(void* p,uint8_t id){
 }
 int pickupTeardown(void* p,uint8_t){
     auto& c=*static_cast<PickupContext*>(p);
-    if(c.soundOwned)EspEntranceMusic_stopBeforeLoading();
-    const int released=CydTestLive_release(&c.base.live);
-    bool soundRestored=true;
-    if(c.soundOwned){
-        soundRestored=EspNativeAudioIntent_setSoundEnabled(c.soundBefore)&&
-            EspNativeAudioIntent_isSoundEnabled()==c.soundBefore;
-        c.soundOwned=false;
-    }
+    const auto closure=CydTestMission_release(c.base.live,c.soundOwned,c.soundBefore);
+    const int released=closure.released;
+    const bool soundRestored=closure.soundRestored;
     const uint32_t after=heap_caps_get_free_size(MALLOC_CAP_8BIT);
     const int ok=released&&!c.base.unsafe&&(!pickupSeen||after==c.heapBefore)&&soundRestored;
     if(ok&&c.phase==4U)pickupSeen=true;
-    Serial.printf("[CYDTEST] LIVE-OWNER map=9 idle=%u root=retained soundRestored=%u\n",(unsigned)ok,(unsigned)soundRestored);
+    CydTestMission_reportOwner(9U,ok,closure);
     return ok;
 }
 }
