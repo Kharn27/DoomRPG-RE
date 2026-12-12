@@ -1,0 +1,212 @@
+/* Host-only pointer oracle. No legacy storage is linked into firmware. */
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "esp_native_subtype10_initial_sprite.h"
+#include "esp_native_subtype10_line_census.h"
+#include "esp_native_subtype10_occupancy.h"
+#include "esp_map_line_state.h"
+
+#define N 4096
+#define BIT_AM_WALL 1
+typedef uint8_t byte;
+typedef struct Entity Entity_t;
+typedef struct {int x,y;} Vert;
+typedef struct {Vert vert1,vert2;int flags,texture;} Line_t;
+typedef struct {int x,y,info;Entity_t* ent;} Sprite_t;
+typedef struct {int tileIndex,eType,eSubType;} EntityDef_t;
+typedef struct {int numDefs;EntityDef_t list[1024];} EntityDefManager_t;
+typedef struct {Entity_t *nextOnList,*prevOnList;} EntityMonster_t;
+struct Entity {
+    EntityDef_t* def;
+    EntityMonster_t* monster;
+    Entity_t *nextOnTile,*prevOnTile;
+    int info,linkIndex;
+};
+typedef struct {
+    Sprite_t mapSprites[N+8],*dropSprites[8];
+    Line_t lines[N];
+    int numMapSprites,linesLength,firstDropSprite,mapFlags[1024];
+} Render_t;
+typedef struct {int destX,destY;} Canvas;
+typedef struct {int kronosTeleporterDest;} Combat;
+typedef struct {Render_t* render;Canvas* doomCanvas;Combat* combat;EntityDefManager_t* entityDef;} Root;
+typedef struct {
+    Root* doomRpg;
+    Entity_t entities[2*N+10],*entityDb[1024],*activeMonsters,*inactiveMonsters;
+    EntityMonster_t entityMonsters[N];
+    Entity_t *spawnMonster,*soundMonster;
+    int activePortal,powerCouplingDeaths,powerCouplingIndex,powerCouplingHealth[2];
+    int entityMemory,numEntities,numMonsters,firstDropIndex,firstSpecialEntityIndex,lastSpecialEntityIndex;
+} Game_t;
+#include <stdbool.h>
+static void EntityMonster_reset(EntityMonster_t* m){memset(m,0,sizeof *m);}
+static void Entity_initspawn(Entity_t* e){assert(e && e->def);}
+/* Original initspawn initializes stats/flags/render mode, not tile linkage,
+ * entity definitions or coordinates. Deliberately not a stats/RNG oracle. */
+static int DoomRPG_freeMemory(void){return 0;}
+static void DoomCanvas_updateLoadingBar(Canvas* c){(void)c;}
+#include "legacy_initial.inc"
+
+static Game_t g;
+static Render_t render;
+static Canvas canvas;
+static Combat combat;
+static EntityDefManager_t manager;
+static Root root={&render,&canvas,&combat,&manager};
+static EspMapRuntimeView runtime;
+static EspMapLineStateView state;
+static uint8_t rawSprites[5*N],rawLines[10*N],rawDefs[2+24*1024],block[256],openBits[N/8];
+static unsigned defBytes;
+static uint16_t le16(const uint8_t* b){return (uint16_t)(b[0]|(unsigned)b[1]<<8);}
+static uint32_t le32(const uint8_t* b){return (uint32_t)b[0]|(uint32_t)b[1]<<8|(uint32_t)b[2]<<16|(uint32_t)b[3]<<24;}
+int EspMapRuntime_isLoaded(void){return runtime.arena!=NULL;}
+const EspMapRuntimeView* EspMapRuntime_view(void){return &runtime;}
+const EspMapLineStateView* EspMapLineState_viewBase(void){return &state;}
+int EspAssetPack_isOpen(void){return 1;}
+int EspAssetPack_readRange(const EspAssetPackEntry* e,uint32_t offset,void* out,size_t len){
+    if (!e||e->size!=defBytes||offset>defBytes||len>defBytes-offset) return 0;
+    memcpy(out,rawDefs+offset,len);return 1;
+}
+void* heap_caps_realloc(void* ptr,size_t bytes,unsigned int caps){(void)caps;return realloc(ptr,bytes);}
+void heap_caps_free(void* ptr){free(ptr);}
+
+static uint32_t types[1024];
+static uint16_t spriteCount[1024],lineCount[1024],lineHead[1024],sourceOpen[1024];
+static uint32_t spriteTypes[1024],lineTypes[1024];
+static int readTypes(void* ignored,uint16_t tile,uint32_t* out){
+    (void)ignored;
+    if(tile>=1024||!out)return 0;
+    *out=types[tile];return 1;
+}
+static void readExact(void* dst,size_t len){assert(fread(dst,1,len,stdin)==len);}
+
+int main(int argc,char** argv){
+    assert(argc==5);
+    defBytes=(unsigned)strtoul(argv[1],NULL,10);
+    unsigned ns=(unsigned)strtoul(argv[2],NULL,10),nl=(unsigned)strtoul(argv[3],NULL,10);
+    assert(defBytes>=2&&defBytes<=sizeof rawDefs&&ns<=N&&nl<=N);
+    readExact(rawDefs,defBytes);readExact(rawSprites,ns*5U);readExact(rawLines,nl*10U);readExact(block,sizeof block);
+    assert(fgetc(stdin)==EOF);
+    manager.numDefs=le16(rawDefs);
+    assert(defBytes==2U+24U*(unsigned)manager.numDefs&&manager.numDefs<=1024);
+    for(int i=0;i<manager.numDefs;++i){
+        const uint8_t* b=rawDefs+2+24*i;
+        manager.list[i]=(EntityDef_t){le16(b),b[2],b[3]};
+        assert(manager.list[i].eType<32);
+    }
+    EspAssetPackEntry entry={0};entry.size=defBytes;
+    assert(EspEntityDefTypeCatalog_buildFromPackEntry(&entry));
+    runtime.arena=rawSprites;runtime.mapSprites=rawSprites;runtime.mapSpriteCount=ns;runtime.mapSpriteBytes=ns*5;
+    runtime.lines=rawLines;runtime.lineCount=nl;runtime.lineBytes=nl*10;
+    runtime.blockMap=block;runtime.blockMapBytes=sizeof block;
+    state.openBits=openBits;state.lineCount=nl;state.bitsetBytes=(nl+7U)>>3;
+    g.doomRpg=&root;
+    render.numMapSprites=(int)ns;render.linesLength=(int)nl;render.firstDropSprite=(int)ns;
+    for(unsigned i=0;i<ns;++i){
+        const uint8_t* b=rawSprites+5*i;
+        Sprite_t* s=&render.mapSprites[i];
+        s->x=b[0]*8;s->y=b[1]*8;s->info=(int)((uint32_t)b[2]|(uint32_t)le16(b+3)<<16);
+        original_sprite_nudge(s);
+    }
+    for(unsigned i=0;i<8;++i)render.dropSprites[i]=&render.mapSprites[ns+i];
+    for(unsigned i=0;i<nl;++i){
+        const uint8_t* b=rawLines+10*i;
+        Line_t* l=&render.lines[i];
+        l->vert1=(Vert){b[0]*8,b[1]*8};l->vert2=(Vert){b[2]*8,b[3]*8};
+        l->texture=le16(b+4);l->flags=(int)le32(b+6);
+        original_line_nudge(l);
+        if(l->flags&64)openBits[i>>3]|=(uint8_t)(1U<<(i&7));
+    }
+    for(unsigned t=0;t<1024;++t)render.mapFlags[t]=(block[t>>2]>>((t&3)*2))&3;
+    Game_loadMapEntities(&g);
+    assert(g.entities[0].def&&g.entities[0].def->eType==9);
+    assert(g.entities[1].def&&g.entities[1].def->eType==8);
+
+    unsigned entity=2,sprites=0,hidden=0,lines=0,wallReplaced=0,maskedSprites=0,mixed=0,blocked=0;
+    /* Compare each source sprite against the original allocated entity row,
+     * including unlinked sprites, fallbacks and excluded source sort bias. */
+    for(unsigned i=0;i<ns;++i){
+        EspNativeSubtype10InitialSprite row;
+        assert(EspNativeSubtype10InitialSprite_read(i,&row));
+        Entity_t* e=entity<(unsigned)g.firstDropIndex?&g.entities[entity]:NULL;
+        int exists=e&&(unsigned)(e->info&65535)==i+1;
+        assert(row.exists==exists);
+        if(!exists)continue;
+        ++entity;++sprites;
+        assert(row.type==e->def->eType);
+        if(!(e->info&0x4000000)){assert(row.tile==UINT16_MAX);++hidden;continue;}
+        assert(row.tile==(unsigned)e->linkIndex&&row.tile<1024);
+        ++spriteCount[row.tile];spriteTypes[row.tile]|=UINT32_C(1)<<row.type;
+    }
+    assert(entity==(unsigned)g.firstDropIndex);
+    assert(g.firstSpecialEntityIndex==g.firstDropIndex+8);
+    for(int i=g.firstDropIndex;i<g.firstSpecialEntityIndex;++i)
+        assert(!(g.entities[i].info&0x4000000));
+    for(unsigned t=0;t<1024;++t)lineHead[t]=UINT16_MAX;
+    for(int i=g.firstSpecialEntityIndex;i<=g.lastSpecialEntityIndex;++i){
+        Entity_t* e=&g.entities[i];
+        unsigned t=(unsigned)e->linkIndex,source=(unsigned)(e->info&65535)-1U;
+        assert((e->info&0x200000)&&(e->info&0x4000000)&&source<nl&&t<1024);
+        lineTypes[t]|=UINT32_C(1)<<e->def->eType;
+        ++lineCount[t];lineHead[t]=(uint16_t)source;++lines;
+        if(render.lines[source].flags&64)++sourceOpen[t];
+    }
+    /* First compare pre-wall line census, then exact post-wall reachable
+     * type masks, member counts and actual head order from original links. */
+    for(unsigned t=0;t<1024;++t){
+        EspNativeSubtype10LineCensus c={0};
+        c.initialHead=UINT16_MAX;
+        if(nl)assert(EspNativeSubtype10LineCensus_read((uint16_t)t,&c));
+        assert(c.initialTypes==lineTypes[t]&&c.initialCount==lineCount[t]&&
+               c.initialHead==lineHead[t]&&c.sourceOpenCount==sourceOpen[t]);
+        assert(c.closedCount+c.sourceOpenCount==c.initialCount);
+        uint8_t flags;
+        assert(EspMapRuntime_getBlockCell(t,&flags)&&flags==render.mapFlags[t]);
+        assert(EspNativeSubtype10Occupancy_initialTypes(spriteTypes[t]|c.initialTypes,
+                    c.initialCount!=0,flags&1U,&types[t]));
+        uint32_t originalTypes=0;
+        unsigned members=0;
+        const int wall=(flags&1U)&&!c.initialCount;
+        if(wall){++wallReplaced;maskedSprites+=spriteCount[t];}
+        if(c.initialCount&&spriteCount[t])++mixed;
+        int lastLine=N,lastSprite=N,sawSprite=0;
+        for(Entity_t* e=g.entityDb[t];e;e=e->nextOnTile){
+            assert(++members<=2*N+10&&e->def);
+            originalTypes|=UINT32_C(1)<<e->def->eType;
+            if(wall){assert(e==&g.entities[0]&&e->nextOnTile==NULL);continue;}
+            assert((unsigned)e->linkIndex==t);
+            int source=(e->info&65535)-1;
+            if(e->info&0x200000){
+                assert(!sawSprite&&source<lastLine);
+                lastLine=source;
+            }else{
+                sawSprite=1;assert(source<lastSprite);lastSprite=source;
+            }
+        }
+        assert(members==(wall?1U:(unsigned)spriteCount[t]+lineCount[t]));
+        assert(types[t]==originalTypes);
+        if(types[t]&0x3f87U)++blocked;
+    }
+    /* Every tile with player destination elsewhere, then destination on it.
+     * Actual original Game_findMapEntityXYFlag, not a segment trace. */
+    for(unsigned t=0;t<1024;++t){
+        int x=(int)(t%32)*64+32,y=(int)(t/32)*64+32;
+        unsigned elsewhere=(t+1U)%1024U;
+        canvas.destX=(int)(elsewhere%32)*64+32;canvas.destY=(int)(elsewhere/32)*64+32;
+        int expected=Game_findMapEntityXYFlag(&g,x,y,0x3f87)!=NULL;
+        assert(EspNativeSubtype10Occupancy_query(x,y,canvas.destX,canvas.destY,0x3f87,readTypes,NULL)==expected);
+        canvas.destX=x;canvas.destY=y;
+        assert(Game_findMapEntityXYFlag(&g,x,y,0x3f87)==&g.entities[1]);
+        assert(EspNativeSubtype10Occupancy_query(x,y,x,y,0x3f87,readTypes,NULL)==ESP_SUBTYPE10_OCCUPANCY_BLOCKED);
+    }
+    EspNativeSubtype10InitialSprite bad={42,17,1},copy=bad;
+    assert(!EspNativeSubtype10InitialSprite_read(ns,&bad)&&!memcmp(&bad,&copy,sizeof bad));
+    assert(!EspNativeSubtype10InitialSprite_read(0,NULL));
+    printf("[SUBTYPE10-P3B-B4C-MAP] PASS map=%s sprites=%u unlinked=%u lines=%u wallHeads=%u maskedSprites=%u mixed=%u blocked=%u tiles=1024 queries=2048\n",
+           argv[4],sprites,hidden,lines,wallReplaced,maskedSprites,mixed,blocked);
+    EspEntityDefTypeCatalog_cydTestRelease();
+    return 0;
+}
