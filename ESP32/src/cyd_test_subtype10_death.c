@@ -2,6 +2,7 @@
 #include "DoomRPG.h"
 #include "cyd_test_crate_rng.h"
 #include "esp_native_gameplay_monster_combat.h"
+#include "esp_native_subtype10_death_origin.h"
 #include "esp_native_gameplay_monster_state.h"
 #include "esp_native_gameplay_monster_position.h"
 #include "esp_native_gameplay_monster_activation.h"
@@ -56,6 +57,11 @@ int CydTestSubtype10_probeDeathProjection(void) {
        EspNativeGameplayMonsterActivation_count()!=1U||
        !EspNativeGameplayMonsterActivation_isActive(129U)||!CydTestCrateRng_exact(0))return 0;
     combatBefore=*cv;
+    const EspNativeGameplayMonsterView* roster=EspNativeGameplayMonsterState_view();
+    if(!roster||!roster->records||roster->count!=47U||
+       EspNativeGameplayMonsterCombat_deathOrigin(0xffffU)!=ESP_SUBTYPE10_DEATH_INVALID)return 0;
+    for(i=0;i<roster->count;++i)
+        if(EspNativeGameplayMonsterCombat_deathOrigin(roster->records[i].spriteIndex)!=ESP_SUBTYPE10_DEATH_ALIVE)return 0;
     for(i=0;i<2U;++i){
         const EspNativeGameplayMonsterRecord* m=EspNativeGameplayMonsterState_find(sprites[i]);
         const EspNativeGameplayMonsterPositionRecord* p=EspNativeGameplayMonsterPosition_find(sprites[i]);
@@ -74,10 +80,20 @@ int CydTestSubtype10_probeDeathProjection(void) {
     EspNativeProcessRng_cydTestReadHidden(hiddenBefore);
     if(!EspNativeGameplayMonsterCombat_beginSplashSequence(doomRpg,seq))return 0;
     if(!EspNativeGameplayMonsterCombat_applySplash(doomRpg,&hits[0],1U,seq)||
-       !deadProjection(sprites[0],&rows[0],4U))goto cleanup;
+       !deadProjection(sprites[0],&rows[0],4U)||
+       EspNativeGameplayMonsterCombat_deathOrigin(sprites[0])!=ESP_SUBTYPE10_DEATH_NORMAL||
+       EspNativeGameplayMonsterCombat_deathOrigin(sprites[1])!=ESP_SUBTYPE10_DEATH_ALIVE)goto cleanup;
     if(!EspNativeGameplayMonsterCombat_applySplash(doomRpg,&hits[1],1U,seq)||
        !deadProjection(sprites[0],&rows[0],2U)||
-       !deadProjection(sprites[1],&rows[1],4U))goto cleanup;
+       !deadProjection(sprites[1],&rows[1],4U)||
+       EspNativeGameplayMonsterCombat_deathOrigin(sprites[0])!=ESP_SUBTYPE10_DEATH_NORMAL||
+       EspNativeGameplayMonsterCombat_deathOrigin(sprites[1])!=ESP_SUBTYPE10_DEATH_NORMAL)goto cleanup;
+    for(i=0;i<roster->count;++i){
+        const uint16_t id=roster->records[i].spriteIndex;
+        const EspNativeSubtype10DeathOrigin expected=(id==sprites[0]||id==sprites[1])?
+            ESP_SUBTYPE10_DEATH_NORMAL:ESP_SUBTYPE10_DEATH_ALIVE;
+        if(EspNativeGameplayMonsterCombat_deathOrigin(id)!=expected)goto cleanup;
+    }
     cursor=CydTestCrateRng_next();
     cv=EspNativeGameplayMonsterCombat_view();
     if(!cv||cv->kills!=combatBefore.kills+2U||cursor<=0||cursor>=64||
@@ -99,7 +115,9 @@ cleanup:
         if(!m||memcmp(m,&before[i],sizeof before[i])||
            !witness(sprites[i],&after)||memcmp(&after,&rows[i],sizeof after))ok=0;
     }
-    printf("[CYDTEST] SUBTYPE10-P3B-DEATH %s map=3 first=77 second=109 deaths=2 pending=4 settled=2 linked=masked cursor=%d rollback=%d rng=exact scope=splash-probe publication=no\n",
+    for(i=0;i<roster->count;++i)
+        if(EspNativeGameplayMonsterCombat_deathOrigin(roster->records[i].spriteIndex)!=ESP_SUBTYPE10_DEATH_ALIVE)ok=0;
+    printf("[CYDTEST] SUBTYPE10-P3B-DEATH %s map=3 first=77 second=109 deaths=2 pending=4 settled=2 linked=masked cursor=%d rollback=%d rng=exact scope=splash-probe publication=no origin=normal4-normal2-normal4 roster=47 rollbackOrigin=alive47 eligibility=unqualified\n",
            ok?"PASS":"FAIL",cursor,restored);
     return ok;
 }

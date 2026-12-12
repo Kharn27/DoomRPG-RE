@@ -453,12 +453,16 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                 elif suite=="subtype10" and line.startswith("SUBTYPE10-P3B-DEATH "):
                     require(case.get("sub10p3b") and not case.get("sub10p3death") and not case.get("sub10pathCensus") and line.startswith("SUBTYPE10-P3B-DEATH PASS ") and all(d.get(k)==v for k,v in {"map":"3","first":"77","second":"109","deaths":"2","pending":"4","settled":"2","linked":"masked","rollback":"1","rng":"exact","scope":"splash-probe","publication":"no"}.items()) and 0<num(d,"cursor")<64,"invalid P3b death projection")
                     case["sub10p3death"]=True
+                    if any(k in d for k in ("origin","roster","rollbackOrigin","eligibility")):
+                        require(all(d.get(k)==v for k,v in {"origin":"normal4-normal2-normal4","roster":"47","rollbackOrigin":"alive47","eligibility":"unqualified"}.items()),"invalid P3b death origin")
+                        case["sub10p3origin"]=True
                 elif suite=="subtype10" and line.startswith("SUBTYPE10-PATH-CENSUS "):
                     members=case.get("sub10members",[])
                     ordinal=num(d,"ordinal")
                     require(case.get("sub10map")==3 and case["liveSpawn"] and not case["liveActive"] and not case.get("sub10pathCensus") and case.get("sub10paths")==([0] if case.get("sub10diagonal") else [37,38]) and line.startswith("SUBTYPE10-PATH-CENSUS PASS ") and num(d,"count")==len(members) and (not case.get("sub10diagonal") or len(members)==case["sub10diagCount"]) and 1<=ordinal<=len(members) and members[ordinal-1]==(129,10,871,1) and HEX.fullmatch(d.get("activation","")) and d["activation"]!="00000000" and all(d.get(k)==v for k,v in {"map":"3","sprite":"129","world":"exact","rng":"exact","liveRng":"0","turns":"0","immutable":"1","queue":"empty"}.items()) and all(num(d,k)>0 for k in ("heapMin","largestMin","dmaMin")),"invalid subtype10 path census")
                     require(d.get("p3b","none") in ("none","required") and bool(case.get("sub10p3b"))==(d.get("p3b")=="required"),"missing or unexpected P3b order census")
                     require(d.get("p3death","none") in ("none","required") and bool(case.get("sub10p3death"))==(d.get("p3death")=="required"),"missing or unexpected P3b death projection")
+                    require(d.get("p3origin","none") in ("none","required") and bool(case.get("sub10p3origin"))==(d.get("p3origin")=="required"),"missing or unexpected P3b death origin")
                     case["sub10pathCensus"]=True
                     case["sub10pathLive"]=d.get("next","none")=="live"
                     require(d.get("next","none") in (("live",) if case.get("sub10diagonal") else ("none","live")),"invalid path next")

@@ -265,3 +265,12 @@ reject([l for l in p3death if l!=death_row])
 for old,new in (("second=109","second=77"),("deaths=2","deaths=1"),("pending=4","pending=2"),("settled=2","settled=4"),("linked=masked","linked=yes"),("cursor=10","cursor=64"),("rollback=1","rollback=0"),("rng=exact","rng=changed"),("publication=no","publication=yes")):
     reject([l.replace(old,new) if l==death_row else l for l in p3death])
 print("SUBTYPE10 P3b-b1 report PASS: real native death projection and cancellation witness")
+
+# P3b-b3: the real combat owner distinguishes origin from visual pose.
+origin_row=death_row+" origin=normal4-normal2-normal4 roster=47 rollbackOrigin=alive47 eligibility=unqualified"
+p3origin=[origin_row if l==death_row else l+" p3origin=required" if l.startswith("SUBTYPE10-PATH-CENSUS ") else l for l in p3death]
+assert check(p3origin)["cases"]==1
+reject([death_row if l==origin_row else l for l in p3origin])
+for old,new in (("normal4-normal2-normal4","normal2-normal2-normal4"),("roster=47","roster=46"),("rollbackOrigin=alive47","rollbackOrigin=alive45"),("eligibility=unqualified","eligibility=qualified"),("p3origin=required","p3origin=none")):
+    reject([l.replace(old,new) for l in p3origin])
+print("SUBTYPE10 P3b-b3 report PASS: normal origin before/after settle, full roster rollback, no eligibility claim")

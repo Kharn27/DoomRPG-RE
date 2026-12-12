@@ -66,3 +66,11 @@ with tempfile.TemporaryDirectory(prefix="subtype10-original-") as directory:
         "-I", str(d), str(test / "monster_subtype10_original_fixture.c"),
         "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
+
+# P3b-b3 packed provenance leaf (actual native header, no legacy pose inference).
+with tempfile.TemporaryDirectory(prefix="subtype10-death-origin-") as directory:
+    exe = Path(directory) / "origin"
+    subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+        "-I", str(root / "ESP32/include"),
+        str(test / "monster_subtype10_death_origin_host.c"), "-o", str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)

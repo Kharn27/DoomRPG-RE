@@ -276,9 +276,9 @@ static CydTestResult pathCensus(Context& c){
        EspNativeGameplayInput_peek()->pending||EspNativeGameplayMonsterActiveSequence_isBusy()||
        !EspNativeResidentGameplay_turnLampWorld())return fail("path-census");
     sample(c);
-    printf("[CYDTEST] SUBTYPE10-PATH-CENSUS PASS map=3 sprite=129 ordinal=%u count=%u activation=%08lx world=exact rng=exact liveRng=0 turns=0 immutable=1 queue=empty heapMin=%lu largestMin=%lu dmaMin=%lu next=%s p3b=%s p3death=%s\n",
+    printf("[CYDTEST] SUBTYPE10-PATH-CENSUS PASS map=3 sprite=129 ordinal=%u count=%u activation=%08lx world=exact rng=exact liveRng=0 turns=0 immutable=1 queue=empty heapMin=%lu largestMin=%lu dmaMin=%lu next=%s p3b=%s p3death=%s p3origin=%s\n",
            ordinal,count,(unsigned long)activation.stateFNV1a,(unsigned long)c.heapMin,
-           (unsigned long)c.largestMin,(unsigned long)c.dmaMin,c.mode>=8U?"live":"none",diagonal&&witness->tile==805U?"required":"none",diagonal&&witness->tile==805U?"required":"none");
+           (unsigned long)c.largestMin,(unsigned long)c.dmaMin,c.mode>=8U?"live":"none",diagonal&&witness->tile==805U?"required":"none",diagonal&&witness->tile==805U?"required":"none",diagonal&&witness->tile==805U?"required":"none");
     if(c.mode>=8U){
         uint16_t first=0;
         if(!EspNativeGameplayMonsterActivation_getOrdered(0,&first)||
