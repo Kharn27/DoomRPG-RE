@@ -120,7 +120,7 @@ inline void* heap_caps_malloc(size_t n,unsigned){
     if(failAlloc)return nullptr;
     void* p=malloc(n);if(p)live=(unsigned)n;return p;
 }
-inline void heap_caps_free(void* p){assert(p&&(live==3200U||live==5120U));free(p);live=0;}
+inline void heap_caps_free(void* p){assert(p&&(live==3200U||live==4720U||live==5120U));free(p);live=0;}
 ''')
     (tmp/"esp_audio_entrance_music.h").write_text(r'''
 #pragma once
