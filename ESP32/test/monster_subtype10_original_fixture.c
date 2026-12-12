@@ -9,6 +9,7 @@
 #include "../include/esp_native_subtype10_corpse.h"
 #include "../include/esp_native_subtype10_inactive_order.h"
 #include "../include/esp_native_subtype10_corpse_trim.h"
+#include "../include/esp_native_subtype10_occupancy.h"
 
 typedef uint8_t byte;
 typedef bool boolean;
@@ -32,7 +33,7 @@ struct Entity {
     Entity_t *nextOnTile, *prevOnTile;
 };
 typedef struct { int x,y; uint32_t info; Entity_t* ent; } Sprite_t;
-typedef struct { Sprite_t mapSprites[8]; } Render;
+typedef struct { Sprite_t mapSprites[8]; uint8_t mapFlags[1024]; } Render;
 typedef struct { int destX,destY,viewStepX,viewStepY,viewX,viewY,time; } DoomCanvas_t;
 typedef struct { char text[MS_PER_CHAR]; } Hud_t;
 typedef struct { byte randTable[RANDTABLESIZE]; int nextRand; } Random_t;
@@ -354,6 +355,109 @@ static void trimFixtures(void){
     assert(memcmp(&sentinel,&before,sizeof sentinel)==0);
     printf("[SUBTYPE10-P3B-TRIM-ORIGINAL] PASS cases=%u trimmed=%u rejects=4 head=excluded reserved=not-exempt order=exact publication=no\n",trimCases,trimmedTotal);
 }
+/* P3b-b4a: compare complete reachable type sets and exact boolean mask
+ * to extracted original link, unlink, wall pass and XYFlag. No native
+ * world adapter: the provider below is a controlled independent type set. */
+typedef struct {
+    uint32_t types;
+    uint16_t tile;
+    unsigned calls;
+    int status;
+} OccupancyFixture;
+static int occupancyTypes(void* context,uint16_t tile,uint32_t* out) {
+    OccupancyFixture* f=context;
+    ++f->calls;
+    assert(tile==f->tile);
+    if(f->status!=1)return f->status;
+    *out=f->types;
+    return 1;
+}
+static uint32_t originalReachableTypes(uint16_t tile) {
+    uint32_t bits=0;
+    unsigned count=0;
+    for(Entity_t* e=game.entityDb[tile];e;e=e->nextOnTile){
+        assert(e->def&&e->def->eType>=0&&e->def->eType<=16&&++count<=8U);
+        bits|=UINT32_C(1)<<e->def->eType;
+    }
+    return bits;
+}
+static void occupancyFixtures(void) {
+    unsigned cases=0, later=0;
+    const uint16_t tile=33U;
+    for(unsigned n=0,limit=1;n<=3;++n,limit*=17U)
+    for(unsigned code=0;code<limit;++code)
+    for(unsigned wall=0;wall<=1;++wall)
+    for(unsigned headLine=0;headLine<=1;++headLine){
+        if(!n&&headLine)continue;
+        init();
+        E(0)->def=&defs[0]; defs[0].eType=9;
+        E(1)->def=&defs[1]; defs[1].eType=8;
+        canvas.destX=160;canvas.destY=96;
+        canvas.viewX=96;canvas.viewY=96;
+        unsigned digits=code;
+        uint32_t types=0,projected=UINT32_MAX;
+        for(unsigned j=0;j<n;++j){
+            unsigned type=digits%17U;digits/=17U;
+            Entity_t* e=E(j+2U);
+            e->def=&defs[j+2U];e->def->eType=(int)type;
+            if(headLine&&j+1U==n)e->info|=0x200000;
+            Game_linkEntity(&game,e,1,1);
+            types|=UINT32_C(1)<<type;
+        }
+        render.mapFlags[tile]=(uint8_t)wall;
+        assert(EspNativeSubtype10Occupancy_initialTypes(types,(uint8_t)headLine,(uint8_t)wall,&projected));
+        original_wall_pass(&game);
+        assert(projected==originalReachableTypes(tile));
+        OccupancyFixture f={projected,tile,0,1};
+        const Random_t rng=root.random;
+        for(unsigned edge=0;edge<2;++edge){
+            int16_t q=edge?127:64;
+            const int expected=Game_findMapEntityXYFlag(&game,q,q,16263)!=NULL;
+            assert(EspNativeSubtype10Occupancy_query(q,q,160,96,16263,occupancyTypes,&f)==expected);
+        }
+        assert(f.calls==2U);
+        /* Same destination tile, different sub-tile coordinate. The
+         * current view is on the other tile; it must not block that tile. */
+        assert(Game_findMapEntityXYFlag(&game,191,127,16263)==E(1));
+        assert(EspNativeSubtype10Occupancy_query(191,127,160,96,16263,occupancyTypes,&f)==ESP_SUBTYPE10_OCCUPANCY_BLOCKED);
+        assert(f.calls==2U);
+        /* A later entity can prepend to a wall sentinel. Recomputing the
+         * original wall initialization here would lose that new type. */
+        if(wall&&!headLine){
+            E(6)->def=&defs[6];defs[6].eType=1;
+            Game_linkEntity(&game,E(6),1,1);
+            f.types=projected|(UINT32_C(1)<<1);
+            assert(originalReachableTypes(tile)==f.types);
+            assert(EspNativeSubtype10Occupancy_query(96,96,160,96,16263,occupancyTypes,&f)==ESP_SUBTYPE10_OCCUPANCY_BLOCKED);
+            Game_unlinkEntity(&game,E(6));
+            f.types=projected;
+            assert(originalReachableTypes(tile)==projected);
+            ++later;
+        }
+        assert(!memcmp(&root.random,&rng,sizeof rng));
+        ++cases;
+    }
+    assert(cases==20878U&&later==5220U);
+    uint32_t out=0xdeadbeefU;
+    assert(!EspNativeSubtype10Occupancy_initialTypes(0,1,1,&out)&&out==0xdeadbeefU);
+    assert(!EspNativeSubtype10Occupancy_initialTypes(1,2,1,&out)&&out==0xdeadbeefU);
+    assert(!EspNativeSubtype10Occupancy_initialTypes(1,0,2,&out)&&out==0xdeadbeefU);
+    assert(!EspNativeSubtype10Occupancy_initialTypes(1,0,0,NULL));
+    OccupancyFixture f={0,33,0,0};
+    assert(EspNativeSubtype10Occupancy_query(96,96,160,96,16263,occupancyTypes,&f)==ESP_SUBTYPE10_OCCUPANCY_INVALID);
+    assert(f.calls==1);
+    f.status=-1;
+    assert(EspNativeSubtype10Occupancy_query(96,96,160,96,16263,occupancyTypes,&f)==ESP_SUBTYPE10_OCCUPANCY_INVALID);
+    assert(EspNativeSubtype10Occupancy_query(96,96,160,96,0xf287U,occupancyTypes,&f)==ESP_SUBTYPE10_OCCUPANCY_INVALID);
+    assert(EspNativeSubtype10Occupancy_query(-1,96,160,96,16263,occupancyTypes,&f)==ESP_SUBTYPE10_OCCUPANCY_INVALID);
+    assert(EspNativeSubtype10Occupancy_query(96,96,2048,96,16263,occupancyTypes,&f)==ESP_SUBTYPE10_OCCUPANCY_INVALID);
+    assert(EspNativeSubtype10Occupancy_query(96,96,160,96,16263,NULL,&f)==ESP_SUBTYPE10_OCCUPANCY_INVALID);
+    assert(f.calls==2);
+    assert(EspNativeSubtype10Occupancy_query(191,127,160,96,16263,occupancyTypes,&f)==ESP_SUBTYPE10_OCCUPANCY_BLOCKED);
+    assert(f.calls==2);
+    printf("[SUBTYPE10-P3B-B4A-ORIGINAL] PASS initialChains=%u laterLinkUnlink=%u mask=3f87 sentinel=destination invalid=10 scope=controlled-chain\n",cases,later);
+}
+
 int main(void) {
     for(int i=0;i<256;++i) {
         init(); decide((byte)i,0); ordinary();
@@ -530,6 +634,7 @@ int main(void) {
     corpseInvalidFixtures();
     inactiveOrderFixtures();
     trimFixtures();
+    occupancyFixtures();
     assert(corpseComparisons>=190);
     printf("[SUBTYPE10-P3A-ORIGINAL] PASS differential=%u invalid=5 empty=1 scope=original-ring-and-occupancy-adapter nativeOwner=deferred\n",corpseComparisons);
     puts("SUBTYPE10 ORIGINAL PASS: 512 gate fixtures, radius, mask, list order, reservation, continuation, refill, ordinary AI, raise resolution");

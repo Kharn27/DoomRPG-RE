@@ -53,6 +53,16 @@ continuation = continuation.replace("sprite->info & 0xffffe1ffU | iVar4 << 9",
 continuation = continuation.replace("int Entity_aiMoveToGoal(", "static int Original_aiMoveToGoal(", 1)
 pieces += [function(entity, "Entity_attack"), continuation, function(entity, "Entity_aiThink"),
     function(entity, "Entity_trimCorpsePile")]
+# P3b-b4a: preserve the real final entityDb wall replacement loop.
+# Only the fixture wrapper supplies the surrounding local variables.
+wall_start = game.index("\tfor (i = 0; i < (sizeof(game->entityDb) / sizeof(Entity_t*)); i++) {", game.index("void Game_loadMapEntities("))
+wall_end = game.index("\n\tgame->entityMemory -=", wall_start)
+wall_loop = game[wall_start:wall_end]
+assert "render->mapFlags[i] & BIT_AM_WALL" in wall_loop
+assert "game->entityDb[i] = &game->entities[0];" in wall_loop
+assert re.search(r"^#define BIT_AM_WALL 1\s*$", read("DoomRPG.h"), re.M)
+pieces += ["#define BIT_AM_WALL 1\nstatic void original_wall_pass(Game_t* game) {\n"
+    "Render* render = game->doomRpg->render; unsigned i;\n" + wall_loop + "\n}"]
 pieces += ["static void resolve_raise(Combat_t* combat) {\n"
     "Sprite_t* sprite; char* msgBuff; Hud_t* hud = combat->doomRpg->hud;\n"
     "DoomCanvas_t* doomCanvas = combat->doomRpg->doomCanvas;\n"
