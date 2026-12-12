@@ -104,6 +104,10 @@ def restore_pre_res60_p1(main: str) -> str:
 
 
 def restore_pre_audio_r1(text: str) -> str:
+    # P5b: remove only the exact additive reveal permission around boot paint.
+    for delta in ("#include \"esp_uac_menu_preview.h\"\n", "        EspUacMenuPreview_requestRootReveal(menuBuilt ? 1 : 0);\n", "        EspUacMenuPreview_requestRootReveal(0);\n"):
+        assert text.count(delta) == 1, ("P5b boot reveal drift", delta)
+        text = text.replace(delta, "", 1)
     # P6d boot provenance: undo exactly the additive Serial-only witness.
     provenance = "#if defined(DOOMRPG_FIRMWARE_SHA) && defined(DOOMRPG_FIRMWARE_ENV)\n        Serial.printf(\"[FIRMWARE] sha=%s env=%s\\n\",DOOMRPG_FIRMWARE_SHA,DOOMRPG_FIRMWARE_ENV);\n#endif\n#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER\n        Serial.println(\"[AUDIO-BACKEND] profile=test-runner\");\n#else\n        Serial.println(\"[AUDIO-BACKEND] profile=gameplay PCM16=PDM legacyFallback=DAC2\");\n#endif\n"
     assert text.count(provenance) == 1, "P6d boot provenance drift"

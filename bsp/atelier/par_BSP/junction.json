@@ -1,0 +1,662 @@
+{
+  "bsp": "junction.bsp",
+  "name": "Junction",
+  "scope": "BSP references and recovered dependencies only; not exhaustive runtime dependencies",
+  "resource_reasons": {
+    "134": [
+      "BSP sprite"
+    ],
+    "135": [
+      "BSP sprite"
+    ],
+    "136": [
+      "glow dependency"
+    ],
+    "137": [
+      "BSP sprite"
+    ],
+    "139": [
+      "BSP sprite"
+    ],
+    "140": [
+      "BSP sprite"
+    ],
+    "141": [
+      "BSP sprite"
+    ],
+    "142": [
+      "BSP sprite"
+    ],
+    "145": [
+      "BSP sprite"
+    ],
+    "146": [
+      "BSP sprite"
+    ],
+    "147": [
+      "BSP sprite"
+    ],
+    "148": [
+      "BSP sprite"
+    ],
+    "150": [
+      "BSP sprite"
+    ],
+    "151": [
+      "BSP sprite"
+    ],
+    "152": [
+      "BSP sprite"
+    ],
+    "161": [
+      "BSP sprite"
+    ],
+    "162": [
+      "BSP sprite"
+    ]
+  },
+  "shapes": [
+    {
+      "id": "shape_042016",
+      "png": "sprites_uniques/134_Chair/shape_042016_actual_402.png"
+    },
+    {
+      "id": "shape_042168",
+      "png": "sprites_uniques/135_Yellow_Lamp/shape_042168_actual_406.png"
+    },
+    {
+      "id": "shape_042432",
+      "png": "sprites_uniques/136_sprite/shape_042432_actual_410.png"
+    },
+    {
+      "id": "shape_042644",
+      "png": "sprites_uniques/137_sprite/shape_042644_actual_414.png"
+    },
+    {
+      "id": "shape_042832",
+      "png": "sprites_uniques/139_Cabinet/shape_042832_actual_422.png"
+    },
+    {
+      "id": "shape_043152",
+      "png": "sprites_uniques/141_Table/shape_043152_actual_430.png"
+    },
+    {
+      "id": "shape_043380",
+      "png": "sprites_uniques/142_Bunk_Beds/shape_043380_actual_434.png"
+    },
+    {
+      "id": "shape_044026",
+      "png": "sprites_uniques/145_Civilian/shape_044026_actual_446.png"
+    },
+    {
+      "id": "shape_044290",
+      "png": "sprites_uniques/145_Civilian/shape_044290_actual_447.png"
+    },
+    {
+      "id": "shape_044568",
+      "png": "sprites_uniques/146_Scientist/shape_044568_actual_450.png"
+    },
+    {
+      "id": "shape_044852",
+      "png": "sprites_uniques/146_Scientist/shape_044852_actual_451.png"
+    },
+    {
+      "id": "shape_045144",
+      "png": "sprites_uniques/147_Marine/shape_045144_actual_454.png"
+    },
+    {
+      "id": "shape_045444",
+      "png": "sprites_uniques/147_Marine/shape_045444_actual_455.png"
+    },
+    {
+      "id": "shape_045736",
+      "png": "sprites_uniques/161_Crate/shape_045736_actual_478.png"
+    }
+  ],
+  "aliases": [
+    {
+      "actual_id": 402,
+      "logical_id": 134,
+      "frame": 0,
+      "name": "Chair",
+      "shape_id": "shape_042016",
+      "palette_offset_words": 2464
+    },
+    {
+      "actual_id": 403,
+      "logical_id": 134,
+      "frame": 1,
+      "name": "Chair",
+      "shape_id": "shape_042016",
+      "palette_offset_words": 2464
+    },
+    {
+      "actual_id": 404,
+      "logical_id": 134,
+      "frame": 2,
+      "name": "Chair",
+      "shape_id": "shape_042016",
+      "palette_offset_words": 2464
+    },
+    {
+      "actual_id": 405,
+      "logical_id": 134,
+      "frame": 3,
+      "name": "Chair",
+      "shape_id": "shape_042016",
+      "palette_offset_words": 2464
+    },
+    {
+      "actual_id": 406,
+      "logical_id": 135,
+      "frame": 0,
+      "name": "Yellow Lamp",
+      "shape_id": "shape_042168",
+      "palette_offset_words": 2480
+    },
+    {
+      "actual_id": 407,
+      "logical_id": 135,
+      "frame": 1,
+      "name": "Yellow Lamp",
+      "shape_id": "shape_042168",
+      "palette_offset_words": 2480
+    },
+    {
+      "actual_id": 408,
+      "logical_id": 135,
+      "frame": 2,
+      "name": "Yellow Lamp",
+      "shape_id": "shape_042168",
+      "palette_offset_words": 2480
+    },
+    {
+      "actual_id": 409,
+      "logical_id": 135,
+      "frame": 3,
+      "name": "Yellow Lamp",
+      "shape_id": "shape_042168",
+      "palette_offset_words": 2480
+    },
+    {
+      "actual_id": 410,
+      "logical_id": 136,
+      "frame": 0,
+      "name": "",
+      "shape_id": "shape_042432",
+      "palette_offset_words": 2496
+    },
+    {
+      "actual_id": 411,
+      "logical_id": 136,
+      "frame": 1,
+      "name": "",
+      "shape_id": "shape_042432",
+      "palette_offset_words": 2496
+    },
+    {
+      "actual_id": 412,
+      "logical_id": 136,
+      "frame": 2,
+      "name": "",
+      "shape_id": "shape_042432",
+      "palette_offset_words": 2496
+    },
+    {
+      "actual_id": 413,
+      "logical_id": 136,
+      "frame": 3,
+      "name": "",
+      "shape_id": "shape_042432",
+      "palette_offset_words": 2496
+    },
+    {
+      "actual_id": 414,
+      "logical_id": 137,
+      "frame": 0,
+      "name": "",
+      "shape_id": "shape_042644",
+      "palette_offset_words": 2496
+    },
+    {
+      "actual_id": 415,
+      "logical_id": 137,
+      "frame": 1,
+      "name": "",
+      "shape_id": "shape_042644",
+      "palette_offset_words": 2496
+    },
+    {
+      "actual_id": 416,
+      "logical_id": 137,
+      "frame": 2,
+      "name": "",
+      "shape_id": "shape_042644",
+      "palette_offset_words": 2496
+    },
+    {
+      "actual_id": 417,
+      "logical_id": 137,
+      "frame": 3,
+      "name": "",
+      "shape_id": "shape_042644",
+      "palette_offset_words": 2496
+    },
+    {
+      "actual_id": 422,
+      "logical_id": 139,
+      "frame": 0,
+      "name": "Cabinet",
+      "shape_id": "shape_042832",
+      "palette_offset_words": 2464
+    },
+    {
+      "actual_id": 423,
+      "logical_id": 139,
+      "frame": 1,
+      "name": "Cabinet",
+      "shape_id": "shape_042832",
+      "palette_offset_words": 2464
+    },
+    {
+      "actual_id": 424,
+      "logical_id": 139,
+      "frame": 2,
+      "name": "Cabinet",
+      "shape_id": "shape_042832",
+      "palette_offset_words": 2464
+    },
+    {
+      "actual_id": 425,
+      "logical_id": 139,
+      "frame": 3,
+      "name": "Cabinet",
+      "shape_id": "shape_042832",
+      "palette_offset_words": 2464
+    },
+    {
+      "actual_id": 426,
+      "logical_id": 140,
+      "frame": 0,
+      "name": "Blue Lamp",
+      "shape_id": "shape_042168",
+      "palette_offset_words": 2544
+    },
+    {
+      "actual_id": 427,
+      "logical_id": 140,
+      "frame": 1,
+      "name": "Blue Lamp",
+      "shape_id": "shape_042168",
+      "palette_offset_words": 2544
+    },
+    {
+      "actual_id": 428,
+      "logical_id": 140,
+      "frame": 2,
+      "name": "Blue Lamp",
+      "shape_id": "shape_042168",
+      "palette_offset_words": 2544
+    },
+    {
+      "actual_id": 429,
+      "logical_id": 140,
+      "frame": 3,
+      "name": "Blue Lamp",
+      "shape_id": "shape_042168",
+      "palette_offset_words": 2544
+    },
+    {
+      "actual_id": 430,
+      "logical_id": 141,
+      "frame": 0,
+      "name": "Table",
+      "shape_id": "shape_043152",
+      "palette_offset_words": 2560
+    },
+    {
+      "actual_id": 431,
+      "logical_id": 141,
+      "frame": 1,
+      "name": "Table",
+      "shape_id": "shape_043152",
+      "palette_offset_words": 2560
+    },
+    {
+      "actual_id": 432,
+      "logical_id": 141,
+      "frame": 2,
+      "name": "Table",
+      "shape_id": "shape_043152",
+      "palette_offset_words": 2560
+    },
+    {
+      "actual_id": 433,
+      "logical_id": 141,
+      "frame": 3,
+      "name": "Table",
+      "shape_id": "shape_043152",
+      "palette_offset_words": 2560
+    },
+    {
+      "actual_id": 434,
+      "logical_id": 142,
+      "frame": 0,
+      "name": "Bunk Beds",
+      "shape_id": "shape_043380",
+      "palette_offset_words": 2464
+    },
+    {
+      "actual_id": 435,
+      "logical_id": 142,
+      "frame": 1,
+      "name": "Bunk Beds",
+      "shape_id": "shape_043380",
+      "palette_offset_words": 2464
+    },
+    {
+      "actual_id": 436,
+      "logical_id": 142,
+      "frame": 2,
+      "name": "Bunk Beds",
+      "shape_id": "shape_043380",
+      "palette_offset_words": 2464
+    },
+    {
+      "actual_id": 437,
+      "logical_id": 142,
+      "frame": 3,
+      "name": "Bunk Beds",
+      "shape_id": "shape_043380",
+      "palette_offset_words": 2464
+    },
+    {
+      "actual_id": 446,
+      "logical_id": 145,
+      "frame": 0,
+      "name": "Civilian",
+      "shape_id": "shape_044026",
+      "palette_offset_words": 2608
+    },
+    {
+      "actual_id": 447,
+      "logical_id": 145,
+      "frame": 1,
+      "name": "Civilian",
+      "shape_id": "shape_044290",
+      "palette_offset_words": 2608
+    },
+    {
+      "actual_id": 448,
+      "logical_id": 145,
+      "frame": 2,
+      "name": "Civilian",
+      "shape_id": "shape_044026",
+      "palette_offset_words": 2608
+    },
+    {
+      "actual_id": 449,
+      "logical_id": 145,
+      "frame": 3,
+      "name": "Civilian",
+      "shape_id": "shape_044026",
+      "palette_offset_words": 2608
+    },
+    {
+      "actual_id": 450,
+      "logical_id": 146,
+      "frame": 0,
+      "name": "Scientist",
+      "shape_id": "shape_044568",
+      "palette_offset_words": 2624
+    },
+    {
+      "actual_id": 451,
+      "logical_id": 146,
+      "frame": 1,
+      "name": "Scientist",
+      "shape_id": "shape_044852",
+      "palette_offset_words": 2624
+    },
+    {
+      "actual_id": 452,
+      "logical_id": 146,
+      "frame": 2,
+      "name": "Scientist",
+      "shape_id": "shape_044568",
+      "palette_offset_words": 2624
+    },
+    {
+      "actual_id": 453,
+      "logical_id": 146,
+      "frame": 3,
+      "name": "Scientist",
+      "shape_id": "shape_044568",
+      "palette_offset_words": 2624
+    },
+    {
+      "actual_id": 454,
+      "logical_id": 147,
+      "frame": 0,
+      "name": "Marine",
+      "shape_id": "shape_045144",
+      "palette_offset_words": 2640
+    },
+    {
+      "actual_id": 455,
+      "logical_id": 147,
+      "frame": 1,
+      "name": "Marine",
+      "shape_id": "shape_045444",
+      "palette_offset_words": 2640
+    },
+    {
+      "actual_id": 456,
+      "logical_id": 147,
+      "frame": 2,
+      "name": "Marine",
+      "shape_id": "shape_045144",
+      "palette_offset_words": 2640
+    },
+    {
+      "actual_id": 457,
+      "logical_id": 147,
+      "frame": 3,
+      "name": "Marine",
+      "shape_id": "shape_045144",
+      "palette_offset_words": 2640
+    },
+    {
+      "actual_id": 458,
+      "logical_id": 148,
+      "frame": 0,
+      "name": "Scientist",
+      "shape_id": "shape_044568",
+      "palette_offset_words": 2656
+    },
+    {
+      "actual_id": 459,
+      "logical_id": 148,
+      "frame": 1,
+      "name": "Scientist",
+      "shape_id": "shape_044852",
+      "palette_offset_words": 2656
+    },
+    {
+      "actual_id": 460,
+      "logical_id": 148,
+      "frame": 2,
+      "name": "Scientist",
+      "shape_id": "shape_044568",
+      "palette_offset_words": 2656
+    },
+    {
+      "actual_id": 461,
+      "logical_id": 148,
+      "frame": 3,
+      "name": "Scientist",
+      "shape_id": "shape_044568",
+      "palette_offset_words": 2656
+    },
+    {
+      "actual_id": 466,
+      "logical_id": 150,
+      "frame": 0,
+      "name": "Civilian",
+      "shape_id": "shape_044026",
+      "palette_offset_words": 2688
+    },
+    {
+      "actual_id": 467,
+      "logical_id": 150,
+      "frame": 1,
+      "name": "Civilian",
+      "shape_id": "shape_044290",
+      "palette_offset_words": 2688
+    },
+    {
+      "actual_id": 468,
+      "logical_id": 150,
+      "frame": 2,
+      "name": "Civilian",
+      "shape_id": "shape_044026",
+      "palette_offset_words": 2688
+    },
+    {
+      "actual_id": 469,
+      "logical_id": 150,
+      "frame": 3,
+      "name": "Civilian",
+      "shape_id": "shape_044026",
+      "palette_offset_words": 2688
+    },
+    {
+      "actual_id": 470,
+      "logical_id": 151,
+      "frame": 0,
+      "name": "Civilian",
+      "shape_id": "shape_044026",
+      "palette_offset_words": 2704
+    },
+    {
+      "actual_id": 471,
+      "logical_id": 151,
+      "frame": 1,
+      "name": "Civilian",
+      "shape_id": "shape_044290",
+      "palette_offset_words": 2704
+    },
+    {
+      "actual_id": 472,
+      "logical_id": 151,
+      "frame": 2,
+      "name": "Civilian",
+      "shape_id": "shape_044026",
+      "palette_offset_words": 2704
+    },
+    {
+      "actual_id": 473,
+      "logical_id": 151,
+      "frame": 3,
+      "name": "Civilian",
+      "shape_id": "shape_044026",
+      "palette_offset_words": 2704
+    },
+    {
+      "actual_id": 474,
+      "logical_id": 152,
+      "frame": 0,
+      "name": "Marine",
+      "shape_id": "shape_045144",
+      "palette_offset_words": 2720
+    },
+    {
+      "actual_id": 475,
+      "logical_id": 152,
+      "frame": 1,
+      "name": "Marine",
+      "shape_id": "shape_045444",
+      "palette_offset_words": 2720
+    },
+    {
+      "actual_id": 476,
+      "logical_id": 152,
+      "frame": 2,
+      "name": "Marine",
+      "shape_id": "shape_045144",
+      "palette_offset_words": 2720
+    },
+    {
+      "actual_id": 477,
+      "logical_id": 152,
+      "frame": 3,
+      "name": "Marine",
+      "shape_id": "shape_045144",
+      "palette_offset_words": 2720
+    },
+    {
+      "actual_id": 478,
+      "logical_id": 161,
+      "frame": 0,
+      "name": "Crate",
+      "shape_id": "shape_045736",
+      "palette_offset_words": 2736
+    },
+    {
+      "actual_id": 479,
+      "logical_id": 161,
+      "frame": 1,
+      "name": "Crate",
+      "shape_id": "shape_045736",
+      "palette_offset_words": 2736
+    },
+    {
+      "actual_id": 480,
+      "logical_id": 161,
+      "frame": 2,
+      "name": "Crate",
+      "shape_id": "shape_045736",
+      "palette_offset_words": 2736
+    },
+    {
+      "actual_id": 481,
+      "logical_id": 161,
+      "frame": 3,
+      "name": "Crate",
+      "shape_id": "shape_045736",
+      "palette_offset_words": 2736
+    },
+    {
+      "actual_id": 482,
+      "logical_id": 162,
+      "frame": 0,
+      "name": "Crate",
+      "shape_id": "shape_045736",
+      "palette_offset_words": 2752
+    },
+    {
+      "actual_id": 483,
+      "logical_id": 162,
+      "frame": 1,
+      "name": "Crate",
+      "shape_id": "shape_045736",
+      "palette_offset_words": 2752
+    },
+    {
+      "actual_id": 484,
+      "logical_id": 162,
+      "frame": 2,
+      "name": "Crate",
+      "shape_id": "shape_045736",
+      "palette_offset_words": 2752
+    },
+    {
+      "actual_id": 485,
+      "logical_id": 162,
+      "frame": 3,
+      "name": "Crate",
+      "shape_id": "shape_045736",
+      "palette_offset_words": 2752
+    }
+  ]
+}

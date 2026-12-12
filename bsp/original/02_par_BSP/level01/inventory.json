@@ -1,0 +1,167 @@
+{
+  "bsp": "level01.bsp",
+  "name": "Sector 1",
+  "bytes": 16521,
+  "sha256": "568c589ab70c213297d9bd0a2e4d102af28c14a1e43d0255139566dd5887f5ef",
+  "sprite_records": 278,
+  "resolved_groups": 50,
+  "frame_pngs": 236,
+  "unresolved_ids": [],
+  "change_sprite_ids": [],
+  "trailing_bytes": 0,
+  "resource_reasons": {
+    "29": [
+      "BSP sprite"
+    ],
+    "26": [
+      "BSP sprite"
+    ],
+    "20": [
+      "BSP sprite"
+    ],
+    "17": [
+      "BSP sprite"
+    ],
+    "32": [
+      "BSP sprite"
+    ],
+    "35": [
+      "BSP sprite"
+    ],
+    "23": [
+      "BSP sprite"
+    ],
+    "212": [
+      "BSP sprite"
+    ],
+    "92": [
+      "BSP sprite"
+    ],
+    "91": [
+      "BSP sprite"
+    ],
+    "95": [
+      "BSP sprite"
+    ],
+    "140": [
+      "BSP sprite"
+    ],
+    "149": [
+      "BSP sprite"
+    ],
+    "139": [
+      "BSP sprite"
+    ],
+    "137": [
+      "BSP sprite"
+    ],
+    "129": [
+      "BSP sprite"
+    ],
+    "209": [
+      "BSP sprite"
+    ],
+    "161": [
+      "BSP sprite"
+    ],
+    "213": [
+      "BSP sprite"
+    ],
+    "3": [
+      "BSP sprite"
+    ],
+    "141": [
+      "BSP sprite"
+    ],
+    "134": [
+      "BSP sprite"
+    ],
+    "150": [
+      "BSP sprite"
+    ],
+    "216": [
+      "BSP sprite"
+    ],
+    "211": [
+      "BSP sprite"
+    ],
+    "151": [
+      "BSP sprite"
+    ],
+    "83": [
+      "BSP companion_pickup",
+      "BSP sprite"
+    ],
+    "36": [
+      "BSP sprite"
+    ],
+    "130": [
+      "BSP sprite"
+    ],
+    "135": [
+      "BSP sprite"
+    ],
+    "22": [
+      "BSP sprite"
+    ],
+    "85": [
+      "BSP companion_pickup",
+      "BSP sprite"
+    ],
+    "96": [
+      "BSP sprite"
+    ],
+    "93": [
+      "BSP sprite"
+    ],
+    "94": [
+      "BSP sprite"
+    ],
+    "87": [
+      "BSP companion_pickup"
+    ],
+    "89": [
+      "BSP companion_pickup"
+    ],
+    "99": [
+      "BSP sprite"
+    ],
+    "100": [
+      "BSP sprite"
+    ],
+    "33": [
+      "BSP sprite"
+    ],
+    "110": [
+      "BSP sprite"
+    ],
+    "47": [
+      "BSP sprite"
+    ],
+    "48": [
+      "BSP sprite"
+    ],
+    "81": [
+      "BSP companion_pickup",
+      "BSP sprite"
+    ],
+    "101": [
+      "BSP sprite"
+    ],
+    "210": [
+      "BSP sprite"
+    ],
+    "5": [
+      "BSP sprite"
+    ],
+    "138": [
+      "BSP sprite"
+    ],
+    "146": [
+      "BSP sprite"
+    ],
+    "136": [
+      "glow dependency"
+    ]
+  }
+}

@@ -18,6 +18,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+
+  inventory-rom-audit:
+    name: INVENTORY P1c and Arsenal palette audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compare ROM candidates and exercise the production C++ block decoder
+        if: ${{ hashFiles('artwork/inventory/source.png') != '' }}
+        run: |
+          python -m pip install --quiet Pillow==11.3.0
+          python artwork/inventory/palette_compare.py --out /tmp/doomrpg-inventory-audit
+          python artwork/inventory/ui_host.py
+      - uses: actions/upload-artifact@v4
+        if: ${{ success() && hashFiles('artwork/inventory/source.png') != '' }}
+        with:
+          name: inventory-palette-audit-${{ github.sha }}
+          path: /tmp/doomrpg-inventory-audit
+          if-no-files-found: error
+          retention-days: 14
+
   gc-script-p3-original-corpus:
     name: GC-SCRIPT P3 original PAK witness extraction
     runs-on: ubuntu-latest
@@ -82,6 +106,19 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: SPRITE-REMASTER verify delivered PAK byte-for-byte against original and approved PNGs
+        run: |
+          python -m pip install --quiet Pillow==11.3.0
+          python ESP32/test/sprite_variant_import_host.py
+          python ESP32/tools/import_sprite_variant.py bsp/atelier/variantes/shotgun_guy --pak sdroot/DoomRPG-ESP32-original.pak --output /tmp/DoomRPG-ESP32-remaster.pak
+          cmp /tmp/DoomRPG-ESP32-remaster.pak sdroot/DoomRPG-ESP32.pak
+
+      - name: Stage immutable original PAK for historical host oracles
+        run: |
+          # These tests predate remasters and pin original bytes/index offsets.
+          # The actual shipped PAK was independently checked above.
+          cp sdroot/DoomRPG-ESP32-original.pak sdroot/DoomRPG-ESP32.pak
+
       - name: UAC-P1 bounded BMP32 alpha decoder, corruption and touch (host C)
         run: |
           cc -O2 -std=c11 -Wall -Wextra -Werror -IESP32/include ESP32/src/esp_uac_bmp32.c ESP32/test/uac_bmp32_host.c -o /tmp/doomrpg-uac-bmp32
@@ -101,6 +138,7 @@ jobs:
           python artwork/menu-uac/generic/tools/render_corrected_120.py --check
           python artwork/menu-uac/generic/tools/render_options_120.py --check
           python ESP32/test/uac_default_mode_host.py
+          python ESP32/test/main_menu_hd_assets_host.py
 
       - name: RES60-P1 test 50% isolation and true 192x144 fractional geometry (host C11)
         run: python ESP32/test/res60_p1_geometry_host.py
@@ -198,6 +236,7 @@ jobs:
           c++ -std=c++11 -Wall -Wextra -Werror -IESP32/include ESP32/test/level_up_ui_host.cpp /tmp/level-up-ui.o -o /tmp/level-up-ui-host
           /tmp/level-up-ui-host
           python ESP32/test/level_up_ui_assets_host.py
+          python ESP32/test/arsenal_focus_assets_host.py
       - name: END-MISSION P1 host compositor preview
         uses: actions/upload-artifact@v4
         with:
@@ -1262,6 +1301,11 @@ jobs:
           python ESP32/test/cyd_test_entry_status_host.py
           python ESP32/test/cyd_test_runner_history_host.py
           python ESP32/tools/compare_cyd_runner_cost.py --self-test
+
+      - name: Restore delivered remaster PAK before firmware builds
+        run: |
+          git restore --source=HEAD -- sdroot/DoomRPG-ESP32.pak
+          cmp /tmp/DoomRPG-ESP32-remaster.pak sdroot/DoomRPG-ESP32.pak
 
       - name: Cache PlatformIO packages
         uses: actions/cache@v4

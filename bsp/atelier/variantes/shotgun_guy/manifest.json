@@ -1,0 +1,142 @@
+{
+  "status": "offline candidate; not wired into runtime",
+  "base_logical_id": 17,
+  "palette_rgb565": [
+    "0000",
+    "1082",
+    "2104",
+    "39c7",
+    "5acb",
+    "8430",
+    "3983",
+    "5ac6",
+    "4082",
+    "78c3",
+    "b944",
+    "f202",
+    "7205",
+    "b3aa",
+    "edb1",
+    "ff76"
+  ],
+  "palette_source_bgr565": [
+    "0000",
+    "1082",
+    "2104",
+    "39c7",
+    "5acb",
+    "8430",
+    "1987",
+    "32cb",
+    "1088",
+    "18cf",
+    "2157",
+    "121e",
+    "2a0e",
+    "53b6",
+    "8dbd",
+    "b77f"
+  ],
+  "transparent_index": 16,
+  "source_sheet_sha256": "221d50e3100b7dbbd1eb74435a40933857f8c95435106f41315c11bc94573fac",
+  "frames": [
+    {
+      "frame": 0,
+      "aliases": [
+        0
+      ],
+      "width": 50,
+      "height": 55,
+      "x_min": 14,
+      "y_min": 9,
+      "opaque_pixels": 1042,
+      "mask_bytes_manifest_original": 350,
+      "packed_bytes_estimate": 521,
+      "png": "frame_00.png",
+      "sha256": "898dcb0daae2eb6c8121c512b40735128feaca674d2e30c041245bab13bcd928",
+      "git_blob_sha": "f0bd33156487224d70ed88f00e030c2ce1a17c87"
+    },
+    {
+      "frame": 1,
+      "aliases": [
+        1,
+        5
+      ],
+      "width": 41,
+      "height": 55,
+      "x_min": 18,
+      "y_min": 9,
+      "opaque_pixels": 1012,
+      "mask_bytes_manifest_original": 287,
+      "packed_bytes_estimate": 506,
+      "png": "frame_01.png",
+      "sha256": "407e96ecfd02b9f19f21a55d340bafe4efd543ed4c8d21e8616df39dc4b75a7e",
+      "git_blob_sha": "d35b30571a9ffd3ee3994a6e1fe38e935fae92a9"
+    },
+    {
+      "frame": 2,
+      "aliases": [
+        2
+      ],
+      "width": 53,
+      "height": 17,
+      "x_min": 8,
+      "y_min": 47,
+      "opaque_pixels": 590,
+      "mask_bytes_manifest_original": 159,
+      "packed_bytes_estimate": 295,
+      "png": "frame_02.png",
+      "sha256": "655a9d5a87db6625839447069c7794274c480c71bedb1ae746cf938c88807281",
+      "git_blob_sha": "c08912ec64a0410b0c362204add198425736221f"
+    },
+    {
+      "frame": 3,
+      "aliases": [
+        3
+      ],
+      "width": 46,
+      "height": 55,
+      "x_min": 16,
+      "y_min": 9,
+      "opaque_pixels": 1012,
+      "mask_bytes_manifest_original": 322,
+      "packed_bytes_estimate": 506,
+      "png": "frame_03.png",
+      "sha256": "d2fa6a7361f2326e2ddbfc176ef2aae9354cf3beaad1bf165a6569254ce66a99",
+      "git_blob_sha": "6ff587436457489888cfb7ac46f789591a0f487b"
+    },
+    {
+      "frame": 4,
+      "aliases": [
+        4
+      ],
+      "width": 50,
+      "height": 55,
+      "x_min": 12,
+      "y_min": 9,
+      "opaque_pixels": 1218,
+      "mask_bytes_manifest_original": 350,
+      "packed_bytes_estimate": 609,
+      "png": "frame_04.png",
+      "sha256": "ab0470b69683462b40eb78aa6dd227d0d524373f42a88695a8796dcd3d64a873",
+      "git_blob_sha": "03ef48a5450dffcbf9de13079f0ce13db3541e96"
+    },
+    {
+      "frame": 6,
+      "aliases": [
+        6
+      ],
+      "width": 51,
+      "height": 55,
+      "x_min": 12,
+      "y_min": 9,
+      "opaque_pixels": 1185,
+      "mask_bytes_manifest_original": 357,
+      "packed_bytes_estimate": 593,
+      "png": "frame_06.png",
+      "sha256": "18cfec6e927a3da35bd74ee5bc1504176a3e5b8931b3edcc1a5354f2059c20a2",
+      "git_blob_sha": "4d2047d3aee3bab90be062e01c4cace15d305e52"
+    }
+  ],
+  "attack_source_sheet_sha256": "d7b2f0ace894efb8a41ab7293b4be412d3dbdc90171d90329b5b4ed0477a3f4b"
+}

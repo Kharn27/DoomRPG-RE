@@ -37,6 +37,7 @@
 #include "esp_native_gameplay_player_state.h"
 #include "esp_native_gameplay_session.h"
 #include "esp_native_gameplay_save_ui.h"
+#include "esp_inventory_ui.h"
 #include "esp_load_save_ui.h"
 #include "esp_native_transition_presentation.h"
 #include "esp_native_resident_gameplay.h"
@@ -3604,6 +3605,9 @@ bool paintSaveOverlay(void) {
     }
 
     fb = static_cast<uint16_t*>(Esp32PlatformVideo_framebuffer());
+#if ESP_INVENTORY_NATIVE
+    EspHubHd_systemActive(0); // selector / fallback must be free to present
+#endif
     if (slotMode != 0U) {
         if(paintArtSlots())return true;
         const uint8_t first = slotFocus <= 5U ? 1U : 6U;
@@ -3681,6 +3685,19 @@ bool paintSaveOverlay(void) {
                      exitLabel, confirmExit ? EspMainMenuSkin_uiAccent() : ESP_HUB_COLOR_IVORY);
     if (confirmExit) drawCenteredWord(fb, 80, systemRowTop(kStatusExit) + 14,
                                      "UNSAVED CHANGES LOST", ESP_HUB_COLOR_RED);
+#if ESP_INVENTORY_NATIVE
+    // Reuse the save owner's exact captions/confirmation state. Only the
+    // synchronous presentation changes; checkpoint transactions stay here.
+    const EspHubHdSystemView art={{saveLabel,loadLabel,exitLabel},
+        {saveColor,loadColor,(uint16_t)(confirmExit?EspMainMenuSkin_uiAccent():ESP_HUB_COLOR_IVORY)},
+        statusCursor,(uint8_t)confirmExit};
+    EspNativeGameplayPlayerState player{};
+    if(EspNativeGameplayPlayerState_snapshot(&player)&&
+       EspHubHd_present(&player,ESP_NATIVE_GAMEPLAY_HUB_PAGE_SYSTEM,&art)){
+        EspHubHd_systemActive(1);
+        return true;
+    }
+#endif
     return Esp32PlatformVideo_present();
 }
 
@@ -4219,6 +4236,12 @@ EspNativeGameplayHub_handleAction(uint8_t action) {
         slotMode!=0U && mainArtVisible && before!=nullptr &&
         before->active==1U && beforePage==ESP_NATIVE_GAMEPLAY_HUB_PAGE_SYSTEM;
     if(slotMode!=0U && !consumedArtTouch)EspLoadSave_release();
+#if ESP_INVENTORY_NATIVE
+    // Only the public navigation path, after slot selector ownership has
+    // returned. Internal item/weapon/save closes bypass this feedback.
+    if(action==ESP_NATIVE_GAMEPLAY_ACTION_MENU_OPEN&&slotMode==0U&&EspHubHd_active())
+        EspHubHd_backFeedback();
+#endif
     status = EspNativeGameplayHub_handleActionBase(action);
     {
         const EspNativeGameplayHubView* after = EspNativeGameplayHub_view();

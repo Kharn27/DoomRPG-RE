@@ -1,0 +1,52 @@
+DOOM RPG — extraction graphique native (hors ligne)
+===================================================
+Source : DoomRPG.zip fourni par l'utilisateur, SHA256 dans stats.json.
+Référence : Kharn27/DoomRPG-RE, main 84fc7db07c0c208f7815ff682bd62716e8d69339.
+Décodeurs consultés : ESP32/src/esp_native_sprite_renderer.c, ESP32/src/esp_bsp_reader.c,
+ESP32/src/esp_native_graphics_catalog.c, src/EntityDef.c.
+
+CONTENU
+00_sources : 6 fichiers originaux de ressources, inchangés.
+01_catalogue_global : 134 groupes logiques, 650 entrées de frames PNG individuelles.
+02_par_BSP : 14 dossiers, chacun avec BSP original, sprites référencés, inventaire,
+            instances brutes, références de textures et planche de prévisualisation.
+03_bitmaps_UI_originaux : BMP originaux du ZIP, séparés des sprites BSP.
+frames.csv / frames.json : dimensions, ancrages, offsets, palette et budgets de chaque frame.
+logical_mappings.csv : les 252 entrées du mapping logique, y compris les zéros.
+palettes.json : mots sources, conversion RGB565 du renderer et couleurs RGB888 du PNG.
+entities.json : définitions d'entités d'origine, noms et identifiants.
+maps.csv / maps.json : synthèse par BSP. stats.json : résultats vérifiés.
+APERÇU_GLOBAL.png : planche des premières frames, ancrées dans des cellules 64x64 et agrandies x2.
+APERCU_MONSTRES_1.png / _2.png : toutes les frames des 38 monstres, à 1x sur repère 64x64.
+APERCU_SUBTYPE10.png : 21 frames Infernis / Archvile / Apollyon, agrandies x2.
+extract_doomrpg_sprites.py : extracteur reproductible (Python 3 + Pillow).
+
+FORMAT ET LIMITES
+- Chaque PNG individuel est à la taille exacte de la boîte de pixels encodée, sans agrandissement.
+  Le repère original est 64x64 ; x_min/y_min donnent sa position. Ne pas recentrer ni recadrer davantage.
+- 16 couleurs OPAQUES, indices 0 à 15, et indice 16 réservé à la transparence dans les PNG.
+  Le PNG est un format de travail à 8 bits indexés (17 entrées nécessaires), pas un nouveau format runtime.
+- Le jeu stocke les pixels opaques en nibbles (4 bits), colonne par colonne, bas nibble en premier,
+  avec un masque 1 bit séparé (pitch = ceil(hauteur/8)). Les couleurs suivent source565 du renderer.
+- Les 650 entrées ont été relues depuis les PNG et réencodées ; masque et texels identiques aux octets
+  d'origine en conservant les bits de padding initiaux. Aucun test matériel ni importateur n'a été exécuté.
+- Les groupes sont déduits des bases non nulles croissantes du mapping (ID 1 commence à 0).
+  Les autres entrées à zéro ne constituent pas de groupes indépendants. Les noms viennent d'entities.db ;
+  les labels frame_00 etc. sont des offsets d'animation, pas des noms d'actions vérifiés.
+- 650 entrées ne signifient pas 650 images uniques : 202 offsets de forme, 381 couples forme/palette.
+- Les dossiers BSP comprennent les ressources directes, les compagnons pickups pairs 82..90,
+  EV_CHANGESPRITE et les dépendances glow 136/144 relevées dans le catalogue. Ils ne constituent pas
+  une preuve de fermeture de toutes les ressources dynamiques (projectiles, armes, drops, etc.).
+  Le catalogue global les couvre au niveau des entrées de mapping. Les textures murales sont listées,
+  mais ne sont pas décodées en PNG dans cette extraction. Les copies par niveau sont pour inspection ;
+  modifier de préférence le catalogue global et appliquer les changements aux variantes partageant une forme.
+
+CONTRAINTE CYD POUR LE FUTUR IMPORTATEUR
+Conserver les dimensions, ancrages et nombre d'entrées ; maximum 16 couleurs opaques par palette.
+Conserver strictement le masque original pour une modification à taille binaire constante,
+ainsi que la longueur des payloads et les offsets, le padding et les références partagées.
+Si la silhouette change, vérifier la longueur des texels (= ceil(nombre de pixels opaques/2)),
+les alias de forme et les palettes partagées ; un PNG de même dimension ne garantit pas la même taille native.
+Ne pas embarquer les PNG dans le firmware. Réinjecter dans les ressources natives puis régénérer le PAK
+avec les outils de production ; prévoir contrôles de taille, intégrité, rendu et test réel CYD.
+Le présent export ne modifie ni le dépôt GitHub ni le PAK ni le ZIP source.

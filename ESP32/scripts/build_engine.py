@@ -286,7 +286,7 @@ if os.path.isfile(join(project_src_dir, "esp_load_save_ui.cpp")):
                                  join(loadui_include_dir, "esp_load_save_rom.generated.h"))
     env.Append(CPPPATH=[loadui_include_dir])
 
-# LEVEL-UP-UI P3: exact art in app flash, same build-time pattern as LOAD/SAVE.
+# UI-ASSET-JPEG P3: global INDEX8 artwork (Pillow), exact RGB565 health overlay.
 if os.path.isfile(join(project_src_dir, "esp_level_up_ui_flash.cpp")):
     import runpy
     levelup_generator = runpy.run_path(join(project_dir, "scripts", "generate_level_up_rom.py"))
@@ -294,3 +294,30 @@ if os.path.isfile(join(project_src_dir, "esp_level_up_ui_flash.cpp")):
     levelup_generator["generate"](join(project_dir, ".."),
                                  join(levelup_include_dir, "esp_level_up_rom.generated.h"))
     env.Append(CPPPATH=[levelup_include_dir])
+
+# ARSENAL P6: exact bounded ROM, same full pack in normal and runner.
+if os.path.isfile(join(project_src_dir, "esp_arsenal_ui.cpp")):
+    import runpy
+    arsenal_generator = runpy.run_path(join(project_dir, "scripts", "generate_arsenal_focus_rom.py"))
+    arsenal_include_dir = join(build_dir, "arsenal_generated")
+    arsenal_generator["generate"](join(project_dir, ".."),
+                                 join(arsenal_include_dir, "esp_arsenal_focus.generated.h"))
+    env.Append(CPPPATH=[arsenal_include_dir])
+
+# Inventory HD: same immutable INDEX8 pack in production and runner.
+if os.path.isfile(join(project_src_dir, "esp_inventory_ui.cpp")):
+    import runpy
+    inventory_generator = runpy.run_path(join(project_dir, "..", "artwork", "inventory", "rom_audit.py"))
+    inventory_include_dir = join(build_dir, "inventory_generated")
+    inventory_generator["generate"](join(project_dir, ".."),
+                                    join(inventory_include_dir, "esp_inventory.generated.h"))
+    env.Append(CPPPATH=[inventory_include_dir])
+
+# MAIN-MENU-HD P1: exact precomposed physical rail, same pack in all profiles.
+if os.path.isfile(join(project_src_dir, "esp_uac_menu_preview.cpp")):
+    import runpy
+    main_hd_generator = runpy.run_path(join(project_dir, "scripts", "generate_main_menu_hd_rom.py"))
+    main_hd_include_dir = join(build_dir, "main_menu_hd_generated")
+    main_hd_generator["generate"](join(project_dir, ".."),
+                                 join(main_hd_include_dir, "esp_main_menu_hd.generated.h"))
+    env.Append(CPPPATH=[main_hd_include_dir])

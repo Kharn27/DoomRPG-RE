@@ -89,9 +89,9 @@ assert 'const int regions=patch?(previous==selected?1:2):1;' in preview
 assert 'const int previous=(current==paintedMode && paintedPage==page &&' in preview
 assert 'if(selected<1||selected>4)return;' in preview
 assert 'selected-=1;mask=0x0fU;' in preview
-assert 'paintedTheme==theme)?' in preview
+assert 'paintedTheme==theme && paintedOrientation==orientation)?' in preview
 assert 'paintedTheme=theme;' in preview
-assert 'paintedTheme==theme && paintedDark==darkWanted)return true;' in preview
+assert 'paintedTheme==theme && paintedOrientation==orientation && paintedDark==darkWanted)return true;' in preview
 assert 'const bool blinkOnly=' in preview
 assert 'if(!blinkOnly)Serial.printf(' in preview
 assert 'EspUacMenuPreview_needsBlink()' in (root/'ESP32/src/native_main_menu_actions.c').read_text()
@@ -112,17 +112,23 @@ assert 'executeConfirmedAction(hit);' in touch
 # ONLY brightness/volume percentage buttons have a one-tap UAC shortcut.
 # Both physical pages have four 110x40 cards and map to semantic 1..4.
 assert options.count('if (armedItem != item && !uacInstant) {')==2
-assert options.count('if (armedItem != item) {')==4
+assert options.count('if (armedItem != item) {')==3
 for lower,upper in [
     ('if (soundOpen) {','if (soundMenuOpen) {'),
     ('if (luminositeOpen) {','if (orientationOpen) {')]:
     assert section(options,lower,upper).count('if (armedItem != item && !uacInstant) {')==1
 for lower,upper in [
     ('if (orientationOpen) {','if (themeOpen) {'),
-    ('if (themeOpen) {','if (videoOpen) {'),
     ('if (videoOpen) {','/* SOUND is a native ON/OFF + VOLUME intermediate child. */'),
     ('/* SOUND is a native ON/OFF + VOLUME intermediate child. */','if (item == OPTIONS_VIDEO_ITEM) {')]:
     assert 'if (armedItem != item) {' in section(options,lower,upper)
+theme_route=section(options,'if (themeOpen) {','/* VIDEO has its own four spacious touch zones.')
+assert 'if (armedItem != item)' not in theme_route
+assert theme_route.count('themeOpen = 0U;')==1
+assert theme_route.index('if (item == 0)')<theme_route.index('themeOpen = 0U;')<theme_route.index('if (item >= 1')
+assert 'paintThemeState()' in theme_route and 'stay=THEME' in theme_route
+assert 'confirmation=single-tap' in theme_route
+assert theme_route.count('PlatformInput_requireFreshTapAfterRelease();')==2
 for i in range(32): assert 0<=i*20//32<20
 
 enter=section(preview,'extern "C" int EspUacMenuPreview_enterDefault(void){',
@@ -131,16 +137,16 @@ assert 'if(!defaultPending)return mode;' in enter
 assert 'defaultPending=false;' in enter
 assert 'mode=kClassic;paintedMode=0;paintedSelection=-1;' in enter
 assert 'releaseMenuFont();' in enter
-assert 'if(!preflight(kNative120)){' in enter
-assert 'mode=kNative120;' in enter
-assert enter.index('if(!preflight(kNative120)){') < enter.index('mode=kNative120;')
+assert 'if(!preflight(kRom240)){' in enter
+assert 'mode=kRom240;' in enter
+assert enter.index('if(!preflight(kRom240)){') < enter.index('mode=kRom240;')
 assert '[UAC] DEFAULT FALLBACK' in enter
 assert '[UAC] DEFAULT READY' in enter
 assert 'MALLOC_CAP_8BIT' in enter
 cycle=section(preview,'extern "C" int EspUacMenuPreview_cycle(void){',
               'bool EspUacMenuPreview_draw(')
-assert 'mode==kNative120?k240As120:' in cycle
-assert 'mode==k240As120?kDirect240:kNative120;' in cycle
+assert '(mode==kClassic||mode==kNative120)?kRom240:' in cycle
+assert 'mode==kRom240?kDirect240:mode==kDirect240?k240As120:kNative120;' in cycle
 assert '(mode+1)%4' not in cycle
 assert 'if(!preflight(next)){' in cycle and 'mode=kClassic;' in cycle
 assert 'return kClassic;' in cycle
@@ -220,3 +226,125 @@ for y in range(32):
 assert 'esp_uac_menu_preview.h' in options and 'EspUacMenuPreview_optionsPage(' in options
 print("UAC-DEFAULT+OPTIONS HOST PASS: same a.bmp as HELP, MAIN 17x27 / submenu 15x25, 1500B bounded font cache,")
 print("                              cached SD BMP, two-tap navigation, one-tap percentages only, bounded rows")
+
+# P3b: ROM generic default with the exact streamed P2 logo, not old 120 cache.
+rom=section(preview,'static bool drawRom240(', '/* Full paint only')
+logo=section(preview,'static bool drawHdLogo(', '/* P4:')
+preflight=section(preview,'static bool preflight(int m){','/* SD logo:')
+assert '!prepareMenuFont()){' in preflight
+assert 'if(logoNeeded&&!drawHdLogo(fb,stride,lcd,stats))return false;' in rom
+assert 'EspMainMenuHd::dirtyButtons(' in rom
+assert 'paintLargerTextRow(' in rom and 'q.crc' in rom
+assert 'SD.open(' not in rom and 'readAt(' not in rom
+assert 'EspLevelUpUi_crc(frameRows+4,bytes)!=crc' in logo
+assert 'EspSdAudioGate::MainGuard' in logo and 'return finish(false);' in logo
+assert 'source=%s rows=240 bytes=%u' in logo
+assert 'mode=kRom240;optionsPage=ESP_UAC_OPTIONS_ROOT;' in preview
+import struct, zlib
+art=(root/'sdroot/doomrpg/img/menu_logo_240.rgb565').read_bytes()
+assert len(art)==97208 and art[:8]==b'DML1'+struct.pack('<HH',202,240)
+for i in range(60):
+    p=8+i*1620
+    assert struct.unpack_from('<I',art,p)[0]==zlib.crc32(art[p+4:p+1620])
+print("MAIN-HD P3b DML1: 60 strip CRCs, guarded full-only logo and generic default source contract PASS")
+
+# P4 shared ROM owner: all eight OPTIONS pages, the blank fourth rail,
+# changed enable bits, retained native logo and orientation invalidation.
+opts=section(preview,'extern "C" int EspUacMenuPreview_enterOptions(void){','extern "C" void EspUacMenuPreview_armDefault')
+assert 'if(!preflight(kRom240)){' in opts and 'preflight(kNative120)' not in opts
+assert 'return mode==kRom240 && optionsPage!=ESP_UAC_OPTIONS_NONE;' in preview
+assert 'pageSlotCount(optionsPage)!=4' in rom and 'previous<pageCount(optionsPage)' in rom
+assert 'paintedEnabledMask&valid' in rom and 'optionsEnabledMask&valid' in rom
+assert 'paintedDark,dark,oldEnabled,enabled' in rom
+assert 'paintedOrientation!=Esp32Orientation_get()' in rom
+assert 'nativeLogoRetained=native;' in logo and 'nativeLogoRetained=false;' in preview
+assert 'paintedMode!=kRom240' in rom and 'logoRows=%u' in rom
+assert 'logoNeeded?240U:0U' in rom
+for label in labels[4:]:
+    adv=min(13,98//len(label)); w=15 if adv==13 else adv
+    h=25 if adv==13 else 21
+    x=(110-(len(label)*adv+w-adv))//2; y=(40-h)//2+1
+    assert x>=6 and x+len(label)*adv+w-adv<=104,(label,x)
+    assert 8<=y and y+h<=33,(label,y,h)
+for top in (20,74,128,182):
+    # ROM 4-row bands intersect the whole 25-row options corridor once.
+    assert sum(max(0,min(top+33,b+4)-max(top+8,b)) for b in range(top,top+40,4))==25
+print("MAIN-HD P4: shared OPTIONS ROM240, 25-row label bounds, orientation and logo lease guards PASS")
+
+# Layer blink: genuine cached SD V4 plate, exact frame replay.
+assert 'EspMainMenuHd::composePlateRow(rail,bgra,dim,' in rom
+assert 'EspMainMenuHd::blackMask(selected,dark,enabled)' in rom
+assert 'target,selected,dim,true,optionsPage' in rom
+assert 'wanted+=EspMainMenuHd::ButtonHeight;' in rom
+assert 'while(EspMainMenuHd::nextPlateSpan(bgra,cursor,first,count))' in rom
+assert 'lcd->setAddrWindow(kPanelX+ESP_UAC_BUTTON_INSET+first,q.top+row,count,1)' in rom
+assert 'const uint16_t socketTone=0x0000U;' in rom
+# All four sockets stay black, independent of selection, theme or phase.
+assert 'kMenuHdOverlay+kMenuHdOverlayOffsets[py+1],\n                socketTone);' in rom
+assert 'socketChanges' not in rom and 'socketDirty' not in rom
+assert 'const unsigned mask=patch?EspMainMenuHd::dirtyButtons(previous,selected,' in rom
+assert 'socketMask=f socketTone=%04x' in rom
+assert 'if(patch){\n            // Only source-alpha spans may change.' in rom
+assert 'paintedTheme==theme && paintedOrientation==orientation)?' in preview
+assert 'dimMask=%x' in rom
+assert 'const bool alphaText=mode==kRom240 && patch;' in preview
+assert 'uint8_t inkRow[ESP_UAC_BUTTON_WIDTH]={};' in preview
+assert 'if(alphaText){inkRow[dx]=(uint8_t)ink;continue;}' in preview
+assert 'dst[x]=EspMainMenuHd::blendText80(dst[x],color);' in preview
+assert 'blink=alpha-spans textOpacity=80' in preview
+assert 'cacheNativeBmp(genericCache,"/doomrpg/img/menu_generic_240.bmp",110U,40U,nullptr)' in preflight
+assert 'genericCache.pixels+(39-localY)*110U*4U' in rom
+assert 'kMenuHdOverlayOffsets[py+1]' in rom
+assert 'EspUacMenuPreview_armedItem()' in preview
+assert 'int EspUacMenuPreview_armedItem(void) { return lastTappedItem; }' in touch
+assert '(current!=kRom240||armed)' in preview
+assert 'changedSelection||changedArm' in preview
+assert 'else if (wasArmed)' in touch
+print("MAIN-HD P4d: SD V4 layer, frame replay, 80 percent ink, genuine arm gate")
+
+# MAIN reveal: only fresh root ownership may gate the physical PWM. The
+# guard lives across both successful HD presentation and CLASSIC fallback.
+reveal=section(preview,'extern "C" int EspUacMenuPreview_needsRootReveal(void){','}')
+assert '(requested==2 && mode==kClassic)' in reveal
+assert '(requested==1 && mode==kRom240 && optionsPage==ESP_UAC_OPTIONS_NONE &&' in reveal
+assert 'const int requested=rootRevealRequested;' in reveal
+assert 'rootRevealRequested=0;' in reveal
+assert 'paintedMode!=kRom240' in reveal
+assert 'int EspUacMenuPreview_needsRootReveal(void);' in header
+guard=section(video,'struct RootRevealGuard {','extern "C" int EspLoadSave_present(')
+assert 'ledcWrite(kBacklightChannel,0U);' in guard
+assert '~RootRevealGuard()' in guard
+assert '((uint32_t)backlightPercent*255U+50U)/100U' in guard
+assert 'ledcWrite(kBacklightChannel,duty);' in guard
+assert 'backlightPercent =' not in guard and 'Esp32Backlight_setPercent' not in guard
+assert 'rootReveal(EspUacMenuPreview_needsRootReveal() && backlightReady);' in present
+assert present.index('EspUacMenuPreview_enterOptions();') < present.index('rootReveal(')
+assert present.index('rootReveal(') < present.index('EspUacMenuPreview_draw(')
+assert present.index('EspUacMenuPreview_draw(') < present.index('EspUacMenuPreview_reset();')
+assert present.index('EspUacMenuPreview_reset();') < present.index('platformDisplay->endWrite();')
+print("MAIN-REVEAL: fresh ROM root only; scoped PWM restore also on fallback; no new frame buffer")
+
+# Only cold boot and actual gameplay exit request the one-shot reveal.
+# Menu cache reset or submenu reentry must never trigger it.
+boot=(root/"ESP32/src/main.cpp").read_text()
+game=(root/"ESP32/src/esp_native_resident_gameplay.c").read_text()
+boot_init=section(boot,'void initializeMainMenu()','[MAINBOOT] READY')
+exit_route=section(game,'void EspNativeResidentGameplay_serviceMenuExit(', 'int EspNativeResidentGameplay_redrawAutomap(')
+for route in (boot_init,exit_route):
+    assert route.index('EspUacMenuPreview_requestRootReveal(')<route.index('DoomRPG_esp32RepaintOpaqueMainMenu(')
+    assert route.index('DoomRPG_esp32RepaintOpaqueMainMenu(')<route.index('EspUacMenuPreview_requestRootReveal(0);')
+assert 'EspUacMenuPreview_requestRootReveal(menuBuilt ? 1 : 0);' in boot_init
+assert 'EspUacMenuPreview_requestRootReveal(1);' in exit_route
+for path in ('native_main_menu_options_back.c','native_main_menu_touch_layout.c',
+             'esp_native_gameplay_save.cpp'):
+    assert 'EspUacMenuPreview_requestRootReveal(' not in (root/'ESP32/src'/path).read_text()
+assert 'EspUacMenuPreview_requestRootReveal(fullChild?2:0);' in touch
+assert 'EspUacMenuPreview_requestRootReveal(1);' in touch
+assert 'EspUacMenuPreview_logoHandoff(1);' in touch and 'EspUacMenuPreview_logoHandoff(0);' in touch
+assert options.index('EspUacMenuPreview_logoHandoff(1);') < options.index('const int returned=returnToMainMenu(')
+assert 'EspUacMenuPreview_logoHandoff(0);' in options
+assert 'logoHandoff=false;' in rom and '!handoff && (!nativeLogoRetained' in rom
+assert 'logoHandoffOrientation==Esp32Orientation_get()' in rom
+assert 'if(handoff)nativeLogoRetained=true;' in rom
+assert 'RootRevealGuard rootReveal(!report->pulseOnly && EspUacMenuPreview_needsRootReveal() && backlightReady);' in video
+print("MAIN-REVEAL P5c: OPTIONS LCD logo handoff; one-shot HELP/LOAD and root reveals")

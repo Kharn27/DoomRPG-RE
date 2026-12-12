@@ -5,6 +5,7 @@
 #include "esp_native_gameplay_hub.h"
 #include "esp_native_gameplay_input.h"
 #include "esp_native_gameplay_save_ui.h"
+#include "esp_inventory_ui.h"
 
 int EspNativeGameplayHubTouchUi_classify(
     int x, int y, EspNativeGameplayTouchHit* hit);
@@ -23,6 +24,10 @@ static int slotX, slotY;
 const EspNativeGameplayHubView* EspNativeGameplayHub_view(void) { return &hub; }
 uint8_t EspNativeGameplaySave_statusCursor(void) { return cursor; }
 static int artSelector;
+#if ESP_INVENTORY_NATIVE
+static int hdActive,baseCalls;
+int EspHubHd_active(void){return hdActive;}
+#endif
 int EspNativeGameplaySave_slotSelectorActive(void) { return slotSelector; }
 int EspNativeGameplaySave_artSelectorActive(void) { return artSelector; }
 int EspNativeGameplaySave_touchSlot(int x, int y) {
@@ -46,6 +51,14 @@ EspNativeGameplayHubStatus EspNativeGameplayHub_handleAction(uint8_t action) {
 }
 int EspNativeGameplayHubTouchUi_classifyBase(
     int x, int y, EspNativeGameplayTouchHit* hit) {
+#if ESP_INVENTORY_NATIVE
+    ++baseCalls;
+    if(hdActive&&!slotSelector){
+        const unsigned target=EspHubHd_hit(hub.page,x,y);
+        if(target==ESP_INVENTORY_MISS)return -1;
+        assert(target>=ESP_INVENTORY_TAB_INV&&target<=ESP_INVENTORY_BACK);
+    }
+#endif
     (void)x; (void)y; (void)hit;
     return 0; /* Distinct fallback witness: actual header/tab logic owns these. */
 }
@@ -170,6 +183,49 @@ int main(void) {
     hub.page = ESP_NATIVE_GAMEPLAY_HUB_PAGE_SYSTEM;
     hub.active = 0;
     assert(EspNativeGameplayHubTouchUi_classify(80, rowTop(2), &hit) == 0);
+#if ESP_INVENTORY_NATIVE
+    hub.active=1;hub.page=ESP_NATIVE_GAMEPLAY_HUB_PAGE_SYSTEM;
+    hdActive=1;slotSelector=artSelector=0;
+    for(int y=0;y<120;++y)for(int x=0;x<160;++x){
+        const uint8_t target=EspHubHd_hit(hub.page,x,y);
+        baseCalls=0;
+        const int result=EspNativeGameplayHubTouchUi_classify(x,y,&hit);
+        if(target>=ESP_HUB_HD_SYS_FIRST&&target<ESP_HUB_HD_SYS_FIRST+3U){
+            const EspInventoryRect q=EspHubHd_systemRect(target-ESP_HUB_HD_SYS_FIRST);
+            assert(result==1&&!baseCalls&&hit.action==ESP_NATIVE_GAMEPLAY_ACTION_SELECT);
+            assert(hit.left==(q.l+1)/2&&hit.right==(q.r-1)/2);
+            assert(hit.top==(q.t+1)/2&&hit.bottom==(q.b-1)/2);
+        }else{
+            assert(baseCalls==1);
+            assert(result==(target==ESP_INVENTORY_MISS?-1:0));
+        }
+    }
+    consumeStatus=ESP_NATIVE_GAMEPLAY_INPUT_OK;
+    pending.action=ESP_NATIVE_GAMEPLAY_ACTION_SELECT;pending.zone=ESP_NATIVE_GAMEPLAY_ZONE_SELECT;
+    pending.logicalX=80;
+    for(unsigned from=0;from<3;++from)for(unsigned to=0;to<3;++to){
+        const EspInventoryRect q=EspHubHd_systemRect(to);
+        cursor=(uint8_t)from;pending.logicalY=(uint8_t)((q.t+q.b)/4);
+        navigationCalls=0;
+        assert(EspNativeGameplayInput_consume(&intent)==ESP_NATIVE_GAMEPLAY_INPUT_OK);
+        assert(cursor==to&&navigationCalls==(from!=to)&&intent.action==ESP_NATIVE_GAMEPLAY_ACTION_SELECT);
+    }
+    cursor=0;navigationFails=1;
+    assert(EspNativeGameplayInput_consume(&intent)==ESP_NATIVE_GAMEPLAY_INPUT_OK);
+    assert(cursor==0&&intent.action==ESP_NATIVE_GAMEPLAY_ACTION_NONE);
+    navigationFails=0;
+    // Even an erroneously retained HD display lease cannot steal the selector.
+    slotSelector=artSelector=1;cursor=ESP_NATIVE_SYS_EXIT;
+    for(int y=0;y<120;++y)for(int x=0;x<160;++x){
+        baseCalls=0;
+        assert(EspNativeGameplayHubTouchUi_classify(x,y,&hit)==1);
+        assert(hit.action==ESP_NATIVE_GAMEPLAY_ACTION_SELECT&&!baseCalls);
+    }
+    slotResult=1;slotCalls=navigationCalls=0;
+    assert(EspNativeGameplayInput_consume(&intent)==ESP_NATIVE_GAMEPLAY_INPUT_OK);
+    assert(slotCalls==1&&!navigationCalls&&cursor==ESP_NATIVE_SYS_EXIT&&intent.action==ESP_NATIVE_GAMEPLAY_ACTION_NONE);
+    puts("PASS HD SYS actual save touch wrapper: 19200 pixels, nine cursor routes, selector precedence and fail-closed navigation");
+#endif
     puts("SYS touch: PASS (card/slot pixels, margins, nine routes, slot dispatch, fail-closed)");
     return 0;
 }

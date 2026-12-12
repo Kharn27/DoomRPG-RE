@@ -1,0 +1,137 @@
+﻿logical_id,name,frame,actual_id,width,height,x_min,x_max,y_min,y_max,shape_offset_payload,shape_offset_file,shape_header_word2,mask_offset_file,mask_bytes,opaque_pixels,texel_offset_combined,stexels_offset_file,packed_bytes,palette_offset_words,palette_offset_file,png,roundtrip_live_bytes,reason
+1,Axe,0,0,63,20,1,63,44,63,0,4,24117441,16,189,584,233472,4,292,1136,2276,01_catalogue_global/001_Axe/frame_00_actual_000.png,PASS,BSP sprite
+1,Axe,1,1,63,20,1,63,44,63,0,4,24117441,16,189,584,233472,4,292,1136,2276,01_catalogue_global/001_Axe/frame_01_actual_001.png,PASS,BSP sprite
+1,Axe,2,2,63,20,1,63,44,63,0,4,24117441,16,189,584,233472,4,292,1136,2276,01_catalogue_global/001_Axe/frame_02_actual_002.png,PASS,BSP sprite
+1,Axe,3,3,63,20,1,63,44,63,0,4,24117441,16,189,584,233472,4,292,1136,2276,01_catalogue_global/001_Axe/frame_03_actual_003.png,PASS,BSP sprite
+2,Fire Ext,0,4,25,31,24,48,33,63,201,205,8913000,217,100,323,234056,296,162,1152,2308,01_catalogue_global/002_Fire_Ext/frame_00_actual_004.png,PASS,BSP sprite
+2,Fire Ext,1,5,25,31,24,48,33,63,201,205,8913000,217,100,323,234056,296,162,1152,2308,01_catalogue_global/002_Fire_Ext/frame_01_actual_005.png,PASS,BSP sprite
+2,Fire Ext,2,6,25,31,24,48,33,63,201,205,8913000,217,100,323,234056,296,162,1152,2308,01_catalogue_global/002_Fire_Ext/frame_02_actual_006.png,PASS,BSP sprite
+2,Fire Ext,3,7,25,31,24,48,33,63,201,205,8913000,217,100,323,234056,296,162,1152,2308,01_catalogue_global/002_Fire_Ext/frame_03_actual_007.png,PASS,BSP sprite
+3,Shotgun,0,8,64,16,0,63,48,63,313,317,25428100,329,128,502,234380,458,251,1168,2340,01_catalogue_global/003_Shotgun/frame_00_actual_008.png,PASS,BSP sprite
+3,Shotgun,1,9,64,16,0,63,48,63,313,317,25428100,329,128,502,234380,458,251,1168,2340,01_catalogue_global/003_Shotgun/frame_01_actual_009.png,PASS,BSP sprite
+3,Shotgun,2,10,64,16,0,63,48,63,313,317,25428100,329,128,502,234380,458,251,1168,2340,01_catalogue_global/003_Shotgun/frame_02_actual_010.png,PASS,BSP sprite
+3,Shotgun,3,11,64,16,0,63,48,63,313,317,25428100,329,128,502,234380,458,251,1168,2340,01_catalogue_global/003_Shotgun/frame_03_actual_011.png,PASS,BSP sprite
+4,Super Shotgn,0,12,55,18,5,59,46,63,453,457,22151337,469,165,487,234882,709,244,1168,2340,01_catalogue_global/004_Super_Shotgn/frame_00_actual_012.png,PASS,BSP sprite
+4,Super Shotgn,1,13,55,18,5,59,46,63,453,457,22151337,469,165,487,234882,709,244,1168,2340,01_catalogue_global/004_Super_Shotgn/frame_01_actual_013.png,PASS,BSP sprite
+4,Super Shotgn,2,14,55,18,5,59,46,63,453,457,22151337,469,165,487,234882,709,244,1168,2340,01_catalogue_global/004_Super_Shotgn/frame_02_actual_014.png,PASS,BSP sprite
+4,Super Shotgn,3,15,55,18,5,59,46,63,453,457,22151337,469,165,487,234882,709,244,1168,2340,01_catalogue_global/004_Super_Shotgn/frame_03_actual_015.png,PASS,BSP sprite
+5,Chaingun,0,16,55,20,5,59,44,63,630,634,22020265,646,165,782,235370,953,391,1168,2340,01_catalogue_global/005_Chaingun/frame_00_actual_016.png,PASS,BSP sprite
+5,Chaingun,1,17,55,20,5,59,44,63,630,634,22020265,646,165,782,235370,953,391,1168,2340,01_catalogue_global/005_Chaingun/frame_01_actual_017.png,PASS,BSP sprite
+5,Chaingun,2,18,55,20,5,59,44,63,630,634,22020265,646,165,782,235370,953,391,1168,2340,01_catalogue_global/005_Chaingun/frame_02_actual_018.png,PASS,BSP sprite
+5,Chaingun,3,19,55,20,5,59,44,63,630,634,22020265,646,165,782,235370,953,391,1168,2340,01_catalogue_global/005_Chaingun/frame_03_actual_019.png,PASS,BSP sprite
+6,Rocket Lnchr,0,20,62,20,1,62,44,63,807,811,24772798,823,186,722,236152,1344,361,1168,2340,01_catalogue_global/006_Rocket_Lnchr/frame_00_actual_020.png,PASS,BSP sprite
+6,Rocket Lnchr,1,21,62,20,1,62,44,63,807,811,24772798,823,186,722,236152,1344,361,1168,2340,01_catalogue_global/006_Rocket_Lnchr/frame_01_actual_021.png,PASS,BSP sprite
+6,Rocket Lnchr,2,22,62,20,1,62,44,63,807,811,24772798,823,186,722,236152,1344,361,1168,2340,01_catalogue_global/006_Rocket_Lnchr/frame_02_actual_022.png,PASS,BSP sprite
+6,Rocket Lnchr,3,23,62,20,1,62,44,63,807,811,24772798,823,186,722,236152,1344,361,1168,2340,01_catalogue_global/006_Rocket_Lnchr/frame_03_actual_023.png,PASS,BSP sprite
+7,Plasma Gun,0,24,54,20,5,58,44,63,1005,1009,22413478,1021,162,674,236874,1705,337,1184,2372,01_catalogue_global/007_Plasma_Gun/frame_00_actual_024.png,PASS,BSP sprite
+7,Plasma Gun,1,25,54,20,5,58,44,63,1005,1009,22413478,1021,162,674,236874,1705,337,1184,2372,01_catalogue_global/007_Plasma_Gun/frame_01_actual_025.png,PASS,BSP sprite
+7,Plasma Gun,2,26,54,20,5,58,44,63,1005,1009,22413478,1021,162,674,236874,1705,337,1184,2372,01_catalogue_global/007_Plasma_Gun/frame_02_actual_026.png,PASS,BSP sprite
+7,Plasma Gun,3,27,54,20,5,58,44,63,1005,1009,22413478,1021,162,674,236874,1705,337,1184,2372,01_catalogue_global/007_Plasma_Gun/frame_03_actual_027.png,PASS,BSP sprite
+8,BFG,0,28,64,37,0,63,27,63,1179,1183,27656516,1195,320,1150,237548,2042,575,1184,2372,01_catalogue_global/008_BFG/frame_00_actual_028.png,PASS,BSP sprite
+8,BFG,1,29,64,37,0,63,27,63,1179,1183,27656516,1195,320,1150,237548,2042,575,1184,2372,01_catalogue_global/008_BFG/frame_01_actual_029.png,PASS,BSP sprite
+8,BFG,2,30,64,37,0,63,27,63,1179,1183,27656516,1195,320,1150,237548,2042,575,1184,2372,01_catalogue_global/008_BFG/frame_02_actual_030.png,PASS,BSP sprite
+8,BFG,3,31,64,37,0,63,27,63,1179,1183,27656516,1195,320,1150,237548,2042,575,1184,2372,01_catalogue_global/008_BFG/frame_03_actual_031.png,PASS,BSP sprite
+65,Red Key,0,298,15,21,25,39,43,63,35954,35958,6029361,35970,45,225,378572,72554,113,2000,4004,01_catalogue_global/065_Red_Key/frame_00_actual_298.png,PASS,BSP sprite
+65,Red Key,1,299,15,21,25,39,43,63,35954,35958,6029361,35970,45,225,378572,72554,113,2000,4004,01_catalogue_global/065_Red_Key/frame_01_actual_299.png,PASS,BSP sprite
+65,Red Key,2,300,15,21,25,39,43,63,35954,35958,6029361,35970,45,225,378572,72554,113,2000,4004,01_catalogue_global/065_Red_Key/frame_02_actual_300.png,PASS,BSP sprite
+65,Red Key,3,301,15,21,25,39,43,63,35954,35958,6029361,35970,45,225,378572,72554,113,2000,4004,01_catalogue_global/065_Red_Key/frame_03_actual_301.png,PASS,BSP sprite
+66,Blue Key,0,302,15,21,25,39,43,63,35954,35958,6029361,35970,45,225,378572,72554,113,2016,4036,01_catalogue_global/066_Blue_Key/frame_00_actual_302.png,PASS,BSP sprite
+66,Blue Key,1,303,15,21,25,39,43,63,35954,35958,6029361,35970,45,225,378572,72554,113,2016,4036,01_catalogue_global/066_Blue_Key/frame_01_actual_303.png,PASS,BSP sprite
+66,Blue Key,2,304,15,21,25,39,43,63,35954,35958,6029361,35970,45,225,378572,72554,113,2016,4036,01_catalogue_global/066_Blue_Key/frame_02_actual_304.png,PASS,BSP sprite
+66,Blue Key,3,305,15,21,25,39,43,63,35954,35958,6029361,35970,45,225,378572,72554,113,2016,4036,01_catalogue_global/066_Blue_Key/frame_03_actual_305.png,PASS,BSP sprite
+67,Green Key,0,306,15,21,25,39,43,63,35954,35958,6029361,35970,45,225,378572,72554,113,2032,4068,01_catalogue_global/067_Green_Key/frame_00_actual_306.png,PASS,BSP sprite
+67,Green Key,1,307,15,21,25,39,43,63,35954,35958,6029361,35970,45,225,378572,72554,113,2032,4068,01_catalogue_global/067_Green_Key/frame_01_actual_307.png,PASS,BSP sprite
+67,Green Key,2,308,15,21,25,39,43,63,35954,35958,6029361,35970,45,225,378572,72554,113,2032,4068,01_catalogue_global/067_Green_Key/frame_02_actual_308.png,PASS,BSP sprite
+67,Green Key,3,309,15,21,25,39,43,63,35954,35958,6029361,35970,45,225,378572,72554,113,2032,4068,01_catalogue_global/067_Green_Key/frame_03_actual_309.png,PASS,BSP sprite
+73,Yellow Key,0,310,15,21,25,39,43,63,35954,35958,6029361,35970,45,225,378572,72554,113,2048,4100,01_catalogue_global/073_Yellow_Key/frame_00_actual_310.png,PASS,BSP sprite
+73,Yellow Key,1,311,15,21,25,39,43,63,35954,35958,6029361,35970,45,225,378572,72554,113,2048,4100,01_catalogue_global/073_Yellow_Key/frame_01_actual_311.png,PASS,BSP sprite
+73,Yellow Key,2,312,15,21,25,39,43,63,35954,35958,6029361,35970,45,225,378572,72554,113,2048,4100,01_catalogue_global/073_Yellow_Key/frame_02_actual_312.png,PASS,BSP sprite
+73,Yellow Key,3,313,15,21,25,39,43,63,35954,35958,6029361,35970,45,225,378572,72554,113,2048,4100,01_catalogue_global/073_Yellow_Key/frame_03_actual_313.png,PASS,BSP sprite
+81,Halon Can,0,314,31,10,19,49,54,63,36011,36015,8388674,36027,62,262,378798,72667,131,2064,4132,01_catalogue_global/081_Halon_Can/frame_00_actual_314.png,PASS,BSP companion_pickup; BSP sprite
+81,Halon Can,1,315,31,10,19,49,54,63,36011,36015,8388674,36027,62,262,378798,72667,131,2064,4132,01_catalogue_global/081_Halon_Can/frame_01_actual_315.png,PASS,BSP companion_pickup; BSP sprite
+81,Halon Can,2,316,31,10,19,49,54,63,36011,36015,8388674,36027,62,262,378798,72667,131,2064,4132,01_catalogue_global/081_Halon_Can/frame_02_actual_316.png,PASS,BSP companion_pickup; BSP sprite
+81,Halon Can,3,317,31,10,19,49,54,63,36011,36015,8388674,36027,62,262,378798,72667,131,2064,4132,01_catalogue_global/081_Halon_Can/frame_03_actual_317.png,PASS,BSP companion_pickup; BSP sprite
+83,Bullet Clip,0,318,16,11,27,42,53,63,36085,36089,4456484,36101,32,112,379060,72798,56,2080,4164,01_catalogue_global/083_Bullet_Clip/frame_00_actual_318.png,PASS,BSP companion_pickup; BSP sprite
+83,Bullet Clip,1,319,16,11,27,42,53,63,36085,36089,4456484,36101,32,112,379060,72798,56,2080,4164,01_catalogue_global/083_Bullet_Clip/frame_01_actual_319.png,PASS,BSP companion_pickup; BSP sprite
+83,Bullet Clip,2,320,16,11,27,42,53,63,36085,36089,4456484,36101,32,112,379060,72798,56,2080,4164,01_catalogue_global/083_Bullet_Clip/frame_02_actual_320.png,PASS,BSP companion_pickup; BSP sprite
+83,Bullet Clip,3,321,16,11,27,42,53,63,36085,36089,4456484,36101,32,112,379060,72798,56,2096,4196,01_catalogue_global/083_Bullet_Clip/frame_03_actual_321.png,PASS,BSP companion_pickup; BSP sprite
+85,Shell Clip,0,322,18,7,24,41,57,63,36129,36133,4980758,36145,18,90,379172,72854,45,2112,4228,01_catalogue_global/085_Shell_Clip/frame_00_actual_322.png,PASS,BSP companion_pickup; BSP sprite
+85,Shell Clip,1,323,18,7,24,41,57,63,36129,36133,4980758,36145,18,90,379172,72854,45,2112,4228,01_catalogue_global/085_Shell_Clip/frame_01_actual_323.png,PASS,BSP companion_pickup; BSP sprite
+85,Shell Clip,2,324,18,7,24,41,57,63,36129,36133,4980758,36145,18,90,379172,72854,45,2112,4228,01_catalogue_global/085_Shell_Clip/frame_02_actual_324.png,PASS,BSP companion_pickup; BSP sprite
+85,Shell Clip,3,325,18,7,24,41,57,63,36129,36133,4980758,36145,18,90,379172,72854,45,2112,4228,01_catalogue_global/085_Shell_Clip/frame_03_actual_325.png,PASS,BSP companion_pickup; BSP sprite
+87,Rocket,0,326,25,24,26,50,39,62,36159,36163,6815823,36175,75,248,379262,72899,124,2128,4260,01_catalogue_global/087_Rocket/frame_00_actual_326.png,PASS,BSP companion_pickup; BSP sprite
+87,Rocket,1,327,25,24,26,50,39,62,36159,36163,6815823,36175,75,248,379262,72899,124,2128,4260,01_catalogue_global/087_Rocket/frame_01_actual_327.png,PASS,BSP companion_pickup; BSP sprite
+87,Rocket,2,328,25,24,26,50,39,62,36159,36163,6815823,36175,75,248,379262,72899,124,2128,4260,01_catalogue_global/087_Rocket/frame_02_actual_328.png,PASS,BSP companion_pickup; BSP sprite
+87,Rocket,3,329,25,24,26,50,39,62,36159,36163,6815823,36175,75,248,379262,72899,124,2128,4260,01_catalogue_global/087_Rocket/frame_03_actual_329.png,PASS,BSP companion_pickup; BSP sprite
+89,Cell Clip,0,330,22,12,23,44,52,63,36246,36250,6029360,36262,44,215,379510,73023,108,2144,4292,01_catalogue_global/089_Cell_Clip/frame_00_actual_330.png,PASS,BSP companion_pickup; BSP sprite
+89,Cell Clip,1,331,22,12,23,44,52,63,36246,36250,6029360,36262,44,215,379510,73023,108,2160,4324,01_catalogue_global/089_Cell_Clip/frame_01_actual_331.png,PASS,BSP companion_pickup; BSP sprite
+89,Cell Clip,2,332,22,12,23,44,52,63,36246,36250,6029360,36262,44,215,379510,73023,108,2144,4292,01_catalogue_global/089_Cell_Clip/frame_02_actual_332.png,PASS,BSP companion_pickup; BSP sprite
+89,Cell Clip,3,333,22,12,23,44,52,63,36246,36250,6029360,36262,44,215,379510,73023,108,2160,4324,01_catalogue_global/089_Cell_Clip/frame_03_actual_333.png,PASS,BSP companion_pickup; BSP sprite
+91,Health Vial,0,334,19,18,25,43,46,63,36302,36306,5242941,36318,57,183,379726,73131,92,2176,4356,01_catalogue_global/091_Health_Vial/frame_00_actual_334.png,PASS,BSP sprite
+91,Health Vial,1,335,19,18,25,43,46,63,36302,36306,5242941,36318,57,183,379726,73131,92,2176,4356,01_catalogue_global/091_Health_Vial/frame_01_actual_335.png,PASS,BSP sprite
+91,Health Vial,2,336,19,18,25,43,46,63,36302,36306,5242941,36318,57,183,379726,73131,92,2176,4356,01_catalogue_global/091_Health_Vial/frame_02_actual_336.png,PASS,BSP sprite
+91,Health Vial,3,337,19,18,25,43,46,63,36302,36306,5242941,36318,57,183,379726,73131,92,2176,4356,01_catalogue_global/091_Health_Vial/frame_03_actual_337.png,PASS,BSP sprite
+92,Armor Shard,0,338,22,15,24,45,49,63,36371,36375,6029360,36387,44,234,379910,73223,117,2192,4388,01_catalogue_global/092_Armor_Shard/frame_00_actual_338.png,PASS,BSP sprite
+92,Armor Shard,1,339,22,15,24,45,49,63,36371,36375,6029360,36387,44,234,379910,73223,117,2192,4388,01_catalogue_global/092_Armor_Shard/frame_01_actual_339.png,PASS,BSP sprite
+92,Armor Shard,2,340,22,15,24,45,49,63,36371,36375,6029360,36387,44,234,379910,73223,117,2208,4420,01_catalogue_global/092_Armor_Shard/frame_02_actual_340.png,PASS,BSP sprite
+92,Armor Shard,3,341,22,15,24,45,49,63,36371,36375,6029360,36387,44,234,379910,73223,117,2208,4420,01_catalogue_global/092_Armor_Shard/frame_03_actual_341.png,PASS,BSP sprite
+93,Flak Jacket,0,342,31,17,16,46,47,63,36427,36431,9306209,36443,93,393,380144,73340,197,2224,4452,01_catalogue_global/093_Flak_Jacket/frame_00_actual_342.png,PASS,BSP sprite
+93,Flak Jacket,1,343,31,17,16,46,47,63,36427,36431,9306209,36443,93,393,380144,73340,197,2224,4452,01_catalogue_global/093_Flak_Jacket/frame_01_actual_343.png,PASS,BSP sprite
+93,Flak Jacket,2,344,31,17,16,46,47,63,36427,36431,9306209,36443,93,393,380144,73340,197,2224,4452,01_catalogue_global/093_Flak_Jacket/frame_02_actual_344.png,PASS,BSP sprite
+93,Flak Jacket,3,345,31,17,16,46,47,63,36427,36431,9306209,36443,93,393,380144,73340,197,2224,4452,01_catalogue_global/093_Flak_Jacket/frame_03_actual_345.png,PASS,BSP sprite
+94,Combat Suit,0,346,31,17,16,46,47,63,36427,36431,9306209,36443,93,393,380144,73340,197,2176,4356,01_catalogue_global/094_Combat_Suit/frame_00_actual_346.png,PASS,BSP sprite
+94,Combat Suit,1,347,31,17,16,46,47,63,36427,36431,9306209,36443,93,393,380144,73340,197,2176,4356,01_catalogue_global/094_Combat_Suit/frame_01_actual_347.png,PASS,BSP sprite
+94,Combat Suit,2,348,31,17,16,46,47,63,36427,36431,9306209,36443,93,393,380144,73340,197,2176,4356,01_catalogue_global/094_Combat_Suit/frame_02_actual_348.png,PASS,BSP sprite
+94,Combat Suit,3,349,31,17,16,46,47,63,36427,36431,9306209,36443,93,393,380144,73340,197,2176,4356,01_catalogue_global/094_Combat_Suit/frame_03_actual_349.png,PASS,BSP sprite
+95,1 credit,0,350,40,16,14,53,46,61,36532,36536,10747988,36548,80,575,380538,73537,288,2240,4484,01_catalogue_global/095_1_credit/frame_00_actual_350.png,PASS,BSP sprite
+95,1 credit,1,351,40,16,14,53,46,61,36624,36628,10747988,36640,80,575,381114,73825,288,2240,4484,01_catalogue_global/095_1_credit/frame_01_actual_351.png,PASS,BSP sprite
+95,1 credit,2,352,40,16,14,53,46,61,36716,36720,10747988,36732,80,575,381690,74113,288,2240,4484,01_catalogue_global/095_1_credit/frame_02_actual_352.png,PASS,BSP sprite
+95,1 credit,3,353,40,16,14,53,46,61,36808,36812,10747988,36824,80,575,382266,74401,288,2240,4484,01_catalogue_global/095_1_credit/frame_03_actual_353.png,PASS,BSP sprite
+96,5 credits,0,354,40,16,14,53,46,61,36532,36536,10747988,36548,80,575,380538,73537,288,2256,4516,01_catalogue_global/096_5_credits/frame_00_actual_354.png,PASS,BSP sprite
+96,5 credits,1,355,40,16,14,53,46,61,36624,36628,10747988,36640,80,575,381114,73825,288,2256,4516,01_catalogue_global/096_5_credits/frame_01_actual_355.png,PASS,BSP sprite
+96,5 credits,2,356,40,16,14,53,46,61,36716,36720,10747988,36732,80,575,381690,74113,288,2256,4516,01_catalogue_global/096_5_credits/frame_02_actual_356.png,PASS,BSP sprite
+96,5 credits,3,357,40,16,14,53,46,61,36808,36812,10747988,36824,80,575,382266,74401,288,2256,4516,01_catalogue_global/096_5_credits/frame_03_actual_357.png,PASS,BSP sprite
+99,Sm Medkit,0,358,38,19,18,55,45,63,36900,36904,10223734,36916,114,585,382842,74689,293,2272,4548,01_catalogue_global/099_Sm_Medkit/frame_00_actual_358.png,PASS,BSP sprite
+99,Sm Medkit,1,359,38,19,18,55,45,63,36900,36904,10223734,36916,114,585,382842,74689,293,2272,4548,01_catalogue_global/099_Sm_Medkit/frame_01_actual_359.png,PASS,BSP sprite
+99,Sm Medkit,2,360,38,19,18,55,45,63,36900,36904,10223734,36916,114,585,382842,74689,293,2272,4548,01_catalogue_global/099_Sm_Medkit/frame_02_actual_360.png,PASS,BSP sprite
+99,Sm Medkit,3,361,38,19,18,55,45,63,36900,36904,10223734,36916,114,585,382842,74689,293,2272,4548,01_catalogue_global/099_Sm_Medkit/frame_03_actual_361.png,PASS,BSP sprite
+100,Lg Medkit,0,362,38,19,18,55,45,63,36900,36904,10223734,36916,114,585,382842,74689,293,2288,4580,01_catalogue_global/100_Lg_Medkit/frame_00_actual_362.png,PASS,BSP sprite
+100,Lg Medkit,1,363,38,19,18,55,45,63,36900,36904,10223734,36916,114,585,382842,74689,293,2288,4580,01_catalogue_global/100_Lg_Medkit/frame_01_actual_363.png,PASS,BSP sprite
+100,Lg Medkit,2,364,38,19,18,55,45,63,36900,36904,10223734,36916,114,585,382842,74689,293,2288,4580,01_catalogue_global/100_Lg_Medkit/frame_02_actual_364.png,PASS,BSP sprite
+100,Lg Medkit,3,365,38,19,18,55,45,63,36900,36904,10223734,36916,114,585,382842,74689,293,2288,4580,01_catalogue_global/100_Lg_Medkit/frame_03_actual_365.png,PASS,BSP sprite
+101,Soul Sphere,0,366,32,25,19,50,39,63,37026,37030,8781956,37042,128,558,383428,74982,279,2304,4612,01_catalogue_global/101_Soul_Sphere/frame_00_actual_366.png,PASS,BSP sprite
+101,Soul Sphere,1,367,32,25,19,50,39,63,37166,37170,8781956,37182,128,556,383986,75261,278,2304,4612,01_catalogue_global/101_Soul_Sphere/frame_01_actual_367.png,PASS,BSP sprite
+101,Soul Sphere,2,368,32,25,19,50,39,63,37026,37030,8781956,37042,128,558,383428,74982,279,2304,4612,01_catalogue_global/101_Soul_Sphere/frame_02_actual_368.png,PASS,BSP sprite
+101,Soul Sphere,3,369,32,25,19,50,39,63,37026,37030,8781956,37042,128,558,383428,74982,279,2304,4612,01_catalogue_global/101_Soul_Sphere/frame_03_actual_369.png,PASS,BSP sprite
+102,Berserker,0,370,32,25,19,50,39,63,37026,37030,8781956,37042,128,558,383428,74982,279,2320,4644,01_catalogue_global/102_Berserker/frame_00_actual_370.png,PASS,BSP sprite
+102,Berserker,1,371,32,25,19,50,39,63,37166,37170,8781956,37182,128,556,383986,75261,278,2320,4644,01_catalogue_global/102_Berserker/frame_01_actual_371.png,PASS,BSP sprite
+102,Berserker,2,372,32,25,19,50,39,63,37026,37030,8781956,37042,128,558,383428,74982,279,2320,4644,01_catalogue_global/102_Berserker/frame_02_actual_372.png,PASS,BSP sprite
+102,Berserker,3,373,32,25,19,50,39,63,37026,37030,8781956,37042,128,558,383428,74982,279,2320,4644,01_catalogue_global/102_Berserker/frame_03_actual_373.png,PASS,BSP sprite
+110,Dog Collar,0,374,35,31,19,53,31,61,37306,37310,12451984,37322,140,433,384542,75539,217,2320,4644,01_catalogue_global/110_Dog_Collar/frame_00_actual_374.png,PASS,BSP sprite
+110,Dog Collar,1,375,35,31,19,53,31,61,37306,37310,12451984,37322,140,433,384542,75539,217,2320,4644,01_catalogue_global/110_Dog_Collar/frame_01_actual_375.png,PASS,BSP sprite
+110,Dog Collar,2,376,35,31,19,53,31,61,37306,37310,12451984,37322,140,433,384542,75539,217,2320,4644,01_catalogue_global/110_Dog_Collar/frame_02_actual_376.png,PASS,BSP sprite
+110,Dog Collar,3,377,35,31,19,53,31,61,37306,37310,12451984,37322,140,433,384542,75539,217,2320,4644,01_catalogue_global/110_Dog_Collar/frame_03_actual_377.png,PASS,BSP sprite
+128,Lava Pool,0,378,63,15,1,63,49,63,37458,37462,17694850,37474,126,633,384976,75756,317,2336,4676,01_catalogue_global/128_Lava_Pool/frame_00_actual_378.png,PASS,BSP sprite
+128,Lava Pool,1,379,63,15,1,63,49,63,37596,37600,17694850,37612,126,633,385610,76073,317,2336,4676,01_catalogue_global/128_Lava_Pool/frame_01_actual_379.png,PASS,BSP sprite
+128,Lava Pool,2,380,63,15,1,63,49,63,37734,37738,17694850,37750,126,633,386244,76390,317,2336,4676,01_catalogue_global/128_Lava_Pool/frame_02_actual_380.png,PASS,BSP sprite
+128,Lava Pool,3,381,63,15,1,63,49,63,37872,37876,17694850,37888,126,633,386878,76707,317,2336,4676,01_catalogue_global/128_Lava_Pool/frame_03_actual_381.png,PASS,BSP sprite
+129,Fire,0,382,64,64,0,63,0,63,38010,38014,21627396,38026,512,2503,387512,77024,1252,2352,4708,01_catalogue_global/129_Fire/frame_00_actual_382.png,PASS,BSP sprite
+129,Fire,1,383,64,60,0,63,4,63,38534,38538,22020612,38550,512,2619,390016,78276,1310,2368,4740,01_catalogue_global/129_Fire/frame_01_actual_383.png,PASS,BSP sprite
+129,Fire,2,384,63,60,1,63,4,63,39058,39062,24773116,39074,504,2517,392636,79586,1259,2384,4772,01_catalogue_global/129_Fire/frame_02_actual_384.png,PASS,BSP sprite
+129,Fire,3,385,63,60,1,63,4,63,39574,39578,22544892,39590,504,2538,395154,80845,1269,2400,4804,01_catalogue_global/129_Fire/frame_03_actual_385.png,PASS,BSP sprite
+130,Barrel,0,386,40,32,20,59,32,63,40090,40094,10748068,40106,160,836,397692,82114,418,2416,4836,01_catalogue_global/130_Barrel/frame_00_actual_386.png,PASS,BSP sprite
+130,Barrel,1,387,40,32,20,59,32,63,40262,40266,10748068,40278,160,836,398528,82532,418,2416,4836,01_catalogue_global/130_Barrel/frame_01_actual_387.png,PASS,BSP sprite
+130,Barrel,2,388,40,32,20,59,32,63,40434,40438,10748068,40450,160,836,399364,82950,418,2416,4836,01_catalogue_global/130_Barrel/frame_02_actual_388.png,PASS,BSP sprite
+130,Barrel,3,389,40,32,20,59,32,63,40262,40266,10748068,40278,160,836,398528,82532,418,2416,4836,01_catalogue_global/130_Barrel/frame_03_actual_389.png,PASS,BSP sprite
+137,,0,414,40,20,12,51,5,24,42644,42648,10748028,42660,120,596,408656,87596,298,2496,4996,01_catalogue_global/137_sprite/frame_00_actual_414.png,PASS,BSP sprite
+137,,1,415,40,20,12,51,5,24,42644,42648,10748028,42660,120,596,408656,87596,298,2496,4996,01_catalogue_global/137_sprite/frame_01_actual_415.png,PASS,BSP sprite
+137,,2,416,40,20,12,51,5,24,42644,42648,10748028,42660,120,596,408656,87596,298,2496,4996,01_catalogue_global/137_sprite/frame_02_actual_416.png,PASS,BSP sprite
+137,,3,417,40,20,12,51,5,24,42644,42648,10748028,42660,120,596,408656,87596,298,2496,4996,01_catalogue_global/137_sprite/frame_03_actual_417.png,PASS,BSP sprite
+161,Crate,0,478,49,32,13,61,32,63,45736,45740,13107400,45752,196,1237,420650,93593,619,2736,5476,01_catalogue_global/161_Crate/frame_00_actual_478.png,PASS,BSP sprite
+161,Crate,1,479,49,32,13,61,32,63,45736,45740,13107400,45752,196,1237,420650,93593,619,2736,5476,01_catalogue_global/161_Crate/frame_01_actual_479.png,PASS,BSP sprite
+161,Crate,2,480,49,32,13,61,32,63,45736,45740,13107400,45752,196,1237,420650,93593,619,2736,5476,01_catalogue_global/161_Crate/frame_02_actual_480.png,PASS,BSP sprite
+161,Crate,3,481,49,32,13,61,32,63,45736,45740,13107400,45752,196,1237,420650,93593,619,2736,5476,01_catalogue_global/161_Crate/frame_03_actual_481.png,PASS,BSP sprite
+162,Crate,0,482,49,32,13,61,32,63,45736,45740,13107400,45752,196,1237,420650,93593,619,2752,5508,01_catalogue_global/162_Crate/frame_00_actual_482.png,PASS,BSP sprite
+162,Crate,1,483,49,32,13,61,32,63,45736,45740,13107400,45752,196,1237,420650,93593,619,2752,5508,01_catalogue_global/162_Crate/frame_01_actual_483.png,PASS,BSP sprite
+162,Crate,2,484,49,32,13,61,32,63,45736,45740,13107400,45752,196,1237,420650,93593,619,2752,5508,01_catalogue_global/162_Crate/frame_02_actual_484.png,PASS,BSP sprite
+162,Crate,3,485,49,32,13,61,32,63,45736,45740,13107400,45752,196,1237,420650,93593,619,2752,5508,01_catalogue_global/162_Crate/frame_03_actual_485.png,PASS,BSP sprite

@@ -1,0 +1,2363 @@
+{
+  "bsp": "level03.bsp",
+  "name": "Sector 3",
+  "scope": "BSP references and recovered dependencies only; not exhaustive runtime dependencies",
+  "resource_reasons": {
+    "4": [
+      "BSP sprite"
+    ],
+    "7": [
+      "BSP sprite"
+    ],
+    "17": [
+      "BSP sprite"
+    ],
+    "18": [
+      "BSP sprite"
+    ],
+    "20": [
+      "BSP sprite"
+    ],
+    "21": [
+      "BSP sprite"
+    ],
+    "23": [
+      "BSP sprite"
+    ],
+    "24": [
+      "BSP sprite"
+    ],
+    "29": [
+      "BSP sprite"
+    ],
+    "30": [
+      "BSP sprite"
+    ],
+    "32": [
+      "BSP sprite"
+    ],
+    "33": [
+      "BSP sprite"
+    ],
+    "35": [
+      "BSP sprite"
+    ],
+    "41": [
+      "BSP sprite"
+    ],
+    "44": [
+      "BSP sprite"
+    ],
+    "47": [
+      "BSP sprite"
+    ],
+    "50": [
+      "BSP sprite"
+    ],
+    "67": [
+      "BSP sprite"
+    ],
+    "81": [
+      "BSP sprite"
+    ],
+    "83": [
+      "BSP companion_pickup",
+      "BSP sprite"
+    ],
+    "85": [
+      "BSP companion_pickup",
+      "BSP sprite"
+    ],
+    "89": [
+      "BSP companion_pickup"
+    ],
+    "91": [
+      "BSP sprite"
+    ],
+    "92": [
+      "BSP sprite"
+    ],
+    "93": [
+      "BSP sprite"
+    ],
+    "94": [
+      "BSP sprite"
+    ],
+    "95": [
+      "BSP sprite"
+    ],
+    "96": [
+      "BSP sprite"
+    ],
+    "99": [
+      "BSP sprite"
+    ],
+    "101": [
+      "BSP sprite"
+    ],
+    "110": [
+      "BSP sprite"
+    ],
+    "130": [
+      "BSP sprite"
+    ],
+    "135": [
+      "BSP sprite"
+    ],
+    "136": [
+      "glow dependency"
+    ],
+    "137": [
+      "BSP sprite"
+    ],
+    "138": [
+      "BSP sprite"
+    ],
+    "139": [
+      "BSP sprite"
+    ],
+    "145": [
+      "BSP sprite"
+    ],
+    "150": [
+      "BSP sprite"
+    ],
+    "151": [
+      "BSP sprite"
+    ],
+    "209": [
+      "BSP sprite"
+    ],
+    "210": [
+      "BSP sprite"
+    ],
+    "211": [
+      "BSP sprite"
+    ],
+    "212": [
+      "BSP sprite"
+    ],
+    "213": [
+      "BSP sprite"
+    ],
+    "216": [
+      "BSP sprite"
+    ]
+  },
+  "shapes": [
+    {
+      "id": "shape_000453",
+      "png": "sprites_uniques/004_Super_Shotgn/shape_000453_actual_012.png"
+    },
+    {
+      "id": "shape_001005",
+      "png": "sprites_uniques/007_Plasma_Gun/shape_001005_actual_024.png"
+    },
+    {
+      "id": "shape_001511",
+      "png": "sprites_uniques/017_Zombie_Pvt/shape_001511_actual_032.png"
+    },
+    {
+      "id": "shape_001873",
+      "png": "sprites_uniques/017_Zombie_Pvt/shape_001873_actual_033.png"
+    },
+    {
+      "id": "shape_002172",
+      "png": "sprites_uniques/017_Zombie_Pvt/shape_002172_actual_034.png"
+    },
+    {
+      "id": "shape_002343",
+      "png": "sprites_uniques/017_Zombie_Pvt/shape_002343_actual_035.png"
+    },
+    {
+      "id": "shape_002677",
+      "png": "sprites_uniques/017_Zombie_Pvt/shape_002677_actual_036.png"
+    },
+    {
+      "id": "shape_003039",
+      "png": "sprites_uniques/017_Zombie_Pvt/shape_003039_actual_038.png"
+    },
+    {
+      "id": "shape_003408",
+      "png": "sprites_uniques/020_Hellhound/shape_003408_actual_053.png"
+    },
+    {
+      "id": "shape_003618",
+      "png": "sprites_uniques/020_Hellhound/shape_003618_actual_054.png"
+    },
+    {
+      "id": "shape_004006",
+      "png": "sprites_uniques/020_Hellhound/shape_004006_actual_055.png"
+    },
+    {
+      "id": "shape_004171",
+      "png": "sprites_uniques/020_Hellhound/shape_004171_actual_056.png"
+    },
+    {
+      "id": "shape_004353",
+      "png": "sprites_uniques/020_Hellhound/shape_004353_actual_057.png"
+    },
+    {
+      "id": "shape_004813",
+      "png": "sprites_uniques/020_Hellhound/shape_004813_actual_059.png"
+    },
+    {
+      "id": "shape_005119",
+      "png": "sprites_uniques/023_Troop/shape_005119_actual_074.png"
+    },
+    {
+      "id": "shape_005531",
+      "png": "sprites_uniques/023_Troop/shape_005531_actual_075.png"
+    },
+    {
+      "id": "shape_005943",
+      "png": "sprites_uniques/023_Troop/shape_005943_actual_076.png"
+    },
+    {
+      "id": "shape_006147",
+      "png": "sprites_uniques/023_Troop/shape_006147_actual_077.png"
+    },
+    {
+      "id": "shape_006543",
+      "png": "sprites_uniques/023_Troop/shape_006543_actual_078.png"
+    },
+    {
+      "id": "shape_007027",
+      "png": "sprites_uniques/023_Troop/shape_007027_actual_080.png"
+    },
+    {
+      "id": "shape_009842",
+      "png": "sprites_uniques/029_Phantom/shape_009842_actual_116.png"
+    },
+    {
+      "id": "shape_010162",
+      "png": "sprites_uniques/029_Phantom/shape_010162_actual_117.png"
+    },
+    {
+      "id": "shape_010482",
+      "png": "sprites_uniques/029_Phantom/shape_010482_actual_118.png"
+    },
+    {
+      "id": "shape_010606",
+      "png": "sprites_uniques/029_Phantom/shape_010606_actual_119.png"
+    },
+    {
+      "id": "shape_010926",
+      "png": "sprites_uniques/029_Phantom/shape_010926_actual_120.png"
+    },
+    {
+      "id": "shape_011253",
+      "png": "sprites_uniques/029_Phantom/shape_011253_actual_122.png"
+    },
+    {
+      "id": "shape_011537",
+      "png": "sprites_uniques/032_Bull_Demon/shape_011537_actual_137.png"
+    },
+    {
+      "id": "shape_011892",
+      "png": "sprites_uniques/032_Bull_Demon/shape_011892_actual_138.png"
+    },
+    {
+      "id": "shape_012275",
+      "png": "sprites_uniques/032_Bull_Demon/shape_012275_actual_139.png"
+    },
+    {
+      "id": "shape_012543",
+      "png": "sprites_uniques/032_Bull_Demon/shape_012543_actual_140.png"
+    },
+    {
+      "id": "shape_012898",
+      "png": "sprites_uniques/032_Bull_Demon/shape_012898_actual_141.png"
+    },
+    {
+      "id": "shape_013330",
+      "png": "sprites_uniques/032_Bull_Demon/shape_013330_actual_143.png"
+    },
+    {
+      "id": "shape_015749",
+      "png": "sprites_uniques/035_Malwrath/shape_015749_actual_158.png"
+    },
+    {
+      "id": "shape_016273",
+      "png": "sprites_uniques/035_Malwrath/shape_016273_actual_159.png"
+    },
+    {
+      "id": "shape_016797",
+      "png": "sprites_uniques/035_Malwrath/shape_016797_actual_160.png"
+    },
+    {
+      "id": "shape_017129",
+      "png": "sprites_uniques/035_Malwrath/shape_017129_actual_161.png"
+    },
+    {
+      "id": "shape_017653",
+      "png": "sprites_uniques/035_Malwrath/shape_017653_actual_162.png"
+    },
+    {
+      "id": "shape_018161",
+      "png": "sprites_uniques/035_Malwrath/shape_018161_actual_164.png"
+    },
+    {
+      "id": "shape_021440",
+      "png": "sprites_uniques/041_Ghoul/shape_021440_actual_200.png"
+    },
+    {
+      "id": "shape_021828",
+      "png": "sprites_uniques/041_Ghoul/shape_021828_actual_201.png"
+    },
+    {
+      "id": "shape_022183",
+      "png": "sprites_uniques/041_Ghoul/shape_022183_actual_203.png"
+    },
+    {
+      "id": "shape_022611",
+      "png": "sprites_uniques/041_Ghoul/shape_022611_actual_204.png"
+    },
+    {
+      "id": "shape_023135",
+      "png": "sprites_uniques/041_Ghoul/shape_023135_actual_205.png"
+    },
+    {
+      "id": "shape_023497",
+      "png": "sprites_uniques/041_Ghoul/shape_023497_actual_206.png"
+    },
+    {
+      "id": "shape_024005",
+      "png": "sprites_uniques/044_Behemoth/shape_024005_actual_221.png"
+    },
+    {
+      "id": "shape_024529",
+      "png": "sprites_uniques/044_Behemoth/shape_024529_actual_222.png"
+    },
+    {
+      "id": "shape_025053",
+      "png": "sprites_uniques/044_Behemoth/shape_025053_actual_223.png"
+    },
+    {
+      "id": "shape_025321",
+      "png": "sprites_uniques/044_Behemoth/shape_025321_actual_224.png"
+    },
+    {
+      "id": "shape_025845",
+      "png": "sprites_uniques/044_Behemoth/shape_025845_actual_225.png"
+    },
+    {
+      "id": "shape_026241",
+      "png": "sprites_uniques/044_Behemoth/shape_026241_actual_227.png"
+    },
+    {
+      "id": "shape_026765",
+      "png": "sprites_uniques/048_Archvile/shape_026765_actual_249.png"
+    },
+    {
+      "id": "shape_027092",
+      "png": "sprites_uniques/048_Archvile/shape_027092_actual_250.png"
+    },
+    {
+      "id": "shape_027616",
+      "png": "sprites_uniques/048_Archvile/shape_027616_actual_251.png"
+    },
+    {
+      "id": "shape_027784",
+      "png": "sprites_uniques/048_Archvile/shape_027784_actual_252.png"
+    },
+    {
+      "id": "shape_028132",
+      "png": "sprites_uniques/048_Archvile/shape_028132_actual_253.png"
+    },
+    {
+      "id": "shape_028504",
+      "png": "sprites_uniques/048_Archvile/shape_028504_actual_254.png"
+    },
+    {
+      "id": "shape_028900",
+      "png": "sprites_uniques/048_Archvile/shape_028900_actual_255.png"
+    },
+    {
+      "id": "shape_029178",
+      "png": "sprites_uniques/050_Ogre/shape_029178_actual_263.png"
+    },
+    {
+      "id": "shape_029582",
+      "png": "sprites_uniques/050_Ogre/shape_029582_actual_264.png"
+    },
+    {
+      "id": "shape_030106",
+      "png": "sprites_uniques/050_Ogre/shape_030106_actual_265.png"
+    },
+    {
+      "id": "shape_030338",
+      "png": "sprites_uniques/050_Ogre/shape_030338_actual_266.png"
+    },
+    {
+      "id": "shape_030726",
+      "png": "sprites_uniques/050_Ogre/shape_030726_actual_267.png"
+    },
+    {
+      "id": "shape_031210",
+      "png": "sprites_uniques/050_Ogre/shape_031210_actual_268.png"
+    },
+    {
+      "id": "shape_031694",
+      "png": "sprites_uniques/050_Ogre/shape_031694_actual_269.png"
+    },
+    {
+      "id": "shape_035954",
+      "png": "sprites_uniques/065_Red_Key/shape_035954_actual_298.png"
+    },
+    {
+      "id": "shape_036011",
+      "png": "sprites_uniques/081_Halon_Can/shape_036011_actual_314.png"
+    },
+    {
+      "id": "shape_036085",
+      "png": "sprites_uniques/083_Bullet_Clip/shape_036085_actual_318.png"
+    },
+    {
+      "id": "shape_036129",
+      "png": "sprites_uniques/085_Shell_Clip/shape_036129_actual_322.png"
+    },
+    {
+      "id": "shape_036246",
+      "png": "sprites_uniques/089_Cell_Clip/shape_036246_actual_330.png"
+    },
+    {
+      "id": "shape_036302",
+      "png": "sprites_uniques/091_Health_Vial/shape_036302_actual_334.png"
+    },
+    {
+      "id": "shape_036371",
+      "png": "sprites_uniques/092_Armor_Shard/shape_036371_actual_338.png"
+    },
+    {
+      "id": "shape_036427",
+      "png": "sprites_uniques/093_Flak_Jacket/shape_036427_actual_342.png"
+    },
+    {
+      "id": "shape_036532",
+      "png": "sprites_uniques/095_1_credit/shape_036532_actual_350.png"
+    },
+    {
+      "id": "shape_036624",
+      "png": "sprites_uniques/095_1_credit/shape_036624_actual_351.png"
+    },
+    {
+      "id": "shape_036716",
+      "png": "sprites_uniques/095_1_credit/shape_036716_actual_352.png"
+    },
+    {
+      "id": "shape_036808",
+      "png": "sprites_uniques/095_1_credit/shape_036808_actual_353.png"
+    },
+    {
+      "id": "shape_036900",
+      "png": "sprites_uniques/099_Sm_Medkit/shape_036900_actual_358.png"
+    },
+    {
+      "id": "shape_037026",
+      "png": "sprites_uniques/101_Soul_Sphere/shape_037026_actual_366.png"
+    },
+    {
+      "id": "shape_037166",
+      "png": "sprites_uniques/101_Soul_Sphere/shape_037166_actual_367.png"
+    },
+    {
+      "id": "shape_037306",
+      "png": "sprites_uniques/110_Dog_Collar/shape_037306_actual_374.png"
+    },
+    {
+      "id": "shape_040090",
+      "png": "sprites_uniques/130_Barrel/shape_040090_actual_386.png"
+    },
+    {
+      "id": "shape_040262",
+      "png": "sprites_uniques/130_Barrel/shape_040262_actual_387.png"
+    },
+    {
+      "id": "shape_040434",
+      "png": "sprites_uniques/130_Barrel/shape_040434_actual_388.png"
+    },
+    {
+      "id": "shape_042168",
+      "png": "sprites_uniques/135_Yellow_Lamp/shape_042168_actual_406.png"
+    },
+    {
+      "id": "shape_042432",
+      "png": "sprites_uniques/136_sprite/shape_042432_actual_410.png"
+    },
+    {
+      "id": "shape_042644",
+      "png": "sprites_uniques/137_sprite/shape_042644_actual_414.png"
+    },
+    {
+      "id": "shape_042776",
+      "png": "sprites_uniques/138_sprite/shape_042776_actual_418.png"
+    },
+    {
+      "id": "shape_042832",
+      "png": "sprites_uniques/139_Cabinet/shape_042832_actual_422.png"
+    },
+    {
+      "id": "shape_044026",
+      "png": "sprites_uniques/145_Civilian/shape_044026_actual_446.png"
+    },
+    {
+      "id": "shape_044290",
+      "png": "sprites_uniques/145_Civilian/shape_044290_actual_447.png"
+    },
+    {
+      "id": "shape_053241",
+      "png": "sprites_uniques/209_sprite/shape_053241_actual_562.png"
+    },
+    {
+      "id": "shape_053725",
+      "png": "sprites_uniques/210_sprite/shape_053725_actual_566.png"
+    },
+    {
+      "id": "shape_054241",
+      "png": "sprites_uniques/211_sprite/shape_054241_actual_570.png"
+    },
+    {
+      "id": "shape_054669",
+      "png": "sprites_uniques/212_sprite/shape_054669_actual_574.png"
+    },
+    {
+      "id": "shape_056049",
+      "png": "sprites_uniques/216_sprite/shape_056049_actual_590.png"
+    }
+  ],
+  "aliases": [
+    {
+      "actual_id": 12,
+      "logical_id": 4,
+      "frame": 0,
+      "name": "Super Shotgn",
+      "shape_id": "shape_000453",
+      "palette_offset_words": 1168
+    },
+    {
+      "actual_id": 13,
+      "logical_id": 4,
+      "frame": 1,
+      "name": "Super Shotgn",
+      "shape_id": "shape_000453",
+      "palette_offset_words": 1168
+    },
+    {
+      "actual_id": 14,
+      "logical_id": 4,
+      "frame": 2,
+      "name": "Super Shotgn",
+      "shape_id": "shape_000453",
+      "palette_offset_words": 1168
+    },
+    {
+      "actual_id": 15,
+      "logical_id": 4,
+      "frame": 3,
+      "name": "Super Shotgn",
+      "shape_id": "shape_000453",
+      "palette_offset_words": 1168
+    },
+    {
+      "actual_id": 24,
+      "logical_id": 7,
+      "frame": 0,
+      "name": "Plasma Gun",
+      "shape_id": "shape_001005",
+      "palette_offset_words": 1184
+    },
+    {
+      "actual_id": 25,
+      "logical_id": 7,
+      "frame": 1,
+      "name": "Plasma Gun",
+      "shape_id": "shape_001005",
+      "palette_offset_words": 1184
+    },
+    {
+      "actual_id": 26,
+      "logical_id": 7,
+      "frame": 2,
+      "name": "Plasma Gun",
+      "shape_id": "shape_001005",
+      "palette_offset_words": 1184
+    },
+    {
+      "actual_id": 27,
+      "logical_id": 7,
+      "frame": 3,
+      "name": "Plasma Gun",
+      "shape_id": "shape_001005",
+      "palette_offset_words": 1184
+    },
+    {
+      "actual_id": 32,
+      "logical_id": 17,
+      "frame": 0,
+      "name": "Zombie Pvt",
+      "shape_id": "shape_001511",
+      "palette_offset_words": 1200
+    },
+    {
+      "actual_id": 33,
+      "logical_id": 17,
+      "frame": 1,
+      "name": "Zombie Pvt",
+      "shape_id": "shape_001873",
+      "palette_offset_words": 1200
+    },
+    {
+      "actual_id": 34,
+      "logical_id": 17,
+      "frame": 2,
+      "name": "Zombie Pvt",
+      "shape_id": "shape_002172",
+      "palette_offset_words": 1216
+    },
+    {
+      "actual_id": 35,
+      "logical_id": 17,
+      "frame": 3,
+      "name": "Zombie Pvt",
+      "shape_id": "shape_002343",
+      "palette_offset_words": 1200
+    },
+    {
+      "actual_id": 36,
+      "logical_id": 17,
+      "frame": 4,
+      "name": "Zombie Pvt",
+      "shape_id": "shape_002677",
+      "palette_offset_words": 1232
+    },
+    {
+      "actual_id": 37,
+      "logical_id": 17,
+      "frame": 5,
+      "name": "Zombie Pvt",
+      "shape_id": "shape_001873",
+      "palette_offset_words": 1200
+    },
+    {
+      "actual_id": 38,
+      "logical_id": 17,
+      "frame": 6,
+      "name": "Zombie Pvt",
+      "shape_id": "shape_003039",
+      "palette_offset_words": 1232
+    },
+    {
+      "actual_id": 39,
+      "logical_id": 18,
+      "frame": 0,
+      "name": "Zombie Lt",
+      "shape_id": "shape_001511",
+      "palette_offset_words": 1248
+    },
+    {
+      "actual_id": 40,
+      "logical_id": 18,
+      "frame": 1,
+      "name": "Zombie Lt",
+      "shape_id": "shape_001873",
+      "palette_offset_words": 1248
+    },
+    {
+      "actual_id": 41,
+      "logical_id": 18,
+      "frame": 2,
+      "name": "Zombie Lt",
+      "shape_id": "shape_002172",
+      "palette_offset_words": 1264
+    },
+    {
+      "actual_id": 42,
+      "logical_id": 18,
+      "frame": 3,
+      "name": "Zombie Lt",
+      "shape_id": "shape_002343",
+      "palette_offset_words": 1248
+    },
+    {
+      "actual_id": 43,
+      "logical_id": 18,
+      "frame": 4,
+      "name": "Zombie Lt",
+      "shape_id": "shape_002677",
+      "palette_offset_words": 1280
+    },
+    {
+      "actual_id": 44,
+      "logical_id": 18,
+      "frame": 5,
+      "name": "Zombie Lt",
+      "shape_id": "shape_001873",
+      "palette_offset_words": 1248
+    },
+    {
+      "actual_id": 45,
+      "logical_id": 18,
+      "frame": 6,
+      "name": "Zombie Lt",
+      "shape_id": "shape_003039",
+      "palette_offset_words": 1280
+    },
+    {
+      "actual_id": 53,
+      "logical_id": 20,
+      "frame": 0,
+      "name": "Hellhound",
+      "shape_id": "shape_003408",
+      "palette_offset_words": 1344
+    },
+    {
+      "actual_id": 54,
+      "logical_id": 20,
+      "frame": 1,
+      "name": "Hellhound",
+      "shape_id": "shape_003618",
+      "palette_offset_words": 1344
+    },
+    {
+      "actual_id": 55,
+      "logical_id": 20,
+      "frame": 2,
+      "name": "Hellhound",
+      "shape_id": "shape_004006",
+      "palette_offset_words": 1344
+    },
+    {
+      "actual_id": 56,
+      "logical_id": 20,
+      "frame": 3,
+      "name": "Hellhound",
+      "shape_id": "shape_004171",
+      "palette_offset_words": 1344
+    },
+    {
+      "actual_id": 57,
+      "logical_id": 20,
+      "frame": 4,
+      "name": "Hellhound",
+      "shape_id": "shape_004353",
+      "palette_offset_words": 1344
+    },
+    {
+      "actual_id": 58,
+      "logical_id": 20,
+      "frame": 5,
+      "name": "Hellhound",
+      "shape_id": "shape_003618",
+      "palette_offset_words": 1344
+    },
+    {
+      "actual_id": 59,
+      "logical_id": 20,
+      "frame": 6,
+      "name": "Hellhound",
+      "shape_id": "shape_004813",
+      "palette_offset_words": 1344
+    },
+    {
+      "actual_id": 60,
+      "logical_id": 21,
+      "frame": 0,
+      "name": "Cerberus",
+      "shape_id": "shape_003408",
+      "palette_offset_words": 1360
+    },
+    {
+      "actual_id": 61,
+      "logical_id": 21,
+      "frame": 1,
+      "name": "Cerberus",
+      "shape_id": "shape_003618",
+      "palette_offset_words": 1360
+    },
+    {
+      "actual_id": 62,
+      "logical_id": 21,
+      "frame": 2,
+      "name": "Cerberus",
+      "shape_id": "shape_004006",
+      "palette_offset_words": 1360
+    },
+    {
+      "actual_id": 63,
+      "logical_id": 21,
+      "frame": 3,
+      "name": "Cerberus",
+      "shape_id": "shape_004171",
+      "palette_offset_words": 1360
+    },
+    {
+      "actual_id": 64,
+      "logical_id": 21,
+      "frame": 4,
+      "name": "Cerberus",
+      "shape_id": "shape_004353",
+      "palette_offset_words": 1360
+    },
+    {
+      "actual_id": 65,
+      "logical_id": 21,
+      "frame": 5,
+      "name": "Cerberus",
+      "shape_id": "shape_003618",
+      "palette_offset_words": 1360
+    },
+    {
+      "actual_id": 66,
+      "logical_id": 21,
+      "frame": 6,
+      "name": "Cerberus",
+      "shape_id": "shape_004813",
+      "palette_offset_words": 1360
+    },
+    {
+      "actual_id": 74,
+      "logical_id": 23,
+      "frame": 0,
+      "name": "Troop",
+      "shape_id": "shape_005119",
+      "palette_offset_words": 1392
+    },
+    {
+      "actual_id": 75,
+      "logical_id": 23,
+      "frame": 1,
+      "name": "Troop",
+      "shape_id": "shape_005531",
+      "palette_offset_words": 1392
+    },
+    {
+      "actual_id": 76,
+      "logical_id": 23,
+      "frame": 2,
+      "name": "Troop",
+      "shape_id": "shape_005943",
+      "palette_offset_words": 1392
+    },
+    {
+      "actual_id": 77,
+      "logical_id": 23,
+      "frame": 3,
+      "name": "Troop",
+      "shape_id": "shape_006147",
+      "palette_offset_words": 1392
+    },
+    {
+      "actual_id": 78,
+      "logical_id": 23,
+      "frame": 4,
+      "name": "Troop",
+      "shape_id": "shape_006543",
+      "palette_offset_words": 1392
+    },
+    {
+      "actual_id": 79,
+      "logical_id": 23,
+      "frame": 5,
+      "name": "Troop",
+      "shape_id": "shape_005531",
+      "palette_offset_words": 1392
+    },
+    {
+      "actual_id": 80,
+      "logical_id": 23,
+      "frame": 6,
+      "name": "Troop",
+      "shape_id": "shape_007027",
+      "palette_offset_words": 1392
+    },
+    {
+      "actual_id": 81,
+      "logical_id": 24,
+      "frame": 0,
+      "name": "Commando",
+      "shape_id": "shape_005119",
+      "palette_offset_words": 1408
+    },
+    {
+      "actual_id": 82,
+      "logical_id": 24,
+      "frame": 1,
+      "name": "Commando",
+      "shape_id": "shape_005531",
+      "palette_offset_words": 1408
+    },
+    {
+      "actual_id": 83,
+      "logical_id": 24,
+      "frame": 2,
+      "name": "Commando",
+      "shape_id": "shape_005943",
+      "palette_offset_words": 1408
+    },
+    {
+      "actual_id": 84,
+      "logical_id": 24,
+      "frame": 3,
+      "name": "Commando",
+      "shape_id": "shape_006147",
+      "palette_offset_words": 1408
+    },
+    {
+      "actual_id": 85,
+      "logical_id": 24,
+      "frame": 4,
+      "name": "Commando",
+      "shape_id": "shape_006543",
+      "palette_offset_words": 1408
+    },
+    {
+      "actual_id": 86,
+      "logical_id": 24,
+      "frame": 5,
+      "name": "Commando",
+      "shape_id": "shape_005531",
+      "palette_offset_words": 1408
+    },
+    {
+      "actual_id": 87,
+      "logical_id": 24,
+      "frame": 6,
+      "name": "Commando",
+      "shape_id": "shape_007027",
+      "palette_offset_words": 1408
+    },
+    {
+      "actual_id": 116,
+      "logical_id": 29,
+      "frame": 0,
+      "name": "Phantom",
+      "shape_id": "shape_009842",
+      "palette_offset_words": 1488
+    },
+    {
+      "actual_id": 117,
+      "logical_id": 29,
+      "frame": 1,
+      "name": "Phantom",
+      "shape_id": "shape_010162",
+      "palette_offset_words": 1488
+    },
+    {
+      "actual_id": 118,
+      "logical_id": 29,
+      "frame": 2,
+      "name": "Phantom",
+      "shape_id": "shape_010482",
+      "palette_offset_words": 1488
+    },
+    {
+      "actual_id": 119,
+      "logical_id": 29,
+      "frame": 3,
+      "name": "Phantom",
+      "shape_id": "shape_010606",
+      "palette_offset_words": 1488
+    },
+    {
+      "actual_id": 120,
+      "logical_id": 29,
+      "frame": 4,
+      "name": "Phantom",
+      "shape_id": "shape_010926",
+      "palette_offset_words": 1488
+    },
+    {
+      "actual_id": 121,
+      "logical_id": 29,
+      "frame": 5,
+      "name": "Phantom",
+      "shape_id": "shape_010162",
+      "palette_offset_words": 1488
+    },
+    {
+      "actual_id": 122,
+      "logical_id": 29,
+      "frame": 6,
+      "name": "Phantom",
+      "shape_id": "shape_011253",
+      "palette_offset_words": 1488
+    },
+    {
+      "actual_id": 123,
+      "logical_id": 30,
+      "frame": 0,
+      "name": "Lost Soul",
+      "shape_id": "shape_009842",
+      "palette_offset_words": 1504
+    },
+    {
+      "actual_id": 124,
+      "logical_id": 30,
+      "frame": 1,
+      "name": "Lost Soul",
+      "shape_id": "shape_010162",
+      "palette_offset_words": 1504
+    },
+    {
+      "actual_id": 125,
+      "logical_id": 30,
+      "frame": 2,
+      "name": "Lost Soul",
+      "shape_id": "shape_010482",
+      "palette_offset_words": 1504
+    },
+    {
+      "actual_id": 126,
+      "logical_id": 30,
+      "frame": 3,
+      "name": "Lost Soul",
+      "shape_id": "shape_010606",
+      "palette_offset_words": 1504
+    },
+    {
+      "actual_id": 127,
+      "logical_id": 30,
+      "frame": 4,
+      "name": "Lost Soul",
+      "shape_id": "shape_010926",
+      "palette_offset_words": 1504
+    },
+    {
+      "actual_id": 128,
+      "logical_id": 30,
+      "frame": 5,
+      "name": "Lost Soul",
+      "shape_id": "shape_010162",
+      "palette_offset_words": 1504
+    },
+    {
+      "actual_id": 129,
+      "logical_id": 30,
+      "frame": 6,
+      "name": "Lost Soul",
+      "shape_id": "shape_011253",
+      "palette_offset_words": 1504
+    },
+    {
+      "actual_id": 137,
+      "logical_id": 32,
+      "frame": 0,
+      "name": "Bull Demon",
+      "shape_id": "shape_011537",
+      "palette_offset_words": 1536
+    },
+    {
+      "actual_id": 138,
+      "logical_id": 32,
+      "frame": 1,
+      "name": "Bull Demon",
+      "shape_id": "shape_011892",
+      "palette_offset_words": 1536
+    },
+    {
+      "actual_id": 139,
+      "logical_id": 32,
+      "frame": 2,
+      "name": "Bull Demon",
+      "shape_id": "shape_012275",
+      "palette_offset_words": 1536
+    },
+    {
+      "actual_id": 140,
+      "logical_id": 32,
+      "frame": 3,
+      "name": "Bull Demon",
+      "shape_id": "shape_012543",
+      "palette_offset_words": 1536
+    },
+    {
+      "actual_id": 141,
+      "logical_id": 32,
+      "frame": 4,
+      "name": "Bull Demon",
+      "shape_id": "shape_012898",
+      "palette_offset_words": 1536
+    },
+    {
+      "actual_id": 142,
+      "logical_id": 32,
+      "frame": 5,
+      "name": "Bull Demon",
+      "shape_id": "shape_011892",
+      "palette_offset_words": 1536
+    },
+    {
+      "actual_id": 143,
+      "logical_id": 32,
+      "frame": 6,
+      "name": "Bull Demon",
+      "shape_id": "shape_013330",
+      "palette_offset_words": 1536
+    },
+    {
+      "actual_id": 144,
+      "logical_id": 33,
+      "frame": 0,
+      "name": "Pinky",
+      "shape_id": "shape_011537",
+      "palette_offset_words": 1552
+    },
+    {
+      "actual_id": 145,
+      "logical_id": 33,
+      "frame": 1,
+      "name": "Pinky",
+      "shape_id": "shape_011892",
+      "palette_offset_words": 1552
+    },
+    {
+      "actual_id": 146,
+      "logical_id": 33,
+      "frame": 2,
+      "name": "Pinky",
+      "shape_id": "shape_012275",
+      "palette_offset_words": 1552
+    },
+    {
+      "actual_id": 147,
+      "logical_id": 33,
+      "frame": 3,
+      "name": "Pinky",
+      "shape_id": "shape_012543",
+      "palette_offset_words": 1552
+    },
+    {
+      "actual_id": 148,
+      "logical_id": 33,
+      "frame": 4,
+      "name": "Pinky",
+      "shape_id": "shape_012898",
+      "palette_offset_words": 1552
+    },
+    {
+      "actual_id": 149,
+      "logical_id": 33,
+      "frame": 5,
+      "name": "Pinky",
+      "shape_id": "shape_011892",
+      "palette_offset_words": 1552
+    },
+    {
+      "actual_id": 150,
+      "logical_id": 33,
+      "frame": 6,
+      "name": "Pinky",
+      "shape_id": "shape_013330",
+      "palette_offset_words": 1552
+    },
+    {
+      "actual_id": 158,
+      "logical_id": 35,
+      "frame": 0,
+      "name": "Malwrath",
+      "shape_id": "shape_015749",
+      "palette_offset_words": 1584
+    },
+    {
+      "actual_id": 159,
+      "logical_id": 35,
+      "frame": 1,
+      "name": "Malwrath",
+      "shape_id": "shape_016273",
+      "palette_offset_words": 1584
+    },
+    {
+      "actual_id": 160,
+      "logical_id": 35,
+      "frame": 2,
+      "name": "Malwrath",
+      "shape_id": "shape_016797",
+      "palette_offset_words": 1584
+    },
+    {
+      "actual_id": 161,
+      "logical_id": 35,
+      "frame": 3,
+      "name": "Malwrath",
+      "shape_id": "shape_017129",
+      "palette_offset_words": 1584
+    },
+    {
+      "actual_id": 162,
+      "logical_id": 35,
+      "frame": 4,
+      "name": "Malwrath",
+      "shape_id": "shape_017653",
+      "palette_offset_words": 1584
+    },
+    {
+      "actual_id": 163,
+      "logical_id": 35,
+      "frame": 5,
+      "name": "Malwrath",
+      "shape_id": "shape_016273",
+      "palette_offset_words": 1584
+    },
+    {
+      "actual_id": 164,
+      "logical_id": 35,
+      "frame": 6,
+      "name": "Malwrath",
+      "shape_id": "shape_018161",
+      "palette_offset_words": 1584
+    },
+    {
+      "actual_id": 200,
+      "logical_id": 41,
+      "frame": 0,
+      "name": "Ghoul",
+      "shape_id": "shape_021440",
+      "palette_offset_words": 1680
+    },
+    {
+      "actual_id": 201,
+      "logical_id": 41,
+      "frame": 1,
+      "name": "Ghoul",
+      "shape_id": "shape_021828",
+      "palette_offset_words": 1680
+    },
+    {
+      "actual_id": 202,
+      "logical_id": 41,
+      "frame": 2,
+      "name": "Ghoul",
+      "shape_id": "shape_021440",
+      "palette_offset_words": 1680
+    },
+    {
+      "actual_id": 203,
+      "logical_id": 41,
+      "frame": 3,
+      "name": "Ghoul",
+      "shape_id": "shape_022183",
+      "palette_offset_words": 1680
+    },
+    {
+      "actual_id": 204,
+      "logical_id": 41,
+      "frame": 4,
+      "name": "Ghoul",
+      "shape_id": "shape_022611",
+      "palette_offset_words": 1680
+    },
+    {
+      "actual_id": 205,
+      "logical_id": 41,
+      "frame": 5,
+      "name": "Ghoul",
+      "shape_id": "shape_023135",
+      "palette_offset_words": 1680
+    },
+    {
+      "actual_id": 206,
+      "logical_id": 41,
+      "frame": 6,
+      "name": "Ghoul",
+      "shape_id": "shape_023497",
+      "palette_offset_words": 1680
+    },
+    {
+      "actual_id": 221,
+      "logical_id": 44,
+      "frame": 0,
+      "name": "Behemoth",
+      "shape_id": "shape_024005",
+      "palette_offset_words": 1728
+    },
+    {
+      "actual_id": 222,
+      "logical_id": 44,
+      "frame": 1,
+      "name": "Behemoth",
+      "shape_id": "shape_024529",
+      "palette_offset_words": 1744
+    },
+    {
+      "actual_id": 223,
+      "logical_id": 44,
+      "frame": 2,
+      "name": "Behemoth",
+      "shape_id": "shape_025053",
+      "palette_offset_words": 1728
+    },
+    {
+      "actual_id": 224,
+      "logical_id": 44,
+      "frame": 3,
+      "name": "Behemoth",
+      "shape_id": "shape_025321",
+      "palette_offset_words": 1728
+    },
+    {
+      "actual_id": 225,
+      "logical_id": 44,
+      "frame": 4,
+      "name": "Behemoth",
+      "shape_id": "shape_025845",
+      "palette_offset_words": 1728
+    },
+    {
+      "actual_id": 226,
+      "logical_id": 44,
+      "frame": 5,
+      "name": "Behemoth",
+      "shape_id": "shape_024529",
+      "palette_offset_words": 1744
+    },
+    {
+      "actual_id": 227,
+      "logical_id": 44,
+      "frame": 6,
+      "name": "Behemoth",
+      "shape_id": "shape_026241",
+      "palette_offset_words": 1728
+    },
+    {
+      "actual_id": 242,
+      "logical_id": 47,
+      "frame": 0,
+      "name": "Infernis",
+      "shape_id": "shape_026765",
+      "palette_offset_words": 1824
+    },
+    {
+      "actual_id": 243,
+      "logical_id": 47,
+      "frame": 1,
+      "name": "Infernis",
+      "shape_id": "shape_027092",
+      "palette_offset_words": 1824
+    },
+    {
+      "actual_id": 244,
+      "logical_id": 47,
+      "frame": 2,
+      "name": "Infernis",
+      "shape_id": "shape_027616",
+      "palette_offset_words": 1824
+    },
+    {
+      "actual_id": 245,
+      "logical_id": 47,
+      "frame": 3,
+      "name": "Infernis",
+      "shape_id": "shape_027784",
+      "palette_offset_words": 1824
+    },
+    {
+      "actual_id": 246,
+      "logical_id": 47,
+      "frame": 4,
+      "name": "Infernis",
+      "shape_id": "shape_028132",
+      "palette_offset_words": 1824
+    },
+    {
+      "actual_id": 247,
+      "logical_id": 47,
+      "frame": 5,
+      "name": "Infernis",
+      "shape_id": "shape_028504",
+      "palette_offset_words": 1840
+    },
+    {
+      "actual_id": 248,
+      "logical_id": 47,
+      "frame": 6,
+      "name": "Infernis",
+      "shape_id": "shape_028900",
+      "palette_offset_words": 1824
+    },
+    {
+      "actual_id": 263,
+      "logical_id": 50,
+      "frame": 0,
+      "name": "Ogre",
+      "shape_id": "shape_029178",
+      "palette_offset_words": 1920
+    },
+    {
+      "actual_id": 264,
+      "logical_id": 50,
+      "frame": 1,
+      "name": "Ogre",
+      "shape_id": "shape_029582",
+      "palette_offset_words": 1920
+    },
+    {
+      "actual_id": 265,
+      "logical_id": 50,
+      "frame": 2,
+      "name": "Ogre",
+      "shape_id": "shape_030106",
+      "palette_offset_words": 1920
+    },
+    {
+      "actual_id": 266,
+      "logical_id": 50,
+      "frame": 3,
+      "name": "Ogre",
+      "shape_id": "shape_030338",
+      "palette_offset_words": 1920
+    },
+    {
+      "actual_id": 267,
+      "logical_id": 50,
+      "frame": 4,
+      "name": "Ogre",
+      "shape_id": "shape_030726",
+      "palette_offset_words": 1920
+    },
+    {
+      "actual_id": 268,
+      "logical_id": 50,
+      "frame": 5,
+      "name": "Ogre",
+      "shape_id": "shape_031210",
+      "palette_offset_words": 1920
+    },
+    {
+      "actual_id": 269,
+      "logical_id": 50,
+      "frame": 6,
+      "name": "Ogre",
+      "shape_id": "shape_031694",
+      "palette_offset_words": 1920
+    },
+    {
+      "actual_id": 306,
+      "logical_id": 67,
+      "frame": 0,
+      "name": "Green Key",
+      "shape_id": "shape_035954",
+      "palette_offset_words": 2032
+    },
+    {
+      "actual_id": 307,
+      "logical_id": 67,
+      "frame": 1,
+      "name": "Green Key",
+      "shape_id": "shape_035954",
+      "palette_offset_words": 2032
+    },
+    {
+      "actual_id": 308,
+      "logical_id": 67,
+      "frame": 2,
+      "name": "Green Key",
+      "shape_id": "shape_035954",
+      "palette_offset_words": 2032
+    },
+    {
+      "actual_id": 309,
+      "logical_id": 67,
+      "frame": 3,
+      "name": "Green Key",
+      "shape_id": "shape_035954",
+      "palette_offset_words": 2032
+    },
+    {
+      "actual_id": 314,
+      "logical_id": 81,
+      "frame": 0,
+      "name": "Halon Can",
+      "shape_id": "shape_036011",
+      "palette_offset_words": 2064
+    },
+    {
+      "actual_id": 315,
+      "logical_id": 81,
+      "frame": 1,
+      "name": "Halon Can",
+      "shape_id": "shape_036011",
+      "palette_offset_words": 2064
+    },
+    {
+      "actual_id": 316,
+      "logical_id": 81,
+      "frame": 2,
+      "name": "Halon Can",
+      "shape_id": "shape_036011",
+      "palette_offset_words": 2064
+    },
+    {
+      "actual_id": 317,
+      "logical_id": 81,
+      "frame": 3,
+      "name": "Halon Can",
+      "shape_id": "shape_036011",
+      "palette_offset_words": 2064
+    },
+    {
+      "actual_id": 318,
+      "logical_id": 83,
+      "frame": 0,
+      "name": "Bullet Clip",
+      "shape_id": "shape_036085",
+      "palette_offset_words": 2080
+    },
+    {
+      "actual_id": 319,
+      "logical_id": 83,
+      "frame": 1,
+      "name": "Bullet Clip",
+      "shape_id": "shape_036085",
+      "palette_offset_words": 2080
+    },
+    {
+      "actual_id": 320,
+      "logical_id": 83,
+      "frame": 2,
+      "name": "Bullet Clip",
+      "shape_id": "shape_036085",
+      "palette_offset_words": 2080
+    },
+    {
+      "actual_id": 321,
+      "logical_id": 83,
+      "frame": 3,
+      "name": "Bullet Clip",
+      "shape_id": "shape_036085",
+      "palette_offset_words": 2096
+    },
+    {
+      "actual_id": 322,
+      "logical_id": 85,
+      "frame": 0,
+      "name": "Shell Clip",
+      "shape_id": "shape_036129",
+      "palette_offset_words": 2112
+    },
+    {
+      "actual_id": 323,
+      "logical_id": 85,
+      "frame": 1,
+      "name": "Shell Clip",
+      "shape_id": "shape_036129",
+      "palette_offset_words": 2112
+    },
+    {
+      "actual_id": 324,
+      "logical_id": 85,
+      "frame": 2,
+      "name": "Shell Clip",
+      "shape_id": "shape_036129",
+      "palette_offset_words": 2112
+    },
+    {
+      "actual_id": 325,
+      "logical_id": 85,
+      "frame": 3,
+      "name": "Shell Clip",
+      "shape_id": "shape_036129",
+      "palette_offset_words": 2112
+    },
+    {
+      "actual_id": 330,
+      "logical_id": 89,
+      "frame": 0,
+      "name": "Cell Clip",
+      "shape_id": "shape_036246",
+      "palette_offset_words": 2144
+    },
+    {
+      "actual_id": 331,
+      "logical_id": 89,
+      "frame": 1,
+      "name": "Cell Clip",
+      "shape_id": "shape_036246",
+      "palette_offset_words": 2160
+    },
+    {
+      "actual_id": 332,
+      "logical_id": 89,
+      "frame": 2,
+      "name": "Cell Clip",
+      "shape_id": "shape_036246",
+      "palette_offset_words": 2144
+    },
+    {
+      "actual_id": 333,
+      "logical_id": 89,
+      "frame": 3,
+      "name": "Cell Clip",
+      "shape_id": "shape_036246",
+      "palette_offset_words": 2160
+    },
+    {
+      "actual_id": 334,
+      "logical_id": 91,
+      "frame": 0,
+      "name": "Health Vial",
+      "shape_id": "shape_036302",
+      "palette_offset_words": 2176
+    },
+    {
+      "actual_id": 335,
+      "logical_id": 91,
+      "frame": 1,
+      "name": "Health Vial",
+      "shape_id": "shape_036302",
+      "palette_offset_words": 2176
+    },
+    {
+      "actual_id": 336,
+      "logical_id": 91,
+      "frame": 2,
+      "name": "Health Vial",
+      "shape_id": "shape_036302",
+      "palette_offset_words": 2176
+    },
+    {
+      "actual_id": 337,
+      "logical_id": 91,
+      "frame": 3,
+      "name": "Health Vial",
+      "shape_id": "shape_036302",
+      "palette_offset_words": 2176
+    },
+    {
+      "actual_id": 338,
+      "logical_id": 92,
+      "frame": 0,
+      "name": "Armor Shard",
+      "shape_id": "shape_036371",
+      "palette_offset_words": 2192
+    },
+    {
+      "actual_id": 339,
+      "logical_id": 92,
+      "frame": 1,
+      "name": "Armor Shard",
+      "shape_id": "shape_036371",
+      "palette_offset_words": 2192
+    },
+    {
+      "actual_id": 340,
+      "logical_id": 92,
+      "frame": 2,
+      "name": "Armor Shard",
+      "shape_id": "shape_036371",
+      "palette_offset_words": 2208
+    },
+    {
+      "actual_id": 341,
+      "logical_id": 92,
+      "frame": 3,
+      "name": "Armor Shard",
+      "shape_id": "shape_036371",
+      "palette_offset_words": 2208
+    },
+    {
+      "actual_id": 342,
+      "logical_id": 93,
+      "frame": 0,
+      "name": "Flak Jacket",
+      "shape_id": "shape_036427",
+      "palette_offset_words": 2224
+    },
+    {
+      "actual_id": 343,
+      "logical_id": 93,
+      "frame": 1,
+      "name": "Flak Jacket",
+      "shape_id": "shape_036427",
+      "palette_offset_words": 2224
+    },
+    {
+      "actual_id": 344,
+      "logical_id": 93,
+      "frame": 2,
+      "name": "Flak Jacket",
+      "shape_id": "shape_036427",
+      "palette_offset_words": 2224
+    },
+    {
+      "actual_id": 345,
+      "logical_id": 93,
+      "frame": 3,
+      "name": "Flak Jacket",
+      "shape_id": "shape_036427",
+      "palette_offset_words": 2224
+    },
+    {
+      "actual_id": 346,
+      "logical_id": 94,
+      "frame": 0,
+      "name": "Combat Suit",
+      "shape_id": "shape_036427",
+      "palette_offset_words": 2176
+    },
+    {
+      "actual_id": 347,
+      "logical_id": 94,
+      "frame": 1,
+      "name": "Combat Suit",
+      "shape_id": "shape_036427",
+      "palette_offset_words": 2176
+    },
+    {
+      "actual_id": 348,
+      "logical_id": 94,
+      "frame": 2,
+      "name": "Combat Suit",
+      "shape_id": "shape_036427",
+      "palette_offset_words": 2176
+    },
+    {
+      "actual_id": 349,
+      "logical_id": 94,
+      "frame": 3,
+      "name": "Combat Suit",
+      "shape_id": "shape_036427",
+      "palette_offset_words": 2176
+    },
+    {
+      "actual_id": 350,
+      "logical_id": 95,
+      "frame": 0,
+      "name": "1 credit",
+      "shape_id": "shape_036532",
+      "palette_offset_words": 2240
+    },
+    {
+      "actual_id": 351,
+      "logical_id": 95,
+      "frame": 1,
+      "name": "1 credit",
+      "shape_id": "shape_036624",
+      "palette_offset_words": 2240
+    },
+    {
+      "actual_id": 352,
+      "logical_id": 95,
+      "frame": 2,
+      "name": "1 credit",
+      "shape_id": "shape_036716",
+      "palette_offset_words": 2240
+    },
+    {
+      "actual_id": 353,
+      "logical_id": 95,
+      "frame": 3,
+      "name": "1 credit",
+      "shape_id": "shape_036808",
+      "palette_offset_words": 2240
+    },
+    {
+      "actual_id": 354,
+      "logical_id": 96,
+      "frame": 0,
+      "name": "5 credits",
+      "shape_id": "shape_036532",
+      "palette_offset_words": 2256
+    },
+    {
+      "actual_id": 355,
+      "logical_id": 96,
+      "frame": 1,
+      "name": "5 credits",
+      "shape_id": "shape_036624",
+      "palette_offset_words": 2256
+    },
+    {
+      "actual_id": 356,
+      "logical_id": 96,
+      "frame": 2,
+      "name": "5 credits",
+      "shape_id": "shape_036716",
+      "palette_offset_words": 2256
+    },
+    {
+      "actual_id": 357,
+      "logical_id": 96,
+      "frame": 3,
+      "name": "5 credits",
+      "shape_id": "shape_036808",
+      "palette_offset_words": 2256
+    },
+    {
+      "actual_id": 358,
+      "logical_id": 99,
+      "frame": 0,
+      "name": "Sm Medkit",
+      "shape_id": "shape_036900",
+      "palette_offset_words": 2272
+    },
+    {
+      "actual_id": 359,
+      "logical_id": 99,
+      "frame": 1,
+      "name": "Sm Medkit",
+      "shape_id": "shape_036900",
+      "palette_offset_words": 2272
+    },
+    {
+      "actual_id": 360,
+      "logical_id": 99,
+      "frame": 2,
+      "name": "Sm Medkit",
+      "shape_id": "shape_036900",
+      "palette_offset_words": 2272
+    },
+    {
+      "actual_id": 361,
+      "logical_id": 99,
+      "frame": 3,
+      "name": "Sm Medkit",
+      "shape_id": "shape_036900",
+      "palette_offset_words": 2272
+    },
+    {
+      "actual_id": 366,
+      "logical_id": 101,
+      "frame": 0,
+      "name": "Soul Sphere",
+      "shape_id": "shape_037026",
+      "palette_offset_words": 2304
+    },
+    {
+      "actual_id": 367,
+      "logical_id": 101,
+      "frame": 1,
+      "name": "Soul Sphere",
+      "shape_id": "shape_037166",
+      "palette_offset_words": 2304
+    },
+    {
+      "actual_id": 368,
+      "logical_id": 101,
+      "frame": 2,
+      "name": "Soul Sphere",
+      "shape_id": "shape_037026",
+      "palette_offset_words": 2304
+    },
+    {
+      "actual_id": 369,
+      "logical_id": 101,
+      "frame": 3,
+      "name": "Soul Sphere",
+      "shape_id": "shape_037026",
+      "palette_offset_words": 2304
+    },
+    {
+      "actual_id": 374,
+      "logical_id": 110,
+      "frame": 0,
+      "name": "Dog Collar",
+      "shape_id": "shape_037306",
+      "palette_offset_words": 2320
+    },
+    {
+      "actual_id": 375,
+      "logical_id": 110,
+      "frame": 1,
+      "name": "Dog Collar",
+      "shape_id": "shape_037306",
+      "palette_offset_words": 2320
+    },
+    {
+      "actual_id": 376,
+      "logical_id": 110,
+      "frame": 2,
+      "name": "Dog Collar",
+      "shape_id": "shape_037306",
+      "palette_offset_words": 2320
+    },
+    {
+      "actual_id": 377,
+      "logical_id": 110,
+      "frame": 3,
+      "name": "Dog Collar",
+      "shape_id": "shape_037306",
+      "palette_offset_words": 2320
+    },
+    {
+      "actual_id": 386,
+      "logical_id": 130,
+      "frame": 0,
+      "name": "Barrel",
+      "shape_id": "shape_040090",
+      "palette_offset_words": 2416
+    },
+    {
+      "actual_id": 387,
+      "logical_id": 130,
+      "frame": 1,
+      "name": "Barrel",
+      "shape_id": "shape_040262",
+      "palette_offset_words": 2416
+    },
+    {
+      "actual_id": 388,
+      "logical_id": 130,
+      "frame": 2,
+      "name": "Barrel",
+      "shape_id": "shape_040434",
+      "palette_offset_words": 2416
+    },
+    {
+      "actual_id": 389,
+      "logical_id": 130,
+      "frame": 3,
+      "name": "Barrel",
+      "shape_id": "shape_040262",
+      "palette_offset_words": 2416
+    },
+    {
+      "actual_id": 406,
+      "logical_id": 135,
+      "frame": 0,
+      "name": "Yellow Lamp",
+      "shape_id": "shape_042168",
+      "palette_offset_words": 2480
+    },
+    {
+      "actual_id": 407,
+      "logical_id": 135,
+      "frame": 1,
+      "name": "Yellow Lamp",
+      "shape_id": "shape_042168",
+      "palette_offset_words": 2480
+    },
+    {
+      "actual_id": 408,
+      "logical_id": 135,
+      "frame": 2,
+      "name": "Yellow Lamp",
+      "shape_id": "shape_042168",
+      "palette_offset_words": 2480
+    },
+    {
+      "actual_id": 409,
+      "logical_id": 135,
+      "frame": 3,
+      "name": "Yellow Lamp",
+      "shape_id": "shape_042168",
+      "palette_offset_words": 2480
+    },
+    {
+      "actual_id": 410,
+      "logical_id": 136,
+      "frame": 0,
+      "name": "",
+      "shape_id": "shape_042432",
+      "palette_offset_words": 2496
+    },
+    {
+      "actual_id": 411,
+      "logical_id": 136,
+      "frame": 1,
+      "name": "",
+      "shape_id": "shape_042432",
+      "palette_offset_words": 2496
+    },
+    {
+      "actual_id": 412,
+      "logical_id": 136,
+      "frame": 2,
+      "name": "",
+      "shape_id": "shape_042432",
+      "palette_offset_words": 2496
+    },
+    {
+      "actual_id": 413,
+      "logical_id": 136,
+      "frame": 3,
+      "name": "",
+      "shape_id": "shape_042432",
+      "palette_offset_words": 2496
+    },
+    {
+      "actual_id": 414,
+      "logical_id": 137,
+      "frame": 0,
+      "name": "",
+      "shape_id": "shape_042644",
+      "palette_offset_words": 2496
+    },
+    {
+      "actual_id": 415,
+      "logical_id": 137,
+      "frame": 1,
+      "name": "",
+      "shape_id": "shape_042644",
+      "palette_offset_words": 2496
+    },
+    {
+      "actual_id": 416,
+      "logical_id": 137,
+      "frame": 2,
+      "name": "",
+      "shape_id": "shape_042644",
+      "palette_offset_words": 2496
+    },
+    {
+      "actual_id": 417,
+      "logical_id": 137,
+      "frame": 3,
+      "name": "",
+      "shape_id": "shape_042644",
+      "palette_offset_words": 2496
+    },
+    {
+      "actual_id": 418,
+      "logical_id": 138,
+      "frame": 0,
+      "name": "",
+      "shape_id": "shape_042776",
+      "palette_offset_words": 2512
+    },
+    {
+      "actual_id": 419,
+      "logical_id": 138,
+      "frame": 1,
+      "name": "",
+      "shape_id": "shape_042776",
+      "palette_offset_words": 2528
+    },
+    {
+      "actual_id": 420,
+      "logical_id": 138,
+      "frame": 2,
+      "name": "",
+      "shape_id": "shape_042776",
+      "palette_offset_words": 2512
+    },
+    {
+      "actual_id": 421,
+      "logical_id": 138,
+      "frame": 3,
+      "name": "",
+      "shape_id": "shape_042776",
+      "palette_offset_words": 2512
+    },
+    {
+      "actual_id": 422,
+      "logical_id": 139,
+      "frame": 0,
+      "name": "Cabinet",
+      "shape_id": "shape_042832",
+      "palette_offset_words": 2464
+    },
+    {
+      "actual_id": 423,
+      "logical_id": 139,
+      "frame": 1,
+      "name": "Cabinet",
+      "shape_id": "shape_042832",
+      "palette_offset_words": 2464
+    },
+    {
+      "actual_id": 424,
+      "logical_id": 139,
+      "frame": 2,
+      "name": "Cabinet",
+      "shape_id": "shape_042832",
+      "palette_offset_words": 2464
+    },
+    {
+      "actual_id": 425,
+      "logical_id": 139,
+      "frame": 3,
+      "name": "Cabinet",
+      "shape_id": "shape_042832",
+      "palette_offset_words": 2464
+    },
+    {
+      "actual_id": 446,
+      "logical_id": 145,
+      "frame": 0,
+      "name": "Civilian",
+      "shape_id": "shape_044026",
+      "palette_offset_words": 2608
+    },
+    {
+      "actual_id": 447,
+      "logical_id": 145,
+      "frame": 1,
+      "name": "Civilian",
+      "shape_id": "shape_044290",
+      "palette_offset_words": 2608
+    },
+    {
+      "actual_id": 448,
+      "logical_id": 145,
+      "frame": 2,
+      "name": "Civilian",
+      "shape_id": "shape_044026",
+      "palette_offset_words": 2608
+    },
+    {
+      "actual_id": 449,
+      "logical_id": 145,
+      "frame": 3,
+      "name": "Civilian",
+      "shape_id": "shape_044026",
+      "palette_offset_words": 2608
+    },
+    {
+      "actual_id": 466,
+      "logical_id": 150,
+      "frame": 0,
+      "name": "Civilian",
+      "shape_id": "shape_044026",
+      "palette_offset_words": 2688
+    },
+    {
+      "actual_id": 467,
+      "logical_id": 150,
+      "frame": 1,
+      "name": "Civilian",
+      "shape_id": "shape_044290",
+      "palette_offset_words": 2688
+    },
+    {
+      "actual_id": 468,
+      "logical_id": 150,
+      "frame": 2,
+      "name": "Civilian",
+      "shape_id": "shape_044026",
+      "palette_offset_words": 2688
+    },
+    {
+      "actual_id": 469,
+      "logical_id": 150,
+      "frame": 3,
+      "name": "Civilian",
+      "shape_id": "shape_044026",
+      "palette_offset_words": 2688
+    },
+    {
+      "actual_id": 470,
+      "logical_id": 151,
+      "frame": 0,
+      "name": "Civilian",
+      "shape_id": "shape_044026",
+      "palette_offset_words": 2704
+    },
+    {
+      "actual_id": 471,
+      "logical_id": 151,
+      "frame": 1,
+      "name": "Civilian",
+      "shape_id": "shape_044290",
+      "palette_offset_words": 2704
+    },
+    {
+      "actual_id": 472,
+      "logical_id": 151,
+      "frame": 2,
+      "name": "Civilian",
+      "shape_id": "shape_044026",
+      "palette_offset_words": 2704
+    },
+    {
+      "actual_id": 473,
+      "logical_id": 151,
+      "frame": 3,
+      "name": "Civilian",
+      "shape_id": "shape_044026",
+      "palette_offset_words": 2704
+    },
+    {
+      "actual_id": 562,
+      "logical_id": 209,
+      "frame": 0,
+      "name": "",
+      "shape_id": "shape_053241",
+      "palette_offset_words": 3024
+    },
+    {
+      "actual_id": 563,
+      "logical_id": 209,
+      "frame": 1,
+      "name": "",
+      "shape_id": "shape_053241",
+      "palette_offset_words": 3024
+    },
+    {
+      "actual_id": 564,
+      "logical_id": 209,
+      "frame": 2,
+      "name": "",
+      "shape_id": "shape_053241",
+      "palette_offset_words": 3024
+    },
+    {
+      "actual_id": 565,
+      "logical_id": 209,
+      "frame": 3,
+      "name": "",
+      "shape_id": "shape_053241",
+      "palette_offset_words": 3024
+    },
+    {
+      "actual_id": 566,
+      "logical_id": 210,
+      "frame": 0,
+      "name": "",
+      "shape_id": "shape_053725",
+      "palette_offset_words": 3024
+    },
+    {
+      "actual_id": 567,
+      "logical_id": 210,
+      "frame": 1,
+      "name": "",
+      "shape_id": "shape_053725",
+      "palette_offset_words": 3040
+    },
+    {
+      "actual_id": 568,
+      "logical_id": 210,
+      "frame": 2,
+      "name": "",
+      "shape_id": "shape_053725",
+      "palette_offset_words": 3056
+    },
+    {
+      "actual_id": 569,
+      "logical_id": 210,
+      "frame": 3,
+      "name": "",
+      "shape_id": "shape_053725",
+      "palette_offset_words": 3040
+    },
+    {
+      "actual_id": 570,
+      "logical_id": 211,
+      "frame": 0,
+      "name": "",
+      "shape_id": "shape_054241",
+      "palette_offset_words": 3024
+    },
+    {
+      "actual_id": 571,
+      "logical_id": 211,
+      "frame": 1,
+      "name": "",
+      "shape_id": "shape_054241",
+      "palette_offset_words": 3024
+    },
+    {
+      "actual_id": 572,
+      "logical_id": 211,
+      "frame": 2,
+      "name": "",
+      "shape_id": "shape_054241",
+      "palette_offset_words": 3024
+    },
+    {
+      "actual_id": 573,
+      "logical_id": 211,
+      "frame": 3,
+      "name": "",
+      "shape_id": "shape_054241",
+      "palette_offset_words": 3024
+    },
+    {
+      "actual_id": 574,
+      "logical_id": 212,
+      "frame": 0,
+      "name": "",
+      "shape_id": "shape_054669",
+      "palette_offset_words": 2560
+    },
+    {
+      "actual_id": 575,
+      "logical_id": 212,
+      "frame": 1,
+      "name": "",
+      "shape_id": "shape_054669",
+      "palette_offset_words": 2560
+    },
+    {
+      "actual_id": 576,
+      "logical_id": 212,
+      "frame": 2,
+      "name": "",
+      "shape_id": "shape_054669",
+      "palette_offset_words": 2560
+    },
+    {
+      "actual_id": 577,
+      "logical_id": 212,
+      "frame": 3,
+      "name": "",
+      "shape_id": "shape_054669",
+      "palette_offset_words": 2560
+    },
+    {
+      "actual_id": 578,
+      "logical_id": 213,
+      "frame": 0,
+      "name": "",
+      "shape_id": "shape_054669",
+      "palette_offset_words": 2560
+    },
+    {
+      "actual_id": 579,
+      "logical_id": 213,
+      "frame": 1,
+      "name": "",
+      "shape_id": "shape_054669",
+      "palette_offset_words": 2560
+    },
+    {
+      "actual_id": 580,
+      "logical_id": 213,
+      "frame": 2,
+      "name": "",
+      "shape_id": "shape_054669",
+      "palette_offset_words": 2560
+    },
+    {
+      "actual_id": 581,
+      "logical_id": 213,
+      "frame": 3,
+      "name": "",
+      "shape_id": "shape_054669",
+      "palette_offset_words": 2560
+    },
+    {
+      "actual_id": 590,
+      "logical_id": 216,
+      "frame": 0,
+      "name": "",
+      "shape_id": "shape_056049",
+      "palette_offset_words": 2560
+    },
+    {
+      "actual_id": 591,
+      "logical_id": 216,
+      "frame": 1,
+      "name": "",
+      "shape_id": "shape_056049",
+      "palette_offset_words": 2560
+    },
+    {
+      "actual_id": 592,
+      "logical_id": 216,
+      "frame": 2,
+      "name": "",
+      "shape_id": "shape_056049",
+      "palette_offset_words": 2560
+    },
+    {
+      "actual_id": 593,
+      "logical_id": 216,
+      "frame": 3,
+      "name": "",
+      "shape_id": "shape_056049",
+      "palette_offset_words": 2560
+    }
+  ]
+}

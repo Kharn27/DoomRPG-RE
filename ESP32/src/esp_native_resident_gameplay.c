@@ -75,6 +75,7 @@
 #include "native_main_menu_present.h"
 #include "native_main_menu_start_action.h"
 #include "native_main_menu_touch_layout.h"
+#include "esp_uac_menu_preview.h"
 #include "platform_touch_events.h"
 #include "platform_video_c_bridge.h"
 #include "platform_video_config.h"
@@ -2172,7 +2173,10 @@ void EspNativeResidentGameplay_serviceMenuExit(struct DoomRPG_s* doomRpgBase) {
     /* MENU-M1: after gameplay teardown, start the fresh title visit before
      * presenting the first main-menu frame, just like cold boot. */
     (void)EspEntranceMusic_prestartMenuBeforeFirstFrame();
-    if (!DoomRPG_esp32RepaintOpaqueMainMenu(doomRpg, &finalFNV) &&
+    EspUacMenuPreview_requestRootReveal(1);
+    const int painted = DoomRPG_esp32RepaintOpaqueMainMenu(doomRpg, &finalFNV);
+    EspUacMenuPreview_requestRootReveal(0);
+    if (!painted &&
         !DoomRPG_esp32MainMenuRecover(doomRpg, "exit-to-menu-paint")) {
         PlatformInput_setTapCallback(NULL);
         printf("[SYSEXIT] FAILED reason=menu-present input=disabled saveWrite=no\n");

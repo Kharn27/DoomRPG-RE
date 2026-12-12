@@ -17,13 +17,16 @@ typedef struct {
 /* Compact original Doom-like pixel-metal lettering. The reference is
  * ONE BIG WORD per control (not two tiny lines). The 5x9 masks use 108 bytes
  * of flash, no font atlas, texture, cache, mutable state or heap. */
-/* CLASSIC Doom lettering: slightly lighter royal blue, neutral industrial
- * steel-gray center and golden yellow foot. SD a.bmp glyph
- * indices, chassis, selected blink and RAM ownership are unchanged. */
-#define CLASSIC_STEEL_BLUE 0x19b6U /* #1935B5: slightly lighter royal blue */
-#define CLASSIC_METAL_GRAY 0xa534U /* #A5A6A5: neutral steel gray */
-#define CLASSIC_PALE_AMBER 0xfe8aU /* #FFD252: unchanged golden yellow */
-#define CLASSIC_DIM_STEEL  0x42f0U /* #455D84, darker blue LOADING band */
+/* CLASSIC: logo-inspired blue steel -> molten ember -> golden lava.
+ * P4i adjusts the upper stop to a slightly brighter, cooler steel on
+ * user request. P4j brightens the yellow foot; ember stays artwork-exact.
+ * Keep flat modal ink and historical chassis independent of the gradient. */
+#define CLASSIC_HOT_STEEL  0x73b0U /* P4i: slightly brighter, blue steel */
+#define CLASSIC_EMBER      0xe240U /* (420,493) RGB 225,74,6 */
+#define CLASSIC_LAVA_GOLD  0xff82U /* P4j: brighter saturated yellow */
+#define CLASSIC_METAL_GRAY 0xa534U /* historical procedural idle plate face */
+#define CLASSIC_PALE_AMBER 0xfe8aU /* existing flat modal ink, unchanged */
+#define CLASSIC_DIM_STEEL  0x39c8U /* darker blue steel for LOADING first row */
 
 static const SkinPalette palettes[3] = {
     /*      base    steel   top     dark    groove  copper  ink     face  */
@@ -75,12 +78,10 @@ uint16_t EspMainMenuSkin_letterTone(int row, int rows) {
         if (row < (2 * rows + 2) / 3) return PHOSPHORE_ELECTRIC_GREEN;
         return PHOSPHORE_TURQUOISE;
     }
-    /* CLASSIC: royal-blue top, neutral steel-gray center,
-     * unchanged golden yellow bottom (lookup mirrored above). */
-    if (row < (rows + 2) / 3) return CLASSIC_PALE_AMBER;
-    if (row < (2 * rows + 2) / 3)
-        return palettes[ESP_MAIN_MENU_SKIN_IDLE].typeFace;
-    return CLASSIC_STEEL_BLUE;
+    /* CLASSIC: DOOM artwork, steel -> ember -> lava gold. */
+    if (row < (rows + 2) / 3) return CLASSIC_LAVA_GOLD;
+    if (row < (2 * rows + 2) / 3) return CLASSIC_EMBER;
+    return CLASSIC_HOT_STEEL;
 }
 
 uint16_t EspMainMenuSkin_accentTone(EspMainMenuSkinState state) {
@@ -101,8 +102,8 @@ uint16_t EspMainMenuSkin_progressTone(int row, int rows) {
     /* LOADING uses the same six RGB565 tones, reversed dark-to-light.
      * Only filled pixels change; geometry/ownership stay unchanged. */
     static const uint16_t gradients[3][6] = {
-        {CLASSIC_DIM_STEEL, CLASSIC_STEEL_BLUE, CLASSIC_STEEL_BLUE,
-         CLASSIC_METAL_GRAY, CLASSIC_METAL_GRAY, CLASSIC_PALE_AMBER},
+        {CLASSIC_DIM_STEEL, CLASSIC_HOT_STEEL, CLASSIC_HOT_STEEL,
+         CLASSIC_EMBER, CLASSIC_EMBER, CLASSIC_LAVA_GOLD},
         /* INFERNO: six genuinely red rows, not an amber face with a red seam. */
         {0x9002U, 0xb003U, 0xd004U, 0xf804U, 0xf905U, 0xf946U},
         /* PHOSPHORE: turquoise through electric lime to pale green. */

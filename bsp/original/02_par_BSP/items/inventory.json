@@ -1,0 +1,121 @@
+{
+  "bsp": "items.bsp",
+  "name": "Items",
+  "bytes": 3294,
+  "sha256": "2ba50dccbd15c3072a5d786dcec7bf58eb87ded6b8a75188ad93c7807442a6ce",
+  "sprite_records": 179,
+  "resolved_groups": 34,
+  "frame_pngs": 136,
+  "unresolved_ids": [],
+  "change_sprite_ids": [],
+  "trailing_bytes": 0,
+  "resource_reasons": {
+    "110": [
+      "BSP sprite"
+    ],
+    "101": [
+      "BSP sprite"
+    ],
+    "96": [
+      "BSP sprite"
+    ],
+    "94": [
+      "BSP sprite"
+    ],
+    "73": [
+      "BSP sprite"
+    ],
+    "1": [
+      "BSP sprite"
+    ],
+    "99": [
+      "BSP sprite"
+    ],
+    "100": [
+      "BSP sprite"
+    ],
+    "81": [
+      "BSP companion_pickup",
+      "BSP sprite"
+    ],
+    "83": [
+      "BSP companion_pickup",
+      "BSP sprite"
+    ],
+    "85": [
+      "BSP companion_pickup",
+      "BSP sprite"
+    ],
+    "87": [
+      "BSP companion_pickup",
+      "BSP sprite"
+    ],
+    "89": [
+      "BSP companion_pickup",
+      "BSP sprite"
+    ],
+    "67": [
+      "BSP sprite"
+    ],
+    "2": [
+      "BSP sprite"
+    ],
+    "93": [
+      "BSP sprite"
+    ],
+    "66": [
+      "BSP sprite"
+    ],
+    "3": [
+      "BSP sprite"
+    ],
+    "65": [
+      "BSP sprite"
+    ],
+    "5": [
+      "BSP sprite"
+    ],
+    "137": [
+      "BSP sprite"
+    ],
+    "92": [
+      "BSP sprite"
+    ],
+    "91": [
+      "BSP sprite"
+    ],
+    "4": [
+      "BSP sprite"
+    ],
+    "102": [
+      "BSP sprite"
+    ],
+    "7": [
+      "BSP sprite"
+    ],
+    "6": [
+      "BSP sprite"
+    ],
+    "8": [
+      "BSP sprite"
+    ],
+    "95": [
+      "BSP sprite"
+    ],
+    "129": [
+      "BSP sprite"
+    ],
+    "128": [
+      "BSP sprite"
+    ],
+    "130": [
+      "BSP sprite"
+    ],
+    "161": [
+      "BSP sprite"
+    ],
+    "162": [
+      "BSP sprite"
+    ]
+  }
+}
