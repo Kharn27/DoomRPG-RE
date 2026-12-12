@@ -1,4 +1,5 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_wire.h"
 #include "cyd_test_lazy_case.h"
 #include <Arduino.h>
 #include <string.h>
@@ -100,7 +101,7 @@ CydTestResult step(void* p,uint8_t id){
         c.revealStartUs=micros();
         if(!CydTestLive_queueWorldTap(&c.live,80,59,ESP_NATIVE_GAMEPLAY_ACTION_SELECT,&c.seq))return CYD_TEST_FAIL;
         c.started=millis();c.phase=1U;
-        Serial.printf("[CYDTEST] MISSION-SECRET-LIVE-ARM PASS map=1 event=%u tile=%u doors=%u secrets=%u total=6 initial=0 seq=%lu source=filtered-bsp-select\n",plan.event,plan.tile,plan.count,plan.secrets,(unsigned long)c.seq);
+        Serial.printf(CYD_TEST_WIRE("[CYDTEST] MISSION-SECRET-LIVE-ARM PASS map=1 event=%u tile=%u doors=%u secrets=%u total=6 initial=0 seq=%lu source=filtered-bsp-select\n", "[CYDTEST] W1 1062 %u %u %u %u %lu !\n"),plan.event,plan.tile,plan.count,plan.secrets,(unsigned long)c.seq);
         return CYD_TEST_AGAIN;
     }
     const auto status=CydTestLive_service(&c.live);
@@ -129,7 +130,7 @@ CydTestResult step(void* p,uint8_t id){
         c.lineFNV=lines->stateFNV1a;c.phase=2U;return CYD_TEST_AGAIN;
     }
     if(lines->stateFNV1a!=c.lineFNV)return CYD_TEST_FAIL;
-    Serial.printf("[CYDTEST] MISSION-SECRET-LIVE PASS map=1 event=%u tile=%u doors=%u found=%u total=6 seq=%lu xpDelta=5 lines=exact script=expected locks=exact pose=exact ammo=exact repeat=exact queue=empty animation=settled immutable=1 fnv=%08lx\n",c.plan.event,c.plan.tile,c.plan.count,c.plan.secrets,(unsigned long)c.seq,(unsigned long)c.lineFNV);
+    Serial.printf(CYD_TEST_WIRE("[CYDTEST] MISSION-SECRET-LIVE PASS map=1 event=%u tile=%u doors=%u found=%u total=6 seq=%lu xpDelta=5 lines=exact script=expected locks=exact pose=exact ammo=exact repeat=exact queue=empty animation=settled immutable=1 fnv=%08lx\n", "[CYDTEST] W1 1063 %u %u %u %u %lu %08lx !\n"),c.plan.event,c.plan.tile,c.plan.count,c.plan.secrets,(unsigned long)c.seq,(unsigned long)c.lineFNV);
     c.phase=3U;c.unsafe=false;return CYD_TEST_PASS;
 }
 int teardown(void* p,uint8_t){

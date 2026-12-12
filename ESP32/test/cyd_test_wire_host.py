@@ -18,7 +18,14 @@ SOURCE_BLOBS = {
     "ESP32/src/cyd_test_script_preview.c": "f81b9641aea2125698c112344d097bc4f607bae6",
     "ESP32/src/cyd_test_script_sprite.c": "76ebb0911ff24515e031cfe77d29a16be1a488d4",
     "ESP32/src/cyd_test_pickup_blink_suite.cpp": "05629a587d2c4d866026b093933e54503123da5f",
-    "ESP32/src/cyd_test_mission_monster_suite.cpp": "7eeeafb6c009d4af8d6d0932970b9a0f68a95fb7"
+    "ESP32/src/cyd_test_mission_monster_suite.cpp": "7eeeafb6c009d4af8d6d0932970b9a0f68a95fb7",
+    "ESP32/src/cyd_test_pdm_worker_suite.cpp": "8bb99bd22ed7f29b069639f9d996663a97b790a6",
+    "ESP32/src/cyd_test_pdm_suite.cpp": "a08966c9d2a9f36f79ba04e8f0d3e3759475302b",
+    "ESP32/src/cyd_test_mission_stats_suite.cpp": "0a0c5c7f6d093ad8f3336c243121be0dfc5dcc87",
+    "ESP32/src/cyd_test_mission_crate_suite.cpp": "5161654834f23fa3712cee1362ae87cb64f30d25",
+    "ESP32/src/cyd_test_mission_secret_suite.cpp": "a0c66c8253118c07bcfbb3f889a97f36f75951fd",
+    "ESP32/src/cyd_test_lcd_suite.cpp": "e740d2b545721b66e20a05e560a75c398b0f2403",
+    "ESP32/src/cyd_test_live.c": "92ca162620d602bfcd055367aa6290d26c6d6807"
 }
 
 def rejects_wire(line):
@@ -36,6 +43,10 @@ for path,sha in SOURCE_BLOBS.items():
     def restore(m):
         old,wire=map(json.loads,m.groups())
         code=int(wire.split()[2])
+        assert old.endswith("\n")==wire.endswith("\n"),(path,code)
+        if not old.endswith("\n"):
+            old += "\n"
+            wire += "\n"
         assert old=="[CYDTEST] "+FORMATS[code]+"\n",(path,code)
         assert wire==wire_format(code),(path,code)
         assert not SPEC.sub("",FORMATS[code]).count("%")
@@ -102,7 +113,7 @@ def both(log,*args,**kw):
     return actual
 report.parse=both
 ns=runpy.run_path(str(root/"ESP32/test/cyd_test_report_host.py"))
-assert matched,"no historical fixture was compacted"
+assert any(code<1038 for code in matched) and any(code>=1038 for code in matched), "both wire lots need historical fixture coverage"
 # Missing, truncated and out-of-case compact witness are independently rejected.
 blink=compact_capture(ns["capture"](ns["blink"]))
 lines=blink.splitlines()

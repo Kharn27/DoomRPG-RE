@@ -1,4 +1,5 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_wire.h"
 #include "cyd_test_lazy_case.h"
 #include <Arduino.h>
 #include <string.h>
@@ -51,9 +52,9 @@ CydTestResult step(void* p,uint8_t id){
     // if exact restoration cannot be proven.
     c.unsafe=true;
     if(!EspNativeGameplayPlayerResources_probeMissionStats())return CYD_TEST_FAIL;
-    Serial.println("[CYDTEST] MISSION-RESOURCE PASS accepted=8 refused=4 rollbackCount=6 restored=1");
+    Serial.println(CYD_TEST_WIRE("[CYDTEST] MISSION-RESOURCE PASS accepted=8 refused=4 rollbackCount=6 restored=1", "[CYDTEST] W1 1053 !"));
     if(!EspNativeGameplayMonsterDrop_probeMissionStats())return CYD_TEST_FAIL;
-    Serial.println("[CYDTEST] MISSION-DYNAMIC PASS spawned=12 picked=11 slots=8 legacyUnknown=1 restored=1");
+    Serial.println(CYD_TEST_WIRE("[CYDTEST] MISSION-DYNAMIC PASS spawned=12 picked=11 slots=8 legacyUnknown=1 restored=1", "[CYDTEST] W1 1054 !"));
     v=EspPlayerView_view();
     if(!v||v->viewX!=x||v->viewY!=y||v->viewAngle!=64U||v->destAngle!=64U||
        EspNativeGameplayInput_peek()->pending||
@@ -61,7 +62,7 @@ CydTestResult step(void* p,uint8_t id){
        !EspNativeGameplayMonsterDrop_snapshot(&dropsAfter)||memcmp(&dropsBefore,&dropsAfter,sizeof dropsBefore)||
        !CydTestFixture_matchesResidentRuntime(&c.live.source))return CYD_TEST_FAIL;
     c.unsafe=false;
-    Serial.println("[CYDTEST] MISSION-FINAL PASS map=9 player=exact drops=exact immutable=1 queue=empty checkpoint=none");
+    Serial.println(CYD_TEST_WIRE("[CYDTEST] MISSION-FINAL PASS map=9 player=exact drops=exact immutable=1 queue=empty checkpoint=none", "[CYDTEST] W1 1055 !"));
     return CYD_TEST_PASS;
 }
 static Context* storageContextOwner;
@@ -96,7 +97,7 @@ CydTestResult storageStep(void* p,uint8_t id){
        !CydTestFixture_matchesResidentRuntime(&c.live.source))return CYD_TEST_FAIL;
     c.unsafe=false;
     if(!ok)return CYD_TEST_FAIL;
-    Serial.println("[CYDTEST] MISSION-STORAGE PASS map=9 slot=10 namespace=CYDTEST player=exact drops=exact immutable=1 queue=empty removed=1 userIO=0 load=section-only");
+    Serial.println(CYD_TEST_WIRE("[CYDTEST] MISSION-STORAGE PASS map=9 slot=10 namespace=CYDTEST player=exact drops=exact immutable=1 queue=empty removed=1 userIO=0 load=section-only", "[CYDTEST] W1 1056 !"));
     storagePassed=true;
     return CYD_TEST_PASS;
 }
@@ -280,7 +281,7 @@ CydTestResult pickupStep(void* p,uint8_t id){
         if(!EspNativeGameplayMonsterDrop_commit(&seed)||
            !EspNativeGameplayMonsterDrop_pickupCount(c.arena,&count)||count||
            !pickupQueue(c,c.choice))return CYD_TEST_FAIL;
-        Serial.printf("[CYDTEST] MISSION-PICKUP-SEED PASS map=9 tile=%u serial=1 picked=0 credits=5 source=synthetic-drop seq=%lu\n",c.tile,(unsigned long)c.seq);
+        Serial.printf(CYD_TEST_WIRE("[CYDTEST] MISSION-PICKUP-SEED PASS map=9 tile=%u serial=1 picked=0 credits=5 source=synthetic-drop seq=%lu\n", "[CYDTEST] W1 1057 %u %lu !\n"),c.tile,(unsigned long)c.seq);
         c.phase=1U;return CYD_TEST_AGAIN;
     }
     const auto status=CydTestLive_service(&c.base.live);
@@ -304,7 +305,7 @@ CydTestResult pickupStep(void* p,uint8_t id){
         Serial.printf("[CYDTEST] ASSERT FAIL check=pickup_move phase=%u count=%lu bsp=%lu\n",c.phase,(unsigned long)count,(unsigned long)bsp);
         return CYD_TEST_FAIL;
     }
-    Serial.printf("[CYDTEST] MISSION-PICKUP-MOVE PASS map=9 step=%u seq=%lu tile=%u picked=1 bsp=0 creditDelta=5 serial=1 taken=1 immutable=1 queue=empty script=exact sound=off\n",
+    Serial.printf(CYD_TEST_WIRE("[CYDTEST] MISSION-PICKUP-MOVE PASS map=9 step=%u seq=%lu tile=%u picked=1 bsp=0 creditDelta=5 serial=1 taken=1 immutable=1 queue=empty script=exact sound=off\n", "[CYDTEST] W1 1058 %u %lu %u !\n"),
                   c.phase,(unsigned long)c.seq,c.phase==2U?c.origin:c.tile);
     if(c.phase==3U){c.phase=4U;c.base.unsafe=false;return CYD_TEST_PASS;}
     if(!pickupQueue(c,c.phase==1U?pickupMoves[c.choice].reverse:c.choice))return CYD_TEST_FAIL;
