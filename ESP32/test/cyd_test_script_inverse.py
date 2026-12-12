@@ -55,40 +55,12 @@ def restore_script(path, source):
         assert hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest()==SOURCE_BLOBS[path],path
     return source
 
-# P7h3b: undo SELECT pagination consolidation before P7h3a world helpers.
+# P7h3b-R: direct final-to-P7h3a migration. Every replacement is present
+# in the current source, so the existing per-leaf mutant loop is meaningful.
 MIGRATIONS["ESP32/src/cyd_test_script_dialog.c"].extend([
     [
         "static int doctor(uint8_t offset, uint8_t nextState, int heal, int rollback) {",
-        "/* Preserve each historical caller's initialization and the post-action\n * limit: action 201 is performed but must never qualify as a close. */\nstatic __attribute__((noinline,noclone)) int selectUntilClose(\n    EspNativeGameplayDialogClose* close, EspNativeGameplayDialogInputStatus* input,\n    int clearBeforeAction) {\n    unsigned clicks=0U;\n    do {\n        if(clearBeforeAction)memset(close,0,sizeof(*close));\n        *input=EspNativeGameplayDialog_handleAction(ESP_NATIVE_GAMEPLAY_ACTION_SELECT,close);\n        if(++clicks>200U)return 0;\n    } while(*input==ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_REDRAWN);\n    return 1;\n}\n\nstatic int doctor(uint8_t offset, uint8_t nextState, int heal, int rollback) {",
-        1
-    ],
-    [
-        "    unsigned clicks = 0U;\n    if (!EspNativeGameplayPlayerState_snapshot(&before) ||",
-        "    if (!EspNativeGameplayPlayerState_snapshot(&before) ||",
-        1
-    ],
-    [
-        "    do {\n        memset(&close, 0, sizeof(close));\n        input = EspNativeGameplayDialog_handleAction(\n            ESP_NATIVE_GAMEPLAY_ACTION_SELECT, &close);\n        if (++clicks > 200U) return 0;\n    } while (input == ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_REDRAWN);",
-        "    if (!selectUntilClose(&close,&input,1)) return 0;",
-        1
-    ],
-    [
-        "    unsigned clicks = 0;\n    do {\n        memset(&close, 0, sizeof(close));\n        input = EspNativeGameplayDialog_handleAction(ESP_NATIVE_GAMEPLAY_ACTION_SELECT, &close);\n        if (++clicks > 200U) return 0;\n    } while (input == ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_REDRAWN);",
-        "    if(!selectUntilClose(&close,&input,1))return 0;",
-        1
-    ],
-    [
-        "    unsigned clicks=0;\n    do{\n        input=EspNativeGameplayDialog_handleAction(ESP_NATIVE_GAMEPLAY_ACTION_SELECT,&close);\n        if(++clicks>200U)return 0;\n    }while(input==ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_REDRAWN);",
-        "    if(!selectUntilClose(&close,&input,0))return 0;",
-        1
-    ]
-])
-
-# P7h3b-R: invert the smaller enum-returning leaf before P7h3b.
-MIGRATIONS["ESP32/src/cyd_test_script_dialog.c"].extend([
-    [
-        "/* Preserve each historical caller's initialization and the post-action\n * limit: action 201 is performed but must never qualify as a close. */\nstatic __attribute__((noinline,noclone)) int selectUntilClose(\n    EspNativeGameplayDialogClose* close, EspNativeGameplayDialogInputStatus* input,\n    int clearBeforeAction) {\n    unsigned clicks=0U;\n    do {\n        if(clearBeforeAction)memset(close,0,sizeof(*close));\n        *input=EspNativeGameplayDialog_handleAction(ESP_NATIVE_GAMEPLAY_ACTION_SELECT,close);\n        if(++clicks>200U)return 0;\n    } while(*input==ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_REDRAWN);\n    return 1;\n}",
-        "/* handleAction clears the entire close output before any inspection.\n * -1 is the test-only budget refusal, distinct from INPUT_INVALID.\n * Action 201 is still performed but must never qualify as a close. */\nstatic __attribute__((noinline,noclone)) int selectUntilClose(\n    EspNativeGameplayDialogClose* close) {\n    for(unsigned clicks=0U;;++clicks){\n        const int input=EspNativeGameplayDialog_handleAction(ESP_NATIVE_GAMEPLAY_ACTION_SELECT,close);\n        if(clicks==200U)return -1;\n        if(input!=ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_REDRAWN)return input;\n    }\n}",
+        "/* handleAction clears the entire close output before any inspection.\n * -1 is the test-only budget refusal, distinct from INPUT_INVALID.\n * Action 201 is still performed but must never qualify as a close. */\nstatic __attribute__((noinline,noclone)) int selectUntilClose(\n    EspNativeGameplayDialogClose* close) {\n    for(unsigned clicks=0U;;++clicks){\n        const int input=EspNativeGameplayDialog_handleAction(ESP_NATIVE_GAMEPLAY_ACTION_SELECT,close);\n        if(clicks==200U)return -1;\n        if(input!=ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_REDRAWN)return input;\n    }\n}\n\nstatic int doctor(uint8_t offset, uint8_t nextState, int heal, int rollback) {",
         1
     ],
     [
@@ -97,17 +69,22 @@ MIGRATIONS["ESP32/src/cyd_test_script_dialog.c"].extend([
         3
     ],
     [
-        "    if (!selectUntilClose(&close,&input,1)) return 0;",
-        "    input=selectUntilClose(&close);\n    if(input<0)return 0;",
+        "    unsigned clicks = 0U;\n    if (!EspNativeGameplayPlayerState_snapshot(&before) ||",
+        "    if (!EspNativeGameplayPlayerState_snapshot(&before) ||",
         1
     ],
     [
-        "    if(!selectUntilClose(&close,&input,1))return 0;\n    printf",
+        "    do {\n        memset(&close, 0, sizeof(close));\n        input = EspNativeGameplayDialog_handleAction(\n            ESP_NATIVE_GAMEPLAY_ACTION_SELECT, &close);\n        if (++clicks > 200U) return 0;\n    } while (input == ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_REDRAWN);\n    if (input != ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_CLOSE_RESUME ||",
+        "    input=selectUntilClose(&close);\n    if(input<0)return 0;\n    if (input != ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_CLOSE_RESUME ||",
+        1
+    ],
+    [
+        "    unsigned clicks = 0;\n    do {\n        memset(&close, 0, sizeof(close));\n        input = EspNativeGameplayDialog_handleAction(ESP_NATIVE_GAMEPLAY_ACTION_SELECT, &close);\n        if (++clicks > 200U) return 0;\n    } while (input == ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_REDRAWN);\n    printf",
         "    input=selectUntilClose(&close);\n    if(input<0)return 0;\n    printf",
         1
     ],
     [
-        "    if(!selectUntilClose(&close,&input,0))return 0;\n    return input",
+        "    unsigned clicks=0;\n    do{\n        input=EspNativeGameplayDialog_handleAction(ESP_NATIVE_GAMEPLAY_ACTION_SELECT,&close);\n        if(++clicks>200U)return 0;\n    }while(input==ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_REDRAWN);\n    return input",
         "    input=selectUntilClose(&close);\n    if(input<0)return 0;\n    return input",
         1
     ]
