@@ -1,6 +1,17 @@
 """Strict inverse of P25/P27 native plane additions; frozen Git SHA stays unchanged."""
 
 def restore_pre_res60_planes(source: bytes) -> bytes:
+    # P92h live-only Serial compaction: reverse exact additions before historical checks.
+    if b"#define RES60_LIVE_QUIET()" in source:
+        for new, old in (
+            (b"if (res60 && !RES60_LIVE_QUIET()) DRPG_LOGI(\"[RES60P30]", b"if (res60) DRPG_LOGI(\"[RES60P30]"),
+            (b"if(!RES60_LIVE_QUIET()) DRPG_LOGI(\"[RES60P27] RESOLVE us=", b"DRPG_LOGI(\"[RES60P27] RESOLVE us="),
+            (b"if(!RES60_LIVE_QUIET()) DRPG_LOGI(\"[RES60P29] CACHE heapSlots=6", b"DRPG_LOGI(\"[RES60P29] CACHE heapSlots=6"),
+            (b"if(!RES60_LIVE_QUIET()) DRPG_LOGI(\"[RES60P28] META cache=HIT", b"DRPG_LOGI(\"[RES60P28] META cache=HIT"),
+            (b"#include \"esp_native_raster_contract.h\"\n#if defined(ARDUINO) && defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER && defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME\n#include \"esp_native_dynamic_line_render.h\"\n#define RES60_LIVE_QUIET() EspNativeDynamicLineRender_isHDFrameScopeActive()\n#else\n#define RES60_LIVE_QUIET() 0\n#endif\n", b"#include \"esp_native_raster_contract.h\"\n"),
+        ):
+            assert source.count(new) == 1, "P92h Serial inverse drift"
+            source = source.replace(new, old, 1)
     # Undo the exact P91b arbitrary-angle additions before all historical inverses.
     for new, old in (
         ("    render.viewSin = angle == 64 ? 65536 : angle == 192 ? -65536 : 0;\n#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME\n    if(angle&63){\n        EspRes60AngleBasis basis;\n        if(!EspRes60Angle_basis(EspNativeTrig_view(),(uint8_t)angle,&basis))return 0;\n        render.viewSin=basis.sin;render.viewCos=basis.cos;\n    }\n#endif".encode("utf-8"), "    render.viewSin = angle == 64 ? 65536 : angle == 192 ? -65536 : 0;".encode("utf-8")),

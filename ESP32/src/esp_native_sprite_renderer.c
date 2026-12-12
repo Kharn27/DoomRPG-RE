@@ -39,6 +39,9 @@
 #if DOOMRPG_RES60_P43_BILLBOARDS
 #include "esp_res60_billboard.h"
 #include "esp_res60_billboard_raster.h"
+#if defined(ARDUINO) && defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER && defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+#include "esp_native_dynamic_line_render.h"
+#endif
 #if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
 #include "esp_native_gameplay_player_resources.h"
 #endif
@@ -1006,6 +1009,12 @@ static int res60RenderBillboards(uint16_t* fb,size_t bytes,void* scratch,size_t 
     result.sharedPak=(uint8_t)borrowed;
 #endif
     const char* stage="candidate";
+    /* P92h: keep verbose historical witnesses outside real live HD frames. */
+#if defined(ARDUINO) && defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER && defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+    const int quietLive=projected && EspNativeDynamicLineRender_isHDFrameScopeActive();
+#else
+    const int quietLive=0;
+#endif
     if(!out)return 0;
     memset(out,0,sizeof(*out));
     if(!fb||bytes!=ESP_RES60_FRAMEBUFFER_BYTES||!scratch||scratchBytes<6144U||
@@ -1346,22 +1355,22 @@ done:
         printf("[RES60P43] FAIL CLOSED stage=%s\n",stage);
         return 0;
     }
-    if(res60CrossEnabled)printf("[RES60P52] CROSS parents=%lu admittedCopies=%lu drawnCopies=%lu pixels=%lu deferredTile=%lu deferredOrient=%lu deferredCross=%lu deferredSpecial=%lu deferredOther=%lu\n",
+    if(!quietLive&&res60CrossEnabled)printf("[RES60P52] CROSS parents=%lu admittedCopies=%lu drawnCopies=%lu pixels=%lu deferredTile=%lu deferredOrient=%lu deferredCross=%lu deferredSpecial=%lu deferredOther=%lu\n",
         (unsigned long)crossParents,(unsigned long)crossCopies,(unsigned long)crossDraws,
         (unsigned long)crossPixels,(unsigned long)deferredTile,(unsigned long)deferredOrient,
         (unsigned long)deferredCross,(unsigned long)deferredSpecial,(unsigned long)deferredOther);
-    if(res60AddEnabled)printf("[RES60P54] ADD parents=%lu admitted=%lu drawn=%lu pixels=%lu\n",
+    if(!quietLive&&res60AddEnabled)printf("[RES60P54] ADD parents=%lu admitted=%lu drawn=%lu pixels=%lu\n",
         (unsigned long)addParents,(unsigned long)addCandidates,(unsigned long)addDraws,(unsigned long)addPixels);
 #if DOOMRPG_RES60_P40_FULL_WALLS && DOOMRPG_RES60_P44_SHARED_SPRITES
     if(res60TileEnabled){
         res60TileTotalPixels+=tilePixels;
         res60TileTargetPixels=targetPixels;
-        printf("[RES60P67] TILE parents=%lu admitted=%lu drawn=%lu pixels=%lu deferred=%lu\n",
+        if(!quietLive)printf("[RES60P67] TILE parents=%lu admitted=%lu drawn=%lu pixels=%lu deferred=%lu\n",
             (unsigned long)tileParents,(unsigned long)tileCandidates,(unsigned long)tileDraws,
             (unsigned long)tilePixels,(unsigned long)deferredTile);
     }
 #endif
-    if(res60OrientEnabled)printf("[RES60P55] ORIENT parents=%lu admitted=%lu drawn=%lu pixels=%lu\n",
+    if(!quietLive&&res60OrientEnabled)printf("[RES60P55] ORIENT parents=%lu admitted=%lu drawn=%lu pixels=%lu\n",
         (unsigned long)orientParents,(unsigned long)orientCandidates,(unsigned long)orientDraws,(unsigned long)orientPixels);
     *out=result;
     return 1;

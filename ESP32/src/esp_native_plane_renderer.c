@@ -15,6 +15,12 @@
 #include "esp_native_plane_renderer.h"
 #include "esp_render_geometry_primitives.h"
 #include "esp_native_raster_contract.h"
+#if defined(ARDUINO) && defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER && defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+#include "esp_native_dynamic_line_render.h"
+#define RES60_LIVE_QUIET() EspNativeDynamicLineRender_isHDFrameScopeActive()
+#else
+#define RES60_LIVE_QUIET() 0
+#endif
 #if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
 #include "esp_native_trig.h"
 #include "esp_res60_angle_geometry.h"
@@ -109,7 +115,7 @@ static int restoreDescriptors(PlaneWork* work,const EspAssetPackEntry* mappings,
     for (uint16_t i=0;i<c->count;++i)
         if (c->desc[i].logicalId!=work->textures[i].logicalId) return 0;
     memcpy(work->textures,c->desc,(size_t)c->count*sizeof(PlaneTextureDesc));
-    DRPG_LOGI("[RES60P28] META cache=HIT bytes=%u textures=%u\n",
+    if(!RES60_LIVE_QUIET()) DRPG_LOGI("[RES60P28] META cache=HIT bytes=%u textures=%u\n",
               (unsigned)descriptorBytes(c->count),(unsigned)c->count);
     return 1;
 }
@@ -784,13 +790,13 @@ static int renderPlanes(struct Render_s* renderBase, int res60, void* scratch, s
             work->cache[PLANE_HEAP_CACHE_SLOTS-1U].texels != NULL) {
             for (uint32_t i=PLANE_HEAP_CACHE_SLOTS;i<PLANE_CACHE_SLOTS;++i)
                 work->cache[i].texels=(uint8_t*)scratch+(i-PLANE_HEAP_CACHE_SLOTS)*PLANE_TEXTURE_BYTES;
-            DRPG_LOGI("[RES60P29] CACHE heapSlots=6 borrowedSlots=3 bytes=6144\n");
+            if(!RES60_LIVE_QUIET()) DRPG_LOGI("[RES60P29] CACHE heapSlots=6 borrowedSlots=3 bytes=6144\n");
         } else {
             DRPG_LOGI("[RES60P29] CACHE borrowedSlots=0 fallback=1\n");
         }
 #endif
 #if defined(ARDUINO)
-        DRPG_LOGI("[RES60P27] RESOLVE us=%lu\n",
+        if(!RES60_LIVE_QUIET()) DRPG_LOGI("[RES60P27] RESOLVE us=%lu\n",
                   (unsigned long)(EspRes60Profile_nowUs()-metaAt));
 #endif
     } else
@@ -819,7 +825,7 @@ static int renderPlanes(struct Render_s* renderBase, int res60, void* scratch, s
     }
 
 #if DOOMRPG_RES60_P30_SPAN_REUSE
-    if (res60) DRPG_LOGI("[RES60P30] SPAN reuseHits=%lu pixels=%lu\n",
+    if (res60 && !RES60_LIVE_QUIET()) DRPG_LOGI("[RES60P30] SPAN reuseHits=%lu pixels=%lu\n",
         (unsigned long)work->spanReuseHits,(unsigned long)work->stats.pixelsRendered);
 #endif
     work->stats.rendered = 1U;
