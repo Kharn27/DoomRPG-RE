@@ -1,4 +1,4 @@
-# NOTEBOOK HD P1 — maquette et intégration à venir
+# NOTEBOOK HD P1 — maquette et intégration native
 
 Le lecteur natif existant utilise le corpus EV_NOTE et les commandes BACK/PREV/NEXT. Ce chantier est graphique uniquement à ce stade.
 
@@ -32,3 +32,9 @@ Log `platformio-device-monitor-261212-151321.log`, SHA embarqué `23d44e1efabf0b
 Le slot06 V11 chargé contient un état de scripts restauré, mais les deux HUBNOTE PAGE indiquent textBytes=0. L'original Game.c lit/écrit NotebookString; le SAVE natif actuel n'enregistre pas ce propriétaire et l'API NotePrefix_reset documente explicitement sa remise à zéro au LOAD. Ne pas inventer les notes historiques ni réexécuter des scripts. Persistance exacte et compatibilité V11/V12 constituent une frontière SAVE distincte.
 
 P1b affiche explicitement NO NOTES YET avec le glyph renderer HD si la longueur est nulle. Le bouton USE désactivé est grisé uniquement dans l'enveloppe chanfreinée commune, décalée de 158 px depuis BACK, et non dans toute sa hitbox. Oracle host : pixels de châssis inchangés aux trois thèmes, message vide explicite, ancien transfert de glyphes préservé. Masque à confirmer visuellement sur CYD. Aucun changement de SAVE/PAK; CI et nouveau test physique en attente.
+
+## P1b — qualification finale sur CYD
+
+PR [#541](https://github.com/Kharn27/DoomRPG-RE/pull/541), [artwork and qualification](../artwork/notebook/README.md). Tested embedded SHA `61262158f027fe0b8f599b8a1cfe7b187c524000`, `esp-cyd-inverted`, log 261212-165857. Fresh Entrance: two empty and seven nonempty HD draws 9/9 PASS; EV_NOTE event69 commands0/3 appended 45+32=77 B, page1/2 FNV c6c6ff83 / cc177de7 stable across six successful navigation actions; 87788..89078 us, scratch4720 freed every draw, heap47508 or43652 unchanged, 48 LCD bands and40 art CRCs, artwork12761 B, no artwork SD. Six BACK holds201 ms; three exact HUB closes and world resumes; NOTE owner released at exit, main menu ready. PDM gameplay final 3476160 frames/7242 TX, overflow/DMA/short writes/SD wait misses/reserve empty/SFX drops zero (mixLimited6, mixOverRange3); no acoustic claim beyond user acceptance. User accepts result; latest log does not independently exercise use=0; chamfer mask host oracle PASS. Tested push/PR CI 48984868564/48984874542 SUCCESS. No FULL runner or actual save write in this session. SAVE notebook persistence remains existing gap tracked in [#542](https://github.com/Kharn27/DoomRPG-RE/issues/542); no SAVE/PAK change. Scoped graphical qualification merge-ready.
+
+The original and 320×240 preview are documentary mockups, not hardware screenshots. User visual acceptance is recorded separately from serial evidence; no new capture supplied. No production changes after tested SHA.
