@@ -30,6 +30,16 @@ with TemporaryDirectory() as tmp:
         return path
     old,new=image("old.bin",a),image("new.bin",b)
     assert len(identity_changes(sections(a),sections(b),base,head,old,new))==3
+    # Actual CYD: descriptor in a separate allocated section, with the
+    # source SHA in rodata at the next linked address.
+    def split(buf):
+        x=sections(buf)
+        x[".flash.appdesc"]=(1,2,addr,256,4,bytes(buf[:256]))
+        x[".flash.rodata"]=(1,2,addr+256,len(buf)-256,4,bytes(buf[256:]))
+        return x
+    b_same=bytearray(b); b_same[:256]=a[:256]
+    split_new=image("split-new.bin",b_same)
+    assert len(identity_changes(split(a),split(b_same),base,head,old,split_new))==1
     for offset in (0,16,48,112,144,250,299,340,400):
         mutant=bytearray(b); mutant[offset]^=1
         try:

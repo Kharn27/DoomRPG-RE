@@ -81,7 +81,7 @@ def identity_changes(before, after, baseline, candidate, old_bin, new_bin):
 
     # ESP-IDF 4.4 app descriptor: permit only its documented compile
     # time/date fields, not app version, name, ELF hash or reserved bytes.
-    def app_desc(path,payload):
+    def app_desc(path,sections):
         # The ESP32 image header (24 bytes) and first segment header
         # (8 bytes) precede the app descriptor. Bind the actual bootable
         # image bytes to the ELF's linked address; the elf2image SHA256
@@ -90,16 +90,24 @@ def identity_changes(before, after, baseline, candidate, old_bin, new_bin):
         assert len(image)>=32+256 and image[0]==0xe9 and image[1]>0, "invalid ESP image header"
         load,size=struct.unpack_from("<II",image,24)
         assert size>=256 and 32+size<=len(image), "invalid ESP first segment"
-        p=load-addr
-        assert 0<=p<=len(payload)-256, ("app descriptor is outside ELF rodata",hex(load),hex(addr))
+        matches=[(name,load-v[2],v[-1]) for name,v in sections.items()
+                 if v[-1] is not None and 0<=load-v[2]<=len(v[-1])-256]
+        assert len(matches)==1, ("app descriptor ELF mapping is ambiguous",hex(load),[m[:2] for m in matches])
+        name,p,payload=matches[0]
         desc=image[32:288]; linked=payload[p:p+256]
         assert desc[:4]==linked[:4]==bytes.fromhex("3254cdab"), "unexpected app descriptor magic"
         assert desc[:144]==linked[:144] and desc[176:]==linked[176:], "BIN/ELF app descriptor mismatch"
-        return p
-    p=app_desc(old_bin,a)
-    assert p==app_desc(new_bin,b), "app descriptor moved"
+        return name,p
+    desc_section,p=app_desc(old_bin,before)
+    assert (desc_section,p)==app_desc(new_bin,after), "app descriptor moved"
+    # On the actual CYD linker the app descriptor occupies its own 256-byte
+    # allocated section immediately before .flash.rodata. The earlier strict
+    # comparison already requires every byte of that separate section to
+    # match; permit date/time substitutions only if linked inside rodata.
     for label,offset,pattern in (("app compile time",80,rb"[0-9]{2}:[0-9]{2}:[0-9]{2}"),
                                  ("app compile date",96,rb"[A-Z][a-z]{2} [ 0-9][0-9] [0-9]{4}")):
+        if desc_section!=section:
+            continue
         old=a[p+offset:p+offset+16]; new=b[p+offset:p+offset+16]
         if old==new:
             continue
