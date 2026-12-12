@@ -3,6 +3,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import sys
+import struct
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"))
 from cyd_test_compare_audit import identity_changes
 
@@ -22,20 +23,24 @@ def sections(buf):
     return {".flash.rodata":(1,2,addr,len(buf),4,bytes(buf)),
             ".flash.text":(1,6,0x400d0000,4,4,b"code")}
 with TemporaryDirectory() as tmp:
-    sym=Path(tmp)/"symbols.txt"
-    sym.write_text("3f400020 g     O .flash.rodata 00000100 esp_app_desc\n")
-    assert len(identity_changes(sections(a),sections(b),base,head,sym,sym))==3
+    def image(name,payload):
+        path=Path(tmp)/name
+        header=bytes((0xe9,1))+bytes(22)
+        path.write_bytes(header+struct.pack("<II",addr,len(payload))+bytes(payload))
+        return path
+    old,new=image("old.bin",a),image("new.bin",b)
+    assert len(identity_changes(sections(a),sections(b),base,head,old,new))==3
     for offset in (0,16,48,112,144,250,299,340,400):
         mutant=bytearray(b); mutant[offset]^=1
         try:
-            identity_changes(sections(a),sections(mutant),base,head,sym,sym)
+            identity_changes(sections(a),sections(mutant),base,head,old,new)
         except AssertionError:
             pass
         else:
             raise AssertionError(f"unattributed change accepted at {offset}")
     c=sections(b); c[".flash.text"]=(*c[".flash.text"][:-1],b"bad!")
     try:
-        identity_changes(sections(a),c,base,head,sym,sym)
+        identity_changes(sections(a),c,base,head,old,new)
     except AssertionError:
         pass
     else:

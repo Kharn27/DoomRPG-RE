@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import re
 import sys
+import struct
 from compare_elf_alloc import allocated_sections
 
 def union_size(ranges):
@@ -52,7 +53,7 @@ def diag_symbols(path):
     return out
 
 
-def identity_changes(before, after, baseline, candidate, old_symbols, new_symbols):
+def identity_changes(before, after, baseline, candidate, old_bin, new_bin):
     """Only permit exact provenance substitutions at verified ELF locations."""
     section=".flash.rodata"
     assert before.keys()==after.keys()
@@ -80,17 +81,23 @@ def identity_changes(before, after, baseline, candidate, old_symbols, new_symbol
 
     # ESP-IDF 4.4 app descriptor: permit only its documented compile
     # time/date fields, not app version, name, ELF hash or reserved bytes.
-    def app_desc(path):
-        hits=[]
-        for line in path.read_text().splitlines():
-            m=re.fullmatch(r"([0-9a-fA-F]+)\s+.*?\s+\.flash\.rodata\s+([0-9a-fA-F]+)\s+esp_app_desc",line.strip())
-            if m:
-                hits.append(tuple(int(v,16) for v in m.groups()))
-        assert len(hits)==1 and hits[0][1]==256, ("unexpected esp_app_desc symbol",hits)
-        return hits[0][0]-addr
-    p=app_desc(old_symbols)
-    assert p==app_desc(new_symbols) and 0<=p<=len(a)-256
-    assert a[p:p+4]==b[p:p+4]==bytes.fromhex("3254cdab"), "unexpected app descriptor magic"
+    def app_desc(path,payload):
+        # The ESP32 image header (24 bytes) and first segment header
+        # (8 bytes) precede the app descriptor. Bind the actual bootable
+        # image bytes to the ELF's linked address; the elf2image SHA256
+        # patch at image offset 0xb0 is the only permitted exception.
+        image=path.read_bytes()
+        assert len(image)>=32+256 and image[0]==0xe9 and image[1]>0, "invalid ESP image header"
+        load,size=struct.unpack_from("<II",image,24)
+        assert size>=256 and 32+size<=len(image), "invalid ESP first segment"
+        p=load-addr
+        assert 0<=p<=len(payload)-256, ("app descriptor is outside ELF rodata",hex(load),hex(addr))
+        desc=image[32:288]; linked=payload[p:p+256]
+        assert desc[:4]==linked[:4]==bytes.fromhex("3254cdab"), "unexpected app descriptor magic"
+        assert desc[:144]==linked[:144] and desc[176:]==linked[176:], "BIN/ELF app descriptor mismatch"
+        return p
+    p=app_desc(old_bin,a)
+    assert p==app_desc(new_bin,b), "app descriptor moved"
     for label,offset,pattern in (("app compile time",80,rb"[0-9]{2}:[0-9]{2}:[0-9]{2}"),
                                  ("app compile date",96,rb"[A-Z][a-z]{2} [ 0-9][0-9] [0-9]{4}")):
         old=a[p+offset:p+offset+16]; new=b[p+offset:p+offset+16]
@@ -149,7 +156,7 @@ def main():
                         unexpected = diag_symbols(new/profile/"symbols.txt")-diag_symbols(old/profile/"symbols.txt")
                         assert not unexpected, ("new diagnostic symbols in production",unexpected)
                         row["production_identity_changes"] = identity_changes(so,sn,baseline,candidate,
-                            old/profile/"section-symbols.txt",new/profile/"section-symbols.txt")
+                            old/profile/"firmware.bin",new/profile/"firmware.bin")
                         print(profile,"production identity changes",json.dumps(row["production_identity_changes"]))
                     print(profile, "BIN delta",row["image_bytes_delta"],"RAM delta",row["reported_ram_bytes_delta"],
                           "margin",b[profile]["image_margin_bytes"],"payload differences",row["payload_changed_sections"])
