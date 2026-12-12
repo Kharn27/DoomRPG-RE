@@ -19,7 +19,7 @@ jobs:
       fail-fast: false
       matrix:
         source:
-          - {name: main-baseline, ref: '9e899752bdae80ffe2c30511dbb5c9cf38f4b378'}
+          - {name: main-baseline, ref: '68428bf44fc93aea62e35dc6dd283117d5322de4'}
           - {name: candidate, ref: '${{ github.sha }}'}
         panel:
           - {name: classic, normal: esp32-cyd, runner: esp32-cyd-test-runner}
@@ -231,7 +231,7 @@ jobs:
           path: ${{ runner.temp }}/cyd-audit-comparison
       - name: Compare linked allocations, boot images and resident witness strings
         env:
-          BASELINE: 9e899752bdae80ffe2c30511dbb5c9cf38f4b378
+          BASELINE: 68428bf44fc93aea62e35dc6dd283117d5322de4
           CANDIDATE: ${{ github.sha }}
         run: |
           python ESP32/test/cyd_test_identity_host.py

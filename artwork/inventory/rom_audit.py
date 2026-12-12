@@ -222,6 +222,8 @@ def generate(root, out):
     out.parent.mkdir(parents=True,exist_ok=True)
     header(out,data,palettes,entries)
     generate_status(root, out.with_name("esp_status.generated.h"))
+    runpy.run_path(str(Path(root) / "artwork/notebook/rom.py"))["generate"](
+        root, out.with_name("esp_notebook.generated.h"), store, decode)
     print("[INVENTORY-ROM-BUILD] assets=72097 bands=48 crc=036f28a4 scratch=3200")
 
 def main():

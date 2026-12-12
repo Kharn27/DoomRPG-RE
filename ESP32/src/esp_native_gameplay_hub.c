@@ -83,10 +83,10 @@ static uint8_t notebookPage;
 static uint8_t inventoryPhysical,inventoryRejected,inventoryFocus,inventoryBright;
 static uint32_t inventoryPulseAt;
 int EspHubHd_active(void){
-    return inventoryPhysical&&hub.active&&hub.page!=ESP_NATIVE_GAMEPLAY_HUB_PAGE_WEAPONS&&!notebookOpen;
+    return inventoryPhysical&&hub.active&&hub.page!=ESP_NATIVE_GAMEPLAY_HUB_PAGE_WEAPONS;
 }
 int EspInventoryUi_active(void){
-    return EspHubHd_active()&&hub.page==ESP_NATIVE_GAMEPLAY_HUB_PAGE_INVENTORY;
+    return EspHubHd_active()&&hub.page==ESP_NATIVE_GAMEPLAY_HUB_PAGE_INVENTORY&&!notebookOpen;
 }
 void EspHubHd_systemActive(int active){
     if(hub.active&&hub.page==ESP_NATIVE_GAMEPLAY_HUB_PAGE_SYSTEM)
@@ -696,6 +696,10 @@ static EspNativeGameplayHubStatus paintCurrentPage(void) {
         inventoryBright=1U;inventoryPulseAt=0U;
         inventoryPhysical=EspInventoryUi_present(&before,inventoryFocus,ESP_INVENTORY_MISS,1U)?1U:0U;
         if(!inventoryPhysical)inventoryRejected=1U;
+    }else if(hub.page==ESP_NATIVE_GAMEPLAY_HUB_PAGE_INVENTORY&&notebookOpen){
+        uint16_t noteLength=0U;
+        (void)EspNativeGameplayNotePrefix_text(&noteLength);
+        inventoryPhysical=EspNotebookUi_present(framebuffer,notebookPage,notebookPages(),noteLength!=0U)?1U:0U;
     }else if(hub.page==ESP_NATIVE_GAMEPLAY_HUB_PAGE_STATUS){
         inventoryPhysical=EspHubHd_present(&before,hub.page,NULL)?1U:0U;
     }
@@ -1122,6 +1126,9 @@ EspNativeGameplayHubStatus EspNativeGameplayHub_handleActionBase(uint8_t action)
             action == ESP_NATIVE_GAMEPLAY_ACTION_MENU_OPEN) {
             /* BACK returns to inventory. The global MENU button must still
              * close the entire HUB, rather than acting like a second BACK. */
+#if ESP_INVENTORY_NATIVE
+            if(action==ESP_NATIVE_GAMEPLAY_ACTION_SELECT&&EspHubHd_active())EspHubHd_backFeedback();
+#endif
             notebookOpen = 0U;
         } else if (action == ESP_NATIVE_GAMEPLAY_ACTION_MOVE_BACK) {
             if (notebookPage + 1U >= notebookPages()) return ESP_NATIVE_GAMEPLAY_HUB_IGNORED;
