@@ -31,9 +31,17 @@ def num(d, k):
     require(k in d and d[k].isascii() and d[k].isdigit(), "invalid number: " + k)
     return int(d[k])
 
-def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
+def manifest_registry(manifest):
+    suites = manifest["suites"]
+    expected = [(x["name"], (x["cases"], x["mode"].lower().replace("_","-"), x["timeout_ms"])) for x in suites]
+    require(len(expected)==manifest["registered_suites"] and len(dict(expected))==len(expected)
+            and sum(v[0] for _,v in expected)==manifest["registered_cases"], "invalid registry manifest")
+    return expected
+
+def parse(log, sha, profile, min_full=1, required=(), first_suite=None, manifest=None):
     require(SHA.fullmatch(sha), "expected clean 40-character commit SHA")
     registry = {}
+    expected_registry = manifest_registry(manifest) if manifest is not None else None
     boot = False
     current = None
     runs = []
@@ -46,6 +54,7 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
     bsp = {}
     arena = {}
     audio_cold_seen = False
+    pdm_route_cold_examined = False
     resident_maps = [1,2,3,4,5,6,7,8,9,10,12]
     memory_spawns = [(1,"c3882516",904,64),(2,"82d2ee25",477,192),(3,"e1cc1826",93,128),(4,"8ebd1b09",638,64),(5,"f674ae16",880,128),(6,"3626820d",892,128),(7,"b7bfe544",120,0),(8,"cec370dd",764,0),(9,"bc432a0f",943,64),(10,"ce8d49c7",665,128),(12,"1dfcf8c7",229,192)]
     give_witnesses = [(1,14,217,42,5,"623f34e4",0,1,4,0,"ignored"),(2,25,296,70,5,"f60dfb2b",2,1,4,0,"cancel"),(3,68,908,198,4,"f39f0256",0,1,3,0,"ignored"),(4,67,743,181,4,"08b56a9e",0,1,3,0,"ignored"),(5,12,169,17,4,"14e47619",0,1,3,0,"ignored"),(6,29,418,101,5,"58fbefae",0,0,0,2,"cancel"),(7,94,662,275,4,"867c5466",0,1,3,0,"ignored"),(8,36,558,191,4,"2ab2d682",0,1,3,0,"ignored"),(12,34,793,192,4,"982c391d",0,1,3,0,"ignored")]
@@ -105,6 +114,8 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                 for name, spec in BASE.items():
                     require(name in registry and registry[name][:2] == spec, "missing or changed baseline suite: " + name)
                 require(all(name in registry for name in required), "required suite absent")
+                if expected_registry is not None:
+                    require(list(registry.items())==expected_registry, "registry differs from qualification manifest")
                 selection = num(d, "selection")
                 require(selection == 255 or selection < len(registry), "invalid selection")
                 selected = list(registry) if selection == 255 else [list(registry)[selection]]
@@ -127,7 +138,7 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                                      "saveIsolation":False,"saveOwner":False,
                                      "audioBegin":False,"audioPass":False,"audioOwner":False,"audioDoctor":[],"modalRecords":[],"modalWait":[],"modalCase":None,"modalCloses":[],"previewFrames":[],"poseBegin":False,"posePass":False,"poseVerified":False,"poseOwner":False,"cursorBegin":False,"cursorCorpus":False,"cursorRecords":[],"cursorPass":False,"cursorOwner":False,"spriteBefore":False,"corpses":[],"entryStatus":False,"scriptEntry":False,"liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],"blinkEdges":[],"blinkReal":False,"blinkLogical":-1,"blinkDelay":False,"blinkModal":False,"blinkAt":0,"blinkLcd":1,"lcdRollover":False,"lcdDone":False,"lcdModal":False,"lcdReturn":False,"missionResource":False,"missionDynamic":False,"missionFinal":False,"missionStorageStage":0,"missionReloadStage":0,"pickupStage":0,"pickupTile":0,"pickupSeq":0,"pickupOrigin":0,"crateSprite":-1,"secretFixture":False,"secretCommand":False,"secretLine":-1,"secretFNV":"","monsterVisibility":False,"monsterHp":0,"monsterShots":0,"monsterRng":0,"memoryBegin":False,"memoryMeasured":False,"memoryOwner":False,"memoryPre":0,"audioStream":False,"audioClean":False,"audioCold":None,"pdmBegin":False,"pdmStream":False,"pdmClean":False,"pdmSfx":False,"pdmResidentReady":False,"pdmResidentClean":False,
                                      "owner":False,"bsp":False,"replays":[], "scripts":[], "pak":False}
-            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "BARREL-RADIUS ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "ENTRY-STATUS ", "SCRIPT-ENTRY ", "SCRIPT-SPRITE ", "SCRIPT-CURSOR ", "SCRIPT-POSE ", "SCRIPT-PREVIEW ", "SCRIPT-GIVEMAP ", "SCRIPT-MODAL ", "SCRIPT-DOCTOR ", "SCRIPT-DIALOG ", "SCRIPT-AUDIO ", "AUDIO-MEMORY ", "SCRIPT-ACTIVE ", "LCD-BEGIN ", "LCD-ROLLOVER ", "LCD-ENDURANCE ", "LCD-OWNER-BEGIN ", "LCD-OWNER-MODAL ", "LCD-OWNER-RETURN ", "PICKUP-BLINK ", "MISSION-RESOURCE ", "MISSION-DYNAMIC ", "MISSION-FINAL ", "MISSION-V12 ", "MISSION-REJECT ", "MISSION-V11 ", "MISSION-UPGRADE ", "MISSION-STORAGE ", "MISSION-RELOAD-SAVE ", "MISSION-RELOAD-LOAD ",  "MISSION-RELOAD-ACTIVE ", "MISSION-PICKUP-SEED ", "MISSION-PICKUP-MOVE ", "MISSION-CRATE-ARM ", "MISSION-CRATE-HIT ",  "MISSION-CRATE-MOVE ",   "MISSION-SECRET ", "MISSION-SECRET-COMMAND ", "MISSION-SECRET-LIVE-ARM ", "MISSION-SECRET-LIVE ", "MISSION-MONSTER-VISIBILITY ", "MISSION-MONSTER-ARM ", "MISSION-MONSTER-HIT ",  "MISSION-MONSTER-FINAL ", "MISSION-MONSTER-SAVE ", "MISSION-MONSTER-LOAD ", "MISSION-MONSTER-RESUME ", "AUDIO-NATIVE-COLD ", "AUDIO-NATIVE-BEGIN ", "AUDIO-NATIVE-STREAM ", "AUDIO-NATIVE-CLEAN ", "PDM-BEGIN ", "PDM-STREAM ", "PDM-CLEAN ", "PDM-WORKER-BEGIN ", "PDM-LEASE ", "PDM-FIXTURE ", "PDM-ACTIVE-FIXTURE ", "PDM-ACTIVE-TURN ", "PDM-LIVE-TURN ", "PDM-LIVE-MOVE ", "PDM-WORKER-SFX ", "PDM-WORKER-STREAM ", "PDM-WORKER-CLEAN ", "PDM-RESIDENT-READY ", "PDM-RESIDENT-CLEAN ", "AUDIO-SD-GATE ", "CLEAN ", "CASE ")):
+            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "BARREL-RADIUS ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "ENTRY-STATUS ", "SCRIPT-ENTRY ", "SCRIPT-SPRITE ", "SCRIPT-CURSOR ", "SCRIPT-POSE ", "SCRIPT-PREVIEW ", "SCRIPT-GIVEMAP ", "SCRIPT-MODAL ", "SCRIPT-DOCTOR ", "SCRIPT-DIALOG ", "SCRIPT-AUDIO ", "AUDIO-MEMORY ", "SCRIPT-ACTIVE ", "LCD-BEGIN ", "LCD-ROLLOVER ", "LCD-ENDURANCE ", "LCD-OWNER-BEGIN ", "LCD-OWNER-MODAL ", "LCD-OWNER-RETURN ", "PICKUP-BLINK ", "MISSION-RESOURCE ", "MISSION-DYNAMIC ", "MISSION-FINAL ", "MISSION-V12 ", "MISSION-REJECT ", "MISSION-V11 ", "MISSION-UPGRADE ", "MISSION-STORAGE ", "MISSION-RELOAD-SAVE ", "MISSION-RELOAD-LOAD ",  "MISSION-RELOAD-ACTIVE ", "MISSION-PICKUP-SEED ", "MISSION-PICKUP-MOVE ", "MISSION-CRATE-ARM ", "MISSION-CRATE-HIT ",  "MISSION-CRATE-MOVE ",   "MISSION-SECRET ", "MISSION-SECRET-COMMAND ", "MISSION-SECRET-LIVE-ARM ", "MISSION-SECRET-LIVE ", "MISSION-MONSTER-VISIBILITY ", "MISSION-MONSTER-ARM ", "MISSION-MONSTER-HIT ",  "MISSION-MONSTER-FINAL ", "MISSION-MONSTER-SAVE ", "MISSION-MONSTER-LOAD ", "MISSION-MONSTER-RESUME ", "PDM-ROUTE ", "AUDIO-NATIVE-COLD ", "AUDIO-NATIVE-BEGIN ", "AUDIO-NATIVE-STREAM ", "AUDIO-NATIVE-CLEAN ", "PDM-BEGIN ", "PDM-STREAM ", "PDM-CLEAN ", "PDM-WORKER-BEGIN ", "PDM-LEASE ", "PDM-FIXTURE ", "PDM-ACTIVE-FIXTURE ", "PDM-ACTIVE-TURN ", "PDM-LIVE-TURN ", "PDM-LIVE-MOVE ", "PDM-WORKER-SFX ", "PDM-WORKER-STREAM ", "PDM-WORKER-CLEAN ", "PDM-RESIDENT-READY ", "PDM-RESIDENT-CLEAN ", "AUDIO-SD-GATE ", "CLEAN ", "CASE ")):
                 require(current and current["active"], "case record outside case")
                 case = current["active"]
                 suite, i = case["key"]
@@ -649,12 +660,91 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                 elif suite=="audio_pdm" and line.startswith("PDM-CLEAN "):
                     require(case["pdmBegin"] and case["pdmStream"] and not case["pdmClean"] and num(d,"idle")==num(d,"ok")==1 and num(d,"heapBefore")==case["pdmHeap"] and num(d,"dmaBefore")==case["pdmDma"] and num(d,"heapAfter")+512>=case["pdmHeap"] and num(d,"dmaAfter")+512>=case["pdmDma"],"bad PDM cleanup")
                     case["pdmClean"]=True
+                elif suite=="audio_native" and line.startswith("ENTRY-STATUS "):
+                    map_id = (9,1,3,2)[i-1]
+                    require(not case["entryStatus"] and not case["liveSpawn"] and num(d,"map")==map_id
+                            and d.get("ready")=="1" and d.get("active")=="0" and d.get("stage")=="before-entry",
+                            "invalid PDM route entry owner")
+                    case["entryStatus"]=True
+                elif suite=="audio_native" and line.startswith("LIVE-SPAWN "):
+                    map_id = (9,1,3,2)[i-1]
+                    _,fnv,tile,angle=next(w for w in memory_spawns if w[0]==map_id)
+                    require(case["entryStatus"] and not case["liveSpawn"] and num(d,"map")==map_id
+                            and num(d,"tile")==tile and num(d,"angle")==angle and d.get("arenaFNV")==fnv
+                            and (map_id not in arena or arena[map_id]==fnv)
+                            and d.get("source")=="header" and d.get("entry")=="real" and d.get("checkpoint")=="none",
+                            "invalid PDM route spawn")
+                    case["liveSpawn"]=True
+                elif suite=="audio_native" and line.startswith("LIVE-RECLAIM "):
+                    if case.get("routeStage") is not None:
+                        require(case["routeStage"] in ("stream","replay") and not case["liveReclaim"]
+                                and num(d,"map")== (9,1,3,2)[i-1]
+                                and num(d,"weaponIdle")==num(d,"fontIdle")==1
+                                and 0<num(d,"heapBefore")<=num(d,"afterWeapon")<=num(d,"afterFont"),
+                                "invalid PDM route reclaim")
+                        case["liveReclaim"]=True
+                elif line.startswith("PDM-ROUTE "):
+                    require(suite=="audio_native" and not case["audioBegin"] and not case["audioClean"],
+                            "unexpected PDM route witness")
+                    if not line.startswith(("PDM-ROUTE COLD ","PDM-ROUTE COLD REPLAY ")):
+                        require(num(d,"case")==i, "wrong PDM route case")
+                    route = (("M_DEAD.wav",9,5822598,75),("M_STALKS.wav",1,6455296,100),
+                             ("M_E2M2.wav",3,3403776,100),("M_E1M3.wav",2,6060288,100))[i-1]
+                    path,map_id,frames,volume=route
+                    stage=case.get("routeStage")
+                    if line.startswith("PDM-ROUTE BEGIN PASS "):
+                        require(case["liveSpawn"] and stage in (None,"cold") and not case["liveReclaim"]
+                                and num(d,"map")==map_id and d.get("path")=="/doomrpg/music/pcm/"+path
+                                and num(d,"sourceFrames")==frames and num(d,"heapBefore")>0 and num(d,"heapPlay")>0,
+                                "invalid PDM route admission")
+                        if stage=="cold":
+                            require(num(d,"heapBefore")==case["routeAfter"], "PDM cold replay baseline drift")
+                        case["routeBefore"]=num(d,"heapBefore")
+                        case["routeStage"]="begin-replay" if stage=="cold" else "begin"
+                    elif line.startswith("PDM-ROUTE STREAM PASS "):
+                        require(stage in ("begin","begin-replay") and num(d,"map")==map_id
+                                and num(d,"frames")>=420000 and num(d,"tx")+4>=num(d,"frames")//480
+                                and all(num(d,k)==0 for k in ("overflow","dmaErrors","shortWrites","sdWaitMiss","rejected"))
+                                and num(d,"maxGapUs")<=65306 and num(d,"stackHwm")>=1024
+                                and num(d,"rawPeak")>0 and num(d,"musicPeak")>0 and num(d,"mixed")==1
+                                and num(d,"volume")==volume and num(d,"listenMs")>=20000
+                                and d.get("immutable")=="1" and d.get("player")=="exact"
+                                and num(d,"heapBefore")==case["routeBefore"] and num(d,"heapAfter")>0,
+                                "invalid PDM route transport")
+                        retained=case["routeBefore"]-num(d,"heapAfter")
+                        require(retained==0 or (stage=="begin" and i==1 and not pdm_route_cold_examined
+                                and retained in (28,472,476,480)), "invalid PDM route retention")
+                        case["routeAfter"]=num(d,"heapAfter")
+                        if stage=="begin":
+                            case["routeRetained"]=retained
+                            case["routeStage"]="needs-cold" if retained else "stream"
+                        else:
+                            case["routeStage"]="needs-replay"
+                    elif line.startswith("PDM-ROUTE COLD REPLAY PASS "):
+                        require(stage=="needs-replay" and num(d,"baseline")==num(d,"after")==case["routeAfter"],
+                                "missing exact cold replay")
+                        case["routeStage"]="replay"
+                    elif line.startswith("PDM-ROUTE COLD "):
+                        require(stage=="needs-cold" and num(d,"retained")==case["routeRetained"]
+                                and d.get("recheck")=="required", "invalid cold route observation")
+                        case["routeStage"]="cold"
+                    elif line.startswith("PDM-ROUTE CLEAN "):
+                        require(stage in ("stream","replay") and case["liveReclaim"]
+                                and all(num(d,k)==1 for k in ("audioIdle","worldIdle","memory"))
+                                and num(d,"retained")==case["routeRetained"]
+                                and num(d,"rootBefore")-num(d,"rootAfter")==case["routeRetained"]
+                                and num(d,"rootAfter")>0, "invalid PDM route handback")
+                        case["routeStage"]="done"
+                        if i==1:
+                            pdm_route_cold_examined=True
+                    else:
+                        raise ValueError("invalid or failed PDM route witness")
                 elif suite=="audio_native" and line.startswith("AUDIO-NATIVE-COLD "):
-                    require(i==1 and not audio_cold_seen and case["audioCold"] is None and not case["audioBegin"] and num(d,"map")==9 and num(d,"mode")==2 and num(d,"retained") in (0,480) and num(d,"heapBefore")-num(d,"heapAfter")==num(d,"retained") and d.get("idle")=="1" and num(d,"frames")>=420000 and num(d,"listenMs")>=20000 and num(d,"mixed")>0 and d.get("recheck")=="required", "invalid cold audio observation")
+                    require(case.get("routeStage") is None and i==1 and not audio_cold_seen and case["audioCold"] is None and not case["audioBegin"] and num(d,"map")==9 and num(d,"mode")==2 and num(d,"retained") in (0,480) and num(d,"heapBefore")-num(d,"heapAfter")==num(d,"retained") and d.get("idle")=="1" and num(d,"frames")>=420000 and num(d,"listenMs")>=20000 and num(d,"mixed")>0 and d.get("recheck")=="required", "invalid cold audio observation")
                     case["audioCold"]=(num(d,"heapAfter"),num(d,"retained"))
                     audio_cold_seen=True
                 elif suite=="audio_native" and line.startswith("AUDIO-NATIVE-BEGIN "):
-                    require(not case["audioBegin"] and line.startswith("AUDIO-NATIVE-BEGIN PASS ") and num(d,"map")== (9 if i<=2 else 3) and num(d,"mode")== (2 if i%2 else 1) and (num(d,"sourceFrames")>=457384 if i%2 else num(d,"sourceFrames")==3353363) and num(d,"volume")==100 and num(d,"effectiveVolume")==100 and d.get("checkpoint")=="none" and num(d,"heapBefore")>=61440 and num(d,"heapPlay")>=46080 and num(d,"largestBefore")>=24576 and num(d,"largestPlay")>=16384, "invalid native audio admission")
+                    require(case.get("routeStage") is None and not case["audioBegin"] and line.startswith("AUDIO-NATIVE-BEGIN PASS ") and num(d,"map")== (9 if i<=2 else 3) and num(d,"mode")== (2 if i%2 else 1) and (num(d,"sourceFrames")>=457384 if i%2 else num(d,"sourceFrames")==3353363) and num(d,"volume")==100 and num(d,"effectiveVolume")==100 and d.get("checkpoint")=="none" and num(d,"heapBefore")>=61440 and num(d,"heapPlay")>=46080 and num(d,"largestBefore")>=24576 and num(d,"largestPlay")>=16384, "invalid native audio admission")
                     require(audio_cold_seen and (case["audioCold"] is None or num(d,"heapBefore")==case["audioCold"][0]), "cold audio baseline not rechecked")
                     case["audioBegin"]=True
                 elif suite=="audio_native" and line.startswith("AUDIO-NATIVE-STREAM "):
@@ -885,7 +975,10 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                     if suite=="audio_pdm":
                         require(registry[suite][:2]==(1,"runtime-only") and case["pdmBegin"] and case["pdmStream"] and case["pdmClean"],"missing PDM lifecycle witnesses")
                     if suite=="audio_native":
-                        require(registry[suite][:2]==(4,"live-gameplay") and case["audioBegin"] and case["audioStream"] and case["audioClean"], "missing native audio lifecycle witnesses")
+                        route_ok=case.get("routeStage")=="done"
+                        legacy_ok=case.get("routeStage") is None and case["audioBegin"] and case["audioStream"] and case["audioClean"]
+                        require(registry[suite][:2]==(4,"live-gameplay") and
+                                (route_ok or (manifest is None and legacy_ok)), "missing native audio lifecycle witnesses")
                     if suite=="lcd_owners":
                         require(registry[suite][:2]==(1,"live-gameplay") and case["liveSpawn"] and case["liveActive"] and case["lcdModal"] and case["lcdReturn"] and case["liveReclaim"] and case["liveOwner"], "missing LCD owner lifecycle witnesses")
                     current["done"].append(case["key"])
@@ -921,12 +1014,14 @@ def main():
     p.add_argument("--profile",choices=["normal","inverted"],required=True)
     p.add_argument("--min-full",type=int,default=1)
     p.add_argument("--require-suite",action="append",default=[])
+    p.add_argument("--manifest",type=Path,help="Require exact ordered registry and current P7 audio route witnesses")
     p.add_argument("--first-suite",help="Require this isolated suite as the first selection after BOOT")
     a=p.parse_args()
     try:
         require(a.min_full>=0,"negative minimum")
-        result=parse(a.log.read_text(encoding="utf-8",errors="replace"),a.sha,a.profile,a.min_full,a.require_suite,a.first_suite)
-    except (ValueError,OSError) as e:
+        manifest=json.loads(a.manifest.read_text()) if a.manifest else None
+        result=parse(a.log.read_text(encoding="utf-8",errors="replace"),a.sha,a.profile,a.min_full,a.require_suite,a.first_suite,manifest)
+    except (ValueError,OSError,KeyError,TypeError) as e:
         print(json.dumps({"status":"FAIL","error":str(e)},indent=2))
         return 1
     print(json.dumps(result,indent=2))
