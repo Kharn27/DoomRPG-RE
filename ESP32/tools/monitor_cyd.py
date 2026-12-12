@@ -68,6 +68,7 @@ def capture(port: str, baud: int, directory: Path, *, do_reset: bool = True,
             device.rts = False
             device.port = port
             device.open()
+            print(f"[CYD-MONITOR] UART {port} @ {baud} baud", file=sys.stderr)
             print(f"[CYD-MONITOR] Logging to {log_path.resolve()}", file=sys.stderr)
             if do_reset:
                 print("[CYD-MONITOR] RTS reset; DTR=off (normal boot)",
@@ -90,7 +91,8 @@ def capture(port: str, baud: int, directory: Path, *, do_reset: bool = True,
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", default="/dev/ttyUSB0")
-    parser.add_argument("--baud", type=int, default=115200)
+    parser.add_argument("--baud", type=int, default=115200,
+                        help="Firmware UART baud (default 115200; RES60-P92i uses 460800)")
     parser.add_argument("--log-dir", type=Path, default=DEFAULT_LOG_DIRECTORY)
     parser.add_argument("--no-reset", action="store_true",
                         help="Attach to a running session (do not reboot the CYD)")

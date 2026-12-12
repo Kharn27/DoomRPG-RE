@@ -5,11 +5,12 @@
 #include <stdio.h>
 #include "../src/esp_native_gameplay_dialog.c"
 
-static uint16_t pixels[160 * 120 + 2];
+static uint16_t pixels[192 * 144 + 2];
+static unsigned fbW = 160U, fbH = 120U;
 static int pack, presents, glyphBlits, pendingWorldFeedback, worldPresents, physicalOk;
 int64_t esp_timer_get_time(void) { return 1000000; }
 void* Esp32PlatformVideo_framebuffer(void) { return pixels + 1; }
-size_t Esp32PlatformVideo_framebufferSizeBytes(void) { return 160U * 120U * 2U; }
+size_t Esp32PlatformVideo_framebufferSizeBytes(void) { return fbW * fbH * 2U; }
 /* Model the actual ownership conflict: the world compositor cannot read
  * its HUD font while the modal owns the PAK. The real dialog C must not
  * enter that path or consume a queued world message. */
@@ -33,10 +34,15 @@ EspNativeIndexedBmpStatus EspNativeIndexedBmp_blit(
      * transparency and the number of font reads by simulating opaque and
      * transparent texels without real PAK access. */
     assert(source != NULL && source->paletteCount >= 2U);
-    assert(fbWidth == 160U && fbHeight == 120U);
+    assert(fbWidth == fbW && fbHeight == fbH);
     assert(width == DIALOG_FONT_WIDTH && height == DIALOG_FONT_HEIGHT);
-    assert(dx >= DIALOG_TEXT_X && dy >= DIALOG_TEXT_Y);
-    assert((int)dx + (int)width <= 160 && (int)dy + (int)height <= 100);
+    if (fbW == 160U) {
+        assert(dx >= DIALOG_TEXT_X && dy >= DIALOG_TEXT_Y);
+        assert((int)dx + (int)width <= 160 && (int)dy + (int)height <= 100);
+    } else {
+        assert(dx >= 16 && dy >= 12);
+        assert((int)dx + (int)width <= 176 && (int)dy + (int)height <= 112);
+    }
     assert(transparent == DIALOG_TRANSPARENT);
     for (unsigned y = 0; y < height; ++y)
         for (unsigned x = 0; x < width; ++x)
@@ -48,7 +54,7 @@ EspNativeIndexedBmpStatus EspNativeIndexedBmp_blit(
 }
 static void seed(uint8_t back) {
     EspNativeGameplayDialog_reset();
-    for (unsigned i = 0; i < 160 * 120 + 2; ++i) pixels[i] = 0xbeef;
+    for (unsigned i = 0; i < 192 * 144 + 2; ++i) pixels[i] = 0xbeef;
     pack = 1; presents = 0; glyphBlits = 0;
     pendingWorldFeedback = worldPresents = 0; physicalOk = 1;
     dialog.font.paletteCount = 2U;
@@ -224,6 +230,53 @@ int main(void) {
         if (y < 20 || y >= 100) assert(pixels[1 + y * 160 + x] == 0xbeef);
     assert(pixels[0] == 0xbeef && pixels[160 * 120 + 1] == 0xbeef);
     EspNativeGameplayDialog_reset();
+    fbW = 192U; fbH = 144U;
+    seed(1);
+    strcpy(dialog.text, "A|B|C|D");
+    dialog.textLength = (uint16_t)strlen(dialog.text);
+    dialog.lineCount = ESP_NATIVE_GAMEPLAY_DIALOG_PAGE_LINES;
+    dialog.dialogTypeLineIdx = ESP_NATIVE_GAMEPLAY_DIALOG_PAGE_LINES;
+    assert(paintDialog(1000U) && presents == 1 && glyphBlits == 8);
+    assert(frameFNV() != 0U);
+    for (unsigned row = 0; row < ESP_NATIVE_GAMEPLAY_DIALOG_PAGE_LINES; ++row)
+        assert(pixels[1 + (12 + DIALOG_TEXT_Y + row * DIALOG_FONT_HEIGHT) * 192 +
+                      16 + DIALOG_TEXT_X] == EspMainMenuSkin_uiInk());
+    for (int y = 0; y < 144; ++y) for (int x = 0; x < 192; ++x) {
+        int cx = x - 16, cy = y - 12;
+        int inBox = cx >= DIALOG_BORDER_LEFT && cx <= DIALOG_BORDER_RIGHT &&
+                    cy >= DIALOG_BORDER_TOP && cy <= DIALOG_BORDER_BOTTOM;
+        int inBack = cx >= DIALOG_BACK_X && cx < DIALOG_BACK_X + DIALOG_BACK_W &&
+                     cy >= DIALOG_BACK_Y && cy < DIALOG_BACK_Y + DIALOG_BACK_H;
+        if (!inBox && !inBack) assert(pixels[1 + y * 192 + x] == 0xbeef);
+    }
+    assert(pixels[0] == 0xbeef && pixels[192 * 144 + 1] == 0xbeef);
+    for (int y = 0; y < 120; ++y) for (int x = 0; x < 160; ++x) {
+        int cx = x * 192 / 160 - 16, cy = y * 144 / 120 - 12;
+        int back = cx >= DIALOG_BACK_X && cx < DIALOG_BACK_X + DIALOG_BACK_W &&
+                   cy >= DIALOG_BACK_Y && cy < DIALOG_BACK_Y + DIALOG_BACK_H;
+        assert(EspNativeGameplayDialog_tapAction(x, y) ==
+            (back ? ESP_NATIVE_GAMEPLAY_ACTION_MENU_OPEN : ESP_NATIVE_GAMEPLAY_ACTION_SELECT));
+    }
+    assert(EspNativeGameplayDialog_handleAction(
+        EspNativeGameplayDialog_tapAction(45, 40), &close) ==
+        ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_CLOSE_CANCEL);
+    assert(!pack && !dialog.active);
+    seed(0);
+    assert(paintDialog(1000U) && EspNativeGameplayDialog_tapAction(45, 40) ==
+           ESP_NATIVE_GAMEPLAY_ACTION_SELECT);
+    assert(EspNativeGameplayDialog_handleAction(ESP_NATIVE_GAMEPLAY_ACTION_SELECT, &close) ==
+           ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_REDRAWN);
+    assert(EspNativeGameplayDialog_handleAction(ESP_NATIVE_GAMEPLAY_ACTION_SELECT, &close) ==
+           ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_CLOSE_RESUME);
+    assert(!pack && close.resumeRequested);
+    seed(0); physicalOk = 0;
+    assert(!paintDialog(1000U) && !dialog.paintCount && !worldPresents);
+    EspNativeGameplayDialog_reset();
+    fbW = 191U;
+    seed(0);
+    assert(!paintDialog(1000U) && !frameFNV());
+    EspNativeGameplayDialog_reset();
+    puts("RES60 P88: HD dialog real paint, canaries, untouched world/HUD, touch, cancel, resume, invalid geometry and physical failure PASS");
     puts("dialog_touch_host: PASS original full-size 9x12 PAK dialog text, four mirrored theme rails, 130x55 industrial frame, 3x5 BACK lettering in 38x18 hitbox, no COMMS, 3 themes, 4 lines, alpha, touch/cancel, HUD guards");
     return 0;
 }

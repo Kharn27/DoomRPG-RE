@@ -42,7 +42,12 @@ assert "scroll == MAIN_HELP_WEAPON_PAGE_SCROLL;" in source
 assert "helpHudBreathStep = step;" in functions
 assert "helpWeaponSweepEpoch = DoomRPG_GetUpTimeMS();" in source
 assert "helpWeaponSweepSlot(" in source
-assert "static uint16_t helpWeaponMini[" in source
+# RES60 P75: actual page-lifetime owner, not the retired permanent BSS.
+assert "static uint16_t* helpWeaponMini;" in source
+assert "helpWeaponMini = (uint16_t*)malloc(HELP_WEAPON_BYTES);" in source
+assert "free(helpWeaponMini);" in source
+assert "helpWeaponMini = NULL;" in source
+assert "helpReleaseWeaponMini();" in source
 assert "MAIN_HELP_WEAPON_SWEEP_MS 320U" in source
 assert "const int dstX = 108, dstY = 12, dstW = 46, dstH = 15;" in functions
 

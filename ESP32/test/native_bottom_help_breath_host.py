@@ -27,6 +27,7 @@ def extract(signature):
 
 tint = extract("static uint16_t helpTintBottomHudWeaponBlue(")
 paint = extract("static int helpPaintBottomHudIllustration(")
+release = extract("static void helpReleaseBottomMini(")
 
 # Native HUD corners must remain in gameplay, not in the HELP-only capture.
 assert "if (status == ESP_NATIVE_GAMEPLAY_HUD_OK && !bottomOnly) {" in HUD
@@ -48,6 +49,7 @@ preamble = r"""
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 #define DOOMRPG_LOGICAL_WIDTH 160
 #define DOOMRPG_LOGICAL_HEIGHT 120
 #define MAIN_HELP_HUD_BAR_X 16
@@ -58,8 +60,16 @@ preamble = r"""
 #define ESP_NATIVE_HUD_WEAPON_LEFT 100
 #define ESP_NATIVE_HUD_WEAPON_RIGHT 159
 
-static uint16_t helpBottomHudMini[MAIN_HELP_HUD_BAR_WIDTH *
-                                  MAIN_HELP_HUD_BAR_HEIGHT];
+#define HELP_BOTTOM_BYTES (MAIN_HELP_HUD_BAR_WIDTH * MAIN_HELP_HUD_BAR_HEIGHT * sizeof(uint16_t))
+static uint16_t* helpBottomHudMini;
+static int failAlloc;
+static int allocCalls;
+static int failPaint;
+static void* helpTestMalloc(size_t n) {
+    ++allocCalls;
+    return failAlloc ? NULL : malloc(n);
+}
+#define malloc helpTestMalloc
 static uint8_t helpBottomHudReady;
 static int helpHudBreathStep = -1;
 static uint32_t mockClock;
@@ -76,6 +86,7 @@ static uint8_t EspNativeHelpScene_breathPower(uint8_t level) { return level; }
 static int EspNativeGameplayHud_paintHelpBottomBand(uint16_t* fb) {
     int x, y;
     ++paintCalls;
+    if (failPaint) return 0;
     for (y = 100; y < 120; ++y) {
         for (x = 0; x < DOOMRPG_LOGICAL_WIDTH; ++x) {
             const unsigned int shade = 7U + ((unsigned int)(x * 3 + y) & 15U);
@@ -107,8 +118,15 @@ static int blue(uint16_t p) { return (int)(p & 31U); }
 
 int main(void) {
     int x, y, painted = 0, unchanged = 0;
+    failAlloc = 1;
+    assert(!helpPaintBottomHudIllustration(frame));
+    assert(!helpBottomHudMini && !helpBottomHudReady && paintCalls == 0);
+    failAlloc = 0; failPaint = 1;
+    assert(!helpPaintBottomHudIllustration(frame));
+    assert(!helpBottomHudMini && !helpBottomHudReady && paintCalls == 1);
+    failPaint = 0; paintCalls = 0; allocCalls = 0;
     paintPower(0U);
-    assert(paintCalls == 1 && helpBottomHudReady);
+    assert(paintCalls == 1 && helpBottomHudReady && allocCalls == 1);
     for (y = 0; y < MAIN_HELP_HUD_BAR_HEIGHT; ++y) {
         for (x = 0; x < MAIN_HELP_HUD_BAR_WIDTH; ++x) {
             const int sx = x * 160 / MAIN_HELP_HUD_BAR_WIDTH;
@@ -162,6 +180,13 @@ int main(void) {
         for (x = 0; x < 128; ++x)
             assert(reference[y * 128 + x] == readPixel(16 + x, MAIN_HELP_BOTTOM_HUD_BAR_Y + y));
     assert(paintCalls == 1);
+    assert(allocCalls == 1);
+    helpReleaseBottomMini();
+    helpReleaseBottomMini();
+    assert(!helpBottomHudMini && !helpBottomHudReady);
+    paintPower(0U);
+    assert(allocCalls == 2 && paintCalls == 2);
+    helpReleaseBottomMini();
     puts("PASS real native HELP bottom painter: full 48x16 gray-blue breath, preserved neighbor HUD, no amber overlay, no accumulation");
     return 0;
 }
@@ -170,7 +195,7 @@ int main(void) {
 with tempfile.TemporaryDirectory(prefix="doom-help-hud-blue-") as td:
     src = Path(td) / "native_help_bottom_blue.c"
     exe = Path(td) / "native_help_bottom_blue"
-    src.write_text(preamble + "\n" + tint + "\n" + paint + "\n" + test,
+    src.write_text(preamble + "\n" + release + "\n" + tint + "\n" + paint + "\n" + test,
                    encoding="utf-8")
     subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
                     str(src), "-o", str(exe)], check=True)

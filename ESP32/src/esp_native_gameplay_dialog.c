@@ -23,6 +23,7 @@
 #include "esp_player_view_state.h"
 #include "platform_video_c_bridge.h"
 #include "platform_video_config.h"
+#include "esp_res60_layout.h"
 
 #define DIALOG_REMOVE_FLAG 0x00000200UL
 #define DIALOG_STANDALONE_EVENT UINT16_MAX
@@ -105,24 +106,45 @@ static uint32_t fnv1a32(const void* data, uint32_t bytes) {
     return hash;
 }
 
+/* Keep the proven dialog geometry and original glyphs. In HD, center the
+ * 160x120 coordinate space inside the one real 192x144 framebuffer, with
+ * its actual stride. Never reinterpret or downsample the world background. */
+static int dialogGeometry(size_t bytes, int* width, int* height,
+                          int* originX, int* originY) {
+    if (bytes == (size_t)DOOMRPG_LOGICAL_WIDTH *
+                 DOOMRPG_LOGICAL_HEIGHT * sizeof(uint16_t)) {
+        *width = DOOMRPG_LOGICAL_WIDTH;
+        *height = DOOMRPG_LOGICAL_HEIGHT;
+    } else if (bytes == ESP_RES60_FRAMEBUFFER_BYTES) {
+        *width = ESP_RES60_WIDTH;
+        *height = ESP_RES60_HEIGHT;
+    } else {
+        return 0;
+    }
+    *originX = (*width - DOOMRPG_LOGICAL_WIDTH) / 2;
+    *originY = (*height - DOOMRPG_LOGICAL_HEIGHT) / 2;
+    return 1;
+}
+
 static uint32_t frameFNV(void) {
     const void* framebuffer = Esp32PlatformVideo_framebuffer();
     size_t bytes = Esp32PlatformVideo_framebufferSizeBytes();
-    size_t expected = (size_t)DOOMRPG_LOGICAL_WIDTH *
-                      (size_t)DOOMRPG_LOGICAL_HEIGHT * sizeof(uint16_t);
-    if (framebuffer == NULL || bytes != expected) return 0U;
+    int width, height, ox, oy;
+    if (framebuffer == NULL ||
+        !dialogGeometry(bytes, &width, &height, &ox, &oy)) return 0U;
     return fnv1a32(framebuffer, (uint32_t)bytes);
 }
 
-static void putPixel(uint16_t* framebuffer, int x, int y, uint16_t color) {
+static void putPixel(uint16_t* framebuffer, int stride, int x, int y, uint16_t color) {
     if (framebuffer == NULL || x < 0 || x >= DOOMRPG_LOGICAL_WIDTH ||
         y < 0 || y >= DOOMRPG_LOGICAL_HEIGHT) {
         return;
     }
-    framebuffer[y * DOOMRPG_LOGICAL_WIDTH + x] = color;
+    framebuffer[y * stride + x] = color;
 }
 
 static void fillRect(uint16_t* framebuffer,
+                     int stride,
                      int x,
                      int y,
                      int width,
@@ -133,7 +155,7 @@ static void fillRect(uint16_t* framebuffer,
     if (framebuffer == NULL || width <= 0 || height <= 0) return;
     for (yy = 0; yy < height; ++yy) {
         for (xx = 0; xx < width; ++xx) {
-            putPixel(framebuffer, x + xx, y + yy, color);
+            putPixel(framebuffer, stride, x + xx, y + yy, color);
         }
     }
 }
@@ -141,23 +163,23 @@ static void fillRect(uint16_t* framebuffer,
 /* Industrial BUTTON shell, original native 4x9x12 typewriter corridor.
  * Its tinted LABEL characters never collide with y=46/98 accent seams.
  * No extra framebuffer, retained art or PAK reads. */
-static int paintIndustrialDialog(uint16_t* framebuffer) {
+static int paintIndustrialDialog(uint16_t* framebuffer, int stride) {
     int x;
     const uint16_t accent = EspMainMenuSkin_uiAccent();
     const uint16_t accentDim = EspMainMenuSkin_uiAccentDim();
     if (!EspMainMenuSkin_paintPlate(
-            framebuffer, DOOMRPG_LOGICAL_WIDTH,
+            framebuffer, stride,
             DOOMRPG_LOGICAL_WIDTH, DOOMRPG_LOGICAL_HEIGHT,
             DIALOG_BORDER_LEFT, DIALOG_BORDER_TOP,
             DIALOG_BORDER_RIGHT, DIALOG_BORDER_BOTTOM,
             ESP_MAIN_MENU_SKIN_IDLE)) return 0;
     /* Deep inset panel protects the full 4-line readability corridor. */
-    fillRect(framebuffer, DIALOG_FILL_X, DIALOG_FILL_Y + 1,
+    fillRect(framebuffer, stride, DIALOG_FILL_X, DIALOG_FILL_Y + 1,
              DIALOG_FILL_W, DIALOG_FILL_H - 3, ESP_HUB_COLOR_BG);
     for (x = DIALOG_BORDER_LEFT + 10; x <= DIALOG_BORDER_RIGHT - 10; ++x) {
-        putPixel(framebuffer, x, DIALOG_BORDER_TOP + 1,
+        putPixel(framebuffer, stride, x, DIALOG_BORDER_TOP + 1,
                  x >= 71 && x <= 88 ? accent : accentDim);
-        putPixel(framebuffer, x, DIALOG_BORDER_BOTTOM - 1,
+        putPixel(framebuffer, stride, x, DIALOG_BORDER_BOTTOM - 1,
                  x >= 71 && x <= 88 ? accent : accentDim);
     }
     /* Mirror the themed signal on the LEFT and RIGHT metal edges.
@@ -169,8 +191,8 @@ static int paintIndustrialDialog(uint16_t* framebuffer) {
         for (y = DIALOG_BORDER_TOP + 10;
              y <= DIALOG_BORDER_BOTTOM - 10; ++y) {
             const uint16_t tone = y >= 64 && y <= 81 ? accent : accentDim;
-            putPixel(framebuffer, DIALOG_BORDER_LEFT, y, tone);
-            putPixel(framebuffer, DIALOG_BORDER_RIGHT, y, tone);
+            putPixel(framebuffer, stride, DIALOG_BORDER_LEFT, y, tone);
+            putPixel(framebuffer, stride, DIALOG_BORDER_RIGHT, y, tone);
         }
     }
     return 1;
@@ -297,14 +319,16 @@ static uint32_t paintSignature(uint32_t now) {
 }
 
 static int drawFontSlice(uint16_t* framebuffer,
-                         uint16_t start,
+                         int width,
+                         int height,
+                         const char* text,
                          uint16_t count,
                          int x,
                          int y,
                          EspNativeIndexedBmpStats* stats) {
     uint16_t i;
     for (i = 0U; i < count; ++i) {
-        uint8_t c = (uint8_t)dialog.text[start + i];
+        uint8_t c = (uint8_t)text[i];
         if (c == ' ') {
             x += DIALOG_FONT_ADVANCE;
             continue;
@@ -321,8 +345,8 @@ static int drawFontSlice(uint16_t* framebuffer,
             EspNativeIndexedBmpStatus status = EspNativeIndexedBmp_blit(
                 &dialog.font,
                 framebuffer,
-                DOOMRPG_LOGICAL_WIDTH,
-                DOOMRPG_LOGICAL_HEIGHT,
+                (uint16_t)width,
+                (uint16_t)height,
                 sourceX,
                 sourceY,
                 DIALOG_FONT_WIDTH,
@@ -344,34 +368,44 @@ static int paintDialog(uint32_t now) {
     EspNativeIndexedBmpStats stats;
     uint16_t rows;
     uint16_t row;
+    int width, height, ox, oy;
+    uint16_t* window;
 
     if (!dialog.active || !dialog.packOwned || !EspAssetPack_isOpen() ||
         framebuffer == NULL ||
-        Esp32PlatformVideo_framebufferSizeBytes() !=
-            (size_t)DOOMRPG_LOGICAL_WIDTH * DOOMRPG_LOGICAL_HEIGHT *
-                sizeof(uint16_t)) {
+        !dialogGeometry(Esp32PlatformVideo_framebufferSizeBytes(),
+                        &width, &height, &ox, &oy)) {
         return 0;
     }
 
+    window = framebuffer + (size_t)oy * width + ox;
     memset(&stats, 0, sizeof(stats));
-    if (!paintIndustrialDialog(framebuffer)) return 0;
+    if (!paintIndustrialDialog(window, width)) return 0;
     /* Only BACK is interactive. Keep the small metal button, but shrink
      * the actual lettering separately: the original 9-row 5x9 label
      * dominated this 38x18 card. The shared 3x5 HUB text is theme-ink
      * colored and remains centered without altering the touch rectangle. */
     if (dialog.backAllowed) {
         if (!EspMainMenuSkin_paintPlate(
-                framebuffer, DOOMRPG_LOGICAL_WIDTH,
+                window, width,
                 DOOMRPG_LOGICAL_WIDTH, DOOMRPG_LOGICAL_HEIGHT,
                 DIALOG_BACK_X, DIALOG_BACK_Y,
                 DIALOG_BACK_X + DIALOG_BACK_W - 1,
                 DIALOG_BACK_Y + DIALOG_BACK_H - 1,
                 ESP_MAIN_MENU_SKIN_IDLE)) return 0;
-        EspNativeGameplayHubTouchUi_drawMiniText(
-            framebuffer, "BACK",
-            DIALOG_BACK_X + DIALOG_BACK_W / 2,
-            DIALOG_BACK_Y + (DIALOG_BACK_H - 5) / 2,
-            EspMainMenuSkin_uiInk());
+        if (width == DOOMRPG_LOGICAL_WIDTH) {
+            EspNativeGameplayHubTouchUi_drawMiniText(
+                framebuffer, "BACK",
+                DIALOG_BACK_X + DIALOG_BACK_W / 2,
+                DIALOG_BACK_Y + (DIALOG_BACK_H - 5) / 2,
+                EspMainMenuSkin_uiInk());
+        } else {
+            /* The shared mini-text painter still has a Classic pitch.
+             * Use this modal's already-owned atlas, not a second buffer. */
+            if (!drawFontSlice(framebuffer, width, height, "BACK", 4U,
+                               ox + DIALOG_BACK_X + 4,
+                               oy + DIALOG_BACK_Y + 3, &stats)) return 0;
+        }
     }
 
     rows = pageLineCount();
@@ -390,9 +424,9 @@ static int paintDialog(uint32_t now) {
             visible = typedCharsForCurrentLine(now);
         }
         if (visible != 0U &&
-            !drawFontSlice(framebuffer, start, visible,
-                           DIALOG_TEXT_X,
-                           DIALOG_TEXT_Y + (int)row * DIALOG_FONT_HEIGHT,
+            !drawFontSlice(framebuffer, width, height, dialog.text + start,
+                           visible, ox + DIALOG_TEXT_X,
+                           oy + DIALOG_TEXT_Y + (int)row * DIALOG_FONT_HEIGHT,
                            &stats)) {
             return 0;
         }
@@ -515,9 +549,15 @@ int EspNativeGameplayDialog_isActive(void) {
 }
 
 EspNativeGameplayAction EspNativeGameplayDialog_tapAction(int x, int y) {
+    int width, height, ox, oy;
     if (!dialog.active || x < 0 || x >= DOOMRPG_LOGICAL_WIDTH ||
-        y < 0 || y >= DOOMRPG_LOGICAL_HEIGHT)
+        y < 0 || y >= DOOMRPG_LOGICAL_HEIGHT ||
+        !dialogGeometry(Esp32PlatformVideo_framebufferSizeBytes(),
+                        &width, &height, &ox, &oy))
         return ESP_NATIVE_GAMEPLAY_ACTION_NONE;
+    /* Input keeps the existing 160x120 logical touch contract. */
+    x = x * width / DOOMRPG_LOGICAL_WIDTH - ox;
+    y = y * height / DOOMRPG_LOGICAL_HEIGHT - oy;
     if (dialog.backAllowed &&
         x >= DIALOG_BACK_X && x < DIALOG_BACK_X + DIALOG_BACK_W &&
         y >= DIALOG_BACK_Y && y < DIALOG_BACK_Y + DIALOG_BACK_H)

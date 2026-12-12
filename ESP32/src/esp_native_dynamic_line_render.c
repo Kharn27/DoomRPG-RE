@@ -56,6 +56,10 @@ typedef struct AnimatedClipContext_s {
  * raster and BSP sprite depth because both run inside renderTurn().
  */
 static uint8_t dynamicFrameActive;
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+int EspNativeDynamicLineRender_isHDFrameScopeActive(void){return dynamicFrameActive!=0U;}
+#endif
+
 static uint8_t dynamicAnimationFault;
 static uint32_t dynamicOpenLineReads;
 static uint32_t dynamicAnimatedLineReads;
@@ -355,6 +359,29 @@ static int endDynamicPreview(int rendered, const char* kind) {
     }
     return ok;
 }
+
+#if defined(DOOMRPG_RES60_P1_DIAGNOSTIC) && DOOMRPG_RES60_P1_DIAGNOSTIC
+int EspNativeDynamicLineRender_runSettledReadScope(int (*compose)(void*),void* context) {
+    const EspMapRuntimeView* map=EspMapRuntime_view();
+    const EspMapLineStateView* state=EspMapLineState_viewBase();
+    if (!compose || !map || !map->arena || !state ||
+        state->lineCount!=map->lineCount || EspNativeDoorAnimator_hasPendingFrames() ||
+        !beginDynamicPreview()) return 0;
+    const uint8_t* arena=map->arena;
+    const uint8_t* openBits=state->openBits;
+    const uint32_t arenaFNV=map->arenaFNV1a,stateFNV=state->stateFNV1a;
+    const uint32_t openCount=state->openCount,lockedCount=state->lockedCount;
+    const int rendered=compose(context);
+    const int ok=endDynamicPreview(rendered,"res60-settled");
+    map=EspMapRuntime_view();
+    state=EspMapLineState_viewBase();
+    return ok && dynamicAnimatedLineReads==0U && !EspNativeDoorAnimator_hasPendingFrames() &&
+        map && state && map->arena==arena && map->arenaFNV1a==arenaFNV &&
+        state->openBits==openBits && state->stateFNV1a==stateFNV &&
+        state->openCount==openCount && state->lockedCount==lockedCount &&
+        state->lineCount==map->lineCount;
+}
+#endif
 
 /* Ambient is the same read-only camera path as MOVE/ROTATE previews.
  * Without this scope, EV_UNLOCK textures fall back to immutable red and any

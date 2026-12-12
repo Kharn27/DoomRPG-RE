@@ -2252,3 +2252,60 @@ int EspNativeGameplayMoveEvents_moveFrameQuiet(void) {
     return !transaction.active;
 }
 #endif
+
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+/* P86c: eligibility is not mutation. A single validated regular door
+ * command which is locked/already at target is a native semantic no-op.
+ * Keep the ordinary dispatcher responsible for actual EXIT/ENTER execution.
+ * No batch, active animation, script mutation or presentation is admitted. */
+static int hdPhaseQuiet(uint16_t tile,uint32_t flags) {
+    EspMapEventRef ref={0};
+    EspMapEventDescriptor descriptor;
+    EspMapEventFilterPlan plan;
+    EspMapLineDoorResult door={0};
+    EspMapLineDoorStatus doorStatus=ESP_MAP_LINE_DOOR_INVALID;
+    uint8_t state,eligible=0U;
+    if(tile>=1024U||!EspMapRuntime_isLoaded()||!EspMapScriptState_isReady()||
+       !EspMapLineState_isReady())return 0;
+    if(!EspMapEvents_findByTile(tile,&ref))return 1;
+    if(!EspMapEvents_describe(&ref,&descriptor)||
+       !EspMapScriptState_getEventState(descriptor.eventIndex,&state)||
+       !EspMapEventFilter_prepare(&descriptor,state,0U,flags,0U,&plan))return 0;
+    for(uint32_t offset=0U;offset<descriptor.commandCount;++offset){
+        const uint32_t global=(uint32_t)descriptor.firstCommandIndex+offset;
+        uint8_t removed;
+        EspMapEventCommandFilterResult filtered;
+        if(global>UINT16_MAX||!EspMapScriptState_isCommandRemoved(global,&removed)||
+           !EspMapEventFilter_evaluate(&descriptor,&plan,offset,removed,&filtered))return 0;
+        if(filtered.decision!=ESP_MAP_EVENT_COMMAND_ELIGIBLE)continue;
+        /* inspectPhase handles only a single regular door without a batch
+         * journal. Even a second seemingly quiet command must be deferred. */
+        if(eligible++==0U&&(filtered.codeId==ESP_MAP_OPCODE_OPENLINE||
+                            filtered.codeId==ESP_MAP_OPCODE_CLOSELINE)){
+            doorStatus=EspMapLineState_previewDoorCommand(&descriptor,offset,&door);
+            if((doorStatus==ESP_MAP_LINE_DOOR_LOCKED||
+                doorStatus==ESP_MAP_LINE_DOOR_ALREADY_TARGET)&&
+               door.codeId==filtered.codeId&&door.globalCommandIndex==global&&
+               door.openBefore==door.openAfter&&!door.mutated&&!door.effectFlags&&
+               !door.removeCommandIfHandled)continue;
+        }
+        printf("[RES60P86] EVENT-DEFER tile=%u event=%u opcode=%u flags=%08lx doorStatus=%u eligible=%u\n",
+            tile,descriptor.eventIndex,filtered.codeId,(unsigned long)flags,
+            (unsigned)doorStatus,eligible);
+        return 0;
+    }
+    if(eligible)
+        printf("[RES60P86] EVENT-NOOP tile=%u event=%u opcode=%u line=%u open=%u locked=%u status=%s mutation=no\n",
+            tile,descriptor.eventIndex,door.codeId,door.lineIndex,door.openBefore,door.locked,
+            doorStatus==ESP_MAP_LINE_DOOR_LOCKED?"LOCKED":"ALREADY_TARGET");
+    return 1;
+}
+int EspNativeGameplayMoveEvents_hdQuietStep(
+    const EspNativeGameplayMoveResult* move,const EspPlayerViewState* after) {
+    uint32_t exitFlags,enterFlags;
+    return !transaction.active&&!showBatchOwner.active&&!mixedBatchOwner.active&&
+       move&&move->prepared&&!move->committed&&
+       movementFlags(move,after,&exitFlags,&enterFlags)&&
+       hdPhaseQuiet(move->sourceTile,exitFlags)&&hdPhaseQuiet(move->destTile,enterFlags);
+}
+#endif

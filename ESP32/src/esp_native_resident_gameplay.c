@@ -79,6 +79,9 @@
 #include "platform_touch_events.h"
 #include "platform_video_c_bridge.h"
 #include "platform_video_config.h"
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+#include "esp_res60_locomotion_policy.h"
+#endif
 
 typedef struct EspNativeResidentGameplayState_s {
     uint32_t taps;
@@ -333,6 +336,22 @@ static void onGameplayTap(int16_t screenX,
         EspPerfGameP1_inputAccepted(EspNativeGameplayInput_peek()->sequence,
                                      (uint64_t)esp_timer_get_time());
 #endif
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+        /* A camera frame is the visible acknowledgement for locomotion.
+         * Never paint a journal that would force two full LCD transfers
+         * before dispatch. A previously active lease follows the old path. */
+        if(EspRes60Locomotion_cameraFeedback(hit.action,
+                EspNativeGameplaySession_hdGameplayInventory()!=NULL &&
+                EspNativeResidentGameplay_turnLampWorld() &&
+                !EspNativeGameplayPresentGate_isArmed(),
+                EspNativeGameplayControls_isActive())){
+            printf("[RESIDENTGAMEPLAY] QUEUE tap=%u action=%s zone=%u logical=%d,%d context=WORLD feedback=camera noPrePresent=1\n",
+                   (unsigned)gameplayState.taps,
+                   EspNativeGameplayInput_actionName(hit.action),
+                   (unsigned)hit.zone,logicalX,logicalY);
+            return;
+        }
+#endif
         /* Replace any prior touch pixel lease before drawing a new one.
          * World input is already admitted; no time-based cooldown. */
         if (EspNativeGameplayControls_isActive() &&
@@ -505,12 +524,20 @@ static void serviceTurn(Render_t* render,
         uint8_t previews = 0U;
         uint8_t step;
         uint32_t previewUs = 0U;
+        uint8_t previewCount=2U, denominator=3U;
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+        /* P90 on CYD: each HD preview costs ~206ms. One midpoint keeps
+         * a genuine rotation image without doubling that added latency. */
+        if(EspNativeGameplaySession_hdGameplayInventory()){
+            previewCount=1U;denominator=2U;
+        }
+#endif
 
-        for (step = 1U; step <= 2U && delta != 0; ++step) {
+        for (step = 1U; step <= previewCount && delta != 0; ++step) {
             EspPlayerViewState visual = afterView;
             EspNativeGameplayFrameStats intermediate;
             const int interpolated =
-                ((int)result.angleBefore + (delta * (int)step) / 3 + 256) & 255;
+                ((int)result.angleBefore + (delta * (int)step) / denominator + 256) & 255;
             visual.viewAngle = interpolated;
             visual.destAngle = interpolated;
             memset(&intermediate, 0, sizeof(intermediate));
@@ -524,8 +551,8 @@ static void serviceTurn(Render_t* render,
             }
             ++previews;
             previewUs += intermediate.totalMicros;
-            printf("[VIEWANIM] FRAME mode=rotate step=%u/2 camera=%d logical=%u rendered=yes presented=%u totalUs=%u gameplayStable=yes\n",
-                   (unsigned int)step, interpolated,
+            printf("[VIEWANIM] FRAME mode=rotate step=%u/%u camera=%d logical=%u rendered=yes presented=%u totalUs=%u gameplayStable=yes\n",
+                   (unsigned int)step,(unsigned int)previewCount, interpolated,
                    (unsigned int)afterView.viewAngle,
                    (unsigned int)intermediate.finalPresented,
                    (unsigned int)intermediate.totalMicros);
@@ -2218,7 +2245,11 @@ static void EspNativeResidentGameplay_serviceBody(struct DoomRPG_s* doomRpgBase)
             gameplayState.checkpointResumeArmed != 0U;
         if (doomRpg == NULL || EspNativeRootOwners_live()->render == NULL ||
             !EspNativeGameplayHud_isReady() ||
-            (!EspNativeFirstFrame_isReady() && !checkpointResume) ||
+            (!EspNativeFirstFrame_isReady() && !checkpointResume
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+             && !EspNativeGameplaySession_hdGameplayInventory()
+#endif
+            ) ||
             (checkpointResume &&
              (!EspAssetPack_isResident() ||
               !EspAssetPack_isResidentLargeRangeEnabled() ||
@@ -2266,7 +2297,16 @@ static void EspNativeResidentGameplay_serviceBody(struct DoomRPG_s* doomRpgBase)
              * first visible frame. Clear it on both success and failure; do
              * not mark gameplay active or install input before publication. */
             gameplayState.firstWorldPresentArmed = 1U;
-            if (!Esp32PlatformVideo_present()) {
+            int presentOk;
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+            if(EspNativeGameplaySession_hdGameplayInventory()){
+                EspNativeGameplayFrameStats initial;
+                presentOk=EspNativeGameplayFrame_renderTurn(
+                    EspNativeRootOwners_live()->render,(uint8_t)view->viewAngle,&initial);
+            }else
+#endif
+            presentOk=Esp32PlatformVideo_present();
+            if (!presentOk) {
                 gameplayState.firstWorldPresentArmed = 0U;
                 printf("[RESIDENTGAMEPLAY] WAIT facing-label initial present\n");
                 return;

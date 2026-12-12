@@ -83,6 +83,8 @@ for filename, (sha, aliases) in REFERENCES.items():
         restored = restore_pre_rc12_note_prefix(restored)
     else:
         if filename == "esp_native_resident_gameplay.c":
+            from res60_p87_history import restore_pre_res60_p87
+            current = restore_pre_res60_p87(filename, current.encode("utf-8")).decode("utf-8")
             from perf_game_p2a_history import restore_pre_perf_game_p2a
             current = restore_pre_perf_game_p2a(filename, current.encode("utf-8")).decode("utf-8")
             from perf_game_p1_history import restore_pre_perf_game_p1_resident

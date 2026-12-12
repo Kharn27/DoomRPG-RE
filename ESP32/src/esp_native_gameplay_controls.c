@@ -7,6 +7,7 @@
 #include "esp_native_gameplay_controls.h"
 #include "platform_video_c_bridge.h"
 #include "platform_video_config.h"
+#include "esp_res60_layout.h"
 
 #define NEON_BLUE_HALO   0x0008U
 #define NEON_BLUE_CORE   0x001fU
@@ -21,7 +22,7 @@
 #define TOUCH_FEEDBACK_OFFSET_MASK 0x7fffU
 
 typedef struct TouchFeedbackEdit_s {
-    /* 160x120 has only 19200 pixels, so bit 15 is free. Use it to record
+    /* Both 160x120 and 192x144 fit below 32768 pixels. Use bit 15 to record
      * whether this edit used the current core or halo additive. The painted
      * RGB565 value is reconstructed exactly from saved+additive on restore. */
     uint16_t offsetAndTone;
@@ -33,6 +34,8 @@ _Static_assert(sizeof(TouchFeedbackEdit) == 4U,
 _Static_assert((DOOMRPG_LOGICAL_WIDTH * DOOMRPG_LOGICAL_HEIGHT) <=
                    TOUCH_FEEDBACK_CORE_BIT,
                "logical framebuffer must fit in 15-bit touch offset");
+_Static_assert(ESP_RES60_WIDTH * ESP_RES60_HEIGHT <= TOUCH_FEEDBACK_CORE_BIT,
+               "HD framebuffer must fit in 15-bit touch offset");
 
 typedef struct TouchFeedback_s {
     TouchFeedbackEdit edits[ESP_NATIVE_GAMEPLAY_FEEDBACK_MAX_EDITS];
@@ -45,7 +48,7 @@ typedef struct TouchFeedback_s {
     uint8_t action;
     uint8_t zone;
     uint8_t active;
-    uint8_t reserved;
+    uint8_t width; /* active lease pitch in pixels, 160 or 192 */
 } TouchFeedback;
 
 typedef struct FeedbackPalette_s {
@@ -67,12 +70,21 @@ static uint32_t fnv1a(const void* data, uint32_t bytes) {
     return hash;
 }
 
+static unsigned feedbackWidth(size_t bytes) {
+    if (bytes == (size_t)DOOMRPG_LOGICAL_WIDTH * DOOMRPG_LOGICAL_HEIGHT * sizeof(uint16_t))
+        return DOOMRPG_LOGICAL_WIDTH;
+    if (bytes == ESP_RES60_FRAMEBUFFER_BYTES) return ESP_RES60_WIDTH;
+    return 0U;
+}
+
+static unsigned feedbackHeight(unsigned width) {
+    return width == ESP_RES60_WIDTH ? ESP_RES60_HEIGHT : DOOMRPG_LOGICAL_HEIGHT;
+}
+
 static uint32_t frameFNV(void) {
     const void* framebuffer = Esp32PlatformVideo_framebuffer();
     const size_t bytes = Esp32PlatformVideo_framebufferSizeBytes();
-    const size_t expected = (size_t)DOOMRPG_LOGICAL_WIDTH *
-                            (size_t)DOOMRPG_LOGICAL_HEIGHT * sizeof(uint16_t);
-    if (framebuffer == NULL || bytes != expected) return 0U;
+    if (framebuffer == NULL || !feedbackWidth(bytes)) return 0U;
     return fnv1a(framebuffer, (uint32_t)bytes);
 }
 
@@ -140,13 +152,13 @@ static int editFeedbackPixel(uint16_t* framebuffer,
     unsigned int offset;
 
     if (framebuffer == NULL ||
-        x < 0 || x >= DOOMRPG_LOGICAL_WIDTH ||
-        y < 0 || y >= DOOMRPG_LOGICAL_HEIGHT ||
+        x < 0 || x >= (int)feedback.width ||
+        y < 0 || y >= (int)feedbackHeight(feedback.width) ||
         feedback.count >= ESP_NATIVE_GAMEPLAY_FEEDBACK_MAX_EDITS) {
         return 0;
     }
 
-    offset = (unsigned int)y * DOOMRPG_LOGICAL_WIDTH + (unsigned int)x;
+    offset = (unsigned int)y * feedback.width + (unsigned int)x;
     if (additive != feedback.halo && additive != feedback.core) return 0;
 
     edit = &feedback.edits[feedback.count++];
@@ -175,7 +187,7 @@ static int drawFeedbackLine(uint16_t* framebuffer,
         if (!editFeedbackPixel(framebuffer, x0, y0, additive)) return 0;
         if (x0 == x1 && y0 == y1) break;
         {
-            const int e2 = err << 1;
+            const int e2 = err * 2;
             if (e2 >= dy) {
                 err += dy;
                 x0 += sx;
@@ -345,6 +357,9 @@ int EspNativeGameplayControls_begin(
     EspNativeGameplayControlsStats* outStats) {
     uint16_t* framebuffer = (uint16_t*)Esp32PlatformVideo_framebuffer();
     FeedbackPalette palette;
+    EspNativeGameplayTouchHit mapped;
+    const unsigned width = feedbackWidth(Esp32PlatformVideo_framebufferSizeBytes());
+    const unsigned height = feedbackHeight(width);
     uint32_t baseline;
     int innerLeft;
     int innerTop;
@@ -352,16 +367,26 @@ int EspNativeGameplayControls_begin(
     int innerBottom;
 
     if (outStats != NULL) memset(outStats, 0, sizeof(*outStats));
-    if (hit == NULL || framebuffer == NULL || feedback.active ||
-        Esp32PlatformVideo_framebufferSizeBytes() !=
-            (size_t)DOOMRPG_LOGICAL_WIDTH * DOOMRPG_LOGICAL_HEIGHT * sizeof(uint16_t)) {
+    if (hit == NULL || framebuffer == NULL || feedback.active || !width ||
+        hit->left > hit->right || hit->top > hit->bottom ||
+        hit->right >= DOOMRPG_LOGICAL_WIDTH || hit->bottom >= DOOMRPG_LOGICAL_HEIGHT) {
         return 0;
     }
+    /* Touch remains canonical 160x120. Map half-open zone boundaries to
+     * the actual framebuffer; neighboring zones never overlap. Keep the
+     * original compact glyph and one-pixel double ring at either pitch. */
+    mapped = *hit;
+    mapped.left = (uint8_t)(hit->left * width / DOOMRPG_LOGICAL_WIDTH);
+    mapped.right = (uint8_t)(((hit->right + 1U) * width / DOOMRPG_LOGICAL_WIDTH) - 1U);
+    mapped.top = (uint8_t)(hit->top * height / DOOMRPG_LOGICAL_HEIGHT);
+    mapped.bottom = (uint8_t)(((hit->bottom + 1U) * height / DOOMRPG_LOGICAL_HEIGHT) - 1U);
+    hit = &mapped;
 
     baseline = frameFNV();
     if (baseline == 0U) return 0;
 
     memset(&feedback, 0, sizeof(feedback));
+    feedback.width = (uint8_t)width;
     feedback.baselineFNV = baseline;
     feedback.action = hit->action;
     feedback.zone = hit->zone;
@@ -416,7 +441,8 @@ int EspNativeGameplayControls_restore(
 
     if (outStats != NULL) memset(outStats, 0, sizeof(*outStats));
     if (!feedback.active) return 1;
-    if (framebuffer == NULL) return 0;
+    if (framebuffer == NULL ||
+        feedbackWidth(Esp32PlatformVideo_framebufferSizeBytes()) != feedback.width) return 0;
 
     fillStats(outStats);
     index = feedback.count;
