@@ -40,7 +40,7 @@ def fragments():
     drop_oracle = """static int originalDropDefinition(uint32_t roll, byte subtype, int32_t parm, int* type, int* sub){
     struct DropDef {byte eSubType; int32_t parm;} def={subtype,parm};
     struct DropEntity {unsigned info; struct DropDef* def;} row={0,&def};
-    const struct DropEntity* entity=&row;
+    struct DropEntity* entity=&row;
     int rnd=(int)roll,drop_eType,drop_eSubType;byte eSubType;
 """ + classifier + "\n    *type=drop_eType;*sub=drop_eSubType;return drop_eType!=-1;\n}"
     require(re.search(r"^#define BIT_AM_WALL 1\s*$", read("DoomRPG.h"), re.M),
