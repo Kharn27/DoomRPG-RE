@@ -8,6 +8,10 @@
 #undef EspNativeGameplayPlayerResources_isConsumed
 
 static unsigned draws,failFirst,feedback,cancels,cues,minis;
+static unsigned deathCues;
+static unsigned deathAudioMode;
+void hostDeathAudio(unsigned mode){deathAudioMode=mode;deathCues=0U;}
+unsigned hostDeathCues(void){return deathCues;}
 void hostResourceFailName(unsigned fail);
 static Render_t testRender;
 static DoomRPG_t testRoot;
@@ -39,6 +43,7 @@ int EspNativeGameplayActionEngine_cancelQueuedFeedback(EspNativeGameplayActionFe
 }
 void EspPickupMini_enqueue(uint16_t logical){(void)logical;++minis;}
 int EspNativeAudioIntent_publish(uint16_t id,uint8_t flags,uint8_t priority){
+    if(deathAudioMode){assert(id&&flags==0U&&priority==5U);++deathCues;return 1;}
     assert((id==5057U||id==5060U)&&flags==0U&&priority==3U);++cues;return 1;
 }
 uint32_t EspNativeAudioIntent_count(void){return cues;}

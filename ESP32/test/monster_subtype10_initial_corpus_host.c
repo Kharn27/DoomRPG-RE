@@ -78,7 +78,16 @@ static EspMapRuntimeView runtime;
 static uint8_t rawSprites[5*N],rawLines[10*N],rawDefs[2+24*1024],block[256];
 static unsigned defBytes, allocCalls, packReads, overlayCalls;
 static uint32_t consumedIndex=UINT32_MAX;
-static unsigned resourceProjection,resourcePackOpen,resourcePackFail;
+static unsigned resourceProjection,resourcePackOpen,resourcePackFail,deathProjection,realMonsterState;
+const EspNativeGameplayMonsterView* hostRealMonsterView(void);
+const EspNativeGameplayMonsterRecord* hostRealMonsterFind(uint16_t index);
+int hostCombatEntity(uint32_t index,uint8_t* t,uint8_t* sub,uint16_t* s,uint16_t* o);
+int hostCombatVisual(uint32_t index,uint8_t* v);
+void hostDeathInit(void);
+void hostDeathFinish(void);
+void hostDeathExercise(uint16_t sprite,const char* map,unsigned moved);
+void hostDeathMoved(const EspNativeGameplayMonsterPositionRecord* before,const EspNativeGameplayMonsterPositionRecord* after,uint8_t subtype,const char* map);
+int hostOriginalDrop(uint32_t roll,uint8_t sub,int32_t parm,int* type,int* subtype){return originalDropDefinition(roll,sub,parm,type,subtype);}
 int hostRealResourceConsumed(uint32_t index);
 void hostResourceExercise(uint16_t tile,uint16_t sprite,uint8_t mixed,const char* map);
 static uint16_t le16(const uint8_t* b){return (uint16_t)(b[0]|(unsigned)b[1]<<8);}
@@ -96,7 +105,7 @@ int EspAssetPack_open(const char* path){
 }
 void EspAssetPack_close(void){assert(resourceProjection&&resourcePackOpen);resourcePackOpen=0U;}
 int EspAssetPack_findEntry(const char* name,EspAssetPackEntry* entry){
-    assert(resourceProjection&&resourcePackOpen&&entry&&name&&!strcmp(name,"/entities.db"));
+    assert(resourceProjection&&resourcePackOpen&&entry&&name&&(!strcmp(name,"/entities.db")||!strcmp(name,"entities.db")));
     memset(entry,0,sizeof *entry);entry->size=defBytes;return 1;
 }
 void hostResourceFailName(unsigned fail){assert(resourceProjection&&!resourcePackOpen);resourcePackFail=fail;}
@@ -126,10 +135,15 @@ int EspNativeGameplayCrateState_applyMapSprite(uint32_t index,EspMapSprite* s){
 int EspNativeGameplayPlayerResources_isConsumed(uint32_t index){
     return resourceProjection?hostRealResourceConsumed(index):index==consumedIndex;
 }
+int EspNativeGameplayActionEngine_getVisualState(uint32_t index,uint8_t* v){return EspMapSpriteTopology_getVisualStateBase(index,v);}
+int EspNativeGameplayActionEngine_getEntity(uint32_t index,uint8_t* t,uint8_t* sub,uint16_t* s,uint16_t* o){return EspMapSpriteTopology_getEntityBase(index,t,sub,s,o);}
+int EspNativeGameplayMonsterAttackVisual_apply(uint32_t index,uint8_t* v){(void)index;(void)v;return 0;}
 int EspMapSpriteTopology_getVisualState(uint32_t index,uint8_t* v){
+    if(deathProjection)return hostCombatVisual(index,v);
     return EspMapSpriteTopology_getVisualStateBase(index,v);
 }
 int EspMapSpriteTopology_getEntity(uint32_t index,uint8_t* t,uint8_t* sub,uint16_t* s,uint16_t* o){
+    if(deathProjection)return hostCombatEntity(index,t,sub,s,o);
     if(!EspMapSpriteTopology_getEntityBase(index,t,sub,s,o))return 0;
     return !crateProjection||EspNativeGameplayCrateState_applyEntity(index,t,sub,s);
 }
@@ -139,9 +153,10 @@ int EspMapSpriteTopology_getEntity(uint32_t index,uint8_t* t,uint8_t* sub,uint16
 static EspNativeGameplayMonsterRecord monsterRecords[ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT];
 static EspNativeGameplayMonsterView monsterView;
 const EspNativeGameplayMonsterView* EspNativeGameplayMonsterState_view(void){
-    return monsterView.count?&monsterView:NULL;
+    return realMonsterState?hostRealMonsterView():(monsterView.count?&monsterView:NULL);
 }
 const EspNativeGameplayMonsterRecord* EspNativeGameplayMonsterState_find(uint16_t index){
+    if(realMonsterState)return hostRealMonsterFind(index);
     for(unsigned i=0;i<monsterView.count;++i)
         if(monsterRecords[i].spriteIndex==index)return &monsterRecords[i];
     return NULL;
@@ -890,6 +905,57 @@ static void comparePositions(unsigned ns,const char* map){
            map,count,linked,hidden,ordinary,special,checkpoint);
 }
 
+
+/* Actual MonsterState and Combat owners, with the original immutable roster.
+ * Earlier controlled movement and drop audits retain their original seams. */
+static void compareDeathTransactions(unsigned ns,const char* map){
+    const EspMapSpriteTopologyView* v=EspMapSpriteTopology_view();
+    unsigned moved=0,stationary=0,special=0;
+    if(v->enemyCount){
+        hostSetCrateMap();
+        resourceProjection=crateProjection=realMonsterState=1U;
+        assert(EspNativeGameplayCrateState_ensure());
+        hostDeathInit();
+        deathProjection=1U;
+        assert(EspNativeGameplayMonsterPosition_ensure());
+        memcpy(topologyCopy,v->storage,v->storageBytes);
+        uint32_t fnv=v->stateFNV1a;
+        EspMapSpriteTopologyView baseline;
+        memcpy(&baseline,v,sizeof baseline);
+        EspNativeGameplayMonsterPositionSnapshot initial,after;
+        assert(EspNativeGameplayMonsterPosition_snapshot(&initial));
+        unsigned alloc=allocCalls,reads=packReads,ca=crateAllocCalls;
+        for(unsigned i=0;i<ns;++i){
+            uint8_t t,s;uint16_t l,o;
+            assert(EspMapSpriteTopology_getEntityBase(i,&t,&s,&l,&o));
+            if(t!=1U||!(l&ESP_MAP_SPRITE_TOPOLOGY_LINKED))continue;
+            if(s==7U||s==8U||s==12U||s==13U){
+                hostDeathExercise((uint16_t)i,map,0U);++special;
+            }else if(s==10U){
+                /* Normal movement publisher must not admit subtype10. */
+                hostDeathExercise((uint16_t)i,map,0U);++stationary;
+            }else{
+                hostSetCrateMap();
+                EspNativeGameplayMonsterPositionRecord before,dest;
+                int dx=(l&31U)==31U?-64:64;
+                assert(EspNativeGameplayMonsterPosition_prepareCardinalMove((uint16_t)i,dx,0,&before,&dest));
+                hostDeathMoved(&before,&dest,s,map);++moved;
+            }
+            assert(v->stateFNV1a==fnv&&!memcmp(&baseline,v,sizeof baseline)&&!memcmp(topologyCopy,v->storage,v->storageBytes));
+            assert(EspNativeGameplayMonsterPosition_snapshot(&after)&&!memcmp(&initial,&after,sizeof initial));
+            assert(allocCalls==alloc&&packReads==reads&&crateAllocCalls==ca);
+        }
+        deathProjection=0U;
+        hostDeathFinish();
+        EspNativeGameplayMonsterPosition_reset();
+        EspNativeGameplayMonsterMovementPublish_reset();
+        EspNativeGameplayCrateState_reset();
+        assert(!resourcePackOpen&&!resourcePackFail&&crateAllocCalls==crateFreeCalls);
+        resourceProjection=crateProjection=realMonsterState=0U;
+    }
+    printf("[SUBTYPE10-P3B-B4F-B5B-DEATH] PASS map=%s moved=%u stationarySubtype10=%u specialRejected=%u provider=INVALID\n",map,moved,stationary,special);
+}
+
 static void compareMutableOwners(unsigned nl,const char* map){
     const EspMapLineStateView* v=EspMapLineState_viewBase();
     const EspMapLineTextureStateView* t=EspMapLineTextureState_view();
@@ -1052,6 +1118,7 @@ int main(int argc,char** argv){
     comparePositions(ns,argv[4]);
     compareCrates(ns,argv[4]);
     compareResourceTransactions(ns,argv[4]);
+    compareDeathTransactions(ns,argv[4]);
     EspMapSpriteTopology_reset();
     assert(!EspMapSpriteTopology_isReady());
 

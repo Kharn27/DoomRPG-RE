@@ -19,9 +19,13 @@ static DoomRPG_t root;
 static EspNativeRootOwners_t roots;
 static EspPlayerViewState player;
 static unsigned renderCalls, failFirst;
+static unsigned hostClock=12345U;
+static const char* deathMap;
+void hostDeathExercise(uint16_t sprite,const char* map,unsigned moved);
+void hostDeathClock(unsigned now){hostClock=now;}
 static EspNativeGameplayMonsterPositionRecord source, dest;
 unsigned int DoomRPG_GetTimeMS(void){return 12345U;}
-unsigned int DoomRPG_GetUpTimeMS(void){return 12345U;}
+unsigned int DoomRPG_GetUpTimeMS(void){return hostClock;}
 EspNativeRootOwners_t* EspNativeRootOwners_live(void){return &roots;}
 const EspPlayerViewState* EspPlayerView_view(void){return &player;}
 void hostSetCrateMap(void){memset(&player,0,sizeof player);player.active=1U;player.targetMapId=1U;player.spawnApplied=1U;}
@@ -56,7 +60,7 @@ unsigned hostPublishExercise(const EspNativeGameplayMonsterPositionRecord* befor
                              const EspNativeGameplayMonsterPositionRecord* after,
                              uint8_t subtype,unsigned checkpoint){
     source=*before;dest=*after;
-    memset(&player,0,sizeof player);player.active=1U;
+    hostSetCrateMap();
     /* Non-aligned destination player: exactly one move-choice RNG draw.
      * This is an injected planner result, not a legal path or special AI turn. */
     player.viewX=player.destX=(before->worldX==32U?96U:32U);
@@ -98,6 +102,7 @@ unsigned hostPublishExercise(const EspNativeGameplayMonsterPositionRecord* befor
             assert(result.positionFNVAfter==EspNativeGameplayMonsterPosition_fingerprint());
             assert(result.topologyFNVAfter==EspMapSpriteTopology_view()->stateFNV1a);
             checkPosition(after);
+            if(deathMap)hostDeathExercise(after->spriteIndex,deathMap,1U);
             if(checkpoint){
                 /* Restore only the actual position snapshot over still-committed
                  * topology; this is not a full SAVE/LOAD or topology restore. */
@@ -133,4 +138,11 @@ unsigned hostPublishExercise(const EspNativeGameplayMonsterPositionRecord* befor
     EspNativeRngReplayGuard_reset();
     EspNativeGameplayMonsterMovementPublish_reset();
     return loaded;
+}
+
+void hostDeathMoved(const EspNativeGameplayMonsterPositionRecord* before,const EspNativeGameplayMonsterPositionRecord* after,uint8_t subtype,const char* map){
+    assert(!deathMap&&map);
+    deathMap=map;
+    assert(!hostPublishExercise(before,after,subtype,0U));
+    deathMap=NULL;
 }

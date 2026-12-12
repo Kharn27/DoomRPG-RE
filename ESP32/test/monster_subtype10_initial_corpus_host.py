@@ -116,15 +116,26 @@ def main():
         bridge_objects = []
         for unit in (ROOT / "ESP32/test/monster_subtype10_position_publish_host.c",
                      ROOT / "ESP32/test/monster_subtype10_resource_transaction_host.c",
+                     ROOT / "ESP32/test/monster_subtype10_death_transaction_host.c",
+                     src / "esp_native_gameplay_projection_overlay.c",
+                     src / "esp_native_gameplay_monster_state.c",
+                     src / "esp_native_gameplay_monster_combat.c",
                      src / "esp_native_gameplay_player_state.c",
                      src / "esp_native_gameplay_combat_math.c",
                      src / "esp_native_gameplay_monster_movement_publish.c",
                      src / "esp_doomrpg_process_rng.c",
                      src / "esp_native_rng_replay_guard.c"):
             obj = d / (unit.stem + ".o")
+            rename = []
+            if unit.name == "esp_native_gameplay_monster_state.c":
+                rename = ["-DEspNativeGameplayMonsterState_view=hostRealMonsterView",
+                          "-DEspNativeGameplayMonsterState_find=hostRealMonsterFind"]
+            if unit.name == "esp_native_gameplay_monster_combat.c":
+                rename = ["-DEspMapSpriteTopology_getEntity=hostCombatEntity",
+                          "-DEspMapSpriteTopology_getVisualState=hostCombatVisual"]
             subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
                             "-ffunction-sections", "-fdata-sections",
-                            "-DDOOMRPG_ESP32=1", "-DDOOMRPG_PERF_GAME_P1=0",
+                            "-DDOOMRPG_ESP32=1", "-DDOOMRPG_PERF_GAME_P1=0", *rename,
                             "-I", str(d), "-I", str(ROOT / "ESP32/test/host_include"),
                             "-I", str(ROOT / "ESP32/test/oracles"),
                             "-I", str(ROOT / "ESP32/include"), "-I", str(ROOT / "src"),
@@ -172,6 +183,7 @@ def main():
     print("[SUBTYPE10-P3B-B4F-B3-CORPUS] PASS maps=13 realPosition=yes realPublisher=yes realRng=yes renderer=controlled specialAdmission=no provider=INVALID")
     print("[SUBTYPE10-P3B-B4F-B4-CORPUS] PASS maps=13 realCrate=yes realDrop=yes originalDropClassifier=yes pickupTransaction=deferred provider=INVALID")
     print("[SUBTYPE10-P3B-B4F-B5A-CORPUS] PASS maps=13 actualResourceTransaction=yes realPlayer=yes realConsumedTaken=yes rendererAndHazard=controlled death=deferred provider=INVALID")
+    print("[SUBTYPE10-P3B-B4F-B5B-CORPUS] PASS maps=13 actualSplash=yes realMonsterState=yes movedCorpse=yes originalDropClassifier=yes directGib=deferred dropOnceAfterRaise=deferred provider=INVALID")
 
 if __name__ == "__main__":
     main()
