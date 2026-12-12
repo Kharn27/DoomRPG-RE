@@ -1193,6 +1193,7 @@ jobs:
           python ESP32/test/cyd_test_report_host.py
           python ESP32/test/cyd_test_mission_monster_hash_host.py
           python ESP32/test/cyd_test_mission_transaction_host.py
+          python ESP32/test/cyd_test_coverage_host.py
           python ESP32/test/cyd_test_storage_host.py
           python ESP32/test/cyd_test_live_lazy_owners_host.py
           python ESP32/test/cyd_test_entry_status_host.py
