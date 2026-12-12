@@ -270,6 +270,43 @@ static uint32_t countConsumedBits(const uint8_t* bits, uint32_t bytes) {
     return count;
 }
 
+int EspNativeGameplayPlayerResources_moveFrameQuiet(void) {
+    return resources.view.pendingMove == 0U && resources.view.fatal == 0U;
+}
+
+int EspNativeGameplayPlayerResources_matchesPendingMove(
+    const EspPlayerViewState* before,
+    const EspPlayerViewState* after,
+    const EspNativeGameplayPlayerResourcesSnapshot* checkpoint) {
+    const EspPlayerViewState* live = EspPlayerView_view();
+    const EspMapRuntimeView* runtime = EspMapRuntime_view();
+
+    if (!before || !after || !checkpoint || !live || !runtime ||
+        resources.view.active != 1U || resources.view.fatal != 0U ||
+        resources.view.pendingMove != 1U || !resources.consumedBits ||
+        !resources.view.sourceArenaFNV1a ||
+        resources.view.sourceArenaFNV1a != runtime->arenaFNV1a ||
+        checkpoint->sourceArenaFNV1a != runtime->arenaFNV1a ||
+        checkpoint->targetMapId != resources.view.targetMapId ||
+        before->targetMapId != checkpoint->targetMapId ||
+        after->targetMapId != checkpoint->targetMapId ||
+        checkpoint->spriteCount != runtime->mapSpriteCount ||
+        checkpoint->spriteCount != resources.view.spriteCount ||
+        !checkpoint->consumedBytes ||
+        checkpoint->consumedBytes > sizeof(checkpoint->consumedBits) ||
+        checkpoint->consumedBytes != resources.view.consumedBytes ||
+        checkpoint->consumedCount != resources.view.consumedCount ||
+        memcmp(before, after, sizeof(*before)) == 0 ||
+        memcmp(before, &resources.pendingBefore, sizeof(*before)) ||
+        memcmp(after, &resources.pendingAfter, sizeof(*after)) ||
+        memcmp(after, live, sizeof(*after))) return 0;
+
+    return memcmp(checkpoint->consumedBits, resources.consumedBits,
+                  checkpoint->consumedBytes) == 0 &&
+           countConsumedBits(resources.consumedBits, checkpoint->consumedBytes) ==
+               checkpoint->consumedCount;
+}
+
 int EspNativeGameplayPlayerResources_snapshot(
     EspNativeGameplayPlayerResourcesSnapshot* outSnapshot) {
     const EspPlayerViewState* playerView = EspPlayerView_view();
@@ -1419,6 +1456,11 @@ void EspNativeGameplayPlayerResources_sessionReset(void) {
 void EspNativeGameplayPlayerResources_sessionService(struct DoomRPG_s* doomRpg) {
     if (resources.view.fatal != 0U) return;
     EspNativeGameplaySession_service(doomRpg);
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+    /* A compose-only prime is not gameplay. Once native activation succeeds,
+     * the same resource and action owners service every committed MOVE. */
+    if (!EspNativeGameplaySession_isActive()) return;
+#endif
     logCorpus();
 #if DOOMRPG_LOG_LEVEL >= DOOMRPG_LOG_DEBUG
     EspNativeGameplayInteractionInventory_log();
@@ -1429,3 +1471,29 @@ void EspNativeGameplayPlayerResources_sessionService(struct DoomRPG_s* doomRpg) 
         resources.view.fatal = 1U;
     }
 }
+
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+/* Borrow the current pending native MOVE, without clearing it or fabricating
+ * a second movement record. The caller must keep the original owner armed
+ * until its normal resource service consumes the move. */
+int EspNativeGameplayPlayerResources_borrowHDMove(
+    EspNativeGameplayResourceMoveLease* lease,
+    EspNativeGameplayPlayerResourcesSnapshot* checkpoint) {
+    if (!lease || !checkpoint || resources.view.pendingMove!=1U ||
+        resources.view.fatal || !resources.consumedBits ||
+        !resources.view.consumedBytes ||
+        resources.view.consumedBytes>sizeof(checkpoint->consumedBits)) return 0;
+    memset(checkpoint,0,sizeof(*checkpoint));
+    checkpoint->sourceArenaFNV1a=resources.view.sourceArenaFNV1a;
+    checkpoint->spriteCount=resources.view.spriteCount;
+    checkpoint->consumedCount=resources.view.consumedCount;
+    checkpoint->consumedBytes=(uint16_t)resources.view.consumedBytes;
+    checkpoint->targetMapId=resources.view.targetMapId;
+    memcpy(checkpoint->consumedBits,resources.consumedBits,checkpoint->consumedBytes);
+    lease->before=&resources.pendingBefore;
+    lease->after=&resources.pendingAfter;
+    lease->checkpoint=checkpoint;
+    return EspNativeGameplayPlayerResources_matchesPendingMove(
+        lease->before,lease->after,checkpoint);
+}
+#endif

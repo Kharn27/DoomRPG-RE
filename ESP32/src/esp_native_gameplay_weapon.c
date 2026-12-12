@@ -14,6 +14,9 @@
 #include "esp_native_gameplay_weapon.h"
 #include "esp_native_gameplay_player_pain_visual.h"
 #include "platform_video_config.h"
+#if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
+#include "esp_res60_layout.h"
+#endif
 
 #define MAP_HEADER 16U
 #define PALETTE_HEADER 4U
@@ -347,6 +350,7 @@ static int rasterizeFrame(Render_t* render,
                           const WeaponFrame* frame,
                           int anchorX,
                           int anchorY,
+                          int viewportY,
                           EspNativeGameplayWeaponStats* stats) {
     uint16_t* framebuffer;
     int pitchPixels;
@@ -424,7 +428,7 @@ static int rasterizeFrame(Render_t* render,
 
                 for (dy = y0; dy < y1; ++dy) {
                     uint16_t* row = framebuffer +
-                        (DOOMRPG_VIEWPORT_Y + dy) * pitchPixels +
+                        (viewportY + dy) * pitchPixels +
                         DOOMRPG_VIEWPORT_X;
                     int dx;
                     for (dx = x0; dx < x1; ++dx) {
@@ -439,11 +443,12 @@ static int rasterizeFrame(Render_t* render,
     return cursor == frame->active;
 }
 
-int EspNativeGameplayWeapon_render(
+static int renderWeapon(
     struct Render_s* renderBase,
     uint8_t weapon,
     uint8_t weaponsPresent,
-    EspNativeGameplayWeaponStats* outStats) {
+    EspNativeGameplayWeaponStats* outStats,
+    int hd) {
     Render_t* render = (Render_t*)renderBase;
     EspNativeGameplayWeaponStats stats;
     WeaponSources sources;
@@ -464,15 +469,29 @@ int EspNativeGameplayWeapon_render(
     int cacheHit = 0;
     int ok = 0;
 
+    int viewportY = DOOMRPG_VIEWPORT_Y;
+    int geometryOk = render != NULL && DOOMRPG_VIEWPORT_X == 0 &&
+        DOOMRPG_VIEWPORT_Y == 20 && render->screenWidth == 160 &&
+        render->screenHeight == 80;
+#if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
+    if (hd) {
+        viewportY = ESP_RES60_WORLD_Y;
+        geometryOk = render != NULL && DOOMRPG_VIEWPORT_X == 0 &&
+            render->screenWidth == ESP_RES60_WIDTH &&
+            render->screenHeight == ESP_RES60_WORLD_ROWS &&
+            render->pitch == ESP_RES60_WIDTH * sizeof(uint16_t);
+    }
+#else
+    if (hd) return 0;
+#endif
+
     memset(&stats, 0, sizeof(stats));
     stats.weapon = weapon;
     if (outStats != NULL) memset(outStats, 0, sizeof(*outStats));
 
     if ((workspace != NULL && workspace->busy) ||
         render == NULL || outStats == NULL ||
-        render->framebuffer == NULL || DOOMRPG_VIEWPORT_X != 0 ||
-        DOOMRPG_VIEWPORT_Y != 20 || render->screenWidth != 160 ||
-        render->screenHeight != 80 || render->shapeData != NULL ||
+        render->framebuffer == NULL || !geometryOk || render->shapeData != NULL ||
         render->mediaTexels != NULL || EspAssetPack_isOpen()) {
         printf("[WEAPON] FAILED contract weapon=%u screen=%d,%d/%dx%d clip=%d,%d..%d,%d shapeData=%p mediaTexels=%p pack=%u\n",
                (unsigned int)weapon,
@@ -586,7 +605,7 @@ int EspNativeGameplayWeapon_render(
     render->screenBottom = render->screenHeight;
     clipSaved = 1;
 
-    if (!rasterizeFrame(render, frame, anchorX, anchorY, &stats)) {
+    if (!rasterizeFrame(render, frame, anchorX, anchorY, viewportY, &stats)) {
         printf("[WEAPON] FAILED raster weapon=%u logical=%u actual=%u frame=%u\n",
                (unsigned int)weapon,
                (unsigned int)logical,
@@ -632,3 +651,25 @@ done:
     workspace->busy = 0U;
     return ok;
 }
+
+int EspNativeGameplayWeapon_render(struct Render_s* renderBase, uint8_t weapon,
+    uint8_t weaponsPresent, EspNativeGameplayWeaponStats* outStats) {
+    return renderWeapon(renderBase, weapon, weaponsPresent, outStats, 0);
+}
+
+#if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
+int EspNativeGameplayWeapon_renderHD(uint16_t* framebuffer, size_t bytes,
+    uint8_t weapon, uint8_t weaponsPresent, EspNativeGameplayWeaponStats* outStats) {
+    if (outStats) memset(outStats, 0, sizeof(*outStats));
+    if (!framebuffer || bytes != ESP_RES60_FRAMEBUFFER_BYTES || !outStats)
+        return 0;
+    /* Geometry-only adapter, not an engine or resident Render owner.
+     * The shared native decoder/rasterizer retains the sole pose workspace. */
+    Render_t target = {0};
+    target.framebuffer = (byte*)framebuffer;
+    target.pitch = ESP_RES60_WIDTH * sizeof(uint16_t);
+    target.screenWidth = ESP_RES60_WIDTH;
+    target.screenHeight = ESP_RES60_WORLD_ROWS;
+    return renderWeapon(&target, weapon, weaponsPresent, outStats, 1);
+}
+#endif

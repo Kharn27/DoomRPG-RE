@@ -140,6 +140,92 @@ jobs:
           python ESP32/test/uac_default_mode_host.py
           python ESP32/test/main_menu_hd_assets_host.py
 
+      - name: RES60-P1 test 50% isolation and true 192x144 fractional geometry (host C11)
+        run: python ESP32/test/res60_p1_geometry_host.py
+
+      - name: RES60-P2 exact 24/96/24 region ownership, C11 FNV and fail-closed profile
+        run: python ESP32/test/res60_p2_layout_host.py
+
+      - name: RES60-P3 real MAP_INTRO BSP line projection, native 192x96 and no fake upscale (C11)
+        run: python ESP32/test/res60_p3_world_host.py
+
+      - name: RES60-P4 alternate ILI9341 panel-only admission and native 192x96 parity (C11)
+        run: python ESP32/test/res60_p4_panel_profiles_host.py
+
+      - name: RES60-P5 original PAK title and touch-to-BSP preview (host C11)
+        run: python ESP32/test/res60_p5_title_host.py
+
+      - name: RES60-P6 original PAK menu, 160x120 skin view, and calibrated two-tap fail-closed router (host C11)
+        run: python ESP32/test/res60_p6_menu_host.py
+
+      - name: RES60-P7 cardinal BSP rotation, native original-skin navigation and P3 FNV preservation (host C11)
+        run: python ESP32/test/res60_p7_navigation_host.py
+
+      - name: RES60-P8 original 4bpp wall texels, BGR565 palette and bounded native PAK inset (host C11)
+        run: python ESP32/test/res60_p8_texel_host.py
+
+      - name: RES60-P9 bounded cardinal view wedge, exact legacy 192x96 framebuffer parity (host C11)
+        run: python ESP32/test/res60_p9_wedge_host.py
+
+      - name: RES60-P10 one original 4bpp material on native projected walls (host C11)
+        run: python ESP32/test/res60_p10_material_host.py
+
+      - name: RES60-P10 visible P3 ray material selection through real P8 PAK/catalog owner (host C11)
+        run: python ESP32/test/res60_p10_visible_source_host.py
+
+      - name: RES60-P42 wall-depth publication and immutable sprite center projection (host C11)
+        run: python ESP32/test/res60_p42_sprite_depth_host.py
+
+      - name: RES60-P43 original packed sprite raster, transparency and wall depth (host C11)
+        run: python ESP32/test/res60_p43_billboard_host.py
+
+      - name: RES60-P11 owner phase profiling, P10 exact raster parity, 32-bit microsecond wrap (host C11)
+        run: python ESP32/test/res60_p11_profile_host.py
+      - name: RES60-P12 verified intro inventory cache (C11 + isolation)
+        run: python ESP32/test/res60_p12_inventory_cache_host.py
+
+      - name: RES60-P13 retained compact native MAP_INTRO lease and integrity (real C11)
+        run: python ESP32/test/res60_p13_map_lease_host.py
+
+      - name: RES60-P14 8KiB bounded preview-line snapshots exact C11 pixel and P10 plan parity
+        run: python ESP32/test/res60_p14_line_snapshot_host.py
+
+      - name: RES60-P15 compact 12B snapshots real C11 P14 parity and BSS symbol audit
+        run: python ESP32/test/res60_p15_compact_snapshot_host.py
+
+      - name: RES60-P16 bounded heap region instrumentation with P15 C binary parity
+        run: python ESP32/test/res60_p16_heap_topology_host.py
+
+      - name: RES60-P17 heap-vs-BSS compact snapshot real C 261-frame and UV oracle
+        run: python ESP32/test/res60_p17_heap_snapshot_host.py
+
+      - name: RES60-P18 frame-local heap snapshot real C 261-frame and UV oracle
+        run: python ESP32/test/res60_p18_local_snapshot_host.py
+
+      - name: RES60-P62 wide snapshot exact pixel UV parity and capacity guards
+        run: python ESP32/test/res60_p62_wide_snapshot_host.py
+
+      - name: RES60-P20 warm serial compact gating and fail-closed prod isolation (host C11)
+        run: python ESP32/test/res60_p20_serial_budget_host.py
+
+      - name: RES60-P21 exact 32-bit bounded intersections vs 64-bit 261-frame C11 oracle
+        run: python ESP32/test/res60_p21_intersection32_host.py
+
+      - name: RES60-P22 static gameplay resolution ownership and safe preview boundary
+        run: python ESP32/test/res60_p22_gameplay_boundary_host.py
+
+      - name: RES60-P23 native renderer raster contract 160/192 exact C11 and column guards
+        run: python ESP32/test/res60_p23_raster_contract_host.py
+
+      - name: RES60-P24 real renderer world viewport preparation 160/192, fail-closed and canaries
+        run: python ESP32/test/res60_p24_world_viewport_host.py
+
+      - name: RES60-P25 native textured plane sampler, Classic and 192x96 exact pixel oracle
+        run: python ESP32/test/res60_p25_planes_host.py
+
+      - name: RES60-P26 exact SD index validation batch and short-read oracle
+        run: python ESP32/test/res60_p26_index_host.py
+
       - name: END-MISSION P1 real BMP integrity, physical compositor and fault matrix
         run: |
           python artwork/end_mission/tools/export_bmp.py
@@ -1038,6 +1124,23 @@ jobs:
       - name: Test non-world SAVE slots presentation ownership after SYS EXIT (host C)
         run: python ESP32/test/native_nonworld_present_owner_host.py
 
+      - name: Test RES60 reversible touch feedback (Classic and HD host C)
+        run: python ESP32/test/res60_p89_touch_feedback_host.py
+
+      - name: Test RES60 arbitrary angle ray and segment geometry (host C UBSan)
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all -IESP32/include ESP32/test/res60_p91_angle_geometry_host.c -lm -o /tmp/res60-p91-angle
+          /tmp/res60-p91-angle
+
+      - name: Test RES60 arbitrary-angle oriented sprites and tiles (host C UBSan)
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all -DDOOMRPG_RES60_P1_DIAGNOSTIC=1 -DDOOMRPG_RES60_P2_LAYOUT=1 -DDOOMRPG_RES60_P3_WORLD=1 -DDOOMRPG_RES60_P5_TITLE=1 -DDOOMRPG_RES60_P6_MENU=1 -DDOOMRPG_RES60_P7_NAV=1 -DDOOMRPG_RES60_P8_TEXEL=1 -DDOOMRPG_RES60_P9_WEDGE=1 -DDOOMRPG_RES60_P10_WALL_MATERIAL=1 -DDOOMRPG_RES60_P11_PROFILE=1 -DDOOMRPG_RES60_P12_INVENTORY_CACHE=1 -DDOOMRPG_RES60_P13_MAP_LEASE=1 -DDOOMRPG_RES60_P14_LINE_SNAPSHOT=1 -DDOOMRPG_RES60_P15_COMPACT_SNAPSHOT=1 -DDOOMRPG_RES60_P16_HEAP_TOPOLOGY=1 -DDOOMRPG_RES60_P17_HEAP_SNAPSHOT=1 -DDOOMRPG_RES60_P18_LOCAL_SNAPSHOT=1 -DDOOMRPG_RES60_P20_COMPACT_SERIAL=1 -DDOOMRPG_RES60_P21_INTERSECTION32=1 -DDOOMRPG_RES60_P23_NATIVE_RASTER_GEOMETRY=1 -DDOOMRPG_RES60_P25_TEXTURED_PLANES=1 -DDOOMRPG_RES60_P26_BATCH_INDEX=1 -DDOOMRPG_RES60_P27_METADATA_WINDOWS=1 -DDOOMRPG_RES60_P28_DESCRIPTOR_LEASE=1 -DDOOMRPG_RES60_P29_BORROW_PLANE_SCRATCH=1 -DDOOMRPG_RES60_P31_SHARED_PAK=1 -DDOOMRPG_RES60_P40_FULL_WALLS=1 -I ESP32/include ESP32/test/res60_p91_orient_host.c -lm -o /tmp/res60_p91_orient
+          /tmp/res60_p91_orient
+      - name: Test RES60 actual arbitrary-angle walls and planes (host C UBSan)
+        run: |
+          python ESP32/test/res60_p91_wall_host.py
+          python ESP32/test/res60_p91_planes_host.py
+
       - name: Test final Canvas native teardown and exact release order (host C)
         run: python ESP32/test/native_canvas_release_host.py
 
@@ -1191,6 +1294,7 @@ jobs:
           /tmp/cyd-test-fixture-host
           python ESP32/test/cyd_test_empty_string_runtime_host.py
           python ESP32/test/cyd_test_report_host.py
+          python ESP32/test/cyd_test_res60_report_host.py
           python ESP32/test/cyd_test_mission_monster_hash_host.py
           python ESP32/test/cyd_test_storage_host.py
           python ESP32/test/cyd_test_live_lazy_owners_host.py
@@ -1242,6 +1346,22 @@ jobs:
               print(f'{name}: image={size} partition={limit} margin={limit-size}')
               assert size <= limit, 'actual boot image exceeds app partition'
           PY
+          pio run -e esp32-cyd-res60-test-runner
+          # Build the actual native default without changing this project's
+          # PlatformIO configuration checksum (which can clear all prior ELFs).
+          pio run -e esp32-cyd-res60-test-runner-inverted
+          native=".pio/build/esp32-cyd-res60-test-runner-inverted"
+          mkdir -p "$RUNNER_TEMP/res60-prime-build"
+          cp "$native/firmware.elf" "$native/firmware.bin" "$RUNNER_TEMP/res60-prime-build/"
+          python -c 'from pathlib import Path; import os; p=Path(os.environ["RUNNER_TEMP"])/"res60-prime-build/firmware.elf"; assert b"[RES60P87] NATIVE-READY" in p.read_bytes()'
+          # Historical rootless profile is built from the same commit, in its
+          # own project directory. Keep all original rootless ELF assertions.
+          rootless="$RUNNER_TEMP/res60-rootless"
+          git worktree add --detach "$rootless" HEAD
+          (cd "$rootless/ESP32" && PLATFORMIO_BUILD_SRC_FLAGS="-DDOOMRPG_RES60_LIVE_PRIME=0" pio run -e esp32-cyd-res60-test-runner-inverted)
+          cp "$rootless/ESP32/.pio/build/esp32-cyd-res60-test-runner-inverted/firmware.elf" "$native/firmware.elf"
+          cp "$rootless/ESP32/.pio/build/esp32-cyd-res60-test-runner-inverted/firmware.bin" "$native/firmware.bin"
+          git worktree remove --force "$rootless"
 
       - name: Assert CYD runner symbols and reports are absent from both production ELFs
         run: |
@@ -1274,8 +1394,35 @@ jobs:
               assert (b'[CYDTEST] MISSION-SECRET-COMMAND PASS' in elf.read_bytes())==diagnostic,env
               assert (b'[CYDTEST] MISSION-SECRET-LIVE PASS' in elf.read_bytes())==diagnostic,env
               assert (b'/CYDTEST-slot' in elf.read_bytes())==diagnostic,env
-          print('CYD test runner ELF isolation PASS')
+          for env in ('esp32-cyd-res60-test-runner','esp32-cyd-res60-test-runner-inverted'):
+              elf=Path('ESP32/.pio/build')/env/'firmware.elf'
+              symbols=subprocess.check_output([str(nm),'-C',str(elf)],text=True)
+              for marker in ('CydTestRunner_start','CydTestFixture_acquire','CydTestApp_service',
+                             'cydTestRes60DoorSuite','PlatformVideo_cydTestRes60Door','CydTestLive_unbootedIdle',
+                             'cydTestRes60ResidentSuite','EspRes60WorldProbe_renderResidentPlayer','cydTestRes60EntrySuite','CydTestLive_settleEntry'):
+                  assert marker in symbols,(env,marker)
+              for marker in ('CydTestLive_boot','CydTestLive_begin','CydTestLiveSuite','cydTestTurnSuite','CydTestLive_queueWorldTap','cydTestLcdSuite','cydTestLcdOwnersSuite','CydTestLive_queueAutomapClose'):
+                  assert marker not in symbols,(env,marker)
+              assert b'[CYDTEST] RES60-DOOR PASS' in elf.read_bytes(),env
+              assert b'/CYDTEST-slot' in elf.read_bytes(),env
+          print('CYD test runner ELF isolation PASS; RES60 rootless runner distinct')
           PY
+
+      - name: RES60 P74b — attribute static DRAM against P73
+        if: github.ref == 'refs/heads/agent/esp32-res60-p1' || github.head_ref == 'agent/esp32-res60-p1'
+        run: |
+          baseline="$RUNNER_TEMP/doomrpg-res60-p73"
+          git fetch --no-tags origin d212dc545df4d835fcb7960dd8d75eb1c07cc52e
+          git worktree add --detach "$baseline" d212dc545df4d835fcb7960dd8d75eb1c07cc52e
+          mkdir -p "$baseline/ESP32/.pio"
+          cp -a ESP32/.pio/libdeps "$baseline/ESP32/.pio/"
+          profile=esp32-cyd-res60-test-runner-inverted
+          pio run -d "$baseline/ESP32" -e "$profile" > "$RUNNER_TEMP/res60-p73.log" 2>&1 ||
+            { tail -n 100 "$RUNNER_TEMP/res60-p73.log"; exit 1; }
+          python ESP32/tools/compare_res60_dram_symbols.py \
+            "$baseline/ESP32/.pio/build/$profile/firmware.elf" \
+            "ESP32/.pio/build/$profile/firmware.elf"
+          git worktree remove --force "$baseline"
 
       - name: CYD runner delivery gate — isolate production cost from zero-string runtime fix
         if: github.ref == 'refs/heads/agent/esp32-cyd-test-runner' || github.head_ref == 'agent/esp32-cyd-test-runner'
@@ -1321,6 +1468,14 @@ jobs:
       - name: Build production-path CYD trace firmware
         working-directory: ESP32
         run: pio run -e esp32-cyd-trace
+
+      - name: Build isolated RES60 192x144 P12 candidate (classic CYD)
+        working-directory: ESP32
+        run: pio run -e esp32-cyd-res60
+
+      - name: Build isolated RES60 192x144 P12 candidate (alternate panel)
+        working-directory: ESP32
+        run: pio run -e esp32-cyd-res60-inverted
 
       - name: Build opt-in GAME-COMPLETE-SCRIPT physical regression firmware
         working-directory: ESP32

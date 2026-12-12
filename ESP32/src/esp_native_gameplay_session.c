@@ -42,6 +42,19 @@
 #include "esp_native_transition_presentation.h"
 #include "esp_player_view_state.h"
 #include "platform_video_c_bridge.h"
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+#include "platform_video_config.h"
+#include "esp_native_gameplay_frame_hd.h"
+#include "esp_native_gameplay_player_resources.h"
+#include "esp_map_catalog.h"
+#include "esp_map_runtime.h"
+#include "esp_res60_layout.h"
+#include "esp_res60_world_probe.h"
+#include "esp_native_font_sd.h"
+#if !defined(DOOMRPG_RES60_TEST_RUNNER) || !DOOMRPG_RES60_TEST_RUNNER
+#error "HD session prime requires the isolated RES60 runner"
+#endif
+#endif
 
 #define SESSION_STAGE_IDLE 0U
 #define SESSION_STAGE_FIRST_FRAME 1U
@@ -55,6 +68,8 @@
 #define SESSION_STAGE_LARGE_WARM 9U
 #define SESSION_STAGE_GAMEPLAY 10U
 #define SESSION_STAGE_ACTIVE 11U
+#define SESSION_STAGE_HD_PRIMED 12U
+#define SESSION_STAGE_HD_ACTIVATING 13U
 #define SESSION_STAGE_FAILED 255U
 
 /* Hardware-budget guardrails for this A/B only. They are deliberately
@@ -91,6 +106,23 @@ typedef struct EspNativeGameplaySessionState_s {
 } EspNativeGameplaySessionState;
 
 static EspNativeGameplaySessionState sessionState;
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+/* One verified, pointer-free BSP inventory per session, not a second map.
+ * Retained only by the isolated HD priming profile, not by Classic. */
+static EspBspInventory hdInventory;
+static uint32_t hdPrimeFNV;
+static uint32_t hdPrimeBottom;
+static uint8_t hdPrimeSdFont;
+static uint32_t hdBandFNV(const uint16_t* fb, size_t first, size_t end) {
+    uint32_t hash=2166136261U;
+    for(size_t i=first;i<end;++i){
+        hash=(hash^(uint8_t)fb[i])*16777619U;
+        hash=(hash^(uint8_t)(fb[i]>>8U))*16777619U;
+    }
+    return hash;
+}
+_Static_assert(sizeof(EspBspInventory)<=512U,"bounded HD session source");
+#endif
 
 static uint32_t heap8(void) {
     return (uint32_t)heap_caps_get_free_size(MALLOC_CAP_8BIT);
@@ -198,6 +230,48 @@ static int renderCacheWitness(struct DoomRPG_s* doomRpgBase,
     memset(outFrame, 0, sizeof(*outFrame));
     memset(outPack, 0, sizeof(*outPack));
     EspAssetPack_residentResetStats();
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+    {
+        EspNativeGameplayFrameHDReport hd;
+        if (!EspNativeGameplayFrame_primeSessionHD(&hdInventory,&hd) ||
+            hd.finalPresented || hd.presentMicros || !hd.finalFNV ||
+            !EspAssetPack_isResident() || EspAssetPack_isOpen() ||
+            hd.rawFrameFNV!=0x8dad14a5U || hd.worldFNV!=0x3d3c7da5U ||
+            hd.weaponWorldFNV!=0xc883cc79U) return 0;
+        const uint16_t* fb=(const uint16_t*)Esp32PlatformVideo_framebuffer();
+        const uint32_t top=hdBandFNV(fb,0,ESP_RES60_WORLD_Y*ESP_RES60_WIDTH);
+        const uint32_t bottom=hdBandFNV(fb,ESP_RES60_HUD_BOTTOM_Y*ESP_RES60_WIDTH,
+                                         Esp32PlatformVideo_framebufferSizeBytes()/sizeof(*fb));
+        const uint8_t sdFont=!EspNativeFontSd_cydTestIdle();
+        if (top!=0x40324299U || !bottom || !hd.totalMicros ||
+            hd.hudStats.packReads!=72U ||
+            (!sdFont && (bottom!=0xfad33665U || hd.finalFNV!=0x7ecd9cedU))) return 0;
+        if (!hdPrimeFNV) {
+            hdPrimeFNV=hd.finalFNV;
+            hdPrimeBottom=bottom;
+            hdPrimeSdFont=sdFont;
+        }
+        if (hdPrimeFNV!=hd.finalFNV || hdPrimeBottom!=bottom ||
+            hdPrimeSdFont!=sdFont) return 0;
+        outFrame->active=1U;
+        outFrame->frameAfterFNV=hd.finalFNV;
+        outFrame->totalMicros=hd.totalMicros;
+        outFrame->hudPackReads=hd.hudStats.packReads;
+        EspAssetPack_residentGetStats(outPack);
+        printPackFrame(label,outFrame,outPack);
+        if (outPack->physicalOpens || outPack->validationPasses ||
+            !EspAssetPack_isMapFlashActive()) return 0;
+        printf("[CYDTEST] RES60-PRIME-PHASE phase=%s raw=%08x world=%08x weapon=%08x top=%08x bottom=%08x final=%08x font=%s us=%u present=0 reads=%u hits=%u stores=%u entryHits=%u opens=%u validations=%u large=%u\n",
+               label,(unsigned)hd.rawFrameFNV,(unsigned)hd.worldFNV,
+               (unsigned)hd.weaponWorldFNV,(unsigned)top,(unsigned)bottom,
+               (unsigned)hd.finalFNV,sdFont?"SD":"PAK",
+               (unsigned)hd.totalMicros,(unsigned)outPack->physicalReads,
+               (unsigned)outPack->rangeCacheHits,(unsigned)outPack->rangeCacheStores,
+               (unsigned)outPack->entryCacheHits,(unsigned)outPack->physicalOpens,
+               (unsigned)outPack->validationPasses,(unsigned)EspAssetPack_isResidentLargeRangeEnabled());
+        return 1;
+    }
+#endif
     if (!EspNativeGameplayFrame_renderTurn(
             EspNativeRootOwners_live()->render, (uint8_t)view->viewAngle, outFrame)) {
         return 0;
@@ -240,9 +314,19 @@ void EspNativeGameplaySession_reset(void) {
     EspNativeGraphicsCatalog_reset();
 
     if (EspAssetPack_isOpen()) EspAssetPack_close();
+    #if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+    EspRes60WorldProbe_releaseResidentRaster();
+    EspNativeFontSd_suspend();
+#endif
     if (!EspAssetPack_isOpen() && EspAssetPack_isResident()) {
         (void)EspAssetPack_residentEnd();
     }
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+    memset(&hdInventory,0,sizeof(hdInventory));
+    hdPrimeFNV=0U;
+    hdPrimeBottom=0U;
+    hdPrimeSdFont=0U;
+#endif
     memset(&sessionState, 0, sizeof(sessionState));
 }
 
@@ -254,6 +338,13 @@ static int configureSession(const EspNativeGameplaySessionConfig* config,
         config->armor > config->maxArmor) {
         return 0;
     }
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+    /* No checkpoint/loading/Classic presenter admission in the prime-only
+     * HD profile. Do not silently fall through to Classic. */
+    if (checkpointResume != 0U ||
+        Esp32PlatformVideo_framebufferSizeBytes()!=ESP_RES60_FRAMEBUFFER_BYTES)
+        return 0;
+#endif
     if (checkpointResume != 0U &&
         !EspNativeResidentGameplay_armCheckpointResume()) {
         return 0;
@@ -291,6 +382,54 @@ int EspNativeGameplaySession_hasFailed(void) {
     return sessionState.failed != 0U;
 }
 
+int EspNativeGameplaySession_isHDPriming(void) {
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+    return sessionState.configured && !sessionState.failed &&
+           sessionState.stage>=SESSION_STAGE_SMALL_COLD &&
+           sessionState.stage<=SESSION_STAGE_LARGE_WARM &&
+           settledView(EspPlayerView_view()) &&
+           !EspNativeResidentGameplay_isActive();
+#else
+    return 0;
+#endif
+}
+int EspNativeGameplaySession_isHDPrimed(void) {
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+    return sessionState.configured && !sessionState.failed &&
+           sessionState.stage==SESSION_STAGE_HD_PRIMED &&
+           hdPrimeFNV && EspAssetPack_isResident() &&
+           EspAssetPack_isMapFlashActive() &&
+           EspAssetPack_isResidentLargeRangeEnabled() && !EspAssetPack_isOpen() &&
+           !EspNativeResidentGameplay_isActive() &&
+           !EspNativeResidentGameplay_ownsWorldPresent();
+#else
+    return 0;
+#endif
+}
+
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+
+/* HD activation is an ordinary session-state transition, not an input owner. */
+int EspNativeGameplaySession_beginHDGameplay(void) {
+    if (!EspNativeGameplaySession_isHDPrimed()) return 0;
+    sessionState.stage=SESSION_STAGE_HD_ACTIVATING;
+    return 1;
+}
+
+const EspBspInventory* EspNativeGameplaySession_hdGameplayInventory(void) {
+    const EspPlayerViewState* view=EspPlayerView_view();
+    const EspMapRuntimeView* runtime=EspMapRuntime_view();
+    return sessionState.configured && !sessionState.failed && hdPrimeFNV &&
+        (sessionState.stage==SESSION_STAGE_HD_ACTIVATING ||
+         sessionState.stage==SESSION_STAGE_ACTIVE) &&
+        view && view->targetMapId==ESP_MAP_ID_INTRO && runtime &&
+        hdInventory.crc32==runtime->sourceCrc32 &&
+        Esp32PlatformVideo_framebufferSizeBytes()==ESP_RES60_FRAMEBUFFER_BYTES &&
+        EspAssetPack_isResident() && EspAssetPack_isResidentLargeRangeEnabled()
+            ? &hdInventory : NULL;
+}
+#endif
+
 /* The immutable BSP resource set cannot list runtime-created missiles.
  * Preflight this sprite once during session loading, never during combat. */
 static int mapNeedsMonsterProjectile204(void) {
@@ -321,6 +460,16 @@ void EspNativeGameplaySession_service(struct DoomRPG_s* doomRpgBase) {
 
     view = EspPlayerView_view();
     if (!settledView(view)) return;
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+    if (sessionState.stage==SESSION_STAGE_HD_PRIMED) return;
+    if (view->targetMapId!=ESP_MAP_ID_INTRO ||
+        EspNativeTransitionPresentation_isLoadingActive() ||
+        (EspNativeResidentGameplay_ownsWorldPresent() &&
+         !EspNativeGameplaySession_hdGameplayInventory())) {
+        failSession("HD prime unsupported owner/map");
+        return;
+    }
+#endif
 
     /* A level load pays cache priming exactly once. Gameplay input is armed only
      * after the PR #96/#97 hardware-proven order has completed:
@@ -427,6 +576,30 @@ void EspNativeGameplaySession_service(struct DoomRPG_s* doomRpgBase) {
                 continue;
             }
 
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+            {
+                const EspMapRuntimeView* runtime=EspMapRuntime_view();
+                EspNativeGameplayPlayerResourcesSnapshot resources;
+                /* The real native session owns this verified source; no
+                 * fixture pointer is passed to the renderer or retained. */
+                if (!runtime || !runtime->arena ||
+                    !EspBspReader_inventoryPackEntry(
+                        EspMapCatalog_nameForId(view->targetMapId),&hdInventory) ||
+                    hdInventory.crc32!=runtime->sourceCrc32 ||
+                    hdInventory.sourceBytes!=runtime->sourceBytes ||
+                    hdInventory.plan.persistentBytes!=runtime->arenaBytes ||
+                    !EspNativeGameplayPlayerResources_snapshot(&resources) ||
+                    EspAssetPack_isOpen()) {
+                    failSession("HD source/resource owner");
+                    return;
+                }
+                printf("[RES60P85] SOURCE map=%u crc=%08x arena=%08x inventoryBytes=%u root=real\n",
+                       (unsigned)view->targetMapId,(unsigned)runtime->sourceCrc32,
+                       (unsigned)runtime->arenaFNV1a,(unsigned)sizeof(hdInventory));
+                sessionState.stage=SESSION_STAGE_HUD;
+                continue;
+            }
+#endif
             frameStatus = EspNativeFirstFrame_route(EspNativeRootOwners_live()->render, view);
             if (frameStatus != ESP_NATIVE_FIRST_FRAME_OK) {
                 failSession("first resident frame");
@@ -477,11 +650,19 @@ void EspNativeGameplaySession_service(struct DoomRPG_s* doomRpgBase) {
                 failSession("initial HUD ready");
                 return;
             }
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+            /* The HD HUD is only a partial composition until cache priming. */
+            if (Esp32PlatformVideo_framebufferSizeBytes()!=ESP_RES60_FRAMEBUFFER_BYTES) {
+                failSession("HD initial HUD geometry");
+                return;
+            }
+#else
             if (!EspNativeTransitionPresentation_isLoadingActive() &&
                 !Esp32PlatformVideo_present()) {
                 failSession("initial HUD present");
                 return;
             }
+#endif
             printf("[ENGINESESSION] HUD map=%u hp=%u/%u armor=%u/%u weapon=%u ammo=%u resources=%u pixels=%u reads=%u presented=%u loadingSuppressed=%u\n",
                    (unsigned int)view->targetMapId,
                    (unsigned int)model.health,
@@ -493,8 +674,12 @@ void EspNativeGameplaySession_service(struct DoomRPG_s* doomRpgBase) {
                    (unsigned int)stats.resourcesValidated,
                    (unsigned int)stats.pixelsWritten,
                    (unsigned int)stats.packReads,
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+                   0U,1U);
+#else
                    EspNativeTransitionPresentation_isLoadingActive() ? 0U : 1U,
                    EspNativeTransitionPresentation_isLoadingActive() ? 1U : 0U);
+#endif
             sessionState.stage = SESSION_STAGE_DEPENDENCIES;
             continue;
         }
@@ -701,7 +886,30 @@ void EspNativeGameplaySession_service(struct DoomRPG_s* doomRpgBase) {
             continue;
         }
 
-        if (sessionState.stage == SESSION_STAGE_GAMEPLAY) {
+        if (sessionState.stage == SESSION_STAGE_GAMEPLAY ||
+            sessionState.stage == SESSION_STAGE_HD_ACTIVATING) {
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+            if (sessionState.stage == SESSION_STAGE_GAMEPLAY) {
+            /* Exactly one complete HD publication. Neither the Classic
+             * first-world lease nor any Classic decorators are admitted. */
+            if (!hdPrimeFNV || EspAssetPack_isOpen() ||
+                !EspAssetPack_isResidentLargeRangeEnabled() ||
+                EspNativeResidentGameplay_ownsWorldPresent() ||
+                EspRes60Layout_fnv((const uint16_t*)Esp32PlatformVideo_framebuffer(),
+                    Esp32PlatformVideo_framebufferSizeBytes())!=hdPrimeFNV ||
+                !Esp32PlatformVideo_present() ||
+                EspRes60Layout_fnv((const uint16_t*)Esp32PlatformVideo_framebuffer(),
+                    Esp32PlatformVideo_framebufferSizeBytes())!=hdPrimeFNV) {
+                failSession("HD final publication");
+                return;
+            }
+            sessionState.stage=SESSION_STAGE_HD_PRIMED;
+            printf("[CYDTEST] RES60-PRIME-PRESENT map=%u frame=%08x present=1 root=real gameplay=NOT_STARTED heap8=%u largest8=%u\n",
+                   (unsigned)view->targetMapId,(unsigned)hdPrimeFNV,
+                   (unsigned)heap8(),(unsigned)largest8());
+            return;
+            }
+#endif
             if (!sessionState.gameplayBudgetStarted) {
                 sessionState.gameplayBudgetBefore = ramBudgetSnapshot();
                 sessionState.gameplayBudgetStarted = 1U;

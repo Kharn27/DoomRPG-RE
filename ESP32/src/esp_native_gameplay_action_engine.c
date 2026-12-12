@@ -59,6 +59,10 @@
 #include "esp_player_view_state.h"
 #include "platform_video_c_bridge.h"
 #include "platform_video_config.h"
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+#include "esp_res60_layout.h"
+#endif
+
 
 #define ACTION_TRACE_MASK 0x5687U
 #define ACTION_TRACE_TILES 8U
@@ -259,7 +263,16 @@ typedef struct FeedbackScratch_s {
 } FeedbackScratch;
 
 static ActionEngineState actionState;
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+#define HD_FLASH_WIDTH 192U
+#define HD_FLASH_TOP 24U
+#define HD_FLASH_HEIGHT 96U
+#define HD_FLASH_PIXELS ((HD_FLASH_WIDTH+HD_FLASH_HEIGHT-2U*FEEDBACK_BORDER_THICKNESS)*2U*FEEDBACK_BORDER_THICKNESS)
+#define HD_DIRECTION_PIXELS ((HD_FLASH_WIDTH-2U*FEEDBACK_BORDER_THICKNESS)*DAMAGE_BORDER_INNER_THICKNESS)
+static uint16_t viewportBorderSnapshot[HD_FLASH_PIXELS];
+#else
 static uint16_t viewportBorderSnapshot[FEEDBACK_BORDER_PIXELS];
+#endif
 
 /* One 500ms flash owner, one shared ON/OFF bit. The inner 10px of the
  * chosen side is tinted translucently, never a separate pulse lease. */
@@ -273,7 +286,11 @@ typedef struct DirectionalCueOwner_s {
     uint8_t stageNonlethalBorder;
 } DirectionalCueOwner;
 static DirectionalCueOwner directionCue;
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+static uint16_t directionCueSnapshot[HD_DIRECTION_PIXELS];
+#else
 static uint16_t directionCueSnapshot[DAMAGE_BORDER_INNER_MAX_PIXELS];
+#endif
 _Static_assert(DAMAGE_BORDER_INNER_MAX_PIXELS == 1560U,
                "directional tint snapshot must stay within 3.2 KB BSS");
 
@@ -1865,9 +1882,62 @@ static int drawGlyph(const EspNativeIndexedBmp* font,
                FEEDBACK_TRANSPARENT, stats) == ESP_NATIVE_INDEXED_BMP_OK;
 }
 
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+static int visitHDViewportBorder(uint16_t* framebuffer,
+                               int mode,
+                               uint16_t flashColor) {
+    uint32_t pos = 0U;
+    uint32_t x;
+    uint32_t y;
+    uint32_t top = HD_FLASH_TOP;
+    uint32_t bottom = HD_FLASH_TOP + HD_FLASH_HEIGHT;
+    uint32_t leftEnd = FEEDBACK_BORDER_THICKNESS;
+    uint32_t rightBegin = HD_FLASH_WIDTH - FEEDBACK_BORDER_THICKNESS;
+
+    if (framebuffer == NULL || mode < 0 || mode > 2) return 0;
+#define VISIT_BORDER_PIXEL(index_) do { \
+        if (mode == 1) framebuffer[(index_)] = viewportBorderSnapshot[pos]; \
+        else { \
+            if (mode == 0) viewportBorderSnapshot[pos] = framebuffer[(index_)]; \
+            framebuffer[(index_)] = flashColor; \
+        } \
+        ++pos; \
+    } while (0)
+    for (y = top; y < top + FEEDBACK_BORDER_THICKNESS; ++y) {
+        for (x = 0U; x < HD_FLASH_WIDTH; ++x) {
+            uint32_t index = y * HD_FLASH_WIDTH + x;
+            VISIT_BORDER_PIXEL(index);
+        }
+    }
+    for (y = bottom - FEEDBACK_BORDER_THICKNESS; y < bottom; ++y) {
+        for (x = 0U; x < HD_FLASH_WIDTH; ++x) {
+            uint32_t index = y * HD_FLASH_WIDTH + x;
+            VISIT_BORDER_PIXEL(index);
+        }
+    }
+    for (y = top + FEEDBACK_BORDER_THICKNESS;
+         y < bottom - FEEDBACK_BORDER_THICKNESS; ++y) {
+        for (x = 0U; x < leftEnd; ++x) {
+            uint32_t index = y * HD_FLASH_WIDTH + x;
+            VISIT_BORDER_PIXEL(index);
+        }
+        for (x = rightBegin; x < HD_FLASH_WIDTH; ++x) {
+            uint32_t index = y * HD_FLASH_WIDTH + x;
+            VISIT_BORDER_PIXEL(index);
+        }
+    }
+#undef VISIT_BORDER_PIXEL
+    return pos == HD_FLASH_PIXELS;
+}
+
+#endif
 static int visitViewportBorder(uint16_t* framebuffer,
                                int mode,
                                uint16_t flashColor) {
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+    if(Esp32PlatformVideo_framebufferSizeBytes()==ESP_RES60_FRAMEBUFFER_BYTES)
+        return visitHDViewportBorder(framebuffer,mode,flashColor);
+#endif
     uint32_t pos = 0U;
     uint32_t x;
     uint32_t y;
@@ -1988,7 +2058,62 @@ int EspNativeGameplayActionEngine_queueDirectionalDamage(
  * extra INNER 10px uses a 50%-alpha tint over the saved world texels.
  * This function paints/restores ONLY as part of the SAME border pulse.
  * 0=capture, 1=restore, 2=repaint from original snapshot. */
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+static int visitHDDamageBorderInner(uint8_t mode, uint8_t side) {
+    uint16_t* fb = (uint16_t*)Esp32PlatformVideo_framebuffer();
+    const uint32_t inset = FEEDBACK_BORDER_THICKNESS;
+    uint32_t x0 = inset, y0 = HD_FLASH_TOP + inset;
+    uint32_t width = HD_FLASH_WIDTH - 2U * inset;
+    uint32_t height = DAMAGE_BORDER_INNER_THICKNESS;
+    uint32_t i = 0U, x, y;
+    if (fb == NULL || mode > 2U ||
+        Esp32PlatformVideo_framebufferSizeBytes() !=
+            ESP_RES60_FRAMEBUFFER_BYTES) return 0;
+    switch ((EspNativeGameplayDamageSide)side) {
+    case ESP_NATIVE_GAMEPLAY_DAMAGE_SIDE_FRONT: break;
+    case ESP_NATIVE_GAMEPLAY_DAMAGE_SIDE_BACK:
+        y0 = HD_FLASH_TOP + HD_FLASH_HEIGHT -
+             DAMAGE_BORDER_DIRECTION_THICKNESS;
+        break;
+    case ESP_NATIVE_GAMEPLAY_DAMAGE_SIDE_LEFT:
+        width = DAMAGE_BORDER_INNER_THICKNESS;
+        height = HD_FLASH_HEIGHT - 2U * inset;
+        break;
+    case ESP_NATIVE_GAMEPLAY_DAMAGE_SIDE_RIGHT:
+        x0 = HD_FLASH_WIDTH - DAMAGE_BORDER_DIRECTION_THICKNESS;
+        width = DAMAGE_BORDER_INNER_THICKNESS;
+        height = HD_FLASH_HEIGHT - 2U * inset;
+        break;
+    default: return 0;
+    }
+    if (width * height > HD_DIRECTION_PIXELS ||
+        (mode != 0U && (!directionCue.snapshotValid ||
+                        directionCue.snapshotPixels != width * height ||
+                        directionCue.activeSide != side))) return 0;
+    for (y = y0; y < y0 + height; ++y)
+        for (x = x0; x < x0 + width; ++x) {
+            uint16_t* pixel = &fb[y * HD_FLASH_WIDTH + x];
+            if (mode == 0U) directionCueSnapshot[i] = *pixel;
+            *pixel = mode == 1U
+                ? directionCueSnapshot[i]
+                : (uint16_t)(((directionCueSnapshot[i] & 0xf7deU) >> 1U) +
+                             ((DAMAGE_BORDER_TINT565 & 0xf7deU) >> 1U));
+            ++i;
+        }
+    if (mode == 0U) {
+        directionCue.snapshotPixels = (uint16_t)i;
+        directionCue.snapshotValid = 1U;
+        directionCue.activeSide = side;
+    }
+    return 1;
+}
+
+#endif
 static int visitDamageBorderInner(uint8_t mode, uint8_t side) {
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+    if(Esp32PlatformVideo_framebufferSizeBytes()==ESP_RES60_FRAMEBUFFER_BYTES)
+        return visitHDDamageBorderInner(mode,side);
+#endif
     uint16_t* fb = (uint16_t*)Esp32PlatformVideo_framebuffer();
     const uint32_t inset = FEEDBACK_BORDER_THICKNESS;
     uint32_t x0 = inset, y0 = FEEDBACK_VIEW_Y + inset;
@@ -2061,7 +2186,11 @@ static int paintViewportFlash(void) {
     const int keepClean = actionState.viewportFlashSnapshotValid != 0U &&
                           actionState.framebufferFresh == 0U;
     if (framebuffer == NULL ||
-        Esp32PlatformVideo_framebufferSizeBytes() != expected) return 0;
+        (Esp32PlatformVideo_framebufferSizeBytes() != expected
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+         && Esp32PlatformVideo_framebufferSizeBytes()!=ESP_RES60_FRAMEBUFFER_BYTES
+#endif
+        )) return 0;
     if (directionCue.snapshotValid != 0U) {
         if (!keepClean) {
             /* World redraw invalidates PIXELS, not the committed attack's
@@ -2094,7 +2223,11 @@ static int restoreViewportFlash(int discardSnapshot) {
         DOOMRPG_LOGICAL_HEIGHT * sizeof(uint16_t);
     if (actionState.viewportFlashSnapshotValid == 0U) return 1;
     if (framebuffer == NULL ||
-        Esp32PlatformVideo_framebufferSizeBytes() != expected) return 0;
+        (Esp32PlatformVideo_framebufferSizeBytes() != expected
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+         && Esp32PlatformVideo_framebufferSizeBytes()!=ESP_RES60_FRAMEBUFFER_BYTES
+#endif
+        )) return 0;
     if (directionCue.snapshotValid != 0U &&
         !visitDamageBorderInner(1U, directionCue.activeSide)) return 0;
     if (!visitViewportBorder(framebuffer, 1, 0U)) return 0;
@@ -2144,8 +2277,12 @@ static int paintFeedback(uint8_t feedback) {
     framebuffer = (uint16_t*)Esp32PlatformVideo_framebuffer();
     framebufferBytes = Esp32PlatformVideo_framebufferSizeBytes();
     if (framebuffer == NULL ||
-        framebufferBytes != (size_t)DOOMRPG_LOGICAL_WIDTH *
-                                DOOMRPG_LOGICAL_HEIGHT * sizeof(uint16_t) ||
+        (framebufferBytes != (size_t)DOOMRPG_LOGICAL_WIDTH *
+                                DOOMRPG_LOGICAL_HEIGHT * sizeof(uint16_t)
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+         && framebufferBytes!=ESP_RES60_FRAMEBUFFER_BYTES
+#endif
+        ) ||
         EspAssetPack_isOpen()) {
         return 0;
     }

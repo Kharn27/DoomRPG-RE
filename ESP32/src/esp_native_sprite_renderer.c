@@ -36,6 +36,17 @@
 #include "esp_native_first_frame.h"
 #include "esp_player_view_state.h"
 #include "platform_video_config.h"
+#if DOOMRPG_RES60_P43_BILLBOARDS
+#include "esp_res60_billboard.h"
+#include "esp_res60_billboard_raster.h"
+#if defined(ARDUINO) && defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER && defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+#include "esp_native_dynamic_line_render.h"
+#endif
+#if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
+#include "esp_native_gameplay_player_resources.h"
+#endif
+#include "esp_res60_oriented_raster.h"
+#endif
 
 #define MAP_HEADER 16U
 #define PALETTE_HEADER 4U
@@ -559,7 +570,17 @@ static int loadFrameBounds(const Sources* sources, uint16_t logical,
     int32_t paletteOffset;
 
     if (logical >= sources->spriteIds || logical >= 256U ||
+#if DOOMRPG_RES60_P44_SHARED_SPRITES
+        /* The preview owns no active graphics catalog. The immutable
+         * BSP resource bitset admits only original map sprite IDs.
+         * All mapping, palette, bitshape and texel bounds below remain
+         * unchanged and are read from the current validated PAK. */
+        (!EspNativeGraphicsCatalog_isReady()
+            ? !EspMapRuntime_spriteRequired(logical)
+            : EspNativeGraphicsCatalog_findSprite(logical) == NULL)) {
+#else
         EspNativeGraphicsCatalog_findSprite(logical) == NULL) {
+#endif
         return 0;
     }
 
@@ -824,6 +845,568 @@ static void logVariantWitness(const EspNativeGameplayMonsterRecord* monster,
            (unsigned)pixels);
 }
 #endif /* P2e normal-play witness */
+
+#if DOOMRPG_RES60_P43_BILLBOARDS
+/* Reuse the actual production loadFrameBounds/loadFramePayload decoder.
+ * The existing 6144B snapshot loan owns the packed frame and sorted queue.
+ * No gameplay topology, Render_t, map mutation or persistent sprite atlas. */
+#include "esp_res60_billboard_queue.h"
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+#include "esp_native_gameplay_session.h"
+#endif
+#if DOOMRPG_RES60_P40_FULL_WALLS && DOOMRPG_RES60_P44_SHARED_SPRITES
+#include "esp_res60_tile_raster.h"
+#include "esp_res60_texture_probe.h"
+static uint8_t res60TileEnabled;
+static uint32_t res60TileTotalPixels;
+static uint16_t res60TileTarget=UINT16_MAX;
+static uint8_t res60TileSuppressTarget;
+static uint32_t res60TileTargetPixels;
+void EspRes60Billboard_setTileTarget(uint16_t index,int suppress){
+    res60TileTarget=index;res60TileSuppressTarget=(uint8_t)(suppress!=0);
+    res60TileTargetPixels=0U;
+}
+uint32_t EspRes60Billboard_targetPixels(void){return res60TileTargetPixels;}
+void EspRes60Billboard_setTileEnabled(int enabled) {
+    res60TileEnabled=(uint8_t)(enabled!=0);res60TileTotalPixels=0U;
+    EspRes60Billboard_setTileTarget(UINT16_MAX,0);
+}
+uint32_t EspRes60Billboard_tilePixels(void){return res60TileTotalPixels;}
+#endif
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+#include "esp_res60_angle_orient.h"
+typedef struct Res60Plane_s {
+    EspRes60Orient cardinal;
+    EspRes60AngleOrient arbitrary;
+    int rotated;
+    int32_t d;
+} Res60Plane;
+static inline int Res60Plane_basis(int32_t x,int32_t y,uint8_t angle,uint32_t info,Res60Plane* o){
+    o->rotated=(angle&63U)!=0U;
+    if(!o->rotated){
+        if(!EspRes60Orient_basis(x,y,angle,info,&o->cardinal))return 0;
+        o->d=o->cardinal.d;return 1;
+    }
+    EspRes60AngleBasis b;
+    if(!EspRes60Angle_basis(EspNativeTrig_view(),angle,&b)||
+       !EspRes60AngleOrient_basis(&b,x,y,info,&o->arbitrary))return 0;
+    o->d=o->arbitrary.depth;return 1;
+}
+static inline int Res60Plane_visible(const Res60Plane* o,int32_t lo,int32_t hi){
+    return o->rotated?EspRes60AngleOrient_visible(&o->arbitrary,lo,hi):
+        EspRes60Orient_visible(&o->cardinal,lo,hi);
+}
+static inline int Res60Plane_paint(uint16_t* fb,size_t bytes,const Res60Plane* o,uint8_t z,
+    int x,int y,unsigned w,unsigned h,unsigned pitch,const uint8_t* mask,
+    const uint16_t* prefix,const uint8_t* texels,uint32_t active,uint32_t packed,
+    const uint16_t* palette,unsigned mode,EspRes60BillboardRaster* st){
+    if(o->rotated)return EspRes60AngleOrient_paint(fb,bytes,&o->arbitrary,z,x,y,w,h,pitch,
+        mask,prefix,texels,active,packed,palette,mode,st);
+    return EspRes60Orient_paint(fb,bytes,&o->cardinal,z,x,y,w,h,pitch,
+        mask,prefix,texels,active,packed,palette,mode,st);
+}
+#if DOOMRPG_RES60_P40_FULL_WALLS && DOOMRPG_RES60_P44_SHARED_SPRITES
+static inline int Res60Plane_tilePaint(uint16_t* fb,size_t bytes,const Res60Plane* o,
+    uint8_t z,const uint8_t* texels,size_t n,const uint16_t* pal,EspRes60BillboardRaster* st){
+    if(o->rotated)return EspRes60AngleTile_paint(fb,bytes,&o->arbitrary,z,texels,n,pal,st);
+    return EspRes60Tile_paint(fb,bytes,&o->cardinal,z,texels,n,pal,st);
+}
+#endif
+#else
+typedef EspRes60Orient Res60Plane;
+#define Res60Plane_basis EspRes60Orient_basis
+#define Res60Plane_visible EspRes60Orient_visible
+#define Res60Plane_paint EspRes60Orient_paint
+#define Res60Plane_tilePaint EspRes60Tile_paint
+#endif
+typedef struct Res60BillboardScratch_s {
+    Frame frame;
+    Res60BillboardCandidate queue[ESP_RES60_QUEUE_CAPACITY];
+} Res60BillboardScratch;
+_Static_assert(sizeof(Res60BillboardCandidate)==8U,"P65c queue record budget");
+_Static_assert(sizeof(Res60BillboardScratch)<=6144U,"P43 scratch budget");
+static uint8_t res60CrossEnabled=1U;
+static uint8_t res60AddEnabled=1U;
+static uint8_t res60OrientEnabled=1U;
+void EspRes60Billboard_setOrientEnabled(int enabled) {
+    res60OrientEnabled=(uint8_t)(enabled!=0);
+}
+void EspRes60Billboard_setAddEnabled(int enabled) {
+    res60AddEnabled=(uint8_t)(enabled!=0);
+}
+void EspRes60Billboard_setCrossEnabled(int enabled) {
+    res60CrossEnabled=(uint8_t)(enabled!=0);
+}
+/* P80: explicit resident read of the same composed sprite API as Classic.
+ * Only consumed-resource HIDDEN differences are admitted; other mutable
+ * coordinates, replacement tiles and visual flags remain fail-closed. */
+static int res60ReadSprite(uint32_t index,EspMapSprite* sprite,int projected,
+    uint32_t* hiddenByResources) {
+    if(!EspMapRuntime_getMapSpriteBase(index,sprite))return 0;
+#if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
+    if(projected){
+        EspMapSprite live;
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+        if(EspNativeGameplaySession_hdGameplayInventory()){
+            if(!EspMapRuntime_getMapSprite(index,&live))return 0;
+            if(hiddenByResources && (live.info&HIDDEN) &&
+               EspNativeGameplayPlayerResources_isConsumed(index))++*hiddenByResources;
+            *sprite=live;
+            return 1;
+        }
+#endif
+        if(!EspMapRuntime_getMapSprite(index,&live)||
+           live.x!=sprite->x||live.y!=sprite->y)return 0;
+        if(live.info!=sprite->info){
+            if(live.info!=(sprite->info|HIDDEN)||
+               !EspNativeGameplayPlayerResources_isConsumed(index))return 0;
+            if(hiddenByResources)++*hiddenByResources;
+        }
+        *sprite=live;
+    }
+#else
+    (void)hiddenByResources;
+    if(projected)return 0;
+#endif
+    return 1;
+}
+#if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
+static unsigned res60ResourceType(uint32_t index) {
+    uint8_t type,subtype;
+    uint16_t link,order;
+    if(!EspMapSpriteTopology_getEntity(index,&type,&subtype,&link,&order)||
+       !(link&ESP_MAP_SPRITE_TOPOLOGY_EXISTS)||
+       !(link&ESP_MAP_SPRITE_TOPOLOGY_LINKED))return 0U;
+    return (type==3U||type==4U||type==5U||type==6U||type==16U)?type:0U;
+}
+#endif
+static int res60RenderBillboards(uint16_t* fb,size_t bytes,void* scratch,size_t scratchBytes,
+    const EspMapRuntimeView* map,const EspRes60PreviewCamera* camera,
+    EspRes60BillboardStats* out,int projected) {
+    EspRes60BillboardStats result={0};
+    EspNativeSpriteStats decoded={0};
+    Sources sources;
+    uint32_t seen[8]={0};
+    unsigned count=0,batches=0,pending=0;
+    Res60BillboardCandidate cursor={0};
+    uint32_t crossParents=0,crossCopies=0,crossDraws=0,crossPixels=0;
+    uint32_t deferredTile=0,deferredOrient=0,deferredCross=0,deferredSpecial=0,deferredOther=0;
+    uint32_t addParents=0,addCandidates=0,addDraws=0,addPixels=0;
+    uint32_t orientParents=0,orientCandidates=0,orientDraws=0,orientPixels=0;
+#if DOOMRPG_RES60_P40_FULL_WALLS && DOOMRPG_RES60_P44_SHARED_SPRITES
+    uint32_t tileParents=0,tileCandidates=0,tileDraws=0,tilePixels=0,targetPixels=0;
+    res60TileTargetPixels=0U;
+#endif
+    int opened=0,catalogOwned=0,ok=0;
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+    const int liveCatalog=projected && (EspNativeGameplaySession_isHDPriming() ||
+        (EspNativeGameplaySession_isHDPrimed() || EspNativeGameplaySession_hdGameplayInventory()!=NULL)) && EspNativeGraphicsCatalog_isReady();
+    const uint32_t catalogEpoch=liveCatalog?EspNativeGraphicsCatalog_textureEpoch():0U;
+    if(liveCatalog && !catalogEpoch)return 0;
+#endif
+#if DOOMRPG_RES60_P44_SHARED_SPRITES
+    const int borrowed=EspAssetPack_isOpen()!=0;
+    result.sharedPak=(uint8_t)borrowed;
+#endif
+    const char* stage="candidate";
+    /* P92h: keep verbose historical witnesses outside real live HD frames. */
+#if defined(ARDUINO) && defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER && defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+    const int quietLive=projected && EspNativeDynamicLineRender_isHDFrameScopeActive();
+#else
+    const int quietLive=0;
+#endif
+    if(!out)return 0;
+    memset(out,0,sizeof(*out));
+    if(!fb||bytes!=ESP_RES60_FRAMEBUFFER_BYTES||!scratch||scratchBytes<6144U||
+       ((uintptr_t)scratch%_Alignof(Res60BillboardScratch))||
+       !map||map!=EspMapRuntime_view()||!camera||camera->worldX>=2048U||
+       camera->worldY>=2048U||camera->viewZ>64U||
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+       ((camera->angle&63U)&&(!liveCatalog||!EspNativeGameplaySession_hdGameplayInventory()))||
+#else
+       (camera->angle&63U)||
+#endif
+#if !DOOMRPG_RES60_P44_SHARED_SPRITES
+       EspAssetPack_isOpen()||
+#endif
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+       (EspNativeGraphicsCatalog_isReady()!=0)!=liveCatalog||
+#else
+       EspNativeGraphicsCatalog_isReady()||
+#endif
+       map->mapSpriteCount>UINT16_MAX)return 0;
+    const uintptr_t a=(uintptr_t)scratch,b=(uintptr_t)fb;
+    if((a>=b&&a-b<bytes)||(b>=a&&b-a<6144U))return 0;
+    Res60BillboardScratch* work=(Res60BillboardScratch*)scratch;
+    int sourcesReady=0;
+    do {
+    count=0;pending=0;
+    /* Admission is immutable; recount the same complete population on
+     * each pass, but accumulate actual draws and decoded IO only once. */
+    result.deferred=0;
+    result.resourceHidden=0;
+    crossParents=crossCopies=0;
+    deferredTile=deferredOrient=deferredCross=deferredSpecial=deferredOther=0;
+    addParents=addCandidates=orientParents=orientCandidates=0;
+#if DOOMRPG_RES60_P40_FULL_WALLS && DOOMRPG_RES60_P44_SHARED_SPRITES
+    tileParents=tileCandidates=0;
+#endif
+#if DOOMRPG_RES60_P44_SHARED_SPRITES
+    result.edgeCandidates=0;
+#endif
+    for(uint32_t i=0;i<map->mapSpriteCount;++i) {
+        stage="candidate";
+        EspMapSprite sprite;
+        int x,y;
+        int32_t depth,side;
+        uint16_t wall,logical;
+        uint8_t edge=0U;
+        if(!res60ReadSprite(i,&sprite,projected,&result.resourceHidden))goto done;
+        logical=(uint16_t)(sprite.info&511U);
+        if(sprite.info&(HIDDEN|SKIP_RESOURCE))continue;
+        const int cross=isLegacyCrossLogical(logical);
+        if(sprite.info&TILE){
+#if DOOMRPG_RES60_P40_FULL_WALLS && DOOMRPG_RES60_P44_SHARED_SPRITES
+            if(res60TileEnabled){
+                Res60Plane o;
+                stage="tile-pose";
+                if(!EspRes60Tile_poseSupported(sprite.info)||!EspMapRuntime_textureRequired(logical))goto done;
+                ++tileParents;
+                if(res60TileSuppressTarget&&i==res60TileTarget)continue;
+                EspNativeSpriteVisual_coordinates(sprite.x,sprite.y,sprite.info,&x,&y);
+                if(!Res60Plane_basis(x-(int32_t)camera->worldX,y-(int32_t)camera->worldY,
+                    camera->angle,sprite.info,&o))goto done;
+                const int visible=Res60Plane_visible(&o,0,63);
+                if(visible<0)goto done;
+                if(!visible)continue;
+                depth=o.d<4?4:o.d>4096?4096:o.d;
+                pending+=(unsigned)EspRes60Queue_offer(work->queue,&count,
+                    (Res60BillboardCandidate){(uint16_t)i,(uint16_t)depth,0,0},batches!=0U,cursor);
+                ++tileCandidates;
+                continue;
+            }
+#endif
+            ++deferredTile;++result.deferred;continue;
+        }
+        const int oriented=(sprite.info&ORIENT_MASK)!=0U;
+        if(oriented&&(!res60OrientEnabled||cross||(sprite.info&CROSS))){++deferredOrient;++result.deferred;continue;}
+        if((sprite.info&CROSS)&&!cross){++deferredCross;++result.deferred;continue;}
+        if(logical>=256U){++deferredOther;++result.deferred;continue;}
+        const uint8_t mode=spriteRenderMode(logical);
+        if(mode!=RENDER_MODE_NORMAL&&
+           !(mode==RENDER_MODE_ADD&&res60AddEnabled&&!cross)){
+            ++deferredSpecial;++result.deferred;continue;
+        }
+        if(mode==RENDER_MODE_ADD&&!oriented)++addParents;
+        if(cross&&!res60CrossEnabled){++deferredCross;++result.deferred;continue;}
+        if(cross){++crossParents;logical=EspRes60Cross_resource(logical);}
+        EspNativeSpriteVisual_coordinates(sprite.x,sprite.y,sprite.info,&x,&y);
+        if(oriented){
+#if DOOMRPG_RES60_P44_SHARED_SPRITES
+            Res60Plane o;
+            ++orientParents;
+            stage="orient-basis";
+            if(!Res60Plane_basis(x-(int32_t)camera->worldX,y-(int32_t)camera->worldY,
+                camera->angle,sprite.info,&o))goto done;
+            int visible=Res60Plane_visible(&o,0,255);
+            if(visible<0)goto done;
+            if(!visible)continue;
+            stage="orient-bounds";
+            if(!sourcesReady){
+                if(!borrowed){
+                    if(!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH))goto done;
+                    opened=1;
+                }
+                if(!initSources(&sources,&decoded))goto done;
+                sourcesReady=1;
+            }
+            FrameLocation location;
+            const uint32_t anim=(sprite.info&FIXED_ANIM)?EspNativeAmbientSprite_visual(sprite.info):0U;
+            if(!loadFrameBounds(&sources,logical,anim,&work->frame,&location,&decoded))goto done;
+            visible=Res60Plane_visible(&o,work->frame.xMin,work->frame.xMax);
+            if(visible<0)goto done;
+            if(!visible)continue;
+            depth=o.d<4?4:o.d>4096?4096:o.d;
+            /* Same bounded painter queue; oriented planes use center sort,
+             * per-column true depth against walls, no billboard depth bias. */
+            pending+=(unsigned)EspRes60Queue_offer(work->queue,&count,
+                (Res60BillboardCandidate){(uint16_t)i,(uint16_t)depth,0,0},batches!=0U,cursor);
+            ++orientCandidates;
+#else
+            ++deferredOrient;++result.deferred;
+#endif
+            continue;
+        }
+        /* Physical copies share the bounded queue and its far-to-near order.
+         * This is RES60 depth ordering, not legacy parent-group ordering. */
+        for(unsigned copy=0;copy<(cross?4U:1U);++copy) {
+        int ox=0,oy=0;
+        if(cross&&!EspRes60Cross_offset(copy,&ox,&oy))goto done;
+        edge=0U;
+        const int32_t dx=x+ox-(int32_t)camera->worldX,dy=y+oy-(int32_t)camera->worldY;
+        switch(camera->angle){
+        case 0:depth=dx;side=dy;break;
+        case 64:depth=-dy;side=dx;break;
+        case 128:depth=-dx;side=-dy;break;
+        case 192:depth=dy;side=-dx;break;
+        default:
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+        {
+            EspRes60AngleBasis b;
+            int64_t d,s,q;
+            if(!EspRes60Angle_basis(EspNativeTrig_view(),camera->angle,&b)||
+               !EspRes60Angle_project(&b,dx,dy,&d,&s,&q))goto done;
+            depth=(int32_t)(d/q);side=(int32_t)(s/q);
+            if(side< -4096||side>4096)continue;
+            break;
+        }
+#else
+            goto done;
+#endif
+        }
+        /* P43 deliberately starts with the validated P42 center-front
+         * subset. Behind-center/edge-only billboards need a later full
+         * bounds-based admission pass; this is not a final culling rule. */
+        if(depth<20||depth>4096)continue;
+#if DOOMRPG_RES60_P44_SHARED_SPRITES
+        /* P46: keep the old admitted subset, then admit edge/occlusion
+         * exceptions using the actual bitshape bounds. Cheap conservative
+         * header envelope avoids opening/reading wholly hidden sprites. */
+        int centerFront=0;
+        if(side>= -depth&&side<depth) {
+            const uint32_t col=(uint32_t)((side+depth)*96/depth);
+            if(!EspRes60WallMaterial_depthAt(col,&wall))goto done;
+            centerFront=!wall||depth<=(int32_t)wall;
+        }
+        if(!centerFront) {
+            int visible=EspRes60Billboard_visibleColumns(depth,side,0,255);
+            if(visible<0)goto done;
+            if(!visible)continue;
+            stage="edge-bounds";
+            if(!sourcesReady) {
+                if(!borrowed) {
+                    if(!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH))goto done;
+                    opened=1;
+                }
+                if(!initSources(&sources,&decoded))goto done;
+                sourcesReady=1;
+            }
+            FrameLocation location;
+            const uint32_t anim=(sprite.info&FIXED_ANIM)?
+                EspNativeAmbientSprite_visual(sprite.info):0U;
+            if(!loadFrameBounds(&sources,logical,anim,&work->frame,&location,&decoded)){
+                printf("[RES60P65C] EDGE-BOUNDS-FAILED index=%lu logical=%u anim=%lu depth=%ld side=%ld\n",
+                    (unsigned long)i,(unsigned)logical,(unsigned long)anim,(long)depth,(long)side);
+                goto done;
+            }
+            visible=EspRes60Billboard_visibleColumns(depth,side,work->frame.xMin,work->frame.xMax);
+            if(visible<0)goto done;
+            if(!visible)continue;
+            ++result.edgeCandidates;
+            edge=1U;
+        }
+#else
+        if(side< -depth||side>=depth)continue;
+        const uint32_t col=(uint32_t)((side+depth)*96/depth);
+        if(!EspRes60WallMaterial_depthAt(col,&wall))goto done;
+        if(wall&&depth>(int32_t)wall)continue;
+#endif
+        pending+=(unsigned)EspRes60Queue_offer(work->queue,&count,
+            (Res60BillboardCandidate){(uint16_t)i,(uint16_t)depth,(int16_t)side,
+                (uint8_t)(edge|(copy<<1U))},batches!=0U,cursor);
+        if(cross)++crossCopies;
+        if(mode==RENDER_MODE_ADD)++addCandidates;
+        }
+    }
+    stage="queue-progress";
+    if(!count){
+        if(pending||batches)goto done;
+        break;
+    }
+    if(count>pending || result.candidates+pending>4U*map->mapSpriteCount)goto done;
+    result.candidates+=count;
+#if !DOOMRPG_RES60_P44_SHARED_SPRITES
+    stage="catalog";
+    if(!catalogOwned
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+       && !liveCatalog
+#endif
+    ){
+    catalogOwned=1;
+#if DOOMRPG_RES60_P34_CATALOG_WINDOWS
+    if(EspNativeGraphicsCatalog_buildFromRuntimeWithScratch(scratch,2048U)
+        !=ESP_NATIVE_GRAPHICS_CATALOG_OK)goto done;
+#else
+    if(EspNativeGraphicsCatalog_buildFromRuntime()!=ESP_NATIVE_GRAPHICS_CATALOG_OK)goto done;
+#endif
+    }
+#endif /* !P44 */
+    stage="pak";
+    if(!sourcesReady) {
+#if DOOMRPG_RES60_P44_SHARED_SPRITES
+        if(!borrowed)
+#endif
+        {
+            if(!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH))goto done;
+            opened=1;
+        }
+        if(!initSources(&sources,&decoded))goto done;
+        sourcesReady=1;
+    }
+    for(unsigned i=0;i<count;++i) {
+        EspMapSprite sprite;
+        EspRes60BillboardRaster raster;
+        const Res60BillboardCandidate item=work->queue[i];
+        if(!res60ReadSprite(item.index,&sprite,projected,NULL))goto done;
+        const uint16_t parentLogical=(uint16_t)(sprite.info&511U);
+#if DOOMRPG_RES60_P40_FULL_WALLS && DOOMRPG_RES60_P44_SHARED_SPRITES
+        if(sprite.info&TILE){
+            int x,y;Res60Plane o;
+            stage="tile-payload";
+            if(!res60TileEnabled||!EspRes60Tile_poseSupported(sprite.info)||
+               !EspRes60TextureProbe_readTile(parentLogical,work->frame.texels,
+                  sizeof(work->frame.texels),work->frame.palette))goto done;
+            ++decoded.packReads;
+            stage="tile-raster";
+            EspNativeSpriteVisual_coordinates(sprite.x,sprite.y,sprite.info,&x,&y);
+            if(!Res60Plane_basis(x-(int32_t)camera->worldX,y-(int32_t)camera->worldY,
+                camera->angle,sprite.info,&o)||
+               !Res60Plane_tilePaint(fb,bytes,&o,camera->viewZ,work->frame.texels,
+                    sizeof(work->frame.texels),work->frame.palette,&raster))goto done;
+            tilePixels+=raster.pixels;result.pixels+=raster.pixels;
+            if(item.index==res60TileTarget)targetPixels+=raster.pixels;
+            result.occludedColumns+=raster.occludedColumns;
+            if(raster.pixels){++tileDraws;++result.draws;}
+            continue;
+        }
+#endif
+        const int cross=isLegacyCrossLogical(parentLogical);
+        const uint16_t logical=cross?EspRes60Cross_resource(parentLogical):parentLogical;
+        /* Static BSP pose: fixed frame bits only, no ambient/monster owner. */
+        const uint32_t anim=(sprite.info&FIXED_ANIM)?
+            EspNativeAmbientSprite_visual(sprite.info):0U;
+        stage="bitshape";
+        if(!loadFrame(&sources,logical,anim,0,&work->frame,seen,&decoded)){
+            printf("[RES60P43] BITSHAPE-FAILED index=%u logical=%u anim=%lu\n",
+                (unsigned)item.index,(unsigned)logical,(unsigned long)anim);
+            goto done;
+        }
+        const Frame* f=&work->frame;
+        stage="raster";
+        const uint8_t mode=spriteRenderMode(logical);
+        const int oriented=(sprite.info&ORIENT_MASK)!=0U;
+        if(oriented){
+            int x,y;Res60Plane o;
+            EspNativeSpriteVisual_coordinates(sprite.x,sprite.y,sprite.info,&x,&y);
+            if(!Res60Plane_basis(x-(int32_t)camera->worldX,y-(int32_t)camera->worldY,
+                camera->angle,sprite.info,&o)||!Res60Plane_paint(fb,bytes,&o,camera->viewZ,
+                f->xMin,f->yMin,(unsigned)f->width,(unsigned)f->height,(unsigned)f->pitch,
+                f->mask,f->prefix,f->texels,f->active,f->packedBytes,f->palette,mode,&raster))goto done;
+            orientPixels+=raster.pixels;if(raster.pixels)++orientDraws;
+        }else if(!EspRes60Billboard_paintMode(fb,bytes,item.depth,item.side,camera->viewZ,
+            f->xMin,f->yMin,(unsigned)f->width,(unsigned)f->height,(unsigned)f->pitch,
+            f->mask,f->prefix,f->texels,f->active,f->packedBytes,f->palette,
+            (sprite.info&FLIP_HORIZONTAL)!=0U,mode,&raster))goto done;
+        if(mode==RENDER_MODE_ADD&&!oriented){addPixels+=raster.pixels;if(raster.pixels)++addDraws;}
+        if(cross){crossPixels+=raster.pixels;if(raster.pixels)++crossDraws;}
+        result.occludedColumns+=raster.occludedColumns;
+        result.pixels+=raster.pixels;
+        if(raster.pixels)++result.draws;
+#if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
+        /* Actual raster writes; no guessed BSP index or second queue. */
+        if(projected&&raster.pixels>result.resourcePixels){
+            const unsigned type=res60ResourceType(item.index);
+            if(type){
+                result.resourceIndexPlusOne=(uint32_t)item.index+1U;
+                result.resourceType=type;
+                result.resourcePixels=raster.pixels;
+            }
+        }
+#endif
+#if DOOMRPG_RES60_P44_SHARED_SPRITES
+        if(item.edge&1U){
+            result.edgePixels+=raster.pixels;
+            if(raster.pixels)++result.edgeDraws;
+        }
+#endif
+    }
+    cursor=work->queue[count-1U];
+    ++batches;
+    }while(pending>count);
+    if(batches>1U)printf("[RES60P65C] SPRITE-BATCHES candidates=%lu batches=%u capacity=%u\n",
+        (unsigned long)result.candidates,batches,ESP_RES60_QUEUE_CAPACITY);
+    result.frameLoads=decoded.frameLoads;result.packReads=decoded.packReads;
+    ok=1;
+done:
+    if(opened)EspAssetPack_close();
+    if(catalogOwned)EspNativeGraphicsCatalog_reset();
+    if(!ok||
+#if DOOMRPG_RES60_P44_SHARED_SPRITES
+       (EspAssetPack_isOpen()!=0)!=borrowed||
+#else
+       EspAssetPack_isOpen()||
+#endif
+#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
+       (EspNativeGraphicsCatalog_isReady()!=0)!=liveCatalog ||
+       (liveCatalog && EspNativeGraphicsCatalog_textureEpoch()!=catalogEpoch)){
+#else
+       EspNativeGraphicsCatalog_isReady()){
+#endif
+        printf("[RES60P43] FAIL CLOSED stage=%s\n",stage);
+        return 0;
+    }
+    if(!quietLive&&res60CrossEnabled)printf("[RES60P52] CROSS parents=%lu admittedCopies=%lu drawnCopies=%lu pixels=%lu deferredTile=%lu deferredOrient=%lu deferredCross=%lu deferredSpecial=%lu deferredOther=%lu\n",
+        (unsigned long)crossParents,(unsigned long)crossCopies,(unsigned long)crossDraws,
+        (unsigned long)crossPixels,(unsigned long)deferredTile,(unsigned long)deferredOrient,
+        (unsigned long)deferredCross,(unsigned long)deferredSpecial,(unsigned long)deferredOther);
+    if(!quietLive&&res60AddEnabled)printf("[RES60P54] ADD parents=%lu admitted=%lu drawn=%lu pixels=%lu\n",
+        (unsigned long)addParents,(unsigned long)addCandidates,(unsigned long)addDraws,(unsigned long)addPixels);
+#if DOOMRPG_RES60_P40_FULL_WALLS && DOOMRPG_RES60_P44_SHARED_SPRITES
+    if(res60TileEnabled){
+        res60TileTotalPixels+=tilePixels;
+        res60TileTargetPixels=targetPixels;
+        if(!quietLive)printf("[RES60P67] TILE parents=%lu admitted=%lu drawn=%lu pixels=%lu deferred=%lu\n",
+            (unsigned long)tileParents,(unsigned long)tileCandidates,(unsigned long)tileDraws,
+            (unsigned long)tilePixels,(unsigned long)deferredTile);
+    }
+#endif
+    if(!quietLive&&res60OrientEnabled)printf("[RES60P55] ORIENT parents=%lu admitted=%lu drawn=%lu pixels=%lu\n",
+        (unsigned long)orientParents,(unsigned long)orientCandidates,(unsigned long)orientDraws,(unsigned long)orientPixels);
+    *out=result;
+    return 1;
+}
+int EspRes60Billboard_render(uint16_t* fb,size_t bytes,void* scratch,size_t scratchBytes,
+    const EspMapRuntimeView* map,const EspRes60PreviewCamera* camera,
+    EspRes60BillboardStats* out) {
+    return res60RenderBillboards(fb,bytes,scratch,scratchBytes,map,camera,out,0);
+}
+#if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
+static int res60RenderResidentLease(uint16_t* fb,size_t bytes,void* scratch,size_t scratchBytes,
+    const EspMapRuntimeView* map,const EspRes60PreviewCamera* camera,
+    const EspNativeGameplayResourceMoveLease* lease,EspRes60BillboardStats* out) {
+    const EspNativeGameplayPlayerResourcesView* resources=EspNativeGameplayPlayerResources_view();
+    if(!map||!resources||!resources->active||resources->fatal||
+       resources->sourceArenaFNV1a!=map->arenaFNV1a||
+       resources->spriteCount!=map->mapSpriteCount||!EspMapSpriteTopology_isReady())return 0;
+    if(lease){
+        if(!EspNativeGameplayPlayerResources_matchesPendingMove(
+           lease->before,lease->after,lease->checkpoint))return 0;
+    }else if(resources->pendingMove)return 0;
+    return res60RenderBillboards(fb,bytes,scratch,scratchBytes,map,camera,out,1);
+}
+int EspRes60Billboard_renderResident(uint16_t* fb,size_t bytes,void* scratch,size_t scratchBytes,
+    const EspMapRuntimeView* map,const EspRes60PreviewCamera* camera,
+    EspRes60BillboardStats* out) {
+    return res60RenderResidentLease(fb,bytes,scratch,scratchBytes,map,camera,NULL,out);
+}
+int EspRes60Billboard_renderResidentMove(uint16_t* fb,size_t bytes,void* scratch,size_t scratchBytes,
+    const EspMapRuntimeView* map,const EspRes60PreviewCamera* camera,
+    const EspNativeGameplayResourceMoveLease* lease,EspRes60BillboardStats* out) {
+    if(!lease)return 0;
+    return res60RenderResidentLease(fb,bytes,scratch,scratchBytes,map,camera,lease,out);
+}
+#endif
+#endif
 
 /* Original Combat_updateProjectile() impact: source sprite 180..190
  * via Game_gsprite_allocAnim() and Game.c's sprite->info table. We reuse
