@@ -77,6 +77,23 @@ static inline uint8_t EspHubHd_hit(uint8_t page,int lx,int ly){
     }
     return ESP_INVENTORY_MISS;
 }
+/* Notebook uses the same shell and half-open physical geometry. */
+enum { ESP_NOTEBOOK_PREV=30, ESP_NOTEBOOK_NEXT=31 };
+static inline EspInventoryRect EspNotebookUi_rect(unsigned id){
+    if(id==ESP_NOTEBOOK_PREV){const EspInventoryRect q={163,194,239,237};return q;}
+    if(id==ESP_NOTEBOOK_NEXT){const EspInventoryRect q={241,194,315,237};return q;}
+    return EspInventoryUi_rect(id);
+}
+static inline uint8_t EspNotebookUi_hit(int lx,int ly){
+    if(lx<0||lx>=160||ly<0||ly>=120)return ESP_INVENTORY_MISS;
+    const uint8_t hit=EspInventoryUi_hit(lx,ly);
+    if(hit>=ESP_INVENTORY_TAB_INV&&hit<=ESP_INVENTORY_BACK)return hit;
+    for(unsigned i=ESP_NOTEBOOK_PREV;i<=ESP_NOTEBOOK_NEXT;++i){
+        const EspInventoryRect q=EspNotebookUi_rect(i);
+        if(lx*2>=q.l&&lx*2<q.r&&ly*2>=q.t&&ly*2<q.b)return (uint8_t)i;
+    }
+    return ESP_INVENTORY_MISS;
+}
 typedef struct {
     const char* labels[3];
     uint16_t colors[3];
@@ -104,12 +121,16 @@ int EspInventoryUi_present(const EspNativeGameplayPlayerState*,uint8_t focus,uin
 int EspHubHd_present(const EspNativeGameplayPlayerState*,uint8_t page,const EspHubHdSystemView*);
 #if ESP_INVENTORY_NATIVE
 void EspHubHd_backFeedback(void);
+int EspNotebookUi_present(const uint16_t* logical,uint8_t page,uint8_t pages);
 #endif
 #ifdef __cplusplus
 }
 class TFT_eSPI;
 int EspInventoryUi_draw(TFT_eSPI*,const EspNativeGameplayPlayerState*,uint8_t,uint8_t,bool,bool dry=false);
 int EspHubHd_drawBack(TFT_eSPI*,bool dry=false);
+#if ESP_INVENTORY_NATIVE
+int EspNotebookUi_draw(TFT_eSPI*,const uint16_t*,uint8_t page,uint8_t pages);
+#endif
 int EspHubHd_draw(TFT_eSPI*,const EspNativeGameplayPlayerState*,uint8_t page,const EspHubHdSystemView*,bool dry=false);
 #endif
 #endif

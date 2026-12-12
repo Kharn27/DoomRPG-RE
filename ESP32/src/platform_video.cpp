@@ -713,6 +713,20 @@ extern "C" int EspInventoryUi_present(const EspNativeGameplayPlayerState* p,uint
     return ok;
 }
 #if ESP_INVENTORY_NATIVE
+extern "C" int EspNotebookUi_present(const uint16_t* logical,uint8_t page,uint8_t pages){
+    if(!platformDisplay||!framebuffer||logical!=framebuffer)return 0;
+    if(!EspNativeResidentGameplay_pickupWorldPresent())EspPickupMini_suspend();
+    lampWorldFrame=false;EspTurnLamp_replaced(&lampState);
+#if DOOMRPG_PERF_LCD_REGION_P1
+    regionAudit.invalidate(LcdRegionAudit::Modal);regionReport();
+#endif
+#if LCDREG2_ACTIVE
+    region2Invalidate();
+#endif
+    const int ok=EspNotebookUi_draw(platformDisplay,logical,page,pages);
+    if(ok){EspRedrawAudit_event(ESP_REDRAW_FULL);EspRedrawAudit_event(ESP_REDRAW_FULL_COMMIT);}
+    return ok;
+}
 extern "C" void EspHubHd_backFeedback(void){
     if(!platformDisplay||!framebuffer||!EspHubHd_active())return;
     if(!EspHubHd_drawBack(platformDisplay))return;
