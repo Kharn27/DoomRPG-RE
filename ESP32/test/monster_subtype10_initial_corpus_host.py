@@ -69,6 +69,8 @@ def fragments():
 }""",
         function(game, "Game_deactivate"), function(game, "Game_findMapEntityXY"),
         function(game, "Game_findMapEntityXYFlag"), load,
+        function(game, "Game_unlinkEntity"), function(game, "Game_performDoorEvent"),
+        function(game, "Game_setLineLocked"), function(game, "Game_remove"),
     ])
 
 def main():
@@ -122,6 +124,7 @@ def main():
                            input=data, check=True)
     print("[SUBTYPE10-P3B-B4C-CORPUS] PASS maps=13 tiles=13312 deliveryBspAndDefs=byte-identical scope=initial-only")
     print("[SUBTYPE10-P3B-B4D-CORPUS] AUDIT_COMPLETE maps=13 baseRead=pure resetPollution=observed; per-map PARITY or DIVERGENCE governs admission")
+    print("[SUBTYPE10-P3B-B4E-CORPUS] PASS maps=13 scope=controlled-line-transitions duplicateLink=fail-closed removeScript=stub")
 
 if __name__ == "__main__":
     main()

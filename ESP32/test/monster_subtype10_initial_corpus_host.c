@@ -7,6 +7,7 @@
 #include "esp_native_subtype10_initial_sprite.h"
 #include "esp_native_subtype10_line_census.h"
 #include "esp_native_subtype10_occupancy.h"
+#include "esp_native_subtype10_line_lifecycle.h"
 #include "esp_map_line_state.h"
 #include "esp_map_sprite_topology.h"
 #include "esp_native_gameplay_monster_position.h"
@@ -34,7 +35,7 @@ typedef struct {
 } Render_t;
 typedef struct {int destX,destY;} Canvas;
 typedef struct {int kronosTeleporterDest;} Combat;
-typedef struct {Render_t* render;Canvas* doomCanvas;Combat* combat;EntityDefManager_t* entityDef;} Root;
+typedef struct {Render_t* render;Canvas* doomCanvas;Combat* combat;EntityDefManager_t* entityDef;void* sound;} Root;
 typedef struct {
     Root* doomRpg;
     Entity_t entities[2*N+10],*entityDb[1024],*activeMonsters,*inactiveMonsters;
@@ -44,12 +45,23 @@ typedef struct {
     int entityMemory,numEntities,numMonsters,firstDropIndex,firstSpecialEntityIndex,lastSpecialEntityIndex;
 } Game_t;
 #include <stdbool.h>
+typedef bool boolean;
 static void EntityMonster_reset(EntityMonster_t* m){memset(m,0,sizeof *m);}
 static void Entity_initspawn(Entity_t* e){assert(e && e->def);}
 /* Original initspawn initializes stats/flags/render mode, not tile linkage,
  * entity definitions or coordinates. Deliberately not a stats/RNG oracle. */
 static int DoomRPG_freeMemory(void){return 0;}
 static void DoomCanvas_updateLoadingBar(Canvas* c){(void)c;}
+static unsigned removeCalls;
+static int removeX,removeY,removeFlags;
+static void DoomCanvas_updatePlayerDoors(Canvas* c,Line_t* l){(void)c;(void)l;}
+static void DoomCanvas_updateViewTrue(Canvas* c){(void)c;}
+static void Sound_playSound(void* s,int id,int a,int b){(void)s;(void)id;(void)a;(void)b;}
+/* REMOVE's original recursive tile dispatch is a controlled boundary.
+ * Only record invocation here, never claim to execute that script. */
+static void Game_executeTile(Game_t* game,int x,int y,int flags){
+    (void)game;++removeCalls;removeX=x;removeY=y;removeFlags=flags;
+}
 #include "legacy_initial.inc"
 
 static Game_t g;
@@ -57,7 +69,7 @@ static Render_t render;
 static Canvas canvas;
 static Combat combat;
 static EntityDefManager_t manager;
-static Root root={&render,&canvas,&combat,&manager};
+static Root root={&render,&canvas,&combat,&manager,NULL};
 static EspMapRuntimeView runtime;
 static EspMapLineStateView state;
 static uint8_t rawSprites[5*N],rawLines[10*N],rawDefs[2+24*1024],block[256],openBits[N/8];
@@ -168,6 +180,143 @@ static void compareOwner(unsigned ns,const char* map){
            divergence?"DIVERGENCE":"PARITY",map,ns,existCount,linked,divergence,(unsigned)v->storageBytes);
 }
 
+
+_Static_assert(sizeof(EspNativeSubtype10LineLife)==6,"compact value leaf");
+static Game_t savedGame;
+static Render_t savedRender;
+static unsigned lifeSteps,lifeNoops,lifeInvalid,lifeRemoves,lifeRelinks,lifeDefChanges,lifeSourceOpen,lifeSyntheticCycles;
+static Entity_t* lineEntity(unsigned source){
+    for(int i=g.firstSpecialEntityIndex;i<=g.lastSpecialEntityIndex;++i)
+        if((unsigned)(g.entities[i].info&65535)==source+1)return &g.entities[i];
+    return NULL;
+}
+static EspNativeSubtype10LineLife lifeRead(unsigned source,Entity_t* e){
+    Line_t* l=&render.lines[source];
+    EspNativeSubtype10LineLife result={(uint16_t)l->texture,UINT8_MAX,UINT8_MAX,0,0};
+    if(e){
+        assert(e->def);
+        result.type=(uint8_t)e->def->eType;result.subtype=(uint8_t)e->def->eSubType;
+        result.bits|=ESP_SUBTYPE10_LINE_EXISTS;
+        if(e->info&0x4000000)result.bits|=ESP_SUBTYPE10_LINE_LINKED;
+    }
+    if(l->flags&64)result.bits|=ESP_SUBTYPE10_LINE_OPEN;
+    if(l->flags&1024)result.bits|=ESP_SUBTYPE10_LINE_LOCKED;
+    return result;
+}
+static unsigned readChain(unsigned tile,Entity_t** rows){
+    unsigned n=0;Entity_t* prev=NULL;
+    for(Entity_t* e=g.entityDb[tile];e;e=e->nextOnTile){
+        assert(n<2*N+10);
+        assert(e->prevOnTile==prev||e==&g.entities[0]);
+        for(unsigned j=0;j<n;++j)assert(rows[j]!=e);
+        rows[n++]=e;prev=e;
+    }
+    return n;
+}
+static Entity_t* beforeChain[2*N+10];
+static Entity_t* afterChain[2*N+10];
+static int lifeStep(unsigned source,unsigned cmd,unsigned eventFlags,unsigned force){
+    Entity_t* e=lineEntity(source);
+    Line_t* l=&render.lines[source];
+    EspNativeSubtype10LineLife before=lifeRead(source,e),after={65535,77,88,99,66},sentinel=after;
+    unsigned flags=(unsigned)l->flags;
+    int result=EspNativeSubtype10LineLife_step(&before,flags,cmd,eventFlags,force,&after);
+    unsigned tile=e?(unsigned)e->linkIndex:0;
+    unsigned n=e?readChain(tile,beforeChain):0;
+    unsigned removes=removeCalls;
+    ++lifeSteps;
+    if(result==ESP_SUBTYPE10_LINE_INVALID){
+        assert(!memcmp(&after,&sentinel,sizeof after));
+        assert(e&&(before.bits&ESP_SUBTYPE10_LINE_LINKED)&&
+               (before.bits&ESP_SUBTYPE10_LINE_OPEN)&&!(before.bits&ESP_SUBTYPE10_LINE_LOCKED));
+        assert(cmd==ESP_SUBTYPE10_LINE_CMD_CLOSE||cmd==ESP_SUBTYPE10_LINE_MOVE);
+        /* Actual legacy blindly prepends an already-linked entity. Detect
+         * a cycle without following it indefinitely; caller restores snapshot. */
+        assert(Game_performDoorEvent(&g,(int)cmd,(int)source,(int)eventFlags));
+        Entity_t* cursor=g.entityDb[tile];
+        unsigned count=0;
+        while(cursor&&count<=n){cursor=cursor->nextOnTile;++count;}
+        assert(cursor!=NULL);
+        ++lifeInvalid;
+        return 0;
+    }
+    if(cmd==ESP_SUBTYPE10_LINE_CMD_LOCK||cmd==ESP_SUBTYPE10_LINE_CMD_UNLOCK)
+        Game_setLineLocked(&g,(int)source,cmd==ESP_SUBTYPE10_LINE_CMD_LOCK,force!=0);
+    else if(cmd==ESP_SUBTYPE10_LINE_CMD_REMOVE){
+        assert(e);Game_remove(&g,e);++lifeRemoves;
+        assert(removeCalls==removes+1&&removeFlags==256&&
+               removeX==l->vert1.x+(l->vert2.x-l->vert1.x)/2&&
+               removeY==l->vert1.y+(l->vert2.y-l->vert1.y)/2);
+    }else{
+        assert(Game_performDoorEvent(&g,(int)cmd,(int)source,(int)eventFlags)==(result==ESP_SUBTYPE10_LINE_APPLIED));
+    }
+    if(cmd!=ESP_SUBTYPE10_LINE_CMD_REMOVE)assert(removeCalls==removes);
+    EspNativeSubtype10LineLife actual=lifeRead(source,e);
+    assert(!memcmp(&after,&actual,sizeof actual));
+    assert(((unsigned)l->flags&~(64U|1024U))==(flags&~(64U|1024U)));
+    if(result==ESP_SUBTYPE10_LINE_NOOP)++lifeNoops;
+    if(before.type!=after.type||before.subtype!=after.subtype)++lifeDefChanges;
+    if(e){
+        assert((unsigned)e->linkIndex==tile);
+        unsigned was=!!(before.bits&ESP_SUBTYPE10_LINE_LINKED),now=!!(after.bits&ESP_SUBTYPE10_LINE_LINKED);
+        unsigned m=readChain(tile,afterChain),j=0;
+        if(!was&&now){assert(m&&afterChain[j++]==e);++lifeRelinks;}
+        for(unsigned i=0;i<n;++i){
+            if(was&&!now&&beforeChain[i]==e)continue;
+            assert(j<m&&afterChain[j++]==beforeChain[i]);
+        }
+        assert(j==m);
+        if(!now)assert(!e->nextOnTile&&!e->prevOnTile);
+    }
+    return 1;
+}
+static void lifeRestore(void){g=savedGame;render=savedRender;}
+static void compareLineLife(unsigned nl,const char* map){
+    savedGame=g;savedRender=render;
+    for(unsigned i=0;i<nl;++i){
+        Entity_t* e=lineEntity(i);
+        EspNativeSubtype10LineLife initial=lifeRead(i,e);
+        if(e&&(initial.bits&ESP_SUBTYPE10_LINE_OPEN))++lifeSourceOpen;
+        /* Test both guards and accepted transitions from true source state. */
+        (void)lifeStep(i,ESP_SUBTYPE10_LINE_CMD_CLOSE,0,0);
+        lifeRestore();
+        assert(lifeStep(i,ESP_SUBTYPE10_LINE_CMD_LOCK,0,0));
+        assert(lifeStep(i,ESP_SUBTYPE10_LINE_CMD_OPEN,0,0)); /* locked rejects */
+        assert(lifeStep(i,ESP_SUBTYPE10_LINE_CMD_UNLOCK,0,0));
+        assert(lifeStep(i,ESP_SUBTYPE10_LINE_CMD_LOCK,0,1));
+        assert(lifeStep(i,ESP_SUBTYPE10_LINE_CMD_UNLOCK,0,1));
+        if(e){
+            assert(lifeStep(i,ESP_SUBTYPE10_LINE_CMD_REMOVE,0,0));
+            assert(lifeStep(i,ESP_SUBTYPE10_LINE_CMD_REMOVE,0,0));
+        }
+        assert(lifeStep(i,ESP_SUBTYPE10_LINE_CMD_OPEN,0,0));
+        assert(lifeStep(i,ESP_SUBTYPE10_LINE_CMD_CLOSE,0,0));
+        assert(lifeStep(i,ESP_SUBTYPE10_LINE_CMD_OPEN,0,0));
+        assert(lifeStep(i,ESP_SUBTYPE10_LINE_MOVE,1280,0));
+        assert(lifeStep(i,ESP_SUBTYPE10_LINE_MOVE,0,0));
+        lifeRestore();
+        /* Independent clean OPEN -> CLOSE on a source-closed entity,
+         * and a synthetic source-open-but-linked anomaly on each entity. */
+        if(e){
+            render.lines[i].flags&=~(64|1024);
+            assert(lifeStep(i,ESP_SUBTYPE10_LINE_CMD_OPEN,0,0));
+            assert(lifeStep(i,ESP_SUBTYPE10_LINE_CMD_CLOSE,0,0));
+            lifeRestore();
+            render.lines[i].flags|=64;render.lines[i].flags&=~1024;
+            assert(!lifeStep(i,ESP_SUBTYPE10_LINE_CMD_CLOSE,0,0));
+            ++lifeSyntheticCycles;
+            lifeRestore();
+        }
+    }
+    assert(!memcmp(&savedGame,&g,sizeof g)&&!memcmp(&savedRender,&render,sizeof render));
+    /* Explicit malformed/no-entity REMOVE cases: unchanged output. */
+    EspNativeSubtype10LineLife before={0,UINT8_MAX,UINT8_MAX,0,0},out={42,1,2,3,4},copy=out;
+    assert(EspNativeSubtype10LineLife_step(&before,0,ESP_SUBTYPE10_LINE_CMD_REMOVE,0,0,&out)==ESP_SUBTYPE10_LINE_INVALID&&!memcmp(&out,&copy,sizeof out));
+    before.bits=ESP_SUBTYPE10_LINE_LINKED;
+    assert(EspNativeSubtype10LineLife_step(&before,0,ESP_SUBTYPE10_LINE_CMD_OPEN,0,0,&out)==ESP_SUBTYPE10_LINE_INVALID&&!memcmp(&out,&copy,sizeof out));
+    printf("[SUBTYPE10-P3B-B4E-LIFE] PASS map=%s lines=%u steps=%u noops=%u duplicateRejected=%u sourceOpenEntities=%u syntheticCycles=%u removes=%u relinks=%u defChanges=%u restored=exact\n",
+           map,nl,lifeSteps,lifeNoops,lifeInvalid,lifeSourceOpen,lifeSyntheticCycles,lifeRemoves,lifeRelinks,lifeDefChanges);
+}
 
 static uint32_t types[1024];
 static uint16_t spriteCount[1024],lineCount[1024],lineHead[1024],sourceOpen[1024];
@@ -307,6 +456,7 @@ int main(int argc,char** argv){
     assert(!EspNativeSubtype10InitialSprite_read(0,NULL));
     printf("[SUBTYPE10-P3B-B4C-MAP] PASS map=%s sprites=%u unlinked=%u lines=%u wallHeads=%u maskedSprites=%u mixed=%u blocked=%u tiles=1024 queries=2048\n",
            argv[4],sprites,hidden,lines,wallReplaced,maskedSprites,mixed,blocked);
+    compareLineLife(nl,argv[4]);
     EspEntityDefTypeCatalog_cydTestRelease();
     return 0;
 }
