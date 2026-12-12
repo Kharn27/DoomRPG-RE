@@ -188,3 +188,32 @@ jobs:
               for name in ("firmware.elf", "firmware.bin", "section-symbols.txt", "object-sections.txt"):
                   assert (root / profile / name).stat().st_size > 0, (profile, name)
           PY
+
+  compare-footprint:
+    needs: linked-footprint
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/cyd-audit-comparison
+      - name: Compare linked allocations, boot images and resident witness strings
+        env:
+          BASELINE: 9e899752bdae80ffe2c30511dbb5c9cf38f4b378
+          CANDIDATE: ${{ github.sha }}
+        run: python ESP32/tools/cyd_test_compare_audit.py "$RUNNER_TEMP/cyd-audit-comparison" "$BASELINE" "$CANDIDATE"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cyd-runner-audit-comparison
+          path: |
+            ${{ runner.temp }}/cyd-audit-comparison/comparison.json
+            ${{ runner.temp }}/cyd-audit-comparison/*-witness-strings.tsv
+          if-no-files-found: error
+          retention-days: 14
