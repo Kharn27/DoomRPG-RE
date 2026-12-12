@@ -4,6 +4,7 @@
 #include <string.h>
 #include <esp_heap_caps.h>
 #include "cyd_test_live.h"
+#include "cyd_test_mission_transaction.h"
 #include "esp_audio_entrance_music.h"
 #include "esp_map_level_exit_stats.h"
 #include "esp_map_line_state.h"
@@ -94,9 +95,8 @@ CydTestResult step(void* p,uint8_t id){
             c.expectedOpen[plan.lines[i]>>3]|=(uint8_t)(1U<<(plan.lines[i]&7U));
             if(plan.remove[i])c.expectedScript[47U+(plan.commands[i]>>3)]|=(uint8_t)(1U<<(plan.commands[i]&7U));
         }
-        c.unsafe=true;c.soundBefore=EspNativeAudioIntent_isSoundEnabled();c.soundOwned=true;
-        if(!EspNativeAudioIntent_setSoundEnabled(0))return CYD_TEST_FAIL;
-        EspEntranceMusic_stopBeforeLoading();
+        c.unsafe=true;
+        if(!CydTestMission_arm(c.soundOwned,c.soundBefore))return CYD_TEST_FAIL;
         c.revealStartUs=micros();
         if(!CydTestLive_queueWorldTap(&c.live,80,59,ESP_NATIVE_GAMEPLAY_ACTION_SELECT,&c.seq))return CYD_TEST_FAIL;
         c.started=millis();c.phase=1U;
@@ -134,13 +134,12 @@ CydTestResult step(void* p,uint8_t id){
 }
 int teardown(void* p,uint8_t){
     auto& c=*static_cast<Context*>(p);
-    if(c.soundOwned)EspEntranceMusic_stopBeforeLoading();
-    const int released=CydTestLive_release(&c.live);
-    bool sound=true;
-    if(c.soundOwned){sound=EspNativeAudioIntent_setSoundEnabled(c.soundBefore)&&EspNativeAudioIntent_isSoundEnabled()==c.soundBefore;c.soundOwned=false;}
+    const auto closure=CydTestMission_release(c.live,c.soundOwned,c.soundBefore);
+    const int released=closure.released;
+    const bool sound=closure.soundRestored;
     const bool ok=released&&!c.unsafe&&sound&&(!seen||heap_caps_get_free_size(MALLOC_CAP_8BIT)==c.heapBefore);
     if(ok&&c.phase==3U)seen=true;
-    Serial.printf("[CYDTEST] LIVE-OWNER map=1 idle=%u root=retained soundRestored=%u\n",(unsigned)ok,(unsigned)sound);
+    CydTestMission_reportOwner(1U,ok,closure);
     return ok;
 }
 }

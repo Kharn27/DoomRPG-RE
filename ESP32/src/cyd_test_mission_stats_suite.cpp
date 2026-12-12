@@ -4,6 +4,7 @@
 #include <string.h>
 #include <esp_heap_caps.h>
 #include "cyd_test_live.h"
+#include "cyd_test_mission_transaction.h"
 #include "esp_native_gameplay_player_resources.h"
 #include "esp_native_gameplay_monster_drop.h"
 #include "esp_native_gameplay_player_state.h"
@@ -155,10 +156,7 @@ CydTestResult reloadStep(void* p,uint8_t id){
         c.base.unsafe=true;
         // Match other gameplay diagnostics: no actual audio consumer.
         // Scope the real SOUND gate to the lease; no production bypass.
-        c.soundBefore=EspNativeAudioIntent_isSoundEnabled();
-        c.soundOwned=true;
-        if(!EspNativeAudioIntent_setSoundEnabled(0))return CYD_TEST_FAIL;
-        EspEntranceMusic_stopBeforeLoading();
+        if(!CydTestMission_arm(c.soundOwned,c.soundBefore))return CYD_TEST_FAIL;
         int clean=0;
         if(!EspNativeGameplaySave_cydTestMissionReload(&c.player,&c.drops,&clean,version)||!clean)
             return CYD_TEST_FAIL;
@@ -189,21 +187,16 @@ int reloadTeardown(void* p,uint8_t){
     auto& c=*static_cast<ReloadContext*>(p);
     // Close audio before map/PAK release even on failure. Restore runtime
     // SOUND setting exactly, without any config write.
-    if(c.soundOwned)EspEntranceMusic_stopBeforeLoading();
-    const int released=CydTestLive_release(&c.base.live);
-    bool soundRestored=true;
-    if(c.soundOwned){
-        soundRestored=EspNativeAudioIntent_setSoundEnabled(c.soundBefore)&&
-            EspNativeAudioIntent_isSoundEnabled()==c.soundBefore;
-        c.soundOwned=false;
-    }
+    const auto closure=CydTestMission_release(c.base.live,c.soundOwned,c.soundBefore);
+    const int released=closure.released;
+    const bool soundRestored=closure.soundRestored;
     const uint32_t after=heap_caps_get_free_size(MALLOC_CAP_8BIT);
     const bool plateau=!reloadSeen||after==c.heapBefore;
     Serial.printf("[MISSION-HEAP] stage=reload-release before=%lu after=%lu repeat=%u exact=%u\n",
                   (unsigned long)c.heapBefore,(unsigned long)after,(unsigned)reloadSeen,(unsigned)(after==c.heapBefore));
     const int ok=released&&!c.base.unsafe&&plateau&&soundRestored;
     if(ok&&c.phase==2U)reloadSeen=true;
-    Serial.printf("[CYDTEST] LIVE-OWNER map=9 idle=%u root=retained soundRestored=%u\n",(unsigned)ok,(unsigned)soundRestored);
+    CydTestMission_reportOwner(9U,ok,closure);
     return ok;
 }
 
@@ -283,10 +276,7 @@ CydTestResult pickupStep(void* p,uint8_t id){
         seed.record.worldX=(uint16_t)c.tx;seed.record.worldY=(uint16_t)c.ty;
         seed.record.type=3U;seed.record.subtype=23U;seed.record.active=1U;
         c.base.unsafe=true;
-        c.soundBefore=EspNativeAudioIntent_isSoundEnabled();
-        c.soundOwned=true;
-        if(!EspNativeAudioIntent_setSoundEnabled(0))return CYD_TEST_FAIL;
-        EspEntranceMusic_stopBeforeLoading();
+        if(!CydTestMission_arm(c.soundOwned,c.soundBefore))return CYD_TEST_FAIL;
         if(!EspNativeGameplayMonsterDrop_commit(&seed)||
            !EspNativeGameplayMonsterDrop_pickupCount(c.arena,&count)||count||
            !pickupQueue(c,c.choice))return CYD_TEST_FAIL;
@@ -322,18 +312,13 @@ CydTestResult pickupStep(void* p,uint8_t id){
 }
 int pickupTeardown(void* p,uint8_t){
     auto& c=*static_cast<PickupContext*>(p);
-    if(c.soundOwned)EspEntranceMusic_stopBeforeLoading();
-    const int released=CydTestLive_release(&c.base.live);
-    bool soundRestored=true;
-    if(c.soundOwned){
-        soundRestored=EspNativeAudioIntent_setSoundEnabled(c.soundBefore)&&
-            EspNativeAudioIntent_isSoundEnabled()==c.soundBefore;
-        c.soundOwned=false;
-    }
+    const auto closure=CydTestMission_release(c.base.live,c.soundOwned,c.soundBefore);
+    const int released=closure.released;
+    const bool soundRestored=closure.soundRestored;
     const uint32_t after=heap_caps_get_free_size(MALLOC_CAP_8BIT);
     const int ok=released&&!c.base.unsafe&&(!pickupSeen||after==c.heapBefore)&&soundRestored;
     if(ok&&c.phase==4U)pickupSeen=true;
-    Serial.printf("[CYDTEST] LIVE-OWNER map=9 idle=%u root=retained soundRestored=%u\n",(unsigned)ok,(unsigned)soundRestored);
+    CydTestMission_reportOwner(9U,ok,closure);
     return ok;
 }
 }

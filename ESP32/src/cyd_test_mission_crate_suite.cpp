@@ -4,6 +4,7 @@
 #include <string.h>
 #include <esp_heap_caps.h>
 #include "cyd_test_live.h"
+#include "cyd_test_mission_transaction.h"
 #include "esp_native_gameplay_player_resources.h"
 #include "esp_native_gameplay_monster_drop.h"
 #include "esp_native_gameplay_player_state.h"
@@ -69,11 +70,7 @@ CydTestResult step(void* p,uint8_t id){
         c.script=EspMapScriptState_fingerprint();
         if(!EspMapScriptState_isReady())return CYD_TEST_FAIL;
         c.unsafe=true;
-        c.soundBefore=EspNativeAudioIntent_isSoundEnabled();c.soundOwned=true;
-        if(!EspNativeAudioIntent_setSoundEnabled(0))return CYD_TEST_FAIL;
-        EspEntranceMusic_stopBeforeLoading();
-        if(!CydTestCrateRng_begin())return CYD_TEST_FAIL;
-        c.rngOwned=true;
+        if(!CydTestMission_arm(c.soundOwned,c.soundBefore,&c.rngOwned))return CYD_TEST_FAIL;
         if(!queue(c,ESP_NATIVE_GAMEPLAY_ACTION_SELECT,59))return CYD_TEST_FAIL;
         --c.expected.ammo[1];
         c.started=millis();c.phase=1;
@@ -121,21 +118,13 @@ CydTestResult step(void* p,uint8_t id){
 }
 int teardown(void* p,uint8_t){
     auto& c=*static_cast<CrateContext*>(p);
-    if(c.soundOwned)EspEntranceMusic_stopBeforeLoading();
-    const int released=CydTestLive_release(&c.live);
-    bool rngRestored=true,soundRestored=true;
-    if(c.rngOwned){
-        rngRestored=CydTestCrateRng_restore()!=0;
-        c.rngOwned=false;
-    }
-    if(c.soundOwned){
-        soundRestored=EspNativeAudioIntent_setSoundEnabled(c.soundBefore)&&EspNativeAudioIntent_isSoundEnabled()==c.soundBefore;
-        c.soundOwned=false;
-    }
+    const auto closure=CydTestMission_release(c.live,c.soundOwned,c.soundBefore,&c.rngOwned);
+    const int released=closure.released;
+    const bool rngRestored=closure.rngRestored,soundRestored=closure.soundRestored;
     const uint32_t after=heap_caps_get_free_size(MALLOC_CAP_8BIT);
     const int ok=released&&!c.unsafe&&rngRestored&&soundRestored&&(!seen||after==c.heapBefore);
     if(ok&&c.phase==5U)seen=true;
-    Serial.printf("[CYDTEST] LIVE-OWNER map=9 idle=%u root=retained soundRestored=%u rngRestored=%u\n",(unsigned)ok,(unsigned)soundRestored,(unsigned)rngRestored);
+    CydTestMission_reportOwner(9U,ok,closure,true);
     return ok;
 }
 }

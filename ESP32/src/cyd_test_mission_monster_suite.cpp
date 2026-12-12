@@ -7,6 +7,7 @@
 #include "esp_native_transition_presentation.h"
 #include <esp_heap_caps.h>
 #include "cyd_test_live.h"
+#include "cyd_test_mission_transaction.h"
 #include "cyd_test_crate_rng.h"
 #include "esp_audio_entrance_music.h"
 #include "esp_map_level_exit_stats.h"
@@ -330,11 +331,7 @@ CydTestResult step(void* p,uint8_t id) {
         c.script=EspMapScriptState_fingerprint();
         c.unsafe=true;
         if(!secretFixture(c)||!visibilityFixture(c))return CYD_TEST_FAIL;
-        c.soundBefore=EspNativeAudioIntent_isSoundEnabled();c.soundOwned=true;
-        if(!EspNativeAudioIntent_setSoundEnabled(0))return CYD_TEST_FAIL;
-        EspEntranceMusic_stopBeforeLoading();
-        if(!CydTestCrateRng_begin())return CYD_TEST_FAIL;
-        c.rngOwned=true;
+        if(!CydTestMission_arm(c.soundOwned,c.soundBefore,&c.rngOwned))return CYD_TEST_FAIL;
         if(!shoot(c))return CYD_TEST_FAIL;
         c.phase=1;
         Serial.printf("[CYDTEST] MISSION-MONSTER-ARM PASS map=1 sprite=%u tile=%u seq=%lu hp=%u total=30 dead=0 ammo=8 source=bsp rng=fixture-no-refill\n",c.sprite,c.tile,(unsigned long)c.seq,c.hp);
@@ -412,15 +409,13 @@ CydTestResult step(void* p,uint8_t id) {
 }
 int teardown(void* p,uint8_t) {
     auto& c=*static_cast<Context*>(p);
-    if(c.soundOwned)EspEntranceMusic_stopBeforeLoading();
-    const int released=CydTestLive_release(&c.live);
-    bool rngRestored=true,soundRestored=true;
-    if(c.rngOwned){rngRestored=CydTestCrateRng_restore()!=0;c.rngOwned=false;}
-    if(c.soundOwned){soundRestored=EspNativeAudioIntent_setSoundEnabled(c.soundBefore)&&EspNativeAudioIntent_isSoundEnabled()==c.soundBefore;c.soundOwned=false;}
+    const auto closure=CydTestMission_release(c.live,c.soundOwned,c.soundBefore,&c.rngOwned);
+    const int released=closure.released;
+    const bool rngRestored=closure.rngRestored,soundRestored=closure.soundRestored;
     const uint32_t after=heap_caps_get_free_size(MALLOC_CAP_8BIT);
     const int ok=released&&!c.unsafe&&rngRestored&&soundRestored&&(!seen||after==c.heapBefore);
     if(ok&&c.phase==5U)seen=true;
-    Serial.printf("[CYDTEST] LIVE-OWNER map=1 idle=%u root=retained soundRestored=%u rngRestored=%u\n",(unsigned)ok,(unsigned)soundRestored,(unsigned)rngRestored);
+    CydTestMission_reportOwner(1U,ok,closure,true);
     return ok;
 }
 }
