@@ -86,3 +86,50 @@ for i in (1,2):
 reject([l.replace("negative=14","negative=13") for l in credits])
 reject([l.replace("delayedPresent=1","delayedPresent=0") for l in credits])
 print("P7 credits dispatch: both existing witnesses required")
+
+# UI qualification: no generic CASE PASS can substitute for the suite witness.
+def ui_campaign(name, witnesses):
+    j=next(j for j,(n,_) in enumerate(expected) if n==name)
+    n=len(witnesses)
+    lines=header+[f"RUN BEGIN run=1 sha={sha} profile=inverted mode=runtime-only selection={j} expected={n} schema=2"]
+    for i, records in enumerate(witnesses,1):
+        lines += [f"CASE BEGIN run=1 suite={name} id={i} mode=runtime-only heapBefore=113000", *records,
+                  f"CLEAN suite={name} id={i} heapBefore=113000 heapAfter=113000 memory=1 stackHWM=2716",
+                  f"CASE run=1 suite={name} id={i} result=PASS reason=0 ms=100"]
+    return lines+[f"RUN PASS run=1 pass={n} fail=0 skip=0 expected={n} unsafe=0 heapMin=110000 largestMin=80000 stackMin=2716"]
+
+for name,tag,n in (("arsenal_ui","ARSENAL-UI",4),("inventory_ui","INVENTORY-UI",6),("level_up_ui","LEVEL-UP-UI",3)):
+    log=ui_campaign(name,[[f"{tag} PASS case={i}"] for i in range(1,n+1)])
+    assert check(log)["cases"]==n
+    j=next(j for j,l in enumerate(log) if l.startswith(tag))
+    reject(log[:j]+log[j+1:])
+    reject(log[:j]+[log[j],log[j]]+log[j+1:])
+    reject(log[:j]+[log[j].replace("case=1","case=2")]+log[j+1:])
+    reject(log[:j]+["LEVEL-UP-UI PASS case=1" if name!="level_up_ui" else "ARSENAL-UI PASS case=1"]+log[j+1:])
+    assert parse(capture([l for l in log if not l.startswith(tag)]),sha,"inverted",min_full=0)["cases"]==n
+
+load=[]
+# Independently pinned geometry: focus 0,1,2 pulse bands 6,6,7;
+# region masks derived from source rows 58..102,104..148,150..194.
+for i,(page,mode,focus) in enumerate([(1,"LOAD",0),(2,"LOAD",1),(3,"LOAD",2),(4,"LOAD",0),(1,"SAVE",1),(2,"SAVE",2),(3,"SAVE",0),(4,"SAVE",0)],1):
+    row_masks=(0x00001f80,0x0007e000,0x01fc0000)
+    row=row_masks[focus]
+    nxt=row_masks[(focus+1)%3] if page!=4 else row
+    masks=(row|0x00300000,row|nxt|(0x003fff00 if nxt!=row else 0x00300000))
+    records=[]
+    for pulse,bright,cap in ((0,1,2960),(0,1,640),(1,1,2960),(1,0,2960)):
+        records.append(f"LOADUI-RGB PASS page={page} mode={mode} pulse={pulse} bright={bright} bands={row.bit_count() if pulse else 30} fastReads={100 if cap==640 else 20} rowReads=100 capacity={cap} fastSource=ROM referenceSource=SD userIO=0")
+    for mask in masks:
+        records.append(f"LOADUI-REGION PASS page={page} mode={mode} mask={mask:08x} bands={mask.bit_count()} skipped={30-mask.bit_count()} fastSource=ROM referenceSource=SD userIO=0")
+    records.append("LOADUI-LEASE PASS reads=3 open=0 userIO=0")
+    load.append(records)
+log=ui_campaign("load_ui_rgb",load)
+assert check(log)["cases"]==8
+for j,l in enumerate(log):
+    if l.startswith("LOADUI-"):
+        reject(log[:j]+log[j+1:])
+        reject(log[:j]+[l,l]+log[j+1:])
+for old,new in (("capacity=2960","capacity=2961"),("fastSource=ROM","fastSource=SD"),("userIO=0","userIO=1"),("reads=3","reads=2"),("mask=00301f80","mask=00301f81"),("bright=0","bright=1")):
+    assert old in capture(log)
+    reject([l.replace(old,new) for l in log])
+print("P7 UI suite witnesses: 21 cases, exact order and negative mutations PASS")

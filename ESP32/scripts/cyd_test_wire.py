@@ -188,4 +188,7 @@ FORMATS = {
     1099: "RESIDENT-ROLLBACK PASS map=%u exactScript=1 snapshot=1 rejectedForeign=1 effects=NONE",
     1100: "SAVE-ISOLATION PASS slot=%u namespace=CYDTEST legacy=disabled preview=1 rename=1 marker=1 userIO=0",
     1101: "AUDIO-SD-GATE PASS core=0 blocked=1 granted=1 outerHeld=1 depthRestored=1 joined=1 gateIdle=1 prefill=1",
+    1102: "LOADUI-RGB %s page=%u mode=%s pulse=%u bright=%u bands=%u fastReads=%u rowReads=%u capacity=%u fastSource=ROM referenceSource=SD userIO=0",
+    1103: "LOADUI-REGION %s page=%u mode=%s mask=%08lx bands=%u skipped=%u fastSource=ROM referenceSource=SD userIO=0",
+    1104: "LOADUI-LEASE %s reads=%u open=0 userIO=0",
 }

@@ -38,6 +38,42 @@ def manifest_registry(manifest):
             and sum(v[0] for _,v in expected)==manifest["registered_cases"], "invalid registry manifest")
     return expected
 
+UI_CASE_TAGS = {"level_up_ui":"LEVEL-UP-UI", "arsenal_ui":"ARSENAL-UI", "inventory_ui":"INVENTORY-UI"}
+UI_TAGS = tuple(tag+" " for tag in UI_CASE_TAGS.values()) + ("LOADUI-RGB ", "LOADUI-REGION ", "LOADUI-LEASE ")
+
+def ui_witness(case, suite, i, line, d):
+    stage = case.get("uiStage", 0)
+    if suite in UI_CASE_TAGS:
+        require(stage==0 and line==f"{UI_CASE_TAGS[suite]} PASS case={i}", "invalid UI completion witness")
+    else:
+        require(suite=="load_ui_rgb" and 1<=i<=8 and stage<7, "unexpected UI witness")
+        page=(i-1)%4+1
+        focus=0 if page==4 else (i-1)%3
+        mode="SAVE" if i>4 else "LOAD"
+        def row_mask(f):
+            return sum(1<<b for b in range((58+46*f)//8,(58+46*f+44+7)//8))
+        def band_mask(lo,hi):
+            return sum(1<<b for b in range(lo//8,(hi+7)//8))
+        if stage<4:
+            pulse,bright,capacity=((0,1,2960),(0,1,640),(1,1,2960),(1,0,2960))[stage]
+            require(line.startswith("LOADUI-RGB PASS ") and num(d,"page")==page and d.get("mode")==mode
+                    and num(d,"pulse")==pulse and num(d,"bright")==bright and num(d,"capacity")==capacity
+                    and num(d,"bands")== (bin(row_mask(focus)).count("1") if pulse else 30)
+                    and num(d,"fastReads")>0 and (num(d,"fastReads")==num(d,"rowReads") if capacity==640 else num(d,"fastReads")<num(d,"rowReads"))
+                    and d.get("fastSource")=="ROM" and d.get("referenceSource")=="SD" and d.get("userIO")=="0",
+                    "invalid load UI RGB oracle")
+        elif stage<6:
+            next_focus=(focus+1)%3 if stage==5 and page!=4 else focus
+            mask=row_mask(focus)|row_mask(next_focus)|band_mask(64 if next_focus!=focus else 160,170)
+            bands=bin(mask).count("1")
+            require(line.startswith("LOADUI-REGION PASS ") and num(d,"page")==page and d.get("mode")==mode
+                    and d.get("mask")==f"{mask:08x}" and num(d,"bands")==bands and num(d,"skipped")==30-bands
+                    and d.get("fastSource")=="ROM" and d.get("referenceSource")=="SD" and d.get("userIO")=="0",
+                    "invalid load UI regional oracle")
+        else:
+            require(line=="LOADUI-LEASE PASS reads=3 open=0 userIO=0", "invalid load UI lease")
+    case["uiStage"]=stage+1
+
 def parse(log, sha, profile, min_full=1, required=(), first_suite=None, manifest=None):
     require(SHA.fullmatch(sha), "expected clean 40-character commit SHA")
     registry = {}
@@ -138,13 +174,15 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None, manifest
                                      "saveIsolation":False,"saveOwner":False,
                                      "audioBegin":False,"audioPass":False,"audioOwner":False,"audioDoctor":[],"modalRecords":[],"modalWait":[],"modalCase":None,"modalCloses":[],"previewFrames":[],"poseBegin":False,"posePass":False,"poseVerified":False,"poseOwner":False,"cursorBegin":False,"cursorCorpus":False,"cursorRecords":[],"cursorPass":False,"cursorOwner":False,"spriteBefore":False,"corpses":[],"entryStatus":False,"scriptEntry":False,"liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],"blinkEdges":[],"blinkReal":False,"blinkLogical":-1,"blinkDelay":False,"blinkModal":False,"blinkAt":0,"blinkLcd":1,"lcdRollover":False,"lcdDone":False,"lcdModal":False,"lcdReturn":False,"missionResource":False,"missionDynamic":False,"missionFinal":False,"missionStorageStage":0,"missionReloadStage":0,"pickupStage":0,"pickupTile":0,"pickupSeq":0,"pickupOrigin":0,"crateSprite":-1,"secretFixture":False,"secretCommand":False,"secretLine":-1,"secretFNV":"","monsterVisibility":False,"monsterHp":0,"monsterShots":0,"monsterRng":0,"memoryBegin":False,"memoryMeasured":False,"memoryOwner":False,"memoryPre":0,"audioStream":False,"audioClean":False,"audioCold":None,"pdmBegin":False,"pdmStream":False,"pdmClean":False,"pdmSfx":False,"pdmResidentReady":False,"pdmResidentClean":False,
                                      "owner":False,"bsp":False,"replays":[], "scripts":[], "pak":False}
-            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "BARREL-RADIUS ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "ENTRY-STATUS ", "SCRIPT-ENTRY ", "SCRIPT-SPRITE ", "SCRIPT-CURSOR ", "SCRIPT-POSE ", "SCRIPT-PREVIEW ", "SCRIPT-GIVEMAP ", "SCRIPT-MODAL ", "SCRIPT-DOCTOR ", "SCRIPT-DIALOG ", "SCRIPT-AUDIO ", "AUDIO-MEMORY ", "SCRIPT-ACTIVE ", "LCD-BEGIN ", "LCD-ROLLOVER ", "LCD-ENDURANCE ", "LCD-OWNER-BEGIN ", "LCD-OWNER-MODAL ", "LCD-OWNER-RETURN ", "PICKUP-BLINK ", "MISSION-RESOURCE ", "MISSION-DYNAMIC ", "MISSION-FINAL ", "MISSION-V12 ", "MISSION-REJECT ", "MISSION-V11 ", "MISSION-UPGRADE ", "MISSION-STORAGE ", "MISSION-RELOAD-SAVE ", "MISSION-RELOAD-LOAD ",  "MISSION-RELOAD-ACTIVE ", "MISSION-PICKUP-SEED ", "MISSION-PICKUP-MOVE ", "MISSION-CRATE-ARM ", "MISSION-CRATE-HIT ",  "MISSION-CRATE-MOVE ",   "MISSION-SECRET ", "MISSION-SECRET-COMMAND ", "MISSION-SECRET-LIVE-ARM ", "MISSION-SECRET-LIVE ", "MISSION-MONSTER-VISIBILITY ", "MISSION-MONSTER-ARM ", "MISSION-MONSTER-HIT ",  "MISSION-MONSTER-FINAL ", "MISSION-MONSTER-SAVE ", "MISSION-MONSTER-LOAD ", "MISSION-MONSTER-RESUME ", "PDM-ROUTE ", "AUDIO-NATIVE-COLD ", "AUDIO-NATIVE-BEGIN ", "AUDIO-NATIVE-STREAM ", "AUDIO-NATIVE-CLEAN ", "PDM-BEGIN ", "PDM-STREAM ", "PDM-CLEAN ", "PDM-WORKER-BEGIN ", "PDM-LEASE ", "PDM-FIXTURE ", "PDM-ACTIVE-FIXTURE ", "PDM-ACTIVE-TURN ", "PDM-LIVE-TURN ", "PDM-LIVE-MOVE ", "PDM-WORKER-SFX ", "PDM-WORKER-STREAM ", "PDM-WORKER-CLEAN ", "PDM-RESIDENT-READY ", "PDM-RESIDENT-CLEAN ", "AUDIO-SD-GATE ", "CREDITS-SCROLL ", "CLEAN ", "CASE ")):
+            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "BARREL-RADIUS ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "ENTRY-STATUS ", "SCRIPT-ENTRY ", "SCRIPT-SPRITE ", "SCRIPT-CURSOR ", "SCRIPT-POSE ", "SCRIPT-PREVIEW ", "SCRIPT-GIVEMAP ", "SCRIPT-MODAL ", "SCRIPT-DOCTOR ", "SCRIPT-DIALOG ", "SCRIPT-AUDIO ", "AUDIO-MEMORY ", "SCRIPT-ACTIVE ", "LCD-BEGIN ", "LCD-ROLLOVER ", "LCD-ENDURANCE ", "LCD-OWNER-BEGIN ", "LCD-OWNER-MODAL ", "LCD-OWNER-RETURN ", "PICKUP-BLINK ", "MISSION-RESOURCE ", "MISSION-DYNAMIC ", "MISSION-FINAL ", "MISSION-V12 ", "MISSION-REJECT ", "MISSION-V11 ", "MISSION-UPGRADE ", "MISSION-STORAGE ", "MISSION-RELOAD-SAVE ", "MISSION-RELOAD-LOAD ",  "MISSION-RELOAD-ACTIVE ", "MISSION-PICKUP-SEED ", "MISSION-PICKUP-MOVE ", "MISSION-CRATE-ARM ", "MISSION-CRATE-HIT ",  "MISSION-CRATE-MOVE ",   "MISSION-SECRET ", "MISSION-SECRET-COMMAND ", "MISSION-SECRET-LIVE-ARM ", "MISSION-SECRET-LIVE ", "MISSION-MONSTER-VISIBILITY ", "MISSION-MONSTER-ARM ", "MISSION-MONSTER-HIT ",  "MISSION-MONSTER-FINAL ", "MISSION-MONSTER-SAVE ", "MISSION-MONSTER-LOAD ", "MISSION-MONSTER-RESUME ", "PDM-ROUTE ", "AUDIO-NATIVE-COLD ", "AUDIO-NATIVE-BEGIN ", "AUDIO-NATIVE-STREAM ", "AUDIO-NATIVE-CLEAN ", "PDM-BEGIN ", "PDM-STREAM ", "PDM-CLEAN ", "PDM-WORKER-BEGIN ", "PDM-LEASE ", "PDM-FIXTURE ", "PDM-ACTIVE-FIXTURE ", "PDM-ACTIVE-TURN ", "PDM-LIVE-TURN ", "PDM-LIVE-MOVE ", "PDM-WORKER-SFX ", "PDM-WORKER-STREAM ", "PDM-WORKER-CLEAN ", "PDM-RESIDENT-READY ", "PDM-RESIDENT-CLEAN ", "AUDIO-SD-GATE ", "CREDITS-SCROLL ", "CLEAN ", "CASE ") + UI_TAGS):
                 require(current and current["active"], "case record outside case")
                 case = current["active"]
                 suite, i = case["key"]
                 baseline = suite in BASE
                 require(not case["clean"] or line.startswith("CASE "), "record after cleanup")
-                if line.startswith("PAK "):
+                if line.startswith(UI_TAGS):
+                    ui_witness(case,suite,i,line,d)
+                elif line.startswith("PAK "):
                     identity = tuple(num(d,k) for k in ("bytes","entries","dataOffset"))
                     require(not case["pak"] and d.get("identity")=="structural" and identity[0]>identity[2]>0 and identity[1]>0, "bad PAK identity")
                     require(pak is None or pak==identity, "PAK identity changed")
@@ -967,6 +1005,9 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None, manifest
                         require(registry[suite][:2]==(1,"live-gameplay") and case["pickupStage"]==4 and case["liveSpawn"] and case["liveReclaim"] and case["liveOwner"], "missing live pickup lifecycle witnesses")
                     if suite=="mission_stats":
                         require(registry[suite][:2]==(1,"live-gameplay") and case["liveSpawn"] and case["missionResource"] and case["missionDynamic"] and case["missionFinal"] and case["liveReclaim"] and case["liveOwner"], "missing mission fixture lifecycle witnesses")
+                    if suite in UI_CASE_TAGS or suite=="load_ui_rgb":
+                        if manifest is not None or case.get("uiStage",0):
+                            require(case.get("uiStage",0)==(7 if suite=="load_ui_rgb" else 1), "missing UI witnesses")
                     if suite=="credits_scroll":
                         require(registry[suite][:2]==(2,"runtime-only") and case.get("creditsScroll")==i,"missing credits contract witness")
                     if suite=="audio_sd_gate":

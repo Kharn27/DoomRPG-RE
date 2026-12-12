@@ -30,7 +30,8 @@ SOURCE_BLOBS = {
     "ESP32/src/cyd_test_runtime_suite.cpp": "1381ab249eb173b4e3a9a38350b56efb9579094a",
     "ESP32/src/cyd_test_resident_suite.cpp": "ee4a366b121ce2d784f2ef0b939a95504c892529",
     "ESP32/src/cyd_test_save_suite.cpp": "553909f2577e793015fa8f64eb5dfacd3bbeff5b",
-    "ESP32/src/cyd_test_sd_gate_suite.cpp": "e4f52aee9ba7a3dc68b3cbac482dc0a58c01c938"
+    "ESP32/src/cyd_test_sd_gate_suite.cpp": "e4f52aee9ba7a3dc68b3cbac482dc0a58c01c938",
+    "ESP32/src/esp_load_save_ui.cpp": "4f36f23947fb5c6300cc6922a20b90bfeaf8bcec"
 }
 
 def rejects_wire(line):
