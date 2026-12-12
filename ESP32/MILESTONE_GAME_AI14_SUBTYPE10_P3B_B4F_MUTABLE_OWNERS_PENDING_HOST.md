@@ -18,6 +18,16 @@ The assertions distinguish raw/removed/consumed/dead memberships, retained versu
 
 No changes to firmware source, PAK, SAVE, partition, selector, or hardware test runner. Provider remains INVALID; no admission, local compile, or new CYD qualification claimed.
 
+## b4f-b1 host qualification
+
+Exact HEAD 6f64027f9c320704136ab3b853d4cc0cc14b28e8: push 48967978683 / PR 48967982489 original-corpus jobs 150612039777 / 150612052649 independently PASS with 18 real bodies and all six mutants rejected. Both inventory/arsenal jobs passed. PR PlatformIO passed; push PlatformIO was still executing at authoring time. No production changes or hardware claim.
+
+## b4f-b2 — real raw relink transactions in original corpus (pending CI)
+
+Extend the existing full-translation-unit native topology fixture, not a parallel mock. For each initially linked original sprite, prepare/commit/rollback the actual native relink into a representative available empty, sprite-headed, line-headed and wall-sentinel tile. The same actual original Game_unlinkEntity / Game_linkEntity operations act on the original entity. Compare both affected ordered chains against original pre-move pointers, first matching 0x3f87 entity, and native raw sprite subsequence (descending real link order, complete linked count, definitions and tile). Original line/wall suffixes are frozen witnesses; not a native composed provider. These artificial topology moves deliberately include blocked destinations; not a movement legality test.
+
+Check invalid same-tile/out-of-range/unlinked prepares, pre-commit rollback, duplicate commit and rollback, one nested relink per map with out-of-order rollback rejected, byte-exact native storage/view restoration and no additional allocations, PAK reads or projection calls. Original fixture restores the complete saved Game state rather than claiming that a normal reverse legacy relink preserves order. All prior corpus tests remain in place. Actual Position owner/publish transaction, cross-kind native order, dynamic overlays and LOAD remain unqualified. Provider INVALID. No production, runner, PAK, SAVE or partition changes.
+
 ## Remaining contract
 
 - Line owner contains only OPEN/LOCKED and texture variant bits; retain independent membership and cross-kind relink ordering, including script REMOVE and jammed-door bypass, without per-tile persistent arrays.

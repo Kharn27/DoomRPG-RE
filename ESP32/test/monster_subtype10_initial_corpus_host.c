@@ -323,6 +323,174 @@ static void compareLineLife(unsigned nl,const char* map){
 /* Actual packed native line and texture owners: demonstrate which original
  * membership histories cannot be reconstructed from their current bytes.
  * No script dispatch, renderer scope or real ActionEngine owner in this seam. */
+
+/* b4f-b2: actual raw native relink transactions, with original pointer-chain
+ * differential on real map entities. Destination choices are artificial
+ * topology operations, NOT admitted movement through walls or doors.
+ * The native owner is sprite-only; original line/wall suffixes are frozen
+ * witnesses, not a qualified native mixed-chain provider. */
+static void checkRawSpriteSubsequence(unsigned ns,unsigned tile){
+    unsigned count=0,previousOrder=65536U;
+    for(Entity_t* e=g.entityDb[tile];e;e=e->nextOnTile){
+        if(e==&g.entities[0]||(e->info&0x200000))continue;
+        assert(e>=g.entities+2&&e<g.entities+g.firstDropIndex);
+        unsigned i=(unsigned)(e->info&65535)-1U;
+        uint8_t type,sub;uint16_t link,rank;
+        assert(i<ns&&EspMapSpriteTopology_getEntityBase(i,&type,&sub,&link,&rank));
+        assert(type==e->def->eType&&sub==e->def->eSubType);
+        assert((link&(ESP_MAP_SPRITE_TOPOLOGY_EXISTS|ESP_MAP_SPRITE_TOPOLOGY_LINKED))==
+               (ESP_MAP_SPRITE_TOPOLOGY_EXISTS|ESP_MAP_SPRITE_TOPOLOGY_LINKED));
+        assert((link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK)==tile&&rank>0U&&rank<previousOrder);
+        previousOrder=rank;++count;
+        assert(count<=ns);
+    }
+    unsigned nativeCount=0;
+    for(unsigned i=0;i<ns;++i){
+        uint8_t type,sub;uint16_t link,rank;
+        assert(EspMapSpriteTopology_getEntityBase(i,&type,&sub,&link,&rank));
+        if((link&ESP_MAP_SPRITE_TOPOLOGY_LINKED)&&
+           (link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK)==tile)++nativeCount;
+    }
+    assert(count==nativeCount);
+}
+static void checkRelinkChain(unsigned tile,Entity_t** old,unsigned count,
+                             Entity_t* moved,int insert){
+    Entity_t* cursor=g.entityDb[tile];Entity_t* prev=NULL;Entity_t* firstMatch=NULL;
+    if(insert){
+        assert(cursor==moved&&cursor->prevOnTile==NULL&&cursor->linkIndex==(int)tile);
+        if((UINT32_C(1)<<cursor->def->eType)&0x3f87U)firstMatch=cursor;
+        prev=cursor;cursor=cursor->nextOnTile;
+    }
+    for(unsigned i=0;i<count;++i){
+        if(old[i]==moved){assert(!insert);continue;}
+        assert(cursor==old[i]&&cursor->def);
+        assert(cursor==&g.entities[0]||cursor->prevOnTile==prev);
+        if(!firstMatch&&((UINT32_C(1)<<cursor->def->eType)&0x3f87U))firstMatch=cursor;
+        prev=cursor;cursor=cursor->nextOnTile;
+    }
+    assert(cursor==NULL);
+    assert(Game_findMapEntityXYFlag(&g,(int)(tile%32U)*64+32,
+               (int)(tile/32U)*64+32,0x3f87)==firstMatch);
+}
+static unsigned destinationKind(unsigned tile){
+    Entity_t* e=g.entityDb[tile];
+    if(!e)return 0U;
+    if(e==&g.entities[0])return 3U;
+    return (e->info&0x200000)?2U:1U;
+}
+static void compareSpriteRelinks(unsigned ns,const char* map){
+    const EspMapSpriteTopologyView* v=EspMapSpriteTopology_view();
+    assert(v&&v->spriteCount==ns&&v->storageBytes==7U*ns);
+    EspMapSpriteTopologyView baseline;
+    memcpy(&baseline,v,sizeof baseline);
+    memcpy(topologyCopy,v->storage,v->storageBytes);
+    savedGame=g;
+    Canvas savedCanvas=canvas;
+    unsigned alloc=allocCalls,reads=packReads,calls=overlayCalls;
+    unsigned moves[4]={0,0,0,0},rejected=0,stale=0,nested=0,linked=0;
+    unsigned available[4]={0,0,0,0};
+    for(unsigned t=0;t<1024U;++t)++available[destinationKind(t)];
+    unsigned entity=2U;
+    for(unsigned i=0;i<ns;++i){
+        uint8_t type,sub;uint16_t link,rank;
+        EspMapSpriteTopologyRelink tx;
+        assert(EspMapSpriteTopology_getEntityBase(i,&type,&sub,&link,&rank));
+        Entity_t* e=entity<(unsigned)g.firstDropIndex?&g.entities[entity]:NULL;
+        int exists=e&&(unsigned)(e->info&65535)==i+1U;
+        assert(exists==!!(link&ESP_MAP_SPRITE_TOPOLOGY_EXISTS));
+        if(exists)++entity;
+        if(!(link&ESP_MAP_SPRITE_TOPOLOGY_LINKED)){
+            assert(!EspMapSpriteTopology_prepareRelink((uint16_t)i,0U,&tx));
+            ++rejected;continue;
+        }
+        assert(exists&&rank&&e->info&0x4000000);
+        ++linked;
+        unsigned src=link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK;
+        assert(e->linkIndex==(int)src);
+        assert(!EspMapSpriteTopology_prepareRelink((uint16_t)i,(uint16_t)src,&tx));
+        assert(!EspMapSpriteTopology_prepareRelink((uint16_t)i,1024U,&tx));
+        rejected+=2U;
+        for(unsigned kind=0;kind<4U;++kind){
+            unsigned dst=0;
+            while(dst<1024U&&(dst==src||destinationKind(dst)!=kind))++dst;
+            if(dst==1024U){
+                assert(available[kind]==0U||
+                       (available[kind]==1U&&destinationKind(src)==kind));
+                continue;
+            }
+            unsigned elsewhere=(dst+1U)%1024U;
+            if(elsewhere==src)elsewhere=(elsewhere+1U)%1024U;
+            canvas.destX=(int)(elsewhere%32U)*64+32;
+            canvas.destY=(int)(elsewhere/32U)*64+32;
+            unsigned n=readChain(src,beforeChain),m=readChain(dst,afterChain);
+            assert(n>0U);
+            assert(EspMapSpriteTopology_prepareRelink((uint16_t)i,(uint16_t)dst,&tx));
+            assert(!memcmp(&baseline,v,sizeof baseline)&&
+                   !memcmp(topologyCopy,v->storage,v->storageBytes));
+            assert(tx.sourceTile==src&&tx.destTile==dst&&tx.spriteIndex==i);
+            assert(tx.linkStateBefore==link&&tx.linkOrderBefore==rank&&
+                   tx.nextLinkOrderBefore==baseline.nextLinkOrder);
+            assert(tx.linkStateAfter==((link&~ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK)|dst)&&
+                   tx.linkOrderAfter==baseline.nextLinkOrder+1U);
+            assert(!EspMapSpriteTopology_rollbackPreparedRelink(&tx));
+            assert(EspMapSpriteTopology_commitPreparedRelink(&tx));
+            assert(!EspMapSpriteTopology_commitPreparedRelink(&tx));
+            stale+=2U;
+            Game_unlinkEntity(&g,e);
+            Game_linkEntity(&g,e,(int)(dst%32U),(int)(dst/32U));
+            checkRelinkChain(src,beforeChain,n,e,0);
+            checkRelinkChain(dst,afterChain,m,e,1);
+            checkRawSpriteSubsequence(ns,src);
+            checkRawSpriteSubsequence(ns,dst);
+            uint8_t newType,newSub;uint16_t newLink,newRank;
+            assert(EspMapSpriteTopology_getEntityBase(i,&newType,&newSub,&newLink,&newRank));
+            assert(newType==type&&newSub==sub&&newLink==tx.linkStateAfter&&
+                   newRank==tx.linkOrderAfter&&v->nextLinkOrder==newRank);
+            assert(v->linkedCount==baseline.linkedCount&&v->entityCount==baseline.entityCount&&
+                   v->stateFNV1a!=baseline.stateFNV1a);
+            /* One real second relink per map; stale first rollback must fail
+             * with no change. Both native and original follow head insertion. */
+            if(!nested){
+                unsigned next=elsewhere;
+                EspMapSpriteTopologyRelink second;
+                assert(EspMapSpriteTopology_prepareRelink((uint16_t)i,(uint16_t)next,&second));
+                assert(EspMapSpriteTopology_commitPreparedRelink(&second));
+                uint32_t nestedFNV=v->stateFNV1a;
+                uint16_t nestedOrder=v->nextLinkOrder;
+                assert(!EspMapSpriteTopology_rollbackPreparedRelink(&tx));
+                assert(v->stateFNV1a==nestedFNV&&v->nextLinkOrder==nestedOrder);
+                Game_unlinkEntity(&g,e);
+                Game_linkEntity(&g,e,(int)(next%32U),(int)(next/32U));
+                assert(g.entityDb[next]==e);
+                checkRawSpriteSubsequence(ns,dst);
+                checkRawSpriteSubsequence(ns,next);
+                assert(EspMapSpriteTopology_rollbackPreparedRelink(&second));
+                Game_unlinkEntity(&g,e);
+                Game_linkEntity(&g,e,(int)(dst%32U),(int)(dst/32U));
+                checkRelinkChain(dst,afterChain,m,e,1);
+                checkRawSpriteSubsequence(ns,dst);
+                ++nested;++stale;
+            }
+            assert(EspMapSpriteTopology_rollbackPreparedRelink(&tx));
+            assert(!EspMapSpriteTopology_rollbackPreparedRelink(&tx));
+            ++stale;
+            assert(!memcmp(&baseline,v,sizeof baseline)&&
+                   !memcmp(topologyCopy,v->storage,v->storageBytes));
+            /* Fixture reset preserves exact original pointer order; a normal
+             * legacy relink back would prepend instead of restoring old rank. */
+            g=savedGame;
+            ++moves[kind];
+        }
+    }
+    assert(entity==(unsigned)g.firstDropIndex&&linked==baseline.linkedCount&&nested==1U);
+    assert(!memcmp(&baseline,v,sizeof baseline)&&!memcmp(topologyCopy,v->storage,v->storageBytes));
+    assert(!memcmp(&g,&savedGame,sizeof g));
+    canvas=savedCanvas;
+    assert(alloc==allocCalls&&reads==packReads&&calls==overlayCalls);
+    printf("[SUBTYPE10-P3B-B4F-B2-RELINK] PASS map=%s linked=%u empty=%u sprite=%u line=%u wall=%u rejected=%u stale=%u nested=%u restored=exact allocation=none provider=INVALID\n",
+           map,linked,moves[0],moves[1],moves[2],moves[3],rejected,stale,nested);
+}
+
 static void compareMutableOwners(unsigned nl,const char* map){
     const EspMapLineStateView* v=EspMapLineState_viewBase();
     const EspMapLineTextureStateView* t=EspMapLineTextureState_view();
@@ -479,6 +647,7 @@ int main(int argc,char** argv){
     assert(g.entities[1].def&&g.entities[1].def->eType==8);
     assert(EspMapSpriteTopology_buildFromRuntime(&entry));
     compareOwner(ns,argv[4]);
+    compareSpriteRelinks(ns,argv[4]);
     EspMapSpriteTopology_reset();
     assert(!EspMapSpriteTopology_isReady());
 

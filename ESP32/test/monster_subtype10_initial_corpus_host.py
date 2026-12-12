@@ -128,6 +128,7 @@ def main():
     print("[SUBTYPE10-P3B-B4D-CORPUS] AUDIT_COMPLETE maps=13 baseRead=pure resetPollution=observed; per-map PARITY or DIVERGENCE governs admission")
     print("[SUBTYPE10-P3B-B4E-CORPUS] PASS maps=13 scope=controlled-line-transitions duplicateLink=fail-closed removeScript=stub")
     print("[SUBTYPE10-P3B-B4F-CORPUS] AUDIT_COMPLETE maps=13 realLineOwners=yes removeScript=stub mixedChains=synthetic provider=INVALID")
+    print("[SUBTYPE10-P3B-B4F-B2-CORPUS] PASS maps=13 actualRawRelink=yes originalChains=yes destinationLegality=not-tested provider=INVALID")
 
 if __name__ == "__main__":
     main()
