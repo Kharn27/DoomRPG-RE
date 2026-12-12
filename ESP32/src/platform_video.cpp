@@ -713,7 +713,7 @@ extern "C" int EspInventoryUi_present(const EspNativeGameplayPlayerState* p,uint
     return ok;
 }
 #if ESP_INVENTORY_NATIVE
-extern "C" int EspNotebookUi_present(const uint16_t* logical,uint8_t page,uint8_t pages){
+extern "C" int EspNotebookUi_present(const uint16_t* logical,uint8_t page,uint8_t pages,uint8_t hasNotes){
     if(!platformDisplay||!framebuffer||logical!=framebuffer)return 0;
     if(!EspNativeResidentGameplay_pickupWorldPresent())EspPickupMini_suspend();
     lampWorldFrame=false;EspTurnLamp_replaced(&lampState);
@@ -723,7 +723,7 @@ extern "C" int EspNotebookUi_present(const uint16_t* logical,uint8_t page,uint8_
 #if LCDREG2_ACTIVE
     region2Invalidate();
 #endif
-    const int ok=EspNotebookUi_draw(platformDisplay,logical,page,pages);
+    const int ok=EspNotebookUi_draw(platformDisplay,logical,page,pages,hasNotes!=0U);
     if(ok){EspRedrawAudit_event(ESP_REDRAW_FULL);EspRedrawAudit_event(ESP_REDRAW_FULL_COMMIT);}
     return ok;
 }

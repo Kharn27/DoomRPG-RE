@@ -271,6 +271,19 @@ void shell(Band& b,unsigned page){
         b.fill({179,201,299,230},Black);
     }
 }
+// The hit rectangle includes chassis. Dim only the chamfered button face,
+// reusing the existing BACK face envelope translated to the right plate.
+void dimUseFace(Band& b){
+    constexpr int x0=BackOnX+158;
+    for(int y=b.top;y<b.top+b.rows;++y){
+        const int sy=y-BackOnY;
+        if(sy<0||sy>=BackOnH)continue;
+        const int margin=kBackOnMargin[sy];
+        for(int x=x0+margin;x<x0+BackOnW-margin;++x){
+            auto& c=b.p[(y-b.top)*W+x];c=grey(c);
+        }
+    }
+}
 void compose(Band& b,const EspNativeGameplayPlayerState& p,unsigned focus,bool bright){
     const uint16_t accent=EspMainMenuSkin_uiAccent(),ink=EspMainMenuSkin_uiInk();
     for(unsigned i=0;i<6U;++i){
@@ -288,7 +301,7 @@ void compose(Band& b,const EspNativeGameplayPlayerState& p,unsigned focus,bool b
     }
     for(unsigned i=0;i<4U;++i)if(!(p.keys&(1UL<<i)))b.dim(EspInventoryUi_rect(16U+i));
     shell(b,ESP_NATIVE_GAMEPLAY_HUB_PAGE_INVENTORY);
-    if(!EspInventoryUi_canUse(&p,focus))b.dim(EspInventoryUi_rect(ESP_INVENTORY_USE));
+    if(!EspInventoryUi_canUse(&p,focus))dimUseFace(b);
     // Keep the approved steel button, replace only its central label plate.
     constexpr EspInventoryRect label={179,201,299,230};
     b.fill(label,Black);
@@ -637,7 +650,7 @@ int EspHubHd_drawBack(TFT_eSPI* display,bool dry){
 /* Keep the exact existing EV_NOTE glyphs, including case and punctuation.
  * The already composed logical reader is a read-only glyph source. Only
  * non-background pixels in its four line region are sampled; no second FB. */
-int EspNotebookUi_draw(TFT_eSPI* display,const uint16_t* logical,uint8_t page,uint8_t pages){
+int EspNotebookUi_draw(TFT_eSPI* display,const uint16_t* logical,uint8_t page,uint8_t pages,bool hasNotes){
     if(!logical||!pages||page>=pages||!display||display->width()!=W||
        display->height()!=H||!display->getSwapBytes())return 0;
     constexpr unsigned FooterPixels=152U*B,Bytes=Scratch+FooterPixels*2U;
@@ -692,7 +705,8 @@ int EspNotebookUi_draw(TFT_eSPI* display,const uint16_t* logical,uint8_t page,ui
             b.text({242,51,300,65},label,1U,ESP_HUB_COLOR_IVORY);
             // 142 logical columns x 48 rows -> 213 x 96 physical pixels.
             // Source region matches paintNotebookContent's two background inks.
-            for(int y=top;y<top+B;++y)if(y>=72&&y<168){
+            if(!hasNotes)b.text({70,72,296,160},"NO NOTES YET",2U,ESP_HUB_COLOR_IVORY);
+            else for(int y=top;y<top+B;++y)if(y>=72&&y<168){
                 const int sy=49+(y-72)/2;
                 const uint16_t bg=((sy-49)/12)&1?ESP_HUB_COLOR_PANEL:ESP_HUB_COLOR_BG;
                 for(int x=70;x<283;++x){

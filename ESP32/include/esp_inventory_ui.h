@@ -121,7 +121,7 @@ int EspInventoryUi_present(const EspNativeGameplayPlayerState*,uint8_t focus,uin
 int EspHubHd_present(const EspNativeGameplayPlayerState*,uint8_t page,const EspHubHdSystemView*);
 #if ESP_INVENTORY_NATIVE
 void EspHubHd_backFeedback(void);
-int EspNotebookUi_present(const uint16_t* logical,uint8_t page,uint8_t pages);
+int EspNotebookUi_present(const uint16_t* logical,uint8_t page,uint8_t pages,uint8_t hasNotes);
 #endif
 #ifdef __cplusplus
 }
@@ -129,7 +129,7 @@ class TFT_eSPI;
 int EspInventoryUi_draw(TFT_eSPI*,const EspNativeGameplayPlayerState*,uint8_t,uint8_t,bool,bool dry=false);
 int EspHubHd_drawBack(TFT_eSPI*,bool dry=false);
 #if ESP_INVENTORY_NATIVE || defined(DOOMRPG_NOTEBOOK_HOST_TEST)
-int EspNotebookUi_draw(TFT_eSPI*,const uint16_t*,uint8_t page,uint8_t pages);
+int EspNotebookUi_draw(TFT_eSPI*,const uint16_t*,uint8_t page,uint8_t pages,bool hasNotes);
 #endif
 int EspHubHd_draw(TFT_eSPI*,const EspNativeGameplayPlayerState*,uint8_t page,const EspHubHdSystemView*,bool dry=false);
 #endif

@@ -697,7 +697,9 @@ static EspNativeGameplayHubStatus paintCurrentPage(void) {
         inventoryPhysical=EspInventoryUi_present(&before,inventoryFocus,ESP_INVENTORY_MISS,1U)?1U:0U;
         if(!inventoryPhysical)inventoryRejected=1U;
     }else if(hub.page==ESP_NATIVE_GAMEPLAY_HUB_PAGE_INVENTORY&&notebookOpen){
-        inventoryPhysical=EspNotebookUi_present(framebuffer,notebookPage,notebookPages())?1U:0U;
+        uint16_t noteLength=0U;
+        (void)EspNativeGameplayNotePrefix_text(&noteLength);
+        inventoryPhysical=EspNotebookUi_present(framebuffer,notebookPage,notebookPages(),noteLength!=0U)?1U:0U;
     }else if(hub.page==ESP_NATIVE_GAMEPLAY_HUB_PAGE_STATUS){
         inventoryPhysical=EspHubHd_present(&before,hub.page,NULL)?1U:0U;
     }

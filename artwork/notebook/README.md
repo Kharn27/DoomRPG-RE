@@ -24,3 +24,11 @@ Réutiliser le shell HD commun INVENTORY/STATUS/SYSTEM, le propriétaire EV_NOTE
 - CI, mesures ELF normal et runner, comportement visuel/audio et logs CYD restent à valider. Aucun PASS matériel ni autorisation de merge.
 
 Test normal : ouvrir un Notebook vide, puis une partie avec plusieurs pages, vérifier PREV/NEXT et leurs limites, BACK et les trois onglets, revenir en jeu avec SOUND ON. Relever [NOTEBOOK-HD], [HUBNOTE], [HUB-BACK] et les compteurs audio.
+
+## P1b — retour physique partiel et correctif visuel (12 décembre 2026)
+
+Log `platformio-device-monitor-261212-151321.log`, SHA embarqué `23d44e1efabf0b86ec5862443bf5a0dd0be83490`, normal inverted : deux NOTEBOOK-HD PASS, 48/48 bandes LCD et 40/40 bandes art, FNV fed13f08 identique, 88543/88766 us, scratch4720 libéré, heap48784->48784, ROM12761 B. BACK deux fois (200/201 ms), PREV/NEXT refusés sur page unique, joueur d17395e1 exact. Audio Core0 observé en STREAM, zéro overflow/DMA/shortWrites/SD wait miss/reserve empty. Pas de retour monde dans la capture, pas de notes non vides ni de navigation multipage qualifiées.
+
+Le slot06 V11 chargé contient un état de scripts restauré, mais les deux HUBNOTE PAGE indiquent textBytes=0. L'original Game.c lit/écrit NotebookString; le SAVE natif actuel n'enregistre pas ce propriétaire et l'API NotePrefix_reset documente explicitement sa remise à zéro au LOAD. Ne pas inventer les notes historiques ni réexécuter des scripts. Persistance exacte et compatibilité V11/V12 constituent une frontière SAVE distincte.
+
+P1b affiche explicitement NO NOTES YET avec le glyph renderer HD si la longueur est nulle. Le bouton USE désactivé est grisé uniquement dans l'enveloppe chanfreinée commune, décalée de 158 px depuis BACK, et non dans toute sa hitbox. Oracle host : pixels de châssis inchangés aux trois thèmes, message vide explicite, ancien transfert de glyphes préservé. Masque à confirmer visuellement sur CYD. Aucun changement de SAVE/PAK; CI et nouveau test physique en attente.
