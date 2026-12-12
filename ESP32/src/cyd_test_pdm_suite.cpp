@@ -170,7 +170,7 @@ CydTestResult step(void*,uint8_t) {
     if(c.submitted!=kFrames||c.txBytes<c.submitted*4U||
        c.txBytes!=c.txEvents*kBytes||elapsed<11800U||elapsed>13000U||
        !c.nonzero||c.minSample>=0||c.maxSample<=0)return fail("transport_witness");
-    Serial.printf("[CYDTEST] PDM-STREAM PASS submitted=%u sourceBytes=%u sourceFNV=%08x txEvents=%u txBytes=%u elapsedMs=%u overflow=%u dmaErrors=%u nonzero=%u min=%d max=%d readUs=%llu prepareUs=%llu writeUs=%llu maxReadUs=%u maxWriteUs=%u drain=%u\n",
+    Serial.printf(CYD_TEST_WIRE("[CYDTEST] PDM-STREAM PASS submitted=%u sourceBytes=%u sourceFNV=%08x txEvents=%u txBytes=%u elapsedMs=%u overflow=%u dmaErrors=%u nonzero=%u min=%d max=%d readUs=%llu prepareUs=%llu writeUs=%llu maxReadUs=%u maxWriteUs=%u drain=%u\n", "[CYDTEST] W1 1085 %u %u %08x %u %u %u %u %u %u %d %d %llu %llu %llu %u %u %u !\n"),
         (unsigned)c.submitted,(unsigned)(c.submitted*2U),(unsigned)c.sourceFnv,(unsigned)c.txEvents,(unsigned)c.txBytes,(unsigned)elapsed,
         (unsigned)c.overflows,(unsigned)c.dmaErrors,(unsigned)c.nonzero,(int)c.minSample,(int)c.maxSample,
         (unsigned long long)c.readUs,(unsigned long long)c.prepareUs,(unsigned long long)c.writeUs,

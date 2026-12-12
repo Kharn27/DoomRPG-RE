@@ -181,7 +181,7 @@ CydTestResult reloadStep(void* p,uint8_t id){
        !CydTestFixture_matchesResidentRuntime(&c.base.live.source))return CYD_TEST_FAIL;
     c.base.unsafe=false;
     c.phase=2U;
-    Serial.printf("[CYDTEST] MISSION-RELOAD-ACTIVE PASS map=9 session=1 loading=0 picked=%s bsp=0 player=exact drops=exact pose=exact immutable=1 queue=empty freshFrame=skipped sound=off\n",version==12U?"1":"unknown");
+    Serial.printf(CYD_TEST_WIRE("[CYDTEST] MISSION-RELOAD-ACTIVE PASS map=9 session=1 loading=0 picked=%s bsp=0 player=exact drops=exact pose=exact immutable=1 queue=empty freshFrame=skipped sound=off\n", "[CYDTEST] W1 1087 %s !\n"),version==12U?"1":"unknown");
     return CYD_TEST_PASS;
 }
 int reloadTeardown(void* p,uint8_t){

@@ -159,7 +159,7 @@ bool actualEdges(Context& c,const EspPickupMiniTestSnapshot& s){
            (q&&delta<((q&1U)?105U:60U))||
            !((s.pixelMask|s.freshMask)&(1U<<q))||
            (!(q&1U)&&!(s.pixelMask&(1U<<q))))return false;
-        Serial.printf("[CYDTEST] PICKUP-BLINK EDGE PASS case=5 item=0 logical=%u phase=%u lit=%u at=%lu dt=%lu mask=%u acks=%u lcd=%lu pending=0 pixels=%s\n",
+        Serial.printf(CYD_TEST_WIRE("[CYDTEST] PICKUP-BLINK EDGE PASS case=5 item=0 logical=%u phase=%u lit=%u at=%lu dt=%lu mask=%u acks=%u lcd=%lu pending=0 pixels=%s\n", "[CYDTEST] W1 1089 %u %u %u %lu %lu %u %u %lu %s !\n"),
             (unsigned)c.logical,q,1U-(q&1U),(unsigned long)at,(unsigned long)delta,
             (1U<<(q+1U))-1U,q+1U,(unsigned long)lcd,(s.pixelMask&(1U<<q))?"exact":"fresh");
         c.lastAt=at;c.lastLcd=lcd;++c.edges;

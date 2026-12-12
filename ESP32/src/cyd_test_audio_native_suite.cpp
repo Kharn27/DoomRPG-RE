@@ -1,4 +1,5 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_wire.h"
 #include "cyd_test_lazy_case.h"
 #include <Arduino.h>
 #include <esp_heap_caps.h>
@@ -59,7 +60,7 @@ CydTestResult step(void* p,uint8_t) {
         if(!EspEntranceMusic_prestartGameplayBeforeFirstFrame(route.map))return fail("admission",c);
         if(!EspEntranceMusic_cydPdmRoutePlaying(route.path,route.frames))return fail("source_or_worker",c);
         c.started=millis();c.playing=true;
-        Serial.printf("[CYDTEST] PDM-ROUTE BEGIN PASS case=%u map=%u path=%s sourceFrames=%u heapBefore=%u heapPlay=%u\n",
+        Serial.printf(CYD_TEST_WIRE("[CYDTEST] PDM-ROUTE BEGIN PASS case=%u map=%u path=%s sourceFrames=%u heapBefore=%u heapPlay=%u\n", "[CYDTEST] W1 1080 %u %u %s %u %u %u !\n"),
             (unsigned)c.id,(unsigned)route.map,route.path,(unsigned)route.frames,(unsigned)c.heapBefore,(unsigned)heap8());
         return CYD_TEST_AGAIN;
     }
@@ -90,7 +91,7 @@ CydTestResult step(void* p,uint8_t) {
     const bool stream=stopped&&!c.audioOwned&&v.submitted>=minFrames&&v.txEvents+4U>=v.submitted/480U&&
         !v.overflow&&!v.dmaErrors&&!v.shortWrites&&!v.sdWaitMiss&&v.maxGapUs<=65306U&&
         v.stackHwm>=1024U&&v.rawPeak&&v.musicPeak&&v.mixed==1U&&!v.rejected&&v.effectiveVolume==route.volume;
-    Serial.printf("[CYDTEST] PDM-ROUTE STREAM %s case=%u map=%u frames=%u tx=%u overflow=%u dmaErrors=%u shortWrites=%u sdWaitMiss=%u maxGapUs=%u stackHwm=%u rawPeak=%u musicPeak=%u mixed=%u rejected=%u volume=%u heapBefore=%u heapAfter=%u immutable=1 player=exact listenMs=%u\n",
+    Serial.printf(CYD_TEST_WIRE("[CYDTEST] PDM-ROUTE STREAM %s case=%u map=%u frames=%u tx=%u overflow=%u dmaErrors=%u shortWrites=%u sdWaitMiss=%u maxGapUs=%u stackHwm=%u rawPeak=%u musicPeak=%u mixed=%u rejected=%u volume=%u heapBefore=%u heapAfter=%u immutable=1 player=exact listenMs=%u\n", "[CYDTEST] W1 1081 %s %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u !\n"),
         stream&&memory?"PASS":"FAIL",(unsigned)c.id,(unsigned)route.map,(unsigned)v.submitted,(unsigned)v.txEvents,
         (unsigned)v.overflow,(unsigned)v.dmaErrors,(unsigned)v.shortWrites,(unsigned)v.sdWaitMiss,
         (unsigned)v.maxGapUs,(unsigned)v.stackHwm,(unsigned)v.rawPeak,(unsigned)v.musicPeak,
@@ -99,10 +100,10 @@ CydTestResult step(void* p,uint8_t) {
     if(cold&&afterHeap!=c.heapBefore) {
         c.coldDone=true;c.coldAfter=afterHeap;c.playing=false;c.sfxSent=false;
         c.retained=c.heapBefore-afterHeap;
-        Serial.printf("[CYDTEST] PDM-ROUTE COLD retained=%u recheck=required\n",(unsigned)(c.heapBefore-afterHeap));
+        Serial.printf(CYD_TEST_WIRE("[CYDTEST] PDM-ROUTE COLD retained=%u recheck=required\n", "[CYDTEST] W1 1082 %u !\n"),(unsigned)(c.heapBefore-afterHeap));
         return CYD_TEST_AGAIN;
     }
-    if(c.coldDone)Serial.printf("[CYDTEST] PDM-ROUTE COLD REPLAY PASS baseline=%u after=%u\n",(unsigned)c.coldAfter,(unsigned)afterHeap);
+    if(c.coldDone)Serial.printf(CYD_TEST_WIRE("[CYDTEST] PDM-ROUTE COLD REPLAY PASS baseline=%u after=%u\n", "[CYDTEST] W1 1083 %u %u !\n"),(unsigned)c.coldAfter,(unsigned)afterHeap);
     c.completed=true;
     return CYD_TEST_PASS;
 }
@@ -117,7 +118,7 @@ int teardown(void* p,uint8_t) {
     // No additional world retention is permitted after a completed playback.
     const bool memory=audioMemory&&(!c.completed||
         (c.rootBefore>=c.retained&&rootAfter==c.rootBefore-c.retained));
-    Serial.printf("[CYDTEST] PDM-ROUTE CLEAN case=%u audioIdle=%u worldIdle=%u memory=%u rootBefore=%u rootAfter=%u retained=%u\n",
+    Serial.printf(CYD_TEST_WIRE("[CYDTEST] PDM-ROUTE CLEAN case=%u audioIdle=%u worldIdle=%u memory=%u rootBefore=%u rootAfter=%u retained=%u\n", "[CYDTEST] W1 1084 %u %u %u %u %u %u %u !\n"),
         (unsigned)c.id,(unsigned)audio,(unsigned)live,(unsigned)memory,
         (unsigned)c.rootBefore,(unsigned)rootAfter,(unsigned)c.retained);
     if(audio&&live&&memory&&c.completed&&c.id==1U)coldExamined=true;

@@ -405,7 +405,7 @@ static CydTestResult givemapStep(DialogCase* c,const GiveMapFixture* f){
            !giveExact(b,f,1,1)||!result.rollbackAvailable||
            !EspNativeGameplayEventChain_rollbackDialogResume(&result)||
            !giveExact(b,f,prefix,0)||!paint())return failure("givemap-rollback");
-        printf("[CYDTEST] SCRIPT-GIVEMAP ROLLBACK map=%u event=%u prefix=exact back=%s\n",
+        printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-GIVEMAP ROLLBACK map=%u event=%u prefix=exact back=%s\n", "[CYDTEST] W1 1090 %u %u %s !\n"),
             (unsigned)f->map,(unsigned)f->event,back?"cancel":"ignored");
         ++b->stage;
         return CYD_TEST_AGAIN;
@@ -460,7 +460,7 @@ static CydTestResult doctorStep(void){
        (player->param1&255U)!=(phase==0U?18U:30U)||
        EspNativeAudioIntent_count()-before!=(phase==1U||phase==5U?1U:0U))
         return failure(names[phase]);
-    printf("[CYDTEST] SCRIPT-DOCTOR PASS name=%s state=%u hp=%u audioDelta=%lu rng=exact\n",
+    printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-DOCTOR PASS name=%s state=%u hp=%u audioDelta=%lu rng=exact\n", "[CYDTEST] W1 1091 %s %u %u %lu !\n"),
         names[phase],(unsigned)state,(unsigned)(player->param1&255U),
         (unsigned long)(EspNativeAudioIntent_count()-before));
     return ++phase==7U?CYD_TEST_PASS:CYD_TEST_AGAIN;
@@ -474,7 +474,7 @@ static CydTestResult p2Step(uint8_t end){
         EspMapEventRef ref;
         EspMapEventDescriptor descriptor;
         EspNativeGameplayPlayerState seed;
-        printf("[CYDTEST] SCRIPT-DIALOG CASE name=%s map=%u event=%u\n",c->name,(unsigned)c->map,(unsigned)c->event);
+        printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-DIALOG CASE name=%s map=%u event=%u\n", "[CYDTEST] W1 1092 %s %u %u !\n"),c->name,(unsigned)c->map,(unsigned)c->event);
         if (!EspMapEvents_findByTile(c->tile,&ref) || ref.index != c->event ||
             !EspMapEvents_describe(&ref,&descriptor) || descriptor.commandCount != c->count ||
             descriptor.firstCommandIndex != c->first ||
@@ -533,7 +533,7 @@ static CydTestResult p2Step(uint8_t end){
         EspNativeGameplayEventChain_isWaiting() || EspNativeAudioIntent_count() != p2Audio ||
         (c->note ? noteLen <= p2NoteBefore : noteLen != p2NoteBefore))
         return failure("case-invariants");
-    printf("[CYDTEST] SCRIPT-DIALOG PASS name=%s state=%u resource=%u value=%u noteBytes=%u rng=exact\n",
+    printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-DIALOG PASS name=%s state=%u resource=%u value=%u noteBytes=%u rng=exact\n", "[CYDTEST] W1 1093 %s %u %u %u %u !\n"),
            c->name,(unsigned)c->finalState,(unsigned)c->resource,(unsigned)c->finalValue,(unsigned)noteLen);
 
     p2Stage=0;

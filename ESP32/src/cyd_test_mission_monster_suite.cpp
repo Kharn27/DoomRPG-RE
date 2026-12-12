@@ -385,7 +385,7 @@ CydTestResult step(void* p,uint8_t id) {
         if(!dead||hp||player->ammo[1]!=c.ammo-c.shots)return CYD_TEST_FAIL;
         const char* visual=deadProjection(c.sprite);
         if(!visual)return CYD_TEST_FAIL;
-        Serial.printf("[CYDTEST] MISSION-MONSTER-FINAL PASS map=1 sprite=%u shots=%u total=30 dead=1 repeat=exact immutable=1 script=exact queue=empty visual=%s alive=0 linked=0\n",c.sprite,c.shots,visual);
+        Serial.printf(CYD_TEST_WIRE("[CYDTEST] MISSION-MONSTER-FINAL PASS map=1 sprite=%u shots=%u total=30 dead=1 repeat=exact immutable=1 script=exact queue=empty visual=%s alive=0 linked=0\n", "[CYDTEST] W1 1088 %u %u %s !\n"),c.sprite,c.shots,visual);
         const auto* monsters=EspNativeGameplayMonsterState_view();
         if(!monsters||!monsters->records||monsters->count!=30U||
            !EspNativeGameplayPlayerState_snapshot(&c.savedPlayer))return CYD_TEST_FAIL;

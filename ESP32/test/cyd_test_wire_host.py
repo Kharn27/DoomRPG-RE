@@ -25,7 +25,12 @@ SOURCE_BLOBS = {
     "ESP32/src/cyd_test_mission_crate_suite.cpp": "5161654834f23fa3712cee1362ae87cb64f30d25",
     "ESP32/src/cyd_test_mission_secret_suite.cpp": "a0c66c8253118c07bcfbb3f889a97f36f75951fd",
     "ESP32/src/cyd_test_lcd_suite.cpp": "e740d2b545721b66e20a05e560a75c398b0f2403",
-    "ESP32/src/cyd_test_live.c": "92ca162620d602bfcd055367aa6290d26c6d6807"
+    "ESP32/src/cyd_test_live.c": "92ca162620d602bfcd055367aa6290d26c6d6807",
+    "ESP32/src/cyd_test_audio_native_suite.cpp": "2a79514cea3185e6b5003d5635e5dcbc51e2bb33",
+    "ESP32/src/cyd_test_runtime_suite.cpp": "1381ab249eb173b4e3a9a38350b56efb9579094a",
+    "ESP32/src/cyd_test_resident_suite.cpp": "ee4a366b121ce2d784f2ef0b939a95504c892529",
+    "ESP32/src/cyd_test_save_suite.cpp": "553909f2577e793015fa8f64eb5dfacd3bbeff5b",
+    "ESP32/src/cyd_test_sd_gate_suite.cpp": "e4f52aee9ba7a3dc68b3cbac482dc0a58c01c938"
 }
 
 def rejects_wire(line):
@@ -64,19 +69,19 @@ for code,fmt in FORMATS.items():
     values=[]
     for spec in specs:
         width=re.search(r"%0([1-8])",spec)
-        values.append("1".zfill(int(width.group(1))) if width else "-1" if spec.endswith("d") else "1")
+        values.append("1".zfill(int(width.group(1))) if width else "-1" if spec.endswith("d") else "token" if spec=="%s" else "18446744073709551615" if spec=="%llu" else "1")
     line="W1 "+str(code)+(" "+" ".join(values) if values else "")+" !"
     assert decode(line)==SPEC.sub(lambda _: values.pop(0),fmt)
     rejects_wire(line[:-1])
     rejects_wire(line[:-1]+"1 !")
     rejects_wire(line.replace("W1","W2",1))
     rejects_wire(line.replace("W1 ","W1  ",1))
-    if specs:
+    for index,spec in enumerate(specs,2):
         tokens=line.split()
-        tokens[2]="not-a-number"
+        tokens[index]="bad=field" if spec=="%s" else "not-a-number"
         rejects_wire(" ".join(tokens))
         tokens=line.split()
-        tokens[2]="4294967296"
+        tokens[index]="x"*97 if spec=="%s" else "18446744073709551616" if spec=="%llu" else "4294967296"
         rejects_wire(" ".join(tokens))
 rejects_wire("W1 999999 !")
 rejects_wire("W1 01 !")
@@ -113,7 +118,8 @@ def both(log,*args,**kw):
     return actual
 report.parse=both
 ns=runpy.run_path(str(root/"ESP32/test/cyd_test_report_host.py"))
-assert any(code<1038 for code in matched) and any(code>=1038 for code in matched), "both wire lots need historical fixture coverage"
+runpy.run_path(str(root/"ESP32/test/cyd_test_p7_report_host.py"))
+assert any(code<1038 for code in matched) and any(1038<=code<1080 for code in matched) and any(code>=1080 for code in matched), "all wire lots need fixture coverage"
 # Missing, truncated and out-of-case compact witness are independently rejected.
 blink=compact_capture(ns["capture"](ns["blink"]))
 lines=blink.splitlines()

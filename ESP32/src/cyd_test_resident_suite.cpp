@@ -1,4 +1,5 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_wire.h"
 #include "cyd_test_lazy_case.h"
 #include <Arduino.h>
 #include <esp_heap_caps.h>
@@ -47,7 +48,7 @@ CydTestResult setup(void* p,uint8_t id){
         Serial.printf("[CYDTEST] ASSERT FAIL map=%u check=resident_acquire status=%u\n",map,(unsigned)status);
         return CYD_TEST_FAIL;
     }
-    Serial.printf("[CYDTEST] RESIDENT map=%u arenaFNV=%08lx payload=%lu entities=%lu enemies=%lu scriptBytes=%lu session=NOT_STARTED\n",
+    Serial.printf(CYD_TEST_WIRE("[CYDTEST] RESIDENT map=%u arenaFNV=%08lx payload=%lu entities=%lu enemies=%lu scriptBytes=%lu session=NOT_STARTED\n", "[CYDTEST] W1 1098 %u %08lx %lu %lu %lu %lu !\n"),
         map,(unsigned long)c.before.runtimeFNV1a,(unsigned long)c.before.totalPayloadBytes,
         (unsigned long)c.before.entityCount,(unsigned long)c.before.enemyCount,
         (unsigned long)c.before.scriptStateBytes);
@@ -84,7 +85,7 @@ CydTestResult step(void* p,uint8_t id){
         Serial.printf("[CYDTEST] ASSERT FAIL map=%u check=resident_rollback\n",map);
         return CYD_TEST_FAIL;
     }
-    Serial.printf("[CYDTEST] RESIDENT-ROLLBACK PASS map=%u exactScript=1 snapshot=1 rejectedForeign=1 effects=NONE\n",map);
+    Serial.printf(CYD_TEST_WIRE("[CYDTEST] RESIDENT-ROLLBACK PASS map=%u exactScript=1 snapshot=1 rejectedForeign=1 effects=NONE\n", "[CYDTEST] W1 1099 %u !\n"),map);
     return CYD_TEST_PASS;
 }
 int teardown(void* p,uint8_t id){

@@ -1,4 +1,5 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_wire.h"
 #include <Arduino.h>
 #include "cyd_test_runner.h"
 #include "cyd_test_fixture.h"
@@ -23,7 +24,7 @@ CydTestResult step(void* p,uint8_t id){
        !CydTestStorage::allows("/CYDTEST.cfg.tmp")||
        !CydTestStorage::allows("/CYDTEST.cfg.bak"))return CYD_TEST_FAIL;
     if(!EspNativeGameplaySave_cydTestSlot(id,&c.clean))return CYD_TEST_FAIL;
-    Serial.printf("[CYDTEST] SAVE-ISOLATION PASS slot=%u namespace=CYDTEST legacy=disabled preview=1 rename=1 marker=1 userIO=0\n",id);
+    Serial.printf(CYD_TEST_WIRE("[CYDTEST] SAVE-ISOLATION PASS slot=%u namespace=CYDTEST legacy=disabled preview=1 rename=1 marker=1 userIO=0\n", "[CYDTEST] W1 1100 %u !\n"),id);
     return CYD_TEST_PASS;
 }
 int teardown(void* p,uint8_t id){

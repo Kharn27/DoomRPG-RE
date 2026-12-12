@@ -839,7 +839,7 @@ __attribute__((noinline)) CydTestResult residentLaunch() {
         EspAssetPack_close();ctx.leaseOpen=false;
         if(!EspAssetPack_cydPdmPinValid(ctx.pinEpoch))return CYD_TEST_FAIL;
     }
-    Serial.printf("[CYDTEST] PDM-RESIDENT-READY PASS map=%u arenaFNV=%08lx playerFNV=%08lx epoch=%lu heapBefore=%u largest8=%u largestDMA=%u rootHeap=%u resident=1 gameplayService=paused checkpoint=none lease=%s workload=%s fixture=%u stackPolicy=%s\n",
+    Serial.printf(CYD_TEST_WIRE("[CYDTEST] PDM-RESIDENT-READY PASS map=%u arenaFNV=%08lx playerFNV=%08lx epoch=%lu heapBefore=%u largest8=%u largestDMA=%u rootHeap=%u resident=1 gameplayService=paused checkpoint=none lease=%s workload=%s fixture=%u stackPolicy=%s\n", "[CYDTEST] W1 1086 %u %08lx %08lx %lu %u %u %u %u %s %s %u %s !\n"),
         (unsigned)resident.map,(unsigned long)CydTestFixture_witness(resident.map)->fnv,(unsigned long)resident.playerFNV,
         (unsigned long)resident.epoch,(unsigned)ctx.heapBefore,(unsigned)largest,(unsigned)dma,(unsigned)resident.rootHeap,ctx.pinEpoch?"pinned":"logical",ctx.pinEpoch?(resident.activeCase?"active-turn":(resident.map==1U?"turn-move-pair":"turn-pair")):"synthetic",(unsigned)(resident.activeCase?resident.fixtureTile:(resident.map==1U?moveOrigin:943U)),ctx.pinEpoch?"split-v1":"legacy");
     const auto launch=startWorker();

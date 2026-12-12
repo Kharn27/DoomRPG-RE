@@ -1,10 +1,20 @@
 """Strict positional wire decoding. No success decision is made here."""
 import re
 
-SPEC = re.compile(r"%(?:0[1-8])?l?[udx]")
+SPEC = re.compile(r"%llu|%s|%(?:0[1-8])?l?[udx]")
 ID = re.compile(r"[1-9][0-9]*")
 
 def validate(token, spec):
+    # Reviewed %s values are single ASCII tokens (names, paths, enums).
+    # No whitespace, '=' or delimiters can inject fields or records.
+    if spec=="%s":
+        if not re.fullmatch(r"[A-Za-z0-9_./-]{1,96}",token):
+            raise ValueError("invalid wire string token")
+        return
+    if spec=="%llu":
+        if not re.fullmatch(r"0|[1-9][0-9]{0,19}",token) or int(token)>2**64-1:
+            raise ValueError("invalid wire uint64 field")
+        return
     kind = spec[-1]
     width = re.search(r"%0([1-8])", spec)
     width = int(width.group(1)) if width else 0
@@ -54,7 +64,9 @@ def fixture_encoder():
         p=0
         chunks=[]
         for m in SPEC.finditer(fmt):
-            chunks.extend((re.escape(fmt[p:m.start()]),r"(-?[0-9]+)" if m.group()[-1]!="x" else r"([0-9a-f]+)"))
+            spec=m.group()
+            field=r"([A-Za-z0-9_./-]+)" if spec=="%s" else r"([0-9a-f]+)" if spec.endswith("x") else r"(-?[0-9]+)"
+            chunks.extend((re.escape(fmt[p:m.start()]),field))
             p=m.end()
         chunks.append(re.escape(fmt[p:]))
         patterns.append((code,re.compile("".join(chunks))))
@@ -154,4 +166,26 @@ FORMATS = {
     1077: "BARREL-RADIUS PASS map=4 root=166 second=182 lamp=156 tile=780 def=135 parm=0 chain=2 rngBytes=8 player=exact topology=exact script=exact lampState=exact removed=exact immutable=1 soundRestored=1 rngRestored=1 route=enemy-origin",
     1078: "LIVE-ACTIVE PASS map=%u session=1 hud=1 resident=1 frameFNV=%08lx playerRollback=1 audio=not-serviced checkpoint=none",
     1079: "LIVE-TURN PASS map=9 step=%u seq=%lu angle=%u frameFNV=%08lx position=stable player=exact immutable=1 queue=empty",
+    1080: "PDM-ROUTE BEGIN PASS case=%u map=%u path=%s sourceFrames=%u heapBefore=%u heapPlay=%u",
+    1081: "PDM-ROUTE STREAM %s case=%u map=%u frames=%u tx=%u overflow=%u dmaErrors=%u shortWrites=%u sdWaitMiss=%u maxGapUs=%u stackHwm=%u rawPeak=%u musicPeak=%u mixed=%u rejected=%u volume=%u heapBefore=%u heapAfter=%u immutable=1 player=exact listenMs=%u",
+    1082: "PDM-ROUTE COLD retained=%u recheck=required",
+    1083: "PDM-ROUTE COLD REPLAY PASS baseline=%u after=%u",
+    1084: "PDM-ROUTE CLEAN case=%u audioIdle=%u worldIdle=%u memory=%u rootBefore=%u rootAfter=%u retained=%u",
+    1085: "PDM-STREAM PASS submitted=%u sourceBytes=%u sourceFNV=%08x txEvents=%u txBytes=%u elapsedMs=%u overflow=%u dmaErrors=%u nonzero=%u min=%d max=%d readUs=%llu prepareUs=%llu writeUs=%llu maxReadUs=%u maxWriteUs=%u drain=%u",
+    1086: "PDM-RESIDENT-READY PASS map=%u arenaFNV=%08lx playerFNV=%08lx epoch=%lu heapBefore=%u largest8=%u largestDMA=%u rootHeap=%u resident=1 gameplayService=paused checkpoint=none lease=%s workload=%s fixture=%u stackPolicy=%s",
+    1087: "MISSION-RELOAD-ACTIVE PASS map=9 session=1 loading=0 picked=%s bsp=0 player=exact drops=exact pose=exact immutable=1 queue=empty freshFrame=skipped sound=off",
+    1088: "MISSION-MONSTER-FINAL PASS map=1 sprite=%u shots=%u total=30 dead=1 repeat=exact immutable=1 script=exact queue=empty visual=%s alive=0 linked=0",
+    1089: "PICKUP-BLINK EDGE PASS case=5 item=0 logical=%u phase=%u lit=%u at=%lu dt=%lu mask=%u acks=%u lcd=%lu pending=0 pixels=%s",
+    1090: "SCRIPT-GIVEMAP ROLLBACK map=%u event=%u prefix=exact back=%s",
+    1091: "SCRIPT-DOCTOR PASS name=%s state=%u hp=%u audioDelta=%lu rng=exact",
+    1092: "SCRIPT-DIALOG CASE name=%s map=%u event=%u",
+    1093: "SCRIPT-DIALOG PASS name=%s state=%u resource=%u value=%u noteBytes=%u rng=exact",
+    1094: "PAK bytes=%lu entries=%lu dataOffset=%lu identity=structural",
+    1095: "BSP id=%u path=%s crc=%08lx sourceFNV=%08lx arena=%lu spawn=%u angle=%u",
+    1096: "SCRIPT-SOURCE PASS map=%u replay=%u effects=NONE",
+    1097: "RUNTIME map=%u replay=%u arenaFNV=%08lx heap8=%lu largest8=%lu",
+    1098: "RESIDENT map=%u arenaFNV=%08lx payload=%lu entities=%lu enemies=%lu scriptBytes=%lu session=NOT_STARTED",
+    1099: "RESIDENT-ROLLBACK PASS map=%u exactScript=1 snapshot=1 rejectedForeign=1 effects=NONE",
+    1100: "SAVE-ISOLATION PASS slot=%u namespace=CYDTEST legacy=disabled preview=1 rename=1 marker=1 userIO=0",
+    1101: "AUDIO-SD-GATE PASS core=0 blocked=1 granted=1 outerHeld=1 depthRestored=1 joined=1 gateIdle=1 prefill=1",
 }
