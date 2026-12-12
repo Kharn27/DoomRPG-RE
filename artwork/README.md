@@ -24,7 +24,9 @@ Catalogue visuel des ressources du projet ESP32 CYD. Ouvrir une famille pour con
 
 ## Règles de classement
 
-- **Master** : création originale à conserver.
+- **Master** : création originale à conserver, dans son format et ses dimensions d'origine, même après conversion en assets ROM.
+- **Maquette d'écran** : composition complète proposée pour un écran du jeu, à conserver et à présenter dans sa galerie ; distinguer explicitement les propositions des rendus implémentés.
+- **Capture du jeu** : image réellement produite par le moteur (ou photographie du CYD), à identifier avec son origine et, si connue, la révision testée. Ne jamais présenter une maquette ou une reconstruction comme une capture matérielle.
 - **Source de compilation** : données consommées par les générateurs ROM ; ne pas supprimer parce que le gameplay ne lit plus la SD.
 - **SD actif / oracle** : fichiers nécessaires au jeu ou aux tests matériels et host.
 - **Variante / archive** : candidat éventuel au tri, pas une autorisation de suppression.
