@@ -133,3 +133,52 @@ for old,new in (("capacity=2960","capacity=2961"),("fastSource=ROM","fastSource=
     assert old in capture(log)
     reject([l.replace(old,new) for l in log])
 print("P7 UI suite witnesses: 21 cases, exact order and negative mutations PASS")
+
+
+# P7 strict MONSTER-REVEAL: source event 71, both activation samples,
+# exact action sequence, before the final secret commit; no new SLA.
+secret_selection=next(j for j,(name,_) in enumerate(expected) if name=="mission_secret")
+def secret_campaign(run=1):
+    return [
+        f"RUN BEGIN run={run} sha={sha} profile=inverted mode=live-gameplay selection={secret_selection} expected=1 schema=2",
+        f"CASE BEGIN run={run} suite=mission_secret id=1 mode=live-gameplay heapBefore=113000",
+        "ENTRY-STATUS map=1 ready=1 active=0 stage=before-entry",
+        "LIVE-SPAWN map=1 tile=656 angle=0 arenaFNV=c3882516 source=fixture-secret entry=real checkpoint=none pairTile=657 event=71 doors=2 secrets=2",
+        "MISSION-SECRET-LIVE-ARM PASS map=1 event=71 tile=657 doors=2 secrets=2 total=6 initial=0 seq=1 source=filtered-bsp-select",
+        "MONSTER-REVEAL PASS event=71 seq=1 sound=OFF activate220Us=123 activate264Us=456 settledUs=789",
+        "MISSION-SECRET-LIVE PASS map=1 event=71 tile=657 doors=2 found=2 total=6 seq=1 xpDelta=5 lines=exact script=expected locks=exact pose=exact ammo=exact repeat=exact queue=empty animation=settled immutable=1 fnv=12345678",
+        "LIVE-RECLAIM map=1 weaponIdle=1 fontIdle=1 heapBefore=70000 afterWeapon=71000 afterFont=72000",
+        "LIVE-OWNER map=1 idle=1 root=retained soundRestored=1",
+        "CLEAN suite=mission_secret id=1 heapBefore=113000 heapAfter=113000 memory=1 stackHWM=2716",
+        f"CASE run={run} suite=mission_secret id=1 result=PASS reason=0 ms=100",
+        f"RUN PASS run={run} pass=1 fail=0 skip=0 expected=1 unsafe=0 heapMin=50000 largestMin=30000 stackMin=2716"]
+secret=header+secret_campaign()
+j=next(j for j,l in enumerate(secret) if l.startswith("MONSTER-REVEAL "))
+witness=secret[j]
+missing=secret[:j]+secret[j+1:]
+assert check(secret)["cases"]==1
+assert check(secret+secret_campaign(2))["cases"]==2
+assert parse(capture(missing),sha,"inverted",min_full=0)["cases"]==1
+reject(missing)
+reject(secret[:j]+[witness,witness]+secret[j+1:])
+reject(secret[:j-1]+[witness,secret[j-1]]+secret[j+1:])
+reject(secret[:j]+[secret[j+1],witness]+secret[j+2:])
+reject(secret+[witness])
+for old,new in (("PASS","FAIL"),("event=71","event=70"),("seq=1","seq=2"),("sound=OFF","sound=ON"),
+                ("activate220Us=123","activate220Us=4294967295"),
+                ("activate264Us=456","activate264Us=4294967295"),
+                ("activate220Us=123","activate220Us=790"),
+                ("activate264Us=456","activate264Us=790"),
+                ("settledUs=789","settledUs=4294967296"),
+                ("activate264Us=456","activate264Us=-1"),
+                ("activate264Us=456",""),("sound=OFF","sound=OFF unknown=1")):
+    reject(secret[:j]+[witness.replace(old,new,1)]+secret[j+1:])
+# Independent sampling order: either monster may activate first; equal
+# samples and zero elapsed are not prohibited by the firmware contract.
+for timing in ("activate220Us=456 activate264Us=123 settledUs=789",
+               "activate220Us=0 activate264Us=0 settledUs=0"):
+    assert check(secret[:j]+[witness.split("activate220Us=")[0]+timing]+secret[j+1:])["cases"]==1
+wrong_suite=header+campaign(0)
+k=next(k for k,l in enumerate(wrong_suite) if l.startswith("PDM-ROUTE BEGIN "))
+reject(wrong_suite[:k]+[witness]+wrong_suite[k:])
+print("P7 strict monster reveal: required ordered paired activation, negative mutants and legacy compatibility PASS")
