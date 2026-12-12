@@ -78,6 +78,9 @@ static EspMapRuntimeView runtime;
 static uint8_t rawSprites[5*N],rawLines[10*N],rawDefs[2+24*1024],block[256];
 static unsigned defBytes, allocCalls, packReads, overlayCalls;
 static uint32_t consumedIndex=UINT32_MAX;
+static unsigned resourceProjection;
+int hostRealResourceConsumed(uint32_t index);
+void hostResourceExercise(uint16_t tile,uint16_t sprite,uint8_t mixed,const char* map);
 static uint16_t le16(const uint8_t* b){return (uint16_t)(b[0]|(unsigned)b[1]<<8);}
 static uint32_t le32(const uint8_t* b){return (uint32_t)b[0]|(uint32_t)b[1]<<8|(uint32_t)b[2]<<16|(uint32_t)b[3]<<24;}
 int EspMapRuntime_isLoaded(void){return runtime.arena!=NULL;}
@@ -107,7 +110,9 @@ int EspNativeGameplayCrateState_applyMapSprite(uint32_t index,EspMapSprite* s){
     assert(s);++overlayCalls;
     return crateProjection?hostRealCrateApplyMapSprite(index,s):1;
 }
-int EspNativeGameplayPlayerResources_isConsumed(uint32_t index){return index==consumedIndex;}
+int EspNativeGameplayPlayerResources_isConsumed(uint32_t index){
+    return resourceProjection?hostRealResourceConsumed(index):index==consumedIndex;
+}
 int EspMapSpriteTopology_getVisualState(uint32_t index,uint8_t* v){
     return EspMapSpriteTopology_getVisualStateBase(index,v);
 }
@@ -724,6 +729,69 @@ static void compareDrops(const char* map){
            map,probes,spawns,none,committed,overwritten,taken);
 }
 
+
+/* Real PlayerResources transaction runs over original tiles and the actual
+ * CrateState/Drop owners. Synthetic credit drops isolate mixed pickup ordering
+ * without pretending to execute monster death or a legal player movement. */
+static void compareResourceTransactions(unsigned ns,const char* map){
+    const EspMapSpriteTopologyView* v=EspMapSpriteTopology_view();
+    unsigned crates=0,credits=0,mixed=0;
+    uint16_t creditDef;
+    assert(EspEntityDefTypeCatalog_findTileIndex(3U,23U,&creditDef));
+    hostSetCrateMap();
+    crateProjection=resourceProjection=1U;
+    assert(EspNativeGameplayCrateState_ensure());
+    EspNativeGameplayCrateTransformSnapshot initial,after;
+    assert(EspNativeGameplayCrateState_snapshot(&initial)&&!initial.transformedCount);
+    memcpy(topologyCopy,v->storage,v->storageBytes);
+    uint32_t fnv=v->stateFNV1a;
+    EspNativeGameplayMonsterDrop_reset();
+    for(unsigned i=0;i<ns;++i){
+        uint8_t t,s;uint16_t l,o;
+        assert(EspMapSpriteTopology_getEntityBase(i,&t,&s,&l,&o));
+        if(!(l&ESP_MAP_SPRITE_TOPOLOGY_LINKED))continue;
+        int crate=t==12U&&s==2U;
+        if(!crate&&!(t==3U&&(s==22U||s==23U)))continue;
+        uint16_t tile=l&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK;
+        if(crate)assert(EspNativeGameplayCrateState_transform((uint16_t)i,creditDef));
+        if(!mixed){
+            /* Two actual rotating-pool publications on the original pickup
+             * tile, plus a dog gSprite which must never become a candidate. */
+            for(unsigned k=0;k<2U;++k){
+                EspNativeGameplayMonsterDropSpawnPlan plan={0};
+                plan.sourceArenaFNV1a=runtime.arenaFNV1a;
+                plan.spawnSerialBefore=k;plan.slot=plan.nextSlotBefore=(uint8_t)k;
+                plan.outcome=ESP_NATIVE_GAMEPLAY_MONSTER_DROP_SPAWN;
+                plan.record.spawnOrder=k+1U;plan.record.active=1U;
+                plan.record.type=3U;plan.record.subtype=23U;plan.record.defTile=creditDef;
+                plan.record.tileIndex=tile;
+                plan.record.worldX=(uint16_t)((tile%32U)*64U+32U);
+                plan.record.worldY=(uint16_t)((tile/32U)*64U+32U);
+                assert(EspNativeGameplayMonsterDrop_commit(&plan));
+            }
+            EspNativeGameplayMonsterDropSpawnPlan dog;
+            assert(EspNativeGameplayMonsterDrop_prepareDogCorpse(20U,
+                (uint16_t)((tile%32U)*64U+32U),(uint16_t)((tile/32U)*64U+32U),&dog));
+            assert(EspNativeGameplayMonsterDrop_commit(&dog)&&dog.slot==2U);
+            hostResourceExercise(tile,(uint16_t)i,1U,map);
+            EspNativeGameplayMonsterDrop_reset();
+            ++mixed;
+        }else hostResourceExercise(tile,(uint16_t)i,0U,map);
+        if(crate){
+            assert(EspNativeGameplayCrateState_rollbackTransform((uint16_t)i,creditDef));
+            ++crates;
+        }else ++credits;
+        assert(EspNativeGameplayCrateState_snapshot(&after)&&!memcmp(&initial,&after,sizeof initial));
+        assert(v->stateFNV1a==fnv&&!memcmp(topologyCopy,v->storage,v->storageBytes));
+    }
+    assert(mixed==(crates+credits?1U:0U));
+    EspNativeGameplayMonsterDrop_reset();
+    EspNativeGameplayCrateState_reset();
+    crateProjection=resourceProjection=0U;
+    assert(crateAllocCalls==crateFreeCalls);
+    printf("[SUBTYPE10-P3B-B4F-B5A-RESOURCE] PASS map=%s crates=%u sourceCredits=%u mixed=%u provider=INVALID\n",map,crates,credits,mixed);
+}
+
 static void comparePositions(unsigned ns,const char* map){
     const EspMapSpriteTopologyView* v=EspMapSpriteTopology_view();
     assert(v&&v->spriteCount==ns);
@@ -969,6 +1037,7 @@ int main(int argc,char** argv){
     compareSpriteRelinks(ns,argv[4]);
     comparePositions(ns,argv[4]);
     compareCrates(ns,argv[4]);
+    compareResourceTransactions(ns,argv[4]);
     EspMapSpriteTopology_reset();
     assert(!EspMapSpriteTopology_isReady());
 
