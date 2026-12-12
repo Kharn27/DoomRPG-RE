@@ -3,6 +3,9 @@
 import copy
 import json
 import struct
+import os
+import shlex
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -74,6 +77,36 @@ class VariantHost(unittest.TestCase):
         with self.assertRaises(ValueError):
             sv.pack_report(output, after["erase_bytes"]-4096)
         print("[SPRITE-IMPORT] before", before, "after", after)
+
+    def test_c_runtime(self):
+        # The C reader consumes the actual SV1 entry and compares reconstructed
+        # row-major palette indices directly to the approved PNGs (not to the
+        # Python decoder). The production selection policy is compiled too.
+        manifest = json.loads((self.dir/"manifest.json").read_text())
+        by_frame = {alias: frame for frame in manifest["frames"] for alias in frame["aliases"]}
+        expected = bytearray(struct.pack("<16H", *(int(v,16) for v in manifest["palette_rgb565"])))
+        for i in range(7):
+            frame = by_frame[i]
+            expected.extend(bytes(frame[k] for k in ("x_min","y_min","width","height")))
+            with sv.Image.open(self.dir/frame["png"]) as im:
+                expected.extend(im.tobytes())
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            asset, pixels, exe = (directory/name for name in ("variant.bin","pixels.bin","test"))
+            asset.write_bytes(self.variant)
+            pixels.write_bytes(expected)
+            subprocess.run(shlex.split(os.environ.get("CC","cc")) + [
+                "-std=c11","-O2","-Wall","-Wextra","-Werror",
+                "-I", str(ROOT/"ESP32/include"),
+                str(ROOT/"ESP32/src/esp_native_sprite_variant.c"),
+                str(ROOT/"ESP32/test/sprite_variant_runtime_host.c"),
+                "-o", str(exe)], check=True)
+            subprocess.run([str(exe),str(asset),str(pixels)], check=True)
+        renderer = (ROOT/"ESP32/src/esp_native_sprite_renderer.c").read_text()
+        self.assertIn("EspNativeSpriteVariant_select(logical, entityType,",renderer)
+        self.assertIn("return loadFramePayload(sources, glow, frame, location, seenLogical, stats);",renderer)
+        self.assertIn("loadMapFramePayload(sources, glow, frame, &deferredLocation,",renderer)
+        self.assertIn("VariantContext variants = {0};",renderer)
 
     def test_fail_closed(self):
         broken = bytearray(self.original)
