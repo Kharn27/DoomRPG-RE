@@ -14,7 +14,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 src = (ROOT / "ESP32/src/esp_native_sprite_renderer.c").read_text()
 
-def extract(signature):
+def extract(signature, source=None):
+    src = source if source is not None else globals()["src"]
     assert src.count(signature) == 1, signature
     start = src.index(signature)
     opening = src.index("{", start + len(signature))
@@ -30,6 +31,13 @@ def extract(signature):
 
 draw = extract("static int drawAt(Render_t* render,")
 cross = extract("static int drawLegacyCross(Render_t* render,")
+from sprite_variant_history import restore_pre_sprite_variant
+previous = restore_pre_sprite_variant(src.encode("utf-8")).decode("utf-8")
+previous_draw = extract("static int drawAt(Render_t* render,", previous)
+previous_cross = extract("static int drawLegacyCross(Render_t* render,", previous)
+variant_dispatch = "\n".join(extract(s) for s in (
+    "static int loadMapFramePayload(", "static int loadMapFrame(",
+    "static void logVariantWitness("))
 # Use the actual frame compositor's completion gate, not a copied equation.
 frame_source = (ROOT / "ESP32/src/esp_native_gameplay_frame.c").read_text()
 gate_start = frame_source.index("static int spriteViewAccountingComplete(")
@@ -47,7 +55,7 @@ scalar_owner = geom_header[scalar_begin:scalar_end]
 assert "uint32_t* crossAnimation" in draw
 assert "crossAnimation != NULL && *crossAnimation != UINT32_MAX" in draw
 assert "uint32_t crossAnimation = UINT32_MAX;" in cross
-assert "frame, seenLogical, stats, &crossAnimation)" in cross
+assert "frame, seenLogical, stats, &crossAnimation, NULL)" in cross
 
 # P2q: remove only the new early-return block from the historical reference;
 # the projected center is mathematically identical on both paths.
@@ -59,7 +67,7 @@ def strip_p2r(text):
         text = text[:start] + text[end:]
     return text
 
-reference_input = strip_p2r(draw)
+reference_input = strip_p2r(previous_draw)
 early_start = reference_input.index("#if defined(DOOMRPG_PERF_NEAR_LOAD)")
 early_end = reference_input.index("        /* P2q early decode rejection END */", early_start)
 early_end = reference_input.index("#endif", early_end) + len("#endif")
@@ -81,7 +89,7 @@ reference_draw = (
     + reference_draw[stop:]
 )
 assert "crossAnimation" not in reference_draw
-reference_cross = cross.replace(
+reference_cross = previous_cross.replace(
     "static int drawLegacyCross(", "static int drawLegacyCrossReference(", 1)
 reference_cross = reference_cross.replace(
     "    uint32_t crossAnimation = UINT32_MAX;\n", "", 1)
@@ -102,6 +110,7 @@ shim = r'''
 #include <string.h>
 #include "esp_native_sprite_visual_legacy.h"
 #include "esp_native_fire_visual.h"
+#include "esp_native_sprite_variant.h"
 /* Reuse the production FIRE-VIS-P2 eligibility policy. Keep only this
  * CROSS-specific fixture's deterministic animationDrift clock override. */
 #define EspNativeAmbientSprite_frame EspNativeAmbientSprite_realClockFrame
@@ -225,6 +234,18 @@ static int loadFramePayload(const Sources* src,int glow,Frame* frame,
     ++stats->frameLoads;stats->frameBytes+=5;stats->packReads+=7;
     return 1;
 }
+/* These fixtures deliberately contain no eligible zombie. Assert that the
+ * production resolver never reads MonsterState or the optional PAK payload. */
+typedef struct VariantContext_s VariantContext;
+const EspNativeGameplayMonsterRecord* EspNativeGameplayMonsterState_find(uint16_t index) {
+    (void)index; assert(0 && "unexpected zombie lookup"); return NULL;
+}
+static int loadVariantPayload(VariantContext* variants, EspNativeSpriteVariantId variant,
+                              uint32_t animation, Frame* frame, uint32_t seen[8],
+                              EspNativeSpriteStats* stats) {
+    (void)variants; (void)variant; (void)animation; (void)frame; (void)seen; (void)stats;
+    assert(0 && "unexpected variant payload read"); return 0;
+}
 static void EspNativeRenderGeometry_transformPoint(
     int viewCos_,int viewSin_,int viewSin,int viewCos,int transX,int transY,
     int* x,int* y) {
@@ -339,7 +360,7 @@ static void singleNear(int fast,int flash,int probe,int glow,int near,
     depthBias=near ? -0x140000 : -0x130000;
     failRead=(unsigned)fail;
     int ok=fast ? drawAt(&render,&sources,&parent,83U,0U,glow,0,0,
-                         &frame,seen,&stats,NULL)
+                         &frame,seen,&stats,NULL,NULL)
                 : drawAtReference(&render,&sources,&parent,83U,0U,glow,0,0,
                                   &frame,seen,&stats);
     assert(ok==expectedOk && reads==expectedReads);
@@ -359,7 +380,7 @@ static void checkClip(int fast,int reject,int fail,int expectedOk,
     uint32_t seen[8]={0};
     clearInput();flashActive=1;rejectClip=reject;failPayload=fail;
     int ok=fast ? drawAt(&render,&sources,&parent,83U,0U,0,0,0,
-                         &frame,seen,&stats,NULL)
+                         &frame,seen,&stats,NULL,NULL)
                 : drawAtReference(&render,&sources,&parent,83U,0U,0,0,0,
                                   &frame,seen,&stats);
     assert(ok==expectedOk && payloadReads==expectedPayloads);
@@ -376,7 +397,7 @@ static void checkWallReject(void) {
     uint32_t seen[8]={0};
     clearInput();flashActive=1;wallReject=5;failPayload=1;
     assert(drawAt(&render,&sources,&parent,83U,0U,0,0,0,
-                  &frame,seen,&stats,NULL));
+                  &frame,seen,&stats,NULL,NULL));
     assert(boundsReads==1U && payloadReads==0U && rasters==0U);
     assert(stats.wallOccludedColumns==5U && stats.ambientCandidates==0U);
     assert(stats.draws==1U && stats.nearCulled==0U && stats.clipCulled==0U);
@@ -388,10 +409,10 @@ static void checkWallReject(void) {
     stats.bspCandidates=8U;stats.mode0Objects=8U;stats.draws=6U;
     clearInput();flashActive=1;wallReject=5;failPayload=1;
     assert(drawAt(&render,&sources,&parent,83U,0U,0,0,0,
-                  &frame,seen,&stats,NULL));
+                  &frame,seen,&stats,NULL,NULL));
     assert(!spriteViewAccountingComplete(&stats)); /* one still missing */
     assert(drawAt(&render,&sources,&parent,83U,0U,0,0,0,
-                  &frame,seen,&stats,NULL));
+                  &frame,seen,&stats,NULL,NULL));
     assert(spriteViewAccountingComplete(&stats));
     assert(stats.draws==8U && stats.wallOccludedColumns==10U);
     assert(boundsReads==2U && payloadReads==0U && rasters==0U);
@@ -448,12 +469,13 @@ with tempfile.TemporaryDirectory(prefix="doomrpg-cross-reuse-") as td:
     unit=Path(td)/"cross.c"
     program=Path(td)/"cross"
     unit.write_text(shim+"\n"+scalar_owner+"\n"+accounting_gate+"\n"+reference_draw+"\n"+reference_cross+
-                    "\n"+draw+"\n"+cross+"\n"+cases)
+                    "\n"+variant_dispatch+"\n"+draw+"\n"+cross+"\n"+cases)
     for defines in ([], ["-DDOOMRPG_ESP32_TRACE_SPRITE=7"]):
         subprocess.run([
             os.environ.get("CC","cc"),"-std=c11","-O2",
             "-Wall","-Wextra","-Werror","-Wno-unused-parameter",
-            "-IESP32/include","-DDOOMRPG_PERF_NEAR_LOAD=1",*defines,str(unit),"-o",str(program)
+            "-IESP32/include","-DDOOMRPG_PERF_NEAR_LOAD=1",*defines,str(unit),
+            str(ROOT/"ESP32/src/esp_native_sprite_variant.c"),"-o",str(program)
         ],cwd=ROOT,check=True)
         subprocess.run([str(program)],cwd=ROOT,check=True)
 print("PASS CROSS four-copy renderer frame reuse normal and trace")

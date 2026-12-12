@@ -1,0 +1,180 @@
+﻿record,raw_x,raw_y,raw_logical_id,flags_hex,kind,resolved_sprite_id,entity_name
+0,92,28,110,0000006e,sprite,110,Dog Collar
+1,92,44,101,00000065,sprite,101,Soul Sphere
+2,92,60,96,00000060,sprite,96,5 credits
+3,92,68,96,00000060,sprite,96,5 credits
+4,92,84,94,0000005e,sprite,94,Combat Suit
+5,92,100,73,00000049,sprite,73,Yellow Key
+6,92,116,1,00000001,sprite,1,Axe
+7,92,132,99,00000063,sprite,99,Sm Medkit
+8,92,148,100,00000064,sprite,100,Lg Medkit
+9,92,164,81,00000051,sprite,81,Halon Can
+10,92,180,83,00000053,sprite,83,Bullet Clip
+11,92,196,85,00000055,sprite,85,Shell Clip
+12,92,212,87,00000057,sprite,87,Rocket
+13,92,228,89,00000059,sprite,89,Cell Clip
+14,100,28,110,0000006e,sprite,110,Dog Collar
+15,100,44,101,00000065,sprite,101,Soul Sphere
+16,100,60,96,00000060,sprite,96,5 credits
+17,100,68,96,00000060,sprite,96,5 credits
+18,100,84,94,0000005e,sprite,94,Combat Suit
+19,100,100,67,00000043,sprite,67,Green Key
+20,100,116,2,00000002,sprite,2,Fire Ext
+21,100,132,99,00000063,sprite,99,Sm Medkit
+22,100,148,100,00000064,sprite,100,Lg Medkit
+23,100,164,81,00000051,sprite,81,Halon Can
+24,100,180,83,00000053,sprite,83,Bullet Clip
+25,100,196,85,00000055,sprite,85,Shell Clip
+26,100,212,87,00000057,sprite,87,Rocket
+27,100,228,89,00000059,sprite,89,Cell Clip
+28,108,28,110,0000006e,sprite,110,Dog Collar
+29,108,44,101,00000065,sprite,101,Soul Sphere
+30,108,60,96,00000060,sprite,96,5 credits
+31,108,68,96,00000060,sprite,96,5 credits
+32,108,84,93,0000005d,sprite,93,Flak Jacket
+33,108,100,66,00000042,sprite,66,Blue Key
+34,108,116,3,00000003,sprite,3,Shotgun
+35,108,132,99,00000063,sprite,99,Sm Medkit
+36,108,148,100,00000064,sprite,100,Lg Medkit
+37,108,164,81,00000051,sprite,81,Halon Can
+38,108,180,83,00000053,sprite,83,Bullet Clip
+39,108,196,86,00000056,companion_pickup,85,Shell Clips
+40,108,212,88,00000058,companion_pickup,87,Rockets
+41,108,228,90,0000005a,companion_pickup,89,Cell Clips
+42,116,28,110,0000006e,sprite,110,Dog Collar
+43,116,44,101,00000065,sprite,101,Soul Sphere
+44,116,60,96,00000060,sprite,96,5 credits
+45,116,68,96,00000060,sprite,96,5 credits
+46,116,84,93,0000005d,sprite,93,Flak Jacket
+47,116,100,65,00000041,sprite,65,Red Key
+48,116,116,5,00000005,sprite,5,Chaingun
+49,116,124,137,00000089,sprite,137,
+50,116,132,99,00000063,sprite,99,Sm Medkit
+51,116,132,137,00000089,sprite,137,
+52,116,148,100,00000064,sprite,100,Lg Medkit
+53,116,164,82,00000052,companion_pickup,81,Halon Cans
+54,116,180,84,00000054,companion_pickup,83,Bullet Clips
+55,116,196,86,00000056,companion_pickup,85,Shell Clips
+56,116,212,88,00000058,companion_pickup,87,Rockets
+57,116,228,90,0000005a,companion_pickup,89,Cell Clips
+58,124,28,110,0000006e,sprite,110,Dog Collar
+59,124,44,101,00000065,sprite,101,Soul Sphere
+60,124,44,137,00000089,sprite,137,
+61,124,52,137,00000089,sprite,137,
+62,124,60,96,00000060,sprite,96,5 credits
+63,124,68,96,00000060,sprite,96,5 credits
+64,124,68,137,00000089,sprite,137,
+65,124,76,137,00000089,sprite,137,
+66,124,84,92,0000005c,sprite,92,Armor Shard
+67,124,92,137,00000089,sprite,137,
+68,124,100,91,0000005b,sprite,91,Health Vial
+69,124,100,137,00000089,sprite,137,
+70,124,116,4,00000004,sprite,4,Super Shotgn
+71,124,132,99,00000063,sprite,99,Sm Medkit
+72,124,148,100,00000064,sprite,100,Lg Medkit
+73,124,156,137,00000089,sprite,137,
+74,124,164,82,00000052,companion_pickup,81,Halon Cans
+75,124,164,137,00000089,sprite,137,
+76,124,180,84,00000054,companion_pickup,83,Bullet Clips
+77,124,180,137,00000089,sprite,137,
+78,124,188,137,00000089,sprite,137,
+79,124,196,86,00000056,companion_pickup,85,Shell Clips
+80,124,204,137,00000089,sprite,137,
+81,124,212,88,00000058,companion_pickup,87,Rockets
+82,124,212,137,00000089,sprite,137,
+83,124,228,90,0000005a,companion_pickup,89,Cell Clips
+84,132,28,110,0000006e,sprite,110,Dog Collar
+85,132,44,102,00000066,sprite,102,Berserker
+86,132,44,137,00000089,sprite,137,
+87,132,52,137,00000089,sprite,137,
+88,132,60,96,00000060,sprite,96,5 credits
+89,132,68,96,00000060,sprite,96,5 credits
+90,132,68,137,00000089,sprite,137,
+91,132,76,137,00000089,sprite,137,
+92,132,84,92,0000005c,sprite,92,Armor Shard
+93,132,92,137,00000089,sprite,137,
+94,132,100,91,0000005b,sprite,91,Health Vial
+95,132,100,137,00000089,sprite,137,
+96,132,116,7,00000007,sprite,7,Plasma Gun
+97,132,132,99,00000063,sprite,99,Sm Medkit
+98,132,148,100,00000064,sprite,100,Lg Medkit
+99,132,156,137,00000089,sprite,137,
+100,132,164,82,00000052,companion_pickup,81,Halon Cans
+101,132,164,137,00000089,sprite,137,
+102,132,180,84,00000054,companion_pickup,83,Bullet Clips
+103,132,180,137,00000089,sprite,137,
+104,132,188,137,00000089,sprite,137,
+105,132,196,86,00000056,companion_pickup,85,Shell Clips
+106,132,204,137,00000089,sprite,137,
+107,132,212,88,00000058,companion_pickup,87,Rockets
+108,132,212,137,00000089,sprite,137,
+109,132,228,90,0000005a,companion_pickup,89,Cell Clips
+110,140,44,102,00000066,sprite,102,Berserker
+111,140,60,96,00000060,sprite,96,5 credits
+112,140,68,96,00000060,sprite,96,5 credits
+113,140,84,92,0000005c,sprite,92,Armor Shard
+114,140,100,91,0000005b,sprite,91,Health Vial
+115,140,116,6,00000006,sprite,6,Rocket Lnchr
+116,140,124,137,00000089,sprite,137,
+117,140,132,99,00000063,sprite,99,Sm Medkit
+118,140,132,137,00000089,sprite,137,
+119,140,148,100,00000064,sprite,100,Lg Medkit
+120,140,164,82,00000052,companion_pickup,81,Halon Cans
+121,140,180,84,00000054,companion_pickup,83,Bullet Clips
+122,140,196,86,00000056,companion_pickup,85,Shell Clips
+123,140,212,88,00000058,companion_pickup,87,Rockets
+124,140,228,90,0000005a,companion_pickup,89,Cell Clips
+125,148,44,102,00000066,sprite,102,Berserker
+126,148,60,96,00000060,sprite,96,5 credits
+127,148,68,96,00000060,sprite,96,5 credits
+128,148,84,92,0000005c,sprite,92,Armor Shard
+129,148,100,91,0000005b,sprite,91,Health Vial
+130,148,116,8,00000008,sprite,8,BFG
+131,148,132,99,00000063,sprite,99,Sm Medkit
+132,148,148,100,00000064,sprite,100,Lg Medkit
+133,148,164,82,00000052,companion_pickup,81,Halon Cans
+134,148,180,84,00000054,companion_pickup,83,Bullet Clips
+135,148,196,86,00000056,companion_pickup,85,Shell Clips
+136,148,212,88,00000058,companion_pickup,87,Rockets
+137,148,228,90,0000005a,companion_pickup,89,Cell Clips
+138,156,44,102,00000066,sprite,102,Berserker
+139,156,60,95,0000005f,sprite,95,1 credit
+140,156,68,95,0000005f,sprite,95,1 credit
+141,156,84,92,0000005c,sprite,92,Armor Shard
+142,156,100,91,0000005b,sprite,91,Health Vial
+143,156,116,91,0000005b,sprite,91,Health Vial
+144,156,132,99,00000063,sprite,99,Sm Medkit
+145,156,148,100,00000064,sprite,100,Lg Medkit
+146,156,164,82,00000052,companion_pickup,81,Halon Cans
+147,156,180,84,00000054,companion_pickup,83,Bullet Clips
+148,156,196,86,00000056,companion_pickup,85,Shell Clips
+149,156,212,88,00000058,companion_pickup,87,Rockets
+150,156,228,90,0000005a,companion_pickup,89,Cell Clips
+151,164,44,102,00000066,sprite,102,Berserker
+152,164,60,95,0000005f,sprite,95,1 credit
+153,164,68,95,0000005f,sprite,95,1 credit
+154,164,84,92,0000005c,sprite,92,Armor Shard
+155,164,100,91,0000005b,sprite,91,Health Vial
+156,164,116,91,0000005b,sprite,91,Health Vial
+157,164,132,99,00000063,sprite,99,Sm Medkit
+158,164,148,100,00000064,sprite,100,Lg Medkit
+159,164,164,82,00000052,companion_pickup,81,Halon Cans
+160,164,180,84,00000054,companion_pickup,83,Bullet Clips
+161,164,196,86,00000056,companion_pickup,85,Shell Clips
+162,164,212,88,00000058,companion_pickup,87,Rockets
+163,164,228,90,0000005a,companion_pickup,89,Cell Clips
+164,180,20,129,00000081,sprite,129,Fire
+165,180,28,128,00000080,sprite,128,Lava Pool
+166,180,36,130,00000082,sprite,130,Barrel
+167,180,60,161,000000a1,sprite,161,Crate
+168,180,68,161,000000a1,sprite,161,Crate
+169,180,76,161,000000a1,sprite,161,Crate
+170,180,84,162,000000a2,sprite,162,Crate
+171,180,92,162,000000a2,sprite,162,Crate
+172,180,100,162,000000a2,sprite,162,Crate
+173,180,108,162,000000a2,sprite,162,Crate
+174,180,116,162,000000a2,sprite,162,Crate
+175,180,132,130,00000082,sprite,130,Barrel
+176,180,164,130,00000082,sprite,130,Barrel
+177,180,196,130,00000082,sprite,130,Barrel
+178,180,228,130,00000082,sprite,130,Barrel

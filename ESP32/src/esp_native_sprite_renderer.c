@@ -32,6 +32,7 @@
 #include "esp_native_fire_visual.h"
 #include "esp_native_ambient_sprite.h"
 #include "esp_native_sprite_mask.h"
+#include "esp_native_sprite_variant.h"
 #include "esp_native_first_frame.h"
 #include "esp_player_view_state.h"
 #include "platform_video_config.h"
@@ -700,6 +701,129 @@ static int loadFrame(const Sources* sources,
     return loadFrameBounds(sources, logical, animation, frame, &location, stats) &&
            loadFramePayload(sources, glow, frame, &location, seenLogical, stats);
 }
+
+/* Per-render lease metadata only. The optional lookup is lazy: no extra
+ * PAK reads for maps/poses without a drawable alternate-weapon zombie.
+ * Never retain an entry or a payload across PAK close/map replacement. */
+typedef struct VariantContext_s {
+    EspAssetPackEntry entry;
+    EspNativeSpriteVariantInfo info;
+    uint8_t status; /* 0 untried, 1 valid, 2 absent/incompatible */
+} VariantContext;
+
+typedef struct VariantReadContext_s {
+    const EspAssetPackEntry* entry;
+    EspNativeSpriteStats* stats;
+} VariantReadContext;
+
+static int readVariant(void* context, uint32_t offset, void* dst,
+                       uint32_t bytes) {
+    VariantReadContext* c = (VariantReadContext*)context;
+    return readRange(c->entry, offset, dst, bytes, c->stats);
+}
+
+static int loadVariantPayload(VariantContext* variants,
+                              EspNativeSpriteVariantId variant,
+                              uint32_t animation, Frame* frame,
+                              uint32_t seenLogical[8],
+                              EspNativeSpriteStats* stats) {
+    VariantReadContext c;
+    uint32_t loadedBytes, word, bit;
+    if (variants == NULL || variant != ESP_NATIVE_SPRITE_VARIANT_SHOTGUN_GUY)
+        return 0;
+    c.entry = &variants->entry;
+    c.stats = stats;
+    if (variants->status == 0U) {
+        variants->status = 2U;
+        if (EspAssetPack_findEntry(EspNativeSpriteVariant_entryName(variant),
+                                   &variants->entry) &&
+            variants->entry.flags == 0U &&
+            EspNativeSpriteVariant_open(readVariant, &c, variants->entry.size,
+                                        17U, 7U, &variants->info)) {
+            variants->status = 1U;
+        }
+    }
+    if (variants->status != 1U) return 0;
+    if (!EspNativeSpriteVariant_readFrame(
+            &variants->info, readVariant, &c, animation,
+            (uint8_t)frame->xMin, (uint8_t)frame->yMin,
+            (uint8_t)frame->width, (uint8_t)frame->height,
+            frame->mask, sizeof(frame->mask),
+            frame->texels, sizeof(frame->texels), frame->palette,
+            frame->prefix, &frame->active, &frame->packedBytes)) {
+        variants->status = 2U;
+        return 0;
+    }
+    /* Same base-frame accounting. The original logical/actual identity and
+     * bounds are untouched; only this frame's immutable payload differs. */
+    loadedBytes = frame->maskBytes + frame->packedBytes;
+    ++stats->frameLoads;
+    stats->frameBytes += loadedBytes;
+    if (loadedBytes > stats->maxFrameBytes) stats->maxFrameBytes = loadedBytes;
+    word = (uint32_t)frame->logical >> 5U;
+    bit = 1U << ((uint32_t)frame->logical & 31U);
+    if ((seenLogical[word] & bit) == 0U) {
+        seenLogical[word] |= bit;
+        ++stats->uniqueLogical;
+    }
+    return 1;
+}
+
+static int loadMapFramePayload(const Sources* sources, int glow, Frame* frame,
+                               const FrameLocation* location,
+                               uint32_t seenLogical[8], EspNativeSpriteStats* stats,
+                               VariantContext* variants,
+                               EspNativeSpriteVariantId variant,
+                               uint32_t animation, uint8_t* usedVariant) {
+    if (!glow && variant != ESP_NATIVE_SPRITE_VARIANT_ORIGINAL &&
+        loadVariantPayload(variants, variant, animation, frame, seenLogical, stats)) {
+        *usedVariant = 1U;
+        return 1;
+    }
+    /* Original bounds were already admitted. Reload ALL live payload bytes
+     * on absent/incompatible variant, even after a partial variant read. */
+    return loadFramePayload(sources, glow, frame, location, seenLogical, stats);
+}
+
+static int loadMapFrame(const Sources* sources, uint16_t logical,
+                        uint32_t animation, int glow, Frame* frame,
+                        uint32_t seenLogical[8], EspNativeSpriteStats* stats,
+                        VariantContext* variants, EspNativeSpriteVariantId variant,
+                        uint8_t* usedVariant) {
+    FrameLocation location;
+    if (variant == ESP_NATIVE_SPRITE_VARIANT_ORIGINAL)
+        return loadFrame(sources, logical, animation, glow, frame, seenLogical, stats);
+    return loadFrameBounds(sources, logical, animation, frame, &location, stats) &&
+        loadMapFramePayload(sources, glow, frame, &location, seenLogical, stats,
+                            variants, variant, animation, usedVariant);
+}
+
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER /* P2e normal-play witness */
+/* Capped raster witnesses, not gameplay state and not an LCD-present claim.
+ * At most one line per weapon/pose/fallback class per boot (21 bits). */
+static void logVariantWitness(const EspNativeGameplayMonsterRecord* monster,
+                              uint16_t logical, uint32_t animation,
+                              uint8_t usedVariant, uint32_t pixels) {
+    static uint32_t seen;
+    uint32_t slot, bit;
+    if (monster == NULL || monster->defTile != logical ||
+        monster->subtype != 0U || monster->alternateAttack > 1U ||
+        animation >= 7U || pixels == 0U) return;
+    slot = animation + (monster->alternateAttack == 0U ? 0U :
+                        (usedVariant != 0U ? 7U : 14U));
+    bit = 1UL << slot;
+    if ((seen & bit) != 0U) return;
+    seen |= bit;
+    printf("[SPRITEVARIANT] RASTER sprite=%u logical=%u weapon=%u alt=%u anim=%u alive=%u variant=%s pixels=%u rngConsumed=0\n",
+           (unsigned)monster->spriteIndex, (unsigned)logical,
+           monster->alternateAttack != 0U ? 3U : 2U,
+           (unsigned)monster->alternateAttack, (unsigned)animation,
+           (unsigned)monster->alive,
+           usedVariant != 0U ? "shotgun_guy" :
+           (monster->alternateAttack != 0U ? "original-fallback" : "original"),
+           (unsigned)pixels);
+}
+#endif /* P2e normal-play witness */
 
 /* Original Combat_updateProjectile() impact: source sprite 180..190
  * via Game_gsprite_allocAnim() and Game.c's sprite->info table. We reuse
@@ -1524,7 +1648,9 @@ static int drawTransientBatch(Render_t* render,
         const EspNativeSpriteTransient* item = &transientWorldBatch.items[i];
         Vertex_t center;
         Line_t line;
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER /* P2e normal-play witness */
         uint32_t pixelsBefore = stats->pixelsDrawn;
+#endif /* P2e normal-play witness */
 
         memset(&line, 0, sizeof(line));
         memset(&center, 0, sizeof(center));
@@ -1536,6 +1662,7 @@ static int drawTransientBatch(Render_t* render,
         &center.x, &center.y);
         center.x -= 0x100000;
         if (center.x < 0x40000) {
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER /* P2e normal-play witness */
             printf("[NATIVESPRITE] TRANSIENT logical=%u anim=%u batch=%u/%u pos=%d,%d result=near-culled source=bounded-world-effect\n",
                    (unsigned int)transientWorldBatch.logical,
                    (unsigned int)transientWorldBatch.animation,
@@ -1543,6 +1670,7 @@ static int drawTransientBatch(Render_t* render,
                    (unsigned int)transientWorldBatch.count,
                    (int)item->worldX,
                    (int)item->worldY);
+#endif /* P2e normal-play witness */
             continue;
         }
 
@@ -1553,6 +1681,7 @@ static int drawTransientBatch(Render_t* render,
         line.vert1.y += minimum << 16;
 
         if (!EspNativeDynamicLineRender_clipLine(&line)) {
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER /* P2e normal-play witness */
             printf("[NATIVESPRITE] TRANSIENT logical=%u anim=%u batch=%u/%u pos=%d,%d result=clip-culled source=bounded-world-effect\n",
                    (unsigned int)transientWorldBatch.logical,
                    (unsigned int)transientWorldBatch.animation,
@@ -1560,6 +1689,7 @@ static int drawTransientBatch(Render_t* render,
                    (unsigned int)transientWorldBatch.count,
                    (int)item->worldX,
                    (int)item->worldY);
+#endif /* P2e normal-play witness */
             continue;
         }
         EspNativeRenderGeometry_projectVertex(
@@ -1578,6 +1708,7 @@ static int drawTransientBatch(Render_t* render,
         /* Transients are not immutable BSP candidates. Keep their real
          * span/pixel work in the shared diagnostics, while one frame decode is
          * shared by every simultaneous item in this bounded batch. */
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER /* P2e normal-play witness */
         printf("[NATIVESPRITE] TRANSIENT logical=%u anim=%u batch=%u/%u pos=%d,%d pixels=%u accounting=out-of-bsp source=bounded-world-effect\n",
                (unsigned int)transientWorldBatch.logical,
                (unsigned int)transientWorldBatch.animation,
@@ -1586,6 +1717,7 @@ static int drawTransientBatch(Render_t* render,
                (int)item->worldX,
                (int)item->worldY,
                (unsigned int)(stats->pixelsDrawn - pixelsBefore));
+#endif /* P2e normal-play witness */
     }
     return 1;
 }
@@ -1601,7 +1733,7 @@ static int drawAt(Render_t* render,
                   Frame* frame,
                   uint32_t seenLogical[8],
                   EspNativeSpriteStats* stats,
-                  uint32_t* crossAnimation) {
+                  uint32_t* crossAnimation, VariantContext* variants) {
     EspMapSprite sprite;
     Vertex_t center;
     Vertex_t swap;
@@ -1612,6 +1744,9 @@ static int drawAt(Render_t* render,
     uint32_t rasterPixelsBefore;
     uint16_t originalPalette[16];
     uint8_t tinted = 0U;
+    uint8_t usedVariant = 0U;
+    const EspNativeGameplayMonsterRecord* visualMonster = NULL;
+    EspNativeSpriteVariantId variant = ESP_NATIVE_SPRITE_VARIANT_ORIGINAL;
     int minimum;
     int maximum;
     int spriteX;
@@ -1685,6 +1820,15 @@ static int drawAt(Render_t* render,
         /* P2q early decode rejection END */
 #endif
     }
+    /* Resolve appearance only after near admission, independent of activation,
+     * attack pose, alive/dead state, grade and any gameplay RNG. CROSS and
+     * companion effects never inherit the parent's weapon appearance. */
+    if (!glow && crossAnimation == NULL &&
+        EspNativeSpriteVariant_isZombie(logical, entityType, entitySubtype)) {
+        visualMonster = EspNativeGameplayMonsterState_find(parent->index);
+        variant = EspNativeSpriteVariant_select(logical, entityType,
+                                                entitySubtype, visualMonster);
+    }
     /* All four CROSS billboards use the same immutable logical frame and
      * one presentation clock sample. Reuse the caller-owned Frame only
      * within this four-copy group; never retain pixels or PAK offsets
@@ -1715,8 +1859,8 @@ static int drawAt(Render_t* render,
         } else
         /* P2r bounds-only END */
 #endif
-        if (!loadFrame(sources, logical, animation, glow,
-                       frame, seenLogical, stats)) {
+        if (!loadMapFrame(sources, logical, animation, glow,
+                          frame, seenLogical, stats, variants, variant, &usedVariant)) {
             TRACE_SPRITE(parent->index, "[SPRITETRACE] DRAW sprite=%u result=frame-failed logical=%u animation=%u glow=%u\n", (unsigned int)parent->index, (unsigned int)logical, (unsigned int)animation, (unsigned int)(glow != 0));
             return 0;
         }
@@ -1862,8 +2006,9 @@ static int drawAt(Render_t* render,
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32) && DOOMRPG_PERF_SPRITE_SAMPLE
         P2J_START(payloadStart);
 #endif
-        if (!loadFramePayload(sources, glow, frame, &deferredLocation,
-                              seenLogical, stats)) return 0;
+        if (!loadMapFramePayload(sources, glow, frame, &deferredLocation,
+                                 seenLogical, stats, variants, variant,
+                                 animation, &usedVariant)) return 0;
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32) && DOOMRPG_PERF_SPRITE_SAMPLE
         P2J_ACCUM(payloadStart, loadUs, loadCalls);
 #endif
@@ -1904,6 +2049,11 @@ static int drawAt(Render_t* render,
             return 0;
         }
     }
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER /* P2e normal-play witness */
+    if (visualMonster != NULL)
+        logVariantWitness(visualMonster, logical, animation, usedVariant,
+                          stats->pixelsDrawn - rasterPixelsBefore);
+#endif /* P2e normal-play witness */
     TRACE_SPRITE(parent->index, "[SPRITETRACE] DRAW sprite=%u result=rasterized pos=%d,%d logical=%u animation=%u actual=%u glow=%u pixels=%u\n",
                  (unsigned int)parent->index, spriteX, spriteY,
                  (unsigned int)logical, (unsigned int)animation,
@@ -1982,7 +2132,7 @@ static int drawLegacyCross(Render_t* render,
         if (!drawAt(render, sources, parent, resourceLogical,
                     RENDER_MODE_NORMAL, 0,
                     offsets[i][0], offsets[i][1],
-                    frame, seenLogical, stats, &crossAnimation)) {
+                    frame, seenLogical, stats, &crossAnimation, NULL)) {
             return 0;
         }
     }
@@ -2020,7 +2170,8 @@ static int drawParentAndGlow(Render_t* render,
                              const Order* parent,
                              Frame* frame,
                              uint32_t seenLogical[8],
-                             EspNativeSpriteStats* stats) {
+                             EspNativeSpriteStats* stats,
+                             VariantContext* variants) {
     uint16_t glowLogical;
 
     if ((parent->info & CROSS) != 0U) {
@@ -2030,7 +2181,7 @@ static int drawParentAndGlow(Render_t* render,
 
     if (!drawAt(render, sources, parent, parent->logical,
                 spriteRenderMode(parent->logical), 0, 0, 0,
-                frame, seenLogical, stats, NULL)) {
+                frame, seenLogical, stats, NULL, variants)) {
         return 0;
     }
 
@@ -2043,7 +2194,7 @@ static int drawParentAndGlow(Render_t* render,
     }
     return drawAt(render, sources, parent, glowLogical,
                   RENDER_MODE_ADD, 1, 0, 0,
-                  frame, seenLogical, stats, NULL);
+                  frame, seenLogical, stats, NULL, NULL);
 }
 
 static int renderImpl(struct Render_s* renderBase,
@@ -2055,6 +2206,7 @@ static int renderImpl(struct Render_s* renderBase,
     const EspPlayerViewState* view = pose;
     Scratch* saved = NULL;
     Sources sources;
+    VariantContext variants = {0};
     SpriteWorkspace* workspace = NULL;
     EspNativeSpriteStats stats;
     uint32_t orderCount = 0U;
@@ -2256,7 +2408,7 @@ static int renderImpl(struct Render_s* renderBase,
         else {
             if (!drawParentAndGlow(render, &sources, &workspace->order[i],
                                    &workspace->frame, workspace->seenLogical,
-                                   &stats)) {
+                                   &stats, &variants)) {
                 goto done;
             }
             ++i;

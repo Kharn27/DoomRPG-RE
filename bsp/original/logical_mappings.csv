@@ -1,0 +1,253 @@
+﻿logical_id,actual_base,group_frame_count,name,note
+0,0,0,,zero mapping; not assigned a distinct group
+1,0,4,Axe,group from mapping boundaries
+2,4,4,Fire Ext,group from mapping boundaries
+3,8,4,Shotgun,group from mapping boundaries
+4,12,4,Super Shotgn,group from mapping boundaries
+5,16,4,Chaingun,group from mapping boundaries
+6,20,4,Rocket Lnchr,group from mapping boundaries
+7,24,4,Plasma Gun,group from mapping boundaries
+8,28,4,BFG,group from mapping boundaries
+9,0,0,Pistol,zero mapping; not assigned a distinct group
+10,0,0,Hellhound,zero mapping; not assigned a distinct group
+11,0,0,Cerberus,zero mapping; not assigned a distinct group
+12,0,0,Demon Wolf,zero mapping; not assigned a distinct group
+13,0,0,,zero mapping; not assigned a distinct group
+14,0,0,,zero mapping; not assigned a distinct group
+15,0,0,,zero mapping; not assigned a distinct group
+16,0,0,,zero mapping; not assigned a distinct group
+17,32,7,Zombie Pvt,group from mapping boundaries
+18,39,7,Zombie Lt,group from mapping boundaries
+19,46,7,Zombie Cpt,group from mapping boundaries
+20,53,7,Hellhound,group from mapping boundaries
+21,60,7,Cerberus,group from mapping boundaries
+22,67,7,Demon Wolf,group from mapping boundaries
+23,74,7,Troop,group from mapping boundaries
+24,81,7,Commando,group from mapping boundaries
+25,88,7,Assassin,group from mapping boundaries
+26,95,7,Impling,group from mapping boundaries
+27,102,7,Imp,group from mapping boundaries
+28,109,7,Imp Lord,group from mapping boundaries
+29,116,7,Phantom,group from mapping boundaries
+30,123,7,Lost Soul,group from mapping boundaries
+31,130,7,Nightmare,group from mapping boundaries
+32,137,7,Bull Demon,group from mapping boundaries
+33,144,7,Pinky,group from mapping boundaries
+34,151,7,Belphegor,group from mapping boundaries
+35,158,7,Malwrath,group from mapping boundaries
+36,165,7,Cacodemon,group from mapping boundaries
+37,172,7,Wretched,group from mapping boundaries
+38,179,7,Beholder,group from mapping boundaries
+39,186,7,Rahovart,group from mapping boundaries
+40,193,7,Pain Elemental,group from mapping boundaries
+41,200,7,Ghoul,group from mapping boundaries
+42,207,7,Fiend,group from mapping boundaries
+43,214,7,Revenant,group from mapping boundaries
+44,221,7,Behemoth,group from mapping boundaries
+45,228,7,Mancubus,group from mapping boundaries
+46,235,7,Druj,group from mapping boundaries
+47,242,7,Infernis,group from mapping boundaries
+48,249,7,Archvile,group from mapping boundaries
+49,256,7,Apollyon,group from mapping boundaries
+50,263,7,Ogre,group from mapping boundaries
+51,270,7,Hell Knight,group from mapping boundaries
+52,277,7,Baron,group from mapping boundaries
+53,284,7,Cyberdemon,group from mapping boundaries
+54,291,7,Kronos,group from mapping boundaries
+55,0,0,,zero mapping; not assigned a distinct group
+56,0,0,,zero mapping; not assigned a distinct group
+57,0,0,,zero mapping; not assigned a distinct group
+58,0,0,,zero mapping; not assigned a distinct group
+59,0,0,,zero mapping; not assigned a distinct group
+60,0,0,,zero mapping; not assigned a distinct group
+61,0,0,,zero mapping; not assigned a distinct group
+62,0,0,,zero mapping; not assigned a distinct group
+63,0,0,,zero mapping; not assigned a distinct group
+64,0,0,,zero mapping; not assigned a distinct group
+65,298,4,Red Key,group from mapping boundaries
+66,302,4,Blue Key,group from mapping boundaries
+67,306,4,Green Key,group from mapping boundaries
+68,0,0,,zero mapping; not assigned a distinct group
+69,0,0,,zero mapping; not assigned a distinct group
+70,0,0,,zero mapping; not assigned a distinct group
+71,0,0,,zero mapping; not assigned a distinct group
+72,0,0,,zero mapping; not assigned a distinct group
+73,310,4,Yellow Key,group from mapping boundaries
+74,0,0,,zero mapping; not assigned a distinct group
+75,0,0,,zero mapping; not assigned a distinct group
+76,0,0,,zero mapping; not assigned a distinct group
+77,0,0,,zero mapping; not assigned a distinct group
+78,0,0,,zero mapping; not assigned a distinct group
+79,0,0,,zero mapping; not assigned a distinct group
+80,0,0,,zero mapping; not assigned a distinct group
+81,314,4,Halon Can,group from mapping boundaries
+82,0,0,Halon Cans,zero mapping; not assigned a distinct group
+83,318,4,Bullet Clip,group from mapping boundaries
+84,0,0,Bullet Clips,zero mapping; not assigned a distinct group
+85,322,4,Shell Clip,group from mapping boundaries
+86,0,0,Shell Clips,zero mapping; not assigned a distinct group
+87,326,4,Rocket,group from mapping boundaries
+88,0,0,Rockets,zero mapping; not assigned a distinct group
+89,330,4,Cell Clip,group from mapping boundaries
+90,0,0,Cell Clips,zero mapping; not assigned a distinct group
+91,334,4,Health Vial,group from mapping boundaries
+92,338,4,Armor Shard,group from mapping boundaries
+93,342,4,Flak Jacket,group from mapping boundaries
+94,346,4,Combat Suit,group from mapping boundaries
+95,350,4,1 credit,group from mapping boundaries
+96,354,4,5 credits,group from mapping boundaries
+97,0,0,,zero mapping; not assigned a distinct group
+98,0,0,,zero mapping; not assigned a distinct group
+99,358,4,Sm Medkit,group from mapping boundaries
+100,362,4,Lg Medkit,group from mapping boundaries
+101,366,4,Soul Sphere,group from mapping boundaries
+102,370,4,Berserker,group from mapping boundaries
+103,0,0,,zero mapping; not assigned a distinct group
+104,0,0,,zero mapping; not assigned a distinct group
+105,0,0,,zero mapping; not assigned a distinct group
+106,0,0,,zero mapping; not assigned a distinct group
+107,0,0,,zero mapping; not assigned a distinct group
+108,0,0,,zero mapping; not assigned a distinct group
+109,0,0,,zero mapping; not assigned a distinct group
+110,374,4,Dog Collar,group from mapping boundaries
+111,0,0,,zero mapping; not assigned a distinct group
+112,0,0,,zero mapping; not assigned a distinct group
+113,0,0,,zero mapping; not assigned a distinct group
+114,0,0,,zero mapping; not assigned a distinct group
+115,0,0,,zero mapping; not assigned a distinct group
+116,0,0,,zero mapping; not assigned a distinct group
+117,0,0,,zero mapping; not assigned a distinct group
+118,0,0,,zero mapping; not assigned a distinct group
+119,0,0,,zero mapping; not assigned a distinct group
+120,0,0,,zero mapping; not assigned a distinct group
+121,0,0,,zero mapping; not assigned a distinct group
+122,0,0,,zero mapping; not assigned a distinct group
+123,0,0,,zero mapping; not assigned a distinct group
+124,0,0,,zero mapping; not assigned a distinct group
+125,0,0,,zero mapping; not assigned a distinct group
+126,0,0,,zero mapping; not assigned a distinct group
+127,0,0,,zero mapping; not assigned a distinct group
+128,378,4,Lava Pool,group from mapping boundaries
+129,382,4,Fire,group from mapping boundaries
+130,386,4,Barrel,group from mapping boundaries
+131,390,4,Power Coupling,group from mapping boundaries
+132,394,4,Sink,group from mapping boundaries
+133,398,4,Toilet,group from mapping boundaries
+134,402,4,Chair,group from mapping boundaries
+135,406,4,Yellow Lamp,group from mapping boundaries
+136,410,4,,group from mapping boundaries
+137,414,4,,group from mapping boundaries
+138,418,4,,group from mapping boundaries
+139,422,4,Cabinet,group from mapping boundaries
+140,426,4,Blue Lamp,group from mapping boundaries
+141,430,4,Table,group from mapping boundaries
+142,434,4,Bunk Beds,group from mapping boundaries
+143,438,4,,group from mapping boundaries
+144,442,4,,group from mapping boundaries
+145,446,4,Civilian,group from mapping boundaries
+146,450,4,Scientist,group from mapping boundaries
+147,454,4,Marine,group from mapping boundaries
+148,458,4,Scientist,group from mapping boundaries
+149,462,4,Dr. Guerard,group from mapping boundaries
+150,466,4,Civilian,group from mapping boundaries
+151,470,4,Civilian,group from mapping boundaries
+152,474,4,Marine,group from mapping boundaries
+153,0,0,,zero mapping; not assigned a distinct group
+154,0,0,,zero mapping; not assigned a distinct group
+155,0,0,,zero mapping; not assigned a distinct group
+156,0,0,,zero mapping; not assigned a distinct group
+157,0,0,,zero mapping; not assigned a distinct group
+158,0,0,,zero mapping; not assigned a distinct group
+159,0,0,,zero mapping; not assigned a distinct group
+160,0,0,,zero mapping; not assigned a distinct group
+161,478,4,Crate,group from mapping boundaries
+162,482,4,Crate,group from mapping boundaries
+163,0,0,,zero mapping; not assigned a distinct group
+164,0,0,,zero mapping; not assigned a distinct group
+165,0,0,,zero mapping; not assigned a distinct group
+166,0,0,,zero mapping; not assigned a distinct group
+167,0,0,,zero mapping; not assigned a distinct group
+168,0,0,,zero mapping; not assigned a distinct group
+169,0,0,,zero mapping; not assigned a distinct group
+170,0,0,,zero mapping; not assigned a distinct group
+171,0,0,,zero mapping; not assigned a distinct group
+172,0,0,,zero mapping; not assigned a distinct group
+173,0,0,,zero mapping; not assigned a distinct group
+174,0,0,,zero mapping; not assigned a distinct group
+175,0,0,,zero mapping; not assigned a distinct group
+176,0,0,,zero mapping; not assigned a distinct group
+177,0,0,,zero mapping; not assigned a distinct group
+178,0,0,,zero mapping; not assigned a distinct group
+179,0,0,,zero mapping; not assigned a distinct group
+180,486,4,,group from mapping boundaries
+181,490,4,,group from mapping boundaries
+182,494,4,,group from mapping boundaries
+183,498,4,,group from mapping boundaries
+184,502,4,,group from mapping boundaries
+185,506,4,,group from mapping boundaries
+186,510,4,,group from mapping boundaries
+187,514,4,,group from mapping boundaries
+188,518,4,,group from mapping boundaries
+189,522,4,,group from mapping boundaries
+190,526,4,,group from mapping boundaries
+191,530,4,,group from mapping boundaries
+192,0,0,,zero mapping; not assigned a distinct group
+193,0,0,,zero mapping; not assigned a distinct group
+194,0,0,,zero mapping; not assigned a distinct group
+195,0,0,,zero mapping; not assigned a distinct group
+196,0,0,,zero mapping; not assigned a distinct group
+197,0,0,,zero mapping; not assigned a distinct group
+198,0,0,,zero mapping; not assigned a distinct group
+199,0,0,,zero mapping; not assigned a distinct group
+200,534,4,,group from mapping boundaries
+201,538,4,,group from mapping boundaries
+202,542,4,,group from mapping boundaries
+203,546,4,,group from mapping boundaries
+204,550,4,,group from mapping boundaries
+205,554,4,,group from mapping boundaries
+206,558,4,,group from mapping boundaries
+207,0,0,,zero mapping; not assigned a distinct group
+208,0,0,,zero mapping; not assigned a distinct group
+209,562,4,,group from mapping boundaries
+210,566,4,,group from mapping boundaries
+211,570,4,,group from mapping boundaries
+212,574,4,,group from mapping boundaries
+213,578,4,,group from mapping boundaries
+214,582,4,,group from mapping boundaries
+215,586,4,,group from mapping boundaries
+216,590,4,,group from mapping boundaries
+217,594,4,,group from mapping boundaries
+218,0,0,,zero mapping; not assigned a distinct group
+219,0,0,,zero mapping; not assigned a distinct group
+220,598,4,,group from mapping boundaries
+221,0,0,,zero mapping; not assigned a distinct group
+222,0,0,,zero mapping; not assigned a distinct group
+223,0,0,,zero mapping; not assigned a distinct group
+224,0,0,,zero mapping; not assigned a distinct group
+225,0,0,,zero mapping; not assigned a distinct group
+226,0,0,,zero mapping; not assigned a distinct group
+227,0,0,,zero mapping; not assigned a distinct group
+228,0,0,,zero mapping; not assigned a distinct group
+229,0,0,,zero mapping; not assigned a distinct group
+230,0,0,,zero mapping; not assigned a distinct group
+231,0,0,,zero mapping; not assigned a distinct group
+232,0,0,,zero mapping; not assigned a distinct group
+233,0,0,,zero mapping; not assigned a distinct group
+234,0,0,,zero mapping; not assigned a distinct group
+235,0,0,,zero mapping; not assigned a distinct group
+236,0,0,,zero mapping; not assigned a distinct group
+237,0,0,,zero mapping; not assigned a distinct group
+238,0,0,,zero mapping; not assigned a distinct group
+239,0,0,,zero mapping; not assigned a distinct group
+240,602,4,,group from mapping boundaries
+241,606,4,,group from mapping boundaries
+242,610,4,,group from mapping boundaries
+243,614,4,,group from mapping boundaries
+244,618,4,,group from mapping boundaries
+245,622,4,,group from mapping boundaries
+246,626,4,,group from mapping boundaries
+247,630,4,,group from mapping boundaries
+248,634,4,,group from mapping boundaries
+249,638,4,,group from mapping boundaries
+250,642,4,,group from mapping boundaries
+251,646,4,,group from mapping boundaries

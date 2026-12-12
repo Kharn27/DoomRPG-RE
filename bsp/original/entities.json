@@ -1,0 +1,692 @@
+{
+  "1": {
+    "name": "Axe",
+    "type": 5,
+    "subtype": 0,
+    "parm": 0
+  },
+  "2": {
+    "name": "Fire Ext",
+    "type": 5,
+    "subtype": 1,
+    "parm": 10
+  },
+  "3": {
+    "name": "Shotgun",
+    "type": 5,
+    "subtype": 3,
+    "parm": 8
+  },
+  "4": {
+    "name": "Super Shotgn",
+    "type": 5,
+    "subtype": 5,
+    "parm": 10
+  },
+  "5": {
+    "name": "Chaingun",
+    "type": 5,
+    "subtype": 4,
+    "parm": 12
+  },
+  "6": {
+    "name": "Rocket Lnchr",
+    "type": 5,
+    "subtype": 7,
+    "parm": 4
+  },
+  "7": {
+    "name": "Plasma Gun",
+    "type": 5,
+    "subtype": 6,
+    "parm": 12
+  },
+  "8": {
+    "name": "BFG",
+    "type": 5,
+    "subtype": 8,
+    "parm": 15
+  },
+  "9": {
+    "name": "Pistol",
+    "type": 5,
+    "subtype": 2,
+    "parm": 0
+  },
+  "10": {
+    "name": "Hellhound",
+    "type": 5,
+    "subtype": 9,
+    "parm": 0
+  },
+  "11": {
+    "name": "Cerberus",
+    "type": 5,
+    "subtype": 10,
+    "parm": 0
+  },
+  "12": {
+    "name": "Demon Wolf",
+    "type": 5,
+    "subtype": 11,
+    "parm": 0
+  },
+  "17": {
+    "name": "Zombie Pvt",
+    "type": 1,
+    "subtype": 0,
+    "parm": 294
+  },
+  "18": {
+    "name": "Zombie Lt",
+    "type": 1,
+    "subtype": 0,
+    "parm": 467
+  },
+  "19": {
+    "name": "Zombie Cpt",
+    "type": 1,
+    "subtype": 0,
+    "parm": 640
+  },
+  "20": {
+    "name": "Hellhound",
+    "type": 1,
+    "subtype": 1,
+    "parm": 294
+  },
+  "21": {
+    "name": "Cerberus",
+    "type": 1,
+    "subtype": 1,
+    "parm": 467
+  },
+  "22": {
+    "name": "Demon Wolf",
+    "type": 1,
+    "subtype": 1,
+    "parm": 640
+  },
+  "23": {
+    "name": "Troop",
+    "type": 1,
+    "subtype": 2,
+    "parm": 294
+  },
+  "24": {
+    "name": "Commando",
+    "type": 1,
+    "subtype": 2,
+    "parm": 467
+  },
+  "25": {
+    "name": "Assassin",
+    "type": 1,
+    "subtype": 2,
+    "parm": 640
+  },
+  "26": {
+    "name": "Impling",
+    "type": 1,
+    "subtype": 3,
+    "parm": 294
+  },
+  "27": {
+    "name": "Imp",
+    "type": 1,
+    "subtype": 3,
+    "parm": 467
+  },
+  "28": {
+    "name": "Imp Lord",
+    "type": 1,
+    "subtype": 3,
+    "parm": 640
+  },
+  "29": {
+    "name": "Phantom",
+    "type": 1,
+    "subtype": 4,
+    "parm": 294
+  },
+  "30": {
+    "name": "Lost Soul",
+    "type": 1,
+    "subtype": 4,
+    "parm": 467
+  },
+  "31": {
+    "name": "Nightmare",
+    "type": 1,
+    "subtype": 4,
+    "parm": 640
+  },
+  "32": {
+    "name": "Bull Demon",
+    "type": 1,
+    "subtype": 5,
+    "parm": 294
+  },
+  "33": {
+    "name": "Pinky",
+    "type": 1,
+    "subtype": 5,
+    "parm": 467
+  },
+  "34": {
+    "name": "Belphegor",
+    "type": 1,
+    "subtype": 5,
+    "parm": 640
+  },
+  "35": {
+    "name": "Malwrath",
+    "type": 1,
+    "subtype": 6,
+    "parm": 294
+  },
+  "36": {
+    "name": "Cacodemon",
+    "type": 1,
+    "subtype": 6,
+    "parm": 467
+  },
+  "37": {
+    "name": "Wretched",
+    "type": 1,
+    "subtype": 6,
+    "parm": 640
+  },
+  "38": {
+    "name": "Beholder",
+    "type": 1,
+    "subtype": 7,
+    "parm": 294
+  },
+  "39": {
+    "name": "Rahovart",
+    "type": 1,
+    "subtype": 7,
+    "parm": 467
+  },
+  "40": {
+    "name": "Pain Elemental",
+    "type": 1,
+    "subtype": 7,
+    "parm": 640
+  },
+  "41": {
+    "name": "Ghoul",
+    "type": 1,
+    "subtype": 8,
+    "parm": 294
+  },
+  "42": {
+    "name": "Fiend",
+    "type": 1,
+    "subtype": 8,
+    "parm": 467
+  },
+  "43": {
+    "name": "Revenant",
+    "type": 1,
+    "subtype": 8,
+    "parm": 640
+  },
+  "44": {
+    "name": "Behemoth",
+    "type": 1,
+    "subtype": 9,
+    "parm": 294
+  },
+  "45": {
+    "name": "Mancubus",
+    "type": 1,
+    "subtype": 9,
+    "parm": 467
+  },
+  "46": {
+    "name": "Druj",
+    "type": 1,
+    "subtype": 9,
+    "parm": 640
+  },
+  "47": {
+    "name": "Infernis",
+    "type": 1,
+    "subtype": 10,
+    "parm": 294
+  },
+  "48": {
+    "name": "Archvile",
+    "type": 1,
+    "subtype": 10,
+    "parm": 467
+  },
+  "49": {
+    "name": "Apollyon",
+    "type": 1,
+    "subtype": 10,
+    "parm": 640
+  },
+  "50": {
+    "name": "Ogre",
+    "type": 1,
+    "subtype": 11,
+    "parm": 294
+  },
+  "51": {
+    "name": "Hell Knight",
+    "type": 1,
+    "subtype": 11,
+    "parm": 467
+  },
+  "52": {
+    "name": "Baron",
+    "type": 1,
+    "subtype": 11,
+    "parm": 640
+  },
+  "53": {
+    "name": "Cyberdemon",
+    "type": 1,
+    "subtype": 12,
+    "parm": 294
+  },
+  "54": {
+    "name": "Kronos",
+    "type": 1,
+    "subtype": 13,
+    "parm": 294
+  },
+  "65": {
+    "name": "Red Key",
+    "type": 3,
+    "subtype": 24,
+    "parm": 3
+  },
+  "66": {
+    "name": "Blue Key",
+    "type": 3,
+    "subtype": 24,
+    "parm": 2
+  },
+  "67": {
+    "name": "Green Key",
+    "type": 3,
+    "subtype": 24,
+    "parm": 0
+  },
+  "73": {
+    "name": "Yellow Key",
+    "type": 3,
+    "subtype": 24,
+    "parm": 1
+  },
+  "81": {
+    "name": "Halon Can",
+    "type": 6,
+    "subtype": 0,
+    "parm": 3
+  },
+  "82": {
+    "name": "Halon Cans",
+    "type": 16,
+    "subtype": 0,
+    "parm": 10
+  },
+  "83": {
+    "name": "Bullet Clip",
+    "type": 6,
+    "subtype": 1,
+    "parm": 4
+  },
+  "84": {
+    "name": "Bullet Clips",
+    "type": 16,
+    "subtype": 1,
+    "parm": 10
+  },
+  "85": {
+    "name": "Shell Clip",
+    "type": 6,
+    "subtype": 2,
+    "parm": 4
+  },
+  "86": {
+    "name": "Shell Clips",
+    "type": 16,
+    "subtype": 2,
+    "parm": 10
+  },
+  "87": {
+    "name": "Rocket",
+    "type": 6,
+    "subtype": 3,
+    "parm": 1
+  },
+  "88": {
+    "name": "Rockets",
+    "type": 16,
+    "subtype": 3,
+    "parm": 4
+  },
+  "89": {
+    "name": "Cell Clip",
+    "type": 6,
+    "subtype": 4,
+    "parm": 4
+  },
+  "90": {
+    "name": "Cell Clips",
+    "type": 16,
+    "subtype": 4,
+    "parm": 10
+  },
+  "91": {
+    "name": "Health Vial",
+    "type": 3,
+    "subtype": 20,
+    "parm": 4
+  },
+  "92": {
+    "name": "Armor Shard",
+    "type": 3,
+    "subtype": 21,
+    "parm": 4
+  },
+  "93": {
+    "name": "Flak Jacket",
+    "type": 3,
+    "subtype": 21,
+    "parm": 25
+  },
+  "94": {
+    "name": "Combat Suit",
+    "type": 3,
+    "subtype": 21,
+    "parm": 50
+  },
+  "95": {
+    "name": "1 credit",
+    "type": 3,
+    "subtype": 22,
+    "parm": 1
+  },
+  "96": {
+    "name": "5 credits",
+    "type": 3,
+    "subtype": 23,
+    "parm": 5
+  },
+  "99": {
+    "name": "Sm Medkit",
+    "type": 4,
+    "subtype": 25,
+    "parm": 25
+  },
+  "100": {
+    "name": "Lg Medkit",
+    "type": 4,
+    "subtype": 26,
+    "parm": 75
+  },
+  "101": {
+    "name": "Soul Sphere",
+    "type": 4,
+    "subtype": 27,
+    "parm": 0
+  },
+  "102": {
+    "name": "Berserker",
+    "type": 4,
+    "subtype": 28,
+    "parm": 0
+  },
+  "110": {
+    "name": "Dog Collar",
+    "type": 4,
+    "subtype": 29,
+    "parm": 0
+  },
+  "145": {
+    "name": "Civilian",
+    "type": 2,
+    "subtype": 0,
+    "parm": 0
+  },
+  "146": {
+    "name": "Scientist",
+    "type": 2,
+    "subtype": 0,
+    "parm": 0
+  },
+  "147": {
+    "name": "Marine",
+    "type": 2,
+    "subtype": 0,
+    "parm": 0
+  },
+  "148": {
+    "name": "Scientist",
+    "type": 2,
+    "subtype": 0,
+    "parm": 0
+  },
+  "149": {
+    "name": "Dr. Guerard",
+    "type": 2,
+    "subtype": 0,
+    "parm": 0
+  },
+  "150": {
+    "name": "Civilian",
+    "type": 2,
+    "subtype": 0,
+    "parm": 0
+  },
+  "151": {
+    "name": "Civilian",
+    "type": 2,
+    "subtype": 0,
+    "parm": 0
+  },
+  "152": {
+    "name": "Marine",
+    "type": 2,
+    "subtype": 0,
+    "parm": 0
+  },
+  "128": {
+    "name": "Lava Pool",
+    "type": 11,
+    "subtype": 0,
+    "parm": 0
+  },
+  "129": {
+    "name": "Fire",
+    "type": 10,
+    "subtype": 0,
+    "parm": 0
+  },
+  "130": {
+    "name": "Barrel",
+    "type": 12,
+    "subtype": 1,
+    "parm": 4095
+  },
+  "131": {
+    "name": "Power Coupling",
+    "type": 12,
+    "subtype": 4,
+    "parm": 4095
+  },
+  "132": {
+    "name": "Sink",
+    "type": 13,
+    "subtype": 0,
+    "parm": 0
+  },
+  "133": {
+    "name": "Toilet",
+    "type": 13,
+    "subtype": 0,
+    "parm": 0
+  },
+  "134": {
+    "name": "Chair",
+    "type": 13,
+    "subtype": 0,
+    "parm": 0
+  },
+  "135": {
+    "name": "Yellow Lamp",
+    "type": 7,
+    "subtype": 0,
+    "parm": 0
+  },
+  "139": {
+    "name": "Cabinet",
+    "type": 7,
+    "subtype": 0,
+    "parm": 0
+  },
+  "140": {
+    "name": "Blue Lamp",
+    "type": 7,
+    "subtype": 0,
+    "parm": 0
+  },
+  "141": {
+    "name": "Table",
+    "type": 13,
+    "subtype": 0,
+    "parm": 0
+  },
+  "142": {
+    "name": "Bunk Beds",
+    "type": 7,
+    "subtype": 0,
+    "parm": 0
+  },
+  "161": {
+    "name": "Crate",
+    "type": 12,
+    "subtype": 2,
+    "parm": 4095
+  },
+  "162": {
+    "name": "Crate",
+    "type": 12,
+    "subtype": 2,
+    "parm": 4095
+  },
+  "306": {
+    "name": "Jammed Door",
+    "type": 12,
+    "subtype": 3,
+    "parm": 1
+  },
+  "332": {
+    "name": "Weak Wall",
+    "type": 12,
+    "subtype": 3,
+    "parm": 1
+  },
+  "305": {
+    "name": "Door",
+    "type": 0,
+    "subtype": 0,
+    "parm": 0
+  },
+  "308": {
+    "name": "Red Door",
+    "type": 0,
+    "subtype": 0,
+    "parm": 0
+  },
+  "309": {
+    "name": "Blue Door",
+    "type": 0,
+    "subtype": 0,
+    "parm": 0
+  },
+  "310": {
+    "name": "Green Door",
+    "type": 0,
+    "subtype": 0,
+    "parm": 0
+  },
+  "311": {
+    "name": "Yellow Door",
+    "type": 0,
+    "subtype": 0,
+    "parm": 0
+  },
+  "312": {
+    "name": "Exit Door",
+    "type": 0,
+    "subtype": 0,
+    "parm": 0
+  },
+  "314": {
+    "name": "Locked Door",
+    "type": 0,
+    "subtype": 1,
+    "parm": 0
+  },
+  "315": {
+    "name": "Unlocked Door",
+    "type": 0,
+    "subtype": 2,
+    "parm": 0
+  },
+  "338": {
+    "name": "",
+    "type": 7,
+    "subtype": 4,
+    "parm": 0
+  },
+  "339": {
+    "name": "Portal",
+    "type": 7,
+    "subtype": 3,
+    "parm": 0
+  },
+  "359": {
+    "name": "Computer",
+    "type": 7,
+    "subtype": 5,
+    "parm": 0
+  },
+  "360": {
+    "name": "Item Vendor",
+    "type": 7,
+    "subtype": 0,
+    "parm": 0
+  },
+  "513": {
+    "name": "",
+    "type": 9,
+    "subtype": 0,
+    "parm": 0
+  },
+  "514": {
+    "name": "",
+    "type": 14,
+    "subtype": 0,
+    "parm": 0
+  },
+  "515": {
+    "name": "",
+    "type": 15,
+    "subtype": 0,
+    "parm": 0
+  },
+  "666": {
+    "name": "",
+    "type": 8,
+    "subtype": 0,
+    "parm": 0
+  }
+}

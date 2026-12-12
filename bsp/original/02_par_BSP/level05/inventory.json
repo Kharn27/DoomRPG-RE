@@ -1,0 +1,144 @@
+{
+  "bsp": "level05.bsp",
+  "name": "Sector 5",
+  "bytes": 25706,
+  "sha256": "3b3d6a8638d22d9eb7b6988bd14bee24c6536f28f6b32b998f0d834994b466f2",
+  "sprite_records": 504,
+  "resolved_groups": 42,
+  "frame_pngs": 204,
+  "unresolved_ids": [],
+  "change_sprite_ids": [],
+  "trailing_bytes": 0,
+  "resource_reasons": {
+    "36": [
+      "BSP sprite"
+    ],
+    "18": [
+      "BSP sprite"
+    ],
+    "33": [
+      "BSP sprite"
+    ],
+    "42": [
+      "BSP sprite"
+    ],
+    "21": [
+      "BSP sprite"
+    ],
+    "48": [
+      "BSP sprite"
+    ],
+    "146": [
+      "BSP sprite"
+    ],
+    "96": [
+      "BSP sprite"
+    ],
+    "19": [
+      "BSP sprite"
+    ],
+    "22": [
+      "BSP sprite"
+    ],
+    "89": [
+      "BSP companion_pickup",
+      "BSP sprite"
+    ],
+    "213": [
+      "BSP sprite"
+    ],
+    "150": [
+      "BSP sprite"
+    ],
+    "137": [
+      "BSP sprite"
+    ],
+    "91": [
+      "BSP sprite"
+    ],
+    "130": [
+      "BSP sprite"
+    ],
+    "211": [
+      "BSP sprite"
+    ],
+    "85": [
+      "BSP companion_pickup",
+      "BSP sprite"
+    ],
+    "87": [
+      "BSP sprite"
+    ],
+    "92": [
+      "BSP sprite"
+    ],
+    "145": [
+      "BSP sprite"
+    ],
+    "99": [
+      "BSP sprite"
+    ],
+    "209": [
+      "BSP sprite"
+    ],
+    "93": [
+      "BSP sprite"
+    ],
+    "129": [
+      "BSP sprite"
+    ],
+    "34": [
+      "BSP sprite"
+    ],
+    "95": [
+      "BSP sprite"
+    ],
+    "162": [
+      "BSP sprite"
+    ],
+    "210": [
+      "BSP sprite"
+    ],
+    "81": [
+      "BSP companion_pickup",
+      "BSP sprite"
+    ],
+    "161": [
+      "BSP sprite"
+    ],
+    "216": [
+      "BSP sprite"
+    ],
+    "100": [
+      "BSP sprite"
+    ],
+    "83": [
+      "BSP companion_pickup",
+      "BSP sprite"
+    ],
+    "43": [
+      "BSP sprite"
+    ],
+    "94": [
+      "BSP sprite"
+    ],
+    "138": [
+      "BSP sprite"
+    ],
+    "37": [
+      "BSP sprite"
+    ],
+    "102": [
+      "BSP sprite"
+    ],
+    "51": [
+      "BSP sprite"
+    ],
+    "6": [
+      "BSP sprite"
+    ],
+    "66": [
+      "BSP sprite"
+    ]
+  }
+}

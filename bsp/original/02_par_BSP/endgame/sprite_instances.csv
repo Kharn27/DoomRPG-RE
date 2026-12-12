@@ -1,0 +1,50 @@
+﻿record,raw_x,raw_y,raw_logical_id,flags_hex,kind,resolved_sprite_id,entity_name
+0,12,228,17,00000011,sprite,17,Zombie Pvt
+1,12,236,47,0000002f,sprite,47,Infernis
+2,20,228,18,00000012,sprite,18,Zombie Lt
+3,20,236,48,00000030,sprite,48,Archvile
+4,28,228,19,00000013,sprite,19,Zombie Cpt
+5,28,236,49,00000031,sprite,49,Apollyon
+6,36,228,20,00000014,sprite,20,Hellhound
+7,36,236,50,00000032,sprite,50,Ogre
+8,44,228,21,00000015,sprite,21,Cerberus
+9,44,236,51,00000033,sprite,51,Hell Knight
+10,52,228,22,00000016,sprite,22,Demon Wolf
+11,52,236,52,00000034,sprite,52,Baron
+12,60,228,23,00000017,sprite,23,Troop
+13,60,236,54,00000036,sprite,54,Kronos
+14,68,228,24,00000018,sprite,24,Commando
+15,68,236,53,00000035,sprite,53,Cyberdemon
+16,76,228,25,00000019,sprite,25,Assassin
+17,84,228,26,0000001a,sprite,26,Impling
+18,92,196,131,00000083,sprite,131,Power Coupling
+19,92,228,27,0000001b,sprite,27,Imp
+20,100,204,137,00000089,sprite,137,
+21,100,228,28,0000001c,sprite,28,Imp Lord
+22,108,228,29,0000001d,sprite,29,Phantom
+23,116,204,137,00000089,sprite,137,
+24,116,228,30,0000001e,sprite,30,Lost Soul
+25,124,228,31,0000001f,sprite,31,Nightmare
+26,132,204,137,00000089,sprite,137,
+27,132,228,32,00000020,sprite,32,Bull Demon
+28,140,196,131,00000083,sprite,131,Power Coupling
+29,140,228,33,00000021,sprite,33,Pinky
+30,148,228,34,00000022,sprite,34,Belphegor
+31,156,228,35,00000023,sprite,35,Malwrath
+32,164,228,36,00000024,sprite,36,Cacodemon
+33,172,228,37,00000025,sprite,37,Wretched
+34,180,228,38,00000026,sprite,38,Beholder
+35,180,228,29,0001001d,sprite,29,Phantom
+36,180,228,29,0001001d,sprite,29,Phantom
+37,188,228,39,00000027,sprite,39,Rahovart
+38,188,228,30,0001001e,sprite,30,Lost Soul
+39,188,228,30,0001001e,sprite,30,Lost Soul
+40,196,228,40,00000028,sprite,40,Pain Elemental
+41,196,228,31,0001001f,sprite,31,Nightmare
+42,196,228,31,0001001f,sprite,31,Nightmare
+43,204,228,41,00000029,sprite,41,Ghoul
+44,212,228,42,0000002a,sprite,42,Fiend
+45,220,228,43,0000002b,sprite,43,Revenant
+46,228,228,44,0000002c,sprite,44,Behemoth
+47,236,228,45,0000002d,sprite,45,Mancubus
+48,244,228,46,0000002e,sprite,46,Druj

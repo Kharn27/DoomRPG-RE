@@ -1,0 +1,59 @@
+{
+  "bsp": "menu.bsp",
+  "name": "DoomRPG",
+  "bytes": 4494,
+  "sha256": "1d36d4b2b1d696639a536202f77134a0327929f0dea627a28d48a55aab3b8ef2",
+  "sprite_records": 44,
+  "resolved_groups": 15,
+  "frame_pngs": 75,
+  "unresolved_ids": [],
+  "change_sprite_ids": [],
+  "trailing_bytes": 0,
+  "resource_reasons": {
+    "135": [
+      "BSP sprite"
+    ],
+    "137": [
+      "BSP sprite"
+    ],
+    "17": [
+      "BSP sprite"
+    ],
+    "213": [
+      "BSP sprite"
+    ],
+    "216": [
+      "BSP sprite"
+    ],
+    "32": [
+      "BSP sprite"
+    ],
+    "129": [
+      "BSP sprite"
+    ],
+    "25": [
+      "BSP sprite"
+    ],
+    "27": [
+      "BSP sprite"
+    ],
+    "209": [
+      "BSP sprite"
+    ],
+    "140": [
+      "BSP sprite"
+    ],
+    "37": [
+      "BSP sprite"
+    ],
+    "220": [
+      "BSP sprite"
+    ],
+    "141": [
+      "BSP sprite"
+    ],
+    "136": [
+      "glow dependency"
+    ]
+  }
+}
