@@ -13,6 +13,7 @@ h=r"""
 #include <stdio.h>
 #include <string.h>
 #include "esp_res60_billboard_raster.h"
+#include "esp_res60_sprite_depth_blocks.h"
 #include "esp_res60_billboard_queue.h"
 #include "esp_res60_tile_audit.h"
 #include "esp_res60_tile_raster.h"
@@ -338,9 +339,54 @@ static void batchQueueTest(void){
 }
 static uint16_t frame[192U*144U+2U];
 static uint16_t depths[192];
+static unsigned depthCalls;
+static int depthFault=-1;
 int EspRes60WallMaterial_depthAt(uint32_t x,uint16_t* out){
-    if(x>=192||!out)return 0;
+    ++depthCalls;
+    if(x>=192||!out||(int)x==depthFault)return 0;
     *out=depths[x];return 1;
+}
+static void depthBlocksTest(void){
+    EspRes60SpriteDepthBlocks blocks;
+    uint32_t seed=0x92a60U;
+    unsigned long baseline=0,optimized=0;
+    assert(sizeof(blocks)==48U);
+    for(unsigned plan=0;plan<64U;++plan){
+        for(unsigned x=0;x<192U;++x){
+            seed=seed*1664525U+1013904223U;
+            depths[x]=plan==0?0U:plan==1?20U:plan==2?4096U:
+                (uint16_t)((seed>>16U)%4097U);
+            if(plan%4U==3U)depths[x]=(x%13U==0U)?0U:70U;
+        }
+        depthCalls=0;
+        assert(EspRes60SpriteDepthBlocks_build(&blocks)&&depthCalls==192U);
+        optimized+=depthCalls;
+        for(unsigned i=0;i<2048U;++i){
+            seed=seed*1664525U+1013904223U;
+            const int32_t d=20+(int32_t)(seed%4077U);
+            seed=seed*1664525U+1013904223U;
+            const int32_t side=(int32_t)(seed%8193U)-4096;
+            seed=seed*1664525U+1013904223U;
+            const int32_t lo=i%2U?(int32_t)(seed%256U):0;
+            int32_t hi=i%2U?lo+(int32_t)((seed>>16U)%64U):255;
+            if(hi>255)hi=255;
+            depthCalls=0;
+            const int expected=EspRes60Billboard_visibleColumns(d,side,lo,hi);
+            baseline+=depthCalls;
+            depthCalls=0;
+            assert(EspRes60SpriteDepthBlocks_visible(&blocks,d,side,lo,hi)==expected);
+            optimized+=depthCalls;
+        }
+    }
+    for(unsigned x=0;x<192U;++x)depths[x]=20U;
+    assert(EspRes60SpriteDepthBlocks_build(&blocks));
+    depthCalls=0;
+    assert(EspRes60SpriteDepthBlocks_visible(&blocks,128,0,0,255)==0&&depthCalls==0);
+    assert(EspRes60SpriteDepthBlocks_visible(&blocks,19,0,0,255)==-1);
+    assert(EspRes60SpriteDepthBlocks_visible(&blocks,20,0,0,256)==-1);
+    depthFault=191;assert(!EspRes60SpriteDepthBlocks_build(&blocks));depthFault=-1;
+    assert(optimized<baseline);
+    printf("RES60-P92j DEPTH BLOCKS PASS cases=131072 calls=%lu->%lu bytes=48\n",baseline,optimized);
 }
 static inline int referencePaint(uint16_t* fb,size_t bytes,
     int32_t rawDepth,int32_t side,uint8_t viewZ,int xMin,int yMin,
@@ -514,6 +560,7 @@ static void tileRasterTest(void){
     puts("RES60-P67 OPAQUE TILE C11 PASS");
 }
 int main(void){
+    depthBlocksTest();
     tileRasterTest();tileAuditTest();tilePlanTest();
     coveragePlanTest();
     junctionPlanTest();smallPlanTest();tileWitnessTest();tileRayWitnessTest();batchQueueTest();

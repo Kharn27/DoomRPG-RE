@@ -39,6 +39,9 @@
 #if DOOMRPG_RES60_P43_BILLBOARDS
 #include "esp_res60_billboard.h"
 #include "esp_res60_billboard_raster.h"
+#if DOOMRPG_RES60_P44_SHARED_SPRITES
+#include "esp_res60_sprite_depth_blocks.h"
+#endif
 #if defined(ARDUINO) && defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER && defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME
 #include "esp_native_dynamic_line_render.h"
 #endif
@@ -1038,6 +1041,11 @@ static int res60RenderBillboards(uint16_t* fb,size_t bytes,void* scratch,size_t 
     const uintptr_t a=(uintptr_t)scratch,b=(uintptr_t)fb;
     if((a>=b&&a-b<bytes)||(b>=a&&b-a<6144U))return 0;
     Res60BillboardScratch* work=(Res60BillboardScratch*)scratch;
+#if DOOMRPG_RES60_P44_SHARED_SPRITES
+    /* P92j: immutable published wall-depth summary, once per resident frame. */
+    EspRes60SpriteDepthBlocks depthBlocks;
+    if(projected&&!EspRes60SpriteDepthBlocks_build(&depthBlocks))return 0;
+#endif
     int sourcesReady=0;
     do {
     count=0;pending=0;
@@ -1179,7 +1187,8 @@ static int res60RenderBillboards(uint16_t* fb,size_t bytes,void* scratch,size_t 
             centerFront=!wall||depth<=(int32_t)wall;
         }
         if(!centerFront) {
-            int visible=EspRes60Billboard_visibleColumns(depth,side,0,255);
+            int visible=projected?EspRes60SpriteDepthBlocks_visible(&depthBlocks,depth,side,0,255):
+                EspRes60Billboard_visibleColumns(depth,side,0,255);
             if(visible<0)goto done;
             if(!visible)continue;
             stage="edge-bounds";
@@ -1199,7 +1208,8 @@ static int res60RenderBillboards(uint16_t* fb,size_t bytes,void* scratch,size_t 
                     (unsigned long)i,(unsigned)logical,(unsigned long)anim,(long)depth,(long)side);
                 goto done;
             }
-            visible=EspRes60Billboard_visibleColumns(depth,side,work->frame.xMin,work->frame.xMax);
+            visible=projected?EspRes60SpriteDepthBlocks_visible(&depthBlocks,depth,side,work->frame.xMin,work->frame.xMax):
+                EspRes60Billboard_visibleColumns(depth,side,work->frame.xMin,work->frame.xMax);
             if(visible<0)goto done;
             if(!visible)continue;
             ++result.edgeCandidates;

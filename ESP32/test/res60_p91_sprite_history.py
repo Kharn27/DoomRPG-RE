@@ -1,5 +1,15 @@
 """Exact P91c source inverse for unchanged historical P87/P44 witnesses."""
 def restore_pre_res60_p91_sprite(value: bytes) -> bytes:
+    # P92j: exact reverse of resident-only depth-block admission.
+    if b"esp_res60_sprite_depth_blocks.h" in value:
+        for new, old in (
+            (b"#include \"esp_res60_billboard_raster.h\"\n#if DOOMRPG_RES60_P44_SHARED_SPRITES\n#include \"esp_res60_sprite_depth_blocks.h\"\n#endif\n", b"#include \"esp_res60_billboard_raster.h\"\n"),
+            (b"    Res60BillboardScratch* work=(Res60BillboardScratch*)scratch;\n#if DOOMRPG_RES60_P44_SHARED_SPRITES\n    /* P92j: immutable published wall-depth summary, once per resident frame. */\n    EspRes60SpriteDepthBlocks depthBlocks;\n    if(projected&&!EspRes60SpriteDepthBlocks_build(&depthBlocks))return 0;\n#endif\n    int sourcesReady=0;\n", b"    Res60BillboardScratch* work=(Res60BillboardScratch*)scratch;\n    int sourcesReady=0;\n"),
+            (b"            int visible=projected?EspRes60SpriteDepthBlocks_visible(&depthBlocks,depth,side,0,255):\n                EspRes60Billboard_visibleColumns(depth,side,0,255);\n", b"            int visible=EspRes60Billboard_visibleColumns(depth,side,0,255);\n"),
+            (b"            visible=projected?EspRes60SpriteDepthBlocks_visible(&depthBlocks,depth,side,work->frame.xMin,work->frame.xMax):\n                EspRes60Billboard_visibleColumns(depth,side,work->frame.xMin,work->frame.xMax);\n", b"            visible=EspRes60Billboard_visibleColumns(depth,side,work->frame.xMin,work->frame.xMax);\n"),
+        ):
+            assert value.count(new)==1, "P92j sprite depth block inverse drift"
+            value=value.replace(new,old,1)
     # P92h live-only Serial compaction: reverse exact additions before historical checks.
     if b"/* P92h: keep verbose historical witnesses" in value:
         for new, old in (
