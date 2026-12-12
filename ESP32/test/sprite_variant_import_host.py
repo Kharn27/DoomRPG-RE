@@ -21,7 +21,8 @@ class VariantHost(unittest.TestCase):
     def setUpClass(cls):
         cls.dir = ROOT/"bsp/atelier/variantes/shotgun_guy"
         cls.catalogue = json.loads((ROOT/"bsp/atelier/mappings.json").read_text())
-        cls.original = (ROOT/"sdroot/DoomRPG-ESP32.pak").read_bytes()
+        cls.original = (ROOT/"sdroot/DoomRPG-ESP32-original.pak").read_bytes()
+        cls.delivered = (ROOT/"sdroot/DoomRPG-ESP32.pak").read_bytes()
         cls.capacity = sv.partition_capacity(ROOT/"ESP32/partitions_cyd_raw_pak.csv")
         cls.variant, cls.details = sv.build_variant(cls.dir, cls.catalogue)
 
@@ -56,6 +57,7 @@ class VariantHost(unittest.TestCase):
         output = sv.append_variant(self.original, "shotgun_guy", self.variant, self.catalogue)
         old, p = sv.read_pack(self.original)
         new, q = sv.read_pack(output)
+        self.assertEqual(output, self.delivered, "checked-in SD PAK must match approved PNGs")
         self.assertEqual(len(new), len(old)+1)
         self.assertEqual(len(output)-len(self.original), 5039)
         self.assertEqual(output[q:q+len(self.original)-p], self.original[p:])
@@ -69,8 +71,8 @@ class VariantHost(unittest.TestCase):
         self.assertEqual(before["payload_fnv"], "4eb90778")
         self.assertEqual(after["metadata_bytes"], before["metadata_bytes"])
         self.assertEqual(after["aligned_headroom"], 86016)
-        self.assertNotEqual(before["index_fnv"], after["index_fnv"])
-        self.assertNotEqual(before["payload_fnv"], after["payload_fnv"])
+        self.assertEqual(after["index_fnv"], "f3354d5d")
+        self.assertEqual(after["payload_fnv"], "8c750b5b")
         self.assertEqual(output, sv.append_variant(self.original, "shotgun_guy", self.variant, self.catalogue))
         with self.assertRaises(ValueError):
             sv.append_variant(output, "shotgun_guy", self.variant, self.catalogue)
