@@ -9,6 +9,24 @@ from native_boot_legals_history import restore_pre_boot_legals
 
 def restore_pre_res60_p1(main: str) -> str:
     """Remove only P1's isolated video-only boot seam for historical blob parity."""
+    # P92i: undo only the two exact UART-only changes, keeping frozen hashes.
+    uart_guard = ("#if defined(DOOMRPG_RES60_SERIAL_BAUD) && "
+                  "defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER\n")
+    if "DOOMRPG_RES60_SERIAL_BAUD" in main:
+        uart_edits = (
+            (uart_guard + '        display.print("Serial: ");\n'
+             '        display.print(DOOMRPG_RES60_SERIAL_BAUD);\n'
+             '        display.print(" / ttyUSB0");\n'
+             '#else\n        display.print("Serial: 115200 / ttyUSB0");\n#endif\n',
+             '        display.print("Serial: 115200 / ttyUSB0");\n'),
+            (uart_guard + '    Serial.begin(DOOMRPG_RES60_SERIAL_BAUD);\n'
+             '#else\n    Serial.begin(115200);\n#endif\n',
+             '    Serial.begin(115200);\n'),
+        )
+        for modern, original in uart_edits:
+            assert main.count(modern) == 1, ("P92i UART delta drift", modern)
+            main = main.replace(modern, original, 1)
+        assert "DOOMRPG_RES60_SERIAL_BAUD" not in main
     # P13's retained-map owner is isolated under the same pilot-only seam.
     # Reverse exactly this added include; historical Root-J2 SHA stays frozen.
     p13_include = ('#if DOOMRPG_RES60_P13_MAP_LEASE\n'
