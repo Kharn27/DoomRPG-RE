@@ -147,6 +147,7 @@ inline uint32_t EspLevelUpUi_crc(const void* ptr,size_t n){
 #include "esp_main_menu_skin.h"
 #include "TFT_eSPI.h"
 #include "layout.h"
+#include "esp_native_gameplay_hub_theme.h"
 #include "esp_inventory.generated.h"
 #include <cassert>
 #include <cstring>
@@ -407,11 +408,50 @@ int main(){
     assert(!EspInventoryUi_draw(&regional,&p,5,6,true,false));
     assert(regional.writes==writes&&pumps>0);
     puts("PASS INVENTORY production compositor: all 19200 touch positions, 32 ownership masks, 0/1/99 counters, 16 key masks, 3 themes, all regional/pulse pixel parity, exact scratch release, allocation refusal");
+    // Notebook uses exact shared shell geometry, with two distinct footer
+    // targets. Check every possible touch including the center gap and edges.
+    for(int y=-1;y<=120;++y)for(int x=-1;x<=160;++x){
+        unsigned e=255;
+        if(x>=0&&x<160&&y>=0&&y<120){
+            for(unsigned i=6;i<=9;++i)if(inside(expectedRects[i],x*2,y*2))e=i;
+            if(inside({163,194,239,237},x*2,y*2))e=ESP_NOTEBOOK_PREV;
+            if(inside({241,194,315,237},x*2,y*2))e=ESP_NOTEBOOK_NEXT;
+        }
+        assert(EspNotebookUi_hit(x,y)==e);
+    }
+    std::array<uint16_t,160*120> logical{};
+    for(int y=49;y<97;++y)for(int x=9;x<151;++x)
+        logical[y*160+x]=((y-49)/12)&1?ESP_HUB_COLOR_PANEL:ESP_HUB_COLOR_BG;
+    logical[49*160+9]=0xffff;
+    logical[96*160+150]=0xf800;
+    const auto witness=logical;
+    for(theme=0;theme<3;++theme){
+        TFT_eSPI first,middle,last,inventory;
+        assert(EspNotebookUi_draw(&first,logical.data(),0,3)&&!live&&!first.open);
+        assert(EspNotebookUi_draw(&middle,logical.data(),1,3)&&!live&&!middle.open);
+        assert(EspNotebookUi_draw(&last,logical.data(),2,3)&&!live&&!last.open);
+        assert(first.bytes==153600U&&middle.bytes==153600U&&last.bytes==153600U);
+        assert(logical==witness);
+        assert(first.pixels[72*320+70]==0xffff&&first.pixels[167*320+282]==0xf800);
+        assert(!equalRect(first,middle,{163,194,239,237}));
+        assert(equalRect(first,middle,{241,194,315,237}));
+        assert(equalRect(middle,last,{163,194,239,237}));
+        assert(!equalRect(middle,last,{241,194,315,237}));
+        draw(inventory,p,5,255,true);
+        assert(equalRect(first,inventory,{0,0,320,40}));
+        assert(equalRect(first,inventory,expectedRects[9]));
+        const auto untouched=first.pixels;const auto count=first.writes;
+        failAlloc=true;assert(!EspNotebookUi_draw(&first,logical.data(),0,3)&&!live);
+        failAlloc=false;
+        assert(!EspNotebookUi_draw(&first,logical.data(),3,3)&&!live);
+        assert(first.pixels==untouched&&first.writes==count);
+    }
+    puts("PASS NOTEBOOK HD: 40 art CRCs, all touch coordinates, exact glyph source, shared shell, disabled boundaries, allocation refusal, three themes");
 }
 ''')
     exe=tmp/"inventory-host"
     subprocess.run(["c++","-std=c++11","-O2","-Wall","-Wextra","-Werror",
-                    "-I",str(tmp),"-I",str(ROOT/"ESP32/include"),str(tmp/"renderer.cpp"),
+                    "-DDOOMRPG_NOTEBOOK_HOST_TEST=1","-I",str(tmp),"-I",str(ROOT/"ESP32/include"),str(tmp/"renderer.cpp"),
                     str(tmp/"test.cpp"),"-o",str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
     route=tmp/"sys-touch-hd"

@@ -13,7 +13,7 @@
 #include "esp_inventory.generated.h"
 #include "esp_status.generated.h"
 #include "esp_system_art.h"
-#if ESP_INVENTORY_NATIVE
+#if ESP_INVENTORY_NATIVE || defined(DOOMRPG_NOTEBOOK_HOST_TEST)
 #include "esp_notebook.generated.h"
 #endif
 
@@ -633,7 +633,7 @@ int EspHubHd_drawBack(TFT_eSPI* display,bool dry){
         ok?"PASS":"FALLBACK",bytes,before,(unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),(unsigned)dry);
     return ok&&bytes==13072U;
 }
-#if ESP_INVENTORY_NATIVE
+#if ESP_INVENTORY_NATIVE || defined(DOOMRPG_NOTEBOOK_HOST_TEST)
 /* Keep the exact existing EV_NOTE glyphs, including case and punctuation.
  * The already composed logical reader is a read-only glyph source. Only
  * non-background pixels in its four line region are sampled; no second FB. */
