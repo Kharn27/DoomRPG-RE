@@ -300,10 +300,8 @@ bool visibilityFixture(Context& c) {
     return true;
 }
 bool shoot(Context& c) {
-    uint32_t seq=0;
-    if(!CydTestLive_queueWorldTap(&c.live,80,59,ESP_NATIVE_GAMEPLAY_ACTION_SELECT,&seq)||
-       (c.seq&&seq!=c.seq+1U))return false;
-    c.seq=seq;++c.shots;c.started=millis();return true;
+    if(!CydTestMission_queue(c.live,80,59,ESP_NATIVE_GAMEPLAY_ACTION_SELECT,c.seq))return false;
+    ++c.shots;c.started=millis();return true;
 }
 CydTestResult setup(void* p,uint8_t id) {
     auto& c=*static_cast<Context*>(p);
@@ -315,12 +313,8 @@ CydTestResult step(void* p,uint8_t id) {
     auto& c=*static_cast<Context*>(p);
     if(id!=1U)return CYD_TEST_FAIL;
     if(!c.phase){
-        const auto status=CydTestLive_poll(&c.live);
+        const auto status=CydTestMission_pollSettled(c.live);
         if(status!=CYD_TEST_PASS)return status;
-        if(EspNativeResidentGameplay_turnLampBusy()){
-            const auto service=CydTestLive_service(&c.live);
-            return service==CYD_TEST_FAIL?service:CYD_TEST_AGAIN;
-        }
         const auto* v=EspPlayerView_view();
         const auto* target=EspNativeGameplayMonsterState_find(c.sprite);
         const auto* player=EspNativeGameplayPlayerState_view();
@@ -410,14 +404,8 @@ CydTestResult step(void* p,uint8_t id) {
 }
 int teardown(void* p,uint8_t) {
     auto& c=*static_cast<Context*>(p);
-    const auto closure=CydTestMission_release(c.live,c.soundOwned,c.soundBefore,&c.rngOwned);
-    const int released=closure.released;
-    const bool rngRestored=closure.rngRestored,soundRestored=closure.soundRestored;
-    const uint32_t after=heap_caps_get_free_size(MALLOC_CAP_8BIT);
-    const int ok=released&&!c.unsafe&&rngRestored&&soundRestored&&(!seen||after==c.heapBefore);
-    if(ok&&c.phase==5U)seen=true;
-    CydTestMission_reportOwner(1U,ok,closure,true);
-    return ok;
+    return CydTestMission_finish(1U,c.live,c.soundOwned,c.soundBefore,&c.rngOwned,
+                                 c.unsafe,c.phase==5U,seen,c.heapBefore);
 }
 }
 CYD_TEST_LAZY_CALLBACKS(contextLazy, Context, contextOwner, setup, step, teardown)

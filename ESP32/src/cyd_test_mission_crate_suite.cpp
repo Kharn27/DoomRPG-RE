@@ -35,10 +35,7 @@ struct CrateContext {
 static void* contextOwner;
 bool seen=false;
 bool queue(CrateContext& c,uint8_t action,int y){
-    uint32_t seq=0;
-    if(!CydTestLive_queueWorldTap(&c.live,80,y,action,&seq)||
-       (c.seq&&seq!=c.seq+1U))return false;
-    c.seq=seq;return true;
+    return CydTestMission_queue(c.live,80,y,action,c.seq);
 }
 CydTestResult setup(void* p,uint8_t id){
     auto& c=*static_cast<CrateContext*>(p);
@@ -78,9 +75,8 @@ CydTestResult step(void* p,uint8_t id){
         Serial.printf(CYD_TEST_WIRE("[CYDTEST] MISSION-CRATE-ARM PASS map=9 sprite=%u tile=%u seq=%lu source=bsp rng=fixture-no-refill weapon=2 bsp=0 dynamic=0\n", "[CYDTEST] W1 1059 %u %u %lu !\n"),c.sprite,c.tile,(unsigned long)c.seq);
         return CYD_TEST_AGAIN;
     }
-    const auto status=CydTestLive_service(&c.live);
+    const auto status=CydTestMission_serviceIdle(c.live);
     if(status!=CYD_TEST_PASS)return status;
-    if(EspNativeGameplayInput_peek()->pending||EspNativeResidentGameplay_turnLampBusy())return CYD_TEST_AGAIN;
     if(c.phase==1U&&!EspNativeGameplayCrateState_isTransformed(c.sprite)){
         if((uint32_t)(millis()-c.started)<5000U)return CYD_TEST_AGAIN;
         Serial.println("[CYDTEST] ASSERT FAIL check=crate_transform timeout=1");
@@ -119,14 +115,8 @@ CydTestResult step(void* p,uint8_t id){
 }
 int teardown(void* p,uint8_t){
     auto& c=*static_cast<CrateContext*>(p);
-    const auto closure=CydTestMission_release(c.live,c.soundOwned,c.soundBefore,&c.rngOwned);
-    const int released=closure.released;
-    const bool rngRestored=closure.rngRestored,soundRestored=closure.soundRestored;
-    const uint32_t after=heap_caps_get_free_size(MALLOC_CAP_8BIT);
-    const int ok=released&&!c.unsafe&&rngRestored&&soundRestored&&(!seen||after==c.heapBefore);
-    if(ok&&c.phase==5U)seen=true;
-    CydTestMission_reportOwner(9U,ok,closure,true);
-    return ok;
+    return CydTestMission_finish(9U,c.live,c.soundOwned,c.soundBefore,&c.rngOwned,
+                                 c.unsafe,c.phase==5U,seen,c.heapBefore);
 }
 }
 CYD_TEST_LAZY_CALLBACKS(contextLazy, CrateContext, contextOwner, setup, step, teardown)

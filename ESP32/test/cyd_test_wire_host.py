@@ -11,6 +11,7 @@ sys.path.insert(0,str(root/"ESP32/scripts"))
 from cyd_test_wire import FORMATS, SPEC, decode, wire_format, fixture_encoder
 import cyd_test_report as report
 from cyd_test_lazy_inverse import MIGRATIONS, restore_lazy
+from cyd_test_mission_inverse import MIGRATIONS as MISSION_MIGRATIONS, restore_mission
 
 SOURCE_BLOBS = {
     "ESP32/src/cyd_test_script_cursor.c": "afbf418af4d1ea8bf6d577f2d05bce71dc8f37f4",
@@ -46,7 +47,15 @@ literal=r'"(?:[^"\\]|\\.)*"'
 call=re.compile(r'CYD_TEST_WIRE\(('+literal+r'), ('+literal+r')\)')
 seen=set()
 for path,sha in SOURCE_BLOBS.items():
-    source=(root/path).read_text()
+    current=(root/path).read_text()
+    source=restore_mission(path,current)
+    for old,new in MISSION_MIGRATIONS.get(path,()):
+        try:
+            restore_mission(path,current.replace(new,'!'+new[1:],1))
+        except AssertionError:
+            pass
+        else:
+            raise AssertionError('changed mission leaf accepted: '+path)
     text=restore_lazy(path,source)
     for old,new in MIGRATIONS.get(path,()):
         mutant=source.replace(new,'!'+new[1:],1)

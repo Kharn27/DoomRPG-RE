@@ -69,12 +69,8 @@ CydTestResult step(void* p,uint8_t id){
     auto& c=*static_cast<Context*>(p);
     if(id!=1U)return CYD_TEST_FAIL;
     if(!c.phase){
-        const auto status=CydTestLive_poll(&c.live);
+        const auto status=CydTestMission_pollSettled(c.live);
         if(status!=CYD_TEST_PASS)return status;
-        if(EspNativeResidentGameplay_turnLampBusy()){
-            const auto service=CydTestLive_service(&c.live);
-            return service==CYD_TEST_FAIL?service:CYD_TEST_AGAIN;
-        }
         CydTestSecretPlan plan{};
         const auto* lines=EspMapLineState_viewBase();
         const auto* script=EspMapScriptState_view();

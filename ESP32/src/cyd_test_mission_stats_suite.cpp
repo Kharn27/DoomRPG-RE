@@ -230,10 +230,7 @@ CydTestResult pickupSetup(void* p,uint8_t id){
 }
 bool pickupQueue(PickupContext& c,uint8_t choice){
     const auto& m=pickupMoves[choice];
-    uint32_t seq=0U;
-    if(!CydTestLive_queueWorldTap(&c.base.live,m.x,m.y,m.action,&seq)||
-       (c.seq&&seq!=c.seq+1U))return false;
-    c.seq=seq;return true;
+    return CydTestMission_queue(c.base.live,m.x,m.y,m.action,c.seq);
 }
 CydTestResult pickupStep(void* p,uint8_t id){
     auto& c=*static_cast<PickupContext*>(p);
@@ -284,9 +281,8 @@ CydTestResult pickupStep(void* p,uint8_t id){
         Serial.printf(CYD_TEST_WIRE("[CYDTEST] MISSION-PICKUP-SEED PASS map=9 tile=%u serial=1 picked=0 credits=5 source=synthetic-drop seq=%lu\n", "[CYDTEST] W1 1057 %u %lu !\n"),c.tile,(unsigned long)c.seq);
         c.phase=1U;return CYD_TEST_AGAIN;
     }
-    const auto status=CydTestLive_service(&c.base.live);
+    const auto status=CydTestMission_serviceIdle(c.base.live);
     if(status!=CYD_TEST_PASS)return status;
-    if(EspNativeGameplayInput_peek()->pending||EspNativeResidentGameplay_turnLampBusy())return CYD_TEST_AGAIN;
     const auto* v=EspPlayerView_view();
     EspNativeGameplayPlayerState player{};
     EspNativeGameplayMonsterDropSnapshot drop{};
@@ -313,14 +309,8 @@ CydTestResult pickupStep(void* p,uint8_t id){
 }
 int pickupTeardown(void* p,uint8_t){
     auto& c=*static_cast<PickupContext*>(p);
-    const auto closure=CydTestMission_release(c.base.live,c.soundOwned,c.soundBefore);
-    const int released=closure.released;
-    const bool soundRestored=closure.soundRestored;
-    const uint32_t after=heap_caps_get_free_size(MALLOC_CAP_8BIT);
-    const int ok=released&&!c.base.unsafe&&(!pickupSeen||after==c.heapBefore)&&soundRestored;
-    if(ok&&c.phase==4U)pickupSeen=true;
-    CydTestMission_reportOwner(9U,ok,closure);
-    return ok;
+    return CydTestMission_finish(9U,c.base.live,c.soundOwned,c.soundBefore,nullptr,
+                                 c.base.unsafe,c.phase==4U,pickupSeen,c.heapBefore);
 }
 }
 CYD_TEST_LAZY_CALLBACKS(contextLazy, Context, contextOwner, setup, step, teardown)
