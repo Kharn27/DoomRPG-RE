@@ -1,5 +1,6 @@
 /* One original GOTO destination per cooperative step, real LCD; no arrival effects. */
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_wire.h"
 #include "cyd_test_lazy_case.h"
 #include "cyd_test_live.h"
 #include "DoomRPG.h"
@@ -149,7 +150,7 @@ static CydTestResult step(void* p,uint8_t id){
            !EspMapScriptState_snapshot(&c->base->script)||!snapshotWorld(c->base->world))return CYD_TEST_FAIL;
         c->base->rng=*EspNativeProcessRng_live();
         if(!exact(c))return CYD_TEST_FAIL;
-        printf("[CYDTEST] SCRIPT-PREVIEW BEGIN map=%u session=1 framebuffer=38400 entry=real audio=not-serviced checkpoint=none baselineBytes=%u\n",
+        printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-PREVIEW BEGIN map=%u session=1 framebuffer=38400 entry=real audio=not-serviced checkpoint=none baselineBytes=%u\n", "[CYDTEST] W1 1017 %u %u !\n"),
             (unsigned)map,(unsigned)sizeof(*c->base));
         return CYD_TEST_AGAIN;
     }
@@ -183,7 +184,7 @@ static CydTestResult step(void* p,uint8_t id){
         ++c->frames;
         if(eventIndex!=UINT16_MAX)++c->targets;
         if(beforeFNV!=destFNV)++c->changed;
-        printf("[CYDTEST] SCRIPT-PREVIEW FRAME map=%u global=%u operand=%08lx tile=%u flags=%08lx event=%u gate=%u eligible=%u viewport=%08lx/%08lx/%08lx poseRollback=exact\n",
+        printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-PREVIEW FRAME map=%u global=%u operand=%08lx tile=%u flags=%08lx event=%u gate=%u eligible=%u viewport=%08lx/%08lx/%08lx poseRollback=exact\n", "[CYDTEST] W1 1018 %u %u %08lx %u %08lx %u %u %u %08lx %08lx %08lx !\n"),
             (unsigned)map,(unsigned)global,(unsigned long)tx.operand,
             (unsigned)(((uint32_t)tx.afterView.viewY>>6U)*32U+((uint32_t)tx.afterView.viewX>>6U)),
             (unsigned long)tx.intent.arrivalRunFlags,(unsigned)eventIndex,(unsigned)gate,eligible,
@@ -192,7 +193,7 @@ static CydTestResult step(void* p,uint8_t id){
     }
     if(c->raw!=(map==8U?15U:45U)||c->frames!=(map==8U?14U:45U)||
        c->targets!=3U||c->replaced!=(map==8U?1U:0U)||!c->changed)return CYD_TEST_FAIL;
-    printf("[CYDTEST] SCRIPT-PREVIEW PASS map=%u raw=%u destinations=%u replaced=%u targetEvents=%u changedViews=%u presentations=%u owners=exact arrival=classified-only immutable=1\n",
+    printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-PREVIEW PASS map=%u raw=%u destinations=%u replaced=%u targetEvents=%u changedViews=%u presentations=%u owners=exact arrival=classified-only immutable=1\n", "[CYDTEST] W1 1019 %u %u %u %u %u %u %u !\n"),
         (unsigned)map,(unsigned)c->raw,(unsigned)c->frames,(unsigned)c->replaced,
         (unsigned)c->targets,(unsigned)c->changed,(unsigned)(3U*c->frames));
     return CYD_TEST_PASS;

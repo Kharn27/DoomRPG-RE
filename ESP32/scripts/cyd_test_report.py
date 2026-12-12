@@ -5,6 +5,7 @@ import collections
 import json
 import re
 from pathlib import Path
+from cyd_test_wire import decode as decode_wire
 
 PREFIX = "[CYDTEST] "
 BASE = {"bsp_catalog": (13, "runtime-only"), "runtime_replay": (13, "runtime-only")}
@@ -58,6 +59,9 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                     require(not re.search(r"\brst:0x|ets Jul 29 2019", line), "unexpected reboot")
                 continue
             line = line.split(PREFIX, 1)[1]
+            if line == "W" or line.startswith("W ") or re.match(r"W\d",line):
+                require(current and current["active"] and not current["active"]["clean"], "wire record outside active case")
+                line = decode_wire(line)
             d = fields(line)
             if line.startswith("BOOT "):
                 require(not boot and d.get("sha") == sha and d.get("profile") == profile and d.get("ready") == "1", "boot identity/readiness mismatch")

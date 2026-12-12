@@ -1,6 +1,7 @@
 /* P1/P2 original semantic modal oracles, fresh isolated resident sessions.
  * The runner intentionally does not service audio or spatial SELECT input. */
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_wire.h"
 #include "cyd_test_lazy_case.h"
 #include "cyd_test_live.h"
 #include "cyd_test_givemap_cases.h"
@@ -174,7 +175,7 @@ static int doctor(uint8_t offset, uint8_t nextState, int heal, int rollback) {
         if (!sound || sound->resourceId != 5134U || sound->priority != 3U ||
             sound->flags != 0U) return 0;
     }
-    printf("[CYDTEST] SCRIPT-DOCTOR DETAIL doctor offset=%u hp=%u->%u/%u state=%u audioDelta=%u rng=exact\n",
+    printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-DOCTOR DETAIL doctor offset=%u hp=%u->%u/%u state=%u audioDelta=%u rng=exact\n", "[CYDTEST] W1 1007 %u %u %u %u %u %u !\n"),
            (unsigned)offset, (unsigned)(before.param1 & 255U),
            (unsigned)(expected.param1 & 255U), (unsigned)((before.param1 >> 8U) & 255U),
            (unsigned)nextState, (unsigned)(EspNativeAudioIntent_count() - audioBefore));
@@ -250,7 +251,7 @@ static int p2Close(const P2Case* c, uint8_t offset, int standalone,
         input = EspNativeGameplayDialog_handleAction(ESP_NATIVE_GAMEPLAY_ACTION_SELECT, &close);
         if (++clicks > 200U) return 0;
     } while (input == ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_REDRAWN);
-    printf("[CYDTEST] SCRIPT-DIALOG CLOSE event=%u offset=%u input=%u expectedResume=%u packOpen=%u\n",
+    printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-DIALOG CLOSE event=%u offset=%u input=%u expectedResume=%u packOpen=%u\n", "[CYDTEST] W1 1008 %u %u %u %u %u !\n"),
            (unsigned)c->event,(unsigned)offset,(unsigned)input,
            (unsigned)expected,(unsigned)EspAssetPack_isOpen());
     if (standalone) return input == ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_CLOSE_STANDALONE && paint();
@@ -380,7 +381,7 @@ static CydTestResult givemapStep(DialogCase* c,const GiveMapFixture* f){
         if(status!=CYD_TEST_PASS)return status;
         c->give=(GiveMapBaseline*)calloc(1,sizeof(*c->give));
         if(!c->give||!giveExpected(c->give,f))return failure("givemap-fixture");
-        printf("[CYDTEST] SCRIPT-GIVEMAP BEGIN map=%u event=%u tile=%u first=%u count=%u crc=%08lx firstDialog=%u baselineBytes=%u session=1 checkpoint=none\n",
+        printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-GIVEMAP BEGIN map=%u event=%u tile=%u first=%u count=%u crc=%08lx firstDialog=%u baselineBytes=%u session=1 checkpoint=none\n", "[CYDTEST] W1 1009 %u %u %u %u %u %08lx %u %u !\n"),
             (unsigned)f->map,(unsigned)f->event,(unsigned)f->tile,(unsigned)f->first,
             (unsigned)f->count,(unsigned long)f->crc,(unsigned)f->firstDialog,(unsigned)sizeof(*c->give));
         return CYD_TEST_AGAIN;
@@ -415,7 +416,7 @@ static CydTestResult givemapStep(DialogCase* c,const GiveMapFixture* f){
            !giveExact(b,f,1,1)||!paint()||!EspNativeGameplayEventChain_commit(&result)||
            EspNativeGameplayEventChain_rollbackDialogResume(&result))
             return failure("givemap-commit");
-        printf("[CYDTEST] SCRIPT-GIVEMAP COMMIT map=%u event=%u state=%u reveal=exact\n",
+        printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-GIVEMAP COMMIT map=%u event=%u state=%u reveal=exact\n", "[CYDTEST] W1 1010 %u %u %u !\n"),
             (unsigned)f->map,(unsigned)f->event,(unsigned)f->finalState);
         ++b->stage;
         return CYD_TEST_AGAIN;
@@ -428,7 +429,7 @@ static CydTestResult givemapStep(DialogCase* c,const GiveMapFixture* f){
        !EspMapScriptState_restore(&b->initialScript)||!EspMapAutomapState_restore(&b->initialMap)||
        !giveExact(b,f,0,0)||EspAssetPack_isOpen()||EspNativeGameplayDialog_isActive()||
        !CydTestFixture_matchesResidentRuntime(&c->live.source))return failure("givemap-repeat-restore");
-    printf("[CYDTEST] SCRIPT-GIVEMAP PASS map=%u event=%u state=%u repeat=%u missingTargets=%u reveal=exact script=exact player=exact rng=exact rollback=exact immutable=1 saveFileIO=none\n",
+    printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-GIVEMAP PASS map=%u event=%u state=%u repeat=%u missingTargets=%u reveal=exact script=exact player=exact rng=exact rollback=exact immutable=1 saveFileIO=none\n", "[CYDTEST] W1 1011 %u %u %u %u %u !\n"),
         (unsigned)f->map,(unsigned)f->event,(unsigned)f->finalState,(unsigned)repeat,
         f->finalState?0U:2U);
     return CYD_TEST_PASS;
@@ -521,7 +522,7 @@ static CydTestResult p2Step(uint8_t end){
         if (EspNativeGameplayEventChain_isWaiting()) return CYD_TEST_AGAIN;
         if (elapsed < c->waitMs || !EspNativeGameplayDialog_isActive())
             return failure("wait-early-or-no-modal");
-        printf("[CYDTEST] SCRIPT-DIALOG WAIT minimum=%u elapsed=%lu\n",(unsigned)c->waitMs,(unsigned long)elapsed);
+        printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-DIALOG WAIT minimum=%u elapsed=%lu\n", "[CYDTEST] W1 1012 %u %lu !\n"),(unsigned)c->waitMs,(unsigned long)elapsed);
         if (!p2Close(c,c->second,0,ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK))
             return failure("second-dialog-close");
         if (p2Case == 0U) p2ExpectedRemoved(69U);
@@ -565,7 +566,7 @@ static CydTestResult step(void* p,uint8_t id){
                !EspMapScriptState_setEventState(DOCTOR,0U))return failure("doctor-seed");
         }
         if(!invariants())return failure("baseline-invariants");
-        printf("[CYDTEST] SCRIPT-MODAL BEGIN map=%u cases=%u session=1 audio=intents-only checkpoint=none baselineBytes=%u\n",
+        printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-MODAL BEGIN map=%u cases=%u session=1 audio=intents-only checkpoint=none baselineBytes=%u\n", "[CYDTEST] W1 1013 %u %u %u !\n"),
             (unsigned)map,(unsigned)(id==1U?7U:ends[id-1U]-starts[id-1U]),(unsigned)sizeof(*c->base));
         return CYD_TEST_AGAIN;
     }
@@ -573,7 +574,7 @@ static CydTestResult step(void* p,uint8_t id){
     if(status!=CYD_TEST_PASS)return status;
     if(!restore()||!CydTestFixture_matchesResidentRuntime(&c->live.source))return failure("restore");
     captured=0;
-    printf("[CYDTEST] SCRIPT-MODAL PASS map=%u cases=%u player=exact script=exact world=exact rng=exact immutable=1 audio=intents-only\n",
+    printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-MODAL PASS map=%u cases=%u player=exact script=exact world=exact rng=exact immutable=1 audio=intents-only\n", "[CYDTEST] W1 1014 %u %u !\n"),
         (unsigned)map,(unsigned)(id==1U?7U:ends[id-1U]-starts[id-1U]));
     return CYD_TEST_PASS;
 }
