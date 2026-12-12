@@ -262,6 +262,54 @@ static uint16_t source565(uint16_t c) {
 static uint32_t ambientSampleMs, ambientPresentedMs;
 static uint8_t ambientCandidates, ambientFastCandidates, ambientRapidCandidates;
 static uint8_t ambientSuspended;
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+static EspNativeSubtype10TerminalWitness subtype10Terminal, subtype10TerminalFrame;
+static uint32_t subtype10LastSettledSampleMs;
+void EspNativeSpriteRenderer_cydTestResetSubtype10Terminal(void) {
+    memset(&subtype10Terminal, 0, sizeof(subtype10Terminal));
+    memset(&subtype10TerminalFrame, 0, sizeof(subtype10TerminalFrame));
+}
+int EspNativeSpriteRenderer_cydTestStageSubtype10Terminal(uint16_t sprite) {
+    EspMapSprite raw;
+    uint8_t visual;
+    uint32_t info;
+    if (subtype10Terminal.active || !subtype10LastSettledSampleMs ||
+        !EspMapRuntime_getMapSprite(sprite, &raw) ||
+        !EspMapSpriteTopology_getVisualState(sprite, &visual) ||
+        (visual & 0x80U)) return 0;
+    info = (raw.info & ~VISUAL_MASK) | ((uint32_t)visual << 9);
+    const uint8_t before = EspNativeAmbientSprite_frame(info, 1U, 10U,
+        sprite, subtype10LastSettledSampleMs);
+    if (before != 0U && before != 3U) return 0;
+    const uint32_t now = (uint32_t)(esp_timer_get_time()/1000LL);
+    memset(&subtype10Terminal, 0, sizeof(subtype10Terminal));
+    if (!EspNativeSubtype10Terminal_arrive(&subtype10Terminal.state,
+        before, (uint8_t)(sprite & 255U), now)) return 0;
+    subtype10Terminal.sprite = sprite;
+    subtype10Terminal.beforePose = before;
+    subtype10Terminal.initialPose = subtype10Terminal.state.pose;
+    subtype10Terminal.sourceMs = subtype10LastSettledSampleMs;
+    subtype10Terminal.startedMs = now;
+    subtype10Terminal.active = 1U;
+    return 1;
+}
+void EspNativeSpriteRenderer_cydTestCommitSubtype10Terminal(uint16_t sprite) {
+    if (subtype10Terminal.active && subtype10Terminal.sprite == sprite)
+        subtype10Terminal.committed = 1U;
+}
+void EspNativeSpriteRenderer_cydTestRollbackSubtype10Terminal(uint16_t sprite) {
+    if (subtype10Terminal.active && !subtype10Terminal.committed &&
+        subtype10Terminal.sprite == sprite)
+        EspNativeSpriteRenderer_cydTestResetSubtype10Terminal();
+}
+int EspNativeSpriteRenderer_cydTestSubtype10Terminal(
+    EspNativeSubtype10TerminalWitness* out) {
+    if (!out || !subtype10Terminal.active || !subtype10Terminal.committed)
+        return 0;
+    *out = subtype10Terminal;
+    return 1;
+}
+#endif
 int EspNativeSpriteRenderer_ambientDue(uint32_t now) {
     return !ambientSuspended &&
            (EspNativeFirstFrame_indicatorDue(now) ||
@@ -1783,6 +1831,29 @@ static int drawAt(Render_t* render,
     animation = EspNativeAmbientSprite_frame(parent->info,entityType,
                                               entitySubtype,
                                               parent->index,ambientSampleMs);
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    if (!glow && entityType == 1U && entitySubtype == 10U &&
+        (entityLink & ESP_MAP_SPRITE_TOPOLOGY_ALIVE) &&
+        subtype10TerminalFrame.active &&
+        subtype10TerminalFrame.sprite == parent->index &&
+        (animation == 0U || animation == 3U)) {
+        if (!(parent->info & FIXED_ANIM))
+            (void)EspNativeSubtype10Terminal_sample(
+                &subtype10TerminalFrame.state, ambientSampleMs);
+        animation = subtype10TerminalFrame.state.pose;
+        subtype10TerminalFrame.lastSelected = 1U;
+        subtype10TerminalFrame.lastSelectedMs = ambientSampleMs;
+        subtype10TerminalFrame.lastPose = (uint8_t)animation;
+        if (!subtype10TerminalFrame.selected) {
+            subtype10TerminalFrame.selected = 1U;
+            subtype10TerminalFrame.selectedMs = ambientSampleMs;
+            subtype10TerminalFrame.selectedPose = (uint8_t)animation;
+        }
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+        EspPerfMoveVisibility_noteUnsafe();
+#endif
+    }
+#endif
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
     /* Oriented geometry can depend on frame bounds: retain the full guard. */
     if ((parent->info & ORIENT_MASK) != 0U)
@@ -2059,6 +2130,19 @@ static int drawAt(Render_t* render,
                  (unsigned int)logical, (unsigned int)animation,
                  (unsigned int)frame->actual, (unsigned int)(glow != 0),
                  (unsigned int)(stats->pixelsDrawn - tracePixelsBefore));
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    if (!glow && entityType == 1U && entitySubtype == 10U &&
+        subtype10TerminalFrame.active &&
+        subtype10TerminalFrame.sprite == parent->index &&
+        subtype10TerminalFrame.lastSelected &&
+        subtype10TerminalFrame.lastSelectedMs == ambientSampleMs &&
+        animation == subtype10TerminalFrame.lastPose &&
+        stats->pixelsDrawn > rasterPixelsBefore) {
+        subtype10TerminalFrame.lastRaster = 1U;
+        if (subtype10TerminalFrame.selectedMs == ambientSampleMs)
+            subtype10TerminalFrame.rasterized = 1U;
+    }
+#endif
     if (EspNativeAmbientSprite_rasterCandidate(
             parent->info, entityType, rasterPixelsBefore,
             glow ? stats->glowPixels : stats->pixelsDrawn)) {
@@ -2286,6 +2370,14 @@ static int renderImpl(struct Render_s* renderBase,
     profileT1 = esp_timer_get_time();
 #endif
     ambientSampleMs = (uint32_t)(esp_timer_get_time()/1000LL);
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    /* A failed frame or visual preview never publishes the sampled timer. */
+    subtype10TerminalFrame = subtype10Terminal;
+    subtype10TerminalFrame.lastSelected = 0U;
+    subtype10TerminalFrame.lastSelectedMs = 0U;
+    subtype10TerminalFrame.lastPose = 0U;
+    subtype10TerminalFrame.lastRaster = 0U;
+#endif
     if (!(preview
               ? EspNativeBspVisibility_buildForView(
                     render, view, &workspace->visibility)
@@ -2453,6 +2545,12 @@ done:
     free(saved);
     free(workspace);
     if (ok) {
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+        if (!preview) {
+            subtype10LastSettledSampleMs = ambientSampleMs;
+            subtype10Terminal = subtype10TerminalFrame;
+        }
+#endif
         ambientSuspended=0U;
         ambientPresentedMs=ambientSampleMs;
         ambientCandidates=(uint8_t)(stats.ambientCandidates!=0U);

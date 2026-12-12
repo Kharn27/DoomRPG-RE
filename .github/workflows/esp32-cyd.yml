@@ -63,7 +63,11 @@ jobs:
           python3 ESP32/test/game_complete_script_p3g_host.py --pak /tmp/gc-script-original.pak
           python3 ESP32/test/monster_reveal_fixture_host.py --pak /tmp/gc-script-original.pak
           python3 ESP32/test/game_givemap_corpus.py --pak /tmp/gc-script-original.pak
+          python3 ESP32/test/monster_subtype10_spawn_fixture_host.py --pak /tmp/gc-script-original.pak
+          python3 ESP32/test/monster_subtype10_initial_corpus_host.py --pak /tmp/gc-script-original.pak --delivery sdroot/DoomRPG-ESP32.pak
+          python3 ESP32/test/monster_subtype10_mutable_sprite_host.py
           python3 ESP32/test/game_barrel_radius_corpus_host.py --pak /tmp/gc-script-original.pak
+          python3 ESP32/test/mapflash_partition_budget_host.py --pak /tmp/gc-script-original.pak
           python3 - <<'PY'
           import json
           from pathlib import Path
@@ -118,6 +122,11 @@ jobs:
           # These tests predate remasters and pin original bytes/index offsets.
           # The actual shipped PAK was independently checked above.
           cp sdroot/DoomRPG-ESP32-original.pak sdroot/DoomRPG-ESP32.pak
+
+      - name: GAME-AI-14 subtype10 original source oracle (host C)
+        run: |
+          python ESP32/test/monster_subtype10_original_host.py
+          python ESP32/test/cyd_test_subtype10_report_host.py
 
       - name: UAC-P1 bounded BMP32 alpha decoder, corruption and touch (host C)
         run: |
@@ -1253,10 +1262,14 @@ jobs:
                                   ('esp32-cyd-test-runner',True),('esp32-cyd-test-runner-inverted',True)):
               elf = Path('ESP32/.pio/build')/env/'firmware.elf'
               symbols = subprocess.check_output([str(nm),'-C',str(elf)],text=True)
-              for marker in ('CydTestRunner_start','CydTestFixture_acquire','CydTestApp_service','cydTestSuites','CydTestRuntimeSuite::setupCase','cydTestResidentSuite','EspEntityDefTypeCatalog_cydTestRelease','EspNativeGameplaySave_cydTestSlot','cydTestSaveSuite','CydTestLive_boot','CydTestLive_begin','CydTestLive_poll','CydTestLive_release','cydTestLiveSuite','CydTestLive_queueWorldTap','cydTestTurnSuite','cydTestLcdSuite','cydTestLcdOwnersSuite','CydTestLive_queueAutomapClose','CydTestLcd_snapshot','CydTestLcd_reset','EspNativeGameplayWeapon_cydTestIdle','EspNativeGameplayWeapon_cydTestRelease','EspNativeFontSd_cydTestIdle','CydTestLive_beginObserved','cydTestScriptEntrySuite','EspGcScriptEntry_validateReactor','EspGcScriptEntry_validateSector7','cydTestScriptSpriteSuite','cydTestScriptCursorSuite','EspGcScriptP3_cases','cydTestScriptPoseSuite','EspGcScriptP3_pose','cydTestScriptPreviewSuite','cydTestScriptDialogSuite','CydTestLive_beginPickupPair','cydTestMissionStatsSuite','cydTestMissionStorageSuite','cydTestMissionReloadSuite','cydTestMissionPickupSuite','cydTestMissionCrateSuite','cydTestMissionMonsterSuite','cydTestMissionSecretSuite','cydTestPickupBlinkSuite','EspPickupMini_cydTestSnapshot','EspPickupMini_cydTestLcdFrame','CydTestPickupBlink_rngBytes','CydTestLive_beginSecretPair','CydTestLive_secretPlan','CydTestLive_beginMonsterPair','CydTestLive_beginCratePair','CydTestCrateRng_begin','CydTestCrateRng_restore','EspNativeGameplaySave_cydTestMonsterReload','EspNativeGameplaySave_cydTestMissionReload','EspNativeGameplaySave_cydTestMissionStorage','EspNativeGameplayPlayerResources_probeMissionStats','EspNativeGameplayMonsterDrop_probeMissionStats','cydTestAudioNativeSuite','EspEntranceMusic_cydPdmRouteArm','EspEntranceMusic_cydPdmRoutePlaying','EspEntranceMusic_cydPdmRoutePoll','EspEntranceMusic_cydPdmRouteFinish','EspEntranceMusic_cydNativeRelease','cydTestPdmSuite','cydTestPdmWorkerSuite','cydTestPdmResidentSuite','cydTestAudioSdGateSuite','cydTestCreditsScrollSuite','cydTestLevelUpUiSuite'):
+              for marker in ('CydTestRunner_start','CydTestFixture_acquire','CydTestApp_service','cydTestSuites','CydTestRuntimeSuite::setupCase','cydTestResidentSuite','EspEntityDefTypeCatalog_cydTestRelease','EspNativeGameplaySave_cydTestSlot','cydTestSaveSuite','CydTestLive_boot','CydTestLive_begin','CydTestLive_poll','CydTestLive_release','cydTestLiveSuite','CydTestLive_queueWorldTap','cydTestTurnSuite','cydTestLcdSuite','cydTestLcdOwnersSuite','CydTestLive_queueAutomapClose','CydTestLcd_snapshot','CydTestLcd_reset','EspNativeGameplayWeapon_cydTestIdle','EspNativeGameplayWeapon_cydTestRelease','EspNativeFontSd_cydTestIdle','CydTestLive_beginObserved','cydTestScriptEntrySuite','EspGcScriptEntry_validateReactor','EspGcScriptEntry_validateSector7','cydTestScriptSpriteSuite','cydTestScriptCursorSuite','EspGcScriptP3_cases','cydTestScriptPoseSuite','EspGcScriptP3_pose','cydTestScriptPreviewSuite','cydTestScriptDialogSuite','CydTestLive_beginPickupPair','cydTestMissionStatsSuite','cydTestMissionStorageSuite','cydTestMissionReloadSuite','cydTestMissionPickupSuite','cydTestMissionCrateSuite','cydTestMissionMonsterSuite','cydTestMissionSecretSuite','cydTestPickupBlinkSuite','EspPickupMini_cydTestSnapshot','EspPickupMini_cydTestLcdFrame','CydTestPickupBlink_rngBytes','CydTestLive_beginSecretPair','CydTestLive_secretPlan','CydTestLive_beginMonsterPair','CydTestLive_beginCratePair','CydTestCrateRng_begin','CydTestCrateRng_restore','EspNativeGameplaySave_cydTestMonsterReload','EspNativeGameplaySave_cydTestMissionReload','EspNativeGameplaySave_cydTestMissionStorage','EspNativeGameplayPlayerResources_probeMissionStats','EspNativeGameplayMonsterDrop_probeMissionStats','cydTestAudioNativeSuite','EspEntranceMusic_cydPdmRouteArm','EspEntranceMusic_cydPdmRoutePlaying','EspEntranceMusic_cydPdmRoutePoll','EspEntranceMusic_cydPdmRouteFinish','EspEntranceMusic_cydNativeRelease','cydTestPdmSuite','cydTestPdmWorkerSuite','cydTestPdmResidentSuite','cydTestAudioSdGateSuite','cydTestCreditsScrollSuite','cydTestLevelUpUiSuite','CydTestCrateRng_previewSubtype10','CydTestCrateRng_armSubtype10Attack','CydTestCrateRng_subtype10AttackArmed','EspNativeGameplayMonsterTurn_cydTestPublishSubtype10Attack','cydTestSubtype10Suite','CydTestLive_beginSubtype10Pair','cydTestInventoryUiSuite','cydTestArsenalUiSuite'):
                   assert (marker in symbols)==diagnostic,(env,marker)
               assert 'EspEntranceMusic_cydNativeArm' not in symbols,env
               assert (b'[CYDTEST] PDM-ROUTE COLD REPLAY PASS' in elf.read_bytes())==diagnostic,env
+              assert (b'[CYDTEST] SUBTYPE10-LIVE PASS' in elf.read_bytes())==diagnostic,env
+              assert (b'[CYDTEST] SUBTYPE10-PREVIEW PASS' in elf.read_bytes())==diagnostic,env
+              if not diagnostic:
+                  assert 'EspNativeGameplayMonsterTurn_previewSubtype10Ordinary' not in symbols,env
               assert (b'[CYDTEST] RUN BEGIN' in elf.read_bytes())==diagnostic,env
               assert (b'[CYDTEST] LCD-ENDURANCE PASS' in elf.read_bytes())==diagnostic,env
               assert (b'[CYDTEST] LCD-OWNER-RETURN PASS' in elf.read_bytes())==diagnostic,env

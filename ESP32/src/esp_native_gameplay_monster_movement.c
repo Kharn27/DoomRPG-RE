@@ -7,6 +7,10 @@
 #include <string.h>
 
 #include "DoomRPG.h"
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_crate_rng.h"
+#include "cyd_test_subtype10_diagonal.h"
+#endif
 #include "esp_perf_game_p1.h"
 #if DOOMRPG_PERF_GAME_P1
 #include "esp_perf_trace_cache.h"
@@ -1019,6 +1023,188 @@ static int aiGoalPlan(uint16_t attackerSprite,
     return 1;
 }
 
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+/* P2c read-only differential on original Sector2 geometry. Use the actual
+ * native planner, not the player collision mask or a synthetic destination.
+ * Local tie byte only: no live RNG, publication or activation selection. */
+int EspNativeGameplayMonsterMovement_cydTestSubtype10Path(unsigned closeByte) {
+    const EspNativeGameplayMonsterPositionRecord* pos=EspNativeGameplayMonsterPosition_find(129U);
+    const EspPlayerViewState* player=EspPlayerView_view();
+    const EspNativeGameplayMonsterRecord* m=EspNativeGameplayMonsterState_find(129U);
+    ProbeRng rng={0};
+    MovePlan plan={0};
+    int32_t dx=0,dy=0;
+    const int diagonal=closeByte==0U;
+    const CydTestSubtype10Diagonal* witness=diagonal&&player?CydTestSubtype10Diagonal_find(player->destX,player->destY,player->destAngle):NULL;
+    if((diagonal?!witness:(closeByte!=37U&&closeByte!=38U))||!pos||pos->tileIndex!=871U||
+       pos->worldX!=480U||pos->worldY!=1760U||!m||!m->alive||m->subtype!=10U||
+       !player||player->targetMapId!=3U||
+       (!diagonal&&(player->destX!=480||player->destY!=1696||player->destAngle!=192))||
+       !EspPlayerView_cardinalBasis((uint8_t)player->destAngle,NULL,NULL,&dx,&dy,NULL))return 0;
+    const int32_t tx=player->destX+(!diagonal&&closeByte<38U?2:1)*dx;
+    const int32_t ty=player->destY+(!diagonal&&closeByte<38U?2:1)*dy;
+    if(witness&&(tx!=witness->goalX||ty!=witness->goalY))return 0;
+    const uint16_t oldClear=originPlaneClear,oldBlocked=originPlaneBlocked;
+    rng.state.randTable[0]=2U;
+    const int result=aiGoalPlan(129U,10U,pos->worldX,pos->worldY,tx,ty,&rng,&plan);
+    originPlaneClear=oldClear;originPlaneBlocked=oldBlocked;
+    const int ok=result==1&&plan.sourceTile==871U&&plan.destTile==(witness?witness->dest:903U)&&
+        plan.traceMask==0xfb87U&&plan.visitCount==(witness?witness->visits:1U)&&plan.choice==(witness?witness->choice:1U)&&
+        plan.tieRandUsed==1U&&plan.tieRand==2U&&rng.calls==1U&&
+        rng.state.nextRand==1&&!rng.boundary;
+    printf("[CYDTEST] SUBTYPE10-PATH %s sprite=129 close=%u targetX=%d targetY=%d source=%u dest=%u mask=%04x visits=%u choice=%u tie=%u localRng=%u status=%d publication=no\n",
+           ok?"PASS":"FAIL",closeByte,(int)tx,(int)ty,(unsigned)plan.sourceTile,
+           (unsigned)plan.destTile,(unsigned)plan.traceMask,(unsigned)plan.visitCount,
+           (unsigned)plan.choice,(unsigned)plan.tieRand,(unsigned)rng.calls,result);
+    return ok;
+}
+#endif
+
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+/* P2l-a: controlled occupancy on real native topology, strictly synchronous.
+ * No position owner edits, renderer, live RNG, scheduler or publication.
+ * Two distant inactive enemies act only as temporary linked blockers. */
+int EspNativeGameplayMonsterMovement_cydTestSubtype10BlockedPath(void) {
+    const EspMapSpriteTopologyView* topology=EspMapSpriteTopology_view();
+    const EspPlayerViewState* player=EspPlayerView_view();
+    const EspNativeGameplayMonsterPositionRecord* pos=EspNativeGameplayMonsterPosition_find(129U);
+    uint16_t blockers[2]={MOVE_NO_SPRITE,MOVE_NO_SPRITE};
+    const uint16_t exits[2]={839U,903U};
+    const uint16_t expected[4]={839U,903U,839U,871U};
+    unsigned found=0U;
+    if(!topology||!player||player->targetMapId!=3U||player->destX!=352||
+       player->destY!=1632||player->destAngle!=0||!pos||pos->tileIndex!=871U||
+       pos->worldX!=480U||pos->worldY!=1760U||
+       EspNativeGameplayMonsterActivation_count()!=1U||
+       !EspNativeGameplayMonsterActivation_isActive(129U))return 0;
+    const uint32_t before=topology->stateFNV1a;
+    const uint16_t nextOrder=topology->nextLinkOrder;
+    const uint16_t oldClear=originPlaneClear,oldBlocked=originPlaneBlocked;
+    for(uint32_t i=0U;i<topology->spriteCount&&found<2U;++i){
+        uint8_t type,sub,baseType,baseSub;
+        uint16_t link,order,baseLink,baseOrder;
+        if(!EspMapSpriteTopology_getEntity(i,&type,&sub,&link,&order))return 0;
+        if(i==129U||type!=MOVE_TYPE_ENEMY||
+           (link&(ESP_MAP_SPRITE_TOPOLOGY_LINKED|ESP_MAP_SPRITE_TOPOLOGY_ALIVE))!=
+             (ESP_MAP_SPRITE_TOPOLOGY_LINKED|ESP_MAP_SPRITE_TOPOLOGY_ALIVE)||
+           !order||EspNativeGameplayMonsterActivation_isActive((uint16_t)i)||
+           EspNativeGameplayMonsterMovementPublish_isProjected((uint16_t)i))continue;
+        const uint16_t tile=link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK;
+        const int dx=(int)(tile%32U)-7,dy=(int)(tile/32U)-27;
+        if(dx*dx+dy*dy<64)continue;
+        if(!EspMapSpriteTopology_getEntityBase(i,&baseType,&baseSub,&baseLink,&baseOrder)||
+           baseType!=type||baseSub!=sub||baseLink!=link||baseOrder!=order)continue;
+        blockers[found++]=(uint16_t)i;
+    }
+    if(found!=2U)return 0;
+    for(unsigned occupancy=0U;occupancy<4U;++occupancy){
+        EspMapSpriteTopologyRelink tx[2]={{0}};
+        unsigned applied=0U;
+        int ok=1;
+        for(unsigned j=0U;j<2U;++j){
+            if(!(occupancy&(1U<<j)))continue;
+            if(!EspMapSpriteTopology_prepareRelink(blockers[j],exits[j],&tx[j])||
+               !EspMapSpriteTopology_commitPreparedRelink(&tx[j])){ok=0;break;}
+            applied|=1U<<j;
+            uint8_t type,sub;
+            uint16_t link,order;
+            if(!EspMapSpriteTopology_getEntity(blockers[j],&type,&sub,&link,&order)||
+               type!=MOVE_TYPE_ENEMY||link!=tx[j].linkStateAfter||
+               order!=tx[j].linkOrderAfter){ok=0;break;}
+        }
+        ProbeRng rng={0};
+        MovePlan plan={0};
+        rng.state.randTable[0]=84U;
+        rng.state.randTable[1]=2U;
+        uint8_t special=0U;
+        int result=-1;
+        if(ok&&probeNextByte(&rng,&special)&&special==84U)
+            result=aiGoalPlan(129U,10U,480,1760,416,1632,&rng,&plan);
+        const int blocked=occupancy==3U;
+        ok=ok&&result==(blocked?0:1)&&plan.sourceTile==871U&&
+           plan.traceMask==0xfb87U&&rng.calls==(blocked?1U:2U)&&
+           rng.state.nextRand==(blocked?1:2)&&!rng.boundary&&
+           (blocked?(!plan.visitCount&&!plan.tieRandUsed&&!plan.deltaX&&!plan.deltaY):
+            (plan.destTile==expected[occupancy]&&plan.visitCount&&
+             plan.tieRandUsed==1U&&plan.tieRand==2U));
+        for(unsigned j=2U;j>0U;--j){
+            if((applied&(1U<<(j-1U)))&&
+               !EspMapSpriteTopology_rollbackPreparedRelink(&tx[j-1U]))ok=0;
+        }
+        originPlaneClear=oldClear;originPlaneBlocked=oldBlocked;
+        const int restored=topology->stateFNV1a==before&&topology->nextLinkOrder==nextOrder;
+        printf("[CYDTEST] SUBTYPE10-BLOCKED-NATIVE %s occupancy=%u north=%u south=%u source=871 dest=%u status=%d visits=%u localRng=%u tieUsed=%u restored=%u publication=no\n",
+               ok&&restored?"PASS":"FAIL",occupancy,(unsigned)blockers[0],(unsigned)blockers[1],
+               (unsigned)(blocked&&result==0?871U:plan.destTile),result,
+               (unsigned)plan.visitCount,(unsigned)rng.calls,(unsigned)plan.tieRandUsed,(unsigned)restored);
+        if(!ok||!restored)return 0;
+    }
+    printf("[CYDTEST] SUBTYPE10-BLOCKED-NATIVE-CENSUS PASS open=3 blocked=1 topology=exact localPrefix=84 liveRng=0 turns=0 publication=no\n");
+    return 1;
+}
+
+/* P2l-b: only the real planner window owns these links. Restore before
+ * publishing the no-move suffix, yielding, or touching the renderer. */
+typedef struct CydSubtype10BlockedLinks_s {
+    EspMapSpriteTopologyRelink tx[2];
+    uint32_t fnv;
+    uint16_t nextOrder;
+    unsigned applied;
+} CydSubtype10BlockedLinks;
+
+static int cydSubtype10BlockedRestore(CydSubtype10BlockedLinks* lease) {
+    int ok=1;
+    for(unsigned j=lease->applied;j>0U;--j)
+        if(!EspMapSpriteTopology_rollbackPreparedRelink(&lease->tx[j-1U]))ok=0;
+    lease->applied=0U;
+    const EspMapSpriteTopologyView* t=EspMapSpriteTopology_view();
+    return ok&&t&&t->stateFNV1a==lease->fnv&&t->nextLinkOrder==lease->nextOrder;
+}
+
+static int cydSubtype10BlockedBegin(CydSubtype10BlockedLinks* lease) {
+    const EspMapSpriteTopologyView* t=EspMapSpriteTopology_view();
+    const EspPlayerViewState* v=EspPlayerView_view();
+    const EspNativeGameplayMonsterPositionRecord* pos=EspNativeGameplayMonsterPosition_find(129U);
+    /* Both IDs were independently selected in both P2l-a physical runs.
+     * Reject if the original topology/ownership has since changed. */
+    const uint16_t blockers[2]={25U,44U}, exits[2]={839U,903U};
+    if(!t||!v||v->targetMapId!=3U||v->destX!=352||v->destY!=1632||
+       v->destAngle!=0||!pos||pos->tileIndex!=871U||pos->worldX!=480U||
+       pos->worldY!=1760U||EspNativeGameplayMonsterActivation_count()!=1U||
+       !EspNativeGameplayMonsterActivation_isActive(129U))return 0;
+    lease->fnv=t->stateFNV1a;lease->nextOrder=t->nextLinkOrder;
+    for(unsigned j=0U;j<2U;++j){
+        uint8_t type,sub,baseType,baseSub;
+        uint16_t link,order,baseLink,baseOrder;
+        const uint16_t sprite=blockers[j];
+        const EspNativeGameplayMonsterRecord* m=EspNativeGameplayMonsterState_find(sprite);
+        const EspNativeGameplayMonsterPositionRecord* p=EspNativeGameplayMonsterPosition_find(sprite);
+        if(!m||!m->alive||!p||!EspMapSpriteTopology_getEntity(sprite,&type,&sub,&link,&order)||
+           type!=MOVE_TYPE_ENEMY||!order||
+           (link&(ESP_MAP_SPRITE_TOPOLOGY_LINKED|ESP_MAP_SPRITE_TOPOLOGY_ALIVE))!=
+             (ESP_MAP_SPRITE_TOPOLOGY_LINKED|ESP_MAP_SPRITE_TOPOLOGY_ALIVE)||
+           p->tileIndex!=(link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK)||
+           EspNativeGameplayMonsterActivation_isActive(sprite)||
+           EspNativeGameplayMonsterMovementPublish_isProjected(sprite)||
+           !EspMapSpriteTopology_getEntityBase(sprite,&baseType,&baseSub,&baseLink,&baseOrder)||
+           type!=baseType||sub!=baseSub||link!=baseLink||order!=baseOrder)goto reject;
+        const int dx=(int)(p->tileIndex%32U)-7,dy=(int)(p->tileIndex/32U)-27;
+        if(dx*dx+dy*dy<64||
+           !EspMapSpriteTopology_prepareRelink(sprite,exits[j],&lease->tx[j])||
+           !EspMapSpriteTopology_commitPreparedRelink(&lease->tx[j]))goto reject;
+        ++lease->applied;
+        if(!EspMapSpriteTopology_getEntity(sprite,&type,&sub,&link,&order)||
+           type!=MOVE_TYPE_ENEMY||link!=lease->tx[j].linkStateAfter||
+           order!=lease->tx[j].linkOrderAfter)goto reject;
+    }
+    return 1;
+reject:
+    if(!cydSubtype10BlockedRestore(lease))
+        printf("[CYDTEST] SUBTYPE10-BLOCKED-LIVE-PLAN FAIL rollback=0\n");
+    return 0;
+}
+#endif
+
 static int findCandidate(const EspPlayerViewState* playerView,
                          MovementCandidate* outCandidate,
                          uint32_t* outCandidates) {
@@ -1063,7 +1249,11 @@ static int findCandidate(const EspPlayerViewState* playerView,
         int64_t dy;
 
         if (monster->alive == 0U || monster->subtype >= 14U ||
-            monster->subtype == MOVE_SUBTYPE_SPECIAL_AI ||
+            (monster->subtype == MOVE_SUBTYPE_SPECIAL_AI
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+             && !CydTestCrateRng_subtype10MoveArmed(monster->spriteIndex)
+#endif
+            ) ||
             !EspNativeGameplayMonsterActivation_isActive(monster->spriteIndex)) {
             continue;
         }
@@ -1395,6 +1585,12 @@ void EspNativeGameplayMonsterMovement_service(struct DoomRPG_s* doomRpgBase) {
         }
     }
 
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    CydSubtype10BlockedLinks blockedLease={0};
+    const int blockedFixture=CydTestCrateRng_subtype10BlockedArmed(candidate.monster->spriteIndex);
+    if(blockedFixture&&(rangedTrigger||immediateAttack||targetX!=416||targetY!=1632||
+        probeRng.calls||!CydTestCrateRng_exact(1)||!cydSubtype10BlockedBegin(&blockedLease)))return;
+#endif
     memset(&plan, 0, sizeof(plan));
 #if DOOMRPG_PERF_GAME_P1
     EspPerfTraceCache_begin(&traceCache);
@@ -1436,6 +1632,20 @@ void EspNativeGameplayMonsterMovement_service(struct DoomRPG_s* doomRpgBase) {
                (int)liveRandomBefore.nextRand, (int)probeRng.state.nextRand, (unsigned)probeRng.calls, sample);
     }
 #endif
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    if(blockedFixture){
+        const int restored=cydSubtype10BlockedRestore(&blockedLease);
+        const int exact=restored&&planStatus==0&&plan.sourceTile==871U&&
+            plan.traceMask==0xfb87U&&!plan.visitCount&&!plan.tieRandUsed&&
+            !plan.deltaX&&!plan.deltaY&&!probeRng.calls&&!probeRng.boundary&&
+            !memcmp(&probeRng.state,&liveRandomBefore,sizeof liveRandomBefore)&&
+            CydTestCrateRng_exact(1);
+        printf("[CYDTEST] SUBTYPE10-BLOCKED-LIVE-PLAN %s sprite=129 north=25 south=44 source=871 dest=871 status=%d visits=%u suffixRng=%u tieUsed=%u restored=%u\n",
+            exact?"PASS":"FAIL",planStatus,(unsigned)plan.visitCount,
+            (unsigned)probeRng.calls,(unsigned)plan.tieRandUsed,(unsigned)restored);
+        if(!exact)return;
+    }
+#endif
     if (originPlaneClear != 0U || originPlaneBlocked != 0U) {
         printf("[AI14PLANE] planner=first sprite=%u goal=%u originClear=%u originBlocked=%u planStatus=%d\n",
                (unsigned int)candidate.monster->spriteIndex, (unsigned int)1U,
@@ -1469,6 +1679,12 @@ void EspNativeGameplayMonsterMovement_service(struct DoomRPG_s* doomRpgBase) {
     if (planStatus == 0) {
         /* No legal direction is a real legacy outcome, not a failed render
          * or ambiguous trace. Capture only the AI prefix (no tie draw). */
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+        if(candidate.monster->subtype==MOVE_SUBTYPE_SPECIAL_AI &&
+           !CydTestCrateRng_subtype10NoMovePlan(candidate.monster->spriteIndex,
+              targetX,targetY,movementMaskForSubtype(candidate.monster->subtype),
+              candidate.position->tileIndex,probeRng.calls))return;
+#endif
         EspNativeGameplayMonsterMovementPublish_captureNoMove(
             candidate.position,(uint8_t)probeRng.calls);
         ++movementView.collisionDeferred;
@@ -1482,6 +1698,11 @@ void EspNativeGameplayMonsterMovement_service(struct DoomRPG_s* doomRpgBase) {
         return;
     }
 
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    if(candidate.monster->subtype==MOVE_SUBTYPE_SPECIAL_AI &&
+       !CydTestCrateRng_subtype10MovePlan(candidate.monster->spriteIndex,targetX,targetY,
+            plan.traceMask,plan.sourceTile,plan.destTile,probeRng.calls))return;
+#endif
     positionFNVBefore = EspNativeGameplayMonsterPosition_fingerprint();
     if (!EspNativeGameplayMonsterMovementActivation_prepareCardinalMove(
             candidate.monster->spriteIndex, plan.deltaX, plan.deltaY,

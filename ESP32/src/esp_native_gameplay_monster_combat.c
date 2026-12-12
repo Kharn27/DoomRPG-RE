@@ -22,6 +22,7 @@
 #include "esp_native_gameplay_hub_action_gate.h"
 #include "esp_native_gameplay_level_up.h"
 #include "esp_native_gameplay_monster_combat.h"
+#include "esp_native_subtype10_death_origin.h"
 #include "esp_native_monster_death_consequence.h"
 #include "esp_native_audio_intent.h"
 #if defined(ESP_PLATFORM)
@@ -94,6 +95,7 @@ typedef struct MonsterCombatOwner_s {
     uint8_t deathFinalGib;
     uint8_t gibbedBits[MONSTER_GIB_BITS_BYTES];
     uint8_t corpseBits[MONSTER_CORPSE_BITS_BYTES];
+    EspNativeSubtype10DeathOrigins deathOrigins;
 } MonsterCombatOwner;
 
 static const uint16_t painSounds[MONSTER_SUBTYPE_COUNT] = {
@@ -215,6 +217,45 @@ static void setCorpseReady(uint16_t spriteIndex, int value) {
     mask = (uint8_t)(1U << (spriteIndex & 7U));
     if (value) combatOwner.corpseBits[spriteIndex >> 3] |= mask;
     else combatOwner.corpseBits[spriteIndex >> 3] &= (uint8_t)~mask;
+}
+
+/* Same sorted monster roster as MonsterState. Both direct and splash
+ * rollback snapshots copy the entire MonsterCombatOwner, including origin.
+ * Reset/reconstruction zeroes provenance (checkpoint has no such field). */
+_Static_assert(sizeof(EspNativeSubtype10DeathOrigins) == 25U,
+               "death origin must fit 100 records in 25 bytes");
+
+static int deathOriginOrdinal(const EspNativeGameplayMonsterRecord* record,
+                              uint16_t* ordinal) {
+    const EspNativeGameplayMonsterView* view =
+        EspNativeGameplayMonsterState_view();
+    if (!record || !ordinal || !view || !view->records ||
+        !combatOwner.view.active || view->count == 0U ||
+        view->count > ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT ||
+        view->sourceArenaFNV1a != combatOwner.view.sourceArenaFNV1a ||
+        EspNativeGameplayMonsterState_find(record->spriteIndex) != record)
+        return 0;
+    *ordinal = (uint16_t)(record - view->records);
+    return *ordinal < view->count;
+}
+
+static void recordDeathOrigin(const EspNativeGameplayMonsterRecord* record,
+                              EspNativeSubtype10DeathOrigin origin) {
+    uint16_t ordinal;
+    if (deathOriginOrdinal(record, &ordinal))
+        (void)EspNativeSubtype10DeathOrigin_write(
+            &combatOwner.deathOrigins, ordinal, origin);
+}
+
+EspNativeSubtype10DeathOrigin EspNativeGameplayMonsterCombat_deathOrigin(
+    uint16_t spriteIndex) {
+    const EspNativeGameplayMonsterRecord* record =
+        EspNativeGameplayMonsterState_find(spriteIndex);
+    uint16_t ordinal;
+    if (!deathOriginOrdinal(record, &ordinal))
+        return ESP_SUBTYPE10_DEATH_INVALID;
+    return EspNativeSubtype10DeathOrigin_classify(
+        &combatOwner.deathOrigins, ordinal, record->alive);
 }
 
 static void expirePain(void) {
@@ -758,6 +799,8 @@ static int servicePending(DoomRPG_t* runtime) {
                                  roll.totalArmorDamage,
                                  pending.distance);
             target->alive = 0U;
+            recordDeathOrigin(target, deathBlast ? ESP_SUBTYPE10_DEATH_SPECIAL :
+                (gib ? ESP_SUBTYPE10_DEATH_GIB : ESP_SUBTYPE10_DEATH_NORMAL));
 
             /* One generic presentation state machine owns every ordinary
              * monster death. Even overkill/gib deaths first render the recovered
@@ -1361,6 +1404,7 @@ int EspNativeGameplayMonsterCombat_applySplash(
             /* Extra spawning/boss-death scripts need their own native owner. */
             if (specialDeath(before.subtype)) goto splash_failed;
             monster->alive = 0U;
+            recordDeathOrigin(monster, ESP_SUBTYPE10_DEATH_NORMAL);
             gained = EspNativeGameplayCombatMath_monsterExp(&before);
             memset(&xp, 0, sizeof(xp));
             if (!EspNativeGameplayPlayerState_applyXp(

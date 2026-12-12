@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""P3b-b4c: exact original initial entityDb vs native raw BSP census.
+
+The PAK is not generated or changed. Native base accessors and catalog are
+compiled; original load/link/query/definition bodies are extracted verbatim.
+External rendering, combat initialization and hardware services are stubs.
+No live mutable occupation or resurrection admission.
+"""
+import argparse
+import hashlib
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "ESP32/tools"))
+from game_complete_script_p3_inventory import (  # noqa: E402
+    MAPS, PROOF, PACK_SHA, name_hash, parse_bsp, parse_pack, require,
+)
+
+def read(name):
+    return (ROOT / "src" / name).read_text(encoding="utf-8")
+
+def function(source, name):
+    matches = list(re.finditer(r"^[A-Za-z_][^\n]*\b" + name + r"\([^\n]*\)\n\{", source, re.M))
+    require(len(matches) == 1, "original function " + name)
+    start = matches[0].start()
+    return source[start:source.index("\n}", start) + 2]
+
+def fragments():
+    game, render, defs = map(read, ("Game.c", "Render.c", "EntityDef.c"))
+    drop = function(read("Entity.c"), "Entity_spawnDropItem")
+    start = drop.index("    eSubType = entity->def->eSubType;")
+    end = drop.index("    if (drop_eType != -1) {", start)
+    classifier = drop[start:end]
+    require(classifier.count("return;") == 1, "original drop early return")
+    classifier = classifier.replace("return;", "return 0;")
+    drop_oracle = """static int originalDropDefinition(uint32_t roll, byte subtype, int32_t parm, int* type, int* sub){
+    struct DropDef {byte eSubType; int32_t parm;} def={subtype,parm};
+    struct DropEntity {unsigned info; struct DropDef* def;} row={0,&def};
+    struct DropEntity* entity=&row;
+    int rnd=(int)roll,drop_eType,drop_eSubType;byte eSubType;
+""" + classifier + "\n    *type=drop_eType;*sub=drop_eSubType;return drop_eType!=-1;\n}"
+    require(re.search(r"^#define BIT_AM_WALL 1\s*$", read("DoomRPG.h"), re.M),
+            "original wall bit")
+    start = render.index("\t\tif ((line->flags & 512) != 0) {")
+    end = render.index("\n\t\tif (line->texture == 7)", start)
+    line = render[start:end]
+    start = render.index("\t\tif ((mapSprite->info & 0x800000) != 0) {")
+    end = render.index("\n\t\tRender_relinkSprite", start)
+    sprite = render[start:end]
+    # Exact raw sprite placement fragment, independent of the native adapter.
+    # This diagnoses the existing owner's missing render nudge only.
+    start = game.index("\t\t\t\tx = sprite->x;", game.index("void Game_loadMapEntities("))
+    end = game.index("\n\t\t\t\tif ((sprite->info & 0x10000) == 0)", start)
+    sprite_tile = game[start:end]
+    link = function(game, "Game_linkEntity")
+    # Guard the original unchecked array index in the isolated host fixture.
+    link = link.replace("void Game_linkEntity(", "static void original_link(", 1)
+    load = function(game, "Game_loadMapEntities")
+    wall = "\tfor (i = 0; i < (sizeof(game->entityDb) / sizeof(Entity_t*)); i++) {"
+    require(load.count(wall) == 1, "original wall pass anchor")
+    # Explicit equivalent cast: the array size fits int; preserve -Werror.
+    load = load.replace(wall, wall.replace("(sizeof(game->entityDb) / sizeof(Entity_t*))",
+                                            "(int)(sizeof(game->entityDb) / sizeof(Entity_t*))"))
+    return "\n\n".join([
+        "static void original_line_nudge(Line_t* line) {\n" + line + "\n}",
+        "static void original_sprite_nudge(Sprite_t* mapSprite) {\n" + sprite + "\n}",
+        "static unsigned original_sprite_tile(Sprite_t* sprite) {\nint x,y;\n" +
+        sprite_tile + "\nassert(x>=0&&y>=0&&x<2048&&y<2048);\n"
+        "return (unsigned)((y>>6)*32+(x>>6));\n}",
+        function(defs, "EntityDef_find"), function(defs, "EntityDef_lookup"), link,
+        """static void Game_linkEntity(Game_t* game, Entity_t* entity, int x, int y) {
+    if (x<0 || x>=32 || y<0 || y>=32) {
+        fprintf(stderr,"original link outside map: info=%x x=%d y=%d\\n",(unsigned)entity->info,x,y);
+        abort();
+    }
+    original_link(game,entity,x,y);
+}""",
+        function(game, "Game_deactivate"), function(game, "Game_findMapEntityXY"),
+        function(game, "Game_findMapEntityXYFlag"), load,
+        function(game, "Game_unlinkEntity"), function(game, "Game_performDoorEvent"),
+        function(game, "Game_setLineLocked"), function(game, "Game_remove"), drop_oracle,
+    ])
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--pak", type=Path, required=True)
+    parser.add_argument("--delivery", type=Path, required=True)
+    args = parser.parse_args()
+    raw = args.pak.read_bytes()
+    require(hashlib.sha256(raw).hexdigest() == PACK_SHA, "original PAK SHA256")
+    original = parse_pack(raw)
+    delivery_raw = args.delivery.read_bytes()
+    delivery = parse_pack(delivery_raw)
+    print("[SUBTYPE10-P3B-B4C-PAK] original=" + PACK_SHA +
+          " delivery=" + hashlib.sha256(delivery_raw).hexdigest(), flush=True)
+    key = name_hash("entities.db")
+    require(original[key] == delivery[key] and original[key][1] == 0,
+            "delivery entity definitions differ from original")
+    defs = original[key][2]
+    with tempfile.TemporaryDirectory(prefix="subtype10-initial-") as directory:
+        d = Path(directory)
+        (d / "legacy_initial.inc").write_text(fragments(), encoding="utf-8")
+        # Host-only allocator shim for the existing native catalog.
+        (d / "esp_heap_caps.h").write_text(
+            "#include <stddef.h>\n#define MALLOC_CAP_8BIT 1U\n"
+            "void* heap_caps_realloc(void*,size_t,unsigned int);\n"
+            "void* heap_caps_malloc(size_t,unsigned int);\n"
+            "void heap_caps_free(void*);\n", encoding="utf-8")
+        exe = d / "initial"
+        src = ROOT / "ESP32/src"
+        # Publisher bridge uses the normal host configuration (no runner-only gates).
+        bridge_objects = []
+        for unit in (ROOT / "ESP32/test/monster_subtype10_position_publish_host.c",
+                     src / "esp_native_gameplay_monster_movement_publish.c",
+                     src / "esp_doomrpg_process_rng.c",
+                     src / "esp_native_rng_replay_guard.c"):
+            obj = d / (unit.stem + ".o")
+            subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+                            "-ffunction-sections", "-fdata-sections",
+                            "-DDOOMRPG_ESP32=1", "-DDOOMRPG_PERF_GAME_P1=0",
+                            "-I", str(ROOT / "ESP32/test/oracles"),
+                            "-I", str(ROOT / "ESP32/include"), "-I", str(ROOT / "src"),
+                            "-c", str(unit), "-o", str(obj)], check=True)
+            bridge_objects.append(str(obj))
+        crate_obj = d / "crate-real.o"
+        subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+                        "-ffunction-sections", "-fdata-sections",
+                        "-DEspNativeGameplayCrateState_applyMapSprite=hostRealCrateApplyMapSprite",
+                        "-Dcalloc=hostCrateCalloc", "-Dfree=hostCrateFree",
+                        "-I", str(ROOT / "ESP32/include"), "-c",
+                        str(src / "esp_native_gameplay_crate_state.c"), "-o", str(crate_obj)], check=True)
+        subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+                        "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
+                        "-DDOOMRPG_CYD_TEST_RUNNER=1", "-I", str(d),
+                        "-I", str(ROOT / "ESP32/include"),
+                        str(ROOT / "ESP32/test/monster_subtype10_initial_corpus_host.c"),
+                        str(src / "esp_map_access.c"),
+                        str(src / "esp_entity_def_type_catalog.c"),
+                        str(src / "esp_native_subtype10_line_census.c"),
+                        str(src / "esp_map_line_state.c"),
+                        str(src / "esp_map_line_texture_state.c"),
+                        str(src / "esp_map_sprite_topology.c"),
+                        str(src / "esp_native_gameplay_sprite_overlay.c"),
+                        str(src / "esp_native_gameplay_monster_position.c"),
+                        str(src / "esp_native_gameplay_monster_drop.c"),
+                        str(crate_obj), *bridge_objects,
+                        "-o", str(exe)], check=True)
+        for name, proof in zip(MAPS, PROOF):
+            key = name_hash(name + ".bsp")
+            require(original[key] == delivery[key], "delivery BSP differs: " + name)
+            crc, flags, bsp = original[key]
+            events, sprites, lines = parse_bsp(bsp)
+            require(flags == 0 and (crc, len(events), sum(len(e["commands"]) for e in events)) == proof,
+                    "original BSP proof: " + name)
+            # Original bytes, not regenerated geometry or a modified fixture.
+            data = defs + b"".join(sprites) + b"".join(lines) + bsp[-2304:-2048]
+            subprocess.run([str(exe), str(len(defs)), str(len(sprites)), str(len(lines)), name, str(crc)],
+                           input=data, check=True)
+    print("[SUBTYPE10-P3B-B4C-CORPUS] PASS maps=13 tiles=13312 deliveryBspAndDefs=byte-identical scope=initial-only")
+    print("[SUBTYPE10-P3B-B4D-CORPUS] AUDIT_COMPLETE maps=13 baseRead=pure resetPollution=observed; per-map PARITY or DIVERGENCE governs admission")
+    print("[SUBTYPE10-P3B-B4E-CORPUS] PASS maps=13 scope=controlled-line-transitions duplicateLink=fail-closed removeScript=stub")
+    print("[SUBTYPE10-P3B-B4F-CORPUS] AUDIT_COMPLETE maps=13 realLineOwners=yes removeScript=stub mixedChains=synthetic provider=INVALID")
+    print("[SUBTYPE10-P3B-B4F-B2-CORPUS] PASS maps=13 actualRawRelink=yes originalChains=yes destinationLegality=not-tested provider=INVALID")
+    print("[SUBTYPE10-P3B-B4F-B3-CORPUS] PASS maps=13 realPosition=yes realPublisher=yes realRng=yes renderer=controlled specialAdmission=no provider=INVALID")
+    print("[SUBTYPE10-P3B-B4F-B4-CORPUS] PASS maps=13 realCrate=yes realDrop=yes originalDropClassifier=yes pickupTransaction=deferred provider=INVALID")
+
+if __name__ == "__main__":
+    main()

@@ -19,7 +19,7 @@ def body(src,sig):
 def admission(src):
     begin=body(src,"static int beginMode(")
     observed=body(src,"int CydTestLive_beginObserved(")
-    assert "return beginMode(c,map,nowMs,NULL,NULL,NULL,before,after,context);" in observed
+    assert "return beginMode(c,map,nowMs,NULL,NULL,NULL,before,after,context,0);" in observed
     assert begin.index("if(before&&!before(context,&spawn))")<begin.index("EspPlayerInitialTile_route")<begin.index("result=after?after(context,&spawn):1;")
     assert begin.count("if(!resetEntryStatus())")==1
     assert begin.index("lease=c;")<begin.index("if(!resetEntryStatus())")<begin.index("EspMapResidentLifecycle_loadFromEmpty")<begin.index("EspPlayerInitialTile_route")<begin.index("EspPlayerFinishRotationTile_route")

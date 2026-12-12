@@ -15,6 +15,7 @@ typedef struct CydTestLive {
     CydTestFixture source;
     uint8_t owns;
     uint8_t active;
+    uint8_t diagonalExpectedCount; /* read-only BSP census, runner only */
 } CydTestLive;
 int CydTestLive_boot(void);
 int CydTestLive_idle(void);
@@ -30,6 +31,10 @@ int CydTestLive_beginPickupPair(CydTestLive*,uint32_t nowMs,uint16_t* target);
 int CydTestLive_beginCratePair(CydTestLive*,uint32_t nowMs,uint16_t* target,uint16_t* sprite);
 /* Entrance only: real ordinary enemy, collision-checked firing cell. */
 int CydTestLive_beginMonsterPair(CydTestLive*,uint32_t nowMs,uint16_t* target,uint16_t* sprite);
+/* Sector1, exact historical sprite149, collision-checked adjacent spawn. */
+int CydTestLive_beginSubtype10Pair(CydTestLive*,uint32_t nowMs,uint16_t* target,uint16_t* sprite);
+int CydTestLive_beginSubtype10Diagonal(CydTestLive* c,uint32_t nowMs,uint16_t* target,uint16_t* sprite);
+int CydTestLive_beginSubtype10Path(CydTestLive*,uint32_t nowMs,uint16_t* target,uint16_t* sprite);
 /* Real SELECT-only door batch, chosen without mutating map state. */
 typedef struct CydTestSecretPlan {
     uint16_t tile,event;
@@ -44,6 +49,8 @@ CydTestResult CydTestLive_pollResume(CydTestLive*);
 /* After activation, an adapter may explicitly advance the real coordinator
  * for a pending action/WAIT. Does not itself inject actions or service audio. */
 CydTestResult CydTestLive_service(CydTestLive*);
+/* Diagnostic settled redraw, no new input or monster turn. */
+int CydTestLive_redrawSubtype10Terminal(CydTestLive*);
 /* World-only semantic injection using real classifier + one-slot queue.
  * No modal routing, cosmetic tap feedback or direct dispatch bypass.
  * Coordinates are logical pixels for the current renderer profile.

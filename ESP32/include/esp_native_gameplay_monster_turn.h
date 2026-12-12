@@ -75,6 +75,32 @@ int EspNativeGameplayMonsterTurn_requestSelectDoor(uint32_t inputSequence);
 int EspNativeGameplayMonsterTurn_requestBlockedAutomapMove(
     uint32_t inputSequence);
 
+/* Prospective stationary subtype10 ordinary branch. No candidate-selection
+ * owner yet: special draws <84 must remain deferred. No turn publication,
+ * movement, animation or player mutation. Bounded no-refill preview only. */
+typedef enum EspNativeSubtype10PreviewDecision_e {
+    ESP_NATIVE_SUBTYPE10_PREVIEW_INVALID=0,
+    ESP_NATIVE_SUBTYPE10_PREVIEW_DEFER_CORPSE=1,
+    ESP_NATIVE_SUBTYPE10_PREVIEW_ATTACK=2,
+    ESP_NATIVE_SUBTYPE10_PREVIEW_RANGED_MOVE=3,
+    ESP_NATIVE_SUBTYPE10_PREVIEW_NO_IMMEDIATE_MOVE=4
+} EspNativeSubtype10PreviewDecision;
+typedef struct EspNativeSubtype10Preview_s {
+    int32_t calcHit;
+    int32_t damage;
+    int32_t armorDamage;
+    uint8_t decision, specialByte, aiByte, alternateBefore, alternateAfter;
+    uint8_t weapon, loops, draws, hitLoops, missProjectileRng;
+} EspNativeSubtype10Preview;
+int EspNativeGameplayMonsterTurn_previewSubtype10Ordinary(
+    struct DoomRPG_s* doomRpg, uint16_t spriteIndex,
+    EspNativeSubtype10Preview* out);
+
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+int EspNativeGameplayMonsterTurn_cydTestPublishSubtype10Attack(
+    struct DoomRPG_s* doomRpg, uint16_t spriteIndex);
+#endif
+
 /*
  * Ordered active-list leaf. The turn scheduler calls this for exactly one
  * activated monster at a time. It performs only Entity_aiThink's immediate

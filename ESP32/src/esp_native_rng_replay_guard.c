@@ -101,6 +101,39 @@ int EspNativeRngReplayGuard_endAttackProbe(
     return valid;
 }
 
+/* Replay uses the same scoped reservation as a speculative attack. Do not
+ * downgrade a crossed refill to a 1s lease until the world transaction closes.
+ * Failed closure restores the exact table and keeps the reserved next table. */
+int EspNativeRngReplayGuard_finishAttackReplay(
+    Random_t* liveRandom, const Random_t* before,
+    const Random_t* expectedAfter, int commit) {
+    int crossed, valid;
+    if (liveRandom == NULL || before == NULL ||
+        rngReplayGuard.attackProbeActive == 0U ||
+        rngReplayGuard.attackProbeRandom != liveRandom) return 0;
+    crossed = rngReplayGuard.attackProbeRefilled != 0U;
+    valid = rngReplayGuard.attackProbeFailed == 0U &&
+        (!crossed || (rngReplayGuard.probeReserved != 0U &&
+                     rngReplayGuard.probeReservedRand == liveRandom));
+    if (!commit || expectedAfter == NULL || !valid ||
+        memcmp(liveRandom, expectedAfter, sizeof(*liveRandom)) != 0) {
+        *liveRandom = *before;
+        valid = EspNativeRngReplayGuard_endAttackProbe(liveRandom, before);
+        return !commit && valid;
+    }
+    rngReplayGuard.attackProbeActive = 0U;
+    rngReplayGuard.attackProbeRandom = NULL;
+    rngReplayGuard.attackProbeRefilled = 0U;
+    rngReplayGuard.attackProbeFailed = 0U;
+    if (crossed) {
+        rngReplayGuard.probeReserved = 0U;
+        rngReplayGuard.probeReservedRand = NULL;
+        rngReplayGuard.valid = 0U;
+        rngReplayGuard.validUntilMs = 0U;
+    }
+    return 1;
+}
+
 /*
  * Materialize the post-refill table only for the duration of a bounded native
  * probe. The hidden resetRand/_seed generator necessarily advances once when a

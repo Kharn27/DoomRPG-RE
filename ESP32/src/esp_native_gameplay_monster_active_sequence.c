@@ -18,12 +18,18 @@
 #include "esp_native_gameplay_monster_movement.h"
 #include "esp_native_gameplay_monster_movement_probe.h"
 #include "esp_native_gameplay_monster_retaliation.h"
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "esp_native_subtype10_replay.h"
+#endif
 #include "esp_native_gameplay_monster_state.h"
 #include "esp_native_gameplay_monster_turn.h"
 #include "esp_native_gameplay_player_death.h"
 #include "esp_native_gameplay_frame.h"
 #include "esp_player_view_state.h"
 #include "esp_perf_game_p1.h"
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_crate_rng.h"
+#endif
 #if DOOMRPG_PERF_GAME_P1
 #include <esp_timer.h>
 #endif
@@ -255,10 +261,40 @@ static void EspNativeGameplayMonsterActiveSequence_serviceBody(struct DoomRPG_s*
 
         if (activeSeq.pauseProbe != 0U) {
             retaliation = EspNativeGameplayMonsterRetaliation_view();
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+            if(EspNativeGameplayMonsterRetaliation_cydTestRejectedProbe()==activeSeq.pauseProbe){
+                ++activeSeq.deferredTurns;
+                activeSeq.turnInProgress=0U;
+                activeSeq.pauseProbe=0U;
+                EspPerfGameP1_abort();
+                releaseDeferredDoorVisual(doomRpg,"subtype10-suffix-rollback");
+                return;
+            }
+#endif
             if (retaliation == NULL ||
                 retaliation->lastResolvedProbe < activeSeq.pauseProbe) {
                 return;
             }
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+            if(CydTestCrateRng_subtype10MoveArmed(retaliation->lastAttackerSpriteIndex)){
+                const int ok=CydTestCrateRng_subtype10FallbackResolved(retaliation->lastAttackerSpriteIndex);
+                activeSeq.turnInProgress=0U;activeSeq.pauseProbe=0U;
+                if(!ok)++activeSeq.deferredTurns;
+                EspPerfGameP1_abort();
+                printf("[SUBTYPE10] FALLBACK-PREFIX %s ordinal=%u delivered=%u suffix=not-executed\n",
+                       ok?"PASS":"FAIL",(unsigned)activeSeq.turnOrdinal,(unsigned)activeSeq.turnDelivered);
+                releaseDeferredDoorVisual(doomRpg,"subtype10-fallback-fixture");
+                return;
+            }
+            if(!CydTestCrateRng_subtype10Resume(retaliation->lastAttackerSpriteIndex)){
+                ++activeSeq.deferredTurns;
+                activeSeq.turnInProgress=0U;
+                activeSeq.pauseProbe=0U;
+                EspPerfGameP1_abort();
+                releaseDeferredDoorVisual(doomRpg,"subtype10-refill-witness");
+                return;
+            }
+#endif
             /* The previous retaliation is committed; only that gameplay
              * barrier matters. The directional overlay is an asynchronous
              * compositor lease and MUST NOT extend the monster's turn.
@@ -352,7 +388,20 @@ static void EspNativeGameplayMonsterActiveSequence_serviceBody(struct DoomRPG_s*
             monster->subtype >= ACTIVESEQ_SUBTYPE_LIMIT) {
             continue;
         }
-        if (monster->subtype == ACTIVESEQ_SUBTYPE_SPECIAL_AI) {
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+        if(!CydTestCrateRng_subtype10PathPrepare(spriteIndex,ordinal+1U,
+              activeSeq.turnDelivered,activationCount)){
+            ++activeSeq.deferredTurns;activeSeq.turnInProgress=0U;
+            EspPerfGameP1_abort();
+            releaseDeferredDoorVisual(doomRpg,"subtype10-path-prefix");
+            return;
+        }
+#endif
+        if (monster->subtype == ACTIVESEQ_SUBTYPE_SPECIAL_AI
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+            && !CydTestCrateRng_subtype10AttackArmed(spriteIndex)
+#endif
+            ) {
             printf("[MONSTERACTIVESEQ] MEMBER-DEFER turn=%u ordinal=%u/%u sprite=%u subtype=%u cause=special-ai-unowned mutation=no rngConsumed=0\n",
                    (unsigned int)activeSeq.expandedTurns,
                    (unsigned int)(ordinal + 1U),
@@ -369,6 +418,19 @@ static void EspNativeGameplayMonsterActiveSequence_serviceBody(struct DoomRPG_s*
         attackBefore = beforeTurn != NULL ? beforeTurn->attackProbes : 0U;
 #if DOOMRPG_PERF_GAME_P1
         EspPerfGameP1_phaseBegin(0, (uint64_t)esp_timer_get_time());
+#endif
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+        if (monster->subtype == ACTIVESEQ_SUBTYPE_SPECIAL_AI &&
+            CydTestCrateRng_subtype10MoveArmed(spriteIndex))
+            memberStatus = EspNativeGameplayMonsterTurn_cydTestPublishSubtype10Move(
+                doomRpg,spriteIndex) ? (CydTestCrateRng_subtype10DiagonalArmed(spriteIndex)?
+                    ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_NO_IMMEDIATE_ATTACK:ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_RANGED_MOVE)
+                                    : ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_INVALID;
+        else if (monster->subtype == ACTIVESEQ_SUBTYPE_SPECIAL_AI)
+            memberStatus = EspNativeGameplayMonsterTurn_cydTestPublishSubtype10Attack(
+                doomRpg,spriteIndex) ? ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_ATTACK_PUBLISHED
+                                    : ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_INVALID;
+        else
 #endif
         memberStatus = EspNativeGameplayMonsterTurn_probeActiveMember(
             doomRpg, spriteIndex);
@@ -443,6 +505,50 @@ static void EspNativeGameplayMonsterActiveSequence_serviceBody(struct DoomRPG_s*
                attackAfter > attackBefore ? "probe-before-next" :
                "closed-before-next");
 
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+        if(!CydTestCrateRng_subtype10PathCohort(spriteIndex,ordinal+1U,
+              transactionStatus,committed,attackAfter==attackBefore)){
+            ++activeSeq.deferredTurns;activeSeq.turnInProgress=0U;
+            EspPerfGameP1_abort();
+            releaseDeferredDoorVisual(doomRpg,"subtype10-path-cohort");
+            return;
+        }
+        /* Bound P2a to the real ordered prefix through ordinal5. Later
+         * members may see a changed topology; their unrelated decisions
+         * are not part of this fixture. Do not claim a complete full turn. */
+        if(CydTestCrateRng_subtype10BlockedArmed(spriteIndex)){
+            if(!transactionStatus||committed||attackAfter!=attackBefore||
+               activationCount!=1U||activeSeq.turnOrdinal!=1U||activeSeq.turnDelivered!=1U||
+               !CydTestCrateRng_subtype10BlockedDelivered(spriteIndex)){
+                ++activeSeq.deferredTurns;activeSeq.turnInProgress=0U;
+                EspPerfGameP1_abort();
+                printf("[CYDTEST] SUBTYPE10-BLOCKED-LIVE-COMMIT FAIL\n");
+                releaseDeferredDoorVisual(doomRpg,"subtype10-blocked-fixture");
+                return;
+            }
+            printf("[CYDTEST] SUBTYPE10-BLOCKED-LIVE-COMMIT PASS ordinal=1 delivered=1 memberRng=1 probes=0 movement=none\n");
+        }else if(CydTestCrateRng_subtype10MoveArmed(spriteIndex)&&
+           CydTestCrateRng_subtype10PathPrefix()>=0&&transactionStatus&&
+           committed&&attackAfter==attackBefore&&activeSeq.turnOrdinal==activationCount&&
+           activeSeq.turnDelivered==activationCount&&
+           (activationCount==2U||(activationCount==1U&&CydTestCrateRng_subtype10DiagonalArmed(spriteIndex)))&&
+           CydTestCrateRng_subtype10MoveCommitted(spriteIndex,committed)){
+            printf("[CYDTEST] SUBTYPE10-PATH-COMMIT PASS ordinal=%u delivered=%u cohortRng=%d memberRng=%u probes=0\n",
+                   (unsigned)activeSeq.turnOrdinal,(unsigned)activeSeq.turnDelivered,
+                   CydTestCrateRng_subtype10PathPrefix(),CydTestCrateRng_subtype10DiagonalArmed(spriteIndex)?2U:4U);
+        }else if(CydTestCrateRng_subtype10MoveArmed(spriteIndex)&&
+           (!transactionStatus||committed||attackAfter!=attackBefore+1U||
+            CydTestCrateRng_subtype10PathPrefix()>=0)){
+            const int ok=0;
+            activeSeq.turnInProgress=0U;activeSeq.pauseProbe=0U;
+            if(!ok)++activeSeq.deferredTurns;
+            EspPerfGameP1_abort();
+            printf("[SUBTYPE10] MOVE-PREFIX %s ordinal=%u delivered=%u suffix=not-executed\n",
+                   ok?"PASS":"FAIL",(unsigned)activeSeq.turnOrdinal,(unsigned)activeSeq.turnDelivered);
+            releaseDeferredDoorVisual(doomRpg,"subtype10-move-fixture");
+            return;
+        }
+#endif
         if (attackAfter > attackBefore) {
             if (activeSeq.turnOrdinal < activationCount) {
                 activeSeq.pauseProbe = attackAfter;

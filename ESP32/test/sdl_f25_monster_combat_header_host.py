@@ -39,6 +39,30 @@ def git_blob(data: bytes) -> str:
 def source_gate() -> None:
     for name, sha in BEFORE.items():
         data = (SRC / name).read_bytes()
+        from game_ai14_subtype10_p3b_b3_history import restore_pre_subtype10_p3b_b3
+        data = restore_pre_subtype10_p3b_b3(name, data)
+        from game_ai14_subtype10_p2f_history import restore_pre_subtype10_p2f
+        data = restore_pre_subtype10_p2f(name, data)
+        from game_ai14_subtype10_p2d_history import restore_pre_subtype10_p2d
+        data = restore_pre_subtype10_p2d(name, data)
+        from game_ai14_subtype10_p2b_history import restore_pre_subtype10_p2b
+        data = restore_pre_subtype10_p2b(name, data)
+        from game_ai14_subtype10_p2a_history import restore_pre_subtype10_p2a
+        data = restore_pre_subtype10_p2a(name, data)
+        from game_ai14_subtype10_p1e_history import restore_pre_subtype10_p1e
+        data = restore_pre_subtype10_p1e(name, data)
+        from game_ai14_subtype10_p1d_history import restore_pre_subtype10_p1d
+        data = restore_pre_subtype10_p1d(name, data)
+        if name == "esp_native_gameplay_monster_active_sequence.c":
+            # Reverse exactly the three P1b runner-only additions, before
+            # older PERF-GAME history. Original source SHA stays unchanged.
+            for new, old in (
+                ("#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER\n#include \"cyd_test_crate_rng.h\"\n#endif\n".encode("ascii"), "".encode("ascii")),
+                ("        if (monster->subtype == ACTIVESEQ_SUBTYPE_SPECIAL_AI\n#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER\n            && !CydTestCrateRng_subtype10AttackArmed(spriteIndex)\n#endif\n            ) {".encode("ascii"), "        if (monster->subtype == ACTIVESEQ_SUBTYPE_SPECIAL_AI) {".encode("ascii")),
+                ("#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER\n        if (monster->subtype == ACTIVESEQ_SUBTYPE_SPECIAL_AI)\n            memberStatus = EspNativeGameplayMonsterTurn_cydTestPublishSubtype10Attack(\n                doomRpg,spriteIndex) ? ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_ATTACK_PUBLISHED\n                                    : ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_INVALID;\n        else\n#endif\n".encode("ascii"), "".encode("ascii")),
+            ):
+                assert data.count(new)==1, "P1b active-sequence drift"
+                data=data.replace(new,old,1)
         if name == "esp_native_gameplay_monster_combat.c":
             from game_combat_multiloop_history import restore_pre_multiloop
             data = restore_pre_multiloop(data)

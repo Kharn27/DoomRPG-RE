@@ -76,6 +76,8 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                     require((count,mode)==(1,"live-gameplay"),"invalid live turn registry")
                 if name in ("lcd_endurance","lcd_owners"):
                     require((count,mode)==(1,"live-gameplay"),"invalid LCD registry")
+                if name=="subtype10":
+                    require((count,mode)==(1,"live-gameplay"),"invalid subtype10 registry")
                 if name=="pickup_blink":
                     require((count,mode)==(5,"live-gameplay"),"invalid pickup blink registry")
                 if name=="audio_memory":
@@ -123,7 +125,7 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                                      "saveIsolation":False,"saveOwner":False,
                                      "audioBegin":False,"audioPass":False,"audioOwner":False,"audioDoctor":[],"modalRecords":[],"modalWait":[],"modalCase":None,"modalCloses":[],"previewFrames":[],"poseBegin":False,"posePass":False,"poseVerified":False,"poseOwner":False,"cursorBegin":False,"cursorCorpus":False,"cursorRecords":[],"cursorPass":False,"cursorOwner":False,"spriteBefore":False,"corpses":[],"entryStatus":False,"scriptEntry":False,"liveSpawn":False,"liveActive":False,"liveOwner":False,"liveReclaim":False,"turns":[],"blinkEdges":[],"blinkReal":False,"blinkLogical":-1,"blinkDelay":False,"blinkModal":False,"blinkAt":0,"blinkLcd":1,"lcdRollover":False,"lcdDone":False,"lcdModal":False,"lcdReturn":False,"missionResource":False,"missionDynamic":False,"missionFinal":False,"missionStorageStage":0,"missionReloadStage":0,"pickupStage":0,"pickupTile":0,"pickupSeq":0,"pickupOrigin":0,"crateSprite":-1,"secretFixture":False,"secretCommand":False,"secretLine":-1,"secretFNV":"","monsterVisibility":False,"monsterHp":0,"monsterShots":0,"monsterRng":0,"memoryBegin":False,"memoryMeasured":False,"memoryOwner":False,"memoryPre":0,"audioStream":False,"audioClean":False,"audioCold":None,"pdmBegin":False,"pdmStream":False,"pdmClean":False,"pdmSfx":False,"pdmResidentReady":False,"pdmResidentClean":False,
                                      "owner":False,"bsp":False,"replays":[], "scripts":[], "pak":False}
-            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "BARREL-RADIUS ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "ENTRY-STATUS ", "SCRIPT-ENTRY ", "SCRIPT-SPRITE ", "SCRIPT-CURSOR ", "SCRIPT-POSE ", "SCRIPT-PREVIEW ", "SCRIPT-GIVEMAP ", "SCRIPT-MODAL ", "SCRIPT-DOCTOR ", "SCRIPT-DIALOG ", "SCRIPT-AUDIO ", "AUDIO-MEMORY ", "SCRIPT-ACTIVE ", "LCD-BEGIN ", "LCD-ROLLOVER ", "LCD-ENDURANCE ", "LCD-OWNER-BEGIN ", "LCD-OWNER-MODAL ", "LCD-OWNER-RETURN ", "PICKUP-BLINK ", "MISSION-RESOURCE ", "MISSION-DYNAMIC ", "MISSION-FINAL ", "MISSION-V12 ", "MISSION-REJECT ", "MISSION-V11 ", "MISSION-UPGRADE ", "MISSION-STORAGE ", "MISSION-RELOAD-SAVE ", "MISSION-RELOAD-LOAD ",  "MISSION-RELOAD-ACTIVE ", "MISSION-PICKUP-SEED ", "MISSION-PICKUP-MOVE ", "MISSION-CRATE-ARM ", "MISSION-CRATE-HIT ",  "MISSION-CRATE-MOVE ",   "MISSION-SECRET ", "MISSION-SECRET-COMMAND ", "MISSION-SECRET-LIVE-ARM ", "MISSION-SECRET-LIVE ", "MISSION-MONSTER-VISIBILITY ", "MISSION-MONSTER-ARM ", "MISSION-MONSTER-HIT ",  "MISSION-MONSTER-FINAL ", "MISSION-MONSTER-SAVE ", "MISSION-MONSTER-LOAD ", "MISSION-MONSTER-RESUME ", "AUDIO-NATIVE-COLD ", "AUDIO-NATIVE-BEGIN ", "AUDIO-NATIVE-STREAM ", "AUDIO-NATIVE-CLEAN ", "PDM-BEGIN ", "PDM-STREAM ", "PDM-CLEAN ", "PDM-WORKER-BEGIN ", "PDM-LEASE ", "PDM-FIXTURE ", "PDM-ACTIVE-FIXTURE ", "PDM-ACTIVE-TURN ", "PDM-LIVE-TURN ", "PDM-LIVE-MOVE ", "PDM-WORKER-SFX ", "PDM-WORKER-STREAM ", "PDM-WORKER-CLEAN ", "PDM-RESIDENT-READY ", "PDM-RESIDENT-CLEAN ", "AUDIO-SD-GATE ", "CLEAN ", "CASE ")):
+            elif line.startswith(("PAK ", "BSP ", "RUNTIME ", "SCRIPT-SOURCE ", "OWNER ", "RESIDENT ", "RESIDENT-ROLLBACK ", "RESIDENT-OWNER ", "SAVE-ISOLATION ", "SAVE-OWNER ", "LIVE-SPAWN ", "LIVE-ACTIVE ", "BARREL-RADIUS ", "LIVE-RECLAIM ", "LIVE-TURN ", "LIVE-OWNER ", "ENTRY-STATUS ", "SCRIPT-ENTRY ", "SCRIPT-SPRITE ", "SCRIPT-CURSOR ", "SCRIPT-POSE ", "SCRIPT-PREVIEW ", "SCRIPT-GIVEMAP ", "SCRIPT-MODAL ", "SCRIPT-DOCTOR ", "SCRIPT-DIALOG ", "SCRIPT-AUDIO ", "AUDIO-MEMORY ", "SCRIPT-ACTIVE ", "LCD-BEGIN ", "LCD-ROLLOVER ", "LCD-ENDURANCE ", "LCD-OWNER-BEGIN ", "LCD-OWNER-MODAL ", "LCD-OWNER-RETURN ", "PICKUP-BLINK ", "SUBTYPE10-PAIR ", "SUBTYPE10-PREVIEW ", "SUBTYPE10-STATE ", "SUBTYPE10-ARM ",  "SUBTYPE10-BASELINE ", "SUBTYPE10-LIVE ", "SUBTYPE10-IMPACT ", "SUBTYPE10-REPLAY ", "SUBTYPE10-MOVE ", "SUBTYPE10-FALLBACK ", "SUBTYPE10-DIAGONAL-PAIR ", "SUBTYPE10-PATH-PAIR ", "SUBTYPE10-PATH-MEMBER ", "SUBTYPE10-PATH ", "SUBTYPE10-BLOCKED-NATIVE ", "SUBTYPE10-BLOCKED-NATIVE-CENSUS ", "SUBTYPE10-P3B-ORDER ", "SUBTYPE10-P3B-DEATH ", "SUBTYPE10-BLOCKED-LIVE-ARM ", "SUBTYPE10-BLOCKED-LIVE-PLAN ", "SUBTYPE10-BLOCKED-LIVE-PUBLISH ", "SUBTYPE10-BLOCKED-LIVE-COMMIT ", "SUBTYPE10-BLOCKED-LIVE ", "SUBTYPE10-PATH-CENSUS ", "SUBTYPE10-PATH-LIVE-ARM ", "SUBTYPE10-PATH-COMMIT ", "SUBTYPE10-TERMINAL ", "SUBTYPE10-TERMINAL-HOLD ", "SUBTYPE10-TERMINAL-EXPIRY ", "SUBTYPE10-PATH-LIVE ", "MISSION-RESOURCE ", "MISSION-DYNAMIC ", "MISSION-FINAL ", "MISSION-V12 ", "MISSION-REJECT ", "MISSION-V11 ", "MISSION-UPGRADE ", "MISSION-STORAGE ", "MISSION-RELOAD-SAVE ", "MISSION-RELOAD-LOAD ",  "MISSION-RELOAD-ACTIVE ", "MISSION-PICKUP-SEED ", "MISSION-PICKUP-MOVE ", "MISSION-CRATE-ARM ", "MISSION-CRATE-HIT ",  "MISSION-CRATE-MOVE ",   "MISSION-SECRET ", "MISSION-SECRET-COMMAND ", "MISSION-SECRET-LIVE-ARM ", "MISSION-SECRET-LIVE ", "MISSION-MONSTER-VISIBILITY ", "MISSION-MONSTER-ARM ", "MISSION-MONSTER-HIT ",  "MISSION-MONSTER-FINAL ", "MISSION-MONSTER-SAVE ", "MISSION-MONSTER-LOAD ", "MISSION-MONSTER-RESUME ", "AUDIO-NATIVE-COLD ", "AUDIO-NATIVE-BEGIN ", "AUDIO-NATIVE-STREAM ", "AUDIO-NATIVE-CLEAN ", "PDM-BEGIN ", "PDM-STREAM ", "PDM-CLEAN ", "PDM-WORKER-BEGIN ", "PDM-LEASE ", "PDM-FIXTURE ", "PDM-ACTIVE-FIXTURE ", "PDM-ACTIVE-TURN ", "PDM-LIVE-TURN ", "PDM-LIVE-MOVE ", "PDM-WORKER-SFX ", "PDM-WORKER-STREAM ", "PDM-WORKER-CLEAN ", "PDM-RESIDENT-READY ", "PDM-RESIDENT-CLEAN ", "AUDIO-SD-GATE ", "CLEAN ", "CASE ")):
                 require(current and current["active"], "case record outside case")
                 case = current["active"]
                 suite, i = case["key"]
@@ -396,6 +398,218 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                 elif suite=="save_isolation" and line.startswith("SAVE-OWNER "):
                     require(case["saveIsolation"] and not case["saveOwner"] and num(d,"slot")==i and d.get("idle")=="1", "invalid save owner handback")
                     case["saveOwner"]=True
+                elif suite=="subtype10" and line.startswith("ENTRY-STATUS "):
+                    require(not case["entryStatus"] and num(d,"map") in (2,3) and d.get("ready")=="1" and d.get("active")=="0" and d.get("stage")=="before-entry","invalid subtype10 entry")
+                    case["sub10map"]=num(d,"map")
+                    case["entryStatus"]=True
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-DIAGONAL-PAIR "):
+                    candidates={(837,0):(416,1696,2,903,1),(837,64):(352,1632,1,839,0),(837,128):(288,1696,2,903,1),(837,192):(352,1760,2,903,1),(901,0):(416,1824,2,903,1),(901,64):(352,1760,2,903,1),(901,128):(288,1824,1,903,1),(901,192):(352,1888,1,903,1),(934,0):(480,1888,1,903,1),(934,64):(416,1824,2,903,1),(934,128):(352,1888,2,903,1),(934,192):(416,1952,1,903,1),(805,0):(416,1632,1,839,0),(805,64):(352,1568,1,839,0),(805,128):(288,1632,1,839,0),(805,192):(352,1696,2,903,1),(836,0):(352,1696,2,903,1),(836,64):(288,1632,1,839,0),(836,128):(224,1696,2,903,1),(836,192):(288,1760,2,903,1),(842,0):(736,1696,2,903,1),(842,64):(672,1632,2,903,1),(842,128):(608,1696,2,903,1),(842,192):(672,1760,2,903,1),(900,0):(352,1824,1,903,1),(900,64):(288,1760,2,903,1),(900,128):(224,1824,1,903,1),(900,192):(288,1888,1,903,1),(804,0):(352,1632,1,839,0),(804,64):(288,1568,1,839,0),(804,128):(224,1632,1,839,0),(804,192):(288,1696,2,903,1),(835,0):(288,1696,2,903,1),(835,64):(224,1632,1,839,0),(835,128):(160,1696,2,903,1),(835,192):(224,1760,2,903,1),(899,0):(288,1824,1,903,1),(899,64):(224,1760,2,903,1),(899,128):(160,1824,1,903,1),(899,192):(224,1888,1,903,1),(803,0):(288,1632,1,839,0),(803,64):(224,1568,1,839,0),(803,128):(160,1632,1,839,0),(803,192):(224,1696,2,903,1)}
+                    pose=(num(d,"spawn"),num(d,"angle"))
+                    require(case["entryStatus"] and case.get("sub10map")==3 and not case["liveSpawn"] and not case.get("sub10pair") and pose in candidates and num(d,"count") in (1,2) and line.startswith("SUBTYPE10-DIAGONAL-PAIR PASS ") and all(d.get(k)==v for k,v in {"target":"871","sprite":"129","goal":str(candidates[pose][3]),"cells":"exact","mutation":"no","visibility":"readonly"}.items()),"invalid subtype10 diagonal pair")
+                    case["sub10diagPose"]=pose
+                    case["sub10diagGoal"]=candidates[pose]
+                    case["sub10diagCount"]=num(d,"count")
+                    require(case["sub10diagCount"]==1 or (pose[0]%32!=933%32 and pose[0]//32!=933//32),"cardinal Hellhound prefix not qualified")
+                    case["sub10pair"]=True
+                    case["sub10diagonal"]=True
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-PATH-PAIR "):
+                    require(case["entryStatus"] and case.get("sub10map")==3 and not case["liveSpawn"] and not case.get("sub10pair") and line.startswith("SUBTYPE10-PATH-PAIR PASS ") and all(d.get(k)==v for k,v in {"spawn":"839","target":"871","sprite":"129","pickup":"128","goal":"903","collision":"exact","mutation":"no"}.items()),"invalid subtype10 path pair")
+                    case["sub10pair"]=True
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-PAIR "):
+                    require(case["entryStatus"] and case.get("sub10map")==2 and not case["liveSpawn"] and not case.get("sub10pair") and line.startswith("SUBTYPE10-PAIR PASS ") and all(d.get(k)==v for k,v in {"spawn":"267","target":"268","sprite":"149","pickup":"133","type":"6","subtype":"2","collision":"exact","mutation":"no"}.items()),"invalid subtype10 source pair")
+                    case["sub10pair"]=True
+                elif suite=="subtype10" and line.startswith("LIVE-SPAWN "):
+                    path=case.get("sub10map")==3
+                    require(case["entryStatus"] and case.get("sub10pair") and not case["liveSpawn"] and num(d,"map")==case.get("sub10map") and num(d,"monsterSprite")== (129 if path else 149) and d.get("arenaFNV")==("e1cc1826" if path else "82d2ee25") and d.get("source")==("fixture-subtype10-diagonal" if case.get("sub10diagonal") else "fixture-subtype10-path" if path else "fixture-subtype10") and d.get("entry")=="real" and d.get("checkpoint")=="none","invalid subtype10 spawn")
+                    tile,target,angle=(num(d,k) for k in ("tile","pairTile","angle"))
+                    require((tile,target,angle)==((case["sub10diagPose"][0],871,case["sub10diagPose"][1]) if case.get("sub10diagonal") else (839,871,192) if path else (267,268,0)),"invalid subtype10 firing pair")
+                    case["liveSpawn"]=True
+                    case["sub10tile"]=target
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-PATH-MEMBER "):
+                    members=case.setdefault("sub10members",[])
+                    sprite,sub,tile,alive=(num(d,k) for k in ("sprite","subtype","tile","alive"))
+                    require(case.get("sub10map")==3 and case["liveSpawn"] and not case["liveActive"] and not case.get("sub10paths") and num(d,"ordinal")==len(members)+1 and len(members)<64 and 0<=sprite<377 and sprite not in [m[0] for m in members] and 0<=sub<14 and 0<=tile<1024 and alive in (0,1),"invalid subtype10 activation order")
+                    require(sprite!=129 or (sub,tile,alive)==(10,871,1),"invalid subtype10 path target member")
+                    members.append((sprite,sub,tile,alive))
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-PATH "):
+                    paths=case.setdefault("sub10paths",[])
+                    diagonal=case.get("sub10diagonal",False)
+                    close=0 if diagonal else 37+len(paths)
+                    require(case.get("sub10map")==3 and case["liveSpawn"] and not case["liveActive"] and case.get("sub10members") and len(paths)<(1 if diagonal else 2) and line.startswith("SUBTYPE10-PATH PASS ") and num(d,"close")==close and num(d,"targetY")== (case["sub10diagGoal"][1] if diagonal else 1824 if close==37 else 1760) and all(d.get(k)==v for k,v in {"sprite":"129","targetX":str(case["sub10diagGoal"][0]) if diagonal else "480","source":"871","dest":str(case["sub10diagGoal"][3]) if diagonal else "903","mask":"fb87","visits":str(case["sub10diagGoal"][2]) if diagonal else "1","choice":str(case["sub10diagGoal"][4]) if diagonal else "1","tie":"2","localRng":"1","status":"1","publication":"no"}.items()),"invalid subtype10 native path")
+                    paths.append(close)
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-BLOCKED-NATIVE "):
+                    rows=case.setdefault("sub10blockedNative",[])
+                    occupancy=num(d,"occupancy")
+                    require(case.get("sub10diagPose")== (805,0) and case.get("sub10paths")==[0] and not case.get("sub10pathCensus") and occupancy==len(rows) and 0<=occupancy<=3 and line.startswith("SUBTYPE10-BLOCKED-NATIVE PASS "),"invalid native blocked planner lifecycle")
+                    blocked=occupancy==3
+                    require(num(d,"north")==25 and num(d,"south")==44 and num(d,"source")==871 and num(d,"dest")==[839,903,839,871][occupancy] and num(d,"status")==int(not blocked) and num(d,"visits")==int(not blocked) and num(d,"localRng")==1+int(not blocked) and num(d,"tieUsed")==int(not blocked) and d.get("restored")=="1" and d.get("publication")=="no","invalid native blocked planner")
+                    rows.append(occupancy)
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-BLOCKED-NATIVE-CENSUS "):
+                    require(case.get("sub10blockedNative")==[0,1,2,3] and not case.get("sub10blockedNativeCensus") and not case.get("sub10pathCensus") and line.startswith("SUBTYPE10-BLOCKED-NATIVE-CENSUS PASS ") and all(d.get(k)==v for k,v in {"open":"3","blocked":"1","topology":"exact","localPrefix":"84","liveRng":"0","turns":"0","publication":"no"}.items()),"invalid native blocked census")
+                    case["sub10blockedNativeCensus"]=True
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-P3B-ORDER "):
+                    require(case.get("sub10blockedNativeCensus") and not case.get("sub10pathCensus") and not case.get("sub10p3b") and case.get("sub10members")==[(129,10,871,1)] and line.startswith("SUBTYPE10-P3B-ORDER PASS ") and all(d.get(k)==v for k,v in {"map":"3","sprite":"129","total":"47","inactive":"46","active":"1","lifecycle":"4","selection":"5","rejects":"2","order":"exact","fixture":"synthetic","publication":"no"}.items()) and 0<=num(d,"near")<num(d,"far")<377 and 129 not in (num(d,"near"),num(d,"far")) and all(HEX.fullmatch(d.get(k,"")) and d[k]!="00000000" for k in ("initial","reordered")) and d["initial"]!=d["reordered"],"invalid P3b inactive order census")
+                    case["sub10p3b"]=True
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-P3B-DEATH "):
+                    require(case.get("sub10p3b") and not case.get("sub10p3death") and not case.get("sub10pathCensus") and line.startswith("SUBTYPE10-P3B-DEATH PASS ") and all(d.get(k)==v for k,v in {"map":"3","first":"77","second":"109","deaths":"2","pending":"4","settled":"2","linked":"masked","rollback":"1","rng":"exact","scope":"splash-probe","publication":"no"}.items()) and 0<num(d,"cursor")<64,"invalid P3b death projection")
+                    case["sub10p3death"]=True
+                    if any(k in d for k in ("origin","roster","rollbackOrigin","eligibility")):
+                        require(all(d.get(k)==v for k,v in {"origin":"normal4-normal2-normal4","roster":"47","rollbackOrigin":"alive47","eligibility":"unqualified"}.items()),"invalid P3b death origin")
+                        case["sub10p3origin"]=True
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-PATH-CENSUS "):
+                    members=case.get("sub10members",[])
+                    ordinal=num(d,"ordinal")
+                    require(case.get("sub10map")==3 and case["liveSpawn"] and not case["liveActive"] and not case.get("sub10pathCensus") and case.get("sub10paths")==([0] if case.get("sub10diagonal") else [37,38]) and line.startswith("SUBTYPE10-PATH-CENSUS PASS ") and num(d,"count")==len(members) and (not case.get("sub10diagonal") or len(members)==case["sub10diagCount"]) and 1<=ordinal<=len(members) and members[ordinal-1]==(129,10,871,1) and HEX.fullmatch(d.get("activation","")) and d["activation"]!="00000000" and all(d.get(k)==v for k,v in {"map":"3","sprite":"129","world":"exact","rng":"exact","liveRng":"0","turns":"0","immutable":"1","queue":"empty"}.items()) and all(num(d,k)>0 for k in ("heapMin","largestMin","dmaMin")),"invalid subtype10 path census")
+                    require(d.get("p3b","none") in ("none","required") and bool(case.get("sub10p3b"))==(d.get("p3b")=="required"),"missing or unexpected P3b order census")
+                    require(d.get("p3death","none") in ("none","required") and bool(case.get("sub10p3death"))==(d.get("p3death")=="required"),"missing or unexpected P3b death projection")
+                    require(d.get("p3origin","none") in ("none","required") and bool(case.get("sub10p3origin"))==(d.get("p3origin")=="required"),"missing or unexpected P3b death origin")
+                    case["sub10pathCensus"]=True
+                    case["sub10pathLive"]=d.get("next","none")=="live"
+                    require(d.get("next","none") in (("live",) if case.get("sub10diagonal") else ("none","live")),"invalid path next")
+                    if not case["sub10pathLive"]:
+                        case["liveActive"]=True
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-BLOCKED-LIVE-ARM "):
+                    require(case.get("sub10pathLive") and case.get("sub10pathCensus") and case.get("sub10blockedNativeCensus") and case.get("sub10members")==[(129,10,871,1)] and case.get("sub10diagPose")== (805,0) and not case.get("sub10pathArm") and not case.get("sub10blockedArm") and not case["liveActive"] and line.startswith("SUBTYPE10-BLOCKED-LIVE-ARM PASS ") and num(d,"sprite")==129 and num(d,"seq")>0 and num(d,"turns")==0 and num(d,"altBefore") in (0,1) and num(d,"occupancy")==3,"invalid blocked live arm")
+                    case["sub10blockedArm"]=(num(d,"seq"),num(d,"turns"),num(d,"altBefore"))
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-BLOCKED-LIVE-PLAN "):
+                    require(case.get("sub10blockedArm") and not case.get("sub10blockedPlan") and not case["liveActive"] and line.startswith("SUBTYPE10-BLOCKED-LIVE-PLAN PASS ") and all(d.get(k)==v for k,v in {"sprite":"129","north":"25","south":"44","source":"871","dest":"871","status":"0","visits":"0","suffixRng":"0","tieUsed":"0","restored":"1"}.items()),"invalid blocked live plan")
+                    case["sub10blockedPlan"]=True
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-BLOCKED-LIVE-PUBLISH "):
+                    require(case.get("sub10blockedPlan") and not case.get("sub10blockedPublish") and not case["liveActive"] and line.startswith("SUBTYPE10-BLOCKED-LIVE-PUBLISH PASS ") and all(d.get(k)==v for k,v in {"sprite":"129","tile":"871","suffixRng":"0","tieRng":"0","fallback":"none","move":"0"}.items()),"invalid blocked live publisher")
+                    case["sub10blockedPublish"]=True
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-BLOCKED-LIVE-COMMIT "):
+                    require(case.get("sub10blockedPublish") and not case.get("sub10blockedCommit") and not case["liveActive"] and line.startswith("SUBTYPE10-BLOCKED-LIVE-COMMIT PASS ") and all(d.get(k)==v for k,v in {"ordinal":"1","delivered":"1","memberRng":"1","probes":"0","movement":"none"}.items()),"invalid blocked live delivery")
+                    case["sub10blockedCommit"]=True
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-BLOCKED-LIVE "):
+                    require(case.get("sub10blockedCommit") and not case["liveActive"] and line.startswith("SUBTYPE10-BLOCKED-LIVE PASS "),"invalid blocked live result lifecycle")
+                    seq,start,alt=case["sub10blockedArm"]
+                    require(num(d,"seq")==seq and d.get("turns")==f"{start}->{start+1}" and num(d,"altBefore")==alt and num(d,"altAfter")==1-alt and num(d,"lcdFrames")>0 and all(d.get(k)==v for k,v in {"map":"3","sprite":"129","source":"871","dest":"871","rngBytes":"1","probes":"0","player":"exact","monsters":"exact","positions":"exact","topology":"exact","order":"exact","activation":"exact","projected":"no","terminal":"none","immutable":"1","queue":"empty"}.items()),"invalid blocked live result")
+                    case["liveActive"]=True
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-PATH-LIVE-ARM "):
+                    require(case.get("sub10pathLive") and case.get("sub10pathCensus") and not case.get("sub10pathArm") and not case.get("sub10blockedArm") and not case["liveActive"] and line.startswith("SUBTYPE10-PATH-LIVE-ARM PASS ") and case["sub10members"] in ([[(129,10,871,1)],[(109,1,933,1),(129,10,871,1)]] if case.get("sub10diagonal") else [[(109,1,933,1),(129,10,871,1)]]) and num(d,"close") in ((0,) if case.get("sub10diagonal") else (37,38)) and num(d,"seq")>0,"invalid path live arm")
+                    case["sub10pathArm"]=(num(d,"close"),num(d,"seq"),num(d,"turns"))
+                    require(d.get("terminal","none") in (("none","required","expiry") if case.get("sub10diagonal") else ("none",)),"invalid terminal admission")
+                    case["sub10terminalRequired"]=d.get("terminal") in ("required","expiry")
+                    case["sub10expiryRequired"]=d.get("terminal")=="expiry"
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-PATH-COMMIT "):
+                    require(case.get("sub10pathArm") and not case["liveActive"] and "sub10pathCommit" not in case and line.startswith("SUBTYPE10-PATH-COMMIT PASS ") and num(d,"ordinal")==len(case["sub10members"]) and num(d,"delivered")==len(case["sub10members"]) and num(d,"memberRng")==(2 if case.get("sub10diagonal") else 4) and num(d,"cohortRng") in ((0,) if len(case["sub10members"])==1 else (0,1)) and num(d,"probes")==0,"invalid path live commit")
+                    case["sub10pathCommit"]=num(d,"cohortRng")
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-TERMINAL "):
+                    require(case.get("sub10terminalRequired") and "sub10pathCommit" in case and not case.get("sub10terminal") and not case["liveActive"] and line.startswith("SUBTYPE10-TERMINAL PASS "),"invalid terminal lifecycle")
+                    before,pose,phase,delay=(num(d,k) for k in ("before","pose","phase","delay"))
+                    source,start,due=(num(d,k) for k in ("sourceMs","startedMs","dueMs"))
+                    selected,selected_ms,selected_pose,raster=(num(d,k) for k in ("selected","selectedMs","selectedPose","raster"))
+                    require(before in (0,3) and pose==3-before and phase==129 and delay==4000+8*phase and (due-start)&0xffffffff==delay and (start-source)&0xffffffff<delay and selected in (0,1) and raster in (0,1) and (selected_pose==pose and ((selected_ms-start)&0xffffffff)<=delay if selected else not (selected_ms or selected_pose or raster)) and all(d.get(k)==v for k,v in {"sprite":"129","frameTime":"1","committed":"1","rng":"unchanged"}.items()),"invalid terminal state")
+                    case["sub10terminal"]=True
+                    case["sub10terminalFields"]=(pose,start,due,delay,selected)
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-TERMINAL-HOLD "):
+                    require(case.get("sub10expiryRequired") and case.get("sub10terminal") and not case.get("sub10hold") and not case["liveActive"] and line.startswith("SUBTYPE10-TERMINAL-HOLD PASS "),"invalid terminal hold lifecycle")
+                    pose,start,due,delay,selected=case["sub10terminalFields"]
+                    elapsed=(num(d,"sampleMs")-start)&0xffffffff
+                    require(selected==1 and num(d,"pose")==pose and num(d,"dueMs")==due and 1000<=elapsed<=delay and num(d,"raster") in (0,1) and 0<num(d,"lcdBefore")<num(d,"lcdAfter") and all(d.get(k)==v for k,v in {"sprite":"129","world":"exact","rng":"exact","turns":"unchanged"}.items()),"invalid terminal hold")
+                    case["sub10hold"]=num(d,"lcdAfter")
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-TERMINAL-EXPIRY "):
+                    require(case.get("sub10expiryRequired") and case.get("sub10hold") and not case.get("sub10expiry") and not case["liveActive"] and line.startswith("SUBTYPE10-TERMINAL-EXPIRY PASS "),"invalid terminal expiry lifecycle")
+                    pose,start,due,delay,selected=case["sub10terminalFields"]
+                    sample=num(d,"sampleMs")
+                    require(num(d,"before")==pose and num(d,"pose")==3-pose and num(d,"oldDueMs")==due and delay<((sample-start)&0xffffffff)<=delay+2000 and ((num(d,"newDueMs")-sample)&0xffffffff)==delay and num(d,"delay")==delay and num(d,"raster") in (0,1) and case["sub10hold"]<=num(d,"lcdBefore")<num(d,"lcdAfter") and all(d.get(k)==v for k,v in {"sprite":"129","frameTime":"1","world":"exact","rng":"exact","turns":"unchanged"}.items()),"invalid terminal expiry")
+                    case["sub10expiry"]=num(d,"lcdAfter")
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-PATH-LIVE "):
+                    require("sub10pathCommit" in case and not case["liveActive"] and line.startswith("SUBTYPE10-PATH-LIVE PASS "),"invalid path live lifecycle")
+                    require(not case.get("sub10terminalRequired") or case.get("sub10terminal"),"missing terminal witness")
+                    require(not case.get("sub10expiryRequired") or (case.get("sub10expiry") and num(d,"lcdFrames")>=case["sub10expiry"]),"missing terminal expiry witness")
+                    close,seq,start=case["sub10pathArm"]
+                    prefix=case["sub10pathCommit"]
+                    require(num(d,"close")==close and num(d,"seq")==seq and d.get("turns")==f"{start}->{start+1}" and num(d,"cohortRng")==prefix and num(d,"rngBytes")==prefix+(2 if case.get("sub10diagonal") else 4) and num(d,"cohortDest") in ((933,) if prefix==0 else (901,965,932,934)) and (not case.get("sub10diagonal") or num(d,"cohortDest")!=case["sub10diagPose"][0]) and num(d,"lcdFrames")>0 and all(d.get(k)==val for k,val in {"map":"3","sprite":"129","source":"871","dest":str(case["sub10diagGoal"][3]) if case.get("sub10diagonal") else "903","memberRng":"2" if case.get("sub10diagonal") else "4","probes":"0","player":"exact","monsters":"exact","positions":"exact","link":"destination","projected":"yes","visual":"exact","immutable":"1","queue":"empty"}.items()),"invalid path live result")
+                    case["liveActive"]=True
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-PREVIEW "):
+                    require(case["liveSpawn"] and not case.get("sub10preview") and "sub10before" not in case and line.startswith("SUBTYPE10-PREVIEW PASS ") and all(d.get(k)==v for k,v in {"sprite":"149","cases":"6","attacks":"2","ranged":"2","deferred":"2","weapon":"15","alt":"toggle","rng":"exact","world":"exact","boundary":"reject","probes":"0","publication":"no"}.items()) and 0<=num(d,"misses")<=1,"invalid subtype10 ordinary preview")
+                    case["sub10preview"]=True
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-STATE "):
+                    require(case["liveSpawn"] and not case["liveActive"] and num(d,"map")==2 and num(d,"sprite")==149,"invalid subtype10 state identity")
+                    keys=("monsters","position","topology","activation","player","drops","script","target")
+                    require(all(HEX.fullmatch(d.get(k,"")) and (k=="drops" or d[k]!="00000000") for k in keys),"invalid subtype10 fingerprints")
+                    if line.startswith("SUBTYPE10-STATE BEFORE "):
+                        require(case.get("sub10preview") and "sub10before" not in case and "sub10arm" not in case,"missing preview or duplicate subtype10 before")
+                        case["sub10before"]={k:d[k] for k in keys}
+                    else:
+                        require(line.startswith("SUBTYPE10-STATE AFTER ") and "sub10arm" in case and "sub10after" not in case,"invalid subtype10 after")
+                        before=case["sub10before"]
+                        require(d["script"]==before["script"],"subtype10 script divergence")
+                        if case.get("sub10move"):
+                            require(all(d[k]!=before[k] for k in ("target","monsters","position","topology")) and all(d[k]==before[k] for k in ("player","activation","drops")),"subtype10 move fingerprint divergence")
+                        elif case.get("sub10live"):
+                            require(all(d[k]!=before[k] for k in ("target","monsters")) and (d["player"]!=before["player"])==(case.get("sub10damage",1)>0) and all(d[k]==before[k] for k in ("activation","drops")),"subtype10 live fingerprint divergence")
+                        else:
+                            require(d["target"]==before["target"],"subtype10 baseline divergence")
+                        case["sub10after"]=True
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-ARM "):
+                    require(line.startswith("SUBTYPE10-ARM PASS ") and "sub10before" in case and "sub10arm" not in case and num(d,"map")==2 and num(d,"sprite")==149 and num(d,"tile")==case["sub10tile"] and num(d,"seq")>0 and d.get("active")=="1" and d.get("rng") in ("fixture-no-refill","fixture-attack-no-refill","fixture-highroll-no-refill","fixture-refill-hit","fixture-refill-miss","fixture-refill-rollback","fixture-ranged-move","fixture-fallback-hit","fixture-fallback-miss") and d.get("source")=="bsp","invalid subtype10 arm")
+                    case["sub10move"]=d["rng"]=="fixture-ranged-move"
+                    if case["sub10move"]:
+                        require(num(d,"aiByte")==217 and num(d,"closeByte") in (37,38) and num(d,"tieByte")==2,"invalid subtype10 movement fixture")
+                        case["sub10close"]=num(d,"closeByte")
+                    case["sub10live"]=d["rng"] not in ("fixture-no-refill","fixture-ranged-move")
+                    if d["rng"].startswith("fixture-fallback-"):
+                        hit=0 if d["rng"]=="fixture-fallback-hit" else 255
+                        damage,calc=(num(d,k) for k in ("expectedDamage","calcHit"))
+                        require(num(d,"aiByte")==217 and num(d,"closeByte")==37 and num(d,"hitByte")==hit and calc>0 and 0<=damage<30 and (damage>0)==(hit<calc)==(hit==0),"invalid subtype10 fallback plan")
+                        case["sub10fallback"],case["sub10damage"],case["sub10calc"],case["sub10hit"]=True,damage,calc,hit
+                    if d["rng"]=="fixture-highroll-no-refill":
+                        damage,calc=(num(d,k) for k in ("expectedDamage","calcHit"))
+                        require(num(d,"hitByte")==255 and calc>0 and 0<=damage<30 and (damage>0)==(255<calc),"invalid subtype10 high roll plan")
+                        case["sub10damage"],case["sub10calc"]=damage,calc
+                    if d["rng"].startswith("fixture-refill-"):
+                        mode={"fixture-refill-hit":1,"fixture-refill-miss":2,"fixture-refill-rollback":3}[d["rng"]]
+                        damage,calc=(num(d,k) for k in ("expectedDamage","calcHit"))
+                        hit=255 if mode==2 else 0
+                        require(num(d,"hitByte")==hit and calc>0 and 0<=damage<30 and (damage>0)==(hit<calc) and (damage==0)==(mode==2),"invalid subtype10 refill plan")
+                        case["sub10mode"],case["sub10calc"],case["sub10hit"]=mode,calc,hit
+                        case["sub10damage"]=0 if mode==3 else damage
+                    case["sub10arm"]=(num(d,"seq"),num(d,"turns"))
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-REPLAY "):
+                    mode=case.get("sub10mode",0)
+                    require(mode in (1,2,3) and "sub10arm" in case and "sub10after" not in case and not case.get("sub10replay") and line.startswith("SUBTYPE10-REPLAY PASS ") and num(d,"sprite")==149 and num(d,"mode")==mode and num(d,"probe")>0 and num(d,"cursor")== (126 if mode==3 else 9) and num(d,"delayMs")>= (1500 if mode==3 else 0) and all(d.get(k)==v for k,v in {"refill":"real","hidden":"exact","table":"exact","prefix":"retained","suffix":"rollback" if mode==3 else "commit","tail":"none" if mode==3 else "fixture7"}.items()),"invalid subtype10 replay witness")
+                    case["sub10replay"]=True
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-IMPACT "):
+                    require(case.get("sub10live") and case.get("sub10damage",1)>0 and "sub10arm" in case and "sub10after" not in case and not case.get("sub10impact") and line.startswith("SUBTYPE10-IMPACT PASS ") and num(d,"sprite")==149 and num(d,"probe")>0 and num(d,"logical")==187 and num(d,"mode")==7 and 0<=num(d,"frame")<=2 and d.get("witness")=="committed-lease","invalid subtype10 impact owner")
+                    case["sub10impact"]=True
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-FALLBACK "):
+                    require(case.get("sub10fallback") and not case.get("sub10fallbackWitness") and "sub10after" not in case and line.startswith("SUBTYPE10-FALLBACK PASS ") and num(d,"probe")>0 and all(d.get(k)==v for k,v in {"sprite":"149","tile":"268","targetX":"864","targetY":"544","mask":"fb87","aiByte":"217","closeByte":"37","visitCount":"0","prefixBytes":"3","combatBytes":"2","tieRng":"0","aiReroll":"no","prefix":"5","suffix":"not-executed","rng":"exact"}.items()),"invalid subtype10 fallback witness")
+                    case["sub10fallbackWitness"]=True
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-MOVE "):
+                    require(line.startswith("SUBTYPE10-MOVE PASS ") and case.get("sub10move") and case.get("sub10after") and not case["liveActive"] and num(d,"map")==2 and num(d,"sprite")==149 and num(d,"seq")==case["sub10arm"][0],"invalid subtype10 movement lifecycle")
+                    start=case["sub10arm"][1]
+                    close=case["sub10close"]
+                    require(d.get("turns")==f"{start}->{start+1}" and num(d,"sourceTile")==268 and num(d,"destTile") in (236,300,267,269) and num(d,"aiByte")==217 and num(d,"closeByte")==close and num(d,"targetX")== (864 if close==37 else 800) and num(d,"targetY")==544 and num(d,"tieByte")==2 and num(d,"rngBytes")==10 and num(d,"memberBytes")==4 and num(d,"probes")==0 and all(num(d,k)>0 for k in ("lcdFrames","heapMin","largestMin","dmaMin")) and all(d.get(k)==v for k,v in {"mask":"fb87","player":"exact","monsters":"exact","link":"destination","projected":"yes","visual":"exact","immutable":"1","prefix":"5","suffix":"not-executed"}.items()),"invalid subtype10 move commit")
+                    case["liveActive"]=True
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-LIVE "):
+                    require(line.startswith("SUBTYPE10-LIVE PASS ") and case.get("sub10live") and bool(case.get("sub10impact"))==(case.get("sub10damage",1)>0) and case.get("sub10after") and not case["liveActive"] and num(d,"map")==2 and num(d,"sprite")==149 and num(d,"seq")==case["sub10arm"][0],"invalid subtype10 live attack")
+                    start=case["sub10arm"][1]
+                    mode=case.get("sub10mode",0)
+                    if mode:
+                        require(case.get("sub10replay") and d.get("outcome")==("rollback" if mode==3 else "commit") and num(d,"damage")==case["sub10damage"] and num(d,"calcHit")==case["sub10calc"] and num(d,"hitByte")==case["sub10hit"] and num(d,"misses")==int(mode==2),"subtype10 refill outcome divergence")
+                    elif case.get("sub10fallback"):
+                        require(case.get("sub10fallbackWitness") and d.get("outcome")=="commit" and num(d,"damage")==case["sub10damage"] and num(d,"calcHit")==case["sub10calc"] and num(d,"hitByte")==case["sub10hit"] and num(d,"misses")==int(case["sub10hit"]==255),"subtype10 fallback outcome divergence")
+                    elif "sub10damage" in case:
+                        require(num(d,"damage")==case["sub10damage"] and num(d,"calcHit")==case["sub10calc"] and num(d,"hitByte")==255 and num(d,"misses")==int(case["sub10damage"]==0),"subtype10 high roll divergence")
+                    else:
+                        require(num(d,"damage")>0,"old subtype10 hit must deal damage")
+                    require(d.get("turns")==f"{start}->{start+1}" and num(d,"rngBytes")== (11 if case.get("sub10fallback") else 7 if mode==3 else 17) and num(d,"probes")==1 and num(d,"weapon")==15 and 0<=num(d,"damage")<30 and num(d,"hpBefore")==30 and num(d,"hpAfter")==30-num(d,"damage") and num(d,"altBefore") in (0,1) and num(d,"altAfter")==1-num(d,"altBefore") and all(num(d,k)>0 for k in ("elapsedUs","heapMin","largestMin","dmaMin","lcdFrames","lcdBytes")) and all(d.get(k)==v for k,v in {"target":"alternate-only","position":"exact","link":"exact","visual":"exact","active":"1","immutable":"1","queue":"empty","audio":"not-serviced","checkpoint":"none","player":"exact","monsters":"exact","impact9":"lease187" if case.get("sub10damage",1)>0 else "none"}.items()),"invalid subtype10 live commit")
+                    case["liveActive"]=True
+                elif suite=="subtype10" and line.startswith("SUBTYPE10-BASELINE "):
+                    require(line.startswith("SUBTYPE10-BASELINE PASS ") and not case.get("sub10live") and not case.get("sub10move") and case.get("sub10after") and not case["liveActive"] and num(d,"map")==2 and num(d,"sprite")==149 and num(d,"seq")==case["sub10arm"][0],"invalid subtype10 baseline")
+                    start=case["sub10arm"][1]
+                    require(d.get("turns")==f"{start}->{start+1}" and 0<=num(d,"rngBytes")<127 and all(num(d,k)>0 for k in ("elapsedUs","heapMin","largestMin","dmaMin")) and all(d.get(k)==v for k,v in {"target":"exact","position":"exact","link":"exact","visual":"exact","active":"1","immutable":"1","queue":"empty","audio":"not-serviced","checkpoint":"none"}.items()),"invalid subtype10 settled turn")
+                    for k in ("probes","lcdFrames","lcdBytes"): num(d,k)
+                    case["liveActive"]=True
+                elif suite=="subtype10" and line.startswith("LIVE-RECLAIM "):
+                    require(case["liveActive"] and not case["liveReclaim"] and num(d,"map")==case.get("sub10map") and d.get("weaponIdle")=="1" and d.get("fontIdle")=="1" and 0<num(d,"heapBefore")<=num(d,"afterWeapon")<=num(d,"afterFont"),"invalid subtype10 reclaim")
+                    case["liveReclaim"]=True
+                elif suite=="subtype10" and line.startswith("LIVE-OWNER "):
+                    require(case["liveReclaim"] and not case["liveOwner"] and num(d,"map")==case.get("sub10map") and all(d.get(k)==v for k,v in {"idle":"1","root":"retained","soundRestored":"1","rngRestored":"1"}.items()),"invalid subtype10 owner")
+                    require(0<num(d,"heapBefore")<=num(d,"heapAfter")+512,"invalid subtype10 handback")
+                    case["liveOwner"]=True
                 elif suite in ("mission_stats","mission_storage","mission_reload","mission_pickup","mission_crate","mission_monster","mission_secret") and line.startswith("ENTRY-STATUS "):
                     map_id=1 if suite in ("mission_monster","mission_secret") else 9
                     require(not case["entryStatus"] and not case["liveSpawn"] and num(d,"map")==map_id and d.get("ready")=="1" and d.get("active")=="0" and d.get("stage")=="before-entry","invalid mission fresh status owner")
@@ -832,6 +1046,8 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None):
                         require(registry[suite][:2]==(11,"runtime-only") and case["resident"] and case["rollback"] and case["residentOwner"], "missing resident lifecycle witnesses")
                     if suite=="save_isolation":
                         require(registry[suite][:2]==(10,"runtime-only") and case["saveIsolation"] and case["saveOwner"], "missing save isolation witnesses")
+                    if suite=="subtype10":
+                        require(case["entryStatus"] and case["liveSpawn"] and case["liveActive"] and case["liveReclaim"] and case["liveOwner"],"missing subtype10 baseline lifecycle")
                     if suite=="pickup_blink":
                         require(case["entryStatus"] and case["liveSpawn"] and case["liveActive"] and case["liveReclaim"] and case["liveOwner"],"missing blink lifecycle witnesses")
                     if suite=="live_session":

@@ -136,7 +136,8 @@ for line in (root/'ESP32/partitions_cyd_raw_pak.csv').read_text().splitlines():
     if not line.strip() or line.lstrip().startswith('#'):continue
     fields=[f.strip() for f in line.split(',')]
     parts[fields[0]]=(int(fields[3],0),int(fields[4],0))
-assert parts['app0']==(0x10000,0x170000) and parts['spiffs']==(0x180000,0x270000)
+# P2k combined runner: exact new layout; retain all full-PAK and boundary checks.
+assert parts['app0']==(0x10000,0x180000) and parts['spiffs']==(0x190000,0x260000)
 assert parts['app0'][0]+parts['app0'][1]==parts['spiffs'][0]
 assert parts['spiffs'][0]+parts['spiffs'][1]==parts['coredump'][0]
 assert parts['coredump'][0]+parts['coredump'][1]==0x400000

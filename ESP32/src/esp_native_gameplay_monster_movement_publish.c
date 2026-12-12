@@ -7,6 +7,9 @@
 #include <string.h>
 
 #include "DoomRPG.h"
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_crate_rng.h"
+#endif
 #include "esp_native_process_rng_owner.h"
 
 #include "doomrpg_log.h"
@@ -209,6 +212,9 @@ int EspNativeGameplayMonsterMovementPublish_afterProbe(
 void EspNativeGameplayMonsterMovementPublish_reset(void) {
     EspNativeGameplayMonsterMovementPublish_beginCycle();
     memset(projectedBits, 0, sizeof(projectedBits));
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    EspNativeSpriteRenderer_cydTestResetSubtype10Terminal();
+#endif
 }
 
 void EspNativeGameplayMonsterMovementPublish_capturePrepared(
@@ -249,7 +255,11 @@ static int movementRngCalls(const char* trigger,
     if (outCalls != NULL) *outCalls = 0U;
     if (trigger == NULL || monster == NULL || player == NULL || before == NULL ||
         outCalls == NULL || monster->subtype >= 14U ||
-        monster->subtype == PUBLISH_MOVE_SPECIAL_AI) {
+        (monster->subtype == PUBLISH_MOVE_SPECIAL_AI
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+         && !CydTestCrateRng_subtype10MoveArmed(monster->spriteIndex)
+#endif
+        )) {
         return 0;
     }
 
@@ -332,6 +342,13 @@ static int publishNoMove(const char* trigger,
     result->spriteIndex=before->spriteIndex;
     result->sourceTile=result->destTile=before->tileIndex;
     result->rngCalls=calls;
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    if(CydTestCrateRng_subtype10BlockedArmed(before->spriteIndex)){
+        if(strcmp(trigger,"NO-IMMEDIATE-ATTACK")!=0||boundaryPrepared||
+           !CydTestCrateRng_subtype10BlockedPublished(before->spriteIndex,calls))return 0;
+        printf("[CYDTEST] SUBTYPE10-BLOCKED-LIVE-PUBLISH PASS sprite=129 tile=871 suffixRng=0 tieRng=0 fallback=none move=0\n");
+    }
+#endif
     printf("[AI14NOMOVE] COMMIT sprite=%u tile=%u prefixRng=%u tieRng=0 fallback=%s worldMutation=no\n",
            (unsigned)before->spriteIndex,(unsigned)before->tileIndex,
            (unsigned)calls,strcmp(trigger,"RANGED-AI")==0?"attack":"none");
@@ -346,6 +363,9 @@ static int restorePublishedOwners(
     int topologyExact;
     int positionExact;
 
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    EspNativeSpriteRenderer_cydTestRollbackSubtype10Terminal(before->spriteIndex);
+#endif
     setProjected(before->spriteIndex, projectedBefore);
     topologyExact = EspMapSpriteTopology_rollbackPreparedRelink(relink);
     positionExact = EspNativeGameplayMonsterPosition_rollbackPrepared(after, before);
@@ -519,6 +539,20 @@ int EspNativeGameplayMonsterMovementPublish_afterProbeWithView(
         return 0;
     }
     setProjected(publishCapture.after.spriteIndex, 1);
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    /* Native snap is the settled endpoint of the original one-goal
+     * continuation. Stage its visual state before the transactional render;
+     * every rollback path clears this uncommitted visual lease. */
+    const int subtype10TerminalMove = monster->subtype == 10U &&
+        CydTestCrateRng_subtype10DiagonalArmed(monster->spriteIndex);
+    if (subtype10TerminalMove &&
+        !EspNativeSpriteRenderer_cydTestStageSubtype10Terminal(monster->spriteIndex)) {
+        (void)restorePublishedOwners(&relink, &publishCapture.before,
+                                     &publishCapture.after, projectedBefore);
+        (*EspNativeProcessRng_live()) = replayStart;
+        return 0;
+    }
+#endif
 
     memset(&frame, 0, sizeof(frame));
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
@@ -613,7 +647,11 @@ int EspNativeGameplayMonsterMovementPublish_afterProbeWithView(
     topology = EspMapSpriteTopology_view();
     currentPosition = EspNativeGameplayMonsterPosition_find(
         publishCapture.after.spriteIndex);
-    if (topology == NULL || currentPosition == NULL ||
+    if (
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+        (subtype10TerminalMove && !frame.finalPresented) ||
+#endif
+        topology == NULL || currentPosition == NULL ||
         memcmp(currentPosition, &publishCapture.after,
                sizeof(publishCapture.after)) != 0 ||
         !EspNativeGameplayMonsterMovementPublish_isProjected(
@@ -668,6 +706,10 @@ int EspNativeGameplayMonsterMovementPublish_afterProbeWithView(
     outResult->topologyFNVAfter = topology != NULL ? topology->stateFNV1a : 0U;
     outResult->rngCalls = rngCalls;
     outResult->committed = 1U;
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    if (subtype10TerminalMove)
+        EspNativeSpriteRenderer_cydTestCommitSubtype10Terminal(monster->spriteIndex);
+#endif
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
     /* Seed/re-arm only after all topology/position/RNG checks have closed. */
     if (reused) EspPerfMoveVisibility_commitReuse(moveFrameBlockers() == 0U);

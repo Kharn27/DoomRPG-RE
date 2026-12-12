@@ -529,6 +529,8 @@ def restore_pre_perf_game_p2a(name, data):
     if name == "esp_native_sprite_renderer.c":
         from sprite_variant_history import restore_pre_sprite_variant
         data = restore_pre_sprite_variant(data)
+    from game_ai14_subtype10_p2i_history import restore_pre_subtype10_p2i
+    data = restore_pre_subtype10_p2i(name, data)
     if name == "esp_native_gameplay_action_engine.c":
         # PICKUP-BLINK P1: exact source inverse, all historical hashes retained.
         for newer, older, count in (

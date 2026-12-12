@@ -1,0 +1,1064 @@
+/* Host-only pointer oracle. No legacy storage is linked into firmware. */
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "esp_native_subtype10_initial_sprite.h"
+#include "esp_native_subtype10_line_census.h"
+#include "esp_native_subtype10_occupancy.h"
+#include "esp_native_subtype10_line_lifecycle.h"
+#include "esp_map_line_state.h"
+#include "esp_map_line_texture_state.h"
+#include "esp_map_sprite_topology.h"
+#include "esp_native_gameplay_monster_position.h"
+#include "esp_native_gameplay_monster_movement_publish.h"
+#include "esp_native_gameplay_crate_state.h"
+#include "esp_native_gameplay_monster_drop.h"
+
+#define N 4096
+#define BIT_AM_WALL 1
+typedef uint8_t byte;
+typedef struct Entity Entity_t;
+typedef struct {int x,y;} Vert;
+typedef struct {Vert vert1,vert2;int flags,texture;} Line_t;
+typedef struct {int x,y,info;Entity_t* ent;} Sprite_t;
+typedef struct {int tileIndex,eType,eSubType;} EntityDef_t;
+typedef struct {int numDefs;EntityDef_t list[1024];} EntityDefManager_t;
+typedef struct {Entity_t *nextOnList,*prevOnList;} EntityMonster_t;
+struct Entity {
+    EntityDef_t* def;
+    EntityMonster_t* monster;
+    Entity_t *nextOnTile,*prevOnTile;
+    int info,linkIndex;
+};
+typedef struct {
+    Sprite_t mapSprites[N+8],*dropSprites[8];
+    Line_t lines[N];
+    int numMapSprites,linesLength,firstDropSprite,mapFlags[1024];
+} Render_t;
+typedef struct {int destX,destY;} Canvas;
+typedef struct {int kronosTeleporterDest;} Combat;
+typedef struct {Render_t* render;Canvas* doomCanvas;Combat* combat;EntityDefManager_t* entityDef;void* sound;} Root;
+typedef struct {
+    Root* doomRpg;
+    Entity_t entities[2*N+10],*entityDb[1024],*activeMonsters,*inactiveMonsters;
+    EntityMonster_t entityMonsters[N];
+    Entity_t *spawnMonster,*soundMonster;
+    int activePortal,powerCouplingDeaths,powerCouplingIndex,powerCouplingHealth[2];
+    int entityMemory,numEntities,numMonsters,firstDropIndex,firstSpecialEntityIndex,lastSpecialEntityIndex;
+} Game_t;
+#include <stdbool.h>
+typedef bool boolean;
+static void EntityMonster_reset(EntityMonster_t* m){memset(m,0,sizeof *m);}
+static void Entity_initspawn(Entity_t* e){assert(e && e->def);}
+/* Original initspawn initializes stats/flags/render mode, not tile linkage,
+ * entity definitions or coordinates. Deliberately not a stats/RNG oracle. */
+static int DoomRPG_freeMemory(void){return 0;}
+static void DoomCanvas_updateLoadingBar(Canvas* c){(void)c;}
+static unsigned removeCalls;
+static int removeX,removeY,removeFlags;
+static void DoomCanvas_updatePlayerDoors(Canvas* c,Line_t* l){(void)c;(void)l;}
+static void DoomCanvas_updateViewTrue(Canvas* c){(void)c;}
+static void Sound_playSound(void* s,int id,int a,int b){(void)s;(void)id;(void)a;(void)b;}
+/* REMOVE's original recursive tile dispatch is a controlled boundary.
+ * Only record invocation here, never claim to execute that script. */
+static void Game_executeTile(Game_t* game,int x,int y,int flags){
+    (void)game;++removeCalls;removeX=x;removeY=y;removeFlags=flags;
+}
+#include "legacy_initial.inc"
+
+static Game_t g;
+static Render_t render;
+static Canvas canvas;
+static Combat combat;
+static EntityDefManager_t manager;
+static Root root={&render,&canvas,&combat,&manager,NULL};
+static EspMapRuntimeView runtime;
+static uint8_t rawSprites[5*N],rawLines[10*N],rawDefs[2+24*1024],block[256];
+static unsigned defBytes, allocCalls, packReads, overlayCalls;
+static uint32_t consumedIndex=UINT32_MAX;
+static uint16_t le16(const uint8_t* b){return (uint16_t)(b[0]|(unsigned)b[1]<<8);}
+static uint32_t le32(const uint8_t* b){return (uint32_t)b[0]|(uint32_t)b[1]<<8|(uint32_t)b[2]<<16|(uint32_t)b[3]<<24;}
+int EspMapRuntime_isLoaded(void){return runtime.arena!=NULL;}
+const EspMapRuntimeView* EspMapRuntime_view(void){return &runtime;}
+/* Controlled non-rendering public line decoder: actual canonical raw leaf. */
+int EspMapRuntime_getLine(uint32_t index,EspMapLine* out){return EspMapRuntime_getLineBase(index,out);}
+int EspAssetPack_isOpen(void){return 1;}
+int EspAssetPack_readRange(const EspAssetPackEntry* e,uint32_t offset,void* out,size_t len){
+    if (!e||e->size!=defBytes||offset>defBytes||len>defBytes-offset) return 0;
+    ++packReads;memcpy(out,rawDefs+offset,len);return 1;
+}
+void* heap_caps_realloc(void* ptr,size_t bytes,unsigned int caps){(void)caps;++allocCalls;return realloc(ptr,bytes);}
+void* heap_caps_malloc(size_t bytes,unsigned int caps){(void)caps;++allocCalls;return malloc(bytes);}
+void heap_caps_free(void* ptr){free(ptr);}
+
+/* Real public sprite projection TU, with explicitly fresh external owners.
+ * The public topology getters are controlled adapters to actual Base leaves;
+ * the ActionEngine/MonsterCombat composition itself is NOT qualified here. */
+/* Keep earlier corpus seams unchanged; enable the actual crate projection
+ * only during its dedicated transaction audit. Renaming is host-link-only. */
+static unsigned crateProjection,crateAllocCalls,crateFreeCalls;
+void* hostCrateCalloc(size_t n,size_t size){++crateAllocCalls;return calloc(n,size);}
+void hostCrateFree(void* p){++crateFreeCalls;free(p);}
+int hostRealCrateApplyMapSprite(uint32_t index,EspMapSprite* s);
+void hostSetCrateMap(void);
+int EspNativeGameplayCrateState_applyMapSprite(uint32_t index,EspMapSprite* s){
+    assert(s);++overlayCalls;
+    return crateProjection?hostRealCrateApplyMapSprite(index,s):1;
+}
+int EspNativeGameplayPlayerResources_isConsumed(uint32_t index){return index==consumedIndex;}
+int EspMapSpriteTopology_getVisualState(uint32_t index,uint8_t* v){
+    return EspMapSpriteTopology_getVisualStateBase(index,v);
+}
+int EspMapSpriteTopology_getEntity(uint32_t index,uint8_t* t,uint8_t* sub,uint16_t* s,uint16_t* o){
+    if(!EspMapSpriteTopology_getEntityBase(index,t,sub,s,o))return 0;
+    return !crateProjection||EspNativeGameplayCrateState_applyEntity(index,t,sub,s);
+}
+/* Controlled logical MonsterState records, sourced from real BSP topology.
+ * Actual position and publication TUs are linked. The bridge owns a controlled
+ * renderer and player; no native AI planning or MonsterState init claim. */
+static EspNativeGameplayMonsterRecord monsterRecords[ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT];
+static EspNativeGameplayMonsterView monsterView;
+const EspNativeGameplayMonsterView* EspNativeGameplayMonsterState_view(void){
+    return monsterView.count?&monsterView:NULL;
+}
+const EspNativeGameplayMonsterRecord* EspNativeGameplayMonsterState_find(uint16_t index){
+    for(unsigned i=0;i<monsterView.count;++i)
+        if(monsterRecords[i].spriteIndex==index)return &monsterRecords[i];
+    return NULL;
+}
+unsigned hostPublishExercise(const EspNativeGameplayMonsterPositionRecord* before,
+                             const EspNativeGameplayMonsterPositionRecord* after,
+                             uint8_t subtype, unsigned checkpoint);
+int EspNativeGameplayMonsterAttackVisual_isPoseSprite(uint32_t index){(void)index;return 0;}
+
+static uint8_t topologyCopy[7*N];
+
+static void compareOwner(unsigned ns,const char* map){
+    const EspMapSpriteTopologyView* v=EspMapSpriteTopology_view();
+    assert(v&&v->spriteCount==ns&&v->storageBytes==7*ns);
+    memcpy(topologyCopy,v->storage,v->storageBytes);
+    uint32_t fnv=v->stateFNV1a;
+    unsigned alloc=allocCalls,reads=packReads,calls=overlayCalls;
+    unsigned entity=2,order=0,divergence=0,linked=0,existCount=0,firstLinked=UINT32_MAX;
+    for(unsigned i=0;i<ns;++i){
+        EspNativeSubtype10InitialSprite row;
+        uint8_t type,sub,visual;
+        uint16_t link,rank;
+        assert(EspNativeSubtype10InitialSprite_read(i,&row));
+        assert(EspMapSpriteTopology_getEntityBase(i,&type,&sub,&link,&rank));
+        assert(EspMapSpriteTopology_getVisualStateBase(i,&visual));
+        Entity_t* e=entity<(unsigned)g.firstDropIndex?&g.entities[entity]:NULL;
+        int exists=e&&(unsigned)(e->info&65535)==i+1;
+        assert(exists==row.exists&&exists==!!(link&ESP_MAP_SPRITE_TOPOLOGY_EXISTS));
+        if(!exists){assert(type==UINT8_MAX&&link==0&&rank==0);continue;}
+        ++entity;++existCount;
+        assert(type==e->def->eType&&sub==e->def->eSubType);
+        assert(!!(link&ESP_MAP_SPRITE_TOPOLOGY_HAS_SPRITE_ENT)==(render.mapSprites[i].ent==e));
+        assert(!!(link&ESP_MAP_SPRITE_TOPOLOGY_LINKED)==!!(e->info&0x4000000));
+        if(row.tile==UINT16_MAX){assert(rank==0);continue;}
+        ++linked;
+        assert(rank==++order);
+        if(firstLinked==UINT32_MAX)firstLinked=i;
+        unsigned actual=link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK;
+        if(actual!=row.tile){
+            /* Classify only the known missing Render nudge, not arbitrary drift.
+             * The raw placement is also an extracted original Game.c fragment. */
+            Sprite_t raw=render.mapSprites[i];
+            raw.x=rawSprites[i*5]*8;raw.y=rawSprites[i*5+1]*8;
+            assert(actual==original_sprite_tile(&raw));
+            assert(row.tile==(unsigned)e->linkIndex);
+            ++divergence;
+            printf("[SUBTYPE10-P3B-B4D-NUDGE] map=%s sprite=%u type=%u owner=%u original=%u info=%08x\n",
+                   map,i,type,actual,row.tile,(unsigned)raw.info);
+        }
+    }
+    assert(entity==(unsigned)g.firstDropIndex&&v->entityCount==existCount&&v->linkedCount==linked&&v->nextLinkOrder==order);
+    /* Source + actual Base getters must not call public projection, PAK,
+     * allocator or change any bytes even when another overlay is polluted. */
+    assert(allocCalls==alloc&&packReads==reads&&overlayCalls==calls);
+    assert(v->stateFNV1a==fnv&&!memcmp(topologyCopy,v->storage,v->storageBytes));
+    assert(EspMapSpriteTopology_resetMutableFromRuntime());
+    assert(v->stateFNV1a==fnv&&!memcmp(topologyCopy,v->storage,v->storageBytes));
+
+    /* Deliberate adverse control: existing reset uses public resource overlay.
+     * Demonstrate why it is not an immutable reset and cannot certify a live
+     * occupancy provider. Base queries do not observe or mutate the overlay. */
+    assert(firstLinked!=UINT32_MAX);
+    consumedIndex=firstLinked;
+    calls=overlayCalls;alloc=allocCalls;reads=packReads;
+    uint8_t type,sub,visual;uint16_t link,rank;
+    assert(EspMapSpriteTopology_getEntityBase(firstLinked,&type,&sub,&link,&rank));
+    assert(EspMapSpriteTopology_getVisualStateBase(firstLinked,&visual));
+    assert(link&ESP_MAP_SPRITE_TOPOLOGY_LINKED);
+    assert(overlayCalls==calls&&allocCalls==alloc&&packReads==reads);
+    assert(v->stateFNV1a==fnv&&!memcmp(topologyCopy,v->storage,v->storageBytes));
+    assert(EspMapSpriteTopology_resetMutableFromRuntime());
+    assert(EspMapSpriteTopology_getEntityBase(firstLinked,&type,&sub,&link,&rank));
+    assert(!(link&ESP_MAP_SPRITE_TOPOLOGY_LINKED)&&rank==0);
+    assert(v->stateFNV1a!=fnv&&overlayCalls>calls);
+    consumedIndex=UINT32_MAX;
+    assert(EspMapSpriteTopology_resetMutableFromRuntime());
+    assert(v->stateFNV1a==fnv&&!memcmp(topologyCopy,v->storage,v->storageBytes));
+    printf("[SUBTYPE10-P3B-B4D-OWNER] %s map=%s rows=%u entities=%u linked=%u nudgeDelta=%u reset=exact pollutedReset=observed baseRead=pure storage=%u\n",
+           divergence?"DIVERGENCE":"PARITY",map,ns,existCount,linked,divergence,(unsigned)v->storageBytes);
+}
+
+
+_Static_assert(sizeof(EspNativeSubtype10LineLife)==6,"compact value leaf");
+static Game_t savedGame;
+static Render_t savedRender;
+static unsigned lifeSteps,lifeNoops,lifeInvalid,lifeRemoves,lifeRelinks,lifeDefChanges,lifeSourceOpen,lifeSyntheticCycles;
+static Entity_t* lineEntity(unsigned source){
+    for(int i=g.firstSpecialEntityIndex;i<=g.lastSpecialEntityIndex;++i)
+        if((unsigned)(g.entities[i].info&65535)==source+1)return &g.entities[i];
+    return NULL;
+}
+static EspNativeSubtype10LineLife lifeRead(unsigned source,Entity_t* e){
+    Line_t* l=&render.lines[source];
+    EspNativeSubtype10LineLife result={(uint16_t)l->texture,UINT8_MAX,UINT8_MAX,0,0};
+    if(e){
+        assert(e->def);
+        result.type=(uint8_t)e->def->eType;result.subtype=(uint8_t)e->def->eSubType;
+        result.bits|=ESP_SUBTYPE10_LINE_EXISTS;
+        if(e->info&0x4000000)result.bits|=ESP_SUBTYPE10_LINE_LINKED;
+    }
+    if(l->flags&64)result.bits|=ESP_SUBTYPE10_LINE_OPEN;
+    if(l->flags&1024)result.bits|=ESP_SUBTYPE10_LINE_LOCKED;
+    return result;
+}
+static unsigned readChain(unsigned tile,Entity_t** rows){
+    unsigned n=0;Entity_t* prev=NULL;
+    for(Entity_t* e=g.entityDb[tile];e;e=e->nextOnTile){
+        assert(n<2*N+10);
+        assert(e->prevOnTile==prev||e==&g.entities[0]);
+        for(unsigned j=0;j<n;++j)assert(rows[j]!=e);
+        rows[n++]=e;prev=e;
+    }
+    return n;
+}
+static Entity_t* beforeChain[2*N+10];
+static Entity_t* afterChain[2*N+10];
+static int lifeStep(unsigned source,unsigned cmd,unsigned eventFlags,unsigned force){
+    Entity_t* e=lineEntity(source);
+    Line_t* l=&render.lines[source];
+    EspNativeSubtype10LineLife before=lifeRead(source,e),after={65535,77,88,99,66},sentinel=after;
+    unsigned flags=(unsigned)l->flags;
+    int result=EspNativeSubtype10LineLife_step(&before,flags,cmd,eventFlags,force,&after);
+    unsigned tile=e?(unsigned)e->linkIndex:0;
+    unsigned n=e?readChain(tile,beforeChain):0;
+    unsigned removes=removeCalls;
+    ++lifeSteps;
+    if(result==ESP_SUBTYPE10_LINE_INVALID){
+        assert(!memcmp(&after,&sentinel,sizeof after));
+        assert(e&&(before.bits&ESP_SUBTYPE10_LINE_LINKED)&&
+               (before.bits&ESP_SUBTYPE10_LINE_OPEN)&&!(before.bits&ESP_SUBTYPE10_LINE_LOCKED));
+        assert(cmd==ESP_SUBTYPE10_LINE_CMD_CLOSE||cmd==ESP_SUBTYPE10_LINE_MOVE);
+        /* Actual legacy blindly prepends an already-linked entity. Detect
+         * a cycle without following it indefinitely; caller restores snapshot. */
+        assert(Game_performDoorEvent(&g,(int)cmd,(int)source,(int)eventFlags));
+        Entity_t* cursor=g.entityDb[tile];
+        unsigned count=0;
+        while(cursor&&count<=n){cursor=cursor->nextOnTile;++count;}
+        assert(cursor!=NULL);
+        ++lifeInvalid;
+        return 0;
+    }
+    if(cmd==ESP_SUBTYPE10_LINE_CMD_LOCK||cmd==ESP_SUBTYPE10_LINE_CMD_UNLOCK)
+        Game_setLineLocked(&g,(int)source,cmd==ESP_SUBTYPE10_LINE_CMD_LOCK,force!=0);
+    else if(cmd==ESP_SUBTYPE10_LINE_CMD_REMOVE){
+        assert(e);Game_remove(&g,e);++lifeRemoves;
+        assert(removeCalls==removes+1&&removeFlags==256&&
+               removeX==l->vert1.x+(l->vert2.x-l->vert1.x)/2&&
+               removeY==l->vert1.y+(l->vert2.y-l->vert1.y)/2);
+    }else{
+        assert(Game_performDoorEvent(&g,(int)cmd,(int)source,(int)eventFlags)==(result==ESP_SUBTYPE10_LINE_APPLIED));
+    }
+    if(cmd!=ESP_SUBTYPE10_LINE_CMD_REMOVE)assert(removeCalls==removes);
+    EspNativeSubtype10LineLife actual=lifeRead(source,e);
+    assert(!memcmp(&after,&actual,sizeof actual));
+    assert(((unsigned)l->flags&~(64U|1024U))==(flags&~(64U|1024U)));
+    if(result==ESP_SUBTYPE10_LINE_NOOP)++lifeNoops;
+    if(before.type!=after.type||before.subtype!=after.subtype)++lifeDefChanges;
+    if(e){
+        assert((unsigned)e->linkIndex==tile);
+        unsigned was=!!(before.bits&ESP_SUBTYPE10_LINE_LINKED),now=!!(after.bits&ESP_SUBTYPE10_LINE_LINKED);
+        unsigned m=readChain(tile,afterChain),j=0;
+        if(!was&&now){assert(m&&afterChain[j++]==e);++lifeRelinks;}
+        for(unsigned i=0;i<n;++i){
+            if(was&&!now&&beforeChain[i]==e)continue;
+            assert(j<m&&afterChain[j++]==beforeChain[i]);
+        }
+        assert(j==m);
+        if(!now)assert(!e->nextOnTile&&!e->prevOnTile);
+    }
+    return 1;
+}
+static void lifeRestore(void){g=savedGame;render=savedRender;}
+static void compareLineLife(unsigned nl,const char* map){
+    savedGame=g;savedRender=render;
+    for(unsigned i=0;i<nl;++i){
+        Entity_t* e=lineEntity(i);
+        EspNativeSubtype10LineLife initial=lifeRead(i,e);
+        if(e&&(initial.bits&ESP_SUBTYPE10_LINE_OPEN))++lifeSourceOpen;
+        /* Test both guards and accepted transitions from true source state. */
+        (void)lifeStep(i,ESP_SUBTYPE10_LINE_CMD_CLOSE,0,0);
+        lifeRestore();
+        assert(lifeStep(i,ESP_SUBTYPE10_LINE_CMD_LOCK,0,0));
+        assert(lifeStep(i,ESP_SUBTYPE10_LINE_CMD_OPEN,0,0)); /* locked rejects */
+        assert(lifeStep(i,ESP_SUBTYPE10_LINE_CMD_UNLOCK,0,0));
+        assert(lifeStep(i,ESP_SUBTYPE10_LINE_CMD_LOCK,0,1));
+        assert(lifeStep(i,ESP_SUBTYPE10_LINE_CMD_UNLOCK,0,1));
+        if(e){
+            assert(lifeStep(i,ESP_SUBTYPE10_LINE_CMD_REMOVE,0,0));
+            assert(lifeStep(i,ESP_SUBTYPE10_LINE_CMD_REMOVE,0,0));
+        }
+        assert(lifeStep(i,ESP_SUBTYPE10_LINE_CMD_OPEN,0,0));
+        assert(lifeStep(i,ESP_SUBTYPE10_LINE_CMD_CLOSE,0,0));
+        assert(lifeStep(i,ESP_SUBTYPE10_LINE_CMD_OPEN,0,0));
+        assert(lifeStep(i,ESP_SUBTYPE10_LINE_MOVE,1280,0));
+        assert(lifeStep(i,ESP_SUBTYPE10_LINE_MOVE,0,0));
+        lifeRestore();
+        /* Independent clean OPEN -> CLOSE on a source-closed entity,
+         * and a synthetic source-open-but-linked anomaly on each entity. */
+        if(e){
+            render.lines[i].flags&=~(64|1024);
+            assert(lifeStep(i,ESP_SUBTYPE10_LINE_CMD_OPEN,0,0));
+            assert(lifeStep(i,ESP_SUBTYPE10_LINE_CMD_CLOSE,0,0));
+            lifeRestore();
+            render.lines[i].flags|=64;render.lines[i].flags&=~1024;
+            assert(!lifeStep(i,ESP_SUBTYPE10_LINE_CMD_CLOSE,0,0));
+            ++lifeSyntheticCycles;
+            lifeRestore();
+        }
+    }
+    assert(!memcmp(&savedGame,&g,sizeof g)&&!memcmp(&savedRender,&render,sizeof render));
+    /* Explicit malformed/no-entity REMOVE cases: unchanged output. */
+    EspNativeSubtype10LineLife before={0,UINT8_MAX,UINT8_MAX,0,0},out={42,1,2,3,4},copy=out;
+    assert(EspNativeSubtype10LineLife_step(&before,0,ESP_SUBTYPE10_LINE_CMD_REMOVE,0,0,&out)==ESP_SUBTYPE10_LINE_INVALID&&!memcmp(&out,&copy,sizeof out));
+    before.bits=ESP_SUBTYPE10_LINE_LINKED;
+    assert(EspNativeSubtype10LineLife_step(&before,0,ESP_SUBTYPE10_LINE_CMD_OPEN,0,0,&out)==ESP_SUBTYPE10_LINE_INVALID&&!memcmp(&out,&copy,sizeof out));
+    printf("[SUBTYPE10-P3B-B4E-LIFE] PASS map=%s lines=%u steps=%u noops=%u duplicateRejected=%u sourceOpenEntities=%u syntheticCycles=%u removes=%u relinks=%u defChanges=%u restored=exact\n",
+           map,nl,lifeSteps,lifeNoops,lifeInvalid,lifeSourceOpen,lifeSyntheticCycles,lifeRemoves,lifeRelinks,lifeDefChanges);
+}
+
+
+/* Actual packed native line and texture owners: demonstrate which original
+ * membership histories cannot be reconstructed from their current bytes.
+ * No script dispatch, renderer scope or real ActionEngine owner in this seam. */
+
+/* b4f-b2: actual raw native relink transactions, with original pointer-chain
+ * differential on real map entities. Destination choices are artificial
+ * topology operations, NOT admitted movement through walls or doors.
+ * The native owner is sprite-only; original line/wall suffixes are frozen
+ * witnesses, not a qualified native mixed-chain provider. */
+static void checkRawSpriteSubsequence(unsigned ns,unsigned tile){
+    unsigned count=0,previousOrder=65536U;
+    for(Entity_t* e=g.entityDb[tile];e;e=e->nextOnTile){
+        if(e==&g.entities[0]||(e->info&0x200000))continue;
+        assert(e>=g.entities+2&&e<g.entities+g.firstDropIndex);
+        unsigned i=(unsigned)(e->info&65535)-1U;
+        uint8_t type,sub;uint16_t link,rank;
+        assert(i<ns&&EspMapSpriteTopology_getEntityBase(i,&type,&sub,&link,&rank));
+        assert(type==e->def->eType&&sub==e->def->eSubType);
+        assert((link&(ESP_MAP_SPRITE_TOPOLOGY_EXISTS|ESP_MAP_SPRITE_TOPOLOGY_LINKED))==
+               (ESP_MAP_SPRITE_TOPOLOGY_EXISTS|ESP_MAP_SPRITE_TOPOLOGY_LINKED));
+        assert((link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK)==tile&&rank>0U&&rank<previousOrder);
+        previousOrder=rank;++count;
+        assert(count<=ns);
+    }
+    unsigned nativeCount=0;
+    for(unsigned i=0;i<ns;++i){
+        uint8_t type,sub;uint16_t link,rank;
+        assert(EspMapSpriteTopology_getEntityBase(i,&type,&sub,&link,&rank));
+        if((link&ESP_MAP_SPRITE_TOPOLOGY_LINKED)&&
+           (link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK)==tile)++nativeCount;
+    }
+    assert(count==nativeCount);
+}
+static void checkRelinkChain(unsigned tile,Entity_t** old,unsigned count,
+                             Entity_t* moved,int insert){
+    Entity_t* cursor=g.entityDb[tile];Entity_t* prev=NULL;Entity_t* firstMatch=NULL;
+    if(insert){
+        assert(cursor==moved&&cursor->prevOnTile==NULL&&cursor->linkIndex==(int)tile);
+        if((UINT32_C(1)<<cursor->def->eType)&0x3f87U)firstMatch=cursor;
+        prev=cursor;cursor=cursor->nextOnTile;
+    }
+    for(unsigned i=0;i<count;++i){
+        if(old[i]==moved){assert(!insert);continue;}
+        assert(cursor==old[i]&&cursor->def);
+        assert(cursor==&g.entities[0]||cursor->prevOnTile==prev);
+        if(!firstMatch&&((UINT32_C(1)<<cursor->def->eType)&0x3f87U))firstMatch=cursor;
+        prev=cursor;cursor=cursor->nextOnTile;
+    }
+    assert(cursor==NULL);
+    assert(Game_findMapEntityXYFlag(&g,(int)(tile%32U)*64+32,
+               (int)(tile/32U)*64+32,0x3f87)==firstMatch);
+}
+static unsigned destinationKind(unsigned tile){
+    Entity_t* e=g.entityDb[tile];
+    if(!e)return 0U;
+    if(e==&g.entities[0])return 3U;
+    return (e->info&0x200000)?2U:1U;
+}
+static void compareSpriteRelinks(unsigned ns,const char* map){
+    const EspMapSpriteTopologyView* v=EspMapSpriteTopology_view();
+    assert(v&&v->spriteCount==ns&&v->storageBytes==7U*ns);
+    EspMapSpriteTopologyView baseline;
+    memcpy(&baseline,v,sizeof baseline);
+    memcpy(topologyCopy,v->storage,v->storageBytes);
+    savedGame=g;
+    Canvas savedCanvas=canvas;
+    unsigned alloc=allocCalls,reads=packReads,calls=overlayCalls;
+    unsigned moves[4]={0,0,0,0},rejected=0,stale=0,nested=0,linked=0;
+    unsigned available[4]={0,0,0,0};
+    for(unsigned t=0;t<1024U;++t)++available[destinationKind(t)];
+    unsigned entity=2U;
+    for(unsigned i=0;i<ns;++i){
+        uint8_t type,sub;uint16_t link,rank;
+        EspMapSpriteTopologyRelink tx;
+        assert(EspMapSpriteTopology_getEntityBase(i,&type,&sub,&link,&rank));
+        Entity_t* e=entity<(unsigned)g.firstDropIndex?&g.entities[entity]:NULL;
+        int exists=e&&(unsigned)(e->info&65535)==i+1U;
+        assert(exists==!!(link&ESP_MAP_SPRITE_TOPOLOGY_EXISTS));
+        if(exists)++entity;
+        if(!(link&ESP_MAP_SPRITE_TOPOLOGY_LINKED)){
+            assert(!EspMapSpriteTopology_prepareRelink((uint16_t)i,0U,&tx));
+            ++rejected;continue;
+        }
+        assert(exists&&rank&&e->info&0x4000000);
+        ++linked;
+        unsigned src=link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK;
+        assert(e->linkIndex==(int)src);
+        assert(!EspMapSpriteTopology_prepareRelink((uint16_t)i,(uint16_t)src,&tx));
+        assert(!EspMapSpriteTopology_prepareRelink((uint16_t)i,1024U,&tx));
+        rejected+=2U;
+        for(unsigned kind=0;kind<4U;++kind){
+            unsigned dst=0;
+            while(dst<1024U&&(dst==src||destinationKind(dst)!=kind))++dst;
+            if(dst==1024U){
+                assert(available[kind]==0U||
+                       (available[kind]==1U&&destinationKind(src)==kind));
+                continue;
+            }
+            unsigned elsewhere=(dst+1U)%1024U;
+            if(elsewhere==src)elsewhere=(elsewhere+1U)%1024U;
+            canvas.destX=(int)(elsewhere%32U)*64+32;
+            canvas.destY=(int)(elsewhere/32U)*64+32;
+            unsigned n=readChain(src,beforeChain),m=readChain(dst,afterChain);
+            assert(n>0U);
+            assert(EspMapSpriteTopology_prepareRelink((uint16_t)i,(uint16_t)dst,&tx));
+            assert(!memcmp(&baseline,v,sizeof baseline)&&
+                   !memcmp(topologyCopy,v->storage,v->storageBytes));
+            assert(tx.sourceTile==src&&tx.destTile==dst&&tx.spriteIndex==i);
+            assert(tx.linkStateBefore==link&&tx.linkOrderBefore==rank&&
+                   tx.nextLinkOrderBefore==baseline.nextLinkOrder);
+            assert(tx.linkStateAfter==((link&~ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK)|dst)&&
+                   tx.linkOrderAfter==baseline.nextLinkOrder+1U);
+            assert(!EspMapSpriteTopology_rollbackPreparedRelink(&tx));
+            assert(EspMapSpriteTopology_commitPreparedRelink(&tx));
+            assert(!EspMapSpriteTopology_commitPreparedRelink(&tx));
+            stale+=2U;
+            Game_unlinkEntity(&g,e);
+            Game_linkEntity(&g,e,(int)(dst%32U),(int)(dst/32U));
+            checkRelinkChain(src,beforeChain,n,e,0);
+            checkRelinkChain(dst,afterChain,m,e,1);
+            checkRawSpriteSubsequence(ns,src);
+            checkRawSpriteSubsequence(ns,dst);
+            uint8_t newType,newSub;uint16_t newLink,newRank;
+            assert(EspMapSpriteTopology_getEntityBase(i,&newType,&newSub,&newLink,&newRank));
+            assert(newType==type&&newSub==sub&&newLink==tx.linkStateAfter&&
+                   newRank==tx.linkOrderAfter&&v->nextLinkOrder==newRank);
+            assert(v->linkedCount==baseline.linkedCount&&v->entityCount==baseline.entityCount&&
+                   v->stateFNV1a!=baseline.stateFNV1a);
+            /* One real second relink per map; stale first rollback must fail
+             * with no change. Both native and original follow head insertion. */
+            if(!nested){
+                unsigned next=elsewhere;
+                EspMapSpriteTopologyRelink second;
+                assert(EspMapSpriteTopology_prepareRelink((uint16_t)i,(uint16_t)next,&second));
+                assert(EspMapSpriteTopology_commitPreparedRelink(&second));
+                uint32_t nestedFNV=v->stateFNV1a;
+                uint16_t nestedOrder=v->nextLinkOrder;
+                assert(!EspMapSpriteTopology_rollbackPreparedRelink(&tx));
+                assert(v->stateFNV1a==nestedFNV&&v->nextLinkOrder==nestedOrder);
+                Game_unlinkEntity(&g,e);
+                Game_linkEntity(&g,e,(int)(next%32U),(int)(next/32U));
+                assert(g.entityDb[next]==e);
+                checkRawSpriteSubsequence(ns,dst);
+                checkRawSpriteSubsequence(ns,next);
+                assert(EspMapSpriteTopology_rollbackPreparedRelink(&second));
+                Game_unlinkEntity(&g,e);
+                Game_linkEntity(&g,e,(int)(dst%32U),(int)(dst/32U));
+                checkRelinkChain(dst,afterChain,m,e,1);
+                checkRawSpriteSubsequence(ns,dst);
+                ++nested;++stale;
+            }
+            assert(EspMapSpriteTopology_rollbackPreparedRelink(&tx));
+            assert(!EspMapSpriteTopology_rollbackPreparedRelink(&tx));
+            ++stale;
+            assert(!memcmp(&baseline,v,sizeof baseline)&&
+                   !memcmp(topologyCopy,v->storage,v->storageBytes));
+            /* Fixture reset preserves exact original pointer order; a normal
+             * legacy relink back would prepend instead of restoring old rank. */
+            g=savedGame;
+            ++moves[kind];
+        }
+    }
+    assert(entity==(unsigned)g.firstDropIndex&&linked==baseline.linkedCount&&nested==1U);
+    assert(!memcmp(&baseline,v,sizeof baseline)&&!memcmp(topologyCopy,v->storage,v->storageBytes));
+    assert(!memcmp(&g,&savedGame,sizeof g));
+    canvas=savedCanvas;
+    assert(alloc==allocCalls&&reads==packReads&&calls==overlayCalls);
+    printf("[SUBTYPE10-P3B-B4F-B2-RELINK] PASS map=%s linked=%u empty=%u sprite=%u line=%u wall=%u rejected=%u stale=%u nested=%u restored=exact allocation=none provider=INVALID\n",
+           map,linked,moves[0],moves[1],moves[2],moves[3],rejected,stale,nested);
+}
+
+
+/* Actual 8-byte spatial owner, actual topology, actual native publisher,
+ * renderer projection and process RNG. Build logical enemy records from
+ * source definitions rather than pretending to run MonsterState initialization. */
+
+static void compareCrates(unsigned ns,const char* map){
+    const EspMapSpriteTopologyView* v=EspMapSpriteTopology_view();
+    const uint8_t types[9]={3,3,4,3,6,6,6,6,6};
+    const uint8_t subs[9]={23,22,25,21,0,1,2,3,4};
+    uint16_t targets[9],crates[ESP_NATIVE_GAMEPLAY_CRATE_MAX_TRANSFORMS];
+    unsigned count=0,transforms=0,linked=0,rolls=0;
+    for(unsigned i=0;i<9U;++i){
+        EntityDef_t* def=EntityDef_find(&manager,types[i],subs[i]);
+        assert(def);targets[i]=(uint16_t)def->tileIndex;
+    }
+    hostSetCrateMap();crateProjection=1U;
+    assert(EspNativeGameplayCrateState_ensure());
+    assert(crateAllocCalls==1U);
+    const EspNativeGameplayCrateStateView* cv=EspNativeGameplayCrateState_view();
+    assert(cv&&cv->active&&!cv->fatal);
+    for(unsigned i=0;i<ns;++i){
+        uint8_t t,s;uint16_t l,o;
+        assert(EspMapSpriteTopology_getEntityBase(i,&t,&s,&l,&o));
+        if(t!=12U||s!=2U||!(l&ESP_MAP_SPRITE_TOPOLOGY_EXISTS))continue;
+        assert(count<ESP_NATIVE_GAMEPLAY_CRATE_MAX_TRANSFORMS);
+        crates[count++]=(uint16_t)i;
+        if(l&ESP_MAP_SPRITE_TOPOLOGY_LINKED)++linked;
+    }
+    assert(count==cv->crateCount);
+    EspNativeGameplayCrateTransformSnapshot initial,snap,restored;
+    assert(EspNativeGameplayCrateState_snapshot(&initial)&&initial.transformedCount==0U);
+    memcpy(topologyCopy,v->storage,v->storageBytes);
+    uint32_t fnv=v->stateFNV1a;
+    unsigned alloc=allocCalls,reads=packReads,ca=crateAllocCalls;
+    /* Independent threshold table from Entity_died; no actual combat/RNG call. */
+    for(unsigned first=0;first<256U;++first){
+        unsigned needs=first>=150U&&first<213U;
+        assert(EspNativeGameplayCrateState_requiresSecondRng((uint8_t)first)==(int)needs);
+        for(unsigned second=0;second<(needs?256U:1U);++second){
+            EspNativeGameplayCrateOutcome outcome;uint16_t def;
+            assert(EspNativeGameplayCrateState_resolveOutcome((uint8_t)first,(uint8_t)second,
+                                                              (uint8_t)needs,&outcome,&def));
+            if(first<2U)assert(outcome==ESP_NATIVE_GAMEPLAY_CRATE_OUTCOME_TRAPPED_REMOVE&&def==0U);
+            else if(first>=213U)assert(outcome==ESP_NATIVE_GAMEPLAY_CRATE_OUTCOME_BREAK_REMOVE&&def==0U);
+            else{
+                unsigned k=first<4U?0U:first<12U?1U:first<24U?2U:first<150U?3U:4U+second%5U;
+                assert(outcome==ESP_NATIVE_GAMEPLAY_CRATE_OUTCOME_TRANSFORM&&def==targets[k]);
+            }
+            assert(!EspNativeGameplayCrateState_resolveOutcome((uint8_t)first,(uint8_t)second,
+                                                               (uint8_t)!needs,&outcome,&def));
+            ++rolls;
+        }
+    }
+    for(unsigned i=0;i<count;++i){
+        uint16_t sprite=crates[i],link,rank;
+        uint8_t t,s;
+        EspMapSprite raw,projected;
+        assert(EspMapRuntime_getMapSpriteBase(sprite,&raw));
+        assert(EspMapSpriteTopology_getEntityBase(sprite,&t,&s,&link,&rank));
+        assert(!EspNativeGameplayCrateState_transform(sprite,UINT16_MAX));
+        for(unsigned k=0;k<9U;++k){
+            assert(EspNativeGameplayCrateState_transform(sprite,targets[k]));
+            assert(EspNativeGameplayCrateState_transform(sprite,targets[k])); /* idempotent */
+            assert(!EspNativeGameplayCrateState_transform(sprite,targets[(k+1U)%9U]));
+            assert(EspMapSpriteTopology_getEntity(sprite,&t,&s,&link,&rank));
+            uint8_t bt,bs;uint16_t bl,bo;
+            assert(EspMapSpriteTopology_getEntityBase(sprite,&bt,&bs,&bl,&bo));
+            assert(bt==12U&&bs==2U&&t==types[k]&&s==subs[k]&&rank==bo);
+            assert(link==(bl&~ESP_MAP_SPRITE_TOPOLOGY_ALIVE));
+            assert(EspMapRuntime_getMapSprite(sprite,&projected));
+            assert(projected.x==raw.x&&projected.y==raw.y&&
+                   projected.info==((raw.info&0xfffffe00UL)|targets[k]));
+            assert(!EspNativeGameplayCrateState_rollbackTransform(sprite,targets[(k+1U)%9U]));
+            assert(EspNativeGameplayCrateState_rollbackTransform(sprite,targets[k]));
+            assert(!EspNativeGameplayCrateState_rollbackTransform(sprite,targets[k]));
+            assert(EspNativeGameplayCrateState_snapshot(&restored)&&
+                   !memcmp(&initial,&restored,sizeof initial));
+            ++transforms;
+        }
+    }
+    /* Restore a multi-crate canonical bitset and nibble-code image. */
+    for(unsigned i=count;i>0U;--i)
+        assert(EspNativeGameplayCrateState_transform(crates[i-1U],targets[(i-1U)%9U]));
+    assert(EspNativeGameplayCrateState_snapshot(&snap)&&snap.transformedCount==count);
+    assert(EspNativeGameplayCrateState_snapshotFileShapeValid(&snap,runtime.arenaFNV1a,1U));
+    assert(!EspNativeGameplayCrateState_snapshotShapeValid(&snap,runtime.arenaFNV1a^1U,1U));
+    assert(allocCalls==alloc&&packReads==reads&&crateAllocCalls==ca);
+    EspNativeGameplayCrateState_reset();
+    assert(crateFreeCalls==1U);
+    assert(EspNativeGameplayCrateState_restore(&snap));
+    assert(crateAllocCalls==ca+1U);
+    assert(EspNativeGameplayCrateState_snapshot(&restored)&&!memcmp(&snap,&restored,sizeof snap));
+    for(unsigned i=0;i<count;++i){
+        uint16_t def;
+        assert(EspNativeGameplayCrateState_effectiveDefTile(crates[i],&def)&&def==targets[i%9U]);
+    }
+    assert(EspNativeGameplayCrateState_restore(&initial));
+    assert(EspNativeGameplayCrateState_snapshot(&restored)&&!memcmp(&initial,&restored,sizeof initial));
+    assert(v->stateFNV1a==fnv&&!memcmp(topologyCopy,v->storage,v->storageBytes));
+    assert(allocCalls==alloc&&packReads==reads);
+    EspNativeGameplayCrateState_reset();crateProjection=0U;
+    assert(crateAllocCalls==crateFreeCalls);
+    printf("[SUBTYPE10-P3B-B4F-B4-CRATE] PASS map=%s crates=%u linked=%u transforms=%u rollCases=%u checkpoint=1 restored=exact provider=INVALID\n",
+           map,count,linked,transforms,rolls);
+}
+
+static void compareDrops(const char* map){
+    EspNativeGameplayMonsterDropSnapshot initial,snap,after;
+    EspNativeGameplayMonsterDrop_reset();
+    assert(!EspNativeGameplayMonsterDrop_view());
+    assert(EspNativeGameplayMonsterDrop_snapshot(&initial));
+    const EspNativeGameplayMonsterDropView* v=EspNativeGameplayMonsterDrop_view();
+    assert(v&&v->sourceArenaFNV1a==runtime.arenaFNV1a&&v->visibleCount==0U);
+    unsigned alloc=allocCalls,reads=packReads,probes=0,spawns=0,none=0;
+    EspNativeGameplayMonsterDropSpawnPlan witness={0};
+    static const unsigned n5s[]={0,75,76,114,115,229,230,232,237,242,243,255};
+    for(unsigned i=0;i<monsterView.count;++i){
+        EspNativeGameplayMonsterRecord* m=&monsterRecords[i];
+        int32_t parm;
+        assert(EspEntityDefTypeCatalog_getParm(m->defTile,&parm));
+        const EspNativeGameplayMonsterPositionRecord* p=EspNativeGameplayMonsterPosition_find(m->spriteIndex);
+        assert(p);
+        for(unsigned branch=0;branch<2U;++branch)
+          for(unsigned n5=0;n5<sizeof n5s/sizeof n5s[0];++n5)
+            for(unsigned n6=14;n6<=15U;++n6)
+              for(unsigned low=50;low<=51U;++low){
+                uint32_t roll=low|((branch+2U*n5s[n5]+512U*n6)<<8U);
+                int type,sub;
+                int expected=originalDropDefinition(roll,m->subtype,parm,&type,&sub);
+                EspNativeGameplayMonsterDropSpawnPlan plan;
+                assert(EspNativeGameplayMonsterDrop_prepare(roll,m,&plan));
+                ++probes;
+                if(!expected){
+                    assert(plan.outcome==ESP_NATIVE_GAMEPLAY_MONSTER_DROP_NONE&&plan.slot==255U);
+                    ++none;
+                }else{
+                    EntityDef_t* def=EntityDef_find(&manager,(byte)type,(byte)sub);
+                    assert(def&&plan.outcome==ESP_NATIVE_GAMEPLAY_MONSTER_DROP_SPAWN);
+                    assert(plan.record.type==type&&plan.record.subtype==sub&&plan.record.defTile==def->tileIndex);
+                    assert(plan.record.tileIndex==p->tileIndex&&plan.record.worldX==p->worldX&&plan.record.worldY==p->worldY);
+                    assert(plan.slot==0U&&plan.record.spawnOrder==1U&&plan.record.active&&!plan.record.taken);
+                    if(!spawns)witness=plan;
+                    ++spawns;
+                }
+            }
+    }
+    assert(probes==spawns+none);
+    assert(EspNativeGameplayMonsterDrop_snapshot(&after)&&!memcmp(&initial,&after,sizeof initial));
+    unsigned committed=0,taken=0,overwritten=0;
+    if(spawns){
+        /* Same explicit source can be reused here only to stress the pool;
+         * this is NOT repeated deaths/drop-once gameplay. */
+        const EspNativeGameplayMonsterRecord* source=NULL;
+        for(unsigned i=0;i<monsterView.count;++i){
+            EspNativeGameplayMonsterDropSpawnPlan plan;
+            assert(EspNativeGameplayMonsterDrop_prepare(witness.dropRoll,&monsterRecords[i],&plan));
+            if(plan.outcome==ESP_NATIVE_GAMEPLAY_MONSTER_DROP_SPAWN&&
+               !memcmp(&plan.record,&witness.record,sizeof plan.record)){source=&monsterRecords[i];break;}
+        }
+        assert(source);
+        for(unsigned i=0;i<10U;++i){
+            EspNativeGameplayMonsterDropSpawnPlan plan;
+            assert(EspNativeGameplayMonsterDrop_prepare(witness.dropRoll,source,&plan));
+            assert(plan.slot==i%8U&&plan.record.spawnOrder==i+1U);
+            if(v->records[plan.slot].active)++overwritten;
+            assert(EspNativeGameplayMonsterDrop_commit(&plan));++committed;
+            assert(!EspNativeGameplayMonsterDrop_commit(&plan));
+            assert(EspNativeGameplayMonsterDrop_snapshot(&snap));
+            unsigned visible=v->visibleCount;
+            assert(EspNativeGameplayMonsterDrop_setTaken(plan.slot,1)&&v->visibleCount==visible-1U);
+            assert(EspNativeGameplayMonsterDrop_setTaken(plan.slot,0)&&v->visibleCount==visible);
+            assert(EspNativeGameplayMonsterDrop_snapshot(&after)&&!memcmp(&snap,&after,sizeof snap));
+            if(i==9U){
+                assert(EspNativeGameplayMonsterDrop_setTaken(plan.slot,1));
+                EspNativeGameplayMonsterDrop_recordCommittedPickups(1U);++taken;
+            }
+        }
+        uint32_t picked;
+        assert(EspNativeGameplayMonsterDrop_pickupCount(runtime.arenaFNV1a,&picked)&&picked==1U);
+    }
+    /* Custom dog corpse is a billboard class, never an entity/pickup. */
+    EspNativeGameplayMonsterDropSpawnPlan dog;
+    assert(EspNativeGameplayMonsterDrop_prepareDogCorpse(20U,32U,32U,&dog));
+    assert(EspNativeGameplayMonsterDrop_commit(&dog));
+    assert(!EspNativeGameplayMonsterDrop_setTaken(dog.slot,1));
+    assert(v->records[dog.slot].type==ESP_NATIVE_GAMEPLAY_DOG_CORPSE_TYPE);
+    assert(EspNativeGameplayMonsterDrop_snapshot(&snap));
+    EspNativeGameplayMonsterDrop_reset();
+    assert(EspNativeGameplayMonsterDrop_restore(&snap));
+    assert(EspNativeGameplayMonsterDrop_snapshot(&after)&&!memcmp(&snap,&after,sizeof snap));
+    unsigned visible=0;
+    for(unsigned i=0;i<8U;++i)if(v->records[i].active&&!v->records[i].taken)++visible;
+    assert(visible==v->visibleCount);
+    assert(!EspNativeGameplayMonsterDrop_commit(&dog));
+    /* view() alone does not validate current arena identity. */
+    uint32_t arena=runtime.arenaFNV1a;runtime.arenaFNV1a^=1U;
+    assert(EspNativeGameplayMonsterDrop_view()->sourceArenaFNV1a==arena);
+    assert(!EspNativeGameplayMonsterDrop_restore(&snap));
+    assert(EspNativeGameplayMonsterDrop_ensure()&&v->sourceArenaFNV1a==runtime.arenaFNV1a&&v->visibleCount==0U);
+    assert(!EspNativeGameplayMonsterDrop_commit(&dog));
+    runtime.arenaFNV1a=arena;
+    assert(EspNativeGameplayMonsterDrop_restore(&initial));
+    assert(EspNativeGameplayMonsterDrop_snapshot(&after)&&!memcmp(&initial,&after,sizeof initial));
+    assert(allocCalls==alloc&&packReads==reads);
+    EspNativeGameplayMonsterDrop_reset();
+    printf("[SUBTYPE10-P3B-B4F-B4-DROP] PASS map=%s probes=%u spawnPlans=%u noDrop=%u committed=%u overwritten=%u taken=%u dog=1 checkpoint=1 staleArena=observed restored=exact provider=INVALID\n",
+           map,probes,spawns,none,committed,overwritten,taken);
+}
+
+static void comparePositions(unsigned ns,const char* map){
+    const EspMapSpriteTopologyView* v=EspMapSpriteTopology_view();
+    assert(v&&v->spriteCount==ns);
+    unsigned count=0,hidden=0,linked=0,ordinary=0,special=0,checkpoint=0;
+    for(unsigned i=0;i<ns;++i){
+        uint8_t type,sub;uint16_t link,rank;
+        assert(EspMapSpriteTopology_getEntityBase(i,&type,&sub,&link,&rank));
+        if(type!=ESP_MAP_ENTITY_TYPE_ENEMY)continue;
+        assert(count<ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT);
+        assert(link&ESP_MAP_SPRITE_TOPOLOGY_EXISTS);
+        monsterRecords[count].spriteIndex=(uint16_t)i;
+        EspMapSprite raw;
+        assert(EspMapRuntime_getMapSpriteBase(i,&raw));
+        monsterRecords[count].defTile=(uint16_t)((raw.info&511U)+((raw.info&0x40000UL)?305U:0U));
+        monsterRecords[count].subtype=sub;
+        monsterRecords[count].alive=1U;
+        ++count;
+    }
+    assert(count==v->enemyCount);
+    monsterView.records=monsterRecords;
+    monsterView.count=count;
+    monsterView.sourceArenaFNV1a=runtime.arenaFNV1a;
+    EspNativeGameplayMonsterMovementPublish_reset();
+    if(!count){
+        EspNativeGameplayMonsterPositionSnapshot empty;
+        assert(EspNativeGameplayMonsterPosition_snapshot(&empty)&&empty.count==0U);
+        compareDrops(map);
+        printf("[SUBTYPE10-P3B-B4F-B3-PUBLISH] PASS map=%s enemies=0 linked=0 hidden=0 ordinary=0 specialDeferred=0 checkpoint=0\n",map);
+        return;
+    }
+    unsigned reads=packReads,alloc=allocCalls;
+    assert(EspNativeGameplayMonsterPosition_ensure());
+    assert(allocCalls==alloc+1U&&packReads==reads);
+    const EspNativeGameplayMonsterPositionView* p=EspNativeGameplayMonsterPosition_view();
+    assert(p&&p->count==count&&p->ownerBytes==8U*count);
+    EspNativeGameplayMonsterPositionSnapshot initial,after;
+    assert(EspNativeGameplayMonsterPosition_snapshot(&initial));
+    EspMapSpriteTopologyView baseline;
+    memcpy(&baseline,v,sizeof baseline);
+    memcpy(topologyCopy,v->storage,v->storageBytes);
+    for(unsigned i=0;i<count;++i){
+        uint16_t sprite=monsterRecords[i].spriteIndex;
+        uint8_t type,sub;uint16_t link,rank;
+        assert(EspMapSpriteTopology_getEntityBase(sprite,&type,&sub,&link,&rank));
+        const EspNativeGameplayMonsterPositionRecord* pos=EspNativeGameplayMonsterPosition_find(sprite);
+        assert(pos&&pos->spriteIndex==sprite);
+        EspMapSprite raw;
+        assert(EspMapRuntime_getMapSpriteBase(sprite,&raw));
+        unsigned tile=link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK;
+        if(!(link&ESP_MAP_SPRITE_TOPOLOGY_LINKED)&&(raw.info&0x10000UL)){
+            tile=((unsigned)raw.y>>6U)*32U+((unsigned)raw.x>>6U);
+        }
+        assert(pos->tileIndex==tile&&pos->worldX==(tile%32U)*64U+32U&&
+               pos->worldY==(tile/32U)*64U+32U);
+        if(!(link&ESP_MAP_SPRITE_TOPOLOGY_LINKED)){++hidden;continue;}
+        ++linked;
+        EspNativeGameplayMonsterPositionRecord b,a;
+        int dx=tile%32U==31U?-64:64;
+        assert(!EspNativeGameplayMonsterPosition_prepareCardinalMove(sprite,64,64,&b,&a));
+        assert(EspNativeGameplayMonsterPosition_prepareCardinalMove(sprite,dx,0,&b,&a));
+        assert(!memcmp(pos,&b,sizeof b)&&a.tileIndex==(unsigned)((int)tile+dx/64));
+        alloc=allocCalls;reads=packReads;
+        unsigned loaded=hostPublishExercise(&b,&a,sub,checkpoint==0U);
+        if(sub==10U){assert(!loaded);++special;}
+        else{++ordinary;checkpoint+=loaded;}
+        assert(packReads==reads);
+        /* A staged restore uses exactly one transient snapshot and one new
+         * spatial owner. Normal publish/recovery requires no allocation. */
+        assert(allocCalls==alloc+(loaded?2U:0U));
+        assert(!memcmp(&baseline,v,sizeof baseline)&&
+               !memcmp(topologyCopy,v->storage,v->storageBytes));
+        assert(EspNativeGameplayMonsterPosition_snapshot(&after)&&
+               !memcmp(&initial,&after,sizeof initial));
+    }
+    assert(linked+hidden==count&&ordinary+special==linked);
+    assert(checkpoint==(ordinary?1U:0U));
+    compareDrops(map);
+    EspNativeGameplayMonsterMovementPublish_reset();
+    EspNativeGameplayMonsterPosition_reset();
+    memset(&monsterView,0,sizeof monsterView);
+    printf("[SUBTYPE10-P3B-B4F-B3-PUBLISH] PASS map=%s enemies=%u linked=%u hidden=%u ordinary=%u specialDeferred=%u checkpoint=%u restored=exact provider=INVALID\n",
+           map,count,linked,hidden,ordinary,special,checkpoint);
+}
+
+static void compareMutableOwners(unsigned nl,const char* map){
+    const EspMapLineStateView* v=EspMapLineState_viewBase();
+    const EspMapLineTextureStateView* t=EspMapLineTextureState_view();
+    assert(v&&t&&v->lineCount==nl&&t->lineCount==nl);
+    assert(v->storageBytes<=N/4&&t->storageBytes<=N/8);
+    uint8_t lineCopy[N/4],texCopy[N/8];
+    memcpy(lineCopy,v->openBits,v->storageBytes);
+    memcpy(texCopy,t->texture10Bits,t->storageBytes);
+    uint32_t lineFNV=v->stateFNV1a,texFNV=t->stateFNV1a;
+    unsigned openCount=v->openCount,lockedCount=v->lockedCount,texture10Count=t->texture10Count;
+    unsigned alloc=allocCalls,reads=packReads,calls=overlayCalls;
+    unsigned removed=0,changed=0,ordered=0,wallMixed=0,variants=0;
+    Canvas savedCanvas=canvas;
+    for(unsigned i=0;i<nl;++i){
+        uint8_t open,locked,read;
+        uint16_t texture,readTexture;
+        assert(EspMapLineState_getOpen(i,&open)&&EspMapLineState_getLocked(i,&locked));
+        assert(EspMapLineTextureState_getEffectiveTexture(i,&texture));
+        EspNativeSubtype10LineLife initial=lifeRead(i,lineEntity(i));
+        assert(open==!!(initial.bits&ESP_SUBTYPE10_LINE_OPEN));
+        assert(locked==!!(initial.bits&ESP_SUBTYPE10_LINE_LOCKED));
+        assert(texture==initial.texture);
+        /* Actual canonical owner write/read/rollback; not a claim that the
+         * script/animation transaction uses this sequence. */
+        assert(EspMapLineState_setOpen(i,(uint8_t)!open));
+        assert(EspMapLineState_getOpen(i,&read)&&read==!open);
+        assert(EspMapLineState_setOpen(i,open));
+        assert(EspMapLineState_setLocked(i,(uint8_t)!locked));
+        assert(EspMapLineState_getLocked(i,&read)&&read==!locked);
+        assert(EspMapLineState_setLocked(i,locked));
+        if(texture==9U||texture==10U){
+            ++variants;
+            uint16_t opposite=(uint16_t)(19U-texture);
+            assert(EspMapLineTextureState_setDoorTexture(i,opposite));
+            assert(EspMapLineTextureState_getEffectiveTexture(i,&readTexture)&&readTexture==opposite);
+            assert(EspMapLineTextureState_setDoorTexture(i,texture));
+        }
+        Entity_t* e=lineEntity(i);
+        if(!e||!(initial.bits&ESP_SUBTYPE10_LINE_LINKED))continue;
+        unsigned tile=(unsigned)e->linkIndex,other=(tile+1U)%1024U;
+        int x=(int)(tile%32U),y=(int)(tile/32U);
+        canvas.destX=(int)(other%32U)*64+32;canvas.destY=(int)(other/32U)*64+32;
+        int before=Game_findMapEntityXYFlag(&g,x*64+32,y*64+32,0x3f87)!=NULL;
+        unsigned n=readChain(tile,beforeChain),removeBefore=removeCalls;
+        Game_remove(&g,e); /* recursive tile dispatch remains the recording stub */
+        ++removed;
+        assert(removeCalls==removeBefore+1);
+        EspNativeSubtype10LineLife after=lifeRead(i,e);
+        assert(after.bits==(initial.bits&~ESP_SUBTYPE10_LINE_LINKED));
+        assert(after.type==initial.type&&after.subtype==initial.subtype&&after.texture==initial.texture);
+        unsigned m=readChain(tile,afterChain),j=0;
+        assert(n==m+1U);
+        for(unsigned k=0;k<n;++k)if(beforeChain[k]!=e){assert(j<m&&afterChain[j++]==beforeChain[k]);}
+        assert(j==m);
+        int blocked=Game_findMapEntityXYFlag(&g,x*64+32,y*64+32,0x3f87)!=NULL;
+        if(before!=blocked)++changed;
+        /* Same exact native owner bytes, different original reachable chain. */
+        assert(!memcmp(lineCopy,v->openBits,v->storageBytes)&&lineFNV==v->stateFNV1a);
+        assert(!memcmp(texCopy,t->texture10Bits,t->storageBytes)&&texFNV==t->stateFNV1a);
+        lifeRestore();
+        /* Controlled synthetic sprite inserted at the real line's tile.
+         * Actual original unlink/link must prepend, not sort by source kind. */
+        EntityDef_t syntheticDef={0,3,0};
+        Entity_t sprite={0};sprite.def=&syntheticDef;
+        Entity_t* head=g.entityDb[tile];
+        Game_linkEntity(&g,&sprite,x,y);
+        assert(g.entityDb[tile]==&sprite&&sprite.nextOnTile==head);
+        Game_unlinkEntity(&g,e);
+        Game_linkEntity(&g,e,x,y);
+        assert(g.entityDb[tile]==e&&e->nextOnTile==&sprite&&sprite.prevOnTile==e);
+        Game_unlinkEntity(&g,&sprite);
+        ++ordered;
+        lifeRestore();
+    }
+    /* Synthetic mixed chain on one real wall sentinel tile. Original wall
+     * replacement was an initialization event, not an OR/rebuild on read. */
+    for(unsigned tile=0;tile<1024U;++tile){
+        if(g.entityDb[tile]!=&g.entities[0])continue;
+        EntityDef_t spriteDef={0,3,0},lineDef={0,0,0};
+        Entity_t sprite={0},line={0};
+        sprite.def=&spriteDef;line.def=&lineDef;line.info=0x200000;
+        int x=(int)(tile%32U),y=(int)(tile/32U);
+        Game_linkEntity(&g,&sprite,x,y);
+        Game_linkEntity(&g,&line,x,y);
+        assert(g.entityDb[tile]==&line&&line.nextOnTile==&sprite&&sprite.nextOnTile==&g.entities[0]);
+        Game_unlinkEntity(&g,&line);
+        assert(g.entityDb[tile]==&sprite&&sprite.nextOnTile==&g.entities[0]);
+        Game_unlinkEntity(&g,&sprite);
+        assert(g.entityDb[tile]==&g.entities[0]);
+        ++wallMixed;
+        lifeRestore();
+        break;
+    }
+    canvas=savedCanvas;
+    assert(!memcmp(&savedGame,&g,sizeof g)&&!memcmp(&savedRender,&render,sizeof render));
+    assert(!memcmp(lineCopy,v->openBits,v->storageBytes)&&lineFNV==v->stateFNV1a);
+    assert(!memcmp(texCopy,t->texture10Bits,t->storageBytes)&&texFNV==t->stateFNV1a);
+    assert(openCount==v->openCount&&lockedCount==v->lockedCount&&texture10Count==t->texture10Count);
+    assert(alloc==allocCalls&&reads==packReads&&calls==overlayCalls);
+    printf("[SUBTYPE10-P3B-B4F-OWNER] PASS map=%s lines=%u variants=%u removeAmbiguous=%u occupancyChanged=%u mixedRelink=%u wallMixed=%u restored=exact readWrite=bounded provider=INVALID\n",
+           map,nl,variants,removed,changed,ordered,wallMixed);
+}
+
+static uint32_t types[1024];
+static uint16_t spriteCount[1024],lineCount[1024],lineHead[1024],sourceOpen[1024];
+static uint32_t spriteTypes[1024],lineTypes[1024];
+static int readTypes(void* ignored,uint16_t tile,uint32_t* out){
+    (void)ignored;
+    if(tile>=1024||!out)return 0;
+    *out=types[tile];return 1;
+}
+static void readExact(void* dst,size_t len){assert(fread(dst,1,len,stdin)==len);}
+
+int main(int argc,char** argv){
+    assert(argc==6);
+    defBytes=(unsigned)strtoul(argv[1],NULL,10);
+    unsigned ns=(unsigned)strtoul(argv[2],NULL,10),nl=(unsigned)strtoul(argv[3],NULL,10);
+    assert(defBytes>=2&&defBytes<=sizeof rawDefs&&ns<=N&&nl<=N);
+    readExact(rawDefs,defBytes);readExact(rawSprites,ns*5U);readExact(rawLines,nl*10U);readExact(block,sizeof block);
+    assert(fgetc(stdin)==EOF);
+    manager.numDefs=le16(rawDefs);
+    assert(defBytes==2U+24U*(unsigned)manager.numDefs&&manager.numDefs<=1024);
+    for(int i=0;i<manager.numDefs;++i){
+        const uint8_t* b=rawDefs+2+24*i;
+        manager.list[i]=(EntityDef_t){le16(b),b[2],b[3]};
+        assert(manager.list[i].eType<32);
+    }
+    EspAssetPackEntry entry={0};entry.size=defBytes;
+    assert(EspEntityDefTypeCatalog_buildFromPackEntry(&entry));
+    runtime.arena=rawSprites;runtime.mapSprites=rawSprites;runtime.mapSpriteCount=ns;runtime.mapSpriteBytes=ns*5;
+    /* Original BSP CRC is a nonzero host identity, not a runtime arena FNV. */
+    runtime.arenaFNV1a=(uint32_t)strtoul(argv[5],NULL,10);assert(runtime.arenaFNV1a);
+    runtime.lines=rawLines;runtime.lineCount=nl;runtime.lineBytes=nl*10;
+    runtime.blockMap=block;runtime.blockMapBytes=sizeof block;
+    g.doomRpg=&root;
+    render.numMapSprites=(int)ns;render.linesLength=(int)nl;render.firstDropSprite=(int)ns;
+    for(unsigned i=0;i<ns;++i){
+        const uint8_t* b=rawSprites+5*i;
+        Sprite_t* s=&render.mapSprites[i];
+        s->x=b[0]*8;s->y=b[1]*8;s->info=(int)((uint32_t)b[2]|(uint32_t)le16(b+3)<<16);
+        original_sprite_nudge(s);
+    }
+    for(unsigned i=0;i<8;++i)render.dropSprites[i]=&render.mapSprites[ns+i];
+    for(unsigned i=0;i<nl;++i){
+        const uint8_t* b=rawLines+10*i;
+        Line_t* l=&render.lines[i];
+        l->vert1=(Vert){b[0]*8,b[1]*8};l->vert2=(Vert){b[2]*8,b[3]*8};
+        l->texture=le16(b+4);l->flags=(int)le32(b+6);
+        original_line_nudge(l);
+    }
+    for(unsigned t=0;t<1024;++t)render.mapFlags[t]=(block[t>>2]>>((t&3)*2))&3;
+    assert(EspMapLineState_buildFromRuntime());
+    assert(EspMapLineTextureState_buildFromRuntime());
+    Game_loadMapEntities(&g);
+    assert(g.entities[0].def&&g.entities[0].def->eType==9);
+    assert(g.entities[1].def&&g.entities[1].def->eType==8);
+    assert(EspMapSpriteTopology_buildFromRuntime(&entry));
+    compareOwner(ns,argv[4]);
+    compareSpriteRelinks(ns,argv[4]);
+    comparePositions(ns,argv[4]);
+    compareCrates(ns,argv[4]);
+    EspMapSpriteTopology_reset();
+    assert(!EspMapSpriteTopology_isReady());
+
+    unsigned entity=2,sprites=0,hidden=0,lines=0,wallReplaced=0,maskedSprites=0,mixed=0,blocked=0;
+    /* Compare each source sprite against the original allocated entity row,
+     * including unlinked sprites, fallbacks and excluded source sort bias. */
+    for(unsigned i=0;i<ns;++i){
+        EspNativeSubtype10InitialSprite row;
+        assert(EspNativeSubtype10InitialSprite_read(i,&row));
+        Entity_t* e=entity<(unsigned)g.firstDropIndex?&g.entities[entity]:NULL;
+        int exists=e&&(unsigned)(e->info&65535)==i+1;
+        assert(row.exists==exists);
+        if(!exists)continue;
+        ++entity;++sprites;
+        assert(row.type==e->def->eType);
+        if(!(e->info&0x4000000)){assert(row.tile==UINT16_MAX);++hidden;continue;}
+        assert(row.tile==(unsigned)e->linkIndex&&row.tile<1024);
+        ++spriteCount[row.tile];spriteTypes[row.tile]|=UINT32_C(1)<<row.type;
+    }
+    assert(entity==(unsigned)g.firstDropIndex);
+    assert(g.firstSpecialEntityIndex==g.firstDropIndex+8);
+    for(int i=g.firstDropIndex;i<g.firstSpecialEntityIndex;++i)
+        assert(!(g.entities[i].info&0x4000000));
+    for(unsigned t=0;t<1024;++t)lineHead[t]=UINT16_MAX;
+    for(int i=g.firstSpecialEntityIndex;i<=g.lastSpecialEntityIndex;++i){
+        Entity_t* e=&g.entities[i];
+        unsigned t=(unsigned)e->linkIndex,source=(unsigned)(e->info&65535)-1U;
+        assert((e->info&0x200000)&&(e->info&0x4000000)&&source<nl&&t<1024);
+        lineTypes[t]|=UINT32_C(1)<<e->def->eType;
+        ++lineCount[t];lineHead[t]=(uint16_t)source;++lines;
+        if(render.lines[source].flags&64)++sourceOpen[t];
+    }
+    /* First compare pre-wall line census, then exact post-wall reachable
+     * type masks, member counts and actual head order from original links. */
+    for(unsigned t=0;t<1024;++t){
+        EspNativeSubtype10LineCensus c={0};
+        c.initialHead=UINT16_MAX;
+        if(nl)assert(EspNativeSubtype10LineCensus_read((uint16_t)t,&c));
+        assert(c.initialTypes==lineTypes[t]&&c.initialCount==lineCount[t]&&
+               c.initialHead==lineHead[t]&&c.sourceOpenCount==sourceOpen[t]);
+        assert(c.closedCount+c.sourceOpenCount==c.initialCount);
+        uint8_t flags;
+        assert(EspMapRuntime_getBlockCell(t,&flags)&&flags==render.mapFlags[t]);
+        assert(EspNativeSubtype10Occupancy_initialTypes(spriteTypes[t]|c.initialTypes,
+                    c.initialCount!=0,flags&1U,&types[t]));
+        uint32_t originalTypes=0;
+        unsigned members=0;
+        const int wall=(flags&1U)&&!c.initialCount;
+        if(wall){++wallReplaced;maskedSprites+=spriteCount[t];}
+        if(c.initialCount&&spriteCount[t])++mixed;
+        int lastLine=N,lastSprite=N,sawSprite=0;
+        for(Entity_t* e=g.entityDb[t];e;e=e->nextOnTile){
+            assert(++members<=2*N+10&&e->def);
+            originalTypes|=UINT32_C(1)<<e->def->eType;
+            if(wall){assert(e==&g.entities[0]&&e->nextOnTile==NULL);continue;}
+            assert((unsigned)e->linkIndex==t);
+            int source=(e->info&65535)-1;
+            if(e->info&0x200000){
+                assert(!sawSprite&&source<lastLine);
+                lastLine=source;
+            }else{
+                sawSprite=1;assert(source<lastSprite);lastSprite=source;
+            }
+        }
+        assert(members==(wall?1U:(unsigned)spriteCount[t]+lineCount[t]));
+        assert(types[t]==originalTypes);
+        if(types[t]&0x3f87U)++blocked;
+    }
+    /* Every tile with player destination elsewhere, then destination on it.
+     * Actual original Game_findMapEntityXYFlag, not a segment trace. */
+    for(unsigned t=0;t<1024;++t){
+        int x=(int)(t%32)*64+32,y=(int)(t/32)*64+32;
+        unsigned elsewhere=(t+1U)%1024U;
+        canvas.destX=(int)(elsewhere%32)*64+32;canvas.destY=(int)(elsewhere/32)*64+32;
+        int expected=Game_findMapEntityXYFlag(&g,x,y,0x3f87)!=NULL;
+        assert(EspNativeSubtype10Occupancy_query(x,y,canvas.destX,canvas.destY,0x3f87,readTypes,NULL)==expected);
+        canvas.destX=x;canvas.destY=y;
+        assert(Game_findMapEntityXYFlag(&g,x,y,0x3f87)==&g.entities[1]);
+        assert(EspNativeSubtype10Occupancy_query(x,y,x,y,0x3f87,readTypes,NULL)==ESP_SUBTYPE10_OCCUPANCY_BLOCKED);
+    }
+    EspNativeSubtype10InitialSprite bad={42,17,1},copy=bad;
+    assert(!EspNativeSubtype10InitialSprite_read(ns,&bad)&&!memcmp(&bad,&copy,sizeof bad));
+    assert(!EspNativeSubtype10InitialSprite_read(0,NULL));
+    printf("[SUBTYPE10-P3B-B4C-MAP] PASS map=%s sprites=%u unlinked=%u lines=%u wallHeads=%u maskedSprites=%u mixed=%u blocked=%u tiles=1024 queries=2048\n",
+           argv[4],sprites,hidden,lines,wallReplaced,maskedSprites,mixed,blocked);
+    compareLineLife(nl,argv[4]);
+    compareMutableOwners(nl,argv[4]);
+    EspMapLineTextureState_reset();
+    EspMapLineState_reset();
+    assert(!EspMapLineTextureState_isReady()&&!EspMapLineState_isReady());
+    EspEntityDefTypeCatalog_cydTestRelease();
+    return 0;
+}
