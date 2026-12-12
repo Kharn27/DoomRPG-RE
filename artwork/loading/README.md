@@ -1,5 +1,47 @@
 # LOADING UI — industrial Mars
 
+[← Catalogue graphique général](../README.md)
+
+## Galerie visuelle
+
+**Maquette source**
+
+<img src="reference.png" width="500" alt="reference.png">
+
+[reference.png](reference.png) · 2627.2 Ko
+
+**Aperçu concept 160 × 120**
+
+<img src="loading_160_preview.png" width="320" alt="loading_160_preview.png">
+
+[loading_160_preview.png](loading_160_preview.png) · 33.3 Ko
+
+**Aperçu optionnel 320 × 240**
+
+<img src="loading_320_preview.png" width="320" alt="loading_320_preview.png">
+
+[loading_320_preview.png](loading_320_preview.png) · 120.3 Ko
+
+### Masters et éléments générés
+
+| Image | Image | Image |
+| :---: | :---: | :---: |
+| <img src="bar_full_master.png" width="160" alt="bar_full_master.png"><br>[bar_full_master.png](bar_full_master.png)<br>88.5 Ko · PNG | <img src="frame_empty_master.png" width="160" alt="frame_empty_master.png"><br>[frame_empty_master.png](frame_empty_master.png)<br>2154.8 Ko · PNG | <img src="loading_160_bar_on.png" width="160" alt="loading_160_bar_on.png"><br>[loading_160_bar_on.png](loading_160_bar_on.png)<br>2.6 Ko · PNG |
+| <img src="loading_160_frame.png" width="160" alt="loading_160_frame.png"><br>[loading_160_frame.png](loading_160_frame.png)<br>22.8 Ko · PNG | <img src="loading_320_bar_on.png" width="160" alt="loading_320_bar_on.png"><br>[loading_320_bar_on.png](loading_320_bar_on.png)<br>7.1 Ko · PNG | <img src="loading_320_frame.png" width="160" alt="loading_320_frame.png"><br>[loading_320_frame.png](loading_320_frame.png)<br>83.1 Ko · PNG |
+
+### RGB565
+
+| Fichier | Taille | Rôle |
+|---|---:|---|
+| [loading_320_bar_on.rgb565](optional_320/loading_320_bar_on.rgb565) | 6.7 Ko | Option de référence 320 × 240 |
+| [loading_320_frame.rgb565](optional_320/loading_320_frame.rgb565) | 153.6 Ko | Option de référence 320 × 240 |
+| [loading_160_bar_on.rgb565](../../sdroot/doomrpg/img/loading_160_bar_on.rgb565) | 2.0 Ko | SD actif 160 × 120 |
+| [loading_160_frame.rgb565](../../sdroot/doomrpg/img/loading_160_frame.rgb565) | 38.4 Ko | SD actif 160 × 120 |
+
+---
+
+## Documentation technique et historique
+
 Artwork extraction from the user-approved mockup. Base checked: `54b9a05d6e71df8826cf6f5669539c637aa2fb37`.
 
 ## Runtime assets (160×120 logical CYD)

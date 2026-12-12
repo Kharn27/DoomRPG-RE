@@ -1,5 +1,21 @@
 # SYSTEM HD P3 — artwork contract (awaiting master)
 
+[← Catalogue graphique général](../README.md)
+
+## Galerie visuelle
+
+**Trois icônes du pack SYSTEM : SAVE, LOAD, EXIT (56 × 32 chacune)**
+
+<img src="previews/icons.png" width="336" alt="icons.png">
+
+[icons.png](previews/icons.png)
+
+Les 24 strips du [pack JSON](pack.json) ont été décodés et leurs CRC RGB565 vérifiés. Les plaques, textes et états de sélection sont dessinés par le firmware ; ce n'est pas une capture du menu complet. Le master original n'est pas présent dans le dépôt.
+
+---
+
+## Documentation technique et historique
+
 Base verified main: `12391896552e7b6da4ef8b7147f511be0e801e70` (merged PR #534). No firmware change in this milestone preparation.
 
 ## Post-merge P2c physical witness
