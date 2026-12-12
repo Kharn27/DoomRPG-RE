@@ -8,6 +8,8 @@
 #include "esp_native_subtype10_line_census.h"
 #include "esp_native_subtype10_occupancy.h"
 #include "esp_map_line_state.h"
+#include "esp_map_sprite_topology.h"
+#include "esp_native_gameplay_monster_position.h"
 
 #define N 4096
 #define BIT_AM_WALL 1
@@ -59,7 +61,8 @@ static Root root={&render,&canvas,&combat,&manager};
 static EspMapRuntimeView runtime;
 static EspMapLineStateView state;
 static uint8_t rawSprites[5*N],rawLines[10*N],rawDefs[2+24*1024],block[256],openBits[N/8];
-static unsigned defBytes;
+static unsigned defBytes, allocCalls, packReads, overlayCalls;
+static uint32_t consumedIndex=UINT32_MAX;
 static uint16_t le16(const uint8_t* b){return (uint16_t)(b[0]|(unsigned)b[1]<<8);}
 static uint32_t le32(const uint8_t* b){return (uint32_t)b[0]|(uint32_t)b[1]<<8|(uint32_t)b[2]<<16|(uint32_t)b[3]<<24;}
 int EspMapRuntime_isLoaded(void){return runtime.arena!=NULL;}
@@ -68,10 +71,103 @@ const EspMapLineStateView* EspMapLineState_viewBase(void){return &state;}
 int EspAssetPack_isOpen(void){return 1;}
 int EspAssetPack_readRange(const EspAssetPackEntry* e,uint32_t offset,void* out,size_t len){
     if (!e||e->size!=defBytes||offset>defBytes||len>defBytes-offset) return 0;
-    memcpy(out,rawDefs+offset,len);return 1;
+    ++packReads;memcpy(out,rawDefs+offset,len);return 1;
 }
-void* heap_caps_realloc(void* ptr,size_t bytes,unsigned int caps){(void)caps;return realloc(ptr,bytes);}
+void* heap_caps_realloc(void* ptr,size_t bytes,unsigned int caps){(void)caps;++allocCalls;return realloc(ptr,bytes);}
+void* heap_caps_malloc(size_t bytes,unsigned int caps){(void)caps;++allocCalls;return malloc(bytes);}
 void heap_caps_free(void* ptr){free(ptr);}
+
+/* Real public sprite projection TU, with explicitly fresh external owners.
+ * The public topology getters are controlled adapters to actual Base leaves;
+ * the ActionEngine/MonsterCombat composition itself is NOT qualified here. */
+int EspNativeGameplayCrateState_applyMapSprite(uint32_t index,EspMapSprite* s){
+    (void)index;assert(s);++overlayCalls;return 1;
+}
+int EspNativeGameplayPlayerResources_isConsumed(uint32_t index){return index==consumedIndex;}
+int EspMapSpriteTopology_getVisualState(uint32_t index,uint8_t* v){
+    return EspMapSpriteTopology_getVisualStateBase(index,v);
+}
+int EspMapSpriteTopology_getEntity(uint32_t index,uint8_t* t,uint8_t* sub,uint16_t* s,uint16_t* o){
+    return EspMapSpriteTopology_getEntityBase(index,t,sub,s,o);
+}
+int EspNativeGameplayMonsterMovementPublish_isProjected(uint16_t index){(void)index;return 0;}
+const EspNativeGameplayMonsterPositionRecord* EspNativeGameplayMonsterPosition_find(uint16_t index){
+    (void)index;abort();
+}
+int EspNativeGameplayMonsterAttackVisual_isPoseSprite(uint32_t index){(void)index;return 0;}
+
+static uint8_t topologyCopy[7*N];
+
+static void compareOwner(unsigned ns,const char* map){
+    const EspMapSpriteTopologyView* v=EspMapSpriteTopology_view();
+    assert(v&&v->spriteCount==ns&&v->storageBytes==7*ns);
+    memcpy(topologyCopy,v->storage,v->storageBytes);
+    uint32_t fnv=v->stateFNV1a;
+    unsigned alloc=allocCalls,reads=packReads,calls=overlayCalls;
+    unsigned entity=2,order=0,divergence=0,linked=0,existCount=0,firstLinked=UINT32_MAX;
+    for(unsigned i=0;i<ns;++i){
+        EspNativeSubtype10InitialSprite row;
+        uint8_t type,sub,visual;
+        uint16_t link,rank;
+        assert(EspNativeSubtype10InitialSprite_read(i,&row));
+        assert(EspMapSpriteTopology_getEntityBase(i,&type,&sub,&link,&rank));
+        assert(EspMapSpriteTopology_getVisualStateBase(i,&visual));
+        Entity_t* e=entity<(unsigned)g.firstDropIndex?&g.entities[entity]:NULL;
+        int exists=e&&(unsigned)(e->info&65535)==i+1;
+        assert(exists==row.exists&&exists==!!(link&ESP_MAP_SPRITE_TOPOLOGY_EXISTS));
+        if(!exists){assert(type==UINT8_MAX&&link==0&&rank==0);continue;}
+        ++entity;++existCount;
+        assert(type==e->def->eType&&sub==e->def->eSubType);
+        assert(!!(link&ESP_MAP_SPRITE_TOPOLOGY_HAS_SPRITE_ENT)==(render.mapSprites[i].ent==e));
+        assert(!!(link&ESP_MAP_SPRITE_TOPOLOGY_LINKED)==!!(e->info&0x4000000));
+        if(row.tile==UINT16_MAX){assert(rank==0);continue;}
+        ++linked;
+        assert(rank==++order);
+        if(firstLinked==UINT32_MAX)firstLinked=i;
+        unsigned actual=link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK;
+        if(actual!=row.tile){
+            /* Classify only the known missing Render nudge, not arbitrary drift.
+             * The raw placement is also an extracted original Game.c fragment. */
+            Sprite_t raw=render.mapSprites[i];
+            raw.x=rawSprites[i*5]*8;raw.y=rawSprites[i*5+1]*8;
+            assert(actual==original_sprite_tile(&raw));
+            assert(row.tile==(unsigned)e->linkIndex);
+            ++divergence;
+            printf("[SUBTYPE10-P3B-B4D-NUDGE] map=%s sprite=%u type=%u owner=%u original=%u info=%08x\n",
+                   map,i,type,actual,row.tile,(unsigned)raw.info);
+        }
+    }
+    assert(entity==(unsigned)g.firstDropIndex&&v->entityCount==existCount&&v->linkedCount==linked&&v->nextLinkOrder==order);
+    /* Source + actual Base getters must not call public projection, PAK,
+     * allocator or change any bytes even when another overlay is polluted. */
+    assert(allocCalls==alloc&&packReads==reads&&overlayCalls==calls);
+    assert(v->stateFNV1a==fnv&&!memcmp(topologyCopy,v->storage,v->storageBytes));
+    assert(EspMapSpriteTopology_resetMutableFromRuntime());
+    assert(v->stateFNV1a==fnv&&!memcmp(topologyCopy,v->storage,v->storageBytes));
+
+    /* Deliberate adverse control: existing reset uses public resource overlay.
+     * Demonstrate why it is not an immutable reset and cannot certify a live
+     * occupancy provider. Base queries do not observe or mutate the overlay. */
+    assert(firstLinked!=UINT32_MAX);
+    consumedIndex=firstLinked;
+    calls=overlayCalls;alloc=allocCalls;reads=packReads;
+    uint8_t type,sub,visual;uint16_t link,rank;
+    assert(EspMapSpriteTopology_getEntityBase(firstLinked,&type,&sub,&link,&rank));
+    assert(EspMapSpriteTopology_getVisualStateBase(firstLinked,&visual));
+    assert(link&ESP_MAP_SPRITE_TOPOLOGY_LINKED);
+    assert(overlayCalls==calls&&allocCalls==alloc&&packReads==reads);
+    assert(v->stateFNV1a==fnv&&!memcmp(topologyCopy,v->storage,v->storageBytes));
+    assert(EspMapSpriteTopology_resetMutableFromRuntime());
+    assert(EspMapSpriteTopology_getEntityBase(firstLinked,&type,&sub,&link,&rank));
+    assert(!(link&ESP_MAP_SPRITE_TOPOLOGY_LINKED)&&rank==0);
+    assert(v->stateFNV1a!=fnv&&overlayCalls>calls);
+    consumedIndex=UINT32_MAX;
+    assert(EspMapSpriteTopology_resetMutableFromRuntime());
+    assert(v->stateFNV1a==fnv&&!memcmp(topologyCopy,v->storage,v->storageBytes));
+    printf("[SUBTYPE10-P3B-B4D-OWNER] %s map=%s rows=%u entities=%u linked=%u nudgeDelta=%u reset=exact pollutedReset=observed baseRead=pure storage=%u\n",
+           divergence?"DIVERGENCE":"PARITY",map,ns,existCount,linked,divergence,(unsigned)v->storageBytes);
+}
+
 
 static uint32_t types[1024];
 static uint16_t spriteCount[1024],lineCount[1024],lineHead[1024],sourceOpen[1024];
@@ -124,6 +220,10 @@ int main(int argc,char** argv){
     Game_loadMapEntities(&g);
     assert(g.entities[0].def&&g.entities[0].def->eType==9);
     assert(g.entities[1].def&&g.entities[1].def->eType==8);
+    assert(EspMapSpriteTopology_buildFromRuntime(&entry));
+    compareOwner(ns,argv[4]);
+    EspMapSpriteTopology_reset();
+    assert(!EspMapSpriteTopology_isReady());
 
     unsigned entity=2,sprites=0,hidden=0,lines=0,wallReplaced=0,maskedSprites=0,mixed=0,blocked=0;
     /* Compare each source sprite against the original allocated entity row,

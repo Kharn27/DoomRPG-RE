@@ -39,6 +39,11 @@ def fragments():
     start = render.index("\t\tif ((mapSprite->info & 0x800000) != 0) {")
     end = render.index("\n\t\tRender_relinkSprite", start)
     sprite = render[start:end]
+    # Exact raw sprite placement fragment, independent of the native adapter.
+    # This diagnoses the existing owner's missing render nudge only.
+    start = game.index("\t\t\t\tx = sprite->x;", game.index("void Game_loadMapEntities("))
+    end = game.index("\n\t\t\t\tif ((sprite->info & 0x10000) == 0)", start)
+    sprite_tile = game[start:end]
     link = function(game, "Game_linkEntity")
     # Guard the original unchecked array index in the isolated host fixture.
     link = link.replace("void Game_linkEntity(", "static void original_link(", 1)
@@ -51,6 +56,9 @@ def fragments():
     return "\n\n".join([
         "static void original_line_nudge(Line_t* line) {\n" + line + "\n}",
         "static void original_sprite_nudge(Sprite_t* mapSprite) {\n" + sprite + "\n}",
+        "static unsigned original_sprite_tile(Sprite_t* sprite) {\nint x,y;\n" +
+        sprite_tile + "\nassert(x>=0&&y>=0&&x<2048&&y<2048);\n"
+        "return (unsigned)((y>>6)*32+(x>>6));\n}",
         function(defs, "EntityDef_find"), function(defs, "EntityDef_lookup"), link,
         """static void Game_linkEntity(Game_t* game, Entity_t* entity, int x, int y) {
     if (x<0 || x>=32 || y<0 || y>=32) {
@@ -86,6 +94,7 @@ def main():
         (d / "esp_heap_caps.h").write_text(
             "#include <stddef.h>\n#define MALLOC_CAP_8BIT 1U\n"
             "void* heap_caps_realloc(void*,size_t,unsigned int);\n"
+            "void* heap_caps_malloc(size_t,unsigned int);\n"
             "void heap_caps_free(void*);\n", encoding="utf-8")
         exe = d / "initial"
         src = ROOT / "ESP32/src"
@@ -97,6 +106,8 @@ def main():
                         str(src / "esp_map_access.c"),
                         str(src / "esp_entity_def_type_catalog.c"),
                         str(src / "esp_native_subtype10_line_census.c"),
+                        str(src / "esp_map_sprite_topology.c"),
+                        str(src / "esp_native_gameplay_sprite_overlay.c"),
                         "-o", str(exe)], check=True)
         for name, proof in zip(MAPS, PROOF):
             key = name_hash(name + ".bsp")
@@ -110,6 +121,7 @@ def main():
             subprocess.run([str(exe), str(len(defs)), str(len(sprites)), str(len(lines)), name],
                            input=data, check=True)
     print("[SUBTYPE10-P3B-B4C-CORPUS] PASS maps=13 tiles=13312 deliveryBspAndDefs=byte-identical scope=initial-only")
+    print("[SUBTYPE10-P3B-B4D-CORPUS] AUDIT_COMPLETE maps=13 baseRead=pure resetPollution=observed; per-map PARITY or DIVERGENCE governs admission")
 
 if __name__ == "__main__":
     main()
