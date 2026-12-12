@@ -116,7 +116,7 @@ extern unsigned live;
 inline unsigned heap_caps_get_free_size(unsigned){return 80000U-live;}
 inline unsigned heap_caps_get_largest_free_block(unsigned){return 60000U-live;}
 inline void* heap_caps_malloc(size_t n,unsigned){
-    assert((n==3200U||n==5120U)&&!live);
+    assert((n==3200U||n==4720U||n==5120U)&&!live);
     if(failAlloc)return nullptr;
     void* p=malloc(n);if(p)live=(unsigned)n;return p;
 }
