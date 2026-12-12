@@ -51,6 +51,58 @@ def diag_symbols(path):
             out[(f[2],f[3])] += 1
     return out
 
+
+def identity_changes(before, after, baseline, candidate, old_symbols, new_symbols):
+    """Only permit exact provenance substitutions at verified ELF locations."""
+    section=".flash.rodata"
+    assert before.keys()==after.keys()
+    unexpected=[k for k in before if k!=section and before[k][-1]!=after[k][-1]]
+    assert not unexpected, ("production payload outside rodata changed", unexpected)
+    addr=before[section][2]
+    a,b=before[section][-1],after[section][-1]
+    assert len(a)==len(b)
+    allowed=set()
+    witnesses=[]
+    def record(label, offset, old, new):
+        assert len(old)==len(new) and a[offset:offset+len(old)]==old and b[offset:offset+len(new)]==new
+        allowed.update(range(offset,offset+len(old)))
+        if old!=new:
+            witnesses.append({"field":label,"address":f"{addr+offset:08x}",
+                              "before":old.rstrip(b"\0").decode("ascii"),
+                              "after":new.rstrip(b"\0").decode("ascii")})
+    old_sha,new_sha=baseline.encode(),candidate.encode()
+    assert re.fullmatch(rb"[0-9a-f]{40}",old_sha) and re.fullmatch(rb"[0-9a-f]{40}",new_sha)
+    # Exact, NUL-terminated commit identity at the same linked address.
+    matches=list(re.finditer(re.escape(old_sha)+rb"\0",a))
+    assert matches, "production source SHA not found in rodata"
+    for m in matches:
+        record("firmware SHA",m.start(),old_sha+b"\0",new_sha+b"\0")
+
+    # ESP-IDF 4.4 app descriptor: permit only its documented compile
+    # time/date fields, not app version, name, ELF hash or reserved bytes.
+    def app_desc(path):
+        hits=[]
+        for line in path.read_text().splitlines():
+            m=re.fullmatch(r"([0-9a-fA-F]+)\s+.*?\s+\.flash\.rodata\s+([0-9a-fA-F]+)\s+esp_app_desc",line.strip())
+            if m:
+                hits.append(tuple(int(v,16) for v in m.groups()))
+        assert len(hits)==1 and hits[0][1]==256, ("unexpected esp_app_desc symbol",hits)
+        return hits[0][0]-addr
+    p=app_desc(old_symbols)
+    assert p==app_desc(new_symbols) and 0<=p<=len(a)-256
+    assert a[p:p+4]==b[p:p+4]==bytes.fromhex("3254cdab"), "unexpected app descriptor magic"
+    for label,offset,pattern in (("app compile time",80,rb"[0-9]{2}:[0-9]{2}:[0-9]{2}"),
+                                 ("app compile date",96,rb"[A-Z][a-z]{2} [ 0-9][0-9] [0-9]{4}")):
+        old=a[p+offset:p+offset+16]; new=b[p+offset:p+offset+16]
+        if old==new:
+            continue
+        assert all(re.fullmatch(pattern+rb"\0+",v) for v in (old,new)), ("unexpected app descriptor field",label,old,new)
+        record(label,p+offset,old,new)
+    remaining=[i for i,(x,y) in enumerate(zip(a,b)) if x!=y and i not in allowed]
+    assert not remaining, ("unattributed production rodata changes",len(remaining),
+                           [(f"{addr+i:08x}",f"{a[i]:02x}",f"{b[i]:02x}") for i in remaining[:64]])
+    return witnesses
+
 def main():
     root = Path(sys.argv[1])
     baseline,candidate = sys.argv[2:4]
@@ -96,6 +148,9 @@ def main():
                         assert not row["image_bytes_delta"] and not row["reported_ram_bytes_delta"]
                         unexpected = diag_symbols(new/profile/"symbols.txt")-diag_symbols(old/profile/"symbols.txt")
                         assert not unexpected, ("new diagnostic symbols in production",unexpected)
+                        row["production_identity_changes"] = identity_changes(so,sn,baseline,candidate,
+                            old/profile/"section-symbols.txt",new/profile/"section-symbols.txt")
+                        print(profile,"production identity changes",json.dumps(row["production_identity_changes"]))
                     print(profile, "BIN delta",row["image_bytes_delta"],"RAM delta",row["reported_ram_bytes_delta"],
                           "margin",b[profile]["image_margin_bytes"],"payload differences",row["payload_changed_sections"])
                     print(profile,"linked CYDTEST string ranges",row["witness_strings_candidate"]["section_bytes"])
@@ -108,7 +163,7 @@ def main():
     (root/"comparison.json").write_text(json.dumps(report,indent=2)+"\n")
     if errors:
         raise SystemExit("\n".join(errors))
-    print("P7 linked comparison PASS: both production layouts unchanged, no additional diagnostic symbol, real BIN budgets")
+    print("P7 linked comparison PASS: both production layouts unchanged, only verified identity payload changes, no additional diagnostic symbol, real BIN budgets")
 
 if __name__=="__main__":
     main()

@@ -78,6 +78,32 @@ jobs:
             "$bin-objdump" -h "$build/firmware.elf" > "$out/$profile/sections.txt"
             "$bin-objdump" -p "$build/firmware.elf" > "$out/$profile/program-headers.txt"
             "$bin-objdump" -t -C "$build/firmware.elf" > "$out/$profile/section-symbols.txt"
+            # Keep individual linked address ranges; never add homonymous
+            # symbols or count RAM as flash. addr2line records inline origins.
+            python - "$out/$profile/section-symbols.txt" "$build/firmware.elf" "$bin-addr2line" "$out/$profile/linked-executors.tsv" <<'PY'
+          from collections import defaultdict
+          from pathlib import Path
+          import re, subprocess, sys
+          table, elf, addr2line, output = sys.argv[1:]
+          ranges=defaultdict(list)
+          for line in Path(table).read_text().splitlines():
+              m=re.fullmatch(r"([0-9a-fA-F]+)\s+.*?\s+(\.(?:flash|iram0)\.text)\s+([0-9a-fA-F]+)\s+(.+)",line.strip())
+              if not m:
+                  continue
+              address,section,size,name=m.groups()
+              if int(size,16) and re.search(r"\b(?:step(?:Ui)?|worker|readRecordPath)\b|Lazy_(?:setup|step|teardown)",name):
+                  ranges[section,int(address,16)].append((int(size,16),name))
+          ranked=sorted(ranges.items(),key=lambda item:-max(n for n,_ in item[1]))
+          with Path(output).open("w") as f:
+              f.write("section\taddress\tlargest_symbol_bytes\taliases\tinline_origins\n")
+              for index,((section,address),aliases) in enumerate(ranked):
+                  size=max(n for n,_ in aliases)
+                  names=" | ".join(f"{n}:{name}" for n,name in aliases)
+                  origins=subprocess.check_output([addr2line,"-e",elf,"-f","-C","-i",hex(address)],text=True).strip().replace("\n"," | ")
+                  f.write(f"{section}\t{address:08x}\t{size}\t{names}\t{origins}\n")
+                  if index<16:
+                      print("Executor range (overlaps not additive):",section,f"{address:08x}",size,names,origins)
+          PY
             find "$build" -type f -name '*.o' -print0 | sort -z | xargs -0 -r "$bin-size" -A -d > "$out/$profile/object-sections.txt"
             stat -c '%s' "$build/firmware.elf" > "$out/$profile/elf-file-size.txt"
             "$bin-size" -A -d "$build/firmware.elf" > "$out/$profile/section-sizes.txt"
@@ -185,7 +211,7 @@ jobs:
           assert (root / "symbol-delta.tsv").is_file()
           for profile in (os.environ["NORMAL"], os.environ["RUNNER"]):
               assert report[profile]["reported_ram_bytes"] is not None, profile
-              for name in ("firmware.elf", "firmware.bin", "section-symbols.txt", "object-sections.txt"):
+              for name in ("firmware.elf", "firmware.bin", "section-symbols.txt", "object-sections.txt", "linked-executors.tsv"):
                   assert (root / profile / name).stat().st_size > 0, (profile, name)
           PY
 
@@ -207,7 +233,9 @@ jobs:
         env:
           BASELINE: 9e899752bdae80ffe2c30511dbb5c9cf38f4b378
           CANDIDATE: ${{ github.sha }}
-        run: python ESP32/tools/cyd_test_compare_audit.py "$RUNNER_TEMP/cyd-audit-comparison" "$BASELINE" "$CANDIDATE"
+        run: |
+          python ESP32/test/cyd_test_identity_host.py
+          python ESP32/tools/cyd_test_compare_audit.py "$RUNNER_TEMP/cyd-audit-comparison" "$BASELINE" "$CANDIDATE"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
