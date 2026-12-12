@@ -13,6 +13,8 @@
 #include "esp_map_sprite_topology.h"
 #include "esp_native_gameplay_monster_position.h"
 #include "esp_native_gameplay_monster_movement_publish.h"
+#include "esp_native_gameplay_crate_state.h"
+#include "esp_native_gameplay_monster_drop.h"
 
 #define N 4096
 #define BIT_AM_WALL 1
@@ -94,15 +96,24 @@ void heap_caps_free(void* ptr){free(ptr);}
 /* Real public sprite projection TU, with explicitly fresh external owners.
  * The public topology getters are controlled adapters to actual Base leaves;
  * the ActionEngine/MonsterCombat composition itself is NOT qualified here. */
+/* Keep earlier corpus seams unchanged; enable the actual crate projection
+ * only during its dedicated transaction audit. Renaming is host-link-only. */
+static unsigned crateProjection,crateAllocCalls,crateFreeCalls;
+void* hostCrateCalloc(size_t n,size_t size){++crateAllocCalls;return calloc(n,size);}
+void hostCrateFree(void* p){++crateFreeCalls;free(p);}
+int hostRealCrateApplyMapSprite(uint32_t index,EspMapSprite* s);
+void hostSetCrateMap(void);
 int EspNativeGameplayCrateState_applyMapSprite(uint32_t index,EspMapSprite* s){
-    (void)index;assert(s);++overlayCalls;return 1;
+    assert(s);++overlayCalls;
+    return crateProjection?hostRealCrateApplyMapSprite(index,s):1;
 }
 int EspNativeGameplayPlayerResources_isConsumed(uint32_t index){return index==consumedIndex;}
 int EspMapSpriteTopology_getVisualState(uint32_t index,uint8_t* v){
     return EspMapSpriteTopology_getVisualStateBase(index,v);
 }
 int EspMapSpriteTopology_getEntity(uint32_t index,uint8_t* t,uint8_t* sub,uint16_t* s,uint16_t* o){
-    return EspMapSpriteTopology_getEntityBase(index,t,sub,s,o);
+    if(!EspMapSpriteTopology_getEntityBase(index,t,sub,s,o))return 0;
+    return !crateProjection||EspNativeGameplayCrateState_applyEntity(index,t,sub,s);
 }
 /* Controlled logical MonsterState records, sourced from real BSP topology.
  * Actual position and publication TUs are linked. The bridge owns a controlled
@@ -508,6 +519,211 @@ static void compareSpriteRelinks(unsigned ns,const char* map){
 /* Actual 8-byte spatial owner, actual topology, actual native publisher,
  * renderer projection and process RNG. Build logical enemy records from
  * source definitions rather than pretending to run MonsterState initialization. */
+
+static void compareCrates(unsigned ns,const char* map){
+    const EspMapSpriteTopologyView* v=EspMapSpriteTopology_view();
+    const uint8_t types[9]={3,3,4,3,6,6,6,6,6};
+    const uint8_t subs[9]={23,22,25,21,0,1,2,3,4};
+    uint16_t targets[9],crates[ESP_NATIVE_GAMEPLAY_CRATE_MAX_TRANSFORMS];
+    unsigned count=0,transforms=0,linked=0,rolls=0;
+    for(unsigned i=0;i<9U;++i){
+        EntityDef_t* def=EntityDef_find(&manager,types[i],subs[i]);
+        assert(def);targets[i]=(uint16_t)def->tileIndex;
+    }
+    hostSetCrateMap();crateProjection=1U;
+    assert(EspNativeGameplayCrateState_ensure());
+    assert(crateAllocCalls==1U);
+    const EspNativeGameplayCrateStateView* cv=EspNativeGameplayCrateState_view();
+    assert(cv&&cv->active&&!cv->fatal);
+    for(unsigned i=0;i<ns;++i){
+        uint8_t t,s;uint16_t l,o;
+        assert(EspMapSpriteTopology_getEntityBase(i,&t,&s,&l,&o));
+        if(t!=12U||s!=2U||!(l&ESP_MAP_SPRITE_TOPOLOGY_EXISTS))continue;
+        assert(count<ESP_NATIVE_GAMEPLAY_CRATE_MAX_TRANSFORMS);
+        crates[count++]=(uint16_t)i;
+        if(l&ESP_MAP_SPRITE_TOPOLOGY_LINKED)++linked;
+    }
+    assert(count==cv->crateCount);
+    EspNativeGameplayCrateTransformSnapshot initial,snap,restored;
+    assert(EspNativeGameplayCrateState_snapshot(&initial)&&initial.transformedCount==0U);
+    memcpy(topologyCopy,v->storage,v->storageBytes);
+    uint32_t fnv=v->stateFNV1a;
+    unsigned alloc=allocCalls,reads=packReads,ca=crateAllocCalls;
+    /* Independent threshold table from Entity_died; no actual combat/RNG call. */
+    for(unsigned first=0;first<256U;++first){
+        unsigned needs=first>=150U&&first<213U;
+        assert(EspNativeGameplayCrateState_requiresSecondRng((uint8_t)first)==(int)needs);
+        for(unsigned second=0;second<(needs?256U:1U);++second){
+            EspNativeGameplayCrateOutcome outcome;uint16_t def;
+            assert(EspNativeGameplayCrateState_resolveOutcome((uint8_t)first,(uint8_t)second,
+                                                              (uint8_t)needs,&outcome,&def));
+            if(first<2U)assert(outcome==ESP_NATIVE_GAMEPLAY_CRATE_OUTCOME_TRAPPED_REMOVE&&def==0U);
+            else if(first>=213U)assert(outcome==ESP_NATIVE_GAMEPLAY_CRATE_OUTCOME_BREAK_REMOVE&&def==0U);
+            else{
+                unsigned k=first<4U?0U:first<12U?1U:first<24U?2U:first<150U?3U:4U+second%5U;
+                assert(outcome==ESP_NATIVE_GAMEPLAY_CRATE_OUTCOME_TRANSFORM&&def==targets[k]);
+            }
+            assert(!EspNativeGameplayCrateState_resolveOutcome((uint8_t)first,(uint8_t)second,
+                                                               (uint8_t)!needs,&outcome,&def));
+            ++rolls;
+        }
+    }
+    for(unsigned i=0;i<count;++i){
+        uint16_t sprite=crates[i],link,rank;
+        uint8_t t,s;
+        EspMapSprite raw,projected;
+        assert(EspMapRuntime_getMapSpriteBase(sprite,&raw));
+        assert(EspMapSpriteTopology_getEntityBase(sprite,&t,&s,&link,&rank));
+        assert(!EspNativeGameplayCrateState_transform(sprite,UINT16_MAX));
+        for(unsigned k=0;k<9U;++k){
+            assert(EspNativeGameplayCrateState_transform(sprite,targets[k]));
+            assert(EspNativeGameplayCrateState_transform(sprite,targets[k])); /* idempotent */
+            assert(!EspNativeGameplayCrateState_transform(sprite,targets[(k+1U)%9U]));
+            assert(EspMapSpriteTopology_getEntity(sprite,&t,&s,&link,&rank));
+            uint8_t bt,bs;uint16_t bl,bo;
+            assert(EspMapSpriteTopology_getEntityBase(sprite,&bt,&bs,&bl,&bo));
+            assert(bt==12U&&bs==2U&&t==types[k]&&s==subs[k]&&rank==bo);
+            assert(link==(bl&~ESP_MAP_SPRITE_TOPOLOGY_ALIVE));
+            assert(EspMapRuntime_getMapSprite(sprite,&projected));
+            assert(projected.x==raw.x&&projected.y==raw.y&&
+                   projected.info==((raw.info&0xfffffe00UL)|targets[k]));
+            assert(!EspNativeGameplayCrateState_rollbackTransform(sprite,targets[(k+1U)%9U]));
+            assert(EspNativeGameplayCrateState_rollbackTransform(sprite,targets[k]));
+            assert(!EspNativeGameplayCrateState_rollbackTransform(sprite,targets[k]));
+            assert(EspNativeGameplayCrateState_snapshot(&restored)&&
+                   !memcmp(&initial,&restored,sizeof initial));
+            ++transforms;
+        }
+    }
+    /* Restore a multi-crate canonical bitset and nibble-code image. */
+    for(unsigned i=count;i>0U;--i)
+        assert(EspNativeGameplayCrateState_transform(crates[i-1U],targets[(i-1U)%9U]));
+    assert(EspNativeGameplayCrateState_snapshot(&snap)&&snap.transformedCount==count);
+    assert(EspNativeGameplayCrateState_snapshotFileShapeValid(&snap,runtime.arenaFNV1a,1U));
+    assert(!EspNativeGameplayCrateState_snapshotShapeValid(&snap,runtime.arenaFNV1a^1U,1U));
+    assert(allocCalls==alloc&&packReads==reads&&crateAllocCalls==ca);
+    EspNativeGameplayCrateState_reset();
+    assert(crateFreeCalls==1U);
+    assert(EspNativeGameplayCrateState_restore(&snap));
+    assert(crateAllocCalls==ca+1U);
+    assert(EspNativeGameplayCrateState_snapshot(&restored)&&!memcmp(&snap,&restored,sizeof snap));
+    for(unsigned i=0;i<count;++i){
+        uint16_t def;
+        assert(EspNativeGameplayCrateState_effectiveDefTile(crates[i],&def)&&def==targets[i%9U]);
+    }
+    assert(EspNativeGameplayCrateState_restore(&initial));
+    assert(EspNativeGameplayCrateState_snapshot(&restored)&&!memcmp(&initial,&restored,sizeof initial));
+    assert(v->stateFNV1a==fnv&&!memcmp(topologyCopy,v->storage,v->storageBytes));
+    assert(allocCalls==alloc&&packReads==reads);
+    EspNativeGameplayCrateState_reset();crateProjection=0U;
+    assert(crateAllocCalls==crateFreeCalls);
+    printf("[SUBTYPE10-P3B-B4F-B4-CRATE] PASS map=%s crates=%u linked=%u transforms=%u rollCases=%u checkpoint=1 restored=exact provider=INVALID\n",
+           map,count,linked,transforms,rolls);
+}
+
+static void compareDrops(const char* map){
+    EspNativeGameplayMonsterDropSnapshot initial,snap,after;
+    EspNativeGameplayMonsterDrop_reset();
+    assert(!EspNativeGameplayMonsterDrop_view());
+    assert(EspNativeGameplayMonsterDrop_snapshot(&initial));
+    const EspNativeGameplayMonsterDropView* v=EspNativeGameplayMonsterDrop_view();
+    assert(v&&v->sourceArenaFNV1a==runtime.arenaFNV1a&&v->visibleCount==0U);
+    unsigned alloc=allocCalls,reads=packReads,probes=0,spawns=0,none=0;
+    EspNativeGameplayMonsterDropSpawnPlan witness={0};
+    static const unsigned n5s[]={0,75,76,114,115,229,230,232,237,242,243,255};
+    for(unsigned i=0;i<monsterView.count;++i){
+        EspNativeGameplayMonsterRecord* m=&monsterRecords[i];
+        int32_t parm;
+        assert(EspEntityDefTypeCatalog_getParm(m->defTile,&parm));
+        const EspNativeGameplayMonsterPositionRecord* p=EspNativeGameplayMonsterPosition_find(m->spriteIndex);
+        assert(p);
+        for(unsigned branch=0;branch<2U;++branch)
+          for(unsigned n5=0;n5<sizeof n5s/sizeof n5s[0];++n5)
+            for(unsigned n6=14;n6<=15U;++n6)
+              for(unsigned low=50;low<=51U;++low){
+                uint32_t roll=low|((branch+2U*n5s[n5]+512U*n6)<<8U);
+                int type,sub;
+                int expected=originalDropDefinition(roll,m->subtype,parm,&type,&sub);
+                EspNativeGameplayMonsterDropSpawnPlan plan;
+                assert(EspNativeGameplayMonsterDrop_prepare(roll,m,&plan));
+                ++probes;
+                if(!expected){
+                    assert(plan.outcome==ESP_NATIVE_GAMEPLAY_MONSTER_DROP_NONE&&plan.slot==255U);
+                    ++none;
+                }else{
+                    EntityDef_t* def=EntityDef_find(&manager,(byte)type,(byte)sub);
+                    assert(def&&plan.outcome==ESP_NATIVE_GAMEPLAY_MONSTER_DROP_SPAWN);
+                    assert(plan.record.type==type&&plan.record.subtype==sub&&plan.record.defTile==def->tileIndex);
+                    assert(plan.record.tileIndex==p->tileIndex&&plan.record.worldX==p->worldX&&plan.record.worldY==p->worldY);
+                    assert(plan.slot==0U&&plan.record.spawnOrder==1U&&plan.record.active&&!plan.record.taken);
+                    if(!spawns)witness=plan;
+                    ++spawns;
+                }
+            }
+    }
+    assert(probes==spawns+none);
+    assert(EspNativeGameplayMonsterDrop_snapshot(&after)&&!memcmp(&initial,&after,sizeof initial));
+    unsigned committed=0,taken=0,overwritten=0;
+    if(spawns){
+        /* Same explicit source can be reused here only to stress the pool;
+         * this is NOT repeated deaths/drop-once gameplay. */
+        const EspNativeGameplayMonsterRecord* source=NULL;
+        for(unsigned i=0;i<monsterView.count;++i){
+            EspNativeGameplayMonsterDropSpawnPlan plan;
+            assert(EspNativeGameplayMonsterDrop_prepare(witness.dropRoll,&monsterRecords[i],&plan));
+            if(plan.outcome==ESP_NATIVE_GAMEPLAY_MONSTER_DROP_SPAWN&&
+               !memcmp(&plan.record,&witness.record,sizeof plan.record)){source=&monsterRecords[i];break;}
+        }
+        assert(source);
+        for(unsigned i=0;i<10U;++i){
+            EspNativeGameplayMonsterDropSpawnPlan plan;
+            assert(EspNativeGameplayMonsterDrop_prepare(witness.dropRoll,source,&plan));
+            assert(plan.slot==i%8U&&plan.record.spawnOrder==i+1U);
+            if(v->records[plan.slot].active)++overwritten;
+            assert(EspNativeGameplayMonsterDrop_commit(&plan));++committed;
+            assert(!EspNativeGameplayMonsterDrop_commit(&plan));
+            assert(EspNativeGameplayMonsterDrop_snapshot(&snap));
+            unsigned visible=v->visibleCount;
+            assert(EspNativeGameplayMonsterDrop_setTaken(plan.slot,1)&&v->visibleCount==visible-1U);
+            assert(EspNativeGameplayMonsterDrop_setTaken(plan.slot,0)&&v->visibleCount==visible);
+            assert(EspNativeGameplayMonsterDrop_snapshot(&after)&&!memcmp(&snap,&after,sizeof snap));
+            if(i==9U){
+                assert(EspNativeGameplayMonsterDrop_setTaken(plan.slot,1));
+                EspNativeGameplayMonsterDrop_recordCommittedPickups(1U);++taken;
+            }
+        }
+        uint32_t picked;
+        assert(EspNativeGameplayMonsterDrop_pickupCount(runtime.arenaFNV1a,&picked)&&picked==1U);
+    }
+    /* Custom dog corpse is a billboard class, never an entity/pickup. */
+    EspNativeGameplayMonsterDropSpawnPlan dog;
+    assert(EspNativeGameplayMonsterDrop_prepareDogCorpse(20U,32U,32U,&dog));
+    assert(EspNativeGameplayMonsterDrop_commit(&dog));
+    assert(!EspNativeGameplayMonsterDrop_setTaken(dog.slot,1));
+    assert(v->records[dog.slot].type==ESP_NATIVE_GAMEPLAY_DOG_CORPSE_TYPE);
+    assert(EspNativeGameplayMonsterDrop_snapshot(&snap));
+    EspNativeGameplayMonsterDrop_reset();
+    assert(EspNativeGameplayMonsterDrop_restore(&snap));
+    assert(EspNativeGameplayMonsterDrop_snapshot(&after)&&!memcmp(&snap,&after,sizeof snap));
+    unsigned visible=0;
+    for(unsigned i=0;i<8U;++i)if(v->records[i].active&&!v->records[i].taken)++visible;
+    assert(visible==v->visibleCount);
+    assert(!EspNativeGameplayMonsterDrop_commit(&dog));
+    /* view() alone does not validate current arena identity. */
+    uint32_t arena=runtime.arenaFNV1a;runtime.arenaFNV1a^=1U;
+    assert(EspNativeGameplayMonsterDrop_view()->sourceArenaFNV1a==arena);
+    assert(!EspNativeGameplayMonsterDrop_restore(&snap));
+    assert(EspNativeGameplayMonsterDrop_ensure()&&v->sourceArenaFNV1a==runtime.arenaFNV1a&&v->visibleCount==0U);
+    assert(!EspNativeGameplayMonsterDrop_commit(&dog));
+    runtime.arenaFNV1a=arena;
+    assert(EspNativeGameplayMonsterDrop_restore(&initial));
+    assert(EspNativeGameplayMonsterDrop_snapshot(&after)&&!memcmp(&initial,&after,sizeof initial));
+    assert(allocCalls==alloc&&packReads==reads);
+    EspNativeGameplayMonsterDrop_reset();
+    printf("[SUBTYPE10-P3B-B4F-B4-DROP] PASS map=%s probes=%u spawnPlans=%u noDrop=%u committed=%u overwritten=%u taken=%u dog=1 checkpoint=1 staleArena=observed restored=exact provider=INVALID\n",
+           map,probes,spawns,none,committed,overwritten,taken);
+}
+
 static void comparePositions(unsigned ns,const char* map){
     const EspMapSpriteTopologyView* v=EspMapSpriteTopology_view();
     assert(v&&v->spriteCount==ns);
@@ -519,6 +735,9 @@ static void comparePositions(unsigned ns,const char* map){
         assert(count<ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT);
         assert(link&ESP_MAP_SPRITE_TOPOLOGY_EXISTS);
         monsterRecords[count].spriteIndex=(uint16_t)i;
+        EspMapSprite raw;
+        assert(EspMapRuntime_getMapSpriteBase(i,&raw));
+        monsterRecords[count].defTile=(uint16_t)((raw.info&511U)+((raw.info&0x40000UL)?305U:0U));
         monsterRecords[count].subtype=sub;
         monsterRecords[count].alive=1U;
         ++count;
@@ -531,6 +750,7 @@ static void comparePositions(unsigned ns,const char* map){
     if(!count){
         EspNativeGameplayMonsterPositionSnapshot empty;
         assert(EspNativeGameplayMonsterPosition_snapshot(&empty)&&empty.count==0U);
+        compareDrops(map);
         printf("[SUBTYPE10-P3B-B4F-B3-PUBLISH] PASS map=%s enemies=0 linked=0 hidden=0 ordinary=0 specialDeferred=0 checkpoint=0\n",map);
         return;
     }
@@ -580,6 +800,7 @@ static void comparePositions(unsigned ns,const char* map){
     }
     assert(linked+hidden==count&&ordinary+special==linked);
     assert(checkpoint==(ordinary?1U:0U));
+    compareDrops(map);
     EspNativeGameplayMonsterMovementPublish_reset();
     EspNativeGameplayMonsterPosition_reset();
     memset(&monsterView,0,sizeof monsterView);
@@ -747,6 +968,7 @@ int main(int argc,char** argv){
     compareOwner(ns,argv[4]);
     compareSpriteRelinks(ns,argv[4]);
     comparePositions(ns,argv[4]);
+    compareCrates(ns,argv[4]);
     EspMapSpriteTopology_reset();
     assert(!EspMapSpriteTopology_isReady());
 

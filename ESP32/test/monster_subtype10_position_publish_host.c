@@ -24,6 +24,7 @@ unsigned int DoomRPG_GetTimeMS(void){return 12345U;}
 unsigned int DoomRPG_GetUpTimeMS(void){return 12345U;}
 EspNativeRootOwners_t* EspNativeRootOwners_live(void){return &roots;}
 const EspPlayerViewState* EspPlayerView_view(void){return &player;}
+void hostSetCrateMap(void){memset(&player,0,sizeof player);player.active=1U;player.targetMapId=1U;}
 static void checkPosition(const EspNativeGameplayMonsterPositionRecord* expected){
     const EspNativeGameplayMonsterPositionRecord* p=EspNativeGameplayMonsterPosition_find(expected->spriteIndex);
     uint8_t t,s;uint16_t l,o;

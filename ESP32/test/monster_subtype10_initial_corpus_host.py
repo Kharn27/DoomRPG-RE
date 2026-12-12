@@ -31,6 +31,18 @@ def function(source, name):
 
 def fragments():
     game, render, defs = map(read, ("Game.c", "Render.c", "EntityDef.c"))
+    drop = function(read("Entity.c"), "Entity_spawnDropItem")
+    start = drop.index("    eSubType = entity->def->eSubType;")
+    end = drop.index("    if (drop_eType != -1) {", start)
+    classifier = drop[start:end]
+    require(classifier.count("return;") == 1, "original drop early return")
+    classifier = classifier.replace("return;", "return 0;")
+    drop_oracle = """static int originalDropDefinition(uint32_t roll, byte subtype, int32_t parm, int* type, int* sub){
+    struct DropDef {byte eSubType; int32_t parm;} def={subtype,parm};
+    struct DropEntity {unsigned info; struct DropDef* def;} row={0,&def};
+    const struct DropEntity* entity=&row;
+    int rnd=(int)roll,drop_eType,drop_eSubType;byte eSubType;
+""" + classifier + "\n    *type=drop_eType;*sub=drop_eSubType;return drop_eType!=-1;\n}"
     require(re.search(r"^#define BIT_AM_WALL 1\s*$", read("DoomRPG.h"), re.M),
             "original wall bit")
     start = render.index("\t\tif ((line->flags & 512) != 0) {")
@@ -70,7 +82,7 @@ def fragments():
         function(game, "Game_deactivate"), function(game, "Game_findMapEntityXY"),
         function(game, "Game_findMapEntityXYFlag"), load,
         function(game, "Game_unlinkEntity"), function(game, "Game_performDoorEvent"),
-        function(game, "Game_setLineLocked"), function(game, "Game_remove"),
+        function(game, "Game_setLineLocked"), function(game, "Game_remove"), drop_oracle,
     ])
 
 def main():
@@ -114,6 +126,13 @@ def main():
                             "-I", str(ROOT / "ESP32/include"), "-I", str(ROOT / "src"),
                             "-c", str(unit), "-o", str(obj)], check=True)
             bridge_objects.append(str(obj))
+        crate_obj = d / "crate-real.o"
+        subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+                        "-ffunction-sections", "-fdata-sections",
+                        "-DEspNativeGameplayCrateState_applyMapSprite=hostRealCrateApplyMapSprite",
+                        "-Dcalloc=hostCrateCalloc", "-Dfree=hostCrateFree",
+                        "-I", str(ROOT / "ESP32/include"), "-c",
+                        str(src / "esp_native_gameplay_crate_state.c"), "-o", str(crate_obj)], check=True)
         subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
                         "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
                         "-DDOOMRPG_CYD_TEST_RUNNER=1", "-I", str(d),
@@ -127,7 +146,8 @@ def main():
                         str(src / "esp_map_sprite_topology.c"),
                         str(src / "esp_native_gameplay_sprite_overlay.c"),
                         str(src / "esp_native_gameplay_monster_position.c"),
-                        *bridge_objects,
+                        str(src / "esp_native_gameplay_monster_drop.c"),
+                        str(crate_obj), *bridge_objects,
                         "-o", str(exe)], check=True)
         for name, proof in zip(MAPS, PROOF):
             key = name_hash(name + ".bsp")
@@ -146,6 +166,7 @@ def main():
     print("[SUBTYPE10-P3B-B4F-CORPUS] AUDIT_COMPLETE maps=13 realLineOwners=yes removeScript=stub mixedChains=synthetic provider=INVALID")
     print("[SUBTYPE10-P3B-B4F-B2-CORPUS] PASS maps=13 actualRawRelink=yes originalChains=yes destinationLegality=not-tested provider=INVALID")
     print("[SUBTYPE10-P3B-B4F-B3-CORPUS] PASS maps=13 realPosition=yes realPublisher=yes realRng=yes renderer=controlled specialAdmission=no provider=INVALID")
+    print("[SUBTYPE10-P3B-B4F-B4-CORPUS] PASS maps=13 realCrate=yes realDrop=yes originalDropClassifier=yes pickupTransaction=deferred provider=INVALID")
 
 if __name__ == "__main__":
     main()
