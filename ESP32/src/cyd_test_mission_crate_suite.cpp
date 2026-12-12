@@ -32,7 +32,7 @@ struct CrateContext {
     int soundBefore;
     bool unsafe,soundOwned,rngOwned;
 };
-static CrateContext* contextOwner;
+static void* contextOwner;
 bool seen=false;
 bool queue(CrateContext& c,uint8_t action,int y){
     uint32_t seq=0;
@@ -131,7 +131,7 @@ int teardown(void* p,uint8_t){
 }
 CYD_TEST_LAZY_CALLBACKS(contextLazy, CrateContext, contextOwner, setup, step, teardown)
 extern const CydTestSuite cydTestMissionCrateSuite={
-    "mission_crate",1U,60000U,contextLazy_setup,contextLazy_step,contextLazy_teardown,
-    "MISSION CRATE",CYD_TEST_LIVE_GAMEPLAY,NULL
+    "mission_crate",1U,60000U,CydTestLazy_setup,CydTestLazy_step,CydTestLazy_teardown,
+    "MISSION CRATE",CYD_TEST_LIVE_GAMEPLAY,CYD_TEST_LAZY_CONTEXT(contextLazy)
 };
 #endif

@@ -20,7 +20,7 @@ typedef struct {
     uint32_t linkedBefore;
     uint8_t checked;
 } ScriptSpriteCase;
-static ScriptSpriteCase* contextOwner;
+static void* contextOwner;
 
 static int capture(void* p,const EspPlayerSpawnState* spawn){
     ScriptSpriteCase* c=(ScriptSpriteCase*)p;
@@ -78,7 +78,7 @@ static int teardown(void* p,uint8_t id){
 }
 CYD_TEST_LAZY_CALLBACKS(contextLazy, ScriptSpriteCase, contextOwner, setup, step, teardown)
 const CydTestSuite cydTestScriptSpriteSuite={
-    "scripts_sprite",1U,60000U,contextLazy_setup,contextLazy_step,contextLazy_teardown,
-    "SCRIPTS SPRITE",CYD_TEST_LIVE_GAMEPLAY,NULL
+    "scripts_sprite",1U,60000U,CydTestLazy_setup,CydTestLazy_step,CydTestLazy_teardown,
+    "SCRIPTS SPRITE",CYD_TEST_LIVE_GAMEPLAY,CYD_TEST_LAZY_CONTEXT(contextLazy)
 };
 #endif

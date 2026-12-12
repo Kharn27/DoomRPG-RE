@@ -39,7 +39,7 @@ typedef struct {
     PreviewBaseline* base;
     uint16_t cursor,raw,frames,targets,replaced,changed;
 } PreviewCase;
-static PreviewCase* contextOwner;
+static void* contextOwner;
 static const uint8_t maps[]={8U,12U};
 static int snapshotWorld(uint32_t out[4]) {
     const EspMapStateView* map = EspMapState_view();
@@ -208,7 +208,7 @@ static int teardown(void* p,uint8_t id){
 }
 CYD_TEST_LAZY_CALLBACKS(contextLazy, PreviewCase, contextOwner, setup, step, teardown)
 const CydTestSuite cydTestScriptPreviewSuite={
-    "scripts_preview",2U,60000U,contextLazy_setup,contextLazy_step,contextLazy_teardown,
-    "SCRIPTS PREVIEW",CYD_TEST_LIVE_GAMEPLAY,NULL
+    "scripts_preview",2U,60000U,CydTestLazy_setup,CydTestLazy_step,CydTestLazy_teardown,
+    "SCRIPTS PREVIEW",CYD_TEST_LIVE_GAMEPLAY,CYD_TEST_LAZY_CONTEXT(contextLazy)
 };
 #endif

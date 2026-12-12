@@ -19,7 +19,7 @@ struct Context {
     EspMapResidentSnapshot before;
     bool owns;
 };
-static Context* contextOwner;
+static void* contextOwner;
 static_assert(sizeof(Context)<=1024,"bounded resident diagnostic context");
 bool idle(){
     return CydTestFixture_idle()&&EspMapResidentLifecycle_isEmpty()&&
@@ -104,7 +104,7 @@ int teardown(void* p,uint8_t id){
 }
 CYD_TEST_LAZY_CALLBACKS(contextLazy, Context, contextOwner, setup, step, teardown)
 const CydTestSuite cydTestResidentSuite={
-    "resident_rollback",sizeof(maps),30000U,contextLazy_setup,contextLazy_step,contextLazy_teardown,
-    "RESIDENT ROLLBACK",CYD_TEST_RUNTIME_ONLY,NULL
+    "resident_rollback",sizeof(maps),30000U,CydTestLazy_setup,CydTestLazy_step,CydTestLazy_teardown,
+    "RESIDENT ROLLBACK",CYD_TEST_RUNTIME_ONLY,CYD_TEST_LAZY_CONTEXT(contextLazy)
 };
 #endif

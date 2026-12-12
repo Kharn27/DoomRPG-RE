@@ -26,7 +26,7 @@ struct Context {
     uint8_t id;
     bool audioOwned,playing,sfxSent,coldDone,cleanupUnsafe,completed;
 };
-static Context* ctxOwner;
+static void* ctxOwner;
 static bool coldExamined=false;
 constexpr uint32_t listenMs=20000U,cueMs=15000U,minFrames=420000U;
 uint32_t heap8(){return heap_caps_get_free_size(MALLOC_CAP_8BIT);}
@@ -127,6 +127,6 @@ int teardown(void* p,uint8_t) {
 }
 CYD_TEST_LAZY_CALLBACKS(ctxLazy, Context, ctxOwner, setup, step, teardown)
 extern const CydTestSuite cydTestAudioNativeSuite={
-    "audio_native",4U,60000U,ctxLazy_setup,ctxLazy_step,ctxLazy_teardown,"AUDIO NATIVE",CYD_TEST_LIVE_GAMEPLAY,NULL
+    "audio_native",4U,60000U,CydTestLazy_setup,CydTestLazy_step,CydTestLazy_teardown,"AUDIO NATIVE",CYD_TEST_LIVE_GAMEPLAY,CYD_TEST_LAZY_CONTEXT(ctxLazy)
 };
 #endif

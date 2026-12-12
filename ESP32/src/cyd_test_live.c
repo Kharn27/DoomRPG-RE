@@ -483,7 +483,7 @@ int CydTestLive_release(CydTestLive* c){
     lease=NULL;
     return CydTestLive_idle();
 }
-static CydTestLive* suiteContextOwner;
+static void* suiteContextOwner;
 static const uint8_t maps[]={9U,1U,4U};
 static uint8_t barrelSafe=1U;
 static CydTestResult setup(void* p,uint8_t id){
@@ -601,8 +601,8 @@ static int teardown(void* p,uint8_t id){
 }
 CYD_TEST_LAZY_CALLBACKS(suiteContextLazy, CydTestLive, suiteContextOwner, setup, step, teardown)
 const CydTestSuite cydTestLiveSuite={
-    "live_session",sizeof(maps),60000U,suiteContextLazy_setup,suiteContextLazy_step,suiteContextLazy_teardown,
-    "LIVE SESSION",CYD_TEST_LIVE_GAMEPLAY,NULL
+    "live_session",sizeof(maps),60000U,CydTestLazy_setup,CydTestLazy_step,CydTestLazy_teardown,
+    "LIVE SESSION",CYD_TEST_LIVE_GAMEPLAY,CYD_TEST_LAZY_CONTEXT(suiteContextLazy)
 };
 /* Separate public action witness: use the real input queue and the same
  * composed service, not a direct dispatch commit or synthetic pose. */
@@ -613,7 +613,7 @@ typedef struct {
     uint32_t seq,frame;
     uint8_t phase;
 } TurnCase;
-static TurnCase* turnContextOwner;
+static void* turnContextOwner;
 static CydTestResult turnSetup(void* p,uint8_t id){
     TurnCase* t=(TurnCase*)p;
     if(id!=1U||t->live.owns)return CYD_TEST_FAIL;
@@ -667,7 +667,7 @@ static int turnTeardown(void* p,uint8_t id){
 }
 CYD_TEST_LAZY_CALLBACKS(turnContextLazy, TurnCase, turnContextOwner, turnSetup, turnStep, turnTeardown)
 const CydTestSuite cydTestTurnSuite={
-    "live_turn",1U,60000U,turnContextLazy_setup,turnContextLazy_step,turnContextLazy_teardown,
-    "LIVE TURN",CYD_TEST_LIVE_GAMEPLAY,NULL
+    "live_turn",1U,60000U,CydTestLazy_setup,CydTestLazy_step,CydTestLazy_teardown,
+    "LIVE TURN",CYD_TEST_LIVE_GAMEPLAY,CYD_TEST_LAZY_CONTEXT(turnContextLazy)
 };
 #endif

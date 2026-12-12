@@ -40,7 +40,7 @@ struct Context {
     int soundBefore;
     bool unsafe,soundOwned,rngOwned;
 };
-static Context* contextOwner;
+static void* contextOwner;
 bool seen=false;
 
 bool collect(Context& c, EspMapLevelExitStats& s, unsigned dead) {
@@ -422,7 +422,7 @@ int teardown(void* p,uint8_t) {
 }
 CYD_TEST_LAZY_CALLBACKS(contextLazy, Context, contextOwner, setup, step, teardown)
 extern const CydTestSuite cydTestMissionMonsterSuite={
-    "mission_monster",1U,60000U,contextLazy_setup,contextLazy_step,contextLazy_teardown,
-    "MISSION MONSTER",CYD_TEST_LIVE_GAMEPLAY,NULL
+    "mission_monster",1U,60000U,CydTestLazy_setup,CydTestLazy_step,CydTestLazy_teardown,
+    "MISSION MONSTER",CYD_TEST_LIVE_GAMEPLAY,CYD_TEST_LAZY_CONTEXT(contextLazy)
 };
 #endif

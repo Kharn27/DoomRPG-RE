@@ -14,8 +14,8 @@ typedef struct {
     CydTestFixture source;
     uint8_t ownsScript;
 } CursorCase;
-static CursorCase* contextOwner;
-static CursorCase* poseContextOwner;
+static void* contextOwner;
+static void* poseContextOwner;
 static CydTestResult acquire(CursorCase* c,uint8_t map){
     if(c->ownsScript||EspMapScriptState_isReady()||EspPlayerView_isReady()||
        EspNativeGameplayDispatch_isReady()||!CydTestFixture_idle())return CYD_TEST_FAIL;
@@ -55,8 +55,8 @@ static int teardown(void* p,uint8_t id){
 }
 CYD_TEST_LAZY_CALLBACKS(contextLazy, CursorCase, contextOwner, setup, step, teardown)
 const CydTestSuite cydTestScriptCursorSuite={
-    "scripts_cursor",3U,30000U,contextLazy_setup,contextLazy_step,contextLazy_teardown,
-    "SCRIPTS CURSOR",CYD_TEST_RUNTIME_ONLY,NULL
+    "scripts_cursor",3U,30000U,CydTestLazy_setup,CydTestLazy_step,CydTestLazy_teardown,
+    "SCRIPTS CURSOR",CYD_TEST_RUNTIME_ONLY,CYD_TEST_LAZY_CONTEXT(contextLazy)
 };
 
 /* Cursor and pose use independent lazy leases; only the selected case owns RAM. */
@@ -102,7 +102,7 @@ static int poseTeardown(void* p,uint8_t id){
 }
 CYD_TEST_LAZY_CALLBACKS(poseContextLazy, CursorCase, poseContextOwner, poseSetup, poseStep, poseTeardown)
 const CydTestSuite cydTestScriptPoseSuite={
-    "scripts_pose",2U,30000U,poseContextLazy_setup,poseContextLazy_step,poseContextLazy_teardown,
-    "SCRIPTS POSE",CYD_TEST_RUNTIME_ONLY,NULL
+    "scripts_pose",2U,30000U,CydTestLazy_setup,CydTestLazy_step,CydTestLazy_teardown,
+    "SCRIPTS POSE",CYD_TEST_RUNTIME_ONLY,CYD_TEST_LAZY_CONTEXT(poseContextLazy)
 };
 #endif

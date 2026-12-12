@@ -50,8 +50,8 @@ typedef struct {
     uint8_t stage;
 } GiveMapBaseline;
 typedef struct { CydTestLive live; DialogBaseline* base; GiveMapBaseline* give; } DialogCase;
-static DialogCase* contextOwner;
-#define context (*contextOwner)
+static void* contextOwner;
+#define context (*(DialogCase*)contextOwner)
 static const uint8_t maps[]={9U,3U,6U,10U};
 static const uint8_t starts[]={0U,0U,3U,6U};
 static const uint8_t ends[]={7U,3U,6U,7U};
@@ -595,7 +595,7 @@ static int teardown(void* p,uint8_t id){
 }
 CYD_TEST_LAZY_CALLBACKS(contextLazy, DialogCase, contextOwner, setup, step, teardown)
 const CydTestSuite cydTestScriptDialogSuite={
-    "scripts_dialog",(uint8_t)DIALOG_CASE_COUNT,60000U,contextLazy_setup,contextLazy_step,contextLazy_teardown,
-    "SCRIPTS DIALOG",CYD_TEST_LIVE_GAMEPLAY,NULL
+    "scripts_dialog",(uint8_t)DIALOG_CASE_COUNT,60000U,CydTestLazy_setup,CydTestLazy_step,CydTestLazy_teardown,
+    "SCRIPTS DIALOG",CYD_TEST_LIVE_GAMEPLAY,CYD_TEST_LAZY_CONTEXT(contextLazy)
 };
 #endif

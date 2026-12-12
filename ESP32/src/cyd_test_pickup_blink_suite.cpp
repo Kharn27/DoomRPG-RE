@@ -45,7 +45,7 @@ struct Context {
     bool soundOwned;
     int soundBefore;
 };
-Context* context=nullptr;
+void* context=nullptr;
 static_assert(sizeof(Context)<=2048,"bounded blink adapter");
 uint32_t clockNow(){return DoomRPG_GetUpTimeMS();}
 CydTestResult fail(const char* check,uint8_t id){
@@ -321,7 +321,7 @@ int teardown(void* p,uint8_t){
 CYD_TEST_LAZY_CALLBACKS(blink,Context,context,setup,step,teardown)
 }
 extern const CydTestSuite cydTestPickupBlinkSuite={
-    "pickup_blink",5U,60000U,blink_setup,blink_step,blink_teardown,
-    "PICKUP BLINK",CYD_TEST_LIVE_GAMEPLAY,nullptr
+    "pickup_blink",5U,60000U,CydTestLazy_setup,CydTestLazy_step,CydTestLazy_teardown,
+    "PICKUP BLINK",CYD_TEST_LIVE_GAMEPLAY,CYD_TEST_LAZY_CONTEXT(blink)
 };
 #endif
