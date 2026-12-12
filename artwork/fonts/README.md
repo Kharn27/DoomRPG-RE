@@ -1,5 +1,39 @@
 # Polices Doom alternatives — ESP32 classic CYD
 
+[← Catalogue graphique général](../README.md)
+
+## Galerie visuelle
+
+### Aperçus PNG historiques
+
+| Image | Image |
+| :---: | :---: |
+| <img src="previews/larger_font_clean_zoom.png" width="250" alt="larger_font_clean_zoom.png"><br>[larger_font_clean_zoom.png](previews/larger_font_clean_zoom.png)<br>23.1 Ko · PNG | <img src="previews/larger_font_doom_zoom.png" width="250" alt="larger_font_doom_zoom.png"><br>[larger_font_doom_zoom.png](previews/larger_font_doom_zoom.png)<br>48.3 Ko · PNG |
+
+### Atlases BMP — variantes, sources et SD
+
+**À conserver impérativement sur demande de l'utilisateur : `a_doom.bmp` et `larger_font_doom_24bit.bmp`.**
+
+Planches PNG dérivées des vrais BMP. Les numéros suivent la table ; les pixels transparents sont présentés sur damier. Les vignettes ne remplacent pas les originaux.
+
+<img src="gallery/bmp_01.png" width="560" alt="bmp_01.png">
+
+| N° | BMP original | Taille | Rôle |
+|---:|---|---:|---|
+| 01 | [larger_font_doom_compat3.bmp](sources/larger_font_doom_compat3.bmp) | 10.7 Ko | Référence / variante historique |
+| 02 | [larger_font_original.bmp](sources/larger_font_original.bmp) | 10.7 Ko | Référence / variante historique |
+| 03 | [larger_font_pre_full_repair.bmp](sources/larger_font_pre_full_repair.bmp) | 10.7 Ko | Référence / variante historique |
+| 04 | [a.bmp](../../sdroot/doomrpg/img/a.bmp) | 5.3 Ko | Police SD active |
+| 05 | [a_doom.bmp](../../sdroot/doomrpg/img/a_doom.bmp) | 5.3 Ko | Conservation demandée |
+| 06 | [larger_font.bmp](../../sdroot/doomrpg/img/larger_font.bmp) | 10.7 Ko | Police SD active |
+| 07 | [larger_font_doom.bmp](../../sdroot/doomrpg/img/larger_font_doom.bmp) | 10.7 Ko | Référence / variante historique |
+| 08 | [larger_font_doom_24bit.bmp](../../sdroot/doomrpg/img/larger_font_doom_24bit.bmp) | 63.7 Ko | Conservation demandée |
+| 09 | [larger_font_doom_compat3.bmp](../../sdroot/doomrpg/img/larger_font_doom_compat3.bmp) | 10.7 Ko | Référence / variante historique |
+
+---
+
+## Documentation technique et historique
+
 Deux planches **4 bits, indexées, prêtes à copier sans renommage** dans
 `/doomrpg/img/` sur la carte SD. Le jeu garde ses polices PAK d'origine
 en fallback si le BMP SD est absent ou incompatible.

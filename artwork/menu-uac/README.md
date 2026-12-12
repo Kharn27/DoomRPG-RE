@@ -1,5 +1,54 @@
 # Atelier graphique du menu UAC — rééquilibrage 118 px (P2)
 
+[← Catalogue graphique général](../README.md)
+
+## Galerie visuelle
+
+**Panneau logo HD actuel (DML1, 202 × 240 ; 60 CRC de strips vérifiés)**
+
+<img src="gallery/logo.png" width="202" alt="logo.png">
+
+[logo.png](gallery/logo.png)
+
+### Génériques et options — six images
+
+| Image | Image | Image |
+| :---: | :---: | :---: |
+| <img src="generic/previews/options_120_root.png" width="160" alt="options_120_root.png"><br>[options_120_root.png](generic/previews/options_120_root.png)<br>14.3 Ko · PNG | <img src="generic/previews/preview_120_start.png" width="160" alt="preview_120_start.png"><br>[preview_120_start.png](generic/previews/preview_120_start.png)<br>15.2 Ko · PNG | <img src="generic/previews/proof_120_four_selections.png" width="160" alt="proof_120_four_selections.png"><br>[proof_120_four_selections.png](generic/previews/proof_120_four_selections.png)<br>27.9 Ko · PNG |
+| <img src="generic/previews/proof_options_120_all_pages.png" width="160" alt="proof_options_120_all_pages.png"><br>[proof_options_120_all_pages.png](generic/previews/proof_options_120_all_pages.png)<br>58.5 Ko · PNG | <img src="generic/sources/menu_generic_120.png" width="160" alt="menu_generic_120.png"><br>[menu_generic_120.png](generic/sources/menu_generic_120.png)<br>3.0 Ko · PNG | <img src="generic/sources/menu_generic_240.png" width="160" alt="menu_generic_240.png"><br>[menu_generic_240.png](generic/sources/menu_generic_240.png)<br>9.8 Ko · PNG |
+
+Les 20 images des anciens cadres et boutons sont déjà affichées dans la documentation technique ci-dessous. Les anciens modes restent accessibles ; aucun BMP n'est déclaré supprimable ici.
+
+### Fichiers SD
+
+| Fichier | Taille | Rôle |
+|---|---:|---|
+| [menu_frame_120.bmp](../../sdroot/doomrpg/img/menu_frame_120.bmp) | 28.4 Ko | Mode alternatif / source ou oracle, à conserver |
+| [menu_frame_240.bmp](../../sdroot/doomrpg/img/menu_frame_240.bmp) | 113.4 Ko | Source ROM240 et modes alternatifs |
+| [menu_generic_120.bmp](../../sdroot/doomrpg/img/menu_generic_120.bmp) | 4.5 Ko | Mode alternatif / source ou oracle, à conserver |
+| [menu_generic_240.bmp](../../sdroot/doomrpg/img/menu_generic_240.bmp) | 17.7 Ko | Actif sur le menu ROM240 |
+| [menu_help_active_120.bmp](../../sdroot/doomrpg/img/menu_help_active_120.bmp) | 4.5 Ko | Mode alternatif / source ou oracle, à conserver |
+| [menu_help_active_240.bmp](../../sdroot/doomrpg/img/menu_help_active_240.bmp) | 17.7 Ko | Mode alternatif / source ou oracle, à conserver |
+| [menu_help_inactive_120.bmp](../../sdroot/doomrpg/img/menu_help_inactive_120.bmp) | 4.5 Ko | Mode alternatif / source ou oracle, à conserver |
+| [menu_help_inactive_240.bmp](../../sdroot/doomrpg/img/menu_help_inactive_240.bmp) | 17.7 Ko | Mode alternatif / source ou oracle, à conserver |
+| [menu_load_active_120.bmp](../../sdroot/doomrpg/img/menu_load_active_120.bmp) | 4.5 Ko | Mode alternatif / source ou oracle, à conserver |
+| [menu_load_active_240.bmp](../../sdroot/doomrpg/img/menu_load_active_240.bmp) | 17.7 Ko | Mode alternatif / source ou oracle, à conserver |
+| [menu_load_inactive_120.bmp](../../sdroot/doomrpg/img/menu_load_inactive_120.bmp) | 4.5 Ko | Mode alternatif / source ou oracle, à conserver |
+| [menu_load_inactive_240.bmp](../../sdroot/doomrpg/img/menu_load_inactive_240.bmp) | 17.7 Ko | Mode alternatif / source ou oracle, à conserver |
+| [menu_logo_240.rgb565](../../sdroot/doomrpg/img/menu_logo_240.rgb565) | 97.2 Ko | Actif sur le menu ROM240 |
+| [menu_options_active_120.bmp](../../sdroot/doomrpg/img/menu_options_active_120.bmp) | 4.5 Ko | Mode alternatif / source ou oracle, à conserver |
+| [menu_options_active_240.bmp](../../sdroot/doomrpg/img/menu_options_active_240.bmp) | 17.7 Ko | Mode alternatif / source ou oracle, à conserver |
+| [menu_options_inactive_120.bmp](../../sdroot/doomrpg/img/menu_options_inactive_120.bmp) | 4.5 Ko | Mode alternatif / source ou oracle, à conserver |
+| [menu_options_inactive_240.bmp](../../sdroot/doomrpg/img/menu_options_inactive_240.bmp) | 17.7 Ko | Mode alternatif / source ou oracle, à conserver |
+| [menu_start_active_120.bmp](../../sdroot/doomrpg/img/menu_start_active_120.bmp) | 4.5 Ko | Mode alternatif / source ou oracle, à conserver |
+| [menu_start_active_240.bmp](../../sdroot/doomrpg/img/menu_start_active_240.bmp) | 17.7 Ko | Mode alternatif / source ou oracle, à conserver |
+| [menu_start_inactive_120.bmp](../../sdroot/doomrpg/img/menu_start_inactive_120.bmp) | 4.5 Ko | Mode alternatif / source ou oracle, à conserver |
+| [menu_start_inactive_240.bmp](../../sdroot/doomrpg/img/menu_start_inactive_240.bmp) | 17.7 Ko | Mode alternatif / source ou oracle, à conserver |
+
+---
+
+## Documentation technique et historique
+
 **Voir les compositions et les 16 boutons directement dans GitHub.**
 Ces images sont assemblées depuis les **18 vrais BMP finaux** du dépôt.
 Les 16 boutons sont conservés octet pour octet depuis la PR #399 ; seule la largeur des deux cadres change. Les preuves sont reconstruites exclusivement depuis les 18 BMP finaux.
