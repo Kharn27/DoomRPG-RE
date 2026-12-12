@@ -149,7 +149,13 @@ namespace
 
         display.setTextColor(TFT_DARKGREY, TFT_BLACK);
         display.setCursor(8, 214);
+#if defined(DOOMRPG_RES60_SERIAL_BAUD) && defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
+        display.print("Serial: ");
+        display.print(DOOMRPG_RES60_SERIAL_BAUD);
+        display.print(" / ttyUSB0");
+#else
         display.print("Serial: 115200 / ttyUSB0");
+#endif
 #endif
     }
 
@@ -602,7 +608,11 @@ namespace
 
 void setup()
 {
+#if defined(DOOMRPG_RES60_SERIAL_BAUD) && defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER
+    Serial.begin(DOOMRPG_RES60_SERIAL_BAUD);
+#else
     Serial.begin(115200);
+#endif
     delay(250);
     EspPerfDualcore_begin();
     printSystemInfo();
