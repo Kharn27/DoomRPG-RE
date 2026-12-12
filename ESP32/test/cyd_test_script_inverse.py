@@ -83,3 +83,32 @@ MIGRATIONS["ESP32/src/cyd_test_script_dialog.c"].extend([
         1
     ]
 ])
+
+# P7h3b-R: invert the smaller enum-returning leaf before P7h3b.
+MIGRATIONS["ESP32/src/cyd_test_script_dialog.c"].extend([
+    [
+        "/* Preserve each historical caller's initialization and the post-action\n * limit: action 201 is performed but must never qualify as a close. */\nstatic __attribute__((noinline,noclone)) int selectUntilClose(\n    EspNativeGameplayDialogClose* close, EspNativeGameplayDialogInputStatus* input,\n    int clearBeforeAction) {\n    unsigned clicks=0U;\n    do {\n        if(clearBeforeAction)memset(close,0,sizeof(*close));\n        *input=EspNativeGameplayDialog_handleAction(ESP_NATIVE_GAMEPLAY_ACTION_SELECT,close);\n        if(++clicks>200U)return 0;\n    } while(*input==ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_REDRAWN);\n    return 1;\n}",
+        "/* handleAction clears the entire close output before any inspection.\n * -1 is the test-only budget refusal, distinct from INPUT_INVALID.\n * Action 201 is still performed but must never qualify as a close. */\nstatic __attribute__((noinline,noclone)) int selectUntilClose(\n    EspNativeGameplayDialogClose* close) {\n    for(unsigned clicks=0U;;++clicks){\n        const int input=EspNativeGameplayDialog_handleAction(ESP_NATIVE_GAMEPLAY_ACTION_SELECT,close);\n        if(clicks==200U)return -1;\n        if(input!=ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_REDRAWN)return input;\n    }\n}",
+        1
+    ],
+    [
+        "    EspNativeGameplayDialogInputStatus input;",
+        "    int input;",
+        3
+    ],
+    [
+        "    if (!selectUntilClose(&close,&input,1)) return 0;",
+        "    input=selectUntilClose(&close);\n    if(input<0)return 0;",
+        1
+    ],
+    [
+        "    if(!selectUntilClose(&close,&input,1))return 0;\n    printf",
+        "    input=selectUntilClose(&close);\n    if(input<0)return 0;\n    printf",
+        1
+    ],
+    [
+        "    if(!selectUntilClose(&close,&input,0))return 0;\n    return input",
+        "    input=selectUntilClose(&close);\n    if(input<0)return 0;\n    return input",
+        1
+    ]
+])
