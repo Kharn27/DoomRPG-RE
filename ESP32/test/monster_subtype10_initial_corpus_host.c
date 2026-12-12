@@ -9,6 +9,7 @@
 #include "esp_native_subtype10_occupancy.h"
 #include "esp_native_subtype10_line_lifecycle.h"
 #include "esp_map_line_state.h"
+#include "esp_map_line_texture_state.h"
 #include "esp_map_sprite_topology.h"
 #include "esp_native_gameplay_monster_position.h"
 
@@ -71,15 +72,15 @@ static Combat combat;
 static EntityDefManager_t manager;
 static Root root={&render,&canvas,&combat,&manager,NULL};
 static EspMapRuntimeView runtime;
-static EspMapLineStateView state;
-static uint8_t rawSprites[5*N],rawLines[10*N],rawDefs[2+24*1024],block[256],openBits[N/8];
+static uint8_t rawSprites[5*N],rawLines[10*N],rawDefs[2+24*1024],block[256];
 static unsigned defBytes, allocCalls, packReads, overlayCalls;
 static uint32_t consumedIndex=UINT32_MAX;
 static uint16_t le16(const uint8_t* b){return (uint16_t)(b[0]|(unsigned)b[1]<<8);}
 static uint32_t le32(const uint8_t* b){return (uint32_t)b[0]|(uint32_t)b[1]<<8|(uint32_t)b[2]<<16|(uint32_t)b[3]<<24;}
 int EspMapRuntime_isLoaded(void){return runtime.arena!=NULL;}
 const EspMapRuntimeView* EspMapRuntime_view(void){return &runtime;}
-const EspMapLineStateView* EspMapLineState_viewBase(void){return &state;}
+/* Controlled non-rendering public line decoder: actual canonical raw leaf. */
+int EspMapRuntime_getLine(uint32_t index,EspMapLine* out){return EspMapRuntime_getLineBase(index,out);}
 int EspAssetPack_isOpen(void){return 1;}
 int EspAssetPack_readRange(const EspAssetPackEntry* e,uint32_t offset,void* out,size_t len){
     if (!e||e->size!=defBytes||offset>defBytes||len>defBytes-offset) return 0;
@@ -318,6 +319,113 @@ static void compareLineLife(unsigned nl,const char* map){
            map,nl,lifeSteps,lifeNoops,lifeInvalid,lifeSourceOpen,lifeSyntheticCycles,lifeRemoves,lifeRelinks,lifeDefChanges);
 }
 
+
+/* Actual packed native line and texture owners: demonstrate which original
+ * membership histories cannot be reconstructed from their current bytes.
+ * No script dispatch, renderer scope or real ActionEngine owner in this seam. */
+static void compareMutableOwners(unsigned nl,const char* map){
+    const EspMapLineStateView* v=EspMapLineState_viewBase();
+    const EspMapLineTextureStateView* t=EspMapLineTextureState_view();
+    assert(v&&t&&v->lineCount==nl&&t->lineCount==nl);
+    assert(v->storageBytes<=N/4&&t->storageBytes<=N/8);
+    uint8_t lineCopy[N/4],texCopy[N/8];
+    memcpy(lineCopy,v->openBits,v->storageBytes);
+    memcpy(texCopy,t->texture10Bits,t->storageBytes);
+    uint32_t lineFNV=v->stateFNV1a,texFNV=t->stateFNV1a;
+    unsigned openCount=v->openCount,lockedCount=v->lockedCount,texture10Count=t->texture10Count;
+    unsigned alloc=allocCalls,reads=packReads,calls=overlayCalls;
+    unsigned removed=0,changed=0,ordered=0,wallMixed=0,variants=0;
+    Canvas savedCanvas=canvas;
+    for(unsigned i=0;i<nl;++i){
+        uint8_t open,locked,read;
+        uint16_t texture,readTexture;
+        assert(EspMapLineState_getOpen(i,&open)&&EspMapLineState_getLocked(i,&locked));
+        assert(EspMapLineTextureState_getEffectiveTexture(i,&texture));
+        EspNativeSubtype10LineLife initial=lifeRead(i,lineEntity(i));
+        assert(open==!!(initial.bits&ESP_SUBTYPE10_LINE_OPEN));
+        assert(locked==!!(initial.bits&ESP_SUBTYPE10_LINE_LOCKED));
+        assert(texture==initial.texture);
+        /* Actual canonical owner write/read/rollback; not a claim that the
+         * script/animation transaction uses this sequence. */
+        assert(EspMapLineState_setOpen(i,(uint8_t)!open));
+        assert(EspMapLineState_getOpen(i,&read)&&read==!open);
+        assert(EspMapLineState_setOpen(i,open));
+        assert(EspMapLineState_setLocked(i,(uint8_t)!locked));
+        assert(EspMapLineState_getLocked(i,&read)&&read==!locked);
+        assert(EspMapLineState_setLocked(i,locked));
+        if(texture==9U||texture==10U){
+            ++variants;
+            uint16_t opposite=(uint16_t)(19U-texture);
+            assert(EspMapLineTextureState_setDoorTexture(i,opposite));
+            assert(EspMapLineTextureState_getEffectiveTexture(i,&readTexture)&&readTexture==opposite);
+            assert(EspMapLineTextureState_setDoorTexture(i,texture));
+        }
+        Entity_t* e=lineEntity(i);
+        if(!e||!(initial.bits&ESP_SUBTYPE10_LINE_LINKED))continue;
+        unsigned tile=(unsigned)e->linkIndex,other=(tile+1U)%1024U;
+        int x=(int)(tile%32U),y=(int)(tile/32U);
+        canvas.destX=(int)(other%32U)*64+32;canvas.destY=(int)(other/32U)*64+32;
+        int before=Game_findMapEntityXYFlag(&g,x*64+32,y*64+32,0x3f87)!=NULL;
+        unsigned n=readChain(tile,beforeChain),removeBefore=removeCalls;
+        Game_remove(&g,e); /* recursive tile dispatch remains the recording stub */
+        ++removed;
+        assert(removeCalls==removeBefore+1);
+        EspNativeSubtype10LineLife after=lifeRead(i,e);
+        assert(after.bits==(initial.bits&~ESP_SUBTYPE10_LINE_LINKED));
+        assert(after.type==initial.type&&after.subtype==initial.subtype&&after.texture==initial.texture);
+        unsigned m=readChain(tile,afterChain),j=0;
+        assert(n==m+1U);
+        for(unsigned k=0;k<n;++k)if(beforeChain[k]!=e){assert(j<m&&afterChain[j++]==beforeChain[k]);}
+        assert(j==m);
+        int blocked=Game_findMapEntityXYFlag(&g,x*64+32,y*64+32,0x3f87)!=NULL;
+        if(before!=blocked)++changed;
+        /* Same exact native owner bytes, different original reachable chain. */
+        assert(!memcmp(lineCopy,v->openBits,v->storageBytes)&&lineFNV==v->stateFNV1a);
+        assert(!memcmp(texCopy,t->texture10Bits,t->storageBytes)&&texFNV==t->stateFNV1a);
+        lifeRestore();
+        /* Controlled synthetic sprite inserted at the real line's tile.
+         * Actual original unlink/link must prepend, not sort by source kind. */
+        EntityDef_t syntheticDef={0,3,0};
+        Entity_t sprite={0};sprite.def=&syntheticDef;
+        Entity_t* head=g.entityDb[tile];
+        Game_linkEntity(&g,&sprite,x,y);
+        assert(g.entityDb[tile]==&sprite&&sprite.nextOnTile==head);
+        Game_unlinkEntity(&g,e);
+        Game_linkEntity(&g,e,x,y);
+        assert(g.entityDb[tile]==e&&e->nextOnTile==&sprite&&sprite.prevOnTile==e);
+        Game_unlinkEntity(&g,&sprite);
+        ++ordered;
+        lifeRestore();
+    }
+    /* Synthetic mixed chain on one real wall sentinel tile. Original wall
+     * replacement was an initialization event, not an OR/rebuild on read. */
+    for(unsigned tile=0;tile<1024U;++tile){
+        if(g.entityDb[tile]!=&g.entities[0])continue;
+        EntityDef_t spriteDef={0,3,0},lineDef={0,0,0};
+        Entity_t sprite={0},line={0};
+        sprite.def=&spriteDef;line.def=&lineDef;line.info=0x200000;
+        int x=(int)(tile%32U),y=(int)(tile/32U);
+        Game_linkEntity(&g,&sprite,x,y);
+        Game_linkEntity(&g,&line,x,y);
+        assert(g.entityDb[tile]==&line&&line.nextOnTile==&sprite&&sprite.nextOnTile==&g.entities[0]);
+        Game_unlinkEntity(&g,&line);
+        assert(g.entityDb[tile]==&sprite&&sprite.nextOnTile==&g.entities[0]);
+        Game_unlinkEntity(&g,&sprite);
+        assert(g.entityDb[tile]==&g.entities[0]);
+        ++wallMixed;
+        lifeRestore();
+        break;
+    }
+    canvas=savedCanvas;
+    assert(!memcmp(&savedGame,&g,sizeof g)&&!memcmp(&savedRender,&render,sizeof render));
+    assert(!memcmp(lineCopy,v->openBits,v->storageBytes)&&lineFNV==v->stateFNV1a);
+    assert(!memcmp(texCopy,t->texture10Bits,t->storageBytes)&&texFNV==t->stateFNV1a);
+    assert(openCount==v->openCount&&lockedCount==v->lockedCount&&texture10Count==t->texture10Count);
+    assert(alloc==allocCalls&&reads==packReads&&calls==overlayCalls);
+    printf("[SUBTYPE10-P3B-B4F-OWNER] PASS map=%s lines=%u variants=%u removeAmbiguous=%u occupancyChanged=%u mixedRelink=%u wallMixed=%u restored=exact readWrite=bounded provider=INVALID\n",
+           map,nl,variants,removed,changed,ordered,wallMixed);
+}
+
 static uint32_t types[1024];
 static uint16_t spriteCount[1024],lineCount[1024],lineHead[1024],sourceOpen[1024];
 static uint32_t spriteTypes[1024],lineTypes[1024];
@@ -347,7 +455,6 @@ int main(int argc,char** argv){
     runtime.arena=rawSprites;runtime.mapSprites=rawSprites;runtime.mapSpriteCount=ns;runtime.mapSpriteBytes=ns*5;
     runtime.lines=rawLines;runtime.lineCount=nl;runtime.lineBytes=nl*10;
     runtime.blockMap=block;runtime.blockMapBytes=sizeof block;
-    state.openBits=openBits;state.lineCount=nl;state.bitsetBytes=(nl+7U)>>3;
     g.doomRpg=&root;
     render.numMapSprites=(int)ns;render.linesLength=(int)nl;render.firstDropSprite=(int)ns;
     for(unsigned i=0;i<ns;++i){
@@ -363,9 +470,10 @@ int main(int argc,char** argv){
         l->vert1=(Vert){b[0]*8,b[1]*8};l->vert2=(Vert){b[2]*8,b[3]*8};
         l->texture=le16(b+4);l->flags=(int)le32(b+6);
         original_line_nudge(l);
-        if(l->flags&64)openBits[i>>3]|=(uint8_t)(1U<<(i&7));
     }
     for(unsigned t=0;t<1024;++t)render.mapFlags[t]=(block[t>>2]>>((t&3)*2))&3;
+    assert(EspMapLineState_buildFromRuntime());
+    assert(EspMapLineTextureState_buildFromRuntime());
     Game_loadMapEntities(&g);
     assert(g.entities[0].def&&g.entities[0].def->eType==9);
     assert(g.entities[1].def&&g.entities[1].def->eType==8);
@@ -457,6 +565,10 @@ int main(int argc,char** argv){
     printf("[SUBTYPE10-P3B-B4C-MAP] PASS map=%s sprites=%u unlinked=%u lines=%u wallHeads=%u maskedSprites=%u mixed=%u blocked=%u tiles=1024 queries=2048\n",
            argv[4],sprites,hidden,lines,wallReplaced,maskedSprites,mixed,blocked);
     compareLineLife(nl,argv[4]);
+    compareMutableOwners(nl,argv[4]);
+    EspMapLineTextureState_reset();
+    EspMapLineState_reset();
+    assert(!EspMapLineTextureState_isReady()&&!EspMapLineState_isReady());
     EspEntityDefTypeCatalog_cydTestRelease();
     return 0;
 }

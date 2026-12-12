@@ -108,6 +108,8 @@ def main():
                         str(src / "esp_map_access.c"),
                         str(src / "esp_entity_def_type_catalog.c"),
                         str(src / "esp_native_subtype10_line_census.c"),
+                        str(src / "esp_map_line_state.c"),
+                        str(src / "esp_map_line_texture_state.c"),
                         str(src / "esp_map_sprite_topology.c"),
                         str(src / "esp_native_gameplay_sprite_overlay.c"),
                         "-o", str(exe)], check=True)
@@ -125,6 +127,7 @@ def main():
     print("[SUBTYPE10-P3B-B4C-CORPUS] PASS maps=13 tiles=13312 deliveryBspAndDefs=byte-identical scope=initial-only")
     print("[SUBTYPE10-P3B-B4D-CORPUS] AUDIT_COMPLETE maps=13 baseRead=pure resetPollution=observed; per-map PARITY or DIVERGENCE governs admission")
     print("[SUBTYPE10-P3B-B4E-CORPUS] PASS maps=13 scope=controlled-line-transitions duplicateLink=fail-closed removeScript=stub")
+    print("[SUBTYPE10-P3B-B4F-CORPUS] AUDIT_COMPLETE maps=13 realLineOwners=yes removeScript=stub mixedChains=synthetic provider=INVALID")
 
 if __name__ == "__main__":
     main()

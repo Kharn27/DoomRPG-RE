@@ -1,0 +1,13 @@
+# GAME-AI-14 SUBTYPE10 P3b-b4f-a — actual mutable line owners / reachability gap (pending host)
+
+Parent dc94bf1156270a5a626104c265948e7c63ed3a72. See P3b-b4e evidence for exact old CI and integrated remaster corpus. This is the first bounded slice of mutable composition, not a complete provider.
+
+Compile actual esp_map_line_state.c and esp_map_line_texture_state.c in the existing PAK fixture, replacing its controlled line-state view with the real packed owners. Public line decoder is a controlled adapter to the actual raw Base decoder, without render-scope animation. Check every source line's initial open/locked/texture, real bit toggles and restoration, real 9/10 texture toggles and restoration. Full owner bytes, counts and fingerprints must return exactly, no allocation or PAK reads during these mutations.
+
+For every original linked line, execute actual Game_remove with the existing recording-only recursive tile stub, compare ordered reachable chain before/after, count original 0x3f87 query changes with destination-player elsewhere. The native line/texture owners have no membership write in this seam; identical owner bytes despite distinct original reachable chain demonstrate the insufficiency of their current representation, not a proven production REMOVE bug. Also exercise original link/unlink of a controlled synthetic sprite with each real linked line, and a synthetic line/sprite pair over one real wall sentinel tile per map when present. Original link prepends across kinds. All original fixtures restored byte-exact. These mixed cases are synthetic, not a qualified native ordered composer. No changes to any production TU, SAVE, PAK, partition, runner, or selector. CI pending; no local compile or new hardware claim.
+
+## Remaining contract
+
+- Line owner contains only OPEN/LOCKED and texture variant bits; retain independent membership and cross-kind relink ordering, including script REMOVE and jammed-door bypass, without per-tile persistent arrays.
+- ActionEngine removal clears LINKED/ALIVE but does not clear order; CrateState applies a transformed definition; ProjectionOverlay repeats crate composition and clears consumed membership/order; MonsterCombat public entity projection invokes syncOwner (may initialize/mutate). A pure current provider cannot call it. Actual composed sprite ownership, position relink, drop/taken, corpse/death/gib and reset/load still require differential qualification.
+- Qualify real script effects (recursive REMOVE, UNLOCK and all line membership mutations), owner lifecycle, and a bounded read-only merge of complete reachable entities before enabling selection. Keep the provider INVALID. No production admission or main merge.
