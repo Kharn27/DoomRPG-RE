@@ -13,6 +13,9 @@
 #include "esp_inventory.generated.h"
 #include "esp_status.generated.h"
 #include "esp_system_art.h"
+#if ESP_INVENTORY_NATIVE || defined(DOOMRPG_NOTEBOOK_HOST_TEST)
+#include "esp_notebook.generated.h"
+#endif
 
 namespace {
 constexpr int W=320,H=240,B=5;
@@ -268,6 +271,19 @@ void shell(Band& b,unsigned page){
         b.fill({179,201,299,230},Black);
     }
 }
+// The hit rectangle includes chassis. Dim only the chamfered button face,
+// reusing the existing BACK face envelope translated to the right plate.
+void dimUseFace(Band& b){
+    constexpr int x0=BackOnX+158;
+    for(int y=b.top;y<b.top+b.rows;++y){
+        const int sy=y-BackOnY;
+        if(sy<0||sy>=BackOnH)continue;
+        const int margin=kBackOnMargin[sy];
+        for(int x=x0+margin;x<x0+BackOnW-margin;++x){
+            auto& c=b.p[(y-b.top)*W+x];c=grey(c);
+        }
+    }
+}
 void compose(Band& b,const EspNativeGameplayPlayerState& p,unsigned focus,bool bright){
     const uint16_t accent=EspMainMenuSkin_uiAccent(),ink=EspMainMenuSkin_uiInk();
     for(unsigned i=0;i<6U;++i){
@@ -285,7 +301,7 @@ void compose(Band& b,const EspNativeGameplayPlayerState& p,unsigned focus,bool b
     }
     for(unsigned i=0;i<4U;++i)if(!(p.keys&(1UL<<i)))b.dim(EspInventoryUi_rect(16U+i));
     shell(b,ESP_NATIVE_GAMEPLAY_HUB_PAGE_INVENTORY);
-    if(!EspInventoryUi_canUse(&p,focus))b.dim(EspInventoryUi_rect(ESP_INVENTORY_USE));
+    if(!EspInventoryUi_canUse(&p,focus))dimUseFace(b);
     // Keep the approved steel button, replace only its central label plate.
     constexpr EspInventoryRect label={179,201,299,230};
     b.fill(label,Black);
@@ -630,6 +646,90 @@ int EspHubHd_drawBack(TFT_eSPI* display,bool dry){
         ok?"PASS":"FALLBACK",bytes,before,(unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),(unsigned)dry);
     return ok&&bytes==13072U;
 }
+#if ESP_INVENTORY_NATIVE || defined(DOOMRPG_NOTEBOOK_HOST_TEST)
+/* Keep the exact existing EV_NOTE glyphs, including case and punctuation.
+ * The already composed logical reader is a read-only glyph source. Only
+ * non-background pixels in its four line region are sampled; no second FB. */
+int EspNotebookUi_draw(TFT_eSPI* display,const uint16_t* logical,uint8_t page,uint8_t pages,bool hasNotes){
+    if(!logical||!pages||page>=pages||!display||display->width()!=W||
+       display->height()!=H||!display->getSwapBytes())return 0;
+    constexpr unsigned FooterPixels=152U*B,Bytes=Scratch+FooterPixels*2U;
+    static_assert(Bytes==4720U,"bounded notebook scratch");
+    const unsigned before=heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    auto* scratch=(uint16_t*)heap_caps_malloc(Bytes,MALLOC_CAP_8BIT|MALLOC_CAP_INTERNAL);
+    if(!scratch||heap_caps_get_free_size(MALLOC_CAP_8BIT)<32768U||
+       heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)<16384U){
+        if(scratch)heap_caps_free(scratch);
+        Serial.printf("[NOTEBOOK-HD] FALLBACK reason=heap free=%u\n",before);
+        return 0;
+    }
+    const auto decode=[&](unsigned id,uint16_t* out,unsigned pixels){
+        if(id>=40U)return false;
+        const auto& q=kNotebookBlocks[id];
+        if(q.pixels!=pixels||q.palette>=2U||q.offset>sizeof(kNotebookRom)||
+           q.bytes>sizeof(kNotebookRom)-q.offset)return false;
+        auto* packed=reinterpret_cast<uint8_t*>(out);
+        if(!EspUiAssetBlock::decode(kNotebookRom,sizeof(kNotebookRom),q.offset,
+             size_t(q.offset)+q.bytes,packed,pixels/2U,pixels*2U))return false;
+        for(unsigned i=pixels;i!=0;){--i;const uint8_t v=packed[i/2U];
+            out[i]=kNotebookPalettes[q.palette][(i&1U)?v&15U:v>>4];}
+        return EspLevelUpUi_crc(out,pixels*2U)==q.crc;
+    };
+    const uint32_t start=micros();uint32_t fnv=2166136261U;unsigned bands=0,art=0;
+    bool ok=true;
+    for(int top=0;ok&&top<H;top+=B){
+        if(top>=40&&top<190){
+            ok=decode((unsigned)(top-40)/B,scratch,Pixels);
+            if(ok)++art;
+        }else{
+            const auto& q=kInventoryBlocks[top/B];
+            ok=EspArsenalAsset::decode(q,kInventoryRom,sizeof(kInventoryRom),
+                kInventoryPalettes,kInventoryPaletteCount,scratch,Pixels,Pixels)&&
+                EspLevelUpUi_crc(scratch,Scratch)==q.crc;
+        }
+        if(!ok)break;
+        Band b{scratch,top,B};
+        if(top<40||top>=190)shell(b,ESP_NATIVE_GAMEPLAY_HUB_PAGE_INVENTORY);
+        if(top>=190){
+            uint16_t* strip=scratch+Pixels;
+            if(!decode(30U+(unsigned)(top-190)/B,strip,FooterPixels)){ok=false;break;}
+            ++art;
+            for(int y=top;y<top+B;++y)if(y>=194&&y<237)
+                for(int x=163;x<315;++x)b.pixel(x,y,strip[(y-top)*152+x-163]);
+            if(!page)b.dim(EspNotebookUi_rect(ESP_NOTEBOOK_PREV));
+            if((unsigned)page+1U>=pages)b.dim(EspNotebookUi_rect(ESP_NOTEBOOK_NEXT));
+        }else if(top>=40){
+            char label[12];
+            snprintf(label,sizeof(label),"%u/%u",(unsigned)page+1U,(unsigned)pages);
+            b.text({66,51,200,65},"NOTES",1U,EspMainMenuSkin_uiAccent());
+            b.text({242,51,300,65},label,1U,ESP_HUB_COLOR_IVORY);
+            // 142 logical columns x 48 rows -> 213 x 96 physical pixels.
+            // Source region matches paintNotebookContent's two background inks.
+            if(!hasNotes)b.text({70,72,296,160},"NO NOTES YET",2U,ESP_HUB_COLOR_IVORY);
+            else for(int y=top;y<top+B;++y)if(y>=72&&y<168){
+                const int sy=49+(y-72)/2;
+                const uint16_t bg=((sy-49)/12)&1?ESP_HUB_COLOR_PANEL:ESP_HUB_COLOR_BG;
+                for(int x=70;x<283;++x){
+                    const uint16_t c=logical[sy*160+9+(x-70)*2/3];
+                    if(c!=bg)b.pixel(x,y,c);
+                }
+            }
+        }
+        const uint8_t* bytes=(const uint8_t*)scratch;
+        for(unsigned i=0;i<Scratch;++i){fnv^=bytes[i];fnv*=16777619U;}
+        display->startWrite();display->setAddrWindow(0,top,W,B);
+        for(int y=0;y<B;++y)display->pushPixels(scratch+y*W,W);
+        display->endWrite();EspEntranceMusic_pumpGameplay();++bands;
+    }
+    heap_caps_free(scratch);
+    ok=ok&&bands==48U&&art==40U;
+    Serial.printf("[NOTEBOOK-HD] %s page=%u/%u bands=%u art=%u scratch=%u freed=1 heap8=%u->%u us=%lu FNV=%08lx assets=%u sdArtworkReads=0 mutation=no turn=no\n",
+        ok?"PASS":"FALLBACK",(unsigned)page+1U,(unsigned)pages,bands,art,Bytes,before,
+        (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),(unsigned long)(micros()-start),
+        (unsigned long)fnv,kNotebookArtworkBytes);
+    return ok?1:0;
+}
+#endif
 /* STATUS and SYSTEM share the original INVENTORY shell. STATUS uses the
  * same 5-row body band plus a bounded key sprite workspace (5120 B total). */
 int EspHubHd_draw(TFT_eSPI* display,const EspNativeGameplayPlayerState* p,uint8_t page,
