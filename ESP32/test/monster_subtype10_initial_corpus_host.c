@@ -15,6 +15,9 @@
 #include "esp_native_gameplay_monster_movement_publish.h"
 #include "esp_native_gameplay_crate_state.h"
 #include "esp_native_gameplay_monster_drop.h"
+#include "esp_native_monster_drop_once.h"
+
+_Static_assert(sizeof(EspNativeMonsterDropOnce)==36U,"bounded drop-once candidate");
 
 #define N 4096
 #define BIT_AM_WALL 1
@@ -654,6 +657,170 @@ static void compareCrates(unsigned ns,const char* map){
            map,count,linked,transforms,rolls);
 }
 
+
+/* Differential lifecycle contract, separate from the production death path.
+ * Three deterministic death rolls per witness, with the original raise flag
+ * writes between them. No synthetic raise is admitted into gameplay. */
+extern void hostDropOnceBegin(uint32_t first,uint32_t second,uint32_t third);
+extern uint32_t hostDropOnceDraw(void);
+extern void hostDropOnceEnd(void);
+static void compareDropOnce(const char* map){
+    const uint16_t count=(uint16_t)monsterView.count;
+    const uint32_t arena=runtime.arenaFNV1a;
+    uint32_t roster=2166136261U;
+    for(unsigned i=0;i<count;++i){
+        const EspNativeGameplayMonsterRecord* m=&monsterRecords[i];
+        const uint8_t identity[]={(uint8_t)m->spriteIndex,(uint8_t)(m->spriteIndex>>8U),
+            (uint8_t)m->defTile,(uint8_t)(m->defTile>>8U),m->subtype};
+        for(unsigned j=0;j<sizeof identity;++j)roster=(roster^identity[j])*16777619U;
+    }
+    EspNativeMonsterDropOnce fresh,owner,unknown;
+    assert(EspNativeMonsterDropOnce_init(&fresh,arena,roster,count,1U));
+    assert(EspNativeMonsterDropOnce_init(&unknown,arena,roster,count,0U));
+    assert(EspNativeMonsterDropOnce_shapeValid(&fresh,arena,roster,count));
+    assert(EspNativeMonsterDropOnce_shapeValid(&unknown,arena,roster,count));
+    assert(!EspNativeMonsterDropOnce_shapeValid(&fresh,arena^1U,roster,count));
+    assert(!EspNativeMonsterDropOnce_shapeValid(&fresh,arena,roster^1U,count));
+    assert(!EspNativeMonsterDropOnce_shapeValid(&fresh,arena,roster,(uint16_t)(count+1U)));
+    owner=fresh;
+    EspNativeMonsterDropOnce bad=fresh;
+    bad.reserved=1U;
+    assert(!EspNativeMonsterDropOnce_restore(&owner,&bad,arena,roster,count));
+    assert(!memcmp(&owner,&fresh,sizeof owner));
+    if(count<ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT){
+        bad=fresh;EspNativeMonsterDropOnce_write(&bad,count,1U);
+        assert(!EspNativeMonsterDropOnce_restore(&owner,&bad,arena,roster,count));
+    }
+    EspNativeGameplayMonsterDrop_reset();
+    EspNativeGameplayMonsterDropSnapshot empty,after;
+    assert(EspNativeGameplayMonsterDrop_snapshot(&empty));
+    unsigned probes=0,draws=0,spend=0,spentNoItem=0,blocked=0,excluded=0,low=0;
+    unsigned unknownRefused=0,unknownSafe=0,rollback=0,pool=0;
+    unsigned reads=packReads,alloc=allocCalls;
+    static const unsigned n5s[]={0,75,76,114,115,229,230,232,237,242,243,255};
+    for(uint16_t i=0;i<count;++i){
+        const EspNativeGameplayMonsterRecord* m=&monsterRecords[i];
+        int32_t parm;
+        assert(EspEntityDefTypeCatalog_getParm(m->defTile,&parm));
+        EspNativeMonsterDropOncePlan plan;
+        assert(EspNativeMonsterDropOnce_read(&unknown,arena,roster,count,i)==ESP_NATIVE_DROP_ONCE_UNKNOWN);
+        owner=unknown;
+        assert(EspNativeMonsterDropOnce_prepare(&owner,arena,roster,count,i,m->subtype,50U,&plan));
+        assert(!plan.classify&&EspNativeMonsterDropOnce_commit(&owner,&plan,arena,roster,count));
+        assert(!memcmp(&owner,&unknown,sizeof owner));++unknownSafe;
+        if(m->subtype==1U||m->subtype==12U||m->subtype==13U){
+            assert(EspNativeMonsterDropOnce_prepare(&owner,arena,roster,count,i,m->subtype,0x1ffU,&plan));
+            assert(!plan.classify&&EspNativeMonsterDropOnce_commit(&owner,&plan,arena,roster,count));
+            ++unknownSafe;
+        }else{
+            assert(!EspNativeMonsterDropOnce_prepare(&owner,arena,roster,count,i,m->subtype,0x1ffU,&plan));++unknownRefused;
+        }
+        assert(!memcmp(&owner,&unknown,sizeof owner));
+        bad=fresh;EspNativeMonsterDropOnce_write(&bad,i,ESP_NATIVE_DROP_ONCE_INVALID);
+        assert(!EspNativeMonsterDropOnce_restore(&owner,&bad,arena,roster,count));
+        assert(!memcmp(&owner,&unknown,sizeof owner));
+        for(unsigned branch=0;branch<2U;++branch)
+          for(unsigned n5=0;n5<sizeof n5s/sizeof n5s[0];++n5)
+            for(unsigned n6=14;n6<=15U;++n6)
+              for(unsigned lowByte=50;lowByte<=51U;++lowByte){
+                uint32_t rolls[3]={lowByte|((branch+2U*n5s[n5]+512U*n6)<<8U),0x1ffU,0x1ffU};
+                unsigned info=0x2000000U;
+                int expected[3],type[3],sub[3];unsigned spent[3];
+                hostDropOnceBegin(rolls[0],rolls[1],rolls[2]);
+                for(unsigned j=0;j<3U;++j){
+                    expected[j]=originalDropOnce(&info,m->subtype,parm,&type[j],&sub[j]);
+                    spent[j]=!!(info&0x100000U);
+                    originalRaiseFlags(&info);
+                    assert(!!(info&0x100000U)==spent[j]&&(info&0x40000U));
+                    info&=~0x40000U; /* Original death clears alive; not a full death call. */
+                }
+                hostDropOnceEnd();
+                owner=fresh;
+                hostDropOnceBegin(rolls[0],rolls[1],rolls[2]);
+                for(unsigned j=0;j<3U;++j){
+                    const uint32_t roll=hostDropOnceDraw();
+                    assert(roll==rolls[j]);++draws;
+                    EspNativeMonsterDropOnce before=owner;
+                    assert(EspNativeMonsterDropOnce_prepare(&owner,arena,roster,count,i,m->subtype,roll,&plan));
+                    assert(!memcmp(&before,&owner,sizeof owner));
+                    assert(!EspNativeMonsterDropOnce_commit(&owner,&plan,arena^1U,roster,count));
+                    assert(!EspNativeMonsterDropOnce_commit(&owner,&plan,arena,roster^1U,count));
+                    EspNativeMonsterDropOncePlan forged=plan;forged.classify^=1U;
+                    assert(!EspNativeMonsterDropOnce_commit(&owner,&forged,arena,roster,count));
+                    assert(!memcmp(&before,&owner,sizeof owner));
+                    if(plan.classify){
+                        EspNativeGameplayMonsterDropSpawnPlan drop;
+                        assert(EspNativeGameplayMonsterDrop_prepare(roll,m,&drop));
+                        assert((drop.outcome==ESP_NATIVE_GAMEPLAY_MONSTER_DROP_SPAWN)==expected[j]);
+                        if(expected[j])assert(drop.record.type==type[j]&&drop.record.subtype==sub[j]);
+                        else ++spentNoItem;
+                        ++spend;
+                    }else{
+                        assert(!expected[j]);
+                        if(plan.before==ESP_NATIVE_DROP_ONCE_SPENT)++blocked;
+                        else if(m->subtype==1U||m->subtype==12U||m->subtype==13U)++excluded;
+                        else ++low;
+                    }
+                    assert(EspNativeMonsterDropOnce_commit(&owner,&plan,arena,roster,count));
+                    assert((EspNativeMonsterDropOnce_read(&owner,arena,roster,count,i)==ESP_NATIVE_DROP_ONCE_SPENT)==spent[j]);
+                    if(plan.classify){
+                        assert(!EspNativeMonsterDropOnce_commit(&owner,&plan,arena,roster,count));
+                        EspNativeMonsterDropOnce committed=owner;
+                        assert(EspNativeMonsterDropOnce_restore(&owner,&before,arena,roster,count));
+                        assert(!memcmp(&owner,&before,sizeof owner));
+                        assert(EspNativeMonsterDropOnce_commit(&owner,&plan,arena,roster,count));
+                        assert(!memcmp(&owner,&committed,sizeof owner));++rollback;
+                    }
+                    /* Only this ordinal may differ, including other 2-bit cells. */
+                    EspNativeMonsterDropOnce isolated=fresh;
+                    EspNativeMonsterDropOnce_write(&isolated,i,spent[j]?ESP_NATIVE_DROP_ONCE_SPENT:ESP_NATIVE_DROP_ONCE_AVAILABLE);
+                    assert(!memcmp(&owner,&isolated,sizeof owner));
+                }
+                hostDropOnceEnd();++probes;
+            }
+        if(!pool&&m->subtype!=1U&&m->subtype!=12U&&m->subtype!=13U){
+            /* One real pool witness per nonempty eligible map. The original
+             * source's entitlement remains spent after pickup, rotating-slot
+             * overwrite, and independent pool checkpoint reconstruction. */
+            owner=fresh;
+            assert(EspNativeMonsterDropOnce_prepare(&owner,arena,roster,count,i,m->subtype,0x1ffU,&plan)&&plan.classify);
+            EspNativeGameplayMonsterDropSpawnPlan drop;
+            assert(EspNativeGameplayMonsterDrop_prepare(0x1ffU,m,&drop)&&drop.outcome==ESP_NATIVE_GAMEPLAY_MONSTER_DROP_SPAWN);
+            assert(EspNativeGameplayMonsterDrop_commit(&drop));
+            assert(EspNativeMonsterDropOnce_commit(&owner,&plan,arena,roster,count));
+            EspNativeMonsterDropOnce committed=owner;
+            assert(EspNativeGameplayMonsterDrop_setTaken(drop.slot,1));
+            EspNativeGameplayMonsterDrop_recordCommittedPickups(1U);
+            assert(!EspNativeMonsterDropOnce_prepare(&owner,arena,roster,count,count,m->subtype,0x1ffU,&plan));
+            for(unsigned k=0;k<8U;++k){
+                EspNativeGameplayMonsterDropSpawnPlan dog;
+                assert(EspNativeGameplayMonsterDrop_prepareDogCorpse(20U,32U,32U,&dog));
+                assert(EspNativeGameplayMonsterDrop_commit(&dog));
+            }
+            EspNativeGameplayMonsterDropSnapshot filled;
+            assert(EspNativeGameplayMonsterDrop_snapshot(&filled)&&filled.spawnSerial==9U);
+            assert(filled.records[drop.slot].type==ESP_NATIVE_GAMEPLAY_DOG_CORPSE_TYPE);
+            EspNativeGameplayMonsterDrop_reset();
+            assert(EspNativeGameplayMonsterDrop_restore(&filled));
+            assert(EspNativeGameplayMonsterDrop_snapshot(&after)&&!memcmp(&after,&filled,sizeof after));
+            owner=unknown;
+            assert(EspNativeMonsterDropOnce_restore(&owner,&committed,arena,roster,count));
+            assert(EspNativeMonsterDropOnce_prepare(&owner,arena,roster,count,i,m->subtype,0x1ffU,&plan)&&!plan.classify);
+            assert(EspNativeMonsterDropOnce_commit(&owner,&plan,arena,roster,count));
+            assert(!memcmp(&owner,&committed,sizeof owner));
+            assert(EspNativeGameplayMonsterDrop_snapshot(&after)&&!memcmp(&filled,&after,sizeof after));
+            assert(EspNativeGameplayMonsterDrop_restore(&empty));
+            ++pool;
+        }
+    }
+    assert(draws==3U*probes&&draws==spend+blocked+excluded+low&&rollback==spend);
+    assert(EspNativeGameplayMonsterDrop_snapshot(&after)&&!memcmp(&empty,&after,sizeof empty));
+    assert(allocCalls==alloc&&packReads==reads);
+    EspNativeGameplayMonsterDrop_reset();
+    printf("[SUBTYPE10-P3B-B4F-B5C-DROPONCE] PASS map=%s roster=%u histories=%u rngWordsEach=%u spent=%u spentNoItem=%u repeatBlocked=%u excluded=%u lowRetry=%u unknownRefused=%u unknownSafe=%u rollback=%u pool=%u ownerBytes=%u provider=INVALID\n",
+        map,count,probes,draws,spend,spentNoItem,blocked,excluded,low,unknownRefused,unknownSafe,rollback,pool,(unsigned)sizeof owner);
+}
+
 static void compareDrops(const char* map){
     EspNativeGameplayMonsterDropSnapshot initial,snap,after;
     EspNativeGameplayMonsterDrop_reset();
@@ -848,6 +1015,7 @@ static void comparePositions(unsigned ns,const char* map){
         EspNativeGameplayMonsterPositionSnapshot empty;
         assert(EspNativeGameplayMonsterPosition_snapshot(&empty)&&empty.count==0U);
         compareDrops(map);
+        compareDropOnce(map);
         printf("[SUBTYPE10-P3B-B4F-B3-PUBLISH] PASS map=%s enemies=0 linked=0 hidden=0 ordinary=0 specialDeferred=0 checkpoint=0\n",map);
         return;
     }
@@ -898,6 +1066,7 @@ static void comparePositions(unsigned ns,const char* map){
     assert(linked+hidden==count&&ordinary+special==linked);
     assert(checkpoint==(ordinary?1U:0U));
     compareDrops(map);
+    compareDropOnce(map);
     EspNativeGameplayMonsterMovementPublish_reset();
     EspNativeGameplayMonsterPosition_reset();
     memset(&monsterView,0,sizeof monsterView);

@@ -162,3 +162,32 @@ void hostDeathExercise(uint16_t sprite,const char* map,unsigned moved){
     printf("[SUBTYPE10-P3B-B4F-B5B-TX] PASS map=%s sprite=%u subtype=%u moved=%u specialRejected=%u normalCommits=%u waveRollback=%u dropSpawns=%u provider=INVALID\n",
            map,(unsigned)sprite,(unsigned)original.subtype,moved,special,special?0U:2U,special?0U:2U,spawned);
 }
+
+/* Scoped deterministic words; real native wrapper, no refill, no hidden
+ * generator access, no actual death/raise claim. */
+static Random_t dropOnceSaved,dropOnceStart;
+static unsigned dropOnceDraws,dropOnceActive;
+void hostDropOnceBegin(uint32_t first,uint32_t second,uint32_t third){
+    assert(!dropOnceActive);
+    dropOnceActive=1U;dropOnceDraws=0U;
+    Random_t* live=EspNativeProcessRng_live();
+    dropOnceSaved=*live;
+    memset(&dropOnceStart,0,sizeof dropOnceStart);
+    const uint32_t words[3]={first,second,third};
+    for(unsigned i=0;i<3U;++i)for(unsigned j=0;j<4U;++j)
+        dropOnceStart.randTable[i*4U+j]=(uint8_t)(words[i]>>(j*8U));
+    *live=dropOnceStart;
+}
+uint32_t hostDropOnceDraw(void){
+    assert(dropOnceActive&&dropOnceDraws<3U);
+    ++dropOnceDraws;
+    return (uint32_t)DoomRPG_randNextInt(EspNativeProcessRng_live());
+}
+void hostDropOnceEnd(void){
+    Random_t expected=dropOnceStart;
+    expected.nextRand=12;
+    assert(dropOnceActive&&dropOnceDraws==3U&&
+           !memcmp(EspNativeProcessRng_live(),&expected,sizeof expected));
+    *EspNativeProcessRng_live()=dropOnceSaved;
+    dropOnceActive=0U;
+}

@@ -43,6 +43,33 @@ def fragments():
     struct DropEntity* entity=&row;
     int rnd=(int)roll,drop_eType,drop_eSubType;byte eSubType;
 """ + classifier + "\n    *type=drop_eType;*sub=drop_eSubType;return drop_eType!=-1;\n}"
+    # Retain the original draw-before-gate and flag update, now with
+    # state carried across repeated deaths. The only adapted call is to
+    # the deterministic real native RNG word fixture, not the classifier.
+    draw = "    rnd = DoomRPG_randNextInt(&entity->doomRpg->random);"
+    require(drop.count(draw) == 1 and drop.index(draw) < start,
+            "original drop RNG ordering")
+    stateful = drop[drop.index(draw):end].replace(draw, "    rnd = (int)hostDropOnceDraw();")
+    stateful = stateful.replace("return;", "*info=entity->info; return 0;")
+    drop_lifecycle = """extern uint32_t hostDropOnceDraw(void);
+static int originalDropOnce(unsigned* info, byte subtype, int32_t parm, int* type, int* sub){
+    struct DropDef {byte eSubType; int32_t parm;} def={subtype,parm};
+    struct DropEntity {unsigned info; struct DropDef* def;} row={*info,&def};
+    struct DropEntity* entity=&row;
+    int rnd,drop_eType,drop_eSubType;byte eSubType;
+    *type=-1;*sub=0;
+""" + stateful + "\n    *info=entity->info;*type=drop_eType;*sub=drop_eSubType;return drop_eType!=-1;\n}"
+    # Exact raise flag writes from Combat.c; activation also only sets its
+    # active bit, and Game_linkEntity sets the linked flag. No drop-bit clear.
+    combat = read("Combat.c")
+    raise_start = combat.index("combat->curTarget->info |= 0x40000;")
+    raise_end = combat.index("CombatEntity_setHealth", raise_start)
+    flags = combat[raise_start:raise_end]
+    require("combat->curTarget->info &= 0xfdffffff;" in flags,
+            "original raise flag mask")
+    raise_oracle = "static void originalRaiseFlags(unsigned* info){\n" + flags.replace("combat->curTarget->info", "*info") + "\n}"
+    require("entity->info |= 0x80000;" in function(game, "Game_activate"),
+            "original activation bit")
     require(re.search(r"^#define BIT_AM_WALL 1\s*$", read("DoomRPG.h"), re.M),
             "original wall bit")
     start = render.index("\t\tif ((line->flags & 512) != 0) {")
@@ -82,7 +109,7 @@ def fragments():
         function(game, "Game_deactivate"), function(game, "Game_findMapEntityXY"),
         function(game, "Game_findMapEntityXYFlag"), load,
         function(game, "Game_unlinkEntity"), function(game, "Game_performDoorEvent"),
-        function(game, "Game_setLineLocked"), function(game, "Game_remove"), drop_oracle,
+        function(game, "Game_setLineLocked"), function(game, "Game_remove"), drop_oracle, drop_lifecycle, raise_oracle,
     ])
 
 def main():
@@ -186,6 +213,7 @@ def main():
     print("[SUBTYPE10-P3B-B4F-B4-CORPUS] PASS maps=13 realCrate=yes realDrop=yes originalDropClassifier=yes pickupTransaction=deferred provider=INVALID")
     print("[SUBTYPE10-P3B-B4F-B5A-CORPUS] PASS maps=13 actualResourceTransaction=yes realPlayer=yes realConsumedTaken=yes rendererAndHazard=controlled death=deferred provider=INVALID")
     print("[SUBTYPE10-P3B-B4F-B5B-CORPUS] PASS maps=13 actualSplash=yes realMonsterState=yes movedCorpse=yes originalDropClassifier=yes directGib=deferred dropOnceAfterRaise=deferred provider=INVALID")
+    print("[SUBTYPE10-P3B-B4F-B5C-CORPUS] PASS maps=13 candidateDropOnce=yes originalGateAndRaiseFlags=yes realRngWords=yes realDropPool=yes saveWiring=deferred combatWiring=deferred provider=INVALID")
 
 if __name__ == "__main__":
     main()
