@@ -15,3 +15,7 @@ Actual extracted Game_loadMapEntities final wall loop, Game_findMapEntityXYFlag,
 ## Remaining
 
 Need native read-only provider over actual initial and mutable chain semantics, including line definition fallback **type9** (existing navigation helper maps fallback to0), line placement/open state, raw wall-head replacement and later links, composed sprite state, drops/taken/consumed and script overlays. Audit shared wall sentinel and out-of-chain legacy link flags under actual map transitions; cannot assume a union of raw linked bits is complete. Native public composed getter currently calls syncOwner (can promote death), so a genuinely pure occupancy adapter needs a non-mutating composition boundary. Next differential original PAK census / line and sprite adapters before real near-corpse selection. No SAVE/PAK/partition change, no production admission, no merge. Local PlatformIO not run.
+
+## Host qualification — 2026-12-12
+
+Exact HEAD e7af2a5e240f3124fbbb178bbb7dea99922d9c07: push48914159743 / PR48914164405, all six jobs SUCCESS. Actual push marker SUBTYPE10-P3B-B4A-ORIGINAL PASS initialChains=20878 laterLinkUnlink=5220 mask=3f87 sentinel=destination invalid=10 scope=controlled-chain. Historical Chaingun/SDL-F25 restored. P3b-b3 physical qualification remains the earlier tested ab7b4018, not this host-only delta. No new flash required.

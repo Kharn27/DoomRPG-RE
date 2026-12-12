@@ -84,3 +84,42 @@ with tempfile.TemporaryDirectory(prefix="subtype10-death-origin-") as directory:
         "-I", str(root / "ESP32/include"),
         str(test / "monster_subtype10_death_origin_host.c"), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
+
+
+# P3b-b4b: compile actual new native line census translation unit and
+# original definition/geometry fragments. No public renderer getter stub.
+render = read("Render.c")
+start = render.index("\t\tif ((line->flags & 512) != 0) {")
+end = render.index("\n\t\tif (line->texture == 7)", start)
+nudge = render[start:end]
+start = game.index("\t\tent = EntityDef_lookup(game->doomRpg->entityDef, 305 + line->texture);")
+end = game.index("\n\t\tif (ent) {", start)
+definition = game[start:end]
+start = game.index("\t\t\tx = line->vert1.x + ((line->vert2.x - line->vert1.x) / 2);", end)
+end = game.index("\n\t\t\tGame_linkEntity(game, entity, x >> 6, y >> 6);", start)
+placement = game[start:end]
+assert "ent = game->entities[0].def;" in definition
+assert "line->flags & 0x4000" in placement
+wrapper = r"""
+static int original_line(const EspMapLine* raw,uint16_t* tile,uint8_t* type){
+    Line_t local={{raw->x1,raw->y1},{raw->x2,raw->y2},(int)raw->flags,raw->texture};
+    Line_t* line=&local;
+    Root root={0};Game g={0};Game* game=&g;
+    g.doomRpg=&root;g.entities[0].def=&wallDef;
+    EntityDef_t* ent;int x,y;
+""" + nudge + "\n" + definition + "\n    if (!ent) return 0;\n" + placement + r"""
+    assert(x>=0&&y>=0&&x<2048&&y<2048);
+    *tile=(uint16_t)((y>>6)*32+(x>>6));*type=(uint8_t)ent->eType;
+    return 1;
+}
+"""
+with tempfile.TemporaryDirectory(prefix="subtype10-lines-") as directory:
+    d = Path(directory)
+    (d / "legacy_line.inc").write_text(wrapper, encoding="utf-8")
+    exe = d / "lines"
+    subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+        "-I", str(d), "-I", str(root / "ESP32/include"),
+        str(test / "monster_subtype10_line_census_host.c"),
+        str(root / "ESP32/src/esp_native_subtype10_line_census.c"),
+        "-o", str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)
