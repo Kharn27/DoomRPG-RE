@@ -100,6 +100,20 @@ def main():
             "void heap_caps_free(void*);\n", encoding="utf-8")
         exe = d / "initial"
         src = ROOT / "ESP32/src"
+        # Publisher bridge uses the normal host configuration (no runner-only gates).
+        bridge_objects = []
+        for unit in (ROOT / "ESP32/test/monster_subtype10_position_publish_host.c",
+                     src / "esp_native_gameplay_monster_movement_publish.c",
+                     src / "esp_doomrpg_process_rng.c",
+                     src / "esp_native_rng_replay_guard.c"):
+            obj = d / (unit.stem + ".o")
+            subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+                            "-ffunction-sections", "-fdata-sections",
+                            "-DDOOMRPG_ESP32=1", "-DDOOMRPG_PERF_GAME_P1=0",
+                            "-I", str(ROOT / "ESP32/test/oracles"),
+                            "-I", str(ROOT / "ESP32/include"), "-I", str(ROOT / "src"),
+                            "-c", str(unit), "-o", str(obj)], check=True)
+            bridge_objects.append(str(obj))
         subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
                         "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
                         "-DDOOMRPG_CYD_TEST_RUNNER=1", "-I", str(d),
@@ -112,6 +126,8 @@ def main():
                         str(src / "esp_map_line_texture_state.c"),
                         str(src / "esp_map_sprite_topology.c"),
                         str(src / "esp_native_gameplay_sprite_overlay.c"),
+                        str(src / "esp_native_gameplay_monster_position.c"),
+                        *bridge_objects,
                         "-o", str(exe)], check=True)
         for name, proof in zip(MAPS, PROOF):
             key = name_hash(name + ".bsp")
@@ -122,13 +138,14 @@ def main():
                     "original BSP proof: " + name)
             # Original bytes, not regenerated geometry or a modified fixture.
             data = defs + b"".join(sprites) + b"".join(lines) + bsp[-2304:-2048]
-            subprocess.run([str(exe), str(len(defs)), str(len(sprites)), str(len(lines)), name],
+            subprocess.run([str(exe), str(len(defs)), str(len(sprites)), str(len(lines)), name, str(crc)],
                            input=data, check=True)
     print("[SUBTYPE10-P3B-B4C-CORPUS] PASS maps=13 tiles=13312 deliveryBspAndDefs=byte-identical scope=initial-only")
     print("[SUBTYPE10-P3B-B4D-CORPUS] AUDIT_COMPLETE maps=13 baseRead=pure resetPollution=observed; per-map PARITY or DIVERGENCE governs admission")
     print("[SUBTYPE10-P3B-B4E-CORPUS] PASS maps=13 scope=controlled-line-transitions duplicateLink=fail-closed removeScript=stub")
     print("[SUBTYPE10-P3B-B4F-CORPUS] AUDIT_COMPLETE maps=13 realLineOwners=yes removeScript=stub mixedChains=synthetic provider=INVALID")
     print("[SUBTYPE10-P3B-B4F-B2-CORPUS] PASS maps=13 actualRawRelink=yes originalChains=yes destinationLegality=not-tested provider=INVALID")
+    print("[SUBTYPE10-P3B-B4F-B3-CORPUS] PASS maps=13 realPosition=yes realPublisher=yes realRng=yes renderer=controlled specialAdmission=no provider=INVALID")
 
 if __name__ == "__main__":
     main()

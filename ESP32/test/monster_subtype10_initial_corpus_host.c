@@ -12,6 +12,7 @@
 #include "esp_map_line_texture_state.h"
 #include "esp_map_sprite_topology.h"
 #include "esp_native_gameplay_monster_position.h"
+#include "esp_native_gameplay_monster_movement_publish.h"
 
 #define N 4096
 #define BIT_AM_WALL 1
@@ -103,10 +104,22 @@ int EspMapSpriteTopology_getVisualState(uint32_t index,uint8_t* v){
 int EspMapSpriteTopology_getEntity(uint32_t index,uint8_t* t,uint8_t* sub,uint16_t* s,uint16_t* o){
     return EspMapSpriteTopology_getEntityBase(index,t,sub,s,o);
 }
-int EspNativeGameplayMonsterMovementPublish_isProjected(uint16_t index){(void)index;return 0;}
-const EspNativeGameplayMonsterPositionRecord* EspNativeGameplayMonsterPosition_find(uint16_t index){
-    (void)index;abort();
+/* Controlled logical MonsterState records, sourced from real BSP topology.
+ * Actual position and publication TUs are linked. The bridge owns a controlled
+ * renderer and player; no native AI planning or MonsterState init claim. */
+static EspNativeGameplayMonsterRecord monsterRecords[ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT];
+static EspNativeGameplayMonsterView monsterView;
+const EspNativeGameplayMonsterView* EspNativeGameplayMonsterState_view(void){
+    return monsterView.count?&monsterView:NULL;
 }
+const EspNativeGameplayMonsterRecord* EspNativeGameplayMonsterState_find(uint16_t index){
+    for(unsigned i=0;i<monsterView.count;++i)
+        if(monsterRecords[i].spriteIndex==index)return &monsterRecords[i];
+    return NULL;
+}
+unsigned hostPublishExercise(const EspNativeGameplayMonsterPositionRecord* before,
+                             const EspNativeGameplayMonsterPositionRecord* after,
+                             uint8_t subtype, unsigned checkpoint);
 int EspNativeGameplayMonsterAttackVisual_isPoseSprite(uint32_t index){(void)index;return 0;}
 
 static uint8_t topologyCopy[7*N];
@@ -491,6 +504,89 @@ static void compareSpriteRelinks(unsigned ns,const char* map){
            map,linked,moves[0],moves[1],moves[2],moves[3],rejected,stale,nested);
 }
 
+
+/* Actual 8-byte spatial owner, actual topology, actual native publisher,
+ * renderer projection and process RNG. Build logical enemy records from
+ * source definitions rather than pretending to run MonsterState initialization. */
+static void comparePositions(unsigned ns,const char* map){
+    const EspMapSpriteTopologyView* v=EspMapSpriteTopology_view();
+    assert(v&&v->spriteCount==ns);
+    unsigned count=0,hidden=0,linked=0,ordinary=0,special=0,checkpoint=0;
+    for(unsigned i=0;i<ns;++i){
+        uint8_t type,sub;uint16_t link,rank;
+        assert(EspMapSpriteTopology_getEntityBase(i,&type,&sub,&link,&rank));
+        if(type!=ESP_MAP_ENTITY_TYPE_ENEMY)continue;
+        assert(count<ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT);
+        assert(link&ESP_MAP_SPRITE_TOPOLOGY_EXISTS);
+        monsterRecords[count].spriteIndex=(uint16_t)i;
+        monsterRecords[count].subtype=sub;
+        monsterRecords[count].alive=1U;
+        ++count;
+    }
+    assert(count==v->enemyCount);
+    monsterView.records=monsterRecords;
+    monsterView.count=count;
+    monsterView.sourceArenaFNV1a=runtime.arenaFNV1a;
+    EspNativeGameplayMonsterMovementPublish_reset();
+    if(!count){
+        EspNativeGameplayMonsterPositionSnapshot empty;
+        assert(EspNativeGameplayMonsterPosition_snapshot(&empty)&&empty.count==0U);
+        printf("[SUBTYPE10-P3B-B4F-B3-PUBLISH] PASS map=%s enemies=0 linked=0 hidden=0 ordinary=0 specialDeferred=0 checkpoint=0\n",map);
+        return;
+    }
+    unsigned reads=packReads,alloc=allocCalls;
+    assert(EspNativeGameplayMonsterPosition_ensure());
+    assert(allocCalls==alloc+1U&&packReads==reads);
+    const EspNativeGameplayMonsterPositionView* p=EspNativeGameplayMonsterPosition_view();
+    assert(p&&p->count==count&&p->ownerBytes==8U*count);
+    EspNativeGameplayMonsterPositionSnapshot initial,after;
+    assert(EspNativeGameplayMonsterPosition_snapshot(&initial));
+    EspMapSpriteTopologyView baseline;
+    memcpy(&baseline,v,sizeof baseline);
+    memcpy(topologyCopy,v->storage,v->storageBytes);
+    for(unsigned i=0;i<count;++i){
+        uint16_t sprite=monsterRecords[i].spriteIndex;
+        uint8_t type,sub;uint16_t link,rank;
+        assert(EspMapSpriteTopology_getEntityBase(sprite,&type,&sub,&link,&rank));
+        const EspNativeGameplayMonsterPositionRecord* pos=EspNativeGameplayMonsterPosition_find(sprite);
+        assert(pos&&pos->spriteIndex==sprite);
+        EspMapSprite raw;
+        assert(EspMapRuntime_getMapSpriteBase(sprite,&raw));
+        unsigned tile=link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK;
+        if(!(link&ESP_MAP_SPRITE_TOPOLOGY_LINKED)&&(raw.info&0x10000UL)){
+            tile=((unsigned)raw.y>>6U)*32U+((unsigned)raw.x>>6U);
+        }
+        assert(pos->tileIndex==tile&&pos->worldX==(tile%32U)*64U+32U&&
+               pos->worldY==(tile/32U)*64U+32U);
+        if(!(link&ESP_MAP_SPRITE_TOPOLOGY_LINKED)){++hidden;continue;}
+        ++linked;
+        EspNativeGameplayMonsterPositionRecord b,a;
+        int dx=tile%32U==31U?-64:64;
+        assert(!EspNativeGameplayMonsterPosition_prepareCardinalMove(sprite,64,64,&b,&a));
+        assert(EspNativeGameplayMonsterPosition_prepareCardinalMove(sprite,dx,0,&b,&a));
+        assert(!memcmp(pos,&b,sizeof b)&&a.tileIndex==(unsigned)((int)tile+dx/64));
+        alloc=allocCalls;reads=packReads;
+        unsigned loaded=hostPublishExercise(&b,&a,sub,checkpoint==0U);
+        if(sub==10U){assert(!loaded);++special;}
+        else{++ordinary;checkpoint+=loaded;}
+        assert(packReads==reads);
+        /* A staged restore uses exactly one transient snapshot and one new
+         * spatial owner. Normal publish/recovery requires no allocation. */
+        assert(allocCalls==alloc+(loaded?2U:0U));
+        assert(!memcmp(&baseline,v,sizeof baseline)&&
+               !memcmp(topologyCopy,v->storage,v->storageBytes));
+        assert(EspNativeGameplayMonsterPosition_snapshot(&after)&&
+               !memcmp(&initial,&after,sizeof initial));
+    }
+    assert(linked+hidden==count&&ordinary+special==linked);
+    assert(checkpoint==(ordinary?1U:0U));
+    EspNativeGameplayMonsterMovementPublish_reset();
+    EspNativeGameplayMonsterPosition_reset();
+    memset(&monsterView,0,sizeof monsterView);
+    printf("[SUBTYPE10-P3B-B4F-B3-PUBLISH] PASS map=%s enemies=%u linked=%u hidden=%u ordinary=%u specialDeferred=%u checkpoint=%u restored=exact provider=INVALID\n",
+           map,count,linked,hidden,ordinary,special,checkpoint);
+}
+
 static void compareMutableOwners(unsigned nl,const char* map){
     const EspMapLineStateView* v=EspMapLineState_viewBase();
     const EspMapLineTextureStateView* t=EspMapLineTextureState_view();
@@ -605,7 +701,7 @@ static int readTypes(void* ignored,uint16_t tile,uint32_t* out){
 static void readExact(void* dst,size_t len){assert(fread(dst,1,len,stdin)==len);}
 
 int main(int argc,char** argv){
-    assert(argc==5);
+    assert(argc==6);
     defBytes=(unsigned)strtoul(argv[1],NULL,10);
     unsigned ns=(unsigned)strtoul(argv[2],NULL,10),nl=(unsigned)strtoul(argv[3],NULL,10);
     assert(defBytes>=2&&defBytes<=sizeof rawDefs&&ns<=N&&nl<=N);
@@ -621,6 +717,8 @@ int main(int argc,char** argv){
     EspAssetPackEntry entry={0};entry.size=defBytes;
     assert(EspEntityDefTypeCatalog_buildFromPackEntry(&entry));
     runtime.arena=rawSprites;runtime.mapSprites=rawSprites;runtime.mapSpriteCount=ns;runtime.mapSpriteBytes=ns*5;
+    /* Original BSP CRC is a nonzero host identity, not a runtime arena FNV. */
+    runtime.arenaFNV1a=(uint32_t)strtoul(argv[5],NULL,10);assert(runtime.arenaFNV1a);
     runtime.lines=rawLines;runtime.lineCount=nl;runtime.lineBytes=nl*10;
     runtime.blockMap=block;runtime.blockMapBytes=sizeof block;
     g.doomRpg=&root;
@@ -648,6 +746,7 @@ int main(int argc,char** argv){
     assert(EspMapSpriteTopology_buildFromRuntime(&entry));
     compareOwner(ns,argv[4]);
     compareSpriteRelinks(ns,argv[4]);
+    comparePositions(ns,argv[4]);
     EspMapSpriteTopology_reset();
     assert(!EspMapSpriteTopology_isReady());
 
