@@ -93,7 +93,7 @@ static int originalDropOnce(unsigned* info, byte subtype, int32_t parm, int* typ
     load = load.replace(wall, wall.replace("(sizeof(game->entityDb) / sizeof(Entity_t*))",
                                             "(int)(sizeof(game->entityDb) / sizeof(Entity_t*))"))
     trim = function(read("Entity.c"), "Entity_trimCorpsePile")
-    require(trim.count("entity->doomRpg->game") == 3, "original trim game references")
+    require(trim.count("entity->doomRpg->game") == 2, "original trim game references")
     trim = trim.replace("void Entity_trimCorpsePile(Entity_t* entity,", "static void originalTrim(Game_t* game,")
     trim = trim.replace("entity->doomRpg->game", "game").replace("entity->doomRpg->render", "game->doomRpg->render")
     return "\n\n".join([
