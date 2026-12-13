@@ -191,3 +191,33 @@ void hostDropOnceEnd(void){
     *EspNativeProcessRng_live()=dropOnceSaved;
     dropOnceActive=0U;
 }
+
+/* Exact production prospectiveGib and the original threshold gate extracted
+ * from Combat_calcParticleIntensity, adapted only for packed stat reads. */
+#include "gib_predicate.inc"
+void hostGibAudit(const char* map){
+    const EspNativeGameplayMonsterView* v=EspNativeGameplayMonsterState_view();
+    assert(v&&v->records);
+    unsigned cases=0,gibs=0;
+    assert(!prospectiveGib(NULL,1,1,1U));
+    for(unsigned i=0;i<v->count;++i){
+        const EspNativeGameplayMonsterRecord* m=&v->records[i];
+        uint32_t p=m->param1;
+        int total=p1Health(p)+p1Armor(p);
+        int threshold=((p1MaxHealth(p)<<16)/637)>>8;
+        int hits[]={0,total-1,total,total+1,total+threshold-1,total+threshold,total+threshold+1,total+threshold+32};
+        for(unsigned k=0;k<sizeof hits/sizeof hits[0];++k){
+            int damage=hits[k];if(damage<0)continue;
+            for(unsigned split=0;split<3U;++split){
+                int armorDamage=split==0U?0:split==1U?damage/2:damage;
+                for(uint8_t distance=0;distance<4U;++distance){
+                    int expected=originalGib(p,m->subtype,damage-armorDamage,armorDamage,distance);
+                    assert(prospectiveGib(m,damage-armorDamage,armorDamage,distance)==expected);
+                    ++cases;gibs+=(unsigned)expected;
+                }
+            }
+        }
+    }
+    printf("[SUBTYPE10-P3B-B4F-B5D-GIB] PASS map=%s roster=%u cases=%u gib=%u scope=threshold-predicate-only provider=INVALID\n",
+        map,(unsigned)v->count,cases,gibs);
+}

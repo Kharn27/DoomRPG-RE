@@ -16,6 +16,7 @@
 #include "esp_native_gameplay_crate_state.h"
 #include "esp_native_gameplay_monster_drop.h"
 #include "esp_native_monster_drop_once.h"
+#include "esp_native_subtype10_corpse_trim.h"
 
 _Static_assert(sizeof(EspNativeMonsterDropOnce)==36U,"bounded drop-once candidate");
 
@@ -54,6 +55,8 @@ typedef struct {
 #include <stdbool.h>
 typedef bool boolean;
 static void EntityMonster_reset(EntityMonster_t* m){memset(m,0,sizeof *m);}
+/* Controlled sight-sound leaf; ring activation executes the original body. */
+static int EntityMonster_getSoundID(EntityMonster_t* m,int kind){assert(m&&kind==1);return 0;}
 static void Entity_initspawn(Entity_t* e){assert(e && e->def);}
 /* Original initspawn initializes stats/flags/render mode, not tile linkage,
  * entity definitions or coordinates. Deliberately not a stats/RNG oracle. */
@@ -87,6 +90,7 @@ const EspNativeGameplayMonsterRecord* hostRealMonsterFind(uint16_t index);
 int hostCombatEntity(uint32_t index,uint8_t* t,uint8_t* sub,uint16_t* s,uint16_t* o);
 int hostCombatVisual(uint32_t index,uint8_t* v);
 void hostDeathInit(void);
+void hostGibAudit(const char* map);
 void hostDeathFinish(void);
 void hostDeathExercise(uint16_t sprite,const char* map,unsigned moved);
 void hostDeathMoved(const EspNativeGameplayMonsterPositionRecord* before,const EspNativeGameplayMonsterPositionRecord* after,uint8_t subtype,const char* map);
@@ -1077,6 +1081,161 @@ static void comparePositions(unsigned ns,const char* map){
 
 /* Actual MonsterState and Combat owners, with the original immutable roster.
  * Earlier controlled movement and drop audits retain their original seams. */
+
+/* Existing native order and trim primitives exercised against original
+ * Game_loadMapEntities/activate/deactivate/trim on every source roster.
+ * Coordinates/flags of pile deaths and raises are controlled, not world
+ * linkage, combat, or legal resurrection. Restore original fixture exactly. */
+typedef struct CorpseAuditRow_s {
+    EspNativeSubtype10CorpseCandidate row;
+    Entity_t* entity;
+    uint8_t gib,hidden;
+} CorpseAuditRow;
+typedef struct CorpseAudit_s {
+    EspNativeSubtype10InactiveOrder order;
+    CorpseAuditRow rows[ESP_SUBTYPE10_INACTIVE_MAX];
+    uint16_t count;
+} CorpseAudit;
+static CorpseAuditRow* auditRow(CorpseAudit* a,uint16_t sprite){
+    for(uint16_t i=0;i<a->count;++i)if(a->rows[i].row.sprite==sprite)return &a->rows[i];
+    return NULL;
+}
+static int auditCorpseRead(void* context,uint16_t ordinal,EspNativeSubtype10CorpseCandidate* out){
+    CorpseAudit* a=context;
+    if(ordinal>=a->order.count||!out)return 0;
+    CorpseAuditRow* row=auditRow(a,a->order.sprites[ordinal]);
+    if(!row)return 0;
+    *out=row->row;return 1;
+}
+static void auditRing(CorpseAudit* a){
+    Entity_t* e=g.inactiveMonsters;
+    if(!a->order.count){assert(!e);}
+    else {
+        assert(e);
+        for(unsigned i=0;i<a->order.count;++i){
+            assert(e&&e->monster&&!(e->info&0x80000));
+            assert((unsigned)(e->info&65535)==a->order.sprites[i]+1U);
+            assert(e->monster->nextOnList->monster->prevOnList==e);
+            assert(e->monster->prevOnList->monster->nextOnList==e);
+            e=e->monster->nextOnList;
+        }
+        assert(e==g.inactiveMonsters);
+    }
+    for(unsigned i=0;i<a->count;++i){
+        CorpseAuditRow* row=&a->rows[i];
+        Entity_t* entity=row->entity;
+        Sprite_t* s=&render.mapSprites[row->row.sprite];
+        assert(row->row.x==s->x&&row->row.y==s->y);
+        assert(row->row.corpse==!!(s->info&0x1000000));
+        assert(row->row.reserved==!!(entity->info&0x2000000));
+        assert(row->gib==!!(entity->info&0x20000));
+        assert(row->hidden==!!(s->info&0x10000));
+        assert((EspNativeSubtype10Inactive_index(&a->order,row->row.sprite)>=0)==!(entity->info&0x80000));
+    }
+}
+static void auditActivate(CorpseAudit* a,CorpseAuditRow* row){
+    assert(EspNativeSubtype10Inactive_remove(&a->order,row->row.sprite));
+    Game_activate(&g,row->entity);auditRing(a);
+}
+static unsigned auditDeath(CorpseAudit* a,CorpseAuditRow* row,unsigned gib,unsigned reserve,unsigned* reservedTrim,unsigned* headKept){
+    Entity_t* e=row->entity;
+    Sprite_t* s=&render.mapSprites[row->row.sprite];
+    assert(e->info&0x40000);
+    e->info&=~0x40000; /* controlled original death entry */
+    s->info=(s->info&0xffffe1ffU)|0x800U;
+    row->gib=(uint8_t)gib;
+    if(gib){
+        e->info|=0x20000;s->info|=0x10000;row->hidden=1U;
+    }else{
+        s->info|=0x1000000;row->row.corpse=1U;
+    }
+    unsigned trimmed=0;
+    if(!gib){
+        EspNativeSubtype10TrimPlan plan;
+        assert(EspNativeSubtype10Trim_plan(row->row.x,row->row.y,&a->order,auditCorpseRead,a,&plan));
+        if(a->order.count){
+            CorpseAuditRow* head=auditRow(a,a->order.sprites[0]);
+            assert(head);
+            if(head->row.corpse&&head->row.x==row->row.x&&head->row.y==row->row.y)++*headKept;
+            assert(!(plan.bits[0]&1U));
+        }
+        originalTrim(&g,row->row.x,row->row.y);
+        for(unsigned i=0;i<a->order.count;++i)if(plan.bits[i>>3]&(1U<<(i&7U))){
+            CorpseAuditRow* target=auditRow(a,a->order.sprites[i]);assert(target&&target->row.corpse);
+            if(target->row.reserved)++*reservedTrim;
+            target->row.corpse=0U;target->gib=target->hidden=1U;++trimmed;
+        }
+        assert(trimmed==plan.count);
+    }
+    if(reserve){row->row.reserved=1U;e->info|=0x2000000;}
+    /* Original Game_deactivate appends only if active. Inactive death
+     * retains its ordinal, including the deliberately excluded head. */
+    if(e->info&0x80000)assert(EspNativeSubtype10Inactive_append(&a->order,row->row.sprite));
+    Game_deactivate(&g,e);auditRing(a);
+    return trimmed;
+}
+static void compareCorpseRings(const char* map){
+    savedGame=g;savedRender=render;
+    unsigned scenarios=0,roster=0,initial=0,activations=0,normal=0,gibs=0,trimmed=0,reservedTrim=0,headKept=0,raises=0;
+    for(unsigned scenario=0;scenario<3U;++scenario){
+        g=savedGame;render=savedRender;
+        CorpseAudit a={0};
+        for(int i=2;i<g.firstDropIndex;++i){
+            Entity_t* e=&g.entities[i];
+            if(e->def->eType!=1)continue;
+            assert(a.count<ESP_SUBTYPE10_INACTIVE_MAX);
+            uint16_t sprite=(uint16_t)((e->info&65535)-1U);
+            Sprite_t* s=&render.mapSprites[sprite];
+            CorpseAuditRow* row=&a.rows[a.count++];
+            row->entity=e;row->row.sprite=sprite;
+            /* Actual original coordinates in scenario 0; controlled same
+             * point / neighboring point pile arrangements in 1/2. */
+            if(scenario==1U){s->x=160;s->y=160;}
+            if(scenario==2U){s->x=(i%3==0)?224:160;s->y=160;}
+            row->row.x=(int16_t)s->x;row->row.y=(int16_t)s->y;
+            e->info|=0x40000;
+            e->info&=~(0x20000|0x2000000);
+            s->info&=~0x1000000;
+            row->hidden=(uint8_t)!!(s->info&0x10000);
+            assert(EspNativeSubtype10Inactive_append(&a.order,sprite));++initial;
+        }
+        assert(a.count==(unsigned)g.numMonsters);
+        if(!scenario)roster=a.count;
+        if(!a.count)continue;
+        ++scenarios;auditRing(&a);
+        /* Activate all but the original head in scenario 2. Reverse order
+         * ensures the original roster ordinal cannot stand in for ring order. */
+        for(unsigned i=a.count;i>(scenario==2U?1U:0U);--i){
+            auditActivate(&a,&a.rows[i-1U]);++activations;
+        }
+        for(unsigned j=0;j<a.count;++j){
+            unsigned i=scenario==0U?a.count-1U-j:j;
+            unsigned gib=(i%4U)==3U;
+            trimmed+=auditDeath(&a,&a.rows[i],gib,!gib&&(i%3U)==1U,&reservedTrim,&headKept);
+            if(gib)++gibs;else ++normal;
+        }
+        /* Controlled raise flag/activation only. No occupancy check, HP,
+         * actual resurrection admission, drop history or relink here. */
+        for(unsigned i=0;i<a.count;++i){
+            CorpseAuditRow* row=&a.rows[i];
+            if(!row->row.corpse||row->gib)continue;
+            Sprite_t* s=&render.mapSprites[row->row.sprite];
+            s->info&=0xfeffe1ffU;row->row.corpse=0U;
+            unsigned info=(unsigned)row->entity->info;
+            originalRaiseFlags(&info);row->entity->info=(int)info;
+            row->row.reserved=0U;
+            auditActivate(&a,row);++raises;++activations;
+            trimmed+=auditDeath(&a,row,0U,0U,&reservedTrim,&headKept);++normal;
+            break;
+        }
+        auditRing(&a);
+    }
+    g=savedGame;render=savedRender;
+    assert(!memcmp(&g,&savedGame,sizeof g)&&!memcmp(&render,&savedRender,sizeof render));
+    printf("[SUBTYPE10-P3B-B4F-B5D-RING] PASS map=%s roster=%u scenarios=%u initialRows=%u activations=%u normal=%u gib=%u trimmed=%u reservedTrim=%u headKept=%u raises=%u restored=exact provider=INVALID\n",
+        map,roster,scenarios,initial,activations,normal,gibs,trimmed,reservedTrim,headKept,raises);
+}
+
 static void compareDeathTransactions(unsigned ns,const char* map){
     const EspMapSpriteTopologyView* v=EspMapSpriteTopology_view();
     unsigned moved=0,stationary=0,special=0;
@@ -1085,6 +1244,7 @@ static void compareDeathTransactions(unsigned ns,const char* map){
         resourceProjection=crateProjection=realMonsterState=1U;
         assert(EspNativeGameplayCrateState_ensure());
         hostDeathInit();
+        hostGibAudit(map);
         deathProjection=1U;
         assert(EspNativeGameplayMonsterPosition_ensure());
         memcpy(topologyCopy,v->storage,v->storageBytes);
@@ -1288,6 +1448,7 @@ int main(int argc,char** argv){
     compareCrates(ns,argv[4]);
     compareResourceTransactions(ns,argv[4]);
     compareDeathTransactions(ns,argv[4]);
+    compareCorpseRings(argv[4]);
     EspMapSpriteTopology_reset();
     assert(!EspMapSpriteTopology_isReady());
 

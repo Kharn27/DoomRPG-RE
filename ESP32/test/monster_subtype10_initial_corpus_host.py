@@ -92,6 +92,10 @@ static int originalDropOnce(unsigned* info, byte subtype, int32_t parm, int* typ
     # Explicit equivalent cast: the array size fits int; preserve -Werror.
     load = load.replace(wall, wall.replace("(sizeof(game->entityDb) / sizeof(Entity_t*))",
                                             "(int)(sizeof(game->entityDb) / sizeof(Entity_t*))"))
+    trim = function(read("Entity.c"), "Entity_trimCorpsePile")
+    require(trim.count("entity->doomRpg->game") == 3, "original trim game references")
+    trim = trim.replace("void Entity_trimCorpsePile(Entity_t* entity,", "static void originalTrim(Game_t* game,")
+    trim = trim.replace("entity->doomRpg->game", "game").replace("entity->doomRpg->render", "game->doomRpg->render")
     return "\n\n".join([
         "static void original_line_nudge(Line_t* line) {\n" + line + "\n}",
         "static void original_sprite_nudge(Sprite_t* mapSprite) {\n" + sprite + "\n}",
@@ -106,11 +110,38 @@ static int originalDropOnce(unsigned* info, byte subtype, int32_t parm, int* typ
     }
     original_link(game,entity,x,y);
 }""",
-        function(game, "Game_deactivate"), function(game, "Game_findMapEntityXY"),
+        function(game, "Game_deactivate"), function(game, "Game_activate"), trim,
+        function(game, "Game_findMapEntityXY"),
         function(game, "Game_findMapEntityXYFlag"), load,
         function(game, "Game_unlinkEntity"), function(game, "Game_performDoorEvent"),
         function(game, "Game_setLineLocked"), function(game, "Game_remove"), drop_oracle, drop_lifecycle, raise_oracle,
     ])
+
+def gib_fragments():
+    # Exact current production predicate, not a second implementation.
+    native = (ROOT / "ESP32/src/esp_native_gameplay_monster_combat.c").read_text()
+    accessors = [re.search(r"^static uint8_t " + n + r"\([^\n]+$", native, re.M).group()
+                 for n in ("p1Health", "p1MaxHealth", "p1Armor")]
+    start = native.index("static int prospectiveGib(")
+    end = native.index("\n}\n", start) + 2
+    legacy = function(read("Combat.c"), "Combat_calcParticleIntensity")
+    start_a = legacy.index("int a = ")
+    end_a = legacy.index(";", start_a) + 1
+    gate = legacy[legacy.index("if (a <= 0)", end_a):legacy.index("int i4", end_a)]
+    inner = re.search(r"if \(i == 1 && .*?\) \{", gate).group()
+    # Adapt only external field reads to equivalent packed native stats.
+    def adapt(s):
+        for old, new in (("CombatEntity_getHealth(&combat->curTarget->monster->ce)", "p1Health(p)"),
+                         ("CombatEntity_getArmor(&combat->curTarget->monster->ce)", "p1Armor(p)"),
+                         ("CombatEntity_getMaxHealth(&combat->curTarget->monster->ce)", "p1MaxHealth(p)"),
+                         ("combat->damage", "damage"), ("combat->armorDamage", "armorDamage"),
+                         ("combat->curTarget->def->eSubType", "subtype")):
+            s = s.replace(old, new)
+        return s
+    original = "static int originalGib(uint32_t p, uint8_t subtype, int damage, int armorDamage, int i){\n"
+    original += adapt(legacy[start_a:end_a]) + "\nif(a <= 0){\n" + adapt(inner) + "return 1;}}\nreturn 0;\n}"
+    require("combat->curTarget->info |= 0x20000;" in gate, "original gib flag")
+    return "\n".join(accessors + [native[start:end], original])
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -131,6 +162,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="subtype10-initial-") as directory:
         d = Path(directory)
         (d / "legacy_initial.inc").write_text(fragments(), encoding="utf-8")
+        (d / "gib_predicate.inc").write_text(gib_fragments(), encoding="utf-8")
         # Host-only allocator shim for the existing native catalog.
         (d / "esp_heap_caps.h").write_text(
             "#include <stddef.h>\n#define MALLOC_CAP_8BIT 1U\n"
@@ -214,6 +246,7 @@ def main():
     print("[SUBTYPE10-P3B-B4F-B5A-CORPUS] PASS maps=13 actualResourceTransaction=yes realPlayer=yes realConsumedTaken=yes rendererAndHazard=controlled death=deferred provider=INVALID")
     print("[SUBTYPE10-P3B-B4F-B5B-CORPUS] PASS maps=13 actualSplash=yes realMonsterState=yes movedCorpse=yes originalDropClassifier=yes directGib=deferred dropOnceAfterRaise=deferred provider=INVALID")
     print("[SUBTYPE10-P3B-B4F-B5C-CORPUS] PASS maps=13 candidateDropOnce=yes originalGateAndRaiseFlags=yes realRngWords=yes realDropPool=yes saveWiring=deferred combatWiring=deferred provider=INVALID")
+    print("[SUBTYPE10-P3B-B4F-B5D-CORPUS] PASS maps=13 originalInactiveRing=yes nativeTrimPlan=yes actualGibPredicate=yes directDeathTransaction=deferred syntheticPile=yes provider=INVALID")
 
 if __name__ == "__main__":
     main()
