@@ -13,6 +13,7 @@ import cyd_test_report as report
 from cyd_test_lazy_inverse import MIGRATIONS, restore_lazy
 from cyd_test_mission_inverse import MIGRATIONS as MISSION_MIGRATIONS, restore_mission
 from cyd_test_script_inverse import MIGRATIONS as SCRIPT_MIGRATIONS, restore_script
+from cyd_test_pdm_inverse import MIGRATIONS as PDM_MIGRATIONS, restore_pdm
 
 SOURCE_BLOBS = {
     "ESP32/src/cyd_test_script_cursor.c": "afbf418af4d1ea8bf6d577f2d05bce71dc8f37f4",
@@ -49,6 +50,15 @@ call=re.compile(r'CYD_TEST_WIRE\(('+literal+r'), ('+literal+r')\)')
 seen=set()
 for path,sha in SOURCE_BLOBS.items():
     current=(root/path).read_text()
+    for old,new,count in PDM_MIGRATIONS.get(path,()):
+        assert current.count(new)==count, path
+        try:
+            restore_pdm(path,current.replace(new,'!'+new[1:],1))
+        except AssertionError:
+            pass
+        else:
+            raise AssertionError('changed PDM transport leaf accepted: '+path)
+    current=restore_pdm(path,current)
     for old,new,count in SCRIPT_MIGRATIONS.get(path,()):
         try:
             restore_script(path,current.replace(new,'!'+new[1:],1))

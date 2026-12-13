@@ -1,5 +1,6 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
 #include "cyd_test_wire.h"
+#include "cyd_test_pdm_transport.h"
 #include <Arduino.h>
 #include <SD.h>
 #include <driver/i2s.h>
@@ -89,17 +90,8 @@ bool lockSD(uint32_t& maxWait) {
 }
 void unlockSD(){EspSdAudioGate::give();}
 bool drainEvents(QueueHandle_t q,bool measured) {
-    i2s_event_t e{};
-    for(unsigned n=0;n<40U&&xQueueReceive(q,&e,0)==pdTRUE;++n) {
-        if(e.type==I2S_EVENT_DMA_ERROR)++ctx.errors;
-        if(!measured)continue;
-        if(e.type==I2S_EVENT_TX_Q_OVF)++ctx.overflow;
-        if(e.type==I2S_EVENT_TX_DONE) {
-            if(e.size!=bytes)++ctx.errors;
-            ++ctx.txEvents;ctx.txBytes+=(uint32_t)e.size;
-        }
-    }
-    return !ctx.errors&&!ctx.overflow;
+    return CydTestPdmTransport::drain(q,measured,40U,bytes,
+        ctx.errors,ctx.overflow,ctx.txEvents,ctx.txBytes);
 }
 bool writeBlock() {
     size_t written=0;
@@ -199,15 +191,9 @@ void worker(void*) {
         ctx.sourceFrames=wav.frames;
         ctx.heapOpen=heap8();
         reason="install";
-        i2s_config_t cfg{};
-        cfg.mode=(i2s_mode_t)(I2S_MODE_MASTER|I2S_MODE_TX|I2S_MODE_PDM);
-        cfg.sample_rate=rate;cfg.bits_per_sample=I2S_BITS_PER_SAMPLE_16BIT;
-        cfg.channel_format=I2S_CHANNEL_FMT_ONLY_LEFT;
-        cfg.communication_format=I2S_COMM_FORMAT_STAND_I2S;
-        cfg.dma_buf_count=ctx.dmaCount;cfg.dma_buf_len=frames;
-        cfg.tx_desc_auto_clear=true;cfg.use_apll=false;
         if(dac_output_disable(DAC_CHANNEL_2)!=ESP_OK||rtc_gpio_deinit(pin)!=ESP_OK)break;
-        if(i2s_driver_install(port,&cfg,40,&q)!=ESP_OK)break;
+        if(CydTestPdmTransport::install(I2S_CHANNEL_FMT_ONLY_LEFT,
+            ctx.dmaCount,frames,40,&q)!=ESP_OK)break;
         installed=true;
         ctx.heapDriver=heap8();ctx.largest8=larger8();ctx.largestDMA=largerDMA();
         reason="heap_guard";
@@ -218,11 +204,8 @@ void worker(void*) {
         for(unsigned n=0;n<ctx.dmaCount;++n)
             if(!writeBlock()||!drainEvents(q,false)){prime=false;break;}
         if(!prime||!drainEvents(q,false))break;
-        i2s_pin_config_t pins{};
-        pins.mck_io_num=I2S_PIN_NO_CHANGE;pins.bck_io_num=I2S_PIN_NO_CHANGE;
-        pins.ws_io_num=I2S_PIN_NO_CHANGE;pins.data_in_num=I2S_PIN_NO_CHANGE;pins.data_out_num=pin;
         routed=true;
-        if(i2s_set_pin(port,&pins)!=ESP_OK)break;
+        if(CydTestPdmTransport::route()!=ESP_OK)break;
         ctx.maxWriteUs=0;ctx.fnv=2166136261U;
         Serial.printf(CYD_TEST_WIRE("[CYDTEST] PDM-WORKER-BEGIN PASS core=%u rate=22050 gain=%u dmaCount=%u dmaFrames=480 stackBytes=4096 heapBefore=%u heapTask=%u heapOpen=%u heapDriver=%u largest8=%u largestDMA=%u sourceFrames=%u\n", "[CYDTEST] W1 1038 %u %u %u %u %u %u %u %u %u %u !\n"),
             (unsigned)ctx.workerCore,(unsigned)ctx.gainPct,(unsigned)ctx.dmaCount,(unsigned)ctx.heapBefore,(unsigned)ctx.heapTask,
