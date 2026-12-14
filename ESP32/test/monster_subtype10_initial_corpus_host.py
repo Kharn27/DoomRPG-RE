@@ -200,7 +200,9 @@ def main():
                 # that can inspect its private journal; no firmware seam.
                 compile_unit = d / unit.name
                 fixture = ROOT / "ESP32/test/monster_subtype10_splash_interleave_host.inc"
-                compile_unit.write_text(unit.read_text() + "\n" + fixture.read_text(),
+                # Include the source in place so quoted local headers keep
+                # their original search directory (not the temporary one).
+                compile_unit.write_text(f'#include "{unit}"\n#include "{fixture}"\n',
                                         encoding="utf-8")
             subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
                             "-ffunction-sections", "-fdata-sections",
