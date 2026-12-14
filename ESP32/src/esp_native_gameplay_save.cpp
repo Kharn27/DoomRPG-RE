@@ -4348,6 +4348,30 @@ extern "C" int EspNativeGameplaySave_cydTestSlot(uint8_t slot, int* clean) {
 /* P2a: real save transport and actual drop-section restore, not full loadNow.
  * Diagnostic slot must be absent; no personal path can reach the SD guard. */
 namespace {
+// Shared diagnostic slot-10 lease: admission never deletes preexisting data.
+// Callers retain their historical selector preconditions and rollback order.
+__attribute__((noinline,noclone))
+bool cydTestMissionAcquire(int* clean) {
+    selectSaveSlot(10U);
+    const bool paths=CydTestStorage::allows(kSavePath)&&CydTestStorage::allows(kTempPath)&&
+        CydTestStorage::allows(kBackupPath)&&!kLegacySavePath&&!kLegacyBackupPath;
+    if(!paths||SD.exists(kSavePath)||SD.exists(kTempPath)||SD.exists(kBackupPath)){
+        selectSaveSlot(1U);
+        activeReadPath=kSavePath;
+        *clean=paths?1:0;
+        return 0;
+    }
+    return true;
+}
+// Only after successful acquisition of all three absent diagnostic paths.
+// Caller reasserts slot 10 after replacement-session reset when required.
+__attribute__((noinline,noclone))
+bool cydTestMissionRemove() {
+    if(SD.exists(kTempPath))(void)SD.remove(kTempPath);
+    if(SD.exists(kSavePath))(void)SD.remove(kSavePath);
+    if(SD.exists(kBackupPath))(void)SD.remove(kBackupPath);
+    return !SD.exists(kTempPath)&&!SD.exists(kSavePath)&&!SD.exists(kBackupPath);
+}
 bool missionWriteVersionFixture(uint16_t version, bool corruptCrc) {
     auto& prefix=saveWorkspace.write;
     EspNativeGameplayCrateTransformSnapshot crates{};
@@ -4460,15 +4484,7 @@ extern "C" int EspNativeGameplaySave_cydTestMissionStorage(int* clean) {
     if(!clean)return 0;
     *clean=0;
     if(slotMode||slotArmed||mainSlotReady||activeSlot!=1U||activeReadPath!=kSavePath)return 0;
-    selectSaveSlot(10U);
-    const bool paths=CydTestStorage::allows(kSavePath)&&CydTestStorage::allows(kTempPath)&&
-        CydTestStorage::allows(kBackupPath)&&!kLegacySavePath&&!kLegacyBackupPath;
-    if(!paths||SD.exists(kSavePath)||SD.exists(kTempPath)||SD.exists(kBackupPath)){
-        selectSaveSlot(1U);
-        activeReadPath=kSavePath;
-        *clean=paths?1:0; // Preexisting files not owned and never removed.
-        return 0;
-    }
+    if(!cydTestMissionAcquire(clean))return 0; // Preexisting files not owned and never removed.
     EspNativeGameplayMonsterDropSnapshot original{},after{};
     missionHeap("fixture-entry");
     const bool captured=EspNativeGameplayMonsterDrop_snapshot(&original)!=0;
@@ -4478,10 +4494,7 @@ extern "C" int EspNativeGameplaySave_cydTestMissionStorage(int* clean) {
         EspNativeGameplayMonsterDrop_snapshot(&after)&&!memcmp(&original,&after,sizeof after));
     // All three paths were absent at acquisition. Own only these paths,
     // including partial output from failed writes or renames.
-    if(SD.exists(kTempPath))(void)SD.remove(kTempPath);
-    if(SD.exists(kSavePath))(void)SD.remove(kSavePath);
-    if(SD.exists(kBackupPath))(void)SD.remove(kBackupPath);
-    const bool removed=!SD.exists(kTempPath)&&!SD.exists(kSavePath)&&!SD.exists(kBackupPath);
+    const bool removed=cydTestMissionRemove();
     selectSaveSlot(1U);
     activeReadPath=kSavePath;
     *clean=restored&&removed;
@@ -4500,15 +4513,7 @@ extern "C" int EspNativeGameplaySave_cydTestMissionReload(
     if((version!=11U&&version!=12U)||!expectedPlayer||!expectedDrops||slotMode||slotArmed||mainSlotReady||
        activeSlot!=1U||activeReadPath!=kSavePath)return 0;
     const uint8_t previousFocus=slotFocus;
-    selectSaveSlot(10U);
-    const bool paths=CydTestStorage::allows(kSavePath)&&CydTestStorage::allows(kTempPath)&&
-        CydTestStorage::allows(kBackupPath)&&!kLegacySavePath&&!kLegacyBackupPath;
-    if(!paths||SD.exists(kSavePath)||SD.exists(kTempPath)||SD.exists(kBackupPath)){
-        selectSaveSlot(1U);
-        activeReadPath=kSavePath;
-        *clean=paths?1:0;
-        return 0;
-    }
+    if(!cydTestMissionAcquire(clean))return 0;
     EspNativeGameplayMonsterDropSnapshot original{},dirtyDrops{};
     EspNativeGameplayPlayerState dirtyPlayer{};
     uint32_t count=0U;
@@ -4579,10 +4584,7 @@ extern "C" int EspNativeGameplaySave_cydTestMissionReload(
     // Never let an unexpected selector change redirect deletion.
     if(activeSlot!=10U)ok=false;
     selectSaveSlot(10U);
-    if(SD.exists(kTempPath))(void)SD.remove(kTempPath);
-    if(SD.exists(kSavePath))(void)SD.remove(kSavePath);
-    if(SD.exists(kBackupPath))(void)SD.remove(kBackupPath);
-    *clean=!SD.exists(kTempPath)&&!SD.exists(kSavePath)&&!SD.exists(kBackupPath);
+    *clean=cydTestMissionRemove();
     selectSaveSlot(1U);
     activeReadPath=kSavePath;
     if(ok&&*clean)printf("[CYDTEST] MISSION-RELOAD-LOAD PASS version=%u picked=%s player=exact drops=exact resume=pending removed=1 userIO=0\n",(unsigned)version,version==12U?"1":"unknown");
@@ -4599,15 +4601,7 @@ extern "C" int EspNativeGameplaySave_cydTestMonsterReload(
     if(!expectedPlayer||slotMode||slotArmed||mainSlotReady||
        activeSlot!=1U||activeReadPath!=kSavePath)return 0;
     const uint8_t previousFocus=slotFocus;
-    selectSaveSlot(10U);
-    const bool paths=CydTestStorage::allows(kSavePath)&&CydTestStorage::allows(kTempPath)&&
-        CydTestStorage::allows(kBackupPath)&&!kLegacySavePath&&!kLegacyBackupPath;
-    if(!paths||SD.exists(kSavePath)||SD.exists(kTempPath)||SD.exists(kBackupPath)){
-        selectSaveSlot(1U);
-        activeReadPath=kSavePath;
-        *clean=paths?1:0;
-        return 0;
-    }
+    if(!cydTestMissionAcquire(clean))return 0;
     NativeSaveCore preview{};
     EspNativeGameplayPlayerState player{};
     uint8_t secretOpen=0U;
@@ -4641,10 +4635,7 @@ extern "C" int EspNativeGameplaySave_cydTestMonsterReload(
         EspNativeGameplaySession_canService()&&!EspNativeGameplaySession_isActive();
     if(activeSlot!=10U)ok=false;
     selectSaveSlot(10U);
-    if(SD.exists(kTempPath))(void)SD.remove(kTempPath);
-    if(SD.exists(kSavePath))(void)SD.remove(kSavePath);
-    if(SD.exists(kBackupPath))(void)SD.remove(kBackupPath);
-    *clean=!SD.exists(kTempPath)&&!SD.exists(kSavePath)&&!SD.exists(kBackupPath);
+    *clean=cydTestMissionRemove();
     selectSaveSlot(1U);
     activeReadPath=kSavePath;
     if(ok&&*clean)printf("[CYDTEST] MISSION-MONSTER-LOAD PASS map=1 version=12 player=exact resume=pending removed=1 userIO=0 secretLine=%u open=1\n",secretLine);
