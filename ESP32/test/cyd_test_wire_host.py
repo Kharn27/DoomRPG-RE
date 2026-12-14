@@ -15,6 +15,7 @@ from cyd_test_mission_inverse import MIGRATIONS as MISSION_MIGRATIONS, restore_m
 from cyd_test_script_inverse import (MIGRATIONS as SCRIPT_MIGRATIONS, MODAL_MIGRATIONS,
                                      restore_script_latest, restore_script_prior)
 from cyd_test_pdm_inverse import MIGRATIONS as PDM_MIGRATIONS, restore_pdm
+from cyd_test_ui_inverse import MIGRATIONS as UI_MIGRATIONS, restore_ui
 
 SOURCE_BLOBS = {
     "ESP32/src/cyd_test_script_cursor.c": "afbf418af4d1ea8bf6d577f2d05bce71dc8f37f4",
@@ -51,6 +52,17 @@ call=re.compile(r'CYD_TEST_WIRE\(('+literal+r'), ('+literal+r')\)')
 seen=set()
 for path,sha in SOURCE_BLOBS.items():
     current=(root/path).read_text()
+    for old,new,count in UI_MIGRATIONS.get(path,()):
+        assert current.count(new)==count, path
+        mutant=current.replace(new,'\x01'+new[1:],1)
+        assert mutant!=current, (path,new)
+        try:
+            restore_ui(path,mutant)
+        except AssertionError:
+            pass
+        else:
+            raise AssertionError('changed UI executor leaf accepted: '+path)
+    current=restore_ui(path,current)
     for old,new,count in PDM_MIGRATIONS.get(path,()):
         assert current.count(new)==count, path
         # Some call sites already begin with '!'; prepend an impossible
