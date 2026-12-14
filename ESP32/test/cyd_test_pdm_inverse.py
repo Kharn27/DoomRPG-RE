@@ -79,6 +79,31 @@ MIGRATIONS = {
             "!planActiveMove(hop.from,hop.to)",
             "!planMove(ESP_NATIVE_GAMEPLAY_ACTION_MOVE_FORWARD,hop.from,hop.to,ActivePath)",
             1
+        ],
+        [
+            "// Core1 only: actual input classifier, dispatcher and rendered rotation.",
+            "// Read-only witness over the actual native records, never a copied arena.\n// Caller has already admitted count/records for the initial fingerprint.\n__attribute__((noinline,noclone)) uint32_t monsterRecordsHash(\n    const EspNativeGameplayMonsterView* monsters) {\n    return hashBytes(2166136261U,reinterpret_cast<const uint8_t*>(monsters->records),\n        monsters->count*sizeof(*monsters->records));\n}\n__attribute__((noinline,noclone)) bool monsterExact(\n    const EspNativeGameplayMonsterView* monsters,uint32_t count,\n    uint32_t records,uint32_t position) {\n    return monsters&&monsters->count==count&&monsters->records&&\n        monsterRecordsHash(monsters)==records&&\n        EspNativeGameplayMonsterPosition_fingerprint()==position;\n}\n// Core1 only: actual input classifier, dispatcher and rendered rotation.",
+            1
+        ],
+        [
+            "const uint32_t recordsBefore=count?hashBytes(2166136261U,\n        reinterpret_cast<const uint8_t*>(monsters->records),\n        count*sizeof(*monsters->records)):0U;",
+            "const uint32_t recordsBefore=count?monsterRecordsHash(monsters):0U;",
+            1
+        ],
+        [
+            "(count&&(!monsters||monsters->count!=count||!monsters->records||\n          hashBytes(2166136261U,reinterpret_cast<const uint8_t*>(monsters->records),\n          count*sizeof(*monsters->records))!=recordsBefore||\n          EspNativeGameplayMonsterPosition_fingerprint()!=posBefore)))return false;",
+            "(count&&!monsterExact(monsters,count,recordsBefore,posBefore)))return false;",
+            1
+        ],
+        [
+            "const uint32_t monsterRecords=hashBytes(2166136261U,\n        reinterpret_cast<const uint8_t*>(monsters->records),\n        monsters->count*sizeof(*monsters->records));",
+            "const uint32_t monsterRecords=monsterRecordsHash(monsters);",
+            1
+        ],
+        [
+            "!monsters||monsters->count!=30U||!monsters->records||\n       hashBytes(2166136261U,reinterpret_cast<const uint8_t*>(monsters->records),\n          monsters->count*sizeof(*monsters->records))!=monsterRecords||\n       EspNativeGameplayMonsterPosition_fingerprint()!=monsterPos||",
+            "!monsterExact(monsters,30U,monsterRecords,monsterPos)||",
+            1
         ]
     ]
 }

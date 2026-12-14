@@ -251,3 +251,81 @@ with tempfile.TemporaryDirectory() as work:
     subprocess.run(["c++","-std=c++11","-Wall","-Wextra","-Werror",str(path),"-o",str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
 print("P7h4b resident preflight: 102 historical outcomes, exact native call order/logs and 7 negative mutants PASS")
+
+# P7h4c: exact raw-record and position witnesses, with no snapshot storage.
+# Retain the null/count/records short circuit and defer position lookup until
+# the raw record hash has matched. Before-state admission stays in the callers.
+leaves="\n".join(body(current,sig) for sig in (
+    "uint32_t hashBytes(","__attribute__((noinline,noclone)) uint32_t monsterRecordsHash(",
+    "__attribute__((noinline,noclone)) bool monsterExact("))
+program=r"""
+#include <cassert>
+#include <cstdint>
+#include <cstddef>
+struct EspNativeGameplayMonsterRecord {
+    uint32_t param1,param2;uint16_t spriteIndex,defTile;
+    uint8_t subtype,mType,alternateAttack,alive;
+};
+static_assert(sizeof(EspNativeGameplayMonsterRecord)==16,"historical raw record");
+struct EspNativeGameplayMonsterView {
+    const EspNativeGameplayMonsterRecord* records;uint32_t count;
+};
+static unsigned posCalls;
+static uint32_t actualPosition;
+uint32_t EspNativeGameplayMonsterPosition_fingerprint(){++posCalls;return actualPosition;}
+""" + leaves + r"""
+static uint32_t historicalHash(const EspNativeGameplayMonsterView* m,uint32_t count){
+    const auto* p=reinterpret_cast<const uint8_t*>(m->records);
+    uint32_t h=2166136261U;
+    for(size_t i=0;i<count*sizeof(*m->records);++i)h=(h^p[i])*16777619U;
+    return h;
+}
+static bool historicalExact(const EspNativeGameplayMonsterView* m,uint32_t count,
+    uint32_t records,uint32_t pos){
+    return m&&m->count==count&&m->records&&
+        historicalHash(m,count)==records&&EspNativeGameplayMonsterPosition_fingerprint()==pos;
+}
+int main(){
+    EspNativeGameplayMonsterRecord records[31]{};
+    for(unsigned i=0;i<31;++i){
+        records[i].param1=i*17;records[i].param2=0xaabbccddu^i;
+        records[i].spriteIndex=i+12;records[i].defTile=i*4;
+        records[i].subtype=i%14;records[i].alive=1;
+    }
+    const EspNativeGameplayMonsterView baseline{records,30};
+    const uint32_t hash=historicalHash(&baseline,30);
+    assert(monsterRecordsHash(&baseline)==hash);
+    for(unsigned count=1;count<=30;++count){
+        const EspNativeGameplayMonsterView m{records,count};
+        assert(monsterRecordsHash(&m)==historicalHash(&m,count));
+    }
+    for(unsigned byte=0;byte<=480;++byte)
+    for(unsigned shape=0;shape<4;++shape)
+    for(unsigned hashMatch=0;hashMatch<2;++hashMatch)
+    for(unsigned positionMatch=0;positionMatch<2;++positionMatch){
+        auto* raw=reinterpret_cast<uint8_t*>(records);
+        if(byte<480)raw[byte]^=0x80;
+        const EspNativeGameplayMonsterView m{shape==2?nullptr:records,shape==3?31U:30U};
+        const auto* view=shape==1?nullptr:&m;
+        const uint32_t expectedHash=hashMatch?hash:hash^1U;
+        actualPosition=positionMatch?17U:19U;
+        posCalls=0;const bool want=historicalExact(view,30,expectedHash,17);
+        const unsigned calls=posCalls;posCalls=0;
+        assert(monsterExact(view,30,expectedHash,17)==want&&posCalls==calls);
+        if(byte<480)raw[byte]^=0x80;
+    }
+}
+"""
+with tempfile.TemporaryDirectory() as work:
+    path=Path(work)/"monsters.cpp";exe=Path(work)/"monsters"
+    for old,new in (("monsters->count==count&&",""),("monsterRecordsHash(monsters)==records&&",""),
+                    ("EspNativeGameplayMonsterPosition_fingerprint()==position","true"),
+                    ("monsters->count*sizeof(*monsters->records)","monsters->count")):
+        assert old in leaves,old
+        path.write_text(program.replace(leaves,leaves.replace(old,new,1),1))
+        subprocess.run(["c++","-std=c++11","-Wall","-Wextra",str(path),"-o",str(exe)],check=True)
+        assert subprocess.run([str(exe)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,cwd=work).returncode!=0,old
+    path.write_text(program)
+    subprocess.run(["c++","-std=c++11","-Wall","-Wextra","-Werror",str(path),"-o",str(exe)],check=True)
+    subprocess.run([str(exe)],check=True)
+print("P7h4c monster witnesses: 7696 historical outcomes, 30 raw hash lengths, exact position short circuit and 4 negative mutants PASS")

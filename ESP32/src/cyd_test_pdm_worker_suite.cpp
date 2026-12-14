@@ -301,6 +301,20 @@ CydTestResult setup(void*,uint8_t id) {
     if(!makeCue("5063.wav",5063U,0U,ctx.cues[0])||!makeCue("5045.wav",5045U,1U,ctx.cues[1]))return CYD_TEST_FAIL;
     return startWorker();
 }
+// Read-only witness over the actual native records, never a copied arena.
+// Caller has already admitted count/records for the initial fingerprint.
+__attribute__((noinline,noclone)) uint32_t monsterRecordsHash(
+    const EspNativeGameplayMonsterView* monsters) {
+    return hashBytes(2166136261U,reinterpret_cast<const uint8_t*>(monsters->records),
+        monsters->count*sizeof(*monsters->records));
+}
+__attribute__((noinline,noclone)) bool monsterExact(
+    const EspNativeGameplayMonsterView* monsters,uint32_t count,
+    uint32_t records,uint32_t position) {
+    return monsters&&monsters->count==count&&monsters->records&&
+        monsterRecordsHash(monsters)==records&&
+        EspNativeGameplayMonsterPosition_fingerprint()==position;
+}
 // Core1 only: actual input classifier, dispatcher and rendered rotation.
  // No movement, menus, physical input or gameplay audio service admitted.
 __attribute__((noinline)) bool liveTurn() {
@@ -319,9 +333,7 @@ __attribute__((noinline)) bool liveTurn() {
     const auto* monsters=EspNativeGameplayMonsterState_view();
     const uint32_t count=resident.map==1U?30U:0U;
     if(count&&(!monsters||monsters->count!=count||!monsters->records))return false;
-    const uint32_t recordsBefore=count?hashBytes(2166136261U,
-        reinterpret_cast<const uint8_t*>(monsters->records),
-        count*sizeof(*monsters->records)):0U;
+    const uint32_t recordsBefore=count?monsterRecordsHash(monsters):0U;
     const uint32_t posBefore=count?EspNativeGameplayMonsterPosition_fingerprint():0U;
     if(count&&!posBefore)return false;
     const uint32_t activeBefore=EspNativeGameplayMonsterActivation_count();
@@ -350,10 +362,7 @@ __attribute__((noinline)) bool liveTurn() {
     monsters=EspNativeGameplayMonsterState_view();
     const uint32_t activeAfter=EspNativeGameplayMonsterActivation_count();
     if(activeAfter<activeBefore||activeAfter>count||
-       (count&&(!monsters||monsters->count!=count||!monsters->records||
-          hashBytes(2166136261U,reinterpret_cast<const uint8_t*>(monsters->records),
-          count*sizeof(*monsters->records))!=recordsBefore||
-          EspNativeGameplayMonsterPosition_fingerprint()!=posBefore)))return false;
+       (count&&!monsterExact(monsters,count,recordsBefore,posBefore)))return false;
     ++ctx.liveTurns;
     Serial.printf(CYD_TEST_WIRE("[CYDTEST] PDM-LIVE-TURN PASS step=%u seq=%u angle=%u frameFNV=%08x beforeFNV=%08x us=%u heap=%u epoch=%u playing=1 position=stable player=exact immutable=1 queue=empty closed=1 map=%u monsters=%u monsterStable=1 activeBefore=%u activeAfter=%u\n", "[CYDTEST] W1 1039 %u %u %u %08x %08x %u %u %u %u %u %u %u !\n"),
         (unsigned)ctx.liveTurns,(unsigned)seq,(unsigned)to,(unsigned)frame,(unsigned)previous,
@@ -439,9 +448,7 @@ __attribute__((noinline)) bool fixtureMove(bool setup) {
     const uint32_t player=EspNativeGameplayPlayerState_fingerprint();
     const uint32_t monsterPos=EspNativeGameplayMonsterPosition_fingerprint();
     const uint32_t lineFNV=lines->stateFNV1a;
-    const uint32_t monsterRecords=hashBytes(2166136261U,
-        reinterpret_cast<const uint8_t*>(monsters->records),
-        monsters->count*sizeof(*monsters->records));
+    const uint32_t monsterRecords=monsterRecordsHash(monsters);
     if(!monsterPos||!planMove(action,src,dst,setup?EntranceSetup:EntranceLive))return false;
     const int64_t start=esp_timer_get_time();
     uint32_t seq=0;
@@ -455,10 +462,7 @@ __attribute__((noinline)) bool fixtureMove(bool setup) {
        v->destX!=v->viewX||v->destY!=v->viewY||
        !resources||resources->pendingMove||resources->fatal||resources->consumedCount!=consumed||
        EspNativeGameplayPlayerState_fingerprint()!=player||!lines||lines->stateFNV1a!=lineFNV||
-       !monsters||monsters->count!=30U||!monsters->records||
-       hashBytes(2166136261U,reinterpret_cast<const uint8_t*>(monsters->records),
-          monsters->count*sizeof(*monsters->records))!=monsterRecords||
-       EspNativeGameplayMonsterPosition_fingerprint()!=monsterPos||
+       !monsterExact(monsters,30U,monsterRecords,monsterPos)||
        EspNativeGameplayMonsterActivation_count()!=0U||
        !EspNativeResidentGameplay_turnLampWorld()||EspNativeResidentGameplay_turnLampBusy()||
        EspNativeGameplayInput_peek()->pending||!CydTestFixture_matchesResidentRuntime(&resident.live.source)||
