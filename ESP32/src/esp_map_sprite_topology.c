@@ -865,6 +865,75 @@ int EspMapSpriteTopology_rollbackPreparedRelink(
     return 1;
 }
 
+/* Hash the exact existing storage layout with a substituted order and
+ * serial. Both preparation and rollback can authenticate their proposed
+ * full image BEFORE writing a byte. Not a new persistent fingerprint. */
+static uint32_t reinsertHash(uint16_t sprite,uint16_t order,uint16_t serial) {
+    const uint32_t offset=(uint32_t)(linkOrdersLE-topologyStorage)+2U*sprite;
+    uint32_t hash=hashStorageRange(2166136261U,0U,offset);
+    hash=hashByte(hash,(uint8_t)order);
+    hash=hashByte(hash,(uint8_t)(order>>8U));
+    hash=hashStorageRange(hash,offset+2U,topologyView.storageBytes);
+    hash=hashByte(hash,(uint8_t)serial);
+    return hashByte(hash,(uint8_t)(serial>>8U));
+}
+static int reinsertBase(uint16_t sprite,uint16_t tile) {
+    const uint16_t required=ESP_MAP_SPRITE_TOPOLOGY_EXISTS|
+        ESP_MAP_SPRITE_TOPOLOGY_HAS_SPRITE_ENT|ESP_MAP_SPRITE_TOPOLOGY_LINKED|
+        ESP_MAP_SPRITE_TOPOLOGY_ALIVE;
+    if(!EspMapSpriteTopology_isReady()||sprite>=topologyView.spriteCount||
+       tile>ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK||
+       entityTypes[sprite]!=ESP_MAP_ENTITY_TYPE_ENEMY)return 0;
+    uint16_t state=linkStateAt(sprite);
+    return (state&required)==required&&!(state&ESP_MAP_SPRITE_TOPOLOGY_CORPSE_MASK)&&
+           (state&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK)==tile&&
+           linkOrderAt(sprite)!=0U&&linkOrderAt(sprite)<=topologyView.nextLinkOrder;
+}
+int EspMapSpriteTopology_prepareMonsterReinsert(uint16_t spriteIndex,
+    uint16_t tileIndex,EspMapSpriteTopologyMonsterReinsert* out) {
+    const EspMapRuntimeView* runtime=EspMapRuntime_view();
+    if(!out||!runtime||!runtime->arenaFNV1a||
+       !reinsertBase(spriteIndex,tileIndex)||topologyView.nextLinkOrder==UINT16_MAX)return 0;
+    EspMapSpriteTopologyMonsterReinsert next={0};
+    next.arenaFNV=runtime->arenaFNV1a;
+    next.beforeFNV=topologyView.stateFNV1a;
+    next.spriteIndex=spriteIndex;next.tileIndex=tileIndex;
+    next.linkState=linkStateAt(spriteIndex);next.orderBefore=linkOrderAt(spriteIndex);
+    next.serialBefore=topologyView.nextLinkOrder;
+    next.serialAfter=(uint16_t)(next.serialBefore+1U);
+    next.afterFNV=reinsertHash(spriteIndex,next.serialAfter,next.serialAfter);
+    *out=next;return 1;
+}
+int EspMapSpriteTopology_commitMonsterReinsert(
+    const EspMapSpriteTopologyMonsterReinsert* tx) {
+    EspMapSpriteTopologyMonsterReinsert expected;
+    if(!tx||!EspMapSpriteTopology_prepareMonsterReinsert(tx->spriteIndex,tx->tileIndex,&expected)||
+       tx->arenaFNV!=expected.arenaFNV||tx->beforeFNV!=expected.beforeFNV||
+       tx->afterFNV!=expected.afterFNV||tx->linkState!=expected.linkState||
+       tx->orderBefore!=expected.orderBefore||tx->serialBefore!=expected.serialBefore||
+       tx->serialAfter!=expected.serialAfter)return 0;
+    setLinkOrder(tx->spriteIndex,tx->serialAfter);
+    topologyView.nextLinkOrder=tx->serialAfter;
+    topologyView.stateFNV1a=tx->afterFNV;
+    return 1;
+}
+int EspMapSpriteTopology_rollbackMonsterReinsert(
+    const EspMapSpriteTopologyMonsterReinsert* tx) {
+    const EspMapRuntimeView* runtime=EspMapRuntime_view();
+    if(!tx||!runtime||!tx->arenaFNV||runtime->arenaFNV1a!=tx->arenaFNV||
+       !reinsertBase(tx->spriteIndex,tx->tileIndex)||
+       tx->serialBefore==UINT16_MAX||!tx->orderBefore||tx->orderBefore>tx->serialBefore||
+       tx->serialAfter!=(uint16_t)(tx->serialBefore+1U)||
+       topologyView.nextLinkOrder!=tx->serialAfter||
+       topologyView.stateFNV1a!=tx->afterFNV||
+       linkStateAt(tx->spriteIndex)!=tx->linkState||linkOrderAt(tx->spriteIndex)!=tx->serialAfter||
+       reinsertHash(tx->spriteIndex,tx->orderBefore,tx->serialBefore)!=tx->beforeFNV)return 0;
+    setLinkOrder(tx->spriteIndex,tx->orderBefore);
+    topologyView.nextLinkOrder=tx->serialBefore;
+    topologyView.stateFNV1a=tx->beforeFNV;
+    return 1;
+}
+
 static EspMapSpriteTopologyStatus showCommand(
     const EspMapEventDescriptor* descriptor,
     uint32_t commandOffset,

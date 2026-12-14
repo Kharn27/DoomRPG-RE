@@ -487,10 +487,10 @@ static void raiseStageFixtures(void){
         monsters[3].nextAttacker=E(4);
         uint32_t packed=stats?UINT32_C(0xffff0100):UINT32_C(0x0107ff00);
         monsters[3].ce.param1=packed;
-        if(occupation==1U){
-            E(6)->def=&defs[6];defs[6].eType=1;
+        if(occupation!=2U){
+            E(6)->def=&defs[6];defs[6].eType=occupation==1U?1:3;
             Game_linkEntity(&game,E(6),S(3)->x>>6,S(3)->y>>6);
-        }else if(occupation==2U){canvas.destX=S(3)->x;canvas.destY=S(3)->y;}
+        }else{canvas.destX=S(3)->x;canvas.destY=S(3)->y;}
         EspNativeGameplayMonsterRecord records[4]={0};
         EspNativeGameplayMonsterPositionRecord positions[4]={0};
         for(unsigned i=0;i<4U;++i){
@@ -537,6 +537,7 @@ static void raiseStageFixtures(void){
             assert(!(S(3)->info&(SPECIAL|0x1e00U))&&!(E(3)->info&RESERVED));
             assert((E(3)->info&(ACTIVE|ALIVE|LINKED))==(ACTIVE|ALIVE|LINKED));
             assert(monsters[3].nextAttacker==NULL&&facingCalls==1);
+            assert(game.entityDb[E(3)->linkIndex]==E(3)&&E(3)->nextOnTile==E(6)&&E(6)->prevOnTile==E(3));
             assert(strcmp(hud.text,"fixture is revived!")==0);
             assert(!EspNativeSubtype10Reservations_raw(&stage.reservations,1U)&&
                    !memcmp(&life.drops,&stage.lifecycle.drops,sizeof life.drops));

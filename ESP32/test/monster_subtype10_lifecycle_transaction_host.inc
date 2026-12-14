@@ -455,6 +455,20 @@ static void lifeRaiseStage(const EspNativeSubtype10Reservations* reserved,
     assert(EspNativeGameplayMonsterState_snapshot(&before)&&EspNativeGameplayMonsterDrop_snapshot(&drops)&&
            EspNativeGameplayPlayerState_snapshot(&player)&&EspNativeGameplayMonsterPosition_snapshot(&positions));
     const unsigned cues=hostDeathCues();
+    const EspMapSpriteTopologyView* topology=EspMapSpriteTopology_view();
+    assert(topology&&topology->storageBytes<=7U*1024U);
+    const EspMapSpriteTopologyView topologyBefore=*topology;
+    uint8_t topologyBytes[7U*1024U];
+    memcpy(topologyBytes,topology->storage,topology->storageBytes);
+    uint8_t type,sub;uint16_t link,order;
+    assert(EspMapSpriteTopology_getEntityBase(target,&type,&sub,&link,&order));
+    const unsigned spatial=(link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK)==tile;
+    EspMapSpriteTopologyMonsterReinsert reinsert,unchangedLink;
+    memset(&reinsert,0xa5,sizeof reinsert);unchangedLink=reinsert;
+    assert(!EspMapSpriteTopology_prepareMonsterReinsert(target,(uint16_t)((link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK)^1U),&reinsert));
+    assert(!memcmp(&reinsert,&unchangedLink,sizeof reinsert));
+    assert(EspMapSpriteTopology_getEntity(target,&type,&sub,&link,&order));
+    assert(type==1U&&!(link&(ESP_MAP_SPRITE_TOPOLOGY_LINKED|ESP_MAP_SPRITE_TOPOLOGY_ALIVE))&&!order);
     EspNativeSubtype10RaiseStage stage,unchanged;
     memset(&stage,0xa5,sizeof stage);unchanged=stage;
     assert(EspNativeSubtype10Raise_prepare(&life,reserved,&combatOwner.deathOrigins,m,lifeTx.positions,
@@ -490,12 +504,46 @@ static void lifeRaiseStage(const EspNativeSubtype10Reservations* reserved,
         assert(live&&!memcmp(live,&stage.before,sizeof *live));
         assert(p1Health(stage.after.param1)==p1MaxHealth(stage.before.param1)&&
                p1Armor(stage.after.param1)==p1MaxArmor(stage.before.param1));
+        if(spatial){
+            assert(EspMapSpriteTopology_prepareMonsterReinsert(target,stage.linkTile,&reinsert));
+            assert(reinsert.serialBefore==topologyBefore.nextLinkOrder&&
+                   reinsert.serialAfter==topologyBefore.nextLinkOrder+1U&&
+                   reinsert.beforeFNV==topologyBefore.stateFNV1a);
+            EspMapSpriteTopologyMonsterReinsert forged=reinsert;
+            forged.afterFNV^=1U;
+            assert(!EspMapSpriteTopology_commitMonsterReinsert(&forged));
+            assert(!EspMapSpriteTopology_rollbackMonsterReinsert(&reinsert));
+            assert(!memcmp(&topologyBefore,topology,sizeof topologyBefore)&&
+                   !memcmp(topologyBytes,topology->storage,topology->storageBytes));
+            assert(EspMapSpriteTopology_commitMonsterReinsert(&reinsert));
+            assert(!EspMapSpriteTopology_commitMonsterReinsert(&reinsert));
+            assert(topology->nextLinkOrder==reinsert.serialAfter&&topology->stateFNV1a==reinsert.afterFNV);
+            assert(topology->linkedCount==topologyBefore.linkedCount&&topology->hiddenCount==topologyBefore.hiddenCount);
+            assert(EspMapSpriteTopology_getEntity(target,&type,&sub,&link,&order));
+            assert(!(link&(ESP_MAP_SPRITE_TOPOLOGY_LINKED|ESP_MAP_SPRITE_TOPOLOGY_ALIVE))&&!order);
+        }
         *live=stage.after;
         combatOwner.deathOrigins=stage.origins;
         combatOwner.view.currentMonsterFNV1a=currentMonsterFNV();
         /* Only the logical stage is published here. The old visual bits
          * are not used to certify a hidden-live renderer representation. */
         lifeTx.committed=stage.lifecycle;
+        if(spatial){
+            assert(EspMapSpriteTopology_getEntity(target,&type,&sub,&link,&order));
+            assert(type==1U&&sub==stage.after.subtype&&
+                   (link&(ESP_MAP_SPRITE_TOPOLOGY_LINKED|ESP_MAP_SPRITE_TOPOLOGY_ALIVE))==
+                       (ESP_MAP_SPRITE_TOPOLOGY_LINKED|ESP_MAP_SPRITE_TOPOLOGY_ALIVE)&&
+                   (link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK)==tile&&order==reinsert.serialAfter);
+            /* Only two order bytes and the serial may change. The serial
+             * lives in the view, not in the compact storage. */
+            size_t offset=(size_t)(topology->linkOrdersLE-topology->storage)+2U*target;
+            for(size_t j=0;j<topology->storageBytes;++j)
+                if(j!=offset&&j!=offset+1U)assert(topology->storage[j]==topologyBytes[j]);
+            if(!hidden){
+                uint8_t visual;
+                assert(EspMapSpriteTopology_getVisualState(target,&visual)&&(visual&0x8fU)==0U);
+            }
+        }
         assert(EspNativeSubtype10Reservations_valid(&stage.reservations,&lifeTx.committed,m,lifeTx.positions,&combatOwner.deathOrigins));
         assert(EspNativeGameplayMonsterState_snapshot(&after)&&after.count==before.count);
         for(unsigned i=0;i<before.count;++i)
@@ -510,10 +558,21 @@ static void lifeRaiseStage(const EspNativeSubtype10Reservations* reserved,
          * logical acceptance followed by explicit host fixture teardown. */
         assert(EspNativeGameplayMonsterState_restoreInPlace(&before));
         combatOwner=savedOwner;lifeTx.committed=savedLife;
+        if(spatial){
+            EspMapSpriteTopologyMonsterReinsert forged=reinsert;
+            forged.beforeFNV^=1U;
+            assert(!EspMapSpriteTopology_rollbackMonsterReinsert(&forged));
+            assert(EspMapSpriteTopology_rollbackMonsterReinsert(&reinsert));
+            assert(!EspMapSpriteTopology_rollbackMonsterReinsert(&reinsert));
+        }
+        assert(!memcmp(&topologyBefore,topology,sizeof topologyBefore)&&
+               !memcmp(topologyBytes,topology->storage,topology->storageBytes));
         interleaveExact(&before,&drops,&player,&savedRng,&savedOwner);
         assert(EspNativeSubtype10Reservations_valid(reserved,&savedLife,m,lifeTx.positions,&combatOwner.deathOrigins));
         if(!abort)break;
     }
+    printf("[SUBTYPE10-P3B-B4F-B5LB1-LINK] %s map=%s target=%u trimmed=%u reinsert=%u rollback=%u normalVisual=%u trimmedLiveVisual=deferred provider=INVALID\n",
+           spatial?"PASS":"TILE_MISMATCH",map,(unsigned)target,hidden,spatial,spatial,spatial&&!hidden);
     printf("[SUBTYPE10-P3B-B4F-B5LA-RAISE] PASS map=%s caster=%u target=%u trimmed=%u blocked=2 invalid=3 logicalRollback=1 logicalCommit=1 dropOnce=exact rng=untouched topology=deferred provider=INVALID\n",
            map,(unsigned)caster,(unsigned)target,hidden);
 }
