@@ -996,6 +996,7 @@ static void compareResourceTransactions(unsigned ns,const char* map){
     printf("[SUBTYPE10-P3B-B4F-B5A-RESOURCE] PASS map=%s crates=%u sourceCredits=%u mixed=%u provider=INVALID\n",map,crates,credits,mixed);
 }
 
+static void compareLifecycle(const char* map);
 static void comparePositions(unsigned ns,const char* map){
     const EspMapSpriteTopologyView* v=EspMapSpriteTopology_view();
     assert(v&&v->spriteCount==ns);
@@ -1024,6 +1025,7 @@ static void comparePositions(unsigned ns,const char* map){
         assert(EspNativeGameplayMonsterPosition_snapshot(&empty)&&empty.count==0U);
         compareDrops(map);
         compareDropOnce(map);
+        compareLifecycle(map);
         printf("[SUBTYPE10-P3B-B4F-B3-PUBLISH] PASS map=%s enemies=0 linked=0 hidden=0 ordinary=0 specialDeferred=0 checkpoint=0\n",map);
         return;
     }
@@ -1075,6 +1077,9 @@ static void comparePositions(unsigned ns,const char* map){
     assert(checkpoint==(ordinary?1U:0U));
     compareDrops(map);
     compareDropOnce(map);
+    /* The controlled immutable roster is still bound here; the existing
+     * position audit clears its view at handback. */
+    compareLifecycle(map);
     EspNativeGameplayMonsterMovementPublish_reset();
     EspNativeGameplayMonsterPosition_reset();
     memset(&monsterView,0,sizeof monsterView);
@@ -1650,7 +1655,6 @@ int main(int argc,char** argv){
     compareResourceTransactions(ns,argv[4]);
     compareDeathTransactions(ns,argv[4]);
     compareCorpseRings(argv[4]);
-    compareLifecycle(argv[4]);
     EspMapSpriteTopology_reset();
     assert(!EspMapSpriteTopology_isReady());
 
