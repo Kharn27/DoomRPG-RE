@@ -3,6 +3,7 @@
  * No firmware code, no attack legality, level-up, special death or real LCD. */
 static struct {
     unsigned active,calls,failMask,weaponArmed,fxArmed,fxCanceled,texts,rolls;
+    unsigned rejectDrop,dropAttempts,dropRejected;
     uint16_t sprite;
     int32_t damage,armorDamage;
     unsigned gib;
@@ -11,6 +12,26 @@ static struct {
 static Render_t directRender;
 unsigned hostDeathCueId(unsigned i);
 unsigned hostDeathCuePriority(unsigned i);
+
+/* The macro only redirects call sites in the production combat TU. Real
+ * Drop_commit remains linked; every normal call delegates unchanged. */
+int EspNativeGameplayMonsterDrop_commit(const EspNativeGameplayMonsterDropSpawnPlan* plan);
+int hostDirectDropCommit(const EspNativeGameplayMonsterDropSpawnPlan* plan){
+    if(!direct.active)return EspNativeGameplayMonsterDrop_commit(plan);
+    assert(plan&&plan->outcome==ESP_NATIVE_GAMEPLAY_MONSTER_DROP_SPAWN);
+    assert(direct.calls==1U&&!direct.weaponArmed&&!direct.fxArmed&&!hostDeathCues()&&!direct.texts);
+    assert(direct.dropAttempts++==0U);
+    if(!direct.rejectDrop)return EspNativeGameplayMonsterDrop_commit(plan);
+    EspNativeGameplayMonsterDropSnapshot before,after;
+    assert(EspNativeGameplayMonsterDrop_snapshot(&before)&&!memcmp(&before,&direct.dropBefore,sizeof before));
+    EspNativeGameplayMonsterDropSpawnPlan invalid=*plan;
+    if(direct.rejectDrop==1U)invalid.spawnSerialBefore^=1U;
+    else{assert(direct.rejectDrop==2U);invalid.slot=ESP_NATIVE_GAMEPLAY_MONSTER_DROP_SLOTS;}
+    assert(!EspNativeGameplayMonsterDrop_commit(&invalid));
+    assert(EspNativeGameplayMonsterDrop_snapshot(&after)&&!memcmp(&before,&after,sizeof before));
+    ++direct.dropRejected;
+    return 0;
+}
 
 int hostDirectRoll(DoomRPG_t* runtime,uint8_t weapon,
     const EspNativeGameplayPlayerState* player,
@@ -40,7 +61,10 @@ int EspNativeGameplayHitFeedback_arm(uint32_t sequence,uint16_t sprite,uint8_t w
     assert(!direct.fxArmed);direct.fxArmed=1U;return 1;
 }
 int EspNativeGameplayHitFeedback_cancel(uint32_t sequence){
-    assert(direct.active&&sequence==91U&&direct.fxArmed);
+    assert(direct.active&&sequence==91U);
+    /* The successful first frame already consumed the visual lease. The
+     * rollback may still cancel it idempotently before the recovery frame. */
+    assert(direct.fxArmed||(direct.dropRejected&&direct.calls==1U));
     direct.fxArmed=0U;++direct.fxCanceled;return 1;
 }
 int EspNativeGameplayActionEngine_queueTextFeedback(EspNativeGameplayActionFeedback kind,
@@ -74,7 +98,7 @@ int hostDirectFrame(Render_t* render,uint8_t angle,EspNativeGameplayFrameStats* 
     (void)angle;
     assert(direct.active&&render==&directRender&&stats&&direct.calls<2U);
     const unsigned ordinal=direct.calls++;
-    const unsigned rollback=ordinal!=0U&&(direct.failMask&1U);
+    const unsigned rollback=ordinal!=0U&&((direct.failMask&1U)||direct.dropRejected);
     uint8_t visual,type,sub;uint16_t link,order;
     const EspNativeGameplayMonsterRecord* m=EspNativeGameplayMonsterState_find(direct.sprite);
     assert(m&&m->alive==(rollback?1U:0U));
@@ -198,13 +222,17 @@ void hostDirectExercise(DoomRPG_t* runtime,uint16_t sprite,const char* map,unsig
     assert(weapon&&weapon->ammoUsage==1U);
     struct Render_s* oldRender=EspNativeRootOwners_live()->render;
     EspNativeRootOwners_live()->render=&directRender;
-    unsigned interleaves=0;
+    unsigned interleaves=0,dropRejects=0,dropRecoveryFailures=0;
+    int32_t parm;int type,sub;
+    assert(EspEntityDefTypeCatalog_getParm(target.defTile,&parm));
+    const unsigned canSpawn=(unsigned)hostOriginalDrop(0x1ffU,target.subtype,parm,&type,&sub);
     for(unsigned gib=0;gib<2U;++gib){
-        for(unsigned mode=0;mode<4U;++mode){
+        for(unsigned mode=0;mode<(canSpawn?8U:4U);++mode){
             /* first-render fail/recover, both renders fail, normal commit,
              * and postcommit settle failure. Both low/high drop rolls. */
             memset(&direct,0,sizeof direct);direct.active=1U;direct.sprite=sprite;
-            direct.failMask=mode==0U?1U:mode==1U?3U:mode==3U?2U:0U;
+            direct.failMask=mode==0U?1U:mode==1U?3U:(mode==3U||(mode>=4U&&(mode&1U)))?2U:0U;
+            direct.rejectDrop=mode>=6U?2U:mode>=4U?1U:0U;
             direct.gib=gib;direct.dropBefore=ds;
             direct.armorDamage=p1Armor(target.param1);
             direct.damage=p1Health(target.param1)+(gib?threshold:0U);
@@ -216,7 +244,7 @@ void hostDirectExercise(DoomRPG_t* runtime,uint16_t sprite,const char* map,unsig
             start.randTable[0]=17U;start.randTable[1]=34U;
             unsigned offset=gib?2U:3U;
             if(!gib)start.randTable[2]=7U;
-            start.randTable[offset]=(mode&1U)?255U:0U;
+            start.randTable[offset]=(mode>=4U||(mode&1U))?255U:0U;
             start.randTable[offset+1U]=1U;
             /* exact next splash's death byte + word, in same live stream */
             start.randTable[offset+4U]=7U;start.randTable[offset+5U]=255U;start.randTable[offset+6U]=1U;
@@ -228,9 +256,12 @@ void hostDirectExercise(DoomRPG_t* runtime,uint16_t sprite,const char* map,unsig
             combatOwner.view.pending=1U;combatOwner.view.pendingSpriteIndex=sprite;
             MonsterCombatOwner rejected=combatOwner;
             rejected.pending.active=0U;
-            assert(servicePending(runtime)==(mode!=1U));
+            assert(servicePending(runtime)==(mode!=1U&&mode<4U));
             assert(direct.calls==2U&&direct.rolls==1U&&!direct.weaponArmed&&!direct.fxArmed);
-            if(mode<2U){
+            assert(direct.dropAttempts==(mode>=4U||(mode==3U&&canSpawn)));
+            assert(direct.dropRejected==(mode>=4U));
+            if(mode>=4U){++dropRejects;dropRecoveryFailures+=mode&1U;}
+            if(mode<2U||mode>=4U){
                 assert(!hostDeathCues()&&!direct.texts&&direct.fxCanceled==1U);
                 interleaveExact(&ms,&ds,&fixture,&start,&rejected);
                 const EspNativeGameplayMonsterCombatView* v=EspNativeGameplayMonsterCombat_view();
@@ -278,4 +309,6 @@ void hostDirectExercise(DoomRPG_t* runtime,uint16_t sprite,const char* map,unsig
     hostDeathAudio(0U);EspNativeRootOwners_live()->render=oldRender;
     printf("[SUBTYPE10-P3B-B4F-B5F-DIRECT] PASS map=%s sprite=%u subtype=%u moved=%u normal=2 gib=2 renderRollback=4 recoveryFailed=2 settleFailed=2 interleave=%u provider=INVALID\n",
            map,(unsigned)sprite,(unsigned)target.subtype,moved,interleaves);
+    printf("[SUBTYPE10-P3B-B4F-B5G-DROP] PASS map=%s sprite=%u eligible=%u rejected=%u recoveryFailed=%u failClosed=%u restored=exact provider=INVALID\n",
+           map,(unsigned)sprite,canSpawn,dropRejects,dropRecoveryFailures,dropRejects);
 }

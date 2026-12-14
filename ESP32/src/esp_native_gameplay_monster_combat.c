@@ -653,6 +653,7 @@ static int servicePending(DoomRPG_t* runtime) {
     int hitMessageQueued = 0;
     int levelUpPopup = 0;
     int dropMaterialized = 0;
+    int directDropRejected = 0;
     int hitFxArmed = 0;
     int32_t healthBefore;
     int32_t armorBefore;
@@ -933,37 +934,14 @@ static int servicePending(DoomRPG_t* runtime) {
                                            (uint8_t)view->viewAngle,
                                            &frame) ||
         (pending.weapon == 4U && frame.finalPresented == 0U)) {
-        *target = targetBefore;
-        (*EspNativeProcessRng_live()) = randomBefore;
-        (void)EspNativeGameplayPlayerState_restore(&playerBefore);
-        combatOwner = combatRollbackOwner;
-        combatOwner.pending.active = 0U;
-        EspNativeGameplayWeapon_cancelAttack();
-        if (hitFxArmed) {
-            (void)EspNativeGameplayHitFeedback_cancel(pending.sequence);
-            hitFxArmed = 0;
-        }
-        memset(&frame, 0, sizeof(frame));
-        if (!EspNativeGameplayFrame_renderTurn(EspNativeRootOwners_live()->render,
-                                               (uint8_t)view->viewAngle,
-                                               &frame)) {
-            printf("[MONSTERCOMBAT] FAILED seq=%u sprite=%u reason=render+rollback-render rngRollback=yes playerRollback=yes monsterRollback=yes\n",
-                   (unsigned int)pending.sequence,
-                   (unsigned int)pending.spriteIndex);
-            return 0;
-        }
-        printf("[MONSTERCOMBAT] ROLLBACK seq=%u sprite=%u rng=yes player=yes monster=yes frame=%08x\n",
-               (unsigned int)pending.sequence,
-               (unsigned int)pending.spriteIndex,
-               (unsigned int)frame.frameAfterFNV);
-        return 1;
+        goto direct_render_rollback;
     }
 
     /*
-     * Attack-frame render succeeded: gameplay rollback is now closed. The
-     * legacy drop pool is materialized only now so a failed attack-frame render
-     * never has to roll back a dynamic slot. No other gameplay service can
-     * modify this serialized owner during the synchronous frame render.
+     * Attack frame succeeded, but ordinary death is still provisional
+     * until its prepared drop commits. The pool is materialized only now;
+     * render failure never needs to undo a slot. The serialized resident
+     * owner does not change arena or admit another writer during the render.
      */
     if (deathBlast) {
         /* Root HP/XP/RNG remains provisional in the original direct
@@ -1026,10 +1004,14 @@ static int servicePending(DoomRPG_t* runtime) {
     if (lethal && !deathBlast &&
         dropPlan.outcome == ESP_NATIVE_GAMEPLAY_MONSTER_DROP_SPAWN) {
         if (!EspNativeGameplayMonsterDrop_commit(&dropPlan)) {
-            printf("[MONSTERDROP] FAILED seq=%u sprite=%u reason=post-render-commit fatal=yes\n",
+            /* In the current resident arena the Drop owner rejects an
+             * invalid plan before writing its slot. Restore the direct
+             * journal and recover the frame before reporting failure. */
+            directDropRejected = 1;
+            printf("[MONSTERDROP] FAILED seq=%u sprite=%u reason=post-render-commit rollback=direct-journal\n",
                    (unsigned int)pending.sequence,
                    (unsigned int)pending.spriteIndex);
-            return 0;
+            goto direct_render_rollback;
         }
         dropMaterialized = 1;
     }
@@ -1176,6 +1158,34 @@ static int servicePending(DoomRPG_t* runtime) {
     combatOwner.view.pendingSpriteIndex = MONSTER_NO_SPRITE;
     combatOwner.view.currentMonsterFNV1a = currentMonsterFNV();
     return 1;
+
+direct_render_rollback:
+    *target = targetBefore;
+    (*EspNativeProcessRng_live()) = randomBefore;
+    (void)EspNativeGameplayPlayerState_restore(&playerBefore);
+    combatOwner = combatRollbackOwner;
+    combatOwner.pending.active = 0U;
+    EspNativeGameplayWeapon_cancelAttack();
+    if (hitFxArmed) {
+        (void)EspNativeGameplayHitFeedback_cancel(pending.sequence);
+        hitFxArmed = 0;
+    }
+    memset(&frame, 0, sizeof(frame));
+    if (!EspNativeGameplayFrame_renderTurn(EspNativeRootOwners_live()->render,
+                                           (uint8_t)view->viewAngle,
+                                           &frame)) {
+        printf("[MONSTERCOMBAT] FAILED seq=%u sprite=%u reason=render+rollback-render rngRollback=yes playerRollback=yes monsterRollback=yes\n",
+               (unsigned int)pending.sequence,
+               (unsigned int)pending.spriteIndex);
+        return 0;
+    }
+    printf("[MONSTERCOMBAT] ROLLBACK seq=%u sprite=%u rng=yes player=yes monster=yes frame=%08x\n",
+           (unsigned int)pending.sequence,
+           (unsigned int)pending.spriteIndex,
+           (unsigned int)frame.frameAfterFNV);
+    /* A rejected prepared drop is an owner-contract failure. Even if
+     * the recovery frame succeeds, retain the previous fail-closed status. */
+    return directDropRejected ? 0 : 1;
 
 death_blast_failed:
     {

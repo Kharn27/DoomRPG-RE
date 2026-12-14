@@ -203,12 +203,15 @@ def main():
                 # Include the source in place so quoted local headers keep
                 # their original search directory (not the temporary one).
                 direct = ROOT / "ESP32/test/monster_subtype10_direct_transaction_host.inc"
-                # Redirect only the direct attack roll leaf, retaining the real
-                # combat math TU for XP, specs and all other callers.
+                # Redirect the direct roll and commit call sites only. The
+                # actual Drop TU receives a deliberately invalid copy of a
+                # prepared plan in the dedicated fault scenarios.
                 compile_unit.write_text(
                     '#define EspNativeGameplayCombatMath_rollPlayerAttack hostDirectRoll\n'
+                    '#define EspNativeGameplayMonsterDrop_commit hostDirectDropCommit\n'
                     f'#include "{unit}"\n'
                     '#undef EspNativeGameplayCombatMath_rollPlayerAttack\n'
+                    '#undef EspNativeGameplayMonsterDrop_commit\n'
                     f'#include "{fixture}"\n#include "{direct}"\n',
                     encoding="utf-8")
             subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
@@ -266,6 +269,7 @@ def main():
     print("[SUBTYPE10-P3B-B4F-B5D-CORPUS] PASS maps=13 originalInactiveRing=yes nativeTrimPlan=yes actualGibPredicate=yes directDeathTransaction=deferred syntheticPile=yes provider=INVALID")
     print("[SUBTYPE10-P3B-B4F-B5E-CORPUS] PASS maps=13 actualSplashInterleave=yes previousLease=controlled directDeathTransaction=deferred provider=INVALID")
     print("[SUBTYPE10-P3B-B4F-B5F-CORPUS] PASS maps=13 realServicePending=yes controlledImpact=yes renderFaults=yes directToSplash=yes provider=INVALID")
+    print("[SUBTYPE10-P3B-B4F-B5G-CORPUS] PASS maps=13 postRenderDropReject=yes realDropGuard=yes failClosed=yes provider=INVALID")
 
 if __name__ == "__main__":
     main()
