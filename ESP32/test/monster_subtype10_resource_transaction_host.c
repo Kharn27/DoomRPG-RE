@@ -10,8 +10,12 @@
 static unsigned draws,failFirst,feedback,cancels,cues,minis;
 static unsigned deathCues;
 static unsigned deathAudioMode;
-void hostDeathAudio(unsigned mode){deathAudioMode=mode;deathCues=0U;}
+static uint16_t deathIds[2];
+static uint8_t deathPriorities[2];
+void hostDeathAudio(unsigned mode){deathAudioMode=mode;deathCues=0U;memset(deathIds,0,sizeof deathIds);memset(deathPriorities,0,sizeof deathPriorities);}
 unsigned hostDeathCues(void){return deathCues;}
+unsigned hostDeathCueId(unsigned i){assert(i<deathCues&&i<2U);return deathIds[i];}
+unsigned hostDeathCuePriority(unsigned i){assert(i<deathCues&&i<2U);return deathPriorities[i];}
 void hostResourceFailName(unsigned fail);
 static Render_t testRender;
 static DoomRPG_t testRoot;
@@ -43,6 +47,7 @@ int EspNativeGameplayActionEngine_cancelQueuedFeedback(EspNativeGameplayActionFe
 }
 void EspPickupMini_enqueue(uint16_t logical){(void)logical;++minis;}
 int EspNativeAudioIntent_publish(uint16_t id,uint8_t flags,uint8_t priority){
+    if(deathAudioMode==2U){assert(id&&flags==0U&&deathCues<2U&&(priority==3U||priority==5U));deathIds[deathCues]=id;deathPriorities[deathCues]=priority;++deathCues;return 1;}
     if(deathAudioMode){assert(id&&flags==0U&&priority==5U);++deathCues;return 1;}
     assert((id==5057U||id==5060U)&&flags==0U&&priority==3U);++cues;return 1;
 }

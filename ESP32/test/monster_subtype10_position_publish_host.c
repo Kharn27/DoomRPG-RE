@@ -36,8 +36,11 @@ static void checkPosition(const EspNativeGameplayMonsterPositionRecord* expected
     assert(EspMapSpriteTopology_getEntity(expected->spriteIndex,&t,&s,&l,&o));
     assert((l&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK)==expected->tileIndex&&o);
 }
+int hostDirectFrameActive(void);
+int hostDirectFrame(struct Render_s* render,uint8_t angle,EspNativeGameplayFrameStats* stats);
 int EspNativeGameplayFrame_renderTurn(struct Render_s* render,uint8_t angle,
                                       EspNativeGameplayFrameStats* stats){
+    if(hostDirectFrameActive())return hostDirectFrame(render,angle,stats);
     (void)render;(void)angle;
     ++renderCalls;
     memset(stats,0,sizeof *stats);

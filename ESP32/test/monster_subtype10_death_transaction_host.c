@@ -36,6 +36,7 @@ void hostDeathInit(void){
     EspNativeRngReplayGuard_reset();
 }
 void hostDeathInterleaveRun(DoomRPG_t* runtime,const char* map);
+void hostDirectExercise(DoomRPG_t* runtime,uint16_t sprite,const char* map,unsigned moved);
 void hostDeathInterleave(const char* map){hostDeathInterleaveRun(&root,map);}
 void hostDeathFinish(void){
     EspNativeGameplayMonsterCombat_reset();
@@ -161,6 +162,7 @@ void hostDeathExercise(uint16_t sprite,const char* map,unsigned moved){
     EspNativeGameplayMonsterCombat_reset();
     *live=savedRng;
     hostDeathAudio(0U);hostDeathClock(12345U);
+    if(!special)hostDirectExercise(&root,sprite,map,moved);
     printf("[SUBTYPE10-P3B-B4F-B5B-TX] PASS map=%s sprite=%u subtype=%u moved=%u specialRejected=%u normalCommits=%u waveRollback=%u dropSpawns=%u provider=INVALID\n",
            map,(unsigned)sprite,(unsigned)original.subtype,moved,special,special?0U:2U,special?0U:2U,spawned);
 }

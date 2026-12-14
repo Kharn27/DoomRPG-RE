@@ -202,8 +202,15 @@ def main():
                 fixture = ROOT / "ESP32/test/monster_subtype10_splash_interleave_host.inc"
                 # Include the source in place so quoted local headers keep
                 # their original search directory (not the temporary one).
-                compile_unit.write_text(f'#include "{unit}"\n#include "{fixture}"\n',
-                                        encoding="utf-8")
+                direct = ROOT / "ESP32/test/monster_subtype10_direct_transaction_host.inc"
+                # Redirect only the direct attack roll leaf, retaining the real
+                # combat math TU for XP, specs and all other callers.
+                compile_unit.write_text(
+                    '#define EspNativeGameplayCombatMath_rollPlayerAttack hostDirectRoll\n'
+                    f'#include "{unit}"\n'
+                    '#undef EspNativeGameplayCombatMath_rollPlayerAttack\n'
+                    f'#include "{fixture}"\n#include "{direct}"\n',
+                    encoding="utf-8")
             subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
                             "-ffunction-sections", "-fdata-sections",
                             "-DDOOMRPG_ESP32=1", "-DDOOMRPG_PERF_GAME_P1=0", *rename,
@@ -258,6 +265,7 @@ def main():
     print("[SUBTYPE10-P3B-B4F-B5C-CORPUS] PASS maps=13 candidateDropOnce=yes originalGateAndRaiseFlags=yes realRngWords=yes realDropPool=yes saveWiring=deferred combatWiring=deferred provider=INVALID")
     print("[SUBTYPE10-P3B-B4F-B5D-CORPUS] PASS maps=13 originalInactiveRing=yes nativeTrimPlan=yes actualGibPredicate=yes directDeathTransaction=deferred syntheticPile=yes provider=INVALID")
     print("[SUBTYPE10-P3B-B4F-B5E-CORPUS] PASS maps=13 actualSplashInterleave=yes previousLease=controlled directDeathTransaction=deferred provider=INVALID")
+    print("[SUBTYPE10-P3B-B4F-B5F-CORPUS] PASS maps=13 realServicePending=yes controlledImpact=yes renderFaults=yes directToSplash=yes provider=INVALID")
 
 if __name__ == "__main__":
     main()
