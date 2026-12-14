@@ -63,6 +63,15 @@ assert "game->entityDb[i] = &game->entities[0];" in wall_loop
 assert re.search(r"^#define BIT_AM_WALL 1\s*$", read("DoomRPG.h"), re.M)
 pieces += ["#define BIT_AM_WALL 1\nstatic void original_wall_pass(Game_t* game) {\n"
     "Render* render = game->doomRpg->render; unsigned i;\n" + wall_loop + "\n}"]
+# Extract the actual ordinary enemy death visibility/sound/trim branch.
+# Only the caller supplies the original locals and controlled sound leaves.
+death = function(entity, "Entity_died")
+start = death.index("if (entity->info & 0x20000) {")
+end = death.index("Game_deactivate(entity->doomRpg->game, entity);", start)
+death_branch = death[start:end].rstrip()
+assert "Sound_playSound" in death_branch and "Entity_trimCorpsePile" in death_branch
+pieces += ["static void originalDeathBranch(Entity_t* entity, Sprite_t* sprite) {\n"
+    "int snd;\n" + death_branch + "\n}"]
 pieces += ["static void resolve_raise(Combat_t* combat) {\n"
     "Sprite_t* sprite; char* msgBuff; Hud_t* hud = combat->doomRpg->hud;\n"
     "DoomCanvas_t* doomCanvas = combat->doomRpg->doomCanvas;\n"

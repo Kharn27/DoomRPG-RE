@@ -498,6 +498,8 @@ static void lifeRaiseStage(const EspNativeSubtype10Reservations* reserved,
             caster,target,tile,px,py,lifeReservationTypes,&types,&stage)==ESP_SUBTYPE10_RAISE_READY);
         assert(types.calls==1U&&stage.retainTrimHidden==hidden&&stage.linkTile==tile);
         assert(!memcmp(&stage.lifecycle.drops,&life.drops,sizeof life.drops));
+        assert(EspNativeMonsterLifecycle_gibHistory(&stage.lifecycle,(uint16_t)ordinal)==hidden);
+        assert(!memcmp(stage.lifecycle.entityGib,life.entityGib,sizeof life.entityGib));
         assert(!EspNativeSubtype10Reservations_raw(&stage.reservations,(uint16_t)ordinal));
         assert(EspNativeSubtype10Inactive_index(&stage.lifecycle.inactive,target)<0);
         EspNativeGameplayMonsterRecord* live=EspNativeGameplayMonsterState_findMutable(target);

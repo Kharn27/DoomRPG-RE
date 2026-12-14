@@ -91,8 +91,14 @@ static boolean Entity_aiGoal_MOVE(Entity_t *e,int sx,int sy,int dx,int dy) {
     moveTargetX=dx;moveTargetY=dy;
     ++moveCalls; return moveResult!=0;
 }
+static int deathSoundEnabled,deathSoundID,deathSoundPriority,deathSoundLookups;
+static int EntityMonster_getSoundRnd(EntityMonster_t* m,int n){
+    (void)m;assert(deathSoundEnabled&&n==8);
+    ++deathSoundLookups;return 4321;
+}
 static void Sound_playSound(void* sound,int id,int a,int b) {
-    (void)sound;(void)id;(void)a;(void)b; assert(0);
+    (void)sound;assert(deathSoundEnabled&&!deathSoundID&&a==0);
+    deathSoundID=id;deathSoundPriority=b;
 }
 static int Entity_aiMoveToGoal(Entity_t *e);
 static char *Hud_getMessageBuffer(Hud_t *h) {return h->text;}
@@ -472,8 +478,13 @@ static int raiseOracleTypes(void* context,uint16_t tile,uint32_t* types){
     }
     *types=mask;return 1;
 }
+static int secondDeathPosition(void* context,uint16_t sprite,int16_t* x,int16_t* y){
+    (void)context;
+    if(sprite>=8U)return 0;
+    *x=(int16_t)S(sprite)->x;*y=(int16_t)S(sprite)->y;return 1;
+}
 static void raiseStageFixtures(void){
-    unsigned cases=0,hiddenReady=0,ready=0,blocked=0;
+    unsigned cases=0,hiddenReady=0,ready=0,blocked=0,repeatGib=0,repeatNormal=0,shownGib=0;
     for(unsigned hidden=0;hidden<2U;++hidden)
     for(unsigned occupation=0;occupation<3U;++occupation)
     for(unsigned spent=0;spent<2U;++spent)
@@ -549,11 +560,60 @@ static void raiseStageFixtures(void){
                 EspNativeSubtype10CorpseCandidate row;
                 assert(corpseRead(&game,j,&row)&&row.sprite==stage.lifecycle.inactive.sprites[j]);
             }
-            ++ready;hiddenReady+=hidden;
+            assert(EspNativeMonsterLifecycle_gibHistory(&stage.lifecycle,1U)==hidden);
+            /* SHOW-equivalent controlled sprite flag change, NOT a script
+             * execution. It cannot change the legacy entity gib history. */
+            if(alternate)S(3)->info&=~0x10000U;
+            uint8_t effective=99U,classify=99U;
+            EspNativeMonsterLifecycle second=stage.lifecycle,stale=second;
+            assert(EspNativeMonsterLifecycle_deathGib(&stage.lifecycle,&m,3U,0U,&effective)&&effective==hidden);
+            assert(!EspNativeMonsterLifecycle_deathGib(&stage.lifecycle,&m,3U,2U,&effective)&&effective==hidden);
+            /* Tail, unknown-history and contradictory corpse/gib images
+             * cannot be admitted as a trusted lifecycle. */
+            EspNativeMonsterLifecycle bad=stage.lifecycle;
+            bad.entityGib[0]|=0x80U;
+            assert(!EspNativeMonsterLifecycle_shapeValid(&bad,&m));
+            bad=stage.lifecycle;bad.reserved[0]=1U;
+            assert(!EspNativeMonsterLifecycle_shapeValid(&bad,&m));
+            assert(EspNativeMonsterLifecycle_prepareDeath(&stage.lifecycle,&m,3U,0U,0x1ffU,
+                secondDeathPosition,NULL,&second,&classify));
+            assert(!memcmp(&stage.lifecycle,&stale,sizeof stale)&&classify==!spent);
+            assert(EspNativeMonsterLifecycle_gibHistory(&second,1U)==hidden);
+            assert(EspNativeMonsterLifecycle_raw(&second,1U)==
+                (hidden?ESP_NATIVE_MONSTER_FATE_HIDDEN:ESP_NATIVE_MONSTER_FATE_CORPSE));
+            assert(EspNativeMonsterDropOnce_raw(&second.drops,1U)==ESP_NATIVE_DROP_ONCE_SPENT);
+            if(hidden){
+                bad=second;
+                bad.entityGib[0]&=(uint8_t)~2U;
+                assert(!EspNativeMonsterLifecycle_shapeValid(&bad,&m));
+            }else{
+                bad=second;bad.entityGib[0]|=2U;
+                assert(!EspNativeMonsterLifecycle_shapeValid(&bad,&m));
+            }
+            deathSoundEnabled=1;deathSoundID=deathSoundPriority=deathSoundLookups=0;
+            E(3)->info&=~ALIVE;
+            originalDeathBranch(E(3),S(3));
+            deathSoundEnabled=0;
+            assert(deathSoundID==(hidden?5091:4321)&&deathSoundPriority==(hidden?3:5));
+            assert(deathSoundLookups==!hidden);
+            assert(!!(S(3)->info&SPECIAL)==!hidden);
+            assert(!hidden||(S(3)->info&0x10000U));
+            assert(!!(E(3)->info&0x20000)==hidden);
+            Game_deactivate(&game,E(3));
+            compareInactive(&second.inactive);
+            EspNativeMonsterLifecycle again=stage.lifecycle;uint8_t againClassify=99U;
+            assert(EspNativeMonsterLifecycle_prepareDeath(&stage.lifecycle,&m,3U,0U,0x1ffU,
+                secondDeathPosition,NULL,&again,&againClassify));
+            assert(!memcmp(&second,&again,sizeof second)&&againClassify==classify);
+            records[1].alive=0U;
+            assert(EspNativeMonsterLifecycle_residentValid(&second,&m,&p));
+            ++ready;hiddenReady+=hidden;repeatGib+=hidden;repeatNormal+=!hidden;shownGib+=hidden&&alternate;
         }
         ++cases;
     }
     assert(cases==48U&&ready==16U&&hiddenReady==8U&&blocked==32U);
+    assert(repeatGib==8U&&repeatNormal==8U&&shownGib==4U);
+    printf("[SUBTYPE10-P3B-B4F-B5LB3-ORIGINAL] PASS repeatGib=%u repeatNormal=%u shownGib=%u originalDeathBranch=yes dropOnce=exact provider=INVALID\n",repeatGib,repeatNormal,shownGib);
     printf("[SUBTYPE10-P3B-B4F-B5LA-ORIGINAL] PASS cases=%u ready=%u trimmedReady=%u blocked=%u originalStage2=yes\n",cases,ready,hiddenReady,blocked);
 }
 

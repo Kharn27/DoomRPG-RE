@@ -23,6 +23,9 @@ typedef struct EspNativeMonsterLifecycle_s {
     EspNativeSubtype10InactiveOrder inactive;
     uint8_t fate[ESP_NATIVE_DROP_ONCE_BYTES];
     uint8_t orderKnown;
+    /* Original Entity.info 0x20000, stable roster ordinal; never sprite hide. */
+    uint8_t entityGib[(ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT+7U)/8U];
+    uint8_t reserved[3];
 } EspNativeMonsterLifecycle;
 
 typedef int (*EspNativeMonsterLifecyclePosition)(void*,uint16_t,int16_t*,int16_t*);
@@ -55,11 +58,19 @@ static inline unsigned EspNativeMonsterLifecycle_raw(
     const EspNativeMonsterLifecycle* owner,uint16_t ordinal){
     return (owner->fate[ordinal>>2U]>>((ordinal&3U)*2U))&3U;
 }
+static inline unsigned EspNativeMonsterLifecycle_gibHistory(
+    const EspNativeMonsterLifecycle* owner,uint16_t ordinal){
+    return (owner->entityGib[ordinal>>3U]>>(ordinal&7U))&1U;
+}
+/* Only semantic ordinary-death/trim transitions write HIDDEN here.
+ * Raising a corpse, moving, and showing/hiding a sprite never clear history. */
 static inline void EspNativeMonsterLifecycle_write(
     EspNativeMonsterLifecycle* owner,uint16_t ordinal,unsigned fate){
     const unsigned shift=(ordinal&3U)*2U;
     uint8_t* p=&owner->fate[ordinal>>2U];
     *p=(uint8_t)((*p&~(3U<<shift))|(fate<<shift));
+    if(fate==ESP_NATIVE_MONSTER_FATE_HIDDEN)
+        owner->entityGib[ordinal>>3U]|=(uint8_t)(1U<<(ordinal&7U));
 }
 /* Structural validation intentionally ignores current logical HP/alive: the
  * prepared image is allowed to be ahead of the external MonsterState until
@@ -68,6 +79,7 @@ static inline int EspNativeMonsterLifecycle_shapeValid(
     const EspNativeMonsterLifecycle* owner,const EspNativeGameplayMonsterView* view){
     const uint32_t roster=EspNativeMonsterLifecycle_roster(view);
     if(!owner||!roster||owner->orderKnown>1U||
+       owner->reserved[0]||owner->reserved[1]||owner->reserved[2]||
        !EspNativeMonsterDropOnce_shapeValid(&owner->drops,view->sourceArenaFNV1a,roster,(uint16_t)view->count)||
        owner->inactive.count>view->count||(!owner->orderKnown&&owner->inactive.count))return 0;
     for(uint16_t i=0;i<ESP_SUBTYPE10_INACTIVE_MAX;++i){
@@ -77,12 +89,16 @@ static inline int EspNativeMonsterLifecycle_shapeValid(
                EspNativeSubtype10Inactive_index(&owner->inactive,sprite)!=(int)i)return 0;
         }else if(owner->inactive.sprites[i])return 0;
     }
+    for(uint16_t i=0;i<sizeof owner->entityGib*8U;++i)
+        if((i>=view->count||!owner->orderKnown)&&EspNativeMonsterLifecycle_gibHistory(owner,i))return 0;
     for(uint16_t i=0;i<ESP_NATIVE_DROP_ONCE_BYTES*4U;++i){
         unsigned fate=EspNativeMonsterLifecycle_raw(owner,i);
         if(i>=view->count){if(fate)return 0;continue;}
         unsigned entitlement=EspNativeMonsterDropOnce_raw(&owner->drops,i);
         if(!owner->orderKnown){if(fate||entitlement)return 0;continue;}
         if(!fate||!entitlement)return 0;
+        if(fate==ESP_NATIVE_MONSTER_FATE_HIDDEN&&!EspNativeMonsterLifecycle_gibHistory(owner,i))return 0;
+        if(fate==ESP_NATIVE_MONSTER_FATE_CORPSE&&EspNativeMonsterLifecycle_gibHistory(owner,i))return 0;
         if(fate!=ESP_NATIVE_MONSTER_FATE_LIVE&&
            EspNativeSubtype10Inactive_index(&owner->inactive,view->records[i].spriteIndex)<0)return 0;
     }
@@ -170,6 +186,20 @@ static inline int EspNativeMonsterLifecycle_trimRead(
     row->reserved=0U; /* Original trim does not exempt reserved corpses. */
     return 1;
 }
+/* Query BEFORE death sound/trim/provenance/RNG planning. A caller supplies
+ * fresh overkill evidence; a historical gib survives resurrection and SHOW.
+ * No mutation and no output on rejection. */
+static inline int EspNativeMonsterLifecycle_deathGib(
+    const EspNativeMonsterLifecycle* owner,const EspNativeGameplayMonsterView* view,
+    uint16_t sprite,unsigned freshGib,uint8_t* effective){
+    if(!effective||freshGib>1U||!EspNativeMonsterLifecycle_shapeValid(owner,view)||!owner->orderKnown)return 0;
+    int ordinal=EspNativeMonsterLifecycle_ordinal(view,sprite);
+    if(ordinal<0||EspNativeMonsterLifecycle_raw(owner,(uint16_t)ordinal)!=ESP_NATIVE_MONSTER_FATE_LIVE)return 0;
+    const uint8_t subtype=view->records[ordinal].subtype;
+    if(subtype==7U||subtype==8U||subtype==12U||subtype==13U)return 0;
+    *effective=(uint8_t)(freshGib||EspNativeMonsterLifecycle_gibHistory(owner,(uint16_t)ordinal));
+    return 1;
+}
 /* Ordinary death ONLY, after caller has drawn exactly one drop word. Stage
  * the complete image without touching the input, pool, RNG or world. Trim
  * AFTER setting the logical corpse bit and BEFORE deactivation, including
@@ -180,12 +210,12 @@ static inline int EspNativeMonsterLifecycle_prepareDeath(
     const EspNativeMonsterLifecycle* owner,const EspNativeGameplayMonsterView* view,
     uint16_t sprite,unsigned gib,uint32_t roll,EspNativeMonsterLifecyclePosition position,
     void* context,EspNativeMonsterLifecycle* out,uint8_t* classify){
-    if(!out||out==owner||!classify||!position||gib>1U||
-       !EspNativeMonsterLifecycle_shapeValid(owner,view)||!owner->orderKnown)return 0;
+    uint8_t effective;
+    if(!out||out==owner||!classify||!position||
+       !EspNativeMonsterLifecycle_deathGib(owner,view,sprite,gib,&effective))return 0;
+    gib=effective;
     int ordinal=EspNativeMonsterLifecycle_ordinal(view,sprite);
-    if(ordinal<0||EspNativeMonsterLifecycle_raw(owner,(uint16_t)ordinal)!=ESP_NATIVE_MONSTER_FATE_LIVE)return 0;
     const uint8_t subtype=view->records[ordinal].subtype;
-    if(subtype==7U||subtype==8U||subtype==12U||subtype==13U)return 0;
     int16_t x,y;
     if(position(context,sprite,&x,&y)!=1||!EspNativeSubtype10Corpse_validXY(x,y))return 0;
     EspNativeMonsterLifecycle next=*owner;

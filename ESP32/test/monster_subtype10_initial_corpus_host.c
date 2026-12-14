@@ -19,7 +19,7 @@
 #include "esp_native_subtype10_corpse_trim.h"
 #include "esp_native_monster_lifecycle.h"
 
-_Static_assert(sizeof(EspNativeMonsterLifecycle)==264U,"bounded lifecycle candidate");
+_Static_assert(sizeof(EspNativeMonsterLifecycle)==280U,"bounded lifecycle candidate");
 
 _Static_assert(sizeof(EspNativeMonsterDropOnce)==36U,"bounded drop-once candidate");
 
@@ -1271,6 +1271,7 @@ static void lifecycleCompare(const EspNativeMonsterLifecycle* life,CorpseAudit* 
             row->row.corpse?ESP_NATIVE_MONSTER_FATE_CORPSE:ESP_NATIVE_MONSTER_FATE_HIDDEN;
         assert(monsterRecords[i].spriteIndex==row->row.sprite);
         assert(EspNativeMonsterLifecycle_raw(life,(uint16_t)i)==fate);
+        assert(EspNativeMonsterLifecycle_gibHistory(life,(uint16_t)i)==!!(row->entity->info&0x20000));
         assert(EspNativeMonsterDropOnce_raw(&life->drops,(uint16_t)i)==
             ((row->entity->info&0x100000)?ESP_NATIVE_DROP_ONCE_SPENT:ESP_NATIVE_DROP_ONCE_AVAILABLE));
     }
