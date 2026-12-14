@@ -46,7 +46,7 @@ SOURCE_BLOBS = {
     "ESP32/src/cyd_test_script_dialog.c": "881d30039ee97a775c85a26cd1f9c506bc88a46d",
     "ESP32/src/cyd_test_script_preview.c": "d4dd5edccd9acc3024a0954ebc4f74ede30a8506"
 }
-def restore_script(path, source):
+def restore_script_prior(path, source):
     for old,new,count in reversed(MIGRATIONS.get(path, ())):
         assert source.count(new)==count, ("missing or changed script common leaf",path,new)
         source=source.replace(new,old)
@@ -90,8 +90,10 @@ MIGRATIONS["ESP32/src/cyd_test_script_dialog.c"].extend([
     ]
 ])
 
-# P7h5b: shared exact modal oracle leaves, with the original scratch owners.
-MIGRATIONS["ESP32/src/cyd_test_script_dialog.c"].extend([
+# P7h5b is a separate stage: two h3b pagination leaves are nested
+# in the newer provenance changes. Exercise each inverse on its own input.
+MODAL_MIGRATIONS = {
+    "ESP32/src/cyd_test_script_dialog.c": [
     [
         "static int scriptEquals(const EspMapScriptStateSnapshot* expected) {\n    return EspMapScriptState_snapshot(&afterScript) &&\n           memcmp(expected, &afterScript, sizeof(afterScript)) == 0;\n}",
         "/* Keep the existing per-family scratch and compare the entire snapshot,\n * including its identity, lengths, reserved and unused storage bytes. */\nstatic __attribute__((noinline,noclone)) int scriptEquals(\n    const EspMapScriptStateSnapshot* expected, EspMapScriptStateSnapshot* actual) {\n    return EspMapScriptState_snapshot(actual) &&\n           memcmp(expected, actual, sizeof(*actual)) == 0;\n}\nstatic __attribute__((noinline,noclone)) int playerScriptExact(\n    const EspNativeGameplayPlayerState* player,const EspMapScriptStateSnapshot* script) {\n    return playerEquals(player) && scriptEquals(script,&afterScript);\n}\nstatic __attribute__((noinline,noclone)) int closeMatches(\n    int input,const EspNativeGameplayDialogClose* close,uint16_t event,uint8_t offset) {\n    return input==ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_CLOSE_RESUME &&\n        close->sourceEventIndex==event && close->sourceCommandOffset==offset;\n}\n/* Independent test oracle, not the production state setter. */\nstatic __attribute__((noinline,noclone)) void expectedState(\n    EspMapScriptStateSnapshot* s,uint16_t event,uint8_t state) {\n    unsigned shift=4U*(event&1U);\n    s->storage[event>>1U]=(uint8_t)((s->storage[event>>1U]&~(15U<<shift))|(state<<shift));\n}\nstatic __attribute__((noinline,noclone)) void resetModalOwners(void) {\n    EspNativeGameplayDialog_reset();\n    EspNativeGameplayStore_reset();\n    EspNativeGameplayEventChain_reset();\n    EspNativeGameplayNotePrefix_reset();\n}",
@@ -212,4 +214,19 @@ MIGRATIONS["ESP32/src/cyd_test_script_dialog.c"].extend([
         "        resetModalOwners();",
         1
     ]
-])
+]
+}
+MODAL_SOURCE_BLOBS = {
+    "ESP32/src/cyd_test_script_dialog.c": "a2ad6c5ecf9e1b5dc6348ac0e37d0c523d656528"
+}
+def restore_script_latest(path, source):
+    for old,new,count in reversed(MODAL_MIGRATIONS.get(path, ())):
+        assert source.count(new)==count, ("missing or changed modal leaf",path,new)
+        source=source.replace(new,old)
+    if path in MODAL_SOURCE_BLOBS:
+        data=source.encode()
+        assert hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest()==MODAL_SOURCE_BLOBS[path],path
+    return source
+
+def restore_script(path, source):
+    return restore_script_prior(path, restore_script_latest(path, source))

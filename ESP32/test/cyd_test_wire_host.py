@@ -12,7 +12,8 @@ from cyd_test_wire import FORMATS, SPEC, decode, wire_format, fixture_encoder
 import cyd_test_report as report
 from cyd_test_lazy_inverse import MIGRATIONS, restore_lazy
 from cyd_test_mission_inverse import MIGRATIONS as MISSION_MIGRATIONS, restore_mission
-from cyd_test_script_inverse import MIGRATIONS as SCRIPT_MIGRATIONS, restore_script
+from cyd_test_script_inverse import (MIGRATIONS as SCRIPT_MIGRATIONS, MODAL_MIGRATIONS,
+                                     restore_script_latest, restore_script_prior)
 from cyd_test_pdm_inverse import MIGRATIONS as PDM_MIGRATIONS, restore_pdm
 
 SOURCE_BLOBS = {
@@ -63,16 +64,28 @@ for path,sha in SOURCE_BLOBS.items():
         else:
             raise AssertionError('changed PDM transport leaf accepted: '+path)
     current=restore_pdm(path,current)
-    for old,new,count in SCRIPT_MIGRATIONS.get(path,()):
+    for old,new,count in MODAL_MIGRATIONS.get(path,()):
+        assert current.count(new)==count, path
         mutant=current.replace(new,'\x01'+new[1:],1)
         assert mutant!=current, (path,new)
         try:
-            restore_script(path,mutant)
+            restore_script_latest(path,mutant)
+        except AssertionError:
+            pass
+        else:
+            raise AssertionError('changed modal leaf accepted: '+path)
+    current=restore_script_latest(path,current)
+    for old,new,count in SCRIPT_MIGRATIONS.get(path,()):
+        assert current.count(new)==count, path
+        mutant=current.replace(new,'\x01'+new[1:],1)
+        assert mutant!=current, (path,new)
+        try:
+            restore_script_prior(path,mutant)
         except AssertionError:
             pass
         else:
             raise AssertionError('changed script common leaf accepted: '+path)
-    current=restore_script(path,current)
+    current=restore_script_prior(path,current)
     source=restore_mission(path,current)
     for old,new in MISSION_MIGRATIONS.get(path,()):
         try:
