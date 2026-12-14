@@ -64,6 +64,9 @@ int EspNativeDynamicLineRender_renderAmbient(Render_t* render,EspNativeGameplayF
     (void)render;(void)frame;assert(0);return 0;
 }
 int Esp32PlatformVideo_present(void){assert(0);return 0;}
+int EspNativeGameplayLevelUp_begin(const EspNativeGameplayPlayerXpResult* xp,uint32_t seq){
+    (void)xp;(void)seq;assert(0);return 0;
+}
 int EspNativeAudioIntent_isSoundEnabled(void){return 1;}
 
 int hostDirectFrameActive(void){return direct.active!=0U;}
