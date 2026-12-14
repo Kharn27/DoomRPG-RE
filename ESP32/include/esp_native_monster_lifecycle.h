@@ -2,6 +2,7 @@
 #define ESP_NATIVE_MONSTER_LIFECYCLE_H
 
 #include "esp_native_monster_drop_once.h"
+#include "esp_native_gameplay_monster_position.h"
 #include "esp_native_subtype10_corpse_trim.h"
 
 /* Candidate caller-owned composition, NOT a resident singleton or SAVE ABI.
@@ -84,6 +85,27 @@ static inline int EspNativeMonsterLifecycle_shapeValid(
         if(!fate||!entitlement)return 0;
         if(fate!=ESP_NATIVE_MONSTER_FATE_LIVE&&
            EspNativeSubtype10Inactive_index(&owner->inactive,view->records[i].spriteIndex)<0)return 0;
+    }
+    return 1;
+}
+/* Pure cross-owner validation of an already acquired resident view pair.
+ * Never call ensure(), read the clock, or derive history from alive/position.
+ * Position identity is a sorted one-to-one roster, with valid tile centers.
+ * The caller still owns arena binding and lifetime of these two views. */
+static inline int EspNativeMonsterLifecycle_residentValid(
+    const EspNativeMonsterLifecycle* owner,const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions){
+    if(!EspNativeMonsterLifecycle_shapeValid(owner,monsters)||!owner->orderKnown||
+       !positions||positions->active!=1U||positions->sourceArenaFNV1a!=monsters->sourceArenaFNV1a||
+       positions->count!=monsters->count||(positions->count&&!positions->records))return 0;
+    for(uint32_t i=0;i<monsters->count;++i){
+        const EspNativeGameplayMonsterRecord* m=&monsters->records[i];
+        const EspNativeGameplayMonsterPositionRecord* p=&positions->records[i];
+        unsigned fate=EspNativeMonsterLifecycle_raw(owner,(uint16_t)i);
+        if(m->alive>1U||(m->alive!=0U)!=(fate==ESP_NATIVE_MONSTER_FATE_LIVE)||
+           p->spriteIndex!=m->spriteIndex||p->worldX>=2048U||p->worldY>=2048U||
+           (p->worldX&63U)!=32U||(p->worldY&63U)!=32U||
+           p->tileIndex!=(p->worldY>>6U)*32U+(p->worldX>>6U))return 0;
     }
     return 1;
 }
