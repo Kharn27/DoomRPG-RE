@@ -53,7 +53,51 @@ def diag_symbols(path):
     return out
 
 
-def identity_changes(before, after, baseline, candidate, old_bin, new_bin):
+
+def keypad_sha_alias(a, b, addr, sha_offsets, old_sha, new_sha, old_map, new_map):
+    """Prove the narrow GNU linker suffix merge observed in the password keypad.
+
+    This is not a general relocation whitelist: require the actual input
+    section in both maps, its unchanged address/size, all twelve original
+    NUL-terminated labels and a changed pointer to an exact SHA suffix.
+    """
+    pattern = (r"(?m)^[ \t]*\.rodata\.labels\$\d+[ \t]*\n"
+               r"[ \t]*0x([0-9a-fA-F]+)[ \t]+0x30[ \t]+"
+               r"\S*/src/esp_native_gameplay_password\.c\.o[ \t]*$")
+    def table(path):
+        hits = re.findall(pattern, path.read_text())
+        assert len(hits) == 1, ("password keypad input section not unique", hits)
+        p = int(hits[0], 16) - addr
+        assert p >= 0 and p % 4 == 0 and p + 48 <= len(a)
+        return p
+    p = table(old_map)
+    assert p == table(new_map), "password keypad table moved"
+    labels = (b"1", b"2", b"3", b"4", b"5", b"6", b"7", b"8", b"9", b"DEL", b"0", b"VALID")
+    allowed, witnesses = set(), []
+    def points_to(data, ptr, label):
+        off = ptr - addr
+        return 0 <= off <= len(data)-len(label)-1 and data[off:off+len(label)+1] == label+b"\0"
+    for i, label in enumerate(labels):
+        q = p+4*i
+        x, y = struct.unpack_from("<I", a, q)[0], struct.unpack_from("<I", b, q)[0]
+        assert points_to(a,x,label) and points_to(b,y,label), ("password keypad label changed", i)
+        if x == y:
+            continue
+        assert len(label)==1 and label.isdigit(), ("unexpected keypad pointer change", i)
+        old_alias = old_sha.endswith(label) and x-addr-39 in sha_offsets
+        new_alias = new_sha.endswith(label) and y-addr-39 in sha_offsets
+        assert old_alias or new_alias, ("keypad relocation is not SHA suffix merging", i)
+        # A non-SHA literal must also be present unchanged at the same
+        # address in the other image, not just happen to decode in one.
+        assert (old_alias or points_to(b,x,label)) and (new_alias or points_to(a,y,label))
+        allowed.update(range(q,q+4))
+        witnesses.append({"field":"password keypad SHA suffix alias",
+                          "address":f"{addr+q:08x}","label":label.decode("ascii"),
+                          "before":f"{x:08x}","after":f"{y:08x}"})
+    return allowed,witnesses
+
+
+def identity_changes(before, after, baseline, candidate, old_bin, new_bin, old_map=None, new_map=None):
     """Only permit exact provenance substitutions at verified ELF locations."""
     section=".flash.rodata"
     assert before.keys()==after.keys()
@@ -114,6 +158,12 @@ def identity_changes(before, after, baseline, candidate, old_bin, new_bin):
         assert all(re.fullmatch(pattern+rb"\0+",v) for v in (old,new)), ("unexpected app descriptor field",label,old,new)
         record(label,p+offset,old,new)
     remaining=[i for i,(x,y) in enumerate(zip(a,b)) if x!=y and i not in allowed]
+    if remaining and old_map is not None and new_map is not None:
+        extra, proof = keypad_sha_alias(a,b,addr,{m.start() for m in matches},
+                                        old_sha,new_sha,old_map,new_map)
+        allowed.update(extra)
+        witnesses.extend(proof)
+        remaining = [i for i in remaining if i not in extra]
     assert not remaining, ("unattributed production rodata changes",len(remaining),
                            [(f"{addr+i:08x}",f"{a[i]:02x}",f"{b[i]:02x}") for i in remaining[:64]])
     return witnesses
@@ -164,7 +214,8 @@ def main():
                         unexpected = diag_symbols(new/profile/"symbols.txt")-diag_symbols(old/profile/"symbols.txt")
                         assert not unexpected, ("new diagnostic symbols in production",unexpected)
                         row["production_identity_changes"] = identity_changes(so,sn,baseline,candidate,
-                            old/profile/"firmware.bin",new/profile/"firmware.bin")
+                            old/profile/"firmware.bin",new/profile/"firmware.bin",
+                            old/profile/"firmware.map",new/profile/"firmware.map")
                         print(profile,"production identity changes",json.dumps(row["production_identity_changes"]))
                     print(profile, "BIN delta",row["image_bytes_delta"],"RAM delta",row["reported_ram_bytes_delta"],
                           "margin",b[profile]["image_margin_bytes"],"payload differences",row["payload_changed_sections"])

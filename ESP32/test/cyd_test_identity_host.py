@@ -56,3 +56,62 @@ with TemporaryDirectory() as tmp:
     else:
         raise AssertionError("code mutation accepted")
 print("P7 identity attribution host PASS: SHA, app time/date, unrelated bytes rejected")
+
+
+# P7h5a-R: actual failure was a pointer to "9" merged with the final
+# character of the embedded firmware SHA. No unrelated pointer is allowed.
+with TemporaryDirectory() as tmp:
+    folder=Path(tmp)
+    base="a"*40
+    head="b"*39+"9"
+    a=bytearray(768)
+    a[:4]=bytes.fromhex("3254cdab")
+    a[300:341]=base.encode()+b"\0"
+    labels=(b"1",b"2",b"3",b"4",b"5",b"6",b"7",b"8",b"9",b"DEL",b"0",b"VALID")
+    for i,label in enumerate(labels):
+        off=400+i*8
+        a[off:off+len(label)+1]=label+b"\0"
+        struct.pack_into("<I",a,600+4*i,addr+off)
+    b=bytearray(a)
+    b[300:341]=head.encode()+b"\0"
+    struct.pack_into("<I",b,600+4*8,addr+339)
+    def image(name,payload):
+        p=folder/name
+        p.write_bytes(bytes((0xe9,1))+bytes(22)+struct.pack("<II",addr,len(payload))+bytes(payload))
+        return p
+    def mapfile(name,offset=600,owner="esp_native_gameplay_password.c.o",size="30"):
+        p=folder/name
+        p.write_text(f" .rodata.labels$4613\n                0x{addr+offset:016x}       0x{size} .pio/build/esp32-cyd/src/{owner}\n")
+        return p
+    om,nm=mapfile("old.map"),mapfile("new.map")
+    old=image("old.bin",a)
+    def check(buf,om=om,nm=nm):
+        return identity_changes(sections(a),sections(buf),base,head,old,image("new.bin",buf),om,nm)
+    proof=check(b)
+    assert len(proof)==2 and proof[1]["label"]=="9"
+    # Also require the inverse direction: removal of a prior SHA suffix.
+    assert len(identity_changes(sections(b),sections(a),head,base,image("rev.bin",b),old,nm,om))==2
+    def rejected(buf,om=om,nm=nm):
+        try:
+            check(buf,om,nm)
+        except AssertionError:
+            return
+        raise AssertionError("unproven keypad pointer accepted")
+    c=bytearray(b);struct.pack_into("<I",c,600+4*8,addr+400)
+    rejected(c)
+    c=bytearray(b);c[500:502]=b"9\0";struct.pack_into("<I",c,600+4*8,addr+500)
+    rejected(c)
+    c=bytearray(b);c[700]^=1
+    rejected(c)
+    c=bytearray(b);c[400]=ord("8")
+    rejected(c)
+    rejected(b,nm=mapfile("wrong.map",owner="other.c.o"))
+    rejected(b,nm=mapfile("moved.map",offset=604))
+    rejected(b,nm=mapfile("size.map",size="34"))
+    try:
+        identity_changes(sections(a),sections(b),base,head,old,image("strict.bin",b))
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError("unmapped alias accepted")
+print("P7h5a-R keypad SHA suffix: exact map/table/labels, reverse direction and 8 negative cases PASS")
