@@ -276,6 +276,7 @@ def main():
     print("[SUBTYPE10-P3B-B4F-B5I-CORPUS] PASS maps=13 actualCombatJournals=yes hostLifecycleAdapter=yes fullPool=yes controlledRaise=yes provider=INVALID")
     print("[SUBTYPE10-P3B-B4F-B5J-CORPUS] AUDIT_COMPLETE maps=13 controlledPile=yes realSplashJournal=yes perMapQuadRequired=yes provider=INVALID")
     print("[SUBTYPE10-P3B-B4F-B5K-CORPUS] AUDIT_COMPLETE maps=13 reservationCandidate=yes actualDeathOrigins=yes occupancy=controlled perMapCasterRequired=yes provider=INVALID")
+    print("[SUBTYPE10-P3B-B4F-B5LA-CORPUS] AUDIT_COMPLETE maps=13 stage2Candidate=yes logicalNativeRecords=yes spatialPublish=deferred provider=INVALID")
 
 if __name__ == "__main__":
     main()

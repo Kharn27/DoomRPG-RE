@@ -10,6 +10,7 @@
 #include "../include/esp_native_subtype10_inactive_order.h"
 #include "../include/esp_native_subtype10_corpse_trim.h"
 #include "../include/esp_native_subtype10_occupancy.h"
+#include "../include/esp_native_subtype10_raise.h"
 
 typedef uint8_t byte;
 typedef bool boolean;
@@ -458,6 +459,103 @@ static void occupancyFixtures(void) {
     printf("[SUBTYPE10-P3B-B4A-ORIGINAL] PASS initialChains=%u laterLinkUnlink=%u mask=3f87 sentinel=destination invalid=10 scope=controlled-chain\n",cases,later);
 }
 
+
+/* Compare candidate stage2 against the actual extracted legacy body.
+ * The fixture explicitly supplies a previously acquired reservation,
+ * including the original trim flags for an in-flight masked target. */
+static int raiseOracleTypes(void* context,uint16_t tile,uint32_t* types){
+    Game_t* g=context;
+    uint32_t mask=0;unsigned visited=0;
+    for(Entity_t* e=g->entityDb[tile];e;e=e->nextOnTile){
+        assert(e->def&&e->def->eType>=0&&e->def->eType<32&&++visited<=8U);
+        mask|=UINT32_C(1)<<e->def->eType;
+    }
+    *types=mask;return 1;
+}
+static void raiseStageFixtures(void){
+    unsigned cases=0,hiddenReady=0,ready=0,blocked=0;
+    for(unsigned hidden=0;hidden<2U;++hidden)
+    for(unsigned occupation=0;occupation<3U;++occupation)
+    for(unsigned spent=0;spent<2U;++spent)
+    for(unsigned alternate=0;alternate<2U;++alternate)
+    for(unsigned stats=0;stats<2U;++stats){
+        init();corpse(3,64,0);decide(83,0);raised(3);
+        combat.curTarget=E(3);combat.attackerWeaponId=18;
+        E(4)->info|=ALIVE;E(5)->info|=ALIVE;
+        E(3)->info|=(spent?0x100000:0)|(alternate?ALT:0);
+        if(hidden){S(3)->info=(S(3)->info&~SPECIAL)|0x10000U;E(3)->info|=0x20000;}
+        monsters[3].nextAttacker=E(4);
+        uint32_t packed=stats?UINT32_C(0xffff0100):UINT32_C(0x0107ff00);
+        monsters[3].ce.param1=packed;
+        if(occupation==1U){
+            E(6)->def=&defs[6];defs[6].eType=1;
+            Game_linkEntity(&game,E(6),S(3)->x>>6,S(3)->y>>6);
+        }else if(occupation==2U){canvas.destX=S(3)->x;canvas.destY=S(3)->y;}
+        EspNativeGameplayMonsterRecord records[4]={0};
+        EspNativeGameplayMonsterPositionRecord positions[4]={0};
+        for(unsigned i=0;i<4U;++i){
+            unsigned sprite=i+2U;
+            records[i].spriteIndex=(uint16_t)sprite;records[i].defTile=(uint16_t)(40U+i);
+            records[i].subtype=(uint8_t)defs[sprite].eSubType;
+            records[i].alive=1U;records[i].param1=UINT32_C(0x01010101);
+            positions[i].spriteIndex=(uint16_t)sprite;
+            positions[i].worldX=(uint16_t)S(sprite)->x;positions[i].worldY=(uint16_t)S(sprite)->y;
+            positions[i].tileIndex=(uint16_t)((S(sprite)->y>>6)*32+(S(sprite)->x>>6));
+        }
+        EspNativeGameplayMonsterView m={.records=records,.count=4U,.sourceArenaFNV1a=1U};
+        EspNativeGameplayMonsterPositionView p={.records=positions,.count=4U,.sourceArenaFNV1a=1U,.active=1U};
+        EspNativeMonsterLifecycle life;EspNativeSubtype10Reservations claims;
+        EspNativeSubtype10DeathOrigins origins={0};
+        assert(EspNativeMonsterLifecycle_init(&life,&m,1U));
+        assert(EspNativeSubtype10Reservations_init(&claims,&life,&m,&p,&origins,1U));
+        assert(EspNativeMonsterLifecycle_activate(&life,&m,2U));
+        records[1].alive=0U;records[1].param1=packed;
+        records[1].alternateAttack=(uint8_t)alternate;records[1].param2=UINT32_C(0xabcdef01);
+        EspNativeMonsterLifecycle_write(&life,1U,hidden?ESP_NATIVE_MONSTER_FATE_HIDDEN:ESP_NATIVE_MONSTER_FATE_CORPSE);
+        if(spent)EspNativeMonsterDropOnce_write(&life.drops,1U,ESP_NATIVE_DROP_ONCE_SPENT);
+        claims.bits[0]|=2U;
+        assert(EspNativeSubtype10DeathOrigin_write(&origins,1U,ESP_SUBTYPE10_DEATH_NORMAL));
+        EspNativeSubtype10RaiseStage stage,unchanged;
+        memset(&stage,0xa5,sizeof stage);unchanged=stage;
+        const Random_t rng=root.random;
+        EspNativeSubtype10RaiseResult result=EspNativeSubtype10Raise_prepare(&life,&claims,&origins,&m,&p,
+            2U,3U,(uint16_t)E(3)->linkIndex,(int16_t)canvas.destX,(int16_t)canvas.destY,raiseOracleTypes,&game,&stage);
+        assert(!memcmp(&rng,&root.random,sizeof rng));
+        resolve_raise(&combat);
+        assert(!memcmp(&rng,&root.random,sizeof rng));
+        if(occupation){
+            assert(result==ESP_SUBTYPE10_RAISE_BLOCKED&&!memcmp(&stage,&unchanged,sizeof stage));
+            assert(strcmp(hud.text,"Raise failed!")==0&&E(3)->info&RESERVED);
+            assert(!(E(3)->info&ALIVE)&&monsters[3].ce.param1==packed&&!facingCalls);
+            ++blocked;
+        }else{
+            assert(result==ESP_SUBTYPE10_RAISE_READY&&stage.retainTrimHidden==hidden);
+            assert(stage.linkTile==E(3)->linkIndex&&stage.after.param1==monsters[3].ce.param1);
+            assert(stage.after.alive&&stage.after.param2==records[1].param2&&stage.after.alternateAttack==alternate);
+            assert(!memcmp(&stage.before,&records[1],sizeof stage.before));
+            assert(!!(S(3)->info&0x10000U)==hidden&&!!(E(3)->info&0x20000)==hidden);
+            assert(!(S(3)->info&(SPECIAL|0x1e00U))&&!(E(3)->info&RESERVED));
+            assert((E(3)->info&(ACTIVE|ALIVE|LINKED))==(ACTIVE|ALIVE|LINKED));
+            assert(monsters[3].nextAttacker==NULL&&facingCalls==1);
+            assert(strcmp(hud.text,"fixture is revived!")==0);
+            assert(!EspNativeSubtype10Reservations_raw(&stage.reservations,1U)&&
+                   !memcmp(&life.drops,&stage.lifecycle.drops,sizeof life.drops));
+            assert(!!(E(3)->info&0x100000)==spent);
+            records[1]=stage.after;
+            assert(EspNativeSubtype10Reservations_valid(&stage.reservations,&stage.lifecycle,&m,&p,&stage.origins));
+            assert(corpseCount()==stage.lifecycle.inactive.count);
+            for(uint16_t j=0;j<corpseCount();++j){
+                EspNativeSubtype10CorpseCandidate row;
+                assert(corpseRead(&game,j,&row)&&row.sprite==stage.lifecycle.inactive.sprites[j]);
+            }
+            ++ready;hiddenReady+=hidden;
+        }
+        ++cases;
+    }
+    assert(cases==48U&&ready==16U&&hiddenReady==8U&&blocked==32U);
+    printf("[SUBTYPE10-P3B-B4F-B5LA-ORIGINAL] PASS cases=%u ready=%u trimmedReady=%u blocked=%u originalStage2=yes\n",cases,ready,hiddenReady,blocked);
+}
+
 int main(void) {
     for(int i=0;i<256;++i) {
         init(); decide((byte)i,0); ordinary();
@@ -631,6 +729,7 @@ int main(void) {
     assert((E(3)->info&RESERVED)!=0 && (S(3)->info&SPECIAL)!=0);
     assert(CombatEntity_getHealth(&monsters[3].ce)==0);
     assert(root.random.nextRand==1 && facingCalls==0);
+    raiseStageFixtures();
     corpseInvalidFixtures();
     inactiveOrderFixtures();
     trimFixtures();

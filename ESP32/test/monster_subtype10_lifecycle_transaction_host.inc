@@ -5,6 +5,7 @@
  * It never changes production visual projection for candidate trim. */
 #include "esp_native_monster_lifecycle.h"
 #include "esp_native_subtype10_reservation.h"
+#include "esp_native_subtype10_raise.h"
 static struct {
     EspNativeMonsterLifecycle committed,staged;
     const EspNativeGameplayMonsterPositionView* positions;
@@ -427,6 +428,96 @@ static void lifeReservationAfterPile(const EspNativeSubtype10Reservations* reser
     assert(!EspNativeSubtype10Reservations_raw(reserved,(uint16_t)ordinal));
 }
 
+
+/* b5l-a: real native MonsterState and prior death journal after commit.
+ * External coordinator publishes only the logical stage, then restores
+ * exact bytes. A controlled pile has no matching raw relink; no live
+ * topology, activation or trimmed-live projection is claimed here. */
+static void lifeRaiseStage(const EspNativeSubtype10Reservations* reserved,
+                           uint16_t caster,uint16_t target,unsigned hidden,const char* map){
+    const EspNativeGameplayMonsterView* m=lifeMonsters();
+    EspNativeMonsterLifecycle life=lifeTx.committed;
+    assert(EspNativeMonsterLifecycle_activate(&life,m,caster));
+    int ordinal=EspNativeMonsterLifecycle_ordinal(m,target);
+    assert(ordinal>=0);
+    const EspNativeGameplayMonsterPositionRecord* pos=&lifeTx.positions->records[ordinal];
+    int16_t px=(int16_t)(pos->worldX==2016U?pos->worldX-64U:pos->worldX+64U);
+    int16_t py=(int16_t)pos->worldY;
+    uint16_t tile=pos->tileIndex;
+    LifeReservationTypes types={tile,1U<<9U,1U,0U};
+    const MonsterCombatOwner savedOwner=combatOwner;
+    const Random_t savedRng=*EspNativeProcessRng_live();
+    const EspNativeMonsterLifecycle savedLife=lifeTx.committed;
+    EspNativeGameplayMonsterStateSnapshot before,after;
+    EspNativeGameplayMonsterDropSnapshot drops;
+    EspNativeGameplayPlayerState player;
+    EspNativeGameplayMonsterPositionSnapshot positions,check;
+    assert(EspNativeGameplayMonsterState_snapshot(&before)&&EspNativeGameplayMonsterDrop_snapshot(&drops)&&
+           EspNativeGameplayPlayerState_snapshot(&player)&&EspNativeGameplayMonsterPosition_snapshot(&positions));
+    const unsigned cues=hostDeathCues();
+    EspNativeSubtype10RaiseStage stage,unchanged;
+    memset(&stage,0xa5,sizeof stage);unchanged=stage;
+    assert(EspNativeSubtype10Raise_prepare(&life,reserved,&combatOwner.deathOrigins,m,lifeTx.positions,
+        caster,target,tile,px,py,lifeReservationTypes,&types,&stage)==ESP_SUBTYPE10_RAISE_BLOCKED);
+    assert(types.calls==1U&&!memcmp(&stage,&unchanged,sizeof stage));
+    types.calls=0U;types.types=0U;
+    assert(EspNativeSubtype10Raise_prepare(&life,reserved,&combatOwner.deathOrigins,m,lifeTx.positions,
+        caster,target,tile,(int16_t)pos->worldX,(int16_t)pos->worldY,lifeReservationTypes,&types,&stage)==ESP_SUBTYPE10_RAISE_BLOCKED);
+    assert(!types.calls&&!memcmp(&stage,&unchanged,sizeof stage));
+    types.available=0U;
+    assert(EspNativeSubtype10Raise_prepare(&life,reserved,&combatOwner.deathOrigins,m,lifeTx.positions,
+        caster,target,tile,px,py,lifeReservationTypes,&types,&stage)==ESP_SUBTYPE10_RAISE_INVALID);
+    assert(types.calls==1U&&!memcmp(&stage,&unchanged,sizeof stage));
+    types.available=1U;types.calls=0U;
+    assert(EspNativeSubtype10Raise_prepare(&life,reserved,&combatOwner.deathOrigins,m,lifeTx.positions,
+        caster,target,(uint16_t)(tile^1U),px,py,lifeReservationTypes,&types,&stage)==ESP_SUBTYPE10_RAISE_INVALID);
+    EspNativeSubtype10Reservations missing=*reserved;
+    missing.bits[(unsigned)ordinal>>3U]&=(uint8_t)~(1U<<((unsigned)ordinal&7U));
+    assert(EspNativeSubtype10Raise_prepare(&life,&missing,&combatOwner.deathOrigins,m,lifeTx.positions,
+        caster,target,tile,px,py,lifeReservationTypes,&types,&stage)==ESP_SUBTYPE10_RAISE_INVALID);
+    assert(!types.calls&&!memcmp(&stage,&unchanged,sizeof stage));
+    interleaveExact(&before,&drops,&player,&savedRng,&savedOwner);
+    assert(EspNativeSubtype10Reservations_raw(reserved,(uint16_t)ordinal));
+    for(unsigned abort=1U;;--abort){
+        types.calls=0U;
+        assert(EspNativeSubtype10Raise_prepare(&life,reserved,&combatOwner.deathOrigins,m,lifeTx.positions,
+            caster,target,tile,px,py,lifeReservationTypes,&types,&stage)==ESP_SUBTYPE10_RAISE_READY);
+        assert(types.calls==1U&&stage.retainTrimHidden==hidden&&stage.linkTile==tile);
+        assert(!memcmp(&stage.lifecycle.drops,&life.drops,sizeof life.drops));
+        assert(!EspNativeSubtype10Reservations_raw(&stage.reservations,(uint16_t)ordinal));
+        assert(EspNativeSubtype10Inactive_index(&stage.lifecycle.inactive,target)<0);
+        EspNativeGameplayMonsterRecord* live=EspNativeGameplayMonsterState_findMutable(target);
+        assert(live&&!memcmp(live,&stage.before,sizeof *live));
+        assert(p1Health(stage.after.param1)==p1MaxHealth(stage.before.param1)&&
+               p1Armor(stage.after.param1)==p1MaxArmor(stage.before.param1));
+        *live=stage.after;
+        combatOwner.deathOrigins=stage.origins;
+        combatOwner.view.currentMonsterFNV1a=currentMonsterFNV();
+        /* Only the logical stage is published here. The old visual bits
+         * are not used to certify a hidden-live renderer representation. */
+        lifeTx.committed=stage.lifecycle;
+        assert(EspNativeSubtype10Reservations_valid(&stage.reservations,&lifeTx.committed,m,lifeTx.positions,&combatOwner.deathOrigins));
+        assert(EspNativeGameplayMonsterState_snapshot(&after)&&after.count==before.count);
+        for(unsigned i=0;i<before.count;++i)
+            assert(!memcmp(&after.records[i],i==(unsigned)ordinal?&stage.after:&before.records[i],sizeof stage.after));
+        assert(EspNativeGameplayMonsterPosition_snapshot(&check)&&!memcmp(&positions,&check,sizeof check));
+        EspNativeGameplayMonsterDropSnapshot now;
+        EspNativeGameplayPlayerState ps;
+        assert(EspNativeGameplayMonsterDrop_snapshot(&now)&&!memcmp(&drops,&now,sizeof now));
+        assert(EspNativeGameplayPlayerState_snapshot(&ps)&&!memcmp(&player,&ps,sizeof ps));
+        assert(!memcmp(&savedRng,EspNativeProcessRng_live(),sizeof savedRng)&&hostDeathCues()==cues);
+        /* First pass simulates technical publication rejection; second is
+         * logical acceptance followed by explicit host fixture teardown. */
+        assert(EspNativeGameplayMonsterState_restoreInPlace(&before));
+        combatOwner=savedOwner;lifeTx.committed=savedLife;
+        interleaveExact(&before,&drops,&player,&savedRng,&savedOwner);
+        assert(EspNativeSubtype10Reservations_valid(reserved,&savedLife,m,lifeTx.positions,&combatOwner.deathOrigins));
+        if(!abort)break;
+    }
+    printf("[SUBTYPE10-P3B-B4F-B5LA-RAISE] PASS map=%s caster=%u target=%u trimmed=%u blocked=2 invalid=3 logicalRollback=1 logicalCommit=1 dropOnce=exact rng=untouched topology=deferred provider=INVALID\n",
+           map,(unsigned)caster,(unsigned)target,hidden);
+}
+
 void hostLifecyclePile(DoomRPG_t* runtime,const char* map){
     enum { PILE_COUNT=4 };
     uint16_t sprites[PILE_COUNT];unsigned found=0;
@@ -548,6 +639,7 @@ void hostLifecyclePile(DoomRPG_t* runtime,const char* map){
                 if(caster!=MONSTER_NO_SPRITE){
                     assert(EspNativeSubtype10Reservations_valid(&reservation,&lifeTx.committed,lifeMonsters(),lifeTx.positions,&combatOwner.deathOrigins));
                     ++reservationCases;
+                    lifeRaiseStage(&reservation,caster,sprites[0],!empty,map);
                 }
                 /* Explicit host teardown, not a legal resurrection or SAVE. */
                 assert(EspNativeGameplayMonsterState_restoreInPlace(&ms));
