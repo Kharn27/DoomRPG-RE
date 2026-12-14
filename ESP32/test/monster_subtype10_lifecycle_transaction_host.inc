@@ -505,7 +505,10 @@ static void lifeRaiseStage(const EspNativeSubtype10Reservations* reserved,
         assert(p1Health(stage.after.param1)==p1MaxHealth(stage.before.param1)&&
                p1Armor(stage.after.param1)==p1MaxArmor(stage.before.param1));
         if(spatial){
-            assert(EspMapSpriteTopology_prepareMonsterReinsert(target,stage.linkTile,&reinsert));
+            assert(!EspMapSpriteTopology_prepareMonsterRaiseReinsert(target,stage.linkTile,2U,&reinsert));
+            assert(EspMapSpriteTopology_prepareMonsterRaiseReinsert(target,stage.linkTile,stage.retainTrimHidden,&reinsert));
+            assert(reinsert.visualMode==1U+hidden);
+            assert(reinsert.visualAfter==((reinsert.visualBefore&0xf0U)|(hidden?0x80U:0U)));
             assert(reinsert.serialBefore==topologyBefore.nextLinkOrder&&
                    reinsert.serialAfter==topologyBefore.nextLinkOrder+1U&&
                    reinsert.beforeFNV==topologyBefore.stateFNV1a);
@@ -518,15 +521,18 @@ static void lifeRaiseStage(const EspNativeSubtype10Reservations* reserved,
             assert(EspMapSpriteTopology_commitMonsterReinsert(&reinsert));
             assert(!EspMapSpriteTopology_commitMonsterReinsert(&reinsert));
             assert(topology->nextLinkOrder==reinsert.serialAfter&&topology->stateFNV1a==reinsert.afterFNV);
-            assert(topology->linkedCount==topologyBefore.linkedCount&&topology->hiddenCount==topologyBefore.hiddenCount);
+            assert(topology->linkedCount==topologyBefore.linkedCount);
+            assert(topology->hiddenCount==topologyBefore.hiddenCount+!!(reinsert.visualAfter&0x80U)-!!(reinsert.visualBefore&0x80U));
             assert(EspMapSpriteTopology_getEntity(target,&type,&sub,&link,&order));
             assert(!(link&(ESP_MAP_SPRITE_TOPOLOGY_LINKED|ESP_MAP_SPRITE_TOPOLOGY_ALIVE))&&!order);
         }
         *live=stage.after;
         combatOwner.deathOrigins=stage.origins;
         combatOwner.view.currentMonsterFNV1a=currentMonsterFNV();
-        /* Only the logical stage is published here. The old visual bits
-         * are not used to certify a hidden-live renderer representation. */
+        /* Clear the obsolete corpse presentation on raise. Persistent
+         * legacy entity gib history is NOT represented by this transient
+         * bitset; the canonical sprite visual is committed by topology. */
+        setCorpseReady(target,0);setGibbed(target,0);
         lifeTx.committed=stage.lifecycle;
         if(spatial){
             assert(EspMapSpriteTopology_getEntity(target,&type,&sub,&link,&order));
@@ -534,15 +540,22 @@ static void lifeRaiseStage(const EspNativeSubtype10Reservations* reserved,
                    (link&(ESP_MAP_SPRITE_TOPOLOGY_LINKED|ESP_MAP_SPRITE_TOPOLOGY_ALIVE))==
                        (ESP_MAP_SPRITE_TOPOLOGY_LINKED|ESP_MAP_SPRITE_TOPOLOGY_ALIVE)&&
                    (link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK)==tile&&order==reinsert.serialAfter);
-            /* Only two order bytes and the serial may change. The serial
-             * lives in the view, not in the compact storage. */
+            /* Only the target visual byte, two order bytes and serial
+             * may change. The serial lives in the view. */
             size_t offset=(size_t)(topology->linkOrdersLE-topology->storage)+2U*target;
+            size_t vo=(size_t)(topology->visualStates-topology->storage)+target;
             for(size_t j=0;j<topology->storageBytes;++j)
-                if(j!=offset&&j!=offset+1U)assert(topology->storage[j]==topologyBytes[j]);
-            if(!hidden){
-                uint8_t visual;
-                assert(EspMapSpriteTopology_getVisualState(target,&visual)&&(visual&0x8fU)==0U);
-            }
+                if(j!=offset&&j!=offset+1U&&j!=vo)assert(topology->storage[j]==topologyBytes[j]);
+            uint8_t visual,base;
+            assert(EspMapSpriteTopology_getVisualStateBase(target,&base)&&base==reinsert.visualAfter);
+            assert(EspMapSpriteTopology_getVisualState(target,&visual)&&(visual&0x8fU)==(hidden?0x80U:0U));
+            assert(EspNativeGameplayMonsterCombat_deathOrigin(target)==ESP_SUBTYPE10_DEATH_ALIVE);
+            assert(!gibbed(target)&&!corpseReady(target));
+            /* Pain overlay must not unhide a logically live trimmed target. */
+            const MonsterCombatOwner raisedOwner=combatOwner;
+            combatOwner.view.painSpriteIndex=target;combatOwner.painUntilMs=13000U;
+            assert(EspMapSpriteTopology_getVisualState(target,&visual)&&(visual&0x80U)==(hidden?0x80U:0U));
+            combatOwner=raisedOwner;
         }
         assert(EspNativeSubtype10Reservations_valid(&stage.reservations,&lifeTx.committed,m,lifeTx.positions,&combatOwner.deathOrigins));
         assert(EspNativeGameplayMonsterState_snapshot(&after)&&after.count==before.count);
@@ -571,6 +584,8 @@ static void lifeRaiseStage(const EspNativeSubtype10Reservations* reserved,
         assert(EspNativeSubtype10Reservations_valid(reserved,&savedLife,m,lifeTx.positions,&combatOwner.deathOrigins));
         if(!abort)break;
     }
+    printf("[SUBTYPE10-P3B-B4F-B5LB2-VISUAL] %s map=%s target=%u trimmed=%u canonicalVisual=%u liveLink=%u painPreservesHide=%u rollback=%u entityGibHistory=deferred provider=INVALID\n",
+           spatial?"PASS":"TILE_MISMATCH",map,(unsigned)target,hidden,spatial,spatial,spatial,spatial);
     printf("[SUBTYPE10-P3B-B4F-B5LB1-LINK] %s map=%s target=%u trimmed=%u reinsert=%u rollback=%u normalVisual=%u trimmedLiveVisual=deferred provider=INVALID\n",
            spatial?"PASS":"TILE_MISMATCH",map,(unsigned)target,hidden,spatial,spatial,spatial&&!hidden);
     printf("[SUBTYPE10-P3B-B4F-B5LA-RAISE] PASS map=%s caster=%u target=%u trimmed=%u blocked=2 invalid=3 logicalRollback=1 logicalCommit=1 dropOnce=exact rng=untouched topology=deferred provider=INVALID\n",

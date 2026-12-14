@@ -249,10 +249,16 @@ typedef struct EspMapSpriteTopologyMonsterReinsert_s {
     uint32_t arenaFNV, beforeFNV, afterFNV;
     uint16_t spriteIndex, tileIndex, linkState, orderBefore;
     uint16_t serialBefore, serialAfter;
+    uint8_t visualBefore, visualAfter, visualMode, reserved;
 } EspMapSpriteTopologyMonsterReinsert;
 
 int EspMapSpriteTopology_prepareMonsterReinsert(uint16_t spriteIndex,
     uint16_t tileIndex, EspMapSpriteTopologyMonsterReinsert* out);
+/* Weapon18: clear the pose, preserve raw hide, and transfer a prior
+ * trim hide into the canonical visual owner. Entity gib history remains
+ * independent of this sprite flag. Caller authenticates stage2. */
+int EspMapSpriteTopology_prepareMonsterRaiseReinsert(uint16_t spriteIndex,
+    uint16_t tileIndex, uint8_t retainTrimHidden, EspMapSpriteTopologyMonsterReinsert* out);
 int EspMapSpriteTopology_commitMonsterReinsert(
     const EspMapSpriteTopologyMonsterReinsert* tx);
 int EspMapSpriteTopology_rollbackMonsterReinsert(

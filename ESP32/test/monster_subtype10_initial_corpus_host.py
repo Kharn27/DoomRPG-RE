@@ -278,6 +278,7 @@ def main():
     print("[SUBTYPE10-P3B-B4F-B5K-CORPUS] AUDIT_COMPLETE maps=13 reservationCandidate=yes actualDeathOrigins=yes occupancy=controlled perMapCasterRequired=yes provider=INVALID")
     print("[SUBTYPE10-P3B-B4F-B5LA-CORPUS] AUDIT_COMPLETE maps=13 stage2Candidate=yes logicalNativeRecords=yes spatialPublish=deferred provider=INVALID")
     print("[SUBTYPE10-P3B-B4F-B5LB1-CORPUS] AUDIT_COMPLETE maps=13 sameTileReinsert=yes rawLinkOrder=yes normalProjection=yes trimmedLiveProjection=deferred provider=INVALID")
+    print("[SUBTYPE10-P3B-B4F-B5LB2-CORPUS] AUDIT_COMPLETE maps=13 canonicalSpriteHide=yes liveLink=yes entityGibHistory=deferred provider=INVALID")
 
 if __name__ == "__main__":
     main()
