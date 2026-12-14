@@ -1,4 +1,5 @@
 #include "esp_native_gameplay_monster_position.h"
+#include "esp_entity_def_type_catalog.h"
 /* Appended only to the host copy of the real MonsterCombat translation
  * unit. Inject a previous direct-death presentation lease (not a direct
  * attack), then execute the real splash transaction and its rollback.
@@ -8,6 +9,7 @@
 void hostDeathClock(unsigned now);
 void hostDeathAudio(unsigned mode);
 unsigned hostDeathCues(void);
+int hostOriginalDrop(uint32_t roll,uint8_t sub,int32_t parm,int* type,int* subtype);
 
 static void interleaveExact(const EspNativeGameplayMonsterStateSnapshot* monsters,
                             const EspNativeGameplayMonsterDropSnapshot* drops,
@@ -51,8 +53,10 @@ void hostDeathInterleaveRun(DoomRPG_t* runtime,const char* map) {
     assert(EspNativeGameplayMonsterState_snapshot(&originalMonsters));
     assert(EspNativeGameplayMonsterDrop_snapshot(&originalDrops));
     assert(EspNativeGameplayPlayerState_snapshot(&originalPlayer));
-    const uint32_t xp=EspNativeGameplayCombatMath_monsterExp(
-        EspNativeGameplayMonsterState_find(pair[1]));
+    const EspNativeGameplayMonsterRecord second=*EspNativeGameplayMonsterState_find(pair[1]);
+    const uint32_t xp=EspNativeGameplayCombatMath_monsterExp(&second);
+    int32_t parm;
+    assert(EspEntityDefTypeCatalog_getParm(second.defTile,&parm));
     for(unsigned gib=0;gib<2U;++gib){
         for(unsigned variant=0;variant<2U;++variant){
             hostDeathClock(12345U);
@@ -110,10 +114,15 @@ void hostDeathInterleaveRun(DoomRPG_t* runtime,const char* map) {
             assert(EspNativeGameplayMonsterState_find(pair[1])->alive==0U);
             assert(EspNativeGameplayMonsterCombat_deathOrigin(pair[1])==ESP_SUBTYPE10_DEATH_NORMAL);
             assert(EspNativeGameplayMonsterDrop_snapshot(&committedDrops));
-            assert(committedDrops.spawnSerial==originalDrops.spawnSerial+variant);
-            if(variant){
+            int type,sub;
+            unsigned expectedDrop=(unsigned)hostOriginalDrop(variant?0x1ffU:0x100U,second.subtype,parm,&type,&sub);
+            assert(committedDrops.spawnSerial==originalDrops.spawnSerial+expectedDrop);
+            if(expectedDrop){
                 const EspNativeGameplayMonsterPositionRecord* pos=EspNativeGameplayMonsterPosition_find(pair[1]);
-                assert(pos&&committedDrops.records[0].active&&committedDrops.records[0].tileIndex==pos->tileIndex);
+                const EspNativeGameplayMonsterDropRecord* item=&committedDrops.records[originalDrops.nextSlot];
+                assert(pos&&item->active&&!item->taken&&item->tileIndex==pos->tileIndex);
+                assert(item->worldX==pos->worldX&&item->worldY==pos->worldY);
+                assert(item->type==type&&item->subtype==sub);
             }
             assert(EspMapSpriteTopology_getVisualState(pair[0],&visual));
             assert(gib?(visual&0x80U)!=0U:(visual&0x8fU)==2U);
