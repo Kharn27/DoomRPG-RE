@@ -89,3 +89,127 @@ MIGRATIONS["ESP32/src/cyd_test_script_dialog.c"].extend([
         1
     ]
 ])
+
+# P7h5b: shared exact modal oracle leaves, with the original scratch owners.
+MIGRATIONS["ESP32/src/cyd_test_script_dialog.c"].extend([
+    [
+        "static int scriptEquals(const EspMapScriptStateSnapshot* expected) {\n    return EspMapScriptState_snapshot(&afterScript) &&\n           memcmp(expected, &afterScript, sizeof(afterScript)) == 0;\n}",
+        "/* Keep the existing per-family scratch and compare the entire snapshot,\n * including its identity, lengths, reserved and unused storage bytes. */\nstatic __attribute__((noinline,noclone)) int scriptEquals(\n    const EspMapScriptStateSnapshot* expected, EspMapScriptStateSnapshot* actual) {\n    return EspMapScriptState_snapshot(actual) &&\n           memcmp(expected, actual, sizeof(*actual)) == 0;\n}\nstatic __attribute__((noinline,noclone)) int playerScriptExact(\n    const EspNativeGameplayPlayerState* player,const EspMapScriptStateSnapshot* script) {\n    return playerEquals(player) && scriptEquals(script,&afterScript);\n}\nstatic __attribute__((noinline,noclone)) int closeMatches(\n    int input,const EspNativeGameplayDialogClose* close,uint16_t event,uint8_t offset) {\n    return input==ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_CLOSE_RESUME &&\n        close->sourceEventIndex==event && close->sourceCommandOffset==offset;\n}\n/* Independent test oracle, not the production state setter. */\nstatic __attribute__((noinline,noclone)) void expectedState(\n    EspMapScriptStateSnapshot* s,uint16_t event,uint8_t state) {\n    unsigned shift=4U*(event&1U);\n    s->storage[event>>1U]=(uint8_t)((s->storage[event>>1U]&~(15U<<shift))|(state<<shift));\n}\nstatic __attribute__((noinline,noclone)) void resetModalOwners(void) {\n    EspNativeGameplayDialog_reset();\n    EspNativeGameplayStore_reset();\n    EspNativeGameplayEventChain_reset();\n    EspNativeGameplayNotePrefix_reset();\n}",
+        1
+    ],
+    [
+        "ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_OK || !playerEquals(&before) ||\n        !scriptEquals(&beforeScript)",
+        "ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_OK || !playerScriptExact(&before,&beforeScript)",
+        1
+    ],
+    [
+        "\n        !playerEquals(&before) || !scriptEquals(&beforeScript)",
+        "\n        !playerScriptExact(&before,&beforeScript)",
+        1
+    ],
+    [
+        "int exact = playerEquals(&expected) && scriptEquals(&beforeScript)",
+        "int exact = playerScriptExact(&expected,&beforeScript)",
+        1
+    ],
+    [
+        "               playerEquals(&before) && scriptEquals(&beforeScript)",
+        "               playerScriptExact(&before,&beforeScript)",
+        1
+    ],
+    [
+        "!playerEquals(&expected) || !scriptEquals(&beforeScript)",
+        "!playerScriptExact(&expected,&beforeScript)",
+        1
+    ],
+    [
+        "playerEquals(&player) && scriptEquals(&beforeScript)",
+        "playerScriptExact(&player,&beforeScript)",
+        1
+    ],
+    [
+        "playerEquals(&originalPlayer)&&\n        scriptEquals(&originalScript)",
+        "playerScriptExact(&originalPlayer,&originalScript)",
+        1
+    ],
+    [
+        "!playerEquals(&p2Expected) || !scriptEquals(&beforeScript)",
+        "!playerScriptExact(&p2Expected,&beforeScript)",
+        3
+    ],
+    [
+        "!playerEquals(&seed) || !scriptEquals(&beforeScript)",
+        "!playerScriptExact(&seed,&beforeScript)",
+        2
+    ],
+    [
+        "EspMapScriptState_snapshot(&b->actualScript)&&\n        memcmp(&b->expectedScript,&b->actualScript,sizeof(b->actualScript))==0",
+        "scriptEquals(&b->expectedScript,&b->actualScript)",
+        1
+    ],
+    [
+        "input != ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_CLOSE_RESUME ||\n        close.sourceEventIndex != DOCTOR || close.sourceCommandOffset != offset",
+        "!closeMatches(input,&close,DOCTOR,offset)",
+        1
+    ],
+    [
+        "input != ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_CLOSE_RESUME ||\n        close.sourceEventIndex != c->event || close.sourceCommandOffset != offset",
+        "!closeMatches(input,&close,c->event,offset)",
+        1
+    ],
+    [
+        "input==ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_CLOSE_RESUME&&\n        close.sourceEventIndex==f->event&&close.sourceCommandOffset==offset",
+        "closeMatches(input,&close,f->event,offset)",
+        1
+    ],
+    [
+        "        beforeScript.storage[0] = (uint8_t)((old & 15U) | (nextState << 4U));",
+        "        expectedState(&beforeScript,DOCTOR,nextState);",
+        1
+    ],
+    [
+        "\n    beforeScript.storage[0] = (uint8_t)((beforeScript.storage[0] & 15U) | (nextState << 4U));",
+        "\n    expectedState(&beforeScript,DOCTOR,nextState);",
+        1
+    ],
+    [
+        "static void p2ExpectedState(uint16_t event, uint8_t state) {\n    unsigned shift = 4U * (event & 1U);\n    beforeScript.storage[event >> 1U] =\n        (uint8_t)((beforeScript.storage[event >> 1U] & ~(15U << shift)) | (state << shift));\n}\n\nstatic void p2ExpectedRemoved(",
+        "static void p2ExpectedRemoved(",
+        1
+    ],
+    [
+        "p2ExpectedState(26U,1U);",
+        "expectedState(&beforeScript,26U,1U);",
+        1
+    ],
+    [
+        "p2ExpectedState(48U,1U);",
+        "expectedState(&beforeScript,48U,1U);",
+        1
+    ],
+    [
+        "p2ExpectedState(c->event,c->finalState);",
+        "expectedState(&beforeScript,c->event,c->finalState);",
+        1
+    ],
+    [
+        "static void giveState(EspMapScriptStateSnapshot* s,uint16_t event,uint8_t state){\n    unsigned shift=4U*(event&1U);\n    s->storage[event>>1U]=(uint8_t)((s->storage[event>>1U]&~(15U<<shift))|(state<<shift));\n}\nstatic int giveExact(",
+        "static int giveExact(",
+        1
+    ],
+    [
+        "giveState(&b->expectedScript,",
+        "expectedState(&b->expectedScript,",
+        2
+    ],
+    [
+        "    EspNativeGameplayDialog_reset();\n    EspNativeGameplayStore_reset();\n    EspNativeGameplayEventChain_reset();\n    EspNativeGameplayNotePrefix_reset();\n    return EspNativeGameplayPlayerState_restore",
+        "    resetModalOwners();\n    return EspNativeGameplayPlayerState_restore",
+        1
+    ],
+    [
+        "        EspNativeGameplayDialog_reset();\n        EspNativeGameplayStore_reset();\n        EspNativeGameplayEventChain_reset();\n        EspNativeGameplayNotePrefix_reset();",
+        "        resetModalOwners();",
+        1
+    ]
+])

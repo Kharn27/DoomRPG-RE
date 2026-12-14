@@ -246,3 +246,117 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror",str(path),"-o",str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
 print("P7h3b-R SELECT pagination: 2436 historical outcomes, owner zero contract and 4 negative mutants PASS")
+
+
+# P7h5b: compile the real diagnostic leaves with the actual native types.
+# The historical expressions are independently evaluated, with exact
+# owner order and output scratch witnesses even on snapshot failure.
+modal_leaves = "\n".join(body(dialog,sig) for sig in (
+    "static int playerEquals(",
+    "static __attribute__((noinline,noclone)) int scriptEquals(",
+    "static __attribute__((noinline,noclone)) int playerScriptExact(",
+    "static __attribute__((noinline,noclone)) int closeMatches(",
+    "static __attribute__((noinline,noclone)) void expectedState(",
+    "static __attribute__((noinline,noclone)) void resetModalOwners("))
+modal_program = r"""
+#include <assert.h>
+#include <stdint.h>
+#include <string.h>
+#include "esp_map_script_state.h"
+#include "esp_native_gameplay_player_state.h"
+#include "esp_native_gameplay_dialog.h"
+static EspNativeGameplayPlayerState livePlayer;
+static EspMapScriptStateSnapshot liveScript,afterScript;
+static int playerOk,scriptOk;
+static unsigned trace;
+int EspNativeGameplayPlayerState_snapshot(EspNativeGameplayPlayerState* p){
+    trace=trace*10+1;memcpy(p,&livePlayer,sizeof(*p));return playerOk;
+}
+int EspMapScriptState_snapshot(EspMapScriptStateSnapshot* s){
+    trace=trace*10+2;memcpy(s,&liveScript,sizeof(*s));return scriptOk;
+}
+void EspNativeGameplayDialog_reset(void){trace=trace*10+3;}
+void EspNativeGameplayStore_reset(void){trace=trace*10+4;}
+void EspNativeGameplayEventChain_reset(void){trace=trace*10+5;}
+void EspNativeGameplayNotePrefix_reset(void){trace=trace*10+6;}
+""" + modal_leaves + r"""
+static int historicalPair(const EspNativeGameplayPlayerState* p,
+                          const EspMapScriptStateSnapshot* s){
+    EspNativeGameplayPlayerState actual;
+    return EspNativeGameplayPlayerState_snapshot(&actual)&&
+        !memcmp(p,&actual,sizeof(actual))&&
+        EspMapScriptState_snapshot(&afterScript)&&
+        !memcmp(s,&afterScript,sizeof(afterScript));
+}
+int main(void){
+    EspNativeGameplayPlayerState p;
+    EspMapScriptStateSnapshot s,actual,oldScratch,wantScratch;
+    memset(&p,0x55,sizeof(p));memset(&s,0xa5,sizeof(s));
+    for(unsigned i=0;i<=sizeof(p);++i)
+    for(unsigned j=0;j<=sizeof(s);++j)
+    for(unsigned mask=0;mask<4;++mask){
+        memcpy(&livePlayer,&p,sizeof(p));memcpy(&liveScript,&s,sizeof(s));
+        if(i<sizeof(p))((uint8_t*)&livePlayer)[i]^=1;
+        if(j<sizeof(s))((uint8_t*)&liveScript)[j]^=1;
+        playerOk=!!(mask&1);scriptOk=!!(mask&2);
+        memset(&afterScript,0x33,sizeof(afterScript));oldScratch=afterScript;
+        trace=0;
+        const int want=historicalPair(&p,&s);
+        const unsigned calls=trace;wantScratch=afterScript;
+        afterScript=oldScratch;trace=0;
+        assert(playerScriptExact(&p,&s)==want&&trace==calls&&
+            !memcmp(&afterScript,&wantScratch,sizeof(afterScript)));
+        trace=0;memset(&actual,0x33,sizeof(actual));
+        assert(scriptEquals(&s,&actual)==(scriptOk&&j==sizeof(s))&&trace==2&&
+            !memcmp(&actual,&liveScript,sizeof(actual)));
+    }
+    const uint16_t events[]={0,1,29,255,256,1023};
+    const uint8_t offsets[]={0,1,7,255};
+    for(unsigned i=0;i<sizeof(events)/sizeof(*events);++i)
+    for(unsigned j=0;j<sizeof(offsets)/sizeof(*offsets);++j)
+    for(int input=-1;input<=5;++input)
+    for(unsigned m=0;m<4;++m){
+        EspNativeGameplayDialogClose c={0};
+        c.sourceEventIndex=events[i]+!!(m&1);
+        c.sourceCommandOffset=offsets[j]^!!(m&2);
+        int expected=input==ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_CLOSE_RESUME&&
+            c.sourceEventIndex==events[i]&&c.sourceCommandOffset==offsets[j];
+        assert(closeMatches(input,&c,events[i],offsets[j])==expected);
+    }
+    for(unsigned i=0;i<sizeof(events)/sizeof(*events);++i)
+    for(unsigned v=0;v<256;++v)
+    for(unsigned state=0;state<16;++state){
+        EspMapScriptStateSnapshot a,b;
+        const unsigned event=events[i],shift=4U*(event&1U);
+        memset(&a,0x36,sizeof(a));a.storage[event>>1U]=v;b=a;
+        if(event==1U)b.storage[0]=(uint8_t)((v&15U)|(state<<4U));
+        else b.storage[event>>1U]=(uint8_t)((v&~(15U<<shift))|(state<<shift));
+        expectedState(&a,(uint16_t)event,(uint8_t)state);
+        assert(!memcmp(&a,&b,sizeof(a)));
+    }
+    trace=0;resetModalOwners();assert(trace==3456);
+}
+"""
+with tempfile.TemporaryDirectory() as tmp:
+    path=Path(tmp)/"modal.c"; exe=Path(tmp)/"modal"
+    cmd=["cc","-std=c11","-Wall","-Wextra","-I"+str(root/"include"),str(path),"-o",str(exe)]
+    path.write_text(modal_program)
+    subprocess.run(cmd+["-Werror"],check=True)
+    subprocess.run([str(exe)],check=True,cwd=tmp)
+    for old,new in (
+        ("playerEquals(player) && scriptEquals(script,&afterScript)","scriptEquals(script,&afterScript)"),
+        ("memcmp(expected, actual, sizeof(*actual)) == 0","memcmp(expected, actual, sizeof(*actual)-1U) == 0"),
+        ("EspMapScriptState_snapshot(actual) &&","(EspMapScriptState_snapshot(actual),1) &&"),
+        ("close->sourceEventIndex==event &&",""),
+        ("close->sourceCommandOffset==offset","1"),
+        ("input==ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_CLOSE_RESUME &&",""),
+        ("unsigned shift=4U*(event&1U);","unsigned shift=0;"),
+        ("EspNativeGameplayStore_reset();\n    EspNativeGameplayEventChain_reset();","EspNativeGameplayEventChain_reset();\n    EspNativeGameplayStore_reset();")
+    ):
+        assert modal_leaves.count(old)==1,old
+        mutant=modal_leaves.replace(old,new,1)
+        assert mutant!=modal_leaves
+        path.write_text(modal_program.replace(modal_leaves,mutant,1))
+        subprocess.run(cmd,check=True)
+        assert subprocess.run([str(exe)],cwd=tmp,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode!=0,old
+print("P7h5b modal leaves: exact snapshot byte/owner order, close provenance, packed state, reset order and 8 negative mutants PASS")

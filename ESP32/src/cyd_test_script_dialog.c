@@ -98,9 +98,33 @@ static int playerEquals(const EspNativeGameplayPlayerState* expected) {
            memcmp(expected, &actual, sizeof(actual)) == 0;
 }
 
-static int scriptEquals(const EspMapScriptStateSnapshot* expected) {
-    return EspMapScriptState_snapshot(&afterScript) &&
-           memcmp(expected, &afterScript, sizeof(afterScript)) == 0;
+/* Keep the existing per-family scratch and compare the entire snapshot,
+ * including its identity, lengths, reserved and unused storage bytes. */
+static __attribute__((noinline,noclone)) int scriptEquals(
+    const EspMapScriptStateSnapshot* expected, EspMapScriptStateSnapshot* actual) {
+    return EspMapScriptState_snapshot(actual) &&
+           memcmp(expected, actual, sizeof(*actual)) == 0;
+}
+static __attribute__((noinline,noclone)) int playerScriptExact(
+    const EspNativeGameplayPlayerState* player,const EspMapScriptStateSnapshot* script) {
+    return playerEquals(player) && scriptEquals(script,&afterScript);
+}
+static __attribute__((noinline,noclone)) int closeMatches(
+    int input,const EspNativeGameplayDialogClose* close,uint16_t event,uint8_t offset) {
+    return input==ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_CLOSE_RESUME &&
+        close->sourceEventIndex==event && close->sourceCommandOffset==offset;
+}
+/* Independent test oracle, not the production state setter. */
+static __attribute__((noinline,noclone)) void expectedState(
+    EspMapScriptStateSnapshot* s,uint16_t event,uint8_t state) {
+    unsigned shift=4U*(event&1U);
+    s->storage[event>>1U]=(uint8_t)((s->storage[event>>1U]&~(15U<<shift))|(state<<shift));
+}
+static __attribute__((noinline,noclone)) void resetModalOwners(void) {
+    EspNativeGameplayDialog_reset();
+    EspNativeGameplayStore_reset();
+    EspNativeGameplayEventChain_reset();
+    EspNativeGameplayNotePrefix_reset();
 }
 
 /* handleAction clears the entire close output before any inspection.
@@ -128,13 +152,11 @@ static int doctor(uint8_t offset, uint8_t nextState, int heal, int rollback) {
                                   ((before.param1 >> 8U) & 255U);
     if (EspNativeGameplayNotePrefix_beginDialog(DOCTOR, offset,
             ESP_NATIVE_GAMEPLAY_SELECT_RUN_FLAGS) !=
-            ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_OK || !playerEquals(&before) ||
-        !scriptEquals(&beforeScript)) return 0;
+            ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_OK || !playerScriptExact(&before,&beforeScript)) return 0;
     input=selectUntilClose(&close);
     if(input<0)return 0;
-    if (input != ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_CLOSE_RESUME ||
-        close.sourceEventIndex != DOCTOR || close.sourceCommandOffset != offset ||
-        !playerEquals(&before) || !scriptEquals(&beforeScript)) return 0;
+    if (!closeMatches(input,&close,DOCTOR,offset) ||
+        !playerScriptExact(&before,&beforeScript)) return 0;
 
     memset(&result, 0, sizeof(result));
     if (EspNativeGameplayEventChain_resumeDialog(&close, &result) !=
@@ -143,8 +165,8 @@ static int doctor(uint8_t offset, uint8_t nextState, int heal, int rollback) {
      * flags are set in this source event. Compare ALL other script bytes. */
     {
         uint8_t old = beforeScript.storage[0];
-        beforeScript.storage[0] = (uint8_t)((old & 15U) | (nextState << 4U));
-        int exact = playerEquals(&expected) && scriptEquals(&beforeScript);
+        expectedState(&beforeScript,DOCTOR,nextState);
+        int exact = playerScriptExact(&expected,&beforeScript);
         beforeScript.storage[0] = old;
         if (!exact || EspNativeAudioIntent_count() != audioBefore) {
             (void)EspNativeGameplayEventChain_rollbackDialogResume(&result);
@@ -153,12 +175,12 @@ static int doctor(uint8_t offset, uint8_t nextState, int heal, int rollback) {
     }
     if (rollback) {
         return EspNativeGameplayEventChain_rollbackDialogResume(&result) &&
-               playerEquals(&before) && scriptEquals(&beforeScript) &&
+               playerScriptExact(&before,&beforeScript) &&
                EspNativeAudioIntent_count() == audioBefore && invariants();
     }
     if (!paint() || !EspNativeGameplayEventChain_commit(&result)) return 0;
-    beforeScript.storage[0] = (uint8_t)((beforeScript.storage[0] & 15U) | (nextState << 4U));
-    if (!playerEquals(&expected) || !scriptEquals(&beforeScript) || !invariants() ||
+    expectedState(&beforeScript,DOCTOR,nextState);
+    if (!playerScriptExact(&expected,&beforeScript) || !invariants() ||
         EspNativeAudioIntent_count() != audioBefore + (heal ? 1U : 0U)) return 0;
     if (heal) {
         const EspNativeAudioIntent* sound = EspNativeAudioIntent_last();
@@ -188,7 +210,7 @@ static int storeCase(void) {
         EspNativeGameplayStore_handleTap(80, 60) != 1 ||
         EspNativeGameplayStore_handleTap(60, 110) != 2) return 0;
     EspNativeGameplayStore_finishClose();
-    return paint() && playerEquals(&player) && scriptEquals(&beforeScript) &&
+    return paint() && playerScriptExact(&player,&beforeScript) &&
            EspNativeAudioIntent_count() == audio && invariants();
 }
 
@@ -213,12 +235,6 @@ static const P2Case p2Cases[] = {
     {"junction-destroyed-heal",0x04cf8f8aU,839,44,155,300,10,14,1,2,2,2,6,3,18,30,0,0,0}
 };
 
-static void p2ExpectedState(uint16_t event, uint8_t state) {
-    unsigned shift = 4U * (event & 1U);
-    beforeScript.storage[event >> 1U] =
-        (uint8_t)((beforeScript.storage[event >> 1U] & ~(15U << shift)) | (state << shift));
-}
-
 static void p2ExpectedRemoved(uint16_t global) {
     beforeScript.storage[beforeScript.eventStateBytes + (global >> 3U)] |=
         (uint8_t)(1U << (global & 7U));
@@ -241,8 +257,7 @@ static int p2Close(const P2Case* c, uint8_t offset, int standalone,
            (unsigned)c->event,(unsigned)offset,(unsigned)input,
            (unsigned)expected,(unsigned)EspAssetPack_isOpen());
     if (standalone) return input == ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_CLOSE_STANDALONE && paint();
-    if (input != ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_CLOSE_RESUME ||
-        close.sourceEventIndex != c->event || close.sourceCommandOffset != offset) return 0;
+    if (!closeMatches(input,&close,c->event,offset)) return 0;
     if (EspNativeGameplayEventChain_resumeDialog(&close,&result) != expected) return 0;
     if (expected == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_PAUSED)
         return EspNativeGameplayEventChain_isWaiting();
@@ -252,13 +267,9 @@ static int p2Close(const P2Case* c, uint8_t offset, int standalone,
 
 static int restore(void){
     if(!captured)return 0;
-    EspNativeGameplayDialog_reset();
-    EspNativeGameplayStore_reset();
-    EspNativeGameplayEventChain_reset();
-    EspNativeGameplayNotePrefix_reset();
+    resetModalOwners();
     return EspNativeGameplayPlayerState_restore(&originalPlayer)&&
-        EspMapScriptState_restore(&originalScript)&&playerEquals(&originalPlayer)&&
-        scriptEquals(&originalScript)&&invariants();
+        EspMapScriptState_restore(&originalScript)&&playerScriptExact(&originalPlayer,&originalScript)&&invariants();
 }
 /* Preserve original four stable case IDs. One bounded lazy test lease. */
 #define DIALOG_CASE_COUNT (sizeof(maps)+GIVEMAP_CASE_COUNT)
@@ -312,23 +323,18 @@ static int giveExpected(GiveMapBaseline* b,const GiveMapFixture* f){
     }
     return 1;
 }
-static void giveState(EspMapScriptStateSnapshot* s,uint16_t event,uint8_t state){
-    unsigned shift=4U*(event&1U);
-    s->storage[event>>1U]=(uint8_t)((s->storage[event>>1U]&~(15U<<shift))|(state<<shift));
-}
 static int giveExact(GiveMapBaseline* b,const GiveMapFixture* f,int granted,int completed){
     uint32_t now[4];
     Render_t* render=EspNativeRootOwners_live()->render;
     b->expectedScript=b->initialScript;
-    if(granted&&f->otherEvent!=UINT16_MAX)giveState(&b->expectedScript,f->otherEvent,1U);
-    if(completed)giveState(&b->expectedScript,f->event,f->finalState);
+    if(granted&&f->otherEvent!=UINT16_MAX)expectedState(&b->expectedScript,f->otherEvent,1U);
+    if(completed)expectedState(&b->expectedScript,f->event,f->finalState);
     return render&&!render->shapeData&&!render->mediaTexels&&
         Esp32PlatformVideo_framebufferSizeBytes()==38400U&&
         playerEquals(&b->player)&&
         memcmp(&b->rng,EspNativeProcessRng_live(),sizeof(b->rng))==0&&
         EspNativeAudioIntent_count()==b->audio&&
-        EspMapScriptState_snapshot(&b->actualScript)&&
-        memcmp(&b->expectedScript,&b->actualScript,sizeof(b->actualScript))==0&&
+        scriptEquals(&b->expectedScript,&b->actualScript)&&
         EspMapAutomapState_snapshot(&b->actualMap)&&
         memcmp(granted?&b->grantedMap:&b->initialMap,&b->actualMap,sizeof(b->actualMap))==0&&
         CydTestScript_snapshotWorld(now)&&now[1]==b->initialWorld[1]&&now[2]==b->initialWorld[2]&&
@@ -352,8 +358,7 @@ static int giveClose(const GiveMapFixture* f,uint8_t offset,
     int input;
     input=selectUntilClose(&close);
     if(input<0)return 0;
-    return input==ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_CLOSE_RESUME&&
-        close.sourceEventIndex==f->event&&close.sourceCommandOffset==offset&&
+    return closeMatches(input,&close,f->event,offset)&&
         close.dialogCodeId==f->code[offset].id&&
         close.backAllowed==(f->code[offset].id==8U)&&!EspAssetPack_isOpen()&&
         EspNativeGameplayEventChain_resumeDialog(&close,result)==expected;
@@ -475,20 +480,20 @@ static CydTestResult p2Step(uint8_t end){
                 ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_PAUSED ||
                 !EspNativeGameplayDialog_isActive()) return failure("gate-open");
             if (c->resource == 1U && !c->refusal) {
-                p2ExpectedState(26U,1U);
-                p2ExpectedState(48U,1U);
+                expectedState(&beforeScript,26U,1U);
+                expectedState(&beforeScript,48U,1U);
                 p2ExpectedRemoved(76U);
-                if (!playerEquals(&p2Expected) || !scriptEquals(&beforeScript))
+                if (!playerScriptExact(&p2Expected,&beforeScript))
                     return failure("armor-prefix");
-            } else if (!playerEquals(&seed) || !scriptEquals(&beforeScript))
+            } else if (!playerScriptExact(&seed,&beforeScript))
                 return failure("gate-prefix");
         } else if (EspNativeGameplayNotePrefix_beginDialog(c->event,c->offset,flags) !=
                    ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_OK ||
-                   !playerEquals(&seed) || !scriptEquals(&beforeScript))
+                   !playerScriptExact(&seed,&beforeScript))
             return failure("dialog-open");
         if (c->waitMs) {
             if (!p2Close(c,c->modal,0,ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_PAUSED) ||
-                !playerEquals(&p2Expected) || !scriptEquals(&beforeScript))
+                !playerScriptExact(&p2Expected,&beforeScript))
                 return failure("wait-arm");
             p2WaitStart = probeMs();
             p2Stage = 2U;
@@ -510,9 +515,9 @@ static CydTestResult p2Step(uint8_t end){
             return failure("second-dialog-close");
         if (p2Case == 0U) p2ExpectedRemoved(69U);
     } else return failure("case-stage");
-    p2ExpectedState(c->event,c->finalState);
+    expectedState(&beforeScript,c->event,c->finalState);
     (void)EspNativeGameplayNotePrefix_text(&noteLen);
-    if (!playerEquals(&p2Expected) || !scriptEquals(&beforeScript) || !invariants() ||
+    if (!playerScriptExact(&p2Expected,&beforeScript) || !invariants() ||
         EspNativeGameplayEventChain_isWaiting() || EspNativeAudioIntent_count() != p2Audio ||
         (c->note ? noteLen <= p2NoteBefore : noteLen != p2NoteBefore))
         return failure("case-invariants");
@@ -564,10 +569,7 @@ static CydTestResult step(void* p,uint8_t id){
 static int teardown(void* p,uint8_t id){
     DialogCase* c=(DialogCase*)p;
     if((c->base&&captured)||c->give){
-        EspNativeGameplayDialog_reset();
-        EspNativeGameplayStore_reset();
-        EspNativeGameplayEventChain_reset();
-        EspNativeGameplayNotePrefix_reset();
+        resetModalOwners();
     }
     free(c->base);c->base=NULL;
     free(c->give);c->give=NULL;

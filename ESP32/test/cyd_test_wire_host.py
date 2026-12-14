@@ -64,8 +64,10 @@ for path,sha in SOURCE_BLOBS.items():
             raise AssertionError('changed PDM transport leaf accepted: '+path)
     current=restore_pdm(path,current)
     for old,new,count in SCRIPT_MIGRATIONS.get(path,()):
+        mutant=current.replace(new,'\x01'+new[1:],1)
+        assert mutant!=current, (path,new)
         try:
-            restore_script(path,current.replace(new,'!'+new[1:],1))
+            restore_script(path,mutant)
         except AssertionError:
             pass
         else:
