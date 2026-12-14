@@ -295,6 +295,10 @@ int main(){
     const EspNativeGameplayMonsterView baseline{records,30};
     const uint32_t hash=historicalHash(&baseline,30);
     assert(monsterRecordsHash(&baseline)==hash);
+    // A matching fingerprint over a wrong-sized view must still be refused.
+    const EspNativeGameplayMonsterView wrongCount{records,31};
+    actualPosition=17;posCalls=0;
+    assert(!monsterExact(&wrongCount,30,historicalHash(&wrongCount,31),17)&&posCalls==0);
     for(unsigned count=1;count<=30;++count){
         const EspNativeGameplayMonsterView m{records,count};
         assert(monsterRecordsHash(&m)==historicalHash(&m,count));
