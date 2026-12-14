@@ -1187,7 +1187,7 @@ jobs:
           /tmp/cyd-lazy-c
           c++ -x c++ -std=c++11 -Wall -Wextra -Werror -DDOOMRPG_CYD_TEST_RUNNER=1 -IESP32/include ESP32/src/cyd_test_lazy_case.c ESP32/test/cyd_test_lazy_case_host.c -o /tmp/cyd-lazy-cpp
           /tmp/cyd-lazy-cpp
-          cc -std=c11 -Wall -Wextra -Werror -DDOOMRPG_CYD_TEST_RUNNER=1 -IESP32/include ESP32/src/cyd_test_fixture.c ESP32/src/esp_map_catalog.c ESP32/test/cyd_test_fixture_host.c -o /tmp/cyd-test-fixture-host
+          cc -std=c11 -Wall -Wextra -Werror -DDOOMRPG_CYD_TEST_RUNNER=1 -IESP32/test/host_include -IESP32/include ESP32/src/cyd_test_fixture.c ESP32/src/esp_map_catalog.c ESP32/test/cyd_test_fixture_host.c -o /tmp/cyd-test-fixture-host
           /tmp/cyd-test-fixture-host
           python ESP32/test/cyd_test_empty_string_runtime_host.py
           python ESP32/test/cyd_test_report_host.py
