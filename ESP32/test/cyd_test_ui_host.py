@@ -3,8 +3,8 @@
 
 Native ROM/SD/painter leaves are instrumented; this proves routing, guards,
 read counts, reference provenance and failures, not physical pixels or SD.
-Three historical regional failures could be overwritten by memcmp; the
-candidate deliberately refuses them before painting.
+Historical regional reread and overlay failures were already fail-closed.
+Require exact rejection, call trace and witnesses from both executors.
 """
 from pathlib import Path
 import tempfile
@@ -132,7 +132,7 @@ static Result run(bool candidate,const EspLoadSaveReport& r,const EspLoadSaveRep
 static void exact(const Result& a,const Result& b){
     assert(a.ok==b.ok&&a.events==b.events&&a.log==b.log&&a.fault==b.fault);
 }
-static unsigned compared,strict;
+static unsigned compared,regionalFailures;
 static void check(const EspLoadSaveReport& r,const EspLoadSaveReport* prev,size_t capacity,
                   uint32_t mask,bool faults,bool expected=true){
     const auto old=run(false,r,prev,capacity,mask),now=run(true,r,prev,capacity,mask);
@@ -145,17 +145,14 @@ static void check(const EspLoadSaveReport& r,const EspLoadSaveReport* prev,size_
         const auto a=run(false,r,prev,capacity,mask,i+1);
         const auto b=run(true,r,prev,capacity,mask,i+1);
         assert(a.fault==tag&&b.fault==tag);
+        exact(a,b);assert(!b.ok);++compared;
         if(prev&&(tag=='D'||tag=='C'||tag=='Q')){
-            // Historical code painted equal buffers and could overwrite a
-            // false result from a dirty reread or either overlay path.
-            assert(a.ok&&!b.ok&&b.log.find("LOADUI-REGION FAIL")!=std::string::npos);
+            // Both executors must stop before paint and close both leases.
+            assert(b.log.find("LOADUI-REGION FAIL")!=std::string::npos);
             assert(b.events.size()==i+3);
-            for(size_t j=0;j<=i;++j)assert(a.events[j]==b.events[j]);
             assert(b.events[i+1].kind=='X'&&b.events[i+1].a==1);
             assert(b.events[i+2].kind=='X'&&b.events[i+2].a==2);
-            ++strict;
-        }else{
-            exact(a,b);assert(!b.ok);++compared;
+            ++regionalFailures;
         }
     }
 }
@@ -180,8 +177,9 @@ int main(){
         const auto b=run(true,r,nullptr,kBatchOverlayBytes,0,0,mode);
         exact(a,b);assert(!b.ok);++compared;
     }
-    assert(compared>500&&strict>0);
-    std::printf("P7h5c LOAD UI: %u exact historical outcomes, %u strengthened regional failures\n",compared,strict);
+    // 15 dirty rereads + 30 ROM + 30 SD overlay refusals.
+    assert(compared>500&&regionalFailures==75);
+    std::printf("P7h5c LOAD UI: %u exact historical outcomes, %u exact fail-closed regional failures\n",compared,regionalFailures);
 }
 """
 program=prefix+old+"\n"+leaf+"\n"+suffix
