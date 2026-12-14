@@ -6,7 +6,7 @@ static struct {
     unsigned rejectDrop,dropAttempts,dropRejected;
     uint16_t sprite;
     int32_t damage,armorDamage;
-    unsigned gib;
+    unsigned gib,baseHide;
     EspNativeGameplayMonsterDropSnapshot dropBefore;
 } direct;
 static Render_t directRender;
@@ -106,7 +106,7 @@ int hostDirectFrame(Render_t* render,uint8_t angle,EspNativeGameplayFrameStats* 
     assert(!!(link&ESP_MAP_SPRITE_TOPOLOGY_LINKED)==!!rollback);
     assert(!!(link&ESP_MAP_SPRITE_TOPOLOGY_ALIVE)==!!rollback&&!!order==!!rollback);
     assert(EspMapSpriteTopology_getVisualState(direct.sprite,&visual));
-    if(!rollback)assert((visual&0x8fU)==4U);
+    if(!rollback)assert((visual&0x8fU)==(4U|direct.baseHide));
     assert(EspNativeGameplayMonsterCombat_deathOrigin(direct.sprite)==
         (rollback?ESP_SUBTYPE10_DEATH_ALIVE:(direct.gib?ESP_SUBTYPE10_DEATH_GIB:ESP_SUBTYPE10_DEATH_NORMAL)));
     if(ordinal==0U||rollback){

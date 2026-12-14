@@ -117,6 +117,36 @@ static int originalDropOnce(unsigned* info, byte subtype, int32_t parm, int* typ
         function(game, "Game_setLineLocked"), function(game, "Game_remove"), drop_oracle, drop_lifecycle, raise_oracle,
     ])
 
+def lifecycle_combat_candidate(source):
+    """Host-only candidate call-site routing; preserve frozen firmware sources.
+    The actual direct/splash journal, RNG, pool and audio code remains linked.
+    Exact anchors fail closed if the production translation unit changes.
+    """
+    edits = (
+        ("static int prospectiveGib(",
+         "static int hostLifecycleEffectiveGib(const EspNativeGameplayMonsterRecord*, int);\n"
+         "static int prospectiveGib("),
+        ("                                 pending.distance);\n            target->alive = 0U;",
+         "                                 pending.distance);\n"
+         "            gib = hostLifecycleEffectiveGib(&targetBefore, gib);\n"
+         "            target->alive = 0U;"),
+        ("            monster->alive = 0U;\n            recordDeathOrigin(monster, ESP_SUBTYPE10_DEATH_NORMAL);",
+         "            const uint8_t gib = (uint8_t)hostLifecycleEffectiveGib(&before, 0);\n"
+         "            monster->alive = 0U;\n"
+         "            recordDeathOrigin(monster, gib ? ESP_SUBTYPE10_DEATH_GIB : ESP_SUBTYPE10_DEATH_NORMAL);"),
+        ("                    runtime, &before, 0U, &rngCalls,",
+         "                    runtime, &before, gib, &rngCalls,"),
+        ("            combatOwner.deathSpriteIndex = before.spriteIndex;\n            combatOwner.deathFinalGib = 0U;",
+         "            combatOwner.deathSpriteIndex = before.spriteIndex;\n            combatOwner.deathFinalGib = gib;"),
+        ("            (uint8_t)((packed & MONSTER_SPLASH_AUDIO_DEATH_FLAG) != 0U),\n            0U);",
+         "            (uint8_t)((packed & MONSTER_SPLASH_AUDIO_DEATH_FLAG) != 0U),\n"
+         "            (uint8_t)(resource == 5091U && (packed & MONSTER_SPLASH_AUDIO_DEATH_FLAG) != 0U));"),
+    )
+    for before, after in edits:
+        require(source.count(before) == 1, "lifecycle combat candidate anchor: " + before)
+        source = source.replace(before, after)
+    return source
+
 def gib_fragments():
     # Exact current production predicate, not a second implementation.
     native = (ROOT / "ESP32/src/esp_native_gameplay_monster_combat.c").read_text()
@@ -196,8 +226,8 @@ def main():
                           "-DEspMapSpriteTopology_getVisualState=hostCombatVisual"]
             compile_unit = unit
             if unit.name == "esp_native_gameplay_monster_combat.c":
-                # Compile the actual TU with an appended host-only fixture
-                # that can inspect its private journal; no firmware seam.
+                # Compile the actual TU with a bounded candidate overlay and
+                # appended fixture; no installed firmware owner or hook.
                 compile_unit = d / unit.name
                 fixture = ROOT / "ESP32/test/monster_subtype10_splash_interleave_host.inc"
                 # Include the source in place so quoted local headers keep
@@ -210,7 +240,7 @@ def main():
                     '#define EspNativeGameplayCombatMath_rollPlayerAttack hostDirectRoll\n'
                     '#define EspNativeGameplayMonsterDrop_commit hostDirectDropCommit\n'
                     '#define EspNativeGameplayMonsterDrop_prepare hostLifecycleDropPrepare\n'
-                    f'#include "{unit}"\n'
+                    + lifecycle_combat_candidate(unit.read_text(encoding="utf-8")) + '\n'
                     '#undef EspNativeGameplayCombatMath_rollPlayerAttack\n'
                     '#undef EspNativeGameplayMonsterDrop_commit\n'
                     '#undef EspNativeGameplayMonsterDrop_prepare\n'

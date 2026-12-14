@@ -9,7 +9,7 @@
 static struct {
     EspNativeMonsterLifecycle committed,staged;
     const EspNativeGameplayMonsterPositionView* positions;
-    unsigned active,prepares,classified,spawns,blocked,spentNoItem;
+    unsigned active,prepares,classified,spawns,blocked,spentNoItem,gibQueries;
 } lifeTx;
 int EspNativeGameplayMonsterDrop_prepare(uint32_t roll,
     const EspNativeGameplayMonsterRecord* monster,EspNativeGameplayMonsterDropSpawnPlan* plan);
@@ -26,6 +26,16 @@ static const EspNativeGameplayMonsterView* lifeMonsters(void){
     const EspNativeGameplayMonsterView* m=EspNativeGameplayMonsterState_view();
     assert(m&&m->records&&m->count);
     return m;
+}
+/* Called before origin, XP/death sound and the drop word, not from the
+ * post-consequence drop adapter. No installed owner or synthetic RNG. */
+static int hostLifecycleEffectiveGib(const EspNativeGameplayMonsterRecord* before,int fresh){
+    if(!lifeTx.active)return fresh;
+    uint8_t effective=99U;
+    assert(before&&before->alive==1U);
+    assert(EspNativeMonsterLifecycle_deathGib(&lifeTx.staged,lifeMonsters(),before->spriteIndex,(unsigned)fresh,&effective));
+    ++lifeTx.gibQueries;
+    return effective;
 }
 int hostLifecycleDropPrepare(uint32_t roll,const EspNativeGameplayMonsterRecord* before,
     EspNativeGameplayMonsterDropSpawnPlan* plan){
@@ -60,7 +70,7 @@ static void lifeBegin(void){
     assert(!lifeTx.active&&EspNativeMonsterLifecycle_residentValid(
         &lifeTx.committed,lifeMonsters(),lifeTx.positions));
     lifeTx.staged=lifeTx.committed;
-    lifeTx.prepares=lifeTx.classified=lifeTx.spawns=lifeTx.blocked=lifeTx.spentNoItem=0U;
+    lifeTx.prepares=lifeTx.classified=lifeTx.spawns=lifeTx.blocked=lifeTx.spentNoItem=lifeTx.gibQueries=0U;
     lifeTx.active=1U;
 }
 static void lifeEnd(unsigned commit){
@@ -106,10 +116,17 @@ static void lifeDirect(DoomRPG_t* runtime,const EspNativeGameplayMonsterRecord* 
     assert(p);
     memset(&direct,0,sizeof direct);direct.active=1U;direct.sprite=target->spriteIndex;
     direct.damage=p1Health(target->param1);direct.armorDamage=p1Armor(target->param1);
+    int ordinal=EspNativeMonsterLifecycle_ordinal(lifeMonsters(),target->spriteIndex);
+    assert(ordinal>=0);
+    unsigned history=EspNativeMonsterLifecycle_gibHistory(&lifeTx.committed,(uint16_t)ordinal);
+    unsigned spent=EspNativeMonsterDropOnce_raw(&lifeTx.committed.drops,(uint16_t)ordinal)==ESP_NATIVE_DROP_ONCE_SPENT;
+    uint8_t base;
+    assert(EspMapSpriteTopology_getVisualStateBase(target->spriteIndex,&base));
+    direct.gib=history;direct.baseHide=base&0x80U;
     direct.dropBefore=*pool;direct.failMask=mode==1U?1U:0U;direct.rejectDrop=mode==2U?1U:0U;
     hostDeathClock(12345U);hostDeathAudio(2U);
     Random_t rng={0};rng.randTable[0]=17U;rng.randTable[1]=34U;rng.randTable[2]=7U;
-    lifeSeedWord(&rng,3U,roll);*EspNativeProcessRng_live()=rng;
+    lifeSeedWord(&rng,3U-history,roll);*EspNativeProcessRng_live()=rng;
     combatOwner.pending=(MonsterCombatPending){.sequence=91U,.worldDistance=4096U,
         .spriteIndex=target->spriteIndex,.tileIndex=p->tileIndex,.subtype=target->subtype,
         .distance=1U,.weapon=2U,.active=1U};
@@ -120,18 +137,25 @@ static void lifeDirect(DoomRPG_t* runtime,const EspNativeGameplayMonsterRecord* 
     assert(EspNativeGameplayMonsterState_snapshot(&ms)&&EspNativeGameplayPlayerState_snapshot(&ps));
     lifeBegin();
     assert(servicePending(runtime)==(mode!=2U));
-    assert(direct.calls==2U&&direct.rolls==1U&&lifeTx.prepares==1U&&lifeTx.classified==1U);
+    assert(direct.calls==2U&&direct.rolls==1U&&lifeTx.prepares==1U&&lifeTx.gibQueries==1U&&lifeTx.classified==!spent);
+    assert(lifeTx.blocked==spent);
     assert(!direct.weaponArmed&&!direct.fxArmed);
     if(mode){
         assert(!hostDeathCues()&&!direct.texts&&direct.fxCanceled==1U);
         interleaveExact(&ms,pool,&ps,&rng,&rejected);
         assert(EspNativeGameplayMonsterCombat_view()&&!combatOwner.view.pending);
     }else{
-        Random_t expected=rng;expected.nextRand=7U;
+        Random_t expected=rng;expected.nextRand=7U-history;
         assert(!memcmp(&expected,EspNativeProcessRng_live(),sizeof expected));
         assert(hostDeathCues()==2U&&direct.texts==1U);
         directCheckRecords(&ms,target->spriteIndex);
-        directCheckDrop(pool,target,roll);
+        unsigned count=0;while(count<3U&&deathSounds[target->subtype][count])++count;
+        assert(count&&hostDeathCueId(1U)==(history?5091U:deathSounds[target->subtype][7U%count]));
+        assert(hostDeathCuePriority(1U)==(history?3U:5U));
+        if(spent){
+            EspNativeGameplayMonsterDropSnapshot unchanged;
+            assert(EspNativeGameplayMonsterDrop_snapshot(&unchanged)&&!memcmp(pool,&unchanged,sizeof unchanged));
+        }else directCheckDrop(pool,target,roll);
         uint32_t xp=EspNativeGameplayCombatMath_monsterExp(target);
         ps.currentXP+=xp;ps.xpGained+=xp;--ps.ammo[1];
         assert(!memcmp(&ps,EspNativeGameplayPlayerState_view(),sizeof ps));
@@ -166,14 +190,18 @@ static uint16_t lifeOther(uint16_t sprite){
     return MONSTER_NO_SPRITE;
 }
 static void lifeSplash(DoomRPG_t* runtime,uint16_t sprite,uint16_t other,unsigned abort){
-    hostDeathClock(12600U);hostDeathAudio(1U);
+    hostDeathClock(12600U);hostDeathAudio(2U);
+    int ordinal=EspNativeMonsterLifecycle_ordinal(lifeMonsters(),sprite);
+    assert(ordinal>=0);
+    const unsigned history=EspNativeMonsterLifecycle_gibHistory(&lifeTx.committed,(uint16_t)ordinal);
+    const uint8_t subtype=lifeMonsters()->records[ordinal].subtype;
     EspNativeGameplayMonsterStateSnapshot ms;
     EspNativeGameplayMonsterDropSnapshot ds,pool;
     EspNativeGameplayPlayerState ps;
     Random_t rng={0},expected;
     MonsterCombatOwner before=combatOwner;
-    rng.randTable[0]=7U;lifeSeedWord(&rng,1U,0x1ffU);
-    rng.randTable[5]=7U;lifeSeedWord(&rng,6U,0x1ffU);
+    rng.randTable[0]=7U;lifeSeedWord(&rng,1U-history,0x1ffU);
+    rng.randTable[5U-history]=7U;lifeSeedWord(&rng,6U-history,0x1ffU);
     *EspNativeProcessRng_live()=rng;
     assert(EspNativeGameplayMonsterState_snapshot(&ms)&&EspNativeGameplayMonsterDrop_snapshot(&ds)&&
            EspNativeGameplayPlayerState_snapshot(&ps));
@@ -182,13 +210,15 @@ static void lifeSplash(DoomRPG_t* runtime,uint16_t sprite,uint16_t other,unsigne
     assert(EspNativeGameplayMonsterCombat_beginSplashSequence(runtime,sequence));
     EspNativeGameplaySplashHit hit={sprite,255U,255U};
     assert(EspNativeGameplayMonsterCombat_applySplash(runtime,&hit,1U,sequence));
-    assert(lifeTx.prepares==1U&&lifeTx.blocked==1U&&!lifeTx.classified&&!lifeTx.spawns);
+    assert(lifeTx.prepares==1U&&lifeTx.gibQueries==1U&&lifeTx.blocked==1U&&!lifeTx.classified&&!lifeTx.spawns);
+    assert(combatOwner.deathFinalGib==history);
+    assert(EspNativeGameplayMonsterCombat_deathOrigin(sprite)==(history?ESP_SUBTYPE10_DEATH_GIB:ESP_SUBTYPE10_DEATH_NORMAL));
     assert(EspNativeGameplayMonsterDrop_snapshot(&pool)&&!memcmp(&pool,&ds,sizeof pool));
     unsigned wave=1U;
     if(other!=MONSTER_NO_SPRITE){
         EspNativeGameplaySplashHit second={other,255U,255U};
         assert(EspNativeGameplayMonsterCombat_applySplash(runtime,&second,1U,sequence));
-        assert(lifeTx.prepares==2U&&lifeTx.blocked==1U&&lifeTx.classified==1U&&lifeTx.spawns==1U);
+        assert(lifeTx.prepares==2U&&lifeTx.gibQueries==2U&&lifeTx.blocked==1U&&lifeTx.classified==1U&&lifeTx.spawns==1U);
         assert(EspNativeGameplayMonsterDrop_snapshot(&pool)&&pool.spawnSerial==ds.spawnSerial+1U);
         assert(EspNativeGameplayMonsterDrop_view()->visibleCount==8U);
         ++wave;
@@ -202,7 +232,10 @@ static void lifeSplash(DoomRPG_t* runtime,uint16_t sprite,uint16_t other,unsigne
         assert(EspNativeGameplayMonsterCombat_commitSplashSequence(sequence));
         assert(EspNativeGameplayMonsterCombat_publishSplashAudioAfterCommit(sequence));
         assert(!EspNativeGameplayMonsterCombat_publishSplashAudioAfterCommit(sequence)&&hostDeathCues()==wave);
-        expected=rng;expected.nextRand=5U*wave;
+        unsigned count=0;while(count<3U&&deathSounds[subtype][count])++count;
+        assert(count&&hostDeathCueId(0U)==(history?5091U:deathSounds[subtype][7U%count]));
+        assert(hostDeathCuePriority(0U)==(history?3U:5U));
+        expected=rng;expected.nextRand=5U*wave-history;
         assert(!memcmp(&expected,EspNativeProcessRng_live(),sizeof expected));
         EspNativeGameplayMonsterStateSnapshot now;
         assert(EspNativeGameplayMonsterState_snapshot(&now)&&now.count==ms.count);
@@ -433,7 +466,63 @@ static void lifeReservationAfterPile(const EspNativeSubtype10Reservations* reser
  * External coordinator publishes only the logical stage, then restores
  * exact bytes. A controlled pile has no matching raw relink; no live
  * topology, activation or trimmed-live projection is claimed here. */
-static void lifeRaiseStage(const EspNativeSubtype10Reservations* reserved,
+/* The stage2 caller has already composed a real native record and raw
+ * topology reinsert. Run direct and splash independently from that same
+ * raised image. Restore the entire fixture after each accepted journal. */
+static void lifeRepeatDeath(DoomRPG_t* runtime,uint16_t target,unsigned hidden,const char* map){
+    const EspNativeGameplayMonsterRecord raised=*EspNativeGameplayMonsterState_find(target);
+    const EspNativeMonsterLifecycle raisedLife=lifeTx.committed;
+    const MonsterCombatOwner raisedOwner=combatOwner;
+    const Random_t raisedRng=*EspNativeProcessRng_live();
+    EspNativeGameplayMonsterStateSnapshot monsters;
+    EspNativeGameplayMonsterDropSnapshot drops;
+    EspNativeGameplayPlayerState player,fixture;
+    assert(EspNativeGameplayMonsterState_snapshot(&monsters)&&
+           EspNativeGameplayMonsterDrop_snapshot(&drops)&&EspNativeGameplayPlayerState_snapshot(&player));
+    int ordinal=EspNativeMonsterLifecycle_ordinal(lifeMonsters(),target);
+    assert(ordinal>=0&&EspNativeMonsterLifecycle_gibHistory(&raisedLife,(uint16_t)ordinal)==hidden);
+    assert(EspNativeMonsterDropOnce_raw(&raisedLife.drops,(uint16_t)ordinal)==ESP_NATIVE_DROP_ONCE_SPENT);
+    fixture=player;fixture.currentXP=fixture.xpGained=0U;fixture.nextLevelXP=1000000U;
+    fixture.weapon=2U;fixture.weapons|=1U<<2;fixture.ammo[1]=8U;
+    Render_t* oldRender=EspNativeRootOwners_live()->render;EspNativeRootOwners_live()->render=&directRender;
+    for(unsigned path=0;path<2U;++path){
+        assert(EspNativeGameplayPlayerState_restore(&fixture));
+        if(!path)lifeDirect(runtime,&raised,0x1ffU,1U,&drops);
+        else lifeSplash(runtime,target,MONSTER_NO_SPRITE,1U);
+        assert(!memcmp(&raisedLife,&lifeTx.committed,sizeof raisedLife));
+        assert(EspNativeGameplayMonsterCombat_deathOrigin(target)==ESP_SUBTYPE10_DEATH_ALIVE);
+        if(!path)lifeDirect(runtime,&raised,0x1ffU,0U,&drops);
+        else lifeSplash(runtime,target,MONSTER_NO_SPRITE,0U);
+        assert(EspNativeGameplayMonsterCombat_deathOrigin(target)==(hidden?ESP_SUBTYPE10_DEATH_GIB:ESP_SUBTYPE10_DEATH_NORMAL));
+        assert(EspNativeMonsterLifecycle_raw(&lifeTx.committed,(uint16_t)ordinal)==
+            (hidden?ESP_NATIVE_MONSTER_FATE_HIDDEN:ESP_NATIVE_MONSTER_FATE_CORPSE));
+        assert(!memcmp(&lifeTx.committed.drops,&raisedLife.drops,sizeof raisedLife.drops));
+        if(hidden){
+            /* Historical gib cannot trim an unrelated corpse. */
+            for(uint16_t i=0;i<lifeMonsters()->count;++i)if(i!=(uint16_t)ordinal)
+                assert(EspNativeMonsterLifecycle_raw(&lifeTx.committed,i)==EspNativeMonsterLifecycle_raw(&raisedLife,i));
+        }
+        lifePileProject(&raisedLife);
+        uint8_t visual;
+        hostDeathClock((path?12600U:12345U)+249U);
+        assert(EspMapSpriteTopology_getVisualState(target,&visual)&&(visual&0x0fU)==4U);
+        hostDeathClock((path?12600U:12345U)+250U);
+        assert(EspMapSpriteTopology_getVisualState(target,&visual));
+        assert(hidden?(visual&0x80U)!=0U:(visual&0x8fU)==2U);
+        assert(gibbed(target)==(int)hidden&&corpseReady(target)==!hidden);
+        assert(EspNativeGameplayMonsterState_restoreInPlace(&monsters)&&EspNativeGameplayMonsterDrop_restore(&drops)&&
+               EspNativeGameplayPlayerState_restore(&player));
+        *EspNativeProcessRng_live()=raisedRng;combatOwner=raisedOwner;
+        lifeTx.committed=lifeTx.staged=raisedLife;
+        interleaveExact(&monsters,&drops,&player,&raisedRng,&raisedOwner);
+        assert(EspNativeMonsterLifecycle_residentValid(&raisedLife,lifeMonsters(),lifeTx.positions));
+    }
+    EspNativeRootOwners_live()->render=oldRender;
+    hostDeathClock(12595U);
+    printf("[SUBTYPE10-P3B-B4F-B5LB3B-REDEATH] PASS map=%s target=%u historicalGib=%u direct=1 splash=1 rollback=2 directBytes=%u splashBytes=%u soundPriority=%u dropOnce=exact provider=INVALID\n",
+           map,(unsigned)target,hidden,7U-hidden,5U-hidden,hidden?3U:5U);
+}
+static void lifeRaiseStage(DoomRPG_t* runtime,const EspNativeSubtype10Reservations* reserved,
                            uint16_t caster,uint16_t target,unsigned hidden,const char* map){
     const EspNativeGameplayMonsterView* m=lifeMonsters();
     EspNativeMonsterLifecycle life=lifeTx.committed;
@@ -569,6 +658,9 @@ static void lifeRaiseStage(const EspNativeSubtype10Reservations* reserved,
         assert(EspNativeGameplayMonsterDrop_snapshot(&now)&&!memcmp(&drops,&now,sizeof now));
         assert(EspNativeGameplayPlayerState_snapshot(&ps)&&!memcmp(&player,&ps,sizeof ps));
         assert(!memcmp(&savedRng,EspNativeProcessRng_live(),sizeof savedRng)&&hostDeathCues()==cues);
+        /* Exercise real combat journal bodies only on the accepted,
+         * spatially composed raise. The host still owns all publication. */
+        if(!abort&&spatial)lifeRepeatDeath(runtime,target,hidden,map);
         /* First pass simulates technical publication rejection; second is
          * logical acceptance followed by explicit host fixture teardown. */
         assert(EspNativeGameplayMonsterState_restoreInPlace(&before));
@@ -715,7 +807,7 @@ void hostLifecyclePile(DoomRPG_t* runtime,const char* map){
                 if(caster!=MONSTER_NO_SPRITE){
                     assert(EspNativeSubtype10Reservations_valid(&reservation,&lifeTx.committed,lifeMonsters(),lifeTx.positions,&combatOwner.deathOrigins));
                     ++reservationCases;
-                    lifeRaiseStage(&reservation,caster,sprites[0],!empty,map);
+                    lifeRaiseStage(runtime,&reservation,caster,sprites[0],!empty,map);
                 }
                 /* Explicit host teardown, not a legal resurrection or SAVE. */
                 assert(EspNativeGameplayMonsterState_restoreInPlace(&ms));
