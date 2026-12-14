@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <string.h>
 #include "cyd_test_live.h"
+#include "cyd_test_mission_transaction.h"
 #include "cyd_test_lazy_case.h"
 #include "cyd_test_lcd.h"
 #include "esp_native_gameplay_pickup_miniature.h"
@@ -141,9 +142,7 @@ bool queueRealPickup(Context& c){
         seed.record.spawnOrder=1U;seed.record.tileIndex=c.plannedTile;seed.record.defTile=def;
         seed.record.worldX=(uint16_t)c.targetX;seed.record.worldY=(uint16_t)c.targetY;
         seed.record.type=3U;seed.record.subtype=23U;seed.record.active=1U;
-        c.soundBefore=EspNativeAudioIntent_isSoundEnabled();c.soundOwned=true;
-        if(!EspNativeAudioIntent_setSoundEnabled(0))return false;
-        EspEntranceMusic_stopBeforeLoading();
+        if(!CydTestMission_arm(c.soundOwned,c.soundBefore))return false;
         return EspNativeGameplayMonsterDrop_commit(&seed)&&
             CydTestLive_queueWorldTap(&c.live,x[i],y[i],actions[i],&c.seq);
     }
@@ -214,9 +213,8 @@ CydTestResult step(void* p,uint8_t id){
         return CYD_TEST_AGAIN;
     }
     if(c.stage==6U||c.stage==7U){
-        const auto status=CydTestLive_service(&c.live);
+        const auto status=CydTestMission_serviceIdle(c.live);
         if(status!=CYD_TEST_PASS)return status;
-        if(EspNativeGameplayInput_peek()->pending||EspNativeResidentGameplay_turnLampBusy())return CYD_TEST_AGAIN;
         if(!CydTestLcd_snapshot(c.lcd)||c.lcd.batch||!EspPickupMini_cydTestSnapshot(&s))
             return fail("real_transport",id);
         if(c.stage==6U){
@@ -305,17 +303,11 @@ CydTestResult step(void* p,uint8_t id){
 int teardown(void* p,uint8_t){
     auto& c=*static_cast<Context*>(p);
     EspNativeGameplayPresentGate_cancel();
-    if(c.soundOwned)EspEntranceMusic_stopBeforeLoading();
-    const int ok=CydTestLive_release(&c.live);
-    bool soundRestored=true;
-    if(c.soundOwned){
-        soundRestored=EspNativeAudioIntent_setSoundEnabled(c.soundBefore)&&EspNativeAudioIntent_isSoundEnabled()==c.soundBefore;
-        c.soundOwned=false;
-    }
+    const auto closure=CydTestMission_release(c.live,c.soundOwned,c.soundBefore);
     CydTestLcd_reset();
     EspPickupMiniTestSnapshot s{};
-    const int idle=ok&&soundRestored&&EspPickupMini_cydTestSnapshot(&s)&&!s.active&&!s.pending;
-    Serial.printf("[CYDTEST] LIVE-OWNER map=9 idle=%u root=retained soundRestored=%u\n",(unsigned)idle,(unsigned)soundRestored);
+    const int idle=closure.released&&closure.soundRestored&&EspPickupMini_cydTestSnapshot(&s)&&!s.active&&!s.pending;
+    CydTestMission_reportOwner(9U,idle,closure);
     return idle;
 }
 CYD_TEST_LAZY_CALLBACKS(blink,Context,context,setup,step,teardown)

@@ -84,3 +84,25 @@ def restore_mission(path, source):
         data=source.encode()
         assert hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest()==SOURCE_BLOBS[path],path
     return source
+
+# P7h5a: PICKUP BLINK shares only the identical resident audio lease and
+# service-idle leaves. Modal service, LCD and blink oracles remain local.
+MIGRATIONS["ESP32/src/cyd_test_pickup_blink_suite.cpp"] = [
+    [
+        "#include \"cyd_test_live.h\"\n",
+        "#include \"cyd_test_live.h\"\n#include \"cyd_test_mission_transaction.h\"\n"
+    ],
+    [
+        "        c.soundBefore=EspNativeAudioIntent_isSoundEnabled();c.soundOwned=true;\n        if(!EspNativeAudioIntent_setSoundEnabled(0))return false;\n        EspEntranceMusic_stopBeforeLoading();",
+        "        if(!CydTestMission_arm(c.soundOwned,c.soundBefore))return false;"
+    ],
+    [
+        "        const auto status=CydTestLive_service(&c.live);\n        if(status!=CYD_TEST_PASS)return status;\n        if(EspNativeGameplayInput_peek()->pending||EspNativeResidentGameplay_turnLampBusy())return CYD_TEST_AGAIN;",
+        "        const auto status=CydTestMission_serviceIdle(c.live);\n        if(status!=CYD_TEST_PASS)return status;"
+    ],
+    [
+        "    if(c.soundOwned)EspEntranceMusic_stopBeforeLoading();\n    const int ok=CydTestLive_release(&c.live);\n    bool soundRestored=true;\n    if(c.soundOwned){\n        soundRestored=EspNativeAudioIntent_setSoundEnabled(c.soundBefore)&&EspNativeAudioIntent_isSoundEnabled()==c.soundBefore;\n        c.soundOwned=false;\n    }\n    CydTestLcd_reset();\n    EspPickupMiniTestSnapshot s{};\n    const int idle=ok&&soundRestored&&EspPickupMini_cydTestSnapshot(&s)&&!s.active&&!s.pending;\n    Serial.printf(\"[CYDTEST] LIVE-OWNER map=9 idle=%u root=retained soundRestored=%u\\n\",(unsigned)idle,(unsigned)soundRestored);",
+        "    const auto closure=CydTestMission_release(c.live,c.soundOwned,c.soundBefore);\n    CydTestLcd_reset();\n    EspPickupMiniTestSnapshot s{};\n    const int idle=closure.released&&closure.soundRestored&&EspPickupMini_cydTestSnapshot(&s)&&!s.active&&!s.pending;\n    CydTestMission_reportOwner(9U,idle,closure);"
+    ]
+]
+SOURCE_BLOBS["ESP32/src/cyd_test_pickup_blink_suite.cpp"] = "b9153f261aa00aa306598a8426467045a15a8a2d"

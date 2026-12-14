@@ -140,3 +140,105 @@ with tempfile.TemporaryDirectory() as d:
                     str(p), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
 print("P7b/P7h2 mission transaction: ordered audio/RNG release, sequence, cooperative status and repeat plateau PASS")
+
+
+# P7h5a: compile the actual pickup call-site leaves and entire teardown
+# against the same instrumented owner leaves as the mission transaction.
+# Compare the historical implementation restored by the byte-exact inverse.
+from cyd_test_mission_inverse import MIGRATIONS, restore_mission
+pickup_path = "ESP32/src/cyd_test_pickup_blink_suite.cpp"
+pickup = (root.parent / pickup_path).read_text()
+historical = restore_mission(pickup_path, pickup)
+migration = MIGRATIONS[pickup_path]
+
+def pickup_leaf(source, version, name):
+    arm = migration[1][version]
+    service = migration[2][version]
+    assert source.count(arm) == source.count(service) == 1
+    teardown = source[source.index("int teardown(void* p,uint8_t)"):source.index("CYD_TEST_LAZY_CALLBACKS(blink,")]
+    return ("static bool "+name+"Arm(Context& c){\n"+arm+"\nreturn true;\n}\n"
+            "static CydTestResult "+name+"Service(Context& c){\n"+service+"\nreturn CYD_TEST_PASS;\n}\n"
+            +teardown.replace("int teardown(", "static int "+name+"Teardown(", 1))
+
+old_code = pickup_leaf(historical, 0, "old")
+new_code = pickup_leaf(pickup, 1, "candidate")
+prefix = program.split("static void reset(){", 1)[0] + r"""
+struct Context { CydTestLive live; bool soundOwned=false; int soundBefore=0; };
+struct EspPickupMiniTestSnapshot { bool active=false,pending=false; };
+static bool snapshotOk, active, miniPending;
+static void EspNativeGameplayPresentGate_cancel(){calls+="c";}
+static void CydTestLcd_reset(){calls+="d";}
+static bool EspPickupMini_cydTestSnapshot(EspPickupMiniTestSnapshot* s){
+    calls+="n";s->active=active;s->pending=miniPending;return snapshotOk;
+}
+"""
+suffix = r"""
+static void resetPickup(int initial,int setter,int exact,int released,
+                        int snap,int lit,int queued){
+    calls.clear();line.clear();sound=initial;setOk=setter;setExact=exact;
+    releaseOk=released;snapshotOk=snap;active=lit;miniPending=queued;
+}
+int main(){
+    for(int initial=0;initial<2;++initial)
+    for(int setter=0;setter<2;++setter)
+    for(int exact=0;exact<2;++exact){
+        Context a,b;
+        resetPickup(initial,setter,exact,1,1,0,0);
+        const bool expected=oldArm(a);
+        const auto trace=calls;const int after=sound;
+        resetPickup(initial,setter,exact,1,1,0,0);
+        assert(candidateArm(b)==expected&&calls==trace&&sound==after&&
+               a.soundOwned==b.soundOwned&&a.soundBefore==b.soundBefore);
+    }
+    for(int status=0;status<4;++status)
+    for(int pending=0;pending<2;++pending)
+    for(int busy=0;busy<2;++busy){
+        Context a,b;serviceStatus=(CydTestResult)status;
+        input.pending=pending;lampBusy=busy;calls.clear();
+        const auto expected=oldService(a);const auto trace=calls;calls.clear();
+        assert(candidateService(b)==expected&&calls==trace);
+    }
+    for(int owned=0;owned<2;++owned)
+    for(int before=0;before<2;++before)
+    for(int initial=0;initial<2;++initial)
+    for(int setter=0;setter<2;++setter)
+    for(int exact=0;exact<2;++exact)
+    for(int released=0;released<2;++released)
+    for(int snap=0;snap<2;++snap)
+    for(int lit=0;lit<2;++lit)
+    for(int queued=0;queued<2;++queued){
+        Context a,b;a.soundOwned=b.soundOwned=owned;a.soundBefore=b.soundBefore=before;
+        resetPickup(initial,setter,exact,released,snap,lit,queued);
+        const int expected=oldTeardown(&a,5);const auto trace=calls, log=line;
+        const int after=sound;
+        resetPickup(initial,setter,exact,released,snap,lit,queued);
+        assert(candidateTeardown(&b,5)==expected&&calls==trace&&line==log&&
+               sound==after&&a.soundOwned==b.soundOwned&&a.soundBefore==b.soundBefore);
+    }
+}
+"""
+with tempfile.TemporaryDirectory() as d:
+    p = Path(d) / "pickup_transaction.cpp"
+    exe = Path(d) / "pickup_transaction"
+    cmd = ["c++", "-std=c++11", "-Wall", "-Wextra",
+           "-DDOOMRPG_CYD_TEST_RUNNER=1", "-I"+str(root/"include"),
+           str(p), "-o", str(exe)]
+    p.write_text(prefix+old_code+new_code+suffix)
+    subprocess.run(cmd+["-Werror"],check=True)
+    subprocess.run([str(exe)],check=True,cwd=d)
+    for old,new in (
+        ("!CydTestMission_arm(c.soundOwned,c.soundBefore)", "false"),
+        ("if(status!=CYD_TEST_PASS)return status;", "if(false)return status;"),
+        ("closure.released&&", ""),
+        ("closure.soundRestored&&", ""),
+        ("&&!s.active&&!s.pending", "&&!s.active"),
+        ("CydTestMission_reportOwner(9U,idle,closure)", "CydTestMission_reportOwner(9U,1,closure)")
+    ):
+        assert new_code.count(old)==1,old
+        mutant=new_code.replace(old,new,1)
+        assert mutant!=new_code
+        p.write_text(prefix+old_code+mutant+suffix)
+        subprocess.run(cmd,check=True)
+        assert subprocess.run([str(exe)],cwd=d,stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL).returncode!=0,old
+print("P7h5a pickup transaction: 536 historical outcomes, exact owner order and log, 6 negative mutants PASS")
