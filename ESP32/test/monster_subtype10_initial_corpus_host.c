@@ -17,6 +17,9 @@
 #include "esp_native_gameplay_monster_drop.h"
 #include "esp_native_monster_drop_once.h"
 #include "esp_native_subtype10_corpse_trim.h"
+#include "esp_native_monster_lifecycle.h"
+
+_Static_assert(sizeof(EspNativeMonsterLifecycle)==264U,"bounded lifecycle candidate");
 
 _Static_assert(sizeof(EspNativeMonsterDropOnce)==36U,"bounded drop-once candidate");
 
@@ -1237,6 +1240,199 @@ static void compareCorpseRings(const char* map){
         map,roster,scenarios,initial,activations,normal,gibs,trimmed,reservedTrim,headKept,raises);
 }
 
+
+/* b5h: independent composition against the original pointer ring and flags.
+ * Reuse the earlier differential's raw roster and source coordinates, but
+ * compare one staged lifecycle image (fate + order + DROP-ONCE) at each step.
+ * No production hook, no occupancy authorization or real combat mutation. */
+static int lifecyclePosition(void* context,uint16_t sprite,int16_t* x,int16_t* y){
+    CorpseAuditRow* row=auditRow(context,sprite);
+    if(!row||!x||!y)return 0;
+    *x=row->row.x;*y=row->row.y;return 1;
+}
+static int lifecycleBadPosition(void* context,uint16_t sprite,int16_t* x,int16_t* y){
+    (void)context;(void)sprite;(void)x;(void)y;return 0;
+}
+static unsigned lifecycleSpecial(uint8_t subtype){
+    return subtype==7U||subtype==8U||subtype==12U||subtype==13U;
+}
+static void lifecycleCompare(const EspNativeMonsterLifecycle* life,CorpseAudit* a){
+    assert(EspNativeMonsterLifecycle_shapeValid(life,&monsterView)&&life->orderKnown);
+    assert(!memcmp(&life->inactive,&a->order,sizeof a->order));
+    auditRing(a);
+    for(unsigned i=0;i<a->count;++i){
+        const CorpseAuditRow* row=&a->rows[i];
+        unsigned fate=(row->entity->info&0x40000)?ESP_NATIVE_MONSTER_FATE_LIVE:
+            row->row.corpse?ESP_NATIVE_MONSTER_FATE_CORPSE:ESP_NATIVE_MONSTER_FATE_HIDDEN;
+        assert(monsterRecords[i].spriteIndex==row->row.sprite);
+        assert(EspNativeMonsterLifecycle_raw(life,(uint16_t)i)==fate);
+        assert(EspNativeMonsterDropOnce_raw(&life->drops,(uint16_t)i)==
+            ((row->entity->info&0x100000)?ESP_NATIVE_DROP_ONCE_SPENT:ESP_NATIVE_DROP_ONCE_AVAILABLE));
+    }
+}
+static void lifecycleDeath(EspNativeMonsterLifecycle* life,CorpseAudit* a,
+    unsigned i,unsigned gib,uint32_t roll,unsigned* trimmed,unsigned* blocked,
+    unsigned* spentNoItem,unsigned* rollback){
+    CorpseAuditRow* row=&a->rows[i];
+    EspNativeMonsterLifecycle before=*life,next=*life,untouched=next;
+    const uint16_t sprite=row->row.sprite;
+    uint8_t classify=99U;
+    assert(!EspNativeMonsterLifecycle_prepareDeath(life,&monsterView,sprite,gib,roll,
+        lifecycleBadPosition,a,&next,&classify));
+    assert(!memcmp(&next,&untouched,sizeof next)&&classify==99U&&!memcmp(life,&before,sizeof before));
+    assert(EspNativeMonsterLifecycle_prepareDeath(life,&monsterView,sprite,gib,roll,
+        lifecyclePosition,a,&next,&classify));
+    assert(!memcmp(life,&before,sizeof before));
+    /* Simulate aborted outer journal, then prepare again and publish only
+     * the identical image. No external pool/world commit is claimed here. */
+    EspNativeMonsterLifecycle repeat=before;uint8_t classifyAgain=99U;
+    assert(EspNativeMonsterLifecycle_prepareDeath(life,&monsterView,sprite,gib,roll,
+        lifecyclePosition,a,&repeat,&classifyAgain));
+    assert(classify==classifyAgain&&!memcmp(&next,&repeat,sizeof next));
+    assert(EspNativeMonsterLifecycle_restore(life,&before,&monsterView)&&!memcmp(life,&before,sizeof before));
+    ++*rollback;
+    unsigned reservedTrim=0,headKept=0;
+    *trimmed+=auditDeath(a,row,gib,!gib&&(i%3U)==1U,&reservedTrim,&headKept);
+    unsigned info=(unsigned)row->entity->info,prior=info;
+    int type,sub,parm;
+    assert(EspEntityDefTypeCatalog_getParm(monsterRecords[i].defTile,&parm));
+    hostDropOnceBegin(roll,0U,0U);
+    int hasItem=originalDropOnce(&info,monsterRecords[i].subtype,parm,&type,&sub);
+    (void)hostDropOnceDraw();(void)hostDropOnceDraw();hostDropOnceEnd();
+    assert(classify==(!(prior&0x100000)&&!!(info&0x100000)));
+    if((prior&0x100000)&&(roll&255U)>=51U)++*blocked;
+    if(classify&&!hasItem)++*spentNoItem;
+    row->entity->info=(int)info;
+    assert(EspNativeMonsterLifecycle_restore(life,&next,&monsterView));
+    lifecycleCompare(life,a);
+    next=*life;classify=99U;
+    assert(!EspNativeMonsterLifecycle_prepareDeath(life,&monsterView,sprite,gib,roll,
+        lifecyclePosition,a,&next,&classify));
+    assert(!memcmp(life,&next,sizeof next)&&classify==99U);
+}
+static void compareLifecycle(const char* map){
+    savedGame=g;savedRender=render;
+    unsigned activations=0,liveDeactivations=0,normal=0,gibs=0,trimmed=0,raises=0,blocked=0,spentNoItem=0,rollback=0,special=0;
+    unsigned reads=packReads,alloc=allocCalls;
+    for(unsigned scenario=0;scenario<3U;++scenario){
+        g=savedGame;render=savedRender;
+        CorpseAudit a={0};
+        for(int i=2;i<g.firstDropIndex;++i){
+            Entity_t* e=&g.entities[i];if(e->def->eType!=1)continue;
+            assert(a.count<ESP_SUBTYPE10_INACTIVE_MAX);
+            uint16_t sprite=(uint16_t)((e->info&65535)-1U);
+            Sprite_t* s=&render.mapSprites[sprite];
+            CorpseAuditRow* row=&a.rows[a.count++];
+            row->entity=e;row->row.sprite=sprite;
+            if(scenario==1U){s->x=160;s->y=160;}
+            if(scenario==2U){s->x=(i%3==0)?224:160;s->y=160;}
+            row->row.x=(int16_t)s->x;row->row.y=(int16_t)s->y;
+            e->info|=0x40000;e->info&=~(0x20000|0x2000000|0x100000);
+            s->info&=~0x1000000;row->hidden=(uint8_t)!!(s->info&0x10000);
+            assert(EspNativeSubtype10Inactive_append(&a.order,sprite));
+        }
+        assert(a.count==monsterView.count);
+        EspNativeMonsterLifecycle life,unknown;
+        assert(EspNativeMonsterLifecycle_init(&life,&monsterView,1U));
+        assert(EspNativeMonsterLifecycle_init(&unknown,&monsterView,0U));
+        lifecycleCompare(&life,&a);
+        assert(!unknown.orderKnown&&!unknown.inactive.count);
+        EspNativeMonsterLifecycle old=unknown,bad=life;
+        bad.drops.roster^=1U;
+        assert(!EspNativeMonsterLifecycle_restore(&unknown,&bad,&monsterView)&&!memcmp(&old,&unknown,sizeof old));
+        if(!a.count)continue;
+        uint16_t first=a.rows[0].row.sprite;
+        uint8_t classify=99U;
+        assert(!EspNativeMonsterLifecycle_activate(&unknown,&monsterView,first));
+        assert(!EspNativeMonsterLifecycle_deactivate(&unknown,&monsterView,first));
+        assert(!EspNativeMonsterLifecycle_afterAuthorizedRaise(&unknown,&monsterView,first));
+        bad=life;
+        assert(!EspNativeMonsterLifecycle_prepareDeath(&unknown,&monsterView,first,0U,0x1ffU,
+            lifecyclePosition,&a,&bad,&classify)&&!memcmp(&bad,&life,sizeof bad)&&classify==99U);
+        assert(!memcmp(&unknown,&old,sizeof old));
+        bad=life;bad.inactive.sprites[0]=1024U;
+        assert(!EspNativeMonsterLifecycle_restore(&unknown,&bad,&monsterView)&&!memcmp(&old,&unknown,sizeof old));
+        if(a.count>1U){
+            bad=life;bad.inactive.sprites[1]=bad.inactive.sprites[0];
+            assert(!EspNativeMonsterLifecycle_restore(&unknown,&bad,&monsterView)&&!memcmp(&old,&unknown,sizeof old));
+        }
+        /* Fresh is explicit, never inferred from an arbitrary record view. */
+        EspNativeGameplayMonsterRecord changed[ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT];
+        memcpy(changed,monsterRecords,a.count*sizeof *changed);
+        EspNativeGameplayMonsterView fake=monsterView;fake.records=changed;
+        changed[0].alive=0U;bad=life;
+        assert(!EspNativeMonsterLifecycle_init(&bad,&fake,1U)&&!memcmp(&bad,&life,sizeof bad));
+        assert(EspNativeMonsterLifecycle_roster(&fake)==life.drops.roster);
+        changed[0].defTile^=1U;
+        assert(!EspNativeMonsterLifecycle_shapeValid(&life,&fake));
+        for(unsigned i=a.count;i>(scenario==2U?1U:0U);--i){
+            uint16_t sprite=a.rows[i-1U].row.sprite;
+            assert(EspNativeMonsterLifecycle_activate(&life,&monsterView,sprite));
+            auditActivate(&a,&a.rows[i-1U]);++activations;
+            EspNativeMonsterLifecycle stable=life;
+            assert(EspNativeMonsterLifecycle_activate(&life,&monsterView,sprite)&&!memcmp(&life,&stable,sizeof life));
+            lifecycleCompare(&life,&a);
+        }
+        /* Explicit living deactivation/re-activation changes real ring order.
+         * A deliberate inactive head remains in scenario 2. */
+        if(a.count>(scenario==2U?1U:0U)){
+            unsigned i=a.count-1U;
+            uint16_t sprite=a.rows[i].row.sprite;
+            assert(EspNativeMonsterLifecycle_deactivate(&life,&monsterView,sprite));
+            assert(EspNativeSubtype10Inactive_append(&a.order,sprite));
+            Game_deactivate(&g,a.rows[i].entity);++liveDeactivations;
+            lifecycleCompare(&life,&a);
+            EspNativeMonsterLifecycle stable=life;
+            assert(EspNativeMonsterLifecycle_deactivate(&life,&monsterView,sprite)&&!memcmp(&life,&stable,sizeof life));
+            assert(EspNativeMonsterLifecycle_activate(&life,&monsterView,sprite));
+            auditActivate(&a,&a.rows[i]);++activations;
+            lifecycleCompare(&life,&a);
+        }
+        for(unsigned j=0;j<a.count;++j){
+            unsigned i=scenario==0U?a.count-1U-j:j;
+            uint16_t sprite=a.rows[i].row.sprite;
+            if(lifecycleSpecial(monsterRecords[i].subtype)){
+                bad=life;classify=99U;
+                assert(!EspNativeMonsterLifecycle_prepareDeath(&life,&monsterView,sprite,0U,0x1ffU,
+                    lifecyclePosition,&a,&bad,&classify)&&!memcmp(&bad,&life,sizeof bad)&&classify==99U);
+                ++special;continue;
+            }
+            unsigned gib=(i%4U)==3U;
+            lifecycleDeath(&life,&a,i,gib,scenario==0U?50U:scenario==1U?0x1ffU:0x132U,
+                &trimmed,&blocked,&spentNoItem,&rollback);
+            if(gib)++gibs;else ++normal;
+        }
+        /* Raise only a remaining visible ordinary corpse; this is a controlled
+         * post-authorization transition, not actual weapon18 or occupancy. */
+        for(unsigned i=0;i<a.count;++i){
+            CorpseAuditRow* row=&a.rows[i];
+            if(!row->row.corpse||row->gib)continue;
+            EspNativeMonsterDropOnce drops=life.drops;
+            uint16_t sprite=row->row.sprite;
+            assert(EspNativeMonsterLifecycle_afterAuthorizedRaise(&life,&monsterView,sprite));
+            assert(!memcmp(&drops,&life.drops,sizeof drops));
+            Sprite_t* s=&render.mapSprites[sprite];
+            s->info&=0xfeffe1ffU;row->row.corpse=0U;
+            unsigned info=(unsigned)row->entity->info;
+            originalRaiseFlags(&info);row->entity->info=(int)info;
+            row->row.reserved=0U;auditActivate(&a,row);++raises;++activations;
+            lifecycleCompare(&life,&a);
+            lifecycleDeath(&life,&a,i,0U,0x1ffU,&trimmed,&blocked,&spentNoItem,&rollback);++normal;
+            break;
+        }
+        for(unsigned i=0;i<a.count;++i)if(EspNativeMonsterLifecycle_raw(&life,(uint16_t)i)!=ESP_NATIVE_MONSTER_FATE_CORPSE){
+            bad=life;assert(!EspNativeMonsterLifecycle_afterAuthorizedRaise(&bad,&monsterView,a.rows[i].row.sprite));
+            assert(!memcmp(&bad,&life,sizeof bad));
+        }
+        lifecycleCompare(&life,&a);
+    }
+    g=savedGame;render=savedRender;
+    assert(!memcmp(&g,&savedGame,sizeof g)&&!memcmp(&render,&savedRender,sizeof render));
+    assert(packReads==reads&&allocCalls==alloc);
+    printf("[SUBTYPE10-P3B-B4F-B5H-LIFECYCLE] PASS map=%s roster=%u activations=%u liveDeactivations=%u normal=%u gib=%u trim=%u raiseFlags=%u repeatBlocked=%u spentNoItem=%u stagedRollback=%u specialRejected=%u ownerBytes=%u unknown=closed provider=INVALID\n",
+        map,(unsigned)monsterView.count,activations,liveDeactivations,normal,gibs,trimmed,raises,blocked,spentNoItem,rollback,special,(unsigned)sizeof(EspNativeMonsterLifecycle));
+}
+
 static void compareDeathTransactions(unsigned ns,const char* map){
     const EspMapSpriteTopologyView* v=EspMapSpriteTopology_view();
     unsigned moved=0,stationary=0,special=0;
@@ -1454,6 +1650,7 @@ int main(int argc,char** argv){
     compareResourceTransactions(ns,argv[4]);
     compareDeathTransactions(ns,argv[4]);
     compareCorpseRings(argv[4]);
+    compareLifecycle(argv[4]);
     EspMapSpriteTopology_reset();
     assert(!EspMapSpriteTopology_isReady());
 

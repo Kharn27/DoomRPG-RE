@@ -1,0 +1,203 @@
+#ifndef ESP_NATIVE_MONSTER_LIFECYCLE_H
+#define ESP_NATIVE_MONSTER_LIFECYCLE_H
+
+#include "esp_native_monster_drop_once.h"
+#include "esp_native_subtype10_corpse_trim.h"
+
+/* Candidate caller-owned composition, NOT a resident singleton or SAVE ABI.
+ * DeathOrigin remains separate provenance. Final disposition here is logical,
+ * never a rendering lease or an occupancy/raise authorization. A caller must
+ * bind the immutable roster, hold the external world journal, and publish
+ * only after its complete transaction succeeds. Unknown old checkpoint
+ * histories cannot establish an inactive ring or infer spent entitlements. */
+typedef enum EspNativeMonsterDisposition_e {
+    ESP_NATIVE_MONSTER_FATE_UNKNOWN=0,
+    ESP_NATIVE_MONSTER_FATE_LIVE=1,
+    ESP_NATIVE_MONSTER_FATE_CORPSE=2,
+    ESP_NATIVE_MONSTER_FATE_HIDDEN=3
+} EspNativeMonsterDisposition;
+
+typedef struct EspNativeMonsterLifecycle_s {
+    EspNativeMonsterDropOnce drops;
+    EspNativeSubtype10InactiveOrder inactive;
+    uint8_t fate[ESP_NATIVE_DROP_ONCE_BYTES];
+    uint8_t orderKnown;
+} EspNativeMonsterLifecycle;
+
+typedef int (*EspNativeMonsterLifecyclePosition)(void*,uint16_t,int16_t*,int16_t*);
+
+/* FNV binds only immutable identity, not HP, position, flags or pool state.
+ * Same canonical order/fields as the earlier DROP-ONCE corpus. */
+static inline uint32_t EspNativeMonsterLifecycle_roster(
+    const EspNativeGameplayMonsterView* view) {
+    if(!view||!view->sourceArenaFNV1a||view->count>ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT||
+       (view->count&&!view->records))return 0U;
+    uint32_t hash=2166136261U;
+    for(uint32_t i=0;i<view->count;++i){
+        const EspNativeGameplayMonsterRecord* m=&view->records[i];
+        if(m->spriteIndex>=ESP_SUBTYPE10_CORPSE_MAX||m->defTile>=1024U||m->subtype>=14U||
+           (i&&m->spriteIndex<=view->records[i-1U].spriteIndex))return 0U;
+        const uint8_t bytes[]={(uint8_t)m->spriteIndex,(uint8_t)(m->spriteIndex>>8U),
+            (uint8_t)m->defTile,(uint8_t)(m->defTile>>8U),m->subtype};
+        for(unsigned j=0;j<sizeof bytes;++j)hash=(hash^bytes[j])*16777619U;
+    }
+    return hash;
+}
+static inline int EspNativeMonsterLifecycle_ordinal(
+    const EspNativeGameplayMonsterView* view,uint16_t sprite){
+    if(!view||view->count>ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT||
+       (view->count&&!view->records))return -1;
+    for(uint32_t i=0;i<view->count;++i)if(view->records[i].spriteIndex==sprite)return (int)i;
+    return -1;
+}
+static inline unsigned EspNativeMonsterLifecycle_raw(
+    const EspNativeMonsterLifecycle* owner,uint16_t ordinal){
+    return (owner->fate[ordinal>>2U]>>((ordinal&3U)*2U))&3U;
+}
+static inline void EspNativeMonsterLifecycle_write(
+    EspNativeMonsterLifecycle* owner,uint16_t ordinal,unsigned fate){
+    const unsigned shift=(ordinal&3U)*2U;
+    uint8_t* p=&owner->fate[ordinal>>2U];
+    *p=(uint8_t)((*p&~(3U<<shift))|(fate<<shift));
+}
+/* Structural validation intentionally ignores current logical HP/alive: the
+ * prepared image is allowed to be ahead of the external MonsterState until
+ * atomic publication. Production admission must cross-check both owners. */
+static inline int EspNativeMonsterLifecycle_shapeValid(
+    const EspNativeMonsterLifecycle* owner,const EspNativeGameplayMonsterView* view){
+    const uint32_t roster=EspNativeMonsterLifecycle_roster(view);
+    if(!owner||!roster||owner->orderKnown>1U||
+       !EspNativeMonsterDropOnce_shapeValid(&owner->drops,view->sourceArenaFNV1a,roster,(uint16_t)view->count)||
+       owner->inactive.count>view->count||(!owner->orderKnown&&owner->inactive.count))return 0;
+    for(uint16_t i=0;i<ESP_SUBTYPE10_INACTIVE_MAX;++i){
+        if(i<owner->inactive.count){
+            const uint16_t sprite=owner->inactive.sprites[i];
+            if(EspNativeMonsterLifecycle_ordinal(view,sprite)<0||
+               EspNativeSubtype10Inactive_index(&owner->inactive,sprite)!=(int)i)return 0;
+        }else if(owner->inactive.sprites[i])return 0;
+    }
+    for(uint16_t i=0;i<ESP_NATIVE_DROP_ONCE_BYTES*4U;++i){
+        unsigned fate=EspNativeMonsterLifecycle_raw(owner,i);
+        if(i>=view->count){if(fate)return 0;continue;}
+        unsigned entitlement=EspNativeMonsterDropOnce_raw(&owner->drops,i);
+        if(!owner->orderKnown){if(fate||entitlement)return 0;continue;}
+        if(!fate||!entitlement)return 0;
+        if(fate!=ESP_NATIVE_MONSTER_FATE_LIVE&&
+           EspNativeSubtype10Inactive_index(&owner->inactive,view->records[i].spriteIndex)<0)return 0;
+    }
+    return 1;
+}
+/* provenFresh must come from the actual fresh-map boundary, not from HP,
+ * absence of drops, activation count or a reconstructed checkpoint. */
+static inline int EspNativeMonsterLifecycle_init(
+    EspNativeMonsterLifecycle* out,const EspNativeGameplayMonsterView* view,unsigned provenFresh){
+    const uint32_t roster=EspNativeMonsterLifecycle_roster(view);
+    if(!out||!roster||provenFresh>1U)return 0;
+    EspNativeMonsterLifecycle next={0};
+    if(!EspNativeMonsterDropOnce_init(&next.drops,view->sourceArenaFNV1a,roster,
+                                     (uint16_t)view->count,provenFresh))return 0;
+    next.orderKnown=(uint8_t)provenFresh;
+    if(provenFresh)for(uint16_t i=0;i<view->count;++i){
+        if(view->records[i].alive!=1U||
+           !EspNativeSubtype10Inactive_append(&next.inactive,view->records[i].spriteIndex))return 0;
+        EspNativeMonsterLifecycle_write(&next,i,ESP_NATIVE_MONSTER_FATE_LIVE);
+    }
+    if(!EspNativeMonsterLifecycle_shapeValid(&next,view))return 0;
+    *out=next;return 1;
+}
+static inline int EspNativeMonsterLifecycle_restore(
+    EspNativeMonsterLifecycle* out,const EspNativeMonsterLifecycle* image,
+    const EspNativeGameplayMonsterView* view){
+    if(!out||!EspNativeMonsterLifecycle_shapeValid(image,view))return 0;
+    *out=*image;return 1;
+}
+/* Idempotent original Game_activate on living members; no sight/turn effects.
+ * A corpse requires the separate already-authorized raise transition. */
+static inline int EspNativeMonsterLifecycle_activate(
+    EspNativeMonsterLifecycle* owner,const EspNativeGameplayMonsterView* view,uint16_t sprite){
+    if(!EspNativeMonsterLifecycle_shapeValid(owner,view)||!owner->orderKnown)return 0;
+    int ordinal=EspNativeMonsterLifecycle_ordinal(view,sprite);
+    if(ordinal<0||EspNativeMonsterLifecycle_raw(owner,(uint16_t)ordinal)!=ESP_NATIVE_MONSTER_FATE_LIVE)return 0;
+    if(EspNativeSubtype10Inactive_index(&owner->inactive,sprite)<0)return 1;
+    return EspNativeSubtype10Inactive_remove(&owner->inactive,sprite);
+}
+/* Live deactivation, e.g. explicit original list transition. Dead members
+ * already belong to the inactive list; no duplicate insertion. */
+static inline int EspNativeMonsterLifecycle_deactivate(
+    EspNativeMonsterLifecycle* owner,const EspNativeGameplayMonsterView* view,uint16_t sprite){
+    if(!EspNativeMonsterLifecycle_shapeValid(owner,view)||!owner->orderKnown||
+       EspNativeMonsterLifecycle_ordinal(view,sprite)<0)return 0;
+    if(EspNativeSubtype10Inactive_index(&owner->inactive,sprite)>=0)return 1;
+    return EspNativeSubtype10Inactive_append(&owner->inactive,sprite);
+}
+typedef struct EspNativeMonsterLifecycleTrimContext_s {
+    const EspNativeMonsterLifecycle* owner;
+    const EspNativeGameplayMonsterView* view;
+    EspNativeMonsterLifecyclePosition position;
+    void* context;
+} EspNativeMonsterLifecycleTrimContext;
+static inline int EspNativeMonsterLifecycle_trimRead(
+    void* context,uint16_t index,EspNativeSubtype10CorpseCandidate* row){
+    const EspNativeMonsterLifecycleTrimContext* c=(const EspNativeMonsterLifecycleTrimContext*)context;
+    if(!c||!row||index>=c->owner->inactive.count)return 0;
+    uint16_t sprite=c->owner->inactive.sprites[index];
+    int ordinal=EspNativeMonsterLifecycle_ordinal(c->view,sprite);
+    if(ordinal<0||c->position(c->context,sprite,&row->x,&row->y)!=1)return 0;
+    row->sprite=sprite;
+    row->corpse=(uint8_t)(EspNativeMonsterLifecycle_raw(c->owner,(uint16_t)ordinal)==ESP_NATIVE_MONSTER_FATE_CORPSE);
+    row->reserved=0U; /* Original trim does not exempt reserved corpses. */
+    return 1;
+}
+/* Ordinary death ONLY, after caller has drawn exactly one drop word. Stage
+ * the complete image without touching the input, pool, RNG or world. Trim
+ * AFTER setting the logical corpse bit and BEFORE deactivation, including
+ * an already-inactive victim in its original ordinal. classify says whether
+ * the original drop classifier is entitled to run, not whether an item exists.
+ * Caller must reject special deaths and commit/rollback all external owners. */
+static inline int EspNativeMonsterLifecycle_prepareDeath(
+    const EspNativeMonsterLifecycle* owner,const EspNativeGameplayMonsterView* view,
+    uint16_t sprite,unsigned gib,uint32_t roll,EspNativeMonsterLifecyclePosition position,
+    void* context,EspNativeMonsterLifecycle* out,uint8_t* classify){
+    if(!out||out==owner||!classify||!position||gib>1U||
+       !EspNativeMonsterLifecycle_shapeValid(owner,view)||!owner->orderKnown)return 0;
+    int ordinal=EspNativeMonsterLifecycle_ordinal(view,sprite);
+    if(ordinal<0||EspNativeMonsterLifecycle_raw(owner,(uint16_t)ordinal)!=ESP_NATIVE_MONSTER_FATE_LIVE)return 0;
+    const uint8_t subtype=view->records[ordinal].subtype;
+    if(subtype==7U||subtype==8U||subtype==12U||subtype==13U)return 0;
+    int16_t x,y;
+    if(position(context,sprite,&x,&y)!=1||!EspNativeSubtype10Corpse_validXY(x,y))return 0;
+    EspNativeMonsterLifecycle next=*owner;
+    EspNativeMonsterDropOncePlan drop;
+    if(!EspNativeMonsterDropOnce_prepare(&next.drops,next.drops.arena,next.drops.roster,
+         next.drops.count,(uint16_t)ordinal,subtype,roll,&drop)||
+       !EspNativeMonsterDropOnce_commit(&next.drops,&drop,next.drops.arena,next.drops.roster,next.drops.count))return 0;
+    EspNativeMonsterLifecycle_write(&next,(uint16_t)ordinal,
+        gib?ESP_NATIVE_MONSTER_FATE_HIDDEN:ESP_NATIVE_MONSTER_FATE_CORPSE);
+    if(!gib){
+        EspNativeSubtype10TrimPlan trim;
+        EspNativeMonsterLifecycleTrimContext tc={&next,view,position,context};
+        if(!EspNativeSubtype10Trim_plan(x,y,&next.inactive,EspNativeMonsterLifecycle_trimRead,&tc,&trim))return 0;
+        for(uint16_t i=0;i<next.inactive.count;++i)if(trim.bits[i>>3]&(1U<<(i&7U))){
+            int trimmed=EspNativeMonsterLifecycle_ordinal(view,next.inactive.sprites[i]);
+            if(trimmed<0)return 0;
+            EspNativeMonsterLifecycle_write(&next,(uint16_t)trimmed,ESP_NATIVE_MONSTER_FATE_HIDDEN);
+        }
+    }
+    if(EspNativeSubtype10Inactive_index(&next.inactive,sprite)<0&&
+       !EspNativeSubtype10Inactive_append(&next.inactive,sprite))return 0;
+    if(!EspNativeMonsterLifecycle_shapeValid(&next,view))return 0;
+    *out=next;*classify=drop.classify;return 1;
+}
+/* Controlled semantic transition AFTER external authorization; NOT an
+ * occupancy/reservation/HP/weapon18 implementation. Preserve DROP-ONCE. */
+static inline int EspNativeMonsterLifecycle_afterAuthorizedRaise(
+    EspNativeMonsterLifecycle* owner,const EspNativeGameplayMonsterView* view,uint16_t sprite){
+    if(!EspNativeMonsterLifecycle_shapeValid(owner,view)||!owner->orderKnown)return 0;
+    int ordinal=EspNativeMonsterLifecycle_ordinal(view,sprite);
+    if(ordinal<0||EspNativeMonsterLifecycle_raw(owner,(uint16_t)ordinal)!=ESP_NATIVE_MONSTER_FATE_CORPSE||
+       !EspNativeSubtype10Inactive_remove(&owner->inactive,sprite))return 0;
+    EspNativeMonsterLifecycle_write(owner,(uint16_t)ordinal,ESP_NATIVE_MONSTER_FATE_LIVE);
+    return 1;
+}
+
+#endif

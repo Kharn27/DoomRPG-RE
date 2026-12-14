@@ -270,6 +270,7 @@ def main():
     print("[SUBTYPE10-P3B-B4F-B5E-CORPUS] PASS maps=13 actualSplashInterleave=yes previousLease=controlled directDeathTransaction=deferred provider=INVALID")
     print("[SUBTYPE10-P3B-B4F-B5F-CORPUS] PASS maps=13 realServicePending=yes controlledImpact=yes renderFaults=yes directToSplash=yes provider=INVALID")
     print("[SUBTYPE10-P3B-B4F-B5G-CORPUS] PASS maps=13 postRenderDropReject=yes realDropGuard=yes failClosed=yes provider=INVALID")
+    print("[SUBTYPE10-P3B-B4F-B5H-CORPUS] PASS maps=13 composedLifecycle=yes originalRing=yes unknown=closed provider=INVALID")
 
 if __name__ == "__main__":
     main()
