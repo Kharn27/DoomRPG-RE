@@ -4,6 +4,7 @@
  * owns the candidate staged image and publishes only after verified commit.
  * It never changes production visual projection for candidate trim. */
 #include "esp_native_monster_lifecycle.h"
+#include "esp_native_subtype10_reservation.h"
 static struct {
     EspNativeMonsterLifecycle committed,staged;
     const EspNativeGameplayMonsterPositionView* positions;
@@ -324,6 +325,108 @@ static void lifePileCheck(const uint16_t* sprites,unsigned count,unsigned headEx
         assert(EspNativeGameplayMonsterCombat_deathOrigin(sprites[j])==ESP_SUBTYPE10_DEATH_NORMAL);
     }
 }
+
+/* b5k: actual B5j death/provenance and ordered lifecycle, controlled
+ * caster position view and typed occupancy leaf. No legal cast or
+ * provider admission. Keep the reservation image outside combat journal. */
+typedef struct LifeReservationTypes_s {
+    uint16_t tile;
+    uint32_t types;
+    unsigned available,calls;
+} LifeReservationTypes;
+static int lifeReservationTypes(void* opaque,uint16_t tile,uint32_t* types){
+    LifeReservationTypes* c=opaque;
+    assert(tile==c->tile&&types);
+    ++c->calls;
+    if(!c->available)return 0;
+    *types=c->types;return 1;
+}
+static uint16_t lifeReservationCaster(const uint16_t* victims,unsigned count){
+    const EspNativeGameplayMonsterView* m=lifeMonsters();
+    for(uint16_t i=0;i<m->count;++i){
+        const EspNativeGameplayMonsterRecord* row=&m->records[i];
+        if(row->subtype!=10U||!row->alive)continue;
+        unsigned victim=0;
+        for(unsigned j=0;j<count;++j)victim|=row->spriteIndex==victims[j];
+        if(victim)continue;
+        uint8_t type,sub;uint16_t link,order;
+        assert(EspMapSpriteTopology_getEntityBase(row->spriteIndex,&type,&sub,&link,&order));
+        if(type==1U&&(link&ESP_MAP_SPRITE_TOPOLOGY_LINKED))return row->spriteIndex;
+    }
+    return MONSTER_NO_SPRITE;
+}
+static EspNativeSubtype10CorpseResult lifeReservationPrepare(
+    const EspNativeSubtype10Reservations* before,const EspNativeMonsterLifecycle* lifecycle,
+    uint16_t caster,uint16_t victim,uint8_t special,unsigned playerBlocks,
+    LifeReservationTypes* types,const EspNativeSubtype10DeathOrigins* origins,
+    EspNativeSubtype10Reservations* out,uint16_t* selected){
+    const EspNativeGameplayMonsterView* m=lifeMonsters();
+    EspNativeGameplayMonsterPositionView view=*lifeTx.positions;
+    EspNativeGameplayMonsterPositionRecord rows[ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT];
+    memcpy(rows,view.records,view.count*sizeof *rows);view.records=rows;
+    int ci=EspNativeMonsterLifecycle_ordinal(m,caster),vi=EspNativeMonsterLifecycle_ordinal(m,victim);
+    assert(ci>=0&&vi>=0);
+    rows[ci].worldX=(uint16_t)(rows[vi].worldX==2016U?rows[vi].worldX-64U:rows[vi].worldX+64U);
+    rows[ci].worldY=rows[vi].worldY;
+    rows[ci].tileIndex=(uint16_t)((rows[ci].worldY>>6U)*32U+(rows[ci].worldX>>6U));
+    EspNativeMonsterLifecycle life=*lifecycle;
+    assert(EspNativeMonsterLifecycle_activate(&life,m,caster));
+    types->tile=rows[vi].tileIndex;
+    return EspNativeSubtype10Reservations_prepare(before,&life,m,&view,origins,caster,special,
+        (int16_t)rows[playerBlocks?vi:ci].worldX,(int16_t)rows[playerBlocks?vi:ci].worldY,
+        lifeReservationTypes,types,out,selected);
+}
+static void lifeReservationReject(
+    const EspNativeSubtype10Reservations* before,const EspNativeMonsterLifecycle* lifecycle,
+    uint16_t caster,uint16_t victim,uint8_t special,unsigned playerBlocks,
+    LifeReservationTypes* types,const EspNativeSubtype10DeathOrigins* origins,
+    EspNativeSubtype10CorpseResult expected,unsigned calls){
+    EspNativeSubtype10Reservations out,unchanged;
+    memset(&out,0xa5,sizeof out);unchanged=out;
+    uint16_t selected=UINT16_MAX;types->calls=0;
+    assert(lifeReservationPrepare(before,lifecycle,caster,victim,special,playerBlocks,types,origins,&out,&selected)==expected);
+    assert(selected==UINT16_MAX&&!memcmp(&out,&unchanged,sizeof out)&&types->calls==calls);
+}
+static void lifeReservationAfterPile(const EspNativeSubtype10Reservations* reserved,
+    uint16_t caster,const uint16_t* sprites,unsigned empty){
+    const EspNativeMonsterLifecycle* life=&lifeTx.staged;
+    const EspNativeGameplayMonsterView* m=lifeMonsters();
+    assert(EspNativeSubtype10Reservations_valid(reserved,life,m,lifeTx.positions,&combatOwner.deathOrigins));
+    int first=EspNativeMonsterLifecycle_ordinal(m,sprites[0]);
+    assert(first>=0&&EspNativeSubtype10Reservations_raw(reserved,(uint16_t)first));
+    assert(EspNativeMonsterLifecycle_raw(life,(uint16_t)first)==
+        (empty?ESP_NATIVE_MONSTER_FATE_CORPSE:ESP_NATIVE_MONSTER_FATE_HIDDEN));
+    LifeReservationTypes types={0,0,1,0};
+    lifeReservationReject(reserved,life,caster,sprites[0],84U,0,&types,&combatOwner.deathOrigins,ESP_SUBTYPE10_CORPSE_NONE,0U);
+    lifeReservationReject(reserved,life,caster,sprites[0],83U,1,&types,&combatOwner.deathOrigins,ESP_SUBTYPE10_CORPSE_NONE,0U);
+    types.types=1U<<9U;
+    lifeReservationReject(reserved,life,caster,sprites[0],83U,0,&types,&combatOwner.deathOrigins,ESP_SUBTYPE10_CORPSE_NONE,2U);
+    types.available=0U;
+    lifeReservationReject(reserved,life,caster,sprites[0],83U,0,&types,&combatOwner.deathOrigins,ESP_SUBTYPE10_CORPSE_INVALID,1U);
+    types.available=1U;types.types=1U<<3U;types.calls=0U;
+    EspNativeSubtype10Reservations a,b;
+    uint16_t selected=UINT16_MAX;
+    assert(lifeReservationPrepare(reserved,life,caster,sprites[0],83U,0,&types,&combatOwner.deathOrigins,&a,&selected)==ESP_SUBTYPE10_CORPSE_FOUND);
+    assert(selected==sprites[2]&&types.calls==1U);
+    assert(lifeReservationPrepare(&a,life,caster,sprites[0],0U,0,&types,&combatOwner.deathOrigins,&b,&selected)==ESP_SUBTYPE10_CORPSE_FOUND);
+    assert(selected==sprites[3]&&types.calls==2U);
+    lifeReservationReject(&b,life,caster,sprites[0],83U,0,&types,&combatOwner.deathOrigins,ESP_SUBTYPE10_CORPSE_NONE,0U);
+    EspNativeSubtype10DeathOrigins bad=combatOwner.deathOrigins;
+    int ordinal=EspNativeMonsterLifecycle_ordinal(m,sprites[2]);assert(ordinal>=0);
+    assert(EspNativeSubtype10DeathOrigin_write(&bad,(uint16_t)ordinal,ESP_SUBTYPE10_DEATH_UNKNOWN));
+    lifeReservationReject(reserved,life,caster,sprites[0],83U,0,&types,&bad,ESP_SUBTYPE10_CORPSE_INVALID,0U);
+    assert(EspNativeSubtype10DeathOrigin_write(&bad,(uint16_t)ordinal,ESP_SUBTYPE10_DEATH_GIB));
+    lifeReservationReject(reserved,life,caster,sprites[0],83U,0,&types,&bad,ESP_SUBTYPE10_CORPSE_INVALID,0U);
+    a=*reserved;a.arena^=1U;
+    lifeReservationReject(&a,life,caster,sprites[0],83U,0,&types,&combatOwner.deathOrigins,ESP_SUBTYPE10_CORPSE_INVALID,0U);
+    a=*reserved;a.bits[ESP_SUBTYPE10_RESERVATION_BYTES-1U]|=0x80U;
+    lifeReservationReject(&a,life,caster,sprites[0],83U,0,&types,&combatOwner.deathOrigins,ESP_SUBTYPE10_CORPSE_INVALID,0U);
+    /* Both extra claims are only staged; rejected or abandoned publication
+     * leaves the committed first target bit unchanged. */
+    assert(EspNativeSubtype10Reservations_raw(reserved,(uint16_t)first));
+    assert(!EspNativeSubtype10Reservations_raw(reserved,(uint16_t)ordinal));
+}
+
 void hostLifecyclePile(DoomRPG_t* runtime,const char* map){
     enum { PILE_COUNT=4 };
     uint16_t sprites[PILE_COUNT];unsigned found=0;
@@ -365,10 +468,13 @@ void hostLifecyclePile(DoomRPG_t* runtime,const char* map){
         rng.randTable[5U*i]=7U;lifeSeedWord(&rng,5U*i+1U,0x1ffU);
     }
     expectedRng=rng;expectedRng.nextRand=5U*PILE_COUNT;
-    unsigned scenarios=0,hiddenTotal=0;
+    unsigned scenarios=0,hiddenTotal=0,reservationCases=0;
+    const uint16_t caster=lifeReservationCaster(sprites,PILE_COUNT);
     for(unsigned empty=0;empty<2U;++empty){
         memset(&lifeTx,0,sizeof lifeTx);lifeTx.positions=EspNativeGameplayMonsterPosition_view();
         assert(EspNativeMonsterLifecycle_init(&lifeTx.committed,lifeMonsters(),1U));
+        EspNativeSubtype10Reservations freshReservation;
+        assert(EspNativeSubtype10Reservations_init(&freshReservation,&lifeTx.committed,lifeMonsters(),lifeTx.positions,&combatOwner.deathOrigins,1U));
         if(empty){
             for(uint16_t i=0;i<m->count;++i)
                 assert(EspNativeMonsterLifecycle_activate(&lifeTx.committed,lifeMonsters(),m->records[i].spriteIndex));
@@ -385,6 +491,7 @@ void hostLifecyclePile(DoomRPG_t* runtime,const char* map){
             expectedPlayer=fixture;
             const uint32_t sequence=100U+2U*empty+abort;
             const MonsterCombatOwner initialOwner=combatOwner;
+            EspNativeSubtype10Reservations reservation=freshReservation;
             lifeBegin();
             assert(EspNativeGameplayMonsterCombat_beginSplashSequence(runtime,sequence));
             for(unsigned i=0;i<PILE_COUNT;++i){
@@ -394,6 +501,14 @@ void hostLifecyclePile(DoomRPG_t* runtime,const char* map){
                 assert(EspNativeGameplayMonsterCombat_applySplash(runtime,&hit,1U,sequence));
                 lifePileProject(&prior);
                 lifePileCheck(sprites,i+1U,empty,0U);
+                if(i==0U&&caster!=MONSTER_NO_SPRITE){
+                    LifeReservationTypes types={0,0,1,0};
+                    EspNativeSubtype10Reservations next;
+                    uint16_t selected=UINT16_MAX;
+                    assert(lifeReservationPrepare(&reservation,&lifeTx.staged,caster,sprites[0],83U,0,&types,&combatOwner.deathOrigins,&next,&selected)==ESP_SUBTYPE10_CORPSE_FOUND);
+                    assert(selected==sprites[0]&&types.calls==1U);
+                    reservation=next;
+                }
                 directCheckDrop(&pool,&victims[i],0x1ffU);
                 unsigned xp=EspNativeGameplayCombatMath_monsterExp(&victims[i]);
                 expectedPlayer.currentXP+=xp;expectedPlayer.xpGained+=xp;
@@ -403,11 +518,17 @@ void hostLifecyclePile(DoomRPG_t* runtime,const char* map){
             assert(!hostDeathCues()&&!memcmp(&expectedRng,EspNativeProcessRng_live(),sizeof expectedRng));
             assert(EspNativeGameplayMonsterPosition_snapshot(&checkPositions)&&
                    !memcmp(&pilePositions,&checkPositions,sizeof pilePositions));
+            if(caster!=MONSTER_NO_SPRITE)lifeReservationAfterPile(&reservation,caster,sprites,empty);
             if(abort){
                 EspNativeGameplaySplashHit duplicate={sprites[0],255U,255U};
                 assert(!EspNativeGameplayMonsterCombat_applySplash(runtime,&duplicate,1U,sequence));
                 interleaveExact(&ms,&ds,&fixture,&rng,&initialOwner);
                 lifeEnd(0U);
+                if(caster!=MONSTER_NO_SPRITE){
+                    assert(!EspNativeSubtype10Reservations_valid(&reservation,&lifeTx.committed,lifeMonsters(),lifeTx.positions,&combatOwner.deathOrigins));
+                    reservation=freshReservation;
+                    assert(EspNativeSubtype10Reservations_valid(&reservation,&lifeTx.committed,lifeMonsters(),lifeTx.positions,&combatOwner.deathOrigins));
+                }
                 assert(!memcmp(&initial,&lifeTx.committed,sizeof initial)&&!hostDeathCues());
                 assert(!EspNativeGameplayMonsterCombat_splashSequenceArmed(sequence));
                 for(unsigned i=0;i<PILE_COUNT;++i){
@@ -424,6 +545,10 @@ void hostLifecyclePile(DoomRPG_t* runtime,const char* map){
                 hostDeathClock(12595U);lifePileCheck(sprites,PILE_COUNT,empty,1U);
                 assert(EspNativeGameplayMonsterDrop_snapshot(&pool)&&pool.spawnSerial==ds.spawnSerial+PILE_COUNT);
                 ++scenarios;hiddenTotal+=2U-empty;
+                if(caster!=MONSTER_NO_SPRITE){
+                    assert(EspNativeSubtype10Reservations_valid(&reservation,&lifeTx.committed,lifeMonsters(),lifeTx.positions,&combatOwner.deathOrigins));
+                    ++reservationCases;
+                }
                 /* Explicit host teardown, not a legal resurrection or SAVE. */
                 assert(EspNativeGameplayMonsterState_restoreInPlace(&ms));
                 assert(EspNativeGameplayMonsterDrop_restore(&ds));
@@ -441,6 +566,8 @@ void hostLifecyclePile(DoomRPG_t* runtime,const char* map){
            !memcmp(&savedPositions,&checkPositions,sizeof savedPositions));
     memset(&lifeTx,0,sizeof lifeTx);
     assert(scenarios>=1U&&hiddenTotal>=1U);
+    if(caster==MONSTER_NO_SPRITE)printf("[SUBTYPE10-P3B-B4F-B5K-CLAIM] NO_CASTER map=%s provider=INVALID\n",map);
+    else printf("[SUBTYPE10-P3B-B4F-B5K-CLAIM] PASS map=%s caster=%u cases=%u trimPreservesClaim=yes firstEligible=yes unknown=closed rollback=external provider=INVALID\n",map,(unsigned)caster,reservationCases);
     printf("[SUBTYPE10-P3B-B4F-B5J-PILE] PASS map=%s scenarios=%u deaths=%u hidden=%u lateRollback=%u commit=%u headExcluded=1 provenance=normal positionHandback=exact provider=INVALID\n",
            map,scenarios,PILE_COUNT*scenarios,hiddenTotal,scenarios,scenarios);
 }
