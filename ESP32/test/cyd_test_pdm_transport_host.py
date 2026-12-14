@@ -127,3 +127,127 @@ with tempfile.TemporaryDirectory() as work:
     subprocess.run(["c++","-std=c++11","-Wall","-Wextra","-Werror",str(path),"-o",str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
 print("P7h4a PDM transport: 11008 historical event outcomes, 6 install/2 route outcomes and 5 negative mutants PASS")
+
+# P7h4b: execute actual resident planning/closed-line leaves, not a model.
+from cyd_test_pdm_inverse import MIGRATIONS, restore_pdm
+path="ESP32/src/cyd_test_pdm_worker_suite.cpp"
+current=worker
+# The migration inverse remains exact across both PDM consolidation steps.
+restore_pdm(path,current)
+def body(source,signature):
+    at=source.index(signature)
+    begin=source.index("{",at)
+    level=1
+    end=begin+1
+    while level:
+        level+=(source[end]=="{")-(source[end]=="}")
+        end+=1
+    return source[at:end]
+leaves="\n".join(body(current,sig) for sig in (
+    "bool emptyMoveTile(","__attribute__((noinline,noclone)) bool closedSpawnLine(",
+    "bool knownFixtureExit(","__attribute__((noinline,noclone)) bool planMove(",
+    "bool activeSpawnExit("))
+leaves="enum MovePlanPolicy : uint8_t { EntranceLive, EntranceSetup, ActivePath };\n"+leaves
+# Pull the original independent functions verbatim from the inverse.
+old="\n".join(a for a,b,n in MIGRATIONS[path] if a.startswith("bool knownFixtureExit()") or
+    a.startswith("__attribute__((noinline)) bool planFixtureMove(") or
+    a.startswith("__attribute__((noinline)) bool planActiveMove(") or a.startswith("bool activeSpawnExit()"))
+assert old.count("bool ")>=4
+old=old.replace("knownFixtureExit(","historicalEntrance(").replace("activeSpawnExit(","historicalActive(")
+program=r"""
+#include <cassert>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+constexpr uint16_t entranceSpawn=904,activeSpawn=665;
+constexpr unsigned ESP_MAP_OPCODE_CLOSELINE=16, ESP_NATIVE_GAMEPLAY_ACTION_MOVE_FORWARD=1,
+    ESP_NATIVE_GAMEPLAY_DISPATCH_PREPARED=1;
+struct EspMapEventRef {uint16_t index,tileIndex;};
+struct EspMapEventDescriptor {uint16_t firstCommandIndex;uint8_t commandCount;};
+struct EspMapByteCode {unsigned id,arg1,arg2;};
+struct EspMapTopologyEntityRef {unsigned dummy;};
+struct EspNativeGameplayInputState {unsigned action,active,pending,sequence;};
+struct EspNativeGameplayMoveResult {unsigned sourceTile,destTile,collisionStatus;};
+struct EspPlayerViewState {unsigned x,y;};
+static unsigned fault,mode,logCount,callCount,trace[32],actionSeen;
+static char logText[256];
+static bool mark(unsigned x){assert(callCount<32);trace[callCount++]=x;return true;}
+struct Logger {
+    template<typename... Args> void printf(const char* fmt,Args... args){
+        ++logCount;snprintf(logText,sizeof(logText),fmt,args...);
+    }
+} Serial;
+int EspMapEvents_findByTile(unsigned tile,EspMapEventRef* out){
+    mark(1);assert(out->index==0&&out->tileIndex==0);
+    if(tile!=entranceSpawn&&tile!=activeSpawn)return fault==11;
+    out->tileIndex=tile;out->index=fault==2?22:21;return fault!=1;
+}
+int EspMapEvents_describe(const EspMapEventRef* ref,EspMapEventDescriptor* d){
+    mark(2);assert(!d->firstCommandIndex&&!d->commandCount);
+    d->firstCommandIndex=ref->tileIndex==entranceSpawn?262:104;
+    if(fault==4)++d->firstCommandIndex;
+    d->commandCount=fault==5?2:1;
+    return fault!=3;
+}
+int EspMapEvents_getCommand(const EspMapEventDescriptor* d,unsigned at,EspMapByteCode* b){
+    mark(3);assert(at==0&&!b->id&&!b->arg1&&!b->arg2);
+    b->id=fault==7?15:16;b->arg1=d->firstCommandIndex==262?258:42;
+    b->arg2=d->firstCommandIndex==262?176:208;
+    if(fault==8)++b->arg1;
+    if(fault==9)++b->arg2;
+    return fault!=6;
+}
+int EspMapLineState_getOpen(unsigned line,uint8_t* open){
+    mark(4);assert((line==258||line==42)&&*open==1);
+    *open=fault==10;return fault!=12;
+}
+int EspMapTopologyQuery_findLinkedOnTile(unsigned tile,unsigned after,EspMapTopologyEntityRef* e){
+    mark(5);assert(tile<1024&&after==0xffff&&!e->dummy);return fault==13;
+}
+unsigned EspNativeGameplayDispatch_prepareMove(const EspNativeGameplayInputState* i,
+        EspPlayerViewState* a,EspPlayerViewState* b,EspNativeGameplayMoveResult* result){
+    mark(6);assert(i->active==1&&i->pending==1&&i->sequence==1);
+    assert(!a->x&&!a->y&&!b->x&&!b->y&&!result->sourceTile&&!result->destTile&&!result->collisionStatus);
+    actionSeen=i->action;result->sourceTile=mode==1?904:872;result->destTile=840;
+    if(fault==15)++result->sourceTile;
+    if(fault==16)++result->destTile;
+    result->collisionStatus=7;return fault==14?0:1;
+}
+""" + leaves + "\n" + old + r"""
+struct Outcome {bool ok;unsigned n,trace[32],logs,action;char text[256];};
+static Outcome run(bool historical,bool plan){
+    callCount=logCount=actionSeen=0;memset(trace,0,sizeof(trace));memset(logText,0,sizeof(logText));
+    bool ok;
+    if(!plan)ok=mode==0?(historical?historicalEntrance():knownFixtureExit()):
+        (historical?historicalActive():activeSpawnExit());
+    else if(mode==2)ok=historical?planActiveMove(872,840):planMove(1,872,840,ActivePath);
+    else ok=historical?planFixtureMove(3,mode==1?904:872,840,mode==1):
+        planMove(3,mode==1?904:872,840,mode==1?EntranceSetup:EntranceLive);
+    Outcome out{};out.ok=ok;out.n=callCount;out.logs=logCount;out.action=actionSeen;
+    memcpy(out.trace,trace,sizeof trace);memcpy(out.text,logText,sizeof logText);return out;
+}
+int main(){
+    for(mode=0;mode<3;++mode)for(fault=0;fault<17;++fault)for(unsigned plan=0;plan<2;++plan){
+        const auto a=run(true,plan),b=run(false,plan);
+        assert(a.ok==b.ok&&a.n==b.n&&a.logs==b.logs&&a.action==b.action&&
+               !memcmp(a.trace,b.trace,sizeof a.trace)&&!strcmp(a.text,b.text));
+    }
+}
+"""
+with tempfile.TemporaryDirectory() as work:
+    path=Path(work)/"plan.cpp";exe=Path(work)/"plan"
+    for old,new in (("eventIndex==0xffffU||ref.index==eventIndex","true"),
+        ("desc.firstCommandIndex==command","true"),("code.arg2==arg2","true"),
+        ("&& !open",""), # replaced by exact compact token below
+        ("if(policy==ActivePath)return prepared;","if(policy==ActivePath)return true;"),
+        ("plan.sourceTile==src&&plan.destTile==dst","plan.destTile==dst"),
+        ("&&emptyMoveTile(dst)","")):
+        if old=="&& !open":old="&& !open".replace(" ","")
+        assert old in leaves,old
+        path.write_text(program.replace(leaves,leaves.replace(old,new,1),1))
+        subprocess.run(["c++","-std=c++11","-Wall","-Wextra",str(path),"-o",str(exe)],check=True)
+        assert subprocess.run([str(exe)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,cwd=work).returncode!=0,old
+    path.write_text(program)
+    subprocess.run(["c++","-std=c++11","-Wall","-Wextra","-Werror",str(path),"-o",str(exe)],check=True)
+    subprocess.run([str(exe)],check=True)
+print("P7h4b resident preflight: 102 historical outcomes, exact native call order/logs and 7 negative mutants PASS")

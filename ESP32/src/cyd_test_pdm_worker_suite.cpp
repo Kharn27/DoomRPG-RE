@@ -374,31 +374,41 @@ bool emptyMoveTile(uint16_t tile) {
 }
 // Only the known, already-closed entrance line is admitted in the
 // pre-worker setup; this is NOT an exception to the live movement guard.
-bool knownFixtureExit() {
+// A reviewed spawn event: Entrance has no index requirement, while
+// Junction Destroyed must match event 21. Neither may open a line.
+__attribute__((noinline,noclone)) bool closedSpawnLine(uint16_t tile,uint16_t eventIndex,
+    uint16_t command,uint16_t line,uint16_t arg2) {
     EspMapEventRef ref{};
     EspMapEventDescriptor desc{};
     EspMapByteCode code{};
-    EspMapTopologyEntityRef entity{};
     uint8_t open=1U;
-    return EspMapEvents_findByTile(entranceSpawn,&ref)&&
+    return EspMapEvents_findByTile(tile,&ref)&&(eventIndex==0xffffU||ref.index==eventIndex)&&
         EspMapEvents_describe(&ref,&desc)&&desc.commandCount==1U&&
-        desc.firstCommandIndex==262U&&EspMapEvents_getCommand(&desc,0U,&code)&&
-        code.id==ESP_MAP_OPCODE_CLOSELINE&&code.arg1==258U&&code.arg2==176U&&
-        EspMapLineState_getOpen(258U,&open)&&!open&&
+        desc.firstCommandIndex==command&&EspMapEvents_getCommand(&desc,0U,&code)&&
+        code.id==ESP_MAP_OPCODE_CLOSELINE&&code.arg1==line&&code.arg2==arg2&&
+        EspMapLineState_getOpen(line,&open)&&!open;
+}
+bool knownFixtureExit() {
+    EspMapTopologyEntityRef entity{};
+    return closedSpawnLine(entranceSpawn,0xffffU,262U,258U,176U)&&
         EspMapTopologyQuery_findLinkedOnTile(entranceSpawn,0xffffU,&entity)==0;
 }
 // Keep full dispatch planning records out of the stack frame that
 // survives the substantially deeper coordinator/render call.
-__attribute__((noinline)) bool planFixtureMove(uint8_t action,uint16_t src,
-                                               uint16_t dst,bool setup) {
+enum MovePlanPolicy : uint8_t { EntranceLive, EntranceSetup, ActivePath };
+__attribute__((noinline,noclone)) bool planMove(uint8_t action,uint16_t src,
+                                               uint16_t dst,MovePlanPolicy policy) {
     EspNativeGameplayInputState probe{};
     EspNativeGameplayMoveResult plan{};
     EspPlayerViewState before{},after{};
     probe.action=action;probe.active=1;probe.pending=1;probe.sequence=1;
     const auto status=EspNativeGameplayDispatch_prepareMove(&probe,&before,&after,&plan);
-    const bool clear=status==ESP_NATIVE_GAMEPLAY_DISPATCH_PREPARED&&
-        plan.sourceTile==src&&plan.destTile==dst&&
-        (setup?knownFixtureExit():emptyMoveTile(src))&&emptyMoveTile(dst);
+    const bool prepared=status==ESP_NATIVE_GAMEPLAY_DISPATCH_PREPARED&&
+        plan.sourceTile==src&&plan.destTile==dst;
+    // The active path checks its reviewed event/topology in the caller.
+    if(policy==ActivePath)return prepared;
+    const bool setup=policy==EntranceSetup;
+    const bool clear=prepared&&(setup?knownFixtureExit():emptyMoveTile(src))&&emptyMoveTile(dst);
     if(!clear)Serial.printf("[CYDTEST] PDM-MOVE-PLAN-REFUSED setup=%u action=%u from=%u to=%u plannedFrom=%u plannedTo=%u dispatch=%u collision=%u\n",
         (unsigned)setup,(unsigned)action,(unsigned)src,(unsigned)dst,
         (unsigned)plan.sourceTile,(unsigned)plan.destTile,(unsigned)status,(unsigned)plan.collisionStatus);
@@ -432,7 +442,7 @@ __attribute__((noinline)) bool fixtureMove(bool setup) {
     const uint32_t monsterRecords=hashBytes(2166136261U,
         reinterpret_cast<const uint8_t*>(monsters->records),
         monsters->count*sizeof(*monsters->records));
-    if(!monsterPos||!planFixtureMove(action,src,dst,setup))return false;
+    if(!monsterPos||!planMove(action,src,dst,setup?EntranceSetup:EntranceLive))return false;
     const int64_t start=esp_timer_get_time();
     uint32_t seq=0;
     if(!CydTestLive_queueWorldTap(&resident.live,setup?79:(outward?133:26),32,action,&seq)||
@@ -458,7 +468,7 @@ __attribute__((noinline)) bool fixtureMove(bool setup) {
     if(setup) {
         // Check the actual next cardinal step using native dispatch while
         // still facing north and before charging the audio worker.
-        if(!planFixtureMove(ESP_NATIVE_GAMEPLAY_ACTION_MOVE_FORWARD,moveOrigin,moveNeighbor,false))return false;
+        if(!planMove(ESP_NATIVE_GAMEPLAY_ACTION_MOVE_FORWARD,moveOrigin,moveNeighbor,EntranceLive))return false;
         Serial.printf(CYD_TEST_WIRE("[CYDTEST] PDM-FIXTURE PASS map=1 seq=%u from=904 to=872 next=840 angle=64 worker=idle sourceCommand=262 opcode=16 line=258 lineStable=1 player=exact monsterStable=1 active=0 preflight=1 closed=1 us=%u heap=%u\n", "[CYDTEST] W1 1040 %u %u %u !\n"),
             (unsigned)seq,(unsigned)us,(unsigned)heap8());
         return true;
@@ -514,25 +524,13 @@ __attribute__((noinline)) bool activeAction(uint8_t action,int x,int y,unsigned 
     } while(millis()-start<3500U);
     return false;
 }
-__attribute__((noinline)) bool planActiveMove(uint16_t src,uint16_t dst) {
-    EspNativeGameplayInputState probe{};EspNativeGameplayMoveResult plan{};
-    EspPlayerViewState before{},after{};
-    probe.action=ESP_NATIVE_GAMEPLAY_ACTION_MOVE_FORWARD;probe.active=1;probe.pending=1;probe.sequence=1;
-    return EspNativeGameplayDispatch_prepareMove(&probe,&before,&after,&plan)==ESP_NATIVE_GAMEPLAY_DISPATCH_PREPARED&&
-        plan.sourceTile==src&&plan.destTile==dst;
-}
 // Source /junction_destroyed.bsp CRC 04cf8f8a, spawn665, dir128.
 // Event21/command104 is CLOSELINE42 arg2=208, already closed.
 // The north corridor tiles633/601 have no events. Raw sprite179 is
 // unhidden enemy subtype4 at tile503; geometric visibility is a candidate,
 // never evidence of actual BSP renderer activation.
 bool activeSpawnExit() {
-    EspMapEventRef ref{};EspMapEventDescriptor d{};EspMapByteCode code{};
-    uint8_t open=1;
-    return EspMapEvents_findByTile(activeSpawn,&ref)&&ref.index==21U&&
-        EspMapEvents_describe(&ref,&d)&&d.firstCommandIndex==104U&&d.commandCount==1U&&
-        EspMapEvents_getCommand(&d,0,&code)&&code.id==ESP_MAP_OPCODE_CLOSELINE&&
-        code.arg1==42U&&code.arg2==208U&&EspMapLineState_getOpen(42U,&open)&&!open;
+    return closedSpawnLine(activeSpawn,21U,104U,42U,208U);
 }
 __attribute__((noinline)) bool captureActiveFixture(unsigned steps,uint32_t seq) {
     const auto* monsters=EspNativeGameplayMonsterState_view();
@@ -570,7 +568,7 @@ __attribute__((noinline)) bool prepareActiveFixture() {
     for(unsigned i=0;i<sizeof(route)/sizeof(route[0]);++i) {
         const auto& hop=route[i];uint32_t seq=0;
         if(activeTile()!=hop.from||
-           (hop.action==1U&&(!planActiveMove(hop.from,hop.to)||
+           (hop.action==1U&&(!planMove(ESP_NATIVE_GAMEPLAY_ACTION_MOVE_FORWARD,hop.from,hop.to,ActivePath)||
              !(hop.from==activeSpawn?activeSpawnExit():emptyMoveTile(hop.from))||
              !emptyMoveTile(hop.to)))) {
             Serial.printf("[CYDTEST] PDM-ACTIVE-PATH-REFUSED map=10 step=%u tile=%u action=%u\n",i+1U,(unsigned)activeTile(),(unsigned)hop.action);

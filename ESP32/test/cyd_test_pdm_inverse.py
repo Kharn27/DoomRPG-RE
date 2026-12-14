@@ -44,6 +44,41 @@ MIGRATIONS = {
             "        i2s_pin_config_t pins{};\n        pins.mck_io_num=I2S_PIN_NO_CHANGE;pins.bck_io_num=I2S_PIN_NO_CHANGE;\n        pins.ws_io_num=I2S_PIN_NO_CHANGE;pins.data_in_num=I2S_PIN_NO_CHANGE;pins.data_out_num=pin;\n        routed=true;\n        if(i2s_set_pin(port,&pins)!=ESP_OK)break;",
             "        routed=true;\n        if(CydTestPdmTransport::route()!=ESP_OK)break;",
             1
+        ],
+        [
+            "bool knownFixtureExit() {\n    EspMapEventRef ref{};\n    EspMapEventDescriptor desc{};\n    EspMapByteCode code{};\n    EspMapTopologyEntityRef entity{};\n    uint8_t open=1U;\n    return EspMapEvents_findByTile(entranceSpawn,&ref)&&\n        EspMapEvents_describe(&ref,&desc)&&desc.commandCount==1U&&\n        desc.firstCommandIndex==262U&&EspMapEvents_getCommand(&desc,0U,&code)&&\n        code.id==ESP_MAP_OPCODE_CLOSELINE&&code.arg1==258U&&code.arg2==176U&&\n        EspMapLineState_getOpen(258U,&open)&&!open&&\n        EspMapTopologyQuery_findLinkedOnTile(entranceSpawn,0xffffU,&entity)==0;\n}",
+            "// A reviewed spawn event: Entrance has no index requirement, while\n// Junction Destroyed must match event 21. Neither may open a line.\n__attribute__((noinline,noclone)) bool closedSpawnLine(uint16_t tile,uint16_t eventIndex,\n    uint16_t command,uint16_t line,uint16_t arg2) {\n    EspMapEventRef ref{};\n    EspMapEventDescriptor desc{};\n    EspMapByteCode code{};\n    uint8_t open=1U;\n    return EspMapEvents_findByTile(tile,&ref)&&(eventIndex==0xffffU||ref.index==eventIndex)&&\n        EspMapEvents_describe(&ref,&desc)&&desc.commandCount==1U&&\n        desc.firstCommandIndex==command&&EspMapEvents_getCommand(&desc,0U,&code)&&\n        code.id==ESP_MAP_OPCODE_CLOSELINE&&code.arg1==line&&code.arg2==arg2&&\n        EspMapLineState_getOpen(line,&open)&&!open;\n}\nbool knownFixtureExit() {\n    EspMapTopologyEntityRef entity{};\n    return closedSpawnLine(entranceSpawn,0xffffU,262U,258U,176U)&&\n        EspMapTopologyQuery_findLinkedOnTile(entranceSpawn,0xffffU,&entity)==0;\n}",
+            1
+        ],
+        [
+            "__attribute__((noinline)) bool planFixtureMove(uint8_t action,uint16_t src,\n                                               uint16_t dst,bool setup) {\n    EspNativeGameplayInputState probe{};\n    EspNativeGameplayMoveResult plan{};\n    EspPlayerViewState before{},after{};\n    probe.action=action;probe.active=1;probe.pending=1;probe.sequence=1;\n    const auto status=EspNativeGameplayDispatch_prepareMove(&probe,&before,&after,&plan);\n    const bool clear=status==ESP_NATIVE_GAMEPLAY_DISPATCH_PREPARED&&\n        plan.sourceTile==src&&plan.destTile==dst&&\n        (setup?knownFixtureExit():emptyMoveTile(src))&&emptyMoveTile(dst);\n    if(!clear)Serial.printf(\"[CYDTEST] PDM-MOVE-PLAN-REFUSED setup=%u action=%u from=%u to=%u plannedFrom=%u plannedTo=%u dispatch=%u collision=%u\\n\",\n        (unsigned)setup,(unsigned)action,(unsigned)src,(unsigned)dst,\n        (unsigned)plan.sourceTile,(unsigned)plan.destTile,(unsigned)status,(unsigned)plan.collisionStatus);\n    return clear;\n}",
+            "enum MovePlanPolicy : uint8_t { EntranceLive, EntranceSetup, ActivePath };\n__attribute__((noinline,noclone)) bool planMove(uint8_t action,uint16_t src,\n                                               uint16_t dst,MovePlanPolicy policy) {\n    EspNativeGameplayInputState probe{};\n    EspNativeGameplayMoveResult plan{};\n    EspPlayerViewState before{},after{};\n    probe.action=action;probe.active=1;probe.pending=1;probe.sequence=1;\n    const auto status=EspNativeGameplayDispatch_prepareMove(&probe,&before,&after,&plan);\n    const bool prepared=status==ESP_NATIVE_GAMEPLAY_DISPATCH_PREPARED&&\n        plan.sourceTile==src&&plan.destTile==dst;\n    // The active path checks its reviewed event/topology in the caller.\n    if(policy==ActivePath)return prepared;\n    const bool setup=policy==EntranceSetup;\n    const bool clear=prepared&&(setup?knownFixtureExit():emptyMoveTile(src))&&emptyMoveTile(dst);\n    if(!clear)Serial.printf(\"[CYDTEST] PDM-MOVE-PLAN-REFUSED setup=%u action=%u from=%u to=%u plannedFrom=%u plannedTo=%u dispatch=%u collision=%u\\n\",\n        (unsigned)setup,(unsigned)action,(unsigned)src,(unsigned)dst,\n        (unsigned)plan.sourceTile,(unsigned)plan.destTile,(unsigned)status,(unsigned)plan.collisionStatus);\n    return clear;\n}",
+            1
+        ],
+        [
+            "!planFixtureMove(action,src,dst,setup)",
+            "!planMove(action,src,dst,setup?EntranceSetup:EntranceLive)",
+            1
+        ],
+        [
+            "!planFixtureMove(ESP_NATIVE_GAMEPLAY_ACTION_MOVE_FORWARD,moveOrigin,moveNeighbor,false)",
+            "!planMove(ESP_NATIVE_GAMEPLAY_ACTION_MOVE_FORWARD,moveOrigin,moveNeighbor,EntranceLive)",
+            1
+        ],
+        [
+            "__attribute__((noinline)) bool planActiveMove(uint16_t src,uint16_t dst) {\n    EspNativeGameplayInputState probe{};EspNativeGameplayMoveResult plan{};\n    EspPlayerViewState before{},after{};\n    probe.action=ESP_NATIVE_GAMEPLAY_ACTION_MOVE_FORWARD;probe.active=1;probe.pending=1;probe.sequence=1;\n    return EspNativeGameplayDispatch_prepareMove(&probe,&before,&after,&plan)==ESP_NATIVE_GAMEPLAY_DISPATCH_PREPARED&&\n        plan.sourceTile==src&&plan.destTile==dst;\n}\n// Source /junction_destroyed.bsp CRC 04cf8f8a, spawn665, dir128.",
+            "// Source /junction_destroyed.bsp CRC 04cf8f8a, spawn665, dir128.",
+            1
+        ],
+        [
+            "bool activeSpawnExit() {\n    EspMapEventRef ref{};EspMapEventDescriptor d{};EspMapByteCode code{};\n    uint8_t open=1;\n    return EspMapEvents_findByTile(activeSpawn,&ref)&&ref.index==21U&&\n        EspMapEvents_describe(&ref,&d)&&d.firstCommandIndex==104U&&d.commandCount==1U&&\n        EspMapEvents_getCommand(&d,0,&code)&&code.id==ESP_MAP_OPCODE_CLOSELINE&&\n        code.arg1==42U&&code.arg2==208U&&EspMapLineState_getOpen(42U,&open)&&!open;\n}",
+            "bool activeSpawnExit() {\n    return closedSpawnLine(activeSpawn,21U,104U,42U,208U);\n}",
+            1
+        ],
+        [
+            "!planActiveMove(hop.from,hop.to)",
+            "!planMove(ESP_NATIVE_GAMEPLAY_ACTION_MOVE_FORWARD,hop.from,hop.to,ActivePath)",
+            1
         ]
     ]
 }
