@@ -51,7 +51,13 @@ prefix=r"""
 #include <vector>
 #include "cyd_test_fixture.h"
 #include "esp_inventory_ui.h"
+// The unchanged production geometry header has a GCC enum/uint8_t ternary
+// warning (-Wextra). Keep it visible, but do not make that existing header
+// warning fatal in this host-only harness. Restore -Werror for all test code.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic warning "-Wextra"
 #include "esp_arsenal_ui.h"
+#pragma GCC diagnostic pop
 using Player=EspNativeGameplayPlayerState;
 constexpr uint32_t MALLOC_CAP_8BIT=4;
 static std::vector<std::string> events;
