@@ -52,8 +52,12 @@ for path,sha in SOURCE_BLOBS.items():
     current=(root/path).read_text()
     for old,new,count in PDM_MIGRATIONS.get(path,()):
         assert current.count(new)==count, path
+        # Some call sites already begin with '!'; prepend an impossible
+        # token inside the leaf and verify that the mutation is not a no-op.
+        mutant=current.replace(new,'\x01'+new[1:],1)
+        assert mutant!=current, (path,new)
         try:
-            restore_pdm(path,current.replace(new,'!'+new[1:],1))
+            restore_pdm(path,mutant)
         except AssertionError:
             pass
         else:
