@@ -35,6 +35,8 @@ void hostDeathInit(void){
     assert(v&&v->count==EspMapSpriteTopology_view()->enemyCount&&v->rngCalls==v->count*6U);
     EspNativeRngReplayGuard_reset();
 }
+void hostDeathInterleaveRun(DoomRPG_t* runtime,const char* map);
+void hostDeathInterleave(const char* map){hostDeathInterleaveRun(&root,map);}
 void hostDeathFinish(void){
     EspNativeGameplayMonsterCombat_reset();
     EspNativeGameplayMonsterState_reset();

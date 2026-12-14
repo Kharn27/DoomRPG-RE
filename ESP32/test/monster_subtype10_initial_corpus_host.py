@@ -194,13 +194,21 @@ def main():
             if unit.name == "esp_native_gameplay_monster_combat.c":
                 rename = ["-DEspMapSpriteTopology_getEntity=hostCombatEntity",
                           "-DEspMapSpriteTopology_getVisualState=hostCombatVisual"]
+            compile_unit = unit
+            if unit.name == "esp_native_gameplay_monster_combat.c":
+                # Compile the actual TU with an appended host-only fixture
+                # that can inspect its private journal; no firmware seam.
+                compile_unit = d / unit.name
+                fixture = ROOT / "ESP32/test/monster_subtype10_splash_interleave_host.inc"
+                compile_unit.write_text(unit.read_text() + "\n" + fixture.read_text(),
+                                        encoding="utf-8")
             subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
                             "-ffunction-sections", "-fdata-sections",
                             "-DDOOMRPG_ESP32=1", "-DDOOMRPG_PERF_GAME_P1=0", *rename,
                             "-I", str(d), "-I", str(ROOT / "ESP32/test/host_include"),
                             "-I", str(ROOT / "ESP32/test/oracles"),
                             "-I", str(ROOT / "ESP32/include"), "-I", str(ROOT / "src"),
-                            "-c", str(unit), "-o", str(obj)], check=True)
+                            "-c", str(compile_unit), "-o", str(obj)], check=True)
             bridge_objects.append(str(obj))
         crate_obj = d / "crate-real.o"
         subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
@@ -247,6 +255,7 @@ def main():
     print("[SUBTYPE10-P3B-B4F-B5B-CORPUS] PASS maps=13 actualSplash=yes realMonsterState=yes movedCorpse=yes originalDropClassifier=yes directGib=deferred dropOnceAfterRaise=deferred provider=INVALID")
     print("[SUBTYPE10-P3B-B4F-B5C-CORPUS] PASS maps=13 candidateDropOnce=yes originalGateAndRaiseFlags=yes realRngWords=yes realDropPool=yes saveWiring=deferred combatWiring=deferred provider=INVALID")
     print("[SUBTYPE10-P3B-B4F-B5D-CORPUS] PASS maps=13 originalInactiveRing=yes nativeTrimPlan=yes actualGibPredicate=yes directDeathTransaction=deferred syntheticPile=yes provider=INVALID")
+    print("[SUBTYPE10-P3B-B4F-B5E-CORPUS] PASS maps=13 actualSplashInterleave=yes previousLease=controlled directDeathTransaction=deferred provider=INVALID")
 
 if __name__ == "__main__":
     main()

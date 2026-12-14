@@ -27,6 +27,13 @@ PAIRS = [
 def restore_pre_subtype10_p3b_b3(name, data):
     if name != "esp_native_gameplay_monster_combat.c":
         return data
+    # Exact inverse of b5e pending-gib/splash correction; preserve the
+    # independently frozen b5d blob before reversing the older changes.
+    new = "            if (combatOwner.deathSpriteIndex != MONSTER_NO_SPRITE &&\n                combatOwner.deathSpriteIndex != before.spriteIndex) {\n                /* A new splash death replaces the single presentation lease.\n                 * Settle the previous death according to its committed fate,\n                 * exactly as the direct path does, not always as a corpse. */\n                const uint16_t previous = combatOwner.deathSpriteIndex;\n                const int wasGib = combatOwner.deathFinalGib != 0U;\n                setGibbed(previous, wasGib);\n                setCorpseReady(previous, !wasGib);\n            }\n".encode("utf-8")
+    old = "            if (combatOwner.deathSpriteIndex != MONSTER_NO_SPRITE &&\n                combatOwner.deathSpriteIndex != before.spriteIndex) {\n                setCorpseReady(combatOwner.deathSpriteIndex, 1);\n            }\n".encode("utf-8")
+    assert data.count(new) == 1, (name, "P3b-b5e inverse drift")
+    data = data.replace(new, old, 1)
+    assert hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest() == "c8d8cae7be601bceda7c64f20a1512c9534929b9", "P3b-b5d parent blob drift"
     for new, old in reversed(PAIRS):
         new, old = new.encode("utf-8"), old.encode("utf-8")
         assert data.count(new) == 1, (name, "P3b-b3 inverse drift")

@@ -1427,7 +1427,13 @@ int EspNativeGameplayMonsterCombat_applySplash(
             }
             if (combatOwner.deathSpriteIndex != MONSTER_NO_SPRITE &&
                 combatOwner.deathSpriteIndex != before.spriteIndex) {
-                setCorpseReady(combatOwner.deathSpriteIndex, 1);
+                /* A new splash death replaces the single presentation lease.
+                 * Settle the previous death according to its committed fate,
+                 * exactly as the direct path does, not always as a corpse. */
+                const uint16_t previous = combatOwner.deathSpriteIndex;
+                const int wasGib = combatOwner.deathFinalGib != 0U;
+                setGibbed(previous, wasGib);
+                setCorpseReady(previous, !wasGib);
             }
             setGibbed(before.spriteIndex, 0);
             setCorpseReady(before.spriteIndex, 0);

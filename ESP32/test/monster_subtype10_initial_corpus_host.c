@@ -91,6 +91,7 @@ int hostCombatEntity(uint32_t index,uint8_t* t,uint8_t* sub,uint16_t* s,uint16_t
 int hostCombatVisual(uint32_t index,uint8_t* v);
 void hostDeathInit(void);
 void hostGibAudit(const char* map);
+void hostDeathInterleave(const char* map);
 void hostDeathFinish(void);
 void hostDeathExercise(uint16_t sprite,const char* map,unsigned moved);
 void hostDeathMoved(const EspNativeGameplayMonsterPositionRecord* before,const EspNativeGameplayMonsterPositionRecord* after,uint8_t subtype,const char* map);
@@ -1274,6 +1275,10 @@ static void compareDeathTransactions(unsigned ns,const char* map){
             assert(EspNativeGameplayMonsterPosition_snapshot(&after)&&!memcmp(&initial,&after,sizeof initial));
             assert(allocCalls==alloc&&packReads==reads&&crateAllocCalls==ca);
         }
+        hostDeathInterleave(map);
+        assert(v->stateFNV1a==fnv&&!memcmp(&baseline,v,sizeof baseline)&&!memcmp(topologyCopy,v->storage,v->storageBytes));
+        assert(EspNativeGameplayMonsterPosition_snapshot(&after)&&!memcmp(&initial,&after,sizeof initial));
+        assert(allocCalls==alloc&&packReads==reads&&crateAllocCalls==ca);
         deathProjection=0U;
         hostDeathFinish();
         EspNativeGameplayMonsterPosition_reset();
