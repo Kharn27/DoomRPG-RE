@@ -230,8 +230,10 @@ def main():
                 # appended fixture; no installed firmware owner or hook.
                 compile_unit = d / unit.name
                 fixture = ROOT / "ESP32/test/monster_subtype10_splash_interleave_host.inc"
-                # Include the source in place so quoted local headers keep
-                # their original search directory (not the temporary one).
+                # The candidate is now copied into the temporary TU instead
+                # of included by absolute path. Restore the original quote
+                # search directory only for this compile (private headers).
+                rename += ["-iquote", str(unit.parent)]
                 direct = ROOT / "ESP32/test/monster_subtype10_direct_transaction_host.inc"
                 lifecycle = ROOT / "ESP32/test/monster_subtype10_lifecycle_transaction_host.inc"
                 # Host-only call-site adapters. Real Drop_prepare/commit remain
