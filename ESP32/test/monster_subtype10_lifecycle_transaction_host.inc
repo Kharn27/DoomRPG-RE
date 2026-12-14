@@ -289,3 +289,158 @@ void hostLifecycleTransaction(DoomRPG_t* runtime,uint16_t sprite,const char* map
     printf("[SUBTYPE10-P3B-B4F-B5I-TX] PASS map=%s sprite=%u subtype=%u moved=%u noItemSpend=%u directRollback=%u directCommit=1 repeatBlocked=1 splashRollback=1 splashCommit=1 overwrite=%u controlledRaise=1 fullPool=8 crossOwner=closed provider=INVALID\n",
            map,(unsigned)sprite,(unsigned)target.subtype,moved,noItem,1U+!noItem,(unsigned)(other!=MONSTER_NO_SPRITE));
 }
+
+/* b5j: controlled same-cell position fixture over four real source monsters.
+ * The actual position owner is mutated and restored; no claim of legal
+ * movement, topology relink, reservations or production trim wiring.
+ * Project only the candidate CORPSE->HIDDEN delta into the existing private
+ * splash journal, after native presentation lease settlement. The existing
+ * hidden visual bit is not death provenance. */
+static void lifePileProject(const EspNativeMonsterLifecycle* previous){
+    const EspNativeGameplayMonsterView* m=lifeMonsters();
+    for(uint16_t i=0;i<m->count;++i){
+        if(EspNativeMonsterLifecycle_raw(previous,i)!=ESP_NATIVE_MONSTER_FATE_CORPSE||
+           EspNativeMonsterLifecycle_raw(&lifeTx.staged,i)!=ESP_NATIVE_MONSTER_FATE_HIDDEN)continue;
+        uint16_t sprite=m->records[i].spriteIndex;
+        assert(!m->records[i].alive&&corpseReady(sprite)&&!gibbed(sprite));
+        assert(combatOwner.deathSpriteIndex!=sprite);
+        assert(EspNativeGameplayMonsterCombat_deathOrigin(sprite)==ESP_SUBTYPE10_DEATH_NORMAL);
+        setCorpseReady(sprite,0);setGibbed(sprite,1);
+        assert(EspNativeGameplayMonsterCombat_deathOrigin(sprite)==ESP_SUBTYPE10_DEATH_NORMAL);
+    }
+}
+static void lifePileCheck(const uint16_t* sprites,unsigned count,unsigned headExcluded,
+                          unsigned settled){
+    for(unsigned j=0;j<count;++j){
+        int ordinal=EspNativeMonsterLifecycle_ordinal(lifeMonsters(),sprites[j]);
+        assert(ordinal>=0);
+        unsigned hidden=j+2U<count&&!(headExcluded&&j==0U);
+        unsigned fate=hidden?ESP_NATIVE_MONSTER_FATE_HIDDEN:ESP_NATIVE_MONSTER_FATE_CORPSE;
+        assert(EspNativeMonsterLifecycle_raw(&lifeTx.staged,(uint16_t)ordinal)==fate);
+        uint8_t visual;
+        assert(EspMapSpriteTopology_getVisualState(sprites[j],&visual));
+        assert(hidden?(visual&0x80U)!=0U:
+               (visual&0x8fU)==((settled||j+1U<count)?2U:4U));
+        assert(EspNativeGameplayMonsterCombat_deathOrigin(sprites[j])==ESP_SUBTYPE10_DEATH_NORMAL);
+    }
+}
+void hostLifecyclePile(DoomRPG_t* runtime,const char* map){
+    enum { PILE_COUNT=4 };
+    uint16_t sprites[PILE_COUNT];unsigned found=0;
+    const EspNativeGameplayMonsterView* m=lifeMonsters();
+    for(uint16_t i=0;i<m->count&&found<PILE_COUNT;++i){
+        const EspNativeGameplayMonsterRecord* row=&m->records[i];
+        uint8_t type,sub;uint16_t link,order;
+        if(!row->alive||row->subtype==1U||specialDeath(row->subtype))continue;
+        assert(EspMapSpriteTopology_getEntityBase(row->spriteIndex,&type,&sub,&link,&order));
+        if(type==1U&&(link&ESP_MAP_SPRITE_TOPOLOGY_LINKED))sprites[found++]=row->spriteIndex;
+    }
+    if(found!=PILE_COUNT){
+        printf("[SUBTYPE10-P3B-B4F-B5J-PILE] NO_QUAD map=%s eligible=%u provider=INVALID\n",map,found);
+        return;
+    }
+    hostDeathClock(12345U);assert(syncOwner());
+    assert(!lifeTx.active);
+    const MonsterCombatOwner savedOwner=combatOwner;
+    const Random_t savedRng=*EspNativeProcessRng_live();
+    EspNativeGameplayMonsterStateSnapshot ms;
+    EspNativeGameplayMonsterDropSnapshot ds,pool;
+    EspNativeGameplayPlayerState savedPlayer,fixture,expectedPlayer;
+    EspNativeGameplayMonsterPositionSnapshot savedPositions,pilePositions,checkPositions;
+    EspNativeGameplayMonsterPositionRecord before[PILE_COUNT],after[PILE_COUNT];
+    EspNativeGameplayMonsterRecord victims[PILE_COUNT];
+    assert(EspNativeGameplayMonsterState_snapshot(&ms)&&EspNativeGameplayMonsterDrop_snapshot(&ds)&&
+           EspNativeGameplayPlayerState_snapshot(&savedPlayer)&&
+           EspNativeGameplayMonsterPosition_snapshot(&savedPositions));
+    for(unsigned i=0;i<PILE_COUNT;++i){
+        const EspNativeGameplayMonsterPositionRecord* p=EspNativeGameplayMonsterPosition_find(sprites[i]);
+        assert(p);before[i]=*p;after[i]=before[0];after[i].spriteIndex=sprites[i];
+        victims[i]=*EspNativeGameplayMonsterState_find(sprites[i]);
+        assert(EspNativeGameplayMonsterPosition_commitPrepared(&before[i],&after[i]));
+    }
+    assert(EspNativeGameplayMonsterPosition_snapshot(&pilePositions));
+    fixture=savedPlayer;fixture.currentXP=fixture.xpGained=0U;fixture.nextLevelXP=1000000U;
+    Random_t rng={0},expectedRng;
+    for(unsigned i=0;i<PILE_COUNT;++i){
+        rng.randTable[5U*i]=7U;lifeSeedWord(&rng,5U*i+1U,0x1ffU);
+    }
+    expectedRng=rng;expectedRng.nextRand=5U*PILE_COUNT;
+    unsigned scenarios=0,hiddenTotal=0;
+    for(unsigned empty=0;empty<2U;++empty){
+        memset(&lifeTx,0,sizeof lifeTx);lifeTx.positions=EspNativeGameplayMonsterPosition_view();
+        assert(EspNativeMonsterLifecycle_init(&lifeTx.committed,lifeMonsters(),1U));
+        if(empty){
+            for(uint16_t i=0;i<m->count;++i)
+                assert(EspNativeMonsterLifecycle_activate(&lifeTx.committed,lifeMonsters(),m->records[i].spriteIndex));
+        }else{
+            for(unsigned i=0;i<PILE_COUNT;++i)
+                assert(EspNativeMonsterLifecycle_activate(&lifeTx.committed,lifeMonsters(),sprites[i]));
+            if(!lifeTx.committed.inactive.count)continue; /* same case as empty */
+        }
+        assert((lifeTx.committed.inactive.count==0U)==empty);
+        const EspNativeMonsterLifecycle initial=lifeTx.committed;
+        for(unsigned abort=1U;;--abort){
+            assert(EspNativeGameplayPlayerState_restore(&fixture));
+            *EspNativeProcessRng_live()=rng;hostDeathClock(12345U);hostDeathAudio(1U);
+            expectedPlayer=fixture;
+            const uint32_t sequence=100U+2U*empty+abort;
+            const MonsterCombatOwner initialOwner=combatOwner;
+            lifeBegin();
+            assert(EspNativeGameplayMonsterCombat_beginSplashSequence(runtime,sequence));
+            for(unsigned i=0;i<PILE_COUNT;++i){
+                const EspNativeMonsterLifecycle prior=lifeTx.staged;
+                assert(EspNativeGameplayMonsterDrop_snapshot(&pool));
+                EspNativeGameplaySplashHit hit={sprites[i],255U,255U};
+                assert(EspNativeGameplayMonsterCombat_applySplash(runtime,&hit,1U,sequence));
+                lifePileProject(&prior);
+                lifePileCheck(sprites,i+1U,empty,0U);
+                directCheckDrop(&pool,&victims[i],0x1ffU);
+                unsigned xp=EspNativeGameplayCombatMath_monsterExp(&victims[i]);
+                expectedPlayer.currentXP+=xp;expectedPlayer.xpGained+=xp;
+                assert(!memcmp(&expectedPlayer,EspNativeGameplayPlayerState_view(),sizeof expectedPlayer));
+            }
+            assert(lifeTx.prepares==PILE_COUNT&&lifeTx.classified==PILE_COUNT&&lifeTx.spawns==PILE_COUNT);
+            assert(!hostDeathCues()&&!memcmp(&expectedRng,EspNativeProcessRng_live(),sizeof expectedRng));
+            assert(EspNativeGameplayMonsterPosition_snapshot(&checkPositions)&&
+                   !memcmp(&pilePositions,&checkPositions,sizeof pilePositions));
+            if(abort){
+                EspNativeGameplaySplashHit duplicate={sprites[0],255U,255U};
+                assert(!EspNativeGameplayMonsterCombat_applySplash(runtime,&duplicate,1U,sequence));
+                interleaveExact(&ms,&ds,&fixture,&rng,&initialOwner);
+                lifeEnd(0U);
+                assert(!memcmp(&initial,&lifeTx.committed,sizeof initial)&&!hostDeathCues());
+                assert(!EspNativeGameplayMonsterCombat_splashSequenceArmed(sequence));
+                for(unsigned i=0;i<PILE_COUNT;++i){
+                    uint8_t visual;
+                    assert(EspMapSpriteTopology_getVisualState(sprites[i],&visual)&&
+                           (visual&0x8fU)==0U);
+                }
+            }else{
+                assert(EspNativeGameplayMonsterCombat_commitSplashSequence(sequence));
+                lifeEnd(1U);
+                assert(EspNativeGameplayMonsterCombat_publishSplashAudioAfterCommit(sequence));
+                assert(!EspNativeGameplayMonsterCombat_publishSplashAudioAfterCommit(sequence)&&hostDeathCues()==PILE_COUNT);
+                hostDeathClock(12594U);lifePileCheck(sprites,PILE_COUNT,empty,0U);
+                hostDeathClock(12595U);lifePileCheck(sprites,PILE_COUNT,empty,1U);
+                assert(EspNativeGameplayMonsterDrop_snapshot(&pool)&&pool.spawnSerial==ds.spawnSerial+PILE_COUNT);
+                ++scenarios;hiddenTotal+=2U-empty;
+                /* Explicit host teardown, not a legal resurrection or SAVE. */
+                assert(EspNativeGameplayMonsterState_restoreInPlace(&ms));
+                assert(EspNativeGameplayMonsterDrop_restore(&ds));
+                assert(EspNativeGameplayPlayerState_restore(&savedPlayer));
+                *EspNativeProcessRng_live()=savedRng;combatOwner=savedOwner;
+                hostDeathClock(12345U);hostDeathAudio(0U);
+                interleaveExact(&ms,&ds,&savedPlayer,&savedRng,&savedOwner);
+                break;
+            }
+        }
+    }
+    for(unsigned i=0;i<PILE_COUNT;++i)
+        assert(EspNativeGameplayMonsterPosition_rollbackPrepared(&after[i],&before[i]));
+    assert(EspNativeGameplayMonsterPosition_snapshot(&checkPositions)&&
+           !memcmp(&savedPositions,&checkPositions,sizeof savedPositions));
+    memset(&lifeTx,0,sizeof lifeTx);
+    assert(scenarios>=1U&&hiddenTotal>=1U);
+    printf("[SUBTYPE10-P3B-B4F-B5J-PILE] PASS map=%s scenarios=%u deaths=%u hidden=%u lateRollback=%u commit=%u headExcluded=1 provenance=normal positionHandback=exact provider=INVALID\n",
+           map,scenarios,PILE_COUNT*scenarios,hiddenTotal,scenarios,scenarios);
+}

@@ -38,7 +38,8 @@ void hostDeathInit(void){
 void hostDeathInterleaveRun(DoomRPG_t* runtime,const char* map);
 void hostDirectExercise(DoomRPG_t* runtime,uint16_t sprite,const char* map,unsigned moved);
 void hostLifecycleTransaction(DoomRPG_t* runtime,uint16_t sprite,const char* map,unsigned moved);
-void hostDeathInterleave(const char* map){hostDeathInterleaveRun(&root,map);}
+void hostLifecyclePile(DoomRPG_t* runtime,const char* map);
+void hostDeathInterleave(const char* map){hostDeathInterleaveRun(&root,map);hostLifecyclePile(&root,map);}
 void hostDeathFinish(void){
     EspNativeGameplayMonsterCombat_reset();
     EspNativeGameplayMonsterState_reset();
