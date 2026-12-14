@@ -25,6 +25,8 @@ MIGRATIONS = {
     ]
 ]
 }
+# P7h5c-b admission is inverted first, preserving the original P7h5c blob.
+MIGRATIONS["ESP32/src/esp_load_save_ui.cpp"].append(["CydTestResult setupUi(void*,uint8_t id){\n    return id>=1U && id<=8U && CydTestFixture_idle()?CYD_TEST_PASS:CYD_TEST_FAIL;\n}","CydTestResult setupUi(void*,uint8_t id){\n    return CydTestFixture_idleCase(id,8U);\n}",1])
 SOURCE_BLOBS = {"ESP32/src/esp_load_save_ui.cpp": "9d739343eb2234bcfb1762fb4020fa5f67cfc401"}
 def restore_ui(path, source):
     for old,new,count in reversed(MIGRATIONS.get(path, ())):

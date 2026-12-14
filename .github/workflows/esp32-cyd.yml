@@ -1200,6 +1200,7 @@ jobs:
           python ESP32/test/cyd_test_live_lazy_owners_host.py
           python ESP32/test/cyd_test_entry_status_host.py
           python ESP32/test/cyd_test_ui_host.py
+          python ESP32/test/cyd_test_ui_state_host.py
           python ESP32/test/cyd_test_pdm_transport_host.py
           python ESP32/test/cyd_test_runner_history_host.py
           python ESP32/tools/compare_cyd_runner_cost.py --self-test

@@ -567,7 +567,7 @@ bool compareFrame(const EspLoadSaveReport& r,const EspLoadSaveReport* old,
     return ok;
 }
 CydTestResult setupUi(void*,uint8_t id){
-    return id>=1U && id<=8U && CydTestFixture_idle()?CYD_TEST_PASS:CYD_TEST_FAIL;
+    return CydTestFixture_idleCase(id,8U);
 }
 CydTestResult stepUi(void*,uint8_t id){
     uint8_t* fast=(uint8_t*)heap_caps_malloc(kBatchScratchBytes,MALLOC_CAP_8BIT|MALLOC_CAP_INTERNAL);

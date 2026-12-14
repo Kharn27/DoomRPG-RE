@@ -196,7 +196,7 @@ int EspArsenalUi_draw(TFT_eSPI* display,const EspNativeGameplayPlayerState* p,ui
 #include "cyd_test_runner.h"
 #include "cyd_test_fixture.h"
 namespace {
-CydTestResult setup(void*,uint8_t id){return id>=1U&&id<=4U&&CydTestFixture_idle()?CYD_TEST_PASS:CYD_TEST_FAIL;}
+CydTestResult setup(void*,uint8_t id){return CydTestFixture_idleCase(id,4U);}
 CydTestResult step(void*,uint8_t id){
     if(id==1U){
         unsigned seen=0;
@@ -218,13 +218,13 @@ CydTestResult step(void*,uint8_t id){
             const auto before=p;
             if(!EspArsenalUi_draw(nullptr,&p,focus,255,true)||
                !EspArsenalUi_draw(nullptr,&p,focus,(focus+5U)%12U,true)||
-               memcmp(&before,&p,sizeof(p))!=0)return CYD_TEST_FAIL;
+               !CydTestFixture_uiPlayerExact(&before,&p,nullptr))return CYD_TEST_FAIL;
         }
     }
     Serial.printf("[CYDTEST] ARSENAL-UI PASS case=%u\n",(unsigned)id);
     return CYD_TEST_PASS;
 }
-int teardown(void*,uint8_t){return CydTestFixture_idle();}
+// Shared read-only idle teardown; never releases a foreign owner.
 }
-extern const CydTestSuite cydTestArsenalUiSuite={"arsenal_ui",4U,15000U,setup,step,teardown,"ARSENAL UI",CYD_TEST_RUNTIME_ONLY,nullptr};
+extern const CydTestSuite cydTestArsenalUiSuite={"arsenal_ui",4U,15000U,setup,step,CydTestFixture_idleTeardown,"ARSENAL UI",CYD_TEST_RUNTIME_ONLY,nullptr};
 #endif
