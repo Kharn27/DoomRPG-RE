@@ -196,6 +196,194 @@ static State run() {
     }
     return state;
 }
+
+static void bytesAppend(std::vector<uint8_t>& out, const void* p, size_t n) {
+    const auto* b=static_cast<const uint8_t*>(p);
+    out.insert(out.end(),b,b+n);
+}
+static void le16(std::vector<uint8_t>& out,uint16_t v) {
+    out.push_back(static_cast<uint8_t>(v));out.push_back(static_cast<uint8_t>(v>>8));
+}
+static void le32(std::vector<uint8_t>& out,uint32_t v) {
+    le16(out,static_cast<uint16_t>(v));le16(out,static_cast<uint16_t>(v>>16));
+}
+static void rehashSpatial(NativeSaveRecordV9Tail& t) {
+    auto& m=t.monsters;
+    m.stateFNV1a=independentFNV(reinterpret_cast<const uint8_t*>(m.records),
+                               m.count*sizeof(m.records[0]));
+    auto& p=t.monsterPositions;
+    p.stateFNV1a=independentFNV(reinterpret_cast<const uint8_t*>(p.records),
+                               p.count*sizeof(p.records[0]));
+    auto& top=t.monsterTopology;
+    std::vector<uint8_t> b;
+    for(unsigned i=0;i<top.count;++i) {
+        const auto& row=top.records[i];
+        le16(b,row.spriteIndex);le16(b,row.linkState);le16(b,row.linkOrder);
+        b.push_back(row.visualState);
+    }
+    le16(b,top.nextLinkOrder);
+    top.stateFNV1a=independentFNV(b.data(),b.size());
+    auto& a=t.monsterActivation;
+    b.clear();bytesAppend(b,a.activeBits,sizeof(a.activeBits));
+    for(unsigned i=0;i<a.activeOrderCount;++i)le16(b,a.activeOrder[i]);
+    le16(b,a.activatedCount);b.push_back(a.activeOrderCount);
+    a.stateFNV1a=independentFNV(b.data(),b.size());
+}
+static void activationOrder(EspNativeGameplayMonsterActivationSnapshot& a,
+                            const std::vector<uint16_t>& order) {
+    assert(order.size()<=64);
+    std::memset(a.activeOrder,0,sizeof(a.activeOrder));
+    std::memset(a.activeBits,0,sizeof(a.activeBits));
+    a.activatedCount=a.activeOrderCount=static_cast<uint8_t>(order.size());
+    for(unsigned i=0;i<order.size();++i) {
+        assert(order[i]<1024);
+        a.activeOrder[i]=order[i];
+        a.activeBits[order[i]>>3]|=static_cast<uint8_t>(1U<<(order[i]&7));
+    }
+}
+static NativeSaveRecordV9Tail populated(bool human,bool rawDeadAlive) {
+    NativeSaveRecordV9Tail t{};
+    auto& m=t.monsters;auto& p=t.monsterPositions;
+    auto& top=t.monsterTopology;auto& a=t.monsterActivation;
+    m.sourceArenaFNV1a=p.sourceArenaFNV1a=top.sourceArenaFNV1a=a.sourceArenaFNV1a=arena;
+    m.recordBytes=sizeof(m.records[0]);p.recordBytes=sizeof(p.records[0]);
+    top.recordBytes=sizeof(top.records[0]);m.count=p.count=3;
+    m.records[0]={0x00003020U,0x11223344U,4,50,1,1,0,1};
+    m.records[1]={0x00003000U,0x55667788U,5,51,2,2,1,0};
+    m.records[2]={0x00004040U,0x01020304U,6,52,10,10,0,1};
+    p.records[0]={4,34,160,96}; // committed moved tile
+    p.records[1]={5,35,224,96}; // dead monster retains last position
+    p.records[2]={6,67,224,160}; // initially hidden/unlinked
+    constexpr uint16_t exists=ESP_MAP_SPRITE_TOPOLOGY_EXISTS;
+    constexpr uint16_t entity=ESP_MAP_SPRITE_TOPOLOGY_HAS_SPRITE_ENT;
+    constexpr uint16_t alive=ESP_MAP_SPRITE_TOPOLOGY_ALIVE;
+    constexpr uint16_t linked=ESP_MAP_SPRITE_TOPOLOGY_LINKED;
+    top.nextLinkOrder=24;
+    top.records[0]={4,uint16_t(exists|entity|alive|linked|34),24,0,0};
+    top.records[1]={5,uint16_t(exists|entity|linked|35|(rawDeadAlive?alive:0)),9,2,0};
+    top.records[2]={6,uint16_t(exists|entity|alive),0,0x80,0};
+    top.count=3;
+    if(human)top.records[top.count++]={7,uint16_t(exists|entity|0x4000),0,2,0};
+    top.records[top.count++]={8,uint16_t(exists|entity|alive|linked|70),12,0,0};
+    activationOrder(a,{5,4}); // cumulative includes dead member, not sprite order
+    rehashSpatial(t);
+    return t;
+}
+static void assertSpatialLeaves(const NativeSaveRecordV9Tail& t) {
+    assert(EspNativeGameplayMonsterState_snapshotShapeValid(&t.monsters,arena));
+    assert(EspMapSpriteTopology_monsterSnapshotShapeValid(&t.monsterTopology,arena));
+    assert(EspNativeGameplayMonsterPosition_snapshotShapeValid(&t.monsterPositions,arena));
+    assert(EspNativeGameplayMonsterActivation_snapshotShapeValid(&t.monsterActivation,arena));
+}
+static void putSpatial(const NativeSaveRecordV9Tail& t) {
+    assert(version>=8);
+    if(version==8)set(1936,t.monsters);else set(1936,t);
+    seal();
+}
+static void rehashDrops(EspNativeGameplayMonsterDropSnapshot& d) {
+    std::vector<uint8_t> b;
+    le32(b,d.sourceArenaFNV1a);le32(b,d.spawnSerial);b.push_back(d.nextSlot);
+    bytesAppend(b,d.records,sizeof(d.records));
+    if(d.reserved[0]||d.reserved[1]||d.reserved[2])
+        bytesAppend(b,d.reserved,sizeof(d.reserved));
+    d.stateFNV1a=independentFNV(b.data(),b.size());
+}
+static EspNativeGameplayMonsterDropSnapshot rotating(uint32_t serial,bool known) {
+    EspNativeGameplayMonsterDropSnapshot d{};
+    d.sourceArenaFNV1a=arena;d.spawnSerial=serial;d.nextSlot=serial%8;
+    for(unsigned i=0;i<8;++i) {
+        if(serial<i+1)continue;
+        // Independent expected sequence: last order congruent to slot+1.
+        const uint32_t order=serial-((serial-i-1)%8);
+        d.records[i]={order,uint16_t(34+i),50,uint16_t(160+64*i),96,3,1,1,
+                      uint8_t(i==0)};
+        if(i==1) {
+            d.records[i].type=ESP_NATIVE_GAMEPLAY_DOG_CORPSE_TYPE;
+            d.records[i].subtype=21;d.records[i].defTile=21;
+        }
+    }
+    if(known)d.reserved[0]=serial>=2?3:1;
+    rehashDrops(d);
+    return d;
+}
+static void putDrops(const EspNativeGameplayMonsterDropSnapshot& d) {
+    assert(version>=11);set(5460,d);seal();
+}
+static void populatedCampaign() {
+    unsigned valid=0,cross=0,local=0,ring=0;
+    for(unsigned v=8;v<=12;++v) {
+        for(bool human:{false,true})for(bool raw:{false,true}) {
+            fixture(v);
+            auto t=populated(human,raw);assertSpatialLeaves(t);
+            putSpatial(t);assert(run()==State::Valid);++valid;
+        }
+    }
+    // Each cross-owner negative is locally valid with recomputed owner hashes.
+    // The full record CRC is also correct. Only composition must reject.
+    for(unsigned v=9;v<=12;++v) {
+        fixture(v);
+        const auto base=populated(true,true);
+        for(unsigned mutation=0;mutation<5;++mutation) {
+            auto t=base;
+            switch(mutation) {
+            case 0: t.monsterPositions.records[2].spriteIndex=7;break;
+            case 1: t.monsterPositions.records[0].worldX+=64;
+                    ++t.monsterPositions.records[0].tileIndex;break;
+            case 2: t.monsterTopology.records[0].linkState&=
+                        uint16_t(~ESP_MAP_SPRITE_TOPOLOGY_ALIVE);break;
+            case 3: activationOrder(t.monsterActivation,{5,8});break;
+            case 4: t.monsterPositions.records[2]={};--t.monsterPositions.count;break;
+            }
+            rehashSpatial(t);assertSpatialLeaves(t);putSpatial(t);
+            assert(run()==State::Invalid);++cross;
+        }
+        // Local malformed rows, recomputed hashes: sorted identity, order
+        // witness, corpse encoding, HP and canonical unused record tail.
+        for(unsigned mutation=0;mutation<5;++mutation) {
+            auto t=base;
+            switch(mutation) {
+            case 0:t.monsters.records[1].spriteIndex=4;break;
+            case 1:t.monsterTopology.records[0].linkOrder=25;break;
+            case 2:t.monsterTopology.records[3].visualState=0;break;
+            case 3:t.monsters.records[0].param1=0x00003031U;break;
+            case 4:t.monsterPositions.records[3].spriteIndex=8;break;
+            }
+            rehashSpatial(t);putSpatial(t);assert(run()==State::Invalid);++local;
+        }
+    }
+    for(unsigned v:{11U,12U})for(uint32_t serial:{0U,1U,7U,8U,9U,16U,19U,65535U}) {
+        for(bool known:{false,true}) {
+            if(v==11&&known)continue;
+            fixture(v);putSpatial(populated(true,true));
+            auto d=rotating(serial,known);
+            assert(EspNativeGameplayMonsterDrop_snapshotShapeValid(&d,arena));
+            putDrops(d);assert(run()==State::Valid);++ring;
+        }
+    }
+    fixture(12);putSpatial(populated(true,true));
+    const auto good=rotating(19,true);
+    for(unsigned mutation=0;mutation<6;++mutation) {
+        auto d=good;
+        switch(mutation) {
+        case 0:++d.nextSlot;break;
+        case 1:--d.records[0].spawnOrder;break;
+        case 2:d.records[1].taken=1;break;
+        case 3:d.records[1].defTile=22;break;
+        case 4:++d.records[2].worldX;break;
+        case 5:d.reserved[0]=21;break;
+        }
+        rehashDrops(d);putDrops(d);assert(run()==State::Invalid);++local;
+    }
+    // Same-size V11 must still reject nonzero provenance even with a valid
+    // populated drop leaf and correct record CRC.
+    fixture(11);putSpatial(populated(true,true));putDrops(good);
+    assert(EspNativeGameplayMonsterDrop_snapshotShapeValid(&good,arena));
+    assert(run()==State::Invalid);++cross;
+    assert(valid==20&&cross==21&&local==26&&ring==24);
+    std::printf("PASS P0e-b2b populated=%u cross-owner=%u local=%u rotating=%u\n",
+                valid,cross,local,ring);
+}
+
 int main() {
     unsigned crc=0,semantic=0,shape=0,unknown=0;
     for(unsigned v=1;v<=12;++v) {
@@ -238,6 +426,7 @@ int main() {
     seal();assert(run()==State::Invalid);++semantic;
     std::printf("PASS P0e-b2 versions=12 CRC-bytes=%u semantic=%u zero-CRC=%u lengths=%u known-v12=1\n",
                 crc,semantic,shape,unknown);
+    populatedCampaign();
 }
 '''
 
