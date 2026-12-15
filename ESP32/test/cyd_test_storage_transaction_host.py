@@ -37,13 +37,18 @@ MIGRATIONS=[
   ]
 ]
 SOURCE_BLOB="53cf51951911aa17490673e5c62f40739090236d"
+# Exact pre-rebase SAVE source at c405e031 (P0e-c2 writer, P0f-a unchanged).
+SAVE_CONSOLIDATION_BLOB="83e02166bbae60cd302de83462075f31ff09bb55"
 
 def restore(current):
     for old,new,count in reversed(MIGRATIONS):
         assert current.count(new)==count,new
         current=current.replace(new,old)
     data=current.encode()
-    assert hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest()==SOURCE_BLOB
+    # Both are exact reviewed whole-file inverses, not a relaxed region hash.
+    # The SAVE branch changed the codec/writer independently of P7h5d.
+    digest=hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest()
+    assert digest in (SOURCE_BLOB, SAVE_CONSOLIDATION_BLOB), digest
     return current
 
 historical=restore(source)
