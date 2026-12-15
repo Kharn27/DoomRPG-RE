@@ -16,6 +16,7 @@
 #include "esp_map_events.h"
 #include "esp_map_line_state.h"
 #include "esp_map_line_texture_state.h"
+#include "esp_native_door_animator.h"
 #include "esp_map_opcode_executor.h"
 #include "esp_map_runtime.h"
 #include "esp_map_script_state.h"
@@ -98,6 +99,11 @@ typedef struct ChainTransaction_s {
     EspNativeGameplayPlayerState playerBefore;
     ChainContinuation continuation;
     uint16_t sounds[ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_MAX_COMMANDS];
+    uint8_t soundPriorities[ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_MAX_COMMANDS];
+    /* Every authored PASSWORD closure has at most one OPEN/CLOSE per segment. */
+    EspMapLineDoorResult door;
+    uint8_t doorCaptured;
+    uint8_t passwordSegment;
     uint8_t* topologyBytes;
     uint32_t topologyCapacity;
     uint32_t topologyBytesUsed;
@@ -216,6 +222,19 @@ static int dialogSuffix(const EspMapEventDescriptor* descriptor, uint8_t start) 
     EspMapByteCode previous;
     return start != 0U && EspMapEvents_getCommand(descriptor, start - 1U, &previous) &&
            (previous.id == 8U || previous.id == 26U);
+}
+
+static int modalDoorCode(uint8_t id) {
+    return id == 12U || id == ESP_MAP_OPCODE_OPENLINE ||
+           id == ESP_MAP_OPCODE_CLOSELINE;
+}
+
+static int stageSound(uint16_t sound, uint8_t priority) {
+    if (!sound || transaction.soundCount >= ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_MAX_COMMANDS)
+        return 0;
+    transaction.sounds[transaction.soundCount] = sound;
+    transaction.soundPriorities[transaction.soundCount++] = priority;
+    return 1;
 }
 
 static int stageMessage(const char* text) {
@@ -470,6 +489,7 @@ static EspNativeGameplayEventChainPreflightStatus buildPlanInternal(
     uint8_t creditPlanReady = 0U;
     uint8_t messageBudget = 0U;
     uint8_t postDialog, postPassword;
+    uint8_t doorBudget = 0U;
 
     if (outPlan != NULL) memset(outPlan, 0, sizeof(*outPlan));
     if (outPlan == NULL ||
@@ -511,7 +531,8 @@ static EspNativeGameplayEventChainPreflightStatus buildPlanInternal(
         if (filtered.decision != ESP_MAP_EVENT_COMMAND_ELIGIBLE) continue;
         if (!(chainOpcodeSupported(filtered.codeId) ||
               (postDialog && (filtered.codeId == 4U || filtered.codeId == 42U)) ||
-              (postPassword && filtered.codeId == 4U) ||
+              (postPassword && (filtered.codeId == 4U || filtered.codeId == 42U)) ||
+              ((postDialog || postPassword) && modalDoorCode(filtered.codeId)) ||
               ((plainMask || interactionOwns(eventIndex)) &&
                interactionOpcodeSupported(filtered.codeId))) ||
             outPlan->count >= ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_MAX_COMMANDS) {
@@ -533,6 +554,31 @@ static EspNativeGameplayEventChainPreflightStatus buildPlanInternal(
             (!EspMapLineState_isReady() ||
              !EspMapLineTextureState_isReady())) {
             return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_NOT_READY;
+        }
+        if (modalDoorCode(filtered.codeId)) {
+            EspMapByteCode lineCommand;
+            if (!EspMapLineState_isReady() || !EspMapLineTextureState_isReady())
+                return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_NOT_READY;
+            if (!EspMapEvents_getCommand(&descriptor, offset, &lineCommand))
+                return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_INVALID;
+            if (lineCommand.id == 12U) {
+                uint16_t texture;
+                uint8_t locked;
+                if (!EspMapLineState_getLocked(lineCommand.arg1, &locked) ||
+                    !EspMapLineTextureState_getEffectiveTexture(lineCommand.arg1, &texture) ||
+                    (texture != 9U && texture != 10U))
+                    return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_UNSUPPORTED;
+            } else {
+                EspMapLineDoorResult door;
+                EspMapLineDoorStatus status;
+                if (++doorBudget > 1U)
+                    return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_UNSUPPORTED;
+                status = EspMapLineState_previewDoorCommand(&descriptor, offset, &door);
+                /* An earlier UNLOCK can change the live lock predicate at execution. */
+                if (status != ESP_MAP_LINE_DOOR_OK && status != ESP_MAP_LINE_DOOR_LOCKED &&
+                    status != ESP_MAP_LINE_DOOR_ALREADY_TARGET)
+                    return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_UNSUPPORTED;
+            }
         }
         if (filtered.codeId == ESP_MAP_OPCODE_GIVEMAP &&
             (!EspMapAutomapState_isReady() || !EspMapState_isReady())) {
@@ -572,8 +618,8 @@ static EspNativeGameplayEventChainPreflightStatus buildPlanInternal(
             plannedCredits += amount;
             }
         }
-        if ((postDialog && (filtered.codeId == 4U || filtered.codeId == 42U)) ||
-            (postPassword && filtered.codeId == 4U)) {
+        if ((postDialog || postPassword) &&
+            (filtered.codeId == 4U || filtered.codeId == 42U)) {
             EspMapByteCode effect;
             EspMapStringRef ref;
             if (!EspMapEvents_getCommand(&descriptor, offset, &effect))
@@ -939,6 +985,14 @@ static int restoreTransaction(void) {
             ok = 0;
         }
     }
+    if (transaction.doorCaptured) {
+        if (!EspMapLineState_setOpen(transaction.door.lineIndex, transaction.door.openBefore))
+            ok = 0;
+        /* A stale provisional animation is cancelled by its existing owner. */
+        if (EspNativeDoorAnimator_hasPendingFrames())
+            (void)EspNativeDoorAnimator_validateLineState();
+        if (EspNativeDoorAnimator_hasPendingFrames()) ok = 0;
+    }
     for (i = (int)transaction.unlockCount - 1; i >= 0; --i) {
         const EspMapLineUnlockResult* result = &transaction.unlocks[i].result;
         if (!EspMapLineState_setLocked(result->lineIndex,
@@ -1023,10 +1077,12 @@ static EspNativeGameplayDialogResumeStatus executeChain(
     transaction.active = 1U;
     transaction.sourceEventIndex = close->sourceEventIndex;
     transaction.firstGlobal = plan.command[0].global;
+    transaction.passwordSegment = (uint8_t)passwordSuffix(&descriptor, close->resumeCommandOffset);
 
     for (i = 0U; i < plan.count; ++i) {
         EspMapByteCode command;
         uint8_t removedAfter = plan.command[i].removedBefore;
+        uint8_t handled = 1U;
         if (!EspMapEvents_getCommand(&descriptor, plan.command[i].offset,
                                      &command) ||
             command.id != plan.command[i].codeId) {
@@ -1069,6 +1125,44 @@ static EspNativeGameplayDialogResumeStatus executeChain(
             ++unlockCount;
             if (result.lockMutated != 0U || result.textureMutated != 0U)
                 anyMutation = 1U;
+            if (result.soundId && (transaction.passwordSegment ||
+                    dialogSuffix(&descriptor, close->resumeCommandOffset)) &&
+                !stageSound(result.soundId, 3U)) goto failed;
+        }
+        else if (command.id == 12U) {
+            /* EV_LOCK mirrors legacy 10->9 texture and lock-bit mutation.
+             * The existing lock/texture undo array owns both directions. */
+            EspMapLineUnlockResult* undo;
+            uint8_t locked;
+            uint16_t texture;
+            if (transaction.unlockCount >= ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_MAX_COMMANDS ||
+                command.arg1 > UINT16_MAX ||
+                !EspMapLineState_getLocked(command.arg1, &locked) ||
+                !EspMapLineTextureState_getEffectiveTexture(command.arg1, &texture) ||
+                (texture != 9U && texture != 10U)) goto failed;
+            undo = &transaction.unlocks[transaction.unlockCount++].result;
+            memset(undo, 0, sizeof(*undo));
+            undo->lineIndex = (uint16_t)command.arg1;
+            undo->lockedBefore = locked;
+            undo->textureBefore = texture;
+            if ((texture == 10U && !EspMapLineTextureState_setDoorTexture(command.arg1, 9U)) ||
+                (!locked && !EspMapLineState_setLocked(command.arg1, 1U))) goto failed;
+            if (!locked || texture == 10U) anyMutation = 1U;
+        }
+        else if (command.id == ESP_MAP_OPCODE_OPENLINE || command.id == ESP_MAP_OPCODE_CLOSELINE) {
+            EspMapLineDoorResult door;
+            EspMapLineDoorStatus status;
+            if (transaction.doorCaptured || EspNativeDoorAnimator_hasPendingFrames()) goto failed;
+            status = EspMapLineState_applyDoorCommand(&descriptor, plan.command[i].offset, &door);
+            if (status == ESP_MAP_LINE_DOOR_LOCKED || status == ESP_MAP_LINE_DOOR_ALREADY_TARGET) {
+                handled = 0U; /* legacy false: no remove bit and no sound */
+            } else {
+                if (status != ESP_MAP_LINE_DOOR_OK || !door.mutated) goto failed;
+                transaction.door = door;
+                transaction.doorCaptured = 1U;
+                anyMutation = 1U;
+                if (!stageSound(door.soundId, 2U)) goto failed;
+            }
         }
         else if (command.id == ESP_MAP_OPCODE_GIVEMAP) {
             EspMapGiveMapResult result;
@@ -1176,9 +1270,7 @@ static EspNativeGameplayDialogResumeStatus executeChain(
             anyMutation = 1U;
         }
         else if (command.id == 42U) {
-            if (transaction.soundCount >= ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_MAX_COMMANDS ||
-                (command.arg1 & 0xffffU) == 0U) goto failed;
-            transaction.sounds[transaction.soundCount++] = (uint16_t)command.arg1;
+            if (!stageSound((uint16_t)command.arg1, 3U)) goto failed;
         }
         else if (interactionOwns(close->sourceEventIndex) && command.id == 35U) {
             /* Validated capture family, armed by the following WAIT boundary.
@@ -1213,7 +1305,7 @@ static EspNativeGameplayDialogResumeStatus executeChain(
             if (exec.mutated != 0U) anyMutation = 1U;
         }
 
-        if ((command.arg2 & CHAIN_REMOVE_FLAG) != 0U &&
+        if (handled && (command.arg2 & CHAIN_REMOVE_FLAG) != 0U &&
             plan.command[i].removedBefore == 0U) {
             if (!EspMapScriptState_setCommandRemoved(plan.command[i].global,
                                                       1U) ||
@@ -1373,7 +1465,8 @@ int EspNativeGameplayEventChain_commit(const EspNativeGameplayDialogResumeResult
         if (!transaction.playerCaptured && !transaction.messageCount && !transaction.soundCount) {
             if (result != NULL && transaction.active &&
                 result->globalCommandIndex == transaction.firstGlobal &&
-                eventHasGiveMap(transaction.sourceEventIndex)) clearTransaction();
+                (transaction.passwordSegment || transaction.doorCaptured ||
+                 eventHasGiveMap(transaction.sourceEventIndex))) clearTransaction();
             return 1;
         }
         if (result == NULL || !transaction.active ||
@@ -1382,7 +1475,7 @@ int EspNativeGameplayEventChain_commit(const EspNativeGameplayDialogResumeResult
          * Feedback uses the existing bounded FIFO, without pickup flash.
          * A busy cosmetic queue must not roll back a published world. */
         for (i = 0U; i < transaction.soundCount; ++i)
-            (void)EspNativeAudioIntent_publish(transaction.sounds[i], 0U, 3U);
+            (void)EspNativeAudioIntent_publish(transaction.sounds[i], 0U, transaction.soundPriorities[i]);
         if (transaction.messageCount != 0U) {
             const char* messages[ESP_NATIVE_GAMEPLAY_ACTION_FEEDBACK_QUEUE_MAX];
             for (i = 0U; i < transaction.messageCount; ++i)
@@ -1408,7 +1501,7 @@ int EspNativeGameplayEventChain_commit(const EspNativeGameplayDialogResumeResult
         result->globalCommandIndex != transaction.firstGlobal) return 0;
     if (transaction.noteStaged) EspNativeGameplayNotePrefix_commit();
     for (i = 0U; i < transaction.soundCount; ++i)
-        (void)EspNativeAudioIntent_publish(transaction.sounds[i], 0U, 3U);
+        (void)EspNativeAudioIntent_publish(transaction.sounds[i], 0U, transaction.soundPriorities[i]);
     if (transaction.messageCount != 0U) {
         const char* messages[ESP_NATIVE_GAMEPLAY_ACTION_FEEDBACK_QUEUE_MAX];
         for (i = 0U; i < transaction.messageCount; ++i) messages[i] = transaction.messages[i];

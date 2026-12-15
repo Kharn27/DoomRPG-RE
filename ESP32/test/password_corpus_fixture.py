@@ -7,10 +7,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "ESP32/tools"))
 from game_complete_script_p3_inventory import MAPS, PROOF, Cursor, parse_pack, parse_bsp, name_hash, require, eligible
 
-# Explicit debt register: only six authored routes remain preflight-refused
-# after P0a. Changing admission requires reviewing this list, not blessing drift.
-DEFER = {("level02",70,0), ("level03",39,0), ("level03",57,1),
-         ("level03",69,1), ("level04",44,0), ("junction_destroyed",58,6)}
+# Explicit debt register after the P0c line-family candidate.
+DEFER = {("level03",39,0), ("level03",57,1), ("junction_destroyed",58,6)}
 def generate():
     entries = parse_pack((ROOT / "sdroot/DoomRPG-ESP32.pak").read_bytes())
     lines = ["/* Generated host-only from CRC-checked PAK; no string payloads. */"]
@@ -18,7 +16,7 @@ def generate():
     observed_defer = set()
     for mid,(name,proof) in enumerate(zip(MAPS,PROOF),1):
         crc,flags,bsp = entries[name_hash(name+".bsp")]
-        events,_,_ = parse_bsp(bsp)
+        events,_,map_lines = parse_bsp(bsp)
         require(flags == 0 and (crc,len(events),sum(len(e["commands"]) for e in events)) == proof,name)
         cmds = [c for e in events for c in e["commands"]]
         sources = [(e,c) for e in events for c in e["commands"] if c["opcode"] == 10]
@@ -35,6 +33,8 @@ def generate():
         lines.append("static const EspMapByteCode "+tag+"_codes[]={"+",".join(
             "{%dU,0x%xU,0x%xU}"%(c["opcode"],c["arg1"],c["arg2"]) for c in cmds)+"};")
         lines.append("static const uint16_t "+tag+"_lengths[]={"+",".join(str(len(s))+"U" for s in strings)+"};")
+        lines.append("static const uint32_t "+tag+"_flags[]={"+",".join(hex(struct.unpack_from("<I",l,6)[0])+"U" for l in map_lines)+"};")
+        lines.append("static const uint16_t "+tag+"_textures[]={"+",".join(str(struct.unpack_from("<H",l,4)[0])+"U" for l in map_lines)+"};")
         for e,c in sources:
             states=[s for s in range(10) if c["offset"] in eligible(e,s,0,0x500)]
             require(len(states)==1,name+" ambiguous password source")
@@ -49,12 +49,12 @@ def generate():
             require(0<len(strings[code])<=16 and strings[code].isdigit() and
                     0<len(strings[prompt])<384 and code!=prompt,name+" code/prompt shape")
             require(not (c["arg2"]&0x200),name+" source remove flag")
-            cases.append("{%dU,%dU,%dU,%dU,%dU,%dU,%dU,%dU,%dU,%s_events,%dU,%s_codes,%dU,%s_lengths,%dU}" %
+            cases.append("{%dU,%dU,%dU,%dU,%dU,%dU,%dU,%dU,%dU,%s_events,%dU,%s_codes,%dU,%s_lengths,%dU,%s_flags,%s_textures,%dU}" %
                 (mid,e["index"],c["offset"],state,denied,dialog["offset"] if dialog else 255,
-                 dialog["opcode"] if dialog else 0,code,prompt,tag,len(events),tag,len(cmds),tag,len(strings)))
+                 dialog["opcode"] if dialog else 0,code,prompt,tag,len(events),tag,len(cmds),tag,len(strings),tag,tag,len(map_lines)))
     require(len(cases)==31 and observed_defer==DEFER,"PASSWORD manifest drift")
     lines.append("static const PasswordCorpusCase passwordCorpus[]={"+",\n".join(cases)+"};")
     Path(sys.argv[1]).write_text("\n".join(lines)+"\n")
-    print("[PASSWORD-FIXTURE] generated 31 commands, 25 expected admissions / 6 known refusals; no commercial text")
+    print("[PASSWORD-FIXTURE] generated 31 commands, 28 expected admissions / 3 known refusals; no commercial text")
 if __name__ == "__main__":
     generate()
