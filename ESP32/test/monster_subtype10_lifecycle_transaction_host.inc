@@ -7,6 +7,7 @@
 #include "esp_native_subtype10_reservation.h"
 #include "esp_native_subtype10_raise.h"
 #include "esp_native_subtype10_raise_publication.h"
+#include "esp_native_subtype10_pending.h"
 static struct {
     EspNativeMonsterLifecycle committed,staged;
     const EspNativeGameplayMonsterPositionView* positions;
@@ -527,7 +528,10 @@ static void lifeRepeatDeath(DoomRPG_t* runtime,uint16_t target,unsigned hidden,c
            map,(unsigned)target,hidden,7U-hidden,5U-hidden,hidden?3U:5U);
 }
 static void lifeRaiseStage(DoomRPG_t* runtime,const EspNativeSubtype10Reservations* reserved,
-                           uint16_t caster,uint16_t target,unsigned hidden,const char* map){
+                           uint16_t caster,uint16_t target,unsigned hidden,const char* map,
+                           const EspNativeSubtype10Pending* pending,
+                           const EspNativeGameplayMonsterTurnView* turn,
+                           const EspNativeGameplayMonsterRetaliationView* ret){
     const EspNativeGameplayMonsterView* m=lifeMonsters();
     EspNativeMonsterLifecycle life=lifeTx.committed;
     assert(EspNativeMonsterLifecycle_activate(&life,m,caster));
@@ -585,6 +589,10 @@ static void lifeRaiseStage(DoomRPG_t* runtime,const EspNativeSubtype10Reservatio
     assert(!types.calls&&!memcmp(&stage,&unchanged,sizeof stage));
     interleaveExact(&before,&drops,&player,&savedRng,&savedOwner);
     assert(EspNativeSubtype10Reservations_raw(reserved,(uint16_t)ordinal));
+    assert(pending->caster==caster&&pending->target==target&&pending->tile==tile);
+    const EspNativeSubtype10Pending pendingBefore=*pending;
+    const EspNativeGameplayMonsterTurnView turnBefore=*turn;
+    const EspNativeGameplayMonsterRetaliationView retBefore=*ret;
     unsigned guardedCommits=0U,guardedRejects=0U;
     for(unsigned abort=1U;;--abort){
         types.calls=0U;
@@ -689,10 +697,50 @@ static void lifeRaiseStage(DoomRPG_t* runtime,const EspNativeSubtype10Reservatio
                 coreClaims=*reserved;
                 ++coreRejects;
             }
+            /* Resolve the exact producer slot captured before the later
+             * pile trim. No re-selection or range test at stage2. */
+            unsigned pendingRejects=0U;
+            EspNativeSubtype10RaisePublication pendingImage,pendingPoison;
+            memset(&pendingImage,0xa5,sizeof pendingImage);pendingPoison=pendingImage;
+            types.types=1U<<9U;
+            assert(EspNativeSubtype10Pending_prepare(pending,turn,ret,&coreLife,&coreClaims,
+                &combatOwner.deathOrigins,lifeTx.positions,px,py,lifeReservationTypes,&types,
+                &pendingImage)==ESP_SUBTYPE10_RAISE_BLOCKED);
+            assert(!memcmp(&pendingImage,&pendingPoison,sizeof pendingImage));
             types.types=0U;
-            assert(EspNativeSubtype10RaisePublication_commitOwners(&publication,&coreLife,&coreClaims,
-                &combatOwner.deathOrigins,lifeTx.positions,caster,target,tile,
-                px,py,lifeReservationTypes,&types,&journal));
+            assert(EspNativeSubtype10Pending_prepare(pending,turn,ret,&coreLife,&coreClaims,
+                &combatOwner.deathOrigins,lifeTx.positions,px,py,lifeReservationTypes,&types,
+                &pendingImage)==ESP_SUBTYPE10_RAISE_READY);
+            assert(EspNativeSubtype10RaisePublication_same(&publication,&pendingImage));
+            for(unsigned fault=0;fault<9U;++fault){
+                EspNativeSubtype10Pending bad=*pending;
+                EspNativeGameplayMonsterTurnView badTurn=*turn;
+                EspNativeGameplayMonsterRetaliationView badRet=*ret;
+                EspNativeSubtype10RaisePublication badImage=pendingImage;
+                switch(fault){
+                    case 0:bad.weapon=15U;break;
+                    case 1:++badTurn.attackProbes;break;
+                    case 2:++badTurn.noAttackTurns;break;
+                    case 3:badTurn.lastAttackerSpriteIndex=target;break;
+                    case 4:badRet.lastResolvedProbe=pending->probe;break;
+                    case 5:badRet.observedAttackProbes=pending->probe;break;
+                    case 6:bad.arena^=1U;break;
+                    case 7:bad.roster^=1U;break;
+                    case 8:badImage.target=caster;break;
+                }
+                assert(!EspNativeSubtype10Pending_commitOwners(&bad,&badTurn,&badRet,&badImage,
+                    &coreLife,&coreClaims,&combatOwner.deathOrigins,lifeTx.positions,px,py,
+                    lifeReservationTypes,&types,&journal));
+                assert(!memcmp(&coreLife,&life,sizeof life)&&!memcmp(&coreClaims,reserved,sizeof coreClaims)&&
+                       !memcmp(&journal,&emptyJournal,sizeof journal)&&
+                       !memcmp(&topologyBefore,topology,sizeof topologyBefore)&&
+                       !memcmp(topologyBytes,topology->storage,topology->storageBytes));
+                interleaveExact(&before,&drops,&player,&savedRng,&savedOwner);
+                ++pendingRejects;
+            }
+            assert(EspNativeSubtype10Pending_commitOwners(pending,turn,ret,&pendingImage,
+                &coreLife,&coreClaims,&combatOwner.deathOrigins,lifeTx.positions,px,py,
+                lifeReservationTypes,&types,&journal));
             assert(!memcmp(live,&stage.after,sizeof *live)&&
                    !memcmp(&coreLife,&stage.lifecycle,sizeof coreLife)&&
                    !memcmp(&coreClaims,&stage.reservations,sizeof coreClaims)&&
@@ -722,6 +770,10 @@ static void lifeRaiseStage(DoomRPG_t* runtime,const EspNativeSubtype10Reservatio
                    !memcmp(topologyBytes,topology->storage,topology->storageBytes));
             interleaveExact(&before,&drops,&player,&savedRng,&savedOwner);
             assert(EspNativeSubtype10Reservations_valid(&coreClaims,&coreLife,m,lifeTx.positions,&combatOwner.deathOrigins));
+            assert(!memcmp(pending,&pendingBefore,sizeof pendingBefore)&&
+                   !memcmp(turn,&turnBefore,sizeof turnBefore)&&!memcmp(ret,&retBefore,sizeof retBefore));
+            printf("[SUBTYPE10-P3B-B4F-B5LC2B2-PENDING] PASS map=%s target=%u trimmed=%u attempt=%u commit=1 rejects=%u blocked=1 rollback=exact cursor=retained provider=INVALID\n",
+                   map,(unsigned)target,hidden,abort,pendingRejects);
             assert(coreRejects==7U);
             printf("[SUBTYPE10-P3B-B4F-B5LC2B1-CORE] PASS map=%s target=%u trimmed=%u attempt=%u commit=1 rejects=%u rollback=exact pending=deferred provider=INVALID\n",
                    map,(unsigned)target,hidden,abort,coreRejects);
@@ -876,6 +928,13 @@ void hostLifecyclePile(DoomRPG_t* runtime,const char* map){
             const uint32_t sequence=100U+2U*empty+abort;
             const MonsterCombatOwner initialOwner=combatOwner;
             EspNativeSubtype10Reservations reservation=freshReservation;
+            EspNativeSubtype10Pending pending={0};
+            EspNativeGameplayMonsterTurnView pendingTurn={0};
+            EspNativeGameplayMonsterRetaliationView pendingRet={0};
+            pendingTurn.sourceArenaFNV1a=pendingRet.sourceArenaFNV1a=m->sourceArenaFNV1a;
+            pendingTurn.active=pendingRet.active=1U;
+            pendingTurn.noAttackTurns=sequence;
+            pendingTurn.attackProbes=pendingRet.observedAttackProbes=pendingRet.lastResolvedProbe=7U;
             lifeBegin();
             assert(EspNativeGameplayMonsterCombat_beginSplashSequence(runtime,sequence));
             for(unsigned i=0;i<PILE_COUNT;++i){
@@ -891,7 +950,49 @@ void hostLifecyclePile(DoomRPG_t* runtime,const char* map){
                     uint16_t selected=UINT16_MAX;
                     assert(lifeReservationPrepare(&reservation,&lifeTx.staged,caster,sprites[0],83U,0,&types,&combatOwner.deathOrigins,&next,&selected)==ESP_SUBTYPE10_CORPSE_FOUND);
                     assert(selected==sprites[0]&&types.calls==1U);
-                    reservation=next;
+                    /* The same controlled stationary position as the
+                     * historical reservation witness, but producer owns
+                     * the selection, slot and sequence in one operation. */
+                    EspNativeGameplayMonsterPositionView view=*lifeTx.positions;
+                    EspNativeGameplayMonsterPositionRecord rows[ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT];
+                    memcpy(rows,view.records,view.count*sizeof *rows);view.records=rows;
+                    int ci=EspNativeMonsterLifecycle_ordinal(m,caster);
+                    int vi=EspNativeMonsterLifecycle_ordinal(m,sprites[0]);
+                    assert(ci>=0&&vi>=0);
+                    rows[ci].worldX=(uint16_t)(rows[vi].worldX==2016U?rows[vi].worldX-64U:rows[vi].worldX+64U);
+                    rows[ci].worldY=rows[vi].worldY;
+                    rows[ci].tileIndex=(uint16_t)((rows[ci].worldY>>6U)*32U+(rows[ci].worldX>>6U));
+                    EspNativeMonsterLifecycle castingLife=lifeTx.staged;
+                    assert(EspNativeMonsterLifecycle_activate(&castingLife,m,caster));
+                    const EspNativeSubtype10Pending emptyPending={0};
+                    const EspNativeGameplayMonsterTurnView idleTurn=pendingTurn;
+                    const EspNativeSubtype10Reservations idleClaims=reservation;
+                    types.calls=0U;
+                    assert(EspNativeSubtype10Pending_arm(&pending,&pendingTurn,&pendingRet,&reservation,
+                        &castingLife,m,&view,&combatOwner.deathOrigins,caster,84U,
+                        (int16_t)rows[ci].worldX,(int16_t)rows[ci].worldY,lifeReservationTypes,&types)==ESP_SUBTYPE10_CORPSE_NONE);
+                    assert(!types.calls&&!memcmp(&pending,&emptyPending,sizeof pending)&&
+                           !memcmp(&pendingTurn,&idleTurn,sizeof pendingTurn)&&!memcmp(&reservation,&idleClaims,sizeof reservation));
+                    types.available=0U;
+                    assert(EspNativeSubtype10Pending_arm(&pending,&pendingTurn,&pendingRet,&reservation,
+                        &castingLife,m,&view,&combatOwner.deathOrigins,caster,83U,
+                        (int16_t)rows[ci].worldX,(int16_t)rows[ci].worldY,lifeReservationTypes,&types)==ESP_SUBTYPE10_CORPSE_INVALID);
+                    assert(!memcmp(&pending,&emptyPending,sizeof pending)&&!memcmp(&pendingTurn,&idleTurn,sizeof pendingTurn)&&
+                           !memcmp(&reservation,&idleClaims,sizeof reservation));
+                    types.available=1U;types.calls=0U;
+                    assert(EspNativeSubtype10Pending_arm(&pending,&pendingTurn,&pendingRet,&reservation,
+                        &castingLife,m,&view,&combatOwner.deathOrigins,caster,83U,
+                        (int16_t)rows[ci].worldX,(int16_t)rows[ci].worldY,lifeReservationTypes,&types)==ESP_SUBTYPE10_CORPSE_FOUND);
+                    assert(types.calls==1U&&!memcmp(&reservation,&next,sizeof reservation)&&
+                           pending.target==selected&&pending.caster==caster&&pending.weapon==18U&&pending.probe==8U&&
+                           pendingTurn.lastAttackerSpriteIndex==caster&&pendingTurn.attackProbes==8U);
+                    const EspNativeSubtype10Pending armed=pending;
+                    const EspNativeGameplayMonsterTurnView armedTurn=pendingTurn;
+                    assert(EspNativeSubtype10Pending_arm(&pending,&pendingTurn,&pendingRet,&reservation,
+                        &castingLife,m,&view,&combatOwner.deathOrigins,caster,83U,
+                        (int16_t)rows[ci].worldX,(int16_t)rows[ci].worldY,lifeReservationTypes,&types)==ESP_SUBTYPE10_CORPSE_INVALID);
+                    assert(types.calls==1U&&!memcmp(&pending,&armed,sizeof pending)&&
+                           !memcmp(&pendingTurn,&armedTurn,sizeof pendingTurn)&&!memcmp(&reservation,&next,sizeof reservation));
                 }
                 directCheckDrop(&pool,&victims[i],0x1ffU);
                 unsigned xp=EspNativeGameplayCombatMath_monsterExp(&victims[i]);
@@ -911,6 +1012,7 @@ void hostLifecyclePile(DoomRPG_t* runtime,const char* map){
                 if(caster!=MONSTER_NO_SPRITE){
                     assert(!EspNativeSubtype10Reservations_valid(&reservation,&lifeTx.committed,lifeMonsters(),lifeTx.positions,&combatOwner.deathOrigins));
                     reservation=freshReservation;
+                    memset(&pending,0,sizeof pending); /* controlled fixture teardown only */
                     assert(EspNativeSubtype10Reservations_valid(&reservation,&lifeTx.committed,lifeMonsters(),lifeTx.positions,&combatOwner.deathOrigins));
                 }
                 assert(!memcmp(&initial,&lifeTx.committed,sizeof initial)&&!hostDeathCues());
@@ -932,7 +1034,7 @@ void hostLifecyclePile(DoomRPG_t* runtime,const char* map){
                 if(caster!=MONSTER_NO_SPRITE){
                     assert(EspNativeSubtype10Reservations_valid(&reservation,&lifeTx.committed,lifeMonsters(),lifeTx.positions,&combatOwner.deathOrigins));
                     ++reservationCases;
-                    lifeRaiseStage(runtime,&reservation,caster,sprites[0],!empty,map);
+                    lifeRaiseStage(runtime,&reservation,caster,sprites[0],!empty,map,&pending,&pendingTurn,&pendingRet);
                 }
                 /* Explicit host teardown, not a legal resurrection or SAVE. */
                 assert(EspNativeGameplayMonsterState_restoreInPlace(&ms));
