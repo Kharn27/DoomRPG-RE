@@ -9,6 +9,7 @@ import re
 import subprocess
 import tempfile
 from save_read_classification_host import ROOT, SOURCE, TYPES, BODY, PRE, LEAVES
+import save_load_restore_owner_host as restore_owner
 
 def body(source, name):
     # Match the definition, never an invocation or forward declaration.
@@ -568,12 +569,17 @@ def main():
             objects.append(str(obj))
         cpp=root/"codec.cpp";exe=root/"codec"
         # Suppress verbose failure logs only, preserve real validator execution.
-        cpp.write_text(PRE+'\n#include "esp_map_catalog.h"\n'+MAGIC+TYPES+STORAGE
+        restore_code=restore_owner.sources(ROOT,SOURCE,body)
+        fixture=FIXTURE.replace("int main() {\n    publicationEnvelope();",
+            restore_owner.CAMPAIGN+"\nint main() {\n    ownerCampaign();\n    publicationEnvelope();")
+        assert fixture!=FIXTURE
+        cpp.write_text(PRE+restore_owner.PRE+'\n#include "esp_map_catalog.h"\n'+MAGIC+TYPES+STORAGE
                        +"\n#define printf(...) ((void)0)\n"+CODEC
                        +"\n"+body(SOURCE,"knownHistoricalEnvelope")
                        +"\n"+body(SOURCE,"readBoundSection")
                        +"\n#define malloc hostMalloc\n#define free hostFree\n"+BODY
-                       +"\n#undef malloc\n#undef free\n#undef printf\n"+FIXTURE,encoding="utf-8")
+                       +"\n#undef malloc\n#undef free\n"+restore_code
+                       +"\n#undef printf\n"+fixture,encoding="utf-8")
         subprocess.run(["c++","-std=c++17",*flags,str(cpp),*objects,"-o",str(exe)],check=True)
         subprocess.run([str(exe)],check=True)
 if __name__=="__main__":
