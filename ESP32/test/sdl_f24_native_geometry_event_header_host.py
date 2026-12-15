@@ -53,6 +53,9 @@ def restore_pre_moving_monster_bsp_leaf(original: bytes) -> bytes:
 def source_gate() -> None:
     for name, old_sha in BEFORE.items():
         current = (SRC / name).read_bytes()
+        if name == "esp_native_gameplay_event_chain.c":
+            from password_continuation_history import restore_pre_password_continuation
+            current = restore_pre_password_continuation(name, current)
         from perf_game_p2a_history import restore_pre_perf_game_p2a
         current = restore_pre_perf_game_p2a(name, current)
         prefix = HOST_GUARD.encode()

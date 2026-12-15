@@ -77,6 +77,9 @@ def main():
         if key < 817 and rec[2] != 255:
             defs.setdefault(key, (rec[2], rec[3] & 15))
     exceeded = []
+    password_counts = []
+    password_message_events = []
+    password_opcode_count = 0
     for name, proof, expected, note_expected in zip(MAPS, PROOF, EXPECTED, NOTE_EXPECTED):
         crc, flags, bsp = entries[name_hash(name + ".bsp")]
         events, sprites, lines = parse_bsp(bsp)
@@ -104,6 +107,17 @@ def main():
         subprocess.run([str(args.oracle), vector], check=True)
         subprocess.run([str(args.activation_oracle), vector], check=True)
         audit_notes(name, bsp, events, note_expected)
+        terminals = [e for e in events if any(c["opcode"] == 10 for c in e["commands"])]
+        password_counts.append(len(terminals))
+        for event in terminals:
+            offsets = [c["offset"] for c in event["commands"] if c["opcode"] == 10]
+            password_opcode_count += len(offsets)
+            # Census only. Do not equate authored commands with reachable or tested paths.
+            sequence = [c["opcode"] for c in event["commands"]]
+            print(f"[PASSWORD-CORPUS] {name} event={event['index']} tile={event['tile']} "
+                  f"passwordOffsets={offsets} opcodes={sequence}", flush=True)
+            if 4 in sequence:
+                password_message_events.append((name,event["index"]))
         if total > 100:
             exceeded.append(name)
             # Same original index order, exact boundary 100 then 101.
@@ -116,6 +130,11 @@ def main():
                     prefix.append(t if seen <= cap else ".")
                 subprocess.run([str(args.oracle), "".join(prefix)], check=True)
     require(exceeded == ["level04","level05"], "topology overflow set")
+    require(password_counts == [2,2,5,5,1,10,2,1,0,2,0,0,0] and
+            password_opcode_count == 31, "PASSWORD census drift")
+    require(password_message_events == [("level02",0),("level02",70),
+            ("level03",69),("level07",13)], "PASSWORD MESSAGE corpus drift")
+    print("[PASSWORD-CORPUS] PASS census events=30 commands=31 messageEvents=4 qualification=not-implied")
     # Static publication gate, NOT an SD fault-injection test.
     save = (ROOT / "ESP32/src/esp_native_gameplay_save.cpp").read_text()
     capture = save[save.index("bool captureRecord("):save.index("bool saveNow(void)")]

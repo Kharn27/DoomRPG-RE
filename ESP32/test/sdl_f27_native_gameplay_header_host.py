@@ -74,6 +74,8 @@ def original_body_parity() -> None:
     for filename, blob in BEFORE.items():
         current = (SOURCES / filename).read_bytes()
         if filename == "esp_native_resident_gameplay.c":
+            from password_continuation_history import restore_pre_password_continuation
+            current = restore_pre_password_continuation(filename, current)
             from save_recovery_history import restore_pre_load_recovery
             current = restore_pre_load_recovery(filename,current.decode("utf-8")).encode("utf-8")
         if filename == "esp_native_gameplay_session.c":

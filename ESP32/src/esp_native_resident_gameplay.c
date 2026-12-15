@@ -1653,6 +1653,7 @@ static void servicePasswordCompletion(
         completion->close.resumeCommandOffset <
             completion->resumeDialogOffset;
     int feedbackQueued = 0;
+    int scriptedFeedback = 0;
 
     memset(&hudStats, 0, sizeof(hudStats));
     memset(&resume, 0, sizeof(resume));
@@ -1685,10 +1686,6 @@ static void servicePasswordCompletion(
            (unsigned int)hudStats.bytesRead);
 
     if (completion->correct != 0U) {
-        feedbackQueued = EspNativeGameplayActionEngine_queueTextFeedback(
-            ESP_NATIVE_GAMEPLAY_ACTION_FEEDBACK_PLAYER_HIT,
-            "Correct code!", 0U);
-
         if (resumeIntoDialog) {
             if (resumeHasPrefix) {
                 resumeStatus = EspNativeGameplayEventChain_executeRange(
@@ -1723,6 +1720,13 @@ static void servicePasswordCompletion(
                 disableGameplay("password-resume");
                 return;
             }
+        }
+        scriptedFeedback = resumeStatus == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK &&
+            EspNativeGameplayEventChain_hasStagedMessages(&resume);
+        if (!scriptedFeedback) {
+            feedbackQueued = EspNativeGameplayActionEngine_queueTextFeedback(
+                ESP_NATIVE_GAMEPLAY_ACTION_FEEDBACK_PLAYER_HIT,
+                "Correct code!", 0U);
         }
     }
     else if (completion->hadInput != 0U) {
@@ -1780,6 +1784,11 @@ static void servicePasswordCompletion(
             return;
         }
 
+        if (resumeStatus == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK &&
+            !EspNativeGameplayEventChain_commit(&resume)) {
+            disableGameplay("password-prefix-commit");
+            return;
+        }
         ++gameplayState.dialogs;
         printf("[RESIDENTGAMEPLAY] PASSWORD-CLOSE event=%u entered=%u/%u result=correct continuation=%s opcode=%u cmd=%u prefixMutation=%u redraw=yes message=%s dialogActive=yes back=%s turnAdvance=deferred\n",
                (unsigned int)completion->close.sourceEventIndex,
@@ -1789,12 +1798,17 @@ static void servicePasswordCompletion(
                (unsigned int)completion->close.resumeCodeId,
                (unsigned int)completion->resumeDialogOffset,
                (unsigned int)resume.mutated,
-               feedbackQueued ? "queued" : "none",
+               scriptedFeedback ? "journal" : (feedbackQueued ? "queued" : "none"),
                completion->close.resumeCodeId == ESP_MAP_OPCODE_DIALOG
                    ? "yes" : "no");
         return;
     }
 
+    if (resumeStatus == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK &&
+        !EspNativeGameplayEventChain_commit(&resume)) {
+        disableGameplay("password-commit");
+        return;
+    }
     printf("[RESIDENTGAMEPLAY] PASSWORD-CLOSE event=%u entered=%u/%u result=%s continuation=%s opcode=%u mutation=%u redraw=yes message=%s turnAdvance=deferred\n",
            (unsigned int)completion->close.sourceEventIndex,
            (unsigned int)completion->enteredLength,
@@ -1811,7 +1825,7 @@ static void servicePasswordCompletion(
            (unsigned int)(resumeStatus == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK
                               ? resume.mutated
                               : 0U),
-           feedbackQueued ? "queued" : "none");
+           scriptedFeedback ? "journal" : (feedbackQueued ? "queued" : "none"));
 }
 
 static int publishCurrentAutomapVisibility(Render_t* render,

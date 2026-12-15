@@ -126,6 +126,9 @@ EspNativeGameplayEventChain_preflightInteraction(uint16_t eventIndex,
     uint8_t offset, uint32_t runFlags);
 int EspNativeGameplayEventChain_isWaiting(void);
 int EspNativeGameplayEventChain_serviceWait(struct Render_s* render);
+/* Read-only check of the matching unpublished feedback journal. */
+int EspNativeGameplayEventChain_hasStagedMessages(
+    const EspNativeGameplayDialogResumeResult* result);
 int EspNativeGameplayEventChain_commit(
     const EspNativeGameplayDialogResumeResult* result);
 

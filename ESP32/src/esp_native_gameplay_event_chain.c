@@ -205,8 +205,13 @@ static int eventDescriptorForIndex(uint16_t eventIndex,
 
 static int readInteractionText(uint32_t index, char* text, size_t capacity);
 
-/* These additional effects have an explicit post-dialog publication commit.
- * Do not admit them into uncommitted password/SELECT prefixes. */
+/* PASSWORD admits MESSAGE only; other dialog effects and SELECT stay bounded. */
+static int passwordSuffix(const EspMapEventDescriptor* descriptor, uint8_t start) {
+    EspMapByteCode previous;
+    return start != 0U && EspMapEvents_getCommand(descriptor, start - 1U, &previous) &&
+           previous.id == 10U; /* EV_PASSWORD */
+}
+
 static int dialogSuffix(const EspMapEventDescriptor* descriptor, uint8_t start) {
     EspMapByteCode previous;
     return start != 0U && EspMapEvents_getCommand(descriptor, start - 1U, &previous) &&
@@ -464,7 +469,7 @@ static EspNativeGameplayEventChainPreflightStatus buildPlanInternal(
     uint32_t plannedCredits = 0U;
     uint8_t creditPlanReady = 0U;
     uint8_t messageBudget = 0U;
-    uint8_t postDialog;
+    uint8_t postDialog, postPassword;
 
     if (outPlan != NULL) memset(outPlan, 0, sizeof(*outPlan));
     if (outPlan == NULL ||
@@ -487,6 +492,9 @@ static EspNativeGameplayEventChainPreflightStatus buildPlanInternal(
 
     postDialog = (uint8_t)(dialogSuffix(&descriptor, resumeCommandOffset) || plainMask ||
         (interactionOwns(eventIndex) && transaction.continuation.plainWait));
+    postPassword = (uint8_t)passwordSuffix(&descriptor, resumeCommandOffset);
+    /* Reserve the first FIFO entry for the correct-code feedback. */
+    if (postPassword) messageBudget = 1U;
     for (offset = resumeCommandOffset;
          offset < endCommandOffsetExclusive;
          ++offset) {
@@ -503,6 +511,7 @@ static EspNativeGameplayEventChainPreflightStatus buildPlanInternal(
         if (filtered.decision != ESP_MAP_EVENT_COMMAND_ELIGIBLE) continue;
         if (!(chainOpcodeSupported(filtered.codeId) ||
               (postDialog && (filtered.codeId == 4U || filtered.codeId == 42U)) ||
+              (postPassword && filtered.codeId == 4U) ||
               ((plainMask || interactionOwns(eventIndex)) &&
                interactionOpcodeSupported(filtered.codeId))) ||
             outPlan->count >= ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_MAX_COMMANDS) {
@@ -563,7 +572,8 @@ static EspNativeGameplayEventChainPreflightStatus buildPlanInternal(
             plannedCredits += amount;
             }
         }
-        if (postDialog && (filtered.codeId == 4U || filtered.codeId == 42U)) {
+        if ((postDialog && (filtered.codeId == 4U || filtered.codeId == 42U)) ||
+            (postPassword && filtered.codeId == 4U)) {
             EspMapByteCode effect;
             EspMapStringRef ref;
             if (!EspMapEvents_getCommand(&descriptor, offset, &effect))
@@ -1109,6 +1119,9 @@ static EspNativeGameplayDialogResumeStatus executeChain(
         else if (command.id == 4U) {
             char text[ESP_NATIVE_GAMEPLAY_ACTION_FEEDBACK_TEXT_BYTES];
             memset(text, 0, sizeof(text));
+            if (passwordSuffix(&descriptor, close->resumeCommandOffset) &&
+                transaction.messageCount == 0U && !stageMessage("Correct code!"))
+                goto failed;
             if (!readInteractionText(command.arg1, text, sizeof(text)) ||
                 !stageMessage(text)) goto failed;
         }
@@ -1222,7 +1235,8 @@ static EspNativeGameplayDialogResumeStatus executeChain(
     outResult->removedBefore = plan.command[0].removedBefore;
     outResult->removedAfter = plan.command[0].removedBefore;
     outResult->mutated = anyMutation;
-    outResult->rollbackAvailable = anyMutation;
+    outResult->rollbackAvailable = (uint8_t)(anyMutation ||
+        (passwordSuffix(&descriptor, close->resumeCommandOffset) && transaction.messageCount));
 
     printf("[DIALOGCHAIN] RESUME event=%u start=%u handled=%u show=%u hide=%u unlock=%u givemap=%u state=%u removed=%u mutation=%u topologySnapshot=%uB automapSnapshot=%s\n",
            (unsigned int)close->sourceEventIndex,
@@ -1341,6 +1355,13 @@ unsupported:
     return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_UNSUPPORTED;
 }
 
+int EspNativeGameplayEventChain_hasStagedMessages(
+    const EspNativeGameplayDialogResumeResult* result) {
+    return result != NULL && transactionOwner != NULL && transaction.active &&
+           result->globalCommandIndex == transaction.firstGlobal &&
+           transaction.messageCount != 0U;
+}
+
 int EspNativeGameplayEventChain_commit(const EspNativeGameplayDialogResumeResult* result) {
     uint8_t i;
     /* A credit grant uses the existing player snapshot. Once the enclosing
@@ -1368,7 +1389,8 @@ int EspNativeGameplayEventChain_commit(const EspNativeGameplayDialogResumeResult
                 messages[i] = transaction.messages[i];
             if (EspNativeGameplayActionEngine_queuePickupFeedbackBatch(
                     messages, transaction.messageCount, 0U)) {
-                if (!Esp32PlatformVideo_present())
+                /* A successor modal retains the FIFO until world return. */
+                if (!EspNativeGameplayDialog_isActive() && !Esp32PlatformVideo_present())
                     printf("[SCRIPTSTAT] FEEDBACK-DEFER reason=present\n");
             } else {
                 printf("[SCRIPTSTAT] FEEDBACK-DEFER reason=busy\n");
@@ -1731,7 +1753,7 @@ int EspNativeGameplayEventChain_rollbackDialogResume(
     int ok;
     if (result == NULL || result->rollbackAvailable != 1U ||
         transactionOwner == NULL || transaction.active != 1U ||
-        transaction.mutated != 1U ||
+        (!transaction.mutated && !transaction.messageCount) ||
         result->globalCommandIndex != transaction.firstGlobal) {
         return 0;
     }
