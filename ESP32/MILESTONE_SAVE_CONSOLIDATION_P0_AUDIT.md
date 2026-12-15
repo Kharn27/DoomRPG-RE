@@ -426,3 +426,8 @@ HEAD de0bb1b7452d4ca8fc6745af311ff70f16382bf1, push 49581282593 / PR 49581294357
 ### P0f-f-R1 CI evidence and ROOT-J2 inverse repair
 
 HEAD 29a8d56a8f68e88418bc935955fe054895b24a5a, push 49624420069 / PR 49624430101: both corpus and inventory jobs SUCCESS; both PlatformIO jobs stop in ROOT-J2 via audio_r1_main_parity.py (P7a Exit observer adjacency). Both logs confirm all P0f-e/f oracles and exact SDL-F17/F18/F19/F27/F29 parity PASS. P0f-f-R2 restores the reviewed main.cpp delta using the existing exact inverse at the shared main history entry before all older observers. No production change, no frozen hash update, full builds and CYD pending.
+
+
+## P0g PASSWORD P0a — observed CI and P0b corpus admission candidate
+
+P0a HEAD 18399f8c8a9db990b9e0b6a671965e64377c12e6: push 49676382546 / PR 49676402843 SUCCESS (six jobs). Both PlatformIO logs contain PASSWORD-HOST PASS and PASSWORD-CORPUS 30 events / 31 commands / four MESSAGE events. No hardware correction claim. P0b generates exact event words, opcode/operand/flag records and string lengths from the current CRC-checked PAK at CI time; no text payload export. Compiles real PASSWORD begin, keypad tap, completion and EventChain preflight in the existing paid host. Controlled string/font/lease/display leaves; actual code values replaced by same-length numeric host fixture. Expected 25 admitted sources, 6 known refusal sources, 75 empty/wrong/correct completions; immutable state/player/removed-bit and one-shot lease checks. Does not execute all admitted suffixes or prove physical reachability. Refusals: Sector2 event70, Sector3 events39/57/69, Sector4 event44, destroyed Junction event58. No firmware changes in P0b; CI pending. SAVE P0g remains physically incomplete.
