@@ -6,6 +6,7 @@
 #include "esp_native_monster_lifecycle.h"
 #include "esp_native_subtype10_reservation.h"
 #include "esp_native_subtype10_raise.h"
+#include "esp_native_subtype10_raise_publication.h"
 static struct {
     EspNativeMonsterLifecycle committed,staged;
     const EspNativeGameplayMonsterPositionView* positions;
@@ -584,6 +585,7 @@ static void lifeRaiseStage(DoomRPG_t* runtime,const EspNativeSubtype10Reservatio
     assert(!types.calls&&!memcmp(&stage,&unchanged,sizeof stage));
     interleaveExact(&before,&drops,&player,&savedRng,&savedOwner);
     assert(EspNativeSubtype10Reservations_raw(reserved,(uint16_t)ordinal));
+    unsigned guardedCommits=0U,guardedRejects=0U;
     for(unsigned abort=1U;;--abort){
         types.calls=0U;
         assert(EspNativeSubtype10Raise_prepare(&life,reserved,&combatOwner.deathOrigins,m,lifeTx.positions,
@@ -615,7 +617,56 @@ static void lifeRaiseStage(DoomRPG_t* runtime,const EspNativeSubtype10Reservatio
             assert(!EspMapSpriteTopology_rollbackMonsterReinsert(&reinsert));
             assert(!memcmp(&topologyBefore,topology,sizeof topologyBefore)&&
                    !memcmp(topologyBytes,topology->storage,topology->storageBytes));
-            assert(EspMapSpriteTopology_commitMonsterReinsert(&reinsert));
+            /* The combined publication leaf must reconstruct both plans
+             * from current independent owners before the first write. */
+            EspNativeSubtype10RaisePublication publication,poison;
+            memset(&publication,0xa5,sizeof publication);poison=publication;
+            types.types=1U<<9U;
+            assert(EspNativeSubtype10RaisePublication_prepare(&life,reserved,&combatOwner.deathOrigins,m,
+                lifeTx.positions,caster,target,tile,px,py,lifeReservationTypes,&types,&publication)==ESP_SUBTYPE10_RAISE_BLOCKED);
+            assert(!memcmp(&publication,&poison,sizeof publication));
+            types.types=0U;types.available=0U;
+            assert(EspNativeSubtype10RaisePublication_prepare(&life,reserved,&combatOwner.deathOrigins,m,
+                lifeTx.positions,caster,target,tile,px,py,lifeReservationTypes,&types,&publication)==ESP_SUBTYPE10_RAISE_INVALID);
+            assert(!memcmp(&publication,&poison,sizeof publication));
+            types.available=1U;
+            assert(EspNativeSubtype10RaisePublication_prepare(&life,reserved,&combatOwner.deathOrigins,m,
+                lifeTx.positions,caster,target,tile,px,py,lifeReservationTypes,&types,&publication)==ESP_SUBTYPE10_RAISE_READY);
+            assert(!memcmp(&publication.reinsert,&reinsert,sizeof reinsert));
+            assert(!memcmp(&publication.logical.lifecycle,&stage.lifecycle,sizeof stage.lifecycle)&&
+                   !memcmp(&publication.logical.after,&stage.after,sizeof stage.after));
+            for(unsigned fault=0;fault<9U;++fault){
+                EspNativeSubtype10RaisePublication bad=publication;
+                uint16_t pendingCaster=caster,pendingTarget=target;
+                const EspNativeSubtype10Reservations* currentClaims=reserved;
+                int16_t playerX=px,playerY=py;
+                types.types=0U;
+                switch(fault){
+                    case 0:bad.logical.after.param1^=1U;break;
+                    case 1:bad.logical.lifecycle.entityGib[(unsigned)ordinal>>3U]^=(uint8_t)(1U<<((unsigned)ordinal&7U));break;
+                    case 2:bad.logical.reservations.bits[(unsigned)ordinal>>3U]^=(uint8_t)(1U<<((unsigned)ordinal&7U));break;
+                    case 3:bad.reinsert.afterFNV^=1U;break;
+                    case 4:pendingCaster=target;break;
+                    case 5:pendingTarget=caster;break;
+                    case 6:currentClaims=&missing;break;
+                    case 7:types.types=1U<<9U;break;
+                    case 8:playerX=(int16_t)pos->worldX;playerY=(int16_t)pos->worldY;break;
+                }
+                assert(!EspNativeSubtype10RaisePublication_commitReinsert(&bad,&life,currentClaims,
+                    &combatOwner.deathOrigins,m,lifeTx.positions,pendingCaster,pendingTarget,tile,
+                    playerX,playerY,lifeReservationTypes,&types));
+                assert(!memcmp(&topologyBefore,topology,sizeof topologyBefore)&&
+                       !memcmp(topologyBytes,topology->storage,topology->storageBytes));
+                interleaveExact(&before,&drops,&player,&savedRng,&savedOwner);
+                ++guardedRejects;
+            }
+            types.types=0U;
+            assert(EspNativeSubtype10RaisePublication_commitReinsert(&publication,&life,reserved,
+                &combatOwner.deathOrigins,m,lifeTx.positions,caster,target,tile,px,py,lifeReservationTypes,&types));
+            ++guardedCommits;
+            assert(!EspNativeSubtype10RaisePublication_commitReinsert(&publication,&life,reserved,
+                &combatOwner.deathOrigins,m,lifeTx.positions,caster,target,tile,px,py,lifeReservationTypes,&types));
+            ++guardedRejects;
             assert(!EspMapSpriteTopology_commitMonsterReinsert(&reinsert));
             assert(topology->nextLinkOrder==reinsert.serialAfter&&topology->stateFNV1a==reinsert.afterFNV);
             assert(topology->linkedCount==topologyBefore.linkedCount);
@@ -684,6 +735,9 @@ static void lifeRaiseStage(DoomRPG_t* runtime,const EspNativeSubtype10Reservatio
         assert(EspNativeSubtype10Reservations_valid(reserved,&savedLife,m,lifeTx.positions,&combatOwner.deathOrigins));
         if(!abort)break;
     }
+    assert(guardedCommits==2U*spatial&&guardedRejects==20U*spatial);
+    printf("[SUBTYPE10-P3B-B4F-B5LC2A-PREFLIGHT] %s map=%s target=%u trimmed=%u commits=%u rejects=%u topologyRollback=exact provider=INVALID\n",
+           spatial?"PASS":"TILE_MISMATCH",map,(unsigned)target,hidden,guardedCommits,guardedRejects);
     printf("[SUBTYPE10-P3B-B4F-B5LB2-VISUAL] %s map=%s target=%u trimmed=%u canonicalVisual=%u liveLink=%u painPreservesHide=%u rollback=%u entityGibHistory=deferred provider=INVALID\n",
            spatial?"PASS":"TILE_MISMATCH",map,(unsigned)target,hidden,spatial,spatial,spatial,spatial);
     printf("[SUBTYPE10-P3B-B4F-B5LB1-LINK] %s map=%s target=%u trimmed=%u reinsert=%u rollback=%u normalVisual=%u trimmedLiveVisual=deferred provider=INVALID\n",
