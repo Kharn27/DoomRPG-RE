@@ -660,6 +660,71 @@ static void lifeRaiseStage(DoomRPG_t* runtime,const EspNativeSubtype10Reservatio
                 interleaveExact(&before,&drops,&player,&savedRng,&savedOwner);
                 ++guardedRejects;
             }
+            /* B5l-c2b1: same actual resident record/origins and canonical
+             * topology, but temporary candidate lifecycle/claims owners.
+             * Keep the historical c2a witness independently intact. */
+            EspNativeMonsterLifecycle coreLife=life;
+            EspNativeSubtype10Reservations coreClaims=*reserved;
+            EspNativeSubtype10RaiseJournal journal={0};
+            const EspNativeSubtype10RaiseJournal emptyJournal={0};
+            unsigned coreRejects=0U;
+            for(unsigned fault=0;fault<4U;++fault){
+                EspNativeSubtype10RaisePublication bad=publication;
+                uint16_t actualTarget=target;
+                types.types=0U;
+                if(fault==0U)bad.logical.after.param1^=1U;
+                if(fault==1U)actualTarget=caster;
+                if(fault==2U)types.types=1U<<9U;
+                if(fault==3U)coreClaims=missing;
+                const EspNativeSubtype10Reservations claimsBefore=coreClaims;
+                assert(!EspNativeSubtype10RaisePublication_commitOwners(&bad,&coreLife,&coreClaims,
+                    &combatOwner.deathOrigins,lifeTx.positions,caster,actualTarget,tile,
+                    px,py,lifeReservationTypes,&types,&journal));
+                assert(!memcmp(&coreLife,&life,sizeof life)&&
+                       !memcmp(&coreClaims,&claimsBefore,sizeof coreClaims)&&
+                       !memcmp(&journal,&emptyJournal,sizeof journal)&&
+                       !memcmp(&topologyBefore,topology,sizeof topologyBefore)&&
+                       !memcmp(topologyBytes,topology->storage,topology->storageBytes));
+                interleaveExact(&before,&drops,&player,&savedRng,&savedOwner);
+                coreClaims=*reserved;
+                ++coreRejects;
+            }
+            types.types=0U;
+            assert(EspNativeSubtype10RaisePublication_commitOwners(&publication,&coreLife,&coreClaims,
+                &combatOwner.deathOrigins,lifeTx.positions,caster,target,tile,
+                px,py,lifeReservationTypes,&types,&journal));
+            assert(!memcmp(live,&stage.after,sizeof *live)&&
+                   !memcmp(&coreLife,&stage.lifecycle,sizeof coreLife)&&
+                   !memcmp(&coreClaims,&stage.reservations,sizeof coreClaims)&&
+                   !memcmp(&combatOwner.deathOrigins,&stage.origins,sizeof stage.origins)&&
+                   EspNativeSubtype10Reservations_valid(&coreClaims,&coreLife,m,lifeTx.positions,&combatOwner.deathOrigins));
+            assert(topology->stateFNV1a==publication.reinsert.afterFNV&&
+                   topology->nextLinkOrder==publication.reinsert.serialAfter);
+            assert(!EspNativeSubtype10RaisePublication_commitOwners(&publication,&coreLife,&coreClaims,
+                &combatOwner.deathOrigins,lifeTx.positions,caster,target,tile,
+                px,py,lifeReservationTypes,&types,&journal));
+            ++coreRejects;
+            /* An unexpected owner change cannot be silently overwritten by
+             * the inverse. Restore the injected fault, then abort exactly. */
+            live->param2^=1U;
+            assert(!EspNativeSubtype10RaisePublication_rollbackOwners(&journal));
+            assert(live->param2==(stage.after.param2^1U)&&
+                   topology->stateFNV1a==publication.reinsert.afterFNV);
+            live->param2^=1U;
+            ++coreRejects;
+            assert(EspNativeSubtype10RaisePublication_rollbackOwners(&journal));
+            assert(!EspNativeSubtype10RaisePublication_rollbackOwners(&journal));
+            ++coreRejects;
+            assert(!memcmp(&coreLife,&life,sizeof life)&&
+                   !memcmp(&coreClaims,reserved,sizeof coreClaims)&&
+                   !memcmp(&journal,&emptyJournal,sizeof journal)&&
+                   !memcmp(&topologyBefore,topology,sizeof topologyBefore)&&
+                   !memcmp(topologyBytes,topology->storage,topology->storageBytes));
+            interleaveExact(&before,&drops,&player,&savedRng,&savedOwner);
+            assert(EspNativeSubtype10Reservations_valid(&coreClaims,&coreLife,m,lifeTx.positions,&combatOwner.deathOrigins));
+            assert(coreRejects==7U);
+            printf("[SUBTYPE10-P3B-B4F-B5LC2B1-CORE] PASS map=%s target=%u trimmed=%u attempt=%u commit=1 rejects=%u rollback=exact pending=deferred provider=INVALID\n",
+                   map,(unsigned)target,hidden,abort,coreRejects);
             types.types=0U;
             assert(EspNativeSubtype10RaisePublication_commitReinsert(&publication,&life,reserved,
                 &combatOwner.deathOrigins,m,lifeTx.positions,caster,target,tile,px,py,lifeReservationTypes,&types));
