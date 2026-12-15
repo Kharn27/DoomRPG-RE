@@ -37,8 +37,9 @@ MIGRATIONS=[
   ]
 ]
 SOURCE_BLOB="53cf51951911aa17490673e5c62f40739090236d"
-# Exact pre-rebase SAVE source at c405e031 (P0e-c2 writer, P0f-a unchanged).
-SAVE_CONSOLIDATION_BLOB="83e02166bbae60cd302de83462075f31ff09bb55"
+# Exact P0f-b SAVE source with only the P7h5d refactor inverted.
+# Preflight/result changes are intentional; diagnostic lease behavior is not.
+SAVE_CONSOLIDATION_BLOB="c2a6e2cf544ad4f9beb5fff25ae053b25f1bdc49"
 
 def restore(current):
     for old,new,count in reversed(MIGRATIONS):

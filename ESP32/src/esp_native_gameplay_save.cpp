@@ -2801,7 +2801,8 @@ bool inventoryForRecord(const NativeSaveCore& record,
     bool ok = false;
     if (outInventory == nullptr ||
         !EspMapCatalog_isValidId(record.targetMapId) ||
-        EspAssetPack_isOpen()) {
+        EspAssetPack_isOpen() || EspAssetPack_isSourceProbeActive() ||
+        (EspNativeGameplaySession_isActive() && !EspAssetPack_isResident())) {
         return false;
     }
     name = EspMapCatalog_nameForId(record.targetMapId);
@@ -2977,7 +2978,7 @@ bool sessionConfigForPlayer(const EspNativeGameplayPlayerState& player,
     return true;
 }
 
-bool loadNow(void) {
+EspNativeSaveLoadResult loadNow(void) {
     LoadedSaveRecord& loaded = saveWorkspace.loaded;
     const NativeSaveCore* record;
     EspBspInventory inventory;
@@ -3021,7 +3022,7 @@ bool loadNow(void) {
     if (!readBestRecord(&loaded, &recoveredBackup)) {
         printf("[NATIVESAVE] LOAD-FAILED path=%s stage=READ reason=missing-or-invalid failClosed=yes\n",
                kLogPath);
-        return false;
+        return ESP_NATIVE_SAVE_LOAD_REJECTED;
     }
     record = &loaded.core;
     selectedPath = activeReadPath;
@@ -3029,7 +3030,18 @@ bool loadNow(void) {
     if (name == nullptr || name[0] == '\0') {
         printf("[NATIVESAVE] LOAD-FAILED path=%s stage=MAP_ID map=%u failClosed=yes\n",
                kLogPath, (unsigned int)record->targetMapId);
-        return false;
+        return ESP_NATIVE_SAVE_LOAD_REJECTED;
+    }
+
+    /* Validate the target BSP while the old session still owns its map.
+     * A settled resident PAK uses its existing logical lease; no second map. */
+    if (!inventoryForRecord(*record, &inventory)) {
+        printf("[NATIVESAVE] LOAD-FAILED path=%s stage=BSP_ID map=%u sourceBytes=%lu sourceCrc=%08lx sessionReset=no failClosed=yes\n",
+               kLogPath,
+               (unsigned int)record->targetMapId,
+               (unsigned long)record->sourceBytes,
+               (unsigned long)record->sourceCrc32);
+        return ESP_NATIVE_SAVE_LOAD_REJECTED;
     }
 
     /*
@@ -3068,17 +3080,6 @@ bool loadNow(void) {
     EspMapResidentLifecycle_resetAll();
     resetSpawnOwners();
 
-    if (!inventoryForRecord(*record, &inventory)) {
-        if (loadingPresentation) {
-            EspNativeTransitionPresentation_abortLoading("BSP_ID");
-        }
-        printf("[NATIVESAVE] LOAD-FAILED path=%s stage=BSP_ID map=%u sourceBytes=%lu sourceCrc=%08lx failClosed=yes\n",
-               kLogPath,
-               (unsigned int)record->targetMapId,
-               (unsigned long)record->sourceBytes,
-               (unsigned long)record->sourceCrc32);
-        return false;
-    }
     if (loadingPresentation) {
         EspNativeTransitionPresentation_checkpointProgress(30U, "BSP");
     }
@@ -3104,7 +3105,7 @@ bool loadNow(void) {
                (unsigned int)record->targetMapId,
                (unsigned long)record->runtimeFNV1a,
                actualRuntime);
-        return false;
+        return ESP_NATIVE_SAVE_LOAD_FAILED_AFTER_RESET;
     }
     if (loadingPresentation) {
         EspNativeTransitionPresentation_checkpointProgress(60U, "RUNTIME");
@@ -3209,7 +3210,7 @@ bool loadNow(void) {
                record->version >= kVersionV9 ? "required" : "legacy-none",
                versionHasDrops(record->version) ? "required" : "legacy-empty",
                (unsigned long)record->playerFNV1a);
-        return false;
+        return ESP_NATIVE_SAVE_LOAD_FAILED_AFTER_RESET;
     }
 
     if (record->version < kVersionV10) {
@@ -3358,7 +3359,7 @@ bool loadNow(void) {
         printf("[NATIVESAVE] LOAD-UI targetMap=%u progress=85 owner=retained-until-session-active gameplayPresents=blocked primeProgress=session-stages\n",
                (unsigned int)record->targetMapId);
     }
-    return true;
+    return ESP_NATIVE_SAVE_LOAD_RESUME_PENDING;
 }
 
 /*
@@ -4059,17 +4060,23 @@ extern "C" int EspNativeGameplaySave_hasReadableCheckpoint(void) {
     return 0;
 }
 
-extern "C" int EspNativeGameplaySave_loadCheckpoint(void) {
+extern "C" EspNativeSaveLoadResult EspNativeGameplaySave_loadCheckpointResult(void) {
     EspLoadSave_release();
-    if (slotMode == 0U && !EspNativeGameplaySave_hasReadableCheckpoint()) return 0;
+    if (slotMode == 0U && !EspNativeGameplaySave_hasReadableCheckpoint())
+        return ESP_NATIVE_SAVE_LOAD_REJECTED;
     if (slotMode != 0U) selectSaveSlot(slotFocus);
-    if (!loadNow()) return 0;
+    const auto result = loadNow();
+    if (result != ESP_NATIVE_SAVE_LOAD_RESUME_PENDING) return result;
     /*
      * V1..V11 do not serialize the legacy return route. Never leak a route from
      * the replaced live session into the restored checkpoint session.
      */
     EspNativeGameplaySave_clearTransitionRoute();
-    return 1;
+    return ESP_NATIVE_SAVE_LOAD_RESUME_PENDING;
+}
+
+extern "C" int EspNativeGameplaySave_loadCheckpoint(void) {
+    return EspNativeGameplaySave_loadCheckpointResult() == ESP_NATIVE_SAVE_LOAD_RESUME_PENDING;
 }
 
 extern "C" EspNativeGameplayHubStatus
@@ -4230,8 +4237,16 @@ EspNativeGameplayHub_handleAction(uint8_t action) {
              */
             printf("[NATIVESAVE] LOAD-BEGIN page=system row=LOAD sessionReplace=yes hubClose=session-reset\n");
             lastOperation = 2U;
-            lastOperationOk =
-                EspNativeGameplaySave_loadCheckpoint() ? 1U : 0U;
+            const auto result = EspNativeGameplaySave_loadCheckpointResult();
+            lastOperationOk = result == ESP_NATIVE_SAVE_LOAD_RESUME_PENDING ? 1U : 0U;
+            if (result == ESP_NATIVE_SAVE_LOAD_REJECTED) {
+                slotArmed = 0U;
+                mainArtVisible = mainArtCanLoad = false;
+                mainArtRejected = true;
+                printf("[NATIVESAVE] LOAD-TERMINAL result=rejected sessionReset=no selector=retained failClosed=yes\n");
+                if (!paintSaveOverlay()) return ESP_NATIVE_GAMEPLAY_HUB_IO_FAILED;
+                return ESP_NATIVE_GAMEPLAY_HUB_REDRAWN;
+            }
             slotMode = 0U;
             mainArtAllowed=mainArtVisible=mainArtCanLoad=mainArtRejected=false;
             statusCursor = kStatusSave;

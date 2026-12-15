@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""P0f-a characterization: real LOAD prefix and BSP identity predicate.
+"""P0f-b: real LOAD prefix and BSP identity predicate before teardown.
 
 Only the executable prefix up to loadFromEmpty is compiled. Controlled leaves
 represent read, PAK transport, presentation and destructive owners; this is
-NOT a real map restore or a physical PAK/SD proof. The destructive failures
-are expected witnesses of the existing bug, to be inverted by P0f-b.
+NOT a real map restore or a physical PAK/SD proof. Invert all P0f-a destructive
+witnesses and refuse existing PAK leases before opening a new logical lease.
 """
 from pathlib import Path
 import subprocess
@@ -12,6 +12,9 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = (ROOT / "src/esp_native_gameplay_save.cpp").read_text(encoding="utf-8")
+HEADER = (ROOT / "include/esp_native_gameplay_save_ui.h").read_text(encoding="utf-8")
+RESULT = HEADER[HEADER.index("typedef enum EspNativeSaveLoadResult_e {"):
+                HEADER.index("} EspNativeSaveLoadResult;")+len("} EspNativeSaveLoadResult;")]
 
 PRE = r'''
 #include <cassert>
@@ -38,12 +41,14 @@ enum class Fault {
 };
 static Fault fault;
 static bool oldSession, oldMap, oldPose, packOpen, loading, deferLoading;
+static bool sourceProbe, residentPack;
 static unsigned sessionResets, mapResets, spawnResets, opens, closes, reads;
 static unsigned begins, aborts, progress;
 static void fixture(Fault f = Fault::None) {
     fault=f;
     oldSession=oldMap=oldPose=true;
-    packOpen=loading=deferLoading=false;
+    packOpen=loading=deferLoading=sourceProbe=false;
+    residentPack=true;
     sessionResets=mapResets=spawnResets=opens=closes=reads=0;
     begins=aborts=progress=0;
     activeReadPath=nullptr;
@@ -71,6 +76,9 @@ static const char* EspMapCatalog_nameForId(uint32_t id) {
     return fault==Fault::EmptyName ? "" : "intro.bsp";
 }
 static bool EspAssetPack_isOpen() { return packOpen; }
+static bool EspAssetPack_isSourceProbeActive() { return sourceProbe; }
+static bool EspAssetPack_isResident() { return residentPack; }
+static bool EspNativeGameplaySession_isActive() { return oldSession; }
 static bool EspAssetPack_open(const char* path) {
     assert(!packOpen && !strcmp(path, ESP_ASSET_PACK_DEFAULT_PATH));
     ++opens;
@@ -96,7 +104,7 @@ int EspBspReader_inventoryPackEntry(const char* name, EspBspInventory* out) {
     return 1;
 }
 static void EspNativeGameplaySessionCoordinator_reset() {
-    assert(oldSession && oldMap);
+    assert(oldSession && oldMap && reads==1 && !packOpen);
     ++sessionResets;
     oldSession=false;
     packOpen=false;
@@ -124,7 +132,7 @@ static void EspNativeTransitionPresentation_checkpointProgress(unsigned p, const
     assert(loading && p>progress);
     progress=p;
 }
-static void EspNativeTransitionPresentation_abortLoading(const char* reason) {
+[[maybe_unused]] static void EspNativeTransitionPresentation_abortLoading(const char* reason) {
     assert(loading && !strcmp(reason,"BSP_ID"));
     ++aborts;
     loading=false;
@@ -135,7 +143,7 @@ POST = r'''
 int main() {
     // Leaf validation: injected transport/identity faults never touch the
     // resident owners. An already-open PAK is not adopted or closed.
-    unsigned leafRefusals=0, early=0, destructive=0;
+    unsigned leafRefusals=0, early=0, preservedRefusals=0, leaseRefusals=0;
     EspBspInventory inventory{};
     fixture();
     assert(inventoryForRecord(candidate,&inventory));
@@ -163,50 +171,61 @@ int main() {
         ++leafRefusals;
     }
 
-    // Actual LOAD prefix: read/map-name failures preserve the old owners.
-    for (Fault f : {Fault::Read,Fault::MapName,Fault::EmptyName}) {
+    // Actual LOAD prefix: read/map-ID/name failures preserve the old owners.
+    for (Fault f : {Fault::Read,Fault::MapId,Fault::MapName,Fault::EmptyName}) {
         fixture(f);
-        assert(!loadNow() && preserved() && !begins && !opens && !aborts);
+        assert(loadNow()==ESP_NATIVE_SAVE_LOAD_REJECTED && preserved() &&
+               !begins && !opens && !aborts);
         ++early;
     }
-    // Current bug characterization, not the desired final contract:
-    // all these refusals occur AFTER destruction of the resident session.
+    // Invert every P0f-a destructive witness, independent of presentation.
+    // Synthetic close failure leaves the modeled pack open; the production
+    // resident close is a logical flag clear, tested separately.
     for (Fault f : {Fault::Open,Fault::Inventory,Fault::Bytes,Fault::Crc,
                     Fault::Expected,Fault::Consumed,Fault::Trailing,
                     Fault::Plan,Fault::Close}) {
         for (bool deferred : {false,true}) {
             fixture(f);
             deferLoading=deferred;
-            assert(!loadNow() && destroyed() && begins==1 && !loading);
-            assert(aborts==(deferred?0U:1U));
-            assert(progress==(deferred?0U:10U));
-            ++destructive;
+            assert(loadNow()==ESP_NATIVE_SAVE_LOAD_REJECTED && preserved());
+            assert(!begins && !loading && !aborts && !progress);
+            assert(packOpen==(f==Fault::Close));
+            ++preservedRefusals;
         }
+    }
+    for (unsigned busy=0;busy<3;++busy) {
+        fixture();
+        packOpen=busy==0;sourceProbe=busy==1;residentPack=busy!=2;
+        assert(loadNow()==ESP_NATIVE_SAVE_LOAD_REJECTED && preserved());
+        assert(!begins && !opens && !closes && !reads && !aborts);
+        assert(packOpen==(busy==0) && sourceProbe==(busy==1));
+        ++leaseRefusals;
     }
     for (bool deferred : {false,true}) {
         fixture();
         deferLoading=deferred;
-        // true here ONLY means the extracted prefix reached loadFromEmpty.
-        assert(loadNow() && destroyed() && !packOpen && begins==1 && !aborts);
+        // Pending here ONLY means the extracted prefix reached loadFromEmpty.
+        assert(loadNow()==ESP_NATIVE_SAVE_LOAD_RESUME_PENDING && destroyed());
+        assert(!packOpen && begins==1 && !aborts && opens==1 && closes==1);
         assert(progress==(deferred?0U:30U));
     }
-    std::printf("PASS P0f-a characterization leafRefusals=%u earlyPreserved=%u "
-                "destructiveWitnesses=%u prefixReached=2 NOT-restored\n",
-                leafRefusals,early,destructive);
+    std::printf("PASS P0f-b leafRefusals=%u earlyPreserved=%u "
+                "inverted=%u leaseRefusals=%u prefixReached=2 NOT-restored\n",
+                leafRefusals,early,preservedRefusals,leaseRefusals);
 }
 '''
 
 def main():
-    start = SOURCE.index("bool loadNow(void) {")
+    start = SOURCE.index("EspNativeSaveLoadResult loadNow(void) {")
     end = SOURCE.index("    residentStatus = EspMapResidentLifecycle_loadFromEmpty(", start)
     leaf = SOURCE[SOURCE.index("bool inventoryForRecord("):SOURCE.index("void resetSpawnOwners(")]
-    prefix = SOURCE[start:end] + "    return true;\n}\n"
+    prefix = SOURCE[start:end] + "    return ESP_NATIVE_SAVE_LOAD_RESUME_PENDING;\n}\n"
     # Compile the real prefix including its local declarations. Unused locals
     # are expected because the suffix is deliberately not executed here.
     with tempfile.TemporaryDirectory(prefix="doom-save-load-p0fa-") as directory:
         root = Path(directory)
         cpp, exe = root / "load_prefix.cpp", root / "load_prefix"
-        cpp.write_text(PRE + leaf + prefix + POST, encoding="utf-8")
+        cpp.write_text(RESULT + "\n" + PRE + leaf + prefix + POST, encoding="utf-8")
         subprocess.run(["c++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
                         "-Wno-unused-variable", "-Wno-unused-but-set-variable",
                         "-I" + str(ROOT / "include"), str(cpp), "-o", str(exe)], check=True)

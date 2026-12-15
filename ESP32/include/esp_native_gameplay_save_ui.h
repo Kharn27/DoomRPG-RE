@@ -48,6 +48,14 @@ enum {
 /* Shared checkpoint entry points used by both HUB -> SYS and MENU_MAIN.
  * Load rebuilds the native resident world and arms a resumed gameplay session. */
 int EspNativeGameplaySave_hasReadableCheckpoint(void);
+/* Synchronous replacement outcome. RESUME_PENDING still requires session
+ * priming and successful world/HUD publication; not a playable-session proof. */
+typedef enum EspNativeSaveLoadResult_e {
+    ESP_NATIVE_SAVE_LOAD_REJECTED = 0,
+    ESP_NATIVE_SAVE_LOAD_FAILED_AFTER_RESET,
+    ESP_NATIVE_SAVE_LOAD_RESUME_PENDING
+} EspNativeSaveLoadResult;
+EspNativeSaveLoadResult EspNativeGameplaySave_loadCheckpointResult(void);
 int EspNativeGameplaySave_loadCheckpoint(void);
 
 /*
