@@ -66,6 +66,10 @@ int EspNativeGameplaySave_loadCheckpoint(void);
 EspSaveResumeState EspNativeGameplaySave_resumeOutcome(void);
 int EspNativeGameplaySave_publishResume(void);
 void EspNativeGameplaySave_abortResume(const char* reason);
+/* Outer-loop only, after composed session consumers have unwound.
+ * A failed resume is consumed once by the existing menu teardown owner. */
+void EspNativeGameplaySave_pollRecovery(uint32_t now);
+int EspNativeGameplaySave_takeRecovery(void);
 
 /*
  * Durable in-memory legacy EV_SAVEGAME return route.

@@ -139,6 +139,8 @@ P0FC_MIGRATIONS = [
 ]
 
 def restore(current):
+    from save_recovery_history import restore_pre_load_recovery
+    current=restore_pre_load_recovery("esp_native_gameplay_save.cpp",current)
     from save_resume_history import restore_pre_resume_publication
     current=restore_pre_resume_publication("esp_native_gameplay_save.cpp",current)
     for old,new in reversed(P0FC_MIGRATIONS):

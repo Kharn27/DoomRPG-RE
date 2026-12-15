@@ -37,6 +37,7 @@ struct EspMapRuntimeView {};
 using EspMapResidentLifecycleStatus = int;
 static struct { LoadedSaveRecord loaded; } saveWorkspace;
 static EspSaveResumeReceipt resumeReceipt{};
+static bool loadRecoveryQueued;
 static char kSavePath[48]="/slot01.sav";
 static char kBackupPath[52]="/slot01.sav.bak";
 static constexpr char kLegacySavePath[]="/legacy.sav";
@@ -56,7 +57,7 @@ static bool sourceProbe, residentPack;
 static unsigned sessionResets, mapResets, spawnResets, opens, closes, reads;
 static unsigned begins, aborts, progress;
 static void fixture(Fault f = Fault::None) {
-    fault=f;resumeReceipt={};
+    fault=f;resumeReceipt={};loadRecoveryQueued=false;
     oldSession=oldMap=oldPose=true;
     packOpen=loading=deferLoading=sourceProbe=false;
     residentPack=true;
@@ -118,6 +119,7 @@ int EspBspReader_inventoryPackEntry(const char* name, EspBspInventory* out) {
     out->plan.persistentBytes=(fault==Fault::Plan)?0U:512U;
     return 1;
 }
+static bool captureLoadRollback() {return true;}
 static void EspNativeGameplaySessionCoordinator_reset() {
     assert(oldSession && oldMap && reads==1 && !packOpen);
     ++sessionResets;

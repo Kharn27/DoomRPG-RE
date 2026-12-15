@@ -2096,8 +2096,13 @@ int EspNativeResidentGameplay_requestExitToMenuFromDeath(void) {
 void EspNativeResidentGameplay_serviceMenuExit(struct DoomRPG_s* doomRpgBase) {
     DoomRPG_t* doomRpg = (DoomRPG_t*)doomRpgBase;
     uint32_t finalFNV = 0U;
-    if (!gameplayState.exitRequested) return;
+    const int recoveringLoad = EspNativeGameplaySave_takeRecovery();
+    if (!gameplayState.exitRequested && !recoveringLoad) return;
     gameplayState.exitRequested = 0U;
+    if (recoveringLoad) {
+        PlatformInput_setTapCallback(NULL);
+        printf("[NATIVESAVE] LOAD-RECOVERY begin retry=no saveWrite=no\n");
+    }
 
     /* Only the outer loop may call this: all composed session consumers must
      * have returned before their map/HUD/cache references are invalidated.
@@ -2106,7 +2111,8 @@ void EspNativeResidentGameplay_serviceMenuExit(struct DoomRPG_s* doomRpgBase) {
     if (doomRpg == NULL || EspNativeRootOwners_live()->doomCanvas == NULL ||
         EspNativeRootOwners_live()->render == NULL ||
         EspNativeRootOwners_live()->menuSystem == NULL ||
-        !EspNativeResidentGameplay_isActive() || EspAssetPack_isOpen()) {
+        (!recoveringLoad &&
+         (!EspNativeResidentGameplay_isActive() || EspAssetPack_isOpen()))) {
         printf("[SYSEXIT] REFUSED reason=core-or-session-boundary teardown=no saveWrite=no\n");
         return;
     }
@@ -2130,6 +2136,7 @@ void EspNativeResidentGameplay_serviceMenuExit(struct DoomRPG_s* doomRpgBase) {
     EspHudPostLoadClear_reset();
     EspNativeGameplayDispatch_reset();
     EspNativeGameplaySave_clearTransitionRoute();
+    if (recoveringLoad) EspNativeGameplaySave_mainSelectorFinish();
 
     /* Reuse the existing native main-menu cleanup/model/painter. No implicit
      * checkpoint write, legacy menu router, or retained world underlay. */
@@ -2155,6 +2162,7 @@ void EspNativeResidentGameplay_serviceMenuExit(struct DoomRPG_s* doomRpgBase) {
         printf("[SYSEXIT] FAILED reason=menu-present input=disabled saveWrite=no\n");
         return;
     }
+    if (recoveringLoad) printf("[NATIVESAVE] LOAD-RECOVERY menu=ready retry=no saveWrite=no\n");
     printf("[SYSEXIT] MENU-READY frame=%08x session=off resident=empty saveWrite=no checkpoint=unchanged\n",
            (unsigned int)DoomRPG_esp32MainMenuFramebufferHash(EspNativeRootOwners_live()->render));
 }

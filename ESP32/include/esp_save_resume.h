@@ -37,4 +37,11 @@ static inline int EspSaveResume_abort(EspSaveResumeReceipt* receipt) {
     return 1;
 }
 
+// Cooperative deadline starts after synchronous restore, not before BSP I/O.
+// Unsigned subtraction tolerates millis() wrap; no retry or blocking loop.
+enum { ESP_SAVE_RESUME_TIMEOUT_MS = 120000U };
+static inline int EspSaveResume_expired(uint32_t now, uint32_t started) {
+    return (uint32_t)(now - started) >= ESP_SAVE_RESUME_TIMEOUT_MS;
+}
+
 #endif

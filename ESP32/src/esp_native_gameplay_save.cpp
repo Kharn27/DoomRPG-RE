@@ -327,6 +327,12 @@ uint8_t statusCursor;
 uint8_t lastOperation;
 uint8_t lastOperationOk;
 EspSaveResumeReceipt resumeReceipt{};
+EspNativeGameplayPlayerState loadRollbackPlayer{};
+uint32_t resumeStartedMs;
+uint16_t loadRollbackCompletion;
+bool loadRollbackArmed;
+bool loadRecoveryQueued;
+bool loadFromGameplay;
 static_assert(sizeof(EspSaveResumeReceipt) == 24U, "bounded LOAD receipt");
 uint8_t confirmationTarget = kNoConfirmation;
 
@@ -2866,9 +2872,37 @@ void resetSpawnOwners(void) {
     EspNativeGameplayDispatch_reset();
 }
 
+bool captureLoadRollback(void) {
+    if (!EspNativeGameplayPlayerState_snapshot(&loadRollbackPlayer)) return false;
+    loadRollbackCompletion = EspNativeGameplayPlayerState_completionCheckpoint();
+    loadRollbackArmed = true;
+    loadFromGameplay = EspNativeGameplaySession_isActive() != 0;
+    return true;
+}
+
+void rollbackLoadPlayer(void) {
+    if (!loadRollbackArmed) return;
+    loadRollbackArmed = false;
+    (void)EspNativeGameplayPlayerState_restore(&loadRollbackPlayer);
+    (void)EspNativeGameplayPlayerState_restoreCompletionCheckpoint(loadRollbackCompletion);
+    // The source map has been destroyed: its return route is no longer usable.
+    EspNativeGameplaySave_clearTransitionRoute();
+}
+
 void resetFailedLoad(void) {
+    // Release partial restore allocations before invalidating their map.
+    EspNativeGameplayMonsterPosition_reset();
+    EspNativeGameplayMonsterActivation_reset();
+    EspNativeGameplayMonsterState_reset();
+    EspNativeGameplayMonsterDrop_reset();
+    EspNativeGameplayActionEngine_reset();
+    EspNativeGameplayPlayerResources_reset();
     EspMapResidentLifecycle_resetAll();
     resetSpawnOwners();
+    rollbackLoadPlayer();
+    // MENU_MAIN already owns its synchronous recovery. HUB/DEATH must wait
+    // for the composed service stack to unwind before rebuilding MENU_MAIN.
+    if (loadFromGameplay) loadRecoveryQueued = true;
 }
 
 bool restoreView(const NativeSaveCore& record) {
@@ -3038,7 +3072,7 @@ LoadCandidatePath freezeSelectedLoadPath() {
 }
 
 EspNativeSaveLoadResult loadNow(void) {
-    if (resumeReceipt.state == ESP_SAVE_RESUME_PENDING)
+    if (resumeReceipt.state == ESP_SAVE_RESUME_PENDING || loadRecoveryQueued)
         return ESP_NATIVE_SAVE_LOAD_REJECTED;
     LoadedSaveRecord& loaded = saveWorkspace.loaded;
     const NativeSaveCore* record;
@@ -3115,6 +3149,7 @@ EspNativeSaveLoadResult loadNow(void) {
      * takes the shared framebuffer. No old-session cleanup may run after the
      * loading owner has begun.
      */
+    if (!captureLoadRollback()) return ESP_NATIVE_SAVE_LOAD_REJECTED;
     EspNativeGameplaySessionCoordinator_reset();
 
     loadingPresentation =
@@ -3430,6 +3465,7 @@ EspNativeSaveLoadResult loadNow(void) {
                      static_cast<uint8_t>(selectedPath.role),
                      static_cast<uint8_t>(record->targetMapId),
                      ESP_SAVE_RESUME_PENDING};
+    resumeStartedMs = millis();
     return ESP_NATIVE_SAVE_LOAD_RESUME_PENDING;
 }
 
@@ -4144,6 +4180,7 @@ extern "C" int EspNativeGameplaySave_publishResume(void) {
             runtime->arenaFNV1a, runtime->sourceBytes, runtime->sourceCrc32,
             EspNativeGameplaySession_isActive(),
             EspNativeTransitionPresentation_isLoadingActive())) return 0;
+    loadRollbackArmed = false;
     if (lastOperation == 2U) lastOperationOk = 1U;
     printf("[NATIVESAVE] LOAD-PUBLISHED slot=%u role=%u version=%u bytes=%u map=%u crc=%08lx runtime=%08lx session=playable\n",
            (unsigned)resumeReceipt.slot, (unsigned)resumeReceipt.role,
@@ -4155,6 +4192,7 @@ extern "C" int EspNativeGameplaySave_publishResume(void) {
 
 extern "C" void EspNativeGameplaySave_abortResume(const char* reason) {
     if (!EspSaveResume_abort(&resumeReceipt)) return;
+    loadRecoveryQueued = true;
     if (lastOperation == 2U) lastOperationOk = 0U;
     printf("[NATIVESAVE] LOAD-RESUME-FAILED slot=%u role=%u map=%u crc=%08lx reason=%s published=no\n",
            (unsigned)resumeReceipt.slot, (unsigned)resumeReceipt.role,
@@ -4162,8 +4200,24 @@ extern "C" void EspNativeGameplaySave_abortResume(const char* reason) {
            reason != nullptr ? reason : "unknown");
 }
 
+extern "C" void EspNativeGameplaySave_pollRecovery(uint32_t now) {
+    if (resumeReceipt.state != ESP_SAVE_RESUME_PENDING) return;
+    if (EspNativeGameplaySession_hasFailed()) {
+        EspNativeGameplaySave_abortResume("session-failed");
+    } else if (EspSaveResume_expired(now, resumeStartedMs)) {
+        EspNativeGameplaySave_abortResume("resume-deadline");
+    }
+}
+
+extern "C" int EspNativeGameplaySave_takeRecovery(void) {
+    if (!loadRecoveryQueued) return 0;
+    loadRecoveryQueued = false;
+    rollbackLoadPlayer();
+    return 1;
+}
+
 extern "C" EspNativeSaveLoadResult EspNativeGameplaySave_loadCheckpointResult(void) {
-    if (resumeReceipt.state == ESP_SAVE_RESUME_PENDING)
+    if (resumeReceipt.state == ESP_SAVE_RESUME_PENDING || loadRecoveryQueued)
         return ESP_NATIVE_SAVE_LOAD_REJECTED;
     EspLoadSave_release();
     if (slotMode == 0U && !EspNativeGameplaySave_hasReadableCheckpoint())

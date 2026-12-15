@@ -14,6 +14,7 @@
 #include "esp_native_config.h"
 #include "engine_metrics.h"
 #include "esp_native_gameplay_session.h"
+#include "esp_native_gameplay_save_ui.h"
 #include "esp_native_startup.h"
 #include "esp_native_resident_gameplay.h"
 #include "menu_bsp_probe.h"
@@ -639,6 +640,7 @@ void loop()
         EspNativeGameplaySessionCoordinator_service(doomRpg);
     }
     EspPerfDualcore_phase(P7Phase::Exit);
+    EspNativeGameplaySave_pollRecovery(millis());
     EspNativeResidentGameplay_serviceMenuExit(doomRpg);
     EspNativeStartup_serviceDeathRoute(doomRpg);
     /* SFX-P0: first validate the original WAV formats from verified PAK.

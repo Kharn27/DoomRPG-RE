@@ -73,6 +73,9 @@ def original_body_parity() -> None:
     marker = GUARD.encode("ascii")
     for filename, blob in BEFORE.items():
         current = (SOURCES / filename).read_bytes()
+        if filename == "esp_native_resident_gameplay.c":
+            from save_recovery_history import restore_pre_load_recovery
+            current = restore_pre_load_recovery(filename,current.decode("utf-8")).encode("utf-8")
         if filename == "esp_native_gameplay_session.c":
             from save_resume_history import restore_pre_resume_publication
             current = restore_pre_resume_publication(filename,current.decode("utf-8")).encode("utf-8")

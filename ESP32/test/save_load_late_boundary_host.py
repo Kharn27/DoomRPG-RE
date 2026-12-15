@@ -72,6 +72,13 @@ constexpr int ESP_MAP_RESIDENT_OK=0;
 static struct { LoadedSaveRecord loaded; } saveWorkspace;
 static EspSaveResumeReceipt resumeReceipt{};
 static_assert(sizeof(EspSaveResumeReceipt)==24);
+using EspNativeGameplayPlayerState=Player;
+static EspNativeGameplayPlayerState loadRollbackPlayer{},livePlayer{};
+static uint16_t loadRollbackCompletion,liveCompletion;
+static uint32_t resumeStartedMs,hostClock;
+static bool loadRollbackArmed,loadRecoveryQueued,loadFromGameplay,sourceGameplay;
+static unsigned routeClears,rollbackWrites,cleanupMask;
+static unsigned long millis(){return hostClock;}
 static uint8_t lastOperation,lastOperationOk;
 constexpr uint8_t SESSION_STAGE_GAMEPLAY=10,SESSION_STAGE_ACTIVE=11,SESSION_STAGE_FAILED=255;
 static struct { uint8_t stage,checkpointResume,failed; } sessionState;
@@ -112,6 +119,12 @@ static uint32_t fnv1aBytes(const uint8_t*,size_t); // defined by extracted body 
 static void fixture(unsigned v,bool defer,Gate f=NoFault) {
     version=v;role=(v-1)%4;fault=f;
     resumeReceipt={};lastOperation=2;lastOperationOk=0;
+    loadRollbackPlayer={};livePlayer={123};
+    liveCompletion=0x8002;loadRollbackCompletion=0;
+    loadRollbackArmed=loadRecoveryQueued=loadFromGameplay=false;
+    sourceGameplay=true;
+    routeClears=rollbackWrites=cleanupMask=0;
+    hostClock=0xffff0000U;resumeStartedMs=0;
     sessionState={SESSION_STAGE_GAMEPLAY,1,0};
     liveView={1,1};viewAvailable=true;residentActive=false;
     frameFault=0;frameTrace.clear();
@@ -157,7 +170,7 @@ static bool EspAssetPack_isOpen(){return packOpen;}
 static bool EspAssetPack_isSourceProbeActive(){return false;}
 static bool EspAssetPack_isResident(){return oldSession;}
 static bool EspNativeGameplaySession_isActive() {
-    return oldSession||(residentActive&&!sessionState.failed&&sessionState.stage==SESSION_STAGE_ACTIVE);
+    return (oldSession&&sourceGameplay)||(residentActive&&!sessionState.failed&&sessionState.stage==SESSION_STAGE_ACTIVE);
 }
 static const EspPlayerViewState* EspPlayerView_view() {return viewAvailable?&liveView:nullptr;}
 static bool EspNativeTransitionPresentation_isLoadingActive(){return loading;}
@@ -235,14 +248,22 @@ static const EspMapRuntimeView* EspMapRuntime_view() {
     return fault==RuntimeMissing?nullptr:&runtime;
 }
 static bool EspMapResidentLifecycle_isReady(){return fault!=ResidentReady;}
-static bool EspNativeGameplayPlayerState_restore(const Player*) {
+static bool EspNativeGameplayPlayerState_snapshot(Player* out) {*out=livePlayer;return true;}
+static uint16_t EspNativeGameplayPlayerState_completionCheckpoint(){return liveCompletion;}
+static bool EspNativeGameplayPlayerState_restoreCompletionCheckpoint(uint16_t c){liveCompletion=c;return true;}
+static void EspNativeGameplaySave_clearTransitionRoute(){++routeClears;}
+static bool EspNativeGameplayPlayerState_restore(const Player* p) {
+    livePlayer=*p;
+    if(p==&loadRollbackPlayer){++rollbackWrites;return true;}
     playerTouched=true;return hit(PlayerRestore);
 }
+static bool EspNativeGameplaySession_hasFailed(){return sessionState.failed;}
+
 static uint32_t EspNativeGameplayPlayerState_fingerprint() {
     return hit(PlayerFingerprint)?playerHash:0;
 }
 static bool restoreView(const NativeSaveCore&){pose=true;return hit(ViewRestore);}
-static bool EspPlayerFreshMap_restoreProgress(const Progress*){return hit(LevelProgress);}
+static bool EspPlayerFreshMap_restoreProgress(const Progress*){liveCompletion=0x8004;return hit(LevelProgress);}
 static bool reprimeHudOwners(const NativeSaveCore&){return hit(Hud);}
 static bool EspNativeGameplayPlayerResources_restore(const Resources*){return hit(ResourceRestore);}
 static bool EspMapScriptState_restore(const Script*){return hit(ScriptRestore);}
@@ -292,7 +313,20 @@ static bool EspNativeGameplaySession_configureResume(const EspNativeGameplaySess
 static void EspPlayerFreshMap_resumeLegacy(uint32_t map,uint32_t xp) {
     assert(configured&&map==1&&xp==8);++legacyProgress;
 }
-static void EspNativeGameplayMonsterDrop_reset(){assert(configured);++dropResets;}
+static void clearRestoreOwner(unsigned bit) {
+    assert(!oldSession&&newMap&&mapResets==1);
+    assert(cleanupMask==bit-1U);cleanupMask|=bit;
+}
+static void EspNativeGameplayMonsterPosition_reset(){clearRestoreOwner(1);}
+static void EspNativeGameplayMonsterActivation_reset(){clearRestoreOwner(2);}
+static void EspNativeGameplayMonsterState_reset(){clearRestoreOwner(4);}
+static void EspNativeGameplayMonsterDrop_reset(){
+    if(!configured){clearRestoreOwner(8);return;}
+    ++dropResets;
+}
+static void EspNativeGameplayActionEngine_reset(){clearRestoreOwner(16);}
+static void EspNativeGameplayPlayerResources_reset(){clearRestoreOwner(32);}
+
 static void EspNativeGameplayMonsterDrop_markPickupHistoryUnknown() {
     assert(configured&&dropResets==1);++unknownDrops;
 }
@@ -365,6 +399,8 @@ static void failed(bool defer,const std::vector<unsigned>& expectedProgress) {
     assert(progress==(defer?std::vector<unsigned>{}:expectedProgress));
     assert(!legacyProgress&&!dropResets&&!unknownDrops);
     assert(EspNativeGameplaySave_resumeOutcome()==ESP_SAVE_RESUME_IDLE);
+    assert(cleanupMask==63&&rollbackWrites==1&&routeClears==1&&!loadRollbackArmed);
+    assert(livePlayer.xpGained==123&&liveCompletion==0x8002&&loadRecoveryQueued==sourceGameplay);
 }
 
 static void pendingIdentity(unsigned v) {
@@ -373,6 +409,7 @@ static void pendingIdentity(unsigned v) {
     assert(resumeReceipt.version==v&&resumeReceipt.fileBytes==lengths[v]);
     assert(resumeReceipt.recordCrc==0x44455566&&resumeReceipt.runtimeFNV==arena);
     assert(resumeReceipt.sourceBytes==sourceBytes&&resumeReceipt.sourceCrc==sourceCrc);
+    assert(loadRollbackArmed&&resumeStartedMs==hostClock&&livePlayer.xpGained==8);
 }
 static void checkPublication(unsigned v,bool defer,unsigned& rejected,unsigned& commits,
                              unsigned& failures,unsigned& fresh) {
@@ -406,10 +443,12 @@ static void checkPublication(unsigned v,bool defer,unsigned& rejected,unsigned& 
     finishSessionFrame();
     assert(EspNativeGameplaySession_isActive()&&!loading&&lastOperationOk);
     assert(EspNativeGameplaySave_resumeOutcome()==ESP_SAVE_RESUME_PUBLISHED);
+    assert(!loadRollbackArmed&&!loadRecoveryQueued&&livePlayer.xpGained==8);
     assert(frameTrace==(defer?std::vector<unsigned>{}:std::vector<unsigned>{1,2,3,4,5,6}));
     assert(!EspNativeGameplaySave_publishResume());++rejected;
     EspNativeGameplaySave_abortResume("after-publication");
     assert(EspNativeGameplaySave_resumeOutcome()==ESP_SAVE_RESUME_PUBLISHED&&lastOperationOk);
+    assert(!EspNativeGameplaySave_takeRecovery());
     ++commits;
     if(!defer)for(unsigned f:{1U,3U,6U}) {
         fixture(v,defer);assert(loadNow()==ESP_NATIVE_SAVE_LOAD_RESUME_PENDING);
@@ -418,7 +457,10 @@ static void checkPublication(unsigned v,bool defer,unsigned& rejected,unsigned& 
         assert(!EspNativeGameplaySession_isActive()&&!loading&&!lastOperationOk);
         assert(EspNativeGameplaySave_resumeOutcome()==ESP_SAVE_RESUME_FAILED);
         assert(frameTrace.size()==f&&frameTrace.back()==f);
-        assert(aborts==(f==1?1U:0U));++failures;
+        assert(aborts==(f==1?1U:0U));
+        assert(EspNativeGameplaySave_takeRecovery()&&!EspNativeGameplaySave_takeRecovery());
+        assert(livePlayer.xpGained==123&&liveCompletion==0x8002&&!loadRollbackArmed&&rollbackWrites==1);
+        ++failures;
     }
     fixture(v,defer);assert(loadNow()==ESP_NATIVE_SAVE_LOAD_RESUME_PENDING);
     residentActive=true;++runtime.arenaFNV1a;finishSessionFrame();
@@ -442,11 +484,38 @@ static void checkPublication(unsigned v,bool defer,unsigned& rejected,unsigned& 
     ++fresh;
 }
 
+static void checkRecovery(unsigned v,bool defer,unsigned& timeout,unsigned& syncMenu,unsigned& failedPoll) {
+    fixture(v,defer);
+    assert(loadNow()==ESP_NATIVE_SAVE_LOAD_RESUME_PENDING);
+    // Wrap at 2^32; 119999 ms must still be pending, 120000 must abort.
+    EspNativeGameplaySave_pollRecovery(hostClock+ESP_SAVE_RESUME_TIMEOUT_MS-1U);
+    assert(resumeReceipt.state==ESP_SAVE_RESUME_PENDING&&!loadRecoveryQueued);
+    assert(!EspNativeGameplaySave_takeRecovery());
+    EspNativeGameplaySave_pollRecovery(hostClock+ESP_SAVE_RESUME_TIMEOUT_MS);
+    assert(resumeReceipt.state==ESP_SAVE_RESUME_FAILED&&loadRecoveryQueued);
+    assert(loadNow()==ESP_NATIVE_SAVE_LOAD_REJECTED);
+    assert(EspNativeGameplaySave_takeRecovery()&&!EspNativeGameplaySave_takeRecovery());
+    assert(livePlayer.xpGained==123&&liveCompletion==0x8002&&rollbackWrites==1&&routeClears==1);
+    EspNativeGameplaySave_pollRecovery(hostClock+ESP_SAVE_RESUME_TIMEOUT_MS+1U);
+    assert(!EspNativeGameplaySave_takeRecovery());++timeout;
+    fixture(v,defer);
+    assert(loadNow()==ESP_NATIVE_SAVE_LOAD_RESUME_PENDING);
+    sessionState.failed=1;EspNativeGameplaySave_pollRecovery(hostClock);
+    assert(resumeReceipt.state==ESP_SAVE_RESUME_FAILED&&EspNativeGameplaySave_takeRecovery());
+    assert(!EspNativeGameplaySave_takeRecovery()&&rollbackWrites==1&&livePlayer.xpGained==123);
+    ++failedPoll;
+    fixture(v,defer,PlayerRestore);sourceGameplay=false;
+    assert(loadNow()==ESP_NATIVE_SAVE_LOAD_FAILED_AFTER_RESET);
+    failed(defer,{10,30,60});
+    assert(!EspNativeGameplaySave_takeRecovery());++syncMenu;
+}
+
 int main() {
-    unsigned rejected=0,commits=0,failures=0,fresh=0;
+    unsigned rejected=0,commits=0,failures=0,fresh=0,timeout=0,syncMenu=0,failedPoll=0;
     unsigned controls=0,resident=0,restore=0,mutableResidueWitnesses=0;
     for(unsigned v=1;v<=12;++v)for(bool defer:{false,true}) {
         checkPublication(v,defer,rejected,commits,failures,fresh);
+        checkRecovery(v,defer,timeout,syncMenu,failedPoll);
         const auto stages=expected(v);
         fixture(v,defer);
         assert(loadNow()==ESP_NATIVE_SAVE_LOAD_RESUME_PENDING);
@@ -466,17 +535,21 @@ int main() {
             assert(loadNow()==ESP_NATIVE_SAVE_LOAD_FAILED_AFTER_RESET);
             failed(defer,{10,30,60});
             assert(trace==std::vector<Gate>(stages.begin(),stages.begin()+i+1));
-            // The real cleanup dispatch has no direct player-state reset.
-            // A controlled leaf can have mutated before returning failure.
-            // This witness is not a claim about actual surviving player bytes.
-            assert(playerTouched);++mutableResidueWitnesses;++restore;
+            // The P0f-d1 dirty-player witness is now inverted: the actual
+            // rollback dispatch restores the modeled source value.
+            assert(playerTouched&&livePlayer.xpGained==123&&rollbackWrites==1);
+            assert(EspNativeGameplaySave_takeRecovery()&&!EspNativeGameplaySave_takeRecovery());
+            ++mutableResidueWitnesses;++restore;
         }
     }
+    assert(timeout==24&&syncMenu==24&&failedPoll==24);
+    std::printf("PASS P0f-f recovery deadline=%u sync-menu=%u failed-poll=%u synchronous-owner-cleanup=%u source-player-restored=%u\n",
+                timeout,syncMenu,failedPoll,resident+restore,mutableResidueWitnesses);
     assert(rejected==336&&commits==24&&failures==108&&fresh==24);
     std::printf("PASS P0f-e publication committed=%u refused=%u terminal-failures=%u fresh=%u\n",
                 commits,rejected,failures,fresh);
     assert(controls==24&&resident==144&&restore==304&&mutableResidueWitnesses==304);
-    std::printf("PASS P0f-d1 full dispatch controls=%u resident=%u restore=%u cleanup-residue-model=%u NOT-playable\n",
+    std::printf("PASS P0f-d1 full dispatch controls=%u resident=%u restore=%u cleanup-residue-inverted=%u NOT-playable\n",
                 controls,resident,restore,mutableResidueWitnesses);
 }
 '''
@@ -489,13 +562,16 @@ def main():
     assert load.count("return ESP_NATIVE_SAVE_LOAD_RESUME_PENDING;")==1
     actual="".join(extract(s) for s in (
         "uint32_t fnv1aBytes(", "uint32_t countBits(", "constexpr bool versionHasDrops(",
-        "bool inventoryForRecord(", "void resetSpawnOwners(", "void resetFailedLoad("))
+        "bool inventoryForRecord(", "void resetSpawnOwners(", "bool captureLoadRollback(",
+        "void rollbackLoadPlayer(", "void resetFailedLoad("))
     # Actual receipt endpoints and actual final frame block, with controlled
     # renderer/HUD/present leaves. The full loadNow oracle stays intact.
     receipt="".join(extract(s) for s in (
         'extern "C" EspSaveResumeState EspNativeGameplaySave_resumeOutcome(',
         'extern "C" int EspNativeGameplaySave_publishResume(',
-        'extern "C" void EspNativeGameplaySave_abortResume('))
+        'extern "C" void EspNativeGameplaySave_abortResume(',
+        'extern "C" void EspNativeGameplaySave_pollRecovery(',
+        'extern "C" int EspNativeGameplaySave_takeRecovery('))
     session=(ROOT/"src/esp_native_gameplay_session.c").read_text()
     start=session.index("                /* Fresh startup keeps its existing activation ordering.")
     end=session.index('                printf("[ENGINESESSION] READY map=',start)
