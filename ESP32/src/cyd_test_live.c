@@ -1,4 +1,5 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_wire.h"
 #include "cyd_test_lazy_case.h"
 #include "esp_native_root_state.h"
 #include "Render.h"
@@ -156,6 +157,17 @@ static int pickupCellExcept(uint16_t tile,uint32_t except){
     return 1;
 }
 static int pickupCell(uint16_t tile){return pickupCellExcept(tile,UINT32_MAX);}
+/* Only publish the placement already admitted by the scenario's own
+ * collision/event/topology checks. Zero spawnParam must not become an
+ * override; preserve the historical writes before this refusal. */
+static __attribute__((noinline)) int publishFixtureSpawn(EspPlayerSpawnState* spawn,uint16_t tile,uint8_t angle){
+    spawn->tileIndex=tile;spawn->tileX=tile%32U;spawn->tileY=tile/32U;
+    spawn->worldX=spawn->tileX*64U+32U;spawn->worldY=spawn->tileY*64U+32U;
+    spawn->angle=angle;spawn->sourceSpawnParam=(uint32_t)tile|((uint32_t)angle<<10);
+    if(!spawn->sourceSpawnParam)return 0;
+    spawn->spawnSource=ESP_PLAYER_SPAWN_SOURCE_OVERRIDE;spawn->overrideUsed=1U;
+    return 1;
+}
 static int pickupPair(EspPlayerSpawnState* spawn,uint16_t* target){
     uint16_t best=1024U,bestTarget=1024U;
     int bestDistance=65;
@@ -179,10 +191,7 @@ static int pickupPair(EspPlayerSpawnState* spawn,uint16_t* target){
     if(best>=1024U){printf("[CYDTEST] ASSERT FAIL check=pickup_pair none=1\n");return 0;}
     /* Shape the already identity-checked initial spawn as an explicit test
      * override BEFORE publishing it through the ordinary view/spawn routes. */
-    spawn->tileIndex=best;spawn->tileX=best%32U;spawn->tileY=best/32U;
-    spawn->worldX=spawn->tileX*64U+32U;spawn->worldY=spawn->tileY*64U+32U;
-    spawn->angle=64U;spawn->sourceSpawnParam=(uint32_t)best|(64UL<<10);
-    spawn->spawnSource=ESP_PLAYER_SPAWN_SOURCE_OVERRIDE;spawn->overrideUsed=1U;
+    (void)publishFixtureSpawn(spawn,best,64U); // nonzero by construction
     *target=bestTarget;
     return 1;
 }
@@ -313,11 +322,7 @@ static int attackPair(EspPlayerSpawnState* spawn,uint16_t* target,uint16_t* spri
             EspNativeGameplayCollisionResult hit={0};
             if(EspNativeGameplayCollision_traceCardinalStep(x*64+32,y*64+32,tx*64+32,ty*64+32,&hit)!=ESP_NATIVE_GAMEPLAY_COLLISION_BLOCKED_ENTITY||
                hit.blockerSpriteIndex!=i||hit.blockerType!=type||hit.blockerSubType!=subtype||hit.linkedBlockers!=1U)continue;
-            spawn->tileIndex=(uint16_t)(y*32+x);spawn->tileX=x;spawn->tileY=y;
-            spawn->worldX=x*64+32;spawn->worldY=y*64+32;spawn->angle=angles[j];
-            spawn->sourceSpawnParam=(uint32_t)spawn->tileIndex|((uint32_t)spawn->angle<<10);
-            if(!spawn->sourceSpawnParam)continue;
-            spawn->spawnSource=ESP_PLAYER_SPAWN_SOURCE_OVERRIDE;spawn->overrideUsed=1U;
+            if(!publishFixtureSpawn(spawn,(uint16_t)(y*32+x),angles[j]))continue;
             if(monster==2)printf("[CYDTEST] SUBTYPE10-PAIR PASS spawn=267 target=268 sprite=149 pickup=133 type=6 subtype=2 collision=exact mutation=no\n");
             if(monster==3)printf("[CYDTEST] SUBTYPE10-PATH-PAIR PASS spawn=839 target=871 sprite=129 pickup=128 goal=903 collision=exact mutation=no\n");
             *target=tile;*spriteIndex=(uint16_t)i;return 1;
@@ -367,11 +372,7 @@ static int secretPair(EspPlayerSpawnState* spawn,CydTestSecretPlan* plan){
         for(unsigned j=0;j<4U;++j){
             int x=(int)(tile%32U)-dx[j],y=(int)(tile/32U)-dy[j];
             if(x<0||x>=32||y<0||y>=32||!pickupCell((uint16_t)(y*32+x)))continue;
-            spawn->tileIndex=(uint16_t)(y*32+x);spawn->tileX=x;spawn->tileY=y;
-            spawn->worldX=x*64+32;spawn->worldY=y*64+32;spawn->angle=angles[j];
-            spawn->sourceSpawnParam=(uint32_t)spawn->tileIndex|((uint32_t)spawn->angle<<10);
-            if(!spawn->sourceSpawnParam)continue;
-            spawn->spawnSource=ESP_PLAYER_SPAWN_SOURCE_OVERRIDE;spawn->overrideUsed=1U;
+            if(!publishFixtureSpawn(spawn,(uint16_t)(y*32+x),angles[j]))continue;
             return 1;
         }
     }
@@ -400,7 +401,7 @@ static int beginMode(CydTestLive* c,uint8_t map,uint32_t nowMs,uint16_t* pickupT
         printf("[CYDTEST] ASSERT FAIL check=live_status_init map=%u\n",map);
         return 0;
     }
-    printf("[CYDTEST] ENTRY-STATUS map=%u ready=1 active=0 stage=before-entry\n",map);
+    printf(CYD_TEST_WIRE("[CYDTEST] ENTRY-STATUS map=%u ready=1 active=0 stage=before-entry\n", "[CYDTEST] W1 1070 %u !\n"),map);
     if(EspMapResidentLifecycle_loadFromEmpty(EspMapCatalog_nameForId(map),
         &c->source.inventory,&resident)!=ESP_MAP_RESIDENT_OK||
        !CydTestFixture_matchesRuntime(&c->source)||
@@ -444,7 +445,7 @@ static int beginMode(CydTestLive* c,uint8_t map,uint32_t nowMs,uint16_t* pickupT
     result=EspNativeGameplaySession_configure(&config);
     if(!result)goto entryFailed;
     if(secret)
-        printf("[CYDTEST] LIVE-SPAWN map=1 tile=%u angle=%u arenaFNV=%08lx source=fixture-secret entry=real checkpoint=none pairTile=%u event=%u doors=%u secrets=%u\n",spawn.tileIndex,spawn.angle,(unsigned long)w->fnv,secret->tile,secret->event,secret->count,secret->secrets);
+        printf(CYD_TEST_WIRE("[CYDTEST] LIVE-SPAWN map=1 tile=%u angle=%u arenaFNV=%08lx source=fixture-secret entry=real checkpoint=none pairTile=%u event=%u doors=%u secrets=%u\n", "[CYDTEST] W1 1071 %u %u %08lx %u %u %u %u !\n"),spawn.tileIndex,spawn.angle,(unsigned long)w->fnv,secret->tile,secret->event,secret->count,secret->secrets);
     else if(crateSprite&&map==3U&&diagonal)
         printf("[CYDTEST] LIVE-SPAWN map=3 tile=%u angle=%u arenaFNV=%08lx source=fixture-subtype10-diagonal entry=real checkpoint=none pairTile=%u monsterSprite=%u\n",spawn.tileIndex,spawn.angle,(unsigned long)w->fnv,*pickupTarget,*crateSprite);
     else if(crateSprite&&map==3U)
@@ -452,16 +453,16 @@ static int beginMode(CydTestLive* c,uint8_t map,uint32_t nowMs,uint16_t* pickupT
     else if(crateSprite&&map==2U)
         printf("[CYDTEST] LIVE-SPAWN map=2 tile=%u angle=%u arenaFNV=%08lx source=fixture-subtype10 entry=real checkpoint=none pairTile=%u monsterSprite=%u\n",spawn.tileIndex,spawn.angle,(unsigned long)w->fnv,*pickupTarget,*crateSprite);
     else if(crateSprite&&map==1U)
-        printf("[CYDTEST] LIVE-SPAWN map=%u tile=%u angle=%u arenaFNV=%08lx source=fixture-monster entry=real checkpoint=none pairTile=%u monsterSprite=%u\n",
+        printf(CYD_TEST_WIRE("[CYDTEST] LIVE-SPAWN map=%u tile=%u angle=%u arenaFNV=%08lx source=fixture-monster entry=real checkpoint=none pairTile=%u monsterSprite=%u\n", "[CYDTEST] W1 1072 %u %u %u %08lx %u %u !\n"),
             map,spawn.tileIndex,spawn.angle,(unsigned long)w->fnv,*pickupTarget,*crateSprite);
     else if(crateSprite)
-        printf("[CYDTEST] LIVE-SPAWN map=%u tile=%u angle=%u arenaFNV=%08lx source=fixture-crate entry=real checkpoint=none pairTile=%u crateSprite=%u\n",
+        printf(CYD_TEST_WIRE("[CYDTEST] LIVE-SPAWN map=%u tile=%u angle=%u arenaFNV=%08lx source=fixture-crate entry=real checkpoint=none pairTile=%u crateSprite=%u\n", "[CYDTEST] W1 1073 %u %u %u %08lx %u %u !\n"),
             map,spawn.tileIndex,spawn.angle,(unsigned long)w->fnv,*pickupTarget,*crateSprite);
     else if(pickupTarget)
-        printf("[CYDTEST] LIVE-SPAWN map=%u tile=%u angle=%u arenaFNV=%08lx source=fixture-pair entry=real checkpoint=none pairTile=%u\n",
+        printf(CYD_TEST_WIRE("[CYDTEST] LIVE-SPAWN map=%u tile=%u angle=%u arenaFNV=%08lx source=fixture-pair entry=real checkpoint=none pairTile=%u\n", "[CYDTEST] W1 1074 %u %u %u %08lx %u !\n"),
             map,spawn.tileIndex,spawn.angle,(unsigned long)w->fnv,*pickupTarget);
     else
-        printf("[CYDTEST] LIVE-SPAWN map=%u tile=%u angle=%u arenaFNV=%08lx source=header entry=real checkpoint=none\n",
+        printf(CYD_TEST_WIRE("[CYDTEST] LIVE-SPAWN map=%u tile=%u angle=%u arenaFNV=%08lx source=header entry=real checkpoint=none\n", "[CYDTEST] W1 1075 %u %u %u %08lx !\n"),
             map,spawn.tileIndex,spawn.angle,(unsigned long)w->fnv);
     return 1;
 entryFailed:
@@ -610,7 +611,7 @@ int CydTestLive_release(CydTestLive* c){
     EspNativeFontSd_suspend();
     const uint32_t afterFont=heap_caps_get_free_size(MALLOC_CAP_8BIT);
     const int fontClean=EspNativeFontSd_cydTestIdle();
-    printf("[CYDTEST] LIVE-RECLAIM map=%u weaponIdle=%u fontIdle=%u heapBefore=%lu afterWeapon=%lu afterFont=%lu\n",
+    printf(CYD_TEST_WIRE("[CYDTEST] LIVE-RECLAIM map=%u weaponIdle=%u fontIdle=%u heapBefore=%lu afterWeapon=%lu afterFont=%lu\n", "[CYDTEST] W1 1076 %u %u %u %lu %lu %lu !\n"),
         c->source.mapId,(unsigned)weaponClean,(unsigned)fontClean,
         (unsigned long)before,(unsigned long)afterWeapon,(unsigned long)afterFont);
     if(!weaponClean||!fontClean||
@@ -620,7 +621,7 @@ int CydTestLive_release(CydTestLive* c){
     lease=NULL;
     return CydTestLive_idle();
 }
-static CydTestLive* suiteContextOwner;
+static void* suiteContextOwner;
 static const uint8_t maps[]={9U,1U,4U};
 static uint8_t barrelSafe=1U;
 static CydTestResult setup(void* p,uint8_t id){
@@ -700,7 +701,7 @@ static int barrelCase(CydTestLive* live){
     before.removedBits[166U>>3U]|=(uint8_t)(1U<<(166U&7U));
     before.removedBits[182U>>3U]|=(uint8_t)(1U<<(182U&7U));
     if(memcmp(before.removedBits,after.removedBits,sizeof(before.removedBits)))return 0;
-    printf("[CYDTEST] BARREL-RADIUS PASS map=4 root=166 second=182 lamp=156 tile=780 def=135 parm=0 chain=2 rngBytes=8 player=exact topology=exact script=exact lampState=exact removed=exact immutable=1 soundRestored=1 rngRestored=1 route=enemy-origin\n");
+    printf(CYD_TEST_WIRE("[CYDTEST] BARREL-RADIUS PASS map=4 root=166 second=182 lamp=156 tile=780 def=135 parm=0 chain=2 rngBytes=8 player=exact topology=exact script=exact lampState=exact removed=exact immutable=1 soundRestored=1 rngRestored=1 route=enemy-origin\n", "[CYDTEST] W1 1077 !\n"));
     return 1;
 }
 static CydTestResult step(void* p,uint8_t id){
@@ -724,7 +725,7 @@ static CydTestResult step(void* p,uint8_t id){
        !EspNativeGameplayPlayerState_restore(&before)||
        !EspNativeGameplayPlayerState_snapshot(&after)||memcmp(&after,&before,sizeof(after))||
        framebufferFNV()!=frame)return CYD_TEST_FAIL;
-    printf("[CYDTEST] LIVE-ACTIVE PASS map=%u session=1 hud=1 resident=1 frameFNV=%08lx playerRollback=1 audio=not-serviced checkpoint=none\n",
+    printf(CYD_TEST_WIRE("[CYDTEST] LIVE-ACTIVE PASS map=%u session=1 hud=1 resident=1 frameFNV=%08lx playerRollback=1 audio=not-serviced checkpoint=none\n", "[CYDTEST] W1 1078 %u %08lx !\n"),
         maps[id-1U],(unsigned long)frame);
     if(id==3U&&!barrelCase(c))return CYD_TEST_FAIL;
     return CYD_TEST_PASS;
@@ -738,8 +739,8 @@ static int teardown(void* p,uint8_t id){
 }
 CYD_TEST_LAZY_CALLBACKS(suiteContextLazy, CydTestLive, suiteContextOwner, setup, step, teardown)
 const CydTestSuite cydTestLiveSuite={
-    "live_session",sizeof(maps),60000U,suiteContextLazy_setup,suiteContextLazy_step,suiteContextLazy_teardown,
-    "LIVE SESSION",CYD_TEST_LIVE_GAMEPLAY,NULL
+    "live_session",sizeof(maps),60000U,CydTestLazy_setup,CydTestLazy_step,CydTestLazy_teardown,
+    "LIVE SESSION",CYD_TEST_LIVE_GAMEPLAY,CYD_TEST_LAZY_CONTEXT(suiteContextLazy)
 };
 /* Separate public action witness: use the real input queue and the same
  * composed service, not a direct dispatch commit or synthetic pose. */
@@ -750,7 +751,7 @@ typedef struct {
     uint32_t seq,frame;
     uint8_t phase;
 } TurnCase;
-static TurnCase* turnContextOwner;
+static void* turnContextOwner;
 static CydTestResult turnSetup(void* p,uint8_t id){
     TurnCase* t=(TurnCase*)p;
     if(id!=1U||t->live.owns)return CYD_TEST_FAIL;
@@ -791,7 +792,7 @@ static CydTestResult turnStep(void* p,uint8_t id){
        EspNativeGameplayInput_peek()->pending||
        !EspNativeGameplayPlayerState_snapshot(&after)||memcmp(&after,&t->player,sizeof(after))||
        !CydTestFixture_matchesResidentRuntime(&t->live.source))return CYD_TEST_FAIL;
-    printf("[CYDTEST] LIVE-TURN PASS map=9 step=%u seq=%lu angle=%u frameFNV=%08lx position=stable player=exact immutable=1 queue=empty\n",
+    printf(CYD_TEST_WIRE("[CYDTEST] LIVE-TURN PASS map=9 step=%u seq=%lu angle=%u frameFNV=%08lx position=stable player=exact immutable=1 queue=empty\n", "[CYDTEST] W1 1079 %u %lu %u %08lx !\n"),
         t->phase,(unsigned long)t->seq,angle,(unsigned long)frame);
     if(t->phase==2U)return CYD_TEST_PASS;
     t->frame=frame;
@@ -804,7 +805,7 @@ static int turnTeardown(void* p,uint8_t id){
 }
 CYD_TEST_LAZY_CALLBACKS(turnContextLazy, TurnCase, turnContextOwner, turnSetup, turnStep, turnTeardown)
 const CydTestSuite cydTestTurnSuite={
-    "live_turn",1U,60000U,turnContextLazy_setup,turnContextLazy_step,turnContextLazy_teardown,
-    "LIVE TURN",CYD_TEST_LIVE_GAMEPLAY,NULL
+    "live_turn",1U,60000U,CydTestLazy_setup,CydTestLazy_step,CydTestLazy_teardown,
+    "LIVE TURN",CYD_TEST_LIVE_GAMEPLAY,CYD_TEST_LAZY_CONTEXT(turnContextLazy)
 };
 #endif

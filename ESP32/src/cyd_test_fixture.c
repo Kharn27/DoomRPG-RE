@@ -1,5 +1,6 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
 #include "cyd_test_fixture.h"
+#include <esp_heap_caps.h>
 #include "esp_map_catalog.h"
 #include "esp_map_runtime.h"
 #include "esp_map_events.h"
@@ -30,6 +31,23 @@ static int packIdle(void) {
         !EspAssetPack_isSourceProbeActive() && !EspAssetPack_isMapFlashActive();
 }
 int CydTestFixture_idle(void) { return packIdle() && !EspMapRuntime_isLoaded(); }
+/* The UI suites share read-only admission and final exact checks, not a
+ * synthetic render path. In particular Arsenal retains both real draws before
+ * comparison, and Hub retains its single pre-loop heap baseline. */
+__attribute__((noinline,noclone))
+CydTestResult CydTestFixture_idleCase(uint8_t id,uint8_t count) {
+    return id>=1U && id<=count && CydTestFixture_idle()?CYD_TEST_PASS:CYD_TEST_FAIL;
+}
+int CydTestFixture_idleTeardown(void* context,uint8_t id) {
+    (void)context;(void)id;
+    return CydTestFixture_idle();
+}
+__attribute__((noinline,noclone))
+int CydTestFixture_uiPlayerExact(const EspNativeGameplayPlayerState* before,
+    const EspNativeGameplayPlayerState* after,const unsigned* heap) {
+    return memcmp(before,after,sizeof(*after))==0 &&
+        (!heap || *heap==heap_caps_get_free_size(MALLOC_CAP_8BIT));
+}
 /* Called only after our own successful open from an idle boundary. The first
  * default PAK open can activate the verified boot cache (MAPFLASH V5).
  * Close our logical lease first, then deactivate ONLY the backing acquired

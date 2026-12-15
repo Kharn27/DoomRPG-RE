@@ -1,7 +1,9 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_wire.h"
 #include <Arduino.h>
 #include <string.h>
 #include "cyd_test_live.h"
+#include "cyd_test_mission_transaction.h"
 #include "cyd_test_lazy_case.h"
 #include "cyd_test_lcd.h"
 #include "esp_native_gameplay_pickup_miniature.h"
@@ -44,7 +46,7 @@ struct Context {
     bool soundOwned;
     int soundBefore;
 };
-Context* context=nullptr;
+void* context=nullptr;
 static_assert(sizeof(Context)<=2048,"bounded blink adapter");
 uint32_t clockNow(){return DoomRPG_GetUpTimeMS();}
 CydTestResult fail(const char* check,uint8_t id){
@@ -94,7 +96,7 @@ bool edge(Context& c,uint8_t id,uint8_t ordinal,uint8_t phase,uint8_t extraAck){
     const uint32_t delta=c.edges?s.phaseAtMs-c.lastAt:0U;
     const uint32_t minimum=!c.edges?0U:(!phase?55U:(phase&1U)?105U:60U);
     if(delta<minimum||(id==3U&&c.edges&&delta<500U))return false;
-    Serial.printf("[CYDTEST] PICKUP-BLINK EDGE PASS case=%u item=%u logical=%u phase=%u lit=%u at=%lu dt=%lu mask=%u acks=%u lcd=%lu pending=%u pixels=exact\n",
+    Serial.printf(CYD_TEST_WIRE("[CYDTEST] PICKUP-BLINK EDGE PASS case=%u item=%u logical=%u phase=%u lit=%u at=%lu dt=%lu mask=%u acks=%u lcd=%lu pending=%u pixels=exact\n", "[CYDTEST] W1 1022 %u %u %u %u %u %lu %lu %u %u %lu %u !\n"),
         (unsigned)id,(unsigned)ordinal,(unsigned)s.logical,(unsigned)s.phase,(unsigned)s.lit,
         (unsigned long)s.phaseAtMs,(unsigned long)delta,(unsigned)s.presentedMask,(unsigned)s.ackCount,
         (unsigned long)c.lcd.frames,(unsigned)s.pending);
@@ -140,9 +142,7 @@ bool queueRealPickup(Context& c){
         seed.record.spawnOrder=1U;seed.record.tileIndex=c.plannedTile;seed.record.defTile=def;
         seed.record.worldX=(uint16_t)c.targetX;seed.record.worldY=(uint16_t)c.targetY;
         seed.record.type=3U;seed.record.subtype=23U;seed.record.active=1U;
-        c.soundBefore=EspNativeAudioIntent_isSoundEnabled();c.soundOwned=true;
-        if(!EspNativeAudioIntent_setSoundEnabled(0))return false;
-        EspEntranceMusic_stopBeforeLoading();
+        if(!CydTestMission_arm(c.soundOwned,c.soundBefore))return false;
         return EspNativeGameplayMonsterDrop_commit(&seed)&&
             CydTestLive_queueWorldTap(&c.live,x[i],y[i],actions[i],&c.seq);
     }
@@ -158,7 +158,7 @@ bool actualEdges(Context& c,const EspPickupMiniTestSnapshot& s){
            (q&&delta<((q&1U)?105U:60U))||
            !((s.pixelMask|s.freshMask)&(1U<<q))||
            (!(q&1U)&&!(s.pixelMask&(1U<<q))))return false;
-        Serial.printf("[CYDTEST] PICKUP-BLINK EDGE PASS case=5 item=0 logical=%u phase=%u lit=%u at=%lu dt=%lu mask=%u acks=%u lcd=%lu pending=0 pixels=%s\n",
+        Serial.printf(CYD_TEST_WIRE("[CYDTEST] PICKUP-BLINK EDGE PASS case=5 item=0 logical=%u phase=%u lit=%u at=%lu dt=%lu mask=%u acks=%u lcd=%lu pending=0 pixels=%s\n", "[CYDTEST] W1 1089 %u %u %u %lu %lu %u %u %lu %s !\n"),
             (unsigned)c.logical,q,1U-(q&1U),(unsigned long)at,(unsigned long)delta,
             (1U<<(q+1U))-1U,q+1U,(unsigned long)lcd,(s.pixelMask&(1U<<q))?"exact":"fresh");
         c.lastAt=at;c.lastLcd=lcd;++c.edges;
@@ -213,9 +213,8 @@ CydTestResult step(void* p,uint8_t id){
         return CYD_TEST_AGAIN;
     }
     if(c.stage==6U||c.stage==7U){
-        const auto status=CydTestLive_service(&c.live);
+        const auto status=CydTestMission_serviceIdle(c.live);
         if(status!=CYD_TEST_PASS)return status;
-        if(EspNativeGameplayInput_peek()->pending||EspNativeResidentGameplay_turnLampBusy())return CYD_TEST_AGAIN;
         if(!CydTestLcd_snapshot(c.lcd)||c.lcd.batch||!EspPickupMini_cydTestSnapshot(&s))
             return fail("real_transport",id);
         if(c.stage==6U){
@@ -232,7 +231,7 @@ CydTestResult step(void* p,uint8_t id){
                EspMapScriptState_fingerprint()!=c.script||!CydTestPickupBlink_rngBytes(c.rng,sizeof(c.rng))||
                (!s.active&&!s.pending&&s.presentedMask!=63U))return fail("real_commit",id);
             c.x=v->viewX;c.y=v->viewY;c.turns=t->scheduledTurns;c.stage=7U;
-            Serial.printf("[CYDTEST] PICKUP-BLINK REAL PASS case=5 tile=%u seq=%lu logical=%u picked=1 creditDelta=5 serial=1 taken=1 source=synthetic-drop script=exact\n",
+            Serial.printf(CYD_TEST_WIRE("[CYDTEST] PICKUP-BLINK REAL PASS case=5 tile=%u seq=%lu logical=%u picked=1 creditDelta=5 serial=1 taken=1 source=synthetic-drop script=exact\n", "[CYDTEST] W1 1023 %u %lu %u !\n"),
                 (unsigned)c.plannedTile,(unsigned long)c.seq,(unsigned)c.logical);
         }
         if(!stable(c)||EspMapScriptState_fingerprint()!=c.script)return fail("real_stable",id);
@@ -240,7 +239,7 @@ CydTestResult step(void* p,uint8_t id){
         if(!actualEdges(c,s))return fail("real_edges",id);
         if(s.active||s.pending)return CYD_TEST_AGAIN;
         if(c.edges!=6U||s.lit||s.awaiting)return fail("real_final",id);
-        Serial.printf("[CYDTEST] PICKUP-BLINK DONE PASS case=5 edges=6 lcd=%lu player=exact turns=exact rng=exact immutable=1 fifo=empty restored=1 source=real-pickup checkpoint=none\n",
+        Serial.printf(CYD_TEST_WIRE("[CYDTEST] PICKUP-BLINK DONE PASS case=5 edges=6 lcd=%lu player=exact turns=exact rng=exact immutable=1 fifo=empty restored=1 source=real-pickup checkpoint=none\n", "[CYDTEST] W1 1024 %lu !\n"),
             (unsigned long)c.lcd.frames);
         return CYD_TEST_PASS;
     }
@@ -249,7 +248,7 @@ CydTestResult step(void* p,uint8_t id){
         if(wait<500U)return CYD_TEST_AGAIN;
         if(!EspPickupMini_cydTestSnapshot(&s)||!s.awaiting||s.ackCount||s.phase)
             return fail("unacked_expired",id);
-        Serial.printf("[CYDTEST] PICKUP-BLINK DELAY PASS case=3 phase=0 acks=0 lcd=%lu wait=%lu suppressed=1\n",
+        Serial.printf(CYD_TEST_WIRE("[CYDTEST] PICKUP-BLINK DELAY PASS case=3 phase=0 acks=0 lcd=%lu wait=%lu suppressed=1\n", "[CYDTEST] W1 1025 %lu %lu !\n"),
             (unsigned long)c.lcd.frames,(unsigned long)wait);
         if(!present(c)||!edge(c,id,0U,0U,0U))return fail("late_first",id);
         c.stage=2U;return CYD_TEST_AGAIN;
@@ -280,7 +279,7 @@ CydTestResult step(void* p,uint8_t id){
            s.ackCount!=2U||s.presentedMask!=1U||!s.pixelsExact||s.phaseAtMs-c.waitAt<500U)
             return fail("modal_return",id);
         c.lcd=now;
-        Serial.printf("[CYDTEST] PICKUP-BLINK MODAL PASS case=4 phase=0 mask=1 acks=2 lcd=%lu at=%lu dt=%lu hidden=%lu pixels=exact\n",
+        Serial.printf(CYD_TEST_WIRE("[CYDTEST] PICKUP-BLINK MODAL PASS case=4 phase=0 mask=1 acks=2 lcd=%lu at=%lu dt=%lu hidden=%lu pixels=exact\n", "[CYDTEST] W1 1026 %lu %lu %lu %lu !\n"),
             (unsigned long)now.frames,(unsigned long)s.phaseAtMs,(unsigned long)(s.phaseAtMs-c.lastAt),
             (unsigned long)(s.phaseAtMs-c.waitAt));
         c.lastAt=s.phaseAtMs;c.stage=2U;return CYD_TEST_AGAIN;
@@ -293,7 +292,7 @@ CydTestResult step(void* p,uint8_t id){
     if(c.phase==5U){
         if(!EspPickupMini_cydTestSnapshot(&s)||s.active||s.pending||s.lit||
            (id!=4U&&!rect(c,false))||!stable(c))return fail("final",id);
-        Serial.printf("[CYDTEST] PICKUP-BLINK DONE PASS case=%u edges=%u lcd=%lu player=exact turns=exact rng=exact immutable=1 fifo=empty restored=1 source=visual-fixture checkpoint=none\n",
+        Serial.printf(CYD_TEST_WIRE("[CYDTEST] PICKUP-BLINK DONE PASS case=%u edges=%u lcd=%lu player=exact turns=exact rng=exact immutable=1 fifo=empty restored=1 source=visual-fixture checkpoint=none\n", "[CYDTEST] W1 1027 %u %u %lu !\n"),
             (unsigned)id,(unsigned)c.edges,(unsigned long)c.lcd.frames);
         return CYD_TEST_PASS;
     }
@@ -304,23 +303,17 @@ CydTestResult step(void* p,uint8_t id){
 int teardown(void* p,uint8_t){
     auto& c=*static_cast<Context*>(p);
     EspNativeGameplayPresentGate_cancel();
-    if(c.soundOwned)EspEntranceMusic_stopBeforeLoading();
-    const int ok=CydTestLive_release(&c.live);
-    bool soundRestored=true;
-    if(c.soundOwned){
-        soundRestored=EspNativeAudioIntent_setSoundEnabled(c.soundBefore)&&EspNativeAudioIntent_isSoundEnabled()==c.soundBefore;
-        c.soundOwned=false;
-    }
+    const auto closure=CydTestMission_release(c.live,c.soundOwned,c.soundBefore);
     CydTestLcd_reset();
     EspPickupMiniTestSnapshot s{};
-    const int idle=ok&&soundRestored&&EspPickupMini_cydTestSnapshot(&s)&&!s.active&&!s.pending;
-    Serial.printf("[CYDTEST] LIVE-OWNER map=9 idle=%u root=retained soundRestored=%u\n",(unsigned)idle,(unsigned)soundRestored);
+    const int idle=closure.released&&closure.soundRestored&&EspPickupMini_cydTestSnapshot(&s)&&!s.active&&!s.pending;
+    CydTestMission_reportOwner(9U,idle,closure);
     return idle;
 }
 CYD_TEST_LAZY_CALLBACKS(blink,Context,context,setup,step,teardown)
 }
 extern const CydTestSuite cydTestPickupBlinkSuite={
-    "pickup_blink",5U,60000U,blink_setup,blink_step,blink_teardown,
-    "PICKUP BLINK",CYD_TEST_LIVE_GAMEPLAY,nullptr
+    "pickup_blink",5U,60000U,CydTestLazy_setup,CydTestLazy_step,CydTestLazy_teardown,
+    "PICKUP BLINK",CYD_TEST_LIVE_GAMEPLAY,CYD_TEST_LAZY_CONTEXT(blink)
 };
 #endif

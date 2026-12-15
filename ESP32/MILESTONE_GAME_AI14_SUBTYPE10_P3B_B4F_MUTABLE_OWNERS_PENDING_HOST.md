@@ -167,3 +167,9 @@ Host-only exact-anchor overlay of MonsterCombat source at the pre-consequence di
 ## b4f-b5l-b3b-R — host compile recovery (pending CI)
 
 414aeff58a931aeb84a67e76e4a76dd69d4a8c21: normal PlatformIO and Inventory/Arsenal both SUCCESS on push 49408993326 / PR 49409002831. Both corpus jobs 152078808270 / 152079005105 stop at host compile: copied MonsterCombat TU cannot resolve its private quoted esp_native_audio_intent.h in ESP32/src. Restore the original TU quote search directory with a scoped -iquote unit.parent for the candidate compile only; no firmware or test assertion change. No second-death behavioral result from the failed runs. B5l-c remains gated; provider INVALID.
+
+## b4f-b5l-b3b-R qualification and P7 integration (15 December 2026)
+
+681c210c305782f99baf2e4ce641aa52e409d205: double CI 6/6 SUCCESS (49416252509 / 49416260412). Push corpus job 152104471733: 14/14 REDEATH witnesses across level01, level02, level03, level05, junction_destroyed, reactor, endgame (7 historical-gib + 7 ordinary). 14 direct + 14 splash commits, 28 exact rollbacks, normal RNG 7/5 vs gib 6/4, priority 5 vs 3, spent drop exact. Host-only; provider INVALID.
+
+Integrate actual main 02ab70cb95373f056cbde4cf5018d267545123d6 (39 commits since 68428bf44fc93aea62e35dc6dd283117d5322de4), retaining the 113 agent commits via a two-parent integration commit rather than rewriting the existing draft history (connector has no native git rebase). Preserve P7 baseline manifest 32/122 and all exact frozen wire/source hashes; append the existing SUBTYPE10 suite as 33rd/123rd case, migrate its lazy descriptor to P7 shared callbacks, preserve its long witnesses and main's compact ones. Inverse the bounded live fixture extension before P7's unchanged historical inverse tests; restore exact main blob, no hash relaxation. Combined CI and runner flash headroom pending; no material claim and no main ref update. B5l-c follows integrated CI.

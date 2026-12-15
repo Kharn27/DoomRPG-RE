@@ -792,7 +792,7 @@ int EspHubHd_draw(TFT_eSPI* display,const EspNativeGameplayPlayerState* p,uint8_
 #include "cyd_test_runner.h"
 #include "cyd_test_fixture.h"
 namespace {
-CydTestResult setup(void*,uint8_t id){return id>=1U&&id<=6U&&CydTestFixture_idle()?CYD_TEST_PASS:CYD_TEST_FAIL;}
+CydTestResult setup(void*,uint8_t id){return CydTestFixture_idleCase(id,6U);}
 CydTestResult step(void*,uint8_t id){
     EspNativeGameplayPlayerState p{};p.active=1;
     if(id==1U){
@@ -805,13 +805,14 @@ CydTestResult step(void*,uint8_t id){
             const auto r=EspInventoryUi_rect(i);
             if(EspInventoryUi_hit((r.l+r.r)/4,(r.t+r.b)/4)!=ESP_INVENTORY_MISS)return CYD_TEST_FAIL;
         }
+        Serial.printf("[CYDTEST] INVENTORY-UI PASS case=%u\n",(unsigned)id);
         return CYD_TEST_PASS;
     }
     auto draw=[&](uint8_t f,uint8_t prior,bool bright){
         const auto before=p;
         const unsigned heap=heap_caps_get_free_size(MALLOC_CAP_8BIT);
         return EspInventoryUi_draw(nullptr,&p,f,prior,bright,true)&&
-            !memcmp(&before,&p,sizeof(p))&&heap==heap_caps_get_free_size(MALLOC_CAP_8BIT);
+            CydTestFixture_uiPlayerExact(&before,&p,&heap);
     };
     if(id==2U){
         const unsigned quantities[]={0U,1U,99U};
@@ -855,12 +856,13 @@ CydTestResult step(void*,uint8_t id){
                EspHubHd_hit(page,(q.l+q.r)/4,(q.t+q.b)/4)!=ESP_HUB_HD_SYS_FIRST+i)return CYD_TEST_FAIL;
             const auto before=p;
             if(!EspHubHd_draw(nullptr,&p,(uint8_t)page,id==5U?nullptr:&sys,true)||
-               memcmp(&before,&p,sizeof(p))||heap!=heap_caps_get_free_size(MALLOC_CAP_8BIT))return CYD_TEST_FAIL;
+               !CydTestFixture_uiPlayerExact(&before,&p,&heap))return CYD_TEST_FAIL;
         }
     }else return CYD_TEST_FAIL;
+    Serial.printf("[CYDTEST] INVENTORY-UI PASS case=%u\n",(unsigned)id);
     return CYD_TEST_PASS;
 }
-int teardown(void*,uint8_t){return CydTestFixture_idle();}
+// Shared read-only idle teardown; never releases a foreign owner.
 }
-extern const CydTestSuite cydTestInventoryUiSuite={"inventory_ui",6U,15000U,setup,step,teardown,"INVENTORY UI",CYD_TEST_RUNTIME_ONLY,nullptr};
+extern const CydTestSuite cydTestInventoryUiSuite={"inventory_ui",6U,15000U,setup,step,CydTestFixture_idleTeardown,"INVENTORY UI",CYD_TEST_RUNTIME_ONLY,nullptr};
 #endif

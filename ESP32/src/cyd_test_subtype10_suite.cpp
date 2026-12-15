@@ -65,7 +65,7 @@ struct Context {
     int soundBefore;
     bool soundOwned,rngOwned,impactSeen;
 };
-static Context* owner;
+static void* owner;
 static bool seen=false;
 static unsigned nextMode=10U;
 static uint32_t hash(const void* data,size_t n){
@@ -686,7 +686,7 @@ static int teardown(void* p,uint8_t){
 }
 CYD_TEST_LAZY_CALLBACKS(subtype10Lazy, Context, owner, setup, step, teardown)
 extern const CydTestSuite cydTestSubtype10Suite={
-    "subtype10",1U,60000U,subtype10Lazy_setup,subtype10Lazy_step,subtype10Lazy_teardown,
-    "SUBTYPE10",CYD_TEST_LIVE_GAMEPLAY,NULL
+    "subtype10",1U,60000U,CydTestLazy_setup,CydTestLazy_step,CydTestLazy_teardown,
+    "SUBTYPE10",CYD_TEST_LIVE_GAMEPLAY,CYD_TEST_LAZY_CONTEXT(subtype10Lazy)
 };
 #endif

@@ -457,6 +457,7 @@ int EspLoadSave_draw(TFT_eSPI* display,const EspLoadSaveReport* r) {
 
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
 #include "cyd_test_runner.h"
+#include "cyd_test_wire.h"
 #include "cyd_test_fixture.h"
 namespace {
 // Independent historical bitwise oracle, diagnostic ELF only.
@@ -494,95 +495,79 @@ bool referenceOverlays(File& pack,uint16_t* band,uint8_t* scratch,int top,
        !referenceOverlay(pack,band,scratch,top,3,232,201,reads))return false;
     return true;
 }
-bool compareDraw(const EspLoadSaveReport& r,uint8_t* fast,uint8_t* slow,size_t capacity) {
+// Shared diagnostic transaction. The original SD reference, bitwise CRC,
+// exact pixel oracle and regional re-read remain independent of ROM painting.
+// A failed dirty re-read or overlay must never be replaced by pixel equality.
+__attribute__((noinline,noclone))
+bool compareFrame(const EspLoadSaveReport& r,const EspLoadSaveReport* old,
+                  uint8_t* fast,uint8_t* slow,size_t capacity) {
+    const bool regional=old!=nullptr;
+    const uint32_t mask=regional?selectionBands(*old,r):0U;
+    const bool pulse=!regional && r.pulseOnly;
     BaseRomReader base;
     RomReader pack{kLoadPackRom,sizeof(kLoadPackRom),0};
     File referenceBase,reference;
-    bool ok=(r.pulseOnly || openExact(referenceBase,"/doomrpg/img/load_save/base_p3.rgb565",kBaseBytes)) &&
+    bool ok=(!regional || mask!=kAllBands) &&
+        (pulse || openExact(referenceBase,"/doomrpg/img/load_save/base_p3.rgb565",kBaseBytes)) &&
         openExact(reference,"/doomrpg/img/load_save/overlays_p3.rgb565",kPackBytes);
-    unsigned fastReads=0,slowReads=0,bands=0;
-    uint32_t cursor=UINT32_MAX;
+    unsigned fastReads=0,slowReads=0,bands=0,skips=0;
+    uint32_t cursor=UINT32_MAX,baseCursor=0;
     DrawTiming t;
     const int rowTop=ESP_LOAD_SAVE_ROW_TOP+ESP_LOAD_SAVE_ROW_PITCH*r.focus;
-    const int first=r.pulseOnly?(rowTop/B)*B:0;
-    const int end=r.pulseOnly?((rowTop+ESP_LOAD_SAVE_ROW_H+B-1)/B)*B:H;
+    const int first=pulse?(rowTop/B)*B:0;
+    const int end=pulse?((rowTop+ESP_LOAD_SAVE_ROW_H+B-1)/B)*B:H;
     auto* a=reinterpret_cast<uint16_t*>(fast);
     auto* b=reinterpret_cast<uint16_t*>(slow);
     for(int top=first;ok && top<end;top+=B){
-        if(r.pulseOnly)memset(fast,0,kBandBytes);
+        const bool dirty=regional && (mask&(1U<<(top/B)))!=0;
+        if(regional)ok=readBaseBand(base,fast,top,baseCursor,fastReads,t);
+        else if(pulse)memset(fast,0,kBandBytes);
         else {
             ok=readRaw(base,fast,kBandBytes,fastReads,t) &&
                checkCrc(fast,kBandBytes,kLoadBaseCrc[top/B],t) &&
                referenceCrc(fast,kBandBytes)==kLoadBaseCrc[top/B];
-            ++slowReads; // same base bytes, one logical read per path
+            ++slowReads; // same logical base read as historical full oracle
         }
         if(!ok)break;
-        if(r.pulseOnly)memset(slow,0,kBandBytes);
+        if(pulse)memset(slow,0,kBandBytes);
         else ok=referenceBase.read(slow,kBandBytes)==kBandBytes &&
             referenceCrc(slow,kBandBytes)==kLoadBaseCrc[top/B] &&
             memcmp(fast,slow,kBandBytes)==0;
         if(!ok)break;
+        // Real regional reader must also cope with gaps in the base.
+        if(dirty){
+            baseCursor=UINT32_MAX;
+            if(!readBaseBand(base,fast,top,baseCursor,fastReads,t)){ok=false;break;}
+        }
+        const EspLoadSaveReport& retained=regional&&!dirty?*old:r;
         ok=composeOverlays(pack,a,fast+kBandBytes,capacity,cursor,top,r,fastReads,t) &&
-           referenceOverlays(reference,b,slow+kBandBytes,top,r,slowReads);
+           referenceOverlays(reference,b,slow+kBandBytes,top,retained,slowReads);
         if(!ok)break;
-        paint(a,top,r);paint(b,top,r);
+        paint(a,top,r);paint(b,top,retained);
         ok=memcmp(fast,slow,kBandBytes)==0;
-        if(ok)++bands;
+        if(regional){
+            if(dirty)++bands;else ++skips;
+        }else if(ok)++bands;
     }
     if(referenceBase)referenceBase.close();
     if(reference)reference.close();
-    ok=ok && bands==(unsigned)((end-first)/B) &&
-        base.decodedBands==(r.pulseOnly?0U:bands) &&
-        (capacity==kOverlayBytes?fastReads==slowReads:fastReads<slowReads);
-    Serial.printf("[CYDTEST] LOADUI-RGB %s page=%u mode=%s pulse=%u bright=%u bands=%u fastReads=%u rowReads=%u capacity=%u fastSource=ROM referenceSource=SD userIO=0\n",
-        ok?"PASS":"FAIL",(unsigned)r.page+1U,r.saving?"SAVE":"LOAD",(unsigned)r.pulseOnly,
-        (unsigned)r.bright,bands,fastReads,slowReads,(unsigned)capacity);
-    return ok;
-}
-// Bytewise old/new oracle: reconstruct the new screen using only the
-// planned dirty bands; every omitted band must equal the previous image.
-bool compareSelection(const EspLoadSaveReport& old,const EspLoadSaveReport& next,
-                      uint8_t* fast,uint8_t* slow){
-    const uint32_t mask=selectionBands(old,next);
-    BaseRomReader base;
-    RomReader pack{kLoadPackRom,sizeof(kLoadPackRom),0};
-    File referenceBase,reference;
-    bool ok=mask!=kAllBands && openExact(referenceBase,"/doomrpg/img/load_save/base_p3.rgb565",kBaseBytes) &&
-        openExact(reference,"/doomrpg/img/load_save/overlays_p3.rgb565",kPackBytes);
-    unsigned reads=0,refReads=0,bands=0,skips=0;
-    uint32_t cursor=UINT32_MAX,baseCursor=0;
-    DrawTiming t;
-    for(int top=0;ok && top<H;top+=B){
-        const bool dirty=(mask&(1U<<(top/B)))!=0;
-        ok=readBaseBand(base,fast,top,baseCursor,reads,t);
-        if(!ok)break;
-        ok=referenceBase.read(slow,kBandBytes)==kBandBytes &&
-           referenceCrc(slow,kBandBytes)==kLoadBaseCrc[top/B] &&
-           memcmp(fast,slow,kBandBytes)==0;
-        if(!ok)break;
-        // Actual regional reader must also cope with gaps in the base.
-        if(dirty){baseCursor=UINT32_MAX;ok=readBaseBand(base,fast,top,baseCursor,reads,t);}
-        const EspLoadSaveReport& retained=dirty?next:old;
-        ok=ok && composeOverlays(pack,reinterpret_cast<uint16_t*>(fast),fast+kBandBytes,
-                   kBatchOverlayBytes,cursor,top,next,reads,t) &&
-           referenceOverlays(reference,reinterpret_cast<uint16_t*>(slow),slow+kBandBytes,
-                   top,retained,refReads);
-        if(!ok)break;
-        paint(reinterpret_cast<uint16_t*>(fast),top,next);
-        paint(reinterpret_cast<uint16_t*>(slow),top,retained);
-        ok=memcmp(fast,slow,kBandBytes)==0;
-        if(dirty)++bands;else ++skips;
+    if(regional){
+        ok=ok && bands+skips==30U && skips>0U;
+        Serial.printf(CYD_TEST_WIRE("[CYDTEST] LOADUI-REGION %s page=%u mode=%s mask=%08lx bands=%u skipped=%u fastSource=ROM referenceSource=SD userIO=0\n", "[CYDTEST] W1 1103 %s %u %s %08lx %u %u !\n"),
+                      ok?"PASS":"FAIL",(unsigned)r.page+1U,r.saving?"SAVE":"LOAD",
+                      (unsigned long)mask,bands,skips);
+    }else{
+        ok=ok && bands==(unsigned)((end-first)/B) &&
+            base.decodedBands==(r.pulseOnly?0U:bands) &&
+            (capacity==kOverlayBytes?fastReads==slowReads:fastReads<slowReads);
+        Serial.printf(CYD_TEST_WIRE("[CYDTEST] LOADUI-RGB %s page=%u mode=%s pulse=%u bright=%u bands=%u fastReads=%u rowReads=%u capacity=%u fastSource=ROM referenceSource=SD userIO=0\n", "[CYDTEST] W1 1102 %s %u %s %u %u %u %u %u %u !\n"),
+            ok?"PASS":"FAIL",(unsigned)r.page+1U,r.saving?"SAVE":"LOAD",(unsigned)r.pulseOnly,
+            (unsigned)r.bright,bands,fastReads,slowReads,(unsigned)capacity);
     }
-    if(referenceBase)referenceBase.close();
-    if(reference)reference.close();
-    ok=ok && bands+skips==30U && skips>0U;
-    Serial.printf("[CYDTEST] LOADUI-REGION %s page=%u mode=%s mask=%08lx bands=%u skipped=%u fastSource=ROM referenceSource=SD userIO=0\n",
-                  ok?"PASS":"FAIL",(unsigned)next.page+1U,next.saving?"SAVE":"LOAD",
-                  (unsigned long)mask,bands,skips);
     return ok;
 }
 CydTestResult setupUi(void*,uint8_t id){
-    return id>=1U && id<=8U && CydTestFixture_idle()?CYD_TEST_PASS:CYD_TEST_FAIL;
+    return CydTestFixture_idleCase(id,8U);
 }
 CydTestResult stepUi(void*,uint8_t id){
     uint8_t* fast=(uint8_t*)heap_caps_malloc(kBatchScratchBytes,MALLOC_CAP_8BIT|MALLOC_CAP_INTERNAL);
@@ -616,22 +601,22 @@ CydTestResult stepUi(void*,uint8_t id){
         const uint8_t sample[]="123456789";
         ok=ok && crc32(sample,9)==0xcbf43926U && referenceCrc(sample,9)==crc32(sample,9) &&
            crc32(sample,8)!=0xcbf43926U &&
-           compareDraw(r,fast,slow,kBatchOverlayBytes) &&
-           compareDraw(r,fast,slow,kOverlayBytes);
+           compareFrame(r,nullptr,fast,slow,kBatchOverlayBytes) &&
+           compareFrame(r,nullptr,fast,slow,kOverlayBytes);
         r.pulseOnly=1U;
-        ok=ok && compareDraw(r,fast,slow,kBatchOverlayBytes);
+        ok=ok && compareFrame(r,nullptr,fast,slow,kBatchOverlayBytes);
         r.bright=0U;
-        ok=ok && compareDraw(r,fast,slow,kBatchOverlayBytes);
+        ok=ok && compareFrame(r,nullptr,fast,slow,kBatchOverlayBytes);
     }
     if(ok){
         r.pulseOnly=0U;r.armed=0U;r.bright=0U;
         EspLoadSaveReport next=r;
         next.armed=1U;next.bright=1U;
-        ok=compareSelection(r,next,fast,slow);
+        ok=compareFrame(next,&r,fast,slow,kBatchOverlayBytes);
         r=next;
         if(r.page!=3U)next.focus=(r.focus+1U)%ESP_LOAD_SAVE_ROWS;
         next.rejected=1U;next.armed=0U;next.bright=0U;
-        ok=ok && compareSelection(r,next,fast,slow);
+        ok=ok && compareFrame(next,&r,fast,slow,kBatchOverlayBytes);
         next.rows[next.focus].credits++;
         ok=ok && selectionBands(r,next)==kAllBands;
         next=r;next.page=(r.page+1U)%ESP_LOAD_SAVE_PAGES;
@@ -657,7 +642,7 @@ CydTestResult stepUi(void*,uint8_t id){
            readRaw(retainedOverlay,fast,370U,reads,lt) && checkCrc(fast,370U,kLoadPart0Crc[0],lt);
         EspLoadSave_release();
         ok=ok && !retainedOverlay && !retainOverlay;
-        Serial.printf("[CYDTEST] LOADUI-LEASE %s reads=%u open=0 userIO=0\n",ok?"PASS":"FAIL",reads);
+        Serial.printf(CYD_TEST_WIRE("[CYDTEST] LOADUI-LEASE %s reads=%u open=0 userIO=0\n", "[CYDTEST] W1 1104 %s %u !\n"),ok?"PASS":"FAIL",reads);
     }
     // Real read-only negative witnesses: a wrong row CRC and a short read at EOF.
     if(ok){

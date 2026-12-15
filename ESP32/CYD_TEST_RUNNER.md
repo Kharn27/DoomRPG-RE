@@ -1,7 +1,7 @@
 # CYD Test Runner — accepted common foundation (P6a)
 Issue #500, PR #501. Do not copy temporary boot probes into production, or cross-merge RES60 and GAME-COMPLETE-SCRIPT. P6 inverted 101/101 + P6a normal 100/100, both CI runs SUCCESS. Common foundation accepted; adopt from refreshed main after authorized merge, not via a cross-merge. The historical sections below retain their original milestone chronology. Current acceptance and limits are at the end.
 ## Run
-Build/upload esp32-cyd-test-runner or esp32-cyd-test-runner-inverted (same suites; panel profile only). Original DoomRPG-ESP32.pak on SD. No checkpoint. Serial 115200. Tap named suite or FULL REGRESSION; currently 50 registered cases only. Return menu after safe cleanup, park/reset after unsafe cleanup. FULL never implies unregistered coverage.
+Build/upload esp32-cyd-test-runner or esp32-cyd-test-runner-inverted (same suites; panel profile only). Original DoomRPG-ESP32.pak on SD. No checkpoint. Serial 115200. Tap named suite or FULL REGRESSION; current P7 registry is 122 cases / 32 suites (historical counts below retain their chronology). Return menu after safe cleanup, park/reset after unsafe cleanup. FULL never implies unregistered coverage.
 Report:
 ```sh
 python ESP32/scripts/cyd_test_report.py capture.log --sha <full-clean-commit> --profile inverted --min-full 2
@@ -132,3 +132,9 @@ P1b scoped hit physically PASS 4/4 at 0284a4636e9d764b37a55a8497c5b9d7c3de208f; 
 ## GAME-GIVEMAP P1 — physical runner acceptance (8 December 2026)
 
 Active SCRIPTS DIALOG 13 cases (four historical + nine original terminal closures), FULL 111 cases / 30 suites. Exact head `a0c9415b3631da878ad37eebfe1f949741e0644b`, one inverted cold boot 13+111=124/124 PASS, no fail/skip/unsafe. Nine terminal cases each pass twice, all 26 modal heap handbacks exact. See [milestone](MILESTONE_GAME_GIVEMAP_P1_PENDING_CYD.md). Normal spatial SELECT and terminal SAVE/LOAD not proven by this direct semantic runner. No new profile or flags. Historical counts above are retained as history.
+
+
+## CYD-TEST-RUNNER P7 — consolidation et PASS matériel (15 décembre 2026)
+
+[PR #538](https://github.com/Kharn27/DoomRPG-RE/pull/538), refs #500, [qualification et mesures ELF/BIN](MILESTONE_CYD_TEST_RUNNER_P7_CYD_PASS.md). Firmware testé `98931c38d2cdc4677c3bf5fe4e74ad0aa4160a78`, profil `esp32-cyd-test-runner-inverted`, un seul boot, deux FULL : **244/244 PASS, 0 FAIL/SKIP/UNSAFE**, 32 suites / 122 cas stables. 244 CLEAN memory=1 ; 122/122 restitutions heap exactes au second FULL (plateau 112052 B). Heap minimum échantillonné 46832 B, largest minimum 36852 B, stack HWM minimum 1516 B. Double CI et audit liés SUCCESS (49408875416/49408885886/49408875658). Gains BIN réels 12320 B Classic / 12304 B Inverted, marges 12752/12720 B ; production RAM/BIN delta 0, seules identités SHA attendues en rodata. Contrôle indépendant du log complet : registre exact, ordre, délais, gardes, syntaxe 1181 W1 et témoins ciblés UI/STORAGE ; exécution du validateur Python officiel non attestée dans cet environnement (sources GitHub accessibles séparément du log). Portée limitée aux suites enregistrées sur panneau Inverted ; pas de claim de full game parity, ni de qualification physique Classic. Post-test documentation only.
+
