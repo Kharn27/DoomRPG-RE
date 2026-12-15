@@ -202,7 +202,9 @@ def main():
         exe = d / "initial"
         src = ROOT / "ESP32/src"
         # Publisher bridge uses the normal host configuration (no runner-only gates).
-        # Actual singleton storage/lifetime at zero, one and full roster capacity.
+        # Actual singleton storage/lifetime and explicit historical LOAD routes.
+        from subtype10_world_session_history import check_session_routes
+        check_session_routes((src / "esp_native_gameplay_session.c").read_bytes())
         world_exe = d / "subtype10-world"
         subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
                         "-I", str(ROOT / "ESP32/include"),

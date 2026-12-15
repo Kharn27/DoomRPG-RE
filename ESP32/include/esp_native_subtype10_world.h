@@ -21,8 +21,8 @@ typedef enum EspNativeSubtype10WorldSource_e {
     ESP_SUBTYPE10_WORLD_LEGACY_LOAD=2
 } EspNativeSubtype10WorldSource;
 
-/* Explicit session-boundary operations, not called from any production
- * service yet. FRESH_MAP is a caller guarantee from the true map bootstrap,
+/* Explicit session-boundary operations. FRESH_MAP is a caller guarantee
+ * from the true map bootstrap,
  * never an inference from living HP, empty drops, or matching arena. A
  * legacy LOAD binds unknown history even if every monster is alive.
  * No lazy initialization, no replacement of an existing same/different
@@ -32,6 +32,19 @@ int EspNativeSubtype10World_begin(EspNativeSubtype10WorldSource source,
     const EspNativeGameplayMonsterView* monsters,
     const EspNativeGameplayMonsterPositionView* positions,
     const EspNativeSubtype10DeathOrigins* origins);
+
+/* Historical checkpoint admission after authoritative topology/monster
+ * restoration. A zero-enemy map owns no MonsterState or Position allocation;
+ * only this boundary may construct its empty logical roster from the arena
+ * and the independently supplied topology count. Nonempty views must match.
+ * Never call for a fresh map, even if a legacy checkpoint has no dead enemies. */
+int EspNativeSubtype10World_beginLegacyLoad(uint32_t arena, uint32_t enemyCount,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions);
+
+/* Pure identity borrow for explicit serialized session teardown, including
+ * failed admission after the immutable runtime has ceased to be available. */
+uint32_t EspNativeSubtype10World_boundArena(void);
 
 /* Pure read of the bound history, including UNKNOWN. Not a readiness
  * predicate: later consumers must cross-check live owners and provider.

@@ -68,7 +68,68 @@ static void exercise(unsigned count){
     printf("[SUBTYPE10-B5MA-WORLD] PASS roster=%u bytes=%u unknown=closed duplicate=closed arena=exact retire=exact provider=INVALID\n",count,(unsigned)sizeof known);
 }
 
+static void exerciseLegacyBoundary(unsigned count){
+    EspNativeGameplayMonsterRecord records[ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT]={0};
+    EspNativeGameplayMonsterPositionRecord position[ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT]={0};
+    EspNativeGameplayMonsterView monsters={0};
+    EspNativeGameplayMonsterPositionView positions={0};
+    const uint32_t arena=123U;
+    const EspNativeSubtype10Reservations emptyClaims={0};
+    monsters.count=positions.count=count;
+    monsters.sourceArenaFNV1a=positions.sourceArenaFNV1a=arena;
+    monsters.records=records; positions.records=position; positions.active=1U;
+    for(unsigned i=0;i<count;++i){
+        records[i].spriteIndex=position[i].spriteIndex=(uint16_t)i;
+        records[i].defTile=(uint16_t)i; records[i].subtype=10U;
+        records[i].alive=(uint8_t)(i%2U);
+    }
+    assert(EspNativeSubtype10World_boundArena()==0U);
+    assert(!EspNativeSubtype10World_beginLegacyLoad(0U,count,&monsters,&positions));
+    assert(!EspNativeSubtype10World_beginLegacyLoad(arena,101U,&monsters,&positions));
+    assert(!EspNativeSubtype10World_beginLegacyLoad(arena,0U,&monsters,NULL));
+    assert(!EspNativeSubtype10World_beginLegacyLoad(arena,0U,NULL,&positions));
+    if(count){
+        assert(!EspNativeSubtype10World_beginLegacyLoad(arena,count,NULL,&positions));
+        assert(!EspNativeSubtype10World_beginLegacyLoad(arena,count,&monsters,NULL));
+        assert(!EspNativeSubtype10World_beginLegacyLoad(arena+1U,count,&monsters,&positions));
+        positions.count=0U;
+        assert(!EspNativeSubtype10World_beginLegacyLoad(arena,count,&monsters,&positions));
+        positions.count=count; positions.active=0U;
+        assert(!EspNativeSubtype10World_beginLegacyLoad(arena,count,&monsters,&positions));
+        positions.active=1U; position[0].spriteIndex=1000U;
+        assert(!EspNativeSubtype10World_beginLegacyLoad(arena,count,&monsters,&positions));
+        position[0].spriteIndex=0U;
+    }
+    assert(EspNativeSubtype10World_boundArena()==0U);
+    for(unsigned reload=0;reload<3U;++reload){
+        /* Mixed dead/alive, then all alive: legacy provenance remains UNKNOWN. */
+        if(reload==1U)for(unsigned i=0;i<count;++i)records[i].alive=1U;
+        const EspNativeGameplayMonsterView* m=count?&monsters:NULL;
+        const EspNativeGameplayMonsterPositionView* p=count?&positions:NULL;
+        assert(EspNativeSubtype10World_beginLegacyLoad(arena,count,m,p));
+        const EspNativeSubtype10World* bound=EspNativeSubtype10World_view(arena);
+        assert(bound&&EspNativeSubtype10World_boundArena()==arena);
+        assert(!bound->lifecycle.orderKnown&&!bound->lifecycle.activeCount&&
+               !bound->lifecycle.inactive.count);
+        assert(!memcmp(&bound->reservations,&emptyClaims,sizeof emptyClaims));
+        for(unsigned i=0;i<count;++i){
+            assert(EspNativeMonsterLifecycle_raw(&bound->lifecycle,(uint16_t)i)==ESP_NATIVE_MONSTER_FATE_UNKNOWN);
+            assert(EspNativeMonsterDropOnce_raw(&bound->lifecycle.drops,(uint16_t)i)==ESP_NATIVE_DROP_ONCE_UNKNOWN);
+        }
+        const EspNativeSubtype10World before=*bound;
+        assert(!EspNativeSubtype10World_beginLegacyLoad(arena,count,m,p));
+        assert(!EspNativeSubtype10World_retire(arena+1U));
+        assert(!memcmp(bound,&before,sizeof before));
+        /* Same arena is only admissible after the explicit session retirement. */
+        assert(EspNativeSubtype10World_retire(EspNativeSubtype10World_boundArena()));
+        assert(!EspNativeSubtype10World_boundArena()&&!EspNativeSubtype10World_view(arena));
+    }
+    printf("[SUBTYPE10-B5MB1-LOAD] PASS roster=%u reload=3 unknown=exact refusals=closed retire=exact provider=INVALID\n",count);
+}
+
 int main(void){
     exercise(0U);exercise(1U);exercise(ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT);
+    exerciseLegacyBoundary(0U);exerciseLegacyBoundary(1U);
+    exerciseLegacyBoundary(ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT);
     return 0;
 }

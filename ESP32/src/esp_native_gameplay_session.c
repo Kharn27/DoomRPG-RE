@@ -19,6 +19,8 @@
 #include "esp_native_audio_intent.h" /* SOUND OFF never scans PAK before first frame */
 #include "esp_native_sfx_probe.h" /* drain one-shot PAK metadata before music starts */
 #include "esp_map_sprite_topology.h"
+#include "esp_map_runtime.h"
+#include "esp_native_subtype10_world.h"
 #include "esp_native_first_frame.h"
 #include "esp_native_gameplay_action_engine.h"
 #include "esp_native_gameplay_monster_combat.h"
@@ -131,7 +133,19 @@ static void printRamBudgetSnapshot(const char* label,
            (unsigned int)snapshot->largestDma);
 }
 
+/* Both reset and failed session admission own this serialized boundary.
+ * No subtype10 transaction is installed yet. Use the actual history identity,
+ * not a possibly already retired immutable runtime or an inferred fresh map. */
+static void retireSubtype10History(void) {
+    const uint32_t arena = EspNativeSubtype10World_boundArena();
+    if (arena != 0U && EspNativeSubtype10World_retire(arena)) {
+        printf("[SUBTYPE10WORLD] RETIRE arena=%08x history=empty\n",
+               (unsigned int)arena);
+    }
+}
+
 static void failSessionAt(uint8_t stage, const char* reason) {
+    retireSubtype10History();
     if (EspAssetPack_isOpen()) EspAssetPack_close();
     if (sessionState.checkpointResume != 0U &&
         EspNativeTransitionPresentation_isLoadingActive()) {
@@ -235,6 +249,7 @@ void EspNativeGameplaySession_reset(void) {
     /* The last rollback opportunity ended with the gameplay owner. Do not
      * carry its lazy journal or topology snapshot into MENU/LOAD/CHANGEMAP. */
     EspNativeGameplayEventChain_reset();
+    retireSubtype10History();
     EspNativeGameplayHud_reset();
     EspNativeFirstFrame_reset();
     EspNativeGraphicsCatalog_reset();
@@ -413,6 +428,21 @@ void EspNativeGameplaySession_service(struct DoomRPG_s* doomRpgBase) {
                     failSession("checkpoint gib presentation adoption");
                     return;
                 }
+
+                /* This explicit LOAD route is the provenance, not HP or an
+                 * arena match. Bind only after the actual restored projections
+                 * have been adopted, including the zero-enemy no-allocation case. */
+                const EspMapRuntimeView* runtime = EspMapRuntime_view();
+                if (runtime == NULL || !EspMapRuntime_isLoaded() ||
+                    runtime->mapSpriteCount != topology->spriteCount ||
+                    !EspNativeSubtype10World_beginLegacyLoad(runtime->arenaFNV1a,
+                        topology->enemyCount, monsters, positions)) {
+                    failSession("checkpoint subtype10 history");
+                    return;
+                }
+                printf("[SUBTYPE10WORLD] BEGIN source=legacy-load arena=%08x monsters=%u history=unknown\n",
+                       (unsigned int)runtime->arenaFNV1a,
+                       (unsigned int)topology->enemyCount);
 
                 if (topology->enemyCount == 0U) {
                     printf("[ENGINESESSION] RESUME checkpoint=restored monsterState=empty/0 monsterPosition=empty preRender=yes freshFirstFrame=skipped dynamicLines=gameplay-wrapper allocation=none\n");

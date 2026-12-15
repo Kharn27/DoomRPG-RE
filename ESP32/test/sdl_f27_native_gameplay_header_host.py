@@ -73,6 +73,9 @@ def original_body_parity() -> None:
     marker = GUARD.encode("ascii")
     for filename, blob in BEFORE.items():
         current = (SOURCES / filename).read_bytes()
+        if filename == "esp_native_gameplay_session.c":
+            from subtype10_world_session_history import restore_pre_subtype10_world_session
+            current = restore_pre_subtype10_world_session(current)
         if filename == "esp_native_gameplay_action_engine.c":
             from game_barrel_radius_history import restore_pre_barrel_radius
             current = restore_pre_barrel_radius(current)
