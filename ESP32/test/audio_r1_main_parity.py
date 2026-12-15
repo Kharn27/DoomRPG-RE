@@ -8,6 +8,15 @@ from native_boot_legals_history import restore_pre_boot_legals
 
 
 def restore_pre_audio_r1(text: str) -> str:
+    # SAVE P0e-b3b owns exactly the explicit SD mount and its include.
+    # Reverse these two independent edits; keep every historical blob SHA.
+    for current, original in (
+        ('#include "esp_save_sd_backend.h"\n', ''),
+        ('sdReady = EspSaveSdMount::begin(cyd::kSdCs, SPI, cyd::kSdFrequency);',
+         'sdReady = SD.begin(cyd::kSdCs, SPI, cyd::kSdFrequency);'),
+    ):
+        assert text.count(current) == 1, ("SAVE mount ownership drift", current)
+        text = text.replace(current, original, 1)
     # P5b: remove only the exact additive reveal permission around boot paint.
     for delta in ("#include \"esp_uac_menu_preview.h\"\n", "        EspUacMenuPreview_requestRootReveal(menuBuilt ? 1 : 0);\n", "        EspUacMenuPreview_requestRootReveal(0);\n"):
         assert text.count(delta) == 1, ("P5b boot reveal drift", delta)

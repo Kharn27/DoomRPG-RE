@@ -1328,6 +1328,43 @@ bool recordCurrentValid(
            monsterSpatialShapeValid(tail, prefix.core);
 }
 
+// Publication-only envelope gate. Unlike the compatibility LOAD reader,
+// a complete but unrecognized header is not permission to delete a file.
+// No capture workspace is touched; the codec still validates every byte
+// before classifying a recognized historical record as Valid or Invalid.
+inline bool knownHistoricalEnvelope(const char* path) {
+    if (path == nullptr) return false;
+    EspSdAudioGate::MainGuard sdTransaction;
+    File file = SD.open(path, FILE_READ);
+    if (!file) return false;
+    const size_t bytes = file.size();
+    uint8_t header[12];
+    const bool complete = file.read(header, sizeof(header)) == sizeof(header);
+    file.close();
+    if (!complete) return false;
+    const uint16_t version = uint16_t(header[8]) | (uint16_t(header[9]) << 8U);
+    const uint16_t declared = uint16_t(header[10]) | (uint16_t(header[11]) << 8U);
+    if (bytes != declared) return false;
+    const uint8_t* magic = nullptr;
+    size_t expected = 0;
+    switch (version) {
+    case kVersionV1: magic = kMagicV1; expected = sizeof(NativeSaveCore); break;
+    case kVersionV2: magic = kMagicV2; expected = sizeof(NativeSaveRecordV2); break;
+    case kVersionV3: magic = kMagicV3; expected = sizeof(NativeSaveRecordV3); break;
+    case kVersionV4: magic = kMagicV4; expected = sizeof(NativeSaveRecordV4); break;
+    case kVersionV5: magic = kMagicV5; expected = sizeof(NativeSaveRecordV5); break;
+    case kVersionV6: magic = kMagicV6; expected = kRecordBytesV6; break;
+    case kVersionV7: magic = kMagicV7; expected = kRecordBytesV7; break;
+    case kVersionV8: magic = kMagicV8; expected = kRecordBytesV8; break;
+    case kVersionV9: magic = kMagicV9; expected = kRecordBytesV9; break;
+    case kVersionV10: magic = kMagicV10; expected = kRecordBytesV10; break;
+    case kVersionV11: magic = kMagicV11; expected = kRecordBytesV11; break;
+    case kVersionV12: magic = kMagicV12; expected = kRecordBytesV11; break;
+    default: return false;
+    }
+    return bytes == expected && memcmp(header, magic, 8) == 0;
+}
+
 // This reader cannot certify absence: SD.exists() collapses IO errors.
 // Unsupported lengths are also indeterminate, not permission to erase.
 EspSaveFileState readRecordPathState(const char* path, LoadedSaveRecord* outRecord) {

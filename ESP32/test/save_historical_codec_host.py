@@ -12,7 +12,7 @@ from save_read_classification_host import ROOT, SOURCE, TYPES, BODY, PRE, LEAVES
 
 def body(source, name):
     # Match the definition, never an invocation or forward declaration.
-    m = re.search(r"^(?:static )?(?:int|uint8_t|uint16_t|uint32_t|bool) "
+    m = re.search(r"^(?:(?:static|inline) )?(?:int|uint8_t|uint16_t|uint32_t|bool) "
                   + re.escape(name) + r"\([^;{}]*\)\s*\{", source, re.M)
     assert m, name
     start = m.start()
@@ -384,7 +384,37 @@ static void populatedCampaign() {
                 valid,cross,local,ring);
 }
 
+static void publicationEnvelope() {
+    unsigned known=0, refused=0, corrupt=0, transport=0;
+    for(unsigned v=1;v<=12;++v) {
+        fixture(v);assert(knownHistoricalEnvelope("checkpoint"));
+        assert(handles==0&&allocations==0&&reads==1);++known;
+        fixture(v);disk[16]^=1;
+        assert(knownHistoricalEnvelope("checkpoint"));
+        assert(run()==State::Invalid);++corrupt;
+        fixture(v);disk[0]^=1;assert(!knownHistoricalEnvelope("checkpoint"));++refused;
+        fixture(v);set<uint16_t>(8,13);assert(!knownHistoricalEnvelope("checkpoint"));++refused;
+        fixture(v);set<uint16_t>(10,uint16_t(disk.size()-1));
+        assert(!knownHistoricalEnvelope("checkpoint"));++refused;
+        fixture(v);disk.push_back(0);assert(!knownHistoricalEnvelope("checkpoint"));++refused;
+        fixture(v);disk.pop_back();assert(!knownHistoricalEnvelope("checkpoint"));++refused;
+        fixture(v);failOpen=1;assert(!knownHistoricalEnvelope("checkpoint"));++transport;
+        fixture(v);failRead=1;shortBytes=11;assert(!knownHistoricalEnvelope("checkpoint"));++transport;
+        assert(handles==0&&allocations==0);
+    }
+    // A plausible future envelope with the exact current V12 length.
+    fixture(12);disk[7]='3';set<uint16_t>(8,13);seal();
+    assert(!knownHistoricalEnvelope("checkpoint"));++refused;
+    fixture(12);disk.resize(12);set<uint16_t>(10,12);
+    assert(!knownHistoricalEnvelope("checkpoint"));++refused;
+    fixture(12);assert(!knownHistoricalEnvelope(nullptr));++transport;
+    assert(known==12&&corrupt==12&&refused==62&&transport==25);
+    std::printf("PASS P0e-c1 envelope known=%u corrupt=%u refused=%u transport=%u\n",
+                known,corrupt,refused,transport);
+}
+
 int main() {
+    publicationEnvelope();
     unsigned crc=0,semantic=0,shape=0,unknown=0;
     for(unsigned v=1;v<=12;++v) {
         fixture(v);assert(run()==State::Valid);
@@ -448,6 +478,7 @@ def main():
         # Suppress verbose failure logs only, preserve real validator execution.
         cpp.write_text(PRE+'\n#include "esp_map_catalog.h"\n'+MAGIC+TYPES+STORAGE
                        +"\n#define printf(...) ((void)0)\n"+CODEC
+                       +"\n"+body(SOURCE,"knownHistoricalEnvelope")
                        +"\n#define malloc hostMalloc\n#define free hostFree\n"+BODY
                        +"\n#undef malloc\n#undef free\n#undef printf\n"+FIXTURE,encoding="utf-8")
         subprocess.run(["c++","-std=c++17",*flags,str(cpp),*objects,"-o",str(exe)],check=True)
