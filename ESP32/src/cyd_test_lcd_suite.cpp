@@ -1,4 +1,5 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_wire.h"
 #include "cyd_test_lazy_case.h"
 #include <Arduino.h>
 #include <string.h>
@@ -22,7 +23,7 @@ struct Context {
     uint8_t angle;
     bool started;
 };
-static Context* contextOwner;
+static void* contextOwner;
 static_assert(sizeof(Context)<=1024,"bounded LCD adapter");
 CydTestResult fail(const char* check,uint32_t frame){
     Serial.printf("[CYDTEST] ASSERT FAIL check=lcd_%s frame=%lu\n",check,(unsigned long)frame);
@@ -62,7 +63,7 @@ CydTestResult step(void* p,uint8_t id){
         if(!CydTestLcd_snapshot(c.previous)||c.previous.frames||c.previous.batch||
            c.previous.valid||c.previous.used)return fail("cold",0);
         c.started=true;
-        Serial.println("[CYDTEST] LCD-BEGIN PASS map=9 session=1 cold=1 source=real-frame audio=not-serviced checkpoint=none");
+        Serial.println(CYD_TEST_WIRE("[CYDTEST] LCD-BEGIN PASS map=9 session=1 cold=1 source=real-frame audio=not-serviced checkpoint=none", "[CYDTEST] W1 1064 !"));
         return CYD_TEST_AGAIN;
     }
     const uint32_t n=c.completed+1U;
@@ -92,7 +93,7 @@ CydTestResult step(void* p,uint8_t id){
            !now.valid||now.valid!=c.previous.valid||now.used!=c.previous.used)
             return fail("rollover",n);
         c.firstPartial=c.previous.partial;
-        Serial.printf("[CYDTEST] LCD-ROLLOVER PASS frames=1024 batch=2 cached=%u partialBeforeClose=%lu\n",
+        Serial.printf(CYD_TEST_WIRE("[CYDTEST] LCD-ROLLOVER PASS frames=1024 batch=2 cached=%u partialBeforeClose=%lu\n", "[CYDTEST] W1 1065 %u %lu !\n"),
             (unsigned)__builtin_popcount(now.valid),(unsigned long)c.firstPartial);
     }else{
         if(now.batch!=c.previous.batch||now.frames!=c.previous.frames+1U||
@@ -123,7 +124,7 @@ CydTestResult step(void* p,uint8_t id){
        !CydTestFixture_matchesResidentRuntime(&c.live.source)||
        now.batch!=1U||now.frames!=tail||now.forced!=9U||now.invalid!=1U||!now.partial)
         return fail("final",n);
-    Serial.printf("[CYDTEST] LCD-ENDURANCE PASS frames=%lu batch=2 tail=%lu partial=%lu force=%lu bytes=%lu invalid=%lu coldFull=1 partialAfter=1 player=exact position=stable immutable=1\n",
+    Serial.printf(CYD_TEST_WIRE("[CYDTEST] LCD-ENDURANCE PASS frames=%lu batch=2 tail=%lu partial=%lu force=%lu bytes=%lu invalid=%lu coldFull=1 partialAfter=1 player=exact position=stable immutable=1\n", "[CYDTEST] W1 1066 %lu %lu %lu %lu %lu %lu !\n"),
         (unsigned long)n,(unsigned long)now.frames,(unsigned long)now.partial,
         (unsigned long)now.forced,(unsigned long)now.bytes,(unsigned long)now.invalid);
     return CYD_TEST_PASS;
@@ -137,7 +138,7 @@ int teardown(void* p,uint8_t){
 }
 /* Real modal owner round-trip. No direct toggle, pose or fake cache state.
  * Keep independent suite context, share only the existing lease callbacks. */
-static Context* ownersContextOwner;
+static void* ownersContextOwner;
 CydTestResult ownersStep(void* p,uint8_t id){
     auto& c=*static_cast<Context*>(p);
     if(id!=1U)return CYD_TEST_FAIL;
@@ -162,7 +163,7 @@ CydTestResult ownersStep(void* p,uint8_t id){
            !CydTestLcd_snapshot(c.previous)||c.previous.frames!=2U||
            c.previous.partial!=1U||!c.previous.valid||!stable())return fail("owners_prime",0);
         c.started=true;
-        Serial.println("[CYDTEST] LCD-OWNER-BEGIN PASS map=9 session=1 cold=1 source=real-frame audio=not-serviced checkpoint=none");
+        Serial.println(CYD_TEST_WIRE("[CYDTEST] LCD-OWNER-BEGIN PASS map=9 session=1 cold=1 source=real-frame audio=not-serviced checkpoint=none", "[CYDTEST] W1 1067 !"));
         uint32_t seq=0;
         if(!CydTestLive_queueWorldTap(&c.live,144,10,ESP_NATIVE_GAMEPLAY_ACTION_AUTOMAP,&seq))
             return fail("owners_open_queue",0);
@@ -178,7 +179,7 @@ CydTestResult ownersStep(void* p,uint8_t id){
            now.valid||now.used||now.frames!=c.previous.frames||
            now.bytes!=c.previous.bytes||now.partial!=c.previous.partial||
            now.invalid!=c.previous.invalid+1U)return fail("owners_modal",1);
-        Serial.printf("[CYDTEST] LCD-OWNER-MODAL PASS map=9 frames=%lu invalid=%lu valid=0 world=0 player=exact position=stable\n",
+        Serial.printf(CYD_TEST_WIRE("[CYDTEST] LCD-OWNER-MODAL PASS map=9 frames=%lu invalid=%lu valid=0 world=0 player=exact position=stable\n", "[CYDTEST] W1 1068 %lu %lu !\n"),
             (unsigned long)now.frames,(unsigned long)now.invalid);
         c.previous=now;
         uint32_t seq=0;
@@ -203,18 +204,18 @@ CydTestResult ownersStep(void* p,uint8_t id){
        after.invalid!=now.invalid||!stable()||
        !CydTestFixture_matchesResidentRuntime(&c.live.source))
         return fail("owners_resume",2);
-    Serial.println("[CYDTEST] LCD-OWNER-RETURN PASS map=9 frames=4 fullReturn=1 partialAfter=1 forceUnchanged=1 rejectedWorldTap=1 player=exact position=stable immutable=1 queue=empty");
+    Serial.println(CYD_TEST_WIRE("[CYDTEST] LCD-OWNER-RETURN PASS map=9 frames=4 fullReturn=1 partialAfter=1 forceUnchanged=1 rejectedWorldTap=1 player=exact position=stable immutable=1 queue=empty", "[CYDTEST] W1 1069 !"));
     return CYD_TEST_PASS;
 }
 }
 CYD_TEST_LAZY_CALLBACKS(contextLazy, Context, contextOwner, setup, step, teardown)
 extern const CydTestSuite cydTestLcdSuite={
-    "lcd_endurance",1U,180000U,contextLazy_setup,contextLazy_step,contextLazy_teardown,
-    "LCD ENDURANCE",CYD_TEST_LIVE_GAMEPLAY,NULL
+    "lcd_endurance",1U,180000U,CydTestLazy_setup,CydTestLazy_step,CydTestLazy_teardown,
+    "LCD ENDURANCE",CYD_TEST_LIVE_GAMEPLAY,CYD_TEST_LAZY_CONTEXT(contextLazy)
 };
 CYD_TEST_LAZY_CALLBACKS(ownersContextLazy, Context, ownersContextOwner, setup, ownersStep, teardown)
 extern const CydTestSuite cydTestLcdOwnersSuite={
-    "lcd_owners",1U,60000U,ownersContextLazy_setup,ownersContextLazy_step,ownersContextLazy_teardown,
-    "LCD OWNERS",CYD_TEST_LIVE_GAMEPLAY,NULL
+    "lcd_owners",1U,60000U,CydTestLazy_setup,CydTestLazy_step,CydTestLazy_teardown,
+    "LCD OWNERS",CYD_TEST_LIVE_GAMEPLAY,CYD_TEST_LAZY_CONTEXT(ownersContextLazy)
 };
 #endif

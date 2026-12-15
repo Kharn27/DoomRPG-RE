@@ -5,39 +5,38 @@
 #include <stdio.h>
 #ifdef __cplusplus
 #include <new>
-#define CYD_LAZY_ALLOC(T) (new(std::nothrow) T{})
-#define CYD_LAZY_FREE(P) delete (P)
+extern "C" {
+#endif
+/* Immutable operation table; the only mutable field is the separately
+ * owned void* slot. The runner serializes lifetimes, not owners. */
+typedef struct CydTestLazyOps {
+    void** owner;
+    size_t bytes;
+    CydTestResult (*setup)(void*,uint8_t);
+    CydTestResult (*step)(void*,uint8_t);
+    int (*teardown)(void*,uint8_t);
+    void* (*create)(void);
+    void (*destroy)(void*);
+} CydTestLazyOps;
+CydTestResult CydTestLazy_setup(void*,uint8_t);
+CydTestResult CydTestLazy_step(void*,uint8_t);
+int CydTestLazy_teardown(void*,uint8_t);
+#ifdef __cplusplus
+}
+template<class T> static void* CydTestLazy_new(){return new(std::nothrow) T{};}
+template<class T> static void CydTestLazy_delete(void* p){delete static_cast<T*>(p);}
+#define CYD_LAZY_ALLOCATOR(T) CydTestLazy_new<T>, CydTestLazy_delete<T>
 #define CYD_LAZY_ASSERT(T) static_assert(sizeof(T)<=2048U,"bounded diagnostic context")
 #else
-#include <stdlib.h>
-#define CYD_LAZY_ALLOC(T) ((T*)calloc(1,sizeof(T)))
-#define CYD_LAZY_FREE(P) free(P)
+#define CYD_LAZY_ALLOCATOR(T) NULL, NULL
 #define CYD_LAZY_ASSERT(T) _Static_assert(sizeof(T)<=2048U,"bounded diagnostic context")
 #endif
-/* The runner serializes case lifetimes. Allocate before setup, retain across
- * cooperative AGAIN ticks, and free only after the actual teardown proves
- * that every owner is idle. No production code, guard or case oracle changes.
- * A failed allocation never invokes the underlying callbacks; the runner
- * still executes the common afterCase guard and reports SETUP FAIL.
- * A failed teardown retains the context for safety and the runner parks. */
+/* A failed setup retains any allocated owner for mandatory teardown.
+ * A failed teardown retains the owner and the runner parks UNSAFE.
+ * C uses calloc/free; C++ retains exact value-init and typed destruction.
+ * A suite's context is this read-only descriptor, never the app context. */
 #define CYD_TEST_LAZY_CALLBACKS(PREFIX,T,OWNER,SETUP,STEP,TEARDOWN) \
     CYD_LAZY_ASSERT(T); \
-    static CydTestResult PREFIX##_setup(void* unused,uint8_t id) { \
-        (void)unused; \
-        if(OWNER)return CYD_TEST_FAIL; \
-        OWNER=CYD_LAZY_ALLOC(T); \
-        if(!OWNER){printf("[CYDTEST] CONTEXT-ALLOC FAIL case=%u bytes=%u\n",(unsigned)id,(unsigned)sizeof(T));return CYD_TEST_FAIL;} \
-        return SETUP(OWNER,id); \
-    } \
-    static CydTestResult PREFIX##_step(void* unused,uint8_t id) { \
-        (void)unused; \
-        return OWNER?STEP(OWNER,id):CYD_TEST_FAIL; \
-    } \
-    static int PREFIX##_teardown(void* unused,uint8_t id) { \
-        (void)unused; \
-        if(!OWNER)return 1; \
-        if(!TEARDOWN(OWNER,id))return 0; \
-        CYD_LAZY_FREE(OWNER); OWNER=NULL; \
-        return 1; \
-    }
+    static const CydTestLazyOps PREFIX##_ops={&(OWNER),sizeof(T),SETUP,STEP,TEARDOWN,CYD_LAZY_ALLOCATOR(T)};
+#define CYD_TEST_LAZY_CONTEXT(PREFIX) ((void*)&PREFIX##_ops)
 #endif

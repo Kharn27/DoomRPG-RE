@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""P7 baseline registry contract. Does not equate case counts with coverage."""
+import json
+from pathlib import Path
+import re
+
+root = Path(__file__).resolve().parents[2]
+manifest = json.loads((root / "ESP32/test/cyd_test_p7_baseline.json").read_text())
+suites = manifest["suites"]
+registry = (root / "ESP32/src/cyd_test_registry.cpp").read_text()
+body = re.search(r"\bcydTestSuites\[\]\s*=\s*\{(.*?)\};", registry, re.S).group(1)
+tokens = re.findall(r"\{[^{}]*\}|cydTest\w+Suite", body, re.S)
+assert not re.sub(r"\{[^{}]*\}|cydTest\w+Suite|[\s,]", "", body), "unparsed registry data"
+assert len(tokens) == len(suites) == manifest["registered_suites"]
+
+def count(expr, source):
+    if re.fullmatch(r"\d+U?", expr):
+        return int(expr.rstrip("U"))
+    if expr == "ESP_MAP_CATALOG_COUNT":
+        header = (root / "ESP32/include/esp_map_catalog.h").read_text()
+        return int(re.search(r"#define ESP_MAP_CATALOG_COUNT\s+(\d+)U?", header).group(1))
+    if expr in ("sizeof(maps)", "(uint8_t)DIALOG_CASE_COUNT"):
+        maps = re.search(r"\bmaps\[\]\s*=\s*\{([^{}]*)\}", source).group(1)
+        n = len(re.findall(r"\b\d+U?\b", maps))
+        if expr == "(uint8_t)DIALOG_CASE_COUNT":
+            hdr = (root / "ESP32/include/cyd_test_givemap_cases.h").read_text()
+            fixtures = re.search(r"\bgiveMapCases\[\]\s*=\s*\{(.*?)\n\};", hdr, re.S).group(1)
+            n += len(re.findall(r"^\s*\{\d+U,", fixtures, re.M))
+        return n
+    raise AssertionError(("unknown count expression", expr))
+
+for item, token in zip(suites, tokens):
+    source = (root / item["source"]).read_text()
+    if item["symbol"] is None:
+        assert token.startswith("{"), item
+        desc = token[1:-1]
+    else:
+        assert token == item["symbol"], (item, token)
+        desc = re.search(r"\bCydTestSuite\s+" + re.escape(token) +
+                         r"\s*=\s*\{(.*?)\};", source, re.S).group(1)
+    f = [v.strip() for v in desc.split(",")]
+    assert len(f) == 9, (item["name"], f)
+    actual = (json.loads(f[0]), count(f[1], source), int(f[2].rstrip("U")),
+              json.loads(f[6]), f[7])
+    expected = (item["name"], item["cases"], item["timeout_ms"],
+                item["label"], "CYD_TEST_" + item["mode"])
+    assert actual == expected, (actual, expected)
+    assert item["case_ids"] == list(range(1, item["cases"] + 1))
+assert sum(x["cases"] for x in suites) == manifest["registered_cases"]
+print("P7 registry contract PASS: 32 ordered suites, 122 stable case IDs, exact mode/label/deadline")

@@ -1,5 +1,6 @@
 /* Runtime-only lease. No real gameplay effect dispatch. */
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_wire.h"
 #include "cyd_test_lazy_case.h"
 #include "cyd_test_fixture.h"
 #include "cyd_test_runner.h"
@@ -13,8 +14,8 @@ typedef struct {
     CydTestFixture source;
     uint8_t ownsScript;
 } CursorCase;
-static CursorCase* contextOwner;
-static CursorCase* poseContextOwner;
+static void* contextOwner;
+static void* poseContextOwner;
 static CydTestResult acquire(CursorCase* c,uint8_t map){
     if(c->ownsScript||EspMapScriptState_isReady()||EspPlayerView_isReady()||
        EspNativeGameplayDispatch_isReady()||!CydTestFixture_idle())return CYD_TEST_FAIL;
@@ -29,7 +30,7 @@ static CydTestResult setup(void* p,uint8_t id){
     if(!id||id>sizeof(maps))return CYD_TEST_FAIL;
     const uint8_t map=maps[id-1U];
     if(acquire((CursorCase*)p,map)!=CYD_TEST_PASS)return CYD_TEST_FAIL;
-    printf("[CYDTEST] SCRIPT-CURSOR BEGIN map=%u arenaFNV=%08lx effects=modeled session=NOT_STARTED\n",
+    printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-CURSOR BEGIN map=%u arenaFNV=%08lx effects=modeled session=NOT_STARTED\n", "[CYDTEST] W1 1001 %u %08lx !\n"),
            (unsigned)map,(unsigned long)CydTestFixture_witness(map)->fnv);
     return CYD_TEST_PASS;
 }
@@ -41,21 +42,21 @@ static CydTestResult step(void* p,uint8_t id){
     if(!EspGcScriptP3_cases(map)||!EspMapScriptState_isReady()||
        EspMapScriptState_fingerprint()!=before||!CydTestFixture_matches(&c->source))
         return CYD_TEST_FAIL;
-    printf("[CYDTEST] SCRIPT-CURSOR PASS map=%u rollback=exact immutable=1 effects=not-dispatched\n",(unsigned)map);
+    printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-CURSOR PASS map=%u rollback=exact immutable=1 effects=not-dispatched\n", "[CYDTEST] W1 1002 %u !\n"),(unsigned)map);
     return CYD_TEST_PASS;
 }
 static int teardown(void* p,uint8_t id){
     CursorCase* c=(CursorCase*)p;
     if(c->ownsScript){EspMapScriptState_reset();c->ownsScript=0;}
     const int ok=CydTestFixture_release(&c->source)&&!EspMapScriptState_isReady();
-    printf("[CYDTEST] SCRIPT-CURSOR OWNER map=%u idle=%u\n",
+    printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-CURSOR OWNER map=%u idle=%u\n", "[CYDTEST] W1 1003 %u %u !\n"),
         id&&id<=sizeof(maps)?(unsigned)maps[id-1U]:0U,(unsigned)ok);
     return ok;
 }
 CYD_TEST_LAZY_CALLBACKS(contextLazy, CursorCase, contextOwner, setup, step, teardown)
 const CydTestSuite cydTestScriptCursorSuite={
-    "scripts_cursor",3U,30000U,contextLazy_setup,contextLazy_step,contextLazy_teardown,
-    "SCRIPTS CURSOR",CYD_TEST_RUNTIME_ONLY,NULL
+    "scripts_cursor",3U,30000U,CydTestLazy_setup,CydTestLazy_step,CydTestLazy_teardown,
+    "SCRIPTS CURSOR",CYD_TEST_RUNTIME_ONLY,CYD_TEST_LAZY_CONTEXT(contextLazy)
 };
 
 /* Cursor and pose use independent lazy leases; only the selected case owns RAM. */
@@ -66,7 +67,7 @@ static CydTestResult poseSetup(void* p,uint8_t id){
     const uint8_t map=poseMaps[id-1U];
     if(acquire(c,map)!=CYD_TEST_PASS)return CYD_TEST_FAIL;
     const EspBspInventory* i=&c->source.inventory;
-    printf("[CYDTEST] SCRIPT-POSE BEGIN map=%u arenaFNV=%08lx tile=%u angle=%u loadMap=%u session=NOT_STARTED\n",
+    printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-POSE BEGIN map=%u arenaFNV=%08lx tile=%u angle=%u loadMap=%u session=NOT_STARTED\n", "[CYDTEST] W1 1004 %u %08lx %u %u %u !\n"),
            (unsigned)map,(unsigned long)CydTestFixture_witness(map)->fnv,
            (unsigned)i->spawnIndex,(unsigned)i->spawnDirection,(unsigned)i->loadMapId);
     return CYD_TEST_PASS;
@@ -86,7 +87,7 @@ static CydTestResult poseStep(void* p,uint8_t id){
     if(EspPlayerView_isReady()||EspNativeGameplayDispatch_isReady()||
        !EspMapScriptState_isReady()||EspMapScriptState_fingerprint()!=before||
        !CydTestFixture_matches(&c->source))return CYD_TEST_FAIL;
-    printf("[CYDTEST] SCRIPT-POSE VERIFIED map=%u immutable=1 script=exact replacement=%u viewIdle=1 turnIdle=1\n",
+    printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-POSE VERIFIED map=%u immutable=1 script=exact replacement=%u viewIdle=1 turnIdle=1\n", "[CYDTEST] W1 1005 %u %u !\n"),
            (unsigned)map,(unsigned)(map==8U));
     return CYD_TEST_PASS;
 }
@@ -95,13 +96,13 @@ static int poseTeardown(void* p,uint8_t id){
     if(c->ownsScript){EspMapScriptState_reset();c->ownsScript=0;}
     const int ok=CydTestFixture_release(&c->source)&&!EspMapScriptState_isReady()&&
         !EspPlayerView_isReady()&&!EspNativeGameplayDispatch_isReady();
-    printf("[CYDTEST] SCRIPT-POSE OWNER map=%u idle=%u\n",
+    printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-POSE OWNER map=%u idle=%u\n", "[CYDTEST] W1 1006 %u %u !\n"),
            id&&id<=sizeof(poseMaps)?(unsigned)poseMaps[id-1U]:0U,(unsigned)ok);
     return ok;
 }
 CYD_TEST_LAZY_CALLBACKS(poseContextLazy, CursorCase, poseContextOwner, poseSetup, poseStep, poseTeardown)
 const CydTestSuite cydTestScriptPoseSuite={
-    "scripts_pose",2U,30000U,poseContextLazy_setup,poseContextLazy_step,poseContextLazy_teardown,
-    "SCRIPTS POSE",CYD_TEST_RUNTIME_ONLY,NULL
+    "scripts_pose",2U,30000U,CydTestLazy_setup,CydTestLazy_step,CydTestLazy_teardown,
+    "SCRIPTS POSE",CYD_TEST_RUNTIME_ONLY,CYD_TEST_LAZY_CONTEXT(poseContextLazy)
 };
 #endif

@@ -1,6 +1,7 @@
 /* Fault matrix against the actual shared fixture, using fake owners.
  * The artificial FNV-matching arena below is NOT original map data. */
 #include "cyd_test_fixture.h"
+#include <esp_heap_caps.h>
 #include "esp_asset_pack.h"
 #include "esp_map_catalog.h"
 #include "esp_map_events.h"
@@ -13,6 +14,11 @@ static unsigned opens,closes,loads,resets,deactivates;
 static unsigned adoptOnOpen,blockDeactivate,failOpenAt,readWhileFlash,wrongIdentity;
 static uint8_t arena[14095];
 static EspMapRuntimeView view;
+static size_t freeHeap=1000U;
+static unsigned heapQueries;
+size_t heap_caps_get_free_size(unsigned int caps){
+    assert(caps==MALLOC_CAP_8BIT);++heapQueries;return freeHeap;
+}
 int EspAssetPack_isOpen(void){return opened;}
 int EspAssetPack_isResident(void){return resident;}
 int EspAssetPack_isSourceProbeActive(void){return source;}
@@ -65,6 +71,27 @@ int EspMapEvents_getCommand(const EspMapEventDescriptor* d,uint32_t offset,EspMa
 int EspMapRuntime_getByteCode(uint32_t index,EspMapByteCode* b){(void)index;(void)b;return 0;}
 int main(void){
     CydTestFixture f={0};
+    /* Actual shared comparator, with an instrumented host heap leaf. */
+    EspNativeGameplayPlayerState before,after;
+    memset(&before,0,sizeof(before));memcpy(&after,&before,sizeof(after));
+    const unsigned baseline=1000U;
+    assert(CydTestFixture_uiPlayerExact(&before,&after,NULL)&&heapQueries==0);
+    assert(CydTestFixture_uiPlayerExact(&before,&after,&baseline)&&heapQueries==1);
+    freeHeap=999U;
+    assert(!CydTestFixture_uiPlayerExact(&before,&after,&baseline)&&heapQueries==2);
+    after.reserved=1U;
+    assert(!CydTestFixture_uiPlayerExact(&before,&after,&baseline)&&heapQueries==2);
+    /* Refuse every foreign owner, without releasing it, using real idle. */
+    assert(CydTestFixture_idleCase(1,8)==CYD_TEST_PASS);
+    assert(CydTestFixture_idleCase(0,8)==CYD_TEST_FAIL&&CydTestFixture_idleCase(9,8)==CYD_TEST_FAIL);
+    int* owners[]={&opened,&resident,&source,&flash,&loaded};
+    for(unsigned i=0;i<sizeof(owners)/sizeof(owners[0]);++i){
+        *owners[i]=1;
+        assert(CydTestFixture_idleCase(1,8)==CYD_TEST_FAIL&&!CydTestFixture_idleTeardown(NULL,1));
+        assert(*owners[i]==1&&!closes&&!resets&&!deactivates);
+        *owners[i]=0;
+    }
+    assert(CydTestFixture_idleTeardown(NULL,1));
     assert(!CydTestFixture_witness(0)&&!CydTestFixture_witness(14));
     for(uint8_t id=1;id<=13;++id){
         assert(CydTestFixture_inventory(&f,id));
