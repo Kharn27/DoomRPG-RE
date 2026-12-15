@@ -125,3 +125,72 @@ Sector 5 upper bound exceeds the historical 511-byte payload by 11 B. The native
 Extend the existing real C activation host harness with a corpus mode, using the same PAK classification vectors as topology P0a. Submit every classified enemy in BSP index order, check each acceptance/refusal, exact unchanged snapshot on rejection, exact ordered restore and duplicate idempotence; zero-enemy scenes exercise empty snapshot/restore. This is controlled admission, not a renderer visibility oracle or a physical SAVE. The existing no-argument test remains unchanged. CI builds the same production gate source separately from the topology owner; no firmware runner growth.
 
 P0b does not change production code, assets, PAK, disk formats, slot files, activation capacity or notebook behavior. Local compile unavailable; new host CI pending. Remaining P0 work: original world/line/sprite/drop and route semantics, complete owner inventory, historical read/preview fixtures and production transaction fault oracle. No CYD flash requested.
+
+
+## P0c — mutable owner and legacy-world crosswalk (14 December 2026)
+
+Audit source: P0b `36ae2ad909186af48bc208242c63ff74f7c67a7e`, main `68428bf44fc93aea62e35dc6dd283117d5322de4`. P0b push 49041214483 / PR 49041217850 SUCCESS. Source review only: no production changes, no ABI decision, no physical SAVE or local compilation claimed. Evidence below refers to the pinned source, not a future subtype10 branch.
+
+### Canonical state, reconstruction and missing semantics
+
+The production writer (`src/esp_native_gameplay_save.cpp:2497–2630`, paths in this section relative to ESP32 unless prefixed legacy) captures player, level progress, consumed resources, scripts, lines, action removals, crate transforms, automap, logical monsters, topology, positions, activation and dynamic drops, then validates the composite. Do not equate an exact record CRC with a complete world checkpoint: omitted state can be lost while every stored byte verifies.
+
+| Owner / responsibility | Current checkpoint | P0c disposition |
+|---|---|---|
+| Player stats, XP threshold, weapon and disabled mask, ammo, inventory, keys, credits, berserk, pose | Core V1+ (52 B player prefix) | Canonical; validate field and cross-owner constraints; do not save HUD duplicates |
+| Map script state and removed commands | V3+ | Canonical; command consumption is not a replay log |
+| Consumed resource and action-removed overlays | V2+/V5+ | Canonical separate reasons; do not infer one from the other |
+| Crate replacement transforms | V6+ | Canonical overlay on immutable sprite identity; preserve transformed vs removed distinction |
+| Open/locked lines and texture-10 override | V4+ | Canonical within supported native line family; other legacy geometry/texture changes need parity analysis, not a raw desktop line dump |
+| Automap lines/sprites and visited tiles | V7+ | Canonical; map static block/entrance/event flags reconstructed from BSP |
+| Logical monsters, positions and activation | V8/V9+ | Canonical ordered identity; capacity and cross-validation separate; movement projection derives from restored coordinates |
+| Sprite topology | V9+ | Partial scope, capacity failure and nontracked SHOW risk; see below |
+| Combat corpse/gib presentation | no dedicated persistent bits | Stable final corpse vs gib distinction lost by resume normalization; transient death animation itself need not persist |
+| Dynamic drops + dog corpse fallback | V11/V12 | Canonical eight-record pool with serial, cursor, taken flags, pickup provenance; original dog corpse pool lifetime is a distinct parity question |
+| Familiar HP/type/ownership | Core player | Existing native representation: weapons 9–11, ammo[5]; no duplicate familiar HP field; original captured entity identity not proven equivalent |
+| Notebook | absent | Known persistence gap, P0b/P2 |
+| Level moves, elapsed, XP baseline, completion | V10+ | Current level + completion marker; not a campaign-wide aggregate |
+| Campaign total moves/time, kill/secret completion masks | not in audited capture | Original persistent semantics require owner mapping and unknown-history policy |
+| Committed items-used | absent | #506; count successful consumption, not collected/taken objects |
+| Process RNG, pending action, UI/render/audio state | not in audited capture | RNG continuity is a separate policy; pending transactions require quiescence, derived caches rebuilt |
+
+### Sprite topology: capacity alone is not completeness
+
+`src/esp_map_sprite_topology.c:327–449` allocates 7 B per BSP sprite (type/subtype, visual byte, two 16-bit link words), 3528 B at the 504-sprite Sector 5 maximum. Its V9+ snapshot at 582–623 includes only enemy, destructible and human types, regardless of current link/visibility. In contrast SHOW at 875–1019 resolves an arbitrary valid sprite index and writes its visual byte even when it has no entity, and may relink an entity and remove blockers. It has no equivalent three-type filter. Therefore the source API admits changes outside snapshot scope; authored target classes/reachability and production dispatch must be checked before declaring an actual campaign loss for each type. Restoring removed script commands does not restore the visual byte or replay side effects.
+
+Keep human opcode-34 corpse marker validation (625–655), sorted stable BSP indices, visual byte, link tile, link order and nextLinkOrder. Any future sparse-delta encoding must compare against canonical fresh topology, cover nontracked mutations, preserve link-order semantics and reject unknown IDs before publication. Do not equate immutable classification with mutable visibility.
+
+Separate confirmed ordinary-monster gib replay gap: `src/esp_native_gameplay_monster_combat.c:278–304` rebuilds combat corpse/gib bits from logical death, choosing hidden only for subtype 8, stable corpse for other dead enemies; log explicitly reports exactOrdinaryGibReplay=deferred. A normal enemy gibbed before SAVE can therefore become a visible corpse after restore. The overlay (`src/esp_native_gameplay_sprite_overlay.c:55–117`) already projects human corpse marker, committed moved-monster position and combat visuals independently. Preserve the final death disposition, not animation timers, particles or pending attack leases. This is especially important before future resurrection integration: do not make a gib eligible by normalizing it to a corpse. The subtype10 branch is not included in this audit.
+
+`src/esp_native_gameplay_monster_movement_publish.c:143–183` reconstructs projectedBits from restored position vs raw BSP coordinate deltas; no additional disk bitset justified without a counterexample (including moved corpse and return-to-origin witnesses).
+
+### Lines and automap: compact native representation
+
+`src/esp_map_line_state.c:93–129` uses 2*ceil(lineCount/8) bytes; texture owner (`src/esp_map_line_texture_state.c:102–113`) uses one such bitset. Maximum 676 lines gives 170+85=255 B payload. V4 404 B contains three fixed bitsets and identity/fingerprints. `src/esp_map_line_checkpoint.c:130–192` validates source and texture applicability before mutating, then verifies fingerprints after writing. Its standalone restore is not a transactional rollback guarantee if a late check fails; P0d must verify the composite recovery boundary.
+
+`src/esp_map_automap_state.c:161–201,314–384` stores line/sprite reveal in variable-sized allocations and snapshots visited bits by querying EspMapState; restore copies reveals and applies visited flags. `src/esp_map_state.c:110–228,253–267` rebuilds a 32x32 tile map from BSP and exposes visited mutation; avoid duplicate tile-map serialization. Maximum conservative reveal storage bound 85+63=148 B (maxima from different maps), plus existing 1024 B tile owner, excluding views/allocator overhead. Existing restore ordering and derived caches need semantic verification; raw historical record lengths remain frozen.
+
+Legacy `src/Game.c:2041–2125` stores entity info/linkIndex, sprite flags/coordinates/animation/definition, mutable line flags and (for flags 0x1c) texture and endpoints, then automap line/sprite/tile flags. Native door animation should be quiescent at checkpoint, with stable geometry derivable from supported open state. Do not claim original arbitrary texture/geometry parity from three bits alone. Prove supported command coverage against the authored corpus, and distinguish implemented native state from unsupported legacy feature families.
+
+### Dynamic drops and familiar
+
+`src/esp_native_gameplay_monster_drop.c:10–33,248–350,406–508` owns eight 16 B records, snapshot 144 B, with nextSlot=spawnSerial mod 8, stable spawnOrder, position, type/subtype, active/taken. The 24-bit pickupCode is zero for unknown, otherwise count+1; this is pickup provenance, not item consumption. The snapshot includes even overwritten/taken slot semantics and dog-corpse record validation. Keep exact cursor/order and unknown provenance; do not append a second pool of ordinary drops for V13. Existing eight-slot ring and snapshot size are proven by source; peak resident owner size and transient restore scratch require measured accounting.
+
+`src/esp_native_gameplay_dog_familiar.c:5–70` has no independent mutable HP owner: selected weapon 9–11 and nonzero ammo[5] determine active familiar; death removes all three dog weapon bits, clears HP and chooses the next valid standard weapon. `src/esp_native_gameplay_monster_retaliation.c:474–499,786–826` prepares a non-pickup dog corpse in the existing drop ring, snapshots it and commits/rolls it back with player state. This is already serialized by V11/V12, not an entirely missing SAVE family. Verify living, stowed and dead familiar round trips, replacement/eviction and no extra turn. Do not invent a captured native entity index. Legacy Game_savePlayerState writes dogFamiliar entity index, and Game_saveWorldState writes persistent gsprite index-3 records separately from the eight item-drop entities (legacy Game.c:1992–1994,2073–2082,2133–2158). Native dog corpse shares the item-drop ring; exact original lifetime/eviction equivalence is not proven. Investigate before changing ring capacity or introducing a separate bounded owner.
+
+### Progress and unimplemented-or-unmapped original world fields
+
+`src/esp_player_fresh_map_state.c:30–85` persists current moves, accumulated elapsed time (not raw clock epoch), XP baseline, map and statsComplete, and packs completion checkpoint in reserved[0..1]. Legacy Game_savePlayerState (1954–2013) also writes totalTime, totalMoves, killedMonstersLevels, foundSecretsLevels, previous colors and dogFamiliar index. These are not present in the audited native core/progress fields. Keep completion known/unknown marker and avoid awarding historical credit from missing fields. Campaign aggregate/mask owner and once-only completion commit need explicit design, coordinated with #381; no synthetic endgame implementation here.
+
+`src/esp_native_gameplay_hub.c:934–1000` decrements inventory only on the prepared after-state, restores on verification or HUB-close failure and publishes HUBITEM COMMIT before requesting a turn. #506 must instrument committed consumption at the canonical boundary, including the separate collar path if implemented; never count a refused/rolled-back use or a pickup. Audit full-health/armor use and collar parity separately before defining the counter. Old versions missing the counter mean unknown history, not zero.
+
+Original Game_saveWorldState (legacy Game.c:2126–2163) explicitly saves powerCouplingHealth/deaths/index, activePortal, spawnCount/spawnMonster, dropIndex, kronosTeleporterDest, persistent gsprite records and floor/ceiling colors. Except drop cursor and the native dog corpse fallback already mapped, the audited writer has no named section for these. This is an unresolved implementation/owner mapping, not proof all these features are currently native or all are missing at runtime. Determine actual native dispatch and feature availability before assigning bytes. Config totalDeaths and save route/Player2 semantics remain P0d. Do not import desktop pointers, map-wide mutable copies or arbitrary GSprite animations.
+
+### Admission, verification and next audit
+
+Proposed P1 acceptance criteria (not a frozen V13 format):
+- Checkpoint only at a stable turn boundary, with no pending transaction, dialog suffix, death presentation or door interpolation that can publish later; reject or finish via existing owner protocol, never serialize a half-commit.
+- Independent canonical equality of player, resource/removal, crate, notebook, automap, script, lines, full semantic topology, logical monster/position/activation, final death disposition and drops; compare derived render/occupancy separately. Include nontracked SHOW and moved corpse, corpse-vs-gib, hidden vs unlinked, dynamic dog corpse after ring wrap, unknown old-history fixture and repeated SAVE/LOAD/SAVE. Do not use record CRC alone as the oracle.
+- Source arithmetic above excludes allocator overhead, views, call stacks, transient tails and shared leases. Measure simultaneous heap/largest block and stack in real normal CYD; do not add persistent duplicate state or widen V1–V12. Existing P0a/P0b C and PAK host gates remain unchanged.
+
+P0c source crosswalk delivered, not exhaustive P0 sign-off. Outstanding: authored nontracked SHOW targets and other script mutation coverage, full memory/lease accounting, legacy drop/gsprite lifetime and special-world feature mapping, exact itemsUsed/collar semantics, historical fixture and transaction review. P0d must cover failure injection for both disk and live LOAD/RETRY, route ownership and last-good recovery; close remaining inventory gaps before P1 ABI freeze. No CYD flash requested for this docs-only change.
