@@ -8,7 +8,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "ESP32/tools"))
-from game_complete_script_p3_inventory import MAPS, PROOF, parse_pack, parse_bsp, name_hash, require
+from game_complete_script_p3_inventory import MAPS, PROOF, Cursor, parse_pack, parse_bsp, name_hash, require
 
 # Sprites, enemies, destructibles, humans, crates, lines. Pin the observed
 # original map payload identities separately from remastered non-BSP assets.
@@ -21,10 +21,45 @@ EXPECTED = (
     (179,0,13,0,8,4), (251,50,5,2,2,527), (49,44,2,0,0,28),
 )
 
+# Count of authored NOTE commands, sum of their C-string payload + "||",
+# maximum raw string length. This is a conservative one-shot upper bound,
+# not a proof that every command can execute on one gameplay route.
+NOTE_EXPECTED = (
+    (7,270,54), (6,259,61), (3,133,51), (8,300,50),
+    (3,88,38), (13,522,71), (2,56,38), (3,110,47),
+    (0,0,0), (4,175,46), (0,0,0), (1,54,52), (0,0,0),
+)
+
+
+def audit_notes(name, bsp, events, expected):
+    cur = Cursor(bsp)
+    cur.take(33)
+    for width in (10,10,5,4,9):
+        cur.records(width)
+    strings = [cur.take(cur.u16()) for _ in range(cur.u16())]
+    cur.take(256 + 2048)
+    require(cur.pos == len(bsp), name+" NOTE string layout")
+    notes = [c for e in events for c in e["commands"] if c["opcode"] == 40]
+    total = max_raw = 0
+    for cmd in notes:
+        idx = cmd["arg1"]
+        require(idx < len(strings), name+" NOTE string index")
+        require(cmd["arg2"] & 0x200, name+" NOTE not one-shot")
+        raw = strings[idx]
+        max_raw = max(max_raw, len(raw))
+        total += len(raw.split(b"\x00", 1)[0]) + 2
+    require((len(notes),total,max_raw) == expected, name+" NOTE census drift")
+    require(max_raw + 1 <= 384, name+" NOTE read scratch capacity")
+    print(f"[SAVE-P0b] {name} notes={len(notes)} oneShotBytesUpper={total} "
+          f"maxRaw={max_raw} historicalPayload=511 "
+          f"upperExcess={max(0,total-511)}", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--pak", type=Path, default=ROOT / "sdroot/DoomRPG-ESP32.pak")
     parser.add_argument("--oracle", type=Path, required=True)
+    parser.add_argument("--activation-oracle", type=Path, required=True)
     args = parser.parse_args()
     raw = args.pak.read_bytes()
     entries = parse_pack(raw)
@@ -42,7 +77,7 @@ def main():
         if key < 817 and rec[2] != 255:
             defs.setdefault(key, (rec[2], rec[3] & 15))
     exceeded = []
-    for name, proof, expected in zip(MAPS, PROOF, EXPECTED):
+    for name, proof, expected, note_expected in zip(MAPS, PROOF, EXPECTED, NOTE_EXPECTED):
         crc, flags, bsp = entries[name_hash(name + ".bsp")]
         events, sprites, lines = parse_bsp(bsp)
         commands = sum(len(e["commands"]) for e in events)
@@ -67,6 +102,8 @@ def main():
               f"lines={len(lines)} events={len(events)} commands={commands} scriptBytes={script} "
               f"activationPotentialExcess={max(0,e-64)}", flush=True)
         subprocess.run([str(args.oracle), vector], check=True)
+        subprocess.run([str(args.activation_oracle), vector], check=True)
+        audit_notes(name, bsp, events, note_expected)
         if total > 100:
             exceeded.append(name)
             # Same original index order, exact boundary 100 then 101.

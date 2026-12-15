@@ -10,7 +10,60 @@ const EspMapRuntimeView* EspMapRuntime_view(void) { return &runtime; }
 const EspNativeGameplayMonsterTurnView* EspNativeGameplayMonsterTurn_view(void) { return NULL; }
 int EspNativeGameplayDestructibleTurn_flush(void) { return 1; }
 
-int main(void) {
+/* P0b: submit each actual classified enemy sprite in BSP index order.
+ * This proves the capacity of the real gate, not renderer visibility or
+ * that this artificial sequence is reachable in a normal playthrough. */
+static void exerciseCorpus(const char* types) {
+    EspNativeGameplayMonsterActivationSnapshot before, after;
+    uint16_t order[ESP_NATIVE_GAMEPLAY_MONSTER_ACTIVATION_MAX_ORDER];
+    const size_t n = strlen(types);
+    unsigned int seen = 0U, accepted = 0U, rejected = 0U;
+    uint16_t sprite;
+    assert(n > 0U && n <= ESP_NATIVE_GAMEPLAY_MONSTER_ACTIVATION_MAX_SPRITES);
+    runtime.arenaFNV1a = 0x12345678U;
+    EspNativeGameplayMonsterActivation_reset();
+    for (size_t i = 0; i < n; ++i) {
+        assert(types[i] == 'E' || types[i] == 'D' ||
+               types[i] == 'H' || types[i] == '.');
+        if (types[i] != 'E') continue;
+        ++seen;
+        assert(EspNativeGameplayMonsterActivation_snapshot(&before));
+        const int ok = EspNativeGameplayMonsterActivation_observeVisible(
+            (uint16_t)i, 1U, 0U);
+        assert(EspNativeGameplayMonsterActivation_snapshot(&after));
+        if (accepted < ESP_NATIVE_GAMEPLAY_MONSTER_ACTIVATION_MAX_ORDER) {
+            assert(ok);
+            order[accepted++] = (uint16_t)i;
+            assert(after.activeOrderCount == accepted);
+            assert(EspNativeGameplayMonsterActivation_isActive((uint16_t)i));
+        } else {
+            assert(!ok);
+            assert(!EspNativeGameplayMonsterActivation_isActive((uint16_t)i));
+            assert(memcmp(&before, &after, sizeof before) == 0);
+            ++rejected;
+        }
+    }
+    assert(EspNativeGameplayMonsterActivation_snapshot(&before));
+    assert(before.activeOrderCount == accepted && seen == accepted + rejected);
+    assert(EspNativeGameplayMonsterActivation_restoreSnapshot(&before));
+    for (unsigned int i = 0; i < accepted; ++i) {
+        assert(EspNativeGameplayMonsterActivation_getOrdered(i, &sprite));
+        assert(sprite == order[i]);
+        assert(EspNativeGameplayMonsterActivation_observeVisible(sprite, 1U, 0U));
+    }
+    assert(!EspNativeGameplayMonsterActivation_getOrdered(accepted, &sprite));
+    assert(EspNativeGameplayMonsterActivation_snapshot(&after));
+    assert(memcmp(&before, &after, sizeof before) == 0);
+    printf("[SAVE-P0b] activation enemies=%u accepted=%u rejected=%u restore=exact\n",
+           seen, accepted, rejected);
+}
+
+int main(int argc, char** argv) {
+    if (argc == 2) {
+        exerciseCorpus(argv[1]);
+        return 0;
+    }
+    assert(argc == 1);
     EspNativeGameplayMonsterActivationSnapshot before, after;
     uint16_t sprite = 0;
     runtime.arenaFNV1a = 0x12345678U;

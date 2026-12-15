@@ -91,3 +91,37 @@ The activation gate defers when order count reaches 64, without mutation or RNG;
 Existing `ESP32/test/game_s1_human_topology_host.c` extended with optional classification vector, linked/hidden witnesses, full owner byte and view equality around actual production C snapshot call, exact first 100 records, and invalid partial scratch on overflow. Python `ESP32/test/save_consolidation_p0_corpus_host.py` reads current PAK, checks original BSP proof and census, invokes existing C executable for every map and both 100/101 boundaries on Sector 4/5. It does NOT run the actual topology builder or full SD writer; fixture preserves original classified sprite indices but uses controlled link/visual states. CI extends the existing host step, no new runner binary. Local git/network unavailable; census independently decoded via GitHub binary content, C/orchestrator execution pending CI. No PASS claimed until logs. Host guard checks capture/publication source ordering only; actual transport fault testing remains P4.
 
 P0 remains OPEN: all-owner RAM and lifetime inventory, original world parity and route/RETRY, exact activation reachability, notebook corpus max, exhaustive historical fixture validation and production-path IO oracle still outstanding. P1 must not start by widening the historical snapshot. No production code, PAK, old saves or runner branch modified. No CYD flash requested.
+
+## P0b — notebook corpus and cumulative activation gate (13 December 2026)
+
+P0a HEAD `eeb1386b91a5ccd441473d70d9bbad1ecab58bf1`, unchanged main `68428bf44fc93aea62e35dc6dd283117d5322de4`: push 49039325677 and PR 49039330023 both SUCCESS. The P0a CI covers the historical topology capture boundary, not a physical SAVE.
+
+### Notebook authored capacity
+
+Independently decoded the current PAK blob named above: all 13 BSPs, actual opcode 40 arg1 string reference and arg2 remove-if-handled flag 0x200; counted C-string bytes (before first NUL) plus two separator bytes for each command. No commercial string contents copied. All 50 authored NOTE commands have the remove flag. These sums are **upper bounds for a single execution of each authored command**, not reachability proofs; mutually exclusive paths or other script behavior may reduce reachable totals. The Python CI oracle now pins these values and checks raw string + NUL fits the current 384-byte read scratch.
+
+| BSP | NOTE commands | One-shot payload upper bound | Max raw string |
+|---|---:|---:|---:|
+| intro |7|270|54|
+| level01 |6|259|61|
+| level02 |3|133|51|
+| level03 |8|300|50|
+| level04 |3|88|38|
+| level05 |13|522|71|
+| level06 |2|56|38|
+| level07 |3|110|47|
+| junction |0|0|0|
+| junction_destroyed |4|175|46|
+| items |0|0|0|
+| reactor |1|54|52|
+| endgame |0|0|0|
+
+Sector 5 upper bound exceeds the historical 511-byte payload by 11 B. The native `EspMapNotebook_apply` copies until 511, appends each separator only if room remains, NUL-terminates and returns OK. The original `Game.c:1761` uses bounded snprintf with the same 512-byte buffer (see `esp_map_notebook.h`); original `Player_setup` clears the notebook, and `Game_savePlayerState` / `Game_loadPlayerState` serialize length including NUL and text. This is a gameplay capacity/parity question distinct from the missing SAVE section. P2 should persist exact committed notebook bytes, including a partial final note/separator if present; never reconstruct from the command set. Do not silently enlarge the original notebook or claim all Sector 5 notes can coexist without a reachable-route proof. Old saves have unknown past notebook text; empty and unknown are not interchangeable. The live owner contains two 514-byte states, 384-byte scratch, four one-byte fields (1416 B, source layout arithmetic) and a pointer in BSS; note owner is lazy and modal scratch aliases the candidate + scratch (898 B). The UI accessor returns empty both for absent and busy/wrong-map state; it is not sufficient as a SAVE capture authority. A dedicated canonical, identity-aware snapshot/restore interface must distinguish unavailable from genuinely empty and reject a busy owner.
+
+### Activation cumulative limit
+
+`esp_native_gameplay_monster_activation_gate.c` only appends in setActivated; duplicates return success without an append. No per-monster removal/recycling path in this owner. Reset, arena change and restore replace the entire owner. Death does not free an order slot in this implementation. The fixed bitset can cover 1024 sprite indices, but the order array caps the cumulative distinct visible admissions at 64; a refusal increments diagnostic deferredCount while leaving persisted membership/order/count unchanged. V9–V12 encode the 64-order limit in the 268 B snapshot; do not widen that historical ABI. Sector 5 has 85 classified enemies, so an all-enemy admission sequence would reject 21. Whether normal visibility can exercise all 85 before a session reset is not proven. Preserve activation ordering, duplicate behavior, dead membership semantics and exact restore; audit original active/inactive lists separately before deciding new owner capacity.
+
+Extend the existing real C activation host harness with a corpus mode, using the same PAK classification vectors as topology P0a. Submit every classified enemy in BSP index order, check each acceptance/refusal, exact unchanged snapshot on rejection, exact ordered restore and duplicate idempotence; zero-enemy scenes exercise empty snapshot/restore. This is controlled admission, not a renderer visibility oracle or a physical SAVE. The existing no-argument test remains unchanged. CI builds the same production gate source separately from the topology owner; no firmware runner growth.
+
+P0b does not change production code, assets, PAK, disk formats, slot files, activation capacity or notebook behavior. Local compile unavailable; new host CI pending. Remaining P0 work: original world/line/sprite/drop and route semantics, complete owner inventory, historical read/preview fixtures and production transaction fault oracle. No CYD flash requested.

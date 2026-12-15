@@ -306,7 +306,12 @@ jobs:
             ESP32/test/game_s1_human_topology_host.c -Wl,--gc-sections \
             -o /tmp/doomrpg-game-s1-humantopo
           /tmp/doomrpg-game-s1-humantopo
-          python3 ESP32/test/save_consolidation_p0_corpus_host.py --oracle /tmp/doomrpg-game-s1-humantopo
+          cc -O2 -std=c11 -Wall -Wextra -Werror -ffunction-sections -fdata-sections \
+            -IESP32/test/host_include -IESP32/include \
+            ESP32/test/perf_game_activation_gate_host.c ESP32/src/esp_native_gameplay_monster_activation_gate.c \
+            -Wl,--gc-sections -o /tmp/doomrpg-save-p0-activation
+          /tmp/doomrpg-save-p0-activation
+          python3 ESP32/test/save_consolidation_p0_corpus_host.py --oracle /tmp/doomrpg-game-s1-humantopo --activation-oracle /tmp/doomrpg-save-p0-activation
       - name: ARCH-RC21 packed sprite, projected sprite, BSP admission and activation (6 real C, 14 mutants)
         run: python ESP32/test/native_sprite_visibility_reads_boundary_host.py
 
