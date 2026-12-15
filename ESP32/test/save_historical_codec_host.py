@@ -578,8 +578,8 @@ def main():
                        +"\n"+body(SOURCE,"knownHistoricalEnvelope")
                        +"\n"+body(SOURCE,"readBoundSection")
                        +"\n#define malloc hostMalloc\n#define free hostFree\n"+BODY
-                       +"\n#undef malloc\n#undef free\n"+restore_code
-                       +"\n#undef printf\n"+fixture,encoding="utf-8")
+                       +"\n#undef malloc\n#undef free\n#undef printf\n"+restore_code
+                       +"\n"+fixture,encoding="utf-8")
         subprocess.run(["c++","-std=c++17",*flags,str(cpp),*objects,"-o",str(exe)],check=True)
         subprocess.run([str(exe)],check=True)
 if __name__=="__main__":

@@ -15,7 +15,7 @@ LEAVES = r'''
 // Independent pending-owner allocator: the actual staging bodies may allocate
 // while the sole SAVE tail is live, but never while the SD File is open.
 static unsigned pendingAllocs, pendingAttempts, failPendingAt;
-static unsigned ownerCalls, failOwnerAt, ownerResets, failPost;
+static unsigned ownerCalls, failOwnerAt, ownerResets, failPost, replayCalls;
 static std::vector<uint8_t> expectedBytes;
 static EspMapRuntimeView runtimeView{};
 static EspMapSpriteTopologyView topologyView{};
@@ -97,7 +97,7 @@ uint32_t EspNativeGameplayMonsterDrop_fingerprint(void){return dropHashActual;}
 void EspNativeGameplayMonsterDrop_reset(void){++ownerResets;dropView={};dropHashActual=0;}
 static bool recoverOneShotTopologyFromScript(
     const NativeSaveCore&,uint16_t*,uint16_t*,uint16_t*) {
-    return !legacyReplayRefused;
+    ++replayCalls;return !legacyReplayRefused;
 }
 
 static EspNativeGameplayMonsterRecord* monsterRecords;
@@ -169,7 +169,7 @@ static void resetOwnerFixture(const std::vector<uint8_t>& original) {
     disk=original;expectedBytes=original;
     present=true;failAlloc=changedSize=failSeek=false;
     failOpen=failRead=shortBytes=0;
-    ownerCalls=ownerResets=failOwnerAt=failPost=pendingAttempts=failPendingAt=0;
+    ownerCalls=ownerResets=failOwnerAt=failPost=pendingAttempts=failPendingAt=replayCalls=0;
     topologyMissing=legacyReplayRefused=false;
     runtimeView.arenaFNV1a=arena;
     topologyView.enemyCount=3;topologyView.destructibleCount=1;topologyView.humanCount=1;
@@ -201,7 +201,7 @@ static bool applySection(const LoadedSaveRecord& c,unsigned part) {
 }
 static void ownerCampaign() {
     unsigned clean=0,refused=0,validReplacement=0,lateAlloc=0,pendingFault=0,
-             ownerFault=0,postFault=0,pendingReset=0;
+             ownerFault=0,postFault=0,pendingReset=0,topologyRefused=0,legacyControls=0,legacyRefused=0;
     for(unsigned v=6;v<=12;++v) {
         fixture(v);
         const auto empty=disk;
@@ -280,6 +280,11 @@ static void ownerCampaign() {
                 if(part==2&&v>=9)assert(ownerResets==3);
                 ++ownerFault;
             }
+            if(part==2&&v>=9) {
+                resetOwnerFixture(original);topologyMissing=true;
+                assert(!applySection(c,part)&&!ownerCalls&&!pendingAllocs&&ownerResets==3);
+                ++topologyRefused;
+            }
             const unsigned posts=part==0?1:part==1?6:part==3?5:0;
             for(unsigned f=1;f<=posts;++f) {
                 resetOwnerFixture(original);failPost=f;
@@ -289,11 +294,33 @@ static void ownerCampaign() {
             }
         }
         resetOwnerFixture(original);
+        if(v>=9) {
+            // Historical enemy-only topology: replay is a separate admission
+            // gate before any staged monster owner is allowed to see data.
+            fixture(v);
+            auto legacy=populated(false,true);
+            legacy.monsterTopology.count=3;
+            legacy.monsterTopology.records[3]={};
+            rehashSpatial(legacy);putSpatial(legacy);
+            const auto bytes=disk;
+            LoadedSaveRecord lc{};
+            assert(readRecordPathState("checkpoint",&lc)==State::Valid);
+            resetOwnerFixture(bytes);
+            assert(applySection(lc,2)&&replayCalls==1&&ownerCalls==4&&pendingAllocs==2);
+            ++legacyControls;
+            resetOwnerFixture(bytes);legacyReplayRefused=true;
+            assert(!applySection(lc,2)&&replayCalls==1&&!ownerCalls&&!pendingAllocs&&ownerResets==3);
+            ++legacyRefused;
+            resetOwnerFixture(bytes);
+        }
     }
     assert(clean==20&&refused==160&&validReplacement==20&&lateAlloc==5&&
-           pendingFault==9&&ownerFault==32&&postFault==53&&pendingReset==5);
+           pendingFault==9&&ownerFault==32&&postFault==53&&pendingReset==5&&
+           topologyRefused==4&&legacyControls==4&&legacyRefused==4);
     std::printf("PASS P0f-d2 restore clean=%u transport-or-identity=%u valid-replacement=%u "
                 "tail-OOM=%u pending-OOM=%u owner-refusal=%u postcondition=%u real-pending-reset=%u\n",
                 clean,refused,validReplacement,lateAlloc,pendingFault,ownerFault,postFault,pendingReset);
+    std::printf("PASS P0f-d2 spatial topology-refused=%u legacy-controls=%u legacy-refused=%u\n",
+                topologyRefused,legacyControls,legacyRefused);
 }
 '''
