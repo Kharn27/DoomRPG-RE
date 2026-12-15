@@ -313,6 +313,8 @@ jobs:
           /tmp/doomrpg-save-p0-activation
           python3 ESP32/test/save_consolidation_p0_corpus_host.py --oracle /tmp/doomrpg-game-s1-humantopo --activation-oracle /tmp/doomrpg-save-p0-activation
           python3 ESP32/test/save_consolidation_p0_transaction_host.py
+          c++ -std=c++17 -Wall -Wextra -Werror -I ESP32/include ESP32/test/save_publication_policy_host.cpp -o /tmp/doomrpg-save-publication
+          /tmp/doomrpg-save-publication
       - name: ARCH-RC21 packed sprite, projected sprite, BSP admission and activation (6 real C, 14 mutants)
         run: python ESP32/test/native_sprite_visibility_reads_boundary_host.py
 
