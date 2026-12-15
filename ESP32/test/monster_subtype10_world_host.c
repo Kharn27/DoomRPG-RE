@@ -310,6 +310,79 @@ static void exerciseLivingTransition(void){
     puts("[SUBTYPE10-B5MC1-LIVING] PASS transitions=8 idempotence=4 exactImages=yes unknown=closed stale=closed provider=INVALID");
 }
 
+static void exerciseActivationBatch(unsigned count){
+    const uint32_t arena=123U;
+    EspNativeGameplayMonsterRecord records[ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT]={0};
+    EspNativeGameplayMonsterPositionRecord position[ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT]={0};
+    EspNativeGameplayMonsterView monsters={0};
+    EspNativeGameplayMonsterPositionView positions={0};
+    EspNativeSubtype10DeathOrigins origins={0};
+    uint16_t order[ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT]={0};
+    monsters.count=positions.count=count;
+    monsters.sourceArenaFNV1a=positions.sourceArenaFNV1a=arena;
+    monsters.records=records;positions.records=position;positions.active=1U;
+    for(unsigned i=0;i<count;++i){
+        records[i].spriteIndex=position[i].spriteIndex=(uint16_t)(2U*i+7U);
+        records[i].defTile=(uint16_t)i;records[i].alive=1U;records[i].subtype=10U;
+        position[i].tileIndex=(uint16_t)i;
+        position[i].worldX=(uint16_t)((i%32U)*64U+32U);
+        position[i].worldY=(uint16_t)((i/32U)*64U+32U);
+        order[count-1U-i]=records[i].spriteIndex;
+    }
+#define BATCH(ids,n) EspNativeSubtype10World_commitActivationBatch(ids,n,&monsters,&positions,&origins)
+#define INVALID ESP_SUBTYPE10_LIVING_INVALID
+#define UNCHANGED ESP_SUBTYPE10_LIVING_UNCHANGED
+#define COMMITTED ESP_SUBTYPE10_LIVING_COMMITTED
+    assert(BATCH(NULL,0U)==INVALID);
+    assert(EspNativeSubtype10World_begin(ESP_SUBTYPE10_WORLD_LEGACY_LOAD,&monsters,&positions,NULL));
+    const EspNativeSubtype10World* bound=EspNativeSubtype10World_view(arena);
+    const EspNativeSubtype10World unknown=*bound;
+    assert(BATCH(order,count)==INVALID&&!memcmp(bound,&unknown,sizeof unknown));
+    assert(EspNativeSubtype10World_retire(arena));
+    assert(EspNativeSubtype10World_begin(ESP_SUBTYPE10_WORLD_FRESH_MAP,&monsters,&positions,&origins));
+    bound=EspNativeSubtype10World_view(arena);
+    EspNativeSubtype10World expected=*bound;
+    assert(BATCH(NULL,0U)==UNCHANGED);
+    assert(BATCH(NULL,1U)==INVALID&&BATCH(order,count+1U)==INVALID);
+    if(count){
+        const uint16_t first=order[0];
+        assert(EspNativeSubtype10World_commitLivingTransition(ESP_SUBTYPE10_LIVING_ACTIVATE,
+            first,&monsters,&positions,&origins)==COMMITTED);
+        expected=*bound;
+        const uint16_t bad[]={count>1U?order[1]:first,999U};
+        const uint16_t duplicate[]={bad[0],bad[0]};
+        assert(BATCH(bad,2U)==INVALID&&BATCH(duplicate,2U)==INVALID);
+        positions.sourceArenaFNV1a=arena+1U;
+        assert(BATCH(order,count)==INVALID);
+        positions.sourceArenaFNV1a=arena;
+        assert(!memcmp(bound,&expected,sizeof expected));
+        const unsigned partial=count>2U?count/2U:count;
+        for(unsigned i=1U;i<partial;++i)
+            assert(EspNativeMonsterLifecycle_moveToActive(&expected.lifecycle,
+                (uint16_t)(count-1U-i),order[i]));
+        assert(BATCH(order,partial)==(partial>1U?COMMITTED:UNCHANGED));
+        assert(!memcmp(bound,&expected,sizeof expected));
+        for(unsigned i=partial;i<count;++i)
+            assert(EspNativeMonsterLifecycle_moveToActive(&expected.lifecycle,
+                (uint16_t)(count-1U-i),order[i]));
+        assert(BATCH(order,count)==(partial<count?COMMITTED:UNCHANGED));
+        assert(!memcmp(bound,&expected,sizeof expected));
+        assert(bound->lifecycle.activeCount==count&&!bound->lifecycle.inactive.count);
+        for(unsigned i=0;i<count;++i)assert(bound->lifecycle.activeOrdinals[i]==count-1U-i);
+    }
+    assert(BATCH(order,count)==UNCHANGED);
+    assert(!memcmp(bound,&expected,sizeof expected));
+    assert(EspNativeSubtype10Reservations_valid(&bound->reservations,&bound->lifecycle,
+        &monsters,&positions,&origins));
+    assert(EspNativeSubtype10World_retire(arena));
+    assert(BATCH(order,count)==INVALID);
+#undef BATCH
+#undef INVALID
+#undef UNCHANGED
+#undef COMMITTED
+    printf("[SUBTYPE10-B5MC2A-BATCH] PASS roster=%u order=exact invalid=atomic replay=unchanged provider=INVALID\n",count);
+}
+
 int main(void){
     exercise(0U);exercise(1U);exercise(ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT);
     exerciseLegacyBoundary(0U);exerciseLegacyBoundary(1U);
@@ -317,5 +390,7 @@ int main(void){
     exerciseFreshPrefix(0U);exerciseFreshPrefix(1U);
     exerciseFreshPrefix(ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT);
     exerciseLivingTransition();
+    exerciseActivationBatch(0U);exerciseActivationBatch(1U);
+    exerciseActivationBatch(ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT);
     return 0;
 }

@@ -85,6 +85,19 @@ EspNativeSubtype10LivingResult EspNativeSubtype10World_commitLivingTransition(
     const EspNativeGameplayMonsterPositionView* positions,
     const EspNativeSubtype10DeathOrigins* origins);
 
+/* Commit an ordered batch of distinct living sprite IDs after the enclosing
+ * gameplay owner has completed its fallible work. Existing active members
+ * are idempotent and do not move; new members append in supplied order.
+ * All inputs (including the last member) are checked before any world write.
+ * Borrowed views must remain authoritative and stable for this serialized
+ * call. This leaf neither captures renderer observations nor authenticates
+ * their producer/transaction; that belongs to the enclosing owner. */
+EspNativeSubtype10LivingResult EspNativeSubtype10World_commitActivationBatch(
+    const uint16_t* sprites,uint32_t count,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins);
+
 /* Pure identity borrow for explicit serialized session teardown, including
  * failed admission after the immutable runtime has ceased to be available. */
 uint32_t EspNativeSubtype10World_boundArena(void);

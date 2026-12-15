@@ -107,6 +107,51 @@ EspNativeSubtype10LivingResult EspNativeSubtype10World_commitLivingTransition(
     return ok?ESP_SUBTYPE10_LIVING_COMMITTED:ESP_SUBTYPE10_LIVING_INVALID;
 }
 
+EspNativeSubtype10LivingResult EspNativeSubtype10World_commitActivationBatch(
+    const uint16_t* sprites,uint32_t count,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins){
+    if(!monsters||!EspNativeSubtype10World_view(monsters->sourceArenaFNV1a)||
+       count>monsters->count||(count&&!sprites)||
+       !EspNativeSubtype10Reservations_valid(&world.reservations,&world.lifecycle,
+           monsters,positions,origins))return ESP_SUBTYPE10_LIVING_INVALID;
+    /* Stage only ordinal order and a duplicate mask, never a world image. */
+    uint8_t seen[ESP_SUBTYPE10_RESERVATION_BYTES]={0};
+    uint8_t appended[ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT];
+    uint16_t added=0U;
+    for(uint32_t i=0U;i<count;++i){
+        const int ordinal=EspNativeMonsterLifecycle_ordinal(monsters,sprites[i]);
+        if(ordinal<0||monsters->records[ordinal].alive!=1U||
+           EspNativeMonsterLifecycle_raw(&world.lifecycle,(uint16_t)ordinal)!=
+               ESP_NATIVE_MONSTER_FATE_LIVE)return ESP_SUBTYPE10_LIVING_INVALID;
+        const uint8_t mask=(uint8_t)(1U<<((unsigned)ordinal&7U));
+        if(seen[(unsigned)ordinal>>3U]&mask)return ESP_SUBTYPE10_LIVING_INVALID;
+        seen[(unsigned)ordinal>>3U]|=mask;
+        if(EspNativeMonsterLifecycle_activeIndex(&world.lifecycle,(uint16_t)ordinal)<0)
+            appended[added++]=(uint8_t)ordinal;
+    }
+    if(!added)return ESP_SUBTYPE10_LIVING_UNCHANGED;
+    /* residentValid proves a unique, complete partition and active members
+     * cannot appear in the inactive ring. The preflight above proves every
+     * appended ordinal is a distinct living inactive member. Stable compact
+     * the inactive list, then append in original observation order. Nothing
+     * can reject after the first write; no producer callbacks or yield. */
+    EspNativeMonsterLifecycle* life=&world.lifecycle;
+    uint16_t kept=0U;
+    const uint16_t oldCount=life->inactive.count;
+    for(uint16_t i=0U;i<oldCount;++i){
+        const uint16_t sprite=life->inactive.sprites[i];
+        const unsigned ordinal=(unsigned)EspNativeMonsterLifecycle_ordinal(monsters,sprite);
+        if(!(seen[ordinal>>3U]&(1U<<(ordinal&7U))))
+            life->inactive.sprites[kept++]=sprite;
+    }
+    for(uint16_t i=kept;i<oldCount;++i)life->inactive.sprites[i]=0U;
+    life->inactive.count=kept;
+    for(uint16_t i=0U;i<added;++i)life->activeOrdinals[life->activeCount++]=appended[i];
+    return ESP_SUBTYPE10_LIVING_COMMITTED;
+}
+
 int EspNativeSubtype10World_retire(uint32_t arena){
     if(!EspNativeSubtype10World_view(arena))return 0;
     memset(&world,0,sizeof world);
