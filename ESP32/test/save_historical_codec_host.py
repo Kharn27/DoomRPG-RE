@@ -116,7 +116,7 @@ static uint32_t dropHash(bool known) {
 }
 static void fixture(unsigned v,bool known=false) {
     version=v; disk.clear();
-    present=true; failAlloc=changedSize=false;
+    present=true; failAlloc=changedSize=failSeek=false;
     opens=reads=failOpen=failRead=shortBytes=0;
     NativeSaveRecordV5 p{};
     auto& c=p.core;
@@ -413,8 +413,83 @@ static void publicationEnvelope() {
                 known,corrupt,refused,transport);
 }
 
+
+// Real initial codec + independent reference FNV, controlled transport.
+static bool bound(const LoadedSaveRecord& candidate, size_t off, size_t n,
+                  uint32_t fnv) {
+    std::vector<uint8_t> bytes(n);
+    File f=SD.open("checkpoint",FILE_READ);
+    const bool ok=readBoundSection(f,candidate.core,off,bytes.data(),n,fnv);
+    if(f)f.close();
+    assert(handles==0&&allocations==0);
+    return ok;
+}
+static void boundCampaign() {
+    unsigned clean=0, suffix=0, replaced=0, retainedHeader=0, transport=0;
+    for(unsigned v=1;v<=12;++v) {
+        fixture(v);
+        LoadedSaveRecord candidate{};
+        assert(readRecordPathState("checkpoint",&candidate)==State::Valid);
+        assert(candidate.fileBytes==disk.size()&&candidate.core.version==v);
+        const auto initial=disk;
+        struct Section { size_t off,n;uint32_t hash; };
+        const Section sections[]={
+            {1356,v>=6?176U:0U,candidate.crateRawFNV},
+            {1532,v>=7?404U:0U,candidate.automapRawFNV},
+            {1936,v>=9?3508U:v==8?1612U:0U,candidate.monsterRawFNV},
+            {5460,v>=11?144U:0U,candidate.dropsRawFNV}
+        };
+        for(unsigned i=0;i<4;++i) {
+            const auto part=sections[i];
+            if(!part.n) {assert(part.hash==0);continue;}
+            disk=initial;
+            assert(part.hash==independentFNV(disk.data()+part.off,part.n));
+            assert(bound(candidate,part.off,part.n,part.hash));++clean;
+            disk[part.off+part.n-1]^=1;
+            assert(!bound(candidate,part.off,part.n,part.hash));++suffix;
+            disk=initial;
+            // Another valid same-size/version/map checkpoint, re-sealed.
+            if(i==0) {
+                EspNativeGameplayCrateTransformSnapshot c{};
+                std::memcpy(&c,disk.data()+part.off,sizeof(c));
+                c.transformedBits[0]=16;
+                const uint8_t b[]={16,0,1};
+                c.stateFNV1a=independentFNV(b,sizeof(b));
+                set(part.off,c);seal();
+            } else if(i==1) {
+                EspMapAutomapSnapshot a{};
+                std::memcpy(&a,disk.data()+part.off,sizeof(a));
+                a.lineBits[0]=2;set(part.off,a);seal();
+            } else if(i==2) {
+                putSpatial(populated(true,true));
+            } else {
+                putDrops(rotating(1,false));
+            }
+            assert(disk.size()==initial.size()&&run()==State::Valid);
+            assert(!bound(candidate,part.off,part.n,part.hash));++replaced;
+            std::memcpy(disk.data(),initial.data(),16);
+            assert(!bound(candidate,part.off,part.n,part.hash));++retainedHeader;
+            disk=initial;
+            failSeek=true;
+            assert(!bound(candidate,part.off,part.n,part.hash));failSeek=false;++transport;
+            failRead=reads+1;shortBytes=15;
+            assert(!bound(candidate,part.off,part.n,part.hash));failRead=0;++transport;
+            failRead=reads+2;shortBytes=static_cast<unsigned>(part.n-1);
+            assert(!bound(candidate,part.off,part.n,part.hash));failRead=0;++transport;
+            failOpen=opens+1;
+            assert(!bound(candidate,part.off,part.n,part.hash));failOpen=0;++transport;
+            disk.push_back(0);
+            assert(!bound(candidate,part.off,part.n,part.hash));++transport;
+        }
+    }
+    assert(clean==20&&suffix==20&&replaced==20&&retainedHeader==20&&transport==100);
+    std::printf("PASS P0f-c bound clean=%u suffix=%u replaced=%u retained-header=%u transport=%u\n",
+                clean,suffix,replaced,retainedHeader,transport);
+}
+
 int main() {
     publicationEnvelope();
+    boundCampaign();
     unsigned crc=0,semantic=0,shape=0,unknown=0;
     for(unsigned v=1;v<=12;++v) {
         fixture(v);assert(run()==State::Valid);
@@ -461,6 +536,23 @@ int main() {
 '''
 
 def main():
+    # Static wiring complements (does not replace) the real byte-gate campaign.
+    for name in ("readCrateSection","readAutomapSection","readMonsterDropSection",
+                 "stageV8MonsterSection","restoreV9MonsterSpatialSections"):
+        leaf = body(SOURCE,name)
+        assert leaf.count("readBoundSection(")==1 and "expectedRawFNV" in leaf
+    for name,reader,owner in (
+        ("restoreCrateSection","readCrateSection","EspNativeGameplayCrateState_restore"),
+        ("restoreAutomapSection","readAutomapSection","EspMapAutomapState_restore"),
+        ("restoreMonsterDropSection","readMonsterDropSection","EspNativeGameplayMonsterDrop_restore"),
+        ("stageV8MonsterSection","readBoundSection","EspNativeGameplayMonsterState_stageRestore"),
+        ("restoreV9MonsterSpatialSections","readBoundSection","EspNativeGameplayMonsterState_stageRestore")):
+        leaf=body(SOURCE,name)
+        assert leaf.index(reader+"(")<leaf.index(owner+"(")
+    assert "sectionRead &&" in body(SOURCE,"stageV8MonsterSection")
+    assert "if (!sectionRead)" in body(SOURCE,"restoreV9MonsterSpatialSections")
+    for field in ("crateRawFNV","automapRawFNV","monsterRawFNV","dropsRawFNV"):
+        assert "selectedPath.path, *record, loaded."+field in SOURCE
     with tempfile.TemporaryDirectory(prefix="doom-save-codec-") as directory:
         root=Path(directory)
         flags=["-I"+str(ROOT/"include"),"-I"+str(ROOT/"test/host_include"),
@@ -479,6 +571,7 @@ def main():
         cpp.write_text(PRE+'\n#include "esp_map_catalog.h"\n'+MAGIC+TYPES+STORAGE
                        +"\n#define printf(...) ((void)0)\n"+CODEC
                        +"\n"+body(SOURCE,"knownHistoricalEnvelope")
+                       +"\n"+body(SOURCE,"readBoundSection")
                        +"\n#define malloc hostMalloc\n#define free hostFree\n"+BODY
                        +"\n#undef malloc\n#undef free\n#undef printf\n"+FIXTURE,encoding="utf-8")
         subprocess.run(["c++","-std=c++17",*flags,str(cpp),*objects,"-o",str(exe)],check=True)

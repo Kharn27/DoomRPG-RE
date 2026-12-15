@@ -24,17 +24,26 @@ PRE = r'''
 #include <initializer_list>
 #include "esp_bsp_reader.h"
 
-struct NativeSaveCore { uint32_t targetMapId, sourceBytes, sourceCrc32; };
-struct LoadedSaveRecord { NativeSaveCore core; };
+struct NativeSaveCore {
+    uint32_t targetMapId, sourceBytes, sourceCrc32;
+    uint16_t version;
+    uint32_t recordCrc32;
+};
+struct LoadedSaveRecord { NativeSaveCore core; uint16_t fileBytes; };
 struct EspMapResidentSnapshot { uint32_t unused; };
 struct EspNativeGameplaySessionConfig { uint32_t unused; };
 struct EspMapRuntimeView {};
 using EspMapResidentLifecycleStatus = int;
 static struct { LoadedSaveRecord loaded; } saveWorkspace;
+static char kSavePath[48]="/slot01.sav";
+static char kBackupPath[52]="/slot01.sav.bak";
+static constexpr char kLegacySavePath[]="/legacy.sav";
+static constexpr char kLegacyBackupPath[]="/legacy.sav.bak";
+static uint8_t activeSlot=1;
 static const char* activeReadPath = nullptr;
 static const char* kLogPath = "host-checkpoint";
 static constexpr char ESP_ASSET_PACK_DEFAULT_PATH[] = "/DoomRPG-ESP32.pak";
-static constexpr NativeSaveCore candidate{1U, 1024U, 0x12345678U};
+static constexpr NativeSaveCore candidate{1U, 1024U, 0x12345678U, 12U, 0x456789abU};
 enum class Fault {
     None, Read, MapName, EmptyName, MapId, Open, Inventory,
     Bytes, Crc, Expected, Consumed, Trailing, Plan, Close
@@ -52,6 +61,9 @@ static void fixture(Fault f = Fault::None) {
     sessionResets=mapResets=spawnResets=opens=closes=reads=0;
     begins=aborts=progress=0;
     activeReadPath=nullptr;
+    activeSlot=1;
+    std::strcpy(kSavePath,"/slot01.sav");
+    std::strcpy(kBackupPath,"/slot01.sav.bak");
 }
 static bool preserved() {
     return oldSession && oldMap && oldPose &&
@@ -65,7 +77,8 @@ static bool readBestRecord(LoadedSaveRecord* out, bool* backup) {
     if (fault==Fault::Read) return false;
     out->core=candidate;
     *backup=false;
-    activeReadPath=kLogPath;
+    out->fileBytes=5604;
+    activeReadPath=kSavePath;
     return true;
 }
 static bool EspMapCatalog_isValidId(uint32_t id) {
@@ -140,7 +153,31 @@ static void EspNativeTransitionPresentation_checkpointProgress(unsigned p, const
 '''
 
 POST = r'''
+static void pathIdentity() {
+    unsigned preservedPaths=0;
+    for(unsigned role=0;role<4;++role) {
+        fixture();
+        activeReadPath=role==0?kSavePath:role==1?kBackupPath:
+            role==2?kLegacySavePath:kLegacyBackupPath;
+        const auto selected=freezeSelectedLoadPath();
+        assert(selected.slot==1&&static_cast<unsigned>(selected.role)==role);
+        const char* expected=role==0?"/slot01.sav":role==1?"/slot01.sav.bak":
+            role==2?"/legacy.sav":"/legacy.sav.bak";
+        activeSlot=2;
+        std::strcpy(kSavePath,"/slot02.sav");
+        std::strcpy(kBackupPath,"/slot02.sav.bak");
+        activeReadPath=kSavePath;
+        assert(selected.slot==1&&!std::strcmp(selected.path,expected));
+        ++preservedPaths;
+    }
+    fixture();assert(!freezeSelectedLoadPath().slot);
+    activeReadPath="/unrecognized.sav";assert(!freezeSelectedLoadPath().slot);
+    activeSlot=2;activeReadPath=kLegacySavePath;assert(!freezeSelectedLoadPath().slot);
+    activeSlot=0;activeReadPath=kSavePath;assert(!freezeSelectedLoadPath().slot);
+    std::printf("PASS P0f-c frozen-paths=%u refused=4\n",preservedPaths);
+}
 int main() {
+    pathIdentity();
     // Leaf validation: injected transport/identity faults never touch the
     // resident owners. An already-open PAK is not adopted or closed.
     unsigned leafRefusals=0, early=0, preservedRefusals=0, leaseRefusals=0;
@@ -219,13 +256,14 @@ def main():
     start = SOURCE.index("EspNativeSaveLoadResult loadNow(void) {")
     end = SOURCE.index("    residentStatus = EspMapResidentLifecycle_loadFromEmpty(", start)
     leaf = SOURCE[SOURCE.index("bool inventoryForRecord("):SOURCE.index("void resetSpawnOwners(")]
+    path_identity = SOURCE[SOURCE.index("enum class LoadPathRole"):start]
     prefix = SOURCE[start:end] + "    return ESP_NATIVE_SAVE_LOAD_RESUME_PENDING;\n}\n"
     # Compile the real prefix including its local declarations. Unused locals
     # are expected because the suffix is deliberately not executed here.
     with tempfile.TemporaryDirectory(prefix="doom-save-load-p0fa-") as directory:
         root = Path(directory)
         cpp, exe = root / "load_prefix.cpp", root / "load_prefix"
-        cpp.write_text(RESULT + "\n" + PRE + leaf + prefix + POST, encoding="utf-8")
+        cpp.write_text(RESULT + "\n" + PRE + leaf + path_identity + prefix + POST, encoding="utf-8")
         subprocess.run(["c++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
                         "-Wno-unused-variable", "-Wno-unused-but-set-variable",
                         "-I" + str(ROOT / "include"), str(cpp), "-o", str(exe)], check=True)

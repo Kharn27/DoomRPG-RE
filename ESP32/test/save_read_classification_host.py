@@ -45,6 +45,7 @@ static std::vector<uint8_t> disk;
 static bool present = true, reject = false, failAlloc = false, changedSize = false;
 static unsigned opens = 0, handles = 0, allocations = 0, reads = 0, validations = 0;
 static unsigned failOpen = 0, failRead = 0, shortBytes = 0;
+static bool failSeek = false;
 static uint16_t version = 0;
 static constexpr int FILE_READ = 1;
 namespace EspSdAudioGate { struct MainGuard { MainGuard() {} ~MainGuard() {} }; }
@@ -64,6 +65,10 @@ struct File {
         if (count) std::memcpy(out, disk.data() + cursor, count);
         cursor += count;
         return count;
+    }
+    bool seek(size_t off) {
+        if (!valid || failSeek || off > disk.size()) return false;
+        cursor = off; return true;
     }
     void close() {
         assert(valid && handles == 1);
@@ -213,7 +218,9 @@ def main():
         root = Path(directory)
         cpp = root / "reader.cpp"
         exe = root / "reader"
-        cpp.write_text(PRE + TYPES + LEAVES + "\n#define malloc hostMalloc\n#define free hostFree\n"
+        fnv_start = SOURCE.index("uint32_t fnv1aBytes(")
+        fnv_end = SOURCE.index("\n}\n", fnv_start) + 3
+        cpp.write_text(PRE + TYPES + LEAVES + SOURCE[fnv_start:fnv_end] + "\n#define malloc hostMalloc\n#define free hostFree\n"
                        + BODY + "\n#undef malloc\n#undef free\n" + POST, encoding="utf-8")
         subprocess.run(["c++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
                         "-I" + str(ROOT / "include"), "-I" + str(ROOT / "test/host_include"),
