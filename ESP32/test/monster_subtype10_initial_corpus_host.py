@@ -202,6 +202,13 @@ def main():
         exe = d / "initial"
         src = ROOT / "ESP32/src"
         # Publisher bridge uses the normal host configuration (no runner-only gates).
+        # Actual singleton storage/lifetime at zero, one and full roster capacity.
+        world_exe = d / "subtype10-world"
+        subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+                        "-I", str(ROOT / "ESP32/include"),
+                        str(ROOT / "ESP32/test/monster_subtype10_world_host.c"),
+                        str(src / "esp_native_subtype10_world.c"), "-o", str(world_exe)], check=True)
+        subprocess.run([str(world_exe)], check=True)
         bridge_objects = []
         for unit in (ROOT / "ESP32/test/monster_subtype10_position_publish_host.c",
                      ROOT / "ESP32/test/monster_subtype10_resource_transaction_host.c",
@@ -209,6 +216,7 @@ def main():
                      src / "esp_native_gameplay_projection_overlay.c",
                      src / "esp_native_gameplay_monster_state.c",
                      src / "esp_native_gameplay_monster_combat.c",
+                     src / "esp_native_subtype10_world.c",
                      src / "esp_native_gameplay_player_state.c",
                      src / "esp_native_gameplay_combat_math.c",
                      src / "esp_native_gameplay_monster_movement_publish.c",

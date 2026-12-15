@@ -10,6 +10,7 @@
 #include "esp_native_subtype10_pending.h"
 #include "esp_native_subtype10_close.h"
 #include "esp_native_subtype10_turn_consumer.h"
+#include "esp_native_subtype10_world.h"
 static struct {
     EspNativeMonsterLifecycle committed,staged;
     const EspNativeGameplayMonsterPositionView* positions;
@@ -1129,6 +1130,24 @@ void hostLifecyclePile(DoomRPG_t* runtime,const char* map){
     assert(!lifeTx.active);
     const MonsterCombatOwner savedOwner=combatOwner;
     const Random_t savedRng=*EspNativeProcessRng_live();
+    /* Independent owner lifetime proof before moving the controlled pile.
+     * Compare the actual private storage to the existing caller-owned
+     * initialization on the real map roster. No firmware bootstrap claim. */
+    const EspNativeGameplayMonsterPositionView* initialPositions=EspNativeGameplayMonsterPosition_view();
+    const uint32_t arena=m->sourceArenaFNV1a;
+    EspNativeMonsterLifecycle initialHistory;
+    EspNativeSubtype10Reservations initialClaims;
+    assert(EspNativeMonsterLifecycle_init(&initialHistory,m,1U)&&
+        EspNativeSubtype10Reservations_init(&initialClaims,&initialHistory,m,initialPositions,&combatOwner.deathOrigins,1U));
+    assert(!EspNativeSubtype10World_view(arena));
+    assert(EspNativeSubtype10World_begin(ESP_SUBTYPE10_WORLD_FRESH_MAP,m,initialPositions,&combatOwner.deathOrigins));
+    const EspNativeSubtype10World* history=EspNativeSubtype10World_view(arena);
+    assert(history&&!memcmp(&history->lifecycle,&initialHistory,sizeof initialHistory)&&
+        !memcmp(&history->reservations,&initialClaims,sizeof initialClaims));
+    assert(!EspNativeSubtype10World_begin(ESP_SUBTYPE10_WORLD_LEGACY_LOAD,m,initialPositions,&combatOwner.deathOrigins));
+    assert(EspNativeSubtype10World_retire(arena)&&!EspNativeSubtype10World_view(arena));
+    assert(!memcmp(&combatOwner,&savedOwner,sizeof savedOwner)&&!memcmp(EspNativeProcessRng_live(),&savedRng,sizeof savedRng));
+    printf("[SUBTYPE10-B5MA-WORLD-MAP] PASS map=%s roster=%u image=exact handback=exact provider=INVALID\n",map,(unsigned)m->count);
     EspNativeGameplayMonsterStateSnapshot ms;
     EspNativeGameplayMonsterDropSnapshot ds,pool;
     EspNativeGameplayPlayerState savedPlayer,fixture,expectedPlayer;
