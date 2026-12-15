@@ -254,6 +254,19 @@ static void compareInactive(const EspNativeSubtype10InactiveOrder* order) {
     }
     assert(e==game.inactiveMonsters);
 }
+static void compareActive(const EspNativeMonsterLifecycle* life,const EspNativeGameplayMonsterView* view){
+    assert(EspNativeMonsterLifecycle_shapeValid(life,view));
+    Entity_t* e=game.activeMonsters;
+    if(!life->activeCount)assert(!e);
+    for(uint16_t i=0;i<life->activeCount;++i){
+        const uint8_t ordinal=life->activeOrdinals[i];
+        assert(ordinal<view->count&&e==E(view->records[ordinal].spriteIndex));
+        assert((e->info&ACTIVE)&&e->monster->nextOnList->monster->prevOnList==e&&
+               e->monster->prevOnList->monster->nextOnList==e);
+        e=e->monster->nextOnList;
+    }
+    assert(e==game.activeMonsters);
+}
 static void inactiveOrderFixtures(void) {
     unsigned transitions=0;
     /* All 4^5 activation/deactivation histories, including head, tail,
@@ -263,17 +276,36 @@ static void inactiveOrderFixtures(void) {
         EspNativeSubtype10InactiveOrder order={0};
         for(unsigned i=3;i<=5;++i)assert(EspNativeSubtype10Inactive_append(&order,(uint16_t)i));
         compareInactive(&order);
+        EspNativeGameplayMonsterRecord records[4]={0};
+        for(unsigned i=0;i<4U;++i){
+            records[i].spriteIndex=(uint16_t)(i+2U);
+            records[i].defTile=(uint16_t)(40U+i);
+            records[i].subtype=(uint8_t)defs[i+2U].eSubType;
+            records[i].alive=1U;
+        }
+        EspNativeGameplayMonsterView view={.records=records,.count=4U,.sourceArenaFNV1a=1U};
+        EspNativeMonsterLifecycle life;
+        assert(EspNativeMonsterLifecycle_init(&life,&view,1U)&&
+               EspNativeMonsterLifecycle_activate(&life,&view,2U));
+        compareActive(&life,&view);
         unsigned choices=history;
         for(unsigned step=0;step<5;++step){
             const uint16_t sprite=(uint16_t)(2U+(choices&3U));choices>>=2;
             if(E(sprite)->info&ACTIVE){
                 Game_deactivate(&game,E(sprite));
                 assert(EspNativeSubtype10Inactive_append(&order,sprite));
+                assert(EspNativeMonsterLifecycle_deactivate(&life,&view,sprite));
+                const EspNativeMonsterLifecycle stable=life;
+                assert(EspNativeMonsterLifecycle_deactivate(&life,&view,sprite)&&!memcmp(&stable,&life,sizeof life));
             }else{
                 Game_activate(&game,E(sprite));
                 assert(EspNativeSubtype10Inactive_remove(&order,sprite));
+                assert(EspNativeMonsterLifecycle_activate(&life,&view,sprite));
+                const EspNativeMonsterLifecycle stable=life;
+                assert(EspNativeMonsterLifecycle_activate(&life,&view,sprite)&&!memcmp(&stable,&life,sizeof life));
             }
-            compareInactive(&order);++transitions;
+            assert(!memcmp(&life.inactive,&order,sizeof order));
+            compareInactive(&order);compareActive(&life,&view);++transitions;
         }
     }
     EspNativeSubtype10InactiveOrder full={0};
@@ -532,12 +564,14 @@ static void raiseStageFixtures(void){
         EspNativeSubtype10RaiseResult result=EspNativeSubtype10Raise_prepare(&life,&claims,&origins,&m,&p,
             2U,3U,(uint16_t)E(3)->linkIndex,(int16_t)canvas.destX,(int16_t)canvas.destY,raiseOracleTypes,&game,&stage);
         assert(!memcmp(&rng,&root.random,sizeof rng));
+        compareActive(&life,&m);
         resolve_raise(&combat);
         assert(!memcmp(&rng,&root.random,sizeof rng));
         if(occupation){
             assert(result==ESP_SUBTYPE10_RAISE_BLOCKED&&!memcmp(&stage,&unchanged,sizeof stage));
             assert(strcmp(hud.text,"Raise failed!")==0&&E(3)->info&RESERVED);
             assert(!(E(3)->info&ALIVE)&&monsters[3].ce.param1==packed&&!facingCalls);
+            compareActive(&life,&m);
             ++blocked;
         }else{
             assert(result==ESP_SUBTYPE10_RAISE_READY&&stage.retainTrimHidden==hidden);
@@ -554,6 +588,9 @@ static void raiseStageFixtures(void){
                    !memcmp(&life.drops,&stage.lifecycle.drops,sizeof life.drops));
             assert(!!(E(3)->info&0x100000)==spent);
             records[1]=stage.after;
+            assert(stage.lifecycle.activeCount==life.activeCount+1U&&
+                   stage.lifecycle.activeOrdinals[stage.lifecycle.activeCount-1U]==1U);
+            compareActive(&stage.lifecycle,&m);
             assert(EspNativeSubtype10Reservations_valid(&stage.reservations,&stage.lifecycle,&m,&p,&stage.origins));
             assert(corpseCount()==stage.lifecycle.inactive.count);
             for(uint16_t j=0;j<corpseCount();++j){
@@ -601,6 +638,9 @@ static void raiseStageFixtures(void){
             assert(!!(E(3)->info&0x20000)==hidden);
             Game_deactivate(&game,E(3));
             compareInactive(&second.inactive);
+            compareActive(&second,&m);
+            assert(second.activeCount==life.activeCount&&
+                   !memcmp(second.activeOrdinals,life.activeOrdinals,sizeof life.activeOrdinals));
             EspNativeMonsterLifecycle again=stage.lifecycle;uint8_t againClassify=99U;
             assert(EspNativeMonsterLifecycle_prepareDeath(&stage.lifecycle,&m,3U,0U,0x1ffU,
                 secondDeathPosition,NULL,&again,&againClassify));

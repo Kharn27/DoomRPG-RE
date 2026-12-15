@@ -19,7 +19,8 @@
 #include "esp_native_subtype10_corpse_trim.h"
 #include "esp_native_monster_lifecycle.h"
 
-_Static_assert(sizeof(EspNativeMonsterLifecycle)==280U,"bounded lifecycle candidate");
+_Static_assert(sizeof(EspNativeMonsterLifecycle)==380U,"bounded lifecycle candidate");
+_Static_assert(ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT<=UINT8_MAX,"compact active roster ordinal");
 
 _Static_assert(sizeof(EspNativeMonsterDropOnce)==36U,"bounded drop-once candidate");
 
@@ -1265,6 +1266,17 @@ static void lifecycleCompare(const EspNativeMonsterLifecycle* life,CorpseAudit* 
     assert(EspNativeMonsterLifecycle_shapeValid(life,&monsterView)&&life->orderKnown);
     assert(!memcmp(&life->inactive,&a->order,sizeof a->order));
     auditRing(a);
+    Entity_t* active=g.activeMonsters;
+    if(!life->activeCount)assert(!active);
+    for(uint16_t i=0;i<life->activeCount;++i){
+        const uint8_t ordinal=life->activeOrdinals[i];
+        assert(ordinal<a->count&&active==a->rows[ordinal].entity);
+        assert(active->info&0x80000);
+        assert(active->monster->nextOnList->monster->prevOnList==active);
+        assert(active->monster->prevOnList->monster->nextOnList==active);
+        active=active->monster->nextOnList;
+    }
+    assert(active==g.activeMonsters);
     for(unsigned i=0;i<a->count;++i){
         const CorpseAuditRow* row=&a->rows[i];
         unsigned fate=(row->entity->info&0x40000)?ESP_NATIVE_MONSTER_FATE_LIVE:
@@ -1378,6 +1390,18 @@ static void compareLifecycle(const char* map){
             EspNativeMonsterLifecycle stable=life;
             assert(EspNativeMonsterLifecycle_activate(&life,&monsterView,sprite)&&!memcmp(&life,&stable,sizeof life));
             lifecycleCompare(&life,&a);
+            bad=life;bad.activeOrdinals[0]=UINT8_MAX;
+            assert(!EspNativeMonsterLifecycle_shapeValid(&bad,&monsterView));
+            bad=life;--bad.activeCount;
+            assert(!EspNativeMonsterLifecycle_shapeValid(&bad,&monsterView));
+            if(life.activeCount>1U){
+                bad=life;bad.activeOrdinals[1]=bad.activeOrdinals[0];
+                assert(!EspNativeMonsterLifecycle_shapeValid(&bad,&monsterView));
+            }
+            if(life.activeCount<ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT){
+                bad=life;bad.activeOrdinals[life.activeCount]=1U;
+                assert(!EspNativeMonsterLifecycle_shapeValid(&bad,&monsterView));
+            }
         }
         /* Explicit living deactivation/re-activation changes real ring order.
          * A deliberate inactive head remains in scenario 2. */
@@ -1435,6 +1459,8 @@ static void compareLifecycle(const char* map){
     g=savedGame;render=savedRender;
     assert(!memcmp(&g,&savedGame,sizeof g)&&!memcmp(&render,&savedRender,sizeof render));
     assert(packReads==reads&&allocCalls==alloc);
+    printf("[SUBTYPE10-P3B-B4F-B5LC1-ACTIVE] PASS map=%s roster=%u activations=%u deactivations=%u deaths=%u raises=%u activeAndInactiveRings=exact invalid=closed ownerBytes=%u provider=INVALID\n",
+        map,(unsigned)monsterView.count,activations,liveDeactivations,normal+gibs,raises,(unsigned)sizeof(EspNativeMonsterLifecycle));
     printf("[SUBTYPE10-P3B-B4F-B5H-LIFECYCLE] PASS map=%s roster=%u activations=%u liveDeactivations=%u normal=%u gib=%u trim=%u raiseFlags=%u repeatBlocked=%u spentNoItem=%u stagedRollback=%u specialRejected=%u ownerBytes=%u unknown=closed provider=INVALID\n",
         map,(unsigned)monsterView.count,activations,liveDeactivations,normal,gibs,trimmed,raises,blocked,spentNoItem,rollback,special,(unsigned)sizeof(EspNativeMonsterLifecycle));
 }

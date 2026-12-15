@@ -75,7 +75,8 @@ static inline EspNativeSubtype10RaiseResult EspNativeSubtype10Raise_prepare(
     next.after.param1=(m->param1&UINT32_C(0xff00ff00))|
         ((m->param1>>8U)&UINT32_C(0x00ff00ff));
     next.after.alive=1U;
-    if(!EspNativeSubtype10Inactive_remove(&next.lifecycle.inactive,target))return ESP_SUBTYPE10_RAISE_INVALID;
+    if(!EspNativeMonsterLifecycle_moveToActive(&next.lifecycle,(uint16_t)ti,target))
+        return ESP_SUBTYPE10_RAISE_INVALID;
     EspNativeMonsterLifecycle_write(&next.lifecycle,(uint16_t)ti,ESP_NATIVE_MONSTER_FATE_LIVE);
     next.reservations.bits[(unsigned)ti>>3U]&=(uint8_t)~(1U<<((unsigned)ti&7U));
     if(!EspNativeSubtype10DeathOrigin_write(&next.origins,(uint16_t)ti,ESP_SUBTYPE10_DEATH_UNKNOWN)||

@@ -25,7 +25,11 @@ typedef struct EspNativeMonsterLifecycle_s {
     uint8_t orderKnown;
     /* Original Entity.info 0x20000, stable roster ordinal; never sprite hide. */
     uint8_t entityGib[(ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT+7U)/8U];
-    uint8_t reserved[3];
+    uint8_t activeCount;
+    uint8_t reserved[2];
+    /* Ordered compact roster ordinals, not first-ever visibility history.
+     * Live inactive members and dead members remain in the inactive ring. */
+    uint8_t activeOrdinals[ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT];
 } EspNativeMonsterLifecycle;
 
 typedef int (*EspNativeMonsterLifecyclePosition)(void*,uint16_t,int16_t*,int16_t*);
@@ -72,6 +76,36 @@ static inline void EspNativeMonsterLifecycle_write(
     if(fate==ESP_NATIVE_MONSTER_FATE_HIDDEN)
         owner->entityGib[ordinal>>3U]|=(uint8_t)(1U<<(ordinal&7U));
 }
+/* The active and inactive lists are one owned partition of the roster.
+ * Insertion is always at the tail; removing the head preserves the next
+ * original head. These raw transfers are only used inside a validated
+ * lifecycle transition, never as independent resident publications. */
+static inline int EspNativeMonsterLifecycle_activeIndex(
+    const EspNativeMonsterLifecycle* owner,uint16_t ordinal){
+    if(!owner||owner->activeCount>ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT||
+       ordinal>=ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT)return -1;
+    for(uint16_t i=0;i<owner->activeCount;++i)
+        if(owner->activeOrdinals[i]==ordinal)return (int)i;
+    return -1;
+}
+static inline int EspNativeMonsterLifecycle_moveToActive(
+    EspNativeMonsterLifecycle* owner,uint16_t ordinal,uint16_t sprite){
+    if(ordinal>=ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT||
+       owner->activeCount>=ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT||
+       EspNativeMonsterLifecycle_activeIndex(owner,ordinal)>=0||
+       !EspNativeSubtype10Inactive_remove(&owner->inactive,sprite))return 0;
+    owner->activeOrdinals[owner->activeCount++]=(uint8_t)ordinal;
+    return 1;
+}
+static inline int EspNativeMonsterLifecycle_moveToInactive(
+    EspNativeMonsterLifecycle* owner,uint16_t ordinal,uint16_t sprite){
+    const int index=EspNativeMonsterLifecycle_activeIndex(owner,ordinal);
+    if(index<0||!EspNativeSubtype10Inactive_append(&owner->inactive,sprite))return 0;
+    for(uint16_t i=(uint16_t)index;i+1U<owner->activeCount;++i)
+        owner->activeOrdinals[i]=owner->activeOrdinals[i+1U];
+    owner->activeOrdinals[--owner->activeCount]=0U;
+    return 1;
+}
 /* Structural validation intentionally ignores current logical HP/alive: the
  * prepared image is allowed to be ahead of the external MonsterState until
  * atomic publication. Production admission must cross-check both owners. */
@@ -79,15 +113,26 @@ static inline int EspNativeMonsterLifecycle_shapeValid(
     const EspNativeMonsterLifecycle* owner,const EspNativeGameplayMonsterView* view){
     const uint32_t roster=EspNativeMonsterLifecycle_roster(view);
     if(!owner||!roster||owner->orderKnown>1U||
-       owner->reserved[0]||owner->reserved[1]||owner->reserved[2]||
+       owner->reserved[0]||owner->reserved[1]||
        !EspNativeMonsterDropOnce_shapeValid(&owner->drops,view->sourceArenaFNV1a,roster,(uint16_t)view->count)||
-       owner->inactive.count>view->count||(!owner->orderKnown&&owner->inactive.count))return 0;
+       owner->inactive.count>view->count||owner->activeCount>view->count||
+       (owner->orderKnown?owner->inactive.count+owner->activeCount!=view->count:
+                         owner->inactive.count||owner->activeCount))return 0;
     for(uint16_t i=0;i<ESP_SUBTYPE10_INACTIVE_MAX;++i){
         if(i<owner->inactive.count){
             const uint16_t sprite=owner->inactive.sprites[i];
             if(EspNativeMonsterLifecycle_ordinal(view,sprite)<0||
                EspNativeSubtype10Inactive_index(&owner->inactive,sprite)!=(int)i)return 0;
         }else if(owner->inactive.sprites[i])return 0;
+    }
+    for(uint16_t i=0;i<ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT;++i){
+        const uint16_t ordinal=owner->activeOrdinals[i];
+        if(i<owner->activeCount){
+            if(ordinal>=view->count||
+               EspNativeMonsterLifecycle_activeIndex(owner,ordinal)!=(int)i||
+               EspNativeMonsterLifecycle_raw(owner,ordinal)!=ESP_NATIVE_MONSTER_FATE_LIVE||
+               EspNativeSubtype10Inactive_index(&owner->inactive,view->records[ordinal].spriteIndex)>=0)return 0;
+        }else if(ordinal)return 0;
     }
     for(uint16_t i=0;i<sizeof owner->entityGib*8U;++i)
         if((i>=view->count||!owner->orderKnown)&&EspNativeMonsterLifecycle_gibHistory(owner,i))return 0;
@@ -156,17 +201,18 @@ static inline int EspNativeMonsterLifecycle_activate(
     if(!EspNativeMonsterLifecycle_shapeValid(owner,view)||!owner->orderKnown)return 0;
     int ordinal=EspNativeMonsterLifecycle_ordinal(view,sprite);
     if(ordinal<0||EspNativeMonsterLifecycle_raw(owner,(uint16_t)ordinal)!=ESP_NATIVE_MONSTER_FATE_LIVE)return 0;
-    if(EspNativeSubtype10Inactive_index(&owner->inactive,sprite)<0)return 1;
-    return EspNativeSubtype10Inactive_remove(&owner->inactive,sprite);
+    if(EspNativeMonsterLifecycle_activeIndex(owner,(uint16_t)ordinal)>=0)return 1;
+    return EspNativeMonsterLifecycle_moveToActive(owner,(uint16_t)ordinal,sprite);
 }
 /* Live deactivation, e.g. explicit original list transition. Dead members
  * already belong to the inactive list; no duplicate insertion. */
 static inline int EspNativeMonsterLifecycle_deactivate(
     EspNativeMonsterLifecycle* owner,const EspNativeGameplayMonsterView* view,uint16_t sprite){
-    if(!EspNativeMonsterLifecycle_shapeValid(owner,view)||!owner->orderKnown||
-       EspNativeMonsterLifecycle_ordinal(view,sprite)<0)return 0;
+    if(!EspNativeMonsterLifecycle_shapeValid(owner,view)||!owner->orderKnown)return 0;
+    const int ordinal=EspNativeMonsterLifecycle_ordinal(view,sprite);
+    if(ordinal<0)return 0;
     if(EspNativeSubtype10Inactive_index(&owner->inactive,sprite)>=0)return 1;
-    return EspNativeSubtype10Inactive_append(&owner->inactive,sprite);
+    return EspNativeMonsterLifecycle_moveToInactive(owner,(uint16_t)ordinal,sprite);
 }
 typedef struct EspNativeMonsterLifecycleTrimContext_s {
     const EspNativeMonsterLifecycle* owner;
@@ -236,7 +282,7 @@ static inline int EspNativeMonsterLifecycle_prepareDeath(
         }
     }
     if(EspNativeSubtype10Inactive_index(&next.inactive,sprite)<0&&
-       !EspNativeSubtype10Inactive_append(&next.inactive,sprite))return 0;
+       !EspNativeMonsterLifecycle_moveToInactive(&next,(uint16_t)ordinal,sprite))return 0;
     if(!EspNativeMonsterLifecycle_shapeValid(&next,view))return 0;
     *out=next;*classify=drop.classify;return 1;
 }
@@ -247,7 +293,7 @@ static inline int EspNativeMonsterLifecycle_afterAuthorizedRaise(
     if(!EspNativeMonsterLifecycle_shapeValid(owner,view)||!owner->orderKnown)return 0;
     int ordinal=EspNativeMonsterLifecycle_ordinal(view,sprite);
     if(ordinal<0||EspNativeMonsterLifecycle_raw(owner,(uint16_t)ordinal)!=ESP_NATIVE_MONSTER_FATE_CORPSE||
-       !EspNativeSubtype10Inactive_remove(&owner->inactive,sprite))return 0;
+       !EspNativeMonsterLifecycle_moveToActive(owner,(uint16_t)ordinal,sprite))return 0;
     EspNativeMonsterLifecycle_write(owner,(uint16_t)ordinal,ESP_NATIVE_MONSTER_FATE_LIVE);
     return 1;
 }

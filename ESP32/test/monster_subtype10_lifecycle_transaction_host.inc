@@ -497,6 +497,9 @@ static void lifeRepeatDeath(DoomRPG_t* runtime,uint16_t target,unsigned hidden,c
         assert(EspNativeMonsterLifecycle_raw(&lifeTx.committed,(uint16_t)ordinal)==
             (hidden?ESP_NATIVE_MONSTER_FATE_HIDDEN:ESP_NATIVE_MONSTER_FATE_CORPSE));
         assert(!memcmp(&lifeTx.committed.drops,&raisedLife.drops,sizeof raisedLife.drops));
+        assert(lifeTx.committed.activeCount+1U==raisedLife.activeCount&&
+               EspNativeMonsterLifecycle_activeIndex(&lifeTx.committed,(uint16_t)ordinal)<0&&
+               !memcmp(lifeTx.committed.activeOrdinals,raisedLife.activeOrdinals,lifeTx.committed.activeCount));
         if(hidden){
             /* Historical gib cannot trim an unrelated corpse. */
             for(uint16_t i=0;i<lifeMonsters()->count;++i)if(i!=(uint16_t)ordinal)
@@ -591,6 +594,9 @@ static void lifeRaiseStage(DoomRPG_t* runtime,const EspNativeSubtype10Reservatio
         assert(!memcmp(stage.lifecycle.entityGib,life.entityGib,sizeof life.entityGib));
         assert(!EspNativeSubtype10Reservations_raw(&stage.reservations,(uint16_t)ordinal));
         assert(EspNativeSubtype10Inactive_index(&stage.lifecycle.inactive,target)<0);
+        assert(stage.lifecycle.activeCount==life.activeCount+1U&&
+               stage.lifecycle.activeOrdinals[stage.lifecycle.activeCount-1U]==(uint8_t)ordinal&&
+               !memcmp(stage.lifecycle.activeOrdinals,life.activeOrdinals,life.activeCount));
         EspNativeGameplayMonsterRecord* live=EspNativeGameplayMonsterState_findMutable(target);
         assert(live&&!memcmp(live,&stage.before,sizeof *live));
         assert(p1Health(stage.after.param1)==p1MaxHealth(stage.before.param1)&&
