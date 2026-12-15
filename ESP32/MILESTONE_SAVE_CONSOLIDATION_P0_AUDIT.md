@@ -29,3 +29,65 @@ P5: normal CYD qualification using spare slots only, existing saves backed up, S
 ## Status
 
 P0 kickoff only. No runtime, save format, assets, tests or PAK modified yet. No CI or physical qualification claimed. Keep one dedicated agent branch and avoid merges without user authorization.
+
+## P0a — current PAK census and first real-owner oracle (13 December 2026)
+
+Source main `68428bf44fc93aea62e35dc6dd283117d5322de4`, `sdroot/DoomRPG-ESP32.pak` blob `da185e95b1d31d1714297754cd0a0d392a6a6b92`, 2,462,437 bytes, 242 indexed entries, all payload CRC32 checked, entities.db 115 definitions. Current BSP identities match all 13 original CRCs. Census below decoded from actual PAK bytes, first-wins topology classification (skip 0x01000000, tile &511 plus 305 when 0x40000, types 1/2/12; crate type12 subtype2). Items and Endgame are corpus scenes, not normal SAVE admission claims.
+
+| BSP | CRC32 | Sprites | Enemy | Destruct | Human | Topology | Crates | Lines | Events | Cmd |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| intro | 623f34e4 |344|30|13|15|58|10|480|93|265|
+| level01 | f60dfb2b |278|50|15|6|71|3|448|84|210|
+| level02 | f39f0256 |377|47|17|3|67|11|500|75|232|
+| level03 | 08b56a9e |342|52|27|5|84|0|524|97|254|
+| level04 | 14e47619 |408|37|54|10|**101**|16|572|84|265|
+| level05 | 58fbefae |504|85|48|7|**140**|12|592|99|364|
+| level06 | 867c5466 |336|43|22|30|95|6|638|134|388|
+| level07 | 2ab2d682 |354|58|12|15|85|12|676|73|290|
+| junction | 4a2c5800 |48|0|3|12|15|3|207|66|319|
+| junction_destroyed | 04cf8f8a |215|44|0|7|51|0|474|63|245|
+| items | 548142ea |179|0|13|0|13|8|4|0|0|
+| reactor | 982c391d |251|50|5|2|57|2|527|38|270|
+| endgame | 39999137 |49|44|2|0|46|0|28|0|0|
+
+#380 expands to **Sector 4 (101) and Sector 5 (140)**. Sector 5: 85+48+7, not 133. Sector 6 only 5 records below cap. Maximum topology payload at same historical encoding would be 16+140*8=1136 B (320 B more than historical); variable-count encoding avoids paying maximum on every map. This is sizing, not a format decision. Runtime topology already costs 7 B per sprite (max 3528 B), no need to enlarge that owner for disk capture. Definition-build scratch includes two 817-byte arrays plus 24-byte record; exact stack HWM not inferred.
+
+### Historical disk contract (source static asserts / layout arithmetic)
+
+V1 core 132; V2 +144 consumed resources =276; V3 +532 script =808; V4 +404 lines =1212; V5 +144 action-removed =1356; V6 +176 crates =1532; V7 +404 automap =1936; V8 +1612 logical monsters =3548; V9 instead extends V7 with 3508-byte tail (1612 logical, 816 topology, 812 positions, 268 activation) =5444; V10 +16 progress =5460; V11 +144 drops =5604; V12 same 5604 with changed progress provenance. Freeze all versions, prefix magic/version/recordBytes/CRC/sourceBytes/sourceCRC/arenaFNV/playerFNV/map IDs/view/player. V2–V5 sizes are arithmetic from declared fixed arrays, not a new binary test. V8 legacy one-shot topology recovery is an existing compatibility path; preserve its contract, do not generalize to missing notes.
+
+| Owner / section | Disk bytes | Fixed capacity | Observed maximum / margin |
+|---|---:|---|---|
+| player and pose |132 incl identity| fixed fields | field-level audit pending |
+| consumed resource |144|1024 sprite bits|504 / +520|
+| event state + removed commands |532|512 payload bytes|116 (134/388) / +396|
+| lines open/locked/texture10 |404|1024 lines|676 / +348|
+| action removed |144|1024 sprites|504 / +520|
+| crates |176|1024 sprites, 64 transforms|504, 16 crates / +48 transforms|
+| automap |404|1024 lines, sprites, visited tiles|676, 504, fixed 32x32 visited|
+| logical monsters |1612|100|85 / +15|
+| topology |816|100|140 / **-40**|
+| monster positions |812|100|85 / +15|
+| activation |268|1024 sprite bits, 64 order|85 potential enemies / **-21** vs order; actual order demand not proven|
+| progress |16|fixed| elapsed, moves, XP baseline, provenance|
+| dynamic drops |144|8 slots| original/native lifetime policy audit pending|
+| notebook |absent|511 payload + NUL|exact authored corpus/sequence maxima pending|
+
+The activation gate defers when order count reaches 64, without mutation or RNG; this is a runtime admission limit, not a distinct V12 overflow. Trace removal/reuse and reachable peak before changing. Script size uses ceil(events/2)+ceil(commands/8); zero-event scenes are not asserted saveable. Fixed record sizes are not permanent RAM costs. saveWorkspace union <=1536 B BSS; saveNow allocates a 3508 B tail and automatic 176+404+16+144=740 B section payloads plus scalars/frames, with other transient reader/verification allocations still to measure. No new firmware owner in P0a.
+
+### Initial persistence crosswalk and findings (not exhaustive P0 sign-off)
+
+- Player HP/armor/base stats (param1/2), XP/level, keys, weapons/disabled weapons, ammo/inventory, credits, berserker and pose are core fields; level completion checkpoint and current level progress have existing provenance. Check player derived XP thresholds, familiar identity (legacy saves entity index; native ammo/config alone is not proof), and baseline restore.
+- Map resident rebuild precedes player/view/progress, HUD reprime, resources, scripts, line family, removals, crate, automap, logical/topology/positions/activation, drops, session configure. Snapshot reconcile can adjust logical death to topology death in scratch only. Caches, HUD pixels, modal UI, animation/audio queues are not automatically persistent. Need inventory of non-enemy/destructible/human mutable topology (SHOW/HIDE/CHANGESPRITE), full original dynamic line texture/geometry vs current three bitsets, and special effects.
+- Notebook native notePrefix owns live and candidate notebook plus scratch, reset on teardown; absent from capture. Legacy Game_savePlayerState/Game_loadPlayerState stores length INCLUDING NUL then bytes, map reset behavior needs separate oracle. Preserve unknown history on legacy saves, never infer from removed commands.
+- Legacy Player_useItem only decrements nonempty inventory, collar subtype29 only on success, others decrement and advance turn (including health item at full health; compare native admission). No itemsUsed serialized by Game_savePlayerState; a new committed-consumption provenance metric must not be conflated with pickups. Native commit/rollback and baseline audit pending.
+- Original player persists totalTime/totalMoves, killedMonstersLevels/foundSecretsLevels, previous ceiling/floor colors, dogFamiliar index, and totalDeaths in Config. Current progress is per-sector; campaign totals/masks and config scope need explicit owner mapping. Original Game_saveWorldState also persists powerCouplingHealth/deaths/index, activePortal, spawnCount/spawnMonster, dropIndex, kronosTeleporterDest, dynamic game sprites and floor/ceiling colors. Determine implemented/native equivalents vs feature gaps, not automatically add empty sections. Original writer does not serialize RNG stream in these paths; native RNG persistence is a separate parity/determinism decision, do not reseed or replay during restore.
+- transitionSaveRoute is explicitly process-resident across session reset and not in disk record. Audit Player/Player2/World vs native RETRY/JUNCTION, do not synthesize routes. #381 remains separate.
+- Current write: allocate/capture all sections -> captured && commitRecordAtomicCurrent -> temp write/read verify -> old primary renamed backup -> temp promoted -> reread compare -> backup removal. Topology refusal occurs before commit entry (source control-flow evidence only, not a full SAVE IO test). readBestRecord prefers primary, then backup, then legacy primary/backup in slot1; preview intentionally only core and optional elapsed suffix, not full CRC. P4 risk: stale backup removed before temp verification, including potential sole valid recovered backup if primary missing/invalid. Several remove/rollback rename returns ignored; failed promotion/readback can leave recovery state. Need fault injection and preservation of last known good record; not guaranteed power-loss atomicity. loadNow resets current session BEFORE inventoryForRecord / resident semantic restore, so current fail-closed is not full live-session rollback. Need preflight and explicitly bounded recovery strategy.
+- Audio SD MainGuard, slot namespaces and ten-slot preview behavior stay unchanged. Historical #386 and end-mission P5 hardware evidence applies only to their tested commits. No new hardware run.
+
+### Reproducible oracle
+
+Existing `ESP32/test/game_s1_human_topology_host.c` extended with optional classification vector, linked/hidden witnesses, full owner byte and view equality around actual production C snapshot call, exact first 100 records, and invalid partial scratch on overflow. Python `ESP32/test/save_consolidation_p0_corpus_host.py` reads current PAK, checks original BSP proof and census, invokes existing C executable for every map and both 100/101 boundaries on Sector 4/5. It does NOT run the actual topology builder or full SD writer; fixture preserves original classified sprite indices but uses controlled link/visual states. CI extends the existing host step, no new runner binary. Local git/network unavailable; census independently decoded via GitHub binary content, C/orchestrator execution pending CI. No PASS claimed until logs. Host guard checks capture/publication source ordering only; actual transport fault testing remains P4.
+
+P0 remains OPEN: all-owner RAM and lifetime inventory, original world parity and route/RETRY, exact activation reachability, notebook corpus max, exhaustive historical fixture validation and production-path IO oracle still outstanding. P1 must not start by widening the historical snapshot. No production code, PAK, old saves or runner branch modified. No CYD flash requested.
