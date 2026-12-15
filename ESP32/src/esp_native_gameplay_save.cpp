@@ -908,7 +908,9 @@ bool crateTransformsDisjoint(
     const EspNativeGameplayCrateTransformSnapshot& crateTransforms) {
     uint32_t i;
     if (actionRemoved.spriteCount != crateTransforms.spriteCount ||
-        actionRemoved.removedBytes != crateTransforms.transformedBytes) {
+        actionRemoved.removedBytes != crateTransforms.transformedBytes ||
+        actionRemoved.removedBytes > sizeof(actionRemoved.removedBits) ||
+        crateTransforms.transformedBytes > sizeof(crateTransforms.transformedBits)) {
         return false;
     }
     for (i = 0U; i < actionRemoved.removedBytes; ++i) {

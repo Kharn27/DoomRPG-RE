@@ -316,6 +316,7 @@ jobs:
           c++ -std=c++17 -Wall -Wextra -Werror -I ESP32/include ESP32/test/save_publication_policy_host.cpp -o /tmp/doomrpg-save-publication
           /tmp/doomrpg-save-publication
           python3 ESP32/test/save_read_classification_host.py
+          python3 ESP32/test/save_historical_codec_host.py
       - name: ARCH-RC21 packed sprite, projected sprite, BSP admission and activation (6 real C, 14 mutants)
         run: python ESP32/test/native_sprite_visibility_reads_boundary_host.py
 
