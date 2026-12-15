@@ -37,6 +37,7 @@
 #include "esp_native_gameplay_player_state.h"
 #include "esp_native_gameplay_session.h"
 #include "esp_native_gameplay_save_ui.h"
+#include "esp_save_publication.h"
 #include "esp_inventory_ui.h"
 #include "esp_load_save_ui.h"
 #include "esp_native_transition_presentation.h"
@@ -1325,15 +1326,18 @@ bool recordCurrentValid(
            monsterSpatialShapeValid(tail, prefix.core);
 }
 
-bool readRecordPath(const char* path, LoadedSaveRecord* outRecord) {
+// This reader cannot certify absence: SD.exists() collapses IO errors.
+// Unsupported lengths are also indeterminate, not permission to erase.
+EspSaveFileState readRecordPathState(const char* path, LoadedSaveRecord* outRecord) {
+    using State = EspSaveFileState;
     EspSdAudioGate::MainGuard sdTransaction;
     File file;
     size_t got;
     size_t fileBytes;
 
-    if (path == nullptr || outRecord == nullptr || !SD.exists(path)) return false;
+    if (path == nullptr || outRecord == nullptr || !SD.exists(path)) return State::Indeterminate;
     file = SD.open(path, FILE_READ);
-    if (!file) return false;
+    if (!file) return State::Indeterminate;
     fileBytes = (size_t)file.size();
     memset(outRecord, 0, sizeof(*outRecord));
 
@@ -1342,10 +1346,11 @@ bool readRecordPath(const char* path, LoadedSaveRecord* outRecord) {
         memset(&v1, 0, sizeof(v1));
         got = file.read(reinterpret_cast<uint8_t*>(&v1), sizeof(v1));
         file.close();
-        if (got != sizeof(v1) || !recordV1Valid(v1)) return false;
+        if (got != sizeof(v1)) return State::Indeterminate;
+        if (!recordV1Valid(v1)) return State::Invalid;
         outRecord->core = v1;
         outRecord->fileBytes = (uint16_t)sizeof(v1);
-        return true;
+        return State::Valid;
     }
 
     if (fileBytes == sizeof(NativeSaveRecordV2)) {
@@ -1353,12 +1358,13 @@ bool readRecordPath(const char* path, LoadedSaveRecord* outRecord) {
         memset(&v2, 0, sizeof(v2));
         got = file.read(reinterpret_cast<uint8_t*>(&v2), sizeof(v2));
         file.close();
-        if (got != sizeof(v2) || !recordV2Valid(v2)) return false;
+        if (got != sizeof(v2)) return State::Indeterminate;
+        if (!recordV2Valid(v2)) return State::Invalid;
         outRecord->core = v2.core;
         outRecord->resources = v2.resources;
         outRecord->fileBytes = (uint16_t)sizeof(v2);
         outRecord->hasResources = 1U;
-        return true;
+        return State::Valid;
     }
 
     if (fileBytes == sizeof(NativeSaveRecordV3)) {
@@ -1366,14 +1372,15 @@ bool readRecordPath(const char* path, LoadedSaveRecord* outRecord) {
         memset(&v3, 0, sizeof(v3));
         got = file.read(reinterpret_cast<uint8_t*>(&v3), sizeof(v3));
         file.close();
-        if (got != sizeof(v3) || !recordV3Valid(v3)) return false;
+        if (got != sizeof(v3)) return State::Indeterminate;
+        if (!recordV3Valid(v3)) return State::Invalid;
         outRecord->core = v3.core;
         outRecord->resources = v3.resources;
         outRecord->script = v3.script;
         outRecord->fileBytes = (uint16_t)sizeof(v3);
         outRecord->hasResources = 1U;
         outRecord->hasScript = 1U;
-        return true;
+        return State::Valid;
     }
 
     if (fileBytes == sizeof(NativeSaveRecordV4)) {
@@ -1381,7 +1388,8 @@ bool readRecordPath(const char* path, LoadedSaveRecord* outRecord) {
         memset(&v4, 0, sizeof(v4));
         got = file.read(reinterpret_cast<uint8_t*>(&v4), sizeof(v4));
         file.close();
-        if (got != sizeof(v4) || !recordV4Valid(v4)) return false;
+        if (got != sizeof(v4)) return State::Indeterminate;
+        if (!recordV4Valid(v4)) return State::Invalid;
         outRecord->core = v4.core;
         outRecord->resources = v4.resources;
         outRecord->script = v4.script;
@@ -1390,46 +1398,52 @@ bool readRecordPath(const char* path, LoadedSaveRecord* outRecord) {
         outRecord->hasResources = 1U;
         outRecord->hasScript = 1U;
         outRecord->hasLines = 1U;
-        return true;
+        return State::Valid;
     }
 
     if (fileBytes == sizeof(NativeSaveRecordV5)) {
         got = file.read(reinterpret_cast<uint8_t*>(outRecord),
                         sizeof(NativeSaveRecordV5));
         file.close();
-        if (got != sizeof(NativeSaveRecordV5) || !loadedV5Valid(*outRecord)) {
+        if (got != sizeof(NativeSaveRecordV5)) {
             memset(outRecord, 0, sizeof(*outRecord));
-            return false;
+            return State::Indeterminate;
+        }
+        if (!loadedV5Valid(*outRecord)) {
+            memset(outRecord, 0, sizeof(*outRecord));
+            return State::Invalid;
         }
         outRecord->fileBytes = (uint16_t)sizeof(NativeSaveRecordV5);
         outRecord->hasResources = 1U;
         outRecord->hasScript = 1U;
         outRecord->hasLines = 1U;
         outRecord->hasActionRemoved = 1U;
-        return true;
+        return State::Valid;
     }
 
     if (fileBytes == kRecordBytesV6) {
         EspNativeGameplayCrateTransformSnapshot crateTransforms;
         memset(&crateTransforms, 0, sizeof(crateTransforms));
-        got = file.read(reinterpret_cast<uint8_t*>(outRecord),
-                        sizeof(NativeSaveRecordV5));
-        if (got == sizeof(NativeSaveRecordV5)) {
-            got = file.read(reinterpret_cast<uint8_t*>(&crateTransforms),
-                            sizeof(crateTransforms));
-        }
+        bool sectionsRead =
+            file.read(reinterpret_cast<uint8_t*>(outRecord),
+                      sizeof(NativeSaveRecordV5)) == sizeof(NativeSaveRecordV5) &&
+            file.read(reinterpret_cast<uint8_t*>(&crateTransforms),
+                      sizeof(crateTransforms)) == sizeof(crateTransforms);
         file.close();
-        if (got != sizeof(crateTransforms) ||
-            !loadedV6Valid(*outRecord, crateTransforms)) {
+        if (!sectionsRead) {
             memset(outRecord, 0, sizeof(*outRecord));
-            return false;
+            return State::Indeterminate;
+        }
+        if (!loadedV6Valid(*outRecord, crateTransforms)) {
+            memset(outRecord, 0, sizeof(*outRecord));
+            return State::Invalid;
         }
         outRecord->fileBytes = (uint16_t)kRecordBytesV6;
         outRecord->hasResources = 1U;
         outRecord->hasScript = 1U;
         outRecord->hasLines = 1U;
         outRecord->hasActionRemoved = 1U;
-        return true;
+        return State::Valid;
     }
 
     if (fileBytes == kRecordBytesV7) {
@@ -1437,21 +1451,21 @@ bool readRecordPath(const char* path, LoadedSaveRecord* outRecord) {
         EspMapAutomapSnapshot automap;
         memset(&crateTransforms, 0, sizeof(crateTransforms));
         memset(&automap, 0, sizeof(automap));
-        got = file.read(reinterpret_cast<uint8_t*>(outRecord),
-                        sizeof(NativeSaveRecordV5));
-        if (got == sizeof(NativeSaveRecordV5)) {
-            got = file.read(reinterpret_cast<uint8_t*>(&crateTransforms),
-                            sizeof(crateTransforms));
-        }
-        if (got == sizeof(crateTransforms)) {
-            got = file.read(reinterpret_cast<uint8_t*>(&automap),
-                            sizeof(automap));
-        }
+        bool sectionsRead =
+            file.read(reinterpret_cast<uint8_t*>(outRecord),
+                      sizeof(NativeSaveRecordV5)) == sizeof(NativeSaveRecordV5) &&
+            file.read(reinterpret_cast<uint8_t*>(&crateTransforms),
+                      sizeof(crateTransforms)) == sizeof(crateTransforms) &&
+            file.read(reinterpret_cast<uint8_t*>(&automap),
+                      sizeof(automap)) == sizeof(automap);
         file.close();
-        if (got != sizeof(automap) ||
-            !loadedV7Valid(*outRecord, crateTransforms, automap)) {
+        if (!sectionsRead) {
             memset(outRecord, 0, sizeof(*outRecord));
-            return false;
+            return State::Indeterminate;
+        }
+        if (!loadedV7Valid(*outRecord, crateTransforms, automap)) {
+            memset(outRecord, 0, sizeof(*outRecord));
+            return State::Invalid;
         }
         outRecord->fileBytes = (uint16_t)kRecordBytesV7;
         outRecord->hasResources = 1U;
@@ -1459,7 +1473,7 @@ bool readRecordPath(const char* path, LoadedSaveRecord* outRecord) {
         outRecord->hasLines = 1U;
         outRecord->hasActionRemoved = 1U;
         outRecord->hasAutomap = 1U;
-        return true;
+        return State::Valid;
     }
 
     if (fileBytes == kRecordBytesV8) {
@@ -1484,7 +1498,7 @@ bool readRecordPath(const char* path, LoadedSaveRecord* outRecord) {
             printf("[NATIVESAVE] READABLE-V8 FAILED path=%s stage=monster-workspace bytes=%u failClosed=yes\n",
                    path,
                    (unsigned int)sizeof(*monsters));
-            return false;
+            return State::Indeterminate;
         }
         file = SD.open(path, FILE_READ);
         if (!file || (size_t)file.size() != kRecordBytesV8) {
@@ -1493,29 +1507,24 @@ bool readRecordPath(const char* path, LoadedSaveRecord* outRecord) {
             printf("[NATIVESAVE] READABLE-V8 FAILED path=%s stage=reopen expectedBytes=%u failClosed=yes\n",
                    path,
                    (unsigned int)kRecordBytesV8);
-            return false;
+            return State::Indeterminate;
         }
 
         memset(&crateTransforms, 0, sizeof(crateTransforms));
         memset(&automap, 0, sizeof(automap));
         memset(monsters, 0, sizeof(*monsters));
-        got = file.read(reinterpret_cast<uint8_t*>(outRecord),
-                        sizeof(NativeSaveRecordV5));
-        if (got == sizeof(NativeSaveRecordV5)) {
-            got = file.read(reinterpret_cast<uint8_t*>(&crateTransforms),
-                            sizeof(crateTransforms));
-        }
-        if (got == sizeof(crateTransforms)) {
-            got = file.read(reinterpret_cast<uint8_t*>(&automap),
-                            sizeof(automap));
-        }
-        if (got == sizeof(automap)) {
-            got = file.read(reinterpret_cast<uint8_t*>(monsters),
-                            sizeof(*monsters));
-        }
+        bool sectionsRead =
+            file.read(reinterpret_cast<uint8_t*>(outRecord),
+                      sizeof(NativeSaveRecordV5)) == sizeof(NativeSaveRecordV5) &&
+            file.read(reinterpret_cast<uint8_t*>(&crateTransforms),
+                      sizeof(crateTransforms)) == sizeof(crateTransforms) &&
+            file.read(reinterpret_cast<uint8_t*>(&automap),
+                      sizeof(automap)) == sizeof(automap) &&
+            file.read(reinterpret_cast<uint8_t*>(monsters),
+                      sizeof(*monsters)) == sizeof(*monsters);
         file.close();
         const bool valid =
-            got == sizeof(*monsters) &&
+            sectionsRead &&
             loadedV8Valid(*outRecord, crateTransforms, automap, *monsters);
         printf("[NATIVESAVE] READABLE-V8 path=%s bytes=%u monsterWorkspace=%u allocation=before-reopen crateValidation=file-shape/catalog-deferred result=%s\n",
                path,
@@ -1525,7 +1534,7 @@ bool readRecordPath(const char* path, LoadedSaveRecord* outRecord) {
         free(monsters);
         if (!valid) {
             memset(outRecord, 0, sizeof(*outRecord));
-            return false;
+            return sectionsRead ? State::Invalid : State::Indeterminate;
         }
         outRecord->fileBytes = (uint16_t)kRecordBytesV8;
         outRecord->hasResources = 1U;
@@ -1533,7 +1542,7 @@ bool readRecordPath(const char* path, LoadedSaveRecord* outRecord) {
         outRecord->hasLines = 1U;
         outRecord->hasActionRemoved = 1U;
         outRecord->hasAutomap = 1U;
-        return true;
+        return State::Valid;
     }
 
     if (fileBytes == kRecordBytesV9 || fileBytes == kRecordBytesV10 ||
@@ -1554,7 +1563,7 @@ bool readRecordPath(const char* path, LoadedSaveRecord* outRecord) {
         if (tail == nullptr) {
             printf("[NATIVESAVE] READABLE-V9 FAILED path=%s stage=tail-workspace bytes=%u failClosed=yes\n",
                    path, (unsigned int)sizeof(*tail));
-            return false;
+            return State::Indeterminate;
         }
         file = SD.open(path, FILE_READ);
         if (!file || (size_t)file.size() != fileBytes) {
@@ -1562,28 +1571,22 @@ bool readRecordPath(const char* path, LoadedSaveRecord* outRecord) {
             free(tail);
             printf("[NATIVESAVE] READABLE-V9 FAILED path=%s stage=reopen expectedBytes=%u failClosed=yes\n",
                    path, (unsigned int)fileBytes);
-            return false;
+            return State::Indeterminate;
         }
 
         memset(&crateTransforms, 0, sizeof(crateTransforms));
         memset(&automap, 0, sizeof(automap));
         memset(&monsterDrops, 0, sizeof(monsterDrops));
         memset(tail, 0, sizeof(*tail));
-        got = file.read(reinterpret_cast<uint8_t*>(outRecord),
-                        sizeof(NativeSaveRecordV5));
-        if (got == sizeof(NativeSaveRecordV5)) {
-            got = file.read(reinterpret_cast<uint8_t*>(&crateTransforms),
-                            sizeof(crateTransforms));
-        }
-        if (got == sizeof(crateTransforms)) {
-            got = file.read(reinterpret_cast<uint8_t*>(&automap),
-                            sizeof(automap));
-        }
-        if (got == sizeof(automap)) {
-            got = file.read(reinterpret_cast<uint8_t*>(tail),
-                            sizeof(*tail));
-        }
-        bool sectionsRead = got == sizeof(*tail);
+        bool sectionsRead =
+            file.read(reinterpret_cast<uint8_t*>(outRecord),
+                      sizeof(NativeSaveRecordV5)) == sizeof(NativeSaveRecordV5) &&
+            file.read(reinterpret_cast<uint8_t*>(&crateTransforms),
+                      sizeof(crateTransforms)) == sizeof(crateTransforms) &&
+            file.read(reinterpret_cast<uint8_t*>(&automap),
+                      sizeof(automap)) == sizeof(automap) &&
+            file.read(reinterpret_cast<uint8_t*>(tail),
+                      sizeof(*tail)) == sizeof(*tail);
         if (sectionsRead &&
             (fileBytes == kRecordBytesV10 || fileBytes == kRecordBytesV11)) {
             sectionsRead = file.read(
@@ -1614,7 +1617,7 @@ bool readRecordPath(const char* path, LoadedSaveRecord* outRecord) {
         free(tail);
         if (!valid) {
             memset(outRecord, 0, sizeof(*outRecord));
-            return false;
+            return sectionsRead ? State::Invalid : State::Indeterminate;
         }
         outRecord->fileBytes = (uint16_t)fileBytes;
         outRecord->hasResources = 1U;
@@ -1625,11 +1628,15 @@ bool readRecordPath(const char* path, LoadedSaveRecord* outRecord) {
         outRecord->hasMonsterSpatial = 1U;
         outRecord->hasMonsterDrops =
             fileBytes == kRecordBytesV11 ? 1U : 0U;
-        return true;
+        return State::Valid;
     }
 
     file.close();
-    return false;
+    return State::Indeterminate;
+}
+
+bool readRecordPath(const char* path, LoadedSaveRecord* outRecord) {
+    return readRecordPathState(path, outRecord) == EspSaveFileState::Valid;
 }
 
 bool readBestRecord(LoadedSaveRecord* outRecord, bool* outRecoveredBackup) {
