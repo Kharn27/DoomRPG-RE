@@ -1491,7 +1491,7 @@ DoomRPG_esp32ActivateMainMenuLoad(struct DoomRPG_s* doomRpgBase) {
     EspNativeRootOwners_live()->menuSystem->numItems = 0;
     EspNativeMainMenu_transitionCanvasState(EspNativeRootOwners_live()->doomCanvas, doomRpg, ST_PLAYING);
 
-    printf("[MAINLOAD] READY checkpoint restored; intro=skipped session=resume-pending state=%d\n",
+    printf("[MAINLOAD] PENDING checkpoint admitted; intro=skipped session=resume-pending state=%d\n",
            EspNativeRootOwners_live()->doomCanvas->state);
     return DOOMRPG_ESP32_MAIN_MENU_LOAD_TRANSITIONED;
 }

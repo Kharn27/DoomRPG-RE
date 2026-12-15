@@ -23,6 +23,7 @@ PRE = r'''
 #include <cstring>
 #include <initializer_list>
 #include "esp_bsp_reader.h"
+#include "esp_save_resume.h"
 
 struct NativeSaveCore {
     uint32_t targetMapId, sourceBytes, sourceCrc32;
@@ -35,6 +36,7 @@ struct EspNativeGameplaySessionConfig { uint32_t unused; };
 struct EspMapRuntimeView {};
 using EspMapResidentLifecycleStatus = int;
 static struct { LoadedSaveRecord loaded; } saveWorkspace;
+static EspSaveResumeReceipt resumeReceipt{};
 static char kSavePath[48]="/slot01.sav";
 static char kBackupPath[52]="/slot01.sav.bak";
 static constexpr char kLegacySavePath[]="/legacy.sav";
@@ -54,7 +56,7 @@ static bool sourceProbe, residentPack;
 static unsigned sessionResets, mapResets, spawnResets, opens, closes, reads;
 static unsigned begins, aborts, progress;
 static void fixture(Fault f = Fault::None) {
-    fault=f;
+    fault=f;resumeReceipt={};
     oldSession=oldMap=oldPose=true;
     packOpen=loading=deferLoading=sourceProbe=false;
     residentPack=true;

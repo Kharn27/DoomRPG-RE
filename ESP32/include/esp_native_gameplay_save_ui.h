@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "esp_map_save_route.h"
+#include "esp_save_resume.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -56,7 +57,15 @@ typedef enum EspNativeSaveLoadResult_e {
     ESP_NATIVE_SAVE_LOAD_RESUME_PENDING
 } EspNativeSaveLoadResult;
 EspNativeSaveLoadResult EspNativeGameplaySave_loadCheckpointResult(void);
+/* Legacy boolean means synchronous admission ONLY, never a playable proof. */
 int EspNativeGameplaySave_loadCheckpoint(void);
+
+/* Last admitted resume receipt; rejected synchronous requests do not replace
+ * it. Only the session's completed final-world boundary may publish it.
+ * Failure/reset cancels a pending receipt exactly once, not a published one. */
+EspSaveResumeState EspNativeGameplaySave_resumeOutcome(void);
+int EspNativeGameplaySave_publishResume(void);
+void EspNativeGameplaySave_abortResume(const char* reason);
 
 /*
  * Durable in-memory legacy EV_SAVEGAME return route.

@@ -326,6 +326,8 @@ static_assert(offsetof(LoadedSaveRecord, fileBytes) ==
 uint8_t statusCursor;
 uint8_t lastOperation;
 uint8_t lastOperationOk;
+EspSaveResumeReceipt resumeReceipt{};
+static_assert(sizeof(EspSaveResumeReceipt) == 24U, "bounded LOAD receipt");
 uint8_t confirmationTarget = kNoConfirmation;
 
 /* Legacy Game.newMapName/newDestX/newDestY/newAngle equivalent. Unlike the
@@ -3036,6 +3038,8 @@ LoadCandidatePath freezeSelectedLoadPath() {
 }
 
 EspNativeSaveLoadResult loadNow(void) {
+    if (resumeReceipt.state == ESP_SAVE_RESUME_PENDING)
+        return ESP_NATIVE_SAVE_LOAD_REJECTED;
     LoadedSaveRecord& loaded = saveWorkspace.loaded;
     const NativeSaveCore* record;
     EspBspInventory inventory;
@@ -3420,6 +3424,12 @@ EspNativeSaveLoadResult loadNow(void) {
         printf("[NATIVESAVE] LOAD-UI targetMap=%u progress=85 owner=retained-until-session-active gameplayPresents=blocked primeProgress=session-stages\n",
                (unsigned int)record->targetMapId);
     }
+    resumeReceipt = {record->runtimeFNV1a, record->sourceBytes,
+                     record->sourceCrc32, record->recordCrc32,
+                     record->version, loaded.fileBytes, selectedPath.slot,
+                     static_cast<uint8_t>(selectedPath.role),
+                     static_cast<uint8_t>(record->targetMapId),
+                     ESP_SAVE_RESUME_PENDING};
     return ESP_NATIVE_SAVE_LOAD_RESUME_PENDING;
 }
 
@@ -4121,7 +4131,40 @@ extern "C" int EspNativeGameplaySave_hasReadableCheckpoint(void) {
     return 0;
 }
 
+extern "C" EspSaveResumeState EspNativeGameplaySave_resumeOutcome(void) {
+    return static_cast<EspSaveResumeState>(resumeReceipt.state);
+}
+
+extern "C" int EspNativeGameplaySave_publishResume(void) {
+    const EspPlayerViewState* view = EspPlayerView_view();
+    const EspMapRuntimeView* runtime = EspMapRuntime_view();
+    if (view == nullptr || view->active != 1U || runtime == nullptr ||
+        !EspMapResidentLifecycle_isReady() || EspAssetPack_isOpen() ||
+        !EspSaveResume_tryPublish(&resumeReceipt, view->targetMapId,
+            runtime->arenaFNV1a, runtime->sourceBytes, runtime->sourceCrc32,
+            EspNativeGameplaySession_isActive(),
+            EspNativeTransitionPresentation_isLoadingActive())) return 0;
+    if (lastOperation == 2U) lastOperationOk = 1U;
+    printf("[NATIVESAVE] LOAD-PUBLISHED slot=%u role=%u version=%u bytes=%u map=%u crc=%08lx runtime=%08lx session=playable\n",
+           (unsigned)resumeReceipt.slot, (unsigned)resumeReceipt.role,
+           (unsigned)resumeReceipt.version, (unsigned)resumeReceipt.fileBytes,
+           (unsigned)resumeReceipt.map, (unsigned long)resumeReceipt.recordCrc,
+           (unsigned long)resumeReceipt.runtimeFNV);
+    return 1;
+}
+
+extern "C" void EspNativeGameplaySave_abortResume(const char* reason) {
+    if (!EspSaveResume_abort(&resumeReceipt)) return;
+    if (lastOperation == 2U) lastOperationOk = 0U;
+    printf("[NATIVESAVE] LOAD-RESUME-FAILED slot=%u role=%u map=%u crc=%08lx reason=%s published=no\n",
+           (unsigned)resumeReceipt.slot, (unsigned)resumeReceipt.role,
+           (unsigned)resumeReceipt.map, (unsigned long)resumeReceipt.recordCrc,
+           reason != nullptr ? reason : "unknown");
+}
+
 extern "C" EspNativeSaveLoadResult EspNativeGameplaySave_loadCheckpointResult(void) {
+    if (resumeReceipt.state == ESP_SAVE_RESUME_PENDING)
+        return ESP_NATIVE_SAVE_LOAD_REJECTED;
     EspLoadSave_release();
     if (slotMode == 0U && !EspNativeGameplaySave_hasReadableCheckpoint())
         return ESP_NATIVE_SAVE_LOAD_REJECTED;
@@ -4129,7 +4172,7 @@ extern "C" EspNativeSaveLoadResult EspNativeGameplaySave_loadCheckpointResult(vo
     const auto result = loadNow();
     if (result != ESP_NATIVE_SAVE_LOAD_RESUME_PENDING) return result;
     /*
-     * V1..V11 do not serialize the legacy return route. Never leak a route from
+     * V1..V12 do not serialize the legacy return route. Never leak a route from
      * the replaced live session into the restored checkpoint session.
      */
     EspNativeGameplaySave_clearTransitionRoute();
@@ -4299,7 +4342,7 @@ EspNativeGameplayHub_handleAction(uint8_t action) {
             printf("[NATIVESAVE] LOAD-BEGIN page=system row=LOAD sessionReplace=yes hubClose=session-reset\n");
             lastOperation = 2U;
             const auto result = EspNativeGameplaySave_loadCheckpointResult();
-            lastOperationOk = result == ESP_NATIVE_SAVE_LOAD_RESUME_PENDING ? 1U : 0U;
+            lastOperationOk = 0U; // success belongs to the final resume publication
             if (result == ESP_NATIVE_SAVE_LOAD_REJECTED) {
                 slotArmed = 0U;
                 mainArtVisible = mainArtCanLoad = false;
@@ -4311,7 +4354,7 @@ EspNativeGameplayHub_handleAction(uint8_t action) {
             slotMode = 0U;
             mainArtAllowed=mainArtVisible=mainArtCanLoad=mainArtRejected=false;
             statusCursor = kStatusSave;
-            if (!lastOperationOk) {
+            if (result != ESP_NATIVE_SAVE_LOAD_RESUME_PENDING) {
                 printf("[NATIVESAVE] LOAD-TERMINAL result=failed gameplaySession=reset failClosed=yes\n");
                 return ESP_NATIVE_GAMEPLAY_HUB_NOT_READY;
             }

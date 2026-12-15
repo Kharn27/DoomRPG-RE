@@ -33,6 +33,7 @@
 #include "esp_native_gameplay_monster_state.h"
 #include "esp_native_monster_projectile204_contract.h"
 #include "esp_native_gameplay_session.h"
+#include "esp_native_gameplay_save_ui.h"
 #include "esp_native_gameplay_status_message.h"
 #include "esp_native_gameplay_note_prefix.h"
 #include "esp_native_rng_replay_guard.h"
@@ -140,6 +141,7 @@ static void failSessionAt(uint8_t stage, const char* reason) {
     }
     sessionState.failed = 1U;
     sessionState.stage = SESSION_STAGE_FAILED;
+    EspNativeGameplaySave_abortResume(reason);
     printf("[ENGINESESSION] FAILED stage=%u reason=%s resident=%u large=%u packOpen=%u\n",
            (unsigned int)stage,
            reason != NULL ? reason : "unknown",
@@ -209,6 +211,7 @@ static int renderCacheWitness(struct DoomRPG_s* doomRpgBase,
 }
 
 void EspNativeGameplaySession_reset(void) {
+    EspNativeGameplaySave_abortResume("session-reset");
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
     EspEntranceMusic_stopResidentWorker();
 #endif
@@ -752,7 +755,11 @@ void EspNativeGameplaySession_service(struct DoomRPG_s* doomRpgBase) {
                                                    RAM_AUDIO_I2S_DMA_RESERVE_BYTES),
                        reserveHealthy ? "HEADROOM_OK" : "REVIEW_HEADROOM");
 
-                sessionState.stage = SESSION_STAGE_ACTIVE;
+                /* Fresh startup keeps its existing activation ordering.
+                 * Checkpoint resume is not active until the last world/HUD
+                 * present succeeds (or the deferred path already presented). */
+                if (sessionState.checkpointResume == 0U)
+                    sessionState.stage = SESSION_STAGE_ACTIVE;
                 if (EspNativeTransitionPresentation_isLoadingActive()) {
                     /* Both checkpoint resume and fresh intro startup retain the
                      * same full-screen owner through cache priming. By this
@@ -831,6 +838,13 @@ void EspNativeGameplaySession_service(struct DoomRPG_s* doomRpgBase) {
                     printf("[ENGINESESSION] %s-VISIBLE map=%u loadingOwner=released finalWorldPresent=yes intermediatePresents=blocked\n",
                            sessionState.checkpointResume != 0U ? "RESUME" : "FRESH",
                            (unsigned int)view->targetMapId);
+                }
+                if (sessionState.checkpointResume != 0U) {
+                    sessionState.stage = SESSION_STAGE_ACTIVE;
+                    if (!EspNativeGameplaySave_publishResume()) {
+                        failSession("checkpoint resume publication");
+                        return;
+                    }
                 }
                 printf("[ENGINESESSION] READY map=%u angle=%u residentCache=yes largeCache=yes touch=invisible-120ms TURN+MOVE=armed shapeData=%p mediaTexels=%p\n",
                        (unsigned int)view->targetMapId,
