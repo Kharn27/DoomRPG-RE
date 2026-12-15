@@ -8,6 +8,9 @@ from native_boot_legals_history import restore_pre_boot_legals
 
 
 def restore_pre_audio_r1(text: str) -> str:
+    # P0f-f: invert only the recovery polling hook before older main observers.
+    from save_recovery_history import restore_pre_load_recovery
+    text = restore_pre_load_recovery("main.cpp", text)
     # SAVE P0e-b3b owns exactly the explicit SD mount and its include.
     # Reverse these two independent edits; keep every historical blob SHA.
     for current, original in (

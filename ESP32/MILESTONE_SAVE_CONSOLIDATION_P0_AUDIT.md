@@ -422,3 +422,7 @@ Extend actual loadNow host: invert modeled dirty-player witness with exact rollb
 ### P0f-f partial CI evidence and parity repair
 
 HEAD de0bb1b7452d4ca8fc6745af311ff70f16382bf1, push 49581282593 / PR 49581294357: both corpus and inventory jobs SUCCESS; both PlatformIO jobs stop at SDL-F18 whole-blob parity (resident gameplay). Both logs confirm PASS P0f-f recovery deadline=24 sync-menu=24 failed-poll=24 synchronous-owner-cleanup=448 source-player-restored=304; PASS P0f-f menu-dispatch success=3 refused=3 fail-closed=4 one-shot=6; PASS P0f-e publication committed=24 refused=336 terminal-failures=108 fresh=24. SDL-F17 completed before F18. P0f-f-R1 applies existing exact inverse for resident gameplay in F18 and preemptively the existing menu inverse in F19 (both reference affected complete source blobs). Frozen hashes unchanged, no firmware delta. Full builds and hardware still pending.
+
+### P0f-f-R1 CI evidence and ROOT-J2 inverse repair
+
+HEAD 29a8d56a8f68e88418bc935955fe054895b24a5a, push 49624420069 / PR 49624430101: both corpus and inventory jobs SUCCESS; both PlatformIO jobs stop in ROOT-J2 via audio_r1_main_parity.py (P7a Exit observer adjacency). Both logs confirm all P0f-e/f oracles and exact SDL-F17/F18/F19/F27/F29 parity PASS. P0f-f-R2 restores the reviewed main.cpp delta using the existing exact inverse at the shared main history entry before all older observers. No production change, no frozen hash update, full builds and CYD pending.
