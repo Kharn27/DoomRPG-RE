@@ -3,6 +3,8 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
 #include <SD.h>
 #include <string.h>
+#include <errno.h>
+#include <sys/stat.h>
 namespace CydTestStorage {
 // Exact allowlist, not a prefix check: no alias, traversal, extra suffix,
 // production save, config, legacy backup or asset can reach SD through it.
@@ -21,6 +23,16 @@ inline bool allows(const char* path) {
            !strcmp(suffix,".sav.bak");
 }
 struct Guard {
+    // Metadata uses the same exact logical allowlist, including VFS prefix.
+    int statPath(const char* path, struct stat& st, int& error) const {
+        if(!path || strncmp(path,"/sd/",4) || !allows(path+3)) {
+            error=EACCES;return -1;
+        }
+        errno=0;
+        const int rc=::stat(path,&st);
+        error=errno;
+        return rc;
+    }
     bool exists(const char* path) const {return allows(path)&&SD.exists(path);}
     File open(const char* path,const char* mode=FILE_READ) const {
         return allows(path)?SD.open(path,mode):File();

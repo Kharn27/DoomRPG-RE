@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <SD.h>
+#include "esp_save_sd_backend.h"
 #include <SPI.h>
 #include <TFT_eSPI.h>
 
@@ -160,7 +161,7 @@ namespace
         digitalWrite(cyd::kSdCs, HIGH);
         SPI.begin(cyd::kSdClock, cyd::kSdMiso, cyd::kSdMosi, cyd::kSdCs);
 
-        sdReady = SD.begin(cyd::kSdCs, SPI, cyd::kSdFrequency);
+        sdReady = EspSaveSdMount::begin(cyd::kSdCs, SPI, cyd::kSdFrequency);
         if (!sdReady)
         {
             Serial.println("[SD] No card or mount failure");
