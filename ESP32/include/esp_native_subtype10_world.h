@@ -58,6 +58,33 @@ int EspNativeSubtype10World_beginLegacyLoad(uint32_t arena, uint32_t enemyCount,
     const EspNativeGameplayMonsterView* monsters,
     const EspNativeGameplayMonsterPositionView* positions);
 
+typedef enum EspNativeSubtype10LivingTransition_e {
+    ESP_SUBTYPE10_LIVING_ACTIVATE=1,
+    ESP_SUBTYPE10_LIVING_DEACTIVATE=2
+} EspNativeSubtype10LivingTransition;
+
+typedef enum EspNativeSubtype10LivingResult_e {
+    ESP_SUBTYPE10_LIVING_INVALID=0,
+    ESP_SUBTYPE10_LIVING_UNCHANGED=1,
+    ESP_SUBTYPE10_LIVING_COMMITTED=2
+} EspNativeSubtype10LivingResult;
+
+/* Commit-only mutation of a living member at an authenticated, serialized
+ * gameplay boundary. Caller supplies already acquired authoritative views and
+ * the actual MonsterCombat origins. No ensure, rendering, RNG, sound, turn,
+ * allocation, or historical activation-gate mutation. The enclosing caller
+ * must have completed fallible work (or own the joint rollback); never call
+ * from a speculative render or infer a deactivation from visibility.
+ * UNKNOWN history, stale/mismatched owners and dead members reject unchanged.
+ * The two ring orders alone may change; DROP-ONCE/reservations/fate/gib
+ * history are preserved exactly. Not an admission predicate for resurrection.
+ * Production composition is a separate transaction milestone. */
+EspNativeSubtype10LivingResult EspNativeSubtype10World_commitLivingTransition(
+    EspNativeSubtype10LivingTransition transition,uint16_t sprite,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins);
+
 /* Pure identity borrow for explicit serialized session teardown, including
  * failed admission after the immutable runtime has ceased to be available. */
 uint32_t EspNativeSubtype10World_boundArena(void);

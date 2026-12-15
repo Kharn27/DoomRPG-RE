@@ -195,11 +195,127 @@ static void exerciseFreshPrefix(unsigned count){
     printf("[SUBTYPE10-B5MB2-FRESH] PASS roster=%u activePrefix=%u inactive=%u history=known refusal=closed provider=INVALID\n",count,active,count-active);
 }
 
+static void exerciseLivingTransition(void){
+    const uint32_t arena=123U;
+    const uint16_t ids[]={7U,30U,61U,101U};
+    EspNativeGameplayMonsterRecord records[4]={0};
+    EspNativeGameplayMonsterPositionRecord position[4]={0};
+    EspNativeGameplayMonsterView monsters={0};
+    EspNativeGameplayMonsterPositionView positions={0};
+    EspNativeSubtype10DeathOrigins origins={0};
+    monsters.count=positions.count=4U;
+    monsters.sourceArenaFNV1a=positions.sourceArenaFNV1a=arena;
+    monsters.records=records;positions.records=position;positions.active=1U;
+    for(unsigned i=0;i<4U;++i){
+        records[i].spriteIndex=position[i].spriteIndex=ids[i];
+        records[i].defTile=ids[i];records[i].alive=1U;
+        records[i].subtype=10U;
+        position[i].tileIndex=(uint16_t)i;
+        position[i].worldX=(uint16_t)(32U+i*64U);position[i].worldY=32U;
+    }
+#define MOVE(op,sprite) EspNativeSubtype10World_commitLivingTransition( \
+    op,sprite,&monsters,&positions,&origins)
+#define ACT ESP_SUBTYPE10_LIVING_ACTIVATE
+#define DEACT ESP_SUBTYPE10_LIVING_DEACTIVATE
+#define BAD ESP_SUBTYPE10_LIVING_INVALID
+#define SAME ESP_SUBTYPE10_LIVING_UNCHANGED
+#define DONE ESP_SUBTYPE10_LIVING_COMMITTED
+    assert(MOVE(ACT,7U)==BAD&&!EspNativeSubtype10World_boundArena());
+    assert(EspNativeSubtype10World_beginLegacyLoad(arena,4U,&monsters,&positions));
+    const EspNativeSubtype10World* bound=EspNativeSubtype10World_view(arena);
+    const EspNativeSubtype10World unknown=*bound;
+    assert(MOVE(ACT,7U)==BAD&&MOVE(DEACT,7U)==BAD);
+    assert(!memcmp(bound,&unknown,sizeof unknown));
+    assert(EspNativeSubtype10World_retire(arena));
+    const uint16_t prefix[]={30U,101U};
+    assert(EspNativeSubtype10World_beginFreshMap(arena,4U,&monsters,&positions,
+        &origins,prefix,2U));
+    bound=EspNativeSubtype10World_view(arena);
+    EspNativeSubtype10World expected=*bound;
+    assert(MOVE(ACT,30U)==SAME&&MOVE(DEACT,7U)==SAME);
+    assert(!memcmp(bound,&expected,sizeof expected));
+
+    /* Original Game_activate removes inactive head and appends active tail. */
+    assert(MOVE(ACT,7U)==DONE);
+    expected.lifecycle.activeCount=3U;
+    expected.lifecycle.activeOrdinals[2]=0U;
+    expected.lifecycle.inactive.count=1U;
+    expected.lifecycle.inactive.sprites[0]=61U;
+    expected.lifecycle.inactive.sprites[1]=0U;
+    assert(!memcmp(bound,&expected,sizeof expected));
+
+    /* Original Game_deactivate removes active head and appends inactive tail. */
+    assert(MOVE(DEACT,30U)==DONE);
+    expected.lifecycle.activeCount=2U;
+    expected.lifecycle.activeOrdinals[0]=3U;
+    expected.lifecycle.activeOrdinals[1]=0U;
+    expected.lifecycle.activeOrdinals[2]=0U;
+    expected.lifecycle.inactive.count=2U;
+    expected.lifecycle.inactive.sprites[1]=30U;
+    assert(!memcmp(bound,&expected,sizeof expected));
+
+    /* Reactivation belongs to the new tail, not the first-ever observation. */
+    assert(MOVE(ACT,30U)==DONE);
+    expected.lifecycle.activeCount=3U;
+    expected.lifecycle.activeOrdinals[2]=1U;
+    expected.lifecycle.inactive.count=1U;
+    expected.lifecycle.inactive.sprites[1]=0U;
+    assert(!memcmp(bound,&expected,sizeof expected));
+    assert(MOVE(ACT,30U)==SAME&&MOVE(DEACT,61U)==SAME);
+
+    /* Each rejected cross-owner input must preserve the entire 404 B image. */
+    assert(MOVE((EspNativeSubtype10LivingTransition)0,61U)==BAD);
+    assert(MOVE(ACT,999U)==BAD);
+    monsters.sourceArenaFNV1a=arena+1U;
+    assert(MOVE(ACT,61U)==BAD);monsters.sourceArenaFNV1a=arena;
+    positions.sourceArenaFNV1a=arena+1U;
+    assert(MOVE(ACT,61U)==BAD);positions.sourceArenaFNV1a=arena;
+    records[2].defTile=62U;
+    assert(MOVE(ACT,61U)==BAD);records[2].defTile=61U;
+    records[2].alive=0U;
+    assert(MOVE(ACT,61U)==BAD&&MOVE(DEACT,61U)==BAD);records[2].alive=1U;
+    position[2].spriteIndex=62U;
+    assert(MOVE(ACT,61U)==BAD);position[2].spriteIndex=61U;
+    origins.bits[0]=1U;
+    assert(MOVE(ACT,61U)==BAD);origins.bits[0]=0U;
+    assert(EspNativeSubtype10World_commitLivingTransition(ACT,61U,&monsters,
+        NULL,&origins)==BAD);
+    assert(EspNativeSubtype10World_commitLivingTransition(ACT,61U,&monsters,
+        &positions,NULL)==BAD);
+    assert(!memcmp(bound,&expected,sizeof expected));
+
+    /* Empty inactive ring and then empty active ring, with byte-exact tails. */
+    assert(MOVE(ACT,61U)==DONE);
+    expected.lifecycle.activeCount=4U;
+    expected.lifecycle.activeOrdinals[3]=2U;
+    expected.lifecycle.inactive.count=0U;expected.lifecycle.inactive.sprites[0]=0U;
+    assert(!memcmp(bound,&expected,sizeof expected));
+    const uint16_t drain[]={101U,7U,30U,61U};
+    for(unsigned i=0;i<4U;++i)assert(MOVE(DEACT,drain[i])==DONE);
+    expected.lifecycle.activeCount=0U;
+    memset(expected.lifecycle.activeOrdinals,0,sizeof expected.lifecycle.activeOrdinals);
+    expected.lifecycle.inactive.count=4U;
+    memcpy(expected.lifecycle.inactive.sprites,drain,sizeof drain);
+    assert(!memcmp(bound,&expected,sizeof expected));
+    assert(EspNativeSubtype10Reservations_valid(&bound->reservations,&bound->lifecycle,
+        &monsters,&positions,&origins));
+    assert(EspNativeSubtype10World_retire(arena));
+    assert(MOVE(ACT,7U)==BAD&&!EspNativeSubtype10World_boundArena());
+#undef MOVE
+#undef ACT
+#undef DEACT
+#undef BAD
+#undef SAME
+#undef DONE
+    puts("[SUBTYPE10-B5MC1-LIVING] PASS transitions=8 idempotence=4 exactImages=yes unknown=closed stale=closed provider=INVALID");
+}
+
 int main(void){
     exercise(0U);exercise(1U);exercise(ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT);
     exerciseLegacyBoundary(0U);exerciseLegacyBoundary(1U);
     exerciseLegacyBoundary(ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT);
     exerciseFreshPrefix(0U);exerciseFreshPrefix(1U);
     exerciseFreshPrefix(ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT);
+    exerciseLivingTransition();
     return 0;
 }

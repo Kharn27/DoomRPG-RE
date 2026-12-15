@@ -78,6 +78,35 @@ int EspNativeSubtype10World_beginFreshMap(uint32_t arena,uint32_t enemyCount,
         origins,activeSprites,activeCount);
 }
 
+EspNativeSubtype10LivingResult EspNativeSubtype10World_commitLivingTransition(
+    EspNativeSubtype10LivingTransition transition,uint16_t sprite,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins){
+    if((transition!=ESP_SUBTYPE10_LIVING_ACTIVATE&&
+        transition!=ESP_SUBTYPE10_LIVING_DEACTIVATE)||
+       !monsters||!EspNativeSubtype10World_view(monsters->sourceArenaFNV1a)||
+       !EspNativeSubtype10Reservations_valid(&world.reservations,&world.lifecycle,
+           monsters,positions,origins))return ESP_SUBTYPE10_LIVING_INVALID;
+    const int ordinal=EspNativeMonsterLifecycle_ordinal(monsters,sprite);
+    if(ordinal<0||monsters->records[ordinal].alive!=1U||
+       EspNativeMonsterLifecycle_raw(&world.lifecycle,(uint16_t)ordinal)!=
+           ESP_NATIVE_MONSTER_FATE_LIVE)return ESP_SUBTYPE10_LIVING_INVALID;
+    const int active=EspNativeMonsterLifecycle_activeIndex(
+        &world.lifecycle,(uint16_t)ordinal)>=0;
+    const int wantActive=transition==ESP_SUBTYPE10_LIVING_ACTIVATE;
+    if(active==wantActive)return ESP_SUBTYPE10_LIVING_UNCHANGED;
+
+    /* All cross-owner validation precedes the mutation. The strict ring
+     * transfers reject before writing, and after the first write only
+     * bounded infallible shifts/append remain. No second 380 B image,
+     * no implicit world repair, and no fallible publication after this. */
+    const int ok=wantActive
+        ? EspNativeMonsterLifecycle_moveToActive(&world.lifecycle,(uint16_t)ordinal,sprite)
+        : EspNativeMonsterLifecycle_moveToInactive(&world.lifecycle,(uint16_t)ordinal,sprite);
+    return ok?ESP_SUBTYPE10_LIVING_COMMITTED:ESP_SUBTYPE10_LIVING_INVALID;
+}
+
 int EspNativeSubtype10World_retire(uint32_t arena){
     if(!EspNativeSubtype10World_view(arena))return 0;
     memset(&world,0,sizeof world);
