@@ -121,8 +121,33 @@ def main():
     capture = save[save.index("bool captureRecord("):save.index("bool saveNow(void)")]
     require("!EspMapSpriteTopology_snapshotMonsters(" in capture and
             'V11-CAPTURE-FAILED stage=monster-topology' in capture, "capture gate")
-    writer = save[save.index("bool saveNow(void)"):].split("const bool committed",1)[1]
-    require(writer.lstrip().startswith("= captured &&"), "publication gate")
+    # Follow the real V12 path across the owner and the adapter. Keep the
+    # capture failure gate (including topology overflow) before publication;
+    # dynamic SD faults are exercised by the separate transaction oracle.
+    owner = save[save.index("struct SaveCurrentRecords {"):save.index("bool saveNow(void)")]
+    capture_leaf = owner[owner.index("bool capture(uint8_t selected)"):owner.index("bool writeTemp(")]
+    require("const bool ok = captureRecord(" in capture_leaf and
+            "return ok;" in capture_leaf, "owner capture result")
+    require("return adapter.run();" in owner and
+            "EspSaveSdBackend<SaveCurrentRecords> backend(selected, *this);" in owner,
+            "owner publication delegation")
+    writer = save[save.index("bool saveNow(void)"):save.index("bool inventoryForRecord(")]
+    require("SaveCurrentRecords transaction(activeSlot);" in writer and
+            "const auto result = transaction.publish();" in writer and
+            "const bool committed = result == EspSavePublishResult::Committed ||" in writer and
+            "result == EspSavePublishResult::CommittedCleanupPending;" in writer and
+            "if (!committed)" in writer, "writer publication result gate")
+    backend = (ROOT / "ESP32/src/esp_save_sd_backend.h").read_text()
+    require("captured = records.capture(number) && mounted();" in backend and
+            "return captured;" in backend, "backend capture result")
+    adapter = (ROOT / "ESP32/include/esp_save_slot_adapter.h").read_text()
+    run = adapter[adapter.index("EspSavePublishResult run()"):adapter.index("EspSaveFileState classify(")]
+    require(" ".join(run.split()).find(
+        "if (primary == S::Indeterminate || backup == S::Indeterminate || !io.capture(slot.number)) return R::RefusedPreserved; captured = true; return EspSave_publish(*this);"
+    ) >= 0, "capture refusal before publication")
+    publication = (ROOT / "ESP32/include/esp_save_publication.h").read_text()
+    require(publication.index("State::Indeterminate") < publication.index("io.erase(File::Temp)"),
+            "classification before first mutation")
     print("[SAVE-P0] PASS corpus and production C capture boundary; SD publication guard static only")
 
 if __name__ == "__main__":
