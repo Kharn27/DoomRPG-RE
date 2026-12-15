@@ -2073,3 +2073,13 @@ void EspNativeGameplayMonsterTurn_afterPlayerResourcesService(struct DoomRPG_s* 
     observeAndProbe((DoomRPG_t*)doomRpg);
     (void)EspNativeGameplayMonsterActivation_serviceTurn();
 }
+
+/* Subtype10 transaction reads must never initialize or reset MonsterTurn.
+ * This is a settled-owner borrow, not the ordinary synchronization API. */
+#include "esp_native_subtype10_turn_consumer.h"
+const EspNativeGameplayMonsterTurnView* EspNativeSubtype10TurnConsumer_raw(void) {
+    const EspMapRuntimeView* runtime=EspMapRuntime_view();
+    if(!runtime||!runtime->arenaFNV1a||turnOwner.view.active!=1U||
+       turnOwner.view.sourceArenaFNV1a!=runtime->arenaFNV1a)return NULL;
+    return &turnOwner.view;
+}

@@ -109,4 +109,24 @@ static inline int EspNativeSubtype10TurnConsumer_canResume(
     return EspNativeSubtype10TurnConsumer_closed(pause,raw,delivered,ret,pending)&&
         effect&&!memcmp(effect,&empty,sizeof empty);
 }
+
+/* Actual owner adapters, candidate entry points only. No resident weapon18
+ * call site yet. raw() never syncs/initializes; capturePause() is read-only
+ * and requires an existing scheduler pause. The weapon18 producer must own
+ * the pause kind and keep it through handoff, including a final member. */
+const EspNativeGameplayMonsterTurnView* EspNativeSubtype10TurnConsumer_raw(void);
+int EspNativeSubtype10TurnConsumer_capturePause(EspNativeSubtype10TurnPause* out);
+int EspNativeSubtype10TurnConsumer_pauseCurrent(const EspNativeSubtype10TurnPause* pause);
+EspNativeSubtype10CloseResult EspNativeSubtype10TurnConsumer_closeResident(
+    const EspNativeSubtype10TurnPause* pause,EspNativeSubtype10Pending* pending,
+    EspNativeMonsterLifecycle* life,EspNativeSubtype10Reservations* claims,
+    const EspNativeGameplayMonsterPositionView* positions,int16_t playerX,int16_t playerY,
+    EspNativeSubtype10TileTypes readTypes,void* context,
+    EspNativeSubtype10SightCandidate* sight,EspNativeSubtype10CloseIntent* effect);
+int EspNativeSubtype10TurnConsumer_ackResident(
+    const EspNativeSubtype10TurnPause* pause,const EspNativeSubtype10Pending* pending,
+    EspNativeSubtype10CloseIntent* effect,const EspNativeSubtype10CloseIntent* handedOff);
+int EspNativeSubtype10TurnConsumer_canResumeResident(
+    const EspNativeSubtype10TurnPause* pause,const EspNativeSubtype10Pending* pending,
+    const EspNativeSubtype10CloseIntent* effect);
 #endif

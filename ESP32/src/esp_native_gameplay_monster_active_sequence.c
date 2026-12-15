@@ -645,3 +645,29 @@ void EspNativeGameplayMonsterActiveSequence_service(struct DoomRPG_s* doomRpg) {
         activeSeq.turnDelivered, activeSeq.pauseProbe);
 #endif
 }
+
+/* Capture an existing private scheduler pause, not a cursor reconstructed
+ * from Retaliation. The future weapon18 publisher must request a pause even
+ * at the last member and own its kind; ordinary pause behavior is unchanged. */
+#include "esp_native_subtype10_turn_consumer.h"
+int EspNativeSubtype10TurnConsumer_capturePause(EspNativeSubtype10TurnPause* out) {
+    const EspNativeGameplayMonsterTurnView* raw=EspNativeSubtype10TurnConsumer_raw();
+    uint16_t caster;
+    if(!out||!raw||activeSeq.active!=1U||activeSeq.turnInProgress!=1U||
+       activeSeq.sourceArenaFNV1a!=raw->sourceArenaFNV1a||
+       !activeSeq.actualNoAttackSeen||activeSeq.actualNoAttackSeen!=raw->noAttackTurns||
+       !activeSeq.pauseProbe||activeSeq.pauseProbe!=raw->attackProbes||
+       !activeSeq.turnOrdinal||activeSeq.turnOrdinal>activeSeq.turnActivationCount||
+       !EspNativeGameplayMonsterActivation_getOrdered(activeSeq.turnOrdinal-1U,&caster)||
+       caster>=ESP_SUBTYPE10_CORPSE_MAX||caster!=raw->lastAttackerSpriteIndex)return 0;
+    const EspNativeSubtype10TurnPause next={raw->sourceArenaFNV1a,raw->noAttackTurns,
+        raw->attackProbes,caster,0U};
+    *out=next;
+    return 1;
+}
+
+int EspNativeSubtype10TurnConsumer_pauseCurrent(const EspNativeSubtype10TurnPause* pause) {
+    EspNativeSubtype10TurnPause current;
+    return pause&&EspNativeSubtype10TurnConsumer_capturePause(&current)&&
+        !memcmp(pause,&current,sizeof current);
+}

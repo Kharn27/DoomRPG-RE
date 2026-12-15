@@ -4,7 +4,33 @@ P2G = [["#include \"cyd_test_crate_rng.h\"\n#include \"cyd_test_subtype10_diagon
 
 P2H = [["plan.destTile==(witness?witness->dest:903U)&&","plan.destTile==903U&&"],["plan.choice==(witness?witness->choice:1U)&&\n        plan.tieRandUsed","plan.choice==1U&&\n        plan.tieRandUsed"]]
 
+# Exact appended owner adapters from B5l-c2c3b; older SHA gates stay frozen.
+_C2C3B = [
+  [
+    "esp_native_gameplay_monster_turn.c",
+    "\n/* Subtype10 transaction reads must never initialize or reset MonsterTurn.\n * This is a settled-owner borrow, not the ordinary synchronization API. */\n#include \"esp_native_subtype10_turn_consumer.h\"\nconst EspNativeGameplayMonsterTurnView* EspNativeSubtype10TurnConsumer_raw(void) {\n    const EspMapRuntimeView* runtime=EspMapRuntime_view();\n    if(!runtime||!runtime->arenaFNV1a||turnOwner.view.active!=1U||\n       turnOwner.view.sourceArenaFNV1a!=runtime->arenaFNV1a)return NULL;\n    return &turnOwner.view;\n}\n",
+    "c49793d95f072a01a01577ffd7b0de541b154c0d"
+  ],
+  [
+    "esp_native_gameplay_monster_active_sequence.c",
+    "\n/* Capture an existing private scheduler pause, not a cursor reconstructed\n * from Retaliation. The future weapon18 publisher must request a pause even\n * at the last member and own its kind; ordinary pause behavior is unchanged. */\n#include \"esp_native_subtype10_turn_consumer.h\"\nint EspNativeSubtype10TurnConsumer_capturePause(EspNativeSubtype10TurnPause* out) {\n    const EspNativeGameplayMonsterTurnView* raw=EspNativeSubtype10TurnConsumer_raw();\n    uint16_t caster;\n    if(!out||!raw||activeSeq.active!=1U||activeSeq.turnInProgress!=1U||\n       activeSeq.sourceArenaFNV1a!=raw->sourceArenaFNV1a||\n       !activeSeq.actualNoAttackSeen||activeSeq.actualNoAttackSeen!=raw->noAttackTurns||\n       !activeSeq.pauseProbe||activeSeq.pauseProbe!=raw->attackProbes||\n       !activeSeq.turnOrdinal||activeSeq.turnOrdinal>activeSeq.turnActivationCount||\n       !EspNativeGameplayMonsterActivation_getOrdered(activeSeq.turnOrdinal-1U,&caster)||\n       caster>=ESP_SUBTYPE10_CORPSE_MAX||caster!=raw->lastAttackerSpriteIndex)return 0;\n    const EspNativeSubtype10TurnPause next={raw->sourceArenaFNV1a,raw->noAttackTurns,\n        raw->attackProbes,caster,0U};\n    *out=next;\n    return 1;\n}\n\nint EspNativeSubtype10TurnConsumer_pauseCurrent(const EspNativeSubtype10TurnPause* pause) {\n    EspNativeSubtype10TurnPause current;\n    return pause&&EspNativeSubtype10TurnConsumer_capturePause(&current)&&\n        !memcmp(pause,&current,sizeof current);\n}\n",
+    "bfe8c85bcc12700ac4117e8af712d733e6715f3b"
+  ],
+  [
+    "esp_native_gameplay_monster_retaliation.c",
+    "\n/* Weapon18 candidate bridge: the actual private Retaliation cursor, never a\n * writable public view or a synchronized-on-demand owner. No service caller\n * until resident pending ownership and weapon18 visual routing are installed. */\n#include \"esp_native_subtype10_turn_consumer.h\"\nEspNativeSubtype10CloseResult EspNativeSubtype10TurnConsumer_closeResident(\n    const EspNativeSubtype10TurnPause* pause,EspNativeSubtype10Pending* pending,\n    EspNativeMonsterLifecycle* life,EspNativeSubtype10Reservations* claims,\n    const EspNativeGameplayMonsterPositionView* positions,int16_t playerX,int16_t playerY,\n    EspNativeSubtype10TileTypes readTypes,void* context,\n    EspNativeSubtype10SightCandidate* sight,EspNativeSubtype10CloseIntent* effect){\n    if(!EspNativeSubtype10TurnConsumer_pauseCurrent(pause)||\n       retaliationView.active!=1U||retaliationView.sourceArenaFNV1a!=pause->arena||\n       (waitingVisualProbe&&waitingVisualProbe!=pause->probe))\n        return ESP_SUBTYPE10_CLOSE_INVALID;\n    const EspNativeSubtype10CloseResult result=EspNativeSubtype10TurnConsumer_close(\n        pause,EspNativeSubtype10TurnConsumer_raw(),\n        EspNativeGameplayMonsterActivation_turnView(),\n        EspNativeGameplayMonsterAttackVisual_view(),\n        EspNativeGameplayMonsterAttackVisual_isProbeComplete(pause->probe),\n        pending,&retaliationView,life,claims,positions,playerX,playerY,readTypes,context,sight,effect);\n    if(result==ESP_SUBTYPE10_CLOSE_RAISED||result==ESP_SUBTYPE10_CLOSE_BLOCKED)\n        waitingVisualProbe=0U;\n    return result;\n}\n\nint EspNativeSubtype10TurnConsumer_ackResident(\n    const EspNativeSubtype10TurnPause* pause,const EspNativeSubtype10Pending* pending,\n    EspNativeSubtype10CloseIntent* effect,const EspNativeSubtype10CloseIntent* handedOff){\n    return EspNativeSubtype10TurnConsumer_pauseCurrent(pause)&&!waitingVisualProbe&&\n        EspNativeSubtype10TurnConsumer_ack(pause,EspNativeSubtype10TurnConsumer_raw(),\n            EspNativeGameplayMonsterActivation_turnView(),&retaliationView,pending,effect,handedOff);\n}\n\nint EspNativeSubtype10TurnConsumer_canResumeResident(\n    const EspNativeSubtype10TurnPause* pause,const EspNativeSubtype10Pending* pending,\n    const EspNativeSubtype10CloseIntent* effect){\n    return EspNativeSubtype10TurnConsumer_pauseCurrent(pause)&&!waitingVisualProbe&&\n        EspNativeSubtype10TurnConsumer_canResume(pause,EspNativeSubtype10TurnConsumer_raw(),\n            EspNativeGameplayMonsterActivation_turnView(),&retaliationView,pending,effect);\n}\n",
+    "6a3cc36410a275b7de1ad8738cfbe742337a1c40"
+  ]
+]
+
 def restore_pre_subtype10_p2f(name,data):
+    import hashlib
+    for filename, tail, sha in _C2C3B:
+        if name == filename and tail.encode() in data:
+            suffix = tail.encode()
+            assert data.endswith(suffix) and data.count(suffix) == 1, (name, "B5l-c2c3b inverse drift")
+            data = data[:-len(suffix)]
+            assert hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest() == sha, (name, "B5l-c2c3a parent drift")
     from game_ai14_subtype10_p2i_history import restore_pre_subtype10_p2i
     data=restore_pre_subtype10_p2i(name,data)
     if name=="esp_native_gameplay_monster_movement.c":

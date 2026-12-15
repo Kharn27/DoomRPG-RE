@@ -313,4 +313,6 @@ def main():
     print("[SUBTYPE10-P3B-B4F-B5LB2-CORPUS] AUDIT_COMPLETE maps=13 canonicalSpriteHide=yes liveLink=yes entityGibHistory=deferred provider=INVALID")
 
 if __name__ == "__main__":
+    from monster_subtype10_turn_consumer_host import run as qualify_turn_owner_bridge
+    qualify_turn_owner_bridge()
     main()

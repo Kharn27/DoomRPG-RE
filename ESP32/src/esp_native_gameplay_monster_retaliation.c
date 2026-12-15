@@ -1088,3 +1088,44 @@ void EspNativeGameplayMonsterRetaliation_service(struct DoomRPG_s* doomRpgBase) 
            turn->lastReason == ESP_NATIVE_GAMEPLAY_MONSTER_TURN_PASS_TURN
                ? "legacy-superseded" : "n/a");
 }
+
+/* Weapon18 candidate bridge: the actual private Retaliation cursor, never a
+ * writable public view or a synchronized-on-demand owner. No service caller
+ * until resident pending ownership and weapon18 visual routing are installed. */
+#include "esp_native_subtype10_turn_consumer.h"
+EspNativeSubtype10CloseResult EspNativeSubtype10TurnConsumer_closeResident(
+    const EspNativeSubtype10TurnPause* pause,EspNativeSubtype10Pending* pending,
+    EspNativeMonsterLifecycle* life,EspNativeSubtype10Reservations* claims,
+    const EspNativeGameplayMonsterPositionView* positions,int16_t playerX,int16_t playerY,
+    EspNativeSubtype10TileTypes readTypes,void* context,
+    EspNativeSubtype10SightCandidate* sight,EspNativeSubtype10CloseIntent* effect){
+    if(!EspNativeSubtype10TurnConsumer_pauseCurrent(pause)||
+       retaliationView.active!=1U||retaliationView.sourceArenaFNV1a!=pause->arena||
+       (waitingVisualProbe&&waitingVisualProbe!=pause->probe))
+        return ESP_SUBTYPE10_CLOSE_INVALID;
+    const EspNativeSubtype10CloseResult result=EspNativeSubtype10TurnConsumer_close(
+        pause,EspNativeSubtype10TurnConsumer_raw(),
+        EspNativeGameplayMonsterActivation_turnView(),
+        EspNativeGameplayMonsterAttackVisual_view(),
+        EspNativeGameplayMonsterAttackVisual_isProbeComplete(pause->probe),
+        pending,&retaliationView,life,claims,positions,playerX,playerY,readTypes,context,sight,effect);
+    if(result==ESP_SUBTYPE10_CLOSE_RAISED||result==ESP_SUBTYPE10_CLOSE_BLOCKED)
+        waitingVisualProbe=0U;
+    return result;
+}
+
+int EspNativeSubtype10TurnConsumer_ackResident(
+    const EspNativeSubtype10TurnPause* pause,const EspNativeSubtype10Pending* pending,
+    EspNativeSubtype10CloseIntent* effect,const EspNativeSubtype10CloseIntent* handedOff){
+    return EspNativeSubtype10TurnConsumer_pauseCurrent(pause)&&!waitingVisualProbe&&
+        EspNativeSubtype10TurnConsumer_ack(pause,EspNativeSubtype10TurnConsumer_raw(),
+            EspNativeGameplayMonsterActivation_turnView(),&retaliationView,pending,effect,handedOff);
+}
+
+int EspNativeSubtype10TurnConsumer_canResumeResident(
+    const EspNativeSubtype10TurnPause* pause,const EspNativeSubtype10Pending* pending,
+    const EspNativeSubtype10CloseIntent* effect){
+    return EspNativeSubtype10TurnConsumer_pauseCurrent(pause)&&!waitingVisualProbe&&
+        EspNativeSubtype10TurnConsumer_canResume(pause,EspNativeSubtype10TurnConsumer_raw(),
+            EspNativeGameplayMonsterActivation_turnView(),&retaliationView,pending,effect);
+}
