@@ -9,6 +9,7 @@
 #include "esp_native_subtype10_raise_publication.h"
 #include "esp_native_subtype10_pending.h"
 #include "esp_native_subtype10_close.h"
+#include "esp_native_subtype10_turn_consumer.h"
 static struct {
     EspNativeMonsterLifecycle committed,staged;
     const EspNativeGameplayMonsterPositionView* positions;
@@ -888,15 +889,63 @@ static void lifeRaiseStage(DoomRPG_t* runtime,const EspNativeSubtype10Reservatio
                 ++sightChecks;
             }
             assert(sightChecks);
-            /* BLOCKED must not alter any presentation owner or sight slot. */
+            /* Independent consumer views: the raw producer, activation
+             * delivery, visual completion and scheduler pause are separate.
+             * These are controlled views, not installed resident owners. */
+            const EspNativeSubtype10TurnPause pause={pending->arena,pending->turn,pending->probe,caster,0U};
+            EspNativeGameplayMonsterTurnView delivered=*turn;
+            EspNativeGameplayMonsterAttackVisualView visual={0};
+            visual.sourceArenaFNV1a=pause.arena;visual.active=1U;
+            visual.observedAttackProbes=visual.completedProbe=pause.probe;
+            visual.activeSpriteIndex=UINT16_MAX;
             closePending=*pending;closeRet=*ret;closeEffect=noEffect;
             types.types=1U<<9U;types.calls=0U;
-            assert(EspNativeGameplayMonsterCombat_closeSubtype10(&closePending,turn,&closeRet,
-                &coreLife,&coreClaims,lifeTx.positions,px,py,lifeReservationTypes,&types,
-                &sight,&closeEffect)==ESP_SUBTYPE10_CLOSE_BLOCKED);
+            unsigned consumerRejects=0U;
+            for(unsigned fault=0;fault<9U;++fault){
+                EspNativeGameplayMonsterTurnView rawBad=*turn,deliveredBad=delivered;
+                EspNativeGameplayMonsterAttackVisualView visualBad=visual;
+                EspNativeSubtype10TurnPause pauseBad=pause;
+                int complete=1;
+                switch(fault){
+                    case 0: --deliveredBad.attackProbes;break;
+                    case 1: ++rawBad.attackProbes;break;
+                    case 2: ++deliveredBad.noAttackTurns;break;
+                    case 3: deliveredBad.lastAttackerSpriteIndex=target;break;
+                    case 4: visualBad.sourceArenaFNV1a^=1U;break;
+                    case 5: --visualBad.completedProbe;break;
+                    case 6: visualBad.activeProbe=pause.probe;break;
+                    case 7: complete=0;break;
+                    case 8: pauseBad.caster=target;break;
+                }
+                assert(EspNativeSubtype10TurnConsumer_close(&pauseBad,&rawBad,&deliveredBad,&visualBad,complete,
+                    &closePending,&closeRet,&coreLife,&coreClaims,lifeTx.positions,px,py,
+                    lifeReservationTypes,&types,&sight,&closeEffect)==ESP_SUBTYPE10_CLOSE_INVALID);
+                assert(!types.calls&&!memcmp(&closePending,pending,sizeof closePending)&&
+                    !memcmp(&closeRet,ret,sizeof closeRet)&&!memcmp(&coreLife,&life,sizeof coreLife)&&
+                    !memcmp(&coreClaims,reserved,sizeof coreClaims)&&!memcmp(&closeEffect,&noEffect,sizeof closeEffect)&&
+                    !memcmp(&sight,&noSight,sizeof sight));
+                interleaveExact(&before,&drops,&player,&savedRng,&savedOwner);
+                ++consumerRejects;
+            }
+            assert(!EspNativeSubtype10TurnConsumer_canResume(&pause,turn,&delivered,&closeRet,&closePending,&closeEffect));
+            /* BLOCKED must not alter any presentation owner or sight slot. */
+            assert(EspNativeSubtype10TurnConsumer_close(&pause,turn,&delivered,&visual,1,
+                &closePending,&closeRet,&coreLife,&coreClaims,lifeTx.positions,px,py,
+                lifeReservationTypes,&types,&sight,&closeEffect)==ESP_SUBTYPE10_CLOSE_BLOCKED);
             assert(!memcmp(&sight,&noSight,sizeof sight)&&!memcmp(&closeEffect,&blockedEffect,sizeof closeEffect)&&
                    !memcmp(&closeRet,&expectedRet,sizeof closeRet)&&!memcmp(&closePending,&emptyPending,sizeof closePending)&&
                    !memcmp(&coreLife,&life,sizeof life)&&!memcmp(&coreClaims,reserved,sizeof coreClaims));
+            assert(!EspNativeSubtype10TurnConsumer_canResume(&pause,turn,&delivered,&closeRet,&closePending,&closeEffect));
+            EspNativeSubtype10CloseIntent ack=closeEffect;
+            ack.target=caster;
+            assert(!EspNativeSubtype10TurnConsumer_ack(&pause,turn,&delivered,&closeRet,&closePending,&closeEffect,&ack));
+            assert(!memcmp(&closeEffect,&blockedEffect,sizeof closeEffect));
+            ack=closeEffect;
+            /* Model an independent successful HUD handoff, not actual HUD IO. */
+            assert(EspNativeSubtype10TurnConsumer_ack(&pause,turn,&delivered,&closeRet,&closePending,&closeEffect,&ack));
+            assert(!EspNativeSubtype10TurnConsumer_ack(&pause,turn,&delivered,&closeRet,&closePending,&closeEffect,&ack));
+            assert(EspNativeSubtype10TurnConsumer_canResume(&pause,turn,&delivered,&closeRet,&closePending,&closeEffect));
+            consumerRejects+=2U;
             interleaveExact(&before,&drops,&player,&savedRng,&savedOwner);
             /* Inject still-live target leases, not elapsed timers: syncOwner
              * must not settle them during its projection reads. */
@@ -916,9 +965,9 @@ static void lifeRaiseStage(DoomRPG_t* runtime,const EspNativeSubtype10Reservatio
                    painSoundHoldSprite==target&&painSoundHoldUntilMs==20000U);
             interleaveExact(&before,&drops,&player,&savedRng,&leasedOwner);
             sight=noSight;
-            assert(EspNativeGameplayMonsterCombat_closeSubtype10(&closePending,turn,&closeRet,
-                &coreLife,&coreClaims,lifeTx.positions,px,py,lifeReservationTypes,&types,
-                &sight,&closeEffect)==ESP_SUBTYPE10_CLOSE_RAISED);
+            assert(EspNativeSubtype10TurnConsumer_close(&pause,turn,&delivered,&visual,1,
+                &closePending,&closeRet,&coreLife,&coreClaims,lifeTx.positions,px,py,
+                lifeReservationTypes,&types,&sight,&closeEffect)==ESP_SUBTYPE10_CLOSE_RAISED);
             MonsterCombatOwner expectedOwner=leasedOwner;
             expectedOwner.deathOrigins=stage.origins;
             expectedOwner.gibbedBits[target>>3U]&=(uint8_t)~(1U<<(target&7U));
@@ -938,6 +987,26 @@ static void lifeRaiseStage(DoomRPG_t* runtime,const EspNativeSubtype10Reservatio
             assert(!memcmp(&savedRng,EspNativeProcessRng_live(),sizeof savedRng)&&hostDeathCues()==cues);
             printf("[SUBTYPE10-P3B-B4F-B5LC2C2-PRESENT] PASS map=%s target=%u trimmed=%u attempt=%u raised=1 blocked=1 rejects=1 sightChecks=%u leases=cleared rng=exact provider=INVALID\n",
                    map,(unsigned)target,hidden,abort,sightChecks);
+            assert(!EspNativeSubtype10TurnConsumer_canResume(&pause,turn,&delivered,&closeRet,&closePending,&closeEffect));
+            ack=closeEffect;ack.refreshFacing=0U;
+            assert(!EspNativeSubtype10TurnConsumer_ack(&pause,turn,&delivered,&closeRet,&closePending,&closeEffect,&ack));
+            assert(!memcmp(&closeEffect,&expectedEffect,sizeof closeEffect));
+            ack=closeEffect;
+            assert(EspNativeSubtype10TurnConsumer_ack(&pause,turn,&delivered,&closeRet,&closePending,&closeEffect,&ack));
+            assert(!EspNativeSubtype10TurnConsumer_ack(&pause,turn,&delivered,&closeRet,&closePending,&closeEffect,&ack));
+            assert(EspNativeSubtype10TurnConsumer_canResume(&pause,turn,&delivered,&closeRet,&closePending,&closeEffect));
+            EspNativeGameplayMonsterRetaliationView wrongRet=closeRet;
+            ++wrongRet.lastResolvedProbe;
+            assert(!EspNativeSubtype10TurnConsumer_canResume(&pause,turn,&delivered,&wrongRet,&closePending,&closeEffect));
+            wrongRet=closeRet;wrongRet.lastAttackerSpriteIndex=target;
+            assert(!EspNativeSubtype10TurnConsumer_canResume(&pause,turn,&delivered,&wrongRet,&closePending,&closeEffect));
+            EspNativeGameplayMonsterTurnView later=delivered;++later.attackProbes;
+            assert(!EspNativeSubtype10TurnConsumer_canResume(&pause,turn,&later,&closeRet,&closePending,&closeEffect));
+            consumerRejects+=5U;
+            assert(consumerRejects==16U&&!memcmp(&sight,&expectedSight,sizeof sight)&&
+                !memcmp(&savedRng,EspNativeProcessRng_live(),sizeof savedRng)&&hostDeathCues()==cues);
+            printf("[SUBTYPE10-P3B-B4F-B5LC2C3A-CONSUMER] PASS map=%s target=%u trimmed=%u attempt=%u closed=2 ack=2 rejects=%u resume=exact rng=exact provider=INVALID\n",
+                   map,(unsigned)target,hidden,abort,consumerRejects);
             painSoundHoldSprite=priorHoldSprite;painSoundHoldUntilMs=priorHoldMs;
             /* Explicit fixture teardown of a CLOSED transaction, not a
              * production rollback API. Preserve all earlier c2a witnesses. */
