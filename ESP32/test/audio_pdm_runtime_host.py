@@ -301,15 +301,42 @@ print("P9h axe monster 5136, barrel/trap 5044, no-use 5065, existing routes and 
 
 
 
-# Every normal V12 mutation opens a measured prefill window; byte-exact
-# verification and historical promotion / rollback expressions remain.
+# P0e-c2 moved publication into the SD backend. Keep the nine measured
+# writer windows, and prove that every publication remove/rename (including
+# failures and diagnostic paths) crosses the same reserve/timing boundary.
 save=(src/"esp_native_gameplay_save.cpp").read_text()
 write=body(save,"bool writeExactCurrent(")
 assert write.count("sdTransaction.prepareWrite();")==9
 assert write.count("sdTransaction.finishWrite(")==9
-commit=body(save,"bool commitRecordAtomicCurrent(")
-assert commit.count("sdTransaction.prepareWrite();")==5
-assert commit.count("sdTransaction.finishWrite(")==7
+# Check each indivisible write leaf, not just totals.
+import re
+windows=re.findall(r"sdTransaction\.prepareWrite\(\);(.*?)sdTransaction\.finishWrite\(\"([^\"]+)\"\);",write,re.S)
+assert [name for _,name in windows]==["temp-open","write-prefix","write-crate",
+    "write-automap","write-tail","write-progress","write-drops","temp-flush","temp-close"]
+for (fragment,_),operation in zip(windows,["SD.open(","file.write(","file.write(",
+        "file.write(","file.write(","file.write(","file.write(","file.flush(","file.close("]):
+    assert fragment.count(operation)==1
+    assert "sdTransaction.checkpoint()" not in fragment
+verify=body(save,"bool readExactCurrentMatches(")
+assert "uint8_t verify[64]" in verify and "memcmp(verify," in verify
+assert "sdTransaction.checkpoint();" in verify
+backend=(src/"esp_save_sd_backend.h").read_text()
+for signature,operation,label in (("bool erase(","remove","save-remove"),
+                                  ("bool move(","rename","save-rename")):
+    mutation=body(backend,signature)
+    assert "EspSdAudioGate::MainGuard gate;" in mutation
+    assert mutation.count("gate.prepareWrite();")==mutation.count("gate.finishWrite(")==1
+    for leaf in ("CydTestStorage::Guard{}."+operation+"(", "SD."+operation+"("):
+        assert mutation.count(leaf)==1
+        assert mutation.index("gate.prepareWrite();")<mutation.index(leaf)<mutation.index('gate.finishWrite("'+label+'");')
+    assert mutation.index('gate.finishWrite("'+label+'");')<mutation.index("gate.checkpoint();")
+    assert "return ok && mounted();" in mutation
+assert "commitRecordAtomicCurrent(" not in save
+owner=body(save,"struct SaveCurrentRecords {")
+assert "writeExactCurrent(path," in owner and "readExactCurrentMatches(path," in owner
+assert "EspSaveSdBackend<SaveCurrentRecords>" in owner and "adapter.run()" in owner
+assert "transaction.publish()" in body(save,"bool saveNow(void) {")
+assert "transaction.publish()" in body(save,"bool missionWriteVersionFixture(")
 assert "while((level=reserveStatus())" in gate and "pdMS_TO_TICKS(80U)+1U" in gate
 print("P8e pre-write reserve publication and FAT operation timing boundaries PASS")
 

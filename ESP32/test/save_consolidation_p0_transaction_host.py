@@ -43,6 +43,9 @@ static const char* activeReadPath = nullptr;
 static uint8_t activeSlot = 2;
 static constexpr int FILE_WRITE = 1, FILE_READ = 2;
 static constexpr size_t kRecordBytesV11 = 5604;
+static bool writeWindow=false;
+static unsigned windows=0, fatOperations=0;
+static void fatMutation(){assert(writeWindow);++fatOperations;}
 static bool fault(const std::string& op) {
     auto it = fail.find(op);
     if (it == fail.end() || it->second == 0) return false;
@@ -56,9 +59,11 @@ struct File {
     std::string path;
     size_t cursor = 0;
     bool valid = false;
+    bool writable = false;
     explicit operator bool() const { return valid; }
     size_t size() const { return disk.at(path).size(); }
     size_t write(const uint8_t* src, size_t n) {
+        assert(writable);fatMutation();
         if (fault(key("write",path.c_str()))) n /= 2;
         auto& dst = disk.at(path);
         dst.insert(dst.end(), src, src+n);
@@ -70,8 +75,8 @@ struct File {
         if (fault(key("read",path.c_str()))) n /= 2;
         std::memcpy(dst,src.data()+cursor,n);cursor+=n;return n;
     }
-    void flush() {}
-    void close() { valid=false; }
+    void flush() {assert(writable);fatMutation();}
+    void close() {if(writable)fatMutation();valid=false;}
 };
 struct SPIClass {};
 enum {CARD_NONE,CARD_SD};
@@ -84,18 +89,23 @@ struct SDStub {
     void end(){ready=false;}
     bool exists(const char* p) { return p && disk.count(p); }
     bool remove(const char* p) {
+        fatMutation();
         if(fault(key("remove",p)))return false;
-        return disk.erase(p)==1;
+        const bool erased=disk.erase(p)==1;
+        return erased&&!fault(key("remove-after",p));
     }
     bool rename(const char* a,const char* b) {
+        fatMutation();
         if(fault(key("rename",a)+":"+b)||!exists(a)||exists(b))return false;
-        disk[b]=disk.at(a);disk.erase(a);return true;
+        disk[b]=disk.at(a);disk.erase(a);
+        return !fault(key("rename-after",a)+":"+b);
     }
     File open(const char* p,int mode) {
+        if(mode==FILE_WRITE)fatMutation();
         if(fault(key(mode==FILE_WRITE?"open-write":"open-read",p)))return {};
         if(mode==FILE_WRITE)disk[p];
         if(!exists(p))return {};
-        return {p,0,true};
+        return {p,0,true,mode==FILE_WRITE};
     }
 };
 static SDStub SD;
@@ -111,9 +121,9 @@ namespace EspSdAudioGate {
 struct MainGuard {
     bool writing=false;
     ~MainGuard(){assert(!writing);}
-    void prepareWrite(){assert(!writing);writing=true;}
-    void finishWrite(const char*){assert(writing);writing=false;}
-    void checkpoint(){assert(!writing);}
+    void prepareWrite(){assert(!writing&&!writeWindow);writing=writeWindow=true;++windows;}
+    void finishWrite(const char*){assert(writing&&writeWindow);writing=writeWindow=false;}
+    void checkpoint(){assert(!writing&&!writeWindow);}
 };
 }
 #include "esp_save_sd_backend.h"
@@ -166,7 +176,10 @@ static void reset() {
 }
 static R commit() {
     SaveCurrentRecords transaction(activeSlot);
-    return transaction.publish();
+    const unsigned beforeWindows=windows,beforeOps=fatOperations;
+    const auto result=transaction.publish();
+    assert(!writeWindow&&windows-beforeWindows==fatOperations-beforeOps);
+    return result;
 }
 static uint8_t readBest(const char* expected=nullptr,bool expectedBackup=false) {
     LoadedSaveRecord record{};
@@ -232,10 +245,25 @@ int main() {
     assert(commit()==R::RefusedPreserved&&disk.size()==1&&readBest(kSavePath)==0x11);
     reset();disk[kBackupPath]=oldRecord;fail[key("stat",kSavePath)]=1;
     assert(commit()==R::RefusedPreserved&&!captures&&disk.at(kBackupPath)==oldRecord);
+    // A FAT operation can take effect even if its API returns false.
+    reset();disk[kSavePath]=oldRecord;disk[kBackupPath]=oldRecord;
+    fail[key("remove-after",kBackupPath)]=1;
+    assert(commit()==R::RefusedPreserved&&readBest(kSavePath)==0x11&&!disk.count(kBackupPath));
+    reset();disk[kSavePath]=oldRecord;
+    fail[key("rename-after",kSavePath)+":"+kBackupPath]=1;
+    assert(commit()==R::RecoveryRequired&&readBest(kBackupPath,true)==0x11);
+    reset();disk[kBackupPath]=oldRecord;
+    fail[key("rename-after",kTempPath)+":"+kSavePath]=1;
+    assert(commit()==R::RecoveryRequired&&readBest(kSavePath)==0x22&&disk.at(kBackupPath)==oldRecord);
+    reset();disk[kSavePath]=oldRecord;
+    fail[key("remove-after",kBackupPath)]=1;
+    assert(commit()==R::CommittedCleanupPending&&readBest(kSavePath)==0x22&&!disk.count(kBackupPath));
+    assert(windows==fatOperations&&windows>0);
     assert(EspSaveSdMount::end());
     std::puts("PASS P0e-c2 real transaction: 2 success, 8 single faults, "
               "1 no-rollback witness, 6 last-good preserved, legacy/slot/temp isolation, "
               "append rejection, cleanup pending, unknown/capture/stat refusal");
+    std::printf("PASS P0e-c3 after-effect=4 FAT-windows=%u FAT-operations=%u\n",windows,fatOperations);
 }
 '''
 
