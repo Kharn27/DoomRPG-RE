@@ -8,6 +8,7 @@
 #include "esp_native_subtype10_raise.h"
 #include "esp_native_subtype10_raise_publication.h"
 #include "esp_native_subtype10_pending.h"
+#include "esp_native_subtype10_close.h"
 static struct {
     EspNativeMonsterLifecycle committed,staged;
     const EspNativeGameplayMonsterPositionView* positions;
@@ -376,6 +377,14 @@ static int lifeReservationTypes(void* opaque,uint16_t tile,uint32_t* types){
     ++c->calls;
     if(!c->available)return 0;
     *types=c->types;return 1;
+}
+/* Occupancy witness that changes only on authenticated commit recheck.
+ * This is not a provider implementation; it injects a technical refusal. */
+static int lifeLateOccupation(void* opaque,uint16_t tile,uint32_t* types){
+    LifeReservationTypes* c=opaque;
+    if(!lifeReservationTypes(opaque,tile,types))return 0;
+    if(c->calls>1U)*types=1U<<9U;
+    return 1;
 }
 static uint16_t lifeReservationCaster(const uint16_t* victims,unsigned count){
     const EspNativeGameplayMonsterView* m=lifeMonsters();
@@ -774,6 +783,94 @@ static void lifeRaiseStage(DoomRPG_t* runtime,const EspNativeSubtype10Reservatio
                    !memcmp(turn,&turnBefore,sizeof turnBefore)&&!memcmp(ret,&retBefore,sizeof retBefore));
             printf("[SUBTYPE10-P3B-B4F-B5LC2B2-PENDING] PASS map=%s target=%u trimmed=%u attempt=%u commit=1 rejects=%u blocked=1 rollback=exact cursor=retained provider=INVALID\n",
                    map,(unsigned)target,hidden,abort,pendingRejects);
+            /* B5l-c2c1 terminal outcomes from the same real world snapshot.
+             * Producer/consumer are controlled owner views. Effects are
+             * still intents: no HUD/audio/facing service runs in this leaf. */
+            EspNativeSubtype10Pending closePending=*pending;
+            EspNativeGameplayMonsterRetaliationView closeRet=*ret;
+            EspNativeSubtype10CloseIntent closeEffect={0};
+            const EspNativeSubtype10CloseIntent noEffect={0};
+            unsigned closeRejects=0U;
+            for(unsigned fault=0;fault<4U;++fault){
+                EspNativeSubtype10Pending badPending=*pending;
+                EspNativeGameplayMonsterRetaliationView badRet=*ret;
+                EspNativeSubtype10CloseIntent badEffect={0};
+                types.types=0U;types.available=1U;types.calls=0U;
+                EspNativeSubtype10TileTypes read=lifeReservationTypes;
+                if(fault==0U)types.available=0U;
+                if(fault==1U)read=lifeLateOccupation;
+                if(fault==2U)badRet.lastResolvedProbe=pending->probe;
+                if(fault==3U)badEffect.message=ESP_SUBTYPE10_CLOSE_MESSAGE_FAILED;
+                const EspNativeSubtype10Pending priorPending=badPending;
+                const EspNativeGameplayMonsterRetaliationView priorRet=badRet;
+                const EspNativeSubtype10CloseIntent priorEffect=badEffect;
+                assert(EspNativeSubtype10Close_resolve(&badPending,turn,&badRet,&coreLife,&coreClaims,
+                    &combatOwner.deathOrigins,lifeTx.positions,px,py,read,&types,&badEffect)==ESP_SUBTYPE10_CLOSE_INVALID);
+                if(fault==1U)assert(types.calls==2U);
+                assert(!memcmp(&badPending,&priorPending,sizeof badPending)&&
+                       !memcmp(&badRet,&priorRet,sizeof badRet)&&!memcmp(&badEffect,&priorEffect,sizeof badEffect)&&
+                       !memcmp(&coreLife,&life,sizeof life)&&!memcmp(&coreClaims,reserved,sizeof coreClaims)&&
+                       !memcmp(&topologyBefore,topology,sizeof topologyBefore)&&
+                       !memcmp(topologyBytes,topology->storage,topology->storageBytes));
+                interleaveExact(&before,&drops,&player,&savedRng,&savedOwner);
+                ++closeRejects;
+            }
+            types.available=1U;types.calls=0U;types.types=1U<<9U;
+            assert(EspNativeSubtype10Close_resolve(&closePending,turn,&closeRet,&coreLife,&coreClaims,
+                &combatOwner.deathOrigins,lifeTx.positions,px,py,lifeReservationTypes,&types,&closeEffect)==ESP_SUBTYPE10_CLOSE_BLOCKED);
+            assert(types.calls==1U&&closeEffect.arena==pending->arena&&closeEffect.probe==pending->probe&&
+                   closeEffect.caster==caster&&closeEffect.target==target&&
+                   closeEffect.message==ESP_SUBTYPE10_CLOSE_MESSAGE_FAILED&&!closeEffect.refreshFacing&&!closeEffect.offerSight);
+            const EspNativeSubtype10Pending emptyPending={0};
+            EspNativeGameplayMonsterRetaliationView expectedRet=*ret;
+            expectedRet.observedAttackProbes=expectedRet.lastResolvedProbe=pending->probe;
+            expectedRet.lastAttackerSpriteIndex=caster;++expectedRet.committedAttacks;
+            assert(!memcmp(&closePending,&emptyPending,sizeof closePending)&&!memcmp(&closeRet,&expectedRet,sizeof closeRet)&&
+                   !memcmp(&coreLife,&life,sizeof life)&&!memcmp(&coreClaims,reserved,sizeof coreClaims)&&
+                   !memcmp(&topologyBefore,topology,sizeof topologyBefore)&&
+                   !memcmp(topologyBytes,topology->storage,topology->storageBytes));
+            interleaveExact(&before,&drops,&player,&savedRng,&savedOwner);
+            /* Replaying a consumed pending is refused even with a free effect
+             * slot. Keep the actual emitted blocked intent unchanged. */
+            const EspNativeSubtype10CloseIntent blockedEffect=closeEffect;
+            closeEffect=noEffect;
+            assert(EspNativeSubtype10Close_resolve(&closePending,turn,&closeRet,&coreLife,&coreClaims,
+                &combatOwner.deathOrigins,lifeTx.positions,px,py,lifeReservationTypes,&types,&closeEffect)==ESP_SUBTYPE10_CLOSE_INVALID);
+            assert(!memcmp(&closeEffect,&noEffect,sizeof closeEffect)&&!memcmp(&closeRet,&expectedRet,sizeof closeRet));
+            assert(blockedEffect.message==ESP_SUBTYPE10_CLOSE_MESSAGE_FAILED);
+            ++closeRejects;
+            /* Independent success branch: reset only controlled producer
+             * and consumer fixture; blocked did not alter any world owner. */
+            closePending=*pending;closeRet=*ret;types.types=0U;types.calls=0U;
+            assert(EspNativeSubtype10Close_resolve(&closePending,turn,&closeRet,&coreLife,&coreClaims,
+                &combatOwner.deathOrigins,lifeTx.positions,px,py,lifeReservationTypes,&types,&closeEffect)==ESP_SUBTYPE10_CLOSE_RAISED);
+            assert(types.calls==2U&&closeEffect.arena==pending->arena&&closeEffect.probe==pending->probe&&
+                   closeEffect.target==target&&closeEffect.caster==caster&&
+                   closeEffect.message==ESP_SUBTYPE10_CLOSE_MESSAGE_REVIVED&&closeEffect.refreshFacing==1U&&closeEffect.offerSight==1U);
+            assert(!memcmp(&closePending,&emptyPending,sizeof closePending)&&!memcmp(&closeRet,&expectedRet,sizeof closeRet)&&
+                   !memcmp(&coreLife,&stage.lifecycle,sizeof coreLife)&&!memcmp(&coreClaims,&stage.reservations,sizeof coreClaims)&&
+                   !memcmp(&combatOwner.deathOrigins,&stage.origins,sizeof stage.origins)&&!memcmp(live,&stage.after,sizeof *live)&&
+                   topology->stateFNV1a==publication.reinsert.afterFNV&&
+                   EspNativeSubtype10Reservations_valid(&coreClaims,&coreLife,m,lifeTx.positions,&combatOwner.deathOrigins));
+            const EspNativeSubtype10CloseIntent raisedEffect=closeEffect;
+            assert(EspNativeSubtype10Close_resolve(&closePending,turn,&closeRet,&coreLife,&coreClaims,
+                &combatOwner.deathOrigins,lifeTx.positions,px,py,lifeReservationTypes,&types,&closeEffect)==ESP_SUBTYPE10_CLOSE_INVALID);
+            assert(!memcmp(&closeEffect,&raisedEffect,sizeof closeEffect)&&!memcmp(&closeRet,&expectedRet,sizeof closeRet));
+            ++closeRejects;
+            assert(!memcmp(&savedRng,EspNativeProcessRng_live(),sizeof savedRng)&&hostDeathCues()==cues);
+            /* Explicit fixture teardown of a CLOSED transaction, not a
+             * production rollback API. Preserve all earlier c2a witnesses. */
+            assert(EspNativeGameplayMonsterState_restoreInPlace(&before));
+            combatOwner=savedOwner;
+            coreLife=life;coreClaims=*reserved;
+            assert(EspMapSpriteTopology_rollbackMonsterReinsert(&publication.reinsert));
+            assert(!memcmp(&topologyBefore,topology,sizeof topologyBefore)&&
+                   !memcmp(topologyBytes,topology->storage,topology->storageBytes));
+            interleaveExact(&before,&drops,&player,&savedRng,&savedOwner);
+            assert(!memcmp(turn,&turnBefore,sizeof turnBefore)&&!memcmp(ret,&retBefore,sizeof retBefore)&&
+                   !memcmp(pending,&pendingBefore,sizeof pendingBefore));
+            printf("[SUBTYPE10-P3B-B4F-B5LC2C1-CLOSE] PASS map=%s target=%u trimmed=%u attempt=%u raised=1 blocked=1 rejects=%u claimBlocked=retained cursor=closed effects=intent rng=exact provider=INVALID\n",
+                   map,(unsigned)target,hidden,abort,closeRejects);
             assert(coreRejects==7U);
             printf("[SUBTYPE10-P3B-B4F-B5LC2B1-CORE] PASS map=%s target=%u trimmed=%u attempt=%u commit=1 rejects=%u rollback=exact pending=deferred provider=INVALID\n",
                    map,(unsigned)target,hidden,abort,coreRejects);
