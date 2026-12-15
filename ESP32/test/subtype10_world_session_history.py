@@ -14,6 +14,8 @@ EDITS = [
 ]
 
 def restore_pre_subtype10_world_session(source: bytes) -> bytes:
+    from subtype10_world_fresh_history import restore_pre_subtype10_world_fresh
+    source = restore_pre_subtype10_world_fresh("esp_native_gameplay_session.c", source)
     for old, new in reversed(EDITS):
         old, new = old.encode(), new.encode()
         assert source.count(new) == 1, "B5m-b1 exact session delta drift"

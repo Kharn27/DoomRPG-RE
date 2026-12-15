@@ -205,6 +205,10 @@ def main():
         # Actual singleton storage/lifetime and explicit historical LOAD routes.
         from subtype10_world_session_history import check_session_routes
         check_session_routes((src / "esp_native_gameplay_session.c").read_bytes())
+        from subtype10_world_fresh_history import check_fresh_routes
+        check_fresh_routes(src)
+        from monster_subtype10_fresh_admission_host import run_fresh_admission
+        run_fresh_admission(src, ROOT / "ESP32/include")
         world_exe = d / "subtype10-world"
         subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
                         "-I", str(ROOT / "ESP32/include"),

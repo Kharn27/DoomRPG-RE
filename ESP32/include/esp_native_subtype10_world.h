@@ -33,6 +33,22 @@ int EspNativeSubtype10World_begin(EspNativeSubtype10WorldSource source,
     const EspNativeGameplayMonsterPositionView* positions,
     const EspNativeSubtype10DeathOrigins* origins);
 
+/* Fresh bootstrap after the actual MonsterState generation, before action
+ * dispatch. The renderer may already have activated a prefix in its original
+ * first-visible order; import that actual order atomically, not a rescan.
+ * A zero-enemy map owns neither MonsterState nor Position allocations.
+ * All views are borrowed from the serialized session; no SAVE migration. */
+int EspNativeSubtype10World_beginFreshMap(uint32_t arena, uint32_t enemyCount,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,
+    const uint16_t* activeSprites, uint32_t activeCount);
+
+/* Pure borrow of the actual private MonsterCombat provenance for initial
+ * fresh admission only; rejects pending/splash or wrong bound arena. */
+const EspNativeSubtype10DeathOrigins*
+EspNativeSubtype10World_freshDeathOrigins(uint32_t arena);
+
 /* Historical checkpoint admission after authoritative topology/monster
  * restoration. A zero-enemy map owns no MonsterState or Position allocation;
  * only this boundary may construct its empty logical roster from the arena

@@ -24,6 +24,7 @@
 #include "esp_native_gameplay_monster_combat.h"
 #include "esp_native_subtype10_death_origin.h"
 #include "esp_native_subtype10_presentation.h"
+#include "esp_native_subtype10_world.h"
 #include "esp_native_monster_sfx_table.h"
 #include "esp_native_monster_death_consequence.h"
 #include "esp_native_audio_intent.h"
@@ -258,6 +259,15 @@ EspNativeSubtype10DeathOrigin EspNativeGameplayMonsterCombat_deathOrigin(
         return ESP_SUBTYPE10_DEATH_INVALID;
     return EspNativeSubtype10DeathOrigin_classify(
         &combatOwner.deathOrigins, ordinal, record->alive);
+}
+
+const EspNativeSubtype10DeathOrigins*
+EspNativeSubtype10World_freshDeathOrigins(uint32_t arena){
+    if(!arena||combatOwner.pending.active||splashSequenceActive||
+       combatOwner.view.active>1U||
+       (combatOwner.view.active==1U&&combatOwner.view.sourceArenaFNV1a!=arena)||
+       (!combatOwner.view.active&&combatOwner.view.sourceArenaFNV1a))return NULL;
+    return &combatOwner.deathOrigins;
 }
 
 static void expirePain(void) {

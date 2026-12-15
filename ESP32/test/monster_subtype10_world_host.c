@@ -127,9 +127,79 @@ static void exerciseLegacyBoundary(unsigned count){
     printf("[SUBTYPE10-B5MB1-LOAD] PASS roster=%u reload=3 unknown=exact refusals=closed retire=exact provider=INVALID\n",count);
 }
 
+static void exerciseFreshPrefix(unsigned count){
+    EspNativeGameplayMonsterRecord records[ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT]={0};
+    EspNativeGameplayMonsterPositionRecord position[ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT]={0};
+    EspNativeGameplayMonsterView monsters={0};
+    EspNativeGameplayMonsterPositionView positions={0};
+    EspNativeSubtype10DeathOrigins origins={0};
+    const uint32_t arena=123U;
+    uint16_t prefix[ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT]={0};
+    const unsigned active=count>1U?64U:count;
+    monsters.count=positions.count=count;
+    monsters.sourceArenaFNV1a=positions.sourceArenaFNV1a=arena;
+    monsters.records=records;positions.records=position;positions.active=1U;
+    for(unsigned i=0;i<count;++i){
+        records[i].spriteIndex=position[i].spriteIndex=(uint16_t)i;
+        records[i].defTile=(uint16_t)i;records[i].alive=1U;records[i].subtype=10U;
+        position[i].tileIndex=(uint16_t)i;
+        position[i].worldX=(uint16_t)((i%32U)*64U+32U);
+        position[i].worldY=(uint16_t)((i/32U)*64U+32U);
+    }
+    for(unsigned i=0;i<active;++i)prefix[i]=(uint16_t)(count-1U-i);
+    const EspNativeGameplayMonsterView* m=count?&monsters:NULL;
+    const EspNativeGameplayMonsterPositionView* p=count?&positions:NULL;
+    assert(!EspNativeSubtype10World_beginFreshMap(0U,count,m,p,&origins,prefix,active));
+    assert(!EspNativeSubtype10World_beginFreshMap(arena,count,m,p,&origins,prefix,count+1U));
+    assert(!EspNativeSubtype10World_beginFreshMap(arena,count,m,p,NULL,prefix,active));
+    origins.bits[sizeof origins.bits-1U]=1U;
+    assert(!EspNativeSubtype10World_beginFreshMap(arena,count,m,p,&origins,prefix,active));
+    memset(&origins,0,sizeof origins);
+    if(count){
+        assert(!EspNativeSubtype10World_beginFreshMap(arena,count,m,p,&origins,NULL,active));
+        assert(!EspNativeSubtype10World_beginFreshMap(arena+1U,count,m,p,&origins,prefix,active));
+        const uint16_t saved=prefix[0];prefix[0]=1000U;
+        assert(!EspNativeSubtype10World_beginFreshMap(arena,count,m,p,&origins,prefix,active));
+        prefix[0]=saved;
+        records[0].alive=0U;
+        assert(!EspNativeSubtype10World_beginFreshMap(arena,count,m,p,&origins,prefix,active));
+        records[0].alive=1U;
+        position[0].worldX=0U;
+        assert(!EspNativeSubtype10World_beginFreshMap(arena,count,m,p,&origins,prefix,active));
+        position[0].worldX=32U;
+        if(active>1U){
+            const uint16_t second=prefix[1];prefix[1]=prefix[0];
+            assert(!EspNativeSubtype10World_beginFreshMap(arena,count,m,p,&origins,prefix,active));
+            prefix[1]=second;
+        }
+    }else assert(!EspNativeSubtype10World_beginFreshMap(arena,0U,&monsters,NULL,&origins,NULL,0U));
+    assert(!EspNativeSubtype10World_boundArena());
+    assert(EspNativeSubtype10World_beginFreshMap(arena,count,m,p,&origins,
+        active?prefix:NULL,active));
+    const EspNativeSubtype10World* bound=EspNativeSubtype10World_view(arena);
+    assert(bound&&bound->lifecycle.orderKnown&&bound->reservations.known&&
+        bound->lifecycle.activeCount==active&&bound->lifecycle.inactive.count==count-active);
+    assert(EspNativeSubtype10Reservations_valid(&bound->reservations,&bound->lifecycle,
+        &monsters,&positions,&origins));
+    for(unsigned i=0;i<active;++i)assert(bound->lifecycle.activeOrdinals[i]==prefix[i]);
+    for(unsigned i=0;i<count-active;++i)assert(bound->lifecycle.inactive.sprites[i]==i);
+    for(unsigned i=0;i<count;++i){
+        assert(EspNativeMonsterLifecycle_raw(&bound->lifecycle,(uint16_t)i)==ESP_NATIVE_MONSTER_FATE_LIVE);
+        assert(EspNativeMonsterDropOnce_raw(&bound->lifecycle.drops,(uint16_t)i)==ESP_NATIVE_DROP_ONCE_AVAILABLE);
+    }
+    const EspNativeSubtype10World before=*bound;
+    assert(!EspNativeSubtype10World_beginFreshMap(arena,count,m,p,&origins,prefix,active));
+    assert(!EspNativeSubtype10World_beginLegacyLoad(arena,count,m,p));
+    assert(!memcmp(bound,&before,sizeof before));
+    assert(EspNativeSubtype10World_retire(arena)&&!EspNativeSubtype10World_boundArena());
+    printf("[SUBTYPE10-B5MB2-FRESH] PASS roster=%u activePrefix=%u inactive=%u history=known refusal=closed provider=INVALID\n",count,active,count-active);
+}
+
 int main(void){
     exercise(0U);exercise(1U);exercise(ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT);
     exerciseLegacyBoundary(0U);exerciseLegacyBoundary(1U);
     exerciseLegacyBoundary(ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT);
+    exerciseFreshPrefix(0U);exerciseFreshPrefix(1U);
+    exerciseFreshPrefix(ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT);
     return 0;
 }

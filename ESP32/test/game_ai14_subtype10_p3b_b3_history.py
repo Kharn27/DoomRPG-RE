@@ -27,6 +27,8 @@ PAIRS = [
 def restore_pre_subtype10_p3b_b3(name, data):
     if name != "esp_native_gameplay_monster_combat.c":
         return data
+    from subtype10_world_fresh_history import restore_pre_subtype10_world_fresh
+    data = restore_pre_subtype10_world_fresh(name, data)
     # Exact inverse of b5l-c2c2 presentation and sight offer. The frozen
     # c2c1 combat TU must be recovered before all earlier inverse layers.
     for new in (

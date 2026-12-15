@@ -171,6 +171,24 @@ int EspNativeGameplayMonsterActivation_getOrdered(uint32_t ordinal,
     return 1;
 }
 
+int EspNativeGameplayMonsterActivation_initialOrder(uint32_t arena,
+    const uint16_t** outSprites,uint32_t* outCount) {
+    if(!arena||!outSprites||!outCount)return 0;
+    if(!activationOwner.active){
+        if(activationOwner.sourceArenaFNV1a||activationOwner.activatedCount||
+           activationOwner.activeOrderCount||soundRestoreBaseline)return 0;
+        *outSprites=NULL;*outCount=0U;
+        return 1;
+    }
+    if(activationOwner.active!=1U||activationOwner.sourceArenaFNV1a!=arena||
+       activationOwner.selectionActive||soundRestoreBaseline||
+       activationOwner.activeOrderCount>MONSTER_ACTIVATION_MAX_ORDER||
+       activationOwner.activatedCount!=activationOwner.activeOrderCount)return 0;
+    *outSprites=activationOwner.activeOrderCount?activationOwner.activeOrder:NULL;
+    *outCount=activationOwner.activeOrderCount;
+    return 1;
+}
+
 void EspNativeGameplayMonsterActivation_reset(void) {
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
     EspRedrawAudit_event(ESP_REDRAW_ACTIVATION);
