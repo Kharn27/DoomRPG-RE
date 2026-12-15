@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <SD.h>
 #include "esp_sd_audio_gate.h"
+#include "esp_save_sd_backend.h"
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -1944,74 +1945,6 @@ bool readExactCurrentMatches(
     return true;
 }
 
-bool commitRecordAtomicCurrent(
-    const NativeSaveRecordV5& prefix,
-    const EspNativeGameplayCrateTransformSnapshot& crateTransforms,
-    const EspMapAutomapSnapshot& automap,
-    const NativeSaveRecordV9Tail& tail,
-    const EspPlayerLevelProgress& progress,
-    const EspNativeGameplayMonsterDropSnapshot& monsterDrops) {
-    EspSdAudioGate::MainGuard sdTransaction;
-    bool movedOld = false;
-
-    sdTransaction.prepareWrite();
-    if (SD.exists(kTempPath)) (void)SD.remove(kTempPath);
-    sdTransaction.finishWrite("stale-temp-remove");
-    sdTransaction.checkpoint();
-    sdTransaction.prepareWrite();
-    if (SD.exists(kBackupPath)) (void)SD.remove(kBackupPath);
-    sdTransaction.finishWrite("stale-backup-remove");
-    sdTransaction.checkpoint();
-    if (!writeExactCurrent(kTempPath, prefix, crateTransforms, automap, tail,
-                           progress, monsterDrops) ||
-        !readExactCurrentMatches(
-            kTempPath, prefix, crateTransforms, automap, tail, progress,
-            monsterDrops)) {
-        (void)SD.remove(kTempPath);
-        return false;
-    }
-
-    sdTransaction.checkpoint();
-    if (SD.exists(kSavePath)) {
-        sdTransaction.prepareWrite();
-        if (!SD.rename(kSavePath, kBackupPath)) {
-            sdTransaction.finishWrite("backup-rename-fail");
-            (void)SD.remove(kTempPath);
-            return false;
-        }
-        sdTransaction.finishWrite("backup-rename");
-        movedOld = true;
-    }
-
-    sdTransaction.checkpoint();
-    sdTransaction.prepareWrite();
-    if (!SD.rename(kTempPath, kSavePath)) {
-        sdTransaction.finishWrite("promote-rename-fail");
-        if (movedOld && !SD.exists(kSavePath)) {
-            (void)SD.rename(kBackupPath, kSavePath);
-        }
-        (void)SD.remove(kTempPath);
-        return false;
-    }
-
-    sdTransaction.finishWrite("promote-rename");
-    sdTransaction.checkpoint();
-    if (!readExactCurrentMatches(
-            kSavePath, prefix, crateTransforms, automap, tail, progress,
-            monsterDrops)) {
-        (void)SD.remove(kSavePath);
-        if (movedOld && SD.exists(kBackupPath)) {
-            (void)SD.rename(kBackupPath, kSavePath);
-        }
-        return false;
-    }
-
-    sdTransaction.prepareWrite();
-    if (SD.exists(kBackupPath)) (void)SD.remove(kBackupPath);
-    sdTransaction.finishWrite("final-backup-remove");
-    return true;
-}
-
 bool readCrateSection(
     const char* path,
     const NativeSaveCore& core,
@@ -2674,14 +2607,86 @@ bool captureRecord(
         *outMonsterDrops);
 }
 
-bool saveNow(void) {
+// Own the capture tail only after both old candidates have been classified.
+// The read scratch and write prefix alias in saveWorkspace; do not read an
+// old record once capture starts. Diagnostic fixture variants use the same
+// transaction and namespace, not a second disk writer.
+struct SaveCurrentRecords {
     NativeSaveRecordV5& record = saveWorkspace.write;
-    EspNativeGameplayCrateTransformSnapshot crateTransforms;
+    EspNativeGameplayCrateTransformSnapshot crates;
     EspMapAutomapSnapshot automap;
     EspPlayerLevelProgress progress;
-    EspNativeGameplayMonsterDropSnapshot monsterDrops;
-    NativeSaveRecordV9Tail* tail =
-        (NativeSaveRecordV9Tail*)malloc(sizeof(*tail));
+    EspNativeGameplayMonsterDropSnapshot drops;
+    NativeSaveRecordV9Tail* tail = nullptr;
+    const uint8_t slot;
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    uint16_t fixtureVersion = kVersionV12;
+    bool fixtureCorruptCrc = false;
+#endif
+
+    explicit SaveCurrentRecords(uint8_t selected) : slot(selected) {}
+    ~SaveCurrentRecords() { free(tail); }
+    SaveCurrentRecords(const SaveCurrentRecords&) = delete;
+    SaveCurrentRecords& operator=(const SaveCurrentRecords&) = delete;
+
+    bool knownHistoricalEnvelope(const char* path) {
+        return !tail && ::knownHistoricalEnvelope(path);
+    }
+    EspSaveFileState readRecord(const char* path) {
+        return !tail ? readRecordPathState(path, &saveWorkspace.loaded)
+                     : EspSaveFileState::Indeterminate;
+    }
+    bool capture(uint8_t selected) {
+        if (tail || selected != slot || selected != activeSlot) return false;
+        tail = static_cast<NativeSaveRecordV9Tail*>(malloc(sizeof(*tail)));
+        if (!tail) return false;
+        const bool ok = captureRecord(&record, &crates, &automap, tail,
+                                      &progress, &drops);
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+        if (slot == 10U) missionHeap("save-capture-tail-live");
+        if (ok && (fixtureVersion == kVersionV11 || fixtureCorruptCrc)) {
+            if (fixtureVersion == kVersionV11) {
+                memcpy(record.core.magic, kMagicV11, sizeof(kMagicV11));
+                record.core.version = kVersionV11;
+            }
+            record.core.recordCrc32 =
+                recordCrcV9(record, crates, automap, *tail, &progress, &drops);
+            if (fixtureCorruptCrc) record.core.recordCrc32 ^= 1U;
+        }
+#endif
+        return ok;
+    }
+    bool writeTemp(const char* path) {
+        return tail && writeExactCurrent(path, record, crates, automap, *tail,
+                                         progress, drops);
+    }
+    bool verify(const char* path) {
+        return tail && readExactCurrentMatches(path, record, crates, automap,
+                                               *tail, progress, drops);
+    }
+    EspSavePublishResult publish() {
+        const EspSaveSlot selected{EspSave_sdNamespace(), slot};
+        EspSaveSdBackend<SaveCurrentRecords> backend(selected, *this);
+        EspSaveSlotAdapter<EspSaveSdBackend<SaveCurrentRecords>> adapter(backend, selected);
+        return adapter.run();
+    }
+    void releaseTail() { free(tail); tail = nullptr; }
+};
+
+bool saveNow(void) {
+    SaveCurrentRecords transaction(activeSlot);
+    const auto result = transaction.publish();
+    const bool committed = result == EspSavePublishResult::Committed ||
+        result == EspSavePublishResult::CommittedCleanupPending;
+    printf("[NATIVESAVE] PUBLICATION slot=%u result=%u cleanupPending=%u\n",
+           unsigned(transaction.slot), unsigned(result),
+           unsigned(result == EspSavePublishResult::CommittedCleanupPending));
+    NativeSaveRecordV5& record = transaction.record;
+    auto& crateTransforms = transaction.crates;
+    auto& automap = transaction.automap;
+    auto& progress = transaction.progress;
+    auto& monsterDrops = transaction.drops;
+    auto* tail = transaction.tail;
     uint32_t scriptFNV;
     uint32_t openCount;
     uint32_t lockedCount;
@@ -2692,31 +2697,10 @@ bool saveNow(void) {
     const EspMapSaveRouteState* returnRoute =
         EspNativeGameplaySave_transitionRoute();
 
-    if (tail == nullptr) {
-        printf("[NATIVESAVE] SAVE-FAILED path=%s version=12 stage=v9-tail-workspace bytes=%u failClosed=yes\n",
-               kLogPath, (unsigned int)sizeof(*tail));
-        return false;
-    }
-
-    memset(&record, 0, sizeof(record));
-    memset(&crateTransforms, 0, sizeof(crateTransforms));
-    memset(&automap, 0, sizeof(automap));
-    memset(&monsterDrops, 0, sizeof(monsterDrops));
-    memset(tail, 0, sizeof(*tail));
-
-    const bool captured = captureRecord(&record, &crateTransforms, &automap, tail, &progress,
-                                       &monsterDrops);
-#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-    if(activeSlot==10U)missionHeap("save-capture-tail-live");
-#endif
-    const bool committed = captured &&
-        commitRecordAtomicCurrent(record, crateTransforms, automap, *tail,
-                                  progress, monsterDrops);
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
     if(activeSlot==10U)missionHeap("save-atomic-tail-live");
 #endif
     if (!committed) {
-        free(tail);
         printf("[NATIVESAVE] SAVE-FAILED path=%s version=12 sections=resources+script+lines+action-removals+crate-transforms+automap+monster-state+monster-topology+monster-position+monster-activation+monster-drops failClosed=yes\n",
                kLogPath);
         return false;
@@ -2804,7 +2788,7 @@ bool saveNow(void) {
            (unsigned long)tail->monsterPositions.stateFNV1a,
            (unsigned int)tail->monsterActivation.activeOrderCount,
            (unsigned long)tail->monsterActivation.stateFNV1a);
-    free(tail);
+    transaction.releaseTail();
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
     if(activeSlot==10U)missionHeap("save-tail-freed");
 #endif
@@ -4419,27 +4403,14 @@ bool cydTestMissionRemove() {
     return !SD.exists(kTempPath)&&!SD.exists(kSavePath)&&!SD.exists(kBackupPath);
 }
 bool missionWriteVersionFixture(uint16_t version, bool corruptCrc) {
-    auto& prefix=saveWorkspace.write;
-    EspNativeGameplayCrateTransformSnapshot crates{};
-    EspMapAutomapSnapshot automap{};
-    EspPlayerLevelProgress progress{};
-    EspNativeGameplayMonsterDropSnapshot drops{};
-    auto* tail=static_cast<NativeSaveRecordV9Tail*>(malloc(sizeof(NativeSaveRecordV9Tail)));
-    if(!tail)return false;
-    bool ok=captureRecord(&prefix,&crates,&automap,tail,&progress,&drops);
-    if(ok){
-        // For V11, use the historical magic and CRC over exactly the
-        // same record size. Unknown history already has the V11 FNV.
-        if(version==kVersionV11){
-            memcpy(prefix.core.magic,kMagicV11,sizeof(kMagicV11));
-            prefix.core.version=kVersionV11;
-        }
-        prefix.core.recordCrc32=recordCrcV9(prefix,crates,automap,*tail,&progress,&drops);
-        if(corruptCrc)prefix.core.recordCrc32^=1U;
-        ok=commitRecordAtomicCurrent(prefix,crates,automap,*tail,progress,drops);
-    }
-    free(tail);
-    return ok;
+    if (activeSlot != 10U || (version != kVersionV11 && version != kVersionV12))
+        return false;
+    SaveCurrentRecords transaction(activeSlot);
+    transaction.fixtureVersion = version;
+    transaction.fixtureCorruptCrc = corruptCrc;
+    const auto result = transaction.publish();
+    return result == EspSavePublishResult::Committed ||
+           result == EspSavePublishResult::CommittedCleanupPending;
 }
 bool missionReadAndRestore(uint16_t version, bool known, uint32_t expectedCount,
                            const EspNativeGameplayMonsterDropSnapshot& expected) {

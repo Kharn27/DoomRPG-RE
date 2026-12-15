@@ -91,7 +91,7 @@ inline EspSaveNamespace EspSave_sdNamespace() {
 // It must use the existing guarded reader/writer, and release read scratch
 // before capture. writeTemp() brackets each FAT mutation via MainGuard;
 // verify() streams exact expected bytes. No extra record allocation here.
-// P0e-b3b deliberately has no writer caller yet.
+// The SAVE-local owner wires these leaves after old-file preflight.
 template<class Records>
 class EspSaveSdBackend {
     const EspSaveSlot slot;
