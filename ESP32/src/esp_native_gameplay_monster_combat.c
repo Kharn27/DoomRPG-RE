@@ -23,6 +23,8 @@
 #include "esp_native_gameplay_level_up.h"
 #include "esp_native_gameplay_monster_combat.h"
 #include "esp_native_subtype10_death_origin.h"
+#include "esp_native_subtype10_presentation.h"
+#include "esp_native_monster_sfx_table.h"
 #include "esp_native_monster_death_consequence.h"
 #include "esp_native_audio_intent.h"
 #if defined(ESP_PLATFORM)
@@ -361,6 +363,75 @@ static int syncOwner(void) {
     expirePain();
     if (combatOwner.pending.active == 0U) (void)promoteDeathIfDue();
     return 1;
+}
+
+/* Game_activate's original sight selection: mType addresses the sound
+ * matrix, subtype supplies priority, equal priority retains the first.
+ * No RNG even for one variant. This is separate from the existing
+ * first-visible audio cohorts and does not change their private RNG. */
+static int subtype10SightOffer(const EspNativeGameplayMonsterView* monsters,
+    const EspNativeSubtype10SightCandidate* before,
+    const EspNativeGameplayMonsterRecord* offered,EspNativeSubtype10SightCandidate* out){
+    const EspNativeSubtype10SightCandidate empty={0};
+    if(!monsters||!monsters->sourceArenaFNV1a||!before||!offered||!out||
+       offered->subtype>=14U||offered->mType>=14U)return 0;
+    if(memcmp(before,&empty,sizeof empty)){
+        const int i=EspNativeMonsterLifecycle_ordinal(monsters,before->sprite);
+        if(i<0||before->arena!=monsters->sourceArenaFNV1a||
+           before->subtype>=14U||before->mType>=14U||
+           monsters->records[i].subtype!=before->subtype||
+           monsters->records[i].mType!=before->mType||
+           !EspNativeMonsterSfx_lookup(before->mType,1U))return 0;
+    }
+    *out=*before;
+    if(EspNativeMonsterSfx_lookup(offered->mType,1U)&&
+       (!before->arena||offered->subtype>before->subtype)){
+        out->arena=monsters->sourceArenaFNV1a;
+        out->sprite=offered->spriteIndex;
+        out->subtype=offered->subtype;out->mType=offered->mType;
+    }
+    return 1;
+}
+
+EspNativeSubtype10CloseResult EspNativeGameplayMonsterCombat_closeSubtype10(
+    EspNativeSubtype10Pending* pending,const EspNativeGameplayMonsterTurnView* turn,
+    EspNativeGameplayMonsterRetaliationView* ret,EspNativeMonsterLifecycle* life,
+    EspNativeSubtype10Reservations* claims,const EspNativeGameplayMonsterPositionView* positions,
+    int16_t playerX,int16_t playerY,EspNativeSubtype10TileTypes readTypes,void* context,
+    EspNativeSubtype10SightCandidate* sight,EspNativeSubtype10CloseIntent* effect){
+    /* Never initialize/reset an owner here. Player attack/splash transactions
+     * must have settled before an enemy cast can own this boundary. */
+    if(!sight||!EspNativeSubtype10Pending_current(pending,turn,ret,claims)||
+       combatOwner.view.active!=1U||combatOwner.view.sourceArenaFNV1a!=pending->arena||
+       combatOwner.pending.active||splashSequenceActive)return ESP_SUBTYPE10_CLOSE_INVALID;
+    const EspNativeGameplayMonsterView* monsters=EspNativeGameplayMonsterState_view();
+    const EspNativeGameplayMonsterRecord* target=EspNativeGameplayMonsterState_find(pending->target);
+    EspNativeSubtype10SightCandidate nextSight;
+    if(!target||target->alive||!subtype10SightOffer(monsters,sight,target,&nextSight))
+        return ESP_SUBTYPE10_CLOSE_INVALID;
+    const EspNativeSubtype10CloseResult result=EspNativeSubtype10Close_resolve(
+        pending,turn,ret,life,claims,&combatOwner.deathOrigins,positions,
+        playerX,playerY,readTypes,context,effect);
+    if(result!=ESP_SUBTYPE10_CLOSE_RAISED)return result;
+    /* All fallible work completed. Clear ONLY obsolete target presentation.
+     * Historical gib/DROP-ONCE lives in lifecycle; raw hidden-live visual
+     * remains canonical topology. Do not disturb other monsters' leases. */
+    const uint16_t sprite=effect->target;
+    setCorpseReady(sprite,0);setGibbed(sprite,0);
+    if(combatOwner.deathSpriteIndex==sprite){
+        combatOwner.deathSpriteIndex=MONSTER_NO_SPRITE;
+        combatOwner.deathUntilMs=0U;combatOwner.deathFinalGib=0U;
+    }
+    if(combatOwner.view.painSpriteIndex==sprite){
+        combatOwner.view.painSpriteIndex=MONSTER_NO_SPRITE;combatOwner.painUntilMs=0U;
+    }
+    if(painSoundHoldSprite==sprite){
+        painSoundHoldSprite=MONSTER_NO_SPRITE;painSoundHoldUntilMs=0U;
+    }
+    combatOwner.view.currentMonsterFNV1a=currentMonsterFNV();
+    combatOwner.visualRedrawPending=1U;
+    *sight=nextSight;effect->offerSight=0U;
+    return result;
 }
 
 void EspNativeGameplayMonsterCombat_reset(void) {

@@ -858,6 +858,87 @@ static void lifeRaiseStage(DoomRPG_t* runtime,const EspNativeSubtype10Reservatio
             assert(!memcmp(&closeEffect,&raisedEffect,sizeof closeEffect)&&!memcmp(&closeRet,&expectedRet,sizeof closeRet));
             ++closeRejects;
             assert(!memcmp(&savedRng,EspNativeProcessRng_live(),sizeof savedRng)&&hostDeathCues()==cues);
+            /* Preserve c2c1 witness, then independently run real combat
+             * presentation closure from the identical before image. */
+            assert(EspNativeGameplayMonsterState_restoreInPlace(&before));
+            combatOwner=savedOwner;coreLife=life;coreClaims=*reserved;
+            assert(EspMapSpriteTopology_rollbackMonsterReinsert(&publication.reinsert));
+            interleaveExact(&before,&drops,&player,&savedRng,&savedOwner);
+            EspNativeSubtype10SightCandidate sight={0},expectedSight={0};
+            const EspNativeSubtype10SightCandidate noSight={0};
+            const uint32_t priorHoldMs=painSoundHoldUntilMs;
+            const uint16_t priorHoldSprite=painSoundHoldSprite;
+            const EspNativeGameplayMonsterRecord* offered=EspNativeGameplayMonsterState_find(target);
+            assert(offered&&!offered->alive);
+            /* Independent oracle for exact field1/priority selection. */
+            if(EspNativeMonsterSfx_lookup(offered->mType,1U)){
+                expectedSight.arena=m->sourceArenaFNV1a;expectedSight.sprite=target;
+                expectedSight.subtype=offered->subtype;expectedSight.mType=offered->mType;
+            }
+            unsigned sightChecks=0U;
+            for(uint16_t j=0;j<m->count;++j){
+                const EspNativeGameplayMonsterRecord* prior=&m->records[j];
+                if(!EspNativeMonsterSfx_lookup(prior->mType,1U))continue;
+                EspNativeSubtype10SightCandidate previous={m->sourceArenaFNV1a,prior->spriteIndex,prior->subtype,prior->mType};
+                EspNativeSubtype10SightCandidate chosen;
+                assert(subtype10SightOffer(m,&previous,offered,&chosen));
+                const EspNativeSubtype10SightCandidate* want=
+                    expectedSight.arena&&offered->subtype>prior->subtype?&expectedSight:&previous;
+                assert(!memcmp(&chosen,want,sizeof chosen));
+                ++sightChecks;
+            }
+            assert(sightChecks);
+            /* BLOCKED must not alter any presentation owner or sight slot. */
+            closePending=*pending;closeRet=*ret;closeEffect=noEffect;
+            types.types=1U<<9U;types.calls=0U;
+            assert(EspNativeGameplayMonsterCombat_closeSubtype10(&closePending,turn,&closeRet,
+                &coreLife,&coreClaims,lifeTx.positions,px,py,lifeReservationTypes,&types,
+                &sight,&closeEffect)==ESP_SUBTYPE10_CLOSE_BLOCKED);
+            assert(!memcmp(&sight,&noSight,sizeof sight)&&!memcmp(&closeEffect,&blockedEffect,sizeof closeEffect)&&
+                   !memcmp(&closeRet,&expectedRet,sizeof closeRet)&&!memcmp(&closePending,&emptyPending,sizeof closePending)&&
+                   !memcmp(&coreLife,&life,sizeof life)&&!memcmp(&coreClaims,reserved,sizeof coreClaims));
+            interleaveExact(&before,&drops,&player,&savedRng,&savedOwner);
+            /* Inject still-live target leases, not elapsed timers: syncOwner
+             * must not settle them during its projection reads. */
+            combatOwner.deathSpriteIndex=target;combatOwner.deathUntilMs=20000U;combatOwner.deathFinalGib=0U;
+            combatOwner.view.painSpriteIndex=target;combatOwner.painUntilMs=20000U;
+            painSoundHoldSprite=target;painSoundHoldUntilMs=20000U;
+            const MonsterCombatOwner leasedOwner=combatOwner;
+            closePending=*pending;closeRet=*ret;closeEffect=noEffect;types.types=0U;types.calls=0U;
+            sight.arena=m->sourceArenaFNV1a^1U;sight.sprite=target;
+            const EspNativeSubtype10SightCandidate staleSight=sight;
+            assert(EspNativeGameplayMonsterCombat_closeSubtype10(&closePending,turn,&closeRet,
+                &coreLife,&coreClaims,lifeTx.positions,px,py,lifeReservationTypes,&types,
+                &sight,&closeEffect)==ESP_SUBTYPE10_CLOSE_INVALID);
+            assert(!types.calls&&!memcmp(&sight,&staleSight,sizeof sight)&&
+                   !memcmp(&closePending,pending,sizeof closePending)&&!memcmp(&closeRet,ret,sizeof closeRet)&&
+                   !memcmp(&closeEffect,&noEffect,sizeof closeEffect)&&
+                   painSoundHoldSprite==target&&painSoundHoldUntilMs==20000U);
+            interleaveExact(&before,&drops,&player,&savedRng,&leasedOwner);
+            sight=noSight;
+            assert(EspNativeGameplayMonsterCombat_closeSubtype10(&closePending,turn,&closeRet,
+                &coreLife,&coreClaims,lifeTx.positions,px,py,lifeReservationTypes,&types,
+                &sight,&closeEffect)==ESP_SUBTYPE10_CLOSE_RAISED);
+            MonsterCombatOwner expectedOwner=leasedOwner;
+            expectedOwner.deathOrigins=stage.origins;
+            expectedOwner.gibbedBits[target>>3U]&=(uint8_t)~(1U<<(target&7U));
+            expectedOwner.corpseBits[target>>3U]&=(uint8_t)~(1U<<(target&7U));
+            expectedOwner.deathSpriteIndex=expectedOwner.view.painSpriteIndex=MONSTER_NO_SPRITE;
+            expectedOwner.deathUntilMs=expectedOwner.painUntilMs=0U;expectedOwner.deathFinalGib=0U;
+            expectedOwner.view.currentMonsterFNV1a=currentMonsterFNV();expectedOwner.visualRedrawPending=1U;
+            EspNativeSubtype10CloseIntent expectedEffect=raisedEffect;expectedEffect.offerSight=0U;
+            assert(!memcmp(&combatOwner,&expectedOwner,sizeof combatOwner)&&
+                   painSoundHoldSprite==MONSTER_NO_SPRITE&&!painSoundHoldUntilMs&&
+                   !memcmp(&closeEffect,&expectedEffect,sizeof closeEffect)&&!memcmp(&sight,&expectedSight,sizeof sight)&&
+                   !memcmp(&closeRet,&expectedRet,sizeof closeRet)&&!memcmp(&closePending,&emptyPending,sizeof closePending)&&
+                   !memcmp(&coreLife,&stage.lifecycle,sizeof coreLife)&&!memcmp(&coreClaims,&stage.reservations,sizeof coreClaims));
+            uint8_t raisedVisual;
+            assert(EspMapSpriteTopology_getVisualState(target,&raisedVisual)&&
+                   (raisedVisual&0x8fU)==(hidden?0x80U:0U));
+            assert(!memcmp(&savedRng,EspNativeProcessRng_live(),sizeof savedRng)&&hostDeathCues()==cues);
+            printf("[SUBTYPE10-P3B-B4F-B5LC2C2-PRESENT] PASS map=%s target=%u trimmed=%u attempt=%u raised=1 blocked=1 rejects=1 sightChecks=%u leases=cleared rng=exact provider=INVALID\n",
+                   map,(unsigned)target,hidden,abort,sightChecks);
+            painSoundHoldSprite=priorHoldSprite;painSoundHoldUntilMs=priorHoldMs;
             /* Explicit fixture teardown of a CLOSED transaction, not a
              * production rollback API. Preserve all earlier c2a witnesses. */
             assert(EspNativeGameplayMonsterState_restoreInPlace(&before));
