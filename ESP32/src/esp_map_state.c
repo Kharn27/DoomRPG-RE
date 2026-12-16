@@ -271,3 +271,54 @@ int EspMapState_setVisited(uint32_t tileIndex, uint8_t visited) {
     stateView.stateFNV1a = fnv1a32(stateTiles, ESP_MAP_STATE_BYTES);
     return 1;
 }
+
+/* Candidate outer MOVE closure: stage the original uncover policy before
+ * the publisher, then mutate only VISITED with no fallible operation left.
+ * The serialized publisher must not change/reset this owner or reenter it. */
+int EspMapState_commitUncoverAt(int32_t worldX, int32_t worldY,
+                               EspMapStateUncoverPublish publish,
+                               void* context, uint16_t* outMutated) {
+    uint16_t tiles[9];
+    uint8_t count = 0U;
+    int32_t dx, dy, x, y;
+    uint8_t i;
+
+    if (outMutated != NULL) *outMutated = 0U;
+    if (!publish || !EspMapState_isReady() || worldX < 0 || worldY < 0)
+        return 0;
+    dx = worldX >> 6;
+    dy = worldY >> 6;
+    if (dx >= 32 || dy >= 32) return 0;
+
+    if ((stateTiles[dy * 32 + dx] & ESP_MAP_TILE_VISITED) == 0U) {
+        for (y = dy - 1; y <= dy + 1; ++y) {
+            if (y < 0 || y >= 31) continue;
+            for (x = dx - 1; x <= dx + 1; ++x) {
+                uint16_t tile;
+                uint8_t flags;
+                if (x < 0 || x >= 31) continue;
+                tile = (uint16_t)(y * 32 + x);
+                flags = stateTiles[tile];
+                if ((flags & ESP_MAP_TILE_VISITED) != 0U ||
+                    ((flags & ESP_MAP_TILE_SECRET) != 0U &&
+                     (x != dx || y != dy))) continue;
+                tiles[count++] = tile;
+            }
+        }
+    }
+
+    /* Even an empty neighborhood requires the joint publication receipt.
+     * Refusal leaves this owner and its audit untouched. */
+    if (!publish(context)) return 0;
+    for (i = 0U; i < count; ++i)
+        stateTiles[tiles[i]] |= ESP_MAP_TILE_VISITED;
+    if (count != 0U) {
+        stateView.stateFNV1a = fnv1a32(stateTiles, ESP_MAP_STATE_BYTES);
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+        for (i = 0U; i < count; ++i)
+            EspRedrawAudit_event(ESP_REDRAW_VISITED);
+#endif
+    }
+    if (outMutated != NULL) *outMutated = count;
+    return 1;
+}

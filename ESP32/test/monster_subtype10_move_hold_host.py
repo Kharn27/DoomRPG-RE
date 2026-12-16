@@ -26,11 +26,19 @@ STUBS = r"""
 #include <stdio.h>
 #include <string.h>
 #include "esp_map_runtime.h"
+#include "esp_map_state.h"
 #include "esp_native_gameplay_dispatch.h"
 #include "esp_native_gameplay_move_events.h"
 #include "esp_native_gameplay_monster_activation.h"
 #include "esp_native_subtype10_world.h"
 static EspMapRuntimeView runtime;
+static uint8_t tileImage[ESP_MAP_STATE_BYTES];
+static uint8_t* stateTiles;
+static EspMapStateView stateView;
+static unsigned uncoverCalls;
+static uint16_t uncoverMutated;
+static int requireUncoveredBeforeCue;
+int EspNativeGameplayAutomap_uncoverAt(int32_t, int32_t, uint16_t*);
 static EspNativeGameplayMonsterRecord record;
 static EspNativeGameplayMonsterPositionRecord position;
 static EspNativeGameplayMonsterView monsters;
@@ -47,6 +55,8 @@ LEAVES = r"""
 static MoveEventTransaction transaction;
 static void publishCommittedMoveDoorSounds(void){
     assert(EspNativeGameplayMonsterActivation_count()==1U || !publishCalls);
+    if(requireUncoveredBeforeCue)assert(uncoverMutated==9U &&
+        (tileImage[33U]&ESP_MAP_TILE_VISITED));
     ++cueCalls;
 }
 static void releaseShowBatchOwnerForTransaction(const char* reason){
@@ -72,11 +82,67 @@ static int publish(void* context){
     return EspNativeGameplayMonsterActivation_commitCapture(&capture,capture.ticket,
         &monsters,&positions,&origins);
 }
+static int publishWithUncover(void* context){
+    return EspMapState_commitUncoverAt(64,64,publish,context,&uncoverMutated);
+}
+static void resetTiles(unsigned pattern){
+    for(unsigned i=0;i<ESP_MAP_STATE_BYTES;++i){
+        tileImage[i]=(uint8_t)((i*13U+pattern)&15U);
+        if(pattern==0U)tileImage[i]=0U;
+        if(pattern==2U && i%5U==0U)tileImage[i]|=ESP_MAP_TILE_VISITED;
+        if(pattern==3U)tileImage[i]|=ESP_MAP_TILE_VISITED;
+    }
+    memset(&stateView,0,sizeof stateView);
+    stateTiles=tileImage;
+    stateView.tileFlags=stateTiles;
+    stateView.tileCount=ESP_MAP_STATE_TILE_COUNT;
+    stateView.stateFNV1a=fnv1a32(stateTiles,ESP_MAP_STATE_BYTES);
+    uncoverCalls=0U;uncoverMutated=0U;
+}
+static int acceptUncover(void* context){
+    assert(context==&uncoverCalls);++uncoverCalls;return 1;
+}
+static int refuseUncover(void* context){
+    assert(context==&uncoverCalls);++uncoverCalls;return 0;
+}
+static void checkUncover(void){
+    uint8_t expected[ESP_MAP_STATE_BYTES],before[ESP_MAP_STATE_BYTES];
+    uint16_t historical,actual;
+    /* Compare the real historical native function over every cell, including
+     * boundary row/column 31, secret patterns and an already-visited center. */
+    for(unsigned pattern=0;pattern<4U;++pattern){
+        for(int y=0;y<32;++y)for(int x=0;x<32;++x){
+            resetTiles(pattern);
+            assert(EspNativeGameplayAutomap_uncoverAt(x*64,y*64,&historical));
+            memcpy(expected,tileImage,sizeof expected);
+            uint32_t fnv=stateView.stateFNV1a;
+            resetTiles(pattern);
+            assert(EspMapState_commitUncoverAt(x*64,y*64,acceptUncover,
+                                               &uncoverCalls,&actual));
+            assert(uncoverCalls==1U&&actual==historical&&
+                stateView.stateFNV1a==fnv&&!memcmp(expected,tileImage,sizeof expected));
+        }
+    }
+    resetTiles(1U);memcpy(before,tileImage,sizeof before);
+    EspMapStateView view=stateView;
+    assert(!EspMapState_commitUncoverAt(64,64,refuseUncover,&uncoverCalls,&actual));
+    assert(actual==0U&&uncoverCalls==1U&&!memcmp(&view,&stateView,sizeof view)&&
+        !memcmp(before,tileImage,sizeof before));
+    assert(!EspMapState_commitUncoverAt(-1,64,acceptUncover,&uncoverCalls,&actual));
+    assert(!EspMapState_commitUncoverAt(64,2048,acceptUncover,&uncoverCalls,&actual));
+    assert(!EspMapState_commitUncoverAt(64,64,NULL,&uncoverCalls,&actual));
+    stateTiles=NULL;
+    assert(!EspMapState_commitUncoverAt(64,64,acceptUncover,&uncoverCalls,&actual));
+    assert(actual==0U&&uncoverCalls==1U&&!memcmp(&view,&stateView,sizeof view)&&
+        !memcmp(before,tileImage,sizeof before));
+    stateTiles=tileImage;
+}
 static EspNativeGameplayMoveResult seed(unsigned effect){
     memset(&transaction,0,sizeof transaction);
     memset(&showBatchOwner,0,sizeof showBatchOwner);
     memset(&mixedBatchOwner,0,sizeof mixedBatchOwner);
     cueCalls=releaseCalls=rollbackCalls=publishCalls=0U;allow=1U;
+    requireUncoveredBeforeCue=0;
     EspNativeGameplayMonsterActivation_reset();
     runtime.arenaFNV1a=123U;runtime.mapSpriteCount=1024U;
     record.spriteIndex=7U;record.alive=1U;record.subtype=10U;
@@ -148,6 +214,41 @@ int main(void){
     assert(!transaction.active&&cueCalls==1U&&releaseCalls==1U);
     cleanup();
     puts("[SUBTYPE10-B5MC2B3B1-MOVE-HOLD] PASS joint=2 rollback=2 refused=5 historical=1 provider=INVALID");
+    checkUncover();
+    /* Real MOVE hold -> real MapState commit leaf -> real joint gate/world
+     * publisher. Controlled renderer/effect leaves, no production caller. */
+    for(unsigned rollback=0;rollback<2U;++rollback){
+        EspNativeGameplayMoveResult move=seed(1U);
+        resetTiles(0U);observe();
+        assert(EspNativeGameplayMoveEvents_holdActivationFrame(&move));
+        EspNativeGameplayMoveEvents_onFrameResult(1);
+        EspMapStateView view=stateView;
+        MoveEventTransaction image=transaction;
+        EspNativeSubtype10World world=*EspNativeSubtype10World_view(123U);
+        allow=0U;
+        assert(!EspNativeGameplayMoveEvents_commitActivationFrame(&move,publishWithUncover,&capture));
+        assert(!memcmp(&view,&stateView,sizeof view)&&!uncoverMutated&&
+            !memcmp(&image,&transaction,sizeof image)&&!cueCalls&&!releaseCalls&&
+            !EspNativeGameplayMonsterActivation_count()&&
+            !memcmp(&world,EspNativeSubtype10World_view(123U),sizeof world));
+        for(unsigned i=0;i<ESP_MAP_STATE_BYTES;++i)assert(!tileImage[i]);
+        if(rollback){
+            assert(EspNativeGameplayMonsterActivation_abortCapture(&capture,capture.ticket));
+            EspPlayerViewState before={0},after={0};
+            assert(EspNativeGameplayDispatch_rollbackMove(&after,&before,&move)==ESP_NATIVE_GAMEPLAY_DISPATCH_ROLLED_BACK);
+            assert(!transaction.active&&rollbackCalls==2U&&!cueCalls&&
+                !memcmp(&view,&stateView,sizeof view));
+        }else{
+            allow=1U;requireUncoveredBeforeCue=1;
+            assert(EspNativeGameplayMoveEvents_commitActivationFrame(&move,publishWithUncover,&capture));
+            assert(!transaction.active&&cueCalls==1U&&releaseCalls==1U&&
+                uncoverMutated==9U&&EspNativeGameplayMonsterActivation_count()==1U&&
+                EspNativeSubtype10World_view(123U)->lifecycle.activeCount==1U);
+            assert(stateView.stateFNV1a==fnv1a32(tileImage,ESP_MAP_STATE_BYTES));
+        }
+        cleanup();
+    }
+    puts("[SUBTYPE10-B5MC2B3B2A-UNCOVER] PASS historical=4096 refused=5 joint=1 rollback=1 provider=INVALID");
     return 0;
 }
 """
@@ -165,6 +266,16 @@ def run_move_hold(src: Path, include: Path) -> None:
         extract(source, "int EspNativeGameplayMoveEvents_commitActivationFrame("),
         extract(source, "EspNativeGameplayDispatchStatus EspNativeGameplayDispatch_rollbackMove("),
     ]
+    map_source = (src / "esp_map_state.c").read_text()
+    automap_source = (src / "esp_native_gameplay_automap.c").read_text()
+    bodies += [extract(map_source, signature) for signature in (
+        "static uint32_t fnv1a32(",
+        "int EspMapState_isReady(",
+        "int EspMapState_getTileFlags(",
+        "int EspMapState_setVisited(",
+        "int EspMapState_commitUncoverAt(",
+    )]
+    bodies += [extract(automap_source, "int EspNativeGameplayAutomap_uncoverAt(")]
     with tempfile.TemporaryDirectory(prefix="subtype10-move-hold-") as directory:
         path = Path(directory)
         probe, exe = path / "probe.c", path / "probe"
