@@ -5,6 +5,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
+#include "esp_native_subtype7_spawn.h"
 
 typedef struct { int eSubType; } Def;
 typedef struct { int x,y; } Monster;
@@ -37,7 +38,8 @@ static Entity_t *Game_findMapEntityXYFlag(Game_t *game,int x,int y,int mask) {
     assert(game==&g && mask==0xFF87);
     for(unsigned i=0;i<5;i++) if(x==672+dx[i] && y==672+dy[i]) {
         assert(queries<5); queryOrder[queries++]=i;
-        return occupied&(1U<<i)?&blocker:NULL;
+        return (((x >> 6)==(canvas.destX >> 6) && (y >> 6)==(canvas.destY >> 6)) ||
+                (occupied&(1U<<i))) ? &blocker : NULL;
     }
     assert(0); return NULL;
 }
@@ -113,6 +115,56 @@ static void child(unsigned id,int dest,unsigned *link) {
         ++*link;
     }
 }
+static unsigned nativeQueries;
+static uint16_t expectedTile(int i) {
+    return i<0 ? ESP_NATIVE_SUBTYPE7_NO_TILE :
+        (uint16_t)((672+dy[i])/64*32+(672+dx[i])/64);
+}
+static uint16_t playerDest(void) {
+    return (uint16_t)(canvas.destY/64*32+canvas.destX/64);
+}
+static void skipSentinel(void) {
+    while(nativeQueries<queries &&
+          expectedTile((int)queryOrder[nativeQueries])==playerDest())
+        ++nativeQueries;
+}
+static int nativeOccupied(void *ctx,uint16_t tile,uint16_t mask) {
+    (void)ctx;
+    assert(mask==0xff87U);
+    skipSentinel();
+    assert(nativeQueries<queries);
+    unsigned i=queryOrder[nativeQueries++];
+    assert(tile==expectedTile((int)i));
+    return (occupied&(1U<<i))!=0;
+}
+static void compareNative(int first,int second,int already) {
+    EspNativeSubtype7SpawnPlan p;
+    nativeQueries=0;
+    assert(EspNativeSubtype7Spawn_prepare(330,playerDest(),(uint8_t)already,
+                                          nativeOccupied,NULL,&p));
+    assert(p.firstTile==expectedTile(first));
+    assert(p.secondTile==expectedTile(second));
+    assert(p.consumeFirstDeath==(unsigned)!already);
+    skipSentinel();
+    assert(nativeQueries==queries);
+}
+static int unavailable(void *ctx,uint16_t tile,uint16_t mask) {
+    (void)ctx; (void)tile; (void)mask; return -1;
+}
+static int emptyWorld(void *ctx,uint16_t tile,uint16_t mask) {
+    (void)ctx; (void)tile; (void)mask; return 0;
+}
+static void invalidNative(void) {
+    EspNativeSubtype7SpawnPlan p={17,23,1};
+    assert(!EspNativeSubtype7Spawn_prepare(330,0,0,unavailable,NULL,&p));
+    assert(!EspNativeSubtype7Spawn_prepare(0,100,0,emptyWorld,NULL,&p));
+    assert(!EspNativeSubtype7Spawn_prepare(1024,0,0,emptyWorld,NULL,&p));
+    assert(!EspNativeSubtype7Spawn_prepare(330,1024,0,emptyWorld,NULL,&p));
+    assert(!EspNativeSubtype7Spawn_prepare(330,0,2,emptyWorld,NULL,&p));
+    assert(!EspNativeSubtype7Spawn_prepare(330,0,0,NULL,NULL,&p));
+    assert(!EspNativeSubtype7Spawn_prepare(330,0,0,emptyWorld,NULL,NULL));
+    assert(p.firstTile==17 && p.secondTile==23 && p.consumeFirstDeath==1);
+}
 static void spawnCase(int gib,unsigned blocked,int playerTile,int already) {
     init(7,gib,blocked,playerTile,already); runLegacy();
     assert((entities[0].info&0x10000000U)!=0);
@@ -121,9 +173,10 @@ static void spawnCase(int gib,unsigned blocked,int playerTile,int already) {
         assert(queries==0 && links==0 && relinks==0 && ncalls==0);
         assert(entities[1].info==2 && entities[2].info==3);
         assert(render.mapSprites[1].info==0x10000U && render.mapSprites[2].info==0x10000U);
+        compareNative(-1,-1,already);
         return;
     }
-    int first=(blocked&1U)?-1:0, second=-1;
+    int first=((blocked&1U)||playerTile==0)?-1:0, second=-1;
     unsigned n=1, link=0;
     assert(queryOrder[0]==0);
     for(int i=1;i<5;i++) {
@@ -134,6 +187,7 @@ static void spawnCase(int gib,unsigned blocked,int playerTile,int already) {
     child(1,first,&link); child(2,second,&link);
     assert(link==links && links==relinks && ncalls==2*links);
     for(unsigned i=0;i<ncalls;i++) assert(calls[i]==(i%2?2U:1U));
+    compareNative(first,second,already);
 }
 static void otherCase(int subtype,int gib) {
     init(subtype,gib,0,-1,0); runLegacy();
@@ -168,6 +222,7 @@ int main(void) {
         }
     }
     assert(spawn==768 && other==26);
-    printf("GAMEAI14 A2-P0 PASS legacy special death: %u spawn + %u other cases; native publication unproven\n",spawn,other);
+    invalidNative();
+    printf("GAMEAI14 A2-P0 PASS legacy special death: %u spawn + %u other cases; native placement paired; publication unproven\n",spawn,other);
     return 0;
 }

@@ -14,13 +14,22 @@ left = legacy.index(start)
 right = legacy.index(end, left)
 assert legacy.index("Entity_spawnDropItem(entity);", legacy.index("void Entity_died(")) < left
 assert template.count("__LEGACY_TAIL__") == 1
+# Model the actual lookup sentinel, not just the explicit second-child check.
+lookup = (ROOT / "src/Game.c").read_text()
+left_lookup = lookup.index("Entity_t* Game_findMapEntityXYFlag(")
+lookup = lookup[left_lookup:lookup.index("Entity_t* Game_findMapEntityXY(", left_lookup)]
+assert "(flags & 0x100)" in lookup
+assert "(x >> 6) == (game->doomRpg->doomCanvas->destX >> 6)" in lookup
+assert "(y >> 6) == (game->doomRpg->doomCanvas->destY >> 6)" in lookup
+assert lookup.index("return &game->entities[1];") < lookup.index("Game_findMapEntityXY(game, x, y)")
 with tempfile.TemporaryDirectory(prefix="doom-ai14-death-") as d:
     src = Path(d) / "legacy.c"
     exe = Path(d) / "legacy"
     src.write_text(template.replace("__LEGACY_TAIL__", legacy[left:right]))
     # Original Cyberdemon expression mixes & and | without parentheses.
     subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
-                    "-Wno-parentheses", "-pedantic", str(src), "-o", str(exe)], check=True)
+                    "-Wno-parentheses", "-pedantic", "-I", str(ROOT / "ESP32/include"),
+                    str(src), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
 
 # Type-1 GSprite is NOT a cosmetic explosion: execute the original timer
