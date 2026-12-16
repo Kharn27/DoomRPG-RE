@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <SD.h>
+#include "esp_save_sd_backend.h"
 #include <SPI.h>
 #include <TFT_eSPI.h>
 
@@ -13,6 +14,7 @@
 #include "esp_native_config.h"
 #include "engine_metrics.h"
 #include "esp_native_gameplay_session.h"
+#include "esp_native_gameplay_save_ui.h"
 #include "esp_native_startup.h"
 #include "esp_native_resident_gameplay.h"
 #include "menu_bsp_probe.h"
@@ -160,7 +162,7 @@ namespace
         digitalWrite(cyd::kSdCs, HIGH);
         SPI.begin(cyd::kSdClock, cyd::kSdMiso, cyd::kSdMosi, cyd::kSdCs);
 
-        sdReady = SD.begin(cyd::kSdCs, SPI, cyd::kSdFrequency);
+        sdReady = EspSaveSdMount::begin(cyd::kSdCs, SPI, cyd::kSdFrequency);
         if (!sdReady)
         {
             Serial.println("[SD] No card or mount failure");
@@ -638,6 +640,7 @@ void loop()
         EspNativeGameplaySessionCoordinator_service(doomRpg);
     }
     EspPerfDualcore_phase(P7Phase::Exit);
+    EspNativeGameplaySave_pollRecovery(millis());
     EspNativeResidentGameplay_serviceMenuExit(doomRpg);
     EspNativeStartup_serviceDeathRoute(doomRpg);
     /* SFX-P0: first validate the original WAV formats from verified PAK.

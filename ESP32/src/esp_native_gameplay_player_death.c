@@ -579,7 +579,13 @@ int EspNativeGameplayPlayerDeath_service(struct DoomRPG_s* doomRpgBase) {
             }
             if (!EspNativeGameplaySave_mainSelectorReady()) return 1;
             printf("[DEATHMENU] DISPATCH action=LOAD slot=confirmed sessionReplace=checkpoint-native input=blocked-until-reset\n");
-            if (!EspNativeGameplaySave_loadCheckpoint()) {
+            const EspNativeSaveLoadResult result = EspNativeGameplaySave_loadCheckpointResult();
+            if (result == ESP_NATIVE_SAVE_LOAD_REJECTED) {
+                EspNativeGameplaySave_mainSelectorReject();
+                printf("[DEATHMENU] REFUSED action=LOAD sessionReset=no selector=retained\n");
+                return 1;
+            }
+            if (result != ESP_NATIVE_SAVE_LOAD_RESUME_PENDING) {
                 printf("[DEATHMENU] FAILED action=LOAD checkpointRestore=no state=fail-closed\n");
                 return 0;
             }

@@ -1653,6 +1653,7 @@ static void servicePasswordCompletion(
         completion->close.resumeCommandOffset <
             completion->resumeDialogOffset;
     int feedbackQueued = 0;
+    int scriptedFeedback = 0;
 
     memset(&hudStats, 0, sizeof(hudStats));
     memset(&resume, 0, sizeof(resume));
@@ -1685,10 +1686,6 @@ static void servicePasswordCompletion(
            (unsigned int)hudStats.bytesRead);
 
     if (completion->correct != 0U) {
-        feedbackQueued = EspNativeGameplayActionEngine_queueTextFeedback(
-            ESP_NATIVE_GAMEPLAY_ACTION_FEEDBACK_PLAYER_HIT,
-            "Correct code!", 0U);
-
         if (resumeIntoDialog) {
             if (resumeHasPrefix) {
                 resumeStatus = EspNativeGameplayEventChain_executeRange(
@@ -1714,6 +1711,12 @@ static void servicePasswordCompletion(
         else {
             resumeStatus =
                 EspNativeGameplayEventChain_resumeDialog(&completion->close, &resume);
+            if (resumeStatus == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_PAUSED &&
+                EspNativeGameplayEventChain_isWaiting()) {
+                printf("[RESIDENTGAMEPLAY] PASSWORD-PAUSE event=%u owner=SCRIPTWAIT message=journal turnAdvance=no\n",
+                       (unsigned)completion->close.sourceEventIndex);
+                return;
+            }
             if (resumeStatus != ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK &&
                 resumeStatus != ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_NO_COMMAND) {
                 printf("[RESIDENTGAMEPLAY] PASSWORD-RESUME-FAILED event=%u offset=%u status=%s\n",
@@ -1723,6 +1726,13 @@ static void servicePasswordCompletion(
                 disableGameplay("password-resume");
                 return;
             }
+        }
+        scriptedFeedback = resumeStatus == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK &&
+            EspNativeGameplayEventChain_hasStagedMessages(&resume);
+        if (!scriptedFeedback) {
+            feedbackQueued = EspNativeGameplayActionEngine_queueTextFeedback(
+                ESP_NATIVE_GAMEPLAY_ACTION_FEEDBACK_PLAYER_HIT,
+                "Correct code!", 0U);
         }
     }
     else if (completion->hadInput != 0U) {
@@ -1780,6 +1790,11 @@ static void servicePasswordCompletion(
             return;
         }
 
+        if (resumeStatus == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK &&
+            !EspNativeGameplayEventChain_commit(&resume)) {
+            disableGameplay("password-prefix-commit");
+            return;
+        }
         ++gameplayState.dialogs;
         printf("[RESIDENTGAMEPLAY] PASSWORD-CLOSE event=%u entered=%u/%u result=correct continuation=%s opcode=%u cmd=%u prefixMutation=%u redraw=yes message=%s dialogActive=yes back=%s turnAdvance=deferred\n",
                (unsigned int)completion->close.sourceEventIndex,
@@ -1789,12 +1804,17 @@ static void servicePasswordCompletion(
                (unsigned int)completion->close.resumeCodeId,
                (unsigned int)completion->resumeDialogOffset,
                (unsigned int)resume.mutated,
-               feedbackQueued ? "queued" : "none",
+               scriptedFeedback ? "journal" : (feedbackQueued ? "queued" : "none"),
                completion->close.resumeCodeId == ESP_MAP_OPCODE_DIALOG
                    ? "yes" : "no");
         return;
     }
 
+    if (resumeStatus == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK &&
+        !EspNativeGameplayEventChain_commit(&resume)) {
+        disableGameplay("password-commit");
+        return;
+    }
     printf("[RESIDENTGAMEPLAY] PASSWORD-CLOSE event=%u entered=%u/%u result=%s continuation=%s opcode=%u mutation=%u redraw=yes message=%s turnAdvance=deferred\n",
            (unsigned int)completion->close.sourceEventIndex,
            (unsigned int)completion->enteredLength,
@@ -1811,7 +1831,7 @@ static void servicePasswordCompletion(
            (unsigned int)(resumeStatus == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK
                               ? resume.mutated
                               : 0U),
-           feedbackQueued ? "queued" : "none");
+           scriptedFeedback ? "journal" : (feedbackQueued ? "queued" : "none"));
 }
 
 static int publishCurrentAutomapVisibility(Render_t* render,
@@ -2096,8 +2116,13 @@ int EspNativeResidentGameplay_requestExitToMenuFromDeath(void) {
 void EspNativeResidentGameplay_serviceMenuExit(struct DoomRPG_s* doomRpgBase) {
     DoomRPG_t* doomRpg = (DoomRPG_t*)doomRpgBase;
     uint32_t finalFNV = 0U;
-    if (!gameplayState.exitRequested) return;
+    const int recoveringLoad = EspNativeGameplaySave_takeRecovery();
+    if (!gameplayState.exitRequested && !recoveringLoad) return;
     gameplayState.exitRequested = 0U;
+    if (recoveringLoad) {
+        PlatformInput_setTapCallback(NULL);
+        printf("[NATIVESAVE] LOAD-RECOVERY begin retry=no saveWrite=no\n");
+    }
 
     /* Only the outer loop may call this: all composed session consumers must
      * have returned before their map/HUD/cache references are invalidated.
@@ -2106,7 +2131,8 @@ void EspNativeResidentGameplay_serviceMenuExit(struct DoomRPG_s* doomRpgBase) {
     if (doomRpg == NULL || EspNativeRootOwners_live()->doomCanvas == NULL ||
         EspNativeRootOwners_live()->render == NULL ||
         EspNativeRootOwners_live()->menuSystem == NULL ||
-        !EspNativeResidentGameplay_isActive() || EspAssetPack_isOpen()) {
+        (!recoveringLoad &&
+         (!EspNativeResidentGameplay_isActive() || EspAssetPack_isOpen()))) {
         printf("[SYSEXIT] REFUSED reason=core-or-session-boundary teardown=no saveWrite=no\n");
         return;
     }
@@ -2130,6 +2156,7 @@ void EspNativeResidentGameplay_serviceMenuExit(struct DoomRPG_s* doomRpgBase) {
     EspHudPostLoadClear_reset();
     EspNativeGameplayDispatch_reset();
     EspNativeGameplaySave_clearTransitionRoute();
+    if (recoveringLoad) EspNativeGameplaySave_mainSelectorFinish();
 
     /* Reuse the existing native main-menu cleanup/model/painter. No implicit
      * checkpoint write, legacy menu router, or retained world underlay. */
@@ -2155,6 +2182,7 @@ void EspNativeResidentGameplay_serviceMenuExit(struct DoomRPG_s* doomRpgBase) {
         printf("[SYSEXIT] FAILED reason=menu-present input=disabled saveWrite=no\n");
         return;
     }
+    if (recoveringLoad) printf("[NATIVESAVE] LOAD-RECOVERY menu=ready retry=no saveWrite=no\n");
     printf("[SYSEXIT] MENU-READY frame=%08x session=off resident=empty saveWrite=no checkpoint=unchanged\n",
            (unsigned int)DoomRPG_esp32MainMenuFramebufferHash(EspNativeRootOwners_live()->render));
 }

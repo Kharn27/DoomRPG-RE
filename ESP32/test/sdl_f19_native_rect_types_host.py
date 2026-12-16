@@ -34,6 +34,9 @@ def git_blob(s: str) -> str:
 
 for name, (sha, count) in BASELINE.items():
     text = (SRC / name).read_text(encoding="utf-8")
+    if name == "native_main_menu_actions.c":
+        from save_resume_history import restore_pre_resume_publication
+        text = restore_pre_resume_publication(name,text)
     assert len(re.findall(r"\bEspNativeRect\b", text)) == count, name
     assert not re.search(r"\bSDL_Rect\b", text), name
     assert "#include <SDL.h>" in text, (name, "legacy header still required")

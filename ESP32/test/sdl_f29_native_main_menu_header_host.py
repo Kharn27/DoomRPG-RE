@@ -98,6 +98,9 @@ def original_body_parity() -> None:
         # former .c modules, each with its own original SDL.h include.
         # Restore every one of those original imports before whole-blob SHA.
         restored = current.replace(marker, old_import).decode("utf-8")
+        if filename == "native_main_menu_actions.c":
+            from save_resume_history import restore_pre_resume_publication
+            restored = restore_pre_resume_publication(filename,restored)
         if filename == "native_main_menu_model.c":
             restored = restore_pre_help_page4_model(restored)
         elif filename == "native_main_menu_actions.c":

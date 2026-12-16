@@ -73,6 +73,20 @@ def original_body_parity() -> None:
     marker = GUARD.encode("ascii")
     for filename, blob in BEFORE.items():
         current = (SOURCES / filename).read_bytes()
+        if filename == "esp_native_resident_gameplay.c":
+            from password_continuation_history import restore_pre_password_continuation
+            current = restore_pre_password_continuation(filename, current)
+            from save_recovery_history import restore_pre_load_recovery
+            current = restore_pre_load_recovery(filename,current.decode("utf-8")).encode("utf-8")
+        if filename == "esp_native_gameplay_session.c":
+            from save_resume_history import restore_pre_resume_publication
+            current = restore_pre_resume_publication(filename,current.decode("utf-8")).encode("utf-8")
+        if filename == "esp_native_gameplay_player_death.c":
+            # P0f-b: invert ONLY the reviewed early-refusal dispatch delta.
+            new = "            const EspNativeSaveLoadResult result = EspNativeGameplaySave_loadCheckpointResult();\n            if (result == ESP_NATIVE_SAVE_LOAD_REJECTED) {\n                EspNativeGameplaySave_mainSelectorReject();\n                printf(\"[DEATHMENU] REFUSED action=LOAD sessionReset=no selector=retained\\n\");\n                return 1;\n            }\n            if (result != ESP_NATIVE_SAVE_LOAD_RESUME_PENDING) {\n                printf(\"[DEATHMENU] FAILED action=LOAD checkpointRestore=no state=fail-closed\\n\");\n                return 0;\n            }".encode("ascii")
+            old = "            if (!EspNativeGameplaySave_loadCheckpoint()) {\n                printf(\"[DEATHMENU] FAILED action=LOAD checkpointRestore=no state=fail-closed\\n\");\n                return 0;\n            }".encode("ascii")
+            assert current.count(new) == 1, "P0f-b death LOAD dispatch drift"
+            current = current.replace(new, old, 1)
         if filename == "esp_native_gameplay_action_engine.c":
             from game_barrel_radius_history import restore_pre_barrel_radius
             current = restore_pre_barrel_radius(current)

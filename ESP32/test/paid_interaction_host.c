@@ -30,6 +30,66 @@
 #include "esp_native_door_animator.h"
 #include "esp_native_gameplay_player_state.h"
 #include "esp_player_view_state.h"
+#ifdef PASSWORD_CORPUS_HOST
+#include <stddef.h>
+#include "esp_native_gameplay_password.h"
+#include "esp_native_gameplay_modal_scratch.h"
+typedef struct PasswordCorpusCase_s {
+    uint16_t map,event,offset,state,denied,dialogOffset,dialogOpcode,code,prompt;
+    const uint32_t* events; unsigned eventCount;
+    const EspMapByteCode* codes; unsigned codeCount;
+    const uint16_t* lengths; unsigned stringCount;
+    const uint32_t* lineFlags; const uint16_t* lineTextures; unsigned lineCount;
+    uint32_t expected[9];
+    unsigned dialogCount,waitCount,topologyCount,soundCount,messageCount,restoreWeapons;
+} PasswordCorpusCase;
+#include "doomrpg-password-corpus.h"
+static const PasswordCorpusCase* passwordCorpusCase;
+static int corpusExecuting;
+static uint8_t corpusOpen[1024], corpusLocked[1024];
+static uint16_t corpusTexture[1024];
+static uint32_t corpusDialogs[32], corpusTopology[32], corpusSounds[32], corpusMessages[32];
+static unsigned corpusDialogCount,corpusTopologyCount,corpusSoundCount,corpusMessageCount;
+static void corpusAppend(uint32_t* trace,unsigned* count,uint32_t value) {
+    assert(*count<32U); trace[(*count)++]=value;
+}
+static uint32_t corpusHash(const uint32_t* values,unsigned count) {
+    uint32_t h=0x811c9dc5U;
+    for(unsigned i=0;i<count;++i)
+        for(unsigned b=0;b<4;++b) { h^=(values[i]>>(8U*b))&255U; h*=0x01000193U; }
+    return h;
+}
+static uint32_t corpusHash8(const uint8_t* v,unsigned n) {
+    uint32_t a[1024]; assert(n<=1024U);
+    for(unsigned i=0;i<n;++i) a[i]=v[i];
+    return corpusHash(a,n);
+}
+static uint32_t corpusHash16(const uint16_t* v,unsigned n) {
+    uint32_t a[1024]; assert(n<=1024U);
+    for(unsigned i=0;i<n;++i) a[i]=v[i];
+    return corpusHash(a,n);
+}
+static union { max_align_t align; unsigned char bytes[1024]; } passwordScratch;
+static int passwordLease;
+void* EspNativeGameplayModalScratch_acquire(uint8_t owner,size_t size) {
+    assert(owner==ESP_NATIVE_GAMEPLAY_MODAL_SCRATCH_PASSWORD);
+    if(passwordLease || size>sizeof(passwordScratch.bytes)) return NULL;
+    passwordLease=1; memset(passwordScratch.bytes,0,sizeof(passwordScratch.bytes));
+    return passwordScratch.bytes;
+}
+void* EspNativeGameplayModalScratch_view(uint8_t owner) {
+    assert(owner==ESP_NATIVE_GAMEPLAY_MODAL_SCRATCH_PASSWORD);
+    return passwordLease?passwordScratch.bytes:NULL;
+}
+int EspNativeGameplayModalScratch_release(uint8_t owner,void* storage) {
+    assert(owner==ESP_NATIVE_GAMEPLAY_MODAL_SCRATCH_PASSWORD && passwordLease &&
+           storage==passwordScratch.bytes);
+    passwordLease=0; memset(passwordScratch.bytes,0,sizeof(passwordScratch.bytes)); return 1;
+}
+const char* EspNativeGameplayDialog_beginStatusName(EspNativeGameplayDialogBeginStatus status) {
+    (void)status; return "host-dialog-status";
+}
+#endif
 
 /* This host links the real frame compositor but not the independent
  * pickup icon's cosmetic owner. Keep frame invalidation a no-op here. */
@@ -41,6 +101,10 @@ static EspPlayerViewState view;
 static int failRemoveIndex = -1;
 static unsigned scriptMessages;
 static char scriptText[2][24];
+static int passwordFixture, passwordFailRead;
+static uint8_t passwordLocked, passwordOpen, passwordAnimPending;
+static uint16_t passwordTexture, passwordLineIndex, passwordMessageIndex;
+static int passwordDoorFail;
 static EspMapByteCode commands[400];
 static uint32_t events[140], clockMs;
 static uint8_t states[140], removedBits[400], topology[16];
@@ -106,12 +170,18 @@ EspMapSpriteTopologyStatus EspMapSpriteTopology_previewShow(
 EspMapSpriteTopologyStatus EspMapSpriteTopology_applyShow(
     const EspMapEventDescriptor* d, uint32_t offset, EspMapShowResult* out) {
     ++shows; topology[0]++;
+#ifdef PASSWORD_CORPUS_HOST
+    if(corpusExecuting) corpusAppend(corpusTopology,&corpusTopologyCount,d->firstCommandIndex+offset);
+#endif
     (void)d; (void)offset; memset(out, 0, sizeof(*out)); out->visualAfter = 1U;
     return showOk ? ESP_MAP_SPRITE_TOPOLOGY_OK : ESP_MAP_SPRITE_TOPOLOGY_INVALID;
 }
 EspMapSpriteTopologyStatus EspMapSpriteTopology_applyHide(
     const EspMapEventDescriptor* d, uint32_t offset, EspMapHideResult* out) {
     ++hides; topology[0]++;
+#ifdef PASSWORD_CORPUS_HOST
+    if(corpusExecuting) corpusAppend(corpusTopology,&corpusTopologyCount,d->firstCommandIndex+offset);
+#endif
     (void)d; (void)offset; memset(out, 0, sizeof(*out)); out->effectFlags = 1U;
     return ESP_MAP_SPRITE_TOPOLOGY_OK;
 }
@@ -120,7 +190,74 @@ int EspMapLineTextureState_isReady(void) { return 1; }
 const EspMapLineStateView* EspMapLineState_viewBase(void) { return &lineView; }
 const EspMapLineTextureStateView* EspMapLineTextureState_view(void) { return &textureView; }
 int EspMapLineState_getOpen(uint32_t index, uint8_t* open) {
+#ifdef PASSWORD_CORPUS_HOST
+    if(passwordCorpusCase) {
+        if(index>=passwordCorpusCase->lineCount) return 0;
+        *open=corpusExecuting?corpusOpen[index]:(passwordCorpusCase->lineFlags[index]&64U)!=0U; return 1;
+    }
+#endif
+    if(passwordFixture && index==passwordLineIndex) { *open=passwordOpen; return 1; }
+    if(passwordFixture && index!=0U) return 0;
     assert(index == 0U); *open = 1; return 1;
+}
+int EspMapLineState_getLocked(uint32_t index,uint8_t* locked) {
+#ifdef PASSWORD_CORPUS_HOST
+    if(passwordCorpusCase) {
+        if(index>=passwordCorpusCase->lineCount) return 0;
+        *locked=corpusExecuting?corpusLocked[index]:(passwordCorpusCase->lineFlags[index]&1024U)!=0U; return 1;
+    }
+#endif
+    if(!passwordFixture || index!=passwordLineIndex) return 0;
+    *locked=passwordLocked; return 1;
+}
+int EspMapLineTextureState_getEffectiveTexture(uint32_t index,uint16_t* texture) {
+#ifdef PASSWORD_CORPUS_HOST
+    if(passwordCorpusCase) {
+        if(index>=passwordCorpusCase->lineCount) return 0;
+        *texture=corpusExecuting?corpusTexture[index]:passwordCorpusCase->lineTextures[index]; return 1;
+    }
+#endif
+    if(!passwordFixture || index!=passwordLineIndex) return 0;
+    *texture=passwordTexture; return 1;
+}
+int EspMapLineState_setOpen(uint32_t index,uint8_t open) {
+#ifdef PASSWORD_CORPUS_HOST
+    if(corpusExecuting) {
+        if(index>=passwordCorpusCase->lineCount || open>1U) return 0;
+        corpusOpen[index]=open; return 1;
+    }
+#endif
+    if(!passwordFixture || index!=passwordLineIndex) return 0;
+    passwordOpen=open; return 1;
+}
+EspMapLineDoorStatus EspMapLineState_previewDoorCommand(
+    const EspMapEventDescriptor* d,uint32_t offset,EspMapLineDoorResult* out) {
+    EspMapByteCode c=commands[d->firstCommandIndex+offset];
+    memset(out,0,sizeof(*out));
+    if(c.arg1>UINT16_MAX || !EspMapLineState_getOpen(c.arg1,&out->openBefore) ||
+        !EspMapLineState_getLocked(c.arg1,&out->locked)) return ESP_MAP_LINE_DOOR_INVALID;
+    out->lineIndex=(uint16_t)c.arg1; out->codeId=c.id;
+    out->openAfter=c.id==15U;
+    if(out->locked) return ESP_MAP_LINE_DOOR_LOCKED;
+    if(out->openBefore==out->openAfter) return ESP_MAP_LINE_DOOR_ALREADY_TARGET;
+    out->soundId=out->openAfter?5063U:5064U;
+    return ESP_MAP_LINE_DOOR_OK;
+}
+EspMapLineDoorStatus EspMapLineState_applyDoorCommand(
+    const EspMapEventDescriptor* d,uint32_t offset,EspMapLineDoorResult* out) {
+    EspMapLineDoorStatus status=EspMapLineState_previewDoorCommand(d,offset,out);
+    if(status!=ESP_MAP_LINE_DOOR_OK) return status;
+    if(passwordDoorFail) return ESP_MAP_LINE_DOOR_INVALID;
+#ifdef PASSWORD_CORPUS_HOST
+    if(corpusExecuting) {
+        assert(!passwordAnimPending);
+        corpusOpen[out->lineIndex]=out->openAfter; passwordAnimPending=1U;
+        out->mutated=1U; return ESP_MAP_LINE_DOOR_OK;
+    }
+#endif
+    assert(passwordFixture && !passwordAnimPending);
+    passwordOpen=out->openAfter; passwordAnimPending=1U;
+    out->mutated=1U; return ESP_MAP_LINE_DOOR_OK;
 }
 int EspMapRuntime_getLineBase(uint32_t index, EspMapLine* out) {
     assert(index == 0U); memset(out, 0, sizeof(*out));
@@ -129,20 +266,64 @@ int EspMapRuntime_getLineBase(uint32_t index, EspMapLine* out) {
 int EspNativeDoorAnimator_getLineDisplacement(uint32_t index, int16_t* out) {
     (void)index; (void)out; return 0;
 }
-int EspNativeDoorAnimator_hasPendingFrames(void) { return 0; }
+int EspNativeDoorAnimator_hasPendingFrames(void) { return passwordAnimPending; }
 const EspNativeDoorAnimatorView* EspNativeDoorAnimator_view(void) { return NULL; }
-int EspNativeDoorAnimator_validateLineState(void) { assert(0); return 0; }
+int EspNativeDoorAnimator_validateLineState(void) {
+    assert(passwordFixture && passwordAnimPending);
+    passwordAnimPending=0; return 0;
+}
 int EspNativeDoorAnimator_isHoldingDeferredClose(void) { assert(0); return 0; }
 uint8_t EspNativeDoorAnimator_deferredCloseCount(void) { assert(0); return 0; }
 int EspNativeDoorAnimator_prepareFrame(EspNativeDoorAnimationFrame* out) { (void)out; assert(0); return 0; }
 int EspNativeDoorAnimator_finishFrame(int ok) { (void)ok; assert(0); return 0; }
 void EspNativeDoorAnimator_reset(void) { assert(0); }
 void EspNativeGameplayMoveEvents_onFrameResult(int ok) { (void)ok; ++moveFrameResults; }
-int EspMapLineState_setLocked(uint32_t line, uint8_t locked) { (void)line; (void)locked; return 0; }
-int EspMapLineTextureState_setDoorTexture(uint32_t line, uint16_t texture) { (void)line; (void)texture; return 0; }
+int EspMapLineState_setLocked(uint32_t line, uint8_t locked) {
+#ifdef PASSWORD_CORPUS_HOST
+    if(corpusExecuting) {
+        if(line>=passwordCorpusCase->lineCount || locked>1U) return 0;
+        corpusLocked[line]=locked; return 1;
+    }
+#endif
+    if (!passwordFixture || line != passwordLineIndex) return 0;
+    passwordLocked = locked; return 1;
+}
+int EspMapLineTextureState_setDoorTexture(uint32_t line, uint16_t texture) {
+#ifdef PASSWORD_CORPUS_HOST
+    if(corpusExecuting) {
+        if(line>=passwordCorpusCase->lineCount || (texture!=9U && texture!=10U)) return 0;
+        corpusTexture[line]=texture; return 1;
+    }
+#endif
+    if (!passwordFixture || line != passwordLineIndex) return 0;
+    passwordTexture = texture; return 1;
+}
 EspMapLineUnlockStatus EspMapLineTextureState_applyUnlockCommand(
     const EspMapEventDescriptor* d, uint32_t offset, EspMapLineUnlockResult* out) {
-    (void)d; (void)offset; (void)out; return ESP_MAP_LINE_UNLOCK_INVALID;
+#ifdef PASSWORD_CORPUS_HOST
+    if(corpusExecuting) {
+        uint32_t line=commands[d->firstCommandIndex+offset].arg1;
+        if(line>=passwordCorpusCase->lineCount) return ESP_MAP_LINE_UNLOCK_INVALID;
+        memset(out,0,sizeof(*out)); out->lineIndex=(uint16_t)line;
+        out->lockedBefore=corpusLocked[line]; out->textureBefore=corpusTexture[line];
+        out->lockedAfter=0; out->textureAfter=out->textureBefore==9U?10U:out->textureBefore;
+        out->lockMutated=out->lockedBefore!=0U; out->textureMutated=out->textureBefore!=out->textureAfter;
+        if(out->textureMutated) out->soundId=5067U;
+        corpusLocked[line]=0; corpusTexture[line]=out->textureAfter;
+        return ESP_MAP_LINE_UNLOCK_OK;
+    }
+#endif
+    if (!passwordFixture) return ESP_MAP_LINE_UNLOCK_INVALID;
+    assert(commands[d->firstCommandIndex+offset].arg1 == passwordLineIndex);
+    memset(out, 0, sizeof(*out));
+    out->lineIndex = passwordLineIndex;
+    out->lockedBefore = passwordLocked; out->textureBefore = passwordTexture;
+    out->lockedAfter = 0U; out->textureAfter = 10U;
+    out->lockMutated = passwordLocked != 0U;
+    out->textureMutated = passwordTexture != 10U;
+    if(out->textureMutated) out->soundId=5067U;
+    passwordLocked = 0U; passwordTexture = 10U;
+    return ESP_MAP_LINE_UNLOCK_OK;
 }
 int EspMapAutomapState_isReady(void) { return !giveFixture || giveOwnerReady; }
 int EspMapState_isReady(void) { return !giveFixture || giveOwnerReady; }
@@ -165,9 +346,29 @@ EspMapGiveMapStatus EspMapAutomapState_applyGiveMapCommand(
 EspMapUiIntentStatus EspMapUiIntent_build(const EspMapEventDescriptor* d, uint32_t offset, EspMapUiIntent* out) {
     memset(out, 0, sizeof(*out)); out->kind = ESP_MAP_UI_INTENT_DIALOG;
     out->codeId = commands[d->firstCommandIndex + offset].id;
+#ifdef PASSWORD_CORPUS_HOST
+    if(passwordCorpusCase) {
+        uint32_t index=commands[d->firstCommandIndex+offset].arg1;
+        if(index<passwordCorpusCase->stringCount)
+            out->text.length=passwordCorpusCase->lengths[index];
+    }
+#endif
     return ESP_MAP_UI_INTENT_OK;
 }
 int EspMapStrings_getRef(uint32_t index, EspMapStringRef* out) {
+#ifdef PASSWORD_CORPUS_HOST
+    if(passwordCorpusCase) {
+        if(index>=passwordCorpusCase->stringCount) return 0;
+        memset(out,0,sizeof(*out)); out->index=(uint16_t)index;
+        out->length=passwordCorpusCase->lengths[index]; return 1;
+    }
+#endif
+    if (passwordFixture) {
+        if (index != passwordMessageIndex) return 0;
+        memset(out, 0, sizeof(*out)); out->index = passwordMessageIndex;
+        out->length = index==19U?19U:15U;
+        return 1;
+    }
     if (index > 31U && index != 43U && view.targetMapId != 3U &&
         view.targetMapId != 6U && view.targetMapId != 10U) return 0;
     memset(out, 0, sizeof(*out)); out->index = (uint16_t)index; out->length = index == 43U ? 16U : 20U;
@@ -176,6 +377,22 @@ int EspMapStrings_getRef(uint32_t index, EspMapStringRef* out) {
 EspMapStringReadStatus EspMapStrings_read(const EspAssetPackEntry* e, const EspMapStringRef* ref,
     char* dst, size_t cap, size_t* length) {
     (void)e;
+#ifdef PASSWORD_CORPUS_HOST
+    if(passwordCorpusCase) {
+        assert(pack && cap>ref->length);
+        memset(dst,ref->index==passwordCorpusCase->code?'1':'A',ref->length);
+        dst[ref->length]=0;
+        if(length) *length=ref->length;
+        return ESP_MAP_STRING_READ_OK;
+    }
+#endif
+    if (passwordFixture) {
+        assert(ref->index == passwordMessageIndex && cap > ref->length);
+        if (passwordFailRead) return ESP_MAP_STRING_READ_IO_ERROR;
+        strcpy(dst,ref->index==19U?"Terminal door open!":"Terminal opened");
+        if (length) *length = ref->length;
+        return ESP_MAP_STRING_READ_OK;
+    }
     if ((ref->index == 43U || (view.targetMapId == 10U && ref->index == 38U)) && cap >= 17U) {
         strcpy(dst, "Health restored."); if (length) *length = 16U;
         return ESP_MAP_STRING_READ_OK;
@@ -201,6 +418,12 @@ EspNativeIndexedBmpStatus EspNativeIndexedBmp_open(
     const char* name, EspNativeIndexedBmp* outBmp,
     EspNativeIndexedBmpStats* stats) {
     (void)name;(void)outBmp;(void)stats;
+#ifdef PASSWORD_CORPUS_HOST
+    if(passwordCorpusCase) {
+        memset(outBmp,0,sizeof(*outBmp)); outBmp->width=144; outBmp->height=72;
+        return ESP_NATIVE_INDEXED_BMP_OK;
+    }
+#endif
     return ESP_NATIVE_INDEXED_BMP_NOT_FOUND;
 }
 EspNativeIndexedBmpStatus EspNativeIndexedBmp_blit(
@@ -213,12 +436,27 @@ EspNativeIndexedBmpStatus EspNativeIndexedBmp_blit(
     (void)framebufferHeight;(void)sourceX;(void)sourceY;
     (void)width;(void)height;(void)destinationX;(void)destinationY;
     (void)transparentMagenta;(void)stats;
+#ifdef PASSWORD_CORPUS_HOST
+    if(passwordCorpusCase) return ESP_NATIVE_INDEXED_BMP_OK;
+#endif
     return ESP_NATIVE_INDEXED_BMP_UNSUPPORTED;
 }
 EspNativeGameplayDialogBeginStatus EspNativeGameplayDialog_begin(
     uint16_t event, uint8_t offset, uint32_t flags) {
     assert(flags == 0x500U);
-    if (giveFixture) {
+#ifdef PASSWORD_CORPUS_HOST
+    if(corpusExecuting) {
+        assert(event==passwordCorpusCase->event && !dialogActive && dialogOk);
+        uint32_t g=((events[event]>>10)&511U)+offset;
+        assert(commands[g].id==8U || commands[g].id==26U);
+        corpusAppend(corpusDialogs,&corpusDialogCount,offset);
+        openedOffset=offset; dialogActive=1; return ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_OK;
+    }
+#endif
+    if (passwordFixture) {
+        assert(event==0U && (offset==4U || offset==10U));
+        assert(removedBits[offset+1U]==1U);
+    } else if (giveFixture) {
         assert(event==giveFixture->event && (offset==giveFixture->firstDialog || offset==giveFixture->count-1U));
         for (unsigned i=offset+1U;i<giveFixture->count;++i)
             assert(removedBits[giveFixture->first+i]==(states[event]==0U && i<giveFixture->count-1U));
@@ -256,10 +494,29 @@ int EspNativeGameplayNotePrefix_prepare(uint16_t event, uint8_t offset) {
 void EspNativeGameplayNotePrefix_commit(void) { assert(noteStaged); ++notes; noteStaged = 0; }
 void EspNativeGameplayNotePrefix_cancel(void) { noteStaged = 0; }
 int EspNativeAudioIntent_publish(uint16_t sound, uint8_t flags, uint8_t priority) {
-    assert((sound == 5091U || sound == 5134U) && flags == 0 && priority == 3); ++sounds; return 1;
+    assert(flags==0);
+#ifdef PASSWORD_CORPUS_HOST
+    if(corpusExecuting) {
+        assert(priority==((sound==5063U || sound==5064U)?2U:3U));
+        corpusAppend(corpusSounds,&corpusSoundCount,sound); ++sounds; return 1;
+    }
+#endif
+    if(passwordFixture) {
+        assert(((sound==5063U || sound==5064U) && priority==2U) ||
+               ((sound==5067U || sound==5068U || sound==5133U) && priority==3U));
+    } else assert((sound==5091U || sound==5134U) && priority==3U);
+    ++sounds; return 1;
 }
 int EspNativeGameplayActionEngine_queuePickupFeedbackBatch(
     const char* const* texts, uint8_t count, uint16_t flash) {
+#ifdef PASSWORD_CORPUS_HOST
+    if(corpusExecuting) {
+        assert(count<=ESP_NATIVE_GAMEPLAY_ACTION_FEEDBACK_QUEUE_MAX && flash==0U);
+        for(unsigned i=0;i<count;++i)
+            corpusAppend(corpusMessages,&corpusMessageCount,(uint32_t)strlen(texts[i]));
+        scriptMessages=count; return 1;
+    }
+#endif
     assert(count <= 2U && flash == 0U);
     scriptMessages = count;
     for (unsigned i = 0; i < count; ++i) {
@@ -353,10 +610,17 @@ EspNativeFirstFrameStatus EspNativeFirstFrame_renderGameplayViewport(
     assert(render == &renderOwner && pose == &view); ++renderCalls;
     memset(out, 0, sizeof(*out));
     if (!frameOk) return ESP_NATIVE_FIRST_FRAME_RENDER_FAILED;
-    /* The REAL dynamic scope must keep an opened door/texture variant usable. */
+    /* The REAL dynamic scope must keep an opened door/texture variant usable.
+     * Corpus uses authored line0 rather than the synthetic door at index0. */
+#ifdef PASSWORD_CORPUS_HOST
+    if(!corpusExecuting) {
+#endif
     assert(EspMapLineState_view()->openCount == 0U);
     assert(EspMapRuntime_getLine(0, &line) && line.texture == 10U);
     assert((line.flags & 0x20000000U) == 0U && (line.flags & 2U));
+#ifdef PASSWORD_CORPUS_HOST
+    }
+#endif
     for (unsigned y = 20; y < 100; ++y) for (unsigned x = 0; x < 160; ++x)
         pixels[1 + y * 160 + x] = 0;
     ++captures;
@@ -381,6 +645,10 @@ static void seed(unsigned credits) {
     initial.ammo[2] = 3U;
     assert(EspNativeGameplayPlayerState_restore(&initial));
     failRemoveIndex = -1; scriptMessages = 0U;
+    passwordFixture = passwordFailRead = 0;
+    passwordLocked = 1U; passwordTexture = 9U;
+    passwordOpen=passwordAnimPending=0; passwordDoorFail=0;
+    passwordLineIndex=465U; passwordMessageIndex=9U;
     memset(removedBits, 0, sizeof(removedBits)); memset(topology, 0, sizeof(topology));
     memset(&topologyView, 0, sizeof(topologyView)); topologyView.storage = topology;
     topologyView.storageBytes = sizeof(topology);
@@ -873,7 +1141,448 @@ static void givemapOriginalCases(void) {
     puts("[GIVEMAP-HOST] PASS 9 original command sequences, rollback, repeat, BACK boundary, invalid target/opcode/owner");
 }
 
+/* Exact Sector 2 event 0 bytecode, original BSP f39f0256. The target
+ * event table is reduced to tiles 43/107; lock and string IO are controlled
+ * leaves, not claims about the physical renderer/keypad. */
+static EspNativeGameplayDialogClose seedPassword(void) {
+    static const EspMapByteCode witness[] = {
+        {10,0x807,0x100},{13,0x1d1,0x100},{11,0x2030b,0x100},
+        {4,9,0x100},{19,0x10b,0x100},{8,10,0x10100}
+    };
+    seed(10);
+    passwordFixture = 1; view.targetMapId = 3;
+    runtime.eventCount = 2U; runtime.eventBytes = 2U * ESP_MAP_EVENT_RECORD_BYTES;
+    runtime.byteCodeCount = 6U; runtime.byteCodeBytes = 6U * ESP_MAP_BYTECODE_RECORD_BYTES;
+    events[0] = 43U | (6U << 19); events[1] = 107U | (6U << 10);
+    states[0] = states[1] = 0U;
+    memcpy(commands, witness, sizeof(witness));
+    EspNativeGameplayDialogClose close = {0};
+    close.sourceEventIndex = 0; close.sourceCommandOffset = 0;
+    close.resumeCommandOffset = 1; close.runFlags = 0x500;
+    close.dialogCodeId = 10; close.resumeRequested = 1;
+    return close;
+}
+
+static void passwordMessageCases(void) {
+    EspNativeGameplayDialogClose close = seedPassword();
+    EspNativeGameplayDialogResumeResult result;
+    assert(EspNativeGameplayEventChain_preflight(0,1,0x500) ==
+           ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_OK);
+    assert(passwordLocked && passwordTexture == 9 && !states[0] && !states[1] && !scriptMessages);
+    close.resumeRequested = 0;
+    assert(EspNativeGameplayEventChain_resumeDialog(&close,&result) ==
+           ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_INVALID);
+    assert(passwordLocked && !states[0] && !states[1]);
+    close.resumeRequested = 1;
+    passwordFailRead = 1;
+    assert(EspNativeGameplayEventChain_resumeDialog(&close,&result) ==
+           ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_EXEC_FAILED);
+    assert(passwordLocked && passwordTexture == 9 && !states[0] && !states[1] && !scriptMessages && !pack);
+    passwordFailRead = 0;
+    assert(EspNativeGameplayEventChain_resumeDialog(&close,&result) ==
+           ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK);
+    assert(!passwordLocked && passwordTexture == 10 && states[0] == 1 && states[1] == 2);
+    assert(result.rollbackAvailable && !scriptMessages &&
+           EspNativeGameplayEventChain_hasStagedMessages(&result));
+    assert(EspNativeGameplayEventChain_rollbackDialogResume(&result));
+    assert(passwordLocked && passwordTexture == 9 && !states[0] && !states[1] && !scriptMessages);
+    assert(!EspNativeGameplayEventChain_hasStagedMessages(&result));
+    assert(EspNativeGameplayEventChain_resumeDialog(&close,&result) ==
+           ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK);
+    assert(EspNativeGameplayEventChain_commit(&result));
+    assert(scriptMessages == 2 && !strcmp(scriptText[0],"Correct code!") &&
+           !strcmp(scriptText[1],"Terminal opened"));
+    assert(!EspNativeGameplayEventChain_rollbackDialogResume(&result));
+    assert(!EspNativeGameplayEventChain_hasStagedMessages(&result));
+    assert(EspNativeGameplayEventChain_resumeDialog(&close,&result) ==
+           ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_INVALID);
+    close = seedPassword(); commands[0].id = 7U;
+    assert(EspNativeGameplayEventChain_preflight(0,1,0x500) ==
+           ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_UNSUPPORTED);
+    close = seedPassword(); commands[3].id = 38U;
+    assert(EspNativeGameplayEventChain_preflight(0,1,0x500) ==
+           ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_UNSUPPORTED);
+    close = seedPassword(); commands[3].arg1 = 999U;
+    assert(EspNativeGameplayEventChain_preflight(0,1,0x500) ==
+           ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_UNSUPPORTED);
+    close = seedPassword();
+    for (unsigned i=1;i<6;++i) commands[i]=(EspMapByteCode){4,9,0x100};
+    assert(EspNativeGameplayEventChain_preflight(0,1,0x500) ==
+           ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_UNSUPPORTED);
+    close = seedPassword();
+    commands[1]=(EspMapByteCode){4,9,0x100};
+    assert(EspNativeGameplayEventChain_preflightRange(0,1,2,0x500) ==
+           ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_OK);
+    assert(EspNativeGameplayEventChain_executeRange(0,1,2,0x500,&result) ==
+           ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK);
+    assert(!result.mutated && result.rollbackAvailable && !scriptMessages);
+    assert(EspNativeGameplayEventChain_rollbackDialogResume(&result));
+    assert(!EspNativeGameplayEventChain_hasStagedMessages(&result));
+    assert(EspNativeGameplayEventChain_executeRange(0,1,2,0x500,&result) ==
+           ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK);
+    dialogActive = 1; /* controlled successor modal owns publication */
+    assert(EspNativeGameplayEventChain_commit(&result));
+    assert(scriptMessages == 2 && !presents && !decoratedPresents);
+    assert(!EspNativeGameplayEventChain_rollbackDialogResume(&result));
+    seed(10);
+    puts("[PASSWORD-HOST] PASS Sector2 event0 exact opcode sequence, message FIFO, invalid resume, IO rollback, state/lock rollback, capacity, modal publication guard");
+}
+
+/* Sector2 event70 exact bytecode (one line, one self-state). */
+static EspNativeGameplayDialogClose seedPasswordOpen(void) {
+    static const EspMapByteCode witness[]={
+        {10,0x1211,0x100},{13,0x114,0x100},{15,0x114,0x100},
+        {4,0x13,0x100},{19,0x1d08,0x100},{8,0x14,0x10100}
+    };
+    EspNativeGameplayDialogClose close=seedPassword();
+    passwordLineIndex=276U; passwordMessageIndex=19U;
+    runtime.eventCount=1; runtime.eventBytes=ESP_MAP_EVENT_RECORD_BYTES;
+    events[0]=936U|(6U<<19); memcpy(commands,witness,sizeof(witness));
+    return close;
+}
+static void passwordDoorCases(void) {
+    EspNativeGameplayDialogClose close=seedPasswordOpen();
+    EspNativeGameplayDialogResumeResult result;
+    assert(EspNativeGameplayEventChain_preflight(0,1,0x500)==ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_OK);
+    assert(passwordLocked && !passwordOpen && passwordTexture==9U && !sounds);
+    passwordFailRead=1;
+    assert(EspNativeGameplayEventChain_resumeDialog(&close,&result)==ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_EXEC_FAILED);
+    assert(passwordLocked && !passwordOpen && passwordTexture==9U && !states[0] &&
+           !passwordAnimPending && !sounds && !scriptMessages);
+    passwordFailRead=0; passwordDoorFail=1;
+    assert(EspNativeGameplayEventChain_resumeDialog(&close,&result)==ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_EXEC_FAILED);
+    assert(passwordLocked && !passwordOpen && passwordTexture==9U && !sounds);
+    passwordDoorFail=0;
+    assert(EspNativeGameplayEventChain_resumeDialog(&close,&result)==ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK);
+    assert(!passwordLocked && passwordOpen && passwordTexture==10U && states[0]==1U &&
+           passwordAnimPending && !sounds && !scriptMessages);
+    assert(EspNativeGameplayEventChain_rollbackDialogResume(&result));
+    assert(passwordLocked && !passwordOpen && passwordTexture==9U && !states[0] && !passwordAnimPending);
+    assert(EspNativeGameplayEventChain_resumeDialog(&close,&result)==ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK);
+    passwordAnimPending=0; /* controlled successful animation/frame publication */
+    assert(EspNativeGameplayEventChain_commit(&result));
+    assert(passwordOpen && !passwordLocked && sounds==2U && scriptMessages==2U &&
+           !EspNativeGameplayEventChain_rollbackDialogResume(&result));
+    /* Legacy locked/already-target OPEN/CLOSE are non-handled: no sound or removal. */
+    close=seedPasswordOpen(); commands[1]=(EspMapByteCode){15,276,0x300};
+    assert(EspNativeGameplayEventChain_executeRange(0,1,2,0x500,&result)==ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK);
+    assert(!removedBits[1] && !passwordOpen && !sounds && !result.mutated);
+    assert(EspNativeGameplayEventChain_commit(&result));
+    close=seedPasswordOpen(); passwordLocked=0; passwordTexture=10; passwordOpen=1;
+    commands[1]=(EspMapByteCode){15,276,0x300};
+    assert(EspNativeGameplayEventChain_executeRange(0,1,2,0x500,&result)==ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK);
+    assert(!removedBits[1] && passwordOpen && !result.mutated);
+    assert(EspNativeGameplayEventChain_commit(&result));
+    /* CLOSE->LOCK->SOUND mirrors Sector3 event69 line family, with a synthetic tail. */
+    close=seedPasswordOpen(); passwordLocked=0; passwordTexture=10; passwordOpen=1;
+    commands[1]=(EspMapByteCode){16,276,0x100};
+    commands[2]=(EspMapByteCode){12,276,0x100};
+    commands[3]=(EspMapByteCode){42,5068,0x100};
+    assert(EspNativeGameplayEventChain_executeRange(0,1,4,0x500,&result)==ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK);
+    assert(!passwordOpen && passwordLocked && passwordTexture==9U && !sounds);
+    assert(EspNativeGameplayEventChain_rollbackDialogResume(&result));
+    assert(passwordOpen && !passwordLocked && passwordTexture==10U && !passwordAnimPending && !sounds);
+    assert(EspNativeGameplayEventChain_executeRange(0,1,4,0x500,&result)==ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK);
+    passwordAnimPending=0;
+    assert(EspNativeGameplayEventChain_commit(&result) && sounds==2U);
+    close=seedPasswordOpen(); commands[3]=(EspMapByteCode){15,276,0x100};
+    assert(EspNativeGameplayEventChain_preflight(0,1,0x500)==ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_UNSUPPORTED);
+    close=seedPasswordOpen(); commands[2].arg1=999U;
+    assert(EspNativeGameplayEventChain_preflight(0,1,0x500)==ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_UNSUPPORTED);
+    seed(10);
+    puts("[PASSWORD-DOOR-HOST] PASS original event70 closure, open/lock/texture rollback, locked/target noops, close-lock-sound and bounded refusals");
+}
+/* Sector3 event57 exact bytecode, reduced one-event table. First no-back
+ * follows PASSWORD, second follows weapon restore. Native weapon selector
+ * and PlayerState are real; modal publication is controlled. */
+static EspNativeGameplayDialogClose seedPasswordWeapons(void) {
+    static const EspMapByteCode witness[]={
+        {26,7,0x100},{10,0x908,0x10100},{26,10,0x10100},
+        {32,1,0x10100},{26,11,0x10100},{19,0x140f,0x10100},{8,12,0x20100}
+    };
+    EspNativeGameplayDialogClose close=seedPassword();
+    runtime.eventCount=1; runtime.eventBytes=ESP_MAP_EVENT_RECORD_BYTES;
+    runtime.byteCodeCount=7; runtime.byteCodeBytes=7U*ESP_MAP_BYTECODE_RECORD_BYTES;
+    events[0]=655U|(7U<<19); memcpy(commands,witness,sizeof(witness));
+    states[0]=1U; passwordMessageIndex=11U;
+    close.sourceCommandOffset=2U; close.resumeCommandOffset=3U; close.dialogCodeId=26U;
+    EspNativeGameplayPlayerState initial;
+    assert(EspNativeGameplayPlayerState_snapshot(&initial));
+    initial.weapons=0x200U; initial.disabledWeapons=0x408U; initial.weapon=2U;
+    assert(EspNativeGameplayPlayerState_restore(&initial));
+    return close;
+}
+static void passwordModalCases(void) {
+    EspNativeGameplayDialogClose close=seedPasswordWeapons();
+    EspNativeGameplayDialogResumeResult result;
+    EspNativeGameplayPlayerState before, expected;
+    assert(EspNativeGameplayPlayerState_snapshot(&before));
+    assert(EspNativeGameplayEventChain_preflightDialogCommand(0,2,0x500)==
+           ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_OK);
+    assertPlayer(&before);
+    dialogOk=0;
+    assert(EspNativeGameplayEventChain_resumeDialog(&close,&result)==ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_EXEC_FAILED);
+    assertPlayer(&before);
+    assert(!dialogActive);
+    assert(states[0]==1U && !removedBits[5]);
+    dialogOk=1;
+    assert(EspNativeGameplayEventChain_resumeDialog(&close,&result)==ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_PAUSED);
+    expected=before; expected.weapons=0x208U; expected.disabledWeapons=0U; expected.weapon=3U;
+    assertPlayer(&expected);
+    assert(dialogActive && openedOffset==4U && states[0]==1U &&
+           !result.rollbackAvailable && !EspNativeGameplayEventChain_isWaiting());
+    dialogActive=0; close.sourceCommandOffset=4U; close.resumeCommandOffset=5U;
+    assert(EspNativeGameplayEventChain_resumeDialog(&close,&result)==ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK);
+    assert(states[0]==2U && EspNativeGameplayEventChain_commit(&result));
+    assertPlayer(&expected);
+    assert(!EspNativeGameplayEventChain_rollbackDialogResume(&result));
+    close=seedPasswordWeapons(); commands[1].id=7U;
+    assert(EspNativeGameplayEventChain_preflightDialogCommand(0,2,0x500)!=ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_OK);
+    close=seedPasswordWeapons(); commands[3].arg1=0U;
+    assert(EspNativeGameplayEventChain_preflightDialogCommand(0,2,0x500)!=ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_OK);
+    close=seedPasswordOpen(); commands[1]=(EspMapByteCode){36,0,0x100};
+    assert(EspNativeGameplayEventChain_executeRange(0,1,2,0x500,&result)==ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK);
+    assert(!result.mutated && EspNativeGameplayEventChain_commit(&result));
+    close=seedPasswordOpen(); commands[1]=(EspMapByteCode){36,1,0x100};
+    assert(EspNativeGameplayEventChain_preflightRange(0,1,2,0x500)==ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_UNSUPPORTED);
+    seed(10);
+    puts("[PASSWORD-MODAL-HOST] PASS restoreWeapons familiar merge, ammo selection, successor no-back commit/rollback, provenance and REFRESHVIEW");
+}
+/* Sector3 event39 exact records, reduced source and target table.
+ * Real WAIT/frame/shift/journal; external providers modeled. */
+static EspNativeGameplayDialogClose seedPasswordShake(void) {
+    static const EspMapByteCode witness[]={
+        {10,0x3c3b,0x100},{29,0x10005dc,0x100},{42,0x13cb,0x100},
+        {42,0x140d,0x100},{37,0x5dc,0x100},{18,0xd0e,0x300},
+        {18,0xe0f,0x300},{18,0xf0e,0x300},{18,0xe0d,0x300},
+        {11,0x3120d,0x100},{26,0x3d,0x100},{19,0xe09,0x100},{8,0x34,0x10100}
+    };
+    EspNativeGameplayDialogClose close=seedPassword();
+    runtime.byteCodeCount=13U; runtime.byteCodeBytes=13U*ESP_MAP_BYTECODE_RECORD_BYTES;
+    events[0]=457U|(13U<<19); events[1]=589U|(13U<<10);
+    memcpy(commands,witness,sizeof(witness)); passwordMessageIndex=61U;
+    return close;
+}
+static void passwordShakeCases(void) {
+    EspNativeGameplayDialogClose close=seedPasswordShake();
+    EspNativeGameplayDialogResumeResult result;
+    assert(EspNativeGameplayEventChain_preflightPasswordWait(0,1,0x500)==
+           ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_OK);
+    close.resumeRequested=0;
+    assert(EspNativeGameplayEventChain_resumeDialog(&close,&result)==ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_INVALID);
+    close.resumeRequested=1;
+    assert(EspNativeGameplayEventChain_resumeDialog(&close,&result)==ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_PAUSED);
+    assert(EspNativeGameplayEventChain_isWaiting() && !sounds && !scriptMessages &&
+           !states[0] && !states[1] && !topology[0]);
+    frameOk=0;
+    assert(EspNativeGameplayEventChain_serviceWait(&renderOwner) && !sounds && !presents);
+    frameOk=1; presentOk=0;
+    assert(EspNativeGameplayEventChain_serviceWait(&renderOwner) && !sounds);
+    presentOk=1;
+    assert(EspNativeGameplayEventChain_serviceWait(&renderOwner) && sounds==2U &&
+           scriptMessages==1U && !strcmp(scriptText[0],"Correct code!"));
+    unsigned paints=(unsigned)presents;
+    clockMs+=74U; assert(EspNativeGameplayEventChain_serviceWait(&renderOwner));
+    assert((unsigned)presents==paints);
+    clockMs++; assert(EspNativeGameplayEventChain_serviceWait(&renderOwner));
+    assert((unsigned)presents>paints && sounds==2U);
+    for(unsigned x=0;x<160;++x)
+        assert(pixels[1+x]==0xbeef && pixels[1+119*160+x]==0xbeef);
+    clockMs+=1424U;
+    assert(EspNativeGameplayEventChain_serviceWait(&renderOwner) && EspNativeGameplayEventChain_isWaiting());
+    clockMs++; dialogOk=0;
+    assert(EspNativeGameplayEventChain_serviceWait(&renderOwner) &&
+           EspNativeGameplayEventChain_isWaiting() && !dialogActive);
+    assert(!states[0] && !states[1] && !topology[0] && sounds==2U);
+    for(unsigned i=5;i<=8;++i) assert(!removedBits[i]);
+    clockMs+=100U; dialogOk=1;
+    assert(EspNativeGameplayEventChain_serviceWait(&renderOwner));
+    assert(dialogActive && openedOffset==10U && !EspNativeGameplayEventChain_isWaiting() &&
+           states[1]==3U && states[0]==0U && topology[0]==4U && sounds==2U);
+    for(unsigned i=5;i<=8;++i) assert(removedBits[i]);
+    dialogActive=0; close.dialogCodeId=26U; close.sourceCommandOffset=10U; close.resumeCommandOffset=11U;
+    assert(EspNativeGameplayEventChain_resumeDialog(&close,&result)==ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK);
+    assert(states[0]==1U && EspNativeGameplayEventChain_commit(&result));
+    close=seedPasswordShake(); commands[1].arg1|=0x1000U;
+    assert(EspNativeGameplayEventChain_preflightPasswordWait(0,1,0x500)!=ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_OK);
+    close=seedPasswordShake(); commands[4].arg1--;
+    assert(EspNativeGameplayEventChain_preflightPasswordWait(0,1,0x500)!=ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_OK);
+    close=seedPasswordShake(); commands[1].arg1=0x30005dcU;
+    assert(EspNativeGameplayEventChain_preflightPasswordWait(0,1,0x500)!=ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_OK);
+    seed(10);
+    puts("[PASSWORD-SHAKE-HOST] PASS early wait, first-present clock, cadence, sound once, HIDE/state rollback/retry and no-back completion");
+}
+#ifdef PASSWORD_CORPUS_HOST
+/* Real Password_begin/taps/takeCompletion and real EventChain preflight.
+ * PAK lengths and bytecode are exact; glyphs, string bytes and display IO
+ * are controlled leaves. This does not execute the admitted suffix. */
+/* The resident's choreography is reproduced here at the public API boundary:
+ * execute prefix, model successful animation/presentation, open dialog,
+ * commit, then close through real EventChain; WAIT uses real serviceWait.
+ * This is not a test of the resident dispatcher, physical display or entities. */
+static void passwordCorpusExecute(const PasswordCorpusCase* f,
+        const EspNativeGameplayPasswordCompletion* completion) {
+    EspNativeGameplayDialogResumeResult result;
+    EspNativeGameplayDialogResumeStatus status;
+    EspNativeGameplayDialogClose close=completion->close;
+    unsigned waits=0,steps=0;
+    assert(completion->correct && completion->pending && !dialogActive && !pack);
+    corpusExecuting=1;
+    corpusDialogCount=corpusTopologyCount=corpusSoundCount=corpusMessageCount=0;
+    assert(f->lineCount<=1024U);
+    for(unsigned i=0;i<f->lineCount;++i) {
+        corpusOpen[i]=(f->lineFlags[i]&64U)!=0U;
+        corpusLocked[i]=(f->lineFlags[i]&1024U)!=0U;
+        corpusTexture[i]=f->lineTextures[i];
+    }
+    EspNativeGameplayPlayerState expected;
+    assert(EspNativeGameplayPlayerState_snapshot(&expected));
+    /* Explicit synthetic player ownership witness for ENABLEWEAPONS. */
+    expected.weapons=0x200U; expected.disabledWeapons=0x408U; expected.weapon=2U;
+    assert(EspNativeGameplayPlayerState_restore(&expected));
+    if(f->restoreWeapons) {
+        expected.weapons=0x208U; expected.disabledWeapons=0; expected.weapon=3U;
+    }
+    printf("[PASSWORD-SUFFIX] BEGIN map=%u event=%u offset=%u state=%u\n",
+           f->map,f->event,f->offset,f->state); fflush(stdout);
+    if(completion->resumeDialogOffset!=UINT8_MAX) {
+        status=ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_NO_COMMAND;
+        if(close.resumeCommandOffset<completion->resumeDialogOffset)
+            status=EspNativeGameplayEventChain_executeRange(f->event,close.resumeCommandOffset,
+                       completion->resumeDialogOffset,0x500U,&result);
+        assert(status==ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK ||
+               status==ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_NO_COMMAND);
+        passwordAnimPending=0; /* controlled successful frame */
+        assert(EspNativeGameplayEventChain_beginDialogCommand(f->event,
+                   completion->resumeDialogOffset,0x500U)==ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_OK);
+        if(status==ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK)
+            assert(EspNativeGameplayEventChain_commit(&result));
+        status=ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_PAUSED;
+    } else status=EspNativeGameplayEventChain_resumeDialog(&close,&result);
+    for(;;) {
+        assert(++steps<=12U);
+        if(status==ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK ||
+           status==ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_NO_COMMAND) {
+            passwordAnimPending=0; /* modeled successful frame */
+            if(status==ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK)
+                assert(EspNativeGameplayEventChain_commit(&result));
+            break;
+        }
+        assert(status==ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_PAUSED);
+        if(EspNativeGameplayEventChain_isWaiting()) {
+            assert(!dialogActive && !passwordAnimPending);
+            ++waits; assert(EspNativeGameplayEventChain_serviceWait(&renderOwner));
+            clockMs+=10001U; assert(EspNativeGameplayEventChain_serviceWait(&renderOwner));
+            assert(!EspNativeGameplayEventChain_isWaiting());
+            if(!dialogActive) break;
+        }
+        assert(dialogActive);
+        uint32_t g=((events[f->event]>>10)&511U)+openedOffset;
+        memset(&close,0,sizeof(close)); close.sourceEventIndex=f->event;
+        close.sourceCommandOffset=openedOffset; close.resumeCommandOffset=openedOffset+1U;
+        close.dialogCodeId=commands[g].id; close.runFlags=0x500U; close.resumeRequested=1U;
+        dialogActive=0;
+        status=EspNativeGameplayEventChain_resumeDialog(&close,&result);
+    }
+    assert(!dialogActive && !EspNativeGameplayEventChain_isWaiting() && !pack && !passwordLease);
+    assertPlayer(&expected);
+    const uint32_t actual[]={
+        corpusHash8(states,f->eventCount),corpusHash8(removedBits,f->codeCount),
+        corpusHash8(corpusOpen,f->lineCount),corpusHash8(corpusLocked,f->lineCount),
+        corpusHash16(corpusTexture,f->lineCount),corpusHash(corpusDialogs,corpusDialogCount),
+        corpusHash(corpusTopology,corpusTopologyCount),corpusHash(corpusSounds,corpusSoundCount),
+        corpusHash(corpusMessages,corpusMessageCount)};
+    for(unsigned k=0;k<9U;++k) {
+        if(actual[k]!=f->expected[k])
+            printf("[PASSWORD-SUFFIX] MISMATCH field=%u actual=%08x expected=%08x\n",
+                   k,(unsigned)actual[k],(unsigned)f->expected[k]);
+        fflush(stdout);
+        assert(actual[k]==f->expected[k]);
+    }
+    assert(corpusDialogCount==f->dialogCount && waits==f->waitCount &&
+           corpusTopologyCount==f->topologyCount && corpusSoundCount==f->soundCount &&
+           corpusMessageCount==f->messageCount && topology[0]==f->topologyCount);
+    printf("[PASSWORD-SUFFIX] PASS map=%u event=%u offset=%u dialogs=%u waits=%u topology=%u sounds=%u messages=%u\n",
+           f->map,f->event,f->offset,corpusDialogCount,waits,corpusTopologyCount,corpusSoundCount,corpusMessageCount);
+    corpusExecuting=0;
+}
+
+static void passwordCorpusCases(void) {
+    unsigned opened=0, refused=0, completions=0;
+    for(unsigned i=0;i<sizeof(passwordCorpus)/sizeof(passwordCorpus[0]);++i) {
+        const PasswordCorpusCase* f=&passwordCorpus[i];
+        for(unsigned outcome=0;outcome<(f->denied?1U:3U);++outcome) {
+            seed(10);
+            passwordCorpusCase=f;
+            assert(f->eventCount<=sizeof(events)/sizeof(events[0]) &&
+                   f->codeCount<=sizeof(commands)/sizeof(commands[0]));
+            memcpy(events,f->events,f->eventCount*sizeof(events[0]));
+            memcpy(commands,f->codes,f->codeCount*sizeof(commands[0]));
+            runtime.eventCount=f->eventCount; runtime.byteCodeCount=f->codeCount;
+            runtime.eventBytes=f->eventCount*ESP_MAP_EVENT_RECORD_BYTES;
+            runtime.byteCodeBytes=f->codeCount*ESP_MAP_BYTECODE_RECORD_BYTES;
+            for(unsigned j=0;j<f->eventCount;++j) states[j]=(events[j]>>25)&15U;
+            states[f->event]=(uint8_t)f->state;
+            view.targetMapId=(uint8_t)f->map;
+            uint8_t before[sizeof(states)], removedBefore[sizeof(removedBits)];
+            memcpy(before,states,sizeof(states)); memcpy(removedBefore,removedBits,sizeof(removedBits));
+            EspNativeGameplayPlayerState playerBefore;
+            assert(EspNativeGameplayPlayerState_snapshot(&playerBefore));
+            EspNativeGameplayPasswordBeginStatus status=EspNativeGameplayPassword_begin(f->event,f->offset,0x500U);
+            printf("[PASSWORD-CORPUS-HOST] map=%u event=%u offset=%u state=%u status=%s outcome=%u\n",
+                   f->map,f->event,f->offset,f->state,EspNativeGameplayPassword_beginStatusName(status),outcome);
+            if(f->denied) {
+                assert(status==ESP_NATIVE_GAMEPLAY_PASSWORD_BEGIN_UNSUPPORTED_RESUME);
+                assert(!passwordLease && !pack && !presents && !EspNativeGameplayPassword_isActive());
+                ++refused;
+            } else {
+                assert(status==ESP_NATIVE_GAMEPLAY_PASSWORD_BEGIN_OK && passwordLease && pack &&
+                       EspNativeGameplayPassword_isActive());
+                unsigned length=f->lengths[f->code];
+                if(outcome!=0) for(unsigned j=0;j<length;++j)
+                    assert(EspNativeGameplayPassword_handleTap(outcome==2?10:65,50)==ESP_NATIVE_GAMEPLAY_PASSWORD_TAP_REDRAWN);
+                assert(EspNativeGameplayPassword_handleTap(120,110)==ESP_NATIVE_GAMEPLAY_PASSWORD_TAP_SUBMITTED);
+                EspNativeGameplayPasswordCompletion completion;
+                assert(EspNativeGameplayPassword_takeCompletion(&completion));
+                assert(completion.pending==1U && completion.correct==(outcome==2) &&
+                       completion.hadInput==(outcome!=0) &&
+                       completion.close.resumeRequested==(outcome==2) &&
+                       completion.close.sourceEventIndex==f->event &&
+                       completion.close.sourceCommandOffset==f->offset &&
+                       completion.close.resumeCommandOffset==f->offset+1U &&
+                       completion.resumeDialogOffset==f->dialogOffset &&
+                       completion.close.resumeCodeId==f->dialogOpcode &&
+                       completion.expectedLength==length &&
+                       completion.enteredLength==(outcome?length:0U));
+                EspNativeGameplayPasswordCompletion second;
+                assert(!EspNativeGameplayPassword_takeCompletion(&second));
+                assert(!passwordLease && !pack && !EspNativeGameplayPassword_isActive());
+                ++completions;
+                if(outcome==0) ++opened;
+                assert(!memcmp(before,states,sizeof(states)) &&
+                       !memcmp(removedBefore,removedBits,sizeof(removedBits)) &&
+                       !dialogActive && !scriptMessages && !sounds);
+                assertPlayer(&playerBefore);
+                if(outcome==2) passwordCorpusExecute(f,&completion);
+            }
+            passwordCorpusCase=NULL;
+        }
+    }
+    assert(opened==31 && refused==0 && completions==93);
+    seed(10);
+    puts("[PASSWORD-CORPUS-HOST] PASS 31/31 source routes, admitted=31 refused=0 completions=93");
+    puts("[PASSWORD-SUFFIX] PASS 31/31 authored continuations, 9 oracle witnesses per source, controlled external owners");
+}
+#endif
+
 int main(void) {
+#ifdef PASSWORD_CORPUS_HOST
+    passwordCorpusCases();
+#endif
+    passwordMessageCases();
+    passwordDoorCases();
+    passwordModalCases();
+    passwordShakeCases();
     givemapOriginalCases();
     creditCases();
     doctorCases();

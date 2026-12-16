@@ -68,6 +68,9 @@ def git_blob(content: str) -> str:
 
 def restore(filename: str, current: str) -> str:
     original = current
+    if filename == "native_main_menu_actions.c":
+        from save_resume_history import restore_pre_resume_publication
+        original = restore_pre_resume_publication(filename,original)
     # SDL-F29 guards all imports, including headers repeated by consolidated
     # menu source chunks. Unwind those gates only in the history oracle before
     # reconstructing the exact pre-F17 Git blob.

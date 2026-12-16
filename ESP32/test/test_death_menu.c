@@ -26,8 +26,8 @@ static EspNativeGameplayPlayerState player;
 static uint32_t clockMs;
 static int available, loads, presents, presentOk = 1, validBuffer = 1;
 static int selectorActive, selectorReady, selectorBegins, selectorFinishes;
-static int selectorBeginOk = 1, selectorTapResult, selectorTaps;
-static int loadOk = 1;
+static int selectorBeginOk = 1, selectorTapResult, selectorTaps, selectorRejects;
+static int loadOk = 1, loadReject;
 static unsigned int deathRngCalls;
 /* Death-session RNG is now a separate permanent process owner. */
 static Random_t hostProcessRng;
@@ -120,11 +120,18 @@ void EspNativeGameplaySave_mainSelectorFinish(void) {
     ++selectorFinishes;
     selectorActive = selectorReady = 0;
 }
-int EspNativeGameplaySave_loadCheckpoint(void) {
+void EspNativeGameplaySave_mainSelectorReject(void) {
+    assert(selectorActive);
+    ++selectorRejects;
+    selectorReady = 0;
+}
+EspNativeSaveLoadResult EspNativeGameplaySave_loadCheckpointResult(void) {
     assert(selectorActive && selectorReady);
     ++loads;
-    if (!loadOk) return 0;
-    EspNativeGameplayPlayerDeath_reset(); return 1;
+    if (loadReject) return ESP_NATIVE_SAVE_LOAD_REJECTED;
+    if (!loadOk) return ESP_NATIVE_SAVE_LOAD_FAILED_AFTER_RESET;
+    EspNativeGameplayPlayerDeath_reset();
+    return ESP_NATIVE_SAVE_LOAD_RESUME_PENDING;
 }
 
 static uint16_t pixel(int x, int y) { return pixels[1 + y * 160 + x]; }
@@ -152,7 +159,7 @@ static void start(DoomRPG_t* doom, int hasSave, uint8_t mapId) {
     automapOwnsScreen = failLiveHud = liveHudRepaints = 0;
     available = hasSave; clockMs = 0; presents = 0;
     selectorActive = selectorReady = selectorBegins = selectorFinishes = 0;
-    selectorTaps = selectorTapResult = 0;
+    selectorTaps = selectorTapResult = selectorRejects = loadReject = 0;
     selectorBeginOk = loadOk = 1;
     routeAllowed = validBuffer = presentOk = 1;
     for (int i = 0; i < 160 * 120 + 2; ++i) pixels[i] = 0xdead;
@@ -257,15 +264,20 @@ int main(int argc, char** argv) {
     assert(EspNativeGameplayPlayerDeath_handleTap(80, 60));
     assert(EspNativeGameplayPlayerDeath_service(&doom));
     assert(loads == 1 && selectorFinishes == 0);
-    selectorReady = 1; loadOk = 0;
+    selectorReady = 1; loadReject = 1;
+    assert(EspNativeGameplayPlayerDeath_handleTap(80, 60));
+    assert(EspNativeGameplayPlayerDeath_service(&doom));
+    assert(loads == 2 && selectorActive && !selectorReady && selectorRejects == 1);
+    assert(selectorFinishes == 0 && EspNativeGameplayPlayerDeath_isMenuReady());
+    selectorReady = 1; loadReject = 0; loadOk = 0;
     assert(EspNativeGameplayPlayerDeath_handleTap(80, 60));
     assert(!EspNativeGameplayPlayerDeath_service(&doom));
-    assert(loads == 2 && selectorActive && selectorFinishes == 0);
+    assert(loads == 3 && selectorActive && selectorFinishes == 0);
     assert(EspNativeGameplayPlayerDeath_isActive());
     loadOk = 1;
     assert(EspNativeGameplayPlayerDeath_handleTap(80, 60));
     assert(EspNativeGameplayPlayerDeath_service(&doom));
-    assert(loads == 3 && selectorFinishes == 1 && !selectorActive);
+    assert(loads == 4 && selectorFinishes == 1 && !selectorActive);
 
     /* Disabled LOAD and INTRO Junction never queue. Retry and MAIN route
      * solely from confirmed death-menu taps, then block duplicate inputs. */

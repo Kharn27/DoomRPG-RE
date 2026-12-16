@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <SD.h>
 #include "esp_sd_audio_gate.h"
+#include "esp_save_sd_backend.h"
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -37,6 +38,7 @@
 #include "esp_native_gameplay_player_state.h"
 #include "esp_native_gameplay_session.h"
 #include "esp_native_gameplay_save_ui.h"
+#include "esp_save_publication.h"
 #include "esp_inventory_ui.h"
 #include "esp_load_save_ui.h"
 #include "esp_native_transition_presentation.h"
@@ -233,6 +235,12 @@ struct LoadedSaveRecord {
     uint8_t hasMonsterSpatial;
     uint8_t hasMonsterDrops;
     EspPlayerLevelProgress levelProgress;
+    // Raw byte identities from the initial CRC-validated read, not owner FNVs.
+    // V8 state and V9+ spatial tail are mutually exclusive.
+    uint32_t crateRawFNV;
+    uint32_t automapRawFNV;
+    uint32_t monsterRawFNV;
+    uint32_t dropsRawFNV;
 };
 
 struct NativeSaveRecordV9Tail {
@@ -318,6 +326,14 @@ static_assert(offsetof(LoadedSaveRecord, fileBytes) ==
 uint8_t statusCursor;
 uint8_t lastOperation;
 uint8_t lastOperationOk;
+EspSaveResumeReceipt resumeReceipt{};
+EspNativeGameplayPlayerState loadRollbackPlayer{};
+uint32_t resumeStartedMs;
+uint16_t loadRollbackCompletion;
+bool loadRollbackArmed;
+bool loadRecoveryQueued;
+bool loadFromGameplay;
+static_assert(sizeof(EspSaveResumeReceipt) == 24U, "bounded LOAD receipt");
 uint8_t confirmationTarget = kNoConfirmation;
 
 /* Legacy Game.newMapName/newDestX/newDestY/newAngle equivalent. Unlike the
@@ -907,7 +923,9 @@ bool crateTransformsDisjoint(
     const EspNativeGameplayCrateTransformSnapshot& crateTransforms) {
     uint32_t i;
     if (actionRemoved.spriteCount != crateTransforms.spriteCount ||
-        actionRemoved.removedBytes != crateTransforms.transformedBytes) {
+        actionRemoved.removedBytes != crateTransforms.transformedBytes ||
+        actionRemoved.removedBytes > sizeof(actionRemoved.removedBits) ||
+        crateTransforms.transformedBytes > sizeof(crateTransforms.transformedBits)) {
         return false;
     }
     for (i = 0U; i < actionRemoved.removedBytes; ++i) {
@@ -1325,15 +1343,70 @@ bool recordCurrentValid(
            monsterSpatialShapeValid(tail, prefix.core);
 }
 
-bool readRecordPath(const char* path, LoadedSaveRecord* outRecord) {
+// Publication-only envelope gate. Unlike the compatibility LOAD reader,
+// a complete but unrecognized header is not permission to delete a file.
+// No capture workspace is touched; the codec still validates every byte
+// before classifying a recognized historical record as Valid or Invalid.
+inline bool knownHistoricalEnvelope(const char* path) {
+    if (path == nullptr) return false;
+    EspSdAudioGate::MainGuard sdTransaction;
+    File file = SD.open(path, FILE_READ);
+    if (!file) return false;
+    const size_t bytes = file.size();
+    uint8_t header[12];
+    const bool complete = file.read(header, sizeof(header)) == sizeof(header);
+    file.close();
+    if (!complete) return false;
+    const uint16_t version = uint16_t(header[8]) | (uint16_t(header[9]) << 8U);
+    const uint16_t declared = uint16_t(header[10]) | (uint16_t(header[11]) << 8U);
+    if (bytes != declared) return false;
+    const uint8_t* magic = nullptr;
+    size_t expected = 0;
+    switch (version) {
+    case kVersionV1: magic = kMagicV1; expected = sizeof(NativeSaveCore); break;
+    case kVersionV2: magic = kMagicV2; expected = sizeof(NativeSaveRecordV2); break;
+    case kVersionV3: magic = kMagicV3; expected = sizeof(NativeSaveRecordV3); break;
+    case kVersionV4: magic = kMagicV4; expected = sizeof(NativeSaveRecordV4); break;
+    case kVersionV5: magic = kMagicV5; expected = sizeof(NativeSaveRecordV5); break;
+    case kVersionV6: magic = kMagicV6; expected = kRecordBytesV6; break;
+    case kVersionV7: magic = kMagicV7; expected = kRecordBytesV7; break;
+    case kVersionV8: magic = kMagicV8; expected = kRecordBytesV8; break;
+    case kVersionV9: magic = kMagicV9; expected = kRecordBytesV9; break;
+    case kVersionV10: magic = kMagicV10; expected = kRecordBytesV10; break;
+    case kVersionV11: magic = kMagicV11; expected = kRecordBytesV11; break;
+    case kVersionV12: magic = kMagicV12; expected = kRecordBytesV11; break;
+    default: return false;
+    }
+    return bytes == expected && memcmp(header, magic, 8) == 0;
+}
+
+// This reader cannot certify absence: SD.exists() collapses IO errors.
+// Unsupported lengths are also indeterminate, not permission to erase.
+// Bind the exact bytes about to be consumed to the validated candidate.
+// Compare the original 16-byte envelope on the same handle, then check the
+// raw section before any owner receives it. FNV is not cryptographic identity.
+bool readBoundSection(File& file, const NativeSaveCore& core, size_t offset,
+                      void* out, size_t bytes, uint32_t expectedFNV) {
+    uint8_t header[offsetof(NativeSaveCore, sourceBytes)];
+    static_assert(sizeof(header) == 16U, "save envelope identity");
+    return file && (size_t)file.size() == core.recordBytes &&
+           file.read(header, sizeof(header)) == sizeof(header) &&
+           memcmp(header, &core, sizeof(header)) == 0 &&
+           file.seek(offset) &&
+           file.read(static_cast<uint8_t*>(out), bytes) == bytes &&
+           fnv1aBytes(static_cast<const uint8_t*>(out), bytes) == expectedFNV;
+}
+
+EspSaveFileState readRecordPathState(const char* path, LoadedSaveRecord* outRecord) {
+    using State = EspSaveFileState;
     EspSdAudioGate::MainGuard sdTransaction;
     File file;
     size_t got;
     size_t fileBytes;
 
-    if (path == nullptr || outRecord == nullptr || !SD.exists(path)) return false;
+    if (path == nullptr || outRecord == nullptr || !SD.exists(path)) return State::Indeterminate;
     file = SD.open(path, FILE_READ);
-    if (!file) return false;
+    if (!file) return State::Indeterminate;
     fileBytes = (size_t)file.size();
     memset(outRecord, 0, sizeof(*outRecord));
 
@@ -1342,10 +1415,11 @@ bool readRecordPath(const char* path, LoadedSaveRecord* outRecord) {
         memset(&v1, 0, sizeof(v1));
         got = file.read(reinterpret_cast<uint8_t*>(&v1), sizeof(v1));
         file.close();
-        if (got != sizeof(v1) || !recordV1Valid(v1)) return false;
+        if (got != sizeof(v1)) return State::Indeterminate;
+        if (!recordV1Valid(v1)) return State::Invalid;
         outRecord->core = v1;
         outRecord->fileBytes = (uint16_t)sizeof(v1);
-        return true;
+        return State::Valid;
     }
 
     if (fileBytes == sizeof(NativeSaveRecordV2)) {
@@ -1353,12 +1427,13 @@ bool readRecordPath(const char* path, LoadedSaveRecord* outRecord) {
         memset(&v2, 0, sizeof(v2));
         got = file.read(reinterpret_cast<uint8_t*>(&v2), sizeof(v2));
         file.close();
-        if (got != sizeof(v2) || !recordV2Valid(v2)) return false;
+        if (got != sizeof(v2)) return State::Indeterminate;
+        if (!recordV2Valid(v2)) return State::Invalid;
         outRecord->core = v2.core;
         outRecord->resources = v2.resources;
         outRecord->fileBytes = (uint16_t)sizeof(v2);
         outRecord->hasResources = 1U;
-        return true;
+        return State::Valid;
     }
 
     if (fileBytes == sizeof(NativeSaveRecordV3)) {
@@ -1366,14 +1441,15 @@ bool readRecordPath(const char* path, LoadedSaveRecord* outRecord) {
         memset(&v3, 0, sizeof(v3));
         got = file.read(reinterpret_cast<uint8_t*>(&v3), sizeof(v3));
         file.close();
-        if (got != sizeof(v3) || !recordV3Valid(v3)) return false;
+        if (got != sizeof(v3)) return State::Indeterminate;
+        if (!recordV3Valid(v3)) return State::Invalid;
         outRecord->core = v3.core;
         outRecord->resources = v3.resources;
         outRecord->script = v3.script;
         outRecord->fileBytes = (uint16_t)sizeof(v3);
         outRecord->hasResources = 1U;
         outRecord->hasScript = 1U;
-        return true;
+        return State::Valid;
     }
 
     if (fileBytes == sizeof(NativeSaveRecordV4)) {
@@ -1381,7 +1457,8 @@ bool readRecordPath(const char* path, LoadedSaveRecord* outRecord) {
         memset(&v4, 0, sizeof(v4));
         got = file.read(reinterpret_cast<uint8_t*>(&v4), sizeof(v4));
         file.close();
-        if (got != sizeof(v4) || !recordV4Valid(v4)) return false;
+        if (got != sizeof(v4)) return State::Indeterminate;
+        if (!recordV4Valid(v4)) return State::Invalid;
         outRecord->core = v4.core;
         outRecord->resources = v4.resources;
         outRecord->script = v4.script;
@@ -1390,46 +1467,54 @@ bool readRecordPath(const char* path, LoadedSaveRecord* outRecord) {
         outRecord->hasResources = 1U;
         outRecord->hasScript = 1U;
         outRecord->hasLines = 1U;
-        return true;
+        return State::Valid;
     }
 
     if (fileBytes == sizeof(NativeSaveRecordV5)) {
         got = file.read(reinterpret_cast<uint8_t*>(outRecord),
                         sizeof(NativeSaveRecordV5));
         file.close();
-        if (got != sizeof(NativeSaveRecordV5) || !loadedV5Valid(*outRecord)) {
+        if (got != sizeof(NativeSaveRecordV5)) {
             memset(outRecord, 0, sizeof(*outRecord));
-            return false;
+            return State::Indeterminate;
+        }
+        if (!loadedV5Valid(*outRecord)) {
+            memset(outRecord, 0, sizeof(*outRecord));
+            return State::Invalid;
         }
         outRecord->fileBytes = (uint16_t)sizeof(NativeSaveRecordV5);
         outRecord->hasResources = 1U;
         outRecord->hasScript = 1U;
         outRecord->hasLines = 1U;
         outRecord->hasActionRemoved = 1U;
-        return true;
+        return State::Valid;
     }
 
     if (fileBytes == kRecordBytesV6) {
         EspNativeGameplayCrateTransformSnapshot crateTransforms;
         memset(&crateTransforms, 0, sizeof(crateTransforms));
-        got = file.read(reinterpret_cast<uint8_t*>(outRecord),
-                        sizeof(NativeSaveRecordV5));
-        if (got == sizeof(NativeSaveRecordV5)) {
-            got = file.read(reinterpret_cast<uint8_t*>(&crateTransforms),
-                            sizeof(crateTransforms));
-        }
+        bool sectionsRead =
+            file.read(reinterpret_cast<uint8_t*>(outRecord),
+                      sizeof(NativeSaveRecordV5)) == sizeof(NativeSaveRecordV5) &&
+            file.read(reinterpret_cast<uint8_t*>(&crateTransforms),
+                      sizeof(crateTransforms)) == sizeof(crateTransforms);
         file.close();
-        if (got != sizeof(crateTransforms) ||
-            !loadedV6Valid(*outRecord, crateTransforms)) {
+        if (!sectionsRead) {
             memset(outRecord, 0, sizeof(*outRecord));
-            return false;
+            return State::Indeterminate;
         }
+        if (!loadedV6Valid(*outRecord, crateTransforms)) {
+            memset(outRecord, 0, sizeof(*outRecord));
+            return State::Invalid;
+        }
+        outRecord->crateRawFNV = fnv1aBytes(
+            reinterpret_cast<const uint8_t*>(&crateTransforms), sizeof(crateTransforms));
         outRecord->fileBytes = (uint16_t)kRecordBytesV6;
         outRecord->hasResources = 1U;
         outRecord->hasScript = 1U;
         outRecord->hasLines = 1U;
         outRecord->hasActionRemoved = 1U;
-        return true;
+        return State::Valid;
     }
 
     if (fileBytes == kRecordBytesV7) {
@@ -1437,29 +1522,33 @@ bool readRecordPath(const char* path, LoadedSaveRecord* outRecord) {
         EspMapAutomapSnapshot automap;
         memset(&crateTransforms, 0, sizeof(crateTransforms));
         memset(&automap, 0, sizeof(automap));
-        got = file.read(reinterpret_cast<uint8_t*>(outRecord),
-                        sizeof(NativeSaveRecordV5));
-        if (got == sizeof(NativeSaveRecordV5)) {
-            got = file.read(reinterpret_cast<uint8_t*>(&crateTransforms),
-                            sizeof(crateTransforms));
-        }
-        if (got == sizeof(crateTransforms)) {
-            got = file.read(reinterpret_cast<uint8_t*>(&automap),
-                            sizeof(automap));
-        }
+        bool sectionsRead =
+            file.read(reinterpret_cast<uint8_t*>(outRecord),
+                      sizeof(NativeSaveRecordV5)) == sizeof(NativeSaveRecordV5) &&
+            file.read(reinterpret_cast<uint8_t*>(&crateTransforms),
+                      sizeof(crateTransforms)) == sizeof(crateTransforms) &&
+            file.read(reinterpret_cast<uint8_t*>(&automap),
+                      sizeof(automap)) == sizeof(automap);
         file.close();
-        if (got != sizeof(automap) ||
-            !loadedV7Valid(*outRecord, crateTransforms, automap)) {
+        if (!sectionsRead) {
             memset(outRecord, 0, sizeof(*outRecord));
-            return false;
+            return State::Indeterminate;
         }
+        if (!loadedV7Valid(*outRecord, crateTransforms, automap)) {
+            memset(outRecord, 0, sizeof(*outRecord));
+            return State::Invalid;
+        }
+        outRecord->crateRawFNV = fnv1aBytes(
+            reinterpret_cast<const uint8_t*>(&crateTransforms), sizeof(crateTransforms));
+        outRecord->automapRawFNV = fnv1aBytes(
+            reinterpret_cast<const uint8_t*>(&automap), sizeof(automap));
         outRecord->fileBytes = (uint16_t)kRecordBytesV7;
         outRecord->hasResources = 1U;
         outRecord->hasScript = 1U;
         outRecord->hasLines = 1U;
         outRecord->hasActionRemoved = 1U;
         outRecord->hasAutomap = 1U;
-        return true;
+        return State::Valid;
     }
 
     if (fileBytes == kRecordBytesV8) {
@@ -1484,7 +1573,7 @@ bool readRecordPath(const char* path, LoadedSaveRecord* outRecord) {
             printf("[NATIVESAVE] READABLE-V8 FAILED path=%s stage=monster-workspace bytes=%u failClosed=yes\n",
                    path,
                    (unsigned int)sizeof(*monsters));
-            return false;
+            return State::Indeterminate;
         }
         file = SD.open(path, FILE_READ);
         if (!file || (size_t)file.size() != kRecordBytesV8) {
@@ -1493,39 +1582,42 @@ bool readRecordPath(const char* path, LoadedSaveRecord* outRecord) {
             printf("[NATIVESAVE] READABLE-V8 FAILED path=%s stage=reopen expectedBytes=%u failClosed=yes\n",
                    path,
                    (unsigned int)kRecordBytesV8);
-            return false;
+            return State::Indeterminate;
         }
 
         memset(&crateTransforms, 0, sizeof(crateTransforms));
         memset(&automap, 0, sizeof(automap));
         memset(monsters, 0, sizeof(*monsters));
-        got = file.read(reinterpret_cast<uint8_t*>(outRecord),
-                        sizeof(NativeSaveRecordV5));
-        if (got == sizeof(NativeSaveRecordV5)) {
-            got = file.read(reinterpret_cast<uint8_t*>(&crateTransforms),
-                            sizeof(crateTransforms));
-        }
-        if (got == sizeof(crateTransforms)) {
-            got = file.read(reinterpret_cast<uint8_t*>(&automap),
-                            sizeof(automap));
-        }
-        if (got == sizeof(automap)) {
-            got = file.read(reinterpret_cast<uint8_t*>(monsters),
-                            sizeof(*monsters));
-        }
+        bool sectionsRead =
+            file.read(reinterpret_cast<uint8_t*>(outRecord),
+                      sizeof(NativeSaveRecordV5)) == sizeof(NativeSaveRecordV5) &&
+            file.read(reinterpret_cast<uint8_t*>(&crateTransforms),
+                      sizeof(crateTransforms)) == sizeof(crateTransforms) &&
+            file.read(reinterpret_cast<uint8_t*>(&automap),
+                      sizeof(automap)) == sizeof(automap) &&
+            file.read(reinterpret_cast<uint8_t*>(monsters),
+                      sizeof(*monsters)) == sizeof(*monsters);
         file.close();
         const bool valid =
-            got == sizeof(*monsters) &&
+            sectionsRead &&
             loadedV8Valid(*outRecord, crateTransforms, automap, *monsters);
         printf("[NATIVESAVE] READABLE-V8 path=%s bytes=%u monsterWorkspace=%u allocation=before-reopen crateValidation=file-shape/catalog-deferred result=%s\n",
                path,
                (unsigned int)fileBytes,
                (unsigned int)sizeof(*monsters),
                valid ? "valid" : "invalid");
+        if (valid) {
+            outRecord->crateRawFNV = fnv1aBytes(
+                reinterpret_cast<const uint8_t*>(&crateTransforms), sizeof(crateTransforms));
+            outRecord->automapRawFNV = fnv1aBytes(
+                reinterpret_cast<const uint8_t*>(&automap), sizeof(automap));
+            outRecord->monsterRawFNV = fnv1aBytes(
+                reinterpret_cast<const uint8_t*>(monsters), sizeof(*monsters));
+        }
         free(monsters);
         if (!valid) {
             memset(outRecord, 0, sizeof(*outRecord));
-            return false;
+            return sectionsRead ? State::Invalid : State::Indeterminate;
         }
         outRecord->fileBytes = (uint16_t)kRecordBytesV8;
         outRecord->hasResources = 1U;
@@ -1533,7 +1625,7 @@ bool readRecordPath(const char* path, LoadedSaveRecord* outRecord) {
         outRecord->hasLines = 1U;
         outRecord->hasActionRemoved = 1U;
         outRecord->hasAutomap = 1U;
-        return true;
+        return State::Valid;
     }
 
     if (fileBytes == kRecordBytesV9 || fileBytes == kRecordBytesV10 ||
@@ -1554,7 +1646,7 @@ bool readRecordPath(const char* path, LoadedSaveRecord* outRecord) {
         if (tail == nullptr) {
             printf("[NATIVESAVE] READABLE-V9 FAILED path=%s stage=tail-workspace bytes=%u failClosed=yes\n",
                    path, (unsigned int)sizeof(*tail));
-            return false;
+            return State::Indeterminate;
         }
         file = SD.open(path, FILE_READ);
         if (!file || (size_t)file.size() != fileBytes) {
@@ -1562,28 +1654,22 @@ bool readRecordPath(const char* path, LoadedSaveRecord* outRecord) {
             free(tail);
             printf("[NATIVESAVE] READABLE-V9 FAILED path=%s stage=reopen expectedBytes=%u failClosed=yes\n",
                    path, (unsigned int)fileBytes);
-            return false;
+            return State::Indeterminate;
         }
 
         memset(&crateTransforms, 0, sizeof(crateTransforms));
         memset(&automap, 0, sizeof(automap));
         memset(&monsterDrops, 0, sizeof(monsterDrops));
         memset(tail, 0, sizeof(*tail));
-        got = file.read(reinterpret_cast<uint8_t*>(outRecord),
-                        sizeof(NativeSaveRecordV5));
-        if (got == sizeof(NativeSaveRecordV5)) {
-            got = file.read(reinterpret_cast<uint8_t*>(&crateTransforms),
-                            sizeof(crateTransforms));
-        }
-        if (got == sizeof(crateTransforms)) {
-            got = file.read(reinterpret_cast<uint8_t*>(&automap),
-                            sizeof(automap));
-        }
-        if (got == sizeof(automap)) {
-            got = file.read(reinterpret_cast<uint8_t*>(tail),
-                            sizeof(*tail));
-        }
-        bool sectionsRead = got == sizeof(*tail);
+        bool sectionsRead =
+            file.read(reinterpret_cast<uint8_t*>(outRecord),
+                      sizeof(NativeSaveRecordV5)) == sizeof(NativeSaveRecordV5) &&
+            file.read(reinterpret_cast<uint8_t*>(&crateTransforms),
+                      sizeof(crateTransforms)) == sizeof(crateTransforms) &&
+            file.read(reinterpret_cast<uint8_t*>(&automap),
+                      sizeof(automap)) == sizeof(automap) &&
+            file.read(reinterpret_cast<uint8_t*>(tail),
+                      sizeof(*tail)) == sizeof(*tail);
         if (sectionsRead &&
             (fileBytes == kRecordBytesV10 || fileBytes == kRecordBytesV11)) {
             sectionsRead = file.read(
@@ -1611,10 +1697,21 @@ bool readRecordPath(const char* path, LoadedSaveRecord* outRecord) {
                (unsigned int)sizeof(tail->monsterPositions),
                (unsigned int)sizeof(tail->monsterActivation),
                valid ? "valid" : "invalid");
+        if (valid) {
+            outRecord->crateRawFNV = fnv1aBytes(
+                reinterpret_cast<const uint8_t*>(&crateTransforms), sizeof(crateTransforms));
+            outRecord->automapRawFNV = fnv1aBytes(
+                reinterpret_cast<const uint8_t*>(&automap), sizeof(automap));
+            outRecord->monsterRawFNV = fnv1aBytes(
+                reinterpret_cast<const uint8_t*>(tail), sizeof(*tail));
+            if (fileBytes == kRecordBytesV11)
+                outRecord->dropsRawFNV = fnv1aBytes(
+                    reinterpret_cast<const uint8_t*>(&monsterDrops), sizeof(monsterDrops));
+        }
         free(tail);
         if (!valid) {
             memset(outRecord, 0, sizeof(*outRecord));
-            return false;
+            return sectionsRead ? State::Invalid : State::Indeterminate;
         }
         outRecord->fileBytes = (uint16_t)fileBytes;
         outRecord->hasResources = 1U;
@@ -1625,11 +1722,15 @@ bool readRecordPath(const char* path, LoadedSaveRecord* outRecord) {
         outRecord->hasMonsterSpatial = 1U;
         outRecord->hasMonsterDrops =
             fileBytes == kRecordBytesV11 ? 1U : 0U;
-        return true;
+        return State::Valid;
     }
 
     file.close();
-    return false;
+    return State::Indeterminate;
+}
+
+bool readRecordPath(const char* path, LoadedSaveRecord* outRecord) {
+    return readRecordPathState(path, outRecord) == EspSaveFileState::Valid;
 }
 
 bool readBestRecord(LoadedSaveRecord* outRecord, bool* outRecoveredBackup) {
@@ -1898,81 +1999,13 @@ bool readExactCurrentMatches(
     return true;
 }
 
-bool commitRecordAtomicCurrent(
-    const NativeSaveRecordV5& prefix,
-    const EspNativeGameplayCrateTransformSnapshot& crateTransforms,
-    const EspMapAutomapSnapshot& automap,
-    const NativeSaveRecordV9Tail& tail,
-    const EspPlayerLevelProgress& progress,
-    const EspNativeGameplayMonsterDropSnapshot& monsterDrops) {
-    EspSdAudioGate::MainGuard sdTransaction;
-    bool movedOld = false;
-
-    sdTransaction.prepareWrite();
-    if (SD.exists(kTempPath)) (void)SD.remove(kTempPath);
-    sdTransaction.finishWrite("stale-temp-remove");
-    sdTransaction.checkpoint();
-    sdTransaction.prepareWrite();
-    if (SD.exists(kBackupPath)) (void)SD.remove(kBackupPath);
-    sdTransaction.finishWrite("stale-backup-remove");
-    sdTransaction.checkpoint();
-    if (!writeExactCurrent(kTempPath, prefix, crateTransforms, automap, tail,
-                           progress, monsterDrops) ||
-        !readExactCurrentMatches(
-            kTempPath, prefix, crateTransforms, automap, tail, progress,
-            monsterDrops)) {
-        (void)SD.remove(kTempPath);
-        return false;
-    }
-
-    sdTransaction.checkpoint();
-    if (SD.exists(kSavePath)) {
-        sdTransaction.prepareWrite();
-        if (!SD.rename(kSavePath, kBackupPath)) {
-            sdTransaction.finishWrite("backup-rename-fail");
-            (void)SD.remove(kTempPath);
-            return false;
-        }
-        sdTransaction.finishWrite("backup-rename");
-        movedOld = true;
-    }
-
-    sdTransaction.checkpoint();
-    sdTransaction.prepareWrite();
-    if (!SD.rename(kTempPath, kSavePath)) {
-        sdTransaction.finishWrite("promote-rename-fail");
-        if (movedOld && !SD.exists(kSavePath)) {
-            (void)SD.rename(kBackupPath, kSavePath);
-        }
-        (void)SD.remove(kTempPath);
-        return false;
-    }
-
-    sdTransaction.finishWrite("promote-rename");
-    sdTransaction.checkpoint();
-    if (!readExactCurrentMatches(
-            kSavePath, prefix, crateTransforms, automap, tail, progress,
-            monsterDrops)) {
-        (void)SD.remove(kSavePath);
-        if (movedOld && SD.exists(kBackupPath)) {
-            (void)SD.rename(kBackupPath, kSavePath);
-        }
-        return false;
-    }
-
-    sdTransaction.prepareWrite();
-    if (SD.exists(kBackupPath)) (void)SD.remove(kBackupPath);
-    sdTransaction.finishWrite("final-backup-remove");
-    return true;
-}
-
 bool readCrateSection(
     const char* path,
     const NativeSaveCore& core,
+    uint32_t expectedRawFNV,
     EspNativeGameplayCrateTransformSnapshot* outSnapshot) {
     EspSdAudioGate::MainGuard sdTransaction;
     File file;
-    size_t got;
     if (path == nullptr || outSnapshot == nullptr || !SD.exists(path) ||
         (core.version != kVersionV6 && core.version != kVersionV7 &&
          core.version != kVersionV8 && core.version != kVersionV9 &&
@@ -1988,17 +2021,13 @@ bool readCrateSection(
                    : (core.version == kVersionV7
                           ? kRecordBytesV7
                           : kRecordBytesV6));
+    if (core.recordBytes != expectedBytes) return false;
     file = SD.open(path, FILE_READ);
-    if (!file || (size_t)file.size() != expectedBytes ||
-        !file.seek(sizeof(NativeSaveRecordV5))) {
-        if (file) file.close();
-        return false;
-    }
     memset(outSnapshot, 0, sizeof(*outSnapshot));
-    got = file.read(reinterpret_cast<uint8_t*>(outSnapshot),
-                    sizeof(*outSnapshot));
-    file.close();
-    return got == sizeof(*outSnapshot) &&
+    const bool sectionRead = readBoundSection(
+        file, core, sizeof(NativeSaveRecordV5), outSnapshot, sizeof(*outSnapshot), expectedRawFNV);
+    if (file) file.close();
+    return sectionRead &&
            EspNativeGameplayCrateState_snapshotShapeValid(
                outSnapshot, core.runtimeFNV1a, core.targetMapId);
 }
@@ -2006,11 +2035,12 @@ bool readCrateSection(
 bool restoreCrateSection(
     const char* path,
     const NativeSaveCore& core,
+    uint32_t expectedRawFNV,
     uint16_t* outCount,
     uint32_t* outFNV) {
     EspNativeGameplayCrateTransformSnapshot snapshot;
     memset(&snapshot, 0, sizeof(snapshot));
-    if (!readCrateSection(path, core, &snapshot) ||
+    if (!readCrateSection(path, core, expectedRawFNV, &snapshot) ||
         !EspNativeGameplayCrateState_restore(&snapshot) ||
         EspNativeGameplayCrateState_fingerprint() != snapshot.stateFNV1a) {
         return false;
@@ -2027,10 +2057,10 @@ static uint8_t snapshotBit(const uint8_t* bits, uint32_t index) {
 bool readAutomapSection(
     const char* path,
     const NativeSaveCore& core,
+    uint32_t expectedRawFNV,
     EspMapAutomapSnapshot* outSnapshot) {
     EspSdAudioGate::MainGuard sdTransaction;
     File file;
-    size_t got;
     if (path == nullptr || outSnapshot == nullptr || !SD.exists(path) ||
         (core.version != kVersionV7 && core.version != kVersionV8 &&
          core.version != kVersionV9 && core.version != kVersionV10 &&
@@ -2042,23 +2072,20 @@ bool readAutomapSection(
             ? kRecordBytesV10 : core.version == kVersionV9
             ? kRecordBytesV9
             : (core.version == kVersionV8 ? kRecordBytesV8 : kRecordBytesV7);
+    if (core.recordBytes != expectedBytes) return false;
     file = SD.open(path, FILE_READ);
-    if (!file || (size_t)file.size() != expectedBytes ||
-        !file.seek(kRecordBytesV6)) {
-        if (file) file.close();
-        return false;
-    }
     memset(outSnapshot, 0, sizeof(*outSnapshot));
-    got = file.read(reinterpret_cast<uint8_t*>(outSnapshot),
-                    sizeof(*outSnapshot));
-    file.close();
-    return got == sizeof(*outSnapshot) &&
+    const bool sectionRead = readBoundSection(
+        file, core, kRecordBytesV6, outSnapshot, sizeof(*outSnapshot), expectedRawFNV);
+    if (file) file.close();
+    return sectionRead &&
            automapShapeValid(*outSnapshot, core);
 }
 
 bool restoreAutomapSection(
     const char* path,
     const NativeSaveCore& core,
+    uint32_t expectedRawFNV,
     uint16_t* outLineCount,
     uint16_t* outSpriteCount,
     uint16_t* outVisitedCount,
@@ -2070,7 +2097,7 @@ bool restoreAutomapSection(
     uint16_t visitedCount = 0U;
 
     memset(&snapshot, 0, sizeof(snapshot));
-    if (!readAutomapSection(path, core, &snapshot)) return false;
+    if (!readAutomapSection(path, core, expectedRawFNV, &snapshot)) return false;
     expectedFNV = automapSnapshotFNV(snapshot);
     if (expectedFNV == 0U ||
         !EspMapAutomapState_restore(&snapshot)) {
@@ -2269,15 +2296,15 @@ bool recoverOneShotTopologyFromScript(
 bool stageV8MonsterSection(
     const char* path,
     const NativeSaveCore& core,
+    uint32_t expectedRawFNV,
     uint16_t* outCount,
     uint32_t* outFNV) {
     EspSdAudioGate::MainGuard sdTransaction;
     File file;
-    size_t got;
     EspNativeGameplayMonsterStateSnapshot* snapshot;
 
     if (path == nullptr || !SD.exists(path) ||
-        core.version != kVersionV8) {
+        core.version != kVersionV8 || core.recordBytes != kRecordBytesV8) {
         return false;
     }
     snapshot = (EspNativeGameplayMonsterStateSnapshot*)malloc(
@@ -2286,17 +2313,12 @@ bool stageV8MonsterSection(
     memset(snapshot, 0, sizeof(*snapshot));
 
     file = SD.open(path, FILE_READ);
-    if (!file || (size_t)file.size() != kRecordBytesV8 ||
-        !file.seek(kRecordBytesV7)) {
-        if (file) file.close();
-        free(snapshot);
-        return false;
-    }
-    got = file.read(reinterpret_cast<uint8_t*>(snapshot), sizeof(*snapshot));
-    file.close();
+    const bool sectionRead = readBoundSection(
+        file, core, kRecordBytesV7, snapshot, sizeof(*snapshot), expectedRawFNV);
+    if (file) file.close();
 
     const bool ok =
-        got == sizeof(*snapshot) &&
+        sectionRead &&
         EspNativeGameplayMonsterState_snapshotShapeValid(
             snapshot, core.runtimeFNV1a) &&
         EspNativeGameplayMonsterState_stageRestore(snapshot);
@@ -2311,6 +2333,7 @@ bool stageV8MonsterSection(
 bool restoreV9MonsterSpatialSections(
     const char* path,
     const NativeSaveCore& core,
+    uint32_t expectedRawFNV,
     uint16_t* outCount,
     uint32_t* outMonsterFNV,
     uint32_t* outTopologyFNV,
@@ -2318,7 +2341,6 @@ bool restoreV9MonsterSpatialSections(
     uint32_t* outActivationFNV) {
     EspSdAudioGate::MainGuard sdTransaction;
     File file;
-    size_t got;
     NativeSaveRecordV9Tail* tail;
     bool ok = false;
     uint8_t legacyEnemyOnly = 0U;
@@ -2342,17 +2364,15 @@ bool restoreV9MonsterSpatialSections(
     memset(tail, 0, sizeof(*tail));
 
     file = SD.open(path, FILE_READ);
-    if (!file || (size_t)file.size() != core.recordBytes ||
-        !file.seek(kRecordBytesV7)) {
-        if (file) file.close();
+    const bool sectionRead = readBoundSection(
+        file, core, kRecordBytesV7, tail, sizeof(*tail), expectedRawFNV);
+    if (file) file.close();
+    if (!sectionRead) {
         free(tail);
         return false;
     }
-    got = file.read(reinterpret_cast<uint8_t*>(tail), sizeof(*tail));
-    file.close();
 
-    if (got == sizeof(*tail) &&
-        monsterSpatialShapeValid(*tail, core)) {
+    if (monsterSpatialShapeValid(*tail, core)) {
         const EspMapSpriteTopologyView* liveTopology =
             EspMapSpriteTopology_view();
 
@@ -2429,27 +2449,23 @@ bool restoreV9MonsterSpatialSections(
 bool readMonsterDropSection(
     const char* path,
     const NativeSaveCore& core,
+    uint32_t expectedRawFNV,
     EspNativeGameplayMonsterDropSnapshot* outSnapshot) {
     EspSdAudioGate::MainGuard sdTransaction;
     File file;
-    size_t got;
 
     if (path == nullptr || outSnapshot == nullptr || !SD.exists(path) ||
         !versionHasDrops(core.version) ||
         core.recordBytes != (uint16_t)kRecordBytesV11) {
         return false;
     }
+    if (core.recordBytes != kRecordBytesV11) return false;
     file = SD.open(path, FILE_READ);
-    if (!file || (size_t)file.size() != kRecordBytesV11 ||
-        !file.seek(kRecordBytesV10)) {
-        if (file) file.close();
-        return false;
-    }
     memset(outSnapshot, 0, sizeof(*outSnapshot));
-    got = file.read(reinterpret_cast<uint8_t*>(outSnapshot),
-                    sizeof(*outSnapshot));
-    file.close();
-    return got == sizeof(*outSnapshot) &&
+    const bool sectionRead = readBoundSection(
+        file, core, kRecordBytesV10, outSnapshot, sizeof(*outSnapshot), expectedRawFNV);
+    if (file) file.close();
+    return sectionRead &&
            (core.version == kVersionV12 || !(outSnapshot->reserved[0] |
              outSnapshot->reserved[1] | outSnapshot->reserved[2])) &&
            EspNativeGameplayMonsterDrop_snapshotShapeValid(
@@ -2459,6 +2475,7 @@ bool readMonsterDropSection(
 bool restoreMonsterDropSection(
     const char* path,
     const NativeSaveCore& core,
+    uint32_t expectedRawFNV,
     uint8_t* outVisible,
     uint32_t* outStateFNV,
     uint32_t* outSpawnSerial,
@@ -2467,7 +2484,7 @@ bool restoreMonsterDropSection(
     const EspNativeGameplayMonsterDropView* view;
 
     memset(&snapshot, 0, sizeof(snapshot));
-    if (!readMonsterDropSection(path, core, &snapshot) ||
+    if (!readMonsterDropSection(path, core, expectedRawFNV, &snapshot) ||
         !EspNativeGameplayMonsterDrop_restore(&snapshot)) {
         EspNativeGameplayMonsterDrop_reset();
         return false;
@@ -2628,14 +2645,86 @@ bool captureRecord(
         *outMonsterDrops);
 }
 
-bool saveNow(void) {
+// Own the capture tail only after both old candidates have been classified.
+// The read scratch and write prefix alias in saveWorkspace; do not read an
+// old record once capture starts. Diagnostic fixture variants use the same
+// transaction and namespace, not a second disk writer.
+struct SaveCurrentRecords {
     NativeSaveRecordV5& record = saveWorkspace.write;
-    EspNativeGameplayCrateTransformSnapshot crateTransforms;
+    EspNativeGameplayCrateTransformSnapshot crates;
     EspMapAutomapSnapshot automap;
     EspPlayerLevelProgress progress;
-    EspNativeGameplayMonsterDropSnapshot monsterDrops;
-    NativeSaveRecordV9Tail* tail =
-        (NativeSaveRecordV9Tail*)malloc(sizeof(*tail));
+    EspNativeGameplayMonsterDropSnapshot drops;
+    NativeSaveRecordV9Tail* tail = nullptr;
+    const uint8_t slot;
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+    uint16_t fixtureVersion = kVersionV12;
+    bool fixtureCorruptCrc = false;
+#endif
+
+    explicit SaveCurrentRecords(uint8_t selected) : slot(selected) {}
+    ~SaveCurrentRecords() { free(tail); }
+    SaveCurrentRecords(const SaveCurrentRecords&) = delete;
+    SaveCurrentRecords& operator=(const SaveCurrentRecords&) = delete;
+
+    bool knownHistoricalEnvelope(const char* path) {
+        return !tail && ::knownHistoricalEnvelope(path);
+    }
+    EspSaveFileState readRecord(const char* path) {
+        return !tail ? readRecordPathState(path, &saveWorkspace.loaded)
+                     : EspSaveFileState::Indeterminate;
+    }
+    bool capture(uint8_t selected) {
+        if (tail || selected != slot || selected != activeSlot) return false;
+        tail = static_cast<NativeSaveRecordV9Tail*>(malloc(sizeof(*tail)));
+        if (!tail) return false;
+        const bool ok = captureRecord(&record, &crates, &automap, tail,
+                                      &progress, &drops);
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+        if (slot == 10U) missionHeap("save-capture-tail-live");
+        if (ok && (fixtureVersion == kVersionV11 || fixtureCorruptCrc)) {
+            if (fixtureVersion == kVersionV11) {
+                memcpy(record.core.magic, kMagicV11, sizeof(kMagicV11));
+                record.core.version = kVersionV11;
+            }
+            record.core.recordCrc32 =
+                recordCrcV9(record, crates, automap, *tail, &progress, &drops);
+            if (fixtureCorruptCrc) record.core.recordCrc32 ^= 1U;
+        }
+#endif
+        return ok;
+    }
+    bool writeTemp(const char* path) {
+        return tail && writeExactCurrent(path, record, crates, automap, *tail,
+                                         progress, drops);
+    }
+    bool verify(const char* path) {
+        return tail && readExactCurrentMatches(path, record, crates, automap,
+                                               *tail, progress, drops);
+    }
+    EspSavePublishResult publish() {
+        const EspSaveSlot selected{EspSave_sdNamespace(), slot};
+        EspSaveSdBackend<SaveCurrentRecords> backend(selected, *this);
+        EspSaveSlotAdapter<EspSaveSdBackend<SaveCurrentRecords>> adapter(backend, selected);
+        return adapter.run();
+    }
+    void releaseTail() { free(tail); tail = nullptr; }
+};
+
+bool saveNow(void) {
+    SaveCurrentRecords transaction(activeSlot);
+    const auto result = transaction.publish();
+    const bool committed = result == EspSavePublishResult::Committed ||
+        result == EspSavePublishResult::CommittedCleanupPending;
+    printf("[NATIVESAVE] PUBLICATION slot=%u result=%u cleanupPending=%u\n",
+           unsigned(transaction.slot), unsigned(result),
+           unsigned(result == EspSavePublishResult::CommittedCleanupPending));
+    NativeSaveRecordV5& record = transaction.record;
+    auto& crateTransforms = transaction.crates;
+    auto& automap = transaction.automap;
+    auto& progress = transaction.progress;
+    auto& monsterDrops = transaction.drops;
+    auto* tail = transaction.tail;
     uint32_t scriptFNV;
     uint32_t openCount;
     uint32_t lockedCount;
@@ -2646,31 +2735,10 @@ bool saveNow(void) {
     const EspMapSaveRouteState* returnRoute =
         EspNativeGameplaySave_transitionRoute();
 
-    if (tail == nullptr) {
-        printf("[NATIVESAVE] SAVE-FAILED path=%s version=12 stage=v9-tail-workspace bytes=%u failClosed=yes\n",
-               kLogPath, (unsigned int)sizeof(*tail));
-        return false;
-    }
-
-    memset(&record, 0, sizeof(record));
-    memset(&crateTransforms, 0, sizeof(crateTransforms));
-    memset(&automap, 0, sizeof(automap));
-    memset(&monsterDrops, 0, sizeof(monsterDrops));
-    memset(tail, 0, sizeof(*tail));
-
-    const bool captured = captureRecord(&record, &crateTransforms, &automap, tail, &progress,
-                                       &monsterDrops);
-#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-    if(activeSlot==10U)missionHeap("save-capture-tail-live");
-#endif
-    const bool committed = captured &&
-        commitRecordAtomicCurrent(record, crateTransforms, automap, *tail,
-                                  progress, monsterDrops);
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
     if(activeSlot==10U)missionHeap("save-atomic-tail-live");
 #endif
     if (!committed) {
-        free(tail);
         printf("[NATIVESAVE] SAVE-FAILED path=%s version=12 sections=resources+script+lines+action-removals+crate-transforms+automap+monster-state+monster-topology+monster-position+monster-activation+monster-drops failClosed=yes\n",
                kLogPath);
         return false;
@@ -2758,7 +2826,7 @@ bool saveNow(void) {
            (unsigned long)tail->monsterPositions.stateFNV1a,
            (unsigned int)tail->monsterActivation.activeOrderCount,
            (unsigned long)tail->monsterActivation.stateFNV1a);
-    free(tail);
+    transaction.releaseTail();
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
     if(activeSlot==10U)missionHeap("save-tail-freed");
 #endif
@@ -2771,7 +2839,8 @@ bool inventoryForRecord(const NativeSaveCore& record,
     bool ok = false;
     if (outInventory == nullptr ||
         !EspMapCatalog_isValidId(record.targetMapId) ||
-        EspAssetPack_isOpen()) {
+        EspAssetPack_isOpen() || EspAssetPack_isSourceProbeActive() ||
+        (EspNativeGameplaySession_isActive() && !EspAssetPack_isResident())) {
         return false;
     }
     name = EspMapCatalog_nameForId(record.targetMapId);
@@ -2803,9 +2872,37 @@ void resetSpawnOwners(void) {
     EspNativeGameplayDispatch_reset();
 }
 
+bool captureLoadRollback(void) {
+    if (!EspNativeGameplayPlayerState_snapshot(&loadRollbackPlayer)) return false;
+    loadRollbackCompletion = EspNativeGameplayPlayerState_completionCheckpoint();
+    loadRollbackArmed = true;
+    loadFromGameplay = EspNativeGameplaySession_isActive() != 0;
+    return true;
+}
+
+void rollbackLoadPlayer(void) {
+    if (!loadRollbackArmed) return;
+    loadRollbackArmed = false;
+    (void)EspNativeGameplayPlayerState_restore(&loadRollbackPlayer);
+    (void)EspNativeGameplayPlayerState_restoreCompletionCheckpoint(loadRollbackCompletion);
+    // The source map has been destroyed: its return route is no longer usable.
+    EspNativeGameplaySave_clearTransitionRoute();
+}
+
 void resetFailedLoad(void) {
+    // Release partial restore allocations before invalidating their map.
+    EspNativeGameplayMonsterPosition_reset();
+    EspNativeGameplayMonsterActivation_reset();
+    EspNativeGameplayMonsterState_reset();
+    EspNativeGameplayMonsterDrop_reset();
+    EspNativeGameplayActionEngine_reset();
+    EspNativeGameplayPlayerResources_reset();
     EspMapResidentLifecycle_resetAll();
     resetSpawnOwners();
+    rollbackLoadPlayer();
+    // MENU_MAIN already owns its synchronous recovery. HUB/DEATH must wait
+    // for the composed service stack to unwind before rebuilding MENU_MAIN.
+    if (loadFromGameplay) loadRecoveryQueued = true;
 }
 
 bool restoreView(const NativeSaveCore& record) {
@@ -2947,7 +3044,36 @@ bool sessionConfigForPlayer(const EspNativeGameplayPlayerState& player,
     return true;
 }
 
-bool loadNow(void) {
+enum class LoadPathRole : uint8_t { Primary, Backup, LegacyPrimary, LegacyBackup };
+struct LoadCandidatePath {
+    char path[sizeof(kBackupPath)];
+    uint8_t slot;
+    LoadPathRole role;
+};
+
+// readBestRecord and this capture run synchronously on the loop task.
+// No later selector change may redirect a section read to a different slot.
+LoadCandidatePath freezeSelectedLoadPath() {
+    LoadCandidatePath selected{};
+    const char* path = activeReadPath;
+    if (!path || activeSlot < 1U || activeSlot > 10U) return selected;
+    if (path == kSavePath) selected.role = LoadPathRole::Primary;
+    else if (path == kBackupPath) selected.role = LoadPathRole::Backup;
+    else if (activeSlot == 1U && path == kLegacySavePath)
+        selected.role = LoadPathRole::LegacyPrimary;
+    else if (activeSlot == 1U && path == kLegacyBackupPath)
+        selected.role = LoadPathRole::LegacyBackup;
+    else return selected;
+    const size_t length = strlen(path);
+    if (length >= sizeof(selected.path)) return selected;
+    memcpy(selected.path, path, length + 1U);
+    selected.slot = activeSlot;
+    return selected;
+}
+
+EspNativeSaveLoadResult loadNow(void) {
+    if (resumeReceipt.state == ESP_SAVE_RESUME_PENDING || loadRecoveryQueued)
+        return ESP_NATIVE_SAVE_LOAD_REJECTED;
     LoadedSaveRecord& loaded = saveWorkspace.loaded;
     const NativeSaveCore* record;
     EspBspInventory inventory;
@@ -2981,7 +3107,6 @@ bool loadNow(void) {
     uint32_t monsterDropFNV = 0U;
     uint32_t monsterDropSerial = 0U;
     uint8_t monsterDropNext = 0U;
-    const char* selectedPath = nullptr;
 
     memset(&loaded, 0, sizeof(loaded));
     memset(&inventory, 0, sizeof(inventory));
@@ -2991,15 +3116,31 @@ bool loadNow(void) {
     if (!readBestRecord(&loaded, &recoveredBackup)) {
         printf("[NATIVESAVE] LOAD-FAILED path=%s stage=READ reason=missing-or-invalid failClosed=yes\n",
                kLogPath);
-        return false;
+        return ESP_NATIVE_SAVE_LOAD_REJECTED;
     }
     record = &loaded.core;
-    selectedPath = activeReadPath;
+    const LoadCandidatePath selectedPath = freezeSelectedLoadPath();
+    if (selectedPath.slot == 0U) return ESP_NATIVE_SAVE_LOAD_REJECTED;
+    printf("[NATIVESAVE] LOAD-CANDIDATE path=%s slot=%u role=%u version=%u bytes=%u crc=%08lx\n",
+           selectedPath.path, (unsigned)selectedPath.slot, (unsigned)selectedPath.role,
+           (unsigned)record->version, (unsigned)loaded.fileBytes,
+           (unsigned long)record->recordCrc32);
     name = EspMapCatalog_nameForId(record->targetMapId);
     if (name == nullptr || name[0] == '\0') {
         printf("[NATIVESAVE] LOAD-FAILED path=%s stage=MAP_ID map=%u failClosed=yes\n",
                kLogPath, (unsigned int)record->targetMapId);
-        return false;
+        return ESP_NATIVE_SAVE_LOAD_REJECTED;
+    }
+
+    /* Validate the target BSP while the old session still owns its map.
+     * A settled resident PAK uses its existing logical lease; no second map. */
+    if (!inventoryForRecord(*record, &inventory)) {
+        printf("[NATIVESAVE] LOAD-FAILED path=%s stage=BSP_ID map=%u sourceBytes=%lu sourceCrc=%08lx sessionReset=no failClosed=yes\n",
+               kLogPath,
+               (unsigned int)record->targetMapId,
+               (unsigned long)record->sourceBytes,
+               (unsigned long)record->sourceCrc32);
+        return ESP_NATIVE_SAVE_LOAD_REJECTED;
     }
 
     /*
@@ -3008,6 +3149,7 @@ bool loadNow(void) {
      * takes the shared framebuffer. No old-session cleanup may run after the
      * loading owner has begun.
      */
+    if (!captureLoadRollback()) return ESP_NATIVE_SAVE_LOAD_REJECTED;
     EspNativeGameplaySessionCoordinator_reset();
 
     loadingPresentation =
@@ -3038,17 +3180,6 @@ bool loadNow(void) {
     EspMapResidentLifecycle_resetAll();
     resetSpawnOwners();
 
-    if (!inventoryForRecord(*record, &inventory)) {
-        if (loadingPresentation) {
-            EspNativeTransitionPresentation_abortLoading("BSP_ID");
-        }
-        printf("[NATIVESAVE] LOAD-FAILED path=%s stage=BSP_ID map=%u sourceBytes=%lu sourceCrc=%08lx failClosed=yes\n",
-               kLogPath,
-               (unsigned int)record->targetMapId,
-               (unsigned long)record->sourceBytes,
-               (unsigned long)record->sourceCrc32);
-        return false;
-    }
     if (loadingPresentation) {
         EspNativeTransitionPresentation_checkpointProgress(30U, "BSP");
     }
@@ -3074,7 +3205,7 @@ bool loadNow(void) {
                (unsigned int)record->targetMapId,
                (unsigned long)record->runtimeFNV1a,
                actualRuntime);
-        return false;
+        return ESP_NATIVE_SAVE_LOAD_FAILED_AFTER_RESET;
     }
     if (loadingPresentation) {
         EspNativeTransitionPresentation_checkpointProgress(60U, "RUNTIME");
@@ -3119,13 +3250,13 @@ bool loadNow(void) {
           record->version == kVersionV7 ||
           record->version == kVersionV8 ||
           record->version >= kVersionV9) &&
-         !restoreCrateSection(selectedPath, *record,
+         !restoreCrateSection(selectedPath.path, *record, loaded.crateRawFNV,
                               &crateTransformCount,
                               &crateTransformFNV)) ||
         ((record->version == kVersionV7 ||
           record->version == kVersionV8 ||
           record->version >= kVersionV9) &&
-         !restoreAutomapSection(selectedPath, *record,
+         !restoreAutomapSection(selectedPath.path, *record, loaded.automapRawFNV,
                                 &automapLineCount,
                                 &automapSpriteCount,
                                 &automapVisitedCount,
@@ -3135,17 +3266,17 @@ bool loadNow(void) {
              *record, &v8ShowApplied, &v8ShowAlreadyLinked,
              &v8HideApplied)) ||
         (record->version == kVersionV8 &&
-         !stageV8MonsterSection(selectedPath, *record,
+         !stageV8MonsterSection(selectedPath.path, *record, loaded.monsterRawFNV,
                                 &monsterCount, &monsterFNV)) ||
         (record->version >= kVersionV9 &&
          !restoreV9MonsterSpatialSections(
-             selectedPath, *record,
+             selectedPath.path, *record, loaded.monsterRawFNV,
              &monsterCount, &monsterFNV,
              &monsterTopologyFNV, &monsterPositionFNV,
              &monsterActivationFNV)) ||
         (versionHasDrops(record->version) &&
          !restoreMonsterDropSection(
-             selectedPath, *record, &monsterDropVisible, &monsterDropFNV,
+             selectedPath.path, *record, loaded.dropsRawFNV, &monsterDropVisible, &monsterDropFNV,
              &monsterDropSerial, &monsterDropNext)) ||
         !sessionConfigForPlayer(record->player, &config) ||
         !EspNativeGameplaySession_configureResume(&config)) {
@@ -3179,7 +3310,7 @@ bool loadNow(void) {
                record->version >= kVersionV9 ? "required" : "legacy-none",
                versionHasDrops(record->version) ? "required" : "legacy-empty",
                (unsigned long)record->playerFNV1a);
-        return false;
+        return ESP_NATIVE_SAVE_LOAD_FAILED_AFTER_RESET;
     }
 
     if (record->version < kVersionV10) {
@@ -3328,7 +3459,14 @@ bool loadNow(void) {
         printf("[NATIVESAVE] LOAD-UI targetMap=%u progress=85 owner=retained-until-session-active gameplayPresents=blocked primeProgress=session-stages\n",
                (unsigned int)record->targetMapId);
     }
-    return true;
+    resumeReceipt = {record->runtimeFNV1a, record->sourceBytes,
+                     record->sourceCrc32, record->recordCrc32,
+                     record->version, loaded.fileBytes, selectedPath.slot,
+                     static_cast<uint8_t>(selectedPath.role),
+                     static_cast<uint8_t>(record->targetMapId),
+                     ESP_SAVE_RESUME_PENDING};
+    resumeStartedMs = millis();
+    return ESP_NATIVE_SAVE_LOAD_RESUME_PENDING;
 }
 
 /*
@@ -4029,17 +4167,74 @@ extern "C" int EspNativeGameplaySave_hasReadableCheckpoint(void) {
     return 0;
 }
 
-extern "C" int EspNativeGameplaySave_loadCheckpoint(void) {
+extern "C" EspSaveResumeState EspNativeGameplaySave_resumeOutcome(void) {
+    return static_cast<EspSaveResumeState>(resumeReceipt.state);
+}
+
+extern "C" int EspNativeGameplaySave_publishResume(void) {
+    const EspPlayerViewState* view = EspPlayerView_view();
+    const EspMapRuntimeView* runtime = EspMapRuntime_view();
+    if (view == nullptr || view->active != 1U || runtime == nullptr ||
+        !EspMapResidentLifecycle_isReady() || EspAssetPack_isOpen() ||
+        !EspSaveResume_tryPublish(&resumeReceipt, view->targetMapId,
+            runtime->arenaFNV1a, runtime->sourceBytes, runtime->sourceCrc32,
+            EspNativeGameplaySession_isActive(),
+            EspNativeTransitionPresentation_isLoadingActive())) return 0;
+    loadRollbackArmed = false;
+    if (lastOperation == 2U) lastOperationOk = 1U;
+    printf("[NATIVESAVE] LOAD-PUBLISHED slot=%u role=%u version=%u bytes=%u map=%u crc=%08lx runtime=%08lx session=playable\n",
+           (unsigned)resumeReceipt.slot, (unsigned)resumeReceipt.role,
+           (unsigned)resumeReceipt.version, (unsigned)resumeReceipt.fileBytes,
+           (unsigned)resumeReceipt.map, (unsigned long)resumeReceipt.recordCrc,
+           (unsigned long)resumeReceipt.runtimeFNV);
+    return 1;
+}
+
+extern "C" void EspNativeGameplaySave_abortResume(const char* reason) {
+    if (!EspSaveResume_abort(&resumeReceipt)) return;
+    loadRecoveryQueued = true;
+    if (lastOperation == 2U) lastOperationOk = 0U;
+    printf("[NATIVESAVE] LOAD-RESUME-FAILED slot=%u role=%u map=%u crc=%08lx reason=%s published=no\n",
+           (unsigned)resumeReceipt.slot, (unsigned)resumeReceipt.role,
+           (unsigned)resumeReceipt.map, (unsigned long)resumeReceipt.recordCrc,
+           reason != nullptr ? reason : "unknown");
+}
+
+extern "C" void EspNativeGameplaySave_pollRecovery(uint32_t now) {
+    if (resumeReceipt.state != ESP_SAVE_RESUME_PENDING) return;
+    if (EspNativeGameplaySession_hasFailed()) {
+        EspNativeGameplaySave_abortResume("session-failed");
+    } else if (EspSaveResume_expired(now, resumeStartedMs)) {
+        EspNativeGameplaySave_abortResume("resume-deadline");
+    }
+}
+
+extern "C" int EspNativeGameplaySave_takeRecovery(void) {
+    if (!loadRecoveryQueued) return 0;
+    loadRecoveryQueued = false;
+    rollbackLoadPlayer();
+    return 1;
+}
+
+extern "C" EspNativeSaveLoadResult EspNativeGameplaySave_loadCheckpointResult(void) {
+    if (resumeReceipt.state == ESP_SAVE_RESUME_PENDING || loadRecoveryQueued)
+        return ESP_NATIVE_SAVE_LOAD_REJECTED;
     EspLoadSave_release();
-    if (slotMode == 0U && !EspNativeGameplaySave_hasReadableCheckpoint()) return 0;
+    if (slotMode == 0U && !EspNativeGameplaySave_hasReadableCheckpoint())
+        return ESP_NATIVE_SAVE_LOAD_REJECTED;
     if (slotMode != 0U) selectSaveSlot(slotFocus);
-    if (!loadNow()) return 0;
+    const auto result = loadNow();
+    if (result != ESP_NATIVE_SAVE_LOAD_RESUME_PENDING) return result;
     /*
-     * V1..V11 do not serialize the legacy return route. Never leak a route from
+     * V1..V12 do not serialize the legacy return route. Never leak a route from
      * the replaced live session into the restored checkpoint session.
      */
     EspNativeGameplaySave_clearTransitionRoute();
-    return 1;
+    return ESP_NATIVE_SAVE_LOAD_RESUME_PENDING;
+}
+
+extern "C" int EspNativeGameplaySave_loadCheckpoint(void) {
+    return EspNativeGameplaySave_loadCheckpointResult() == ESP_NATIVE_SAVE_LOAD_RESUME_PENDING;
 }
 
 extern "C" EspNativeGameplayHubStatus
@@ -4200,12 +4395,20 @@ EspNativeGameplayHub_handleAction(uint8_t action) {
              */
             printf("[NATIVESAVE] LOAD-BEGIN page=system row=LOAD sessionReplace=yes hubClose=session-reset\n");
             lastOperation = 2U;
-            lastOperationOk =
-                EspNativeGameplaySave_loadCheckpoint() ? 1U : 0U;
+            const auto result = EspNativeGameplaySave_loadCheckpointResult();
+            lastOperationOk = 0U; // success belongs to the final resume publication
+            if (result == ESP_NATIVE_SAVE_LOAD_REJECTED) {
+                slotArmed = 0U;
+                mainArtVisible = mainArtCanLoad = false;
+                mainArtRejected = true;
+                printf("[NATIVESAVE] LOAD-TERMINAL result=rejected sessionReset=no selector=retained failClosed=yes\n");
+                if (!paintSaveOverlay()) return ESP_NATIVE_GAMEPLAY_HUB_IO_FAILED;
+                return ESP_NATIVE_GAMEPLAY_HUB_REDRAWN;
+            }
             slotMode = 0U;
             mainArtAllowed=mainArtVisible=mainArtCanLoad=mainArtRejected=false;
             statusCursor = kStatusSave;
-            if (!lastOperationOk) {
+            if (result != ESP_NATIVE_SAVE_LOAD_RESUME_PENDING) {
                 printf("[NATIVESAVE] LOAD-TERMINAL result=failed gameplaySession=reset failClosed=yes\n");
                 return ESP_NATIVE_GAMEPLAY_HUB_NOT_READY;
             }
@@ -4373,27 +4576,14 @@ bool cydTestMissionRemove() {
     return !SD.exists(kTempPath)&&!SD.exists(kSavePath)&&!SD.exists(kBackupPath);
 }
 bool missionWriteVersionFixture(uint16_t version, bool corruptCrc) {
-    auto& prefix=saveWorkspace.write;
-    EspNativeGameplayCrateTransformSnapshot crates{};
-    EspMapAutomapSnapshot automap{};
-    EspPlayerLevelProgress progress{};
-    EspNativeGameplayMonsterDropSnapshot drops{};
-    auto* tail=static_cast<NativeSaveRecordV9Tail*>(malloc(sizeof(NativeSaveRecordV9Tail)));
-    if(!tail)return false;
-    bool ok=captureRecord(&prefix,&crates,&automap,tail,&progress,&drops);
-    if(ok){
-        // For V11, use the historical magic and CRC over exactly the
-        // same record size. Unknown history already has the V11 FNV.
-        if(version==kVersionV11){
-            memcpy(prefix.core.magic,kMagicV11,sizeof(kMagicV11));
-            prefix.core.version=kVersionV11;
-        }
-        prefix.core.recordCrc32=recordCrcV9(prefix,crates,automap,*tail,&progress,&drops);
-        if(corruptCrc)prefix.core.recordCrc32^=1U;
-        ok=commitRecordAtomicCurrent(prefix,crates,automap,*tail,progress,drops);
-    }
-    free(tail);
-    return ok;
+    if (activeSlot != 10U || (version != kVersionV11 && version != kVersionV12))
+        return false;
+    SaveCurrentRecords transaction(activeSlot);
+    transaction.fixtureVersion = version;
+    transaction.fixtureCorruptCrc = corruptCrc;
+    const auto result = transaction.publish();
+    return result == EspSavePublishResult::Committed ||
+           result == EspSavePublishResult::CommittedCleanupPending;
 }
 bool missionReadAndRestore(uint16_t version, bool known, uint32_t expectedCount,
                            const EspNativeGameplayMonsterDropSnapshot& expected) {
@@ -4423,7 +4613,7 @@ bool missionReadAndRestore(uint16_t version, bool known, uint32_t expectedCount,
     printf("[MISSION-PREVIEW] PASS version=%u slot=10 bytes=5604 elapsedMs=%lu timeStatus=%u header=exact suffix=exact namespace=CYDTEST\n",
            (unsigned)version,(unsigned long)row.elapsedMs,(unsigned)row.elapsedStatus);
     EspNativeGameplayMonsterDrop_reset();
-    if(!restoreMonsterDropSection(kSavePath,loaded.core,nullptr,nullptr,nullptr,nullptr))return false;
+    if(!restoreMonsterDropSection(kSavePath,loaded.core,loaded.dropsRawFNV,nullptr,nullptr,nullptr,nullptr))return false;
     missionHeap("section-restored");
     EspNativeGameplayMonsterDropSnapshot after{};
     uint32_t count=0U;

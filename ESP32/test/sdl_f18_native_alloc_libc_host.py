@@ -61,6 +61,12 @@ new_sources = {}
 total = 0
 for filename, (sha, aliases) in REFERENCES.items():
     current = (SRC / filename).read_text(encoding="utf-8")
+    if filename in ("esp_native_gameplay_event_chain.c", "esp_native_resident_gameplay.c"):
+        from password_continuation_history import restore_pre_password_continuation
+        current = restore_pre_password_continuation(filename, current)
+    if filename == "esp_native_resident_gameplay.c":
+        from save_recovery_history import restore_pre_load_recovery
+        current = restore_pre_load_recovery(filename,current)
     if filename == "esp_native_gameplay_weapon.c":
         from cyd_test_runner_history import restore_pre_cyd_test_weapon
         current = restore_pre_cyd_test_weapon(current)

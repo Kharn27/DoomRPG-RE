@@ -325,7 +325,101 @@ static void exerciseRealShowHideThenSnapshot(void) {
            linkOrderAt(3) == 21U);
 }
 
-int main(void) {
+
+/* P0: classification vector from current PAK, preserving original sprite
+ * indices. The mutable link/visual states here are controlled witnesses,
+ * not a claim of full BSP topology construction or an actual SD transaction.
+ * Call the production capture and shape validator, not a second serializer. */
+static void exerciseCorpus(const char* types) {
+    static uint8_t storage[1024U * 7U], before[1024U * 7U];
+    EspMapSpriteTopologyView beforeView;
+    EspMapSpriteTopologyMonsterSnapshot snap;
+    const size_t n = strlen(types);
+    uint32_t i, tracked = 0U, cursor = 0U;
+    assert(n > 0U && n <= 1024U);
+    memset(storage, 0, sizeof(storage));
+    memset(&topologyView, 0, sizeof(topologyView));
+    witnessRuntime.mapSpriteCount = (uint32_t)n;
+    witnessRuntime.arenaFNV1a = 0x58f1a921UL;
+    topologyStorage = storage;
+    entityTypes = storage;
+    entitySubTypes = entityTypes + n;
+    visualStates = entitySubTypes + n;
+    linkStatesLE = visualStates + n;
+    linkOrdersLE = linkStatesLE + 2U*n;
+    topologyView.storage = storage;
+    topologyView.entityTypes = entityTypes;
+    topologyView.entitySubTypes = entitySubTypes;
+    topologyView.visualStates = visualStates;
+    topologyView.linkStatesLE = linkStatesLE;
+    topologyView.linkOrdersLE = linkOrdersLE;
+    topologyView.spriteCount = (uint32_t)n;
+    topologyView.storageBytes = (uint32_t)n*7U;
+    topologyView.nextLinkOrder = (uint16_t)n;
+    for (i = 0U; i < n; ++i) {
+        uint8_t t;
+        switch (types[i]) {
+        case 'E': t = ESP_MAP_ENTITY_TYPE_ENEMY; break;
+        case 'D': t = ESP_MAP_ENTITY_TYPE_DESTRUCTIBLE; break;
+        case 'H': t = ESP_MAP_ENTITY_TYPE_HUMAN; break;
+        case '.': t = 0xffU; break;
+        default: assert(0 && "bad corpus type"); return;
+        }
+        entityTypes[i] = t;
+        entitySubTypes[i] = t == 0xffU ? 0xffU : 0x80U;
+        if (t == 0xffU) continue;
+        ++tracked;
+        /* Include linked and hidden/dead records, so capture must not filter
+         * by visibility, linkage or liveness. */
+        setLinkState(i, (uint16_t)(ESP_MAP_SPRITE_TOPOLOGY_EXISTS |
+            ESP_MAP_SPRITE_TOPOLOGY_HAS_SPRITE_ENT | (i & 1023U) |
+            ((i & 1U) ? 0U : ESP_MAP_SPRITE_TOPOLOGY_LINKED)));
+        setLinkOrder(i, (i & 1U) ? 0U : (uint16_t)(i + 1U));
+        visualStates[i] = (i & 1U) ? 0x80U : 1U;
+    }
+    seedTypePrefix();
+    refreshView();
+    assert(EspMapSpriteTopology_isReady());
+    assert(topologyView.enemyCount + topologyView.destructibleCount +
+           topologyView.humanCount == tracked);
+    memcpy(before, storage, sizeof(storage));
+    memcpy(&beforeView, &topologyView, sizeof(beforeView));
+    const int ok = EspMapSpriteTopology_snapshotMonsters(&snap);
+    assert(memcmp(before, storage, sizeof(storage)) == 0);
+    assert(memcmp(&beforeView, &topologyView, sizeof(beforeView)) == 0);
+    assert(ok == (tracked <= ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_MAX));
+    if (ok) {
+        assert(snap.count == tracked);
+        assert(EspMapSpriteTopology_monsterSnapshotShapeValid(
+            &snap, witnessRuntime.arenaFNV1a));
+    } else {
+        /* Partial scratch is never a valid snapshot. Exactly the first 100
+         * records were collected; count and fingerprint were not published. */
+        assert(snap.count == 0U && snap.stateFNV1a == 0U);
+        assert(!EspMapSpriteTopology_monsterSnapshotShapeValid(
+            &snap, witnessRuntime.arenaFNV1a));
+    }
+    for (i = 0U; i < n && cursor < ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_MAX; ++i) {
+        if (types[i] == '.') continue;
+        assert(snap.records[cursor].spriteIndex == i);
+        assert(snap.records[cursor].linkState == linkStateAt(i));
+        assert(snap.records[cursor].linkOrder == linkOrderAt(i));
+        assert(snap.records[cursor].visualState == visualStates[i]);
+        ++cursor;
+    }
+    assert(cursor == (ok ? tracked : ESP_MAP_SPRITE_TOPOLOGY_MONSTER_SNAPSHOT_MAX));
+    printf("[SAVE-P0-C] sprites=%u tracked=%u capture=%s worldExact=yes collected=%u\n",
+           (unsigned)n, (unsigned)tracked, ok ? "accepted" : "refused",
+           (unsigned)cursor);
+}
+
+int main(int argc, char** argv) {
+    if (argc == 2) {
+        exerciseCorpus(argv[1]);
+        return 0;
+    }
+    assert(argc == 1);
+
     exerciseRealShowHideThenSnapshot();
     exerciseNewAndOld();
     exerciseCapacity();
