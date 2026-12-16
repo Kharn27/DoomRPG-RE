@@ -120,11 +120,58 @@ DOOR_CHANGES = [
 ]
 
 
+MODAL_CHANGES = [
+  [
+    "        else if ((interactionOwns(close->sourceEventIndex) || transaction.passwordSegment) &&\n                 command.id == 36U) {\n            /* Settled facing/view refresh is performed by the enclosing frame. */\n        }\n        else if (interactionOwns(close->sourceEventIndex) && transaction.continuation.plainWait &&\n                 command.id == 32U) {\n            EspNativeGameplayPlayerState before, next;\n            if (command.arg1 != 1U || !EspNativeGameplayPlayerState_snapshot(&before) ||\n                before.weapon >= ESP_NATIVE_GAMEPLAY_PLAYER_WEAPON_LIMIT) goto failed;\n            if (!transaction.playerCaptured) {\n                transaction.playerBefore = before;\n                transaction.playerCaptured = 1U;\n            }\n            next = before;\n            /* Legacy Player_restoreWeapons: keep the current familiar when both\n             * masks contain one; merge the remaining disabled ownership. */\n            if ((next.weapons & 0x0e00U) && (next.disabledWeapons & 0x0e00U))\n                next.disabledWeapons &= (uint16_t)~0x0e00U;\n            next.weapons |= next.disabledWeapons;\n            next.disabledWeapons = 0U;\n            if (!EspNativeGameplayPlayerState_restore(&next)) goto failed;\n            if (!(next.weapons & (1U << next.weapon))) {\n                EspNativeGameplayInputState intent;\n                EspNativeGameplayWeaponControlResult selection;\n                EspNativeGameplayWeaponControlStatus selectionStatus;\n                memset(&intent, 0, sizeof(intent));\n                intent.action = ESP_NATIVE_GAMEPLAY_ACTION_NEXT_WEAPON;\n                selectionStatus = EspNativeGameplayWeaponControl_prepare(&intent, &selection);\n                if (selectionStatus == ESP_NATIVE_GAMEPLAY_WEAPON_CONTROL_PREPARED) {\n                    next.weapon = selection.weaponAfter;\n                    if (!EspNativeGameplayPlayerState_restore(&next)) goto failed;\n                } else if (selectionStatus != ESP_NATIVE_GAMEPLAY_WEAPON_CONTROL_UNCHANGED) goto failed;\n            }\n            if (memcmp(&before, &next, sizeof(next)) != 0) anyMutation = 1U;\n            printf(\"[SCRIPTWEAPONS] RESTORE event=%u owned=%04x->%04x disabled=%04x->0 weapon=%u->%u provisional=yes\\n\",\n                   (unsigned)close->sourceEventIndex, (unsigned)before.weapons,\n                   (unsigned)next.weapons, (unsigned)before.disabledWeapons,\n                   (unsigned)before.weapon, (unsigned)next.weapon);\n        }",
+    "        else if (interactionOwns(close->sourceEventIndex) && command.id == 36U) {\n            /* Settled facing/view refresh is performed by the enclosing frame. */\n        }"
+  ],
+  [
+    "        if (filtered.codeId == 36U && postPassword) {\n            EspMapByteCode refresh;\n            if (!EspMapEvents_getCommand(&descriptor, offset, &refresh) || refresh.arg1 != 0U)\n                return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_UNSUPPORTED;\n        }\n        if (filtered.codeId == 32U) {\n            EspMapByteCode weapons;\n            const EspNativeGameplayPlayerState* player = EspNativeGameplayPlayerState_view();\n            if (!EspMapEvents_getCommand(&descriptor, offset, &weapons) || weapons.arg1 != 1U)\n                return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_UNSUPPORTED;\n            if (!player || player->active != 1U ||\n                player->weapon >= ESP_NATIVE_GAMEPLAY_PLAYER_WEAPON_LIMIT)\n                return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_NOT_READY;\n        }\n        if (modalDoorCode(filtered.codeId)) {",
+    "        if (modalDoorCode(filtered.codeId)) {"
+  ],
+  [
+    "              (postPassword && (filtered.codeId == 4U || filtered.codeId == 42U ||\n                                filtered.codeId == 36U)) ||\n              ((plainMask || (interactionOwns(eventIndex) && transaction.continuation.plainWait)) &&\n               filtered.codeId == 32U) ||",
+    "              (postPassword && (filtered.codeId == 4U || filtered.codeId == 42U)) ||"
+  ],
+  [
+    "    return (wait == 1U || weapons == 1U) && dialog == 1U;",
+    "    return wait == 1U && dialog == 1U;"
+  ],
+  [
+    "            if ((!wait && !weapons) || dialog++ || (command.arg2 & CHAIN_REMOVE_FLAG) ||",
+    "            if (!wait || dialog++ || (command.arg2 & CHAIN_REMOVE_FLAG) ||"
+  ],
+  [
+    "            if (weapons || wait++ || dialog || command.arg1 == 0U || command.arg1 > 10000U ||",
+    "            if (wait++ || dialog || command.arg1 == 0U || command.arg1 > 10000U ||"
+  ],
+  [
+    "        case 32U:\n            if (wait || dialog || grants || notes || count != 1U || weapons++ ||\n                command.arg1 != 1U || (command.arg2 & CHAIN_REMOVE_FLAG) ||\n                !passwordAncestor(&d,start,state,runFlags,keys)) return 0;\n            break;\n        case 21U:\n            if (weapons || wait || dialog || grants++ ||",
+    "        case 21U:\n            if (wait || dialog || grants++ ||"
+  ],
+  [
+    "    uint8_t state, wait = 0U, dialog = 0U, count = 0U, notes = 0U, grants = 0U;\n    uint8_t weapons = 0U;",
+    "    uint8_t state, wait = 0U, dialog = 0U, count = 0U, notes = 0U, grants = 0U;"
+  ],
+  [
+    "/* The bounded ENABLEWEAPONS -> no-back dialog family is only admitted\n * when the current state also owns an earlier authored PASSWORD. */\nstatic int passwordAncestor(const EspMapEventDescriptor* d, uint8_t start,\n                            uint8_t state, uint32_t flags, uint32_t keys) {\n    EspMapEventFilterPlan filter;\n    if (!EspMapEventFilter_prepare(d, state, 0U, flags, keys, &filter)) return 0;\n    for (uint32_t off=0U; off+1U<start; ++off) {\n        EspMapEventCommandFilterResult c;\n        uint8_t removed;\n        if (!EspMapScriptState_isCommandRemoved(d->firstCommandIndex+off,&removed) ||\n            !EspMapEventFilter_evaluate(d,&filter,off,removed,&c)) return 0;\n        if (c.decision==ESP_MAP_EVENT_COMMAND_ELIGIBLE && c.codeId==10U) return 1;\n    }\n    return 0;\n}\n\nstatic int plainWaitShape(uint16_t eventIndex, uint8_t start, uint32_t runFlags) {",
+    "static int plainWaitShape(uint16_t eventIndex, uint8_t start, uint32_t runFlags) {"
+  ],
+  [
+    "#include \"esp_native_gameplay_player_state.h\"\n#include \"esp_native_gameplay_weapon_control.h\"\n",
+    "#include \"esp_native_gameplay_player_state.h\"\n"
+  ]
+]
+
+
 def restore_pre_password_continuation(filename, source):
     binary = isinstance(source, bytes)
     if binary:
         source = source.decode("utf-8")
     if filename == "esp_native_gameplay_event_chain.c":
+        for current, former in MODAL_CHANGES:
+            assert source.count(current) == 1, ("PASSWORD modal inverse",current[:80])
+            source = source.replace(current, former, 1)
         for current, former in DOOR_CHANGES:
             assert source.count(current) == 1, ("PASSWORD door inverse",current[:80])
             source = source.replace(current, former, 1)

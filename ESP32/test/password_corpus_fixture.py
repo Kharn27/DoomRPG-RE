@@ -7,8 +7,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "ESP32/tools"))
 from game_complete_script_p3_inventory import MAPS, PROOF, Cursor, parse_pack, parse_bsp, name_hash, require, eligible
 
-# Explicit debt register after the P0c line-family candidate.
-DEFER = {("level03",39,0), ("level03",57,1), ("junction_destroyed",58,6)}
+# Explicit debt register after P0d1 modal continuation candidate.
+DEFER = {("level03",39,0)}
 def generate():
     entries = parse_pack((ROOT / "sdroot/DoomRPG-ESP32.pak").read_bytes())
     lines = ["/* Generated host-only from CRC-checked PAK; no string payloads. */"]
@@ -55,6 +55,6 @@ def generate():
     require(len(cases)==31 and observed_defer==DEFER,"PASSWORD manifest drift")
     lines.append("static const PasswordCorpusCase passwordCorpus[]={"+",\n".join(cases)+"};")
     Path(sys.argv[1]).write_text("\n".join(lines)+"\n")
-    print("[PASSWORD-FIXTURE] generated 31 commands, 28 expected admissions / 3 known refusals; no commercial text")
+    print("[PASSWORD-FIXTURE] generated 31 commands, 30 expected admissions / 1 known refusal; no commercial text")
 if __name__ == "__main__":
     generate()

@@ -32,6 +32,7 @@
 #include "esp_native_gameplay_gib_fx.h"
 #include "esp_native_gameplay_note_prefix.h"
 #include "esp_native_gameplay_player_state.h"
+#include "esp_native_gameplay_weapon_control.h"
 #include "esp_native_level_gate.h"
 #include "esp_native_resident_gameplay.h"
 #include "esp_native_audio_intent.h"
@@ -416,6 +417,22 @@ static EspNativeGameplayDialogBeginStatus validateDialogCommand(
  * its first no-back dialog. All eligible commands must belong to this
  * closure; no state change before the second dialog, no nested gate,
  * no removed modal boundary and no unknown world effect. */
+/* The bounded ENABLEWEAPONS -> no-back dialog family is only admitted
+ * when the current state also owns an earlier authored PASSWORD. */
+static int passwordAncestor(const EspMapEventDescriptor* d, uint8_t start,
+                            uint8_t state, uint32_t flags, uint32_t keys) {
+    EspMapEventFilterPlan filter;
+    if (!EspMapEventFilter_prepare(d, state, 0U, flags, keys, &filter)) return 0;
+    for (uint32_t off=0U; off+1U<start; ++off) {
+        EspMapEventCommandFilterResult c;
+        uint8_t removed;
+        if (!EspMapScriptState_isCommandRemoved(d->firstCommandIndex+off,&removed) ||
+            !EspMapEventFilter_evaluate(d,&filter,off,removed,&c)) return 0;
+        if (c.decision==ESP_MAP_EVENT_COMMAND_ELIGIBLE && c.codeId==10U) return 1;
+    }
+    return 0;
+}
+
 static int plainWaitShape(uint16_t eventIndex, uint8_t start, uint32_t runFlags) {
     EspMapEventDescriptor d;
     EspMapEventFilterPlan filter;
@@ -424,6 +441,7 @@ static int plainWaitShape(uint16_t eventIndex, uint8_t start, uint32_t runFlags)
     EspMapStringRef text;
     uint32_t keys, offset;
     uint8_t state, wait = 0U, dialog = 0U, count = 0U, notes = 0U, grants = 0U;
+    uint8_t weapons = 0U;
     if (!eventDescriptorForIndex(eventIndex, &d) || start == 0U ||
         !EspMapEvents_getCommand(&d, start - 1U, &command) ||
         command.id != 26U || !currentPlayerKeys(&keys) ||
@@ -438,12 +456,17 @@ static int plainWaitShape(uint16_t eventIndex, uint8_t start, uint32_t runFlags)
         if (eligible.decision != ESP_MAP_EVENT_COMMAND_ELIGIBLE) continue;
         if (++count > ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_MAX_COMMANDS) return 0;
         switch (command.id) {
+        case 32U:
+            if (wait || dialog || grants || notes || count != 1U || weapons++ ||
+                command.arg1 != 1U || (command.arg2 & CHAIN_REMOVE_FLAG) ||
+                !passwordAncestor(&d,start,state,runFlags,keys)) return 0;
+            break;
         case 21U:
-            if (wait || dialog || grants++ ||
+            if (weapons || wait || dialog || grants++ ||
                 ((command.arg1 & 255U) != 0U && (command.arg1 & 255U) != 2U)) return 0;
             break;
         case 37U:
-            if (wait++ || dialog || command.arg1 == 0U || command.arg1 > 10000U ||
+            if (weapons || wait++ || dialog || command.arg1 == 0U || command.arg1 > 10000U ||
                 (command.arg2 & CHAIN_REMOVE_FLAG)) return 0;
             break;
         case 4U:
@@ -455,7 +478,7 @@ static int plainWaitShape(uint16_t eventIndex, uint8_t start, uint32_t runFlags)
                 !text.length || text.length + 1U > ESP_NATIVE_GAMEPLAY_DIALOG_TEXT_CAPACITY) return 0;
             break;
         case 26U:
-            if (!wait || dialog++ || (command.arg2 & CHAIN_REMOVE_FLAG) ||
+            if ((!wait && !weapons) || dialog++ || (command.arg2 & CHAIN_REMOVE_FLAG) ||
                 !EspMapStrings_getRef(command.arg1, &text) || !text.length ||
                 text.length + 1U > ESP_NATIVE_GAMEPLAY_DIALOG_TEXT_CAPACITY) return 0;
             break;
@@ -470,7 +493,7 @@ static int plainWaitShape(uint16_t eventIndex, uint8_t start, uint32_t runFlags)
         }
         }
     }
-    return wait == 1U && dialog == 1U;
+    return (wait == 1U || weapons == 1U) && dialog == 1U;
 }
 
 static EspNativeGameplayEventChainPreflightStatus buildPlanInternal(
@@ -531,7 +554,10 @@ static EspNativeGameplayEventChainPreflightStatus buildPlanInternal(
         if (filtered.decision != ESP_MAP_EVENT_COMMAND_ELIGIBLE) continue;
         if (!(chainOpcodeSupported(filtered.codeId) ||
               (postDialog && (filtered.codeId == 4U || filtered.codeId == 42U)) ||
-              (postPassword && (filtered.codeId == 4U || filtered.codeId == 42U)) ||
+              (postPassword && (filtered.codeId == 4U || filtered.codeId == 42U ||
+                                filtered.codeId == 36U)) ||
+              ((plainMask || (interactionOwns(eventIndex) && transaction.continuation.plainWait)) &&
+               filtered.codeId == 32U) ||
               ((postDialog || postPassword) && modalDoorCode(filtered.codeId)) ||
               ((plainMask || interactionOwns(eventIndex)) &&
                interactionOpcodeSupported(filtered.codeId))) ||
@@ -554,6 +580,20 @@ static EspNativeGameplayEventChainPreflightStatus buildPlanInternal(
             (!EspMapLineState_isReady() ||
              !EspMapLineTextureState_isReady())) {
             return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_NOT_READY;
+        }
+        if (filtered.codeId == 36U && postPassword) {
+            EspMapByteCode refresh;
+            if (!EspMapEvents_getCommand(&descriptor, offset, &refresh) || refresh.arg1 != 0U)
+                return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_UNSUPPORTED;
+        }
+        if (filtered.codeId == 32U) {
+            EspMapByteCode weapons;
+            const EspNativeGameplayPlayerState* player = EspNativeGameplayPlayerState_view();
+            if (!EspMapEvents_getCommand(&descriptor, offset, &weapons) || weapons.arg1 != 1U)
+                return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_UNSUPPORTED;
+            if (!player || player->active != 1U ||
+                player->weapon >= ESP_NATIVE_GAMEPLAY_PLAYER_WEAPON_LIMIT)
+                return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_NOT_READY;
         }
         if (modalDoorCode(filtered.codeId)) {
             EspMapByteCode lineCommand;
@@ -1276,8 +1316,44 @@ static EspNativeGameplayDialogResumeStatus executeChain(
             /* Validated capture family, armed by the following WAIT boundary.
              * No legacy ParticleSystem or gameplay RNG is materialized. */
         }
-        else if (interactionOwns(close->sourceEventIndex) && command.id == 36U) {
+        else if ((interactionOwns(close->sourceEventIndex) || transaction.passwordSegment) &&
+                 command.id == 36U) {
             /* Settled facing/view refresh is performed by the enclosing frame. */
+        }
+        else if (interactionOwns(close->sourceEventIndex) && transaction.continuation.plainWait &&
+                 command.id == 32U) {
+            EspNativeGameplayPlayerState before, next;
+            if (command.arg1 != 1U || !EspNativeGameplayPlayerState_snapshot(&before) ||
+                before.weapon >= ESP_NATIVE_GAMEPLAY_PLAYER_WEAPON_LIMIT) goto failed;
+            if (!transaction.playerCaptured) {
+                transaction.playerBefore = before;
+                transaction.playerCaptured = 1U;
+            }
+            next = before;
+            /* Legacy Player_restoreWeapons: keep the current familiar when both
+             * masks contain one; merge the remaining disabled ownership. */
+            if ((next.weapons & 0x0e00U) && (next.disabledWeapons & 0x0e00U))
+                next.disabledWeapons &= (uint16_t)~0x0e00U;
+            next.weapons |= next.disabledWeapons;
+            next.disabledWeapons = 0U;
+            if (!EspNativeGameplayPlayerState_restore(&next)) goto failed;
+            if (!(next.weapons & (1U << next.weapon))) {
+                EspNativeGameplayInputState intent;
+                EspNativeGameplayWeaponControlResult selection;
+                EspNativeGameplayWeaponControlStatus selectionStatus;
+                memset(&intent, 0, sizeof(intent));
+                intent.action = ESP_NATIVE_GAMEPLAY_ACTION_NEXT_WEAPON;
+                selectionStatus = EspNativeGameplayWeaponControl_prepare(&intent, &selection);
+                if (selectionStatus == ESP_NATIVE_GAMEPLAY_WEAPON_CONTROL_PREPARED) {
+                    next.weapon = selection.weaponAfter;
+                    if (!EspNativeGameplayPlayerState_restore(&next)) goto failed;
+                } else if (selectionStatus != ESP_NATIVE_GAMEPLAY_WEAPON_CONTROL_UNCHANGED) goto failed;
+            }
+            if (memcmp(&before, &next, sizeof(next)) != 0) anyMutation = 1U;
+            printf("[SCRIPTWEAPONS] RESTORE event=%u owned=%04x->%04x disabled=%04x->0 weapon=%u->%u provisional=yes\n",
+                   (unsigned)close->sourceEventIndex, (unsigned)before.weapons,
+                   (unsigned)next.weapons, (unsigned)before.disabledWeapons,
+                   (unsigned)before.weapon, (unsigned)next.weapon);
         }
         else {
             EspMapOpcodeExecResult exec;

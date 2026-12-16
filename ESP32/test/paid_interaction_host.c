@@ -373,7 +373,10 @@ EspNativeIndexedBmpStatus EspNativeIndexedBmp_blit(
 EspNativeGameplayDialogBeginStatus EspNativeGameplayDialog_begin(
     uint16_t event, uint8_t offset, uint32_t flags) {
     assert(flags == 0x500U);
-    if (giveFixture) {
+    if (passwordFixture) {
+        assert(event==0U && offset==4U);
+        assert(removedBits[5]==1U);
+    } else if (giveFixture) {
         assert(event==giveFixture->event && (offset==giveFixture->firstDialog || offset==giveFixture->count-1U));
         for (unsigned i=offset+1U;i<giveFixture->count;++i)
             assert(removedBits[giveFixture->first+i]==(states[event]==0U && i<giveFixture->count-1U));
@@ -1188,6 +1191,62 @@ static void passwordDoorCases(void) {
     seed(10);
     puts("[PASSWORD-DOOR-HOST] PASS original event70 closure, open/lock/texture rollback, locked/target noops, close-lock-sound and bounded refusals");
 }
+/* Sector3 event57 exact bytecode, reduced one-event table. First no-back
+ * follows PASSWORD, second follows weapon restore. Native weapon selector
+ * and PlayerState are real; modal publication is controlled. */
+static EspNativeGameplayDialogClose seedPasswordWeapons(void) {
+    static const EspMapByteCode witness[]={
+        {26,7,0x100},{10,0x908,0x10100},{26,10,0x10100},
+        {32,1,0x10100},{26,11,0x10100},{19,0x140f,0x10100},{8,12,0x20100}
+    };
+    EspNativeGameplayDialogClose close=seedPassword();
+    runtime.eventCount=1; runtime.eventBytes=ESP_MAP_EVENT_RECORD_BYTES;
+    runtime.byteCodeCount=7; runtime.byteCodeBytes=7U*ESP_MAP_BYTECODE_RECORD_BYTES;
+    events[0]=655U|(7U<<19); memcpy(commands,witness,sizeof(witness));
+    states[0]=1U; passwordMessageIndex=11U;
+    close.sourceCommandOffset=2U; close.resumeCommandOffset=3U; close.dialogCodeId=26U;
+    EspNativeGameplayPlayerState initial;
+    assert(EspNativeGameplayPlayerState_snapshot(&initial));
+    initial.weapons=0x200U; initial.disabledWeapons=0x408U; initial.weapon=2U;
+    assert(EspNativeGameplayPlayerState_restore(&initial));
+    return close;
+}
+static void passwordModalCases(void) {
+    EspNativeGameplayDialogClose close=seedPasswordWeapons();
+    EspNativeGameplayDialogResumeResult result;
+    EspNativeGameplayPlayerState before, expected;
+    assert(EspNativeGameplayPlayerState_snapshot(&before));
+    assert(EspNativeGameplayEventChain_preflightDialogCommand(0,2,0x500)==
+           ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_OK);
+    assertPlayer(&before);
+    dialogOk=0;
+    assert(EspNativeGameplayEventChain_resumeDialog(&close,&result)==ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_EXEC_FAILED);
+    assertPlayer(&before);
+    assert(!dialogActive);
+    assert(states[0]==1U && !removedBits[5]);
+    dialogOk=1;
+    assert(EspNativeGameplayEventChain_resumeDialog(&close,&result)==ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_PAUSED);
+    expected=before; expected.weapons=0x208U; expected.disabledWeapons=0U; expected.weapon=3U;
+    assertPlayer(&expected);
+    assert(dialogActive && openedOffset==4U && states[0]==1U &&
+           !result.rollbackAvailable && !EspNativeGameplayEventChain_isWaiting());
+    dialogActive=0; close.sourceCommandOffset=4U; close.resumeCommandOffset=5U;
+    assert(EspNativeGameplayEventChain_resumeDialog(&close,&result)==ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK);
+    assert(states[0]==2U && EspNativeGameplayEventChain_commit(&result));
+    assertPlayer(&expected);
+    assert(!EspNativeGameplayEventChain_rollbackDialogResume(&result));
+    close=seedPasswordWeapons(); commands[1].id=7U;
+    assert(EspNativeGameplayEventChain_preflightDialogCommand(0,2,0x500)!=ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_OK);
+    close=seedPasswordWeapons(); commands[3].arg1=0U;
+    assert(EspNativeGameplayEventChain_preflightDialogCommand(0,2,0x500)!=ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_OK);
+    close=seedPasswordOpen(); commands[1]=(EspMapByteCode){36,0,0x100};
+    assert(EspNativeGameplayEventChain_executeRange(0,1,2,0x500,&result)==ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK);
+    assert(!result.mutated && EspNativeGameplayEventChain_commit(&result));
+    close=seedPasswordOpen(); commands[1]=(EspMapByteCode){36,1,0x100};
+    assert(EspNativeGameplayEventChain_preflightRange(0,1,2,0x500)==ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_UNSUPPORTED);
+    seed(10);
+    puts("[PASSWORD-MODAL-HOST] PASS restoreWeapons familiar merge, ammo selection, successor no-back commit/rollback, provenance and REFRESHVIEW");
+}
 #ifdef PASSWORD_CORPUS_HOST
 /* Real Password_begin/taps/takeCompletion and real EventChain preflight.
  * PAK lengths and bytecode are exact; glyphs, string bytes and display IO
@@ -1251,9 +1310,9 @@ static void passwordCorpusCases(void) {
             passwordCorpusCase=NULL;
         }
     }
-    assert(opened==28 && refused==3 && completions==84);
+    assert(opened==30 && refused==1 && completions==90);
     seed(10);
-    puts("[PASSWORD-CORPUS-HOST] PASS 31/31 source routes, admitted=28 refused=3 completions=84; suffix execution not implied");
+    puts("[PASSWORD-CORPUS-HOST] PASS 31/31 source routes, admitted=30 refused=1 completions=90; suffix execution not implied");
 }
 #endif
 
@@ -1263,6 +1322,7 @@ int main(void) {
 #endif
     passwordMessageCases();
     passwordDoorCases();
+    passwordModalCases();
     givemapOriginalCases();
     creditCases();
     doctorCases();
