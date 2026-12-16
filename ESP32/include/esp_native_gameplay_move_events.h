@@ -110,6 +110,24 @@ const char* EspNativeGameplayMoveEvents_statusName(
 /* Integration hooks used by the scoped gameplay MOVE/render transaction. */
 void EspNativeGameplayMoveEvents_onFrameResult(int renderOk);
 
+/* Candidate non-modal MOVE boundary: caller owns the actual successful
+ * Dispatch_commitMove result and entire serialized action, including
+ * preflight of post-render work. No interleaved service, callback reentry,
+ * modal/message lease or arena change. A successful hold keeps the existing
+ * journal (even on a plain MOVE) open through exactly one frame result.
+ * On refusal/failure the caller must rollbackMove before any recovery render.
+ * The publisher must either reject with no effects or commit both activation
+ * owners; it must not touch the move journal. After its success no fallible
+ * work is allowed and the ordinary frame close runs once. No production
+ * caller or automatic admission; door presentation/automap remain separate. */
+struct EspNativeGameplayMoveResult_s;
+typedef int (*EspNativeGameplayMoveActivationPublish)(void* context);
+int EspNativeGameplayMoveEvents_holdActivationFrame(
+    const struct EspNativeGameplayMoveResult_s* move);
+int EspNativeGameplayMoveEvents_commitActivationFrame(
+    const struct EspNativeGameplayMoveResult_s* move,
+    EspNativeGameplayMoveActivationPublish publish, void* context);
+
 /* A pending dialog is readable only after the destination world frame rendered
  * successfully. finishPendingDialog() closes the rollback lease only after the
  * dialog presenter itself has opened successfully. On presenter failure the

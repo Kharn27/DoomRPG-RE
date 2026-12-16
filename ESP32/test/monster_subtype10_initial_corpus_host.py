@@ -232,6 +232,8 @@ def main():
                 assert r"\n" not in line, line
         from monster_subtype10_rotation_host import run_rotation
         run_rotation(src, ROOT / "ESP32/include")
+        from monster_subtype10_move_hold_host import run_move_hold
+        run_move_hold(src, ROOT / "ESP32/include")
         bridge_objects = []
         for unit in (ROOT / "ESP32/test/monster_subtype10_position_publish_host.c",
                      ROOT / "ESP32/test/monster_subtype10_resource_transaction_host.c",
