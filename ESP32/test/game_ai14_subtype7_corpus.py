@@ -19,9 +19,7 @@ def info(raw):
 def key(raw):
     v=info(raw)
     return (v&511)+(305 if v&0x40000 else 0)
-def audit(raw):
-    entries=parse_pack(raw)
-    require(len(entries)==241,"PAK entry count")
+def audit(entries):
     crc,flags,data=entries[name_hash("entities.db")]
     require(crc==0x4f2be32d and flags==0,"entity DB identity")
     defs=entity_defs(data)
@@ -52,5 +50,15 @@ if __name__=="__main__":
     original=Path(sys.argv[1]).read_bytes()
     shipped=Path(sys.argv[2]).read_bytes()
     require(hashlib.sha256(original).hexdigest()==PACK_SHA,"original PAK SHA")
-    require(audit(original)==audit(shipped),"shipped pair drift")
+    original_entries=parse_pack(original)
+    shipped_entries=parse_pack(shipped)
+    require(len(original_entries)==241,"original PAK entry count")
+    # Delivery may add/remove unrelated assets. Require byte-exact gameplay
+    # resources independently of the archive-wide index count.
+    for name in ("entities.db", *(m+".bsp" for m in MAPS)):
+        h=name_hash(name)
+        require(h in original_entries and h in shipped_entries,"missing gameplay resource "+name)
+        require(original_entries[h]==shipped_entries[h],"gameplay resource drift "+name)
+    require(audit(original_entries)==audit(shipped_entries),"shipped pair drift")
+    print(f"[SUBTYPE7-CORPUS] PAK entries original={len(original_entries)} shipped={len(shipped_entries)}",flush=True)
     print("[SUBTYPE7-CORPUS] PASS maps=13 parents=19 children=38 affectedMaps=6 original+shipped",flush=True)
