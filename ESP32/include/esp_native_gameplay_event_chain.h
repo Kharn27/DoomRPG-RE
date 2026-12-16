@@ -53,6 +53,11 @@ EspNativeGameplayEventChain_preflight(
     uint8_t resumeCommandOffset,
     uint32_t runFlags);
 
+/* Full early SCREENSHAKE/WAIT closure proof, INVALID when not this family. */
+EspNativeGameplayEventChainPreflightStatus
+EspNativeGameplayEventChain_preflightPasswordWait(
+    uint16_t eventIndex,uint8_t resumeCommandOffset,uint32_t runFlags);
+
 /* Bounded synchronous prefix proof used when another pause boundary (for
  * example DIALOG/DIALOGNOBACK) appears later in the same event. The end offset
  * is exclusive and no command at/after it is inspected or executed. */

@@ -7,8 +7,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "ESP32/tools"))
 from game_complete_script_p3_inventory import MAPS, PROOF, Cursor, parse_pack, parse_bsp, name_hash, require, eligible
 
-# Explicit debt register after P0d1 modal continuation candidate.
-DEFER = {("level03",39,0)}
+# No expected admission refusals after P0d2; execution and hardware separate.
+DEFER = set()
 def generate():
     entries = parse_pack((ROOT / "sdroot/DoomRPG-ESP32.pak").read_bytes())
     lines = ["/* Generated host-only from CRC-checked PAK; no string payloads. */"]
@@ -44,7 +44,8 @@ def generate():
             if denied: observed_defer.add(key)
             tail=[x for x in e["commands"] if x["offset"]>c["offset"] and
                   x["offset"] in eligible(e,state,0,0x500)]
-            dialog=next((x for x in tail if x["opcode"] in (8,26)),None)
+            boundary=next((x for x in tail if x["opcode"] in (8,26,37)),None)
+            dialog=boundary if boundary and boundary["opcode"] in (8,26) else None
             code=c["arg1"]&255; prompt=(c["arg1"]>>8)&255
             require(0<len(strings[code])<=16 and strings[code].isdigit() and
                     0<len(strings[prompt])<384 and code!=prompt,name+" code/prompt shape")
@@ -55,6 +56,6 @@ def generate():
     require(len(cases)==31 and observed_defer==DEFER,"PASSWORD manifest drift")
     lines.append("static const PasswordCorpusCase passwordCorpus[]={"+",\n".join(cases)+"};")
     Path(sys.argv[1]).write_text("\n".join(lines)+"\n")
-    print("[PASSWORD-FIXTURE] generated 31 commands, 30 expected admissions / 1 known refusal; no commercial text")
+    print("[PASSWORD-FIXTURE] generated 31 commands, 31 expected admissions / 0 known refusals; no commercial text")
 if __name__ == "__main__":
     generate()

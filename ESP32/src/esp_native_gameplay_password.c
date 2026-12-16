@@ -538,6 +538,7 @@ EspNativeGameplayPasswordBeginStatus EspNativeGameplayPassword_begin(
     uint32_t global;
     uint16_t i;
     int continuationFound;
+    int earlyWait;
 
     if ((passwordState() != NULL &&
          (password.active || password.completion.pending)) ||
@@ -571,7 +572,17 @@ EspNativeGameplayPasswordBeginStatus EspNativeGameplayPassword_begin(
         return ESP_NATIVE_GAMEPLAY_PASSWORD_BEGIN_INVALID;
     }
 
-    if (continuationFound > 0 &&
+    chainStatus = EspNativeGameplayEventChain_preflightPasswordWait(
+        eventIndex, (uint8_t)(commandOffset + 1U), runFlags);
+    earlyWait = chainStatus == ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_OK;
+    if (chainStatus == ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_NOT_READY)
+        return ESP_NATIVE_GAMEPLAY_PASSWORD_BEGIN_NOT_READY;
+    if (earlyWait) {
+        resumeDialogOffset=UINT8_MAX;
+        resumeDialogGlobal=UINT16_MAX;
+        resumeDialogCodeId=0U;
+    }
+    else if (continuationFound > 0 &&
         (resumeDialogCodeId == ESP_MAP_OPCODE_DIALOG ||
          resumeDialogCodeId == ESP_MAP_OPCODE_DIALOG_NO_BACK)) {
         chainStatus = EspNativeGameplayEventChain_preflightRange(
@@ -717,7 +728,7 @@ EspNativeGameplayPasswordBeginStatus EspNativeGameplayPassword_begin(
            (unsigned int)password.promptLength,
            (unsigned int)password.removedBefore,
            (unsigned int)password.removedAfter,
-           password.resumeIsDialog ? "dialog-pause" : "sync-chain",
+           earlyWait ? "script-wait" : (password.resumeIsDialog ? "dialog-pause" : "sync-chain"),
            (unsigned int)password.resumeDialogCodeId,
            (unsigned int)(password.resumeIsDialog
                               ? password.resumeDialogOffset

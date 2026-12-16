@@ -1711,6 +1711,12 @@ static void servicePasswordCompletion(
         else {
             resumeStatus =
                 EspNativeGameplayEventChain_resumeDialog(&completion->close, &resume);
+            if (resumeStatus == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_PAUSED &&
+                EspNativeGameplayEventChain_isWaiting()) {
+                printf("[RESIDENTGAMEPLAY] PASSWORD-PAUSE event=%u owner=SCRIPTWAIT message=journal turnAdvance=no\n",
+                       (unsigned)completion->close.sourceEventIndex);
+                return;
+            }
             if (resumeStatus != ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK &&
                 resumeStatus != ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_NO_COMMAND) {
                 printf("[RESIDENTGAMEPLAY] PASSWORD-RESUME-FAILED event=%u offset=%u status=%s\n",

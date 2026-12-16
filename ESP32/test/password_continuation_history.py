@@ -164,10 +164,115 @@ MODAL_CHANGES = [
 ]
 
 
+SHAKE_CHANGES = {
+  "esp_native_gameplay_event_chain.c": [
+    [
+      "        transaction.continuation.plainWait = 1U;\n        transaction.continuation.scriptShake = (uint8_t)shake;\n        status = resumeInteraction(close->sourceEventIndex, close->resumeCommandOffset,\n                                   close->runFlags, outResult, NULL);",
+      "        transaction.continuation.plainWait = 1U;\n        status = resumeInteraction(close->sourceEventIndex, close->resumeCommandOffset,\n                                   close->runFlags, outResult);"
+    ],
+    [
+      "                close->runFlags, &proof, shake?2:1) != ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_OK ||",
+      "                close->runFlags, &proof, 1) != ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_OK ||"
+    ],
+    [
+      "    const int shake=close && close->dialogCodeId==10U &&\n        close->sourceCommandOffset+1U==close->resumeCommandOffset &&\n        passwordShakeShape(close->sourceEventIndex,close->resumeCommandOffset,close->runFlags);\n    if (close != NULL && outResult != NULL && close->resumeRequested == 1U &&\n        (shake || plainWaitShape(close->sourceEventIndex, close->resumeCommandOffset, close->runFlags))) {",
+      "    if (close != NULL && outResult != NULL && close->resumeRequested == 1U &&\n        plainWaitShape(close->sourceEventIndex, close->resumeCommandOffset, close->runFlags)) {"
+    ],
+    [
+      "                   close->resumeCommandOffset, close->runFlags, outResult, NULL);",
+      "                   close->resumeCommandOffset, close->runFlags, outResult);"
+    ],
+    [
+      "        transaction.continuation.offset, transaction.continuation.runFlags, &result, render);",
+      "        transaction.continuation.offset, transaction.continuation.runFlags, &result);"
+    ],
+    [
+      "            if (transaction.continuation.scriptShake)\n                printf(\"[SCRIPTSHAKE] PRESENT amplitude=%u duration=%u rng=visual-local\\n\",\n                       (unsigned)transaction.continuation.shakeAmplitude,\n                       (unsigned)transaction.continuation.durationMs);\n            printf(\"[SCRIPTWAIT] PRESENT event=%u particles=%u rng=visual-local gameplayRng=untouched\\n\",",
+      "            printf(\"[SCRIPTWAIT] PRESENT event=%u particles=%u rng=visual-local gameplayRng=untouched\\n\","
+    ],
+    [
+      "        if ((transaction.continuation.scriptShake && !paintScriptShake(age)) ||\n            (!transaction.continuation.plainWait &&\n             !EspNativeGameplayGibFx_paintCapture",
+      "        if ((!transaction.continuation.plainWait &&\n             !EspNativeGameplayGibFx_paintCapture"
+    ],
+    [
+      "            ((transaction.continuation.plainWait && !transaction.continuation.scriptShake) ||\n             now - transaction.continuation.lastPaintMs <\n                 (transaction.continuation.scriptShake?ESP_NATIVE_PLAYER_PAIN_SHAKE_STEP_MS:50U))) return 1;",
+      "            (transaction.continuation.plainWait ||\n             now - transaction.continuation.lastPaintMs < 50U)) return 1;"
+    ],
+    [
+      "/* Original amplitude n gives [-n,n-1]. Local visual arithmetic, real\n * bounded shift primitive, no gameplay RNG or new framebuffer. */\nstatic int paintScriptShake(uint32_t age) {\n    uint8_t amp=transaction.continuation.shakeAmplitude;\n    uint32_t seed=0x9e3779b9U*(age/ESP_NATIVE_PLAYER_PAIN_SHAKE_STEP_MS+1U) ^\n                  transaction.continuation.eventIndex;\n    if (!amp || amp>2U || Esp32PlatformVideo_framebufferSizeBytes()!=160U*120U*2U)\n        return 0;\n    seed^=seed<<13U; seed^=seed>>17U; seed^=seed<<5U;\n    int8_t x=(int8_t)((int)(seed%(2U*amp))-(int)amp);\n    seed^=seed<<13U; seed^=seed>>17U; seed^=seed<<5U;\n    int8_t y=(int8_t)((int)(seed%(2U*amp))-(int)amp);\n    return EspNativePlayerPainVisual_shiftViewport(\n        (uint16_t*)Esp32PlatformVideo_framebuffer(),160U,120U,x,y);\n}\n\nint EspNativeGameplayEventChain_serviceWait(struct Render_s* render) {",
+      "int EspNativeGameplayEventChain_serviceWait(struct Render_s* render) {"
+    ],
+    [
+      "    if (pause == 26U) {\n        const int shake=transaction.continuation.scriptShake;\n        EspNativeGameplayFrameStats frame;\n        const EspPlayerViewState* view=EspPlayerView_view();\n        if (shake) {\n            /* Unshifted updated world before successor modal; prefix still provisional. */\n            if (!render || !view || !EspNativeGameplayFrame_renderTurn(render,(uint8_t)view->viewAngle,&frame)) {\n                if (transaction.active) {\n                    const int restored=restoreTransaction();\n                    clearTransaction();\n                    if (!restored) return ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_INVALID;\n                }\n                return ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_EXEC_FAILED;\n            }\n        }\n        if (EspNativeGameplayEventChain_beginDialogCommand(eventIndex, (uint8_t)offset, runFlags) !=\n                ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_OK) {\n            if (transaction.active) {\n                const int restored=restoreTransaction();\n                clearTransaction();\n                if (shake && (!restored ||\n                    !EspNativeGameplayFrame_renderTurn(render,(uint8_t)view->viewAngle,&frame)))\n                    return ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_INVALID;\n            }",
+      "    if (pause == 26U) {\n        if (EspNativeGameplayEventChain_beginDialogCommand(eventIndex, (uint8_t)offset, runFlags) !=\n                ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_OK) {\n            if (transaction.active) { (void)restoreTransaction(); clearTransaction(); }"
+    ],
+    [
+      "static EspNativeGameplayDialogResumeStatus resumeInteraction(uint16_t eventIndex,\n    uint8_t start, uint32_t runFlags, EspNativeGameplayDialogResumeResult* result,\n    struct Render_s* render) {",
+      "static EspNativeGameplayDialogResumeStatus resumeInteraction(uint16_t eventIndex,\n    uint8_t start, uint32_t runFlags, EspNativeGameplayDialogResumeResult* result) {"
+    ],
+    [
+      "            resumeInteraction(eventIndex, (uint8_t)(offset + 1U), runFlags, result, NULL);",
+      "            resumeInteraction(eventIndex, (uint8_t)(offset + 1U), runFlags, result);"
+    ],
+    [
+      "        else if (command.id == 29U && interactionOwns(close->sourceEventIndex) &&\n                 transaction.continuation.scriptShake) {\n            transaction.continuation.shakeAmplitude=(uint8_t)(command.arg1>>24U);\n            if (!stageMessage(\"Correct code!\")) goto failed;\n        }\n        else if (command.id == 42U) {\n            if (!stageSound((uint16_t)command.arg1, 3U)) goto failed;\n        }",
+      "        else if (command.id == 42U) {\n            if (!stageSound((uint16_t)command.arg1, 3U)) goto failed;\n        }"
+    ],
+    [
+      "EspNativeGameplayEventChainPreflightStatus\nEspNativeGameplayEventChain_preflightPasswordWait(\n    uint16_t eventIndex,uint8_t start,uint32_t runFlags) {\n    ChainPlan plan;\n    if (!passwordShakeShape(eventIndex,start,runFlags))\n        return ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_INVALID;\n    EspNativeGameplayEventChainPreflightStatus status=\n        buildPlanInternal(eventIndex,start,UINT16_MAX,runFlags,&plan,2);\n    if (status!=ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_OK) return status;\n    return ensureTransactionOwner()?ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_OK:\n        ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_NOT_READY;\n}\n\nEspNativeGameplayEventChainPreflightStatus\nEspNativeGameplayEventChain_maskForDialogBegin(",
+      "EspNativeGameplayEventChainPreflightStatus\nEspNativeGameplayEventChain_maskForDialogBegin("
+    ],
+    [
+      "              ((plainMask || (interactionOwns(eventIndex) && transaction.continuation.plainWait)) &&\n               filtered.codeId == 32U) ||\n              ((plainMask==2 || (interactionOwns(eventIndex) && transaction.continuation.scriptShake)) &&\n               filtered.codeId==29U) ||",
+      "              ((plainMask || (interactionOwns(eventIndex) && transaction.continuation.plainWait)) &&\n               filtered.codeId == 32U) ||"
+    ],
+    [
+      "/* Early WAIT is a different pause boundary from PASSWORD -> DIALOG.\n * Prove the complete frozen-state closure before admitting the keypad. */\nstatic int passwordShakeShape(uint16_t eventIndex, uint8_t start, uint32_t runFlags) {\n    EspMapEventDescriptor d;\n    EspMapEventFilterPlan filter;\n    EspMapEventCommandFilterResult eligible;\n    EspMapByteCode command;\n    EspMapStringRef text;\n    uint32_t keys, duration=0U;\n    uint8_t state, wait=0U, dialog=0U, count=0U, sounds=0U, hides=0U, tail=0U, removed;\n    if (!eventDescriptorForIndex(eventIndex,&d) || !passwordSuffix(&d,start) ||\n        !currentPlayerKeys(&keys) || !EspMapScriptState_getEventState(eventIndex,&state) ||\n        !EspMapEventFilter_prepare(&d,state,0U,runFlags,keys,&filter) ||\n        !EspMapScriptState_isCommandRemoved(d.firstCommandIndex+start-1U,&removed) ||\n        !EspMapEventFilter_evaluate(&d,&filter,start-1U,removed,&eligible) ||\n        eligible.decision!=ESP_MAP_EVENT_COMMAND_ELIGIBLE) return 0;\n    for (uint32_t off=start; off<d.commandCount; ++off) {\n        if (!EspMapScriptState_isCommandRemoved(d.firstCommandIndex+off,&removed) ||\n            !EspMapEventFilter_evaluate(&d,&filter,off,removed,&eligible) ||\n            !EspMapEvents_getCommand(&d,off,&command)) return 0;\n        if (eligible.decision!=ESP_MAP_EVENT_COMMAND_ELIGIBLE) continue;\n        if (++count>ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_MAX_COMMANDS) return 0;\n        switch (command.id) {\n        case 29U:\n            if (count!=1U || (command.arg2&CHAIN_REMOVE_FLAG) ||\n                ((command.arg1>>12U)&0xfffU)!=0U ||\n                (command.arg1>>24U)==0U || (command.arg1>>24U)>2U) return 0;\n            duration=command.arg1&0xfffU;\n            if (!duration) return 0;\n            break;\n        case 42U:\n            if (!duration || wait || ++sounds>2U || !(command.arg1&0xffffU)) return 0;\n            break;\n        case 37U:\n            if (!sounds || wait++ || command.arg1!=duration ||\n                (command.arg2&CHAIN_REMOVE_FLAG)) return 0;\n            break;\n        case ESP_MAP_OPCODE_HIDE:\n            if (!wait || dialog || ++hides>4U || (command.arg1&255U)>31U ||\n                ((command.arg1>>8U)&255U)>31U) return 0;\n            break;\n        case 26U:\n            if (!wait || !hides || dialog++ || (command.arg2&CHAIN_REMOVE_FLAG) ||\n                !EspMapStrings_getRef(command.arg1,&text) || !text.length ||\n                text.length+1U>ESP_NATIVE_GAMEPLAY_DIALOG_TEXT_CAPACITY) return 0;\n            break;\n        default: {\n            EspMapEventRef target;\n            uint32_t x=command.arg1&255U, y=(command.arg1>>8U)&255U;\n            if (!wait || !EspMapOpcodeExecutor_supports(command.id) || x>31U || y>31U ||\n                !EspMapEvents_findByTile(x+y*32U,&target) ||\n                (!dialog && target.index==eventIndex) ||\n                (command.id==ESP_MAP_OPCODE_CHANGE_STATE && ((command.arg1>>16U)&255U)>15U))\n                return 0;\n            if (dialog) ++tail;\n            break;\n        }\n        }\n    }\n    return duration && wait==1U && dialog==1U && hides && tail;\n}\n\nstatic EspNativeGameplayEventChainPreflightStatus buildPlanInternal(",
+      "static EspNativeGameplayEventChainPreflightStatus buildPlanInternal("
+    ],
+    [
+      "static EspNativeGameplayDialogResumeStatus resumeInteraction(uint16_t eventIndex,\n    uint8_t offset, uint32_t runFlags, EspNativeGameplayDialogResumeResult* result,\n    struct Render_s* render);",
+      "static EspNativeGameplayDialogResumeStatus resumeInteraction(uint16_t eventIndex,\n    uint8_t offset, uint32_t runFlags, EspNativeGameplayDialogResumeResult* result);"
+    ],
+    [
+      "    uint8_t plainWait;\n    uint8_t scriptShake;\n    uint8_t shakeAmplitude;\n} ChainContinuation;",
+      "    uint8_t plainWait;\n} ChainContinuation;"
+    ],
+    [
+      "#include \"esp_native_gameplay_player_state.h\"\n#include \"esp_native_gameplay_player_pain_visual.h\"\n",
+      "#include \"esp_native_gameplay_player_state.h\"\n"
+    ]
+  ],
+  "esp_native_gameplay_password.c": [
+    [
+      "earlyWait ? \"script-wait\" : (password.resumeIsDialog ? \"dialog-pause\" : \"sync-chain\"),",
+      "password.resumeIsDialog ? \"dialog-pause\" : \"sync-chain\","
+    ],
+    [
+      "    chainStatus = EspNativeGameplayEventChain_preflightPasswordWait(\n        eventIndex, (uint8_t)(commandOffset + 1U), runFlags);\n    earlyWait = chainStatus == ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_OK;\n    if (chainStatus == ESP_NATIVE_GAMEPLAY_EVENT_CHAIN_PREFLIGHT_NOT_READY)\n        return ESP_NATIVE_GAMEPLAY_PASSWORD_BEGIN_NOT_READY;\n    if (earlyWait) {\n        resumeDialogOffset=UINT8_MAX;\n        resumeDialogGlobal=UINT16_MAX;\n        resumeDialogCodeId=0U;\n    }\n    else if (continuationFound > 0 &&\n        (resumeDialogCodeId == ESP_MAP_OPCODE_DIALOG ||",
+      "    if (continuationFound > 0 &&\n        (resumeDialogCodeId == ESP_MAP_OPCODE_DIALOG ||"
+    ],
+    [
+      "    int continuationFound;\n    int earlyWait;",
+      "    int continuationFound;"
+    ]
+  ],
+  "esp_native_resident_gameplay.c": [
+    [
+      "                EspNativeGameplayEventChain_resumeDialog(&completion->close, &resume);\n            if (resumeStatus == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_PAUSED &&\n                EspNativeGameplayEventChain_isWaiting()) {\n                printf(\"[RESIDENTGAMEPLAY] PASSWORD-PAUSE event=%u owner=SCRIPTWAIT message=journal turnAdvance=no\\n\",\n                       (unsigned)completion->close.sourceEventIndex);\n                return;\n            }\n            if (resumeStatus != ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK &&",
+      "                EspNativeGameplayEventChain_resumeDialog(&completion->close, &resume);\n            if (resumeStatus != ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK &&"
+    ]
+  ]
+}
+
+
 def restore_pre_password_continuation(filename, source):
     binary = isinstance(source, bytes)
     if binary:
         source = source.decode("utf-8")
+    for current, former in SHAKE_CHANGES.get(filename, []):
+        assert source.count(current) == 1, ("PASSWORD shake inverse",current[:80])
+        source = source.replace(current, former, 1)
     if filename == "esp_native_gameplay_event_chain.c":
         for current, former in MODAL_CHANGES:
             assert source.count(current) == 1, ("PASSWORD modal inverse",current[:80])
@@ -175,7 +280,7 @@ def restore_pre_password_continuation(filename, source):
         for current, former in DOOR_CHANGES:
             assert source.count(current) == 1, ("PASSWORD door inverse",current[:80])
             source = source.replace(current, former, 1)
-    for current, former in CHANGES[filename]:
+    for current, former in CHANGES.get(filename, []):
         assert source.count(current) == 1, (filename, "PASSWORD inverse anchor", current[:80])
         source = source.replace(current, former, 1)
     return source.encode("utf-8") if binary else source
