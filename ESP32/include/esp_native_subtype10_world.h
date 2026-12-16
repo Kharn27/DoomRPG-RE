@@ -49,6 +49,11 @@ int EspNativeSubtype10World_beginFreshMap(uint32_t arena, uint32_t enemyCount,
 const EspNativeSubtype10DeathOrigins*
 EspNativeSubtype10World_freshDeathOrigins(uint32_t arena);
 
+/* Same pure quiescent borrow predicate as bootstrap; does not establish
+ * freshness, empty history, or authority inside pending combat/splash. */
+const EspNativeSubtype10DeathOrigins*
+EspNativeSubtype10World_quiescentDeathOrigins(uint32_t arena);
+
 /* Historical checkpoint admission after authoritative topology/monster
  * restoration. A zero-enemy map owns no MonsterState or Position allocation;
  * only this boundary may construct its empty logical roster from the arena

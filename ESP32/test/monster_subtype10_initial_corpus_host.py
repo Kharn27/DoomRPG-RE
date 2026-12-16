@@ -230,6 +230,8 @@ def main():
         for line in capture_lines:
             if "source=transaction-final" in line or "CAPTURE-COMMIT" in line or "B5MC2B2-JOINT" in line:
                 assert r"\n" not in line, line
+        from monster_subtype10_rotation_host import run_rotation
+        run_rotation(src, ROOT / "ESP32/include")
         bridge_objects = []
         for unit in (ROOT / "ESP32/test/monster_subtype10_position_publish_host.c",
                      ROOT / "ESP32/test/monster_subtype10_resource_transaction_host.c",

@@ -270,6 +270,13 @@ EspNativeSubtype10World_freshDeathOrigins(uint32_t arena){
     return &combatOwner.deathOrigins;
 }
 
+const EspNativeSubtype10DeathOrigins*
+EspNativeSubtype10World_quiescentDeathOrigins(uint32_t arena){
+    /* The existing borrow predicate is independent of historical contents.
+     * Do not use this route inside pending combat or splash transactions. */
+    return EspNativeSubtype10World_freshDeathOrigins(arena);
+}
+
 static void expirePain(void) {
     if (combatOwner.view.painSpriteIndex == MONSTER_NO_SPRITE) return;
     if ((int32_t)(DoomRPG_GetUpTimeMS() - combatOwner.painUntilMs) >= 0) {

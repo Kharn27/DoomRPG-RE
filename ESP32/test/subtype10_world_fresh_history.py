@@ -102,7 +102,24 @@ def restore_pre_subtype10_activation_capture(data: bytes) -> bytes:
     assert hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest() == "4754ada2cb7fcaa4717266108b259705ed5b92f6", "B5m-c2a activation blob drift"
     return data
 
+# C2b3a: strip only the exact new pure borrow bodies before older inverses.
+ROTATION_BORROWS = {
+    "esp_native_gameplay_monster_position.c": ("d9c0dc2caa93eed3e3c581b6f72bbb42f7019c4f", "int EspNativeGameplayMonsterPosition_borrow(uint32_t arena,\n    const EspNativeGameplayMonsterPositionView** out) {\n    const EspMapRuntimeView* runtime=EspMapRuntime_view();\n    const EspNativeGameplayMonsterView* monsters=EspNativeGameplayMonsterState_view();\n    if(!out||!arena||!runtime||runtime->arenaFNV1a!=arena||pendingRestore)return 0;\n    if(!monsters){\n        if(positionRecords||positionView.active||positionView.records||\n           positionView.count||positionView.sourceArenaFNV1a)return 0;\n        *out=NULL;\n        return 1;\n    }\n    if(!monsters->records||!monsters->count||\n       monsters->count>ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT||\n       monsters->sourceArenaFNV1a!=arena||!positionRecords||\n       positionView.active!=1U||positionView.records!=positionRecords||\n       positionView.sourceArenaFNV1a!=arena||positionView.count!=monsters->count||\n       positionView.ownerBytes!=monsters->count*sizeof(*positionRecords))return 0;\n    for(uint32_t i=0U;i<monsters->count;++i)\n        if(positionRecords[i].spriteIndex!=monsters->records[i].spriteIndex)return 0;\n    if(positionView.stateFNV1a!=recordsFNV())return 0;\n    *out=&positionView;\n    return 1;\n}\n\n"),
+    "esp_native_gameplay_monster_combat.c": ("c87a4363771f1807992c1030b3a000852aeae0c6", "const EspNativeSubtype10DeathOrigins*\nEspNativeSubtype10World_quiescentDeathOrigins(uint32_t arena){\n    /* The existing borrow predicate is independent of historical contents.\n     * Do not use this route inside pending combat or splash transactions. */\n    return EspNativeSubtype10World_freshDeathOrigins(arena);\n}\n\n"),
+}
+
+def restore_pre_subtype10_rotation_borrows(name: str, data: bytes) -> bytes:
+    if name not in ROTATION_BORROWS:
+        return data
+    blob, body = ROTATION_BORROWS[name]
+    body = body.encode()
+    assert data.count(body) == 1, (name, "C2b3a borrow delta drift")
+    data = data.replace(body, b"", 1)
+    assert hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest() == blob, (name, "C2b2-R blob drift")
+    return data
+
 def restore_pre_subtype10_world_fresh(name: str, data: bytes) -> bytes:
+    data = restore_pre_subtype10_rotation_borrows(name, data)
     if name == "esp_native_gameplay_monster_activation_gate.c":
         data = restore_pre_subtype10_activation_capture(data)
     if name not in EDITS:
@@ -116,6 +133,8 @@ def restore_pre_subtype10_world_fresh(name: str, data: bytes) -> bytes:
     return data
 
 def check_fresh_routes(src):
+    for name in ROTATION_BORROWS:
+        restore_pre_subtype10_rotation_borrows(name, (src / name).read_bytes())
     for name in EDITS:
         restore_pre_subtype10_world_fresh(name, (src / name).read_bytes())
     state = (src / "esp_native_gameplay_monster_state.c").read_text()
