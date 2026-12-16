@@ -2299,3 +2299,32 @@ int EspNativeGameplayMoveEvents_moveFrameQuiet(void) {
     return !transaction.active;
 }
 #endif
+
+/* Read-only admission: no event record at either endpoint, even filtered.
+ * Unlike inspectPhase this cannot initialize or replay speculative owners. */
+int EspNativeGameplayMoveEvents_plainAdmission(
+    const EspNativeGameplayMoveResult* move) {
+    const EspMapRuntimeView* runtime = EspMapRuntime_view();
+    if (!move || !move->sequence || move->prepared != 1U ||
+        move->committed || move->rolledBack ||
+        move->sourceTile >= ESP_MAP_EVENT_TILE_COUNT ||
+        move->destTile >= ESP_MAP_EVENT_TILE_COUNT ||
+        move->sourceTile == move->destTile ||
+        transaction.active || transaction.activationFrameHold ||
+        showBatchOwner.active || showBatchOwner.previewValid ||
+        mixedBatchOwner.active || mixedBatchOwner.previewValid ||
+        !runtime || !EspMapRuntime_isLoaded() ||
+        !EspMapScriptState_isReady() || !EspMapLineState_isReady() ||
+        !EspNativeGameplayStatusMessage_isReady() ||
+        runtime->eventCount > UINT16_MAX ||
+        runtime->eventBytes != runtime->eventCount * ESP_MAP_EVENT_RECORD_BYTES ||
+        (runtime->eventCount && !runtime->events)) return 0;
+    /* A failed immutable read is not proof of absence. */
+    for (uint32_t i = 0U; i < runtime->eventCount; ++i) {
+        uint32_t value;
+        if (!EspMapRuntime_getEvent(i, &value)) return 0;
+        const uint32_t tile = value & ESP_MAP_EVENT_TILE_MASK;
+        if (tile == move->sourceTile || tile == move->destTile) return 0;
+    }
+    return 1;
+}

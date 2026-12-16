@@ -121,6 +121,10 @@ void EspNativeGameplayMoveEvents_onFrameResult(int renderOk);
  * work is allowed and the ordinary frame close runs once. No production
  * caller or automatic admission; door presentation/automap remain separate. */
 struct EspNativeGameplayMoveResult_s;
+/* Strict first candidate: no endpoint event record and no outstanding
+ * MOVE/SHOW/mixed lease. Caller owns the prepared dispatch and serialization. */
+int EspNativeGameplayMoveEvents_plainAdmission(
+    const struct EspNativeGameplayMoveResult_s* move);
 typedef int (*EspNativeGameplayMoveActivationPublish)(void* context);
 int EspNativeGameplayMoveEvents_holdActivationFrame(
     const struct EspNativeGameplayMoveResult_s* move);

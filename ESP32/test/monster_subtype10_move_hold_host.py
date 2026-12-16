@@ -14,6 +14,10 @@ NEW_BODY = "/* No new journal: retain the existing one, or an empty lease when M
 BASE_BLOB = "36d2773d9db2d3d298c60a3771a8c79fcb400c49"
 
 def restore_pre_subtype10_move_hold(data: bytes) -> bytes:
+    # Exact inverse of the later pure admission append.
+    plain = "\n/* Read-only admission: no event record at either endpoint, even filtered.\n * Unlike inspectPhase this cannot initialize or replay speculative owners. */\nint EspNativeGameplayMoveEvents_plainAdmission(\n    const EspNativeGameplayMoveResult* move) {\n    const EspMapRuntimeView* runtime = EspMapRuntime_view();\n    if (!move || !move->sequence || move->prepared != 1U ||\n        move->committed || move->rolledBack ||\n        move->sourceTile >= ESP_MAP_EVENT_TILE_COUNT ||\n        move->destTile >= ESP_MAP_EVENT_TILE_COUNT ||\n        move->sourceTile == move->destTile ||\n        transaction.active || transaction.activationFrameHold ||\n        showBatchOwner.active || showBatchOwner.previewValid ||\n        mixedBatchOwner.active || mixedBatchOwner.previewValid ||\n        !runtime || !EspMapRuntime_isLoaded() ||\n        !EspMapScriptState_isReady() || !EspMapLineState_isReady() ||\n        !EspNativeGameplayStatusMessage_isReady() ||\n        runtime->eventCount > UINT16_MAX ||\n        runtime->eventBytes != runtime->eventCount * ESP_MAP_EVENT_RECORD_BYTES ||\n        (runtime->eventCount && !runtime->events)) return 0;\n    /* A failed immutable read is not proof of absence. */\n    for (uint32_t i = 0U; i < runtime->eventCount; ++i) {\n        uint32_t value;\n        if (!EspMapRuntime_getEvent(i, &value)) return 0;\n        const uint32_t tile = value & ESP_MAP_EVENT_TILE_MASK;\n        if (tile == move->sourceTile || tile == move->destTile) return 0;\n    }\n    return 1;\n}\n".encode()
+    assert data.count(plain) == 1, "plain admission inverse drift"
+    data = data.replace(plain, b"", 1)
     for old, new in ((OLD_STRUCT, NEW_STRUCT), (OLD_FRAME, NEW_FRAME), ("", NEW_BODY)):
         old, new = old.encode(), new.encode()
         assert data.count(new) == 1, "C2b3b1 exact delta drift"

@@ -6,50 +6,17 @@
 #include "esp_native_subtype10_rotation.h"
 #include "esp_native_subtype10_world.h"
 
-typedef struct RotationOwners_s {
-    EspNativeGameplayMonsterView emptyMonsters;
-    EspNativeGameplayMonsterPositionView emptyPositions;
-    const EspNativeGameplayMonsterView* monsters;
-    const EspNativeGameplayMonsterPositionView* positions;
-    const EspNativeSubtype10DeathOrigins* origins;
-} RotationOwners;
-
-/* No ensure, no invented history and no fallback to the historical gate.
- * Reacquire after render: borrowed identities are not commit receipts. */
-static int borrowRotationOwners(uint32_t arena,RotationOwners* out){
-    const EspMapRuntimeView* runtime=EspMapRuntime_view();
-    const EspMapSpriteTopologyView* topology=EspMapSpriteTopology_view();
-    const EspNativeSubtype10World* world=EspNativeSubtype10World_view(arena);
-    if(!arena||!runtime||runtime->arenaFNV1a!=arena||!topology||
-       !EspMapRuntime_isLoaded()||!EspMapSpriteTopology_isReady()||
-       topology->spriteCount!=runtime->mapSpriteCount||
-       !world||!world->lifecycle.orderKnown||
-       EspNativeDoorAnimator_hasPendingFrames())return 0;
-    out->monsters=EspNativeGameplayMonsterState_view();
-    if(!EspNativeGameplayMonsterPosition_borrow(arena,&out->positions))return 0;
-    if(!topology->enemyCount){
-        if(out->monsters||out->positions)return 0;
-        out->emptyMonsters.sourceArenaFNV1a=arena;
-        out->emptyPositions.sourceArenaFNV1a=arena;
-        out->emptyPositions.active=1U;
-        out->monsters=&out->emptyMonsters;
-        out->positions=&out->emptyPositions;
-    }else if(!out->monsters||!out->positions||
-             out->monsters->count!=topology->enemyCount)return 0;
-    out->origins=EspNativeSubtype10World_quiescentDeathOrigins(arena);
-    return EspNativeSubtype10Reservations_valid(&world->reservations,&world->lifecycle,
-        out->monsters,out->positions,out->origins);
-}
+#include "esp_native_subtype10_action_owners.h"
 
 EspNativeSubtype10RotationResult EspNativeSubtype10Rotation_run(
     uint32_t arena,const EspPlayerViewState* beforeView,
     const EspPlayerViewState* afterView,const EspNativeGameplayTurnState* beforeTurn,
     const EspNativeGameplayTurnState* afterTurn,EspNativeGameplayDispatchResult* result,
     EspNativeSubtype10RotationRender render,void* context){
-    RotationOwners owners={0};
+    ActionOwners owners={0};
     EspNativeMonsterActivationCapture capture={0};
     if(!render||!beforeView||!afterView||!beforeTurn||!afterTurn||!result||
-       !borrowRotationOwners(arena,&owners)||
+       !borrowActionOwners(arena,&owners)||
        !EspNativeGameplayMonsterActivation_beginCapture(arena,&capture))
         return ESP_SUBTYPE10_ROTATION_REJECTED;
     uint32_t ticket=capture.ticket;
@@ -59,7 +26,7 @@ EspNativeSubtype10RotationResult EspNativeSubtype10Rotation_run(
             ESP_SUBTYPE10_ROTATION_REJECTED:ESP_SUBTYPE10_ROTATION_FATAL;
     }
     if(render(context,(uint8_t)afterView->viewAngle,0)&&
-       borrowRotationOwners(arena,&owners)&&
+       borrowActionOwners(arena,&owners)&&
        EspNativeGameplayMonsterActivation_commitCapture(&capture,ticket,
            owners.monsters,owners.positions,owners.origins))
         return ESP_SUBTYPE10_ROTATION_COMMITTED;
