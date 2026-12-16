@@ -5,7 +5,8 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
-#include "esp_native_subtype7_spawn.h"
+#include "esp_native_subtype7_lifecycle.h"
+_Static_assert(sizeof(EspNativeSubtype7PairState)==8U,"pair candidate size");
 
 typedef struct { int eSubType; } Def;
 typedef struct { int x,y; } Monster;
@@ -147,6 +148,38 @@ static void compareNative(int first,int second,int already) {
     assert(p.consumeFirstDeath==(unsigned)!already);
     skipSentinel();
     assert(nativeQueries==queries);
+    /* Compare the first-death lifecycle candidate for every legacy placement,
+     * for all three authored parent/child definition pairs. */
+    for (unsigned k=38U;k<=40U;++k) {
+        const EspNativeSubtype7AuthoredSprite parent={k|(occupied&1U?0x10000U:0U),59,672,672,1,7};
+        const EspNativeSubtype7AuthoredSprite a={(k-9U)|0x10000U,60,672,672,1,4};
+        const EspNativeSubtype7AuthoredSprite b={(k-9U)|0x10000U,61,672,672,1,4};
+        EspNativeSubtype7PairState s;
+        EspNativeSubtype7FirstDeath tx;
+        assert(EspNativeSubtype7Pair_init(123,&parent,&a,&b,&s));
+        if (already) s.flags=(uint8_t)(1U|((occupied&3U)<<1));
+        const EspNativeSubtype7PairState before=s;
+        nativeQueries=0;
+        assert(EspNativeSubtype7Pair_prepareFirstDeath(&s,123,330,playerDest(),
+                                                      nativeOccupied,NULL,&tx));
+        assert(memcmp(&s,&before,sizeof s)==0);
+        assert(tx.next.arenaFNV==s.arenaFNV && tx.next.parentSprite==59 &&
+               tx.next.parentDef==k);
+        assert(tx.next.flags==(already?s.flags:(1U|(first<0?2U:0U)|(second<0?4U:0U))));
+        assert(tx.placement.firstTile==p.firstTile && tx.placement.secondTile==p.secondTile &&
+               tx.placement.consumeFirstDeath==p.consumeFirstDeath);
+        skipSentinel();
+        assert(nativeQueries==queries);
+        /* Simulate a later parent death after resurrection at another tile. */
+        const EspNativeSubtype7PairState consumed=tx.next;
+        nativeQueries=0;
+        assert(EspNativeSubtype7Pair_prepareFirstDeath(&consumed,123,500,0,
+                                                      nativeOccupied,NULL,&tx));
+        assert(memcmp(&consumed,&tx.next,sizeof consumed)==0);
+        assert(tx.placement.firstTile==ESP_NATIVE_SUBTYPE7_NO_TILE &&
+               tx.placement.secondTile==ESP_NATIVE_SUBTYPE7_NO_TILE &&
+               !tx.placement.consumeFirstDeath && nativeQueries==0);
+    }
 }
 static int unavailable(void *ctx,uint16_t tile,uint16_t mask) {
     (void)ctx; (void)tile; (void)mask; return -1;
@@ -164,6 +197,38 @@ static void invalidNative(void) {
     assert(!EspNativeSubtype7Spawn_prepare(330,0,0,NULL,NULL,&p));
     assert(!EspNativeSubtype7Spawn_prepare(330,0,0,emptyWorld,NULL,NULL));
     assert(p.firstTile==17 && p.secondTile==23 && p.consumeFirstDeath==1);
+}
+static void invalidLifecycle(void) {
+    EspNativeSubtype7AuthoredSprite p={38,59,672,672,1,7},
+        a={29|0x10000U,60,672,672,1,4},b={29|0x10000U,61,672,672,1,4};
+    EspNativeSubtype7PairState s={44,1,40,7}, old=s;
+    assert(!EspNativeSubtype7Pair_init(0,&p,&a,&b,&s));
+    b.index=62;
+    assert(!EspNativeSubtype7Pair_init(123,&p,&a,&b,&s));
+    b.index=61; b.info=29;
+    assert(!EspNativeSubtype7Pair_init(123,&p,&a,&b,&s));
+    b.info=29|0x10000U; b.x++;
+    assert(!EspNativeSubtype7Pair_init(123,&p,&a,&b,&s));
+    b.x--; b.subtype=7;
+    assert(!EspNativeSubtype7Pair_init(123,&p,&a,&b,&s));
+    b.subtype=4; p.info=39;
+    assert(!EspNativeSubtype7Pair_init(123,&p,&a,&b,&s));
+    p.info=38;
+    assert(memcmp(&s,&old,sizeof s)==0);
+    assert(EspNativeSubtype7Pair_init(123,&p,&a,&b,&s));
+    EspNativeSubtype7FirstDeath tx, before;
+    memset(&tx,0xa5,sizeof tx); memcpy(&before,&tx,sizeof tx);
+    assert(!EspNativeSubtype7Pair_prepareFirstDeath(&s,124,330,0,emptyWorld,NULL,&tx));
+    assert(!EspNativeSubtype7Pair_prepareFirstDeath(&s,123,330,0,unavailable,NULL,&tx));
+    assert(!EspNativeSubtype7Pair_prepareFirstDeath(&s,123,0,100,emptyWorld,NULL,&tx));
+    for (unsigned f=0;f<256U;++f) {
+        s.flags=(uint8_t)f;
+        const int valid=(f==0U || (f<=7U && (f&1U)));
+        assert(EspNativeSubtype7Pair_valid(&s,123)==valid);
+        if (!valid)
+            assert(!EspNativeSubtype7Pair_prepareFirstDeath(&s,123,330,0,emptyWorld,NULL,&tx));
+    }
+    assert(memcmp(&tx,&before,sizeof tx)==0);
 }
 static void spawnCase(int gib,unsigned blocked,int playerTile,int already) {
     init(7,gib,blocked,playerTile,already); runLegacy();
@@ -223,6 +288,8 @@ int main(void) {
     }
     assert(spawn==768 && other==26);
     invalidNative();
+    invalidLifecycle();
+    printf("[SUBTYPE7-LIFECYCLE] PASS 2304 paired candidates + repeat deaths; identity, 256 flag values, stale arena and failure atomicity\n");
     printf("GAMEAI14 A2-P0 PASS legacy special death: %u spawn + %u other cases; native placement paired; publication unproven\n",spawn,other);
     return 0;
 }
