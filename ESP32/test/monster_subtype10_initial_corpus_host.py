@@ -222,7 +222,14 @@ def main():
                         str(src / "esp_native_gameplay_monster_activation_gate.c"),
                         str(src / "esp_native_subtype10_world.c"),
                         "-o", str(capture_exe)], check=True)
-        subprocess.run([str(capture_exe)], check=True)
+        capture_run = subprocess.run([str(capture_exe)], check=True, capture_output=True, text=True)
+        print(capture_run.stdout, end="")
+        capture_lines = capture_run.stdout.splitlines()
+        joint = [line for line in capture_lines if line.startswith("[SUBTYPE10-B5MC2B2-JOINT] PASS ")]
+        assert len(joint) == 3 and all(f"roster={n} " in line for n, line in zip((0, 1, 100), joint)), joint
+        for line in capture_lines:
+            if "source=transaction-final" in line or "CAPTURE-COMMIT" in line or "B5MC2B2-JOINT" in line:
+                assert r"\n" not in line, line
         bridge_objects = []
         for unit in (ROOT / "ESP32/test/monster_subtype10_position_publish_host.c",
                      ROOT / "ESP32/test/monster_subtype10_resource_transaction_host.c",

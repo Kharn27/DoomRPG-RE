@@ -252,11 +252,11 @@ int EspNativeGameplayMonsterActivation_commitCapture(
     for(uint16_t i=first;i<activationOwner.activeOrderCount;++i){
         const uint16_t sprite=activationOwner.activeOrder[i];
         const int ordinal=EspNativeMonsterLifecycle_ordinal(monsters,sprite);
-        printf("[MONSTERACT] ACTIVE sprite=%u subtype=%u tile=%u activeCount=%u activationOrder=%u source=transaction-final\\n",
+        printf("[MONSTERACT] ACTIVE sprite=%u subtype=%u tile=%u activeCount=%u activationOrder=%u source=transaction-final\n",
             (unsigned)sprite,(unsigned)monsters->records[ordinal].subtype,
             (unsigned)positions->records[ordinal].tileIndex,(unsigned)(i+1U),(unsigned)i);
     }
-    printf("[MONSTERACT] CAPTURE-COMMIT observed=%u gateAdded=%u gateDeferred=%u world=%u cold=%u\\n",
+    printf("[MONSTERACT] CAPTURE-COMMIT observed=%u gateAdded=%u gateDeferred=%u world=%u cold=%u\n",
         (unsigned)captured,(unsigned)(activationOwner.activeOrderCount-first),
         (unsigned)deferred,(unsigned)result,(unsigned)cold);
     return 1;

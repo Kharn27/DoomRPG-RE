@@ -79,6 +79,13 @@ JOINT_EDITS = [
 ]
 
 def restore_pre_subtype10_activation_joint(data: bytes) -> bytes:
+    # C2b2-R: restore the two original escaped diagnostic terminators first.
+    for marker in (b"source=transaction-final", b"world=%u cold=%u"):
+        corrected = marker + b"\\n"
+        original = marker + b"\\\\n"
+        assert data.count(corrected) == 1, "B5m-c2b2-R diagnostic delta drift"
+        data = data.replace(corrected, original, 1)
+    assert hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest() == "ac9236f8f91d147ff18b5dcbf87ae231d8019728", "B5m-c2b2 activation blob drift"
     for old, new in reversed(JOINT_EDITS):
         old, new = old.encode(), new.encode()
         assert data.count(new) == 1, "B5m-c2b2 exact activation delta drift"

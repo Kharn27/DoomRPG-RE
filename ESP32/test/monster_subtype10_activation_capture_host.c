@@ -116,7 +116,7 @@ static void exerciseJoint(unsigned count){
     assert(EspNativeSubtype10World_retire(arena));
     EspNativeGameplayMonsterActivation_reset();
 #undef COMMIT
-    printf("[SUBTYPE10-B5MC2B2-JOINT] PASS roster=%u gate=%u live=%u exact=1 unknown=closed provider=INVALID\\n",
+    printf("[SUBTYPE10-B5MC2B2-JOINT] PASS roster=%u gate=%u live=%u exact=1 unknown=closed provider=INVALID\n",
         count,gateCount,count);
 }
 
