@@ -19,6 +19,7 @@
 #include "esp_native_audio_intent.h" /* SOUND OFF never scans PAK before first frame */
 #include "esp_native_sfx_probe.h" /* drain one-shot PAK metadata before music starts */
 #include "esp_map_sprite_topology.h"
+#include "esp_native_subtype7_owner.h"
 #include "esp_native_first_frame.h"
 #include "esp_native_gameplay_action_engine.h"
 #include "esp_native_gameplay_monster_combat.h"
@@ -228,6 +229,7 @@ void EspNativeGameplaySession_reset(void) {
     EspNativeGameplayMonsterPosition_reset();
     EspNativeGameplayMonsterActivation_reset();
     EspNativeGameplayMonsterDrop_reset();
+    EspNativeSubtype7Owner_reset();
     EspNativeRngReplayGuard_reset();
     EspNativeGameplayStatusMessage_reset();
     EspNativeGameplayNotePrefix_reset();
@@ -511,6 +513,11 @@ void EspNativeGameplaySession_service(struct DoomRPG_s* doomRpgBase) {
                 return;
             }
 
+            /* Map-local identity/lifecycle only. Combat admission stays gated. */
+            if (!EspNativeSubtype7Owner_admit()) {
+                failSession("subtype7 lifecycle admission");
+                return;
+            }
             needsProjectile204 = mapNeedsMonsterProjectile204();
             if (needsProjectile204 < 0) {
                 failSession("monster projectile 204 topology census");

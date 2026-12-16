@@ -41,7 +41,7 @@ def run(raw,label):
 #include <string.h>
 #include "esp_map_runtime.h"
 #include "esp_map_sprite_topology.h"
-#include "esp_native_subtype7_catalog.h"
+#include "esp_native_subtype7_owner.h"
 #include "esp_heap_caps.h"
 '''+fixtures+r'''
 static EspMapRuntimeView view;
@@ -58,6 +58,63 @@ int EspAssetPack_readRange(const EspAssetPackEntry* e,uint32_t off,void* out,siz
     ++reads;
     if (!e || e->size!=sizeof(defs) || off>sizeof(defs) || n>sizeof(defs)-off) return 0;
     memcpy(out,defs+off,n);return 1;
+}
+static unsigned queries,ownerCases;
+static int occupied(void* ctx,uint16_t tile,uint16_t mask) {
+    assert(mask==ESP_NATIVE_SUBTYPE7_OCCUPANCY_MASK && tile<1024U);
+    ++queries;
+    return *(const int*)ctx;
+}
+static void exerciseOwner(const EspNativeSubtype7Catalog* fresh) {
+    EspNativeSubtype7Catalog old,after,check,bad;
+    EspNativeSubtype7OwnerTransaction tx,wrong,repeat;
+    const int freeWorld=0,blockedWorld=1;
+    EspNativeSubtype7Owner_reset();
+    assert(!EspNativeSubtype7Owner_snapshot(&old));
+    assert(EspNativeSubtype7Owner_admit());
+    assert(EspNativeSubtype7Owner_snapshot(&old));
+    assert(!memcmp(&old,fresh,sizeof old));
+    for (unsigned i=0;i<fresh->count;++i) {
+        uint16_t parent=fresh->records[i].parentSprite;
+        assert(!EspNativeSubtype7Owner_prepare(parent+1U,330,0,occupied,(void*)&freeWorld,&tx));
+        assert(EspNativeSubtype7Owner_prepare(parent,330,0,occupied,(void*)&blockedWorld,&tx));
+        assert(EspNativeSubtype7Owner_snapshot(&after) && !memcmp(&after,&old,sizeof old));
+        wrong=tx;wrong.after.flags=1U;
+        assert(!EspNativeSubtype7Owner_commit(&wrong));
+        assert(!EspNativeSubtype7Owner_rollback(&tx));
+        assert(EspNativeSubtype7Owner_commit(&tx));
+        assert(!EspNativeSubtype7Owner_commit(&tx));
+        assert(EspNativeSubtype7Owner_admit());
+        assert(EspNativeSubtype7Owner_snapshot(&after));
+        check=old;check.records[i].flags=7U;
+        assert(!memcmp(&check,&after,sizeof after));
+        assert(EspNativeSubtype7Owner_rollback(&tx));
+        assert(!EspNativeSubtype7Owner_rollback(&tx));
+        assert(EspNativeSubtype7Owner_snapshot(&check) && !memcmp(&check,&old,sizeof old));
+        assert(!EspNativeSubtype7Owner_commit(&tx));
+        assert(EspNativeSubtype7Owner_restore(&after));
+        bad=after;bad.records[i].parentDef=bad.records[i].parentDef==38U?39U:38U;
+        assert(!EspNativeSubtype7Owner_restore(&bad));
+        bad=after;bad.records[i].flags=2;
+        assert(!EspNativeSubtype7Owner_restore(&bad));
+        queries=0;
+        assert(EspNativeSubtype7Owner_prepare(parent,500,0,occupied,(void*)&freeWorld,&repeat));
+        assert(!queries && !repeat.placement.consumeFirstDeath && repeat.after.flags==7U);
+        assert(EspNativeSubtype7Owner_commit(&repeat));
+        assert(EspNativeSubtype7Owner_snapshot(&check) && !memcmp(&check,&after,sizeof after));
+        assert(EspNativeSubtype7Owner_restore(&old));
+        assert(EspNativeSubtype7Owner_prepare(parent,330,0,occupied,(void*)&freeWorld,&tx));
+        assert(tx.after.flags==1U);
+        EspNativeSubtype7Owner_reset();
+        assert(EspNativeSubtype7Owner_admit());
+        assert(!EspNativeSubtype7Owner_commit(&tx)); /* same arena, new session */
+        assert(EspNativeSubtype7Owner_snapshot(&check) && !memcmp(&check,&old,sizeof old));
+        ++ownerCases;
+    }
+    view.arenaFNV1a^=1U;
+    assert(!EspNativeSubtype7Owner_snapshot(&check) && !EspNativeSubtype7Owner_admit());
+    view.arenaFNV1a^=1U;
+    EspNativeSubtype7Owner_reset();
 }
 static void exercise(const uint8_t* sp,size_t sb,uint32_t crc,unsigned count,
                      const EspNativeSubtype7CatalogRecord* expected) {
@@ -118,11 +175,13 @@ static void exercise(const uint8_t* sp,size_t sb,uint32_t crc,unsigned count,
             assert(!EspNativeSubtype7Catalog_valid(&bad,crc));
         }
     }
+    exerciseOwner(&c);
     assert(top->stateFNV1a==fnv && projected==p && allocations==a && reads==r);
 }
 int main(void) {
 '''+ '\n'.join(cases)+r'''
-    assert(parents==19U && children==38U);
+    assert(parents==19U && children==38U && ownerCases==19U);
+    puts("[SUBTYPE7-OWNER] PASS all 19 pairs; prepare/commit/undo, restore, repeat death, stale session, no world writes");
     EspMapSpriteTopology_reset();
     EspNativeSubtype7Catalog c={0};
     assert(!EspNativeSubtype7Catalog_buildFromRuntime(&c));
@@ -138,7 +197,7 @@ int main(void) {
         subprocess.run(['cc','-std=c11','-O2','-Wall','-Wextra','-Werror',
                         '-ffunction-sections','-fdata-sections',
                         '-I'+str(ROOT/'ESP32/include'),'-I'+str(ROOT/'ESP32/test/host_include'),
-                        str(source),*[str(src/f) for f in ('esp_map_access.c','esp_map_events.c','esp_map_sprite_topology.c','esp_native_subtype7_catalog.c')],
+                        str(source),*[str(src/f) for f in ('esp_map_access.c','esp_map_events.c','esp_map_sprite_topology.c','esp_native_subtype7_catalog.c','esp_native_subtype7_owner.c')],
                         '-Wl,--gc-sections','-o',str(binary)],check=True)
         subprocess.run([str(binary)],check=True)
     print(f'[SUBTYPE7-CATALOG] {label} direct EV_SHOW parent={parent_show} child={child_show}',flush=True)

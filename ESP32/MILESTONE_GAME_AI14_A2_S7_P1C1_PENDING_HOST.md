@@ -1,0 +1,10 @@
+# GAME-AI-14 A2-S7 P1c1 — permanent lifecycle owner (pending CI)
+Base c2e164a8c9f45747139f34513927969d86653351, P1b push/PR 49860347848 / 49860367223 all six jobs PASS. P1b real catalog 26 map admissions, 19/38 per PAK, six direct EV_SHOW parent targets and zero child targets. Refs #442 and #544.
+
+Install one static 40-byte catalog plus 4-byte monotonic revision, with no heap. Admission in session dependency stage before gameplay input, reset in the existing raw session teardown (including same-map LOAD). Admission is idempotent and refuses stale arena; reset destroys all birth flags. Revision never wraps; stale transactions across identical-arena reset/restore are refused. No per-frame scanning.
+
+Pure prepare delegates P1a and keeps owner unchanged. Compare-and-swap commit and immediate rollback validate identity, legal first-birth transition and exact revision. Repeated parent death preserves flags and issues no occupancy reads. Only lifecycle is published by these leaves; no combat callers yet. The future shared spatial transaction must revalidate staged placement and compose these leaves with other owners. Revision deliberately advances even when rollback restores exact semantic catalog, preventing replay.
+
+In-memory checkpoint snapshot/restore verifies all canonical identities, shape and flags; restore invalidates pending transactions. This is not a disk section or complete SAVE migration. Keep V12 wire unchanged pending explicit reconciliation with #543 (head 286c27c2528f0a7f0d69920384a7c2ee8e12918a) and #523 (head 541601bbd085814f6edb7974fd650dc10df349c0). P1c2 must define backwards-compatibility and a durable format before enabling first death; do not infer consumed state from dead/hidden alone. Existing direct/radial guards remain. No gameplay mutation from owner admission.
+
+Extend real topology/raw decoder fixture on both PAKs: all 19 pairs each; fresh/reset, commit, rollback, repeat death, blocked birth, malformed restore, same-arena stale token, idempotent admit and unchanged topology/transport/heap. No local build or CYD claim; actual production footprint and CI pending.
