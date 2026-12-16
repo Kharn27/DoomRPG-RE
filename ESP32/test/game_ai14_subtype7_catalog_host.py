@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""Exercise real catalog, raw BSP decoder and topology builder on both PAKs."""
+from pathlib import Path
+import hashlib
+import subprocess
+import sys
+import tempfile
+
+ROOT=Path(__file__).resolve().parents[2]
+sys.path.insert(0,str(ROOT/'ESP32/tools'))
+from game_complete_script_p3_inventory import PACK_SHA, MAPS, parse_pack, parse_bsp, name_hash
+from game_ai14_subtype7_corpus import EXPECTED
+
+def array(name,raw):
+    return 'static const uint8_t '+name+'[]={'+','.join(str(v) for v in raw)+'};\n'
+
+def run(raw,label):
+    pack=parse_pack(raw)
+    fixtures=array('defs',pack[name_hash('entities.db')][2])
+    cases=[]
+    parent_show=child_show=0
+    for mid,name in enumerate(MAPS,1):
+        crc,_,payload=pack[name_hash(name+'.bsp')]
+        events,sprites,_=parse_bsp(payload)
+        fixtures+=array(f'sprites{mid}',b''.join(sprites))
+        expected=EXPECTED.get(name,())
+        pairs={p for p,_,_,_ in expected}
+        children={p+d for p in pairs for d in (1,2)}
+        for e in events:
+            for cmd in e['commands']:
+                if cmd['opcode']==7:
+                    target=cmd['arg1']&65535
+                    parent_show+=target in pairs
+                    child_show+=target in children
+        recs=','.join('{'+f'{p},{k},0'+'}' for p,k,_,_ in expected) or '{0,0,0}'
+        cases.append(f'    exercise(sprites{mid},sizeof(sprites{mid}),0x{crc:08x}U,{len(expected)}U,(const EspNativeSubtype7CatalogRecord[]){{{recs}}});')
+    code=r'''
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "esp_map_runtime.h"
+#include "esp_map_sprite_topology.h"
+#include "esp_native_subtype7_catalog.h"
+#include "esp_heap_caps.h"
+'''+fixtures+r'''
+static EspMapRuntimeView view;
+static unsigned projected,allocations,reads,parents,children;
+const EspMapRuntimeView* EspMapRuntime_view(void) {return &view;}
+int EspMapRuntime_getMapSprite(uint32_t i,EspMapSprite* out) {
+    ++projected;
+    return EspMapRuntime_getMapSpriteBase(i,out);
+}
+void* heap_caps_malloc(size_t n,unsigned caps) {(void)caps;++allocations;return malloc(n);}
+void heap_caps_free(void* p) {free(p);}
+int EspAssetPack_isOpen(void) {return 1;}
+int EspAssetPack_readRange(const EspAssetPackEntry* e,uint32_t off,void* out,size_t n) {
+    ++reads;
+    if (!e || e->size!=sizeof(defs) || off>sizeof(defs) || n>sizeof(defs)-off) return 0;
+    memcpy(out,defs+off,n);return 1;
+}
+static void exercise(const uint8_t* sp,size_t sb,uint32_t crc,unsigned count,
+                     const EspNativeSubtype7CatalogRecord* expected) {
+    EspAssetPackEntry entry={0};
+    EspMapSpriteTopology_reset();
+    memset(&view,0,sizeof view);
+    view.mapSprites=sp;view.mapSpriteBytes=sb;view.mapSpriteCount=sb/5U;
+    view.arenaFNV1a=crc;view.sourceCrc32=crc;
+    entry.size=sizeof defs;
+    assert(EspMapSpriteTopology_buildFromRuntime(&entry));
+    const EspMapSpriteTopologyView* top=EspMapSpriteTopology_view();
+    const uint32_t fnv=top->stateFNV1a;
+    const unsigned p=projected,a=allocations,r=reads;
+    EspNativeSubtype7Catalog c,old,bad;
+    memset(&c,0xa5,sizeof c);
+    assert(EspNativeSubtype7Catalog_buildFromRuntime(&c));
+    assert(c.arenaFNV==crc && c.spriteCount==sb/5U && c.count==count);
+    assert(EspNativeSubtype7Catalog_valid(&c,crc));
+    assert(!memcmp(c.records,expected,count*sizeof(*expected)));
+    for (unsigned i=0;i<view.mapSpriteCount;++i) {
+        EspNativeSubtype7PairState pair={99,100,38,7},before=pair;
+        EspNativeSubtype7Role role=ESP_NATIVE_SUBTYPE7_ROLE_NONE;
+        unsigned n=0;
+        for (;n<count;++n) {
+            unsigned parent=expected[n].parentSprite;
+            if (i>=parent && i<=parent+2U) {
+                role=(EspNativeSubtype7Role)(i-parent+1U);break;
+            }
+        }
+        assert(EspNativeSubtype7Catalog_find(&c,crc,(uint16_t)i,&pair)==role);
+        if (role==ESP_NATIVE_SUBTYPE7_ROLE_NONE) assert(!memcmp(&pair,&before,sizeof pair));
+        else {
+            assert(pair.parentSprite==expected[n].parentSprite && pair.parentDef==expected[n].parentDef &&
+                   pair.arenaFNV==crc && !pair.flags);
+            if (role==ESP_NATIVE_SUBTYPE7_ROLE_PARENT) ++parents; else ++children;
+        }
+    }
+    old=c;
+    view.arenaFNV1a^=1U; /* same sprite count, stale definition prefix */
+    assert(!EspNativeSubtype7Catalog_buildFromRuntime(&c));
+    assert(!memcmp(&old,&c,sizeof c));
+    view.arenaFNV1a=crc;
+    bad=c;bad.count=9;
+    assert(!EspNativeSubtype7Catalog_valid(&bad,crc));
+    bad=c;bad.records[c.count].flags=1;
+    assert(!EspNativeSubtype7Catalog_valid(&bad,crc));
+    if (count) {
+        uint8_t* copy=malloc(sb);assert(copy);memcpy(copy,sp,sb);
+        copy[(expected[0].parentSprite+1U)*5U+3U]^=1U;
+        view.mapSprites=copy;
+        assert(!EspNativeSubtype7Catalog_buildFromRuntime(&c));
+        assert(!memcmp(&old,&c,sizeof c));
+        view.mapSprites=sp;free(copy);
+        bad=c;bad.records[0].flags=2;
+        assert(!EspNativeSubtype7Catalog_valid(&bad,crc));
+        if (count>1U) {
+            bad=c;bad.records[1].parentSprite=bad.records[0].parentSprite+1U;
+            assert(!EspNativeSubtype7Catalog_valid(&bad,crc));
+        }
+    }
+    assert(top->stateFNV1a==fnv && projected==p && allocations==a && reads==r);
+}
+int main(void) {
+'''+ '\n'.join(cases)+r'''
+    assert(parents==19U && children==38U);
+    EspMapSpriteTopology_reset();
+    EspNativeSubtype7Catalog c={0};
+    assert(!EspNativeSubtype7Catalog_buildFromRuntime(&c));
+    puts("[SUBTYPE7-CATALOG] PASS maps=13 parents=19 children=38 real topology/raw decoder; stale arena, corrupt child, bounds, no projection/heap/SD");
+    return 0;
+}
+'''
+    with tempfile.TemporaryDirectory() as work:
+        source=Path(work)/'fixture.c'
+        binary=Path(work)/'catalog'
+        source.write_text(code)
+        src=ROOT/'ESP32/src'
+        subprocess.run(['cc','-std=c11','-O2','-Wall','-Wextra','-Werror',
+                        '-ffunction-sections','-fdata-sections',
+                        '-I'+str(ROOT/'ESP32/include'),'-I'+str(ROOT/'ESP32/test/host_include'),
+                        str(source),*[str(src/f) for f in ('esp_map_access.c','esp_map_events.c','esp_map_sprite_topology.c','esp_native_subtype7_catalog.c')],
+                        '-Wl,--gc-sections','-o',str(binary)],check=True)
+        subprocess.run([str(binary)],check=True)
+    print(f'[SUBTYPE7-CATALOG] {label} direct EV_SHOW parent={parent_show} child={child_show}',flush=True)
+
+if __name__=='__main__':
+    original=Path(sys.argv[1]).read_bytes()
+    assert hashlib.sha256(original).hexdigest()==PACK_SHA
+    run(original,'original')
+    run(Path(sys.argv[2]).read_bytes(),'shipped')

@@ -401,6 +401,7 @@ int EspMapSpriteTopology_buildFromRuntime(
     topologyView.spriteCount = runtime->mapSpriteCount;
     topologyView.storageBytes = storageBytes;
     topologyView.entityDefCount = defCount;
+    topologyView.sourceArenaFNV1a = runtime->arenaFNV1a;
 
     for (i = 0U; i < runtime->mapSpriteCount; ++i) {
         if (!EspMapRuntime_getMapSprite(i, &sprite)) {

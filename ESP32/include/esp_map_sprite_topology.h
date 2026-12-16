@@ -78,6 +78,8 @@ typedef struct EspMapSpriteTopologyView_s {
     uint32_t humanCount;
     uint32_t destructibleCount;
     uint16_t nextLinkOrder;
+    /* Immutable definition prefix provenance; not part of topology wire/FNV. */
+    uint32_t sourceArenaFNV1a;
 } EspMapSpriteTopologyView;
 
 typedef struct EspMapSpriteTopologyMonsterRecord_s {

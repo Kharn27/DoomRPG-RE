@@ -66,6 +66,7 @@ jobs:
           python3 ESP32/test/game_barrel_radius_corpus_host.py --pak /tmp/gc-script-original.pak
           python3 ESP32/test/game_ai14_special_death_host.py
           python3 ESP32/test/game_ai14_subtype7_corpus.py /tmp/gc-script-original.pak sdroot/DoomRPG-ESP32.pak
+          python3 ESP32/test/game_ai14_subtype7_catalog_host.py /tmp/gc-script-original.pak sdroot/DoomRPG-ESP32.pak
           python3 - <<'PY'
           import json
           from pathlib import Path
