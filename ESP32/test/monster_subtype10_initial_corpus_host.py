@@ -215,6 +215,13 @@ def main():
                         str(ROOT / "ESP32/test/monster_subtype10_world_host.c"),
                         str(src / "esp_native_subtype10_world.c"), "-o", str(world_exe)], check=True)
         subprocess.run([str(world_exe)], check=True)
+        capture_exe = d / "subtype10-activation-capture"
+        subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+                        "-I", str(ROOT / "ESP32/include"),
+                        str(ROOT / "ESP32/test/monster_subtype10_activation_capture_host.c"),
+                        str(src / "esp_native_gameplay_monster_activation_gate.c"),
+                        "-o", str(capture_exe)], check=True)
+        subprocess.run([str(capture_exe)], check=True)
         bridge_objects = []
         for unit in (ROOT / "ESP32/test/monster_subtype10_position_publish_host.c",
                      ROOT / "ESP32/test/monster_subtype10_resource_transaction_host.c",

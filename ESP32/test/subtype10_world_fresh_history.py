@@ -30,7 +30,53 @@ EDITS = {
     ]),
 }
 
+# B5m-c2b1: strip only the exact capture scope additions before B5m-b2.
+CAPTURE_EDITS = [
+    [
+        "static uint32_t soundRestoreBaseline; /* no checkpoint ABI change */",
+        "static uint32_t soundRestoreBaseline; /* no checkpoint ABI change */\n/* Borrow, never a second resident observation journal. The ticket is not\n * reset on map reset, so a same-address/same-arena reuse cannot close a\n * later scope with an old receipt. No caller opens a production scope yet. */\nstatic EspNativeMonsterActivationCapture* captureOwner;\nstatic uint32_t captureTicket;\n_Static_assert(sizeof(EspNativeMonsterActivationCapture)==212U,\"capture budget\");"
+    ],
+    [
+        "static void resetForArena(uint32_t arena) {",
+        "static void resetForArena(uint32_t arena) {\n    captureOwner=NULL;"
+    ],
+    [
+        "int EspNativeGameplayMonsterActivation_observeVisible(uint16_t spriteIndex,",
+        "int EspNativeGameplayMonsterActivation_beginCapture(uint32_t arena,\n    EspNativeMonsterActivationCapture* capture){\n    const EspMapRuntimeView* runtime=EspMapRuntime_view();\n    if(!capture||captureOwner||captureTicket==UINT32_MAX||!arena||\n       !runtime||runtime->arenaFNV1a!=arena||\n       activationOwner.active>1U||\n       (activationOwner.active&&activationOwner.sourceArenaFNV1a!=arena)||\n       (!activationOwner.active&&activationOwner.sourceArenaFNV1a))return 0;\n    memset(capture,0,sizeof *capture);\n    capture->arena=arena;\n    capture->ticket=++captureTicket;\n    captureOwner=capture;\n    return 1;\n}\n\nconst EspNativeMonsterActivationCapture*\nEspNativeGameplayMonsterActivation_readCapture(\n    const EspNativeMonsterActivationCapture* capture,uint32_t ticket){\n    const EspMapRuntimeView* runtime=EspMapRuntime_view();\n    if(!capture||capture!=captureOwner||!ticket||ticket!=captureTicket||\n       capture->ticket!=ticket||!runtime||!capture->arena||\n       runtime->arenaFNV1a!=capture->arena||capture->failed||capture->reserved||\n       capture->count>ESP_NATIVE_MONSTER_ACTIVATION_CAPTURE_MAX)return NULL;\n    return capture;\n}\n\nint EspNativeGameplayMonsterActivation_abortCapture(\n    EspNativeMonsterActivationCapture* capture,uint32_t ticket){\n    /* Exact owner may discard even a poisoned or arena-stale capture. */\n    if(!capture||capture!=captureOwner||!ticket||ticket!=captureTicket)return 0;\n    captureOwner=NULL;\n    memset(capture,0,sizeof *capture);\n    return 1;\n}\n\nstatic int captureVisible(uint16_t spriteIndex,uint8_t subtype,uint16_t tileIndex){\n    EspNativeMonsterActivationCapture* capture=captureOwner;\n    const EspMapRuntimeView* runtime=EspMapRuntime_view();\n    if(!EspNativeGameplayMonsterActivation_readCapture(capture,captureTicket)||\n       !runtime||spriteIndex>=runtime->mapSpriteCount||\n       spriteIndex>=MONSTER_ACTIVATION_MAX_SPRITES||subtype>=14U||tileIndex>=1024U){\n        capture->failed=1U;\n        return 0;\n    }\n    /* Include even previously observed legacy members: current active\n     * membership is a different history and may need a real reactivation. */\n    for(uint16_t i=0U;i<capture->count;++i)\n        if(capture->sprites[i]==spriteIndex)return 1;\n    if(capture->count==ESP_NATIVE_MONSTER_ACTIVATION_CAPTURE_MAX){\n        capture->failed=1U;\n        return 0;\n    }\n    capture->sprites[capture->count++]=spriteIndex;\n    return 1;\n}\n\nint EspNativeGameplayMonsterActivation_observeVisible(uint16_t spriteIndex,"
+    ],
+    [
+        "    uint32_t before;\n    if (!ensureArena()) return 0;",
+        "    uint32_t before;\n    if(captureOwner)return captureVisible(spriteIndex,subtype,tileIndex);\n    if (!ensureArena()) return 0;"
+    ],
+    [
+        "void EspNativeGameplayMonsterActivation_reset(void) {",
+        "void EspNativeGameplayMonsterActivation_reset(void) {\n    captureOwner=NULL;"
+    ],
+    [
+        "    if (outSnapshot == NULL || !ensureArena()) return 0;",
+        "    if (captureOwner || outSnapshot == NULL || !ensureArena()) return 0;"
+    ],
+    [
+        "    if (runtime == NULL || runtime->arenaFNV1a == 0U ||\n        !EspNativeGameplayMonsterActivation_snapshotShapeValid(",
+        "    if (captureOwner || runtime == NULL || runtime->arenaFNV1a == 0U ||\n        !EspNativeGameplayMonsterActivation_snapshotShapeValid("
+    ],
+    [
+        "    (void)EspNativeGameplayDestructibleTurn_flush();",
+        "    if(captureOwner)return 0;\n    (void)EspNativeGameplayDestructibleTurn_flush();"
+    ]
+]
+
+def restore_pre_subtype10_activation_capture(data: bytes) -> bytes:
+    for old, new in reversed(CAPTURE_EDITS):
+        old, new = old.encode(), new.encode()
+        assert data.count(new) == 1, "B5m-c2b1 exact activation delta drift"
+        data = data.replace(new, old, 1)
+    assert hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest() == "4754ada2cb7fcaa4717266108b259705ed5b92f6", "B5m-c2a activation blob drift"
+    return data
+
 def restore_pre_subtype10_world_fresh(name: str, data: bytes) -> bytes:
+    if name == "esp_native_gameplay_monster_activation_gate.c":
+        data = restore_pre_subtype10_activation_capture(data)
     if name not in EDITS:
         return data
     blob, edits = EDITS[name]

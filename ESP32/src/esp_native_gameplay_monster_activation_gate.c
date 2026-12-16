@@ -37,6 +37,12 @@ typedef struct MonsterActivationGateOwner_s {
 
 static MonsterActivationGateOwner activationOwner;
 static uint32_t soundRestoreBaseline; /* no checkpoint ABI change */
+/* Borrow, never a second resident observation journal. The ticket is not
+ * reset on map reset, so a same-address/same-arena reuse cannot close a
+ * later scope with an old receipt. No caller opens a production scope yet. */
+static EspNativeMonsterActivationCapture* captureOwner;
+static uint32_t captureTicket;
+_Static_assert(sizeof(EspNativeMonsterActivationCapture)==212U,"capture budget");
 
 static uint32_t activationSnapshotFNV(
     const EspNativeGameplayMonsterActivationSnapshot* snapshot) {
@@ -71,6 +77,7 @@ static int isActivated(uint16_t spriteIndex) {
 }
 
 static void resetForArena(uint32_t arena) {
+    captureOwner=NULL;
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
     EspRedrawAudit_event(ESP_REDRAW_ACTIVATION);
 #endif
@@ -122,10 +129,67 @@ static int setActivated(uint16_t spriteIndex) {
     return 1;
 }
 
+int EspNativeGameplayMonsterActivation_beginCapture(uint32_t arena,
+    EspNativeMonsterActivationCapture* capture){
+    const EspMapRuntimeView* runtime=EspMapRuntime_view();
+    if(!capture||captureOwner||captureTicket==UINT32_MAX||!arena||
+       !runtime||runtime->arenaFNV1a!=arena||
+       activationOwner.active>1U||
+       (activationOwner.active&&activationOwner.sourceArenaFNV1a!=arena)||
+       (!activationOwner.active&&activationOwner.sourceArenaFNV1a))return 0;
+    memset(capture,0,sizeof *capture);
+    capture->arena=arena;
+    capture->ticket=++captureTicket;
+    captureOwner=capture;
+    return 1;
+}
+
+const EspNativeMonsterActivationCapture*
+EspNativeGameplayMonsterActivation_readCapture(
+    const EspNativeMonsterActivationCapture* capture,uint32_t ticket){
+    const EspMapRuntimeView* runtime=EspMapRuntime_view();
+    if(!capture||capture!=captureOwner||!ticket||ticket!=captureTicket||
+       capture->ticket!=ticket||!runtime||!capture->arena||
+       runtime->arenaFNV1a!=capture->arena||capture->failed||capture->reserved||
+       capture->count>ESP_NATIVE_MONSTER_ACTIVATION_CAPTURE_MAX)return NULL;
+    return capture;
+}
+
+int EspNativeGameplayMonsterActivation_abortCapture(
+    EspNativeMonsterActivationCapture* capture,uint32_t ticket){
+    /* Exact owner may discard even a poisoned or arena-stale capture. */
+    if(!capture||capture!=captureOwner||!ticket||ticket!=captureTicket)return 0;
+    captureOwner=NULL;
+    memset(capture,0,sizeof *capture);
+    return 1;
+}
+
+static int captureVisible(uint16_t spriteIndex,uint8_t subtype,uint16_t tileIndex){
+    EspNativeMonsterActivationCapture* capture=captureOwner;
+    const EspMapRuntimeView* runtime=EspMapRuntime_view();
+    if(!EspNativeGameplayMonsterActivation_readCapture(capture,captureTicket)||
+       !runtime||spriteIndex>=runtime->mapSpriteCount||
+       spriteIndex>=MONSTER_ACTIVATION_MAX_SPRITES||subtype>=14U||tileIndex>=1024U){
+        capture->failed=1U;
+        return 0;
+    }
+    /* Include even previously observed legacy members: current active
+     * membership is a different history and may need a real reactivation. */
+    for(uint16_t i=0U;i<capture->count;++i)
+        if(capture->sprites[i]==spriteIndex)return 1;
+    if(capture->count==ESP_NATIVE_MONSTER_ACTIVATION_CAPTURE_MAX){
+        capture->failed=1U;
+        return 0;
+    }
+    capture->sprites[capture->count++]=spriteIndex;
+    return 1;
+}
+
 int EspNativeGameplayMonsterActivation_observeVisible(uint16_t spriteIndex,
                                                       uint8_t subtype,
                                                       uint16_t tileIndex) {
     uint32_t before;
+    if(captureOwner)return captureVisible(spriteIndex,subtype,tileIndex);
     if (!ensureArena()) return 0;
     if (isActivated(spriteIndex)) return 1;
     before = activationOwner.activatedCount;
@@ -190,6 +254,7 @@ int EspNativeGameplayMonsterActivation_initialOrder(uint32_t arena,
 }
 
 void EspNativeGameplayMonsterActivation_reset(void) {
+    captureOwner=NULL;
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
     EspRedrawAudit_event(ESP_REDRAW_ACTIVATION);
 #endif
@@ -238,7 +303,7 @@ int EspNativeGameplayMonsterActivation_snapshotShapeValid(
 
 int EspNativeGameplayMonsterActivation_snapshot(
     EspNativeGameplayMonsterActivationSnapshot* outSnapshot) {
-    if (outSnapshot == NULL || !ensureArena()) return 0;
+    if (captureOwner || outSnapshot == NULL || !ensureArena()) return 0;
 
     memset(outSnapshot, 0, sizeof(*outSnapshot));
     outSnapshot->sourceArenaFNV1a = activationOwner.sourceArenaFNV1a;
@@ -259,7 +324,7 @@ int EspNativeGameplayMonsterActivation_restoreSnapshot(
     const EspNativeGameplayMonsterActivationSnapshot* snapshot) {
     const EspMapRuntimeView* runtime = EspMapRuntime_view();
 
-    if (runtime == NULL || runtime->arenaFNV1a == 0U ||
+    if (captureOwner || runtime == NULL || runtime->arenaFNV1a == 0U ||
         !EspNativeGameplayMonsterActivation_snapshotShapeValid(
             snapshot, runtime->arenaFNV1a)) {
         return 0;
@@ -318,6 +383,7 @@ int EspNativeGameplayMonsterActivation_serviceTurn(void) {
      * pass-request transport only after its action-service rollback window is
      * closed. This explicit service runs immediately after the MonsterTurn
      * producer, replacing the historical side effect hidden in Turn_view(). */
+    if(captureOwner)return 0;
     (void)EspNativeGameplayDestructibleTurn_flush();
     actual = EspNativeGameplayMonsterTurn_view();
 

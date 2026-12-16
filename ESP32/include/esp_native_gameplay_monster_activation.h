@@ -56,6 +56,31 @@ int EspNativeGameplayMonsterActivation_getOrdered(uint32_t ordinal,
 int EspNativeGameplayMonsterActivation_initialOrder(uint32_t arena,
     const uint16_t** outSprites,uint32_t* outCount);
 
+/* Transaction-owned ordered observations, not the first-ever gate or a SAVE
+ * snapshot. The serialized outer owner keeps this storage alive and does not
+ * write it while borrowed. One scope only; no nested capture or turn service.
+ * Begin does not ensure/rebind the gate. Ticket is nonzero and never reused
+ * even after reset; reset invalidates the borrow. Capture alone cannot commit
+ * world history or publish the old gate. The matching outer owner must close
+ * or abort before releasing storage. */
+#define ESP_NATIVE_MONSTER_ACTIVATION_CAPTURE_MAX 100U
+typedef struct EspNativeMonsterActivationCapture_s {
+    uint32_t arena;
+    uint32_t ticket;
+    uint16_t sprites[ESP_NATIVE_MONSTER_ACTIVATION_CAPTURE_MAX];
+    uint16_t count;
+    uint8_t failed;
+    uint8_t reserved;
+} EspNativeMonsterActivationCapture;
+
+int EspNativeGameplayMonsterActivation_beginCapture(uint32_t arena,
+    EspNativeMonsterActivationCapture* capture);
+const EspNativeMonsterActivationCapture*
+EspNativeGameplayMonsterActivation_readCapture(
+    const EspNativeMonsterActivationCapture* capture,uint32_t ticket);
+int EspNativeGameplayMonsterActivation_abortCapture(
+    EspNativeMonsterActivationCapture* capture,uint32_t ticket);
+
 void EspNativeGameplayMonsterActivation_reset(void);
 int EspNativeGameplayMonsterActivation_snapshot(
     EspNativeGameplayMonsterActivationSnapshot* outSnapshot);
