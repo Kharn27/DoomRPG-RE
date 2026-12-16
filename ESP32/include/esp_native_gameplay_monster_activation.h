@@ -81,6 +81,22 @@ EspNativeGameplayMonsterActivation_readCapture(
 int EspNativeGameplayMonsterActivation_abortCapture(
     EspNativeMonsterActivationCapture* capture,uint32_t ticket);
 
+struct EspNativeGameplayMonsterView_s;
+struct EspNativeGameplayMonsterPositionView_s;
+struct EspNativeSubtype10DeathOrigins_s;
+/* Commit only at the serialized outer gameplay success boundary. The exact
+ * capture stays open on refusal; success consumes it, including empty/replay
+ * batches. World history must be known and consistent with final live owners.
+ * Old gate retains its first-ever prefix of 64; overflow is deferred there
+ * once per distinct observation in this scope, not lost from the live ring.
+ * No other fallible operation may follow unless the caller owns joint undo.
+ * No UNKNOWN fallback, automatic death repair or production admission. */
+int EspNativeGameplayMonsterActivation_commitCapture(
+    EspNativeMonsterActivationCapture* capture,uint32_t ticket,
+    const struct EspNativeGameplayMonsterView_s* monsters,
+    const struct EspNativeGameplayMonsterPositionView_s* positions,
+    const struct EspNativeSubtype10DeathOrigins_s* origins);
+
 void EspNativeGameplayMonsterActivation_reset(void);
 int EspNativeGameplayMonsterActivation_snapshot(
     EspNativeGameplayMonsterActivationSnapshot* outSnapshot);

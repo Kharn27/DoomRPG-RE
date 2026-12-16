@@ -220,6 +220,7 @@ def main():
                         "-I", str(ROOT / "ESP32/include"),
                         str(ROOT / "ESP32/test/monster_subtype10_activation_capture_host.c"),
                         str(src / "esp_native_gameplay_monster_activation_gate.c"),
+                        str(src / "esp_native_subtype10_world.c"),
                         "-o", str(capture_exe)], check=True)
         subprocess.run([str(capture_exe)], check=True)
         bridge_objects = []

@@ -6,6 +6,7 @@
 #include "esp_map_runtime.h"
 #include "esp_native_gameplay_monster_activation.h"
 #include "esp_native_gameplay_monster_turn.h"
+#include "esp_native_subtype10_world.h"
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
 #include "esp_redraw_audit.h"
 #endif
@@ -161,6 +162,103 @@ int EspNativeGameplayMonsterActivation_abortCapture(
     if(!capture||capture!=captureOwner||!ticket||ticket!=captureTicket)return 0;
     captureOwner=NULL;
     memset(capture,0,sizeof *capture);
+    return 1;
+}
+
+/* Check the old gate without ensure, reset, copying its image or invoking
+ * consumers. Dead historical members may still belong to its prefix. */
+static int captureGateValid(uint32_t arena,const EspNativeGameplayMonsterView* monsters){
+    if(activationOwner.active>1U||
+       activationOwner.sourceArenaFNV1a!=(activationOwner.active?arena:0U)||
+       activationOwner.activeOrderCount>MONSTER_ACTIVATION_MAX_ORDER||
+       activationOwner.activatedCount!=activationOwner.activeOrderCount||
+       soundRestoreBaseline>activationOwner.activeOrderCount||
+       (!activationOwner.active&&(activationOwner.activeOrderCount||
+         activationOwner.deferredCount||activationOwner.selectionActive||
+         activationOwner.filtered.active||activationOwner.actualAttackProbesSeen||
+         activationOwner.deliveredAttackProbes)))return 0;
+    uint16_t bits=0U;
+    for(uint16_t s=0U;s<MONSTER_ACTIVATION_MAX_SPRITES;++s)
+        if(isActivated(s))++bits;
+    if(bits!=activationOwner.activeOrderCount)return 0;
+    for(uint16_t i=0U;i<MONSTER_ACTIVATION_MAX_ORDER;++i){
+        const uint16_t sprite=activationOwner.activeOrder[i];
+        if(i>=activationOwner.activeOrderCount){
+            if(sprite)return 0;
+            continue;
+        }
+        if(!isActivated(sprite)||EspNativeMonsterLifecycle_ordinal(monsters,sprite)<0)return 0;
+        for(uint16_t j=0U;j<i;++j)if(activationOwner.activeOrder[j]==sprite)return 0;
+    }
+    return 1;
+}
+
+int EspNativeGameplayMonsterActivation_commitCapture(
+    EspNativeMonsterActivationCapture* capture,uint32_t ticket,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins){
+    const EspMapRuntimeView* runtime=EspMapRuntime_view();
+    if(!EspNativeGameplayMonsterActivation_readCapture(capture,ticket)||
+       !runtime||!monsters||monsters->sourceArenaFNV1a!=capture->arena||
+       !EspNativeMonsterLifecycle_roster(monsters)||
+       !captureGateValid(capture->arena,monsters))return 0;
+    uint16_t newMembers=0U;
+    for(uint16_t i=0U;i<capture->count;++i){
+        const uint16_t sprite=capture->sprites[i];
+        if(sprite>=runtime->mapSpriteCount||sprite>=MONSTER_ACTIVATION_MAX_SPRITES||
+           EspNativeMonsterLifecycle_ordinal(monsters,sprite)<0)return 0;
+        if(!isActivated(sprite))++newMembers;
+    }
+    const uint16_t first=activationOwner.activeOrderCount;
+    const uint16_t available=(uint16_t)(MONSTER_ACTIVATION_MAX_ORDER-first);
+    const uint16_t deferred=newMembers>available?(uint16_t)(newMembers-available):0U;
+    if(activationOwner.deferredCount>UINT32_MAX-deferred)return 0;
+    /* This is the final fallible call. It rejects the complete batch before
+     * writing, including duplicates, UNKNOWN, dead or inconsistent owners.
+     * Its success proves the final roster and position identities for logs. */
+    const EspNativeSubtype10LivingResult result=EspNativeSubtype10World_commitActivationBatch(
+        capture->sprites,capture->count,monsters,positions,origins);
+    if(result==ESP_SUBTYPE10_LIVING_INVALID)return 0;
+
+    /* Serialized joint publication: no fallible call, observer or audit
+     * callback between the world write and completion of the old gate.
+     * Cold gate initialization matches resetForArena's private state;
+     * emit diagnostic/audit effects only after both owners are committed. */
+    const int cold=!activationOwner.active&&capture->count!=0U;
+    if(cold){
+        memset(&activationOwner,0,sizeof activationOwner);
+        activationOwner.sourceArenaFNV1a=capture->arena;
+        activationOwner.filtered.lastAttackerSpriteIndex=MONSTER_ACTIVATION_NO_SPRITE;
+        activationOwner.selectedSprite=MONSTER_ACTIVATION_NO_SPRITE;
+        activationOwner.active=1U;
+    }
+    for(uint16_t i=0U;i<capture->count;++i){
+        const uint16_t sprite=capture->sprites[i];
+        if(isActivated(sprite)||activationOwner.activeOrderCount==MONSTER_ACTIVATION_MAX_ORDER)continue;
+        activationOwner.activeBits[sprite>>3U]|=(uint8_t)(1U<<(sprite&7U));
+        activationOwner.activeOrder[activationOwner.activeOrderCount++]=sprite;
+        ++activationOwner.activatedCount;
+    }
+    activationOwner.deferredCount+=deferred;
+    const uint16_t captured=capture->count;
+    captureOwner=NULL;
+    memset(capture,0,sizeof *capture);
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+    if(cold||activationOwner.activeOrderCount!=first||result==ESP_SUBTYPE10_LIVING_COMMITTED)
+        EspRedrawAudit_event(ESP_REDRAW_ACTIVATION);
+#endif
+    /* Final authoritative metadata, not reconstructed observation-time tile. */
+    for(uint16_t i=first;i<activationOwner.activeOrderCount;++i){
+        const uint16_t sprite=activationOwner.activeOrder[i];
+        const int ordinal=EspNativeMonsterLifecycle_ordinal(monsters,sprite);
+        printf("[MONSTERACT] ACTIVE sprite=%u subtype=%u tile=%u activeCount=%u activationOrder=%u source=transaction-final\\n",
+            (unsigned)sprite,(unsigned)monsters->records[ordinal].subtype,
+            (unsigned)positions->records[ordinal].tileIndex,(unsigned)(i+1U),(unsigned)i);
+    }
+    printf("[MONSTERACT] CAPTURE-COMMIT observed=%u gateAdded=%u gateDeferred=%u world=%u cold=%u\\n",
+        (unsigned)captured,(unsigned)(activationOwner.activeOrderCount-first),
+        (unsigned)deferred,(unsigned)result,(unsigned)cold);
     return 1;
 }
 
