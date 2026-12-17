@@ -47,10 +47,12 @@ NAMES = (
     "EspNativeGameplayPresentGate_cancel",
     "EspNativeGameplayPresentGate_isArmed",
     "EspNativeGameplayPresentGate_suppressedCount",
+    "EspNativeGameplayPresentGate_canPresentUnsuppressed",
     "Esp32PlatformVideo_present",
 )
 BODIES = {name: extract(name) for name in NAMES}
 PUBLIC = "Esp32PlatformVideo_present"
+STRICT = "EspNativeGameplayPresentGate_canPresentUnsuppressed"
 
 
 def scan():
@@ -106,15 +108,48 @@ PREFIX = r"""
 static uint8_t gateArmed;
 static unsigned int suppressedCount;
 static int loading, stats, level, levelOk, actionOk;
+static int levelDismissArmed, levelFilterCalls;
 static int actionCalls, levelCalls;
 static int EspNativeTransitionPresentation_isLoadingActive(void) { return loading; }
 static int EspNativeGameplayTransition_isWaitingStats(void) { return stats; }
-static int EspNativeGameplayLevelUp_filterGameplayPresent(void) { return level; }
+static int EspNativeGameplayLevelUp_isActive(void) { return level; }
+static int EspNativeGameplayLevelUp_filterGameplayPresent(void) {
+    ++levelFilterCalls;
+    if (level && levelDismissArmed) { levelDismissArmed=0; return 0; }
+    return level;
+}
 static int EspNativeGameplayLevelUp_repaintOwned(void) { ++levelCalls; return levelOk; }
 static int EspNativeGameplayActionEngine_present(void) { ++actionCalls; return actionOk; }
 """
 SUFFIX = r"""
+static void strictMatrix(void) {
+    for (unsigned mask=0; mask<32U; ++mask) {
+        EspNativeGameplayPresentGate_cancel();
+        if (mask & 1U) assert(EspNativeGameplayPresentGate_armOne());
+        loading = !!(mask & 2U);
+        stats = !!(mask & 4U);
+        level = !!(mask & 8U);
+        levelDismissArmed = !!(mask & 16U);
+        actionCalls = levelCalls = levelFilterCalls = 0;
+        const unsigned int count = EspNativeGameplayPresentGate_suppressedCount();
+        for (int repeat=0; repeat<2; ++repeat) {
+            assert(EspNativeGameplayPresentGate_canPresentUnsuppressed() ==
+                   ((mask & 15U) == 0U));
+            assert(EspNativeGameplayPresentGate_isArmed() == !!(mask & 1U));
+            assert(EspNativeGameplayPresentGate_suppressedCount() == count);
+            assert(levelDismissArmed == !!(mask & 16U));
+            assert(loading == !!(mask & 2U) && stats == !!(mask & 4U) &&
+                   level == !!(mask & 8U));
+            assert(!actionCalls && !levelCalls && !levelFilterCalls);
+        }
+    }
+    EspNativeGameplayPresentGate_cancel();
+    loading = stats = level = levelDismissArmed = 0;
+    puts("PASS B5MC5A strict gate: 32 combinations, repeated read-only, no LCD claim");
+}
+
 int main(void) {
+    strictMatrix();
     for (int n = 0; n < 2048; ++n) {
         loading = stats = level = 0;
         actionCalls = levelCalls = 0;
@@ -216,6 +251,12 @@ MUTANTS = (
     ("ignore world failure", PUBLIC,
      "return EspNativeGameplayActionEngine_present();",
      "(void)EspNativeGameplayActionEngine_present(); return 1;"),
+    ("strict ignore one-shot", STRICT, "gateArmed == 0U", "1"),
+    ("strict ignore loading", STRICT, "!EspNativeTransitionPresentation_isLoadingActive()", "1"),
+    ("strict ignore stats", STRICT, "!EspNativeGameplayTransition_isWaitingStats()", "1"),
+    ("strict consume level bypass", STRICT, "!EspNativeGameplayLevelUp_isActive()", "!EspNativeGameplayLevelUp_filterGameplayPresent()"),
+    ("strict mutate gate", STRICT, "return gateArmed == 0U", "gateArmed = 0U; return gateArmed == 0U"),
+    ("strict call action owner", STRICT, "return gateArmed == 0U", "(void)EspNativeGameplayActionEngine_present(); return gateArmed == 0U"),
 )
 
 
