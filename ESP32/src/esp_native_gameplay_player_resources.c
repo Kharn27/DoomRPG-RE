@@ -1456,3 +1456,20 @@ int EspNativeGameplayPlayerResources_moveLeaseMatches(
         !memcmp(&resources.pendingBefore, before, sizeof(*before)) &&
         !memcmp(&resources.pendingAfter, after, sizeof(*after));
 }
+
+/* C5c2b2: authenticate consumed-bit projection without ensureOwner.
+ * Pending MOVE is allowed; its enclosing lease owns stability. */
+int EspNativeGameplayPlayerResources_isResidentForCurrentMap(void) {
+    const EspMapRuntimeView* runtime = EspMapRuntime_view();
+    const EspPlayerViewState* view = EspPlayerView_view();
+    return runtime != NULL && runtime->arenaFNV1a != 0U &&
+        runtime->mapSpriteCount != 0U && runtime->mapSpriteCount <= UINT16_MAX &&
+        view != NULL && view->active == 1U && view->targetMapId != 0U &&
+        resources.view.active == 1U && resources.view.fatal == 0U &&
+        resources.view.sourceArenaFNV1a == runtime->arenaFNV1a &&
+        resources.view.spriteCount == runtime->mapSpriteCount &&
+        resources.view.targetMapId == view->targetMapId &&
+        resources.consumedBits != NULL &&
+        resources.view.consumedBytes == ((runtime->mapSpriteCount + 7U) >> 3U) &&
+        resources.consumedCapacity >= resources.view.consumedBytes;
+}

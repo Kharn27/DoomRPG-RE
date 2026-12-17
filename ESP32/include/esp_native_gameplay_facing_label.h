@@ -35,7 +35,9 @@ typedef struct EspNativeGameplayFacingLabelView_s {
 void EspNativeGameplayFacingLabel_reset(void);
 int EspNativeGameplayFacingLabel_refresh(const char* reason);
 /* Read-only facing owner; requires serialized, already resident map owners.
- * On failure leaves caller output untouched. Not a publication API. */
+ * Trace settled provisional world outside the dynamic render scope without
+ * advancing combat visual timers. Private uninstalled resurrection deltas
+ * are not visible. On failure leaves output untouched. Not a publication API. */
 int EspNativeGameplayFacingLabel_deriveCandidate(
     EspNativeGameplayFacingLabelView* out);
 const EspNativeGameplayFacingLabelView* EspNativeGameplayFacingLabel_view(void);

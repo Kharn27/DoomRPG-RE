@@ -4651,3 +4651,17 @@ int EspNativeGameplayActionEngine_moveFrameQuiet(void) {
            !EspNativeGameplayFacingLabel_isDirty();
 }
 #endif
+
+/* C5c2b2: authenticate existing removed-bit projection without ensureOwner. */
+int EspNativeGameplayActionEngine_isResidentForCurrentMap(void) {
+    const EspMapRuntimeView* runtime = EspMapRuntime_view();
+    const EspMapSpriteTopologyView* topology = EspMapSpriteTopology_view();
+    const EspPlayerViewState* view = EspPlayerView_view();
+    return runtime != NULL && runtime->arenaFNV1a != 0U &&
+        topology != NULL && view != NULL && view->active == 1U &&
+        view->targetMapId != 0U && runtime->mapSpriteCount == topology->spriteCount &&
+        runtime->mapSpriteCount <= ACTION_MAX_SPRITES &&
+        actionState.ready == 1U && actionState.arenaFNV == runtime->arenaFNV1a &&
+        actionState.spriteCount == runtime->mapSpriteCount &&
+        actionState.targetMapId == view->targetMapId;
+}

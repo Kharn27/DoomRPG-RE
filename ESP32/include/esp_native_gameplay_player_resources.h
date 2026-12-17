@@ -53,6 +53,8 @@ int EspNativeGameplayPlayerResources_pickupCount(uint8_t mapId, uint32_t* out);
 int EspNativeGameplayPlayerResources_probeMissionStats(void);
 const EspNativeGameplayPlayerResourcesView*
 EspNativeGameplayPlayerResources_view(void);
+/* Pure consumed-bit residency; does not initialize or refresh PlayerState. */
+int EspNativeGameplayPlayerResources_isResidentForCurrentMap(void);
 
 /*
  * Export/import only the persistent semantic consumed overlay. Snapshot may
