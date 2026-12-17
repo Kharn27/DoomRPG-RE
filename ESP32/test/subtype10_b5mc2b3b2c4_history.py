@@ -1,6 +1,16 @@
 """Strict inverse of the candidate renderer routing, for frozen source witnesses."""
 
 EDITS = {
+    "esp_native_dynamic_line_render.c": [
+            [
+                    "int EspNativeDynamicLineRender_composeCollected(\n    struct Render_s* render, uint8_t angle,\n    EspNativeSubtype10FrameCollection* collection,\n    EspNativeGameplayFrameStats* outStats) {\n    int ok = 0;\n    if (outStats) memset(outStats, 0, sizeof(*outStats));\n    if (EspNativeSubtype10FrameCollection_canCollect(collection) &&\n        !EspNativeDoorAnimator_hasPendingFrames() && beginDynamicPreview()) {\n        ok = EspNativeGameplayFrame_composeCollectedBase(\n            render, angle, collection, outStats);\n        ok = endDynamicPreview(ok, \"collected\");\n    }\n    if (!ok) {\n        if (outStats) outStats->active = 0U;\n        EspNativeSubtype10FrameCollection_invalidate(collection);\n    }\n    return ok;\n}\n\n",
+                    ""
+            ],
+            [
+                    "#include \"esp_native_subtype10_frame_collection.h\"\n",
+                    ""
+            ]
+    ],
     "esp_native_gameplay_frame.c": [
         [
             "static int renderComposed(\n    struct Render_s* renderBase,\n    const EspPlayerViewState* view,\n    uint8_t angle,\n    int preview,\n    int publish,\n    EspNativeGameplayFrameStats* outStats) {\n    return renderComposedImpl(renderBase, view, angle, preview, publish,\n                              NULL, outStats);\n}\n\nint EspNativeGameplayFrame_composeCollectedBase(\n    struct Render_s* render, uint8_t angle,\n    EspNativeSubtype10FrameCollection* collection,\n    EspNativeGameplayFrameStats* outStats) {\n    const EspPlayerViewState* view = EspPlayerView_view();\n    int ok = 0;\n    if (outStats) memset(outStats, 0, sizeof(*outStats));\n    if (EspNativeSubtype10FrameCollection_canCollect(collection) &&\n        view && view->active == 1U &&\n        view->viewX == view->destX && view->viewY == view->destY &&\n        view->viewAngle == (int32_t)angle && view->destAngle == view->viewAngle &&\n        !EspNativeResidentGameplay_isAutomapActive() &&\n        !EspNativePlayerPainVisual_isActive(DoomRPG_GetUpTimeMS()))\n        ok = renderComposedImpl(render, view, angle, 0, 0, collection, outStats);\n    if (!ok) EspNativeSubtype10FrameCollection_invalidate(collection);\n    return ok;\n}\n\nint EspNativeGameplayFrame_renderTurnBase(\n",
