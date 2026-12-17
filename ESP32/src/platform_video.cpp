@@ -21,6 +21,8 @@
 #include "esp_native_gameplay_pickup_miniature.h"
 #include "doomrpg_log.h"
 #include "esp_native_resident_gameplay.h"
+#include "esp_native_gameplay_controls.h"
+#include "esp_native_gameplay_transition_handoff.h"
 #include "esp_turn_lamp.h"
 #include "esp_perf_dualcore.h"
 #if DOOMRPG_PERF_LCD_REGION_P2 && !DOOMRPG_ESP32_SCREEN_DIAGNOSTICS && !DOOMRPG_ESP32_TOUCH_HITBOX_OVERLAY
@@ -756,7 +758,32 @@ extern "C" int EspHubHd_present(const EspNativeGameplayPlayerState* p,uint8_t pa
 #endif
     return ok;
 }
-bool PlatformVideo_present() {
+/* This is deliberately stronger than ownsWorldPresent (which also admits
+ * initial frames) or the historical bool present. No lease is consumed here. */
+static bool worldCandidateReady() {
+#if DOOMRPG_ESP32_TOUCH_HITBOX_OVERLAY
+    return false;
+#else
+#if defined(ESP_ARSENAL_NATIVE) && ESP_ARSENAL_NATIVE
+    if (EspArsenalUi_active() || EspHubHd_active()) return false;
+#endif
+    return platformDisplay != nullptr && framebuffer != nullptr &&
+        platformDisplay->width() == DOOMRPG_PHYSICAL_WIDTH &&
+        platformDisplay->height() == DOOMRPG_PHYSICAL_HEIGHT &&
+        platformDisplay->getSwapBytes() &&
+        EspNativeResidentGameplay_turnLampWorld() &&
+        !EspNativeGameplayControls_isActive() &&
+        !EspNativeGameplayTransitionHandoff_isStatsPresented() &&
+        EspUacMenuPreview_canPresentWorld();
+#endif
+}
+
+static bool presentImpl(Esp32PlatformVideoWorldReceipt* receipt) {
+    uint16_t candidateRows = 0;
+    if (receipt) {
+        *receipt = ESP_WORLD_SCANOUT_NOT_ATTEMPTED;
+        if (!worldCandidateReady()) return false;
+    }
 #if defined(ESP_ARSENAL_NATIVE) && ESP_ARSENAL_NATIVE
     if(EspArsenalUi_active()||EspHubHd_active())return true; // retain physical modal through logical feedback
 #endif
@@ -785,6 +812,7 @@ bool PlatformVideo_present() {
      * selection (flicker/two SPI frame writes). The proven normal presenter
      * below remains entirely unchanged for classic and gameplay. */
     if (EspUacMenuPreview_mode() != 0) {
+        if (receipt) return false; // never substitute a menu scanout
 #if LCDREG2_ACTIVE
         region2Invalidate();
 #endif
@@ -822,16 +850,18 @@ bool PlatformVideo_present() {
         platformDisplay->width()==DOOMRPG_PHYSICAL_WIDTH &&
         platformDisplay->height()==DOOMRPG_PHYSICAL_HEIGHT;
     const uint32_t region2Start=micros();
-    const bool region2Force=region2Eligible && region2.forceFull();
+    const bool region2Force=region2Eligible && (receipt != nullptr || region2.forceFull());
     LcdRegionExact::Plan region2Plan={0,0,1,LcdRegionExact::FrameBytes};
     if(region2Eligible) region2Plan=regionExact.plan(framebuffer,region2Force);
     else region2Invalidate();
     const uint32_t region2Scan=micros()-region2Start;
     const uint32_t region2LcdStart=micros();
 #endif
+    if (receipt && !worldCandidateReady()) return false;
     P7LcdSample lcd;
     const bool sampleLcd = EspPerfDualcore_lcdBegin(lcd);
     if (sampleLcd) lcd.last=micros();
+    if (receipt) *receipt = ESP_WORLD_SCANOUT_INDETERMINATE;
     platformDisplay->startWrite();
 #if LCDREG2_ACTIVE
     platformDisplay->setAddrWindow(0, 0, DOOMRPG_PHYSICAL_WIDTH,
@@ -862,11 +892,20 @@ bool PlatformVideo_present() {
         if (sampleLcd) p7LcdMark(lcd,P7LcdStage::Expand,micros());
         for (int repeatY = 0; repeatY < DOOMRPG_INTEGER_SCALE; ++repeatY) {
             platformDisplay->pushPixels(outputRow, DOOMRPG_PHYSICAL_WIDTH);
+            if (receipt) ++candidateRows;
         }
         if (sampleLcd) p7LcdMark(lcd,P7LcdStage::Push,micros());
     }
 
     platformDisplay->endWrite();
+    // A strict candidate never accepts a cache-elided scanout. The driver
+    // returns no error status: this is an executed transport witness only.
+    if (receipt && candidateRows != DOOMRPG_PHYSICAL_HEIGHT) {
+#if LCDREG2_ACTIVE
+        region2Invalidate();
+#endif
+        return false;
+    }
 #if LCDREG2_ACTIVE
     const uint32_t region2Lcd=micros()-region2LcdStart;
     const uint32_t region2CommitStart=micros();
@@ -929,7 +968,26 @@ bool PlatformVideo_present() {
 #endif
     DRPG_LOGT("[VIDEO] Present 160x120 -> 320x240 exact 2x raw RGB565: %lu us\n",
               micros() - started);
+    if (receipt) {
+        if (!worldCandidateReady()) {
+#if LCDREG2_ACTIVE
+            region2Invalidate();
+#endif
+            return false; // pixels may already be visible; recovery required
+        }
+        *receipt = ESP_WORLD_SCANOUT_FULL_TRANSFER_RETURNED;
+    }
     return true;
+}
+
+bool PlatformVideo_present() {
+    return presentImpl(nullptr);
+}
+
+Esp32PlatformVideoWorldReceipt PlatformVideo_presentWorldCandidateBase() {
+    Esp32PlatformVideoWorldReceipt receipt = ESP_WORLD_SCANOUT_NOT_ATTEMPTED;
+    (void)presentImpl(&receipt);
+    return receipt;
 }
 
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
