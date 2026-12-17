@@ -25,6 +25,16 @@ int EspNativeGameplayMonsterMovementPublish_isProjected(uint16_t spriteIndex) {
     return 0;
 }
 
+/* This immutable fixture has no authored subtype7 pair. The separate
+ * moving/birth oracle exercises both member roles and the cache bypass. */
+EspNativeSubtype7Role EspNativeSubtype7Owner_find(
+    uint32_t arena, uint16_t sprite, EspNativeSubtype7PairState* out) {
+    (void)arena;
+    (void)sprite;
+    (void)out;
+    return ESP_NATIVE_SUBTYPE7_ROLE_NONE;
+}
+
 int EspMapRuntime_getMapSprite(uint32_t index, EspMapSprite* out) {
     if (out == NULL || index >= view.mapSpriteCount) return 0;
     ++spriteReads;
