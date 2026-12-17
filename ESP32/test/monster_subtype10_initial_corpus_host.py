@@ -238,6 +238,8 @@ def main():
         run_move_coordinator(src, ROOT / "ESP32/include")
         from monster_subtype10_automap_reveal_host import run_automap_reveal
         run_automap_reveal(src, ROOT / "ESP32/include")
+        from monster_subtype10_bsp_automap_collect_host import run_bsp_automap_collect
+        run_bsp_automap_collect(src, ROOT / "ESP32/include")
         bridge_objects = []
         for unit in (ROOT / "ESP32/test/monster_subtype10_position_publish_host.c",
                      ROOT / "ESP32/test/monster_subtype10_resource_transaction_host.c",

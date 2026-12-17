@@ -85,6 +85,8 @@ typedef int (*EspMapAutomapRevealPublish)(void* context);
 /* Pure begin: no owner write, allocation or ensure. */
 int EspMapAutomapState_beginReveal(uint32_t arena,
                                   EspMapAutomapRevealBatch* outBatch);
+/* Pure validation shared by collection and publication. */
+int EspMapAutomapState_revealBatchValid(const EspMapAutomapRevealBatch* batch);
 /* Validate exact baseline and mask padding before calling publisher once.
  * Refusal leaves this owner untouched. Publisher must be serialized,
  * non-reentrant and must not mutate/reset Automap or the batch. Success

@@ -124,7 +124,8 @@ def run_automap_reveal(src: Path, include: Path) -> None:
         "static void refreshFNV(","int EspMapAutomapState_isReady(",
         "int EspMapAutomapState_setLineRevealed(","int EspMapAutomapState_setSpriteRevealed(",
         "static int revealMaskValid(","static int revealOwnerValid(",
-        "int EspMapAutomapState_beginReveal(","int EspMapAutomapState_commitReveal(")]
+        "int EspMapAutomapState_beginReveal(","int EspMapAutomapState_revealBatchValid(",
+        "int EspMapAutomapState_commitReveal(")]
     with tempfile.TemporaryDirectory(prefix="subtype10-automap-reveal-") as directory:
         path=Path(directory)
         probe,exe=path/"probe.c",path/"probe"

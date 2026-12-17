@@ -560,22 +560,26 @@ int EspMapAutomapState_beginReveal(uint32_t arena,
     return 1;
 }
 
+int EspMapAutomapState_revealBatchValid(const EspMapAutomapRevealBatch* batch) {
+    uint32_t ignored;
+    return batch && revealOwnerValid(batch->sourceArenaFNV1a) &&
+        batch->lineCount == automapView.lineCount &&
+        batch->spriteCount == automapView.spriteCount &&
+        batch->baselineFNV1a == automapView.stateFNV1a &&
+        revealMaskValid(batch->lineBits, batch->lineCount,
+                        sizeof(batch->lineBits), &ignored) &&
+        revealMaskValid(batch->spriteBits, batch->spriteCount,
+                        sizeof(batch->spriteBits), &ignored);
+}
+
 int EspMapAutomapState_commitReveal(
     const EspMapAutomapRevealBatch* batch,
     EspMapAutomapRevealPublish publish, void* context,
     uint16_t* outLines, uint16_t* outSprites) {
-    uint32_t ignored;
     uint16_t lines = 0U, sprites = 0U;
     if (outLines) *outLines = 0U;
     if (outSprites) *outSprites = 0U;
-    if (!batch || !publish || !revealOwnerValid(batch->sourceArenaFNV1a) ||
-        batch->lineCount != automapView.lineCount ||
-        batch->spriteCount != automapView.spriteCount ||
-        batch->baselineFNV1a != automapView.stateFNV1a ||
-        !revealMaskValid(batch->lineBits, batch->lineCount,
-                         sizeof(batch->lineBits), &ignored) ||
-        !revealMaskValid(batch->spriteBits, batch->spriteCount,
-                         sizeof(batch->spriteBits), &ignored)) return 0;
+    if (!publish || !EspMapAutomapState_revealBatchValid(batch)) return 0;
 
     /* Serialized publisher owns the other transaction participants.
      * It must not change this owner or the caller-owned batch. */
