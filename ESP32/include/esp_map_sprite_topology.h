@@ -241,6 +241,29 @@ int EspMapSpriteTopology_commitPreparedRelink(
 int EspMapSpriteTopology_rollbackPreparedRelink(
     const EspMapSpriteTopologyRelink* relink);
 
+/* Subtype7 first-birth spatial leaf. Caller has validated the authored pair,
+ * current parent position, post-unlink/post-DROP occupancy, and enclosing
+ * lifecycle/position transaction. This is NOT a generic SHOW or activation.
+ * A blocked child (0xffff) retains its exact hidden/unlinked ALIVE row.
+ * Journal is caller-owned; distinct journals unwind in reverse order.
+ * Hold the serialized map-session window: no topology epoch/ABA protection.
+ * No owner admission, renderer call, allocation, SD or RNG. */
+#define ESP_MAP_SPRITE_TOPOLOGY_BIRTH_BLOCKED 0xffffU
+typedef struct EspMapSpriteTopologyBirthJournal_s {
+    uint32_t arenaFNV, beforeFNV, afterFNV;
+    uint16_t parentSprite, parentTile, firstTile, secondTile;
+    uint16_t nextLinkOrderBefore, reserved;
+    EspMapSpriteTopologyMonsterRecord before[2];
+    uint32_t seal;
+} EspMapSpriteTopologyBirthJournal;
+
+int EspMapSpriteTopology_publishSubtype7Children(
+    uint16_t parentSprite, uint16_t currentParentTile,
+    uint16_t firstTile, uint16_t secondTile,
+    EspMapSpriteTopologyBirthJournal* out);
+int EspMapSpriteTopology_undoSubtype7Children(
+    const EspMapSpriteTopologyBirthJournal* journal);
+
 /* Opcode 34: original human->corpse family (tile17..19, anim2).
  * Preparation does not mutate, commit revalidates canonical command and
  * exact topology, rollback rejects stale arena/state. Other families and

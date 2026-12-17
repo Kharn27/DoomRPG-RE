@@ -614,6 +614,79 @@ static void exerciseOwner(const EspNativeSubtype7Catalog* fresh) {
     view.arenaFNV1a^=1U;
     EspNativeSubtype7Owner_reset();
 }
+static unsigned spatialPairs,spatialBatches;
+static void exerciseSpatial(const EspNativeSubtype7Catalog* fresh) {
+    if (!fresh->count) return;
+    EspMapSpriteTopologyMonsterSnapshot before,after,check;
+    EspMapSpriteTopologyBirthJournal tx,bad,stack[8];
+    const EspMapSpriteTopologyView* top=EspMapSpriteTopology_view();
+    const uint32_t hash=top->stateFNV1a,hidden=top->hiddenCount,linked=top->linkedCount;
+    const uint16_t initialOrder=top->nextLinkOrder,none=ESP_MAP_SPRITE_TOPOLOGY_BIRTH_BLOCKED;
+    assert(EspMapSpriteTopology_snapshotMonsters(&before));
+    for (unsigned i=0;i<fresh->count;++i) {
+        const uint16_t parent=fresh->records[i].parentSprite;
+        for (unsigned mask=0;mask<4U;++mask) {
+            const uint16_t first=(mask&1U)?330U:none;
+            const uint16_t second=(mask&2U)?329U:none;
+            const unsigned born=!!(mask&1U)+!!(mask&2U);
+            memset(&tx,0xa5,sizeof tx);bad=tx;
+            assert(!EspMapSpriteTopology_publishSubtype7Children(parent,330U,331U,second,&tx));
+            assert(!memcmp(&tx,&bad,sizeof tx));
+            assert(!EspMapSpriteTopology_publishSubtype7Children(parent,320U,320U,319U,&tx));
+            assert(!memcmp(&tx,&bad,sizeof tx));
+            assert(!EspMapSpriteTopology_publishSubtype7Children(parent+1U,330U,first,second,&tx));
+            assert(!memcmp(&tx,&bad,sizeof tx));
+            assert(top->stateFNV1a==hash && top->nextLinkOrder==initialOrder);
+            assert(EspMapSpriteTopology_publishSubtype7Children(parent,330U,first,second,&tx));
+            assert(top->hiddenCount==hidden-born && top->linkedCount==linked+born);
+            assert(top->nextLinkOrder==initialOrder+born);
+            assert(EspMapSpriteTopology_snapshotMonsters(&after));
+            assert(after.count==before.count);
+            unsigned order=initialOrder;
+            for (unsigned j=0;j<before.count;++j) {
+                EspMapSpriteTopologyMonsterRecord expected=before.records[j];
+                if (expected.spriteIndex==parent+1U && (mask&1U)) {
+                    expected.linkState|=ESP_MAP_SPRITE_TOPOLOGY_LINKED|first;
+                    expected.visualState&=0x7fU;expected.linkOrder=++order;
+                }
+                if (expected.spriteIndex==parent+2U && (mask&2U)) {
+                    expected.linkState|=ESP_MAP_SPRITE_TOPOLOGY_LINKED|second;
+                    expected.visualState&=0x7fU;expected.linkOrder=++order;
+                }
+                assert(!memcmp(&expected,&after.records[j],sizeof expected));
+            }
+            bad=tx;bad.before[0].linkOrder=1U;
+            assert(!EspMapSpriteTopology_undoSubtype7Children(&bad));
+            if (born) assert(!EspMapSpriteTopology_publishSubtype7Children(parent,330U,first,second,&bad));
+            assert(EspMapSpriteTopology_snapshotMonsters(&check));
+            assert(!memcmp(&after,&check,sizeof check));
+            assert(EspMapSpriteTopology_undoSubtype7Children(&tx));
+            if (born) assert(!EspMapSpriteTopology_undoSubtype7Children(&tx));
+            assert(EspMapSpriteTopology_snapshotMonsters(&check));
+            assert(!memcmp(&before,&check,sizeof check) && top->stateFNV1a==hash);
+            ++spatialPairs;
+        }
+    }
+    /* Distinct journals, one serialized transaction; no overwritten receipt.
+     * Exercise full map parent capacity and reject out-of-order inverse. */
+    for (unsigned i=0;i<fresh->count;++i) {
+        const uint16_t parent=fresh->records[i].parentSprite;
+        const uint16_t tile=(uint16_t)(330U+i*2U);
+        assert(EspMapSpriteTopology_publishSubtype7Children(parent,tile,tile,tile-1U,&stack[i]));
+    }
+    if (fresh->count>1U) {
+        const uint32_t last=top->stateFNV1a;
+        assert(!EspMapSpriteTopology_undoSubtype7Children(&stack[0]));
+        assert(top->stateFNV1a==last);
+    }
+    for (unsigned i=fresh->count;i>0U;--i)
+        assert(EspMapSpriteTopology_undoSubtype7Children(&stack[i-1U]));
+    assert(EspMapSpriteTopology_snapshotMonsters(&check));
+    assert(!memcmp(&before,&check,sizeof check) && top->stateFNV1a==hash);
+    assert(top->hiddenCount==hidden && top->linkedCount==linked);
+    ++spatialBatches;
+}
+
 static void exercise(const uint8_t* sp,size_t sb,uint32_t crc,unsigned count,
                      const EspNativeSubtype7CatalogRecord* expected) {
     EspAssetPackEntry entry={0};
@@ -673,6 +746,7 @@ static void exercise(const uint8_t* sp,size_t sb,uint32_t crc,unsigned count,
             assert(!EspNativeSubtype7Catalog_valid(&bad,crc));
         }
     }
+    exerciseSpatial(&c);
     exerciseMigration(&c);
     exerciseCheckpoint(&c);
     exerciseOwner(&c);
@@ -686,6 +760,8 @@ int main(void) {
     printf("[SUBTYPE7-COMPATIBILITY] PASS accepted=%u refused=%u birth classes and independent fate witnesses\n",compatibilityAccept,compatibilityRefuse);
     printf("[SUBTYPE7-RESTORE] PASS accepted=%u refused=%u whole catalog commit undo and stale evidence\n",restoreAccept,restoreRefuse);
     printf("[SUBTYPE7-JOINT] PASS accepted=%u refused=%u late=%u actual topology and catalog exact inverse\n",jointAccept,jointRefuse,jointLate);
+    assert(spatialPairs==76U && spatialBatches==6U);
+    printf("[SUBTYPE7-SPATIAL-TOPOLOGY] PASS pairs=%u batches=%u exact rows/order/inverse; staged placement input only\n",spatialPairs,spatialBatches);
     puts("[SUBTYPE7-OWNER] PASS all 19 pairs; prepare/commit/undo, restore, repeat death, stale session, no world writes");
     EspMapSpriteTopology_reset();
     EspNativeSubtype7Catalog c={0};
