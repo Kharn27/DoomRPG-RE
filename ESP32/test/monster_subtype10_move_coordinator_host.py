@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 from monster_subtype10_fresh_admission_host import extract
-from monster_subtype10_rotation_host import STUBS as ROTATION_STUBS, CHECKS as ROTATION_CHECKS
+from monster_subtype10_rotation_host import STUBS as ROTATION_STUBS, CHECKS as ROTATION_CHECKS, REVEAL_CHECKS, reveal_bodies
 
 STUBS = r"""
 #include "esp_map_events.h"
@@ -78,11 +78,12 @@ static void releaseShowBatchOwnerForTransaction(const char* reason){
 }
 """
 CHECKS = r"""
-static int renderMove(void* context,const EspPlayerViewState* view,int recovery){
+static int renderMove(void* context,const EspPlayerViewState* view,int recovery,EspNativeSubtype10FrameCollection* collection){
     assert(context==&mode&&!memcmp(view,&playerViewState,sizeof *view));
     if(recovery){
         ++recoveries;assert(view->viewX==32 && !resources.view.pendingMove);
         if(monsters.count)assert(EspNativeGameplayMonsterActivation_observeVisible(8U,10U,1U));
+        finishCollection(collection,1);
         EspNativeGameplayMoveEvents_onFrameResult(1);
         return mode!=4U;
     }
@@ -91,9 +92,10 @@ static int renderMove(void* context,const EspPlayerViewState* view,int recovery)
     if(monsters.count)assert(EspNativeGameplayMonsterActivation_observeVisible(7U,10U,0U));
     if(mode==2U)assert(EspNativeGameplayMonsterActivation_observeVisible(999U,10U,0U));
     if(mode==3U)assert(!EspNativeGameplayMonsterActivation_observeVisible(1024U,10U,0U));
+    finishCollection(collection,0);
     EspNativeGameplayMoveEvents_onFrameResult(mode!=1U&&mode!=4U);
     if(mode==5U)EspNativeGameplayMoveEvents_onFrameResult(1);
-    return mode!=1U&&mode!=4U;
+    return mode!=1U&&mode!=4U&&mode!=22U&&mode!=23U;
 }
 static void exerciseMove(unsigned count,int known,unsigned testMode,
     EspNativeSubtype10MoveResult expected){
@@ -124,6 +126,7 @@ static void exerciseMove(unsigned count,int known,unsigned testMode,
     if(mode==12U)showBatchOwner.previewValid=1U;
     if(mode==13U)stateTiles=NULL;
     if(mode==14U)resources.view.sourceArenaFNV1a=456U;
+    if(mode==24U)automapStorage=NULL;
     EspPlayerViewState before=playerViewState;
     const EspNativeSubtype10World* world=EspNativeSubtype10World_view(123U);
     EspNativeSubtype10World worldBefore=*world;
@@ -138,11 +141,13 @@ static void exerciseMove(unsigned count,int known,unsigned testMode,
         assert(renders==1U&&!recoveries&&result.committed&&playerViewState.viewX==96);
         assert(effectCalls==2U&&cueCalls==1U&&releaseCalls==1U);
         assert(EspNativeGameplayPlayerResources_moveLeaseMatches(123U,&before,&playerViewState));
+        checkRevealCommitted();
         assert(world->lifecycle.activeCount==(count?1U:0U));
         assert(EspNativeGameplayMonsterActivation_count()==(count?1U:0U));
         assert(tileImage[1U]&ESP_MAP_TILE_VISITED);
         assert(stateView.stateFNV1a!=fnv&&stateView.stateFNV1a==fnv1a32(tileImage,1024U));
     }else{
+        checkRevealUnchanged();
         assert(!memcmp(world,&worldBefore,sizeof worldBefore)&&
             !EspNativeGameplayMonsterActivation_count()&&!cueCalls&&!releaseCalls);
         assert(!memcmp(&before,&playerViewState,sizeof before)&&!result.committed);
@@ -167,6 +172,10 @@ int main(void){
     for(unsigned i=6;i<=14;++i)exerciseMove(2,1,i,ESP_SUBTYPE10_MOVE_REJECTED);
     exerciseMove(2,0,0,ESP_SUBTYPE10_MOVE_REJECTED);
     puts("[SUBTYPE10-B5MC2B3B2B-MOVE] PASS commit=2 rollback=4 fatal=1 refused=10 pickup=actual recovery=discard-only provider=INVALID");
+    for(unsigned i=20U;i<=22U;++i)exerciseMove(2,1,i,ESP_SUBTYPE10_MOVE_ROLLED_BACK);
+    exerciseMove(2,1,23U,ESP_SUBTYPE10_MOVE_FATAL);
+    exerciseMove(2,1,24U,ESP_SUBTYPE10_MOVE_REJECTED);
+    puts("[SUBTYPE10-B5MC2B3B2C3-MOVE] PASS commit=2 extraRollback=3 extraFatal=1 extraRefused=1 automap=actual pickup=actual recovery=discard-only provider=INVALID");
     return 0;
 }
 """
@@ -202,10 +211,12 @@ def run_move_coordinator(src: Path, include: Path) -> None:
         probe,exe=path/"probe.c",path/"probe"
         probe.write_text(ROTATION_STUBS+"\n"+STUBS+"\n"+macros+"\n"+
             events[begin:end]+"\nstatic MoveEventTransaction transaction;\n"+
-            "\n\n".join(bodies)+"\n"+seed+"\n"+CHECKS)
+            "\n\n".join(bodies+reveal_bodies(src))+"\n"+REVEAL_CHECKS+"\n"+seed+"\n"+CHECKS)
         subprocess.run(["cc","-std=c11","-O2","-Wall","-Wextra","-Werror",
             "-I",str(include),str(probe),
             str(src/"esp_native_subtype10_move.c"),
+            str(src/"esp_native_subtype10_frame_collection.c"),
+            str(src/"esp_native_bsp_automap_collect.c"),
             str(src/"esp_native_subtype10_world.c"),
             str(src/"esp_native_gameplay_monster_activation_gate.c"),
             "-o",str(exe)],check=True)

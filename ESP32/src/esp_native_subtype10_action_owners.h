@@ -15,6 +15,7 @@ typedef struct ActionOwners_s {
 
 /* No ensure, no invented history and no fallback to the historical gate.
  * Reacquire after render: borrowed identities are not commit receipts. */
+#ifndef ESP_SUBTYPE10_ACTION_OWNERS_TYPE_ONLY
 static int borrowActionOwners(uint32_t arena,ActionOwners* out){
     const EspMapRuntimeView* runtime=EspMapRuntime_view();
     const EspMapSpriteTopologyView* topology=EspMapSpriteTopology_view();
@@ -39,5 +40,6 @@ static int borrowActionOwners(uint32_t arena,ActionOwners* out){
     return EspNativeSubtype10Reservations_valid(&world->reservations,&world->lifecycle,
         out->monsters,out->positions,out->origins);
 }
+#endif
 
 #endif

@@ -50,13 +50,75 @@ EspPlayerViewTurnStatus EspPlayerView_commitPreparedTurn(
     player=*after;return ESP_PLAYER_VIEW_TURN_OK;
 }
 """
+STUBS += r"""
+#include "esp_map_automap_state.h"
+static uint8_t revealStorage[130], revealBaseline[130], rawSprites[5120], rawTypes[1024], rawSubtypes[1024], rawLinks[2048], arenaByte;
+static uint8_t* automapStorage;
+static EspMapAutomapStateView automapView, revealBaselineView;
+static unsigned collectQueries;
+static void checkRevealUnchanged(void){
+    assert(!memcmp(revealStorage,revealBaseline,sizeof revealStorage));
+    assert(!memcmp(&automapView,&revealBaselineView,sizeof automapView));
+}
+int EspNativeBspVisibility_mapSpriteVisible(
+    const EspNativeBspVisibilityState* state,uint32_t sprite,uint32_t* leaf){
+    assert(state&&leaf&&(sprite==7U||sprite==8U));
+    checkRevealUnchanged();
+    assert(!EspNativeGameplayMonsterActivation_count());
+    ++collectQueries;*leaf=0U;return 1;
+}
+"""
+REVEAL_CHECKS = r"""
+static void seedReveal(void){
+    runtime.arena=&arenaByte;runtime.nodeCount=1U;runtime.lineCount=9U;
+    runtime.mapSprites=rawSprites;runtime.mapSpriteBytes=sizeof rawSprites;
+    topology.entityTypes=rawTypes;topology.entitySubTypes=rawSubtypes;
+    topology.linkStatesLE=rawLinks;
+    automapStorage=revealStorage;memset(revealStorage,0,sizeof revealStorage);
+    memset(&automapView,0,sizeof automapView);
+    automapView.lineCount=9U;automapView.spriteCount=1024U;
+    automapView.lineBitsetBytes=2U;automapView.spriteBitsetBytes=128U;
+    automapView.storageBytes=sizeof revealStorage;
+    automapView.lineRevealedBits=revealStorage;
+    automapView.spriteRevealedBits=revealStorage+2U;
+    refreshFNV();
+    assert(EspMapAutomapState_setLineRevealed(0U,1U));
+    assert(EspMapAutomapState_setSpriteRevealed(2U,1U));
+    memcpy(revealBaseline,revealStorage,sizeof revealStorage);
+    revealBaselineView=automapView;collectQueries=0U;
+}
+static void finishCollection(EspNativeSubtype10FrameCollection* collection,int recovery){
+    EspNativeBspVisibilityState state={0};
+    uint8_t memo[128];memset(memo,0xff,sizeof memo);
+    uint16_t reused=99U;
+    unsigned sprite=recovery?8U:7U;
+    checkRevealUnchanged();
+    if((!recovery&&mode==20U)||(recovery&&mode==23U))return;
+    state.nodes=1U;state.visibleLeaves[0]=1U;
+    state.visibleAutomapLines[0]=recovery?4U:2U;
+    memo[sprite>>3U]&=(uint8_t)~(1U<<(sprite&7U));
+    const int ok=EspNativeSubtype10FrameCollection_collectFinal(collection,&state,memo,&reused);
+    if(!recovery&&mode==3U)assert(!ok&&reused==0U);
+    else assert(ok&&reused==1023U);
+    if(!recovery&&mode==21U)
+        assert(!EspNativeSubtype10FrameCollection_collectFinal(collection,&state,memo,&reused)&&!reused);
+    checkRevealUnchanged();
+}
+static void checkRevealCommitted(void){
+    assert(automapView.lineRevealedCount==2U&&automapView.spriteRevealedCount==2U);
+    assert(revealStorage[0]==3U&&revealStorage[2]==0x84U);
+    assert(automapView.stateFNV1a==revealFNV32(revealStorage,sizeof revealStorage));
+    assert(collectQueries==1U);
+}
+"""
 CHECKS = r"""
-static int render(void* context,uint8_t angle,int recovery){
+static int render(void* context,uint8_t angle,int recovery,EspNativeSubtype10FrameCollection* collection){
     assert(context==&mode&&player.viewAngle==angle);
     if(recovery){
         ++recoveries;
         assert(angle==0U);
         if(monsters.count)assert(EspNativeGameplayMonsterActivation_observeVisible(8U,10U,1U));
+        finishCollection(collection,1);
         return mode!=4U;
     }
     ++renders;
@@ -64,7 +126,8 @@ static int render(void* context,uint8_t angle,int recovery){
     if(monsters.count)assert(EspNativeGameplayMonsterActivation_observeVisible(7U,10U,0U));
     if(mode==2U)assert(EspNativeGameplayMonsterActivation_observeVisible(999U,10U,0U));
     if(mode==3U)assert(!EspNativeGameplayMonsterActivation_observeVisible(1024U,10U,0U));
-    return mode!=1U&&mode!=4U;
+    finishCollection(collection,0);
+    return mode!=1U&&mode!=4U&&mode!=22U&&mode!=23U;
 }
 static void seed(unsigned count,int known){
     EspNativeGameplayMonsterActivation_reset();
@@ -96,6 +159,7 @@ static void seed(unsigned count,int known){
         ESP_SUBTYPE10_WORLD_LEGACY_LOAD,&monsters,count?&positionView:&empty,
         known?&combatOwner.deathOrigins:NULL));
     player.active=1U;turnState.active=1U;
+    seedReveal();
 }
 static void exercise(unsigned count,int known,unsigned testMode,
     EspNativeSubtype10RotationResult expected){
@@ -116,12 +180,15 @@ static void exercise(unsigned count,int known,unsigned testMode,
     result.sequence=1U;result.action=next.lastAction;result.angleDelta=64;
     result.angleAfter=64U;result.prepared=1U;
     if(mode==11U)old.sequence=99U; /* stale dispatch */
+    if(mode==24U)automapStorage=NULL;
     assert(EspNativeSubtype10Rotation_run(123U,&before,&after,&old,&next,&result,render,&mode)==expected);
     if(expected==ESP_SUBTYPE10_ROTATION_COMMITTED){
         assert(renders==1U&&!recoveries&&result.committed&&player.viewAngle==64);
+        checkRevealCommitted();
         assert(world->lifecycle.activeCount==(count?1U:0U));
         assert(EspNativeGameplayMonsterActivation_count()==(count?1U:0U));
     }else{
+        checkRevealUnchanged();
         assert(!memcmp(world,&beforeWorld,sizeof beforeWorld));
         assert(!EspNativeGameplayMonsterActivation_count());
         assert(!memcmp(&player,&before,sizeof before)&&!result.committed);
@@ -144,9 +211,25 @@ int main(void){
     exercise(2,1,10,ESP_SUBTYPE10_ROTATION_REJECTED);
     exercise(2,1,11,ESP_SUBTYPE10_ROTATION_REJECTED);
     puts("[SUBTYPE10-B5MC2B3A-ROTATION] PASS commit=2 rollback=3 fatal=1 refused=8 actualOwners=yes recovery=discard-only provider=INVALID");
+    for(unsigned i=20U;i<=22U;++i)exercise(2,1,i,ESP_SUBTYPE10_ROTATION_ROLLED_BACK);
+    exercise(2,1,23U,ESP_SUBTYPE10_ROTATION_FATAL);
+    exercise(2,1,24U,ESP_SUBTYPE10_ROTATION_REJECTED);
+    puts("[SUBTYPE10-B5MC2B3B2C3-ROTATION] PASS commit=2 extraRollback=3 extraFatal=1 extraRefused=1 automap=actual recovery=discard-only provider=INVALID");
     return 0;
 }
 """
+
+
+def reveal_bodies(src: Path):
+    source=(src/"esp_map_automap_state.c").read_text()
+    signatures=("static uint32_t fnv1a32(","static uint8_t bitGet(","static void bitSet(",
+        "static void refreshFNV(","int EspMapAutomapState_isReady(",
+        "const EspMapAutomapStateView* EspMapAutomapState_view(",
+        "int EspMapAutomapState_getSpriteRevealed(","int EspMapAutomapState_setLineRevealed(",
+        "int EspMapAutomapState_setSpriteRevealed(","static int revealMaskValid(",
+        "static int revealOwnerValid(","int EspMapAutomapState_beginReveal(",
+        "int EspMapAutomapState_revealBatchValid(","int EspMapAutomapState_commitReveal(")
+    return [extract(source,sig).replace("fnv1a32(","revealFNV32(") for sig in signatures]
 
 def run_rotation(src: Path, include: Path) -> None:
     position = (src / "esp_native_gameplay_monster_position.c").read_text()
@@ -168,10 +251,12 @@ def run_rotation(src: Path, include: Path) -> None:
         path = Path(directory)
         probe = path / "probe.c"
         exe = path / "probe"
-        probe.write_text(STUBS + "\n" + "\n\n".join(bodies) + "\n" + CHECKS)
+        probe.write_text(STUBS + "\n" + "\n\n".join(bodies+reveal_bodies(src)) + "\n" + REVEAL_CHECKS + "\n" + CHECKS)
         subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
                         "-I", str(include), str(probe),
                         str(src / "esp_native_subtype10_rotation.c"),
+                        str(src / "esp_native_subtype10_frame_collection.c"),
+                        str(src / "esp_native_bsp_automap_collect.c"),
                         str(src / "esp_native_subtype10_world.c"),
                         str(src / "esp_native_gameplay_monster_activation_gate.c"),
                         "-o", str(exe)], check=True)
