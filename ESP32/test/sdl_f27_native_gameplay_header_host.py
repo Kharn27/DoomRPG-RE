@@ -73,6 +73,12 @@ def original_body_parity() -> None:
     marker = GUARD.encode("ascii")
     for filename, blob in BEFORE.items():
         current = (SOURCES / filename).read_bytes()
+        if filename == "esp_native_gameplay_player_resources.c":
+            # Reverse only the exact additive B5m-c2b3b2b pickup lease leaf.
+            added = "\n/* Authenticate the actual pickup lease without ensure or fingerprint writes. */\nint EspNativeGameplayPlayerResources_moveLeaseMatches(\n    uint32_t arena, const EspPlayerViewState* before,\n    const EspPlayerViewState* after) {\n    const EspMapRuntimeView* runtime = EspMapRuntime_view();\n    const EspPlayerViewState* live = EspPlayerView_view();\n    const EspPlayerViewState zero = {0};\n    if (!arena || !before || !runtime || runtime->arenaFNV1a != arena ||\n        !live || resources.view.active != 1U || resources.view.fatal ||\n        resources.view.sourceArenaFNV1a != arena ||\n        resources.view.spriteCount != runtime->mapSpriteCount ||\n        resources.view.targetMapId != before->targetMapId ||\n        resources.view.targetMapId != live->targetMapId ||\n        !resources.consumedBits ||\n        resources.view.consumedBytes != ((runtime->mapSpriteCount + 7U) >> 3U) ||\n        resources.consumedCapacity < resources.view.consumedBytes) return 0;\n    if (!after)\n        return resources.view.pendingMove == 0U &&\n            !memcmp(live, before, sizeof(*live)) &&\n            !memcmp(&resources.pendingBefore, &zero, sizeof(zero)) &&\n            !memcmp(&resources.pendingAfter, &zero, sizeof(zero));\n    return resources.view.pendingMove == 1U &&\n        !memcmp(live, after, sizeof(*live)) &&\n        !memcmp(&resources.pendingBefore, before, sizeof(*before)) &&\n        !memcmp(&resources.pendingAfter, after, sizeof(*after));\n}\n".encode("ascii")
+            assert current.count(added) == 1 and current.endswith(added), "B5m-c2b3b2b pickup lease delta drift"
+            current = current[:-len(added)]
+            assert git_blob(current) == "48a213e348edfb2ba4ced12c1bca8eda7ee43b52", "B5m-c2b3b2a resource blob drift"
         if filename == "esp_native_gameplay_session.c":
             from subtype10_world_session_history import restore_pre_subtype10_world_session
             current = restore_pre_subtype10_world_session(current)
