@@ -69,6 +69,32 @@ typedef struct EspMapGiveMapResult_s {
 #define ESP_MAP_AUTOMAP_SNAPSHOT_MAX_BYTES \
     (ESP_MAP_AUTOMAP_SNAPSHOT_MAX_OBJECTS / 8U)
 
+/* Caller-owned monotonic discovery batch, distinct from SAVE snapshot.
+ * Masks accumulate positive line/sprite observations over serialized frames.
+ * Baseline authenticates the unchanged owner until final publication. */
+typedef struct EspMapAutomapRevealBatch_s {
+    uint32_t sourceArenaFNV1a;
+    uint32_t lineCount;
+    uint32_t spriteCount;
+    uint32_t baselineFNV1a;
+    uint8_t lineBits[ESP_MAP_AUTOMAP_SNAPSHOT_MAX_BYTES];
+    uint8_t spriteBits[ESP_MAP_AUTOMAP_SNAPSHOT_MAX_BYTES];
+} EspMapAutomapRevealBatch;
+
+typedef int (*EspMapAutomapRevealPublish)(void* context);
+/* Pure begin: no owner write, allocation or ensure. */
+int EspMapAutomapState_beginReveal(uint32_t arena,
+                                  EspMapAutomapRevealBatch* outBatch);
+/* Validate exact baseline and mask padding before calling publisher once.
+ * Refusal leaves this owner untouched. Publisher must be serialized,
+ * non-reentrant and must not mutate/reset Automap or the batch. Success
+ * unions only new bits, refreshes counts/FNV and audits after closure.
+ * Caller guarantees arena/owner lifetime; no automatic renderer hookup. */
+int EspMapAutomapState_commitReveal(
+    const EspMapAutomapRevealBatch* batch,
+    EspMapAutomapRevealPublish publish, void* context,
+    uint16_t* outLines, uint16_t* outSprites);
+
 typedef struct EspMapAutomapSnapshot_s {
     uint32_t sourceArenaFNV1a;
     uint32_t lineCount;
