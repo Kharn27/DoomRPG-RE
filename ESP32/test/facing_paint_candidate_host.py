@@ -5,7 +5,7 @@ import tempfile
 import subprocess
 root = Path(__file__).resolve().parents[1]
 src = (root / "src/esp_native_gameplay_facing_label.c").read_text()
-leaf = src.split("/* C5c2a:", 1)[1]
+leaf = src.split("/* C5c2a:", 1)[1].split("/* Candidate derivation", 1)[0]
 prefix = '#include <assert.h>\n#include <stddef.h>\n#include <string.h>\n#include "esp_native_gameplay_facing_label.h"\n'
 prefix += "static EspNativeGameplayFacingLabelView facing;\n"
 prefix += src[src.index("void EspNativeGameplayFacingLabel_markPainted(void) {"):].split("/* C5c2a:",1)[0]

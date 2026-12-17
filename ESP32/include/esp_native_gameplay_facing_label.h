@@ -34,6 +34,10 @@ typedef struct EspNativeGameplayFacingLabelView_s {
  */
 void EspNativeGameplayFacingLabel_reset(void);
 int EspNativeGameplayFacingLabel_refresh(const char* reason);
+/* Read-only facing owner; requires serialized, already resident map owners.
+ * On failure leaves caller output untouched. Not a publication API. */
+int EspNativeGameplayFacingLabel_deriveCandidate(
+    EspNativeGameplayFacingLabelView* out);
 const EspNativeGameplayFacingLabelView* EspNativeGameplayFacingLabel_view(void);
 
 /* The top-bar compositor clears dirty only after the derived fallback was

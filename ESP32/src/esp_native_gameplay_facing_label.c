@@ -342,7 +342,7 @@ void EspNativeGameplayFacingLabel_reset(void) {
     facing.dirty = 1U;
 }
 
-int EspNativeGameplayFacingLabel_refresh(const char* reason) {
+static int deriveFacing(EspNativeGameplayFacingLabelView* out) {
     const EspPlayerViewState* view = EspPlayerView_view();
     EspNativeGameplayFacingLabelView next;
     FacingCandidate candidate;
@@ -441,6 +441,13 @@ int EspNativeGameplayFacingLabel_refresh(const char* reason) {
     }
 
     next.dirty = samePresentation(&facing, &next) ? facing.dirty : 1U;
+    *out = next;
+    return 1;
+}
+
+int EspNativeGameplayFacingLabel_refresh(const char* reason) {
+    EspNativeGameplayFacingLabelView next;
+    if (!deriveFacing(&next)) return 0;
     facing = next;
 
     DRPG_LOGT("[FACINGLABEL] REFRESH reason=%s active=%u display=%u source=%s index=%u tile=%u distance=%u type=%u subtype=%u def=%u name=\"%s\" dirty=%u ownerBytes=%u traceSteps=%u\n",
@@ -504,4 +511,17 @@ int EspNativeGameplayFacingLabel_commitPaintCandidate(
     if (ok && fallbackPainted) EspNativeGameplayFacingLabel_markPainted();
     EspNativeGameplayFacingLabel_abortPaintCandidate(candidate);
     return ok;
+}
+
+/* Candidate derivation is admitted only after the crate owner is resident.
+ * Serialized caller must hold the current map and all projected owners stable.
+ * The PAK name lookup remains synchronous and may fail as in refresh(). */
+int EspNativeGameplayFacingLabel_deriveCandidate(
+    EspNativeGameplayFacingLabelView* out) {
+    EspNativeGameplayFacingLabelView next;
+    if (out == NULL || out == &facing ||
+        !EspNativeGameplayCrateState_isResidentForCurrentMap()) return 0;
+    if (!deriveFacing(&next)) return 0;
+    *out = next;
+    return 1;
 }
