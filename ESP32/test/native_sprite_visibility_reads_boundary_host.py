@@ -98,6 +98,7 @@ static uint8_t visualState, crateFail, crateChange, consumed, projected;
 static uint8_t topReady, topViewReady, poseSprite, visibleLeaf, rawViewReady;
 static int rawCalls, crateCalls, consumedCalls, topCalls, positionCalls;
 static int leafCalls, activationCalls;
+static int birthProjection, birthCalls;
 static uint16_t lastActivatedSprite, lastActivatedTile;
 static uint8_t lastActivatedSubtype;
 static void reset(void) {
@@ -115,6 +116,7 @@ static void reset(void) {
     topReady=topViewReady=poseSprite=visibleLeaf=rawViewReady=1U;
     rawCalls=crateCalls=consumedCalls=topCalls=positionCalls=0;
     leafCalls=activationCalls=0;
+    birthProjection=birthCalls=0;
     lastActivatedSprite=lastActivatedTile=0xffffU;
     lastActivatedSubtype=0xffU;
 }
@@ -147,6 +149,15 @@ static int EspMapSpriteTopology_getEntity(
                      ((uint16_t)linkBytes[idx*2U+1U]<<8));
     *order=9U;
     return 1;
+}
+/* Boundary fixture: the real child-position leaf is independently exercised
+ * by game_ai14_subtype7_catalog_host.py against actual PAKs. */
+static int EspNativeSubtype7Spatial_projectChild(uint16_t idx,
+    uint16_t x,uint16_t y,uint16_t* ox,uint16_t* oy) {
+    ++birthCalls;
+    assert(idx==1U&&x==80U&&y==160U&&ox&&oy);
+    if(!birthProjection)return 0;
+    *ox=352U;*oy=416U;return 1;
 }
 static int EspNativeGameplayMonsterMovementPublish_isProjected(uint16_t idx) {
     return projected&&idx==1U;
@@ -235,6 +246,22 @@ int main(void) {
     reset();projected=1U;linkBytes[3]=0x00U; /* moved corpse still uses position */
     assert(EspMapRuntime_getMapSprite(1U,&sprite));
     assert(sprite.x==320U&&sprite.y==384U);
+
+    reset();subtypes[1]=4U;rawBytes[8]=1U;birthProjection=1;
+    assert(EspMapRuntime_getMapSprite(1U,&sprite));
+    assert(sprite.x==352U&&sprite.y==416U&&birthCalls==1&&positionCalls==0);
+    reset();subtypes[1]=4U;rawBytes[8]=1U;
+    assert(EspMapRuntime_getMapSprite(1U,&sprite));
+    assert(sprite.x==80U&&sprite.y==160U&&birthCalls==1);
+    reset();subtypes[1]=4U;birthProjection=1;
+    assert(EspMapRuntime_getMapSprite(1U,&sprite));
+    assert(sprite.x==80U&&sprite.y==160U&&birthCalls==0);
+    reset();rawBytes[8]=1U;birthProjection=1;
+    assert(EspMapRuntime_getMapSprite(1U,&sprite));
+    assert(sprite.x==80U&&sprite.y==160U&&birthCalls==0);
+    reset();subtypes[1]=4U;rawBytes[8]=1U;projected=1U;
+    assert(EspMapRuntime_getMapSprite(1U,&sprite));
+    assert(sprite.x==320U&&sprite.y==384U&&birthCalls==1&&positionCalls==1);
 
     reset();visualState=SPRITE_COMBAT_ATTACK_PRIMARY_VISUAL;
     assert(EspMapRuntime_getMapSprite(1U,&sprite));
@@ -366,6 +393,9 @@ def main():
              "0"),
         (3,"monsterPosition->tileIndex ==",
              "monsterPosition->tileIndex !="),
+        (3,"EspNativeSubtype7Spatial_projectChild((uint16_t)index,\n"
+             "            outSprite->x,outSprite->y,&outSprite->x,&outSprite->y)",
+             "0"),
         (3,"EspNativeGameplayMonsterAttackVisual_isPoseSprite(index)",
              "0"),
         (3,"outSprite->info |= SPRITE_SORT_BIAS;",
@@ -386,7 +416,7 @@ def main():
         variant=list(bodies)
         variant[which]=text.replace(original,changed,1)
         run(variant,False)
-    print("PASS RC21: six real C bodies, 14 adversarial mutants rejected")
+    print("PASS RC21: six real C bodies, 15 adversarial mutants rejected")
 
 
 if __name__=="__main__":
