@@ -21,6 +21,21 @@ int EspNativeSubtype7Owner_snapshot(EspNativeSubtype7Catalog* out);
 /* In-memory checkpoint leaf, not a disk decoder. Exact canonical identities
  * and legal flags required. Call only inside an enclosing restore boundary. */
 int EspNativeSubtype7Owner_restore(const EspNativeSubtype7Catalog* image);
+/* Whole-catalog journal for a serialized enclosing checkpoint transaction.
+ * Caller owns it; no persistent duplicate. Reserve both revision increments
+ * before publication. Seal detects accidental edits, not hostile callers.
+ * The restore wrapper supplies cross-owner admission; these are raw leaves. */
+typedef struct {
+    uint32_t revision;
+    EspNativeSubtype7Catalog before, after;
+    uint32_t seal;
+} EspNativeSubtype7OwnerRestoreTransaction;
+int EspNativeSubtype7Owner_prepareRestore(const EspNativeSubtype7Catalog* image,
+    EspNativeSubtype7OwnerRestoreTransaction* out);
+int EspNativeSubtype7Owner_canCommitRestore(const EspNativeSubtype7OwnerRestoreTransaction* tx);
+int EspNativeSubtype7Owner_commitRestore(const EspNativeSubtype7OwnerRestoreTransaction* tx);
+int EspNativeSubtype7Owner_rollbackRestore(const EspNativeSubtype7OwnerRestoreTransaction* tx);
+
 int EspNativeSubtype7Owner_prepare(uint16_t parentSprite,uint16_t parentTile,
     uint16_t playerTile,EspNativeSubtype7Occupancy query,void* context,
     EspNativeSubtype7OwnerTransaction* out);

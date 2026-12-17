@@ -36,15 +36,59 @@ int EspNativeSubtype7Owner_snapshot(EspNativeSubtype7Catalog* out) {
     *out=owner;
     return 1;
 }
-int EspNativeSubtype7Owner_restore(const EspNativeSubtype7Catalog* image) {
-    if (!ready() || !EspNativeSubtype7Catalog_valid(image,owner.arenaFNV) ||
+static int sameIdentity(const EspNativeSubtype7Catalog* image) {
+    if (!EspNativeSubtype7Catalog_valid(image,owner.arenaFNV) ||
         image->spriteCount!=owner.spriteCount || image->count!=owner.count)
         return 0;
     for (unsigned i=0;i<owner.count;++i)
         if (image->records[i].parentSprite!=owner.records[i].parentSprite ||
             image->records[i].parentDef!=owner.records[i].parentDef) return 0;
-    if (!advance()) return 0;
+    return 1;
+}
+int EspNativeSubtype7Owner_restore(const EspNativeSubtype7Catalog* image) {
+    if (!ready() || !sameIdentity(image) || !advance()) return 0;
     owner=*image;
+    return 1;
+}
+
+_Static_assert(sizeof(EspNativeSubtype7OwnerRestoreTransaction)==88U,
+               "whole-catalog journal budget");
+static uint32_t restoreHash(uint32_t hash,const void* bytes,size_t size) {
+    const uint8_t* p=bytes;
+    while (size--) hash=(hash^*p++)*UINT32_C(16777619);
+    return hash;
+}
+static uint32_t restoreSeal(const EspNativeSubtype7OwnerRestoreTransaction* tx) {
+    uint32_t h=restoreHash(UINT32_C(2166136261),&tx->revision,sizeof tx->revision);
+    h=restoreHash(h,&tx->before,sizeof tx->before);
+    return restoreHash(h,&tx->after,sizeof tx->after);
+}
+int EspNativeSubtype7Owner_prepareRestore(const EspNativeSubtype7Catalog* image,
+    EspNativeSubtype7OwnerRestoreTransaction* out) {
+    if (!out || !ready() || revision>UINT32_MAX-2U || !sameIdentity(image)) return 0;
+    EspNativeSubtype7OwnerRestoreTransaction tx={0};
+    tx.revision=revision;tx.before=owner;tx.after=*image;
+    tx.seal=restoreSeal(&tx);
+    *out=tx;
+    return 1;
+}
+static int checkRestore(const EspNativeSubtype7OwnerRestoreTransaction* tx,int undo) {
+    if (!tx || !ready() || tx->revision>UINT32_MAX-2U ||
+        revision!=tx->revision+(undo?1U:0U) || tx->seal!=restoreSeal(tx) ||
+        !sameIdentity(&tx->before) || !sameIdentity(&tx->after)) return 0;
+    return memcmp(&owner,undo?&tx->after:&tx->before,sizeof owner)==0;
+}
+int EspNativeSubtype7Owner_canCommitRestore(const EspNativeSubtype7OwnerRestoreTransaction* tx) {
+    return checkRestore(tx,0);
+}
+int EspNativeSubtype7Owner_commitRestore(const EspNativeSubtype7OwnerRestoreTransaction* tx) {
+    if (!checkRestore(tx,0) || !advance()) return 0;
+    owner=tx->after;
+    return 1;
+}
+int EspNativeSubtype7Owner_rollbackRestore(const EspNativeSubtype7OwnerRestoreTransaction* tx) {
+    if (!checkRestore(tx,1) || !advance()) return 0;
+    owner=tx->before;
     return 1;
 }
 static int recordIndex(uint16_t parentSprite) {

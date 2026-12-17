@@ -80,6 +80,7 @@ def run(raw,label):
 #include "esp_native_subtype7_checkpoint.h"
 #include "esp_native_subtype7_migration.h"
 #include "esp_native_subtype7_compatibility.h"
+#include "esp_native_subtype7_restore.h"
 #include "esp_heap_caps.h"
 '''+fixtures+r'''
 static EspMapRuntimeView view;
@@ -129,6 +130,119 @@ static int readLife(void* context,uint32_t arena,uint16_t sprite,EspNativeSubtyp
     if(arena!=f->arena || sprite>=1024U || !out) return 0;
     ++f->reads;*out=f->rows[sprite];return 1;
 }
+
+static unsigned restoreAccept,restoreRefuse;
+static void checkRestoreImage(const EspNativeSubtype7Catalog* expected) {
+    EspNativeSubtype7Catalog actual;
+    assert(EspNativeSubtype7Owner_snapshot(&actual));
+    assert(!memcmp(&actual,expected,sizeof actual));
+}
+static void exerciseRestore(const EspNativeSubtype7Catalog* c,
+    EspNativeGameplayMonsterStateSnapshot* m,EspMapSpriteTopologyMonsterSnapshot* t,
+    EspNativeGameplayMonsterPositionSnapshot* p,EspNativeGameplayMonsterActivationSnapshot* a,
+    CompatibilityFacts* facts) {
+    EspNativeSubtype7Catalog image=*c,bad;
+    EspNativeSubtype7RestorePlan plan,other,sentinel,wrong;
+    uint8_t payload[ESP_NATIVE_SUBTYPE7_CHECKPOINT_BYTES],changed[sizeof payload];
+    memset(&sentinel,0xa5,sizeof sentinel);plan=sentinel;
+    EspNativeSubtype7RestoreInput input={ESP_NATIVE_SUBTYPE7_RESTORE_CHECKPOINT,0,
+        ESP_NATIVE_SUBTYPE7_HISTORY_UNKNOWN,payload,sizeof payload,m,t,p,a,
+        facts?readLife:NULL,facts};
+    EspNativeSubtype7Owner_reset();
+    assert(EspNativeSubtype7Checkpoint_encode(&image,payload,sizeof payload));
+    assert(!EspNativeSubtype7Restore_prepare(&input,&plan));
+    assert(!memcmp(&plan,&sentinel,sizeof plan));++restoreRefuse;
+    assert(EspNativeSubtype7Owner_admit());checkRestoreImage(c);
+    /* Mixed multi-pair catalog, including blocked births and a resurrected
+     * parent, restored in a single owner publication. */
+    static const uint8_t flags[]={7,3,5,1,0};
+    for(unsigned i=0;i<c->count;++i) {
+        image.records[i].flags=flags[i%5U];
+        for(unsigned role=1;role<=2U;++role)
+            facts->rows[c->records[i].parentSprite+role].entityGib=
+                (uint8_t)((image.records[i].flags&(1U<<role))!=0U);
+    }
+    assert(EspNativeSubtype7Checkpoint_encode(&image,payload,sizeof payload));
+    assert(EspNativeSubtype7Restore_prepare(&input,&plan));++restoreAccept;
+    assert(EspNativeSubtype7Restore_prepare(&input,&other));++restoreAccept;
+    checkRestoreImage(c);
+#define FAIL_COMMIT(q) do {assert(!EspNativeSubtype7Restore_commit(&input,q));checkRestoreImage(c);++restoreRefuse;} while(0)
+    assert(!EspNativeSubtype7Restore_rollback(&plan));++restoreRefuse;
+    wrong=plan;wrong.owner.seal^=1U;FAIL_COMMIT(&wrong);
+    wrong=plan;wrong.owner.before.arenaFNV^=1U;FAIL_COMMIT(&wrong);
+    memcpy(changed,payload,sizeof changed);changed[0]^=1U;
+    input.payload=changed;FAIL_COMMIT(&plan);
+    input.payload=payload;
+    input.payloadBytes--;FAIL_COMMIT(&plan);input.payloadBytes++;
+    input.historicalVersion=12;FAIL_COMMIT(&plan);input.historicalVersion=0;
+    if(c->count) {
+        bad=image;bad.records[0].flags=1;
+        assert(EspNativeSubtype7Checkpoint_encode(&bad,changed,sizeof changed));
+        input.payload=changed;FAIL_COMMIT(&plan);input.payload=payload;
+        facts->arena^=1U;FAIL_COMMIT(&plan);
+        other=sentinel;assert(!EspNativeSubtype7Restore_prepare(&input,&other));
+        assert(!memcmp(&other,&sentinel,sizeof other));++restoreRefuse;
+        facts->arena^=1U;
+        assert(EspNativeSubtype7Restore_prepare(&input,&other));++restoreAccept;
+        /* A structurally valid but contradictory checkpoint at commit. */
+        const unsigned sprite=c->records[0].parentSprite+1U;
+        facts->rows[sprite].entityGib^=1U;FAIL_COMMIT(&plan);
+        facts->rows[sprite].entityGib^=1U;
+    }
+    assert(EspNativeSubtype7Restore_commit(&input,&plan));++restoreAccept;
+    checkRestoreImage(&image);
+    assert(!EspNativeSubtype7Restore_commit(&input,&plan));++restoreRefuse;
+    assert(!EspNativeSubtype7Restore_commit(&input,&other));++restoreRefuse;
+    wrong=plan;wrong.owner.before.records[0].flags^=1U;
+    assert(!EspNativeSubtype7Restore_rollback(&wrong));++restoreRefuse;
+    checkRestoreImage(&image);
+    /* Late coordinator refusal: other owners can be in inverse publication,
+     * so undo must not depend on the borrowed provider remaining available. */
+    if(facts) facts->arena^=1U;
+    assert(EspNativeSubtype7Restore_rollback(&plan));++restoreAccept;
+    if(facts) facts->arena^=1U;
+    checkRestoreImage(c);
+    assert(!EspNativeSubtype7Restore_rollback(&plan));++restoreRefuse;
+    FAIL_COMMIT(&plan);
+    assert(EspNativeSubtype7Restore_prepare(&input,&plan));++restoreAccept;
+    assert(EspNativeSubtype7Owner_restore(c)); /* identical image, new revision */
+    FAIL_COMMIT(&plan);
+    assert(EspNativeSubtype7Restore_prepare(&input,&plan));++restoreAccept;
+    EspNativeSubtype7Owner_reset();assert(EspNativeSubtype7Owner_admit());
+    FAIL_COMMIT(&plan);
+    assert(EspNativeSubtype7Restore_prepare(&input,&plan));++restoreAccept;
+    assert(EspNativeSubtype7Restore_commit(&input,&plan));++restoreAccept;
+    assert(EspNativeSubtype7Owner_restore(&image)); /* exact image but stale undo */
+    assert(!EspNativeSubtype7Restore_rollback(&plan));++restoreRefuse;
+    checkRestoreImage(&image);
+    /* Historic migration has a separate evidence path. It can replace an
+     * already consumed resident catalog in a legitimate LOAD transaction;
+     * rollback returns that exact prior image, not all-zero defaults. */
+    EspNativeSubtype7RestoreInput historic={ESP_NATIVE_SUBTYPE7_RESTORE_HISTORICAL,12,
+        ESP_NATIVE_SUBTYPE7_HISTORY_GUARDED,NULL,0,m,t,p,a,NULL,NULL};
+    assert(EspNativeSubtype7Restore_prepare(&historic,&plan));++restoreAccept;
+    if(c->count) {
+        historic.history=ESP_NATIVE_SUBTYPE7_HISTORY_UNKNOWN;
+        assert(!EspNativeSubtype7Restore_commit(&historic,&plan));++restoreRefuse;
+        historic.history=ESP_NATIVE_SUBTYPE7_HISTORY_GUARDED;
+    }
+    checkRestoreImage(&image);
+    assert(EspNativeSubtype7Restore_commit(&historic,&plan));++restoreAccept;
+    checkRestoreImage(c);
+    assert(EspNativeSubtype7Restore_rollback(&plan));++restoreAccept;
+    checkRestoreImage(&image);
+    /* Restore token invalidated by same-map teardown even after commit. */
+    assert(EspNativeSubtype7Restore_prepare(&historic,&plan));++restoreAccept;
+    assert(EspNativeSubtype7Restore_commit(&historic,&plan));++restoreAccept;
+    EspNativeSubtype7Owner_reset();assert(EspNativeSubtype7Owner_admit());
+    assert(!EspNativeSubtype7Restore_rollback(&plan));++restoreRefuse;
+    checkRestoreImage(c);
+    EspNativeSubtype7Owner_reset();
+    if(facts) for(unsigned i=0;i<c->count;++i)
+        for(unsigned role=1;role<=2U;++role) facts->rows[c->records[i].parentSprite+role].entityGib=0;
+#undef FAIL_COMMIT
+}
+
 static void exerciseCompatibility(const EspNativeSubtype7Catalog* c,
     EspNativeGameplayMonsterStateSnapshot* m,EspMapSpriteTopologyMonsterSnapshot* t,
     EspNativeGameplayMonsterPositionSnapshot* p,EspNativeGameplayMonsterActivationSnapshot* a) {
@@ -207,6 +321,7 @@ static void exerciseCompatibility(const EspNativeSubtype7Catalog* c,
     image.records[0].parentDef=(uint8_t)(image.records[0].parentDef==38U?39U:38U);REJECT();image=*c;
     facts.arena^=1;REJECT();facts.arena^=1;ACCEPT();
     assert(facts.reads!=0U);
+    exerciseRestore(c,m,t,p,a,&facts);
 #undef REJECT
 #undef ACCEPT
 #undef COMP
@@ -223,6 +338,7 @@ static void exerciseMigration(const EspNativeSubtype7Catalog* c) {
     if (!c->count) {
         assert(EspNativeSubtype7Compatibility_validate(c,NULL,NULL,NULL,NULL,NULL,NULL));
         ++compatibilityAccept;
+        exerciseRestore(c,NULL,NULL,NULL,NULL,NULL);
         for(unsigned v=1;v<=12U;++v) {
             assert(EspNativeSubtype7Migration_prepareHistorical(v,ESP_NATIVE_SUBTYPE7_HISTORY_UNKNOWN,c,NULL,NULL,NULL,NULL,&out));
             assert(!memcmp(&out,c,sizeof out));++migrationAccept;
@@ -491,6 +607,7 @@ int main(void) {
     printf("[SUBTYPE7-CHECKPOINT] PASS combinations=%u exact LE roundtrip; length, identity, flag and tail refusals\n",checkpointCases);
     printf("[SUBTYPE7-MIGRATION] PASS accepted=%u refused=%u guarded historical candidates and cross-owner witnesses\n",migrationAccept,migrationRefuse);
     printf("[SUBTYPE7-COMPATIBILITY] PASS accepted=%u refused=%u birth classes and independent fate witnesses\n",compatibilityAccept,compatibilityRefuse);
+    printf("[SUBTYPE7-RESTORE] PASS accepted=%u refused=%u whole catalog commit undo and stale evidence\n",restoreAccept,restoreRefuse);
     puts("[SUBTYPE7-OWNER] PASS all 19 pairs; prepare/commit/undo, restore, repeat death, stale session, no world writes");
     EspMapSpriteTopology_reset();
     EspNativeSubtype7Catalog c={0};
@@ -507,7 +624,7 @@ int main(void) {
         subprocess.run(['cc','-std=c11','-O2','-Wall','-Wextra','-Werror',
                         '-ffunction-sections','-fdata-sections',
                         '-I'+str(ROOT/'ESP32/include'),'-I'+str(ROOT/'ESP32/test/host_include'),
-                        str(source),*[str(src/f) for f in ('esp_map_access.c','esp_map_events.c','esp_map_sprite_topology.c','esp_native_subtype7_catalog.c','esp_native_subtype7_owner.c','esp_native_subtype7_checkpoint.c','esp_native_subtype7_migration.c','esp_native_subtype7_compatibility.c')],
+                        str(source),*[str(src/f) for f in ('esp_map_access.c','esp_map_events.c','esp_map_sprite_topology.c','esp_native_subtype7_catalog.c','esp_native_subtype7_owner.c','esp_native_subtype7_checkpoint.c','esp_native_subtype7_migration.c','esp_native_subtype7_compatibility.c','esp_native_subtype7_restore.c')],
                         *migration_validator_sources(work),
                         '-Wl,--gc-sections','-o',str(binary)],check=True)
         subprocess.run([str(binary)],check=True)
