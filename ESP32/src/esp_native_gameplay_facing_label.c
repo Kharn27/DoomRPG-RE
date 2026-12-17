@@ -474,3 +474,34 @@ int EspNativeGameplayFacingLabel_isDirty(void) {
 void EspNativeGameplayFacingLabel_markPainted(void) {
     facing.dirty = 0U;
 }
+
+/* C5c2a: exact resolved-label lease, no speculative trace or owner mutation. */
+_Static_assert(sizeof(EspNativeGameplayFacingPaintCandidate) == 36U,
+               "facing paint lease budget");
+void EspNativeGameplayFacingLabel_abortPaintCandidate(
+    EspNativeGameplayFacingPaintCandidate* candidate) {
+    if (candidate != NULL) memset(candidate, 0, sizeof(*candidate));
+}
+int EspNativeGameplayFacingLabel_preparePaintCandidate(
+    EspNativeGameplayFacingPaintCandidate* out) {
+    if (out == NULL) return 0;
+    EspNativeGameplayFacingLabel_abortPaintCandidate(out);
+    memcpy(&out->baseline, &facing, sizeof(facing));
+    out->ready = 1U;
+    return 1;
+}
+int EspNativeGameplayFacingLabel_canCommitPaintCandidate(
+    const EspNativeGameplayFacingPaintCandidate* candidate) {
+    return candidate != NULL && candidate->ready == 1U &&
+        memcmp(&candidate->baseline, &facing, sizeof(facing)) == 0;
+}
+int EspNativeGameplayFacingLabel_commitPaintCandidate(
+    EspNativeGameplayFacingPaintCandidate* candidate,
+    Esp32PlatformVideoWorldReceipt receipt, int fallbackPainted) {
+    const int ok = receipt == ESP_WORLD_SCANOUT_FULL_TRANSFER_RETURNED &&
+        (fallbackPainted == 0 || fallbackPainted == 1) &&
+        EspNativeGameplayFacingLabel_canCommitPaintCandidate(candidate);
+    if (ok && fallbackPainted) EspNativeGameplayFacingLabel_markPainted();
+    EspNativeGameplayFacingLabel_abortPaintCandidate(candidate);
+    return ok;
+}
