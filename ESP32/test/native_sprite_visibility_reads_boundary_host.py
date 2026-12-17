@@ -311,6 +311,21 @@ int main(void) {
     reset();linkBytes[3]=0x10U; /* alive but not linked */
     assert(EspNativeBspVisibility_mapSpriteVisible(&state,1U,&leaf));
     assert(activationCalls==0);
+    /* Authored hidden subtype4: the raw hidden bit stays immutable.
+     * The renderer's mutable admission precedes this wrapper. Only linked
+     * LIVE children may be observed, using the current topology tile. */
+    reset();subtypes[1]=4U;rawBytes[8]=1U;
+    linkBytes[2]=0U;linkBytes[3]=0x10U;
+    assert(EspNativeBspVisibility_mapSpriteVisible(&state,1U,&leaf));
+    assert(activationCalls==0);
+    reset();subtypes[1]=4U;rawBytes[8]=1U;
+    linkBytes[2]=0xC5U;linkBytes[3]=0x14U;
+    assert(EspNativeBspVisibility_mapSpriteVisible(&state,1U,&leaf));
+    assert(activationCalls==1&&lastActivatedSubtype==4U&&lastActivatedTile==197U);
+    reset();subtypes[1]=4U;rawBytes[8]=1U;
+    linkBytes[2]=0xC5U;linkBytes[3]=0U;
+    assert(EspNativeBspVisibility_mapSpriteVisible(&state,1U,&leaf));
+    assert(activationCalls==0);
     reset();rawBytes[9]=0x01U; /* no-activate flag is high byte of info */
     assert(EspNativeBspVisibility_mapSpriteVisible(&state,1U,&leaf));
     assert(activationCalls==0);
