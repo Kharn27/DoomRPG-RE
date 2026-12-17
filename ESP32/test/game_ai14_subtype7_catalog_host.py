@@ -79,6 +79,7 @@ def run(raw,label):
 #include "esp_native_subtype7_owner.h"
 #include "esp_native_subtype7_checkpoint.h"
 #include "esp_native_subtype7_migration.h"
+#include "esp_native_subtype7_compatibility.h"
 #include "esp_heap_caps.h"
 '''+fixtures+r'''
 static EspMapRuntimeView view;
@@ -116,6 +117,101 @@ static void sealMigration(EspNativeGameplayMonsterStateSnapshot* m,
     h=migrationFNV(h,&a->activatedCount,2U);
     a->stateFNV1a=migrationFNV(h,&a->activeOrderCount,1U);
 }
+
+static unsigned compatibilityAccept,compatibilityRefuse;
+typedef struct {
+    uint32_t arena;
+    EspNativeSubtype7LifeFacts rows[1024];
+    unsigned reads;
+} CompatibilityFacts;
+static int readLife(void* context,uint32_t arena,uint16_t sprite,EspNativeSubtype7LifeFacts* out) {
+    CompatibilityFacts* f=context;
+    if(arena!=f->arena || sprite>=1024U || !out) return 0;
+    ++f->reads;*out=f->rows[sprite];return 1;
+}
+static void exerciseCompatibility(const EspNativeSubtype7Catalog* c,
+    EspNativeGameplayMonsterStateSnapshot* m,EspMapSpriteTopologyMonsterSnapshot* t,
+    EspNativeGameplayMonsterPositionSnapshot* p,EspNativeGameplayMonsterActivationSnapshot* a) {
+    CompatibilityFacts facts={0};facts.arena=c->arenaFNV;
+    EspNativeSubtype7Catalog image=*c;
+    for(unsigned i=0;i<c->count;++i) for(unsigned role=0;role<3U;++role) {
+        const unsigned sprite=c->records[i].parentSprite+role;
+        facts.rows[sprite]=(EspNativeSubtype7LifeFacts){ESP_NATIVE_SUBTYPE7_FATE_LIVE,0,0,1,0,1};
+    }
+#define COMP() EspNativeSubtype7Compatibility_validate(&image,m,t,p,a,readLife,&facts)
+#define ACCEPT() do {assert(COMP());++compatibilityAccept;} while(0)
+#define REJECT() do {assert(!COMP());++compatibilityRefuse;} while(0)
+    ACCEPT();
+    static const uint8_t flags[]={0,1,3,5,7};
+    for(unsigned i=0;i<c->count;++i) {
+        unsigned parent=c->records[i].parentSprite;
+        for(unsigned n=0;n<sizeof flags;++n) {
+            image.records[i].flags=flags[n];
+            EspNativeSubtype7PairState pair={c->arenaFNV,(uint16_t)parent,c->records[i].parentDef,flags[n]};
+            assert(EspNativeSubtype7Compatibility_classify(&pair,c->arenaFNV,(uint16_t)parent)==ESP_NATIVE_SUBTYPE7_MEMBER_PARENT);
+            assert(EspNativeSubtype7Compatibility_classify(&pair,c->arenaFNV,(uint16_t)(parent+3U))==ESP_NATIVE_SUBTYPE7_MEMBER_INVALID);
+            assert(EspNativeSubtype7Compatibility_classify(&pair,c->arenaFNV^1U,(uint16_t)parent)==ESP_NATIVE_SUBTYPE7_MEMBER_INVALID);
+            for(unsigned role=1;role<=2U;++role) {
+                const unsigned sprite=parent+role;
+                const EspNativeSubtype7Member expected=!flags[n]?ESP_NATIVE_SUBTYPE7_MEMBER_DORMANT:
+                    ((flags[n]&(1U<<role))?ESP_NATIVE_SUBTYPE7_MEMBER_BLOCKED:ESP_NATIVE_SUBTYPE7_MEMBER_BORN);
+                assert(EspNativeSubtype7Compatibility_classify(&pair,c->arenaFNV,(uint16_t)sprite)==expected);
+                facts.rows[sprite].entityGib=(uint8_t)(expected==ESP_NATIVE_SUBTYPE7_MEMBER_BLOCKED);
+            }
+            /* Parent after resurrection is allowed for every consumed flag;
+             * the checkpoint's history, not visibility, identifies births. */
+            ACCEPT();
+            for(unsigned role=0;role<3U;++role) {
+                const unsigned sprite=parent+role;
+                unsigned mi=0,ti=0;
+                while(mi<m->count && m->records[mi].spriteIndex!=sprite) ++mi;
+                while(ti<t->count && t->records[ti].spriteIndex!=sprite) ++ti;
+                assert(mi<m->count && ti<t->count);
+                EspNativeSubtype7LifeFacts old=facts.rows[sprite];
+                EspMapSpriteTopologyMonsterRecord oldTop=t->records[ti];
+                const EspNativeSubtype7Member kind=EspNativeSubtype7Compatibility_classify(&pair,c->arenaFNV,(uint16_t)sprite);
+                facts.rows[sprite].inactive=0;REJECT();facts.rows[sprite]=old;
+                facts.rows[sprite].fate=0;REJECT();facts.rows[sprite]=old;
+                if(kind==ESP_NATIVE_SUBTYPE7_MEMBER_DORMANT || kind==ESP_NATIVE_SUBTYPE7_MEMBER_BLOCKED) {
+                    facts.rows[sprite].entityGib^=1;REJECT();facts.rows[sprite]=old;
+                    facts.rows[sprite].active=1;facts.rows[sprite].inactive=0;REJECT();facts.rows[sprite]=old;
+                    facts.rows[sprite].reserved=1;REJECT();facts.rows[sprite]=old;
+                    facts.rows[sprite].dropAvailable=0;REJECT();facts.rows[sprite]=old;
+                    t->records[ti].visualState^=0x80U;sealMigration(m,t,p,a);REJECT();
+                    t->records[ti]=oldTop;
+                }
+                /* Independent real MonsterState + topology snapshot changes:
+                 * corpse and gib are permitted only after an admitted birth
+                 * or consumed parent death. A reserved corpse is not a raise. */
+                m->records[mi].alive=0;
+                t->records[ti].linkState&=(uint16_t)~(ESP_MAP_SPRITE_TOPOLOGY_LINKED|ESP_MAP_SPRITE_TOPOLOGY_ALIVE);
+                t->records[ti].linkOrder=0;
+                facts.rows[sprite]=(EspNativeSubtype7LifeFacts){ESP_NATIVE_SUBTYPE7_FATE_CORPSE,0,0,1,1,0};
+                sealMigration(m,t,p,a);
+                const int mayDie=kind==ESP_NATIVE_SUBTYPE7_MEMBER_BORN ||
+                    (kind==ESP_NATIVE_SUBTYPE7_MEMBER_PARENT && flags[n]);
+                if(mayDie) ACCEPT();else REJECT();
+                facts.rows[sprite].fate=ESP_NATIVE_SUBTYPE7_FATE_HIDDEN_DEATH;
+                facts.rows[sprite].entityGib=1;
+                if(mayDie) ACCEPT();else REJECT();
+                facts.rows[sprite].entityGib=0;REJECT();
+                m->records[mi].alive=1;t->records[ti]=oldTop;facts.rows[sprite]=old;
+                sealMigration(m,t,p,a);
+                ACCEPT();
+            }
+        }
+        image.records[i].flags=0;
+        facts.rows[parent+1U].entityGib=facts.rows[parent+2U].entityGib=0;
+    }
+    image.records[0].flags=2;REJECT();image=*c;
+    image.records[0].parentDef=(uint8_t)(image.records[0].parentDef==38U?39U:38U);REJECT();image=*c;
+    facts.arena^=1;REJECT();facts.arena^=1;ACCEPT();
+    assert(facts.reads!=0U);
+#undef REJECT
+#undef ACCEPT
+#undef COMP
+}
+
 static unsigned migrationAccept,migrationRefuse;
 static void exerciseMigration(const EspNativeSubtype7Catalog* c) {
     EspNativeSubtype7Catalog out, sentinel, bad=*c;
@@ -125,6 +221,8 @@ static void exerciseMigration(const EspNativeSubtype7Catalog* c) {
     assert(!memcmp(&out,&sentinel,sizeof out));
     migrationRefuse+=2;
     if (!c->count) {
+        assert(EspNativeSubtype7Compatibility_validate(c,NULL,NULL,NULL,NULL,NULL,NULL));
+        ++compatibilityAccept;
         for(unsigned v=1;v<=12U;++v) {
             assert(EspNativeSubtype7Migration_prepareHistorical(v,ESP_NATIVE_SUBTYPE7_HISTORY_UNKNOWN,c,NULL,NULL,NULL,NULL,&out));
             assert(!memcmp(&out,c,sizeof out));++migrationAccept;
@@ -214,6 +312,7 @@ static void exerciseMigration(const EspNativeSubtype7Catalog* c) {
     assert(!memcmp(&out,c,sizeof out));++migrationAccept;
 #undef REFUSE
 #undef MIG
+    exerciseCompatibility(c,&m,&t,&p,&a);
 }
 
 static unsigned checkpointCases;
@@ -391,6 +490,7 @@ int main(void) {
     assert(parents==19U && children==38U && ownerCases==19U);
     printf("[SUBTYPE7-CHECKPOINT] PASS combinations=%u exact LE roundtrip; length, identity, flag and tail refusals\n",checkpointCases);
     printf("[SUBTYPE7-MIGRATION] PASS accepted=%u refused=%u guarded historical candidates and cross-owner witnesses\n",migrationAccept,migrationRefuse);
+    printf("[SUBTYPE7-COMPATIBILITY] PASS accepted=%u refused=%u birth classes and independent fate witnesses\n",compatibilityAccept,compatibilityRefuse);
     puts("[SUBTYPE7-OWNER] PASS all 19 pairs; prepare/commit/undo, restore, repeat death, stale session, no world writes");
     EspMapSpriteTopology_reset();
     EspNativeSubtype7Catalog c={0};
@@ -407,7 +507,7 @@ int main(void) {
         subprocess.run(['cc','-std=c11','-O2','-Wall','-Wextra','-Werror',
                         '-ffunction-sections','-fdata-sections',
                         '-I'+str(ROOT/'ESP32/include'),'-I'+str(ROOT/'ESP32/test/host_include'),
-                        str(source),*[str(src/f) for f in ('esp_map_access.c','esp_map_events.c','esp_map_sprite_topology.c','esp_native_subtype7_catalog.c','esp_native_subtype7_owner.c','esp_native_subtype7_checkpoint.c','esp_native_subtype7_migration.c')],
+                        str(source),*[str(src/f) for f in ('esp_map_access.c','esp_map_events.c','esp_map_sprite_topology.c','esp_native_subtype7_catalog.c','esp_native_subtype7_owner.c','esp_native_subtype7_checkpoint.c','esp_native_subtype7_migration.c','esp_native_subtype7_compatibility.c')],
                         *migration_validator_sources(work),
                         '-Wl,--gc-sections','-o',str(binary)],check=True)
         subprocess.run([str(binary)],check=True)
