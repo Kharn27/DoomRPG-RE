@@ -81,6 +81,7 @@ def run(raw,label):
 #include "esp_native_subtype7_migration.h"
 #include "esp_native_subtype7_compatibility.h"
 #include "esp_native_subtype7_restore.h"
+#include "esp_native_subtype7_topology_restore.h"
 #include "esp_heap_caps.h"
 '''+fixtures+r'''
 static EspMapRuntimeView view;
@@ -123,12 +124,20 @@ static unsigned compatibilityAccept,compatibilityRefuse;
 typedef struct {
     uint32_t arena;
     EspNativeSubtype7LifeFacts rows[1024];
-    unsigned reads;
+    unsigned reads, lateRefusals;
+    uint16_t rejectSprite;
+    uint8_t rejectWhenVisible;
 } CompatibilityFacts;
 static int readLife(void* context,uint32_t arena,uint16_t sprite,EspNativeSubtype7LifeFacts* out) {
     CompatibilityFacts* f=context;
     if(arena!=f->arena || sprite>=1024U || !out) return 0;
-    ++f->reads;*out=f->rows[sprite];return 1;
+    ++f->reads;
+    if(f->rejectWhenVisible && sprite==f->rejectSprite) {
+        uint8_t visual;
+        assert(EspMapSpriteTopology_getVisualStateBase(sprite,&visual));
+        if(!(visual&0x80U)) {++f->lateRefusals;return 0;}
+    }
+    *out=f->rows[sprite];return 1;
 }
 
 static unsigned restoreAccept,restoreRefuse;
@@ -243,6 +252,73 @@ static void exerciseRestore(const EspNativeSubtype7Catalog* c,
 #undef FAIL_COMMIT
 }
 
+
+static unsigned jointAccept,jointRefuse,jointLate;
+static void exerciseJoint(const EspNativeSubtype7Catalog* c,
+    EspNativeGameplayMonsterStateSnapshot* m,EspMapSpriteTopologyMonsterSnapshot* t,
+    EspNativeGameplayMonsterPositionSnapshot* p,EspNativeGameplayMonsterActivationSnapshot* a,
+    CompatibilityFacts* facts) {
+    EspNativeSubtype7TopologyJournal journal;
+    EspMapSpriteTopologyMonsterSnapshot before,after,scratch,wrong;
+    EspNativeSubtype7Catalog image=*c;
+    uint8_t payload[ESP_NATIVE_SUBTYPE7_CHECKPOINT_BYTES];
+    assert(c->count && facts);
+    assert(EspMapSpriteTopology_snapshotMonsters(&before));
+    assert(!memcmp(&before,t,sizeof before));
+    after=before;
+    const uint16_t child=(uint16_t)(c->records[0].parentSprite+1U);
+    unsigned ti=0;
+    while(ti<after.count && after.records[ti].spriteIndex!=child) ++ti;
+    assert(ti<after.count && (after.records[ti].visualState&0x80U));
+    after.records[ti].visualState&=(uint8_t)~0x80U;
+    /* A real topology visual mutation, not renderer projection or a claim
+     * that the future spawn placement/occupancy has already been published. */
+    sealMigration(m,&after,p,a);
+    assert(EspMapSpriteTopology_monsterSnapshotShapeValid(&after,c->arenaFNV));
+    image.records[0].flags=1U;
+    assert(EspNativeSubtype7Checkpoint_encode(&image,payload,sizeof payload));
+    EspNativeSubtype7RestoreInput input={ESP_NATIVE_SUBTYPE7_RESTORE_CHECKPOINT,0,
+        ESP_NATIVE_SUBTYPE7_HISTORY_UNKNOWN,payload,sizeof payload,m,&after,p,a,readLife,facts};
+    EspNativeSubtype7Owner_reset();assert(EspNativeSubtype7Owner_admit());
+#define CHECK_BOTH(b,top) do {checkRestoreImage(b);assert(EspMapSpriteTopology_snapshotMonsters(&scratch));assert(!memcmp(&scratch,top,sizeof scratch));} while(0)
+    CHECK_BOTH(c,&before);
+    wrong=after;wrong.stateFNV1a^=1U;input.topology=&wrong;
+    assert(EspNativeSubtype7TopologyRestore_publish(&input,&journal,&scratch)==ESP_NATIVE_SUBTYPE7_JOINT_REFUSED);++jointRefuse;
+    CHECK_BOTH(c,&before);input.topology=&after;
+    /* A valid but incomplete old-scope snapshot cannot be used here. */
+    wrong=after;memset(&wrong.records[--wrong.count],0,sizeof wrong.records[0]);
+    sealMigration(m,&wrong,p,a);input.topology=&wrong;
+    assert(EspNativeSubtype7TopologyRestore_publish(&input,&journal,&scratch)==ESP_NATIVE_SUBTYPE7_JOINT_REFUSED);++jointRefuse;
+    CHECK_BOTH(c,&before);input.topology=&after;
+    /* Inject refusal only after the actual native topology is visible.
+     * Prepare reads the candidate while the live sprite is still hidden. */
+    facts->rejectWhenVisible=1U;facts->rejectSprite=child;
+    assert(EspNativeSubtype7TopologyRestore_publish(&input,&journal,&scratch)==ESP_NATIVE_SUBTYPE7_JOINT_REFUSED);
+    assert(facts->lateRefusals==1U);++jointLate;++jointRefuse;
+    CHECK_BOTH(c,&before);facts->rejectWhenVisible=0;
+    assert(EspNativeSubtype7TopologyRestore_publish(&input,&journal,&scratch)==ESP_NATIVE_SUBTYPE7_JOINT_COMMITTED);++jointAccept;
+    CHECK_BOTH(&image,&after);
+    assert(EspNativeSubtype7TopologyRestore_undo(&journal,&before,&scratch)==ESP_NATIVE_SUBTYPE7_JOINT_REFUSED);++jointRefuse;
+    CHECK_BOTH(&image,&after);
+    /* Detect a real intervening topology change before inverse writes. */
+    assert(EspMapSpriteTopology_restoreMonsterSnapshot(&before));
+    assert(EspNativeSubtype7TopologyRestore_undo(&journal,&after,&scratch)==ESP_NATIVE_SUBTYPE7_JOINT_REFUSED);++jointRefuse;
+    CHECK_BOTH(&image,&before);
+    assert(EspMapSpriteTopology_restoreMonsterSnapshot(&after));
+    facts->arena^=1U; /* undo must not depend on lifecycle provider */
+    assert(EspNativeSubtype7TopologyRestore_undo(&journal,&after,&scratch)==ESP_NATIVE_SUBTYPE7_JOINT_RESTORED);++jointAccept;
+    facts->arena^=1U;CHECK_BOTH(c,&before);
+    assert(EspNativeSubtype7TopologyRestore_undo(&journal,&after,&scratch)==ESP_NATIVE_SUBTYPE7_JOINT_REFUSED);++jointRefuse;
+    CHECK_BOTH(c,&before);
+    assert(EspNativeSubtype7TopologyRestore_publish(&input,&journal,&scratch)==ESP_NATIVE_SUBTYPE7_JOINT_COMMITTED);++jointAccept;
+    assert(EspNativeSubtype7Owner_restore(&image)); /* exact bytes, stale receipt */
+    assert(EspNativeSubtype7TopologyRestore_undo(&journal,&after,&scratch)==ESP_NATIVE_SUBTYPE7_JOINT_REFUSED);++jointRefuse;
+    CHECK_BOTH(&image,&after);
+    assert(EspMapSpriteTopology_restoreMonsterSnapshot(&before));
+    EspNativeSubtype7Owner_reset();
+#undef CHECK_BOTH
+}
+
 static void exerciseCompatibility(const EspNativeSubtype7Catalog* c,
     EspNativeGameplayMonsterStateSnapshot* m,EspMapSpriteTopologyMonsterSnapshot* t,
     EspNativeGameplayMonsterPositionSnapshot* p,EspNativeGameplayMonsterActivationSnapshot* a) {
@@ -322,6 +398,7 @@ static void exerciseCompatibility(const EspNativeSubtype7Catalog* c,
     facts.arena^=1;REJECT();facts.arena^=1;ACCEPT();
     assert(facts.reads!=0U);
     exerciseRestore(c,m,t,p,a,&facts);
+    exerciseJoint(c,m,t,p,a,&facts);
 #undef REJECT
 #undef ACCEPT
 #undef COMP
@@ -608,6 +685,7 @@ int main(void) {
     printf("[SUBTYPE7-MIGRATION] PASS accepted=%u refused=%u guarded historical candidates and cross-owner witnesses\n",migrationAccept,migrationRefuse);
     printf("[SUBTYPE7-COMPATIBILITY] PASS accepted=%u refused=%u birth classes and independent fate witnesses\n",compatibilityAccept,compatibilityRefuse);
     printf("[SUBTYPE7-RESTORE] PASS accepted=%u refused=%u whole catalog commit undo and stale evidence\n",restoreAccept,restoreRefuse);
+    printf("[SUBTYPE7-JOINT] PASS accepted=%u refused=%u late=%u actual topology and catalog exact inverse\n",jointAccept,jointRefuse,jointLate);
     puts("[SUBTYPE7-OWNER] PASS all 19 pairs; prepare/commit/undo, restore, repeat death, stale session, no world writes");
     EspMapSpriteTopology_reset();
     EspNativeSubtype7Catalog c={0};
@@ -624,7 +702,7 @@ int main(void) {
         subprocess.run(['cc','-std=c11','-O2','-Wall','-Wextra','-Werror',
                         '-ffunction-sections','-fdata-sections',
                         '-I'+str(ROOT/'ESP32/include'),'-I'+str(ROOT/'ESP32/test/host_include'),
-                        str(source),*[str(src/f) for f in ('esp_map_access.c','esp_map_events.c','esp_map_sprite_topology.c','esp_native_subtype7_catalog.c','esp_native_subtype7_owner.c','esp_native_subtype7_checkpoint.c','esp_native_subtype7_migration.c','esp_native_subtype7_compatibility.c','esp_native_subtype7_restore.c')],
+                        str(source),*[str(src/f) for f in ('esp_map_access.c','esp_map_events.c','esp_map_sprite_topology.c','esp_native_subtype7_catalog.c','esp_native_subtype7_owner.c','esp_native_subtype7_checkpoint.c','esp_native_subtype7_migration.c','esp_native_subtype7_compatibility.c','esp_native_subtype7_restore.c','esp_native_subtype7_topology_restore.c')],
                         *migration_validator_sources(work),
                         '-Wl,--gc-sections','-o',str(binary)],check=True)
         subprocess.run([str(binary)],check=True)

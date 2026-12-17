@@ -86,6 +86,9 @@ int EspNativeSubtype7Owner_commitRestore(const EspNativeSubtype7OwnerRestoreTran
     owner=tx->after;
     return 1;
 }
+int EspNativeSubtype7Owner_canRollbackRestore(const EspNativeSubtype7OwnerRestoreTransaction* tx) {
+    return checkRestore(tx,1);
+}
 int EspNativeSubtype7Owner_rollbackRestore(const EspNativeSubtype7OwnerRestoreTransaction* tx) {
     if (!checkRestore(tx,1) || !advance()) return 0;
     owner=tx->before;

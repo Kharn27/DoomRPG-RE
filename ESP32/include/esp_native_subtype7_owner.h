@@ -34,6 +34,7 @@ int EspNativeSubtype7Owner_prepareRestore(const EspNativeSubtype7Catalog* image,
     EspNativeSubtype7OwnerRestoreTransaction* out);
 int EspNativeSubtype7Owner_canCommitRestore(const EspNativeSubtype7OwnerRestoreTransaction* tx);
 int EspNativeSubtype7Owner_commitRestore(const EspNativeSubtype7OwnerRestoreTransaction* tx);
+int EspNativeSubtype7Owner_canRollbackRestore(const EspNativeSubtype7OwnerRestoreTransaction* tx);
 int EspNativeSubtype7Owner_rollbackRestore(const EspNativeSubtype7OwnerRestoreTransaction* tx);
 
 int EspNativeSubtype7Owner_prepare(uint16_t parentSprite,uint16_t parentTile,
