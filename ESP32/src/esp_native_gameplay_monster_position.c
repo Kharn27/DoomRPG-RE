@@ -10,6 +10,7 @@
 #include "esp_map_sprite_topology.h"
 #include "esp_native_gameplay_monster_position.h"
 #include "esp_native_gameplay_monster_state.h"
+#include "esp_native_subtype7_spatial.h"
 
 #define POSITION_TILE_SIZE 64
 #define POSITION_TILE_CENTER 32
@@ -526,4 +527,135 @@ uint32_t EspNativeGameplayMonsterPosition_fingerprint(void) {
     return EspNativeGameplayMonsterPosition_ensure()
                ? positionView.stateFNV1a
                : 0U;
+}
+
+/* Subtype7 first-birth is a relocation of existing hidden records, not a
+ * cardinal move from their authored coordinates. Only this concrete leaf
+ * writes both position records after topology admission succeeds. */
+_Static_assert(sizeof(EspNativeSubtype7SpatialJournal)==72U,
+               "subtype7 joint spatial journal budget");
+
+static int spatialResident(uint32_t arena) {
+    const EspMapRuntimeView* runtime=EspMapRuntime_view();
+    const EspMapSpriteTopologyView* top=EspMapSpriteTopology_view();
+    return arena && runtime && top && EspMapRuntime_isLoaded() &&
+        EspMapSpriteTopology_isReady() && runtime->arenaFNV1a==arena &&
+        top->sourceArenaFNV1a==arena && top->spriteCount==runtime->mapSpriteCount &&
+        positionRecords && positionView.active==1U &&
+        positionView.records==positionRecords &&
+        positionView.sourceArenaFNV1a==arena &&
+        positionView.count==top->enemyCount &&
+        positionView.count<=ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT;
+}
+
+static int spatialRecordValid(const EspNativeGameplayMonsterPositionRecord* row) {
+    uint16_t tile;
+    return row && tileIndexFor(row->worldX,row->worldY,&tile) && tile==row->tileIndex;
+}
+
+static int spatialRows(const EspNativeSubtype7SpatialJournal* tx,
+    EspNativeGameplayMonsterPositionRecord after[2]) {
+    const uint16_t tiles[2]={tx->topology.firstTile,tx->topology.secondTile};
+    if (tx->topology.parentSprite>=UINT16_MAX-2U) return 0;
+    for (unsigned i=0U;i<2U;++i) {
+        if (tx->before[i].spriteIndex!=tx->topology.parentSprite+1U+i ||
+            !spatialRecordValid(&tx->before[i])) return 0;
+        after[i]=tx->before[i];
+        if (tiles[i]==ESP_NATIVE_SUBTYPE7_NO_TILE) continue;
+        if (tiles[i]>=1024U) return 0;
+        after[i].tileIndex=tiles[i];
+        after[i].worldX=(uint16_t)((tiles[i]%32U)*64U+32U);
+        after[i].worldY=(uint16_t)((tiles[i]/32U)*64U+32U);
+    }
+    return 1;
+}
+
+static uint32_t spatialSeal(const EspNativeSubtype7SpatialJournal* tx) {
+    const uint8_t* bytes=(const uint8_t*)tx;
+    uint32_t hash=2166136261U;
+    for (size_t i=0U;i<offsetof(EspNativeSubtype7SpatialJournal,seal);++i)
+        hash=fnvByte(hash,bytes[i]);
+    return hash;
+}
+
+static int spatialMatches(const EspNativeGameplayMonsterPositionRecord rows[2]) {
+    for (unsigned i=0U;i<2U;++i) {
+        const EspNativeGameplayMonsterPositionRecord* live=findMutable(rows[i].spriteIndex);
+        if (!live || memcmp(live,&rows[i],sizeof *live)!=0) return 0;
+    }
+    return 1;
+}
+
+static void spatialWrite(const EspNativeGameplayMonsterPositionRecord rows[2]) {
+    for (unsigned i=0U;i<2U;++i) *findMutable(rows[i].spriteIndex)=rows[i];
+    positionView.stateFNV1a=recordsFNV();
+}
+
+EspNativeSubtype7JointResult EspNativeSubtype7Spatial_publish(
+    uint16_t parentSprite,uint16_t playerTile,EspNativeSubtype7Occupancy query,
+    void* context,EspNativeSubtype7SpatialJournal* out) {
+    const uint32_t arena=positionView.sourceArenaFNV1a;
+    if (!out || !query || parentSprite>=UINT16_MAX-2U ||
+        !spatialResident(arena)) return ESP_NATIVE_SUBTYPE7_JOINT_REFUSED;
+    const EspMapSpriteTopologyView* top=EspMapSpriteTopology_view();
+    const uint32_t topBefore=top->stateFNV1a;
+    EspNativeSubtype7SpatialJournal tx;
+    EspNativeGameplayMonsterPositionRecord after[2],parentBefore;
+    EspNativeSubtype7SpawnPlan plan;
+    memset(&tx,0,sizeof tx);
+    tx.beforePositionFNV=positionView.stateFNV1a;
+    const EspNativeGameplayMonsterPositionRecord* parent=findMutable(parentSprite);
+    uint8_t type,subtype;
+    uint16_t state,order;
+    if (!spatialRecordValid(parent) ||
+        !EspMapSpriteTopology_getEntityBase(parentSprite,&type,&subtype,&state,&order) ||
+        type!=ESP_MAP_ENTITY_TYPE_ENEMY || subtype!=7U)
+        return ESP_NATIVE_SUBTYPE7_JOINT_REFUSED;
+    parentBefore=*parent;
+    for (unsigned i=0U;i<2U;++i) {
+        const EspNativeGameplayMonsterPositionRecord* child=
+            findMutable((uint16_t)(parentSprite+1U+i));
+        if (!spatialRecordValid(child)) return ESP_NATIVE_SUBTYPE7_JOINT_REFUSED;
+        tx.before[i]=*child;
+    }
+    if (!EspNativeSubtype7Spawn_prepare(parentBefore.tileIndex,playerTile,0U,
+            query,context,&plan) || !spatialResident(arena) ||
+        positionView.stateFNV1a!=tx.beforePositionFNV ||
+        top->stateFNV1a!=topBefore || !spatialMatches(tx.before))
+        return ESP_NATIVE_SUBTYPE7_JOINT_REFUSED;
+    parent=findMutable(parentSprite);
+    if (!parent || memcmp(parent,&parentBefore,sizeof parentBefore)!=0)
+        return ESP_NATIVE_SUBTYPE7_JOINT_REFUSED;
+    tx.topology.parentSprite=parentSprite;
+    tx.topology.firstTile=plan.firstTile;
+    tx.topology.secondTile=plan.secondTile;
+    if (!spatialRows(&tx,after) ||
+        !EspMapSpriteTopology_publishSubtype7Children(parentSprite,
+            parentBefore.tileIndex,plan.firstTile,plan.secondTile,&tx.topology))
+        return ESP_NATIVE_SUBTYPE7_JOINT_REFUSED;
+    /* Topology publication is the last fallible operation. Serialized
+     * resident rows were prevalidated; no ensure, callbacks or yield here. */
+    spatialWrite(after);
+    tx.afterPositionFNV=positionView.stateFNV1a;
+    tx.seal=spatialSeal(&tx);
+    *out=tx;
+    return ESP_NATIVE_SUBTYPE7_JOINT_COMMITTED;
+}
+
+EspNativeSubtype7JointResult EspNativeSubtype7Spatial_undo(
+    const EspNativeSubtype7SpatialJournal* tx) {
+    EspNativeGameplayMonsterPositionRecord after[2];
+    if (!tx || !spatialResident(tx->topology.arenaFNV) ||
+        tx->seal!=spatialSeal(tx) ||
+        positionView.stateFNV1a!=tx->afterPositionFNV ||
+        EspMapSpriteTopology_view()->stateFNV1a!=tx->topology.afterFNV ||
+        !spatialRows(tx,after) || !spatialMatches(after))
+        return ESP_NATIVE_SUBTYPE7_JOINT_REFUSED;
+    /* Validate both owners before inverse. Topology validates its own
+     * exact rows/order/seal before writing. No fallible position write. */
+    if (!EspMapSpriteTopology_undoSubtype7Children(&tx->topology))
+        return ESP_NATIVE_SUBTYPE7_JOINT_RECOVERY_REQUIRED;
+    spatialWrite(tx->before);
+    return positionView.stateFNV1a==tx->beforePositionFNV?
+        ESP_NATIVE_SUBTYPE7_JOINT_RESTORED:ESP_NATIVE_SUBTYPE7_JOINT_RECOVERY_REQUIRED;
 }

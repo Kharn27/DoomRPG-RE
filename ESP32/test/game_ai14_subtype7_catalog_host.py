@@ -22,10 +22,6 @@ def migration_validator_sources(work):
         ("esp_native_gameplay_monster_state", "#define ENTITY_SUBTYPE_COUNT 14U\n",
          ("p1Health","p1MaxHealth","p1Armor","p1MaxArmor","fnvByte","fnv16","fnv32",
           "snapshotRecordsFNV","EspNativeGameplayMonsterState_snapshotShapeValid")),
-        ("esp_native_gameplay_monster_position",
-         "#define POSITION_TILE_SIZE 64\n#define POSITION_TILE_CENTER 32\n#define POSITION_MAP_WIDTH 32U\n#define POSITION_MAP_MAX_CENTER 2016U\n",
-         ("fnvByte","fnv16","snapshotRecordsFNV","centeredCoordinate","tileIndexFor",
-          "EspNativeGameplayMonsterPosition_snapshotShapeValid")),
         ("esp_native_gameplay_monster_activation_gate",
          "#define MONSTER_ACTIVATION_MAX_SPRITES ESP_NATIVE_GAMEPLAY_MONSTER_ACTIVATION_MAX_SPRITES\n"
          "#define MONSTER_ACTIVATION_BYTES ESP_NATIVE_GAMEPLAY_MONSTER_ACTIVATION_BYTES\n"
@@ -82,11 +78,19 @@ def run(raw,label):
 #include "esp_native_subtype7_compatibility.h"
 #include "esp_native_subtype7_restore.h"
 #include "esp_native_subtype7_topology_restore.h"
+#include "esp_native_subtype7_spatial.h"
 #include "esp_heap_caps.h"
 '''+fixtures+r'''
 static EspMapRuntimeView view;
 static unsigned projected,allocations,reads,parents,children;
 const EspMapRuntimeView* EspMapRuntime_view(void) {return &view;}
+int EspMapRuntime_isLoaded(void) {return view.mapSprites!=NULL;}
+static EspNativeGameplayMonsterRecord fixtureMonsters[ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT];
+static EspNativeGameplayMonsterView fixtureMonsterView;
+const EspNativeGameplayMonsterView* EspNativeGameplayMonsterState_view(void) {return &fixtureMonsterView;}
+int EspMapSpriteTopology_getEntity(uint32_t i,uint8_t* t,uint8_t* st,uint16_t* link,uint16_t* order) {
+    return EspMapSpriteTopology_getEntityBase(i,t,st,link,order);
+}
 int EspMapRuntime_getMapSprite(uint32_t i,EspMapSprite* out) {
     ++projected;
     return EspMapRuntime_getMapSpriteBase(i,out);
@@ -687,6 +691,113 @@ static void exerciseSpatial(const EspNativeSubtype7Catalog* fresh) {
     ++spatialBatches;
 }
 
+static unsigned positionPairs,positionBatches,positionRefused;
+typedef struct {uint16_t parent;unsigned mask,calls;int unavailable;} SpatialOccupancy;
+static int spatialQuery(void* ctx,uint16_t tile,uint16_t mask) {
+    SpatialOccupancy* q=ctx;
+    assert(mask==0xff87U);++q->calls;
+    if(q->unavailable) return -1;
+    return tile==q->parent?!(q->mask&1U):
+           tile==q->parent-1U?!(q->mask&2U):1;
+}
+static void exerciseRealPosition(const EspNativeSubtype7Catalog* fresh) {
+    if (!fresh->count) return;
+    memset(&fixtureMonsterView,0,sizeof fixtureMonsterView);
+    memset(fixtureMonsters,0,sizeof fixtureMonsters);
+    fixtureMonsterView.records=fixtureMonsters;
+    fixtureMonsterView.sourceArenaFNV1a=fresh->arenaFNV;
+    for (unsigned i=0U;i<fresh->spriteCount;++i) {
+        uint8_t t,st;uint16_t l,o;
+        assert(EspMapSpriteTopology_getEntityBase(i,&t,&st,&l,&o));
+        if(t!=ESP_MAP_ENTITY_TYPE_ENEMY) continue;
+        assert(fixtureMonsterView.count<ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT);
+        EspNativeGameplayMonsterRecord* m=&fixtureMonsters[fixtureMonsterView.count++];
+        m->spriteIndex=i;m->subtype=st;m->alive=1U;
+    }
+    EspNativeGameplayMonsterPosition_reset();
+    EspNativeSubtype7SpatialJournal tx,bad,batch[8];
+    SpatialOccupancy q={330U,3U,0U,0};
+    assert(EspNativeSubtype7Spatial_publish(fresh->records[0].parentSprite,0,spatialQuery,&q,&tx)==ESP_NATIVE_SUBTYPE7_JOINT_REFUSED);
+    assert(!q.calls);
+    assert(EspNativeGameplayMonsterPosition_ensure());
+    EspNativeGameplayMonsterPositionSnapshot original,before,after,check;
+    EspMapSpriteTopologyMonsterSnapshot topBefore,topCheck;
+    assert(EspNativeGameplayMonsterPosition_snapshot(&original));
+    assert(EspMapSpriteTopology_snapshotMonsters(&topBefore));
+    const unsigned allocBefore=allocations,readBefore=reads,projectBefore=projected;
+    for (unsigned i=0;i<fresh->count;++i) {
+        const uint16_t parent=fresh->records[i].parentSprite;
+        const EspNativeGameplayMonsterPositionRecord saved=*EspNativeGameplayMonsterPosition_find(parent);
+        EspNativeGameplayMonsterPositionRecord moved=saved;
+        moved.tileIndex=saved.tileIndex==330U?394U:330U;
+        moved.worldX=(moved.tileIndex%32U)*64U+32U;
+        moved.worldY=(moved.tileIndex/32U)*64U+32U;
+        assert(EspNativeGameplayMonsterPosition_commitPrepared(&saved,&moved));
+        q.parent=moved.tileIndex;
+        assert(EspNativeGameplayMonsterPosition_snapshot(&before));
+        for(unsigned mask=0;mask<4U;++mask) {
+            q.mask=mask;q.calls=0;q.unavailable=0;
+            assert(EspNativeSubtype7Spatial_publish(parent,0,spatialQuery,&q,&tx)==ESP_NATIVE_SUBTYPE7_JOINT_COMMITTED);
+            assert(q.calls && tx.topology.parentTile==moved.tileIndex);
+            assert(tx.topology.firstTile==((mask&1U)?q.parent:0xffffU));
+            assert(tx.topology.secondTile==((mask&2U)?q.parent-1U:0xffffU));
+            assert(EspNativeGameplayMonsterPosition_snapshot(&after));
+            for(unsigned j=0;j<before.count;++j) {
+                EspNativeGameplayMonsterPositionRecord expected=before.records[j];
+                if(expected.spriteIndex==parent+1U && (mask&1U)) expected.tileIndex=q.parent;
+                if(expected.spriteIndex==parent+2U && (mask&2U)) expected.tileIndex=q.parent-1U;
+                expected.worldX=(expected.tileIndex%32U)*64U+32U;
+                expected.worldY=(expected.tileIndex/32U)*64U+32U;
+                assert(!memcmp(&expected,&after.records[j],sizeof expected));
+            }
+            bad=tx;bad.before[0].tileIndex^=1U;
+            assert(EspNativeSubtype7Spatial_undo(&bad)==ESP_NATIVE_SUBTYPE7_JOINT_REFUSED);
+            ++positionRefused;
+            assert(EspNativeSubtype7Spatial_undo(&tx)==ESP_NATIVE_SUBTYPE7_JOINT_RESTORED);
+            assert(EspNativeGameplayMonsterPosition_snapshot(&check) && !memcmp(&before,&check,sizeof check));
+            assert(EspMapSpriteTopology_snapshotMonsters(&topCheck) && !memcmp(&topBefore,&topCheck,sizeof topCheck));
+            ++positionPairs;
+        }
+        q.unavailable=1;q.calls=0;
+        memset(&tx,0xa5,sizeof tx);bad=tx;
+        assert(EspNativeSubtype7Spatial_publish(parent,0,spatialQuery,&q,&tx)==ESP_NATIVE_SUBTYPE7_JOINT_REFUSED);
+        assert(q.calls==1U && !memcmp(&tx,&bad,sizeof tx));
+        assert(EspNativeGameplayMonsterPosition_snapshot(&check) && !memcmp(&before,&check,sizeof check));
+        assert(EspMapSpriteTopology_snapshotMonsters(&topCheck) && !memcmp(&topBefore,&topCheck,sizeof topCheck));
+        ++positionRefused;
+        q.unavailable=0;q.mask=3U;q.calls=0;
+        assert(EspNativeSubtype7Spatial_publish(parent,q.parent,spatialQuery,&q,&tx)==ESP_NATIVE_SUBTYPE7_JOINT_COMMITTED);
+        assert(tx.topology.firstTile==0xffffU && tx.topology.secondTile==q.parent-1U);
+        assert(EspNativeSubtype7Spatial_undo(&tx)==ESP_NATIVE_SUBTYPE7_JOINT_RESTORED);
+        assert(EspNativeGameplayMonsterPosition_rollbackPrepared(&moved,&saved));
+    }
+    /* Stage distinct current parent positions BEFORE the batch so the
+     * receipts contain no unrelated position changes between publishes. */
+    for(unsigned i=0;i<fresh->count;++i) {
+        const uint16_t parent=fresh->records[i].parentSprite;
+        EspNativeGameplayMonsterPositionRecord a=*EspNativeGameplayMonsterPosition_find(parent),b=a;
+        b.tileIndex=(uint16_t)(330U+i*2U);
+        b.worldX=(b.tileIndex%32U)*64U+32U;b.worldY=(b.tileIndex/32U)*64U+32U;
+        assert(EspNativeGameplayMonsterPosition_commitPrepared(&a,&b));
+    }
+    assert(EspNativeGameplayMonsterPosition_snapshot(&before));
+    for(unsigned i=0;i<fresh->count;++i) {
+        q.parent=(uint16_t)(330U+i*2U);q.mask=3U;
+        assert(EspNativeSubtype7Spatial_publish(fresh->records[i].parentSprite,0,spatialQuery,&q,&batch[i])==ESP_NATIVE_SUBTYPE7_JOINT_COMMITTED);
+    }
+    if(fresh->count>1U) {
+        assert(EspNativeSubtype7Spatial_undo(&batch[0])==ESP_NATIVE_SUBTYPE7_JOINT_REFUSED);
+        ++positionRefused;
+    }
+    for(unsigned i=fresh->count;i>0;--i)
+        assert(EspNativeSubtype7Spatial_undo(&batch[i-1U])==ESP_NATIVE_SUBTYPE7_JOINT_RESTORED);
+    assert(EspNativeGameplayMonsterPosition_snapshot(&check) && !memcmp(&before,&check,sizeof check));
+    assert(EspMapSpriteTopology_snapshotMonsters(&topCheck) && !memcmp(&topBefore,&topCheck,sizeof topCheck));
+    assert(allocations==allocBefore && reads==readBefore && projected==projectBefore);
+    ++positionBatches;
+    EspNativeGameplayMonsterPosition_reset();
+}
+
 static void exercise(const uint8_t* sp,size_t sb,uint32_t crc,unsigned count,
                      const EspNativeSubtype7CatalogRecord* expected) {
     EspAssetPackEntry entry={0};
@@ -751,6 +862,8 @@ static void exercise(const uint8_t* sp,size_t sb,uint32_t crc,unsigned count,
     exerciseCheckpoint(&c);
     exerciseOwner(&c);
     assert(top->stateFNV1a==fnv && projected==p && allocations==a && reads==r);
+    exerciseRealPosition(&c);
+    assert(top->stateFNV1a==fnv && reads==r);
 }
 int main(void) {
 '''+ '\n'.join(cases)+r'''
@@ -762,6 +875,8 @@ int main(void) {
     printf("[SUBTYPE7-JOINT] PASS accepted=%u refused=%u late=%u actual topology and catalog exact inverse\n",jointAccept,jointRefuse,jointLate);
     assert(spatialPairs==76U && spatialBatches==6U);
     printf("[SUBTYPE7-SPATIAL-TOPOLOGY] PASS pairs=%u batches=%u exact rows/order/inverse; staged placement input only\n",spatialPairs,spatialBatches);
+    assert(positionPairs==76U && positionBatches==6U);
+    printf("[SUBTYPE7-SPATIAL-POSITION] PASS pairs=%u batches=%u refused=%u actual position and topology exact inverse; staged occupancy only\n",positionPairs,positionBatches,positionRefused);
     puts("[SUBTYPE7-OWNER] PASS all 19 pairs; prepare/commit/undo, restore, repeat death, stale session, no world writes");
     EspMapSpriteTopology_reset();
     EspNativeSubtype7Catalog c={0};
@@ -778,7 +893,7 @@ int main(void) {
         subprocess.run(['cc','-std=c11','-O2','-Wall','-Wextra','-Werror',
                         '-ffunction-sections','-fdata-sections',
                         '-I'+str(ROOT/'ESP32/include'),'-I'+str(ROOT/'ESP32/test/host_include'),
-                        str(source),*[str(src/f) for f in ('esp_map_access.c','esp_map_events.c','esp_map_sprite_topology.c','esp_native_subtype7_catalog.c','esp_native_subtype7_owner.c','esp_native_subtype7_checkpoint.c','esp_native_subtype7_migration.c','esp_native_subtype7_compatibility.c','esp_native_subtype7_restore.c','esp_native_subtype7_topology_restore.c')],
+                        str(source),*[str(src/f) for f in ('esp_map_access.c','esp_map_events.c','esp_map_sprite_topology.c','esp_native_subtype7_catalog.c','esp_native_subtype7_owner.c','esp_native_subtype7_checkpoint.c','esp_native_subtype7_migration.c','esp_native_subtype7_compatibility.c','esp_native_subtype7_restore.c','esp_native_subtype7_topology_restore.c','esp_native_gameplay_monster_position.c')],
                         *migration_validator_sources(work),
                         '-Wl,--gc-sections','-o',str(binary)],check=True)
         subprocess.run([str(binary)],check=True)
