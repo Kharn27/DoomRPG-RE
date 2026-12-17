@@ -2,7 +2,7 @@
 #define DOOMRPG_ESP32_PICKUP_MINIATURE_H
 
 #include <stdint.h>
-#include "platform_video_c_bridge.h"
+#include "esp_world_scanout_receipt.h"
 
 #ifdef __cplusplus
 extern "C" {

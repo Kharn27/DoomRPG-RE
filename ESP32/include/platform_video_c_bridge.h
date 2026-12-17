@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "esp_world_scanout_receipt.h"
 
 #ifndef DOOMRPG_ESP32_TOUCH_HITBOX_OVERLAY
 #define DOOMRPG_ESP32_TOUCH_HITBOX_OVERLAY 0
@@ -22,12 +23,6 @@ int Esp32PlatformVideo_presentBase(void);
  * owners before it may call this leaf. Same serialized main-task framebuffer.
  * No optical/GRAM acknowledgement exists in the synchronous TFT transport.
  * INDETERMINATE requires explicit recovery, never a logical commit. */
-typedef uint8_t Esp32PlatformVideoWorldReceipt;
-enum {
-    ESP_WORLD_SCANOUT_NOT_ATTEMPTED = 0,
-    ESP_WORLD_SCANOUT_INDETERMINATE = 1,
-    ESP_WORLD_SCANOUT_FULL_TRANSFER_RETURNED = 2
-};
 Esp32PlatformVideoWorldReceipt Esp32PlatformVideo_presentWorldCandidateBase(void);
 /* Raw bounded LCD region, only for full-opaque transition-owned overlays. */
 int Esp32PlatformVideo_presentRegionBase(int logicalLeft, int logicalTop,
