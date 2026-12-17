@@ -56,6 +56,9 @@ typedef struct EspNativeGameplayCrateStateView_s {
  */
 void EspNativeGameplayCrateState_reset(void);
 int EspNativeGameplayCrateState_ensure(void);
+/* Strict no-allocation admission check for serialized gameplay readers.
+ * Unlike view()/ensure(), this never creates or rebinds the owner. */
+int EspNativeGameplayCrateState_isResident(void);
 const EspNativeGameplayCrateStateView* EspNativeGameplayCrateState_view(void);
 
 /*

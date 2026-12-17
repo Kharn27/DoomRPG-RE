@@ -216,6 +216,20 @@ void EspNativeGameplayCrateState_reset(void) {
     }
 }
 
+int EspNativeGameplayCrateState_isResident(void) {
+    const EspMapRuntimeView* runtime=EspMapRuntime_view();
+    const EspPlayerViewState* playerView=EspPlayerView_view();
+    return runtime && runtime->arenaFNV1a && runtime->mapSpriteCount &&
+        runtime->mapSpriteCount<=CRATE_MAX_SPRITES &&
+        playerView && playerView->active==1U && playerView->targetMapId &&
+        EspMapSpriteTopology_isReady() && EspEntityDefTypeCatalog_isReady() &&
+        crateState && crateState->view.active &&
+        crateState->view.sourceArenaFNV1a==runtime->arenaFNV1a &&
+        crateState->view.spriteCount==runtime->mapSpriteCount &&
+        crateState->view.targetMapId==playerView->targetMapId &&
+        !crateState->view.fatal;
+}
+
 int EspNativeGameplayCrateState_ensure(void) {
     const EspMapRuntimeView* runtime = EspMapRuntime_view();
     const EspPlayerViewState* playerView = EspPlayerView_view();

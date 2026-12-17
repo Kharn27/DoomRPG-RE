@@ -38,6 +38,12 @@ int EspMapLineTopologyQuery_findLinkedOnTile(
     uint16_t tileIndex,
     EspMapLineTopologyRef* outLine);
 
+/* Game_findMapEntityXYFlag occupancy (not a movement trace). Include the
+ * source wall sentinel only where no original line entity was installed.
+ * Current open/texture overlays determine whether a line blocks now.
+ * Returns 1 blocked, 0 clear, -1 unavailable; serialized, read-only. */
+int EspMapLineTopologyQuery_maskedOccupancy(uint16_t tileIndex,uint16_t mask);
+
 #ifdef __cplusplus
 }
 #endif
