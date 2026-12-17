@@ -42,6 +42,7 @@ def run(raw,label):
 #include "esp_map_runtime.h"
 #include "esp_map_sprite_topology.h"
 #include "esp_native_subtype7_owner.h"
+#include "esp_native_subtype7_checkpoint.h"
 #include "esp_heap_caps.h"
 '''+fixtures+r'''
 static EspMapRuntimeView view;
@@ -58,6 +59,55 @@ int EspAssetPack_readRange(const EspAssetPackEntry* e,uint32_t off,void* out,siz
     ++reads;
     if (!e || e->size!=sizeof(defs) || off>sizeof(defs) || n>sizeof(defs)-off) return 0;
     memcpy(out,defs+off,n);return 1;
+}
+static unsigned checkpointCases;
+static void exerciseCheckpoint(const EspNativeSubtype7Catalog* canonical) {
+    static const uint8_t flags[]={0,1,3,5,7};
+    EspNativeSubtype7Catalog image=*canonical,decoded,before;
+    uint8_t data[ESP_NATIVE_SUBTYPE7_CHECKPOINT_BYTES],bad[sizeof data];
+    unsigned combinations=1;
+    for (unsigned i=0;i<canonical->count;++i) combinations*=5U;
+    for (unsigned n=0;n<combinations;++n) {
+        unsigned k=n;
+        for (unsigned i=0;i<image.count;++i) {
+            image.records[i].flags=flags[k%5U];k/=5U;
+        }
+        assert(EspNativeSubtype7Checkpoint_encode(&image,data,sizeof data));
+        assert(data[0]==(uint8_t)image.arenaFNV &&
+               data[3]==(uint8_t)(image.arenaFNV>>24) &&
+               data[4]==(uint8_t)image.spriteCount &&
+               data[5]==(uint8_t)(image.spriteCount>>8) &&
+               data[6]==image.count && !data[7]);
+        for (unsigned i=0;i<image.count;++i) {
+            const unsigned off=8U+i*4U;
+            assert(data[off]==(uint8_t)image.records[i].parentSprite &&
+                   data[off+1U]==(uint8_t)(image.records[i].parentSprite>>8) &&
+                   data[off+2U]==image.records[i].parentDef &&
+                   data[off+3U]==image.records[i].flags);
+        }
+        assert(EspNativeSubtype7Checkpoint_decode(data,sizeof data,canonical,&decoded));
+        assert(!memcmp(&image,&decoded,sizeof image));
+        ++checkpointCases;
+    }
+    before=decoded;
+    for (unsigned n=0;n<sizeof data;++n)
+        assert(!EspNativeSubtype7Checkpoint_decode(data,n,canonical,&decoded));
+    assert(!EspNativeSubtype7Checkpoint_decode(data,sizeof data+1U,canonical,&decoded));
+    for (unsigned i=0;i<sizeof data;++i) {
+        /* High-bit corruption cannot be a legal flag or canonical identity. */
+        memcpy(bad,data,sizeof data);bad[i]^=0x80U;
+        assert(!EspNativeSubtype7Checkpoint_decode(bad,sizeof bad,canonical,&decoded));
+        assert(!memcmp(&decoded,&before,sizeof decoded));
+    }
+    memset(bad,0xa5,sizeof bad);
+    uint8_t saved[sizeof bad];memcpy(saved,bad,sizeof bad);
+    assert(!EspNativeSubtype7Checkpoint_encode(&image,bad,sizeof bad-1U));
+    assert(!memcmp(saved,bad,sizeof bad));
+    if (image.count) {
+        image.records[0].flags=2;
+        assert(!EspNativeSubtype7Checkpoint_encode(&image,bad,sizeof bad));
+        assert(!memcmp(saved,bad,sizeof bad));
+    }
 }
 static unsigned queries,ownerCases;
 static int occupied(void* ctx,uint16_t tile,uint16_t mask) {
@@ -175,12 +225,14 @@ static void exercise(const uint8_t* sp,size_t sb,uint32_t crc,unsigned count,
             assert(!EspNativeSubtype7Catalog_valid(&bad,crc));
         }
     }
+    exerciseCheckpoint(&c);
     exerciseOwner(&c);
     assert(top->stateFNV1a==fnv && projected==p && allocations==a && reads==r);
 }
 int main(void) {
 '''+ '\n'.join(cases)+r'''
     assert(parents==19U && children==38U && ownerCases==19U);
+    printf("[SUBTYPE7-CHECKPOINT] PASS combinations=%u exact LE roundtrip; length, identity, flag and tail refusals\n",checkpointCases);
     puts("[SUBTYPE7-OWNER] PASS all 19 pairs; prepare/commit/undo, restore, repeat death, stale session, no world writes");
     EspMapSpriteTopology_reset();
     EspNativeSubtype7Catalog c={0};
@@ -197,7 +249,7 @@ int main(void) {
         subprocess.run(['cc','-std=c11','-O2','-Wall','-Wextra','-Werror',
                         '-ffunction-sections','-fdata-sections',
                         '-I'+str(ROOT/'ESP32/include'),'-I'+str(ROOT/'ESP32/test/host_include'),
-                        str(source),*[str(src/f) for f in ('esp_map_access.c','esp_map_events.c','esp_map_sprite_topology.c','esp_native_subtype7_catalog.c','esp_native_subtype7_owner.c')],
+                        str(source),*[str(src/f) for f in ('esp_map_access.c','esp_map_events.c','esp_map_sprite_topology.c','esp_native_subtype7_catalog.c','esp_native_subtype7_owner.c','esp_native_subtype7_checkpoint.c')],
                         '-Wl,--gc-sections','-o',str(binary)],check=True)
         subprocess.run([str(binary)],check=True)
     print(f'[SUBTYPE7-CATALOG] {label} direct EV_SHOW parent={parent_show} child={child_show}',flush=True)
