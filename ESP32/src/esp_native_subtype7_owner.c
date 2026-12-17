@@ -37,6 +37,11 @@ int EspNativeSubtype7Owner_snapshot(EspNativeSubtype7Catalog* out) {
     *out=owner;
     return 1;
 }
+EspNativeSubtype7Role EspNativeSubtype7Owner_find(uint32_t arena,uint16_t sprite,
+    EspNativeSubtype7PairState* out) {
+    if (!out || !ready() || arena!=owner.arenaFNV) return ESP_NATIVE_SUBTYPE7_ROLE_NONE;
+    return EspNativeSubtype7Catalog_find(&owner,arena,sprite,out);
+}
 static int sameIdentity(const EspNativeSubtype7Catalog* image) {
     if (!EspNativeSubtype7Catalog_valid(image,owner.arenaFNV) ||
         image->spriteCount!=owner.spriteCount || image->count!=owner.count)

@@ -139,6 +139,10 @@ def run(raw,label):
 #include "esp_map_line_texture_state.h"
 #include "esp_entity_def_type_catalog.h"
 #include "esp_native_gameplay_monster_drop.h"
+#include "esp_native_gameplay_crate_state.h"
+#include "esp_native_gameplay_monster_attack_visual.h"
+#include "esp_native_gameplay_monster_movement_publish.h"
+#include "esp_native_gameplay_player_resources.h"
 #include "esp_heap_caps.h"
 '''+fixtures+r'''
 static EspMapRuntimeView view;
@@ -153,7 +157,15 @@ const EspNativeGameplayMonsterRecord* EspNativeGameplayMonsterState_find(uint16_
         if(fixtureMonsters[j].spriteIndex==i)return &fixtureMonsters[j];
     return NULL;
 }
-static int crateResident=1;
+static int crateResident=1,renderDeadMask;
+int EspNativeGameplayCrateState_applyMapSprite(uint32_t i,EspMapSprite* s) {(void)i;(void)s;return 1;}
+int EspNativeGameplayPlayerResources_isConsumed(uint32_t i) {(void)i;return 0;}
+int EspNativeGameplayMonsterAttackVisual_isPoseSprite(uint32_t i) {(void)i;return 0;}
+int EspNativeGameplayMonsterMovementPublish_isProjected(uint16_t i) {(void)i;return 0;}
+int EspMapSpriteTopology_getVisualState(uint32_t i,uint8_t* v) {
+    return EspMapSpriteTopology_getVisualStateBase(i,v);
+}
+int FixtureSpriteOverlay(uint32_t i,EspMapSprite* out);
 int EspNativeGameplayCrateState_isResident(void) {return crateResident;}
 int EspNativeGameplayProjectionOverlay_getEntity(uint32_t i,uint8_t* t,uint8_t* st,uint16_t* link,uint16_t* order) {
     return EspMapSpriteTopology_getEntityBase(i,t,st,link,order);
@@ -162,7 +174,14 @@ int EspMapRuntime_getLine(uint32_t i,EspMapLine* out) {
     return EspMapRuntime_getLineBase(i,out);
 }
 int EspMapSpriteTopology_getEntity(uint32_t i,uint8_t* t,uint8_t* st,uint16_t* link,uint16_t* order) {
-    return EspMapSpriteTopology_getEntityBase(i,t,st,link,order);
+    int ok=EspMapSpriteTopology_getEntityBase(i,t,st,link,order);
+    const EspNativeGameplayMonsterRecord* m=i<=UINT16_MAX?EspNativeGameplayMonsterState_find((uint16_t)i):NULL;
+    if(ok && renderDeadMask && m && !m->alive) {
+        *link&=(uint16_t)~(ESP_MAP_SPRITE_TOPOLOGY_LINKED|ESP_MAP_SPRITE_TOPOLOGY_ALIVE|
+                         ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK);
+        *order=0U;
+    }
+    return ok;
 }
 int EspMapRuntime_getMapSprite(uint32_t i,EspMapSprite* out) {
     ++projected;
@@ -774,6 +793,14 @@ static int spatialQuery(void* ctx,uint16_t tile,uint16_t mask) {
     return tile==q->parent?!(q->mask&1U):
            tile==q->parent-1U?!(q->mask&2U):1;
 }
+static unsigned renderChildren,renderDead,renderInverse,renderDormant;
+static void checkChildProjection(uint16_t sprite,uint16_t tile) {
+    EspMapSprite raw,project;
+    assert(EspMapRuntime_getMapSpriteBase(sprite,&raw));
+    assert(FixtureSpriteOverlay(sprite,&project));
+    if(tile==0xffffU) assert(project.x==raw.x && project.y==raw.y);
+    else assert(project.x==(tile%32U)*64U+32U && project.y==(tile/32U)*64U+32U);
+}
 static void exerciseRealPosition(const EspNativeSubtype7Catalog* fresh) {
     if (!fresh->count) return;
     memset(&fixtureMonsterView,0,sizeof fixtureMonsterView);
@@ -797,6 +824,7 @@ static void exerciseRealPosition(const EspNativeSubtype7Catalog* fresh) {
     assert(EspNativeSubtype7Spatial_publish(fresh->records[0].parentSprite,0,spatialQuery,&q,&tx)==ESP_NATIVE_SUBTYPE7_JOINT_REFUSED);
     assert(!q.calls);
     assert(EspNativeGameplayMonsterPosition_ensure());
+    EspNativeSubtype7Owner_reset();assert(EspNativeSubtype7Owner_admit());
     EspNativeGameplayMonsterPositionSnapshot original,before,after,check;
     EspMapSpriteTopologyMonsterSnapshot topBefore,topCheck;
     assert(EspNativeGameplayMonsterPosition_snapshot(&original));
@@ -811,6 +839,10 @@ static void exerciseRealPosition(const EspNativeSubtype7Catalog* fresh) {
         moved.worldY=(moved.tileIndex/32U)*64U+32U;
         assert(EspNativeGameplayMonsterPosition_commitPrepared(&saved,&moved));
         q.parent=moved.tileIndex;
+        for(unsigned j=1U;j<=2U;++j) {
+            checkChildProjection(parent+j,0xffffU);
+            ++renderDormant;
+        }
         assert(EspNativeGameplayMonsterPosition_snapshot(&before));
         for(unsigned mask=0;mask<4U;++mask) {
             q.mask=mask;q.calls=0;q.unavailable=0;
@@ -827,12 +859,29 @@ static void exerciseRealPosition(const EspNativeSubtype7Catalog* fresh) {
                 expected.worldY=(expected.tileIndex/32U)*64U+32U;
                 assert(!memcmp(&expected,&after.records[j],sizeof expected));
             }
+            const uint16_t tiles[2]={tx.topology.firstTile,tx.topology.secondTile};
+            for(unsigned k=0;k<2U;++k) {
+                const uint16_t sprite=parent+1U+k;
+                checkChildProjection(sprite,tiles[k]);++renderChildren;
+                if(tiles[k]!=0xffffU) {
+                    EspNativeGameplayMonsterRecord* m=NULL;
+                    for(unsigned j=0;j<fixtureMonsterView.count;++j)
+                        if(fixtureMonsters[j].spriteIndex==sprite)m=&fixtureMonsters[j];
+                    assert(m && m->alive==1U);
+                    m->alive=0U;renderDeadMask=1;
+                    checkChildProjection(sprite,tiles[k]);++renderDead;
+                    renderDeadMask=0;m->alive=1U;
+                }
+            }
             bad=tx;bad.before[0].tileIndex^=1U;
             assert(EspNativeSubtype7Spatial_undo(&bad)==ESP_NATIVE_SUBTYPE7_JOINT_REFUSED);
             ++positionRefused;
             assert(EspNativeSubtype7Spatial_undo(&tx)==ESP_NATIVE_SUBTYPE7_JOINT_RESTORED);
             assert(EspNativeGameplayMonsterPosition_snapshot(&check) && !memcmp(&before,&check,sizeof check));
             assert(EspMapSpriteTopology_snapshotMonsters(&topCheck) && !memcmp(&topBefore,&topCheck,sizeof topCheck));
+            for(unsigned k=1U;k<=2U;++k) {
+                checkChildProjection(parent+k,0xffffU);++renderInverse;
+            }
             ++positionPairs;
         }
         q.unavailable=1;q.calls=0;
@@ -872,6 +921,7 @@ static void exerciseRealPosition(const EspNativeSubtype7Catalog* fresh) {
     assert(EspMapSpriteTopology_snapshotMonsters(&topCheck) && !memcmp(&topBefore,&topCheck,sizeof topCheck));
     assert(allocations==allocBefore && reads==readBefore && projected==projectBefore);
     ++positionBatches;
+    EspNativeSubtype7Owner_reset();
     EspNativeGameplayMonsterPosition_reset();
 }
 
@@ -1148,6 +1198,8 @@ int main(void) {
     printf("[SUBTYPE7-WORLD] PASS tiles=%u parents=%u doorMaps=%u realDrops=%u actual line/drop/position/topology owners; fixture sprite projection and MonsterState\n",worldCells,worldPairs,doorCases,dropCases);
     assert(birthBatches==6U && birthBatchPairs==19U && birthBatchLate==6U && birthLaterDeaths>0U);
     printf("[SUBTYPE7-BIRTH-BATCH] PASS batches=%u pairs=%u late=%u laterChildDeath=%u one catalog commit/inverse; fixture common lifecycle\n",birthBatches,birthBatchPairs,birthBatchLate,birthLaterDeaths);
+    assert(renderChildren==152U && renderDead==76U && renderInverse==152U && renderDormant==38U);
+    printf("[SUBTYPE7-RENDER-POSITION] PASS children=%u corpse=%u inverse=%u dormant=%u real sprite overlay; movement bit clear\n",renderChildren,renderDead,renderInverse,renderDormant);
     puts("[SUBTYPE7-OWNER] PASS all 19 pairs; prepare/commit/undo, restore, repeat death, stale session, no world writes");
     EspMapSpriteTopology_reset();
     EspNativeSubtype7Catalog c={0};
@@ -1161,10 +1213,15 @@ int main(void) {
         binary=Path(work)/'catalog'
         source.write_text(code)
         src=ROOT/'ESP32/src'
+        # Compile the actual sprite overlay under a test-only name so that
+        # existing raw builder fixture keeps its independent projection counter.
+        overlay=Path(work)/'sprite_overlay.c'
+        overlay.write_text('#define EspMapRuntime_getMapSprite FixtureSpriteOverlay\n'+
+                           (src/'esp_native_gameplay_sprite_overlay.c').read_text())
         subprocess.run(['cc','-std=c11','-O2','-Wall','-Wextra','-Werror',
                         '-ffunction-sections','-fdata-sections',
                         '-I'+str(ROOT/'ESP32/include'),'-I'+str(ROOT/'ESP32/test/host_include'),
-                        str(source),*[str(src/f) for f in ('esp_map_access.c','esp_map_events.c','esp_map_sprite_topology.c','esp_native_subtype7_catalog.c','esp_native_subtype7_owner.c','esp_native_subtype7_checkpoint.c','esp_native_subtype7_migration.c','esp_native_subtype7_compatibility.c','esp_native_subtype7_restore.c','esp_native_subtype7_topology_restore.c','esp_native_gameplay_monster_position.c','esp_native_subtype7_world.c','esp_map_line_topology_query.c','esp_map_line_state.c','esp_map_line_texture_state.c','esp_entity_def_type_catalog.c','esp_native_gameplay_monster_drop.c')],
+                        str(source),str(overlay),*[str(src/f) for f in ('esp_map_access.c','esp_map_events.c','esp_map_sprite_topology.c','esp_native_subtype7_catalog.c','esp_native_subtype7_owner.c','esp_native_subtype7_checkpoint.c','esp_native_subtype7_migration.c','esp_native_subtype7_compatibility.c','esp_native_subtype7_restore.c','esp_native_subtype7_topology_restore.c','esp_native_gameplay_monster_position.c','esp_native_subtype7_world.c','esp_map_line_topology_query.c','esp_map_line_state.c','esp_map_line_texture_state.c','esp_entity_def_type_catalog.c','esp_native_gameplay_monster_drop.c')],
                         *migration_validator_sources(work),
                         '-Wl,--gc-sections','-o',str(binary)],check=True)
         subprocess.run([str(binary)],check=True)

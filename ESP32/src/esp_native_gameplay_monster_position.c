@@ -11,6 +11,7 @@
 #include "esp_native_gameplay_monster_position.h"
 #include "esp_native_gameplay_monster_state.h"
 #include "esp_native_subtype7_spatial.h"
+#include "esp_native_subtype7_owner.h"
 
 #define POSITION_TILE_SIZE 64
 #define POSITION_TILE_CENTER 32
@@ -708,4 +709,33 @@ int EspNativeSubtype7Spatial_pristineChild(uint32_t arena,uint16_t sprite) {
     const EspNativeGameplayMonsterPositionRecord* pos=findMutable(sprite);
     return spatialRecordValid(pos) &&
         pos->tileIndex==(uint16_t)((raw.y>>6U)*32U+(raw.x>>6U));
+}
+
+int EspNativeSubtype7Spatial_projectChild(uint16_t sprite,uint16_t rawX,uint16_t rawY,
+    uint16_t* outX,uint16_t* outY) {
+    const uint32_t arena=positionView.sourceArenaFNV1a;
+    EspNativeSubtype7PairState pair;
+    EspMapSprite raw;
+    if (!outX || !outY || rawX>=2048U || rawY>=2048U ||
+        !spatialResident(arena)) return 0;
+    const EspNativeSubtype7Role role=EspNativeSubtype7Owner_find(arena,sprite,&pair);
+    if ((role!=ESP_NATIVE_SUBTYPE7_ROLE_FIRST && role!=ESP_NATIVE_SUBTYPE7_ROLE_SECOND) ||
+        !EspMapRuntime_getMapSpriteBase(sprite,&raw) ||
+        raw.x!=rawX || raw.y!=rawY || !(raw.info&0x10000U)) return 0;
+    const EspNativeGameplayMonsterPositionRecord* pos=findMutable(sprite);
+    if (!spatialRecordValid(pos)) return 0;
+    /* No change to a pristine/dormant/blocked child, even if an authored
+     * coordinate were not centered. The existing birth and MOVE writers
+     * alone own position. This is not a classification of birth or fate. */
+    if (pos->tileIndex==(uint16_t)((rawY>>6U)*32U+(rawX>>6U))) {
+        /* Once born, a return to its authored tile is equivalent on the
+         * original centered corpus; retain the exact authored read. */
+        return 0;
+    }
+    const uint8_t blocked=role==ESP_NATIVE_SUBTYPE7_ROLE_FIRST?
+        ESP_NATIVE_SUBTYPE7_FIRST_BLOCKED:ESP_NATIVE_SUBTYPE7_SECOND_BLOCKED;
+    if (pair.flags&blocked) return 0;
+    *outX=pos->worldX;
+    *outY=pos->worldY;
+    return 1;
 }

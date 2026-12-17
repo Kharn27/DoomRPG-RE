@@ -33,6 +33,13 @@ int EspNativeSubtype7Spatial_isPublished(const EspNativeSubtype7SpatialJournal* 
 /* Exact dormant/blocked authored row, for later batch validation. Does not
  * classify lifecycle or grant an entitlement by itself. */
 int EspNativeSubtype7Spatial_pristineChild(uint32_t arena,uint16_t sprite);
+/* Presentation-only read for an authored pair child. Existing position rows
+ * own the coordinates after first birth, including a later corpse before
+ * the grouped catalog commit. Dormant/blocked children retain authored
+ * coordinates. No new projection bitset, lazy ensure, or entitlement inference.
+ * Pass the raw BSP coordinates; on no override output is untouched. */
+int EspNativeSubtype7Spatial_projectChild(uint16_t sprite,uint16_t rawX,uint16_t rawY,
+    uint16_t* outX,uint16_t* outY);
 
 #ifdef __cplusplus
 }

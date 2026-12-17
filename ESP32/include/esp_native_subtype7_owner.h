@@ -18,6 +18,9 @@ typedef struct {
 void EspNativeSubtype7Owner_reset(void);
 int EspNativeSubtype7Owner_admit(void);
 int EspNativeSubtype7Owner_snapshot(EspNativeSubtype7Catalog* out);
+/* Pure authored membership query; no birth entitlement or lifecycle inference. */
+EspNativeSubtype7Role EspNativeSubtype7Owner_find(uint32_t arena,uint16_t sprite,
+    EspNativeSubtype7PairState* out);
 /* In-memory checkpoint leaf, not a disk decoder. Exact canonical identities
  * and legal flags required. Call only inside an enclosing restore boundary. */
 int EspNativeSubtype7Owner_restore(const EspNativeSubtype7Catalog* image);
