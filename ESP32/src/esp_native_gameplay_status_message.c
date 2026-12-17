@@ -288,7 +288,7 @@ int EspNativeGameplayStatusMessage_rollback(
     return 1;
 }
 
-static int repaintCurrent(void) {
+static int repaintCurrent(int acknowledgeDirty) {
     EspAssetPackEntry mapEntry;
     EspMapStringRef ref;
     size_t readLength = 0U;
@@ -320,18 +320,61 @@ static int repaintCurrent(void) {
 
     ok = paintTopBar(textScratch, textLength, stringIndex);
     if (!ok) return 0;
-    owner.dirty = 0U;
+    if (acknowledgeDirty) owner.dirty = 0U;
     return 1;
 }
 
 int EspNativeGameplayStatusMessage_paintIfDirty(void) {
     if (!owner.ready) return 0;
     if (!owner.dirty) return 1;
-    return repaintCurrent();
+    return repaintCurrent(1);
 }
 
 int EspNativeGameplayStatusMessage_repaintCurrent(void) {
-    return repaintCurrent();
+    return repaintCurrent(1);
+}
+
+
+/* C5c2b: capture the exact semantic owner. Paint edits only speculative
+ * framebuffer pixels; the dirty bit retires exclusively after physical
+ * WORLD transfer and outer logical publication. */
+int EspNativeGameplayStatusMessage_preparePaintCandidate(
+    EspNativeGameplayStatusPaintCandidate* candidate) {
+    if (candidate == NULL || !owner.ready) return 0;
+    memset(candidate, 0, sizeof(*candidate));
+    candidate->baseline = owner.state;
+    candidate->dirty = owner.dirty;
+    candidate->ready = 1U;
+    return 1;
+}
+
+int EspNativeGameplayStatusMessage_canCommitPaintCandidate(
+    const EspNativeGameplayStatusPaintCandidate* candidate) {
+    return candidate != NULL && candidate->ready == 1U && owner.ready &&
+        candidate->dirty == owner.dirty &&
+        memcmp(&candidate->baseline, &owner.state, sizeof(owner.state)) == 0;
+}
+
+int EspNativeGameplayStatusMessage_paintCandidate(
+    const EspNativeGameplayStatusPaintCandidate* candidate) {
+    return EspNativeGameplayStatusMessage_canCommitPaintCandidate(candidate) &&
+           repaintCurrent(0);
+}
+
+int EspNativeGameplayStatusMessage_commitPaintCandidate(
+    EspNativeGameplayStatusPaintCandidate* candidate,
+    Esp32PlatformVideoWorldReceipt receipt, int statusPainted) {
+    const int ok = (statusPainted == 0 || statusPainted == 1) &&
+        receipt == ESP_WORLD_SCANOUT_FULL_TRANSFER_RETURNED &&
+        EspNativeGameplayStatusMessage_canCommitPaintCandidate(candidate);
+    if (ok && statusPainted) owner.dirty = 0U;
+    if (candidate != NULL) memset(candidate, 0, sizeof(*candidate));
+    return ok;
+}
+
+void EspNativeGameplayStatusMessage_abortPaintCandidate(
+    EspNativeGameplayStatusPaintCandidate* candidate) {
+    if (candidate != NULL) memset(candidate, 0, sizeof(*candidate));
 }
 
 void EspNativeGameplayStatusMessage_logCorpus(void) {
