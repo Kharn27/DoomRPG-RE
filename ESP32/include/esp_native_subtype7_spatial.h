@@ -27,6 +27,12 @@ EspNativeSubtype7JointResult EspNativeSubtype7Spatial_publish(
     void* context,EspNativeSubtype7SpatialJournal* out);
 EspNativeSubtype7JointResult EspNativeSubtype7Spatial_undo(
     const EspNativeSubtype7SpatialJournal* journal);
+/* Immediate proof before the next radial effect changes the world. Read-only,
+ * no ensure, receipt must be the current exact spatial publication. */
+int EspNativeSubtype7Spatial_isPublished(const EspNativeSubtype7SpatialJournal* journal);
+/* Exact dormant/blocked authored row, for later batch validation. Does not
+ * classify lifecycle or grant an entitlement by itself. */
+int EspNativeSubtype7Spatial_pristineChild(uint32_t arena,uint16_t sprite);
 
 #ifdef __cplusplus
 }

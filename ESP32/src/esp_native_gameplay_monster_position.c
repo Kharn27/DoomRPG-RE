@@ -659,3 +659,53 @@ EspNativeSubtype7JointResult EspNativeSubtype7Spatial_undo(
     return positionView.stateFNV1a==tx->beforePositionFNV?
         ESP_NATIVE_SUBTYPE7_JOINT_RESTORED:ESP_NATIVE_SUBTYPE7_JOINT_RECOVERY_REQUIRED;
 }
+
+int EspNativeSubtype7Spatial_isPublished(const EspNativeSubtype7SpatialJournal* tx) {
+    EspNativeGameplayMonsterPositionRecord after[2];
+    if (!tx || !spatialResident(tx->topology.arenaFNV) ||
+        tx->seal!=spatialSeal(tx) ||
+        positionView.stateFNV1a!=tx->afterPositionFNV ||
+        EspMapSpriteTopology_view()->stateFNV1a!=tx->topology.afterFNV ||
+        !spatialRows(tx,after) || !spatialMatches(after)) return 0;
+    uint16_t order=tx->topology.nextLinkOrderBefore;
+    const uint16_t tiles[2]={tx->topology.firstTile,tx->topology.secondTile};
+    for (unsigned i=0U;i<2U;++i) {
+        const EspMapSpriteTopologyMonsterRecord* before=&tx->topology.before[i];
+        uint8_t type,subtype,visual;
+        uint16_t state,linkOrder;
+        const uint16_t sprite=after[i].spriteIndex;
+        if (before->spriteIndex!=sprite || before->reserved0 ||
+            !EspMapSpriteTopology_getEntityBase(sprite,&type,&subtype,&state,&linkOrder) ||
+            !EspMapSpriteTopology_getVisualStateBase(sprite,&visual) ||
+            type!=ESP_MAP_ENTITY_TYPE_ENEMY || subtype!=4U) return 0;
+        uint16_t expectedState=before->linkState,expectedOrder=before->linkOrder;
+        uint8_t expectedVisual=before->visualState;
+        if (tiles[i]!=ESP_NATIVE_SUBTYPE7_NO_TILE) {
+            if (order==UINT16_MAX) return 0;
+            expectedState|=(uint16_t)(ESP_MAP_SPRITE_TOPOLOGY_LINKED|tiles[i]);
+            expectedOrder=++order;
+            expectedVisual&=0x7fU;
+        }
+        if (state!=expectedState || linkOrder!=expectedOrder || visual!=expectedVisual)
+            return 0;
+    }
+    return EspMapSpriteTopology_view()->nextLinkOrder==order;
+}
+
+int EspNativeSubtype7Spatial_pristineChild(uint32_t arena,uint16_t sprite) {
+    EspMapSprite raw;
+    uint8_t type,subtype,visual;
+    uint16_t state,order;
+    if (!spatialResident(arena) ||
+        !EspMapRuntime_getMapSpriteBase(sprite,&raw) || raw.x>=2048U || raw.y>=2048U ||
+        !(raw.info&0x10000U) ||
+        !EspMapSpriteTopology_getEntityBase(sprite,&type,&subtype,&state,&order) ||
+        !EspMapSpriteTopology_getVisualStateBase(sprite,&visual) ||
+        type!=ESP_MAP_ENTITY_TYPE_ENEMY || subtype!=4U || order ||
+        state!=(ESP_MAP_SPRITE_TOPOLOGY_EXISTS|ESP_MAP_SPRITE_TOPOLOGY_HAS_SPRITE_ENT|
+                ESP_MAP_SPRITE_TOPOLOGY_ALIVE) ||
+        visual!=(uint8_t)((raw.info>>9U)&255U)) return 0;
+    const EspNativeGameplayMonsterPositionRecord* pos=findMutable(sprite);
+    return spatialRecordValid(pos) &&
+        pos->tileIndex==(uint16_t)((raw.y>>6U)*32U+(raw.x>>6U));
+}
