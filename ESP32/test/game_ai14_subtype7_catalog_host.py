@@ -2,6 +2,7 @@
 """Exercise real catalog, raw BSP decoder and topology builder on both PAKs."""
 from pathlib import Path
 import hashlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -13,6 +14,40 @@ from game_ai14_subtype7_corpus import EXPECTED
 
 def array(name,raw):
     return 'static const uint8_t '+name+'[]={'+','.join(str(v) for v in raw)+'};\n'
+
+
+def migration_validator_sources(work):
+    # Compile actual private checksum and shape leaves separately.
+    specs=(
+        ("esp_native_gameplay_monster_state", "#define ENTITY_SUBTYPE_COUNT 14U\n",
+         ("p1Health","p1MaxHealth","p1Armor","p1MaxArmor","fnvByte","fnv16","fnv32",
+          "snapshotRecordsFNV","EspNativeGameplayMonsterState_snapshotShapeValid")),
+        ("esp_native_gameplay_monster_position",
+         "#define POSITION_TILE_SIZE 64\n#define POSITION_TILE_CENTER 32\n#define POSITION_MAP_WIDTH 32U\n#define POSITION_MAP_MAX_CENTER 2016U\n",
+         ("fnvByte","fnv16","snapshotRecordsFNV","centeredCoordinate","tileIndexFor",
+          "EspNativeGameplayMonsterPosition_snapshotShapeValid")),
+        ("esp_native_gameplay_monster_activation_gate",
+         "#define MONSTER_ACTIVATION_MAX_SPRITES ESP_NATIVE_GAMEPLAY_MONSTER_ACTIVATION_MAX_SPRITES\n"
+         "#define MONSTER_ACTIVATION_BYTES ESP_NATIVE_GAMEPLAY_MONSTER_ACTIVATION_BYTES\n"
+         "#define MONSTER_ACTIVATION_MAX_ORDER ESP_NATIVE_GAMEPLAY_MONSTER_ACTIVATION_MAX_ORDER\n",
+         ("activationSnapshotFNV","EspNativeGameplayMonsterActivation_snapshotShapeValid")),
+    )
+    files=[]
+    for stem,defines,names in specs:
+        source=(ROOT/'ESP32/src'/(stem+'.c')).read_text()
+        header=stem.removesuffix('_gate')+'.h'
+        blocks=[]
+        for name in names:
+            match=re.search(r"^(?:(?:static|inline) )?(?:int|uint8_t|uint16_t|uint32_t) "+re.escape(name)+r"\([^;{}]*\)\s*\{",source,re.M)
+            assert match,name
+            end=match.end();depth=1
+            while depth:
+                depth+=(source[end]=='{')-(source[end]=='}');end+=1
+            blocks.append(source[match.start():end])
+        path=Path(work)/(stem+'_shape.c')
+        path.write_text('#include <stddef.h>\n#include <string.h>\n#include "'+header+'"\n'+defines+'\n'.join(blocks))
+        files.append(str(path))
+    return files
 
 def run(raw,label):
     pack=parse_pack(raw)
@@ -43,6 +78,7 @@ def run(raw,label):
 #include "esp_map_sprite_topology.h"
 #include "esp_native_subtype7_owner.h"
 #include "esp_native_subtype7_checkpoint.h"
+#include "esp_native_subtype7_migration.h"
 #include "esp_heap_caps.h"
 '''+fixtures+r'''
 static EspMapRuntimeView view;
@@ -60,6 +96,126 @@ int EspAssetPack_readRange(const EspAssetPackEntry* e,uint32_t off,void* out,siz
     if (!e || e->size!=sizeof(defs) || off>sizeof(defs) || n>sizeof(defs)-off) return 0;
     memcpy(out,defs+off,n);return 1;
 }
+
+static uint32_t migrationFNV(uint32_t h,const void* bytes,size_t n) {
+    const uint8_t* p=bytes;
+    while(n--) {h^=*p++;h*=16777619U;}
+    return h;
+}
+static void sealMigration(EspNativeGameplayMonsterStateSnapshot* m,
+    EspMapSpriteTopologyMonsterSnapshot* t,
+    EspNativeGameplayMonsterPositionSnapshot* p,
+    EspNativeGameplayMonsterActivationSnapshot* a) {
+    m->stateFNV1a=migrationFNV(2166136261U,m->records,m->count*sizeof(m->records[0]));
+    p->stateFNV1a=migrationFNV(2166136261U,p->records,p->count*sizeof(p->records[0]));
+    uint32_t h=2166136261U;
+    for(unsigned i=0;i<t->count;++i) h=migrationFNV(h,&t->records[i],7U);
+    t->stateFNV1a=migrationFNV(h,&t->nextLinkOrder,2U);
+    h=migrationFNV(2166136261U,a->activeBits,sizeof a->activeBits);
+    h=migrationFNV(h,a->activeOrder,2U*a->activeOrderCount);
+    h=migrationFNV(h,&a->activatedCount,2U);
+    a->stateFNV1a=migrationFNV(h,&a->activeOrderCount,1U);
+}
+static unsigned migrationAccept,migrationRefuse;
+static void exerciseMigration(const EspNativeSubtype7Catalog* c) {
+    EspNativeSubtype7Catalog out, sentinel, bad=*c;
+    memset(&sentinel,0xa5,sizeof sentinel);out=sentinel;
+    assert(!EspNativeSubtype7Migration_prepareHistorical(0,ESP_NATIVE_SUBTYPE7_HISTORY_UNKNOWN,c,NULL,NULL,NULL,NULL,&out));
+    assert(!EspNativeSubtype7Migration_prepareHistorical(13,ESP_NATIVE_SUBTYPE7_HISTORY_UNKNOWN,c,NULL,NULL,NULL,NULL,&out));
+    assert(!memcmp(&out,&sentinel,sizeof out));
+    migrationRefuse+=2;
+    if (!c->count) {
+        for(unsigned v=1;v<=12U;++v) {
+            assert(EspNativeSubtype7Migration_prepareHistorical(v,ESP_NATIVE_SUBTYPE7_HISTORY_UNKNOWN,c,NULL,NULL,NULL,NULL,&out));
+            assert(!memcmp(&out,c,sizeof out));++migrationAccept;
+        }
+        return;
+    }
+    EspNativeGameplayMonsterStateSnapshot m={0};
+    EspMapSpriteTopologyMonsterSnapshot t={0};
+    EspNativeGameplayMonsterPositionSnapshot p={0};
+    EspNativeGameplayMonsterActivationSnapshot a={0};
+    assert(EspMapSpriteTopology_snapshotMonsters(&t));
+    m.sourceArenaFNV1a=p.sourceArenaFNV1a=a.sourceArenaFNV1a=c->arenaFNV;
+    m.recordBytes=sizeof m.records[0];p.recordBytes=sizeof p.records[0];
+    for(unsigned i=0;i<t.count;++i) {
+        const EspMapSpriteTopologyMonsterRecord* tr=&t.records[i];
+        uint8_t type,sub;uint16_t link,order;EspMapSprite s;
+        assert(EspMapSpriteTopology_getEntityBase(tr->spriteIndex,&type,&sub,&link,&order));
+        if(type!=1U) continue;
+        assert(m.count<ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT);
+        assert(EspMapRuntime_getMapSpriteBase(tr->spriteIndex,&s));
+        unsigned j=m.count++;
+        uint16_t key=(uint16_t)((s.info&511U)+((s.info&0x40000U)?305U:0U));
+        m.records[j]=(EspNativeGameplayMonsterRecord){0x00001414U,0,tr->spriteIndex,key,sub,sub,0,1};
+        uint16_t tile=(uint16_t)((s.y>>6U)*32U+(s.x>>6U));
+        if(link&ESP_MAP_SPRITE_TOPOLOGY_LINKED) tile=link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK;
+        p.records[j]=(EspNativeGameplayMonsterPositionRecord){tr->spriteIndex,tile,(uint16_t)((tile%32U)*64U+32U),(uint16_t)((tile/32U)*64U+32U)};
+    }
+    p.count=m.count;sealMigration(&m,&t,&p,&a);
+    assert(EspNativeGameplayMonsterState_snapshotShapeValid(&m,c->arenaFNV));
+    assert(EspMapSpriteTopology_monsterSnapshotShapeValid(&t,c->arenaFNV));
+    assert(EspNativeGameplayMonsterPosition_snapshotShapeValid(&p,c->arenaFNV));
+    assert(EspNativeGameplayMonsterActivation_snapshotShapeValid(&a,c->arenaFNV));
+#define MIG(v,h,canon) EspNativeSubtype7Migration_prepareHistorical(v,h,canon,&m,&t,&p,&a,&out)
+#define REFUSE(v,h,canon) do {out=sentinel;assert(!MIG(v,h,canon));assert(!memcmp(&out,&sentinel,sizeof out));++migrationRefuse;} while(0)
+    for(unsigned v=1;v<=12U;++v) {
+        REFUSE(v,ESP_NATIVE_SUBTYPE7_HISTORY_UNKNOWN,c);
+        if(v<9U) REFUSE(v,ESP_NATIVE_SUBTYPE7_HISTORY_GUARDED,c);
+        else {
+            assert(MIG(v,ESP_NATIVE_SUBTYPE7_HISTORY_GUARDED,c));
+            assert(!memcmp(&out,c,sizeof out));++migrationAccept;
+        }
+    }
+    bad.records[0].flags=1;REFUSE(12,ESP_NATIVE_SUBTYPE7_HISTORY_GUARDED,&bad);
+    bad=*c;bad.arenaFNV^=1;REFUSE(12,ESP_NATIVE_SUBTYPE7_HISTORY_GUARDED,&bad);
+    m.stateFNV1a^=1;REFUSE(12,ESP_NATIVE_SUBTYPE7_HISTORY_GUARDED,c);
+    sealMigration(&m,&t,&p,&a);
+    for(unsigned i=0;i<c->count;++i) {
+        unsigned parent=c->records[i].parentSprite;
+        for(unsigned role=0;role<3U;++role) {
+            unsigned sprite=parent+role,mi=0,ti=0;
+            while(mi<m.count && m.records[mi].spriteIndex!=sprite) ++mi;
+            while(ti<t.count && t.records[ti].spriteIndex!=sprite) ++ti;
+            assert(mi<m.count && ti<t.count);
+            m.records[mi].alive=0;sealMigration(&m,&t,&p,&a);
+            REFUSE(12,ESP_NATIVE_SUBTYPE7_HISTORY_GUARDED,c);
+            m.records[mi].alive=1;
+            ++m.records[mi].defTile;sealMigration(&m,&t,&p,&a);
+            REFUSE(12,ESP_NATIVE_SUBTYPE7_HISTORY_GUARDED,c);
+            --m.records[mi].defTile;
+            if(role) {
+                t.records[ti].visualState^=0x80U;sealMigration(&m,&t,&p,&a);
+                REFUSE(12,ESP_NATIVE_SUBTYPE7_HISTORY_GUARDED,c);
+                t.records[ti].visualState^=0x80U;
+                EspNativeGameplayMonsterPositionRecord orig=p.records[mi];
+                uint16_t tile=(uint16_t)((orig.tileIndex+1U)%1024U);
+                p.records[mi].tileIndex=tile;
+                p.records[mi].worldX=(uint16_t)((tile%32U)*64U+32U);
+                p.records[mi].worldY=(uint16_t)((tile/32U)*64U+32U);
+                sealMigration(&m,&t,&p,&a);
+                REFUSE(12,ESP_NATIVE_SUBTYPE7_HISTORY_GUARDED,c);
+                p.records[mi]=orig;
+                a.activeOrder[0]=(uint16_t)sprite;a.activeOrderCount=1;a.activatedCount=1;
+                a.activeBits[sprite>>3U]=(uint8_t)(1U<<(sprite&7U));
+                sealMigration(&m,&t,&p,&a);
+                REFUSE(12,ESP_NATIVE_SUBTYPE7_HISTORY_GUARDED,c);
+                a.activeOrder[0]=0;a.activeOrderCount=0;a.activatedCount=0;a.activeBits[sprite>>3U]=0;
+                uint16_t oldLink=t.records[ti].linkState;
+                t.records[ti].linkState|=ESP_MAP_SPRITE_TOPOLOGY_LINKED|p.records[mi].tileIndex;
+                t.records[ti].linkOrder=1;sealMigration(&m,&t,&p,&a);
+                REFUSE(12,ESP_NATIVE_SUBTYPE7_HISTORY_GUARDED,c);
+                t.records[ti].linkState=oldLink;t.records[ti].linkOrder=0;
+            }
+            sealMigration(&m,&t,&p,&a);
+        }
+    }
+    assert(MIG(12,ESP_NATIVE_SUBTYPE7_HISTORY_GUARDED,c));
+    assert(!memcmp(&out,c,sizeof out));++migrationAccept;
+#undef REFUSE
+#undef MIG
+}
+
 static unsigned checkpointCases;
 static void exerciseCheckpoint(const EspNativeSubtype7Catalog* canonical) {
     static const uint8_t flags[]={0,1,3,5,7};
@@ -225,6 +381,7 @@ static void exercise(const uint8_t* sp,size_t sb,uint32_t crc,unsigned count,
             assert(!EspNativeSubtype7Catalog_valid(&bad,crc));
         }
     }
+    exerciseMigration(&c);
     exerciseCheckpoint(&c);
     exerciseOwner(&c);
     assert(top->stateFNV1a==fnv && projected==p && allocations==a && reads==r);
@@ -233,6 +390,7 @@ int main(void) {
 '''+ '\n'.join(cases)+r'''
     assert(parents==19U && children==38U && ownerCases==19U);
     printf("[SUBTYPE7-CHECKPOINT] PASS combinations=%u exact LE roundtrip; length, identity, flag and tail refusals\n",checkpointCases);
+    printf("[SUBTYPE7-MIGRATION] PASS accepted=%u refused=%u guarded historical candidates and cross-owner witnesses\n",migrationAccept,migrationRefuse);
     puts("[SUBTYPE7-OWNER] PASS all 19 pairs; prepare/commit/undo, restore, repeat death, stale session, no world writes");
     EspMapSpriteTopology_reset();
     EspNativeSubtype7Catalog c={0};
@@ -249,7 +407,8 @@ int main(void) {
         subprocess.run(['cc','-std=c11','-O2','-Wall','-Wextra','-Werror',
                         '-ffunction-sections','-fdata-sections',
                         '-I'+str(ROOT/'ESP32/include'),'-I'+str(ROOT/'ESP32/test/host_include'),
-                        str(source),*[str(src/f) for f in ('esp_map_access.c','esp_map_events.c','esp_map_sprite_topology.c','esp_native_subtype7_catalog.c','esp_native_subtype7_owner.c','esp_native_subtype7_checkpoint.c')],
+                        str(source),*[str(src/f) for f in ('esp_map_access.c','esp_map_events.c','esp_map_sprite_topology.c','esp_native_subtype7_catalog.c','esp_native_subtype7_owner.c','esp_native_subtype7_checkpoint.c','esp_native_subtype7_migration.c')],
+                        *migration_validator_sources(work),
                         '-Wl,--gc-sections','-o',str(binary)],check=True)
         subprocess.run([str(binary)],check=True)
     print(f'[SUBTYPE7-CATALOG] {label} direct EV_SHOW parent={parent_show} child={child_show}',flush=True)
