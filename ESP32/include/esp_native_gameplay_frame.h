@@ -93,6 +93,15 @@ int EspNativeGameplayFrame_composeTurn(
     uint8_t angle,
     EspNativeGameplayFrameStats* outStats);
 
+/* Candidate-only definitive raster. Does not present, acknowledge pickup,
+ * advance MOVE journal or consume any presentation lease. Use the scoped
+ * dynamic-line facade, never this Base directly. */
+struct EspNativeSubtype10FrameCollection_s;
+int EspNativeGameplayFrame_composeCollectedBase(
+    struct Render_s* render, uint8_t angle,
+    struct EspNativeSubtype10FrameCollection_s* collection,
+    EspNativeGameplayFrameStats* outStats);
+
 /* Non-cardinal, camera-only preview over the same framebuffer; no logical
  * pose commit, gameplay fresh-frame publication or automap/monster activation. */
 int EspNativeGameplayFrame_renderVisualPose(

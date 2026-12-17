@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 from monster_subtype10_fresh_admission_host import extract
+from monster_subtype10_collected_route_host import route_bodies, CHECKS as COLLECTED_CHECKS
 
 STUBS = r"""
 #include <assert.h>
@@ -251,9 +252,12 @@ def run_rotation(src: Path, include: Path) -> None:
         path = Path(directory)
         probe = path / "probe.c"
         exe = path / "probe"
-        probe.write_text(STUBS + "\n" + "\n\n".join(bodies+reveal_bodies(src)) + "\n" + REVEAL_CHECKS + "\n" + CHECKS)
+        checks = CHECKS.replace("int main(void){", COLLECTED_CHECKS + "\nint main(void){", 1)
+        checks = checks.replace("    return 0;\n}\n", "    runCollectedRoutes();\n    return 0;\n}\n", 1)
+        probe.write_text(STUBS + "\n" + "\n\n".join(bodies+reveal_bodies(src)) +
+                         "\n" + REVEAL_CHECKS + "\n" + route_bodies(src) + "\n" + checks)
         subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
-                        "-I", str(include), str(probe),
+                        "-I", str(include), "-I", str(src), str(probe),
                         str(src / "esp_native_subtype10_rotation.c"),
                         str(src / "esp_native_subtype10_frame_collection.c"),
                         str(src / "esp_native_bsp_automap_collect.c"),

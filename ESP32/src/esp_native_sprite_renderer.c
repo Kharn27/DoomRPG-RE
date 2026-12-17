@@ -29,6 +29,7 @@
 #include "esp_native_gameplay_monster_combat.h"
 #include "esp_native_gameplay_player_pain_visual.h"
 #include "esp_native_sprite_renderer.h"
+#include "esp_native_subtype10_frame_collection.h"
 #include "esp_native_fire_visual.h"
 #include "esp_native_ambient_sprite.h"
 #include "esp_native_sprite_mask.h"
@@ -2284,6 +2285,7 @@ static int drawParentAndGlow(Render_t* render,
 static int renderImpl(struct Render_s* renderBase,
                       const EspPlayerViewState* pose,
                       int preview,
+                      EspNativeSubtype10FrameCollection* collection,
                       EspNativeSpriteStats* outStats) {
     Render_t* render = (Render_t*)renderBase;
     const EspMapRuntimeView* runtime = EspMapRuntime_view();
@@ -2430,7 +2432,20 @@ static int renderImpl(struct Render_s* renderBase,
         !primePersistentDropSprites(workspace->dropOrder, dropOrderCount)) {
         goto done;
     }
-    if (!preview && EspMapAutomapState_isReady()) {
+    if (collection != NULL) {
+        /* Same definitive BSP and historical post-order query position.
+         * No memo reuse after drops or transients; never publish here. */
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+        const uint8_t* memo =
+            dropOrderCount == 0U && transientWorldBatch.active == 0U
+                ? workspace->rejected : NULL;
+#else
+        const uint8_t* memo = NULL;
+#endif
+        if (!EspNativeSubtype10FrameCollection_collectFinal(
+                collection, &workspace->visibility, memo, NULL)) goto done;
+    }
+    else if (!preview && EspMapAutomapState_isReady()) {
         uint16_t linesMutated = 0U;
         uint16_t spritesMutated = 0U;
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
@@ -2544,7 +2559,7 @@ done:
     if (!scratchMatches(render, saved)) ok = 0;
     free(saved);
     free(workspace);
-    if (ok) {
+    if (collection == NULL && ok) {
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
         if (!preview) {
             subtype10LastSettledSampleMs = ambientSampleMs;
@@ -2556,7 +2571,7 @@ done:
         ambientCandidates=(uint8_t)(stats.ambientCandidates!=0U);
         ambientFastCandidates=(uint8_t)(stats.ambientFastCandidates!=0U);
         ambientRapidCandidates=(uint8_t)(stats.ambientRapidCandidates!=0U);
-    } else EspNativeSpriteRenderer_suspendAmbient();
+    } else if (collection == NULL) EspNativeSpriteRenderer_suspendAmbient();
     *outStats = stats;
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32) && DOOMRPG_PERF_SPRITE_SAMPLE
     P2J_STAMP(j5);
@@ -2632,12 +2647,35 @@ done:
  * Intermediate camera paints skip them and never make monsters active. */
 int EspNativeSpriteRenderer_render(struct Render_s* render,
                                    EspNativeSpriteStats* outStats) {
-    return renderImpl(render, EspPlayerView_view(), 0, outStats);
+    return renderImpl(render, EspPlayerView_view(), 0, NULL, outStats);
 }
 
 int EspNativeSpriteRenderer_renderVisual(
     struct Render_s* render,
     const struct EspPlayerViewState_s* pose,
     EspNativeSpriteStats* outStats) {
-    return renderImpl(render, (const EspPlayerViewState*)pose, 1, outStats);
+    return renderImpl(render, (const EspPlayerViewState*)pose, 1, NULL, outStats);
+}
+
+int EspNativeSpriteRenderer_renderCollected(
+    struct Render_s* render,
+    EspNativeSubtype10FrameCollection* collection,
+    EspNativeSpriteStats* outStats) {
+    const EspPlayerViewState* view = EspPlayerView_view();
+    const uint32_t previousSample = ambientSampleMs;
+    int ok = 0;
+    if (outStats) memset(outStats, 0, sizeof(*outStats));
+    if (EspNativeSubtype10FrameCollection_canCollect(collection) &&
+        view && view->active == 1U &&
+        view->viewX == view->destX && view->viewY == view->destY &&
+        view->viewAngle == view->destAngle && (view->viewAngle & 63) == 0 &&
+        transientWorldBatch.active == 0U) {
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+        if (subtype10Terminal.active == 0U)
+#endif
+            ok = renderImpl(render, view, 0, collection, outStats);
+    }
+    ambientSampleMs = previousSample;
+    if (!ok) EspNativeSubtype10FrameCollection_invalidate(collection);
+    return ok;
 }

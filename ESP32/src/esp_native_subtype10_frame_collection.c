@@ -21,6 +21,21 @@ int EspNativeSubtype10FrameCollection_begin(
     return 1;
 }
 
+int EspNativeSubtype10FrameCollection_canCollect(
+    const EspNativeSubtype10FrameCollection* collection) {
+    return collection && collection->phase == 1U &&
+        EspNativeGameplayMonsterActivation_readCapture(
+            &collection->capture, collection->ticket) &&
+        EspMapAutomapState_revealBatchValid(&collection->reveal);
+}
+
+void EspNativeSubtype10FrameCollection_invalidate(
+    EspNativeSubtype10FrameCollection* collection) {
+    if (!collection) return;
+    collection->phase = 0U;
+    memset(&collection->reveal, 0, sizeof(collection->reveal));
+}
+
 int EspNativeSubtype10FrameCollection_collectFinal(
     EspNativeSubtype10FrameCollection* collection,
     const EspNativeBspVisibilityState* state,
@@ -28,7 +43,7 @@ int EspNativeSubtype10FrameCollection_collectFinal(
     uint16_t* outReused) {
     if (outReused) *outReused = 0U;
     if (!collection) return 0;
-    if (collection->phase != 1U) goto failed;
+    if (!EspNativeSubtype10FrameCollection_canCollect(collection)) goto failed;
     collection->phase = 2U;
     if (!EspNativeBspVisibility_collectAutomapWithRejected(
             state, rejected, &collection->reveal, &collection->capture,
@@ -37,8 +52,7 @@ int EspNativeSubtype10FrameCollection_collectFinal(
     collection->phase = 3U;
     return 1;
 failed:
-    collection->phase = 0U;
-    memset(&collection->reveal, 0, sizeof(collection->reveal));
+    EspNativeSubtype10FrameCollection_invalidate(collection);
     if (outReused) *outReused = 0U;
     return 0;
 }

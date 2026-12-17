@@ -12,6 +12,12 @@ extern "C" {
  * the successful definitive frame, never for camera previews. Recovery
  * follows the same collection protocol but is always discarded. */
 typedef struct EspNativeSubtype10FrameCollection_s EspNativeSubtype10FrameCollection;
+/* Validate the exact open ticket before any definitive visibility query.
+ * Invalidate leaves the capture ticket abortable by its original owner. */
+int EspNativeSubtype10FrameCollection_canCollect(
+    const EspNativeSubtype10FrameCollection* collection);
+void EspNativeSubtype10FrameCollection_invalidate(
+    EspNativeSubtype10FrameCollection* collection);
 int EspNativeSubtype10FrameCollection_collectFinal(
     EspNativeSubtype10FrameCollection* collection,
     const EspNativeBspVisibilityState* state,

@@ -98,6 +98,15 @@ int EspNativeSpriteRenderer_cydTestSubtype10Terminal(
 int EspNativeSpriteRenderer_render(struct Render_s* render,
                                    EspNativeSpriteStats* outStats);
 
+/* Candidate definitive raster only: exact open capture, no live Automap
+ * publication or ambient/terminal presentation acknowledgement.
+ * Any failure invalidates the borrowed collection. No production caller. */
+struct EspNativeSubtype10FrameCollection_s;
+int EspNativeSpriteRenderer_renderCollected(
+    struct Render_s* render,
+    struct EspNativeSubtype10FrameCollection_s* collection,
+    EspNativeSpriteStats* outStats);
+
 /* The 20x20 collectible icon uses the same PAK bitshape decoder as
  * normal world sprites, without a persistent texture atlas. */
 #include "esp_native_gameplay_pickup_miniature.h"
