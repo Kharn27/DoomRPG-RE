@@ -341,6 +341,17 @@ int EspNativeSpriteRenderer_render(struct Render_s* render, EspNativeSpriteStats
     (void)render; ++spritePublications;
     memset(out, 0, sizeof(*out)); out->objects = out->hidden = 1U; return 0;
 }
+/* C4 adds a separate candidate route to the real compositor. This host
+ * must never enter it: credit/dialog tests have no capture or Automap batch.
+ * Do not fabricate successful sprite accounting for a collected frame. */
+int EspNativeSpriteRenderer_renderCollected(
+    struct Render_s* render,
+    struct EspNativeSubtype10FrameCollection_s* collection,
+    EspNativeSpriteStats* out) {
+    (void)render; (void)collection; (void)out;
+    assert(0 && "paid interaction must not enter collected renderer");
+    return 0;
+}
 int EspNativeSpriteRenderer_renderVisual(struct Render_s* render,
     const struct EspPlayerViewState_s* pose, EspNativeSpriteStats* out) {
     (void)render; (void)pose;
