@@ -286,6 +286,16 @@ int EspNativeSubtype10World_finishSubtype7(
        !EspNativeSubtype10Reservations_valid(&world.reservations,
            &world.lifecycle,monsters,positions,origins))
         return 0;
+    /* Reservation-valid alone only authenticates generic fates: an ordinary
+     * hidden death is not sufficient to seal this particular SPECIAL event.
+     * Recheck the journal's exact parent and its terminal provenance. */
+    const int pi=EspNativeMonsterLifecycle_ordinal(monsters,journal->parent);
+    if(pi<0||monsters->records[pi].subtype!=7U||
+       monsters->records[pi].alive!=0U||
+       EspNativeMonsterLifecycle_raw(&world.lifecycle,(uint16_t)pi)!=
+           ESP_NATIVE_MONSTER_FATE_HIDDEN||
+       EspNativeSubtype10DeathOrigin_read(origins,(uint16_t)pi)!=
+           ESP_SUBTYPE10_DEATH_SPECIAL)return 0;
     subtype7Busy=0U;
     subtype7Journal=NULL;
     memset(journal,0,sizeof *journal);
