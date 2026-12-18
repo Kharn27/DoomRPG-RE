@@ -25,7 +25,7 @@ def body(src, sig):
 
 def action_leaf(src):
     macros = "\n".join(line for line in src.splitlines()
-        if re.match(r"#define (ACTION_FEEDBACK_|FEEDBACK_)", line)
+        if re.match(r"#define (ACTION_REMOVED_BYTES\b|ACTION_FEEDBACK_|FEEDBACK_)", line)
         and not line.endswith("\\"))
     owners = src[src.index("typedef struct ActionPending_s"):
                  src.index("static uint16_t viewportBorderSnapshot")]
