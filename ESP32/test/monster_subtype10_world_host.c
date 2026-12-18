@@ -383,7 +383,72 @@ static void exerciseActivationBatch(unsigned count){
     printf("[SUBTYPE10-B5MC2A-BATCH] PASS roster=%u order=exact invalid=atomic replay=unchanged provider=INVALID\n",count);
 }
 
+static void exerciseSubtype7Journal(void){
+    const uint32_t arena=123U;
+    EspNativeGameplayMonsterRecord records[3]={0};
+    EspNativeGameplayMonsterPositionRecord position[3]={0};
+    EspNativeGameplayMonsterView monsters={0};
+    EspNativeGameplayMonsterPositionView positions={0};
+    EspNativeSubtype10DeathOrigins origins={0};
+    EspNativeSubtype10Subtype7Journal j={0};
+    uint8_t classify=0xffU;
+    monsters.count=positions.count=3U;
+    monsters.records=records;positions.records=position;
+    monsters.sourceArenaFNV1a=positions.sourceArenaFNV1a=arena;
+    positions.active=1U;
+    for(unsigned i=0;i<3U;++i){
+        records[i].spriteIndex=position[i].spriteIndex=(uint16_t)(20U+i);
+        records[i].defTile=(uint16_t)(38U-(i?9U:0U));
+        records[i].alive=1U;records[i].subtype=(uint8_t)(i?4U:7U);
+        position[i].tileIndex=0U;position[i].worldX=position[i].worldY=32U;
+    }
+    assert(EspNativeSubtype10World_begin(ESP_SUBTYPE10_WORLD_FRESH_MAP,
+                                        &monsters,&positions,&origins));
+    const EspNativeSubtype10World original=*EspNativeSubtype10World_view(arena);
+    assert(!EspNativeSubtype10World_commitSubtype7(&j,&monsters,&positions,&origins));
+    assert(!EspNativeSubtype10World_rollbackSubtype7(&j,&monsters,&positions,&origins));
+    assert(!EspNativeSubtype10World_abortSubtype7(&j));
+    assert(EspNativeSubtype10World_prepareSubtype7(20U,100U,1U,0U,
+        &monsters,&positions,&origins,&j,&classify));
+    assert(classify==1U&&j.open==1U&&j.epoch!=0U&&!j.reserved);
+    assert(EspNativeMonsterLifecycle_raw(&j.after.lifecycle,0U)==ESP_NATIVE_MONSTER_FATE_HIDDEN);
+    assert(EspNativeMonsterLifecycle_gibHistory(&j.after.lifecycle,0U));
+    assert(EspNativeMonsterLifecycle_raw(&j.after.lifecycle,1U)==ESP_NATIVE_MONSTER_FATE_LIVE);
+    assert(EspNativeMonsterLifecycle_gibHistory(&j.after.lifecycle,1U));
+    assert(!EspNativeMonsterLifecycle_gibHistory(&j.after.lifecycle,2U));
+    assert(EspNativeMonsterDropOnce_raw(&j.after.lifecycle.drops,0U)==ESP_NATIVE_DROP_ONCE_SPENT);
+    assert(EspNativeMonsterDropOnce_raw(&j.after.lifecycle.drops,1U)==ESP_NATIVE_DROP_ONCE_AVAILABLE);
+    assert(!EspNativeSubtype10World_prepareSubtype7(20U,100U,0U,0U,
+        &monsters,&positions,&origins,&j,&classify));
+    assert(!EspNativeSubtype10World_retire(arena));
+    assert(!EspNativeSubtype10World_commitSubtype7(&j,&monsters,&positions,&origins));
+    assert(!memcmp(EspNativeSubtype10World_view(arena),&original,sizeof original));
+    assert(EspNativeSubtype10World_abortSubtype7(&j));
+    assert(!EspNativeSubtype10World_abortSubtype7(&j));
+    assert(!memcmp(EspNativeSubtype10World_view(arena),&original,sizeof original));
+    assert(EspNativeSubtype10World_prepareSubtype7(20U,100U,1U,1U,
+        &monsters,&positions,&origins,&j,&classify));
+    records[0].alive=0U;
+    assert(EspNativeSubtype10DeathOrigin_write(&origins,0U,ESP_SUBTYPE10_DEATH_SPECIAL));
+    assert(EspNativeSubtype10World_commitSubtype7(&j,&monsters,&positions,&origins));
+    assert(j.reserved==1U);
+    assert(!EspNativeSubtype10World_commitSubtype7(&j,&monsters,&positions,&origins));
+    assert(!EspNativeSubtype10World_abortSubtype7(&j));
+    assert(!EspNativeSubtype10World_retire(arena));
+    assert(EspNativeSubtype10Reservations_valid(
+        &EspNativeSubtype10World_view(arena)->reservations,
+        &EspNativeSubtype10World_view(arena)->lifecycle,&monsters,&positions,&origins));
+    records[0].alive=1U;
+    assert(EspNativeSubtype10DeathOrigin_write(&origins,0U,ESP_SUBTYPE10_DEATH_UNKNOWN));
+    assert(EspNativeSubtype10World_rollbackSubtype7(&j,&monsters,&positions,&origins));
+    assert(!memcmp(EspNativeSubtype10World_view(arena),&original,sizeof original));
+    assert(!EspNativeSubtype10World_rollbackSubtype7(&j,&monsters,&positions,&origins));
+    assert(EspNativeSubtype10World_retire(arena));
+    puts("[SUBTYPE10-S7-JOURNAL] PASS prepare=atomic blocked=LIVE entityGib=historical special=validated commit=once rollback=exact abort=once retire=guard");
+}
+
 int main(void){
+    exerciseSubtype7Journal();
     exercise(0U);exercise(1U);exercise(ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT);
     exerciseLegacyBoundary(0U);exerciseLegacyBoundary(1U);
     exerciseLegacyBoundary(ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT);
