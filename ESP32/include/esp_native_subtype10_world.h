@@ -137,6 +137,11 @@ int EspNativeSubtype10World_prepareSubtype7(
     const EspNativeSubtype10DeathOrigins* origins,
     EspNativeSubtype10Subtype7Journal* out,uint8_t* classify);
 
+/* Abandon an uncommitted candidate after restoring any staged external
+ * mutations. An open journal blocks session retirement. */
+int EspNativeSubtype10World_abortSubtype7(
+    EspNativeSubtype10Subtype7Journal* journal);
+
 /* Called only after parent MonsterState.alive becomes zero and the actual
  * Combat origin is SPECIAL. All staged spatial changes are private. */
 int EspNativeSubtype10World_commitSubtype7(
