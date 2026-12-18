@@ -16,6 +16,31 @@ typedef struct EspNativeSubtype10World_s {
     EspNativeSubtype10Reservations reservations;
 } EspNativeSubtype10World;
 
+/* Pure composition leaf for a caller-owned outer radial candidate.
+ * Each invocation sees the staged external views BEFORE this parent's
+ * death. After staging SPECIAL provenance and spatial changes, the caller
+ * must validate the candidate against the new views before the next hit.
+ * No session admission, resident publication or RNG occurs here.
+ * Supports in-place candidate advancement, with outputs untouched on refusal.
+ * The outer transaction still needs an authenticated resident commit/inverse. */
+static inline int EspNativeSubtype10World_stageSubtype7Family(
+    EspNativeSubtype10World* candidate,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,
+    uint16_t parent,uint32_t roll,unsigned firstBlocked,unsigned secondBlocked,
+    uint8_t* classify){
+    if(!candidate||!classify)return 0;
+    EspNativeMonsterLifecycle next;
+    uint8_t result;
+    if(!EspNativeSubtype10Reservations_prepareSubtype7Family(
+        &candidate->reservations,&candidate->lifecycle,monsters,positions,
+        origins,parent,roll,firstBlocked,secondBlocked,&next,&result))return 0;
+    candidate->lifecycle=next;
+    *classify=result;
+    return 1;
+}
+
 typedef enum EspNativeSubtype10WorldSource_e {
     ESP_SUBTYPE10_WORLD_FRESH_MAP=1,
     ESP_SUBTYPE10_WORLD_LEGACY_LOAD=2
