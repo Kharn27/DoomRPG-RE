@@ -479,6 +479,16 @@ static void exerciseSubtype7Journal(void){
     records[0].alive=0U;
     assert(EspNativeSubtype10DeathOrigin_write(&origins,0U,ESP_SUBTYPE10_DEATH_SPECIAL));
     assert(EspNativeSubtype10World_commitSubtype7(&j,&monsters,&positions,&origins));
+    /* A generic HIDDEN/NORMAL image is shape-valid, but may not seal the
+     * SPECIAL parent associated with this exact subtype7 journal. */
+    const EspNativeSubtype10World committed=*EspNativeSubtype10World_view(arena);
+    assert(EspNativeSubtype10DeathOrigin_write(&origins,0U,ESP_SUBTYPE10_DEATH_NORMAL));
+    assert(EspNativeSubtype10Reservations_valid(&committed.reservations,
+        &committed.lifecycle,&monsters,&positions,&origins));
+    assert(!EspNativeSubtype10World_finishSubtype7(&j,&monsters,&positions,&origins));
+    assert(!EspNativeSubtype10World_retire(arena));
+    assert(!memcmp(EspNativeSubtype10World_view(arena),&committed,sizeof committed));
+    assert(EspNativeSubtype10DeathOrigin_write(&origins,0U,ESP_SUBTYPE10_DEATH_SPECIAL));
     assert(EspNativeSubtype10World_finishSubtype7(&j,&monsters,&positions,&origins));
     assert(!EspNativeSubtype10World_finishSubtype7(&j,&monsters,&positions,&origins));
     assert(!EspNativeSubtype10World_rollbackSubtype7(&j,&monsters,&positions,&origins));
@@ -498,7 +508,7 @@ static void exerciseSubtype7Journal(void){
     assert(!memcmp(EspNativeSubtype10World_view(arena),&foreign,sizeof foreign));
     assert(EspNativeSubtype10World_retire(arena));
     records[1].defTile=29U;
-    puts("[SUBTYPE10-S7-JOURNAL] PASS prepare=atomic blocked=LIVE entityGib=historical special=validated commit=once rollback=exact abort=once clone=closed retire=guard");
+    puts("[SUBTYPE10-S7-JOURNAL] PASS prepare=atomic blocked=LIVE entityGib=historical special=validated commit=once rollback=exact abort=once clone=closed finishSpecial=strict retire=guard");
 }
 
 int main(void){
