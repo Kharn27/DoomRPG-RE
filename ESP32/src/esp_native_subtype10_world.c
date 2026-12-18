@@ -265,6 +265,26 @@ int EspNativeSubtype10World_rollbackSubtype7(
     return 1;
 }
 
+/* Explicit successful closure: the external combat and subtype7 birth
+ * catalog have committed, and the renderer may now observe the new world.
+ * No more rollback is possible after seal. This is serialized by caller. */
+int EspNativeSubtype10World_finishSubtype7(
+    EspNativeSubtype10Subtype7Journal* journal,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins){
+    if(!journal||!journal->open||journal->reserved!=1U||!subtype7Busy||
+       journal->epoch!=subtype7Epoch||
+       !EspNativeSubtype10World_view(journal->arena)||
+       !subtype7SameWorld(&world,&journal->after)||
+       !EspNativeSubtype10Reservations_valid(&world.reservations,
+           &world.lifecycle,monsters,positions,origins))
+        return 0;
+    subtype7Busy=0U;
+    memset(journal,0,sizeof *journal);
+    return 1;
+}
+
 int EspNativeSubtype10World_retire(uint32_t arena){
     if(subtype7Busy||!EspNativeSubtype10World_view(arena))return 0;
     memset(&world,0,sizeof world);
