@@ -408,6 +408,8 @@ static void exerciseSubtype7Journal(void){
     assert(!EspNativeSubtype10World_commitSubtype7(&j,&monsters,&positions,&origins));
     assert(!EspNativeSubtype10World_rollbackSubtype7(&j,&monsters,&positions,&origins));
     assert(!EspNativeSubtype10World_abortSubtype7(&j));
+    /* A first admission which is still private blocks all session resets.
+     * Its exact rollback should preserve both canonical owners. */
     assert(EspNativeSubtype10World_prepareSubtype7(20U,100U,1U,0U,
         &monsters,&positions,&origins,&j,&classify));
     assert(classify==1U&&j.open==1U&&j.epoch!=0U&&!j.reserved);
