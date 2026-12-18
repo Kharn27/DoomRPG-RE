@@ -429,8 +429,16 @@ static void exerciseSubtype7Journal(void){
     assert(!EspNativeMonsterLifecycle_gibHistory(&j.after.lifecycle,2U));
     assert(EspNativeMonsterDropOnce_raw(&j.after.lifecycle.drops,0U)==ESP_NATIVE_DROP_ONCE_SPENT);
     assert(EspNativeMonsterDropOnce_raw(&j.after.lifecycle.drops,1U)==ESP_NATIVE_DROP_ONCE_AVAILABLE);
-    assert(!EspNativeSubtype10World_prepareSubtype7(20U,100U,0U,0U,
+    /* A second valid prepare is refused while the first journal owns the
+     * session. Neither the output byte nor the original caller-owned
+     * journal may be modified by that failed attempt. */
+    const EspNativeSubtype10Subtype7Journal pending=j;
+    classify=0xa5U;
+    assert(!EspNativeSubtype10World_prepareSubtype7(20U,0U,0U,0U,
         &monsters,&positions,&origins,&j,&classify));
+    assert(classify==0xa5U);
+    assert(!memcmp(&j,&pending,sizeof pending));
+    assert(!memcmp(EspNativeSubtype10World_view(arena),&original,sizeof original));
     assert(!EspNativeSubtype10World_retire(arena));
     assert(!EspNativeSubtype10World_commitSubtype7(&j,&monsters,&positions,&origins));
     assert(!memcmp(EspNativeSubtype10World_view(arena),&original,sizeof original));
@@ -508,7 +516,7 @@ static void exerciseSubtype7Journal(void){
     assert(!memcmp(EspNativeSubtype10World_view(arena),&foreign,sizeof foreign));
     assert(EspNativeSubtype10World_retire(arena));
     records[1].defTile=29U;
-    puts("[SUBTYPE10-S7-JOURNAL] PASS prepare=atomic blocked=LIVE entityGib=historical special=validated commit=once rollback=exact abort=once clone=closed finishSpecial=strict retire=guard");
+    puts("[SUBTYPE10-S7-JOURNAL] PASS prepare=atomic blocked=LIVE entityGib=historical special=validated commit=once rollback=exact abort=once clone=closed prepareBusy=atomic finishSpecial=strict retire=guard");
 }
 
 int main(void){
