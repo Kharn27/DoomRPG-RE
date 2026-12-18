@@ -115,7 +115,11 @@ EspNativeSubtype10LivingResult EspNativeSubtype10World_commitActivationBatch(
  * candidate is prepared against the original LIVE parent before that
  * external owner's death publication. Stale/UNKNOWN or non-SPECIAL images
  * refuse unchanged. A successful rollback is one-time and refuses if any
- * owner diverged since publication. */
+ * owner diverged since publication. The journal must stay at the same address
+ * AND its before/after images, arena, epoch and parent must remain byte-exact
+ * until abort/rollback/finish; changing those fields fails closed. The outer
+ * caller may restore an accidentally modified journal in place to retry.
+ * This integrity fingerprint is not cryptographic. */
 typedef struct EspNativeSubtype10Subtype7Journal_s {
     EspNativeSubtype10World before;
     EspNativeSubtype10World after;
