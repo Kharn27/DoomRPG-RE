@@ -4,6 +4,8 @@
  * Actual fresh and LOAD boundaries reference it; CYD RAM/stack cost still
  * belongs to material qualification. */
 static EspNativeSubtype10World world;
+static uint32_t subtype7Epoch;
+static uint8_t subtype7Busy;
 _Static_assert(sizeof(EspNativeMonsterLifecycle)==380U,"lifecycle budget");
 _Static_assert(sizeof(EspNativeSubtype10Reservations)==24U,"reservation budget");
 _Static_assert(sizeof(EspNativeSubtype10World)==404U,"world history budget");
@@ -155,8 +157,6 @@ EspNativeSubtype10LivingResult EspNativeSubtype10World_commitActivationBatch(
 /* This identity guards the caller-owned journal against same-arena
  * retirement and admission/reload ABA. A single transaction may be open.
  * Neither counter nor active flag is resident monster history or SAVE data. */
-static uint32_t subtype7Epoch;
-static uint8_t subtype7Busy;
 
 /* Borrowed common-history transaction: no new resident owner, no effects.
  * The external combat journal is responsible for MonsterState, SPECIAL
