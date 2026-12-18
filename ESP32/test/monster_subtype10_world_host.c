@@ -455,6 +455,14 @@ static void exerciseSubtype7Journal(void){
     assert(!EspNativeSubtype10World_commitSubtype7(&clone,&monsters,&positions,&origins));
     assert(!memcmp(&j,&clone,sizeof j));
     assert(!memcmp(EspNativeSubtype10World_view(arena),&original,sizeof original));
+    /* An in-place journal edit can retain valid fates and provenance.
+     * The common owner must reject its altered candidate anyway. */
+    j.after.lifecycle.entityGib[0]^=0x04U;
+    assert(EspNativeSubtype10Reservations_valid(
+        &j.after.reservations,&j.after.lifecycle,&monsters,&positions,&origins));
+    assert(!EspNativeSubtype10World_commitSubtype7(&j,&monsters,&positions,&origins));
+    assert(!memcmp(EspNativeSubtype10World_view(arena),&original,sizeof original));
+    j.after.lifecycle.entityGib[0]^=0x04U;
     assert(EspNativeSubtype10World_commitSubtype7(&j,&monsters,&positions,&origins));
     assert(j.reserved==1U);
     /* The inverse must not publish the LIVE before-image while the
@@ -475,6 +483,14 @@ static void exerciseSubtype7Journal(void){
         &EspNativeSubtype10World_view(arena)->lifecycle,&monsters,&positions,&origins));
     records[0].alive=1U;
     assert(EspNativeSubtype10DeathOrigin_write(&origins,0U,ESP_SUBTYPE10_DEATH_UNKNOWN));
+    /* A tampered before-image cannot roll back an already committed world,
+     * even after the authoritative external parent was fully restored. */
+    j.before.lifecycle.entityGib[0]^=0x04U;
+    assert(EspNativeSubtype10Reservations_valid(
+        &j.before.reservations,&j.before.lifecycle,&monsters,&positions,&origins));
+    assert(!EspNativeSubtype10World_rollbackSubtype7(&j,&monsters,&positions,&origins));
+    assert(!memcmp(EspNativeSubtype10World_view(arena),&j.after,sizeof j.after));
+    j.before.lifecycle.entityGib[0]^=0x04U;
     assert(EspNativeSubtype10World_rollbackSubtype7(&j,&monsters,&positions,&origins));
     assert(!EspNativeSubtype10World_abortSubtype7(&clone));
     assert(!EspNativeSubtype10World_finishSubtype7(&clone,&monsters,&positions,&origins));
@@ -508,6 +524,13 @@ static void exerciseSubtype7Journal(void){
     assert(!EspNativeSubtype10World_retire(arena));
     assert(!memcmp(EspNativeSubtype10World_view(arena),&committed,sizeof committed));
     assert(EspNativeSubtype10DeathOrigin_write(&origins,0U,ESP_SUBTYPE10_DEATH_SPECIAL));
+    /* Even an untouched committed world must not release its session lock
+     * if the outer caller changed its supposedly immutable rollback image. */
+    j.before.lifecycle.entityGib[0]^=0x04U;
+    assert(!EspNativeSubtype10World_finishSubtype7(&j,&monsters,&positions,&origins));
+    assert(!EspNativeSubtype10World_retire(arena));
+    assert(!memcmp(EspNativeSubtype10World_view(arena),&committed,sizeof committed));
+    j.before.lifecycle.entityGib[0]^=0x04U;
     assert(EspNativeSubtype10World_finishSubtype7(&j,&monsters,&positions,&origins));
     assert(!EspNativeSubtype10World_finishSubtype7(&j,&monsters,&positions,&origins));
     assert(!EspNativeSubtype10World_rollbackSubtype7(&j,&monsters,&positions,&origins));
@@ -527,7 +550,7 @@ static void exerciseSubtype7Journal(void){
     assert(!memcmp(EspNativeSubtype10World_view(arena),&foreign,sizeof foreign));
     assert(EspNativeSubtype10World_retire(arena));
     records[1].defTile=29U;
-    puts("[SUBTYPE10-S7-JOURNAL] PASS prepare=atomic blocked=LIVE entityGib=historical special=validated commit=once rollback=exact abort=once clone=closed prepareBusy=atomic finishSpecial=strict retire=guard");
+    puts("[SUBTYPE10-S7-JOURNAL] PASS prepare=atomic blocked=LIVE entityGib=historical special=validated commit=once rollback=exact abort=once clone=closed prepareBusy=atomic journalSeal=exact finishSpecial=strict retire=guard");
 }
 
 int main(void){
