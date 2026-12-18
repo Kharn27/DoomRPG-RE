@@ -123,6 +123,14 @@ jobs:
           # The actual shipped PAK was independently checked above.
           cp sdroot/DoomRPG-ESP32-original.pak sdroot/DoomRPG-ESP32.pak
 
+      - name: GAME-AI-14 shared subtype7 lifecycle journal (host C)
+        run: |
+          cc -O2 -std=c11 -Wall -Wextra -Werror -IESP32/include \
+            ESP32/src/esp_native_subtype10_world.c \
+            ESP32/test/monster_subtype10_world_host.c \
+            -o /tmp/doomrpg-subtype7-common-world
+          /tmp/doomrpg-subtype7-common-world
+
       - name: GAME-AI-14 subtype10 original source oracle (host C)
         run: |
           python ESP32/test/monster_subtype10_original_host.py
