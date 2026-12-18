@@ -6,6 +6,9 @@
 static EspNativeSubtype10World world;
 static uint32_t subtype7Epoch;
 static uint8_t subtype7Busy;
+/* Private caller journal identity, not a second resident history owner.
+ * An epoch alone does not distinguish byte-identical copied journals. */
+static const EspNativeSubtype10Subtype7Journal* subtype7Journal;
 _Static_assert(sizeof(EspNativeMonsterLifecycle)==380U,"lifecycle budget");
 _Static_assert(sizeof(EspNativeSubtype10Reservations)==24U,"reservation budget");
 _Static_assert(sizeof(EspNativeSubtype10World)==404U,"world history budget");
@@ -210,6 +213,7 @@ int EspNativeSubtype10World_prepareSubtype7(
     j.epoch=subtype7Epoch+1U;
     subtype7Epoch=j.epoch;
     subtype7Busy=1U;
+    subtype7Journal=out;
     *out=j;
     return 1;
 }
@@ -218,11 +222,12 @@ int EspNativeSubtype10World_prepareSubtype7(
  * common owner; no opportunistic rollback of other owners. */
 int EspNativeSubtype10World_abortSubtype7(
     EspNativeSubtype10Subtype7Journal* journal){
-    if(!journal||!journal->open||journal->reserved||!subtype7Busy||
+    if(journal!=subtype7Journal||!journal||!journal->open||journal->reserved||!subtype7Busy||
        journal->epoch!=subtype7Epoch||
        !EspNativeSubtype10World_view(journal->arena)||
        !subtype7SameWorld(&world,&journal->before))return 0;
     subtype7Busy=0U;
+    subtype7Journal=NULL;
     memset(journal,0,sizeof *journal);
     return 1;
 }
@@ -232,7 +237,7 @@ int EspNativeSubtype10World_commitSubtype7(
     const EspNativeGameplayMonsterView* monsters,
     const EspNativeGameplayMonsterPositionView* positions,
     const EspNativeSubtype10DeathOrigins* origins){
-    if(!journal||!journal->open||journal->reserved||!subtype7Busy||
+    if(journal!=subtype7Journal||!journal||!journal->open||journal->reserved||!subtype7Busy||
        journal->epoch!=subtype7Epoch||
        !EspNativeSubtype10World_view(journal->arena)||
        !subtype7SameWorld(&world,&journal->before)||
@@ -250,7 +255,7 @@ int EspNativeSubtype10World_rollbackSubtype7(
     const EspNativeGameplayMonsterView* monsters,
     const EspNativeGameplayMonsterPositionView* positions,
     const EspNativeSubtype10DeathOrigins* origins){
-    if(!journal||!journal->open||journal->reserved!=1U||!subtype7Busy||
+    if(journal!=subtype7Journal||!journal||!journal->open||journal->reserved!=1U||!subtype7Busy||
        journal->epoch!=subtype7Epoch||
        !EspNativeSubtype10World_view(journal->arena)||
        !subtype7SameWorld(&world,&journal->after)||
@@ -261,6 +266,7 @@ int EspNativeSubtype10World_rollbackSubtype7(
      * transaction, which already restored the authoritative external owners. */
     world=journal->before;
     subtype7Busy=0U;
+    subtype7Journal=NULL;
     memset(journal,0,sizeof *journal);
     return 1;
 }
@@ -273,7 +279,7 @@ int EspNativeSubtype10World_finishSubtype7(
     const EspNativeGameplayMonsterView* monsters,
     const EspNativeGameplayMonsterPositionView* positions,
     const EspNativeSubtype10DeathOrigins* origins){
-    if(!journal||!journal->open||journal->reserved!=1U||!subtype7Busy||
+    if(journal!=subtype7Journal||!journal||!journal->open||journal->reserved!=1U||!subtype7Busy||
        journal->epoch!=subtype7Epoch||
        !EspNativeSubtype10World_view(journal->arena)||
        !subtype7SameWorld(&world,&journal->after)||
@@ -281,6 +287,7 @@ int EspNativeSubtype10World_finishSubtype7(
            &world.lifecycle,monsters,positions,origins))
         return 0;
     subtype7Busy=0U;
+    subtype7Journal=NULL;
     memset(journal,0,sizeof *journal);
     return 1;
 }
