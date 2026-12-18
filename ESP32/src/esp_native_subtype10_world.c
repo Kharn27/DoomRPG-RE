@@ -196,6 +196,7 @@ int EspNativeSubtype10World_prepareSubtype7(
     const EspNativeSubtype10DeathOrigins* origins,
     EspNativeSubtype10Subtype7Journal* out,uint8_t* classify){
     if(!out||!classify||!monsters||!origins||
+       subtype7Busy||subtype7Epoch==UINT32_MAX||
        !EspNativeSubtype10World_view(monsters->sourceArenaFNV1a)||
        !EspNativeSubtype10Reservations_valid(&world.reservations,
            &world.lifecycle,monsters,positions,origins))return 0;
@@ -204,17 +205,18 @@ int EspNativeSubtype10World_prepareSubtype7(
     j.after=world;
     j.arena=monsters->sourceArenaFNV1a;
     j.parent=parent;
+    uint8_t candidateClassify=0U;
     if(!EspNativeSubtype10Reservations_prepareSubtype7Family(
         &world.reservations,&world.lifecycle,monsters,positions,origins,
-        parent,dropRoll,firstBlocked,secondBlocked,&j.after.lifecycle,classify))
+        parent,dropRoll,firstBlocked,secondBlocked,&j.after.lifecycle,&candidateClassify))
         return 0;
-    if(subtype7Busy||subtype7Epoch==UINT32_MAX)return 0;
     j.open=1U;
     j.epoch=subtype7Epoch+1U;
     subtype7Epoch=j.epoch;
     subtype7Busy=1U;
     subtype7Journal=out;
     *out=j;
+    *classify=candidateClassify;
     return 1;
 }
 
