@@ -449,8 +449,19 @@ static void exerciseSubtype7Journal(void){
         &monsters,&positions,&origins,&j,&classify));
     records[0].alive=0U;
     assert(EspNativeSubtype10DeathOrigin_write(&origins,0U,ESP_SUBTYPE10_DEATH_SPECIAL));
+    /* All external commit prerequisites now hold. Only caller identity
+     * distinguishes the copied journal from the legitimate one. */
+    clone=j;
+    assert(!EspNativeSubtype10World_commitSubtype7(&clone,&monsters,&positions,&origins));
+    assert(!memcmp(&j,&clone,sizeof j));
+    assert(!memcmp(EspNativeSubtype10World_view(arena),&original,sizeof original));
     assert(EspNativeSubtype10World_commitSubtype7(&j,&monsters,&positions,&origins));
     assert(j.reserved==1U);
+    /* The inverse must not publish the LIVE before-image while the
+     * authoritative external parent is still dead. */
+    assert(!EspNativeSubtype10World_rollbackSubtype7(&j,&monsters,&positions,&origins));
+    assert(j.reserved==1U);
+    assert(!memcmp(EspNativeSubtype10World_view(arena),&j.after,sizeof j.after));
     assert(!EspNativeSubtype10World_commitSubtype7(&j,&monsters,&positions,&origins));
     clone=j;
     assert(!EspNativeSubtype10World_finishSubtype7(&clone,&monsters,&positions,&origins));
