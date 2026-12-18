@@ -340,8 +340,9 @@ int EspNativeGameplayStatusMessage_repaintCurrent(void) {
  * WORLD transfer and outer logical publication. */
 int EspNativeGameplayStatusMessage_preparePaintCandidate(
     EspNativeGameplayStatusPaintCandidate* candidate) {
-    if (candidate == NULL || !owner.ready) return 0;
+    if (candidate == NULL) return 0;
     memset(candidate, 0, sizeof(*candidate));
+    if (!owner.ready) return 0;
     candidate->baseline = owner.state;
     candidate->dirty = owner.dirty;
     candidate->ready = 1U;
@@ -352,13 +353,17 @@ int EspNativeGameplayStatusMessage_canCommitPaintCandidate(
     const EspNativeGameplayStatusPaintCandidate* candidate) {
     return candidate != NULL && candidate->ready == 1U && owner.ready &&
         candidate->dirty == owner.dirty &&
-        memcmp(&candidate->baseline, &owner.state, sizeof(owner.state)) == 0;
+        sameState(&candidate->baseline, &owner.state);
 }
 
 int EspNativeGameplayStatusMessage_paintCandidate(
-    const EspNativeGameplayStatusPaintCandidate* candidate) {
-    return EspNativeGameplayStatusMessage_canCommitPaintCandidate(candidate) &&
-           repaintCurrent(0);
+    EspNativeGameplayStatusPaintCandidate* candidate) {
+    if (candidate == NULL) return 0;
+    candidate->painted = 0U;
+    if (!EspNativeGameplayStatusMessage_canCommitPaintCandidate(candidate) ||
+        !repaintCurrent(0)) return 0;
+    candidate->painted = 1U;
+    return 1;
 }
 
 int EspNativeGameplayStatusMessage_commitPaintCandidate(
@@ -366,7 +371,8 @@ int EspNativeGameplayStatusMessage_commitPaintCandidate(
     Esp32PlatformVideoWorldReceipt receipt, int statusPainted) {
     const int ok = (statusPainted == 0 || statusPainted == 1) &&
         receipt == ESP_WORLD_SCANOUT_FULL_TRANSFER_RETURNED &&
-        EspNativeGameplayStatusMessage_canCommitPaintCandidate(candidate);
+        EspNativeGameplayStatusMessage_canCommitPaintCandidate(candidate) &&
+        (!statusPainted || candidate->painted == 1U);
     if (ok && statusPainted) owner.dirty = 0U;
     if (candidate != NULL) memset(candidate, 0, sizeof(*candidate));
     return ok;
