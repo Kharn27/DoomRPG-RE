@@ -41,10 +41,14 @@ static inline int EspNativeSubtype10Reservations_valid(
         }else if(fate==ESP_NATIVE_MONSTER_FATE_CORPSE){
             if(origin!=ESP_SUBTYPE10_DEATH_NORMAL)return 0;
         }else if(fate==ESP_NATIVE_MONSTER_FATE_HIDDEN){
-            if(origin!=ESP_SUBTYPE10_DEATH_NORMAL&&origin!=ESP_SUBTYPE10_DEATH_GIB)return 0;
-            /* NORMAL may have been trimmed after reservation. A direct
-             * gib can never have acquired a reservation in this scope. */
-            if(reserved&&origin==ESP_SUBTYPE10_DEATH_GIB)return 0;
+            if(origin==ESP_SUBTYPE10_DEATH_SPECIAL){
+                /* Only the explicitly admitted subtype7 special death.
+                 * Never a resurrection target, even after a later trim. */
+                if(reserved||monsters->records[i].subtype!=7U)return 0;
+            }else{
+                if(origin!=ESP_SUBTYPE10_DEATH_NORMAL&&origin!=ESP_SUBTYPE10_DEATH_GIB)return 0;
+                if(reserved&&origin==ESP_SUBTYPE10_DEATH_GIB)return 0;
+            }
         }else return 0;
     }
     return 1;
@@ -64,6 +68,25 @@ static inline int EspNativeSubtype10Reservations_init(
     next.count=life->drops.count;next.known=1U;
     if(!EspNativeSubtype10Reservations_valid(&next,life,monsters,positions,origins))return 0;
     *out=next;return 1;
+}
+
+/* Pure common-history candidate. Reservation validation authenticates all
+ * live members (including both children) as unreserved. Pair catalog and
+ * spatial authorization remain the caller's responsibility. The caller
+ * must stage SPECIAL provenance and the dead parent MonsterState together,
+ * then validate the final image before publication. */
+static inline int EspNativeSubtype10Reservations_prepareSubtype7Family(
+    const EspNativeSubtype10Reservations* claims,
+    const EspNativeMonsterLifecycle* life,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,
+    uint16_t parent,uint32_t roll,unsigned firstBlocked,unsigned secondBlocked,
+    EspNativeMonsterLifecycle* out,uint8_t* classify){
+    if(!EspNativeSubtype10Reservations_valid(claims,life,monsters,positions,origins))
+        return 0;
+    return EspNativeMonsterLifecycle_prepareSubtype7Family(life,monsters,
+        parent,roll,firstBlocked,secondBlocked,out,classify);
 }
 
 typedef struct EspNativeSubtype10ReservationContext_s {
