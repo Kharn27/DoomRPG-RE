@@ -213,6 +213,19 @@ int EspNativeSubtype10World_prepareSubtype7(
     return 1;
 }
 
+/* Explicit closure after an outer combat abort that never committed the
+ * common owner; no opportunistic rollback of other owners. */
+int EspNativeSubtype10World_abortSubtype7(
+    EspNativeSubtype10Subtype7Journal* journal){
+    if(!journal||!journal->open||journal->reserved||!subtype7Busy||
+       journal->epoch!=subtype7Epoch||
+       !EspNativeSubtype10World_view(journal->arena)||
+       !subtype7SameWorld(&world,&journal->before))return 0;
+    subtype7Busy=0U;
+    memset(journal,0,sizeof *journal);
+    return 1;
+}
+
 int EspNativeSubtype10World_commitSubtype7(
     EspNativeSubtype10Subtype7Journal* journal,
     const EspNativeGameplayMonsterView* monsters,
