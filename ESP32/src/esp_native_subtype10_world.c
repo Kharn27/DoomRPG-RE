@@ -152,6 +152,92 @@ EspNativeSubtype10LivingResult EspNativeSubtype10World_commitActivationBatch(
     return ESP_SUBTYPE10_LIVING_COMMITTED;
 }
 
+/* Borrowed common-history transaction: no new resident owner, no effects.
+ * The external combat journal is responsible for MonsterState, SPECIAL
+ * provenance, topology and the subtype7 birth catalog. */
+static int subtype7SameWorld(const EspNativeSubtype10World* a,
+                             const EspNativeSubtype10World* b){
+    return a&&b&&!memcmp(a,b,sizeof *a);
+}
+
+static int subtype7FinalValid(const EspNativeSubtype10Subtype7Journal* j,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins){
+    if(!j||!j->open||j->reserved||!monsters||!positions||!origins||
+       j->arena!=monsters->sourceArenaFNV1a||
+       !EspNativeSubtype10Reservations_valid(&j->after.reservations,
+           &j->after.lifecycle,monsters,positions,origins))return 0;
+    const int pi=EspNativeMonsterLifecycle_ordinal(monsters,j->parent);
+    if(pi<0||monsters->records[pi].subtype!=7U||
+       monsters->records[pi].alive!=0U||
+       EspNativeMonsterLifecycle_raw(&j->after.lifecycle,(uint16_t)pi)!=
+           ESP_NATIVE_MONSTER_FATE_HIDDEN||
+       EspNativeSubtype10DeathOrigin_read(origins,(uint16_t)pi)!=
+           ESP_SUBTYPE10_DEATH_SPECIAL)return 0;
+    return 1;
+}
+
+int EspNativeSubtype10World_prepareSubtype7(
+    uint16_t parent,uint32_t dropRoll,
+    unsigned firstBlocked,unsigned secondBlocked,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,
+    EspNativeSubtype10Subtype7Journal* out,uint8_t* classify){
+    if(!out||!classify||!monsters||!origins||
+       !EspNativeSubtype10World_view(monsters->sourceArenaFNV1a)||
+       !EspNativeSubtype10Reservations_valid(&world.reservations,
+           &world.lifecycle,monsters,positions,origins))return 0;
+    EspNativeSubtype10Subtype7Journal j={0};
+    j.before=world;
+    j.after=world;
+    j.arena=monsters->sourceArenaFNV1a;
+    j.parent=parent;
+    if(!EspNativeSubtype10Reservations_prepareSubtype7Family(
+        &world.reservations,&world.lifecycle,monsters,positions,origins,
+        parent,dropRoll,firstBlocked,secondBlocked,&j.after.lifecycle,classify))
+        return 0;
+    j.open=1U;
+    *out=j;
+    return 1;
+}
+
+int EspNativeSubtype10World_commitSubtype7(
+    EspNativeSubtype10Subtype7Journal* journal,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins){
+    if(!journal||!journal->open||journal->reserved||
+       !EspNativeSubtype10World_view(journal->arena)||
+       !subtype7SameWorld(&world,&journal->before)||
+       !subtype7FinalValid(journal,monsters,positions,origins))
+        return 0;
+    /* All fallible validation precedes the only 404 B resident write.
+     * No callbacks or observer may run between validation and assignment. */
+    world=journal->after;
+    return 1;
+}
+
+int EspNativeSubtype10World_rollbackSubtype7(
+    EspNativeSubtype10Subtype7Journal* journal,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins){
+    if(!journal||!journal->open||journal->reserved||
+       !EspNativeSubtype10World_view(journal->arena)||
+       !subtype7SameWorld(&world,&journal->after)||
+       !monsters||!origins||!positions||
+       !EspNativeSubtype10Reservations_valid(&journal->before.reservations,
+            &journal->before.lifecycle,monsters,positions,origins)||
+       !subtype7SameWorld(&world,&journal->after))return 0;
+    /* Refuse any interposed world publication; inverse belongs to the outer
+     * transaction, which already restored the authoritative external owners. */
+    world=journal->before;
+    memset(journal,0,sizeof *journal);
+    return 1;
+}
+
 int EspNativeSubtype10World_retire(uint32_t arena){
     if(!EspNativeSubtype10World_view(arena))return 0;
     memset(&world,0,sizeof world);
