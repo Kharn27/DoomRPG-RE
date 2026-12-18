@@ -320,12 +320,15 @@ static inline int EspNativeMonsterLifecycle_prepareSubtype7Death(
         return 0;
     /* SPECIAL is non-resurrectable and unlinked. It stays in the original
      * inactive ring; a parent first seen by the renderer is active instead. */
-    EspNativeMonsterLifecycle_write(&next,(uint16_t)ordinal,
-                                    ESP_NATIVE_MONSTER_FATE_HIDDEN);
+    /* Keep a hidden parent in the inactive list. When it was active,
+     * move it first, while its disposition is still LIVE: shapeValid
+     * only permits live members in the active ring. */
     if(EspNativeSubtype10Inactive_index(&next.inactive,parentSprite)<0 &&
        !EspNativeMonsterLifecycle_moveToInactive(
            &next,(uint16_t)ordinal,parentSprite))
         return 0;
+    EspNativeMonsterLifecycle_write(&next,(uint16_t)ordinal,
+                                    ESP_NATIVE_MONSTER_FATE_HIDDEN);
     if(!EspNativeMonsterLifecycle_shapeValid(&next,view))return 0;
     *out=next;
     *classify=drop.classify;
