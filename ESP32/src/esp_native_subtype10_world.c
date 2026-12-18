@@ -216,6 +216,7 @@ int EspNativeSubtype10World_commitSubtype7(
     /* All fallible validation precedes the only 404 B resident write.
      * No callbacks or observer may run between validation and assignment. */
     world=journal->after;
+    journal->reserved=1U; /* committed, forbids duplicate admission */
     return 1;
 }
 
@@ -224,7 +225,7 @@ int EspNativeSubtype10World_rollbackSubtype7(
     const EspNativeGameplayMonsterView* monsters,
     const EspNativeGameplayMonsterPositionView* positions,
     const EspNativeSubtype10DeathOrigins* origins){
-    if(!journal||!journal->open||journal->reserved||
+    if(!journal||!journal->open||journal->reserved!=1U||
        !EspNativeSubtype10World_view(journal->arena)||
        !subtype7SameWorld(&world,&journal->after)||
        !monsters||!origins||!positions||
