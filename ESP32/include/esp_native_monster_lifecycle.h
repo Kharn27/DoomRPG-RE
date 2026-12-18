@@ -382,7 +382,7 @@ static inline int EspNativeMonsterLifecycle_prepareSubtype7Family(
     unsigned firstBlocked,unsigned secondBlocked,
     EspNativeMonsterLifecycle* out,uint8_t* classify){
     if(!out||out==owner||!classify||firstBlocked>1U||secondBlocked>1U||
-       parentSprite>=UINT16_MAX-1U||
+       parentSprite>UINT16_MAX-2U||
        !EspNativeMonsterLifecycle_shapeValid(owner,view)||!owner->orderKnown)
         return 0;
     const int pi=EspNativeMonsterLifecycle_ordinal(view,parentSprite);
