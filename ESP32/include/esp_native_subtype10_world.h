@@ -103,6 +103,56 @@ EspNativeSubtype10LivingResult EspNativeSubtype10World_commitActivationBatch(
     const EspNativeGameplayMonsterPositionView* positions,
     const EspNativeSubtype10DeathOrigins* origins);
 
+/* Subtype7 common-history publication. This does not publish the separate
+ * subtype7 catalog, MonsterState, Combat death origins, spatial receipts or
+ * renderer capture. The enclosing serialized transaction must already have
+ * staged those external effects and hold their exact inverse; nothing may
+ * observe the intermediate world before closure.
+ *
+ * The journal is caller-owned (not resident or SAVE), contains one 404 B
+ * before-image and an exact candidate, and binds its session to a borrowed
+ * MonsterState/Position view and the external SPECIAL origin image. The
+ * candidate is prepared against the original LIVE parent before that
+ * external owner's death publication. Stale/UNKNOWN or non-SPECIAL images
+ * refuse unchanged. A successful rollback is one-time and refuses if any
+ * owner diverged since publication. */
+typedef struct EspNativeSubtype10Subtype7Journal_s {
+    EspNativeSubtype10World before;
+    EspNativeSubtype10World after;
+    uint32_t arena;
+    uint16_t parent;
+    uint8_t open;
+    uint8_t reserved;
+} EspNativeSubtype10Subtype7Journal;
+
+/* Caller must have validated authored parent/children and birth flags via
+ * the subtype7 catalog and occupancy owner, rather than deriving them here.
+ * No owner writes on prepare. The provisional parent is still LIVE. */
+int EspNativeSubtype10World_prepareSubtype7(
+    uint16_t parent,uint32_t dropRoll,
+    unsigned firstBlocked,unsigned secondBlocked,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,
+    EspNativeSubtype10Subtype7Journal* out,uint8_t* classify);
+
+/* Called only after parent MonsterState.alive becomes zero and the actual
+ * Combat origin is SPECIAL. All staged spatial changes are private. */
+int EspNativeSubtype10World_commitSubtype7(
+    EspNativeSubtype10Subtype7Journal* journal,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins);
+
+/* The outer caller must first restore the external MonsterState and origin
+ * to the exact original pre-death image, then call this inverse while no
+ * renderer/turn services have observed the transaction. */
+int EspNativeSubtype10World_rollbackSubtype7(
+    EspNativeSubtype10Subtype7Journal* journal,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins);
+
 /* Pure identity borrow for explicit serialized session teardown, including
  * failed admission after the immutable runtime has ceased to be available. */
 uint32_t EspNativeSubtype10World_boundArena(void);
