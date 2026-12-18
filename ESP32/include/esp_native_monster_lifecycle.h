@@ -286,6 +286,86 @@ static inline int EspNativeMonsterLifecycle_prepareDeath(
     if(!EspNativeMonsterLifecycle_shapeValid(&next,view))return 0;
     *out=next;*classify=drop.classify;return 1;
 }
+/* Special first death of subtype7: a parent leaves the live partition but
+ * does not become an ordinary resurrectable corpse. The two authored child
+ * records are handled by the existing subtype7 birth owner and staged spatial
+ * journal, never by allocation or reconstruction here.
+ *
+ * The enclosing combat transaction has already drawn the original drop word,
+ * staged the original drop and death provenance, and must publish these
+ * lifecycle bytes with MonsterState, topology, activation and the grouped
+ * birth catalog. This pure candidate does no owner write, RNG or rendering.
+ * On refusal, every output remains untouched. */
+static inline int EspNativeMonsterLifecycle_prepareSubtype7Death(
+    const EspNativeMonsterLifecycle* owner,
+    const EspNativeGameplayMonsterView* view,
+    uint16_t parentSprite,uint32_t dropRoll,
+    EspNativeMonsterLifecycle* out,uint8_t* classify){
+    if(!out||out==owner||!classify||
+       !EspNativeMonsterLifecycle_shapeValid(owner,view)||!owner->orderKnown)
+        return 0;
+    const int ordinal=EspNativeMonsterLifecycle_ordinal(view,parentSprite);
+    if(ordinal<0||view->records[ordinal].subtype!=7U||
+       view->records[ordinal].alive!=1U||
+       EspNativeMonsterLifecycle_raw(owner,(uint16_t)ordinal)!=
+           ESP_NATIVE_MONSTER_FATE_LIVE)
+        return 0;
+    EspNativeMonsterLifecycle next=*owner;
+    EspNativeMonsterDropOncePlan drop;
+    if(!EspNativeMonsterDropOnce_prepare(&next.drops,next.drops.arena,
+           next.drops.roster,next.drops.count,(uint16_t)ordinal,7U,
+           dropRoll,&drop)||
+       !EspNativeMonsterDropOnce_commit(&next.drops,&drop,
+           next.drops.arena,next.drops.roster,next.drops.count))
+        return 0;
+    /* SPECIAL is non-resurrectable and unlinked. It stays in the original
+     * inactive ring; a parent first seen by the renderer is active instead. */
+    EspNativeMonsterLifecycle_write(&next,(uint16_t)ordinal,
+                                    ESP_NATIVE_MONSTER_FATE_HIDDEN);
+    if(EspNativeSubtype10Inactive_index(&next.inactive,parentSprite)<0 &&
+       !EspNativeMonsterLifecycle_moveToInactive(
+           &next,(uint16_t)ordinal,parentSprite))
+        return 0;
+    if(!EspNativeMonsterLifecycle_shapeValid(&next,view))return 0;
+    *out=next;
+    *classify=drop.classify;
+    return 1;
+}
+
+/* Authored subtype7 children blocked on FIRST birth remain alive and
+ * unreserved, in the inactive ring, with DROP_AVAILABLE. Their original
+ * entity.info gib bit is historical presentation, NOT logical death. This
+ * staged update never inserts, activates or changes entitlements. Caller
+ * must prove pair membership/blocked birth and current zero reservation via
+ * its already-owned subtype7 catalog and reservation image, before invoking.
+ * A born or dead child is never eligible for this transition. */
+static inline int EspNativeMonsterLifecycle_prepareSubtype7Blocked(
+    const EspNativeMonsterLifecycle* owner,
+    const EspNativeGameplayMonsterView* view,
+    uint16_t childSprite,
+    EspNativeMonsterLifecycle* out){
+    if(!out||out==owner||
+       !EspNativeMonsterLifecycle_shapeValid(owner,view)||!owner->orderKnown)
+        return 0;
+    const int ordinal=EspNativeMonsterLifecycle_ordinal(view,childSprite);
+    if(ordinal<0||view->records[ordinal].subtype!=4U||
+       view->records[ordinal].alive!=1U||
+       EspNativeMonsterLifecycle_raw(owner,(uint16_t)ordinal)!=
+           ESP_NATIVE_MONSTER_FATE_LIVE||
+       EspNativeMonsterLifecycle_activeIndex(owner,(uint16_t)ordinal)>=0||
+       EspNativeSubtype10Inactive_index(&owner->inactive,childSprite)<0||
+       EspNativeMonsterDropOnce_raw(&owner->drops,(uint16_t)ordinal)!=
+           ESP_NATIVE_DROP_ONCE_AVAILABLE||
+       EspNativeMonsterLifecycle_gibHistory(owner,(uint16_t)ordinal))
+        return 0;
+    EspNativeMonsterLifecycle next=*owner;
+    next.entityGib[(unsigned)ordinal>>3U]|=
+        (uint8_t)(1U<<((unsigned)ordinal&7U));
+    if(!EspNativeMonsterLifecycle_shapeValid(&next,view))return 0;
+    *out=next;
+    return 1;
+}
+
 /* Controlled semantic transition AFTER external authorization; NOT an
  * occupancy/reservation/HP/weapon18 implementation. Preserve DROP-ONCE. */
 static inline int EspNativeMonsterLifecycle_afterAuthorizedRaise(
