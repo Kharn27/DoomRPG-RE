@@ -446,6 +446,42 @@ static void exerciseSubtype7Journal(void){
     assert(!memcmp(EspNativeSubtype10World_view(arena),&original,sizeof original));
     assert(!EspNativeSubtype10World_rollbackSubtype7(&j,&monsters,&positions,&origins));
     assert(EspNativeSubtype10World_retire(arena));
+    /* A second complete path seals the success instead of rolling it
+     * back. The open journal excludes competing activation and deactivation. */
+    assert(EspNativeSubtype10World_begin(ESP_SUBTYPE10_WORLD_FRESH_MAP,
+                                        &monsters,&positions,&origins));
+    const EspNativeSubtype10World fresh=*EspNativeSubtype10World_view(arena);
+    assert(EspNativeSubtype10World_prepareSubtype7(20U,100U,0U,1U,
+        &monsters,&positions,&origins,&j,&classify));
+    assert(EspNativeSubtype10World_commitLivingTransition(
+        ESP_SUBTYPE10_LIVING_ACTIVATE,21U,&monsters,&positions,&origins)==
+        ESP_SUBTYPE10_LIVING_INVALID);
+    assert(EspNativeSubtype10World_commitActivationBatch(
+        &position[1].spriteIndex,1U,&monsters,&positions,&origins)==
+        ESP_SUBTYPE10_LIVING_INVALID);
+    assert(!memcmp(EspNativeSubtype10World_view(arena),&fresh,sizeof fresh));
+    records[0].alive=0U;
+    assert(EspNativeSubtype10DeathOrigin_write(&origins,0U,ESP_SUBTYPE10_DEATH_SPECIAL));
+    assert(EspNativeSubtype10World_commitSubtype7(&j,&monsters,&positions,&origins));
+    assert(EspNativeSubtype10World_finishSubtype7(&j,&monsters,&positions,&origins));
+    assert(!EspNativeSubtype10World_finishSubtype7(&j,&monsters,&positions,&origins));
+    assert(!EspNativeSubtype10World_rollbackSubtype7(&j,&monsters,&positions,&origins));
+    assert(EspNativeSubtype10World_retire(arena));
+    records[0].alive=1U;
+    assert(EspNativeSubtype10DeathOrigin_write(&origins,0U,ESP_SUBTYPE10_DEATH_UNKNOWN));
+
+    /* Wrong authored child defTile must refuse without writing any output. */
+    records[1].defTile=30U;
+    assert(EspNativeSubtype10World_begin(ESP_SUBTYPE10_WORLD_FRESH_MAP,
+                                        &monsters,&positions,&origins));
+    const EspNativeSubtype10World foreign=*EspNativeSubtype10World_view(arena);
+    const uint8_t priorClassify=classify;
+    assert(!EspNativeSubtype10World_prepareSubtype7(20U,100U,1U,0U,
+        &monsters,&positions,&origins,&j,&classify));
+    assert(classify==priorClassify);
+    assert(!memcmp(EspNativeSubtype10World_view(arena),&foreign,sizeof foreign));
+    assert(EspNativeSubtype10World_retire(arena));
+    records[1].defTile=29U;
     puts("[SUBTYPE10-S7-JOURNAL] PASS prepare=atomic blocked=LIVE entityGib=historical special=validated commit=once rollback=exact abort=once retire=guard");
 }
 
