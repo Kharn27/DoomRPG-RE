@@ -393,6 +393,8 @@ static inline int EspNativeMonsterLifecycle_prepareSubtype7Family(
     const int c2=EspNativeMonsterLifecycle_ordinal(view,(uint16_t)(parentSprite+2U));
     if(pi<0||c1<0||c2<0||view->records[pi].subtype!=7U||
        view->records[c1].subtype!=4U||view->records[c2].subtype!=4U||
+       view->records[c1].defTile!=(uint16_t)(view->records[pi].defTile-9U)||
+       view->records[c2].defTile!=(uint16_t)(view->records[pi].defTile-9U)||
        view->records[c1].alive!=1U||view->records[c2].alive!=1U||
        EspNativeMonsterLifecycle_raw(owner,(uint16_t)c1)!=ESP_NATIVE_MONSTER_FATE_LIVE||
        EspNativeMonsterLifecycle_raw(owner,(uint16_t)c2)!=ESP_NATIVE_MONSTER_FATE_LIVE||
