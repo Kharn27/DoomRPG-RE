@@ -230,8 +230,7 @@ int EspNativeSubtype10World_rollbackSubtype7(
        !subtype7SameWorld(&world,&journal->after)||
        !monsters||!origins||!positions||
        !EspNativeSubtype10Reservations_valid(&journal->before.reservations,
-            &journal->before.lifecycle,monsters,positions,origins)||
-       !subtype7SameWorld(&world,&journal->after))return 0;
+            &journal->before.lifecycle,monsters,positions,origins))return 0;
     /* Refuse any interposed world publication; inverse belongs to the outer
      * transaction, which already restored the authoritative external owners. */
     world=journal->before;
