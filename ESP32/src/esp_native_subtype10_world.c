@@ -85,6 +85,7 @@ EspNativeSubtype10LivingResult EspNativeSubtype10World_commitLivingTransition(
     const EspNativeGameplayMonsterView* monsters,
     const EspNativeGameplayMonsterPositionView* positions,
     const EspNativeSubtype10DeathOrigins* origins){
+    if(subtype7Busy)return ESP_SUBTYPE10_LIVING_INVALID;
     if((transition!=ESP_SUBTYPE10_LIVING_ACTIVATE&&
         transition!=ESP_SUBTYPE10_LIVING_DEACTIVATE)||
        !monsters||!EspNativeSubtype10World_view(monsters->sourceArenaFNV1a)||
@@ -114,7 +115,7 @@ EspNativeSubtype10LivingResult EspNativeSubtype10World_commitActivationBatch(
     const EspNativeGameplayMonsterView* monsters,
     const EspNativeGameplayMonsterPositionView* positions,
     const EspNativeSubtype10DeathOrigins* origins){
-    if(!monsters||!EspNativeSubtype10World_view(monsters->sourceArenaFNV1a)||
+    if(subtype7Busy||!monsters||!EspNativeSubtype10World_view(monsters->sourceArenaFNV1a)||
        count>monsters->count||(count&&!sprites)||
        !EspNativeSubtype10Reservations_valid(&world.reservations,&world.lifecycle,
            monsters,positions,origins))return ESP_SUBTYPE10_LIVING_INVALID;
