@@ -9,6 +9,9 @@ static uint8_t subtype7Busy;
 /* Private caller journal identity, not a second resident history owner.
  * An epoch alone does not distinguish byte-identical copied journals. */
 static const EspNativeSubtype10Subtype7Journal* subtype7Journal;
+/* A small integrity seal, not a second snapshot or persistent SAVE owner.
+ * The caller may restore a corrupted journal in place before retrying. */
+static uint32_t subtype7JournalSeal;
 _Static_assert(sizeof(EspNativeMonsterLifecycle)==380U,"lifecycle budget");
 _Static_assert(sizeof(EspNativeSubtype10Reservations)==24U,"reservation budget");
 _Static_assert(sizeof(EspNativeSubtype10World)==404U,"world history budget");
@@ -170,6 +173,36 @@ static int subtype7SameWorld(const EspNativeSubtype10World* a,
     return a&&b&&!memcmp(a,b,sizeof *a);
 }
 
+/* Seal only immutable journal fields: the open/reserved phase is changed by
+ * the lifecycle itself on commit, while before/after images, arena, epoch
+ * and parent must stay byte-exact. No allocation, RNG, callbacks or reads of
+ * external owners. This detects accidental in-place journal corruption; it
+ * is not a cryptographic authenticator for untrusted callers. */
+static uint32_t subtype7JournalFingerprint(
+    const EspNativeSubtype10Subtype7Journal* j){
+    uint32_t hash=2166136261U;
+    const uint8_t* bytes=(const uint8_t*)&j->before;
+    for(size_t i=0U;i<sizeof j->before;++i)
+        hash=(hash^bytes[i])*16777619U;
+    bytes=(const uint8_t*)&j->after;
+    for(size_t i=0U;i<sizeof j->after;++i)
+        hash=(hash^bytes[i])*16777619U;
+    const uint32_t fields[]={j->arena,j->epoch,(uint32_t)j->parent};
+    for(size_t i=0U;i<sizeof fields/sizeof fields[0];++i){
+        uint32_t value=fields[i];
+        for(unsigned b=0U;b<4U;++b){
+            hash=(hash^(uint8_t)value)*16777619U;
+            value>>=8U;
+        }
+    }
+    return hash;
+}
+
+static int subtype7JournalIntact(
+    const EspNativeSubtype10Subtype7Journal* journal){
+    return journal&&subtype7JournalFingerprint(journal)==subtype7JournalSeal;
+}
+
 static int subtype7FinalValid(const EspNativeSubtype10Subtype7Journal* j,
     const EspNativeGameplayMonsterView* monsters,
     const EspNativeGameplayMonsterPositionView* positions,
@@ -215,6 +248,7 @@ int EspNativeSubtype10World_prepareSubtype7(
     subtype7Epoch=j.epoch;
     subtype7Busy=1U;
     subtype7Journal=out;
+    subtype7JournalSeal=subtype7JournalFingerprint(&j);
     *out=j;
     *classify=candidateClassify;
     return 1;
@@ -225,11 +259,13 @@ int EspNativeSubtype10World_prepareSubtype7(
 int EspNativeSubtype10World_abortSubtype7(
     EspNativeSubtype10Subtype7Journal* journal){
     if(journal!=subtype7Journal||!journal||!journal->open||journal->reserved||!subtype7Busy||
+       !subtype7JournalIntact(journal)||
        journal->epoch!=subtype7Epoch||
        !EspNativeSubtype10World_view(journal->arena)||
        !subtype7SameWorld(&world,&journal->before))return 0;
     subtype7Busy=0U;
     subtype7Journal=NULL;
+    subtype7JournalSeal=0U;
     memset(journal,0,sizeof *journal);
     return 1;
 }
@@ -240,6 +276,7 @@ int EspNativeSubtype10World_commitSubtype7(
     const EspNativeGameplayMonsterPositionView* positions,
     const EspNativeSubtype10DeathOrigins* origins){
     if(journal!=subtype7Journal||!journal||!journal->open||journal->reserved||!subtype7Busy||
+       !subtype7JournalIntact(journal)||
        journal->epoch!=subtype7Epoch||
        !EspNativeSubtype10World_view(journal->arena)||
        !subtype7SameWorld(&world,&journal->before)||
@@ -258,6 +295,7 @@ int EspNativeSubtype10World_rollbackSubtype7(
     const EspNativeGameplayMonsterPositionView* positions,
     const EspNativeSubtype10DeathOrigins* origins){
     if(journal!=subtype7Journal||!journal||!journal->open||journal->reserved!=1U||!subtype7Busy||
+       !subtype7JournalIntact(journal)||
        journal->epoch!=subtype7Epoch||
        !EspNativeSubtype10World_view(journal->arena)||
        !subtype7SameWorld(&world,&journal->after)||
@@ -269,6 +307,7 @@ int EspNativeSubtype10World_rollbackSubtype7(
     world=journal->before;
     subtype7Busy=0U;
     subtype7Journal=NULL;
+    subtype7JournalSeal=0U;
     memset(journal,0,sizeof *journal);
     return 1;
 }
@@ -282,6 +321,7 @@ int EspNativeSubtype10World_finishSubtype7(
     const EspNativeGameplayMonsterPositionView* positions,
     const EspNativeSubtype10DeathOrigins* origins){
     if(journal!=subtype7Journal||!journal||!journal->open||journal->reserved!=1U||!subtype7Busy||
+       !subtype7JournalIntact(journal)||
        journal->epoch!=subtype7Epoch||
        !EspNativeSubtype10World_view(journal->arena)||
        !subtype7SameWorld(&world,&journal->after)||
@@ -300,6 +340,7 @@ int EspNativeSubtype10World_finishSubtype7(
            ESP_SUBTYPE10_DEATH_SPECIAL)return 0;
     subtype7Busy=0U;
     subtype7Journal=NULL;
+    subtype7JournalSeal=0U;
     memset(journal,0,sizeof *journal);
     return 1;
 }
