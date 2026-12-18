@@ -159,6 +159,16 @@ int EspNativeSubtype10World_rollbackSubtype7(
     const EspNativeGameplayMonsterPositionView* positions,
     const EspNativeSubtype10DeathOrigins* origins);
 
+/* Seal a committed common lifecycle transaction only AFTER the enclosing
+ * subtype7 spatial/catalog/MonsterCombat publication is complete. Refuse on
+ * stale resident owners; a successful seal releases the session lock and
+ * invalidates the caller-owned journal. No further rollback is possible. */
+int EspNativeSubtype10World_finishSubtype7(
+    EspNativeSubtype10Subtype7Journal* journal,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins);
+
 /* Pure identity borrow for explicit serialized session teardown, including
  * failed admission after the immutable runtime has ceased to be available. */
 uint32_t EspNativeSubtype10World_boundArena(void);
