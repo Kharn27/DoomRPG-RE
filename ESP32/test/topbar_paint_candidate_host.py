@@ -288,7 +288,7 @@ mutants = [
     ("action receipt", "a", "int ok = receipt == ESP_WORLD_SCANOUT_FULL_TRANSFER_RETURNED &&", "int ok ="),
     ("action paint witness", "a", "actionPaintMatches(candidate) && candidate->painted == 1U &&", "actionPaintMatches(candidate) &&"),
     ("action stale", "a", "candidate->actionFNV == actionPaintFingerprint() &&", "1 &&"),
-    ("action flash gate", "a", "!actionState.viewportFlashPending && !actionState.viewportFlashVisible &&", "!actionState.viewportFlashVisible &&"),
+    ("action flash gate", "a", "\n        !actionState.viewportFlashPending && !actionState.viewportFlashVisible &&", "\n        !actionState.viewportFlashVisible &&"),
     ("action facing premature", "a", "paintFeedbackImpl(candidate->kind, 0)", "paintFeedbackImpl(candidate->kind, 1)"),
 ]
 for name, which, old, new in mutants:
