@@ -366,6 +366,64 @@ static inline int EspNativeMonsterLifecycle_prepareSubtype7Blocked(
     return 1;
 }
 
+/* Execute a special death as a candidate pair, not a resident journal.
+ * The native subtype7 pair catalog must independently authenticate the
+ * authored parent and both existing child records. The external combat
+ * coordinator must still prove that no child is reserved and must close
+ * the complete rollback of topology, MonsterState and producer state.
+ * This function only stages common lifecycle history. A blocked child is
+ * LIVE (not a corpse), inactive, DROP_AVAILABLE and has the historic
+ * entity-gib bit; a successfully born child is unchanged here, awaiting
+ * its separate spatial publication. No activation is synthesized. */
+static inline int EspNativeMonsterLifecycle_prepareSubtype7Family(
+    const EspNativeMonsterLifecycle* owner,
+    const EspNativeGameplayMonsterView* view,
+    uint16_t parentSprite,uint32_t dropRoll,
+    unsigned firstBlocked,unsigned secondBlocked,
+    EspNativeMonsterLifecycle* out,uint8_t* classify){
+    if(!out||out==owner||!classify||firstBlocked>1U||secondBlocked>1U||
+       parentSprite>=UINT16_MAX-1U||
+       !EspNativeMonsterLifecycle_shapeValid(owner,view)||!owner->orderKnown)
+        return 0;
+    const int pi=EspNativeMonsterLifecycle_ordinal(view,parentSprite);
+    const int c1=EspNativeMonsterLifecycle_ordinal(view,(uint16_t)(parentSprite+1U));
+    const int c2=EspNativeMonsterLifecycle_ordinal(view,(uint16_t)(parentSprite+2U));
+    if(pi<0||c1<0||c2<0||view->records[pi].subtype!=7U||
+       view->records[c1].subtype!=4U||view->records[c2].subtype!=4U||
+       view->records[c1].alive!=1U||view->records[c2].alive!=1U||
+       EspNativeMonsterLifecycle_raw(owner,(uint16_t)c1)!=ESP_NATIVE_MONSTER_FATE_LIVE||
+       EspNativeMonsterLifecycle_raw(owner,(uint16_t)c2)!=ESP_NATIVE_MONSTER_FATE_LIVE||
+       EspNativeMonsterLifecycle_activeIndex(owner,(uint16_t)c1)>=0||
+       EspNativeMonsterLifecycle_activeIndex(owner,(uint16_t)c2)>=0||
+       EspNativeSubtype10Inactive_index(&owner->inactive,(uint16_t)(parentSprite+1U))<0||
+       EspNativeSubtype10Inactive_index(&owner->inactive,(uint16_t)(parentSprite+2U))<0||
+       EspNativeMonsterDropOnce_raw(&owner->drops,(uint16_t)c1)!=ESP_NATIVE_DROP_ONCE_AVAILABLE||
+       EspNativeMonsterDropOnce_raw(&owner->drops,(uint16_t)c2)!=ESP_NATIVE_DROP_ONCE_AVAILABLE||
+       EspNativeMonsterLifecycle_gibHistory(owner,(uint16_t)c1)||
+       EspNativeMonsterLifecycle_gibHistory(owner,(uint16_t)c2))
+        return 0;
+    EspNativeMonsterLifecycle next;
+    uint8_t doClassify;
+    if(!EspNativeMonsterLifecycle_prepareSubtype7Death(owner,view,
+        parentSprite,dropRoll,&next,&doClassify))return 0;
+    if(firstBlocked){
+        EspNativeMonsterLifecycle staged;
+        if(!EspNativeMonsterLifecycle_prepareSubtype7Blocked(&next,view,
+            (uint16_t)(parentSprite+1U),&staged))return 0;
+        next=staged;
+    }
+    if(secondBlocked){
+        EspNativeMonsterLifecycle staged;
+        if(!EspNativeMonsterLifecycle_prepareSubtype7Blocked(&next,view,
+            (uint16_t)(parentSprite+2U),&staged))return 0;
+        next=staged;
+    }
+    if(!EspNativeMonsterLifecycle_shapeValid(&next,view))return 0;
+    *out=next;
+    *classify=doClassify;
+    return 1;
+}
+
 /* Controlled semantic transition AFTER external authorization; NOT an
  * occupancy/reservation/HP/weapon18 implementation. Preserve DROP-ONCE. */
 static inline int EspNativeMonsterLifecycle_afterAuthorizedRaise(
