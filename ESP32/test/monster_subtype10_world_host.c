@@ -413,6 +413,15 @@ static void exerciseSubtype7Journal(void){
     assert(EspNativeSubtype10World_prepareSubtype7(20U,100U,1U,0U,
         &monsters,&positions,&origins,&j,&classify));
     assert(classify==1U&&j.open==1U&&j.epoch!=0U&&!j.reserved);
+    /* A copied caller journal is never the transaction owner, even when
+     * its epoch, before/after images and every field are byte-identical. */
+    EspNativeSubtype10Subtype7Journal clone=j;
+    assert(!EspNativeSubtype10World_abortSubtype7(&clone));
+    assert(!EspNativeSubtype10World_commitSubtype7(&clone,&monsters,&positions,&origins));
+    assert(!EspNativeSubtype10World_rollbackSubtype7(&clone,&monsters,&positions,&origins));
+    assert(!EspNativeSubtype10World_finishSubtype7(&clone,&monsters,&positions,&origins));
+    assert(j.open==1U&&!j.reserved&&
+           !memcmp(EspNativeSubtype10World_view(arena),&original,sizeof original));
     assert(EspNativeMonsterLifecycle_raw(&j.after.lifecycle,0U)==ESP_NATIVE_MONSTER_FATE_HIDDEN);
     assert(EspNativeMonsterLifecycle_gibHistory(&j.after.lifecycle,0U));
     assert(EspNativeMonsterLifecycle_raw(&j.after.lifecycle,1U)==ESP_NATIVE_MONSTER_FATE_LIVE);
@@ -435,6 +444,11 @@ static void exerciseSubtype7Journal(void){
     assert(EspNativeSubtype10World_commitSubtype7(&j,&monsters,&positions,&origins));
     assert(j.reserved==1U);
     assert(!EspNativeSubtype10World_commitSubtype7(&j,&monsters,&positions,&origins));
+    clone=j;
+    assert(!EspNativeSubtype10World_finishSubtype7(&clone,&monsters,&positions,&origins));
+    assert(!EspNativeSubtype10World_rollbackSubtype7(&clone,&monsters,&positions,&origins));
+    assert(!EspNativeSubtype10World_abortSubtype7(&clone));
+    assert(!memcmp(EspNativeSubtype10World_view(arena),&j.after,sizeof j.after));
     assert(!EspNativeSubtype10World_abortSubtype7(&j));
     assert(!EspNativeSubtype10World_retire(arena));
     assert(EspNativeSubtype10Reservations_valid(
@@ -443,6 +457,8 @@ static void exerciseSubtype7Journal(void){
     records[0].alive=1U;
     assert(EspNativeSubtype10DeathOrigin_write(&origins,0U,ESP_SUBTYPE10_DEATH_UNKNOWN));
     assert(EspNativeSubtype10World_rollbackSubtype7(&j,&monsters,&positions,&origins));
+    assert(!EspNativeSubtype10World_abortSubtype7(&clone));
+    assert(!EspNativeSubtype10World_finishSubtype7(&clone,&monsters,&positions,&origins));
     assert(!memcmp(EspNativeSubtype10World_view(arena),&original,sizeof original));
     assert(!EspNativeSubtype10World_rollbackSubtype7(&j,&monsters,&positions,&origins));
     assert(EspNativeSubtype10World_retire(arena));
@@ -482,7 +498,7 @@ static void exerciseSubtype7Journal(void){
     assert(!memcmp(EspNativeSubtype10World_view(arena),&foreign,sizeof foreign));
     assert(EspNativeSubtype10World_retire(arena));
     records[1].defTile=29U;
-    puts("[SUBTYPE10-S7-JOURNAL] PASS prepare=atomic blocked=LIVE entityGib=historical special=validated commit=once rollback=exact abort=once retire=guard");
+    puts("[SUBTYPE10-S7-JOURNAL] PASS prepare=atomic blocked=LIVE entityGib=historical special=validated commit=once rollback=exact abort=once clone=closed retire=guard");
 }
 
 int main(void){
