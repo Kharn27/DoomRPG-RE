@@ -407,16 +407,12 @@ static inline int EspNativeMonsterLifecycle_prepareSubtype7Family(
     if(!EspNativeMonsterLifecycle_prepareSubtype7Death(owner,view,
         parentSprite,dropRoll,&next,&doClassify))return 0;
     if(firstBlocked){
-        EspNativeMonsterLifecycle staged;
-        if(!EspNativeMonsterLifecycle_prepareSubtype7Blocked(&next,view,
-            (uint16_t)(parentSprite+1U),&staged))return 0;
-        next=staged;
+        next.entityGib[(unsigned)c1>>3U]|=
+            (uint8_t)(1U<<((unsigned)c1&7U));
     }
     if(secondBlocked){
-        EspNativeMonsterLifecycle staged;
-        if(!EspNativeMonsterLifecycle_prepareSubtype7Blocked(&next,view,
-            (uint16_t)(parentSprite+2U),&staged))return 0;
-        next=staged;
+        next.entityGib[(unsigned)c2>>3U]|=
+            (uint8_t)(1U<<((unsigned)c2&7U));
     }
     if(!EspNativeMonsterLifecycle_shapeValid(&next,view))return 0;
     *out=next;
