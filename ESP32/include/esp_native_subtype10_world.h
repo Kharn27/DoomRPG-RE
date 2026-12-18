@@ -120,6 +120,7 @@ typedef struct EspNativeSubtype10Subtype7Journal_s {
     EspNativeSubtype10World before;
     EspNativeSubtype10World after;
     uint32_t arena;
+    uint32_t epoch;
     uint16_t parent;
     uint8_t open;
     uint8_t reserved;
