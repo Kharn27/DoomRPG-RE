@@ -282,7 +282,10 @@ int EspNativeSubtype10World_extendSubtype7(
        !subtype7JournalIntact(journal)||
        !EspNativeSubtype10World_view(journal->arena)||
        !subtype7SameWorld(&world,&journal->before)||
-       monsters->sourceArenaFNV1a!=journal->arena)return 0;
+       monsters->sourceArenaFNV1a!=journal->arena||
+       /* A generic NORMAL hidden death can pass reservation validity.
+        * It must never authorize advancing an earlier SPECIAL birth. */
+       !subtype7FinalValid(journal,monsters,positions,origins,0U))return 0;
     EspNativeSubtype10World next=journal->after;
     uint8_t result;
     if(!EspNativeSubtype10World_stageSubtype7Family(&next,monsters,
