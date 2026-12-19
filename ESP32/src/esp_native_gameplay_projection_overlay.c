@@ -184,8 +184,9 @@ static char directionChar(uint8_t angle) {
     }
 }
 
-static int repaintPlayerHud(uint8_t angle,
-                            EspNativeGameplayHudDirectionStats* outStats) {
+static int repaintPlayerHudImpl(uint8_t angle,
+                            EspNativeGameplayHudDirectionStats* outStats,
+                            EspNativeProjectionHudCandidate* candidate) {
     const EspNativeGameplayHudState* hud = EspNativeGameplayHud_view();
     const EspNativeGameplayPlayerState* player;
     EspNativeGameplayHudState liveHud;
@@ -223,7 +224,7 @@ static int repaintPlayerHud(uint8_t angle,
     painTag = EspNativePlayerPainVisual_tag(nowMs);
     /* The world renderer overwrites viewport pixels on every redraw. Keep
      * the n.bmp arrow alive through all native poses in this 500ms window. */
-    if (lastPaintedPlayerFNV == playerFNV &&
+    if (candidate == NULL && lastPaintedPlayerFNV == playerFNV &&
         lastPaintedPainTag == painTag &&
         !EspNativePlayerPainVisual_isActive(nowMs) &&
         lastPaintedMapId == hud->model.targetMapId) {
@@ -377,9 +378,16 @@ static int repaintPlayerHud(uint8_t angle,
         }
     }
 
-    lastPaintedPlayerFNV = playerFNV;
-    lastPaintedPainTag = painTag;
-    lastPaintedMapId = liveHud.model.targetMapId;
+    if (candidate != NULL) {
+        candidate->player = playerFNV;
+        candidate->pain = painTag;
+        candidate->map = liveHud.model.targetMapId;
+        candidate->painted = 1U;
+    } else {
+        lastPaintedPlayerFNV = playerFNV;
+        lastPaintedPainTag = painTag;
+        lastPaintedMapId = liveHud.model.targetMapId;
+    }
     localStats.resourcesValidated = 5U;
     ok = 1;
 
@@ -395,6 +403,61 @@ done:
         }
     }
     return ok;
+}
+
+static int repaintPlayerHud(uint8_t angle,
+                            EspNativeGameplayHudDirectionStats* outStats) {
+    return repaintPlayerHudImpl(angle, outStats, NULL);
+}
+
+int EspNativeGameplayProjectionOverlay_paintCandidate(
+    uint8_t angle, EspNativeGameplayHudDirectionStats* stats,
+    EspNativeProjectionHudCandidate* candidate) {
+    const EspNativeGameplayHudState* hud = EspNativeGameplayHud_view();
+    EspNativeProjectionHudCandidate next = {0};
+    if (!candidate || !stats || candidate->painted ||
+        !hud || hud->active != 1U || hud->painted != 1U ||
+        directionChar(angle) == '\0' ||
+        EspNativePlayerPainVisual_isActive(DoomRPG_GetUpTimeMS())) return 0;
+    next.framebuffer = Esp32PlatformVideo_framebuffer();
+    next.beforePlayer = lastPaintedPlayerFNV;
+    next.beforePain = lastPaintedPainTag;
+    next.beforeMap = lastPaintedMapId;
+    next.angle = angle;
+    if (!next.framebuffer ||
+        !repaintPlayerHudImpl(angle, stats, &next) || !next.painted ||
+        EspNativePlayerPainVisual_isActive(DoomRPG_GetUpTimeMS()) ||
+        next.pain != EspNativePlayerPainVisual_tag(DoomRPG_GetUpTimeMS()) ||
+        next.player != EspNativeGameplayPlayerState_fingerprint()) return 0;
+    *candidate = next;
+    return 1;
+}
+
+int EspNativeGameplayProjectionOverlay_commitCandidate(
+    EspNativeProjectionHudCandidate* candidate,
+    Esp32PlatformVideoWorldReceipt receipt) {
+    const EspNativeGameplayHudState* hud = EspNativeGameplayHud_view();
+    if (!candidate || candidate->painted != 1U ||
+        receipt != ESP_WORLD_SCANOUT_FULL_TRANSFER_RETURNED ||
+        !hud || hud->active != 1U || hud->painted != 1U ||
+        candidate->framebuffer != Esp32PlatformVideo_framebuffer() ||
+        candidate->beforePlayer != lastPaintedPlayerFNV ||
+        candidate->beforePain != lastPaintedPainTag ||
+        candidate->beforeMap != lastPaintedMapId ||
+        candidate->map != hud->model.targetMapId ||
+        candidate->player != EspNativeGameplayPlayerState_fingerprint() ||
+        candidate->pain != EspNativePlayerPainVisual_tag(DoomRPG_GetUpTimeMS()) ||
+        EspNativePlayerPainVisual_isActive(DoomRPG_GetUpTimeMS())) return 0;
+    lastPaintedPlayerFNV = candidate->player;
+    lastPaintedPainTag = candidate->pain;
+    lastPaintedMapId = candidate->map;
+    memset(candidate, 0, sizeof(*candidate));
+    return 1;
+}
+
+void EspNativeGameplayProjectionOverlay_abortCandidate(
+    EspNativeProjectionHudCandidate* candidate) {
+    if (candidate) memset(candidate, 0, sizeof(*candidate));
 }
 
 int EspNativeGameplayProjectionOverlay_getVisualState(
