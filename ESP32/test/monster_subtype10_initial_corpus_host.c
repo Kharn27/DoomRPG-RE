@@ -18,6 +18,7 @@
 #include "esp_native_monster_drop_once.h"
 #include "esp_native_subtype10_corpse_trim.h"
 #include "esp_native_monster_lifecycle.h"
+#include "esp_native_subtype7_owner.h"
 
 _Static_assert(sizeof(EspNativeMonsterLifecycle)==380U,"bounded lifecycle candidate");
 _Static_assert(ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT<=UINT8_MAX,"compact active roster ordinal");
@@ -106,6 +107,14 @@ static uint16_t le16(const uint8_t* b){return (uint16_t)(b[0]|(unsigned)b[1]<<8)
 static uint32_t le32(const uint8_t* b){return (uint32_t)b[0]|(uint32_t)b[1]<<8|(uint32_t)b[2]<<16|(uint32_t)b[3]<<24;}
 int EspMapRuntime_isLoaded(void){return runtime.arena!=NULL;}
 const EspMapRuntimeView* EspMapRuntime_view(void){return &runtime;}
+/* The subtype10 initial-corpus probe has no live subtype7 catalog.
+ * Its positioning fixture must not simulate first-birth projection; that
+ * path is exercised separately against the real subtype7 owner and PAK. */
+EspNativeSubtype7Role EspNativeSubtype7Owner_find(
+    uint32_t arena,uint16_t sprite,EspNativeSubtype7PairState* out){
+    (void)arena;(void)sprite;(void)out;
+    return ESP_NATIVE_SUBTYPE7_ROLE_NONE;
+}
 /* Controlled non-rendering public line decoder: actual canonical raw leaf. */
 int EspMapRuntime_getLine(uint32_t index,EspMapLine* out){return EspMapRuntime_getLineBase(index,out);}
 /* Historical corpus keeps its pre-opened fixture. Only the resource
