@@ -296,6 +296,26 @@ int EspNativeSubtype10World_extendSubtype7(
     return 1;
 }
 
+/* Borrow only a fully staged candidate: this is the authoritative
+ * common-history image a subtype7 BirthBatch provider may inspect before
+ * the enclosing outer owner performs its irreversible publication. */
+int EspNativeSubtype10World_borrowSubtype7Candidate(
+    const EspNativeSubtype10Subtype7Journal* journal,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,
+    const EspNativeSubtype10World** out){
+    if(!out||journal!=subtype7Journal||!journal||!journal->open||
+       journal->reserved||!subtype7Busy||journal->epoch!=subtype7Epoch||
+       !subtype7JournalIntact(journal)||
+       !EspNativeSubtype10World_view(journal->arena)||
+       !subtype7SameWorld(&world,&journal->before)||
+       !subtype7FinalValid(journal,monsters,positions,origins,0U))
+        return 0;
+    *out=&journal->after;
+    return 1;
+}
+
 /* Explicit closure after an outer combat abort that never committed the
  * common owner; no opportunistic rollback of other owners. */
 int EspNativeSubtype10World_abortSubtype7(
