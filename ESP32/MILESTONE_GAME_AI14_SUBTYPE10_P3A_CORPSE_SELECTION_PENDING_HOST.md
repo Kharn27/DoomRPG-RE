@@ -1,0 +1,11 @@
+# GAME-AI-14 SUBTYPE10 P3a — corpse selection leaf (pending host CI)
+
+Parent P2l-b physically qualified 7/7 at 5f679dc541222f80a63b83fe9c786accc2fbcc08; evidence-only parent 3e38bcce853e8911f5564b1be1234068aafe14d8. PR #523 stays draft, no production admission.
+
+## Exact source contract
+Entity.c:734–761 (stationary subtype10): clear special target flag, consume one byte; only <84 searches the circular inactive ring from its current head. First eligible wins, not nearest and not sprite order. Nonzero squared distance <=0x4000 (128 world units inclusive); original sprite corpse bit 0x1000000, entity reservation bit 0x2000000 clear. Game.c:537–559 checks player destination tile sentinel bit 0x100 and all linked entity types under mask 16263 (0x3f87). Game.c:113–150 and 411–442 remove from the old ring and append at tail. On success, original sets special/reserved/target then queues attack; no alternate toggle. P3a does not execute this mutation.
+
+## Boundary
+Allocation-free pure header selector with ordered-candidate and occupancy callbacks, bounded to 1024 rows and native map coordinates 0..2047; invalid input or unavailable queried owner data returns INVALID rather than NONE; selected output only written on FOUND. Caller must provide validated inactive order, complete flag semantics and occupancy; no native world adapter or order owner yet. No runtime usage, no RNG, reservation, renderer, SAVE/PAK/partition change. The native coordinate bounds are fail-closed domain checks, not a claim about out-of-map legacy coordinates.
+
+Existing original C harness now compares this leaf against actual extracted Entity_aiThink using the real legacy ring and Game_findMapEntityXYFlag as callback adapters, including geometry, mask, reserved/hidden, order, second caster and refill. Additional invalid/empty fixtures; existing assertions retained. CI step already invokes the harness. No actual native world, PAK or CYD validation claimed; no local PlatformIO run. P3b must audit inactive lifecycle and exact flag/occupancy adapters before any world selection or publication. Native first-activation history alone is insufficient to reconstruct inactive ring order. Do not treat dead state alone as proof of the corpse bit. No flash requested for P3a.

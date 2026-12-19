@@ -19,6 +19,7 @@
 #endif
 #include "esp_native_gameplay_frame.h"
 #include "esp_native_dynamic_line_render.h"
+#include "esp_native_subtype10_frame_collection.h"
 #include "esp_native_gameplay_move_events.h"
 #include "esp_render_geometry_primitives.h"
 #include "esp_native_dynamic_clip.h"
@@ -377,6 +378,25 @@ int EspNativeDynamicLineRender_composeTurn(
     if (!beginDynamicPreview()) return 0;
     ok = EspNativeGameplayFrame_composeTurn(render, angle, outStats);
     return endDynamicPreview(ok, "compose");
+}
+
+int EspNativeDynamicLineRender_composeCollected(
+    struct Render_s* render, uint8_t angle,
+    EspNativeSubtype10FrameCollection* collection,
+    EspNativeGameplayFrameStats* outStats) {
+    int ok = 0;
+    if (outStats) memset(outStats, 0, sizeof(*outStats));
+    if (EspNativeSubtype10FrameCollection_canCollect(collection) &&
+        !EspNativeDoorAnimator_hasPendingFrames() && beginDynamicPreview()) {
+        ok = EspNativeGameplayFrame_composeCollectedBase(
+            render, angle, collection, outStats);
+        ok = endDynamicPreview(ok, "collected");
+    }
+    if (!ok) {
+        if (outStats) outStats->active = 0U;
+        EspNativeSubtype10FrameCollection_invalidate(collection);
+    }
+    return ok;
 }
 
 int EspNativeDynamicLineRender_renderVisualPose(

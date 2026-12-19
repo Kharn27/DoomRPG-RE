@@ -323,6 +323,30 @@ int EspNativeGameplayMonsterPosition_ensure(void) {
     return 1;
 }
 
+int EspNativeGameplayMonsterPosition_borrow(uint32_t arena,
+    const EspNativeGameplayMonsterPositionView** out) {
+    const EspMapRuntimeView* runtime=EspMapRuntime_view();
+    const EspNativeGameplayMonsterView* monsters=EspNativeGameplayMonsterState_view();
+    if(!out||!arena||!runtime||runtime->arenaFNV1a!=arena||pendingRestore)return 0;
+    if(!monsters){
+        if(positionRecords||positionView.active||positionView.records||
+           positionView.count||positionView.sourceArenaFNV1a)return 0;
+        *out=NULL;
+        return 1;
+    }
+    if(!monsters->records||!monsters->count||
+       monsters->count>ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT||
+       monsters->sourceArenaFNV1a!=arena||!positionRecords||
+       positionView.active!=1U||positionView.records!=positionRecords||
+       positionView.sourceArenaFNV1a!=arena||positionView.count!=monsters->count||
+       positionView.ownerBytes!=monsters->count*sizeof(*positionRecords))return 0;
+    for(uint32_t i=0U;i<monsters->count;++i)
+        if(positionRecords[i].spriteIndex!=monsters->records[i].spriteIndex)return 0;
+    if(positionView.stateFNV1a!=recordsFNV())return 0;
+    *out=&positionView;
+    return 1;
+}
+
 const EspNativeGameplayMonsterPositionView* EspNativeGameplayMonsterPosition_view(void) {
     return EspNativeGameplayMonsterPosition_ensure() ? &positionView : NULL;
 }

@@ -738,3 +738,21 @@ int EspNativeGameplayCrateState_resolveOutcome(
     *outEffectiveDefTile = tile;
     return 1;
 }
+
+/* Read-only admission: ensure() must take its existing-owner fast path
+ * throughout a serialized speculative trace. */
+int EspNativeGameplayCrateState_isResidentForCurrentMap(void) {
+    const EspMapRuntimeView* runtime = EspMapRuntime_view();
+    const EspPlayerViewState* playerView = EspPlayerView_view();
+    return runtime != NULL && runtime->arenaFNV1a != 0U &&
+        runtime->mapSpriteCount != 0U &&
+        runtime->mapSpriteCount <= CRATE_MAX_SPRITES &&
+        playerView != NULL && playerView->active == 1U &&
+        playerView->targetMapId != 0U &&
+        EspMapSpriteTopology_isReady() && EspEntityDefTypeCatalog_isReady() &&
+        crateState != NULL && crateState->view.active != 0U &&
+        crateState->view.fatal == 0U &&
+        crateState->view.sourceArenaFNV1a == runtime->arenaFNV1a &&
+        crateState->view.spriteCount == runtime->mapSpriteCount &&
+        crateState->view.targetMapId == playerView->targetMapId;
+}

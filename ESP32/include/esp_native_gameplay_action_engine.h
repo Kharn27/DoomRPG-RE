@@ -225,6 +225,9 @@ int EspNativeGameplayActionEngine_getEntity(uint32_t spriteIndex,
 int EspNativeGameplayActionEngine_present(void);
 int EspNativeGameplayActionEngine_presentBase(void);
 
+/* Pure map identity check; never ensure/reset the removed-bit owner. */
+int EspNativeGameplayActionEngine_isResidentForCurrentMap(void);
+
 /* Read-only admission for an invisible continuation frame reuse. */
 int EspNativeGameplayActionEngine_moveFrameQuiet(void);
 
