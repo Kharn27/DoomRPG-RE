@@ -211,14 +211,24 @@ static int subtype7FinalValid(const EspNativeSubtype10Subtype7Journal* j,
        j->arena!=monsters->sourceArenaFNV1a||
        !EspNativeSubtype10Reservations_valid(&j->after.reservations,
            &j->after.lifecycle,monsters,positions,origins))return 0;
-    const int pi=EspNativeMonsterLifecycle_ordinal(monsters,j->parent);
-    if(pi<0||monsters->records[pi].subtype!=7U||
-       monsters->records[pi].alive!=0U||
-       EspNativeMonsterLifecycle_raw(&j->after.lifecycle,(uint16_t)pi)!=
-           ESP_NATIVE_MONSTER_FATE_HIDDEN||
-       EspNativeSubtype10DeathOrigin_read(origins,(uint16_t)pi)!=
-           ESP_SUBTYPE10_DEATH_SPECIAL)return 0;
-    return 1;
+    /* Every newly hidden parent in the prepared candidate must still be
+     * an authentic terminal SPECIAL death, including earlier radial hits.
+     * Reservation validity alone accepts ordinary HIDDEN/NORMAL deaths. */
+    unsigned changed=0U,first=0U;
+    for(uint16_t i=0U;i<monsters->count;++i){
+        const unsigned before=EspNativeMonsterLifecycle_raw(&j->before.lifecycle,i);
+        const unsigned after=EspNativeMonsterLifecycle_raw(&j->after.lifecycle,i);
+        if(before==after)continue;
+        if(before!=ESP_NATIVE_MONSTER_FATE_LIVE||
+           after!=ESP_NATIVE_MONSTER_FATE_HIDDEN||
+           monsters->records[i].subtype!=7U||
+           monsters->records[i].alive!=0U||
+           EspNativeSubtype10DeathOrigin_read(origins,i)!=
+               ESP_SUBTYPE10_DEATH_SPECIAL)return 0;
+        if(monsters->records[i].spriteIndex==j->parent)first=1U;
+        ++changed;
+    }
+    return changed!=0U&&first==1U;
 }
 
 int EspNativeSubtype10World_prepareSubtype7(
@@ -251,6 +261,37 @@ int EspNativeSubtype10World_prepareSubtype7(
     subtype7JournalSeal=subtype7JournalFingerprint(&j);
     *out=j;
     *classify=candidateClassify;
+    return 1;
+}
+
+/* One journal can stage multiple ordered subtype7 families before the
+ * outer radial commit. Previous deaths are already reflected in the
+ * authoritative external views, while the resident common owner remains
+ * exactly at the original before-image. */
+int EspNativeSubtype10World_extendSubtype7(
+    EspNativeSubtype10Subtype7Journal* journal,
+    uint16_t parent,uint32_t dropRoll,
+    unsigned firstBlocked,unsigned secondBlocked,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,uint8_t* classify){
+    if(journal!=subtype7Journal||!journal||!journal->open||
+       journal->reserved||!subtype7Busy||!classify||!monsters||
+       journal->epoch!=subtype7Epoch||
+       !subtype7JournalIntact(journal)||
+       !EspNativeSubtype10World_view(journal->arena)||
+       !subtype7SameWorld(&world,&journal->before)||
+       monsters->sourceArenaFNV1a!=journal->arena)return 0;
+    EspNativeSubtype10World next=journal->after;
+    uint8_t result;
+    if(!EspNativeSubtype10World_stageSubtype7Family(&next,monsters,
+        positions,origins,parent,dropRoll,firstBlocked,secondBlocked,
+        &result))return 0;
+    /* The only permitted history changes are produced by the pure family
+     * stage. Never give the caller a mutable alias of the resident world. */
+    journal->after=next;
+    subtype7JournalSeal=subtype7JournalFingerprint(journal);
+    *classify=result;
     return 1;
 }
 
@@ -328,16 +369,11 @@ int EspNativeSubtype10World_finishSubtype7(
        !EspNativeSubtype10Reservations_valid(&world.reservations,
            &world.lifecycle,monsters,positions,origins))
         return 0;
-    /* Reservation-valid alone only authenticates generic fates: an ordinary
-     * hidden death is not sufficient to seal this particular SPECIAL event.
-     * Recheck the journal's exact parent and its terminal provenance. */
-    const int pi=EspNativeMonsterLifecycle_ordinal(monsters,journal->parent);
-    if(pi<0||monsters->records[pi].subtype!=7U||
-       monsters->records[pi].alive!=0U||
-       EspNativeMonsterLifecycle_raw(&world.lifecycle,(uint16_t)pi)!=
-           ESP_NATIVE_MONSTER_FATE_HIDDEN||
-       EspNativeSubtype10DeathOrigin_read(origins,(uint16_t)pi)!=
-           ESP_SUBTYPE10_DEATH_SPECIAL)return 0;
+    /* Reauthenticate EVERY newly hidden parent before the final seal.
+     * Unlike the pre-commit check, this phase has reserved=1. */
+    EspNativeSubtype10Subtype7Journal candidate=*journal;
+    candidate.reserved=0U;
+    if(!subtype7FinalValid(&candidate,monsters,positions,origins))return 0;
     subtype7Busy=0U;
     subtype7Journal=NULL;
     subtype7JournalSeal=0U;
