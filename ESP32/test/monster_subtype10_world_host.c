@@ -553,7 +553,120 @@ static void exerciseSubtype7Journal(void){
     puts("[SUBTYPE10-S7-JOURNAL] PASS prepare=atomic blocked=LIVE entityGib=historical special=validated commit=once rollback=exact abort=once clone=closed prepareBusy=atomic journalSeal=exact finishSpecial=strict retire=guard");
 }
 
+/* Two authored subtype7 families in ONE radial transaction. This uses the
+ * real common-history owner, but controlled MonsterState and Position views:
+ * it is not an end-to-end MonsterCombat/Spatial/BirthBatch integration test. */
+static void exerciseSubtype7Radial(void){
+    const uint32_t arena=4242U;
+    EspNativeGameplayMonsterRecord records[6]={0};
+    EspNativeGameplayMonsterPositionRecord position[6]={0};
+    EspNativeGameplayMonsterView monsters={0};
+    EspNativeGameplayMonsterPositionView positions={0};
+    EspNativeSubtype10DeathOrigins origins={0};
+    EspNativeSubtype10Subtype7Journal j={0};
+    uint8_t classify=0xffU;
+    const uint16_t sprites[]={20U,21U,22U,30U,31U,32U};
+    const uint16_t defs[]={38U,29U,29U,39U,30U,30U};
+    monsters.count=positions.count=6U;
+    monsters.records=records;positions.records=position;
+    monsters.sourceArenaFNV1a=positions.sourceArenaFNV1a=arena;
+    positions.active=1U;
+    for(unsigned i=0U;i<6U;++i){
+        records[i].spriteIndex=position[i].spriteIndex=sprites[i];
+        records[i].defTile=defs[i];
+        records[i].alive=1U;
+        records[i].subtype=(uint8_t)((i==0U||i==3U)?7U:4U);
+        position[i].tileIndex=0U;
+        position[i].worldX=position[i].worldY=32U;
+    }
+    for(unsigned round=0U;round<2U;++round){
+        assert(EspNativeSubtype10World_begin(ESP_SUBTYPE10_WORLD_FRESH_MAP,
+            &monsters,&positions,&origins));
+        const EspNativeSubtype10World original=*EspNativeSubtype10World_view(arena);
+        assert(EspNativeSubtype10World_prepareSubtype7(20U,100U,1U,0U,
+            &monsters,&positions,&origins,&j,&classify));
+        records[0].alive=0U;
+        assert(EspNativeSubtype10DeathOrigin_write(
+            &origins,0U,ESP_SUBTYPE10_DEATH_SPECIAL));
+        const EspNativeSubtype10Subtype7Journal pending=j;
+        classify=0xa5U;
+        /* Repeating the already hidden parent cannot change the candidate. */
+        assert(!EspNativeSubtype10World_extendSubtype7(&j,20U,100U,0U,0U,
+            &monsters,&positions,&origins,&classify));
+        assert(classify==0xa5U&&!memcmp(&j,&pending,sizeof pending));
+        /* An incorrectly authored second family also fails closed. */
+        records[4].defTile=31U;
+        assert(!EspNativeSubtype10World_extendSubtype7(&j,30U,100U,0U,1U,
+            &monsters,&positions,&origins,&classify));
+        assert(classify==0xa5U&&!memcmp(&j,&pending,sizeof pending));
+        records[4].defTile=30U;
+        assert(EspNativeSubtype10World_extendSubtype7(&j,30U,100U,0U,1U,
+            &monsters,&positions,&origins,&classify));
+        assert(!memcmp(EspNativeSubtype10World_view(arena),
+            &original,sizeof original));
+        assert(EspNativeMonsterLifecycle_raw(&j.after.lifecycle,0U)==
+            ESP_NATIVE_MONSTER_FATE_HIDDEN);
+        assert(EspNativeMonsterLifecycle_raw(&j.after.lifecycle,3U)==
+            ESP_NATIVE_MONSTER_FATE_HIDDEN);
+        assert(EspNativeMonsterLifecycle_gibHistory(&j.after.lifecycle,1U));
+        assert(EspNativeMonsterLifecycle_gibHistory(&j.after.lifecycle,5U));
+        assert(!EspNativeMonsterLifecycle_gibHistory(&j.after.lifecycle,2U));
+        records[3].alive=0U;
+        assert(EspNativeSubtype10DeathOrigin_write(
+            &origins,3U,ESP_SUBTYPE10_DEATH_SPECIAL));
+        /* A generic NORMAL/HIDDEN origin can be structurally valid but must
+         * not stand in for the second family SPECIAL death at commit. */
+        assert(EspNativeSubtype10DeathOrigin_write(
+            &origins,3U,ESP_SUBTYPE10_DEATH_NORMAL));
+        assert(EspNativeSubtype10Reservations_valid(&j.after.reservations,
+            &j.after.lifecycle,&monsters,&positions,&origins));
+        assert(!EspNativeSubtype10World_commitSubtype7(
+            &j,&monsters,&positions,&origins));
+        assert(!memcmp(EspNativeSubtype10World_view(arena),
+            &original,sizeof original));
+        assert(EspNativeSubtype10DeathOrigin_write(
+            &origins,3U,ESP_SUBTYPE10_DEATH_SPECIAL));
+        assert(EspNativeSubtype10World_commitSubtype7(
+            &j,&monsters,&positions,&origins));
+        assert(EspNativeSubtype10Reservations_valid(
+            &EspNativeSubtype10World_view(arena)->reservations,
+            &EspNativeSubtype10World_view(arena)->lifecycle,
+            &monsters,&positions,&origins));
+        if(round==0U){
+            /* The common owner stays committed until BOTH external parent
+             * records and their origins have been restored. */
+            records[0].alive=1U;
+            assert(EspNativeSubtype10DeathOrigin_write(
+                &origins,0U,ESP_SUBTYPE10_DEATH_UNKNOWN));
+            assert(!EspNativeSubtype10World_rollbackSubtype7(
+                &j,&monsters,&positions,&origins));
+            assert(!memcmp(EspNativeSubtype10World_view(arena),
+                &j.after,sizeof j.after));
+            records[3].alive=1U;
+            assert(EspNativeSubtype10DeathOrigin_write(
+                &origins,3U,ESP_SUBTYPE10_DEATH_UNKNOWN));
+            assert(EspNativeSubtype10World_rollbackSubtype7(
+                &j,&monsters,&positions,&origins));
+            assert(!memcmp(EspNativeSubtype10World_view(arena),
+                &original,sizeof original));
+        }else{
+            assert(EspNativeSubtype10DeathOrigin_write(
+                &origins,3U,ESP_SUBTYPE10_DEATH_NORMAL));
+            assert(!EspNativeSubtype10World_finishSubtype7(
+                &j,&monsters,&positions,&origins));
+            assert(!EspNativeSubtype10World_retire(arena));
+            assert(EspNativeSubtype10DeathOrigin_write(
+                &origins,3U,ESP_SUBTYPE10_DEATH_SPECIAL));
+            assert(EspNativeSubtype10World_finishSubtype7(
+                &j,&monsters,&positions,&origins));
+        }
+        assert(EspNativeSubtype10World_retire(arena));
+    }
+    puts("[SUBTYPE10-S7-RADIAL] PASS two-families=one-journal extend=atomic finalSpecial=all rollback=global finish=all");
+}
+
 int main(void){
+    exerciseSubtype7Radial();
     exerciseSubtype7Journal();
     exercise(0U);exercise(1U);exercise(ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT);
     exerciseLegacyBoundary(0U);exerciseLegacyBoundary(1U);
