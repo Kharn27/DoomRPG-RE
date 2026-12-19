@@ -171,7 +171,8 @@ assert 'EspUacMenuPreview_armDefault();' in activate
 assert activate.index('DoomRPG_esp32MainMenuFramebufferHash(') < activate.index('EspUacMenuPreview_armDefault()')
 assert activate.index('PlatformInput_setTapCallback(DoomRPG_esp32MainMenuTouchOnTap)') < activate.index('EspUacMenuPreview_armDefault()')
 assert 'EspUacMenuPreview_reset();' in touch
-present=section(video,'bool PlatformVideo_present() {',
+assert video.count('bool PlatformVideo_present() {\n    return presentImpl(nullptr);\n}') == 1
+present=section(video,'static bool presentImpl(Esp32PlatformVideoWorldReceipt* receipt) {',
                '#if DOOMRPG_ESP32_TOUCH_HITBOX_OVERLAY')
 assert '(void)EspUacMenuPreview_enterDefault();' in present
 assert present.index('EspUacMenuPreview_enterDefault()') < present.index('EspUacMenuPreview_mode()')

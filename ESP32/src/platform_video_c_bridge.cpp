@@ -18,6 +18,11 @@ extern "C" int Esp32PlatformVideo_presentBase(void) {
     return PlatformVideo_present() ? 1 : 0;
 }
 
+extern "C" Esp32PlatformVideoWorldReceipt Esp32PlatformVideo_presentWorldCandidateBase(void) {
+    // Refusal must not suspend or acknowledge the independent pickup owner.
+    return PlatformVideo_presentWorldCandidateBase();
+}
+
 extern "C" int Esp32PlatformVideo_presentRegionBase(int logicalLeft,
                                                       int logicalTop,
                                                       int logicalWidth,
