@@ -206,8 +206,9 @@ static int subtype7JournalIntact(
 static int subtype7FinalValid(const EspNativeSubtype10Subtype7Journal* j,
     const EspNativeGameplayMonsterView* monsters,
     const EspNativeGameplayMonsterPositionView* positions,
-    const EspNativeSubtype10DeathOrigins* origins){
-    if(!j||!j->open||j->reserved||!monsters||!positions||!origins||
+    const EspNativeSubtype10DeathOrigins* origins,unsigned committed){
+    if(!j||!j->open||j->reserved!=committed||committed>1U||
+       !monsters||!positions||!origins||
        j->arena!=monsters->sourceArenaFNV1a||
        !EspNativeSubtype10Reservations_valid(&j->after.reservations,
            &j->after.lifecycle,monsters,positions,origins))return 0;
@@ -321,7 +322,7 @@ int EspNativeSubtype10World_commitSubtype7(
        journal->epoch!=subtype7Epoch||
        !EspNativeSubtype10World_view(journal->arena)||
        !subtype7SameWorld(&world,&journal->before)||
-       !subtype7FinalValid(journal,monsters,positions,origins))
+       !subtype7FinalValid(journal,monsters,positions,origins,0U))
         return 0;
     /* All fallible validation precedes the only 404 B resident write.
      * No callbacks or observer may run between validation and assignment. */
@@ -370,10 +371,8 @@ int EspNativeSubtype10World_finishSubtype7(
            &world.lifecycle,monsters,positions,origins))
         return 0;
     /* Reauthenticate EVERY newly hidden parent before the final seal.
-     * Unlike the pre-commit check, this phase has reserved=1. */
-    EspNativeSubtype10Subtype7Journal candidate=*journal;
-    candidate.reserved=0U;
-    if(!subtype7FinalValid(&candidate,monsters,positions,origins))return 0;
+     * No additional 816 B journal copy on the gameplay task stack. */
+    if(!subtype7FinalValid(journal,monsters,positions,origins,1U))return 0;
     subtype7Busy=0U;
     subtype7Journal=NULL;
     subtype7JournalSeal=0U;
