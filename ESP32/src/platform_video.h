@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "platform_video_c_bridge.h"
 
 #ifndef DOOMRPG_ESP32_TOUCH_HITBOX_OVERLAY
 #define DOOMRPG_ESP32_TOUCH_HITBOX_OVERLAY 0
@@ -15,6 +16,7 @@ uint16_t* PlatformVideo_framebuffer();
 size_t PlatformVideo_framebufferSizeBytes();
 void PlatformVideo_clear(uint16_t color);
 bool PlatformVideo_present();
+Esp32PlatformVideoWorldReceipt PlatformVideo_presentWorldCandidateBase();
 /* Main-task service: only a 12x12 physical LCD region on blink/clear. */
 void PlatformVideo_serviceTurnLamp();
 /* Only the specified opaque region is pushed to ILI9341 GRAM (nearest x2).

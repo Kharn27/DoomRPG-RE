@@ -53,6 +53,33 @@ def restore_pre_moving_monster_bsp_leaf(original: bytes) -> bytes:
 def source_gate() -> None:
     for name, old_sha in BEFORE.items():
         current = (SRC / name).read_bytes()
+        if name == "esp_native_bsp_visibility.c":
+            # Reverse only the reviewed S7 first-birth cache bypass before
+            # reconstructing all earlier SDL-F24 historical deltas.
+            for block in (
+                b"#include \"esp_native_subtype7_owner.h\"\n",
+                (
+                b"    /* First birth moves an authored subtype7 child without setting the\n"
+                b"     * MonsterMove projection bit. It may also die in the same radial sequence\n"
+                b"     * or be rolled back before catalog commit. Never cache a pair child's\n"
+                b"     * projected leaf (even when currently dormant/blocked); identity, not\n"
+                b"     * consumed flags, controls this bypass. The existing overlay supplies\n"
+                b"     * the authoritative coordinates. No additional cache or resident bit. */\n"
+                b"    if (spriteIndex <= UINT16_MAX) {\n"
+                b"        EspNativeSubtype7PairState pair;\n"
+                b"        const EspNativeSubtype7Role role = EspNativeSubtype7Owner_find(\n"
+                b"            runtime->arenaFNV1a, (uint16_t)spriteIndex, &pair);\n"
+                b"        if (role == ESP_NATIVE_SUBTYPE7_ROLE_FIRST ||\n"
+                b"            role == ESP_NATIVE_SUBTYPE7_ROLE_SECOND) {\n"
+                b"            return EspMapRuntime_getMapSprite(spriteIndex, &sprite) &&\n"
+                b"                   spriteLeaf(runtime, &sprite, outLeaf);\n"
+                b"        }\n"
+                b"    }\n"
+                b"\n"
+                ),
+            ):
+                assert current.count(block) == 1, "S7 BSP leaf delta drift"
+                current = current.replace(block, b"", 1)
         from perf_game_p2a_history import restore_pre_perf_game_p2a
         current = restore_pre_perf_game_p2a(name, current)
         prefix = HOST_GUARD.encode()

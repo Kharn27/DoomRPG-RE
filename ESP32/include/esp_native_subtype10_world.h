@@ -1,0 +1,233 @@
+#ifndef ESP_NATIVE_SUBTYPE10_WORLD_H
+#define ESP_NATIVE_SUBTYPE10_WORLD_H
+
+#include "esp_native_subtype10_reservation.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Persistent logical history, owned together because reservation validity
+ * depends on lifecycle. DeathOrigins remains in MonsterCombat. Pending cast,
+ * pause, sight and UI intents are transient and must keep their own owners.
+ * This is an in-memory owner, NOT a SAVE wire format. */
+typedef struct EspNativeSubtype10World_s {
+    EspNativeMonsterLifecycle lifecycle;
+    EspNativeSubtype10Reservations reservations;
+} EspNativeSubtype10World;
+
+/* Pure composition leaf for a caller-owned outer radial candidate.
+ * Each invocation sees the staged external views BEFORE this parent's
+ * death. After staging SPECIAL provenance and spatial changes, the caller
+ * must validate the candidate against the new views before the next hit.
+ * No session admission, resident publication or RNG occurs here.
+ * Supports in-place candidate advancement, with outputs untouched on refusal.
+ * The outer transaction still needs an authenticated resident commit/inverse. */
+static inline int EspNativeSubtype10World_stageSubtype7Family(
+    EspNativeSubtype10World* candidate,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,
+    uint16_t parent,uint32_t roll,unsigned firstBlocked,unsigned secondBlocked,
+    uint8_t* classify){
+    if(!candidate||!classify)return 0;
+    EspNativeMonsterLifecycle next;
+    uint8_t result;
+    if(!EspNativeSubtype10Reservations_prepareSubtype7Family(
+        &candidate->reservations,&candidate->lifecycle,monsters,positions,
+        origins,parent,roll,firstBlocked,secondBlocked,&next,&result))return 0;
+    candidate->lifecycle=next;
+    *classify=result;
+    return 1;
+}
+
+typedef enum EspNativeSubtype10WorldSource_e {
+    ESP_SUBTYPE10_WORLD_FRESH_MAP=1,
+    ESP_SUBTYPE10_WORLD_LEGACY_LOAD=2
+} EspNativeSubtype10WorldSource;
+
+/* Explicit session-boundary operations. FRESH_MAP is a caller guarantee
+ * from the true map bootstrap,
+ * never an inference from living HP, empty drops, or matching arena. A
+ * legacy LOAD binds unknown history even if every monster is alive.
+ * No lazy initialization, no replacement of an existing same/different
+ * arena, no SAVE upgrade, and no weapon18 admission in this milestone.
+ * Caller must own the complete serialized map transition. */
+int EspNativeSubtype10World_begin(EspNativeSubtype10WorldSource source,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins);
+
+/* Fresh bootstrap after the actual MonsterState generation, before action
+ * dispatch. The renderer may already have activated a prefix in its original
+ * first-visible order; import that actual order atomically, not a rescan.
+ * A zero-enemy map owns neither MonsterState nor Position allocations.
+ * All views are borrowed from the serialized session; no SAVE migration. */
+int EspNativeSubtype10World_beginFreshMap(uint32_t arena, uint32_t enemyCount,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,
+    const uint16_t* activeSprites, uint32_t activeCount);
+
+/* Pure borrow of the actual private MonsterCombat provenance for initial
+ * fresh admission only; rejects pending/splash or wrong bound arena. */
+const EspNativeSubtype10DeathOrigins*
+EspNativeSubtype10World_freshDeathOrigins(uint32_t arena);
+
+/* Same pure quiescent borrow predicate as bootstrap; does not establish
+ * freshness, empty history, or authority inside pending combat/splash. */
+const EspNativeSubtype10DeathOrigins*
+EspNativeSubtype10World_quiescentDeathOrigins(uint32_t arena);
+
+/* Historical checkpoint admission after authoritative topology/monster
+ * restoration. A zero-enemy map owns no MonsterState or Position allocation;
+ * only this boundary may construct its empty logical roster from the arena
+ * and the independently supplied topology count. Nonempty views must match.
+ * Never call for a fresh map, even if a legacy checkpoint has no dead enemies. */
+int EspNativeSubtype10World_beginLegacyLoad(uint32_t arena, uint32_t enemyCount,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions);
+
+typedef enum EspNativeSubtype10LivingTransition_e {
+    ESP_SUBTYPE10_LIVING_ACTIVATE=1,
+    ESP_SUBTYPE10_LIVING_DEACTIVATE=2
+} EspNativeSubtype10LivingTransition;
+
+typedef enum EspNativeSubtype10LivingResult_e {
+    ESP_SUBTYPE10_LIVING_INVALID=0,
+    ESP_SUBTYPE10_LIVING_UNCHANGED=1,
+    ESP_SUBTYPE10_LIVING_COMMITTED=2
+} EspNativeSubtype10LivingResult;
+
+/* Commit-only mutation of a living member at an authenticated, serialized
+ * gameplay boundary. Caller supplies already acquired authoritative views and
+ * the actual MonsterCombat origins. No ensure, rendering, RNG, sound, turn,
+ * allocation, or historical activation-gate mutation. The enclosing caller
+ * must have completed fallible work (or own the joint rollback); never call
+ * from a speculative render or infer a deactivation from visibility.
+ * UNKNOWN history, stale/mismatched owners and dead members reject unchanged.
+ * The two ring orders alone may change; DROP-ONCE/reservations/fate/gib
+ * history are preserved exactly. Not an admission predicate for resurrection.
+ * Production composition is a separate transaction milestone. */
+EspNativeSubtype10LivingResult EspNativeSubtype10World_commitLivingTransition(
+    EspNativeSubtype10LivingTransition transition,uint16_t sprite,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins);
+
+/* Commit an ordered batch of distinct living sprite IDs after the enclosing
+ * gameplay owner has completed its fallible work. Existing active members
+ * are idempotent and do not move; new members append in supplied order.
+ * All inputs (including the last member) are checked before any world write.
+ * Borrowed views must remain authoritative and stable for this serialized
+ * call. This leaf neither captures renderer observations nor authenticates
+ * their producer/transaction; that belongs to the enclosing owner. */
+EspNativeSubtype10LivingResult EspNativeSubtype10World_commitActivationBatch(
+    const uint16_t* sprites,uint32_t count,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins);
+
+/* Subtype7 common-history publication. This does not publish the separate
+ * subtype7 catalog, MonsterState, Combat death origins, spatial receipts or
+ * renderer capture. The enclosing serialized transaction must already have
+ * staged those external effects and hold their exact inverse; nothing may
+ * observe the intermediate world before closure.
+ *
+ * The journal is caller-owned (not resident or SAVE), contains one 404 B
+ * before-image and an exact candidate, and binds its session to a borrowed
+ * MonsterState/Position view and the external SPECIAL origin image. The
+ * candidate is prepared against the original LIVE parent before that
+ * external owner's death publication. Stale/UNKNOWN or non-SPECIAL images
+ * refuse unchanged. A successful rollback is one-time and refuses if any
+ * owner diverged since publication. The journal must stay at the same address
+ * AND its before/after images, arena, epoch and parent must remain byte-exact
+ * until abort/rollback/finish; changing those fields fails closed. The outer
+ * caller may restore an accidentally modified journal in place to retry.
+ * This integrity fingerprint is not cryptographic. */
+typedef struct EspNativeSubtype10Subtype7Journal_s {
+    EspNativeSubtype10World before;
+    EspNativeSubtype10World after;
+    uint32_t arena;
+    uint32_t epoch;
+    uint16_t parent;
+    uint8_t open;
+    uint8_t reserved;
+} EspNativeSubtype10Subtype7Journal;
+
+/* Caller must have validated authored parent/children and birth flags via
+ * the subtype7 catalog and occupancy owner, rather than deriving them here.
+ * No owner writes on prepare. The provisional parent is still LIVE. */
+int EspNativeSubtype10World_prepareSubtype7(
+    uint16_t parent,uint32_t dropRoll,
+    unsigned firstBlocked,unsigned secondBlocked,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,
+    EspNativeSubtype10Subtype7Journal* out,uint8_t* classify);
+
+/* Extend the SAME open caller-owned journal during a serialized radial
+ * sequence. Earlier SPECIAL parents must already be published to the borrowed
+ * MonsterState/origin views; the next parent is still LIVE. The common world
+ * stays at journal.before until the final commit. On refusal neither journal,
+ * classify nor resident world changes. On success the new candidate is
+ * re-sealed in place; no additional resident owner, image or RNG.
+ * The outer caller owns ALL spatial/birth/MonsterCombat inverses. */
+int EspNativeSubtype10World_extendSubtype7(
+    EspNativeSubtype10Subtype7Journal* journal,
+    uint16_t parent,uint32_t dropRoll,
+    unsigned firstBlocked,unsigned secondBlocked,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,uint8_t* classify);
+
+/* Abandon an uncommitted candidate after restoring any staged external
+ * mutations. An open journal blocks session retirement. */
+int EspNativeSubtype10World_abortSubtype7(
+    EspNativeSubtype10Subtype7Journal* journal);
+
+/* Called only after parent MonsterState.alive becomes zero and the actual
+ * Combat origin is SPECIAL. All staged spatial changes are private. */
+int EspNativeSubtype10World_commitSubtype7(
+    EspNativeSubtype10Subtype7Journal* journal,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins);
+
+/* The outer caller must first restore the external MonsterState and origin
+ * to the exact original pre-death image, then call this inverse while no
+ * renderer/turn services have observed the transaction. */
+int EspNativeSubtype10World_rollbackSubtype7(
+    EspNativeSubtype10Subtype7Journal* journal,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins);
+
+/* Seal a committed common lifecycle transaction only AFTER the enclosing
+ * subtype7 spatial/catalog/MonsterCombat publication is complete. Refuse on
+ * stale resident owners; a successful seal releases the session lock and
+ * invalidates the caller-owned journal. No further rollback is possible. */
+int EspNativeSubtype10World_finishSubtype7(
+    EspNativeSubtype10Subtype7Journal* journal,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins);
+
+/* Pure identity borrow for explicit serialized session teardown, including
+ * failed admission after the immutable runtime has ceased to be available. */
+uint32_t EspNativeSubtype10World_boundArena(void);
+
+/* Pure read of the bound history, including UNKNOWN. Not a readiness
+ * predicate: later consumers must cross-check live owners and provider.
+ * Returned pointer is borrowed only within a serialized owner operation. */
+const EspNativeSubtype10World* EspNativeSubtype10World_view(uint32_t arena);
+
+/* Retire the exact bound arena only after all transactions are quiescent.
+ * Same-arena reload still requires explicit retirement at the boundary.
+ * No forced reset or hidden replacement on read. */
+int EspNativeSubtype10World_retire(uint32_t arena);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

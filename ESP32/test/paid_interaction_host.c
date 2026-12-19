@@ -282,6 +282,7 @@ void EspNativeGameplayActionEngine_markFreshFrame(void) { ++freshFrames; }
 int EspNativeTransitionPresentation_isLoadingActive(void) { return 0; }
 /* This scenario runs without a CHANGEMAP owner. Real present-gate guard. */
 int EspNativeGameplayTransition_isWaitingStats(void) { return 0; }
+int EspNativeGameplayLevelUp_isActive(void) { return 0; }
 int EspNativeGameplayLevelUp_filterGameplayPresent(void) { return 0; }
 /* The real frame compositor is compiled into this harness. A monster world
  * redraw must never leak a 3D present while automap owns the display. */
@@ -340,6 +341,17 @@ int EspNativeSpriteRenderer_blastShakeOffsets(uint32_t nowMs,
 int EspNativeSpriteRenderer_render(struct Render_s* render, EspNativeSpriteStats* out) {
     (void)render; ++spritePublications;
     memset(out, 0, sizeof(*out)); out->objects = out->hidden = 1U; return 0;
+}
+/* C4 adds a separate candidate route to the real compositor. This host
+ * must never enter it: credit/dialog tests have no capture or Automap batch.
+ * Do not fabricate successful sprite accounting for a collected frame. */
+int EspNativeSpriteRenderer_renderCollected(
+    struct Render_s* render,
+    struct EspNativeSubtype10FrameCollection_s* collection,
+    EspNativeSpriteStats* out) {
+    (void)render; (void)collection; (void)out;
+    assert(0 && "paid interaction must not enter collected renderer");
+    return 0;
 }
 int EspNativeSpriteRenderer_renderVisual(struct Render_s* render,
     const struct EspPlayerViewState_s* pose, EspNativeSpriteStats* out) {

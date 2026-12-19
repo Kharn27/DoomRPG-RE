@@ -39,6 +39,15 @@ int EspNativeRngReplayGuard_beginAttackProbe(Random_t* liveRandom);
 int EspNativeRngReplayGuard_endAttackProbe(Random_t* liveRandom,
                                            const Random_t* restoredBefore);
 
+/* Close a replay started with beginAttackProbe after its consumer has
+ * completed. On rollback or mismatch restore the exact pre-replay state
+ * and keep any crossed refill reserved, even after a long visual delay.
+ * Only an exact committed replay releases that reservation.
+ * Caller owns the paired world transaction; no further draws after close. */
+int EspNativeRngReplayGuard_finishAttackReplay(
+    Random_t* liveRandom, const Random_t* before,
+    const Random_t* expectedAfter, int commit);
+
 int EspNativeRngReplayGuard_beginProbeBoundary(Random_t* liveRandom,
                                                Random_t* outSaved,
                                                uint8_t* outPrepared);

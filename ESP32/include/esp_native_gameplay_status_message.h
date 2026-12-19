@@ -5,6 +5,7 @@
 
 #include "esp_map_events.h"
 #include "esp_map_status_message.h"
+#include "esp_world_scanout_receipt.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -55,6 +56,30 @@ int EspNativeGameplayStatusMessage_paintIfDirty(void);
  * not change. This is used after a fresh world frame or a higher-priority timed
  * message expires. No present occurs here. */
 int EspNativeGameplayStatusMessage_repaintCurrent(void);
+
+/* C5c2b captured status fallback paint lease. Only exact acknowledged
+ * physical WORLD publication may retire dirty. Timed feedback wins priority
+ * over this fallback; in that case statusPainted must remain zero.
+ * Serialized scope only: exclude owner reset/apply/rollback and map changes
+ * between capture and commit. Semantic equality is not a generation ID.
+ * A successful local paint is necessary but not sufficient for acknowledgment. */
+typedef struct EspNativeGameplayStatusPaintCandidate_s {
+    EspMapStatusMessageState baseline;
+    uint8_t dirty;
+    uint8_t ready;
+    uint8_t painted;
+} EspNativeGameplayStatusPaintCandidate;
+int EspNativeGameplayStatusMessage_preparePaintCandidate(
+    EspNativeGameplayStatusPaintCandidate* candidate);
+int EspNativeGameplayStatusMessage_canCommitPaintCandidate(
+    const EspNativeGameplayStatusPaintCandidate* candidate);
+int EspNativeGameplayStatusMessage_paintCandidate(
+    EspNativeGameplayStatusPaintCandidate* candidate);
+int EspNativeGameplayStatusMessage_commitPaintCandidate(
+    EspNativeGameplayStatusPaintCandidate* candidate,
+    Esp32PlatformVideoWorldReceipt receipt, int statusPainted);
+void EspNativeGameplayStatusMessage_abortPaintCandidate(
+    EspNativeGameplayStatusPaintCandidate* candidate);
 
 /* One allocation-free diagnostic dump of the resident FORCE_MESSAGE corpus. */
 void EspNativeGameplayStatusMessage_logCorpus(void);

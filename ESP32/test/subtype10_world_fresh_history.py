@@ -1,0 +1,200 @@
+"""Exact B5m-b2 C deltas; preserve all pre-existing historical inverses."""
+import hashlib
+
+EDITS = {
+    "esp_native_gameplay_monster_activation_gate.c": ("2199fc3403fc1e6699235b0b4b263d4abc89f195", [
+        ("void EspNativeGameplayMonsterActivation_reset(void) {",
+         "int EspNativeGameplayMonsterActivation_initialOrder(uint32_t arena,\n    const uint16_t** outSprites,uint32_t* outCount) {\n    if(!arena||!outSprites||!outCount)return 0;\n    if(!activationOwner.active){\n        if(activationOwner.sourceArenaFNV1a||activationOwner.activatedCount||\n           activationOwner.activeOrderCount||soundRestoreBaseline)return 0;\n        *outSprites=NULL;*outCount=0U;\n        return 1;\n    }\n    if(activationOwner.active!=1U||activationOwner.sourceArenaFNV1a!=arena||\n       activationOwner.selectionActive||soundRestoreBaseline||\n       activationOwner.activeOrderCount>MONSTER_ACTIVATION_MAX_ORDER||\n       activationOwner.activatedCount!=activationOwner.activeOrderCount)return 0;\n    *outSprites=activationOwner.activeOrderCount?activationOwner.activeOrder:NULL;\n    *outCount=activationOwner.activeOrderCount;\n    return 1;\n}\n\nvoid EspNativeGameplayMonsterActivation_reset(void) {"),
+    ]),
+    "esp_native_gameplay_monster_combat.c": ("7bc2db7af573bf94401f2fa415a8c274a82de8c2", [
+        ("#include \"esp_native_subtype10_presentation.h\"\n",
+         "#include \"esp_native_subtype10_presentation.h\"\n#include \"esp_native_subtype10_world.h\"\n"),
+        ("static void expirePain(void) {",
+         "const EspNativeSubtype10DeathOrigins*\nEspNativeSubtype10World_freshDeathOrigins(uint32_t arena){\n    if(!arena||combatOwner.pending.active||splashSequenceActive||\n       combatOwner.view.active>1U||\n       (combatOwner.view.active==1U&&combatOwner.view.sourceArenaFNV1a!=arena)||\n       (!combatOwner.view.active&&combatOwner.view.sourceArenaFNV1a))return NULL;\n    return &combatOwner.deathOrigins;\n}\n\nstatic void expirePain(void) {"),
+    ]),
+    "esp_native_gameplay_session.c": ("2b10c5c6c6c37e4da6cae2c5bd2417410cb474d8", [
+        ("    uint8_t checkpointResume;\n    uint8_t reserved[3];",
+         "    uint8_t checkpointResume;\n    uint8_t historyAdmitted;\n    uint8_t reserved[2];"),
+        ("static int settledView(const EspPlayerViewState* view) {",
+         "void EspNativeGameplaySession_failMonsterHistory(void) {\n    if(!sessionState.configured||sessionState.failed)return;\n    /* First action dispatch has not been admitted. Disarm the resident input\n     * callback even when the initial world frame was already presented. */\n    EspNativeResidentGameplay_reset();\n    failSession(\"subtype10 world admission\");\n}\n\nint EspNativeGameplaySession_admitMonsterHistory(void) {\n    if(!sessionState.configured||sessionState.failed)return 0;\n    const EspMapRuntimeView* runtime=EspMapRuntime_view();\n    const EspMapSpriteTopologyView* topology=EspMapSpriteTopology_view();\n    if(!runtime||!topology||!EspMapRuntime_isLoaded()||\n       !EspMapSpriteTopology_isReady()||!runtime->arenaFNV1a||\n       runtime->mapSpriteCount!=topology->spriteCount||\n       (sessionState.stage!=SESSION_STAGE_GAMEPLAY&&\n        sessionState.stage!=SESSION_STAGE_ACTIVE))goto reject;\n    if(sessionState.historyAdmitted){\n        const EspNativeSubtype10World* bound=EspNativeSubtype10World_view(runtime->arenaFNV1a);\n        if(bound&&bound->lifecycle.orderKnown==(sessionState.checkpointResume?0U:1U))\n            return 1;\n        goto reject;\n    }\n    /* Legacy admission happened after checkpoint projection adoption. An\n     * absent legacy owner is a contract failure, never a new fresh map. */\n    if(sessionState.checkpointResume||EspNativeSubtype10World_boundArena())goto reject;\n    const EspNativeGameplayMonsterView* monsters=EspNativeGameplayMonsterState_view();\n    const EspNativeGameplayMonsterPositionView* positions=NULL;\n    if(topology->enemyCount!=0U){\n        if(!monsters||monsters->count!=topology->enemyCount)goto reject;\n        positions=EspNativeGameplayMonsterPosition_view();\n        if(!positions)goto reject;\n    }\n    const EspNativeSubtype10DeathOrigins* origins=\n        EspNativeSubtype10World_freshDeathOrigins(runtime->arenaFNV1a);\n    const uint16_t* activeSprites=NULL;\n    uint32_t activeCount=0U;\n    if(!origins||!EspNativeGameplayMonsterActivation_initialOrder(runtime->arenaFNV1a,\n        &activeSprites,&activeCount)||\n       !EspNativeSubtype10World_beginFreshMap(runtime->arenaFNV1a,topology->enemyCount,\n        monsters,positions,origins,activeSprites,activeCount))goto reject;\n    sessionState.historyAdmitted=1U;\n    printf(\"[SUBTYPE10WORLD] BEGIN source=fresh-map arena=%08x monsters=%u activePrefix=%u history=known\\n\",\n           (unsigned int)runtime->arenaFNV1a,(unsigned int)topology->enemyCount,\n           (unsigned int)activeCount);\n    return 1;\nreject:\n    EspNativeGameplaySession_failMonsterHistory();\n    return 0;\n}\n\nstatic int settledView(const EspPlayerViewState* view) {"),
+        ("                printf(\"[SUBTYPE10WORLD] BEGIN source=legacy-load",
+         "                sessionState.historyAdmitted=1U;\n                printf(\"[SUBTYPE10WORLD] BEGIN source=legacy-load"),
+        ("        if (sessionState.stage == SESSION_STAGE_ACTIVE) {\n            EspNativeResidentGameplay_service(doomRpgBase);",
+         "        if (sessionState.stage == SESSION_STAGE_ACTIVE) {\n            /* The first outer service must bind history before any later\n             * resident input dispatch, even if an action gate was deferred. */\n            if(!sessionState.historyAdmitted){\n                EspNativeGameplaySession_failMonsterHistory();\n                return;\n            }\n            EspNativeResidentGameplay_service(doomRpgBase);"),
+    ]),
+    "esp_native_gameplay_monster_state.c": ("b8189e585db3658375ca00ecdecbc68e94a0d586", [
+        ("#include \"esp_native_gameplay_monster_state.h\"\n",
+         "#include \"esp_native_gameplay_monster_state.h\"\n#include \"esp_native_gameplay_session.h\"\n"),
+        ("        return EspNativeGameplayActionEngine_service(doomRpg);\n    }\n\n    if (!EspNativeGameplayMonsterState_ensure(doomRpg)) return 0;\n    return EspNativeGameplayActionEngine_service(doomRpg);",
+         "        if (!EspNativeGameplaySession_admitMonsterHistory()) return 0;\n        return EspNativeGameplayActionEngine_service(doomRpg);\n    }\n\n    if (!EspNativeGameplayMonsterState_ensure(doomRpg)) {\n        EspNativeGameplaySession_failMonsterHistory();\n        return 0;\n    }\n    if (!EspNativeGameplaySession_admitMonsterHistory()) return 0;\n    return EspNativeGameplayActionEngine_service(doomRpg);"),
+    ]),
+}
+
+# B5m-c2b1: strip only the exact capture scope additions before B5m-b2.
+CAPTURE_EDITS = [
+    [
+        "static uint32_t soundRestoreBaseline; /* no checkpoint ABI change */",
+        "static uint32_t soundRestoreBaseline; /* no checkpoint ABI change */\n/* Borrow, never a second resident observation journal. The ticket is not\n * reset on map reset, so a same-address/same-arena reuse cannot close a\n * later scope with an old receipt. No caller opens a production scope yet. */\nstatic EspNativeMonsterActivationCapture* captureOwner;\nstatic uint32_t captureTicket;\n_Static_assert(sizeof(EspNativeMonsterActivationCapture)==212U,\"capture budget\");"
+    ],
+    [
+        "static void resetForArena(uint32_t arena) {",
+        "static void resetForArena(uint32_t arena) {\n    captureOwner=NULL;"
+    ],
+    [
+        "int EspNativeGameplayMonsterActivation_observeVisible(uint16_t spriteIndex,",
+        "int EspNativeGameplayMonsterActivation_beginCapture(uint32_t arena,\n    EspNativeMonsterActivationCapture* capture){\n    const EspMapRuntimeView* runtime=EspMapRuntime_view();\n    if(!capture||captureOwner||captureTicket==UINT32_MAX||!arena||\n       !runtime||runtime->arenaFNV1a!=arena||\n       activationOwner.active>1U||\n       (activationOwner.active&&activationOwner.sourceArenaFNV1a!=arena)||\n       (!activationOwner.active&&activationOwner.sourceArenaFNV1a))return 0;\n    memset(capture,0,sizeof *capture);\n    capture->arena=arena;\n    capture->ticket=++captureTicket;\n    captureOwner=capture;\n    return 1;\n}\n\nconst EspNativeMonsterActivationCapture*\nEspNativeGameplayMonsterActivation_readCapture(\n    const EspNativeMonsterActivationCapture* capture,uint32_t ticket){\n    const EspMapRuntimeView* runtime=EspMapRuntime_view();\n    if(!capture||capture!=captureOwner||!ticket||ticket!=captureTicket||\n       capture->ticket!=ticket||!runtime||!capture->arena||\n       runtime->arenaFNV1a!=capture->arena||capture->failed||capture->reserved||\n       capture->count>ESP_NATIVE_MONSTER_ACTIVATION_CAPTURE_MAX)return NULL;\n    return capture;\n}\n\nint EspNativeGameplayMonsterActivation_abortCapture(\n    EspNativeMonsterActivationCapture* capture,uint32_t ticket){\n    /* Exact owner may discard even a poisoned or arena-stale capture. */\n    if(!capture||capture!=captureOwner||!ticket||ticket!=captureTicket)return 0;\n    captureOwner=NULL;\n    memset(capture,0,sizeof *capture);\n    return 1;\n}\n\nstatic int captureVisible(uint16_t spriteIndex,uint8_t subtype,uint16_t tileIndex){\n    EspNativeMonsterActivationCapture* capture=captureOwner;\n    const EspMapRuntimeView* runtime=EspMapRuntime_view();\n    if(!EspNativeGameplayMonsterActivation_readCapture(capture,captureTicket)||\n       !runtime||spriteIndex>=runtime->mapSpriteCount||\n       spriteIndex>=MONSTER_ACTIVATION_MAX_SPRITES||subtype>=14U||tileIndex>=1024U){\n        capture->failed=1U;\n        return 0;\n    }\n    /* Include even previously observed legacy members: current active\n     * membership is a different history and may need a real reactivation. */\n    for(uint16_t i=0U;i<capture->count;++i)\n        if(capture->sprites[i]==spriteIndex)return 1;\n    if(capture->count==ESP_NATIVE_MONSTER_ACTIVATION_CAPTURE_MAX){\n        capture->failed=1U;\n        return 0;\n    }\n    capture->sprites[capture->count++]=spriteIndex;\n    return 1;\n}\n\nint EspNativeGameplayMonsterActivation_observeVisible(uint16_t spriteIndex,"
+    ],
+    [
+        "    uint32_t before;\n    if (!ensureArena()) return 0;",
+        "    uint32_t before;\n    if(captureOwner)return captureVisible(spriteIndex,subtype,tileIndex);\n    if (!ensureArena()) return 0;"
+    ],
+    [
+        "void EspNativeGameplayMonsterActivation_reset(void) {",
+        "void EspNativeGameplayMonsterActivation_reset(void) {\n    captureOwner=NULL;"
+    ],
+    [
+        "    if (outSnapshot == NULL || !ensureArena()) return 0;",
+        "    if (captureOwner || outSnapshot == NULL || !ensureArena()) return 0;"
+    ],
+    [
+        "    if (runtime == NULL || runtime->arenaFNV1a == 0U ||\n        !EspNativeGameplayMonsterActivation_snapshotShapeValid(",
+        "    if (captureOwner || runtime == NULL || runtime->arenaFNV1a == 0U ||\n        !EspNativeGameplayMonsterActivation_snapshotShapeValid("
+    ],
+    [
+        "    (void)EspNativeGameplayDestructibleTurn_flush();",
+        "    if(captureOwner)return 0;\n    (void)EspNativeGameplayDestructibleTurn_flush();"
+    ]
+]
+
+# B5m-c2b2 exact joint publication delta, before the capture inverse.
+JOINT_EDITS = [
+    [
+        "#include \"esp_native_gameplay_monster_turn.h\"\n",
+        "#include \"esp_native_gameplay_monster_turn.h\"\n#include \"esp_native_subtype10_world.h\"\n"
+    ],
+    [
+        "static int captureVisible(uint16_t spriteIndex,uint8_t subtype,uint16_t tileIndex){",
+        "/* Check the old gate without ensure, reset, copying its image or invoking\n * consumers. Dead historical members may still belong to its prefix. */\nstatic int captureGateValid(uint32_t arena,const EspNativeGameplayMonsterView* monsters){\n    if(activationOwner.active>1U||\n       activationOwner.sourceArenaFNV1a!=(activationOwner.active?arena:0U)||\n       activationOwner.activeOrderCount>MONSTER_ACTIVATION_MAX_ORDER||\n       activationOwner.activatedCount!=activationOwner.activeOrderCount||\n       soundRestoreBaseline>activationOwner.activeOrderCount||\n       (!activationOwner.active&&(activationOwner.activeOrderCount||\n         activationOwner.deferredCount||activationOwner.selectionActive||\n         activationOwner.filtered.active||activationOwner.actualAttackProbesSeen||\n         activationOwner.deliveredAttackProbes)))return 0;\n    uint16_t bits=0U;\n    for(uint16_t s=0U;s<MONSTER_ACTIVATION_MAX_SPRITES;++s)\n        if(isActivated(s))++bits;\n    if(bits!=activationOwner.activeOrderCount)return 0;\n    for(uint16_t i=0U;i<MONSTER_ACTIVATION_MAX_ORDER;++i){\n        const uint16_t sprite=activationOwner.activeOrder[i];\n        if(i>=activationOwner.activeOrderCount){\n            if(sprite)return 0;\n            continue;\n        }\n        if(!isActivated(sprite)||EspNativeMonsterLifecycle_ordinal(monsters,sprite)<0)return 0;\n        for(uint16_t j=0U;j<i;++j)if(activationOwner.activeOrder[j]==sprite)return 0;\n    }\n    return 1;\n}\n\nint EspNativeGameplayMonsterActivation_commitCapture(\n    EspNativeMonsterActivationCapture* capture,uint32_t ticket,\n    const EspNativeGameplayMonsterView* monsters,\n    const EspNativeGameplayMonsterPositionView* positions,\n    const EspNativeSubtype10DeathOrigins* origins){\n    const EspMapRuntimeView* runtime=EspMapRuntime_view();\n    if(!EspNativeGameplayMonsterActivation_readCapture(capture,ticket)||\n       !runtime||!monsters||monsters->sourceArenaFNV1a!=capture->arena||\n       !EspNativeMonsterLifecycle_roster(monsters)||\n       !captureGateValid(capture->arena,monsters))return 0;\n    uint16_t newMembers=0U;\n    for(uint16_t i=0U;i<capture->count;++i){\n        const uint16_t sprite=capture->sprites[i];\n        if(sprite>=runtime->mapSpriteCount||sprite>=MONSTER_ACTIVATION_MAX_SPRITES||\n           EspNativeMonsterLifecycle_ordinal(monsters,sprite)<0)return 0;\n        if(!isActivated(sprite))++newMembers;\n    }\n    const uint16_t first=activationOwner.activeOrderCount;\n    const uint16_t available=(uint16_t)(MONSTER_ACTIVATION_MAX_ORDER-first);\n    const uint16_t deferred=newMembers>available?(uint16_t)(newMembers-available):0U;\n    if(activationOwner.deferredCount>UINT32_MAX-deferred)return 0;\n    /* This is the final fallible call. It rejects the complete batch before\n     * writing, including duplicates, UNKNOWN, dead or inconsistent owners.\n     * Its success proves the final roster and position identities for logs. */\n    const EspNativeSubtype10LivingResult result=EspNativeSubtype10World_commitActivationBatch(\n        capture->sprites,capture->count,monsters,positions,origins);\n    if(result==ESP_SUBTYPE10_LIVING_INVALID)return 0;\n\n    /* Serialized joint publication: no fallible call, observer or audit\n     * callback between the world write and completion of the old gate.\n     * Cold gate initialization matches resetForArena's private state;\n     * emit diagnostic/audit effects only after both owners are committed. */\n    const int cold=!activationOwner.active&&capture->count!=0U;\n    if(cold){\n        memset(&activationOwner,0,sizeof activationOwner);\n        activationOwner.sourceArenaFNV1a=capture->arena;\n        activationOwner.filtered.lastAttackerSpriteIndex=MONSTER_ACTIVATION_NO_SPRITE;\n        activationOwner.selectedSprite=MONSTER_ACTIVATION_NO_SPRITE;\n        activationOwner.active=1U;\n    }\n    for(uint16_t i=0U;i<capture->count;++i){\n        const uint16_t sprite=capture->sprites[i];\n        if(isActivated(sprite)||activationOwner.activeOrderCount==MONSTER_ACTIVATION_MAX_ORDER)continue;\n        activationOwner.activeBits[sprite>>3U]|=(uint8_t)(1U<<(sprite&7U));\n        activationOwner.activeOrder[activationOwner.activeOrderCount++]=sprite;\n        ++activationOwner.activatedCount;\n    }\n    activationOwner.deferredCount+=deferred;\n    const uint16_t captured=capture->count;\n    captureOwner=NULL;\n    memset(capture,0,sizeof *capture);\n#if defined(ARDUINO) && defined(DOOMRPG_ESP32)\n    if(cold||activationOwner.activeOrderCount!=first||result==ESP_SUBTYPE10_LIVING_COMMITTED)\n        EspRedrawAudit_event(ESP_REDRAW_ACTIVATION);\n#endif\n    /* Final authoritative metadata, not reconstructed observation-time tile. */\n    for(uint16_t i=first;i<activationOwner.activeOrderCount;++i){\n        const uint16_t sprite=activationOwner.activeOrder[i];\n        const int ordinal=EspNativeMonsterLifecycle_ordinal(monsters,sprite);\n        printf(\"[MONSTERACT] ACTIVE sprite=%u subtype=%u tile=%u activeCount=%u activationOrder=%u source=transaction-final\\\\n\",\n            (unsigned)sprite,(unsigned)monsters->records[ordinal].subtype,\n            (unsigned)positions->records[ordinal].tileIndex,(unsigned)(i+1U),(unsigned)i);\n    }\n    printf(\"[MONSTERACT] CAPTURE-COMMIT observed=%u gateAdded=%u gateDeferred=%u world=%u cold=%u\\\\n\",\n        (unsigned)captured,(unsigned)(activationOwner.activeOrderCount-first),\n        (unsigned)deferred,(unsigned)result,(unsigned)cold);\n    return 1;\n}\n\nstatic int captureVisible(uint16_t spriteIndex,uint8_t subtype,uint16_t tileIndex){"
+    ]
+]
+
+def restore_pre_subtype10_activation_joint(data: bytes) -> bytes:
+    # C2b2-R: restore the two original escaped diagnostic terminators first.
+    for marker in (b"source=transaction-final", b"world=%u cold=%u"):
+        corrected = marker + b"\\n"
+        original = marker + b"\\\\n"
+        assert data.count(corrected) == 1, "B5m-c2b2-R diagnostic delta drift"
+        data = data.replace(corrected, original, 1)
+    assert hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest() == "ac9236f8f91d147ff18b5dcbf87ae231d8019728", "B5m-c2b2 activation blob drift"
+    for old, new in reversed(JOINT_EDITS):
+        old, new = old.encode(), new.encode()
+        assert data.count(new) == 1, "B5m-c2b2 exact activation delta drift"
+        data = data.replace(new, old, 1)
+    assert hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest() == "35db65d40e4813794dbc7f4146577c207448bced", "B5m-c2b1 activation blob drift"
+    return data
+
+def restore_pre_subtype10_activation_capture(data: bytes) -> bytes:
+    data = restore_pre_subtype10_activation_joint(data)
+    for old, new in reversed(CAPTURE_EDITS):
+        old, new = old.encode(), new.encode()
+        assert data.count(new) == 1, "B5m-c2b1 exact activation delta drift"
+        data = data.replace(new, old, 1)
+    assert hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest() == "4754ada2cb7fcaa4717266108b259705ed5b92f6", "B5m-c2a activation blob drift"
+    return data
+
+# C2b3a: strip only the exact new pure borrow bodies before older inverses.
+ROTATION_BORROWS = {
+    "esp_native_gameplay_monster_position.c": ("d9c0dc2caa93eed3e3c581b6f72bbb42f7019c4f", "int EspNativeGameplayMonsterPosition_borrow(uint32_t arena,\n    const EspNativeGameplayMonsterPositionView** out) {\n    const EspMapRuntimeView* runtime=EspMapRuntime_view();\n    const EspNativeGameplayMonsterView* monsters=EspNativeGameplayMonsterState_view();\n    if(!out||!arena||!runtime||runtime->arenaFNV1a!=arena||pendingRestore)return 0;\n    if(!monsters){\n        if(positionRecords||positionView.active||positionView.records||\n           positionView.count||positionView.sourceArenaFNV1a)return 0;\n        *out=NULL;\n        return 1;\n    }\n    if(!monsters->records||!monsters->count||\n       monsters->count>ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT||\n       monsters->sourceArenaFNV1a!=arena||!positionRecords||\n       positionView.active!=1U||positionView.records!=positionRecords||\n       positionView.sourceArenaFNV1a!=arena||positionView.count!=monsters->count||\n       positionView.ownerBytes!=monsters->count*sizeof(*positionRecords))return 0;\n    for(uint32_t i=0U;i<monsters->count;++i)\n        if(positionRecords[i].spriteIndex!=monsters->records[i].spriteIndex)return 0;\n    if(positionView.stateFNV1a!=recordsFNV())return 0;\n    *out=&positionView;\n    return 1;\n}\n\n"),
+    "esp_native_gameplay_monster_combat.c": ("c87a4363771f1807992c1030b3a000852aeae0c6", "const EspNativeSubtype10DeathOrigins*\nEspNativeSubtype10World_quiescentDeathOrigins(uint32_t arena){\n    /* The existing borrow predicate is independent of historical contents.\n     * Do not use this route inside pending combat or splash transactions. */\n    return EspNativeSubtype10World_freshDeathOrigins(arena);\n}\n\n"),
+}
+
+def restore_pre_subtype7_merge(name: str, data: bytes) -> bytes:
+    """Undo ONLY subtype7's additive branch hooks before subtype10 Git history.
+
+    The restored source must be byte-identical to the actual imported subtype10
+    parent. This is a merge provenance adapter, not a new historical baseline.
+    """
+    if name == "esp_native_gameplay_session.c":
+        blocks = (
+            b'#include "esp_native_subtype7_owner.h"\n',
+            b"    EspNativeSubtype7Owner_reset();\n",
+            b"""            /* Map-local identity/lifecycle only. Combat admission stays gated. */
+            if (!EspNativeSubtype7Owner_admit()) {
+                failSession("subtype7 lifecycle admission");
+                return;
+            }
+""",
+        )
+        if blocks[0] not in data:
+            assert all(block not in data for block in blocks[1:]), "subtype7 session partial-merge drift"
+            return data
+        for block in blocks:
+            assert data.count(block) == 1, "subtype7 session exact merge drift"
+            data = data.replace(block, b"", 1)
+        assert hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest() == (
+            "670647f6767fdb64a7a0e7b416b339693f10c851"
+        ), "subtype7 session predecessor identity drift"
+    elif name == "esp_native_gameplay_monster_position.c":
+        headers = (
+            b'#include "esp_native_subtype7_spatial.h"\n',
+            b'#include "esp_native_subtype7_owner.h"\n',
+        )
+        tail = b"\n/* Subtype7 first-birth is a relocation of existing hidden records"
+        if tail not in data:
+            assert all(header not in data for header in headers), "subtype7 position partial-merge drift"
+            return data
+        assert data.count(tail) == 1, "subtype7 spatial tail drift"
+        data = data[:data.index(tail)]
+        for header in headers:
+            assert data.count(header) == 1, "subtype7 position include drift"
+            data = data.replace(header, b"", 1)
+        assert hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest() == (
+            "2139a053629346bd322d7ea4f814f528a1ba89d1"
+        ), "subtype7 position predecessor identity drift"
+    return data
+
+
+def restore_pre_subtype10_rotation_borrows(name: str, data: bytes) -> bytes:
+    data = restore_pre_subtype7_merge(name, data)
+    if name not in ROTATION_BORROWS:
+        return data
+    blob, body = ROTATION_BORROWS[name]
+    body = body.encode()
+    assert data.count(body) == 1, (name, "C2b3a borrow delta drift")
+    data = data.replace(body, b"", 1)
+    assert hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest() == blob, (name, "C2b2-R blob drift")
+    return data
+
+def restore_pre_subtype10_world_fresh(name: str, data: bytes) -> bytes:
+    data = restore_pre_subtype10_rotation_borrows(name, data)
+    if name == "esp_native_gameplay_monster_activation_gate.c":
+        data = restore_pre_subtype10_activation_capture(data)
+    if name not in EDITS:
+        return data
+    blob, edits = EDITS[name]
+    for old, new in reversed(edits):
+        old, new = old.encode(), new.encode()
+        assert data.count(new) == 1, (name, "B5m-b2 exact delta drift")
+        data = data.replace(new, old, 1)
+    assert hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest() == blob, (name, "B5m-b1 blob drift")
+    return data
+
+def check_fresh_routes(src):
+    for name in ROTATION_BORROWS:
+        restore_pre_subtype10_rotation_borrows(name, (src / name).read_bytes())
+    for name in EDITS:
+        restore_pre_subtype10_world_fresh(name, (src / name).read_bytes())
+    state = (src / "esp_native_gameplay_monster_state.c").read_text()
+    action = state[state.index("int EspNativeGameplayMonsterState_actionService("):state.index("void EspNativeGameplayMonsterState_actionReset(")]
+    bind = "EspNativeGameplaySession_admitMonsterHistory()"
+    assert action.count(bind) == 2
+    assert action.index(bind) < action.index("EspNativeGameplayActionEngine_service(doomRpg)")
+    assert action.index("EspNativeGameplayMonsterState_ensure(doomRpg)") < action.rindex(bind) < action.rindex("EspNativeGameplayActionEngine_service(doomRpg)")
+    assert action.index("EspNativeGameplaySession_failMonsterHistory()") < action.rindex(bind)
+    session = (src / "esp_native_gameplay_session.c").read_text()
+    assert session.count("EspNativeSubtype10World_beginFreshMap(") == 1
+    assert session.count("sessionState.historyAdmitted=1U;") == 2
+    assert session.index("sessionState.checkpointResume||EspNativeSubtype10World_boundArena()") < session.index("EspNativeSubtype10World_beginFreshMap(")
+    assert session.index("EspNativeGameplayMonsterActivation_initialOrder(") < session.index("EspNativeSubtype10World_beginFreshMap(")
+    assert session.index("EspNativeSubtype10World_beginLegacyLoad(") < session.rindex("sessionState.historyAdmitted=1U;")
+    assert session.index("if(!sessionState.historyAdmitted){") < session.rindex("EspNativeResidentGameplay_service(doomRpgBase);")

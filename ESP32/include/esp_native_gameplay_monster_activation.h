@@ -51,6 +51,52 @@ uint32_t EspNativeGameplayMonsterActivation_soundRestoreBaseline(void);
 int EspNativeGameplayMonsterActivation_getOrdered(uint32_t ordinal,
                                                   uint16_t* outSpriteIndex);
 
+/* Read-only serialized fresh-bootstrap prefix. No ensure/reset, no
+ * activation or audio publication. The borrowed array is not a SAVE image. */
+int EspNativeGameplayMonsterActivation_initialOrder(uint32_t arena,
+    const uint16_t** outSprites,uint32_t* outCount);
+
+/* Transaction-owned ordered observations, not the first-ever gate or a SAVE
+ * snapshot. The serialized outer owner keeps this storage alive and does not
+ * write it while borrowed. One scope only; no nested capture or turn service.
+ * Begin does not ensure/rebind the gate. Ticket is nonzero and never reused
+ * even after reset; reset invalidates the borrow. Capture alone cannot commit
+ * world history or publish the old gate. The matching outer owner must close
+ * or abort before releasing storage. */
+#define ESP_NATIVE_MONSTER_ACTIVATION_CAPTURE_MAX 100U
+typedef struct EspNativeMonsterActivationCapture_s {
+    uint32_t arena;
+    uint32_t ticket;
+    uint16_t sprites[ESP_NATIVE_MONSTER_ACTIVATION_CAPTURE_MAX];
+    uint16_t count;
+    uint8_t failed;
+    uint8_t reserved;
+} EspNativeMonsterActivationCapture;
+
+int EspNativeGameplayMonsterActivation_beginCapture(uint32_t arena,
+    EspNativeMonsterActivationCapture* capture);
+const EspNativeMonsterActivationCapture*
+EspNativeGameplayMonsterActivation_readCapture(
+    const EspNativeMonsterActivationCapture* capture,uint32_t ticket);
+int EspNativeGameplayMonsterActivation_abortCapture(
+    EspNativeMonsterActivationCapture* capture,uint32_t ticket);
+
+struct EspNativeGameplayMonsterView_s;
+struct EspNativeGameplayMonsterPositionView_s;
+struct EspNativeSubtype10DeathOrigins_s;
+/* Commit only at the serialized outer gameplay success boundary. The exact
+ * capture stays open on refusal; success consumes it, including empty/replay
+ * batches. World history must be known and consistent with final live owners.
+ * Old gate retains its first-ever prefix of 64; overflow is deferred there
+ * once per distinct observation in this scope, not lost from the live ring.
+ * No other fallible operation may follow unless the caller owns joint undo.
+ * No UNKNOWN fallback, automatic death repair or production admission. */
+int EspNativeGameplayMonsterActivation_commitCapture(
+    EspNativeMonsterActivationCapture* capture,uint32_t ticket,
+    const struct EspNativeGameplayMonsterView_s* monsters,
+    const struct EspNativeGameplayMonsterPositionView_s* positions,
+    const struct EspNativeSubtype10DeathOrigins_s* origins);
+
 void EspNativeGameplayMonsterActivation_reset(void);
 int EspNativeGameplayMonsterActivation_snapshot(
     EspNativeGameplayMonsterActivationSnapshot* outSnapshot);

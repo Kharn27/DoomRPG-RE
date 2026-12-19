@@ -216,6 +216,20 @@ void EspNativeGameplayCrateState_reset(void) {
     }
 }
 
+int EspNativeGameplayCrateState_isResident(void) {
+    const EspMapRuntimeView* runtime=EspMapRuntime_view();
+    const EspPlayerViewState* playerView=EspPlayerView_view();
+    return runtime && runtime->arenaFNV1a && runtime->mapSpriteCount &&
+        runtime->mapSpriteCount<=CRATE_MAX_SPRITES &&
+        playerView && playerView->active==1U && playerView->targetMapId &&
+        EspMapSpriteTopology_isReady() && EspEntityDefTypeCatalog_isReady() &&
+        crateState && crateState->view.active &&
+        crateState->view.sourceArenaFNV1a==runtime->arenaFNV1a &&
+        crateState->view.spriteCount==runtime->mapSpriteCount &&
+        crateState->view.targetMapId==playerView->targetMapId &&
+        !crateState->view.fatal;
+}
+
 int EspNativeGameplayCrateState_ensure(void) {
     const EspMapRuntimeView* runtime = EspMapRuntime_view();
     const EspPlayerViewState* playerView = EspPlayerView_view();
@@ -723,4 +737,22 @@ int EspNativeGameplayCrateState_resolveOutcome(
     *outOutcome = ESP_NATIVE_GAMEPLAY_CRATE_OUTCOME_TRANSFORM;
     *outEffectiveDefTile = tile;
     return 1;
+}
+
+/* Read-only admission: ensure() must take its existing-owner fast path
+ * throughout a serialized speculative trace. */
+int EspNativeGameplayCrateState_isResidentForCurrentMap(void) {
+    const EspMapRuntimeView* runtime = EspMapRuntime_view();
+    const EspPlayerViewState* playerView = EspPlayerView_view();
+    return runtime != NULL && runtime->arenaFNV1a != 0U &&
+        runtime->mapSpriteCount != 0U &&
+        runtime->mapSpriteCount <= CRATE_MAX_SPRITES &&
+        playerView != NULL && playerView->active == 1U &&
+        playerView->targetMapId != 0U &&
+        EspMapSpriteTopology_isReady() && EspEntityDefTypeCatalog_isReady() &&
+        crateState != NULL && crateState->view.active != 0U &&
+        crateState->view.fatal == 0U &&
+        crateState->view.sourceArenaFNV1a == runtime->arenaFNV1a &&
+        crateState->view.spriteCount == runtime->mapSpriteCount &&
+        crateState->view.targetMapId == playerView->targetMapId;
 }
