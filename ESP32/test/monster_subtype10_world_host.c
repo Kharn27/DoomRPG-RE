@@ -585,9 +585,17 @@ static void exerciseSubtype7Radial(void){
         const EspNativeSubtype10World original=*EspNativeSubtype10World_view(arena);
         assert(EspNativeSubtype10World_prepareSubtype7(20U,100U,1U,0U,
             &monsters,&positions,&origins,&j,&classify));
+        /* Parent is still alive: prepared fate cannot be borrowed yet. */
+        const EspNativeSubtype10World* leased=&original;
+        assert(!EspNativeSubtype10World_borrowSubtype7Candidate(
+            &j,&monsters,&positions,&origins,&leased));
+        assert(leased==&original);
         records[0].alive=0U;
         assert(EspNativeSubtype10DeathOrigin_write(
             &origins,0U,ESP_SUBTYPE10_DEATH_SPECIAL));
+        assert(EspNativeSubtype10World_borrowSubtype7Candidate(
+            &j,&monsters,&positions,&origins,&leased));
+        assert(leased==&j.after);
         const EspNativeSubtype10Subtype7Journal pending=j;
         classify=0xa5U;
         /* Repeating the already hidden parent cannot change the candidate. */
@@ -602,6 +610,11 @@ static void exerciseSubtype7Radial(void){
         records[4].defTile=30U;
         assert(EspNativeSubtype10World_extendSubtype7(&j,30U,100U,0U,1U,
             &monsters,&positions,&origins,&classify));
+        /* A second uncommitted parent must not be offered to BirthBatch. */
+        leased=&original;
+        assert(!EspNativeSubtype10World_borrowSubtype7Candidate(
+            &j,&monsters,&positions,&origins,&leased));
+        assert(leased==&original);
         assert(!memcmp(EspNativeSubtype10World_view(arena),
             &original,sizeof original));
         assert(EspNativeMonsterLifecycle_raw(&j.after.lifecycle,0U)==
@@ -614,12 +627,33 @@ static void exerciseSubtype7Radial(void){
         records[3].alive=0U;
         assert(EspNativeSubtype10DeathOrigin_write(
             &origins,3U,ESP_SUBTYPE10_DEATH_SPECIAL));
+        assert(EspNativeSubtype10World_borrowSubtype7Candidate(
+            &j,&monsters,&positions,&origins,&leased));
+        assert(leased==&j.after);
+        /* Pointer identity and journal integrity matter even for reads. */
+        const EspNativeSubtype10Subtype7Journal impostor=j;
+        leased=&original;
+        assert(!EspNativeSubtype10World_borrowSubtype7Candidate(
+            &impostor,&monsters,&positions,&origins,&leased));
+        assert(leased==&original);
+        j.after.lifecycle.entityGib[0]^=0x04U;
+        assert(!EspNativeSubtype10World_borrowSubtype7Candidate(
+            &j,&monsters,&positions,&origins,&leased));
+        assert(leased==&original);
+        j.after.lifecycle.entityGib[0]^=0x04U;
+        assert(EspNativeSubtype10World_borrowSubtype7Candidate(
+            &j,&monsters,&positions,&origins,&leased));
+        assert(leased==&j.after);
         /* A generic NORMAL/HIDDEN origin can be structurally valid but must
          * not stand in for the second family SPECIAL death at commit. */
         assert(EspNativeSubtype10DeathOrigin_write(
             &origins,3U,ESP_SUBTYPE10_DEATH_NORMAL));
         assert(EspNativeSubtype10Reservations_valid(&j.after.reservations,
             &j.after.lifecycle,&monsters,&positions,&origins));
+        leased=&original;
+        assert(!EspNativeSubtype10World_borrowSubtype7Candidate(
+            &j,&monsters,&positions,&origins,&leased));
+        assert(leased==&original);
         assert(!EspNativeSubtype10World_commitSubtype7(
             &j,&monsters,&positions,&origins));
         assert(!memcmp(EspNativeSubtype10World_view(arena),
@@ -628,6 +662,10 @@ static void exerciseSubtype7Radial(void){
             &origins,3U,ESP_SUBTYPE10_DEATH_SPECIAL));
         assert(EspNativeSubtype10World_commitSubtype7(
             &j,&monsters,&positions,&origins));
+        leased=&original;
+        assert(!EspNativeSubtype10World_borrowSubtype7Candidate(
+            &j,&monsters,&positions,&origins,&leased));
+        assert(leased==&original);
         assert(EspNativeSubtype10Reservations_valid(
             &EspNativeSubtype10World_view(arena)->reservations,
             &EspNativeSubtype10World_view(arena)->lifecycle,
@@ -662,7 +700,7 @@ static void exerciseSubtype7Radial(void){
         }
         assert(EspNativeSubtype10World_retire(arena));
     }
-    puts("[SUBTYPE10-S7-RADIAL] PASS two-families=one-journal extend=atomic finalSpecial=all rollback=global finish=all");
+    puts("[SUBTYPE10-S7-RADIAL] PASS two-families=one-journal extend=atomic finalSpecial=all rollback=global finish=all borrow=precommit-only");
 }
 
 int main(void){
