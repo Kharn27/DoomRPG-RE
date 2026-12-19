@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include "esp_native_gameplay_hud_direction.h"
+#include "esp_world_scanout_receipt.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -27,6 +28,25 @@ int EspNativeGameplayProjectionOverlay_getEntity(
 int EspNativeGameplayProjectionOverlay_afterHudDirectionRender(
     uint8_t angle,
     EspNativeGameplayHudDirectionStats* outStats);
+
+/* Candidate-only bottom HUD raster. Serialized caller supplies fresh pixels
+ * and excludes owner mutations/reentry until commit or abort. Active pain is
+ * deliberately refused; its independent presentation lease is not staged here.
+ * Failed raster/abort requires fresh framebuffer recovery, not pixel rollback.
+ * No new resident state. Commit only after full scanout AND outer publication. */
+typedef struct EspNativeProjectionHudCandidate_s {
+    const void* framebuffer;
+    uint32_t beforePlayer, beforePain, player, pain;
+    uint8_t beforeMap, map, painted, angle;
+} EspNativeProjectionHudCandidate;
+int EspNativeGameplayProjectionOverlay_paintCandidate(
+    uint8_t angle, EspNativeGameplayHudDirectionStats* stats,
+    EspNativeProjectionHudCandidate* candidate);
+int EspNativeGameplayProjectionOverlay_commitCandidate(
+    EspNativeProjectionHudCandidate* candidate,
+    Esp32PlatformVideoWorldReceipt receipt);
+void EspNativeGameplayProjectionOverlay_abortCandidate(
+    EspNativeProjectionHudCandidate* candidate);
 
 #ifdef __cplusplus
 }
