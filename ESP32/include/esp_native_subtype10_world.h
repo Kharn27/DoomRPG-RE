@@ -166,6 +166,21 @@ int EspNativeSubtype10World_prepareSubtype7(
     const EspNativeSubtype10DeathOrigins* origins,
     EspNativeSubtype10Subtype7Journal* out,uint8_t* classify);
 
+/* Extend the SAME open caller-owned journal during a serialized radial
+ * sequence. Earlier SPECIAL parents must already be published to the borrowed
+ * MonsterState/origin views; the next parent is still LIVE. The common world
+ * stays at journal.before until the final commit. On refusal neither journal,
+ * classify nor resident world changes. On success the new candidate is
+ * re-sealed in place; no additional resident owner, image or RNG.
+ * The outer caller owns ALL spatial/birth/MonsterCombat inverses. */
+int EspNativeSubtype10World_extendSubtype7(
+    EspNativeSubtype10Subtype7Journal* journal,
+    uint16_t parent,uint32_t dropRoll,
+    unsigned firstBlocked,unsigned secondBlocked,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,uint8_t* classify);
+
 /* Abandon an uncommitted candidate after restoring any staged external
  * mutations. An open journal blocks session retirement. */
 int EspNativeSubtype10World_abortSubtype7(
