@@ -181,6 +181,23 @@ int EspNativeSubtype10World_extendSubtype7(
     const EspNativeGameplayMonsterPositionView* positions,
     const EspNativeSubtype10DeathOrigins* origins,uint8_t* classify);
 
+/* Read-only validated lease of the fully staged common-history candidate
+ * for the enclosing subtype7 BirthBatch LifeRead provider. The caller must
+ * have staged ALL parents dead SPECIAL in its external MonsterCombat owner.
+ * The resident common world remains unchanged; every new hidden parent is
+ * authenticated against the original before-image and actual external
+ * MonsterState/Position/provenance. No allocation, RNG, renderer or SAVE.
+ * Returns zero without touching *out on stale/partial/tampered input.
+ * The borrowed pointer is valid only until the next extend, commit,
+ * rollback, abort or finish; never retain it across owner mutations.
+ * This is NOT a right to publish the catalog or activate a child. */
+int EspNativeSubtype10World_borrowSubtype7Candidate(
+    const EspNativeSubtype10Subtype7Journal* journal,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,
+    const EspNativeSubtype10World** out);
+
 /* Abandon an uncommitted candidate after restoring any staged external
  * mutations. An open journal blocks session retirement. */
 int EspNativeSubtype10World_abortSubtype7(
