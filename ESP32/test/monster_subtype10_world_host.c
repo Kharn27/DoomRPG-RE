@@ -598,6 +598,19 @@ static void exerciseSubtype7Radial(void){
         assert(leased==&j.after);
         const EspNativeSubtype10Subtype7Journal pending=j;
         classify=0xa5U;
+        /* The first parent may be shape-valid HIDDEN/NORMAL, but that is
+         * not the earlier SPECIAL origin required to extend the batch. */
+        assert(EspNativeSubtype10DeathOrigin_write(
+            &origins,0U,ESP_SUBTYPE10_DEATH_NORMAL));
+        assert(EspNativeSubtype10Reservations_valid(
+            &j.after.reservations,&j.after.lifecycle,&monsters,&positions,&origins));
+        assert(!EspNativeSubtype10World_extendSubtype7(&j,30U,100U,0U,1U,
+            &monsters,&positions,&origins,&classify));
+        assert(classify==0xa5U&&!memcmp(&j,&pending,sizeof pending));
+        assert(!memcmp(EspNativeSubtype10World_view(arena),
+            &original,sizeof original));
+        assert(EspNativeSubtype10DeathOrigin_write(
+            &origins,0U,ESP_SUBTYPE10_DEATH_SPECIAL));
         /* Repeating the already hidden parent cannot change the candidate. */
         assert(!EspNativeSubtype10World_extendSubtype7(&j,20U,100U,0U,0U,
             &monsters,&positions,&origins,&classify));
@@ -700,7 +713,7 @@ static void exerciseSubtype7Radial(void){
         }
         assert(EspNativeSubtype10World_retire(arena));
     }
-    puts("[SUBTYPE10-S7-RADIAL] PASS two-families=one-journal extend=atomic finalSpecial=all rollback=global finish=all borrow=precommit-only");
+    puts("[SUBTYPE10-S7-RADIAL] PASS two-families=one-journal extend=atomic priorSpecial=required finalSpecial=all rollback=global finish=all borrow=precommit-only");
 }
 
 int main(void){
