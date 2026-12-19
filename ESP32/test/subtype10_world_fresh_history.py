@@ -108,7 +108,54 @@ ROTATION_BORROWS = {
     "esp_native_gameplay_monster_combat.c": ("c87a4363771f1807992c1030b3a000852aeae0c6", "const EspNativeSubtype10DeathOrigins*\nEspNativeSubtype10World_quiescentDeathOrigins(uint32_t arena){\n    /* The existing borrow predicate is independent of historical contents.\n     * Do not use this route inside pending combat or splash transactions. */\n    return EspNativeSubtype10World_freshDeathOrigins(arena);\n}\n\n"),
 }
 
+def restore_pre_subtype7_merge(name: str, data: bytes) -> bytes:
+    """Undo ONLY subtype7's additive branch hooks before subtype10 Git history.
+
+    The restored source must be byte-identical to the actual imported subtype10
+    parent. This is a merge provenance adapter, not a new historical baseline.
+    """
+    if name == "esp_native_gameplay_session.c":
+        blocks = (
+            b'#include "esp_native_subtype7_owner.h"\n',
+            b"    EspNativeSubtype7Owner_reset();\n",
+            b"""            /* Map-local identity/lifecycle only. Combat admission stays gated. */
+            if (!EspNativeSubtype7Owner_admit()) {
+                failSession("subtype7 lifecycle admission");
+                return;
+            }
+""",
+        )
+        if blocks[0] not in data:
+            assert all(block not in data for block in blocks[1:]), "subtype7 session partial-merge drift"
+            return data
+        for block in blocks:
+            assert data.count(block) == 1, "subtype7 session exact merge drift"
+            data = data.replace(block, b"", 1)
+        assert hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest() == (
+            "670647f6767fdb64a7a0e7b416b339693f10c851"
+        ), "subtype7 session predecessor identity drift"
+    elif name == "esp_native_gameplay_monster_position.c":
+        headers = (
+            b'#include "esp_native_subtype7_spatial.h"\n',
+            b'#include "esp_native_subtype7_owner.h"\n',
+        )
+        tail = b"\n/* Subtype7 first-birth is a relocation of existing hidden records"
+        if tail not in data:
+            assert all(header not in data for header in headers), "subtype7 position partial-merge drift"
+            return data
+        assert data.count(tail) == 1, "subtype7 spatial tail drift"
+        data = data[:data.index(tail)]
+        for header in headers:
+            assert data.count(header) == 1, "subtype7 position include drift"
+            data = data.replace(header, b"", 1)
+        assert hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest() == (
+            "2139a053629346bd322d7ea4f814f528a1ba89d1"
+        ), "subtype7 position predecessor identity drift"
+    return data
+
+
 def restore_pre_subtype10_rotation_borrows(name: str, data: bytes) -> bytes:
+    data = restore_pre_subtype7_merge(name, data)
     if name not in ROTATION_BORROWS:
         return data
     blob, body = ROTATION_BORROWS[name]

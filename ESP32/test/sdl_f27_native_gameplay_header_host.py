@@ -245,15 +245,6 @@ def original_body_parity() -> None:
         if filename == "esp_native_gameplay_session.c":
             from subtype10_world_session_history import restore_pre_subtype10_world_session
             current = restore_pre_subtype10_world_session(current)
-        if filename == "esp_native_gameplay_session.c":
-            # P1c1: invert exactly the three additive lifecycle admission/reset hooks.
-            for block in (
-                "#include \"esp_native_subtype7_owner.h\"\n".encode("ascii"),
-                "    EspNativeSubtype7Owner_reset();\n".encode("ascii"),
-                "            /* Map-local identity/lifecycle only. Combat admission stays gated. */\n            if (!EspNativeSubtype7Owner_admit()) {\n                failSession(\"subtype7 lifecycle admission\");\n                return;\n            }\n".encode("ascii"),
-            ):
-                assert current.count(block) == 1, "subtype7 session delta drift"
-                current = current.replace(block, b"", 1)
         if filename == "esp_native_gameplay_action_engine.c":
             from game_barrel_radius_history import restore_pre_barrel_radius
             current = restore_pre_barrel_radius(current)
