@@ -907,6 +907,9 @@ jobs:
       - name: ARCH-RC5 HUD direction post-projection parity and adverse cleanup
         run: python ESP32/test/native_hud_direction_posthook_host.py
 
+      - name: GAME-AI-14 C5c3 exact HUD candidate ticket and six fail-closed mutants
+        run: python ESP32/test/native_projection_hud_candidate_host.py
+
       - name: ARCH-RC6 native input reset transition-first parity and adverse guards
         run: python ESP32/test/native_input_reset_boundary_host.py
 
