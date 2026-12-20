@@ -67,7 +67,7 @@ static bool mallocAllowed = true;
 static int bmpFailAt = 0, blitFailAt = 0;
 static unsigned int opens = 0, closes = 0, bmpCalls = 0, blitCalls = 0;
 static unsigned int allocations = 0, releases = 0, liveScratch = 0;
-static unsigned int postCalls = 0, postOrderFailures = 0;
+static unsigned int postCalls = 0, postOrderFailures = 0, statusCalls = 0;
 
 static void* trackedMalloc(size_t n) {
     if (!mallocAllowed) return nullptr;
@@ -94,6 +94,7 @@ void* Esp32PlatformVideo_framebuffer() {
 size_t Esp32PlatformVideo_framebufferSizeBytes() { return sizeof(screen); }
 int EspNativeGameplayStatusMessage_isReady() { return statusReady ? 1 : 0; }
 int EspNativeGameplayStatusMessage_paintIfDirty() {
+    ++statusCalls;
     return statusPaintAllowed ? 1 : 0;
 }
 int EspNativeIndexedBmp_open(const char* name, EspNativeIndexedBmp* out,
@@ -152,7 +153,7 @@ static void reset() {
     bmpFailAt = blitFailAt = 0;
     opens = closes = bmpCalls = blitCalls = 0;
     allocations = releases = liveScratch = 0;
-    postCalls = postOrderFailures = 0;
+    postCalls = postOrderFailures = statusCalls = 0;
 }
 static EspNativeGameplayHudDirectionStats stats;
 static void invoke(uint8_t angle, int expected, unsigned int posts,
@@ -228,6 +229,19 @@ int main() {
     statusReady = true;
     invoke(64U, 1, 1U); // successful optional dirty paint
 
+    reset();
+    statusReady = true;
+    statusPaintAllowed = false;
+    postAllowed = false;
+    assert(EspNativeGameplayHudDirection_paintCandidate(64U, &stats) == 1);
+    assert(stats.rendered == 1U && stats.resourcesValidated == 3U);
+    assert(statusCalls == 0U && postCalls == 0U);
+    assert(opens == 1U && closes == 1U && allocations == releases);
+    reset();
+    blitFailAt = 1;
+    assert(EspNativeGameplayHudDirection_paintCandidate(64U, &stats) == 0);
+    assert(stats.rendered == 0U && postCalls == 0U && statusCalls == 0U);
+    assert(!packOpen && liveScratch == 0U);
     return 0;
 }
 '''
@@ -246,7 +260,10 @@ def harness(owner: str, hook: str, original: str) -> str:
     ]
     return "\n".join([PREFIX, macros, scratch] + helpers + [
         "#define malloc trackedMalloc", "#define free trackedFree",
-        hook, owner, "#undef malloc", "#undef free", SUFFIX])
+        hook, owner,
+        extract(hud, "int EspNativeGameplayHudDirection_render("),
+        extract(hud, "int EspNativeGameplayHudDirection_paintCandidate("),
+        "#undef malloc", "#undef free", SUFFIX])
 
 
 def run(source: str, expect_ok: bool) -> None:
@@ -272,7 +289,7 @@ def main() -> None:
     overlay = OVERLAY.read_text()
     header = ABI.read_text()
     ini = INI.read_text()
-    owner = extract(hud, "int EspNativeGameplayHudDirection_render(")
+    owner = extract(hud, "static int renderCompass(")
     hook = extract(overlay,
                    "int EspNativeGameplayProjectionOverlay_afterHudDirectionRender(")
     post = "EspNativeGameplayProjectionOverlay_afterHudDirectionRender("
@@ -295,6 +312,8 @@ def main() -> None:
     run(harness(owner, hook, hud), True)
 
     owner_bad = [
+        owner.replace("if (!legacy) return 1;", "if (!legacy && false) return 1;"),
+        owner.replace("if (legacy && EspNativeGameplayStatusMessage_isReady()", "if (EspNativeGameplayStatusMessage_isReady()"),
         owner.replace("return " + post + "\n        angle, outStats);", "return 1;"),
         owner.replace("    free(scratch);\n", ""),
         owner.replace("    if (!ok) return 0;\n", ""),
@@ -331,8 +350,8 @@ def main() -> None:
             run(harness(owner, changed, hud), False)
         except AssertionError as error:
             raise AssertionError(f"hook negative fixture {i}: {error}") from error
-    print("PASS ARCH-RC5 real-source C++: 12 HUD direction parity/error "
-          "cases and 12 adverse post/cleanup/guard mutations; no pixel golden")
+    print("PASS ARCH-RC5 real-source C++: 14 HUD direction parity/error "
+          "cases and 14 adverse post/cleanup/guard mutations; no pixel golden")
 
 
 if __name__ == "__main__":
