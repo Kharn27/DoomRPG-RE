@@ -123,6 +123,27 @@ for filename, (sha, aliases) in REFERENCES.items():
             "RC24 historical physical-present entry drift")
         restored = restored.replace("Esp32PlatformVideo_presentBase",
                                     "__real_Esp32PlatformVideo_present")
+        # Real CYD PASSWORD suffix extension is newer than the archived
+        # SDL-F18/GC-SCRIPT histories; reverse that exact delta first.
+        old_suffix = """/* These additional effects have an explicit post-dialog publication commit.
+ * Do not admit them into uncommitted password/SELECT prefixes. */
+static int dialogSuffix(const EspMapEventDescriptor* descriptor, uint8_t start) {
+    EspMapByteCode previous;
+    return start != 0U && EspMapEvents_getCommand(descriptor, start - 1U, &previous) &&
+           (previous.id == 8U || previous.id == 26U);
+}"""
+        new_suffix = """/* A successful PASSWORD also pauses the original script. Its continuation
+ * is executed only after VALID and the correct code, then published through
+ * the same rollback/feedback transaction as a closed dialog. Keep EV_MESSAGE
+ * and sound forbidden in speculative SELECT and pre-password prefixes. */
+static int dialogSuffix(const EspMapEventDescriptor* descriptor, uint8_t start) {
+    EspMapByteCode previous;
+    return start != 0U && EspMapEvents_getCommand(descriptor, start - 1U, &previous) &&
+           (previous.id == 8U || previous.id == 26U ||
+            previous.id == ESP_MAP_OPCODE_PASSWORD);
+}"""
+        assert restored.count(new_suffix) == 1, "CYD PASSWORD inverse drift"
+        restored = restored.replace(new_suffix, old_suffix, 1)
         from arch_rc11_history import restore_pre_rc11_event_chain
         restored = restore_pre_rc11_event_chain(restored)
     if filename == "esp_native_resident_gameplay.c":
