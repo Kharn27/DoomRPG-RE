@@ -134,6 +134,30 @@ def restore_pre_subtype7_merge(name: str, data: bytes) -> bytes:
         assert hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest() == (
             "670647f6767fdb64a7a0e7b416b339693f10c851"
         ), "subtype7 session predecessor identity drift"
+    elif name == "esp_native_gameplay_monster_state.c":
+        # CYD real-hardware 2026-12-20: remove only the new re-entrant LOAD
+        # action-service barrier before verifying the frozen B5m history.
+        # Keep the original SHA literal and all older inverse checks strict.
+        header = b'#include "esp_native_transition_presentation.h"\n'
+        barrier = b"""    /* In-game LOAD may replace the entire session inside HUB SELECT. The
+     * surrounding old action tick can still reach this producer once after
+     * SessionCoordinator_reset(), before the new checkpoint's FIRST_FRAME.
+     * Do not ensure monsters or ask the new history owner to admit an old
+     * action while the loading presentation has not armed resident PAK.
+     * Existing normal first-map and post-cache admission are unchanged. */
+    if (!EspAssetPack_isResident() &&
+        EspNativeTransitionPresentation_isLoadingActive()) {
+        printf("[MONSTERSTATE] LOAD-BARRIER owner=transition phase=pre-resident admission=deferred mutation=no\\n");
+        return 1;
+    }
+
+"""
+        assert data.count(header) == 1, "CYD LOAD header drift"
+        assert data.count(barrier) == 1, "CYD LOAD barrier drift"
+        data = data.replace(header, b"", 1).replace(barrier, b"", 1)
+        assert hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest() == (
+            "c77295f74a9e170ab615b7c51025de775737fa87"
+        ), "CYD LOAD original monsterState blob identity drift"
     elif name == "esp_native_gameplay_monster_position.c":
         headers = (
             b'#include "esp_native_subtype7_spatial.h"\n',
