@@ -44,6 +44,35 @@ extern unsigned int DoomRPG_GetUpTimeMS(void);
 static uint32_t lastPaintedPlayerFNV;
 static uint32_t lastPaintedPainTag;
 static uint8_t lastPaintedMapId;
+/* Serialized, ephemeral HUD ticket only; never saved or used as a pixel
+ * receipt. It authenticates the sole candidate across paint/commit/abort. */
+static uint32_t hudCandidateEpoch;
+static uint32_t hudCandidateSeal;
+static uint8_t hudCandidateBusy;
+
+static uint32_t hudCandidateFingerprint(
+    const EspNativeProjectionHudCandidate* candidate) {
+    uint32_t hash = 2166136261U;
+    const uint8_t* bytes = (const uint8_t*)candidate;
+    size_t i;
+    for (i = 0U; i < offsetof(EspNativeProjectionHudCandidate, seal); ++i)
+        hash = (hash ^ bytes[i]) * 16777619U;
+    bytes = (const uint8_t*)&candidate->beforeMap;
+    for (i = 0U; i < sizeof(candidate->beforeMap) +
+                           sizeof(candidate->map) +
+                           sizeof(candidate->painted) +
+                           sizeof(candidate->angle); ++i)
+        hash = (hash ^ bytes[i]) * 16777619U;
+    return hash;
+}
+
+static int hudCandidateOwns(
+    const EspNativeProjectionHudCandidate* candidate) {
+    return candidate && hudCandidateBusy == 1U &&
+           candidate->epoch == hudCandidateEpoch &&
+           candidate->seal == hudCandidateSeal &&
+           hudCandidateFingerprint(candidate) == hudCandidateSeal;
+}
 /* One shared bounded BMP decode workspace: no malloc/free at every hit. */
 static EspNativeIndexedBmp hudPaintBmp;
 
@@ -415,20 +444,33 @@ int EspNativeGameplayProjectionOverlay_paintCandidate(
     EspNativeProjectionHudCandidate* candidate) {
     const EspNativeGameplayHudState* hud = EspNativeGameplayHud_view();
     EspNativeProjectionHudCandidate next = {0};
-    if (!candidate || !stats || candidate->painted ||
+    uint32_t epoch;
+    if (!candidate || !stats || hudCandidateBusy ||
+        hudCandidateEpoch == UINT32_MAX ||
         !hud || hud->active != 1U || hud->painted != 1U ||
         directionChar(angle) == '\0' ||
-        EspNativePlayerPainVisual_isActive(DoomRPG_GetUpTimeMS())) return 0;
+        EspNativePlayerPainVisual_isActive(DoomRPG_GetUpTimeMS()))
+        return 0;
+    epoch = hudCandidateEpoch + 1U;
     next.framebuffer = Esp32PlatformVideo_framebuffer();
     next.beforePlayer = lastPaintedPlayerFNV;
     next.beforePain = lastPaintedPainTag;
     next.beforeMap = lastPaintedMapId;
     next.angle = angle;
+    next.epoch = epoch;
     if (!next.framebuffer ||
         !repaintPlayerHudImpl(angle, stats, &next) || !next.painted ||
         EspNativePlayerPainVisual_isActive(DoomRPG_GetUpTimeMS()) ||
         next.pain != EspNativePlayerPainVisual_tag(DoomRPG_GetUpTimeMS()) ||
-        next.player != EspNativeGameplayPlayerState_fingerprint()) return 0;
+        next.player != EspNativeGameplayPlayerState_fingerprint())
+        return 0;
+    next.seal = hudCandidateFingerprint(&next);
+    /* Publish the ticket only after the actual raster and every read-only
+     * postcondition. Failed raster leaves zero resident candidate state;
+     * callers must still recover speculative pixels with a fresh frame. */
+    hudCandidateEpoch = epoch;
+    hudCandidateSeal = next.seal;
+    hudCandidateBusy = 1U;
     *candidate = next;
     return 1;
 }
@@ -437,7 +479,8 @@ int EspNativeGameplayProjectionOverlay_commitCandidate(
     EspNativeProjectionHudCandidate* candidate,
     Esp32PlatformVideoWorldReceipt receipt) {
     const EspNativeGameplayHudState* hud = EspNativeGameplayHud_view();
-    if (!candidate || candidate->painted != 1U ||
+    if (!hudCandidateOwns(candidate) ||
+        candidate->painted != 1U ||
         receipt != ESP_WORLD_SCANOUT_FULL_TRANSFER_RETURNED ||
         !hud || hud->active != 1U || hud->painted != 1U ||
         candidate->framebuffer != Esp32PlatformVideo_framebuffer() ||
@@ -447,17 +490,25 @@ int EspNativeGameplayProjectionOverlay_commitCandidate(
         candidate->map != hud->model.targetMapId ||
         candidate->player != EspNativeGameplayPlayerState_fingerprint() ||
         candidate->pain != EspNativePlayerPainVisual_tag(DoomRPG_GetUpTimeMS()) ||
-        EspNativePlayerPainVisual_isActive(DoomRPG_GetUpTimeMS())) return 0;
+        EspNativePlayerPainVisual_isActive(DoomRPG_GetUpTimeMS()))
+        return 0;
     lastPaintedPlayerFNV = candidate->player;
     lastPaintedPainTag = candidate->pain;
     lastPaintedMapId = candidate->map;
+    hudCandidateBusy = 0U;
+    hudCandidateSeal = 0U;
     memset(candidate, 0, sizeof(*candidate));
     return 1;
 }
 
 void EspNativeGameplayProjectionOverlay_abortCandidate(
     EspNativeProjectionHudCandidate* candidate) {
-    if (candidate) memset(candidate, 0, sizeof(*candidate));
+    /* A copy or modified ticket cannot close somebody else's session. The
+     * legitimate caller may restore its exact bytes to retry cancellation. */
+    if (!hudCandidateOwns(candidate)) return;
+    hudCandidateBusy = 0U;
+    hudCandidateSeal = 0U;
+    memset(candidate, 0, sizeof(*candidate));
 }
 
 int EspNativeGameplayProjectionOverlay_getVisualState(
