@@ -898,6 +898,9 @@ jobs:
       - name: ARCH-RC12 three dialog wraps retired, actual NOTE begin and 11 mutants
         run: python ESP32/test/native_dialog_chain_boundary_host.py
 
+      - name: CYD hardware regression - Sector 2 PASSWORD continuation and HUB LOAD
+        run: python3 ESP32/test/native_password_load_hardware_regression.py
+
       - name: ARCH-RC2 resident stats reset explicit-hook parity and negative fixtures
         run: python ESP32/test/native_resident_stats_reset_boundary_host.py
 

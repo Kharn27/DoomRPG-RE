@@ -205,12 +205,15 @@ static int eventDescriptorForIndex(uint16_t eventIndex,
 
 static int readInteractionText(uint32_t index, char* text, size_t capacity);
 
-/* These additional effects have an explicit post-dialog publication commit.
- * Do not admit them into uncommitted password/SELECT prefixes. */
+/* A successful PASSWORD also pauses the original script. Its continuation
+ * is executed only after VALID and the correct code, then published through
+ * the same rollback/feedback transaction as a closed dialog. Keep EV_MESSAGE
+ * and sound forbidden in speculative SELECT and pre-password prefixes. */
 static int dialogSuffix(const EspMapEventDescriptor* descriptor, uint8_t start) {
     EspMapByteCode previous;
     return start != 0U && EspMapEvents_getCommand(descriptor, start - 1U, &previous) &&
-           (previous.id == 8U || previous.id == 26U);
+           (previous.id == 8U || previous.id == 26U ||
+            previous.id == ESP_MAP_OPCODE_PASSWORD);
 }
 
 static int stageMessage(const char* text) {
