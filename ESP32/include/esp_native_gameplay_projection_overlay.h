@@ -53,6 +53,9 @@ int EspNativeGameplayProjectionOverlay_commitCandidate(
     Esp32PlatformVideoWorldReceipt receipt);
 void EspNativeGameplayProjectionOverlay_abortCandidate(
     EspNativeProjectionHudCandidate* candidate);
+/* Read-only serialized admission: legacy compass/status must not repaint
+ * or acknowledge while an outer HUD candidate owns speculative pixels. */
+int EspNativeGameplayProjectionOverlay_candidateActive(void);
 
 #ifdef __cplusplus
 }
