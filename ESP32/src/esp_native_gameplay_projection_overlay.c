@@ -50,6 +50,8 @@ static uint32_t hudCandidateEpoch;
 static uint32_t hudCandidateSeal;
 static EspNativeProjectionHudCandidate* hudCandidateOwner;
 static uint8_t hudCandidateBusy;
+/* A candidate is a one-shot renderer session. Refuse all legacy HUD
+ * acknowledgements while its pixels may be speculative. */
 
 static uint32_t hudCandidateFingerprint(
     const EspNativeProjectionHudCandidate* candidate) {
@@ -438,6 +440,7 @@ done:
 
 static int repaintPlayerHud(uint8_t angle,
                             EspNativeGameplayHudDirectionStats* outStats) {
+    if (hudCandidateBusy) return 0;
     return repaintPlayerHudImpl(angle, outStats, NULL);
 }
 
