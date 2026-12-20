@@ -30,7 +30,8 @@ int EspNativeGameplayProjectionOverlay_afterHudDirectionRender(
     EspNativeGameplayHudDirectionStats* outStats);
 
 /* Candidate-only bottom HUD raster. One in-flight process-local transaction
- * is authorized by epoch + integrity seal, not a caller-forgeable painted bit.
+ * is authorized by caller pointer + epoch + integrity seal, not a
+ * caller-forgeable painted bit. Copies cannot publish or cancel the session.
  * Serialized caller supplies fresh pixels and excludes owner mutations/reentry
  * until commit or abort. Active pain is deliberately refused; its independent
  * presentation lease is not staged here. Failed raster/abort requires fresh
