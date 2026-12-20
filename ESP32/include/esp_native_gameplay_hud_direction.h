@@ -28,6 +28,12 @@ int EspNativeGameplayHudDirection_render(
     uint8_t angle,
     EspNativeGameplayHudDirectionStats* outStats);
 
+/* Raster only: no StatusMessage acknowledgement or player projection hook.
+ * Uses the existing bounded transient BMP workspace. On failure pixels may
+ * be partial; the enclosing fresh-frame transaction must recover them. */
+int EspNativeGameplayHudDirection_paintCandidate(
+    uint8_t angle, EspNativeGameplayHudDirectionStats* outStats);
+
 #ifdef __cplusplus
 }
 #endif
