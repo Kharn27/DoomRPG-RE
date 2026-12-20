@@ -508,6 +508,10 @@ int EspNativeGameplayProjectionOverlay_commitCandidate(
     return 1;
 }
 
+int EspNativeGameplayProjectionOverlay_candidateActive(void) {
+    return hudCandidateBusy == 1U;
+}
+
 void EspNativeGameplayProjectionOverlay_abortCandidate(
     EspNativeProjectionHudCandidate* candidate) {
     /* A copy or modified ticket cannot close somebody else's session. The
