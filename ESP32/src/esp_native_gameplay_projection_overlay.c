@@ -48,6 +48,7 @@ static uint8_t lastPaintedMapId;
  * receipt. It authenticates the sole candidate across paint/commit/abort. */
 static uint32_t hudCandidateEpoch;
 static uint32_t hudCandidateSeal;
+static EspNativeProjectionHudCandidate* hudCandidateOwner;
 static uint8_t hudCandidateBusy;
 
 static uint32_t hudCandidateFingerprint(
@@ -68,7 +69,8 @@ static uint32_t hudCandidateFingerprint(
 
 static int hudCandidateOwns(
     const EspNativeProjectionHudCandidate* candidate) {
-    return candidate && hudCandidateBusy == 1U &&
+    return candidate && candidate == hudCandidateOwner &&
+           hudCandidateBusy == 1U &&
            candidate->epoch == hudCandidateEpoch &&
            candidate->seal == hudCandidateSeal &&
            hudCandidateFingerprint(candidate) == hudCandidateSeal;
@@ -470,6 +472,7 @@ int EspNativeGameplayProjectionOverlay_paintCandidate(
      * callers must still recover speculative pixels with a fresh frame. */
     hudCandidateEpoch = epoch;
     hudCandidateSeal = next.seal;
+    hudCandidateOwner = candidate;
     hudCandidateBusy = 1U;
     *candidate = next;
     return 1;
@@ -497,6 +500,7 @@ int EspNativeGameplayProjectionOverlay_commitCandidate(
     lastPaintedMapId = candidate->map;
     hudCandidateBusy = 0U;
     hudCandidateSeal = 0U;
+    hudCandidateOwner = NULL;
     memset(candidate, 0, sizeof(*candidate));
     return 1;
 }
@@ -508,6 +512,7 @@ void EspNativeGameplayProjectionOverlay_abortCandidate(
     if (!hudCandidateOwns(candidate)) return;
     hudCandidateBusy = 0U;
     hudCandidateSeal = 0U;
+    hudCandidateOwner = NULL;
     memset(candidate, 0, sizeof(*candidate));
 }
 
