@@ -146,6 +146,11 @@ static int renderCompass(
 
     if (outStats != NULL) memset(outStats, 0, sizeof(*outStats));
     if (outStats == NULL) return 0;
+    /* The former status dirty-paint happened BEFORE the projection posthook.
+     * Reject a legacy call before touching either HUD owner while a fresh
+     * candidate controls speculative pixels. Existing serial, no reentry. */
+    if (legacy && EspNativeGameplayProjectionOverlay_candidateActive())
+        return 0;
     c = directionChar(angle);
     if (c == '\0' || EspAssetPack_isOpen()) return 0;
 
