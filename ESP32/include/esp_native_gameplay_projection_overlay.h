@@ -29,14 +29,19 @@ int EspNativeGameplayProjectionOverlay_afterHudDirectionRender(
     uint8_t angle,
     EspNativeGameplayHudDirectionStats* outStats);
 
-/* Candidate-only bottom HUD raster. Serialized caller supplies fresh pixels
- * and excludes owner mutations/reentry until commit or abort. Active pain is
- * deliberately refused; its independent presentation lease is not staged here.
- * Failed raster/abort requires fresh framebuffer recovery, not pixel rollback.
- * No new resident state. Commit only after full scanout AND outer publication. */
+/* Candidate-only bottom HUD raster. One in-flight process-local transaction
+ * is authorized by epoch + integrity seal, not a caller-forgeable painted bit.
+ * Serialized caller supplies fresh pixels and excludes owner mutations/reentry
+ * until commit or abort. Active pain is deliberately refused; its independent
+ * presentation lease is not staged here. Failed raster/abort requires fresh
+ * framebuffer recovery, not pixel rollback. No new resident HUD image or
+ * framebuffer. Commit only after full scanout AND outer publication.
+ * The caller must present exactly this frame and exclude other painters.
+ * An indeterminate LCD transfer requires fresh-frame recovery. */
 typedef struct EspNativeProjectionHudCandidate_s {
     const void* framebuffer;
     uint32_t beforePlayer, beforePain, player, pain;
+    uint32_t epoch, seal;
     uint8_t beforeMap, map, painted, angle;
 } EspNativeProjectionHudCandidate;
 int EspNativeGameplayProjectionOverlay_paintCandidate(
