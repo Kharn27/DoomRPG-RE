@@ -129,9 +129,11 @@ static void statusCases(void) {
     hudCandidateBusyMock=0;
     assert(EspNativeGameplayStatusMessage_paintIfDirty());
     assert(tiles==1 && owner.dirty==0);
+    assert(EspNativeGameplayStatusMessage_repaintCurrent());
+    assert(tiles==2 && owner.dirty==0);
     hudCandidateBusyMock=1;
     assert(!EspNativeGameplayStatusMessage_paintIfDirty());
-    assert(tiles==1 && owner.dirty==0);
+    assert(tiles==2 && owner.dirty==0);
     hudCandidateBusyMock=0;
     for (unsigned r=0;r<4;++r) for (int selected=0;selected<2;++selected) {
         fixture();
@@ -295,6 +297,9 @@ def run(name, s, a, good):
         assert (result.returncode==0)==good, (name,result.stderr.decode())
 run("real", status, action, True)
 mutants = [
+    ("status direct repaint interleave", "s",
+     "int EspNativeGameplayStatusMessage_repaintCurrent(void) {\n    if (EspNativeGameplayProjectionOverlay_candidateActive()) return 0;",
+     "int EspNativeGameplayStatusMessage_repaintCurrent(void) {\n    if (0) return 0;"),
     ("status legacy interleave", "s",
      "int EspNativeGameplayStatusMessage_paintIfDirty(void) {\n    if (EspNativeGameplayProjectionOverlay_candidateActive()) return 0;",
      "int EspNativeGameplayStatusMessage_paintIfDirty(void) {\n    if (0) return 0;"),
@@ -313,4 +318,4 @@ for name, which, old, new in mutants:
     assert src.count(old)==1, name
     changed=src.replace(old,new)
     run(name,changed if which=="s" else status,changed if which=="a" else action,False)
-print("C5c2b actual StatusMessage / fresh ActionFeedback + FacingLabel top-bar PASS; ten compiled mutants rejected")
+print("C5c2b actual StatusMessage / fresh ActionFeedback + FacingLabel top-bar PASS; eleven compiled mutants rejected")
