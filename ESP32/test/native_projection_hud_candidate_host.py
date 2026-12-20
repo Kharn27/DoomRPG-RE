@@ -124,6 +124,12 @@ int main(void) {
     assert(!EspNativeGameplayProjectionOverlay_commitCandidate(
         &candidate, ESP_WORLD_SCANOUT_FULL_TRANSFER_RETURNED));
     candidate.map ^= 1U;
+    /* Angle is not independently checked by the live player fingerprint;
+     * this mutation MUST be rejected by the journal integrity seal. */
+    candidate.angle ^= 64U;
+    assert(!EspNativeGameplayProjectionOverlay_commitCandidate(
+        &candidate, ESP_WORLD_SCANOUT_FULL_TRANSFER_RETURNED));
+    candidate.angle ^= 64U;
     playerFNV ^= 1U;
     assert(!EspNativeGameplayProjectionOverlay_commitCandidate(
         &candidate, ESP_WORLD_SCANOUT_FULL_TRANSFER_RETURNED));
