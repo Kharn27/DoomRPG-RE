@@ -63,6 +63,7 @@ struct EspNativeIndexedBmpStats {
 static uint16_t screen[160U * 120U];
 static bool packOpen = false, openAllowed = true, framebufferAllowed = true;
 static bool statusReady = false, statusPaintAllowed = true, postAllowed = true;
+static bool candidateActive = false;
 static bool mallocAllowed = true;
 static int bmpFailAt = 0, blitFailAt = 0;
 static unsigned int opens = 0, closes = 0, bmpCalls = 0, blitCalls = 0;
@@ -92,6 +93,9 @@ void* Esp32PlatformVideo_framebuffer() {
     return framebufferAllowed ? screen : nullptr;
 }
 size_t Esp32PlatformVideo_framebufferSizeBytes() { return sizeof(screen); }
+int EspNativeGameplayProjectionOverlay_candidateActive() {
+    return candidateActive ? 1 : 0;
+}
 int EspNativeGameplayStatusMessage_isReady() { return statusReady ? 1 : 0; }
 int EspNativeGameplayStatusMessage_paintIfDirty() {
     ++statusCalls;
@@ -147,6 +151,7 @@ static void reset() {
     openAllowed = true;
     framebufferAllowed = true;
     statusReady = false;
+    candidateActive = false;
     statusPaintAllowed = true;
     postAllowed = true;
     mallocAllowed = true;
@@ -232,6 +237,13 @@ int main() {
     reset();
     statusReady = true;
     statusPaintAllowed = false;
+    candidateActive = true;
+    invoke(64U, 0, 0U, 0U, 0U); // no legacy status or raster while open
+    assert(statusCalls == 0U && bmpCalls == 0U && postCalls == 0U);
+
+    reset();
+    statusReady = true;
+    statusPaintAllowed = false;
     postAllowed = false;
     assert(EspNativeGameplayHudDirection_paintCandidate(64U, &stats) == 1);
     assert(stats.rendered == 1U && stats.resourcesValidated == 3U);
@@ -312,6 +324,8 @@ def main() -> None:
     run(harness(owner, hook, hud), True)
 
     owner_bad = [
+        owner.replace("if (legacy && EspNativeGameplayProjectionOverlay_candidateActive())",
+                      "if (false && EspNativeGameplayProjectionOverlay_candidateActive())"),
         owner.replace("if (!legacy) return 1;", "if (!legacy && false) return 1;"),
         owner.replace("if (legacy && EspNativeGameplayStatusMessage_isReady()", "if (EspNativeGameplayStatusMessage_isReady()"),
         owner.replace("return " + post + "\n        angle, outStats);", "return 1;"),
@@ -350,8 +364,8 @@ def main() -> None:
             run(harness(owner, changed, hud), False)
         except AssertionError as error:
             raise AssertionError(f"hook negative fixture {i}: {error}") from error
-    print("PASS ARCH-RC5 real-source C++: 14 HUD direction parity/error "
-          "cases and 14 adverse post/cleanup/guard mutations; no pixel golden")
+    print("PASS ARCH-RC5 real-source C++: 15 HUD direction parity/error "
+          "cases and 15 adverse post/cleanup/guard mutations; no pixel golden")
 
 
 if __name__ == "__main__":
