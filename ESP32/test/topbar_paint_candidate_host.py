@@ -296,8 +296,8 @@ def run(name, s, a, good):
 run("real", status, action, True)
 mutants = [
     ("status legacy interleave", "s",
-     "if (EspNativeGameplayProjectionOverlay_candidateActive()) return 0;",
-     "if (0) return 0;"),
+     "int EspNativeGameplayStatusMessage_paintIfDirty(void) {\n    if (EspNativeGameplayProjectionOverlay_candidateActive()) return 0;",
+     "int EspNativeGameplayStatusMessage_paintIfDirty(void) {\n    if (0) return 0;"),
     ("status receipt", "s", "receipt == ESP_WORLD_SCANOUT_FULL_TRANSFER_RETURNED", "((void)receipt, 1)"),
     ("status paint witness", "s", "(!statusPainted || candidate->painted == 1U)", "1"),
     ("status priority", "s", "if (ok && statusPainted)", "if (ok)"),
