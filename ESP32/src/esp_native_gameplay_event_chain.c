@@ -213,7 +213,7 @@ static int dialogSuffix(const EspMapEventDescriptor* descriptor, uint8_t start) 
     EspMapByteCode previous;
     return start != 0U && EspMapEvents_getCommand(descriptor, start - 1U, &previous) &&
            (previous.id == 8U || previous.id == 26U ||
-            previous.id == ESP_MAP_OPCODE_PASSWORD);
+            previous.id == 10U); /* EV_PASSWORD: modal continuation */
 }
 
 static int stageMessage(const char* text) {
