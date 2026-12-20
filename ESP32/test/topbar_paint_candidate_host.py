@@ -53,6 +53,8 @@ leaves = r'''
 static uint16_t screen[160 * 120], other[160 * 120];
 static void* fb = screen;
 static int pack, failOpen, failRead, failTile, failGlyph, failNotches, resident = 1;
+static int hudCandidateBusyMock;
+int EspNativeGameplayProjectionOverlay_candidateActive(void) { return hudCandidateBusyMock; }
 static int glyphs, tiles;
 static EspPlayerViewState pose = {.active=1, .targetMapId=1};
 const EspPlayerViewState* EspPlayerView_view(void) { return &pose; }
@@ -107,7 +109,7 @@ tests = r'''
 static void fixture(void) {
     assert(!pack);
     fb=screen; failOpen=failRead=failTile=failGlyph=failNotches=0;
-    resident=1; tiles=glyphs=0;
+    resident=1; tiles=glyphs=0; hudCandidateBusyMock=0;
     EspNativeGameplayStatusMessage_reset();
     owner.state.active=1; owner.state.text.index=7;
     owner.state.text.sourceOffset=42; owner.state.text.length=4; owner.dirty=1;
@@ -119,6 +121,18 @@ static void fixture(void) {
 
 static void statusCases(void) {
     EspNativeGameplayStatusPaintCandidate c;
+    fixture();
+    hudCandidateBusyMock=1;
+    assert(!EspNativeGameplayStatusMessage_paintIfDirty());
+    assert(!EspNativeGameplayStatusMessage_repaintCurrent());
+    assert(tiles==0 && glyphs==0 && owner.dirty==1);
+    hudCandidateBusyMock=0;
+    assert(EspNativeGameplayStatusMessage_paintIfDirty());
+    assert(tiles==1 && owner.dirty==0);
+    hudCandidateBusyMock=1;
+    assert(!EspNativeGameplayStatusMessage_paintIfDirty());
+    assert(tiles==1 && owner.dirty==0);
+    hudCandidateBusyMock=0;
     for (unsigned r=0;r<4;++r) for (int selected=0;selected<2;++selected) {
         fixture();
         assert(EspNativeGameplayStatusMessage_preparePaintCandidate(&c));
@@ -281,6 +295,9 @@ def run(name, s, a, good):
         assert (result.returncode==0)==good, (name,result.stderr.decode())
 run("real", status, action, True)
 mutants = [
+    ("status legacy interleave", "s",
+     "if (EspNativeGameplayProjectionOverlay_candidateActive()) return 0;",
+     "if (0) return 0;"),
     ("status receipt", "s", "receipt == ESP_WORLD_SCANOUT_FULL_TRANSFER_RETURNED", "((void)receipt, 1)"),
     ("status paint witness", "s", "(!statusPainted || candidate->painted == 1U)", "1"),
     ("status priority", "s", "if (ok && statusPainted)", "if (ok)"),
@@ -296,4 +313,4 @@ for name, which, old, new in mutants:
     assert src.count(old)==1, name
     changed=src.replace(old,new)
     run(name,changed if which=="s" else status,changed if which=="a" else action,False)
-print("C5c2b actual StatusMessage / fresh ActionFeedback + FacingLabel top-bar PASS; nine compiled mutants rejected")
+print("C5c2b actual StatusMessage / fresh ActionFeedback + FacingLabel top-bar PASS; ten compiled mutants rejected")
