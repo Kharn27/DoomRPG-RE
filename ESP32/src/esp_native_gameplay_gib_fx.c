@@ -1485,3 +1485,81 @@ int EspNativeGameplayGibFx_moveFrameQuiet(void) {
     return !gibFxOwner.active && !hitFxOwner.active;
 }
 #endif
+
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+#include "esp_native_gameplay_present_gate.h"
+#include "esp_native_gameplay_action_paint_candidate.h"
+#include "esp_native_gameplay_pickup_miniature.h"
+
+/* Do not query projected visibility here: it can settle combat state.
+ * An unseen dead record (or a resurrected seen record) belongs to the
+ * ordinary discovery path, which will update the seen mask. */
+static int existingFxOnly(uint32_t nowMs, int* hit, int* gib) {
+    const EspNativeGameplayMonsterView* view = EspNativeGameplayMonsterState_view();
+    if (!view || !view->records || !view->count ||
+        view->count > ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT ||
+        !view->sourceArenaFNV1a ||
+        gibFxOwner.sourceArenaFNV1a != view->sourceArenaFNV1a) return 0;
+    for (uint32_t i = 0; i < view->count; ++i) {
+        const EspNativeGameplayMonsterRecord* record = &view->records[i];
+        if (record->spriteIndex >= GIBFX_MAX_SPRITES ||
+            (seen(record->spriteIndex) != (record->alive == 0U))) return 0;
+    }
+    *hit = hitFxOwner.active != 0U;
+    *gib = gibFxOwner.active != 0U &&
+        (int32_t)(nowMs - gibFxOwner.clearAtMs) < 0;
+    return (!*hit || hitPaintView() != NULL) &&
+           (!*gib || gibRepaintAdmitted());
+}
+
+int EspNativeGameplayGibFx_presentFreshWorldCandidate(uint32_t nowMs) {
+    EspNativeGameplayActionPaintCandidate action;
+    EspNativeGameplayHitPaintCandidate hit;
+    EspNativeGameplayGibRepaintCandidate gib;
+    EspPickupMiniFreshCandidate pickup;
+    Esp32PlatformVideoWorldReceipt receipt;
+    int useHit, useGib;
+    if (!EspNativeGameplayPresentGate_canPresentUnsuppressed() ||
+        !Esp32PlatformVideo_canPresentWorldCandidateBase() ||
+        !EspNativeResidentGameplay_pickupWorldPresent() ||
+        EspNativeGameplayHub_isActive() ||
+        EspNativeResidentGameplay_isAutomapActive() ||
+        EspNativeGameplayControls_isActive() ||
+        EspNativeGameplayEventChain_isWaiting() ||
+        EspNativePlayerPainVisual_isActive(nowMs) ||
+        !EspPickupMini_moveFrameQuiet() ||
+        !existingFxOnly(nowMs, &useHit, &useGib) ||
+        !EspNativeGameplayActionEngine_preparePaintCandidate(&action))
+        return 0;
+
+    /* Serialized: no live effect/count/timer publication before the
+     * complete transfer. Fresh raster recovery is the caller's responsibility. */
+    if ((useHit && !EspNativeGameplayHitFeedback_paintCandidate(nowMs, &hit)) ||
+        (useGib && !EspNativeGameplayGibFx_paintRepaintCandidate(nowMs, &gib)) ||
+        !EspNativeGameplayActionEngine_paintCandidate(&action) ||
+        !EspPickupMini_prepareFreshCandidate(nowMs, NULL, NULL, &pickup) ||
+        (useHit && !EspNativeGameplayHitFeedback_canCommitPaintCandidate(&hit)) ||
+        (useGib && !EspNativeGameplayGibFx_canCommitRepaintCandidate(&gib)) ||
+        !EspNativeGameplayActionEngine_canCommitPaintCandidate(&action) ||
+        !EspPickupMini_canCommitFreshCandidate(&pickup)) goto failed;
+
+    receipt = Esp32PlatformVideo_presentWorldCandidateBase();
+    if (receipt != ESP_WORLD_SCANOUT_FULL_TRANSFER_RETURNED) goto failed;
+    const uint32_t presentedAtMs = DoomRPG_GetUpTimeMS();
+    /* Revalidate all owners together before the first local publication. */
+    if ((useHit && !EspNativeGameplayHitFeedback_canCommitPaintCandidate(&hit)) ||
+        (useGib && !EspNativeGameplayGibFx_canCommitRepaintCandidate(&gib)) ||
+        !EspNativeGameplayActionEngine_canCommitPaintCandidate(&action) ||
+        !EspPickupMini_canCommitFreshCandidate(&pickup)) goto failed;
+    if ((useHit && !EspNativeGameplayHitFeedback_commitPaintCandidate(&hit, receipt)) ||
+        (useGib && !EspNativeGameplayGibFx_commitRepaintCandidate(&gib, receipt)) ||
+        !EspNativeGameplayActionEngine_commitPaintCandidate(&action, receipt, presentedAtMs) ||
+        !EspPickupMini_commitFreshCandidate(&pickup, receipt, presentedAtMs)) goto failed;
+    printf("[WORLDPRESENT] COMMIT hit=%d gib=%d receipt=full-transfer\n", useHit, useGib);
+    return 1;
+
+failed:
+    printf("[WORLDPRESENT] FAILED recovery=fresh-raster\n");
+    return -1;
+}
+#endif

@@ -42,6 +42,12 @@ int EspNativeGameplayGibFx_commitRepaintCandidate(
     EspNativeGameplayGibRepaintCandidate* candidate,
     Esp32PlatformVideoWorldReceipt receipt);
 
+/* Operation on a fresh settled WORLD raster. 0 = refused before painting
+ * (ordinary presentation may proceed); 1 = presented and acknowledged;
+ * -1 = speculative raster or transfer failed, caller must recover by redraw.
+ * Existing effects only; unsupported owner states retain their ordinary route. */
+int EspNativeGameplayGibFx_presentFreshWorldCandidate(uint32_t nowMs);
+
 /* Read-only admission for an invisible continuation frame reuse. */
 int EspNativeGameplayGibFx_moveFrameQuiet(void);
 

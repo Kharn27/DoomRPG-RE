@@ -1,0 +1,118 @@
+"""Actual live coordinator with controlled presentation owners and transport."""
+import subprocess
+import tempfile
+from pathlib import Path
+
+root = Path(__file__).resolve().parents[1]
+src = (root / "src/esp_native_gameplay_gib_fx.c").read_text()
+start = src.index("int EspNativeGameplayGibFx_presentFreshWorldCandidate(uint32_t nowMs) {")
+body = src[src.index("static int existingFxOnly("):src.index("\n#endif", start)]
+pre = r'''
+#include <stdint.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <assert.h>
+#include "esp_world_scanout_receipt.h"
+typedef struct { int value; } EspNativeGameplayActionPaintCandidate;
+typedef struct { int value; } EspNativeGameplayHitPaintCandidate;
+typedef struct { int value; } EspNativeGameplayGibRepaintCandidate;
+typedef struct { int value; } EspPickupMiniFreshCandidate;
+static int reject, fail, attempt, calls[64], n, commits, full;
+static int record(int id) { calls[n++] = id; return fail != id; }
+static int EspNativeGameplayPresentGate_canPresentUnsuppressed(void) { return reject != 1; }
+static int Esp32PlatformVideo_canPresentWorldCandidateBase(void) { return reject != 2; }
+static int EspNativeResidentGameplay_pickupWorldPresent(void) { return reject != 3; }
+static int EspNativeGameplayHub_isActive(void) { return reject == 4; }
+static int EspNativeResidentGameplay_isAutomapActive(void) { return reject == 5; }
+static int EspNativeGameplayControls_isActive(void) { return reject == 6; }
+static int EspNativeGameplayEventChain_isWaiting(void) { return reject == 7; }
+static int EspNativePlayerPainVisual_isActive(uint32_t now) { (void)now; return reject == 8; }
+static int EspPickupMini_moveFrameQuiet(void) { return reject != 9; }
+#include "esp_native_gameplay_monster_state.h"
+#define GIBFX_MAX_SPRITES 1024U
+static EspNativeGameplayMonsterRecord recordValue;
+static EspNativeGameplayMonsterView view;
+static struct { uint32_t sourceArenaFNV1a, clearAtMs; int active; } gibFxOwner;
+static struct { int active; } hitFxOwner;
+static int seenValue;
+static int seen(uint16_t sprite) { assert(sprite==recordValue.spriteIndex); return seenValue; }
+const EspNativeGameplayMonsterView* EspNativeGameplayMonsterState_view(void) {
+    return reject==10 ? NULL : &view;
+}
+static const EspNativeGameplayMonsterView* hitPaintView(void) { return &view; }
+static int gibRepaintAdmitted(void) { return 1; }
+static int EspNativeGameplayActionEngine_preparePaintCandidate(EspNativeGameplayActionPaintCandidate* c) {
+    (void)c; return reject != 11;
+}
+#define PAINT(name, type, id) static int name(uint32_t now,type* c) { (void)now; (void)c; return record(id); }
+#define CHECK(name, type, id) static int name(const type* c) { (void)c; return record(id+(attempt?10:0)); }
+#define COMMIT(name, type, id) static int name(type* c, Esp32PlatformVideoWorldReceipt r) { (void)c; assert(full && r==ESP_WORLD_SCANOUT_FULL_TRANSFER_RETURNED); ++commits; return record(id); }
+PAINT(EspNativeGameplayHitFeedback_paintCandidate, EspNativeGameplayHitPaintCandidate, 1)
+PAINT(EspNativeGameplayGibFx_paintRepaintCandidate, EspNativeGameplayGibRepaintCandidate, 2)
+static int EspNativeGameplayActionEngine_paintCandidate(EspNativeGameplayActionPaintCandidate* c) { (void)c; return record(3); }
+static int EspPickupMini_prepareFreshCandidate(uint32_t now, void* art, void* underlay, EspPickupMiniFreshCandidate* c) {
+    (void)now; (void)c; assert(!art&&!underlay); return record(4);
+}
+CHECK(EspNativeGameplayHitFeedback_canCommitPaintCandidate, EspNativeGameplayHitPaintCandidate, 5)
+CHECK(EspNativeGameplayGibFx_canCommitRepaintCandidate, EspNativeGameplayGibRepaintCandidate, 6)
+CHECK(EspNativeGameplayActionEngine_canCommitPaintCandidate, EspNativeGameplayActionPaintCandidate, 7)
+CHECK(EspPickupMini_canCommitFreshCandidate, EspPickupMiniFreshCandidate, 8)
+static Esp32PlatformVideoWorldReceipt Esp32PlatformVideo_presentWorldCandidateBase(void) {
+    ++attempt; full=record(9); return full?ESP_WORLD_SCANOUT_FULL_TRANSFER_RETURNED:ESP_WORLD_SCANOUT_INDETERMINATE;
+}
+static uint32_t DoomRPG_GetUpTimeMS(void) { return 200; }
+COMMIT(EspNativeGameplayHitFeedback_commitPaintCandidate, EspNativeGameplayHitPaintCandidate, 20)
+COMMIT(EspNativeGameplayGibFx_commitRepaintCandidate, EspNativeGameplayGibRepaintCandidate, 21)
+static int EspNativeGameplayActionEngine_commitPaintCandidate(EspNativeGameplayActionPaintCandidate* c, Esp32PlatformVideoWorldReceipt r, uint32_t now) {
+    (void)c; assert(full && r==ESP_WORLD_SCANOUT_FULL_TRANSFER_RETURNED && now==200); ++commits; return record(22);
+}
+static int EspPickupMini_commitFreshCandidate(EspPickupMiniFreshCandidate* c, Esp32PlatformVideoWorldReceipt r, uint32_t now) {
+    (void)c; assert(full && r==ESP_WORLD_SCANOUT_FULL_TRANSFER_RETURNED && now==200); ++commits; return record(23);
+}
+'''
+main = r'''
+int main(void) {
+    recordValue.alive=1;
+    recordValue.spriteIndex=42;
+    view.records=&recordValue;
+    view.count=1;
+    view.sourceArenaFNV1a=gibFxOwner.sourceArenaFNV1a=42;
+    gibFxOwner.active=hitFxOwner.active=1;
+    gibFxOwner.clearAtMs=350;
+    int h,g;
+    assert(existingFxOnly(100,&h,&g) && h && g);
+    recordValue.alive=0;
+    assert(!existingFxOnly(100,&h,&g));
+    seenValue=1;
+    assert(existingFxOnly(100,&h,&g));
+    recordValue.alive=1;
+    assert(!existingFxOnly(100,&h,&g));
+    seenValue=0;
+    assert(existingFxOnly(350,&h,&g) && h && !g);
+    for (reject=1; reject<=11; ++reject) {
+        assert(EspNativeGameplayGibFx_presentFreshWorldCandidate(100)==0);
+        assert(n==0 && attempt==0 && commits==0);
+    }
+    reject=0;
+    for (fail=1; fail<=18; ++fail) {
+        if (fail>=10 && fail<=14) continue;
+        n=attempt=commits=full=0;
+        assert(EspNativeGameplayGibFx_presentFreshWorldCandidate(100)==-1);
+        assert(commits==0);
+        assert(attempt==(fail>=9));
+    }
+    fail=n=attempt=commits=full=0;
+    assert(EspNativeGameplayGibFx_presentFreshWorldCandidate(100)==1);
+    const int expected[]={1,2,3,4,5,6,7,8,9,15,16,17,18,20,21,22,23};
+    assert(n==(int)(sizeof(expected)/sizeof(*expected)) && attempt==1 && commits==4);
+    for(int i=0;i<n;++i) assert(calls[i]==expected[i]);
+    puts("WORLD presentation chain PASS: admission, raster, pre/post transfer validation, publication");
+}
+'''
+with tempfile.TemporaryDirectory() as d:
+    p = Path(d) / "chain.c"
+    exe = Path(d) / "chain"
+    p.write_text(pre + body + main)
+    subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                    "-I", str(root / "include"), str(p), "-o", str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)

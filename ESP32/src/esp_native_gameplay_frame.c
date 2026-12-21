@@ -20,6 +20,7 @@
 #include "esp_perf_move_visibility.h"
 #endif
 #include "esp_native_gameplay_action_engine.h"
+#include "esp_native_gameplay_gib_fx.h"
 #include "esp_native_gameplay_hud.h"
 #include "esp_native_gameplay_hud_direction.h"
 #include "esp_native_gameplay_player_state.h"
@@ -565,12 +566,23 @@ static int renderComposedImpl(
                       (unsigned int)stats->frameAfterFNV);
         }
         else {
-            if (!preview) EspNativeGameplayActionEngine_markFreshFrame();
-            /* Both settled frames and movement previews replace icon pixels. */
-            EspPickupMini_markFreshFrame();
-            if (!Esp32PlatformVideo_present()) {
-                printf("[TURNFRAME] DIAG fail=PRESENT\n");
-                goto done;
+            int candidatePresent = 0;
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+            if (!preview && !blastShake && !painShakePainted &&
+                view->viewX == view->destX && view->viewY == view->destY &&
+                view->viewAngle == view->destAngle)
+                candidatePresent = EspNativeGameplayGibFx_presentFreshWorldCandidate(
+                    DoomRPG_GetUpTimeMS());
+#endif
+            if (candidatePresent < 0) goto done;
+            if (candidatePresent == 0) {
+                if (!preview) EspNativeGameplayActionEngine_markFreshFrame();
+                /* Both settled frames and movement previews replace icon pixels. */
+                EspPickupMini_markFreshFrame();
+                if (!Esp32PlatformVideo_present()) {
+                    printf("[TURNFRAME] DIAG fail=PRESENT\n");
+                    goto done;
+                }
             }
             if (painShakePainted != 0U) {
                 (void)EspNativePlayerPainVisual_shakeComposed(painShakeStep);
