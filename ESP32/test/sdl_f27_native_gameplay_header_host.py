@@ -73,6 +73,8 @@ def original_body_parity() -> None:
     marker = GUARD.encode("ascii")
     for filename, blob in BEFORE.items():
         current = (SOURCES / filename).read_bytes()
+        from cyd_load_modal_history import restore_pre_cyd_load_modal
+        current = restore_pre_cyd_load_modal(filename, current)
         if filename == "esp_native_gameplay_action_engine.c":
             # Reverse only the exact C5c2b candidate delta before frozen history.
             added = (

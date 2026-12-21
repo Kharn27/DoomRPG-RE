@@ -53,6 +53,8 @@ def restore_pre_moving_monster_bsp_leaf(original: bytes) -> bytes:
 def source_gate() -> None:
     for name, old_sha in BEFORE.items():
         current = (SRC / name).read_bytes()
+        from cyd_load_modal_history import restore_pre_cyd_load_modal
+        current = restore_pre_cyd_load_modal(name, current)
         if name == "esp_native_bsp_visibility.c":
             # Reverse only the reviewed S7 first-birth cache bypass before
             # reconstructing all earlier SDL-F24 historical deltas.

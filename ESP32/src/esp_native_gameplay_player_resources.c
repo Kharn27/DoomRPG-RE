@@ -35,6 +35,7 @@
 #include "esp_native_gameplay_pickup_redraw.h"
 #include "esp_native_gameplay_player_state.h"
 #include "esp_native_gameplay_session.h"
+#include "esp_native_transition_presentation.h"
 #include "esp_native_resident_gameplay.h"
 #include "esp_player_view_state.h"
 
@@ -1419,6 +1420,14 @@ void EspNativeGameplayPlayerResources_sessionReset(void) {
 void EspNativeGameplayPlayerResources_sessionService(struct DoomRPG_s* doomRpg) {
     if (resources.view.fatal != 0U) return;
     EspNativeGameplaySession_service(doomRpg);
+    /* Session service may synchronously replace the world via HUB LOAD.
+     * Recheck the new session, not the pre-dispatch state. No action leaf
+     * may consume a checkpoint whose loading owner still holds the screen. */
+    if (EspNativeTransitionPresentation_isLoadingActive() &&
+        !EspNativeGameplaySession_isActive()) {
+        printf("[ACTIONENGINE] LOAD-BARRIER owner=session admission=deferred mutation=no\n");
+        return;
+    }
     logCorpus();
 #if DOOMRPG_LOG_LEVEL >= DOOMRPG_LOG_DEBUG
     EspNativeGameplayInteractionInventory_log();

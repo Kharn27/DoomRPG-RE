@@ -61,6 +61,8 @@ new_sources = {}
 total = 0
 for filename, (sha, aliases) in REFERENCES.items():
     current = (SRC / filename).read_text(encoding="utf-8")
+    from cyd_load_modal_history import restore_pre_cyd_load_modal
+    current = restore_pre_cyd_load_modal(filename, current)
     if filename == "esp_native_gameplay_weapon.c":
         from cyd_test_runner_history import restore_pre_cyd_test_weapon
         current = restore_pre_cyd_test_weapon(current)
