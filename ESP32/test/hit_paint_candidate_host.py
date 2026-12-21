@@ -177,20 +177,19 @@ def run(name, source, good):
 
 run("actual",src,True)
 for name, old, new in (
-    ("receipt", "receipt != ESP_WORLD_SCANOUT_FULL_TRANSFER_RETURNED ||",
-     "0 ||"),
+    ("receipt", "receipt != ESP_WORLD_SCANOUT_FULL_TRANSFER_RETURNED ||\n        !EspNativeGameplayHitFeedback_canCommitPaintCandidate(candidate)",
+     "((void)receipt,0) ||\n        !EspNativeGameplayHitFeedback_canCommitPaintCandidate(candidate)"),
     ("owner", "candidate->ownerFNV == hitPaintHash(&hitFxOwner, sizeof(hitFxOwner)) &&",
      "1 &&"),
     ("world", "candidate->monsterFNV == hitPaintRecordFNV(view) &&", "1 &&"),
     ("owner_size", "view->ownerBytes != (size_t)view->count * sizeof(*view->records) ||", "0 ||"),
     ("shared_raster", "uint16_t color = hit->color565;", "uint16_t color = hit->color565 ^ 1U;"),
     ("seal", "candidate->seal == hitPaintHash(candidate,\n            offsetof(EspNativeGameplayHitPaintCandidate, seal))", "1"),
-    ("framebuffer", "candidate->framebuffer == Esp32PlatformVideo_framebuffer() &&", "1 &&"),
+    ("framebuffer", "candidate->framebuffer == Esp32PlatformVideo_framebuffer() &&\n        candidate->arena == view->sourceArenaFNV1a", "1 && candidate->arena == view->sourceArenaFNV1a"),
     ("expiry", "(!hitFxOwner.clearAtMs || (int32_t)(nowMs - hitFxOwner.clearAtMs) < 0)", "1"),
     ("premature", "candidate->mode = 2U;", "++hitFxOwner.paints; candidate->mode = 2U;"),
 ):
     assert src.count(old)==1, name
     # Keep the mutant build warning-clean even when receipt is no longer read.
-    if name=="receipt": new="((void)receipt,0) ||"
     run(name,src.replace(old,new,1),False)
 print("C5c4 actual HIT candidate PASS; nine compiled mutants rejected; independent pre-C5c4 raster parity")

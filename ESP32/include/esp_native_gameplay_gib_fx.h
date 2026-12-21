@@ -2,6 +2,7 @@
 #define DOOMRPG_ESP32_NATIVE_GAMEPLAY_GIB_FX_H
 
 #include <stdint.h>
+#include "esp_world_scanout_receipt.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -19,6 +20,27 @@ int EspNativeGameplayGibFx_adoptCheckpointState(void);
  * continuation owns time; this painter owns no lease, RNG or world mutation. */
 int EspNativeGameplayGibFx_paintCapture(uint32_t operand, uint32_t ageMs,
     uint32_t durationMs, uint32_t seed);
+
+/* Paint only the already-active burst with a warm atlas. Caller serializes
+ * presentation, supplies a fresh WORLD framebuffer and discards speculative
+ * pixels on failure. Clear or discard the value to abort. Commit follows
+ * full transfer and outer logical publication. New bursts and fallback
+ * are handled by the ordinary presenter. */
+typedef struct EspNativeGameplayGibRepaintCandidate_s {
+    void* framebuffer;
+    uint32_t ownerFNV;
+    uint32_t berserk;
+    uint32_t pixels;
+    uint32_t seal;
+} EspNativeGameplayGibRepaintCandidate;
+
+int EspNativeGameplayGibFx_paintRepaintCandidate(
+    uint32_t nowMs, EspNativeGameplayGibRepaintCandidate* candidate);
+int EspNativeGameplayGibFx_canCommitRepaintCandidate(
+    const EspNativeGameplayGibRepaintCandidate* candidate);
+int EspNativeGameplayGibFx_commitRepaintCandidate(
+    EspNativeGameplayGibRepaintCandidate* candidate,
+    Esp32PlatformVideoWorldReceipt receipt);
 
 /* Read-only admission for an invisible continuation frame reuse. */
 int EspNativeGameplayGibFx_moveFrameQuiet(void);

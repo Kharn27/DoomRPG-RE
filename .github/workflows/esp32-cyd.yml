@@ -613,6 +613,8 @@ jobs:
 
       - name: SUBTYPE10 C5c4 actual HIT raster and scanout-gated lease
         run: python ESP32/test/hit_paint_candidate_host.py
+      - name: Test staged active GIB repaint and PAK read failures (host C)
+        run: python ESP32/test/gib_repaint_candidate_host.py
 
       - name: Test actual automap PASS_TURN including hazard, rollback and death (host C)
         run: |
