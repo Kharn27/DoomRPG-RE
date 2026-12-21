@@ -3,6 +3,26 @@ NEW = "/* C5c4: shared HIT raster is pure with respect to the presentation owner
 OLD = "static void drawHitBurst(uint16_t* framebuffer) {\n    const EspNativeGameplayMonsterView* view = syncOwner();\n    uint32_t seed;\n    uint32_t scale;\n    uint32_t pixels = 0U;\n    uint32_t now;\n    uint32_t ageMs;\n    uint32_t i;\n    int gravity;\n\n    if (framebuffer == NULL || view == NULL || hitFxOwner.active == 0U ||\n        hitFxOwner.sourceArenaFNV1a != view->sourceArenaFNV1a) {\n        return;\n    }\n\n    now = DoomRPG_GetUpTimeMS();\n    if (hitFxOwner.clearAtMs != 0U &&\n        (int32_t)(now - hitFxOwner.clearAtMs) >= 0) {\n        return;\n    }\n    if (hitFxOwner.clearAtMs == 0U) {\n        hitFxOwner.clearAtMs = now + HITFX_DISPLAY_MS;\n    }\n\n    /*\n     * Recompute a deterministic legacy-shaped particle field for every present\n     * instead of storing 64 ParticleNode objects. The recovered ParticleSystem\n     * ranges are:\n     *   startX -6..6, startY -9..11\n     *   velX   -150..100, velY -160..-60, gravity 10, size 1..4\n     *\n     * Legacy fixed-point integration reduces to approximately:\n     *   dx = velX * ageMs / 1000\n     *   dy = velY * ageMs / 1000 + gravity * ageMs^2 / 25600\n     *\n     * Because armedAtMs is captured before the attack-frame render, the first\n     * physical present already has meaningful particle travel. This avoids the\n     * dense red stamp produced by rendering all particles at their spawn point.\n     */\n    ageMs = now - hitFxOwner.armedAtMs;\n    if (ageMs > HITFX_DISPLAY_MS) ageMs = HITFX_DISPLAY_MS;\n    scale = hitDistanceScale(hitFxOwner.distance);\n    gravity = (10 * (int)scale + 128) >> 8;\n    if (gravity < 1) gravity = 1;\n    seed = hitFxOwner.seed;\n\n    for (i = 0U; i < hitFxOwner.particleCount; ++i) {\n        uint32_t r0 = xorshift32(&seed);\n        uint32_t r1 = xorshift32(&seed);\n        uint32_t r2 = xorshift32(&seed);\n        int startX = (int)(r0 % 13U) - 6;\n        int startY = (int)((r0 >> 8) % 21U) - 9;\n        int velX = -150 + (int)(r1 % 251U);\n        int velY = -160 + (int)((r1 >> 8) % 101U);\n        int size = 1 + (int)(r2 & 3U);\n        int x;\n        int y;\n        int tailX;\n        int tailY;\n        uint16_t color = hitFxOwner.color565;\n\n        startX = (startX * (int)scale) >> 8;\n        startY = (startY * (int)scale) >> 8;\n        velX = (velX * (int)scale) >> 8;\n        velY = (velY * (int)scale) >> 8;\n        size = (size * (int)scale + 128) >> 8;\n        if (size < 1) size = 1;\n\n        x = GIBFX_CENTER_X + startX +\n            (int)(((int64_t)velX * (int64_t)ageMs) / 1000);\n        y = GIBFX_CENTER_Y + startY +\n            (int)(((int64_t)velY * (int64_t)ageMs) / 1000) +\n            (int)(((int64_t)gravity * (int64_t)ageMs *\n                   (int64_t)ageMs) / 25600);\n\n        /*\n         * One logical pixel is already 2x2 physical pixels on the CYD. Keep\n         * most droplets one pixel and turn only the larger legacy sizes into a\n         * one-pixel tail. This reads as a spray rather than an opaque blob.\n         */\n        putPixel(framebuffer, x, y, color, &pixels);\n        if (size >= 3) {\n            tailX = x - signInt(velX);\n            tailY = y - signInt(velY);\n            putPixel(framebuffer, tailX, tailY,\n                     hitDarkColor(color), &pixels);\n        }\n    }\n\n    ++hitFxOwner.paints;\n    hitFxOwner.pixels += pixels;\n    if (hitFxOwner.paints == 1U) {\n        printf(\"[HITFX] PAINT seq=%u sprite=%u particles=%u pixels=%u center=%d,%d ageMs=%u leaseMs=%u color565=%04x motion=legacy-kinematic-spray presentOverlay=yes gameplayRng=untouched\\n\",\n               (unsigned int)hitFxOwner.sequence,\n               (unsigned int)hitFxOwner.spriteIndex,\n               (unsigned int)hitFxOwner.particleCount,\n               (unsigned int)pixels,\n               GIBFX_CENTER_X,\n               GIBFX_CENTER_Y,\n               (unsigned int)ageMs,\n               (unsigned int)HITFX_DISPLAY_MS,\n               (unsigned int)hitFxOwner.color565);\n    }\n}\n\n"
 
 def restore_pre_c5c4_hit(data):
-    new, old = NEW.encode("utf-8"), OLD.encode("utf-8")
-    assert data.count(new) == 1, "C5c4 HIT exact source inverse drift"
+    # C5c4-R: exact inverse of the live-record witness review, before
+    # applying the frozen C5c4 source inverse. Do not mask unrelated drift.
+    reviewed = NEW
+    for before, after in (
+        ("static const EspNativeGameplayMonsterView* hitPaintView(void) {",
+         "/* stateFNV1a is an admission/restore witness, not a live digest:\n"
+         " * findMutable() does not update it. Hash the bounded resident image instead. */\n"
+         "static uint32_t hitPaintRecordFNV(const EspNativeGameplayMonsterView* view) {\n"
+         "    return hitPaintHash(view->records, view->ownerBytes);\n"
+         "}\n\nstatic const EspNativeGameplayMonsterView* hitPaintView(void) {"),
+        ("        view->count > ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT ||\n",
+         "        view->count > ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT ||\n"
+         "        view->ownerBytes != (size_t)view->count * sizeof(*view->records) ||\n"),
+        ("candidate->monsterFNV = view->stateFNV1a;",
+         "candidate->monsterFNV = hitPaintRecordFNV(view);"),
+        ("candidate->monsterFNV == view->stateFNV1a &&",
+         "candidate->monsterFNV == hitPaintRecordFNV(view) &&"),
+    ):
+        assert reviewed.count(before) == 1, "C5c4-R exact inverse drift"
+        reviewed = reviewed.replace(before, after, 1)
+    new, old = reviewed.encode("utf-8"), OLD.encode("utf-8")
+    assert data.count(new) == 1, "C5c4-R HIT exact source inverse drift"
     return data.replace(new, old, 1)

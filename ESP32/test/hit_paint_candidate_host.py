@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """C5c4 actual HIT raster and lease, with controlled clock/framebuffer leaves."""
 from pathlib import Path
+from subtype10_c5c4_hit_history import OLD
 import subprocess
 import tempfile
 
@@ -38,7 +39,7 @@ static uint16_t* fb = screen;
 static size_t fbBytes = sizeof(screen);
 static uint32_t clockMs;
 static unsigned syncCalls;
-static EspNativeGameplayMonsterRecord record;
+static EspNativeGameplayMonsterRecord records[2];
 static EspNativeGameplayMonsterView view;
 static int resident;
 static const EspNativeGameplayMonsterView* EspNativeGameplayMonsterState_view(void);
@@ -60,6 +61,7 @@ sigs = ("static uint32_t xorshift32(", "static void putPixel(",
         "static uint32_t hitDistanceScale(", "static uint16_t hitDarkColor(",
         "static int signInt(", "static uint32_t drawHitPixels(",
         "static void drawHitBurst(", "static uint32_t hitPaintHash(",
+        "static uint32_t hitPaintRecordFNV(",
         "static const EspNativeGameplayMonsterView* hitPaintView(",
         "void EspNativeGameplayHitFeedback_abortPaintCandidate(",
         "int EspNativeGameplayHitFeedback_paintCandidate(",
@@ -69,7 +71,11 @@ main = r'''
 static void fixture(void) {
     memset(&hitFxOwner,0,sizeof(hitFxOwner));
     memset(&view,0,sizeof(view));
-    view.records=&record;view.count=1;view.sourceArenaFNV1a=41;view.stateFNV1a=81;
+    memset(records,0,sizeof(records));
+    records[0].spriteIndex=129;records[0].alive=1;records[0].param1=0x2020;
+    records[1].spriteIndex=130;records[1].alive=1;records[1].param1=0x3030;
+    view.records=records;view.count=2;view.ownerBytes=sizeof(records);
+    view.sourceArenaFNV1a=41;view.stateFNV1a=81;
     hitFxOwner.active=1;hitFxOwner.sourceArenaFNV1a=41;hitFxOwner.sequence=9;
     hitFxOwner.spriteIndex=129;hitFxOwner.distance=1;hitFxOwner.particleCount=24;
     hitFxOwner.seed=0x12345678;hitFxOwner.color565=0xb800;hitFxOwner.armedAtMs=100;
@@ -81,9 +87,13 @@ static void parity(uint8_t distance, uint32_t now, uint32_t deadline) {
     HitFxOwner baseline, after;
     fixture();hitFxOwner.distance=distance;clockMs=now;hitFxOwner.clearAtMs=deadline;
     baseline=hitFxOwner;
-    drawHitBurst(screen);after=hitFxOwner;
+    drawHitBurstBeforeC5c4(screen);after=hitFxOwner;
     memcpy(expected,screen,sizeof(screen));memset(screen,0x55,sizeof(screen));
-    hitFxOwner=baseline;syncCalls=0;
+    hitFxOwner=baseline;
+    drawHitBurst(screen);
+    assert(!memcmp(expected,screen,sizeof(screen)));
+    assert(!memcmp(&after,&hitFxOwner,sizeof(after)));
+    memset(screen,0x55,sizeof(screen));hitFxOwner=baseline;syncCalls=0;
     assert(EspNativeGameplayHitFeedback_paintCandidate(now,&c));
     assert(!syncCalls && !memcmp(&baseline,&hitFxOwner,sizeof(baseline)));
     assert(!memcmp(expected,screen,sizeof(screen)));
@@ -109,12 +119,26 @@ int main(void) {
     copy=c;copy.pixels++;
     assert(!EspNativeGameplayHitFeedback_canCommitPaintCandidate(&copy));
     fb=alternate;assert(!EspNativeGameplayHitFeedback_canCommitPaintCandidate(&c));fb=screen;
-    ++view.stateFNV1a;assert(!EspNativeGameplayHitFeedback_canCommitPaintCandidate(&c));--view.stateFNV1a;
+    /* findMutable exposes actual records; the resident cached FNV is not
+     * refreshed by those normal writes. Reject a stale candidate even then. */
+    for(unsigned i=0;i<2;++i) {
+        records[i].param1 ^= 1U;
+        assert(view.stateFNV1a==81U);
+        assert(!EspNativeGameplayHitFeedback_canCommitPaintCandidate(&c));
+        assert(!EspNativeGameplayHitFeedback_commitPaintCandidate(&c,ESP_WORLD_SCANOUT_FULL_TRANSFER_RETURNED));
+        assert(!memcmp(&before,&hitFxOwner,sizeof(before)));
+        records[i].param1 ^= 1U;
+        assert(EspNativeGameplayHitFeedback_canCommitPaintCandidate(&c));
+    }
+    records[1].alive=0;assert(!EspNativeGameplayHitFeedback_canCommitPaintCandidate(&c));records[1].alive=1;
+    view.count=1;view.ownerBytes=sizeof(records[0]);assert(!EspNativeGameplayHitFeedback_canCommitPaintCandidate(&c));
+    view.count=2;view.ownerBytes=sizeof(records);
+    --view.ownerBytes;assert(!EspNativeGameplayHitFeedback_canCommitPaintCandidate(&c));++view.ownerBytes;
     ++hitFxOwner.sequence;assert(!EspNativeGameplayHitFeedback_canCommitPaintCandidate(&c));--hitFxOwner.sequence;
     EspNativeGameplayHitFeedback_abortPaintCandidate(&c);
     assert(!memcmp(&before,&hitFxOwner,sizeof(before)));
     assert(!EspNativeGameplayHitFeedback_canCommitPaintCandidate(&c));
-    for(unsigned n=0;n<8;++n) {
+    for(unsigned n=0;n<10;++n) {
         fixture();
         switch(n) {
         case 0: resident=0;break;
@@ -125,6 +149,8 @@ int main(void) {
         case 5: hitFxOwner.particleCount=65;break;
         case 6: clockMs=UINT32_MAX-349U;break;
         case 7: view.count=0;break;
+        case 8: view.ownerBytes--;break;
+        case 9: view.count=ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT+1U;break;
         }
         before=hitFxOwner;memcpy(expected,screen,sizeof(screen));
         assert(!EspNativeGameplayHitFeedback_paintCandidate(clockMs,&c));
@@ -139,7 +165,7 @@ int main(void) {
 }
 '''
 def run(name, source, good):
-    code = pre + owner + "\n".join(function(sig, source) for sig in sigs) + main
+    code = pre + owner + "\n".join(function(sig, source) for sig in sigs) + OLD.replace("drawHitBurst(", "drawHitBurstBeforeC5c4(", 1) + main
     with tempfile.TemporaryDirectory() as td:
         path = Path(td) / "hit.c"
         exe = Path(td) / "hit"
@@ -155,7 +181,9 @@ for name, old, new in (
      "0 ||"),
     ("owner", "candidate->ownerFNV == hitPaintHash(&hitFxOwner, sizeof(hitFxOwner)) &&",
      "1 &&"),
-    ("world", "candidate->monsterFNV == view->stateFNV1a &&", "1 &&"),
+    ("world", "candidate->monsterFNV == hitPaintRecordFNV(view) &&", "1 &&"),
+    ("owner_size", "view->ownerBytes != (size_t)view->count * sizeof(*view->records) ||", "0 ||"),
+    ("shared_raster", "uint16_t color = hit->color565;", "uint16_t color = hit->color565 ^ 1U;"),
     ("seal", "candidate->seal == hitPaintHash(candidate,\n            offsetof(EspNativeGameplayHitPaintCandidate, seal))", "1"),
     ("framebuffer", "candidate->framebuffer == Esp32PlatformVideo_framebuffer() &&", "1 &&"),
     ("expiry", "(!hitFxOwner.clearAtMs || (int32_t)(nowMs - hitFxOwner.clearAtMs) < 0)", "1"),
@@ -165,4 +193,4 @@ for name, old, new in (
     # Keep the mutant build warning-clean even when receipt is no longer read.
     if name=="receipt": new="((void)receipt,0) ||"
     run(name,src.replace(old,new,1),False)
-print("C5c4 actual HIT candidate PASS; seven compiled mutants rejected")
+print("C5c4 actual HIT candidate PASS; nine compiled mutants rejected; independent pre-C5c4 raster parity")

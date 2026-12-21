@@ -534,10 +534,17 @@ static uint32_t hitPaintHash(const void* ptr, size_t count) {
     return hash;
 }
 
+/* stateFNV1a is an admission/restore witness, not a live digest:
+ * findMutable() does not update it. Hash the bounded resident image instead. */
+static uint32_t hitPaintRecordFNV(const EspNativeGameplayMonsterView* view) {
+    return hitPaintHash(view->records, view->ownerBytes);
+}
+
 static const EspNativeGameplayMonsterView* hitPaintView(void) {
     const EspNativeGameplayMonsterView* view = EspNativeGameplayMonsterState_view();
     if (!view || !view->records || !view->count ||
         view->count > ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT ||
+        view->ownerBytes != (size_t)view->count * sizeof(*view->records) ||
         !view->sourceArenaFNV1a || !Esp32PlatformVideo_framebuffer() ||
         Esp32PlatformVideo_framebufferSizeBytes() !=
             (size_t)DOOMRPG_LOGICAL_WIDTH * DOOMRPG_LOGICAL_HEIGHT * sizeof(uint16_t))
@@ -566,7 +573,7 @@ int EspNativeGameplayHitFeedback_paintCandidate(
     if (!view) return 0;
     candidate->framebuffer = Esp32PlatformVideo_framebuffer();
     candidate->arena = view->sourceArenaFNV1a;
-    candidate->monsterFNV = view->stateFNV1a;
+    candidate->monsterFNV = hitPaintRecordFNV(view);
     candidate->ownerFNV = hitPaintHash(&hitFxOwner, sizeof(hitFxOwner));
     candidate->paintAtMs = nowMs;
     candidate->mode = 1U; /* quiet or expired: do not acknowledge expiry */
@@ -595,7 +602,7 @@ int EspNativeGameplayHitFeedback_canCommitPaintCandidate(
     return candidate && view && (candidate->mode == 1U || candidate->mode == 2U) &&
         candidate->framebuffer == Esp32PlatformVideo_framebuffer() &&
         candidate->arena == view->sourceArenaFNV1a &&
-        candidate->monsterFNV == view->stateFNV1a &&
+        candidate->monsterFNV == hitPaintRecordFNV(view) &&
         candidate->ownerFNV == hitPaintHash(&hitFxOwner, sizeof(hitFxOwner)) &&
         candidate->seal == hitPaintHash(candidate,
             offsetof(EspNativeGameplayHitPaintCandidate, seal));
