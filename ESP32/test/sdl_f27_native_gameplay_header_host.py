@@ -81,6 +81,11 @@ def original_body_parity() -> None:
                             b"    if (!EspNativeGameplaySession_isActive()) return;\n")
             assert current.count(resume_guard) == 1
             current = current.replace(resume_guard, b"", 1)
+            post_move_guard = (b"    /* A committed MOVE may initiate another map/session or fail its resource\n"
+                               b"     * owner. Never dispatch combat on the now-retired map after that call. */\n"
+                               b"    if (resources.view.fatal != 0U || !EspNativeGameplaySession_isActive()) return;\n")
+            assert current.count(post_move_guard) == 1
+            current = current.replace(post_move_guard, b"", 1)
         if filename == "esp_native_gameplay_gib_fx.c":
             from subtype10_c5c4_hit_history import restore_pre_c5c4_hit
             from subtype10_gib_repaint_history import restore_pre_gib_repaint

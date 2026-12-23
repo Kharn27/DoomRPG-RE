@@ -128,13 +128,17 @@ fixture = r'''
 #define DOOMRPG_LOG_DEBUG 2
 struct DoomRPG_s { int unused; };
 static struct { struct { unsigned fatal; } view; } resources;
-static int active = 1, nextActive, ticks, moves, actions, corpus, ok = 1;
+static int active = 1, nextActive, afterMoveActive = 1, fatalAfterMove;
+static int ticks, moves, actions, corpus, ok = 1;
 static void EspNativeGameplaySession_service(struct DoomRPG_s *d) {
     assert(d); ++ticks; active = nextActive;
 }
 static int EspNativeGameplaySession_isActive(void) { return active; }
 static void logCorpus(void) { ++corpus; }
-static void servicePendingMove(struct DoomRPG_s *d) { assert(d); ++moves; }
+static void servicePendingMove(struct DoomRPG_s *d) {
+    assert(d); ++moves; active = afterMoveActive;
+    if (fatalAfterMove) resources.view.fatal = 1U;
+}
 static int EspNativeGameplayMonsterCombat_actionService(struct DoomRPG_s *d) {
     assert(d); ++actions; return ok;
 }
@@ -148,12 +152,28 @@ int main(void) {
     nextActive = 1;
     EspNativeGameplayPlayerResources_sessionService(&d);
     assert(ticks == 3 && moves == 1 && actions == 1 && corpus == 1);
+    /* A committed MOVE can replace the session after the first active check. */
+    afterMoveActive = 0;
+    EspNativeGameplayPlayerResources_sessionService(&d);
+    assert(ticks == 4 && moves == 2 && actions == 1 && corpus == 2);
+    afterMoveActive = 1;
+    EspNativeGameplayPlayerResources_sessionService(&d);
+    assert(ticks == 5 && moves == 3 && actions == 2 && corpus == 3);
+    /* A fatal pending MOVE must not run a stale action either. */
+    fatalAfterMove = 1;
+    EspNativeGameplayPlayerResources_sessionService(&d);
+    assert(resources.view.fatal && ticks == 6 && moves == 4 && actions == 2);
+    EspNativeGameplayPlayerResources_sessionService(&d);
+    assert(ticks == 6 && actions == 2);
+    /* Ordinary action failure still closes the owner with no retry. */
+    resources.view.fatal = 0U;
+    fatalAfterMove = 0;
     ok = 0;
     EspNativeGameplayPlayerResources_sessionService(&d);
-    assert(resources.view.fatal && actions == 2);
+    assert(resources.view.fatal && ticks == 7 && moves == 5 && actions == 3);
     EspNativeGameplayPlayerResources_sessionService(&d);
-    assert(ticks == 4 && actions == 2);
-    puts("HUB LOAD outer dispatch PASS");
+    assert(ticks == 7 && actions == 3);
+    puts("HUB LOAD and MOVE outer dispatch PASS");
 }
 '''
 with tempfile.TemporaryDirectory() as d:

@@ -1427,6 +1427,9 @@ void EspNativeGameplayPlayerResources_sessionService(struct DoomRPG_s* doomRpg) 
     EspNativeGameplayInteractionInventory_log();
 #endif
     servicePendingMove(doomRpg);
+    /* A committed MOVE may initiate another map/session or fail its resource
+     * owner. Never dispatch combat on the now-retired map after that call. */
+    if (resources.view.fatal != 0U || !EspNativeGameplaySession_isActive()) return;
     if (!EspNativeGameplayMonsterCombat_actionService(doomRpg)) {
         printf("[ACTIONENGINE] FAILED reason=service fatal=1\n");
         resources.view.fatal = 1U;
