@@ -61,13 +61,14 @@ int main(void) {
     assert(strcmp(EspAudioLoadingRoute_trackName(
         EspAudioLoadingRoute_forMap(9U)),"M_DEAD.wav")==0);
     for (unsigned i=0;i<256;i++) {
-        if (i==1 || i==2 || i==3 || i==4 || i==9) continue;
+        if (i==1 || i==2 || i==3 || i==4 || i==9 || i==10) continue;
         assert(EspAudioLoadingRoute_forMap((uint8_t)i)==
                ESP_AUDIO_LOADING_TRACK_DEFERRED);
         assert(strcmp(EspAudioLoadingRoute_trackName(
             EspAudioLoadingRoute_forMap((uint8_t)i)),"none")==0);
     }
-    assert(EspAudioLoadingRoute_forMap(10U)==ESP_AUDIO_LOADING_TRACK_DEFERRED);
+    assert(EspAudioLoadingRoute_forMap(10U)==ESP_AUDIO_LOADING_TRACK_M_E3M6);
+    assert(strcmp(EspAudioLoadingRoute_trackName(EspAudioLoadingRoute_forMap(10U)),"M_E3M6.wav")==0);
     return 0;
 }
 """
@@ -79,4 +80,4 @@ with tempfile.TemporaryDirectory(prefix="doom-audio-loading-l0-") as d:
                     "-pedantic","-I",str(inc),str(f),"-o",str(e)],
                    cwd=root,check=True)
     subprocess.run([str(e)],cwd=root,check=True)
-print("PASS LOAD-AUDIO-L0: five assigned routes incl Sector 3 M_E1M2, 251 other IDs deferred, loader remains silent")
+print("PASS LOAD-AUDIO-L0: six assigned routes incl Junction Destroyed M_E3M6, 250 other IDs deferred, loader remains silent")
