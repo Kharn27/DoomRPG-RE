@@ -333,3 +333,100 @@ with tempfile.TemporaryDirectory(prefix="cyd-session-modal-") as directory:
     subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
                     str(src), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
+
+# Real tap producer + real audio FIFO. The pump may only consume after close.
+tap = body("esp_native_gameplay_password.c", "static int keypadFeedback(",
+           "int EspNativeGameplayPassword_takeCompletion(")
+key_fixture = r'''
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include "esp_native_audio_intent.h"
+#define DOOMRPG_LOGICAL_WIDTH 160
+#define DOOMRPG_LOGICAL_HEIGHT 120
+#define PASSWORD_KEYPAD_Y 44
+#define PASSWORD_KEYPAD_ROWS 4
+#define PASSWORD_KEYPAD_COLS 3
+#define PASSWORD_KEY_ROW_HEIGHT 19
+#define PASSWORD_KEY_COL_WIDTH 53
+#define ESP_NATIVE_GAMEPLAY_PASSWORD_MAX_CODE 8
+#define ESP_MAP_OPCODE_PASSWORD 10
+#define ESP_ASSET_PACK_DEFAULT_PATH "fixture"
+typedef enum { ESP_NATIVE_GAMEPLAY_PASSWORD_TAP_INVALID,
+ESP_NATIVE_GAMEPLAY_PASSWORD_TAP_IGNORED, ESP_NATIVE_GAMEPLAY_PASSWORD_TAP_REDRAWN,
+ESP_NATIVE_GAMEPLAY_PASSWORD_TAP_SUBMITTED } EspNativeGameplayPasswordTapStatus;
+typedef struct {
+    struct { unsigned runFlags,sourceEventIndex,resumeGlobalCommandIndex,sourceCommandOffset,
+      resumeCommandOffset,dialogCodeId,resumeCodeId,resumeHasCommand,resumeRequested,
+      backAllowed,removedBefore; } close;
+    unsigned resumeDialogOffset,expectedLength,enteredLength,correct,hadInput,pending;
+} EspNativeGameplayPasswordCompletion;
+typedef struct {
+    unsigned active,packOwned,expectedLength,runFlags,eventIndex,commandOffset,resumeOffset,
+      resumeDialogGlobalCommandIndex,resumeDialogCodeId,resumeIsDialog,resumeDialogOffset,
+      removedBefore,removeChanged;
+    char expected[9],entered[9];
+    EspNativeGameplayPasswordCompletion completion;
+} State;
+static State password;
+static State* passwordState(void) { return &password; }
+static int opened, flash=1, paints=1;
+static unsigned count;
+static EspNativeAudioIntent heard[16];
+static int EspAssetPack_isOpen(void) { return opened; }
+static int EspAssetPack_isResident(void) { return 1; }
+static int EspAssetPack_isMapFlashActive(void) { return flash; }
+static void EspAssetPack_close(void) { assert(opened); opened=0; }
+static int EspAssetPack_open(const char* path) { assert(path && !opened); return opened=1; }
+static int paintKeypad(void) { assert(opened && password.packOwned); return paints; }
+static void EspEntranceMusic_pumpGameplay(void) {
+    assert(!opened && !password.packOwned && count<16);
+    assert(EspNativeAudioIntent_nextAfter(count,&heard[count]));
+    assert(heard[count].priority==3);
+    EspNativeAudioIntent_acknowledgeThrough(heard[count].sequence);
+    ++count;
+}
+'''
+key_checks = r'''
+static void start(void) {
+    memset(&password,0,sizeof password);
+    opened=password.active=password.packOwned=1;
+    password.expectedLength=2;
+    strcpy(password.expected,"12");
+}
+int main(void) {
+    start();
+    assert(EspNativeGameplayPassword_handleTap(1,1)==1 && !count);
+    assert(EspNativeGameplayPassword_handleTap(12,50)==2 && opened && count==1);
+    assert(EspNativeGameplayPassword_handleTap(12,110)==2 && opened && count==2);
+    assert(EspNativeGameplayPassword_handleTap(12,50)==2);
+    assert(EspNativeGameplayPassword_handleTap(75,50)==2 && count==4);
+    assert(EspNativeGameplayPassword_handleTap(75,50)==2 && count==4);
+    assert(EspNativeGameplayPassword_handleTap(140,110)==3 && !opened && count==5);
+    assert(password.completion.correct && password.completion.close.resumeRequested);
+    assert(heard[0].resourceId==5060 && heard[1].resourceId==5042 && !heard[1].flags);
+    assert(heard[4].resourceId==5042 && heard[4].flags==4);
+    assert(EspNativeGameplayPassword_handleTap(140,110)==0 && count==5);
+    start();
+    assert(EspNativeGameplayPassword_handleTap(140,110)==3 && count==6);
+    assert(!password.completion.correct && !password.completion.close.resumeRequested);
+    start(); EspNativeAudioIntent_setSoundEnabled(0);
+    assert(EspNativeGameplayPassword_handleTap(12,50)==2 && opened);
+    assert(EspNativeGameplayPassword_handleTap(140,110)==3 && !opened && count==6);
+    start(); EspNativeAudioIntent_setSoundEnabled(1); flash=0;
+    assert(EspNativeGameplayPassword_handleTap(12,50)==2 && opened && count==6);
+    flash=1; paints=0;
+    assert(EspNativeGameplayPassword_handleTap(75,50)==0 && count==6);
+    assert(EspNativeAudioIntent_count()==6);
+    puts("[CYD-KEYPAD] PASS real taps + audio FIFO, VALID, DEL, mute, full, ignored, failed paint");
+    return 0;
+}
+'''
+with tempfile.TemporaryDirectory(prefix="cyd-keys-") as directory:
+    src = Path(directory) / "keys.c"
+    exe = Path(directory) / "keys"
+    src.write_text(key_fixture + tap + key_checks, encoding="utf-8")
+    subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+                    "-I", str(SRC), str(src), str(SRC / "esp_native_audio_intent.c"),
+                    "-o", str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)
