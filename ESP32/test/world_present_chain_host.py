@@ -116,3 +116,51 @@ with tempfile.TemporaryDirectory() as d:
     subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
                     "-I", str(root / "include"), str(p), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
+
+# A resident SELECT may reconfigure the session inside the service call.
+source = (root / "src/esp_native_gameplay_player_resources.c").read_text()
+start = source.index("void EspNativeGameplayPlayerResources_sessionService(")
+service = source[start:source.index("\n}", start) + 2]
+fixture = r'''
+#include <assert.h>
+#include <stdio.h>
+#define DOOMRPG_LOG_LEVEL 1
+#define DOOMRPG_LOG_DEBUG 2
+struct DoomRPG_s { int unused; };
+static struct { struct { unsigned fatal; } view; } resources;
+static int active = 1, nextActive, ticks, moves, actions, corpus, ok = 1;
+static void EspNativeGameplaySession_service(struct DoomRPG_s *d) {
+    assert(d); ++ticks; active = nextActive;
+}
+static int EspNativeGameplaySession_isActive(void) { return active; }
+static void logCorpus(void) { ++corpus; }
+static void servicePendingMove(struct DoomRPG_s *d) { assert(d); ++moves; }
+static int EspNativeGameplayMonsterCombat_actionService(struct DoomRPG_s *d) {
+    assert(d); ++actions; return ok;
+}
+'''
+checks = r'''
+int main(void) {
+    struct DoomRPG_s d = {0};
+    EspNativeGameplayPlayerResources_sessionService(&d); /* active -> FIRST_FRAME */
+    EspNativeGameplayPlayerResources_sessionService(&d); /* still loading */
+    assert(ticks == 2 && !moves && !actions && !corpus && !resources.view.fatal);
+    nextActive = 1;
+    EspNativeGameplayPlayerResources_sessionService(&d);
+    assert(ticks == 3 && moves == 1 && actions == 1 && corpus == 1);
+    ok = 0;
+    EspNativeGameplayPlayerResources_sessionService(&d);
+    assert(resources.view.fatal && actions == 2);
+    EspNativeGameplayPlayerResources_sessionService(&d);
+    assert(ticks == 4 && actions == 2);
+    puts("HUB LOAD outer dispatch PASS");
+}
+'''
+with tempfile.TemporaryDirectory() as d:
+    p = Path(d) / "resume.c"
+    exe = Path(d) / "resume"
+    p.write_text(fixture + service + checks)
+    subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                    str(p), "-o", str(exe)], check=True)
+    subprocess.run([str(exe)], check=True, stdout=subprocess.PIPE)
+    print("HUB LOAD outer dispatch PASS")

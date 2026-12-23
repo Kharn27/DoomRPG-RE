@@ -1419,6 +1419,9 @@ void EspNativeGameplayPlayerResources_sessionReset(void) {
 void EspNativeGameplayPlayerResources_sessionService(struct DoomRPG_s* doomRpg) {
     if (resources.view.fatal != 0U) return;
     EspNativeGameplaySession_service(doomRpg);
+    /* HUB LOAD can replace the session during resident input. Let the next
+     * session service adopt the checkpoint before any outer action runs. */
+    if (!EspNativeGameplaySession_isActive()) return;
     logCorpus();
 #if DOOMRPG_LOG_LEVEL >= DOOMRPG_LOG_DEBUG
     EspNativeGameplayInteractionInventory_log();
