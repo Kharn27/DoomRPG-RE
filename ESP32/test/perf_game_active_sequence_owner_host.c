@@ -362,6 +362,50 @@ static void movementAttackFence(void){
     checkOracle(2U,-1);
 }
 
+/* LOAD into the identical immutable arena: explicit teardown must clear a
+ * paused turn before the first restored tick, without replay or RNG draws.
+ * Reused token/probe numbers are not a session identity. */
+static void sameArenaReload(void){
+    for(unsigned known=0U;known<2U;++known){
+        const uint32_t arena=0xa1b2c370U+known;
+        start(7U,arena,(int)known);
+        doorHeld=1U;
+        EspNativeGameplayMonsterActiveSequence_service(NULL);
+        assert(EspNativeGameplayMonsterActiveSequence_isBusy()&&eventCount==1U);
+        const uint32_t rng=actualRng;
+        const unsigned draws=actualDraws;
+        const EspNativeGameplayMonsterTurnView oldTurn=turn;
+        const EspNativeSubtype10World before=*EspNativeSubtype10World_view(arena);
+        EspNativeGameplayMonsterActiveSequence_reset();
+        EspNativeGameplayMonsterActiveSequence_reset(); /* idempotent */
+        assert(!EspNativeGameplayMonsterActiveSequence_isBusy());
+        assert(actualRng==rng&&actualDraws==draws&&eventCount==1U);
+        assert(!memcmp(&turn,&oldTurn,sizeof turn)&&
+               !memcmp(EspNativeSubtype10World_view(arena),&before,sizeof before));
+        /* The receipt must not resume even if the old numeric token still
+         * appears on the transitional producer view. Prime, never dispatch. */
+        resolveExact();
+        EspNativeGameplayMonsterActiveSequence_service(NULL);
+        assert(!EspNativeGameplayMonsterActiveSequence_isBusy());
+        assert(eventCount==1U&&actualRng==rng&&actualDraws==draws);
+        EspNativeGameplayMonsterActiveSequence_reset();
+        /* Outer session now restores the same arena and its numeric tokens
+         * from zero. A new turn must have an independently owned pause. */
+        start(7U,arena,(int)known);
+        EspNativeGameplayMonsterActiveSequence_service(NULL);
+        assert(turn.attackProbes==1U&&eventCount==1U&&
+               EspNativeGameplayMonsterActiveSequence_isBusy());
+        assertStillFenced(actualRng,actualDraws,1U);
+        resolveExact();
+        for(unsigned n=0U;n<20U&&EspNativeGameplayMonsterActiveSequence_isBusy();++n){
+            EspNativeGameplayMonsterActiveSequence_service(NULL);
+            if(retaliation.lastResolvedProbe<turn.attackProbes)resolveExact();
+        }
+        assert(!EspNativeGameplayMonsterActiveSequence_isBusy());
+        checkOracle(7U,-1);
+    }
+}
+
 int main(void) {
     run(7U,0xa1b2c301U,0);
     run(24U,0xa1b2c302U,0);
@@ -380,7 +424,8 @@ int main(void) {
     attackFenceFaults();
     finalAttackFence();
     movementAttackFence();
+    sameArenaReload();
     assert(EspNativeSubtype10World_retire(EspNativeSubtype10World_boundArena()));
-    puts("PERF-GAME real active-sequence owner oracle PASS 7/24 gate+world, RNG, topology, death skips, immutable roster, capture refusal, 11 attack-fence faults, 4 final fences, chained movement attack");
+    puts("PERF-GAME real active-sequence owner oracle PASS 7/24 gate+world, RNG, topology, death skips, immutable roster, capture refusal, 11 attack-fence faults, 4 final fences, chained movement attack, same-arena reload");
     return 0;
 }

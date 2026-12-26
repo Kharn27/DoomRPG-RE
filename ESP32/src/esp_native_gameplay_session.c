@@ -29,6 +29,11 @@
 #include "esp_native_gameplay_hud.h"
 #include "esp_native_gameplay_gib_fx.h"
 #include "esp_native_gameplay_monster_activation.h"
+#include "esp_native_gameplay_monster_active_sequence.h"
+#include "esp_native_gameplay_monster_attack_visual.h"
+#include "esp_native_gameplay_monster_retaliation.h"
+#include "esp_native_gameplay_monster_turn.h"
+#include "esp_native_gameplay_monster_movement_probe.h"
 #include "esp_native_gameplay_monster_drop.h"
 #include "esp_native_gameplay_monster_position.h"
 #include "esp_native_gameplay_monster_movement_publish.h"
@@ -340,12 +345,18 @@ void EspNativeGameplaySession_reset(void) {
      * framebufferFresh and transient sprite/weapon state tied to that world. */
     EspNativeGameplayMonsterCombat_actionReset();
     /*
-     * These two spatial owners are map-session state. Explicitly clear them
-     * here so an in-game LOAD of the same arena cannot inherit position or
-     * activation state merely because the immutable arena FNV is unchanged.
-     * V9 restore repopulates them from checkpoint before session priming.
+     * An arena fingerprint identifies immutable map data, not a session
+     * generation. A same-arena LOAD must discard in-flight probes, ordered
+     * turn receipts, visual timers and movement transactions before the
+     * checkpoint can restore spatial/activation owners. Never replay a
+     * pending action from the old session into the restored player state.
+     * MovementProbe_reset already composes position and movement owners.
      */
-    EspNativeGameplayMonsterPosition_reset();
+    EspNativeGameplayMonsterActiveSequence_reset();
+    EspNativeGameplayMonsterAttackVisual_reset();
+    EspNativeGameplayMonsterRetaliation_reset();
+    EspNativeGameplayMonsterTurn_reset();
+    EspNativeGameplayMonsterMovementProbe_reset();
     EspNativeGameplayMonsterActivation_reset();
     EspNativeGameplayMonsterDrop_reset();
     EspNativeRngReplayGuard_reset();

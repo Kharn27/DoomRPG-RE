@@ -66,6 +66,10 @@ _Static_assert(sizeof(EspNativeMonsterTurnRoster)==144U,"bounded turn-local rece
 
 static ActiveMovementSequencer activeSeq;
 
+void EspNativeGameplayMonsterActiveSequence_reset(void) {
+    memset(&activeSeq,0,sizeof activeSeq);
+}
+
 int EspNativeGameplayMonsterActiveSequence_isBusy(void) {
     return activeSeq.active == 1U && activeSeq.turnInProgress != 0U;
 }

@@ -25,6 +25,14 @@ _C2C3B = [
 
 def restore_pre_subtype10_p2f(name,data):
     import hashlib
+    # Preserve the exact parent blob for the same-arena reset delta.
+    if name=="esp_native_gameplay_monster_active_sequence.c" and b"void EspNativeGameplayMonsterActiveSequence_reset(void)" in data:
+        for old,new in (
+            (b'_Static_assert(sizeof(EspNativeMonsterTurnRoster)==144U,"bounded turn-local receipt");\n\nstatic ActiveMovementSequencer activeSeq;\n\nint EspNativeGameplayMonsterActiveSequence_isBusy(void) {\n    return activeSeq.active == 1U && activeSeq.turnInProgress != 0U;\n', b'_Static_assert(sizeof(EspNativeMonsterTurnRoster)==144U,"bounded turn-local receipt");\n\nstatic ActiveMovementSequencer activeSeq;\n\nvoid EspNativeGameplayMonsterActiveSequence_reset(void) {\n    memset(&activeSeq,0,sizeof activeSeq);\n}\n\nint EspNativeGameplayMonsterActiveSequence_isBusy(void) {\n    return activeSeq.active == 1U && activeSeq.turnInProgress != 0U;\n'),
+        ):
+            assert data.count(new)==1, "same-arena reset inverse drift"
+            data=data.replace(new,old,1)
+        assert hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()=="a62191df666e569b717b150f9bd4306ff02463a2"
     # Restore the exact previous production sequence before earlier inverses.
     if name=="esp_native_gameplay_monster_active_sequence.c" and b"static ActiveSequencePauseResult classifyAttackPause(" in data:
         for old,new in (
