@@ -12,7 +12,8 @@ from game_combat_multiloop_history import restore_pre_multiloop
 ROOT = Path(__file__).resolve().parents[2]
 path = ROOT / "ESP32/src/esp_native_gameplay_monster_combat.c"
 source = path.read_text()
-previous = restore_pre_multiloop(path.read_bytes())
+from game_ai14_subtype10_p3b_b3_history import restore_pre_subtype10_p3b_b3
+previous = restore_pre_multiloop(restore_pre_subtype10_p3b_b3(path.name, path.read_bytes()))
 # Exact pre-P1 blob, independent of the older inverse chain.
 import hashlib
 assert hashlib.sha1(b"blob " + str(len(previous)).encode() + b"\0" + previous).hexdigest() == "b4e2aea9a8706cb32ca518e9b6021561f6147ca9"

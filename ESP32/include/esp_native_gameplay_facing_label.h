@@ -2,6 +2,7 @@
 #define DOOMRPG_ESP32_NATIVE_GAMEPLAY_FACING_LABEL_H
 
 #include <stdint.h>
+#include "esp_world_scanout_receipt.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -33,12 +34,37 @@ typedef struct EspNativeGameplayFacingLabelView_s {
  */
 void EspNativeGameplayFacingLabel_reset(void);
 int EspNativeGameplayFacingLabel_refresh(const char* reason);
+/* Read-only facing owner; requires serialized, already resident map owners.
+ * Trace settled provisional world outside the dynamic render scope without
+ * advancing combat visual timers. Private uninstalled resurrection deltas
+ * are not visible. On failure leaves output untouched. Not a publication API. */
+int EspNativeGameplayFacingLabel_deriveCandidate(
+    EspNativeGameplayFacingLabelView* out);
 const EspNativeGameplayFacingLabelView* EspNativeGameplayFacingLabel_view(void);
 
 /* The top-bar compositor clears dirty only after the derived fallback was
  * actually painted (or an empty fallback was explicitly restored). */
 int EspNativeGameplayFacingLabel_isDirty(void);
 void EspNativeGameplayFacingLabel_markPainted(void);
+
+/* Borrow the already resolved label for a serialized candidate frame.
+ * Does not trace or initialize map owners. Caller must exclude refresh/reset
+ * and map changes until publication; byte equality is not a generation ID.
+ * Only acknowledge when the facing fallback (including empty) was painted,
+ * not when timed feedback or a status message took priority. */
+typedef struct EspNativeGameplayFacingPaintCandidate_s {
+    EspNativeGameplayFacingLabelView baseline;
+    uint8_t ready;
+} EspNativeGameplayFacingPaintCandidate;
+int EspNativeGameplayFacingLabel_preparePaintCandidate(
+    EspNativeGameplayFacingPaintCandidate* out);
+int EspNativeGameplayFacingLabel_canCommitPaintCandidate(
+    const EspNativeGameplayFacingPaintCandidate* candidate);
+int EspNativeGameplayFacingLabel_commitPaintCandidate(
+    EspNativeGameplayFacingPaintCandidate* candidate,
+    Esp32PlatformVideoWorldReceipt receipt, int fallbackPainted);
+void EspNativeGameplayFacingLabel_abortPaintCandidate(
+    EspNativeGameplayFacingPaintCandidate* candidate);
 
 #ifdef __cplusplus
 }

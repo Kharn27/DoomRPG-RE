@@ -8,6 +8,12 @@ extern "C" {
 #endif
 
 struct DoomRPG_s;
+struct EspPlayerViewState_s;
+/* Pure lease authentication; NULL after requires canonical empty lease and
+ * exact live before, otherwise requires exact pending pair and live after. */
+int EspNativeGameplayPlayerResources_moveLeaseMatches(
+    uint32_t arena, const struct EspPlayerViewState_s* before,
+    const struct EspPlayerViewState_s* after);
 
 #define ESP_NATIVE_GAMEPLAY_PLAYER_RESOURCES_SNAPSHOT_MAX_BYTES 128U
 
@@ -47,6 +53,8 @@ int EspNativeGameplayPlayerResources_pickupCount(uint8_t mapId, uint32_t* out);
 int EspNativeGameplayPlayerResources_probeMissionStats(void);
 const EspNativeGameplayPlayerResourcesView*
 EspNativeGameplayPlayerResources_view(void);
+/* Pure consumed-bit residency; does not initialize or refresh PlayerState. */
+int EspNativeGameplayPlayerResources_isResidentForCurrentMap(void);
 
 /*
  * Export/import only the persistent semantic consumed overlay. Snapshot may

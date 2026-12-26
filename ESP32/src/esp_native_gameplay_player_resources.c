@@ -1419,13 +1419,63 @@ void EspNativeGameplayPlayerResources_sessionReset(void) {
 void EspNativeGameplayPlayerResources_sessionService(struct DoomRPG_s* doomRpg) {
     if (resources.view.fatal != 0U) return;
     EspNativeGameplaySession_service(doomRpg);
+    /* HUB LOAD can replace the session during resident input. Let the next
+     * session service adopt the checkpoint before any outer action runs. */
+    if (!EspNativeGameplaySession_isActive()) return;
     logCorpus();
 #if DOOMRPG_LOG_LEVEL >= DOOMRPG_LOG_DEBUG
     EspNativeGameplayInteractionInventory_log();
 #endif
     servicePendingMove(doomRpg);
+    /* A committed MOVE may initiate another map/session or fail its resource
+     * owner. Never dispatch combat on the now-retired map after that call. */
+    if (resources.view.fatal != 0U || !EspNativeGameplaySession_isActive()) return;
     if (!EspNativeGameplayMonsterCombat_actionService(doomRpg)) {
         printf("[ACTIONENGINE] FAILED reason=service fatal=1\n");
         resources.view.fatal = 1U;
     }
+}
+
+/* Authenticate the actual pickup lease without ensure or fingerprint writes. */
+int EspNativeGameplayPlayerResources_moveLeaseMatches(
+    uint32_t arena, const EspPlayerViewState* before,
+    const EspPlayerViewState* after) {
+    const EspMapRuntimeView* runtime = EspMapRuntime_view();
+    const EspPlayerViewState* live = EspPlayerView_view();
+    const EspPlayerViewState zero = {0};
+    if (!arena || !before || !runtime || runtime->arenaFNV1a != arena ||
+        !live || resources.view.active != 1U || resources.view.fatal ||
+        resources.view.sourceArenaFNV1a != arena ||
+        resources.view.spriteCount != runtime->mapSpriteCount ||
+        resources.view.targetMapId != before->targetMapId ||
+        resources.view.targetMapId != live->targetMapId ||
+        !resources.consumedBits ||
+        resources.view.consumedBytes != ((runtime->mapSpriteCount + 7U) >> 3U) ||
+        resources.consumedCapacity < resources.view.consumedBytes) return 0;
+    if (!after)
+        return resources.view.pendingMove == 0U &&
+            !memcmp(live, before, sizeof(*live)) &&
+            !memcmp(&resources.pendingBefore, &zero, sizeof(zero)) &&
+            !memcmp(&resources.pendingAfter, &zero, sizeof(zero));
+    return resources.view.pendingMove == 1U &&
+        !memcmp(live, after, sizeof(*live)) &&
+        !memcmp(&resources.pendingBefore, before, sizeof(*before)) &&
+        !memcmp(&resources.pendingAfter, after, sizeof(*after));
+}
+
+/* C5c2b2: authenticate consumed-bit projection without ensureOwner.
+ * Pending MOVE is allowed; its enclosing lease owns stability. */
+int EspNativeGameplayPlayerResources_isResidentForCurrentMap(void) {
+    const EspMapRuntimeView* runtime = EspMapRuntime_view();
+    const EspPlayerViewState* view = EspPlayerView_view();
+    return runtime != NULL && runtime->arenaFNV1a != 0U &&
+        runtime->mapSpriteCount != 0U && runtime->mapSpriteCount <= UINT16_MAX &&
+        view != NULL && view->active == 1U && view->targetMapId != 0U &&
+        resources.view.active == 1U && resources.view.fatal == 0U &&
+        resources.view.sourceArenaFNV1a == runtime->arenaFNV1a &&
+        resources.view.spriteCount == runtime->mapSpriteCount &&
+        resources.view.targetMapId == view->targetMapId &&
+        resources.consumedBits != NULL &&
+        resources.view.consumedBytes == ((runtime->mapSpriteCount + 7U) >> 3U) &&
+        resources.consumedCapacity >= resources.view.consumedBytes;
 }

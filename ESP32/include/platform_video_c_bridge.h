@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "esp_world_scanout_receipt.h"
 
 #ifndef DOOMRPG_ESP32_TOUCH_HITBOX_OVERLAY
 #define DOOMRPG_ESP32_TOUCH_HITBOX_OVERLAY 0
@@ -17,6 +18,14 @@ size_t Esp32PlatformVideo_framebufferSizeBytes(void);
 int Esp32PlatformVideo_present(void);
 /* Raw physical LCD leaf: only explicit full-screen/modal owners bypass the native gate. */
 int Esp32PlatformVideo_presentBase(void);
+/* Candidate-only physical leaf. NOT an alternate gameplay present: the outer
+ * coordinator must compose PresentGate, GIB/HIT, Action and all independent
+ * owners before it may call this leaf. Same serialized main-task framebuffer.
+ * No optical/GRAM acknowledgement exists in the synchronous TFT transport.
+ * INDETERMINATE requires explicit recovery, never a logical commit. */
+Esp32PlatformVideoWorldReceipt Esp32PlatformVideo_presentWorldCandidateBase(void);
+/* Read-only admission, before any speculative pixels are painted. */
+int Esp32PlatformVideo_canPresentWorldCandidateBase(void);
 /* Raw bounded LCD region, only for full-opaque transition-owned overlays. */
 int Esp32PlatformVideo_presentRegionBase(int logicalLeft, int logicalTop,
                                          int logicalWidth, int logicalHeight);

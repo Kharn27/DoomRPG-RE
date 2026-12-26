@@ -307,3 +307,189 @@ int EspPickupMini_moveFrameQuiet(void) {
     return !state.active && !state.count;
 }
 #endif
+
+
+/* C5c: stage only the metadata that beforePresent would mutate for a fresh
+ * raster. Keep the existing immutable-in-scope glyph in its real owner.
+ * The old underlay is never read for fresh pixels. Optional scratch holds
+ * only the next glyph and/or the next underlay, not a second PickupMini. */
+_Static_assert(sizeof(EspPickupMiniCandidateArt) == 1224U,
+               "candidate glyph scratch must stay bounded");
+#if UINTPTR_MAX == UINT32_MAX
+_Static_assert(sizeof(EspPickupMiniFreshCandidate) == 28U,
+               "candidate metadata budget on ESP32");
+#endif
+
+static uint32_t freshCandidateOwnerFNV(void) {
+    const unsigned char* bytes = (const unsigned char*)&state;
+    uint32_t hash = 2166136261U;
+    size_t i;
+    for (i = 0; i < sizeof(state); ++i) {
+        hash ^= bytes[i];
+        hash *= 16777619U;
+    }
+    return hash;
+}
+
+void EspPickupMini_abortFreshCandidate(EspPickupMiniFreshCandidate* candidate) {
+    if (candidate != NULL) memset(candidate, 0, sizeof(*candidate));
+}
+
+int EspPickupMini_prepareFreshCandidate(
+    uint32_t nowMs, EspPickupMiniCandidateArt* art, uint16_t* underlay,
+    EspPickupMiniFreshCandidate* out) {
+    uint16_t* dst;
+    const uint16_t* colors;
+    const uint8_t* mask;
+    uint32_t y, x;
+    if (out == NULL) return 0;
+    EspPickupMini_abortFreshCandidate(out);
+    dst = fb();
+    if (dst == NULL || state.head >= ESP_PICKUP_MINI_FIFO_CAP ||
+        state.count > ESP_PICKUP_MINI_FIFO_CAP || state.active > 1U ||
+        state.awaiting > 1U || state.phase >= MINI_PULSES * 2U) return 0;
+
+    out->baselineFNV = freshCandidateOwnerFNV();
+    out->framebuffer = dst;
+    out->art = art;
+    out->underlay = underlay;
+    out->head = state.head;
+    out->count = state.count;
+    out->active = state.active;
+    out->phase = state.phase;
+    out->awaiting = state.awaiting;
+
+    if (out->active && phaseDue(nowMs)) {
+        const int off = (out->phase & 1U) != 0U;
+        const int shortened = off && out->count &&
+                              out->phase < MINI_PULSES * 2U - 1U;
+        if (off && (shortened || out->phase == MINI_PULSES * 2U - 1U)) {
+            out->active = 0U;
+            out->ended = 1U;
+        } else {
+            ++out->phase;
+            out->awaiting = 1U;
+        }
+    }
+
+    /* Same ordered decode/skip policy as startNext, but never consume a
+     * live FIFO entry or overwrite the live glyph on a speculative frame.
+     * Initialize borrowed art from the previous glyph: even a decoder
+     * failure which partially writes its outputs has historical byte parity. */
+    while (!out->active && out->count && !EspAssetPack_isOpen()) {
+        const uint16_t logical = state.pending[out->head];
+        if (art == NULL) goto refused;
+        if (!out->artWritten) {
+            memcpy(art->colors, state.colors, sizeof(state.colors));
+            memcpy(art->mask, state.mask, sizeof(state.mask));
+            out->artWritten = 1U;
+        }
+        out->head = (uint8_t)((out->head + 1U) % ESP_PICKUP_MINI_FIFO_CAP);
+        --out->count;
+        if (!EspNativeSpriteRenderer_decodePickupMini(
+                logical, art->colors, art->mask)) continue;
+        out->logical = logical;
+        out->started = 1U;
+        out->active = 1U;
+        out->phase = 0U;
+        out->awaiting = 1U;
+    }
+
+    out->lit = (uint8_t)(out->active && !(out->phase & 1U));
+    if ((out->lit && underlay == NULL) ||
+        freshCandidateOwnerFNV() != out->baselineFNV || fb() != dst)
+        goto refused;
+    if (out->lit) {
+        colors = out->artWritten ? art->colors : state.colors;
+        mask = out->artWritten ? art->mask : state.mask;
+        for (y = 0; y < ESP_PICKUP_MINI_SIZE; ++y) {
+            uint16_t* row = dst + (MINI_Y + y) * DOOMRPG_LOGICAL_WIDTH + MINI_X;
+            memcpy(underlay + y * ESP_PICKUP_MINI_SIZE, row,
+                   ESP_PICKUP_MINI_SIZE * sizeof(uint16_t));
+            for (x = 0; x < ESP_PICKUP_MINI_SIZE; ++x) {
+                const uint32_t i = y * ESP_PICKUP_MINI_SIZE + x;
+                if (mask[i >> 3] & (1U << (i & 7U))) row[x] = colors[i];
+            }
+        }
+    }
+    out->ready = 1U;
+    return 1;
+
+refused:
+    EspPickupMini_abortFreshCandidate(out);
+    return 0;
+}
+
+int EspPickupMini_canCommitFreshCandidate(const EspPickupMiniFreshCandidate* c) {
+    return c != NULL && c->ready == 1U && c->framebuffer != NULL &&
+        fb() == c->framebuffer && c->baselineFNV == freshCandidateOwnerFNV() &&
+        c->head < ESP_PICKUP_MINI_FIFO_CAP && c->count <= state.count &&
+        c->active <= 1U && c->phase < MINI_PULSES * 2U && c->awaiting <= 1U &&
+        c->started <= 1U && c->artWritten <= 1U && c->ended <= 1U &&
+        (!c->started || (c->artWritten && c->active && c->phase == 0U)) &&
+        (!c->artWritten || c->art != NULL) &&
+        c->lit == (uint8_t)(c->active && !(c->phase & 1U)) &&
+        (!c->lit || c->underlay != NULL);
+}
+
+int EspPickupMini_commitFreshCandidate(
+    EspPickupMiniFreshCandidate* c,
+    Esp32PlatformVideoWorldReceipt receipt, uint32_t presentedAtMs) {
+    uint8_t n, index;
+    if (receipt != ESP_WORLD_SCANOUT_FULL_TRANSFER_RETURNED ||
+        !EspPickupMini_canCommitFreshCandidate(c)) {
+        EspPickupMini_abortFreshCandidate(c);
+        return 0;
+    }
+
+    /* All fallible work preceded outer publication. The diagnostics below
+     * describe only a committed FIFO transition, never a speculative one. */
+    if (c->ended)
+        printf("[PICKUPMINI] END elapsedMs=%u pending=%u mode=%s input=unblocked\n",
+               (unsigned)(presentedAtMs - state.shownMs), (unsigned)state.count,
+               state.phase < MINI_PULSES * 2U - 1U ? "backlog" : "normal");
+    index = state.head;
+    for (n = state.count; n > c->count; --n) {
+        if (n == c->count + 1U && c->started)
+            printf("[PICKUPMINI] START logical=%u at=%u,%u size=%ux%u blink=3x105ms/500ms backlogMin=160ms fifo=%u input=unblocked\n",
+                   (unsigned)c->logical, (unsigned)MINI_X, (unsigned)MINI_Y,
+                   (unsigned)ESP_PICKUP_MINI_SIZE, (unsigned)ESP_PICKUP_MINI_SIZE,
+                   (unsigned)c->count);
+        else
+            printf("[PICKUPMINI] SKIP logical=%u reason=decode gameplay=committed\n",
+                   (unsigned)state.pending[index]);
+        index = (uint8_t)((index + 1U) % ESP_PICKUP_MINI_FIFO_CAP);
+    }
+
+    if (c->artWritten) {
+        memcpy(state.colors, c->art->colors, sizeof(state.colors));
+        memcpy(state.mask, c->art->mask, sizeof(state.mask));
+    }
+    state.head = c->head;
+    state.count = c->count;
+    state.active = c->active;
+    state.phase = c->phase;
+    state.awaiting = c->awaiting;
+    state.fresh = 0U;
+    state.lit = c->lit;
+    state.captured = c->lit;
+    state.prepared = c->active;
+    if (c->lit)
+        memcpy(state.background, c->underlay, sizeof(state.background));
+    if (c->started) {
+        state.first = 1U;
+        state.shownMs = 0U;
+        state.phaseAtMs = 0U;
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+        state.logical = c->logical;
+        state.presentedMask = 0U;
+        state.ackCount = 0U;
+        state.pixelMask = state.freshMask = 0U;
+        memset(state.ackAt, 0, sizeof(state.ackAt));
+        memset(state.ackLcd, 0, sizeof(state.ackLcd));
+#endif
+    }
+    EspPickupMini_afterPresent(presentedAtMs);
+    EspPickupMini_abortFreshCandidate(c);
+    return 1;
+}

@@ -11,6 +11,7 @@ sys.path.insert(0,str(root/"ESP32/scripts"))
 from cyd_test_wire import FORMATS, SPEC, decode, wire_format, fixture_encoder
 import cyd_test_report as report
 from cyd_test_lazy_inverse import MIGRATIONS, restore_lazy
+from cyd_test_subtype10_runner_inverse import restore_subtype10_live
 from cyd_test_mission_inverse import MIGRATIONS as MISSION_MIGRATIONS, restore_mission
 from cyd_test_script_inverse import (MIGRATIONS as SCRIPT_MIGRATIONS, MODAL_MIGRATIONS,
                                      restore_script_latest, restore_script_prior)
@@ -51,7 +52,7 @@ literal=r'"(?:[^"\\]|\\.)*"'
 call=re.compile(r'CYD_TEST_WIRE\(('+literal+r'), ('+literal+r')\)')
 seen=set()
 for path,sha in SOURCE_BLOBS.items():
-    current=(root/path).read_text()
+    current=restore_subtype10_live(path,(root/path).read_text())
     for old,new,count in UI_MIGRATIONS.get(path,()):
         assert current.count(new)==count, path
         mutant=current.replace(new,'\x01'+new[1:],1)
