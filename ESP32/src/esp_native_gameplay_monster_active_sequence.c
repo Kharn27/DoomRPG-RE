@@ -517,11 +517,10 @@ static void EspNativeGameplayMonsterActiveSequence_serviceBody(struct DoomRPG_s*
             return;
         }
 #endif
-        if (monster->subtype == ACTIVESEQ_SUBTYPE_SPECIAL_AI
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-            && !CydTestCrateRng_subtype10AttackArmed(spriteIndex)
-#endif
-            ) {
+        /* Scripted diagnostic leases retain their isolated admission. */
+        if (monster->subtype == ACTIVESEQ_SUBTYPE_SPECIAL_AI &&
+            !CydTestCrateRng_subtype10AttackArmed(spriteIndex)) {
             printf("[MONSTERACTIVESEQ] MEMBER-DEFER turn=%u ordinal=%u/%u sprite=%u subtype=%u cause=special-ai-unowned mutation=no rngConsumed=0\n",
                    (unsigned int)activeSeq.expandedTurns,
                    (unsigned int)(ordinal + 1U),
@@ -530,6 +529,12 @@ static void EspNativeGameplayMonsterActiveSequence_serviceBody(struct DoomRPG_s*
                    (unsigned int)monster->subtype);
             continue;
         }
+#else
+        if (monster->subtype == ACTIVESEQ_SUBTYPE_SPECIAL_AI) {
+            printf("[MONSTERACTIVESEQ] MEMBER-GENERIC sprite=%u subtype=%u specialAction=not-routed\n",
+                   (unsigned int)spriteIndex, (unsigned int)monster->subtype);
+        }
+#endif
 
 #if DOOMRPG_PERF_GAME_P1
         const uint64_t perfMemberStart = (uint64_t)esp_timer_get_time();

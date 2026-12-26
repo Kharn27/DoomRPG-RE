@@ -65,6 +65,12 @@ static unsigned indexOf(uint16_t sprite) {
 }
 EspNativeRootOwners_t* EspNativeRootOwners_live(void) { return &roots; }
 const EspPlayerViewState* EspPlayerView_view(void) { return &player; }
+int EspNativeGameplayMonsterTurn_movementGate(uint16_t sprite,uint16_t tile,
+        int* ready,uint8_t* aiByte) {
+    unsigned i=indexOf(sprite);
+    if(selected!=sprite || visits[i]!=1U || positions[i].tileIndex!=tile) return 0;
+    *ready=0; *aiByte=0U; return 1;
+}
 const EspNativeGameplayMonsterTurnView* EspNativeGameplayMonsterTurn_view(void) { return &turn; }
 const EspNativeGameplayMonsterRetaliationView* EspNativeGameplayMonsterRetaliation_view(void) { return &retaliation; }
 const EspNativeGameplayMonsterView* EspNativeGameplayMonsterState_view(void) { return &monsters; }
@@ -167,7 +173,7 @@ EspNativeGameplayMonsterMemberProbeStatus
 EspNativeGameplayMonsterTurn_probeActiveMember(struct DoomRPG_s* d,uint16_t sprite) {
     assert(d==&root);
     unsigned i=indexOf(sprite);
-    assert(i<4 && visits[i]==0); ++visits[i];
+    assert((i<4 || i==5) && visits[i]==0); ++visits[i];
     if(i==3 && invalidMember) return ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_INVALID;
     if(i==2) {
         ++turn.attackProbes;
@@ -237,19 +243,20 @@ int main(void) {
         for(unsigned n=0;n<12 && EspNativeGameplayMonsterActiveSequence_isBusy();n++)
             EspNativeGameplayMonsterActiveSequence_service(&root);
         assert(!EspNativeGameplayMonsterActiveSequence_isBusy() && visits[3]==1);
-        if(!invalid) (void)legacyByte(&ref);
+        if(!invalid) { (void)legacyByte(&ref); (void)legacyByte(&ref); }
         exact(live,&ref);
         assert(Random_Get()==Legacy_Random_Get());
         for(unsigned i=0;i<N;i++) {
-            unsigned moved=i==0 || (i==3 && !invalid);
+            unsigned moved=i==0 || ((i==3 || i==5) && !invalid);
             assert(tiles[i]==originals[i].tileIndex+moved);
             assert(positions[i].tileIndex==tiles[i] && positions[i].worldX==originals[i].worldX+64U*moved);
             assert(EspNativeGameplayMonsterMovementPublish_isProjected((uint16_t)(BASE+i))==(int)moved);
             assert(postMoves[i]==moved);
-            if(i>=4) assert(visits[i]==0 && plans[i]==0);
+            if(i==4 || i==6 || (i==5 && invalid)) assert(visits[i]==0 && plans[i]==0);
+            if(i==5 && !invalid) assert(visits[i]==1 && plans[i]==1);
             if(i==2 || (i==3&&invalid)) assert(plans[i]==0);
         }
-        assert(topology.nextLinkOrder==N+2U+(invalid?0U:1U));
+        assert(topology.nextLinkOrder==N+2U+(invalid?0U:2U));
         assert(topology.stateFNV1a==topology.nextLinkOrder);
         Random_t final=*live;
         EspNativeGameplayMonsterActiveSequence_service(&root); /* no token replay */

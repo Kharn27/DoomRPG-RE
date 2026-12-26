@@ -1249,11 +1249,10 @@ static int findCandidate(const EspPlayerViewState* playerView,
         int64_t dy;
 
         if (monster->alive == 0U || monster->subtype >= 14U ||
-            (monster->subtype == MOVE_SUBTYPE_SPECIAL_AI
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-             && !CydTestCrateRng_subtype10MoveArmed(monster->spriteIndex)
+            (monster->subtype == MOVE_SUBTYPE_SPECIAL_AI &&
+             !CydTestCrateRng_subtype10MoveArmed(monster->spriteIndex)) ||
 #endif
-            ) ||
             !EspNativeGameplayMonsterActivation_isActive(monster->spriteIndex)) {
             continue;
         }
