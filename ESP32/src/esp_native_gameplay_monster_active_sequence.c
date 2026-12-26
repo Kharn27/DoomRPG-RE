@@ -22,6 +22,7 @@
 #include "esp_native_subtype10_replay.h"
 #endif
 #include "esp_native_gameplay_monster_state.h"
+#include "esp_native_subtype10_world.h"
 #include "esp_native_gameplay_monster_turn.h"
 #include "esp_native_gameplay_player_death.h"
 #include "esp_native_gameplay_frame.h"
@@ -56,7 +57,12 @@ typedef struct ActiveMovementSequencer_s {
     uint8_t active;
     uint8_t turnInProgress;
     uint8_t reserved[2];
+    EspNativeMonsterTurnRoster turnRoster;
 } ActiveMovementSequencer;
+
+_Static_assert(ESP_NATIVE_MONSTER_TURN_ROSTER_MAX==
+    ESP_NATIVE_GAMEPLAY_MONSTER_ACTIVATION_MAX_ORDER,"turn roster matches gate capacity");
+_Static_assert(sizeof(EspNativeMonsterTurnRoster)==144U,"bounded turn-local receipt");
 
 static ActiveMovementSequencer activeSeq;
 
@@ -184,6 +190,56 @@ static int callMovementMember(struct DoomRPG_s* doomRpg,
         doomRpg, trigger, outCommitted);
     clearCompositionOverrides();
     return status;
+}
+
+/* Capture the already published gate before touching any member. A known,
+ * quiescent world may certify the exact living projection. If a visibility
+ * observation arrived since session reconciliation, import that append-only
+ * prefix here at the start of the actual turn, then borrow the receipt.
+ * Unknown/unsupported history keeps the existing gate behavior; no new
+ * AI action or entitlement is granted by a compatibility receipt. */
+static int prepareTurnRoster(uint32_t arena){
+    EspNativeMonsterTurnRoster next;
+    const uint32_t gateCount=EspNativeGameplayMonsterActivation_count();
+    if(gateCount>ESP_NATIVE_MONSTER_TURN_ROSTER_MAX)return 0;
+    const EspNativeSubtype10World* history=EspNativeSubtype10World_view(arena);
+    const uint16_t* observed=NULL;
+    uint32_t observedCount=0U;
+    int known=0;
+    if(history&&history->lifecycle.orderKnown&&history->lifecycle.drops.count&&
+       EspNativeGameplayMonsterActivation_initialOrder(arena,&observed,&observedCount)&&
+       observedCount==gateCount){
+        const EspNativeGameplayMonsterView* monsters=EspNativeGameplayMonsterState_view();
+        const EspNativeGameplayMonsterPositionView* positions=NULL;
+        const EspNativeSubtype10DeathOrigins* origins=EspNativeSubtype10World_quiescentDeathOrigins(arena);
+        if(origins&&monsters&&monsters->sourceArenaFNV1a==arena&&
+           EspNativeGameplayMonsterPosition_borrow(arena,&positions)){
+            known=EspNativeSubtype10World_captureTurnRoster(monsters,positions,origins,
+                observed,observedCount,&next);
+            if(!known&&EspNativeSubtype10World_reconcileObserved(monsters,positions,origins,
+                observed,observedCount)!=ESP_SUBTYPE10_LIVING_INVALID)
+                known=EspNativeSubtype10World_captureTurnRoster(monsters,positions,origins,
+                    observed,observedCount,&next);
+        }
+    }
+    if(!known){
+        uint16_t sprites[ESP_NATIVE_MONSTER_TURN_ROSTER_MAX];
+        for(uint32_t i=0U;i<gateCount;++i)
+            if(!EspNativeGameplayMonsterActivation_getOrdered(i,&sprites[i]))return 0;
+        if(!EspNativeMonsterTurnRoster_fromGate(&next,arena,sprites,gateCount))return 0;
+    }
+    if(activeSeq.turnRoster.source!=next.source)
+        printf("[MONSTERACTIVESEQ] ROSTER arena=%08x source=%s slots=%u eligible=%u history=%s\n",
+            (unsigned)arena,known?"world":"gate",(unsigned)next.count,
+            (unsigned)next.liveCount,known?"certified":"compatibility");
+    activeSeq.turnRoster=next;
+    return 1;
+}
+
+static int readTurnMember(uint32_t ordinal,uint16_t* sprite,int* eligible){
+    return activeSeq.turnRoster.count==activeSeq.turnActivationCount&&
+        EspNativeMonsterTurnRoster_get(&activeSeq.turnRoster,
+            activeSeq.sourceArenaFNV1a,ordinal,sprite,eligible);
 }
 
 static void resetSequencer(const EspNativeGameplayMonsterTurnView* actual,
@@ -324,8 +380,16 @@ static void EspNativeGameplayMonsterActiveSequence_serviceBody(struct DoomRPG_s*
         activeSeq.actualNoAttackSeen = actual->noAttackTurns;
         activeSeq.actualMovementSeen = actual->movementDeferredTurns;
         ++activeSeq.expandedTurns;
-        activeSeq.turnActivationCount =
-            EspNativeGameplayMonsterActivation_count();
+        if(!prepareTurnRoster(actual->sourceArenaFNV1a)){
+            ++activeSeq.deferredTurns;
+            activeSeq.turnInProgress=0U;
+            EspPerfGameP1_abort();
+            printf("[MONSTERACTIVESEQ] DEFER turn=%u cause=turn-roster-capture mutation=no rngConsumed=0\n",
+                (unsigned)activeSeq.expandedTurns);
+            releaseDeferredDoorVisual(doomRpg,"turn-roster-capture");
+            return;
+        }
+        activeSeq.turnActivationCount=activeSeq.turnRoster.count;
         activeSeq.turnOrdinal = 0U;
         activeSeq.turnDelivered = 0U;
         activeSeq.pauseProbe = 0U;
@@ -367,10 +431,10 @@ static void EspNativeGameplayMonsterActiveSequence_serviceBody(struct DoomRPG_s*
         uint32_t attackAfter;
         uint8_t committed = 0U;
         int transactionStatus = 1;
+        int eligible = 0;
 
         ordinal = activeSeq.turnOrdinal;
-        if (!EspNativeGameplayMonsterActivation_getOrdered(
-                ordinal, &spriteIndex)) {
+        if (!readTurnMember(ordinal,&spriteIndex,&eligible)) {
             ++activeSeq.deferredTurns;
             activeSeq.turnInProgress = 0U;
             EspPerfGameP1_abort();
@@ -382,6 +446,7 @@ static void EspNativeGameplayMonsterActiveSequence_serviceBody(struct DoomRPG_s*
             return;
         }
         ++activeSeq.turnOrdinal;
+        if(!eligible)continue; /* known dead historical slot */
 
         monster = EspNativeGameplayMonsterState_find(spriteIndex);
         if (monster == NULL || monster->alive == 0U ||
@@ -653,12 +718,13 @@ void EspNativeGameplayMonsterActiveSequence_service(struct DoomRPG_s* doomRpg) {
 int EspNativeSubtype10TurnConsumer_capturePause(EspNativeSubtype10TurnPause* out) {
     const EspNativeGameplayMonsterTurnView* raw=EspNativeSubtype10TurnConsumer_raw();
     uint16_t caster;
+    int eligible=0;
     if(!out||!raw||activeSeq.active!=1U||activeSeq.turnInProgress!=1U||
        activeSeq.sourceArenaFNV1a!=raw->sourceArenaFNV1a||
        !activeSeq.actualNoAttackSeen||activeSeq.actualNoAttackSeen!=raw->noAttackTurns||
        !activeSeq.pauseProbe||activeSeq.pauseProbe!=raw->attackProbes||
        !activeSeq.turnOrdinal||activeSeq.turnOrdinal>activeSeq.turnActivationCount||
-       !EspNativeGameplayMonsterActivation_getOrdered(activeSeq.turnOrdinal-1U,&caster)||
+       !readTurnMember(activeSeq.turnOrdinal-1U,&caster,&eligible)||!eligible||
        caster>=ESP_SUBTYPE10_CORPSE_MAX||caster!=raw->lastAttackerSpriteIndex)return 0;
     const EspNativeSubtype10TurnPause next={raw->sourceArenaFNV1a,raw->noAttackTurns,
         raw->attackProbes,caster,0U};

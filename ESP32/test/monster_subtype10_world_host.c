@@ -945,6 +945,14 @@ static void exerciseObservationReconcile(void){
     assert(!memcmp(&resident->lifecycle.drops,&before.lifecycle.drops,sizeof before.lifecycle.drops));
     assert(!memcmp(&resident->reservations,&before.reservations,sizeof before.reservations));
     const EspNativeSubtype10World after=*resident;
+    EspNativeMonsterTurnRoster receipt={0}, empty={0};
+    assert(!EspNativeSubtype10World_captureTurnRoster(&monsters,&positions,&origins,
+        wrongPrefix,3U,&receipt)&&!memcmp(&receipt,&empty,sizeof receipt));
+    assert(!EspNativeSubtype10World_captureTurnRoster(&monsters,&positions,&origins,
+        duplicate,3U,&receipt)&&!memcmp(&receipt,&empty,sizeof receipt));
+    assert(EspNativeSubtype10World_captureTurnRoster(&monsters,&positions,&origins,
+        observed,3U,&receipt)&&receipt.source==ESP_NATIVE_MONSTER_TURN_ROSTER_WORLD);
+    assert(receipt.count==3U&&receipt.liveCount==3U&&receipt.eligible[0]==7U);
     assert(EspNativeSubtype10World_reconcileObserved(&monsters,&positions,&origins,
         observed,3U)==ESP_SUBTYPE10_LIVING_UNCHANGED);
     assert(!memcmp(resident,&after,sizeof after));
@@ -958,6 +966,12 @@ static void exerciseObservationReconcile(void){
     assert(EspNativeSubtype10World_reconcileObserved(&monsters,&positions,&origins,
         more,4U)==ESP_SUBTYPE10_LIVING_COMMITTED);
     assert(resident->lifecycle.activeCount==3U&&resident->lifecycle.activeOrdinals[2]==3U);
+    assert(EspNativeSubtype10World_captureTurnRoster(&monsters,&positions,&origins,
+        more,4U,&receipt)&&receipt.count==4U&&receipt.liveCount==3U);
+    uint16_t sprite=0U;int eligible=-1;
+    assert(EspNativeMonsterTurnRoster_get(&receipt,arena,1U,&sprite,&eligible)&&sprite==14U&&!eligible);
+    assert(EspNativeMonsterTurnRoster_get(&receipt,arena,3U,&sprite,&eligible)&&sprite==13U&&eligible);
+    assert(!EspNativeMonsterTurnRoster_get(&receipt,arena+1U,3U,&sprite,&eligible));
     assert(EspNativeMonsterLifecycle_raw(&resident->lifecycle,4U)==ESP_NATIVE_MONSTER_FATE_CORPSE);
     assert(EspNativeMonsterDropOnce_raw(&resident->lifecycle.drops,4U)==ESP_NATIVE_DROP_ONCE_SPENT);
     assert(EspNativeSubtype10World_retire(arena));
@@ -965,6 +979,9 @@ static void exerciseObservationReconcile(void){
     const EspNativeSubtype10World old=*EspNativeSubtype10World_view(arena);
     assert(EspNativeSubtype10World_reconcileObserved(&monsters,&positions,&origins,
         more,4U)==ESP_SUBTYPE10_LIVING_INVALID);
+    const EspNativeMonsterTurnRoster last=receipt;
+    assert(!EspNativeSubtype10World_captureTurnRoster(&monsters,&positions,&origins,
+        more,4U,&receipt)&&!memcmp(&receipt,&last,sizeof last));
     assert(!memcmp(&old,EspNativeSubtype10World_view(arena),sizeof old));
     assert(EspNativeSubtype10World_retire(arena));
     puts("[MONSTERHISTORY-HOST] PASS activation-reconcile append=2 duplicate/prefix/foreign/other-death=closed replay=unchanged legacy=unknown");

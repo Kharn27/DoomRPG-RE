@@ -37,6 +37,8 @@ def run():
 #include <stdio.h>
 #include <string.h>
 #include "esp_native_subtype10_turn_consumer.h"
+#include "esp_native_monster_turn_roster.h"
+#include "esp_native_gameplay_monster_activation.h"
 static struct { EspNativeGameplayMonsterTurnView view; } turnOwner;
 static EspMapRuntimeView runtime;
 const EspMapRuntimeView* EspMapRuntime_view(void) { return &runtime; }
@@ -45,16 +47,10 @@ static EspNativeGameplayMonsterRetaliationView retaliationView;
 static uint32_t waitingVisualProbe;
 static EspNativeGameplayMonsterAttackVisualView attackVisual;
 static uint8_t activeSequence;
-static unsigned orderedCalls, closeCalls;
-static uint16_t orderedSprite;
+static unsigned closeCalls;
 static EspNativeSubtype10CloseResult outcome;
 const EspNativeGameplayMonsterTurnView* EspNativeGameplayMonsterActivation_turnView(void) {
     return &delivered;
-}
-int EspNativeGameplayMonsterActivation_getOrdered(uint32_t ordinal,uint16_t* out){
-    ++orderedCalls;
-    if(ordinal!=1U)return 0;
-    *out=orderedSprite;return 1;
 }
 EspNativeSubtype10CloseResult EspNativeGameplayMonsterCombat_closeSubtype10(
     EspNativeSubtype10Pending* pending,const EspNativeGameplayMonsterTurnView* raw,
@@ -82,6 +78,7 @@ EspNativeSubtype10CloseResult EspNativeGameplayMonsterCombat_closeSubtype10(
     body += seq_owner
     for source, signature in (
         (turn, "const EspNativeGameplayMonsterTurnView* EspNativeSubtype10TurnConsumer_raw("),
+        (seq, "static int readTurnMember("),
         (seq, "int EspNativeSubtype10TurnConsumer_capturePause("),
         (seq, "int EspNativeSubtype10TurnConsumer_pauseCurrent("),
         (vis, "EspNativeGameplayMonsterAttackVisual_view(void)"),
@@ -111,10 +108,12 @@ int main(void){
         runtime.arenaFNV1a=123U;turnOwner.view.sourceArenaFNV1a=123U;
         turnOwner.view.noAttackTurns=7U;turnOwner.view.attackProbes=9U;
         turnOwner.view.lastAttackerSpriteIndex=10U;turnOwner.view.active=1U;
-        delivered=turnOwner.view;orderedSprite=10U;
+        delivered=turnOwner.view;
         activeSeq.active=activeSeq.turnInProgress=1U;activeSeq.sourceArenaFNV1a=123U;
         activeSeq.actualNoAttackSeen=7U;activeSeq.turnOrdinal=2U;
         activeSeq.turnActivationCount=2U;activeSeq.pauseProbe=9U;
+        const uint16_t members[]={8U,10U};
+        assert(EspNativeMonsterTurnRoster_fromGate(&activeSeq.turnRoster,123U,members,2U));
         retaliationView.active=1U;retaliationView.sourceArenaFNV1a=123U;
         retaliationView.observedAttackProbes=retaliationView.lastResolvedProbe=8U;
         attackVisual.active=1U;attackVisual.sourceArenaFNV1a=123U;
@@ -128,13 +127,16 @@ int main(void){
         const EspNativeSubtype10Pending pendingBefore=pending;
         const ActiveMovementSequencer seqBefore=activeSeq;
         const EspNativeGameplayMonsterTurnView rawBefore=turnOwner.view;
-        closeCalls=orderedCalls=0U;
+        closeCalls=0U;
         runtime.arenaFNV1a=124U;
         assert(!EspNativeSubtype10TurnConsumer_capturePause(&pause));
         assert(!memcmp(&pause,&emptyPause,sizeof pause)&&!memcmp(&rawBefore,&turnOwner.view,sizeof rawBefore));
-        runtime.arenaFNV1a=123U;orderedSprite=11U;
+        runtime.arenaFNV1a=123U;activeSeq.turnRoster.sprites[1]=11U;
         assert(!EspNativeSubtype10TurnConsumer_capturePause(&pause));
-        orderedSprite=10U;
+        activeSeq.turnRoster.sprites[1]=10U;
+        activeSeq.turnRoster.eligible[0]&=(uint8_t)~2U;
+        assert(!EspNativeSubtype10TurnConsumer_capturePause(&pause));
+        activeSeq=seqBefore;
         assert(EspNativeSubtype10TurnConsumer_capturePause(&pause));
         assert(pause.arena==123U&&pause.turn==7U&&pause.probe==9U&&pause.caster==10U);
         for(unsigned fault=0;fault<5U;++fault){

@@ -220,6 +220,38 @@ EspNativeSubtype10LivingResult EspNativeSubtype10World_reconcileObserved(
     return ESP_SUBTYPE10_LIVING_COMMITTED;
 }
 
+int EspNativeSubtype10World_captureTurnRoster(
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,
+    const uint16_t* observed,uint32_t observedCount,
+    EspNativeMonsterTurnRoster* out){
+    if(subtype7Busy||!out||!monsters||
+       !EspNativeSubtype10World_view(monsters->sourceArenaFNV1a)||
+       observedCount>monsters->count||
+       !EspNativeSubtype10Reservations_valid(&world.reservations,&world.lifecycle,
+           monsters,positions,origins))return 0;
+    EspNativeMonsterTurnRoster next;
+    if(!EspNativeMonsterTurnRoster_fromGate(&next,monsters->sourceArenaFNV1a,
+        observed,observedCount))return 0;
+    next.source=ESP_NATIVE_MONSTER_TURN_ROSTER_WORLD;
+    next.liveCount=0U;
+    memset(next.eligible,0,sizeof next.eligible);
+    for(uint32_t i=0U;i<observedCount;++i){
+        const int ordinal=EspNativeMonsterLifecycle_ordinal(monsters,observed[i]);
+        if(ordinal<0)return 0;
+        if(EspNativeMonsterLifecycle_raw(&world.lifecycle,(uint16_t)ordinal)!=
+            ESP_NATIVE_MONSTER_FATE_LIVE)continue;
+        if(next.liveCount>=world.lifecycle.activeCount||
+           world.lifecycle.activeOrdinals[next.liveCount]!=(uint16_t)ordinal)return 0;
+        next.eligible[i>>3U]|=(uint8_t)(1U<<(i&7U));
+        ++next.liveCount;
+    }
+    if(next.liveCount!=world.lifecycle.activeCount)return 0;
+    *out=next;
+    return 1;
+}
+
 EspNativeMonsterDeathHistoryResult EspNativeSubtype10World_recordCommittedDeaths(
     const EspNativeMonsterDeathHistoryEvent* events,uint16_t eventCount,
     const EspNativeGameplayMonsterView* monsters,
