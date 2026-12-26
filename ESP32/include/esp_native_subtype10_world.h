@@ -290,6 +290,22 @@ int EspNativeSubtype10World_finishSubtype7(
 
 /* Pure identity borrow for explicit serialized session teardown, including
  * failed admission after the immutable runtime has ceased to be available. */
+/* Generic synchronous revival using the existing native reservation and
+ * publication owners. A single nearby eligible corpse is attempted per
+ * member, without a new RNG draw. Callback commits the actual topology,
+ * record, origins and gate or refuses unchanged. The candidate is borrowed
+ * only during the call; success is followed by the infallible world copy. */
+typedef int (*EspNativeMonsterRevivalCommit)(void* context,
+    EspNativeMonsterLifecycle* lifecycle, EspNativeSubtype10Reservations* claims,
+    uint16_t target);
+int EspNativeSubtype10World_tryRevive(
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins, uint16_t caster,
+    int16_t playerX, int16_t playerY, EspNativeSubtype10TileTypes readTypes,
+    void* occupancyContext, EspNativeMonsterRevivalCommit publish,
+    void* context, uint16_t* outTarget);
+
 uint32_t EspNativeSubtype10World_boundArena(void);
 
 /* Pure read of the bound history, including UNKNOWN. Not a readiness

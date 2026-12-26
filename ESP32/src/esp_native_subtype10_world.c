@@ -20,6 +20,30 @@ const EspNativeSubtype10World* EspNativeSubtype10World_view(uint32_t arena){
     return arena&&world.lifecycle.drops.arena==arena?&world:NULL;
 }
 
+int EspNativeSubtype10World_tryRevive(
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins, uint16_t caster,
+    int16_t playerX,int16_t playerY,EspNativeSubtype10TileTypes readTypes,
+    void* occupancyContext,EspNativeMonsterRevivalCommit publish,
+    void* context,uint16_t* outTarget){
+    if(subtype7Busy||!monsters||!publish||!outTarget||
+       !EspNativeSubtype10World_view(monsters->sourceArenaFNV1a)||
+       !world.lifecycle.orderKnown)return 0;
+    EspNativeSubtype10World next=world;
+    uint16_t target;
+    /* The existing selector is a read-only candidate leaf. A generic
+     * immediate revival does not consume the diagnostic special RNG. */
+    if(EspNativeSubtype10Reservations_prepare(&world.reservations,&world.lifecycle,
+        monsters,positions,origins,caster,0U,playerX,playerY,readTypes,
+        occupancyContext,&next.reservations,&target)!=ESP_SUBTYPE10_CORPSE_FOUND)
+        return 0;
+    if(!publish(context,&next.lifecycle,&next.reservations,target))return 0;
+    world=next;
+    *outTarget=target;
+    return 1;
+}
+
 static int beginWithPrefix(EspNativeSubtype10WorldSource source,
     const EspNativeGameplayMonsterView* monsters,
     const EspNativeGameplayMonsterPositionView* positions,
@@ -290,8 +314,8 @@ EspNativeMonsterDeathHistoryResult EspNativeSubtype10World_recordCommittedDeaths
            EspNativeMonsterLifecycle_raw(&world.lifecycle,(uint16_t)ordinal)!=
                ESP_NATIVE_MONSTER_FATE_LIVE||
            EspNativeSubtype10Reservations_raw(&world.reservations,(uint16_t)ordinal)||
-           EspNativeMonsterDropOnce_raw(&world.lifecycle.drops,(uint16_t)ordinal)!=
-               ESP_NATIVE_DROP_ONCE_AVAILABLE)
+           EspNativeMonsterDropOnce_raw(&world.lifecycle.drops,(uint16_t)ordinal)==
+               ESP_NATIVE_DROP_ONCE_UNKNOWN)
             return ESP_MONSTER_DEATH_HISTORY_INVALID;
         const EspNativeSubtype10DeathOrigin origin=EspNativeSubtype10DeathOrigin_read(
             origins,(uint16_t)ordinal);

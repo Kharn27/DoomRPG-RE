@@ -27,6 +27,8 @@ PAIRS = [
 def restore_pre_subtype10_p3b_b3(name, data):
     if name != "esp_native_gameplay_monster_combat.c":
         return data
+    from native_immediate_revival_history import restore_pre_native_immediate_revival
+    data = restore_pre_native_immediate_revival(name, data)
     from subtype10_world_fresh_history import restore_pre_subtype10_world_fresh
     data = restore_pre_subtype10_world_fresh(name, data)
     # Exact inverse of b5l-c2c2 presentation and sight offer. The frozen

@@ -39,6 +39,8 @@ def git_blob(data: bytes) -> str:
 def source_gate() -> None:
     for name, sha in BEFORE.items():
         data = (SRC / name).read_bytes()
+        from native_immediate_revival_history import restore_pre_native_immediate_revival
+        data = restore_pre_native_immediate_revival(name, data)
         from subtype10_generic_fallback_history import restore_pre_subtype10_generic_fallback
         data = restore_pre_subtype10_generic_fallback(name, data)
         from game_ai14_subtype10_p3b_b3_history import restore_pre_subtype10_p3b_b3

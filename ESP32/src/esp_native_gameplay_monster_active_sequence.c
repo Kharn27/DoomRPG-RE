@@ -14,6 +14,7 @@
 #include "esp_map_sprite_topology.h"
 #include "esp_native_bsp_visibility.h"
 #include "esp_native_gameplay_monster_activation.h"
+#include "esp_native_gameplay_monster_combat.h"
 #include "esp_native_gameplay_monster_active_sequence.h"
 #include "esp_native_gameplay_monster_movement.h"
 #include "esp_native_gameplay_monster_movement_probe.h"
@@ -531,7 +532,14 @@ static void EspNativeGameplayMonsterActiveSequence_serviceBody(struct DoomRPG_s*
         }
 #else
         if (monster->subtype == ACTIVESEQ_SUBTYPE_SPECIAL_AI) {
-            printf("[MONSTERACTIVESEQ] MEMBER-GENERIC sprite=%u subtype=%u specialAction=not-routed\n",
+            /* The frozen receipt excludes the previously dead member until
+             * next turn. A successful revival consumes this member's action. */
+            if(EspNativeGameplayMonsterCombat_tryReviveNearby(spriteIndex)){
+                ++activeSeq.turnDelivered;
+                ++activeSeq.deliveredMembers;
+                continue;
+            }
+            printf("[MONSTERACTIVESEQ] MEMBER-GENERIC sprite=%u subtype=%u specialAction=no-revival\n",
                    (unsigned int)spriteIndex, (unsigned int)monster->subtype);
         }
 #endif

@@ -77,6 +77,9 @@ EspNativeGameplayActionStatus EspNativeGameplayMonsterCombat_executeSelect(
 int EspNativeGameplayMonsterCombat_actionService(struct DoomRPG_s* runtime);
 void EspNativeGameplayMonsterCombat_actionReset(void);
 
+/* Generic immediate revival: one settled eligible corpse, no new RNG,
+ * no action on unknown/legacy history. Returns 1 only after publication. */
+int EspNativeGameplayMonsterCombat_tryReviveNearby(uint16_t caster);
 void EspNativeGameplayMonsterCombat_reset(void);
 int EspNativeGameplayMonsterCombat_isReady(void);
 const EspNativeGameplayMonsterCombatView* EspNativeGameplayMonsterCombat_view(void);

@@ -98,11 +98,12 @@ int EspNativeGameplayFrame_renderTurn(struct Render_s* r,uint8_t angle,
                                      EspNativeGameplayFrameStats* out) {
     (void)r;(void)angle;(void)out;return 1;
 }
+int EspNativeGameplayMonsterCombat_tryReviveNearby(uint16_t sprite){(void)sprite;return 0;}
 EspNativeGameplayMonsterMemberProbeStatus
 EspNativeGameplayMonsterTurn_probeActiveMember(struct DoomRPG_s* r,uint16_t id) {
     unsigned i=(unsigned)(id-BASE_SPRITE);
     (void)r;
-    assert(i<prefix && monsters[i].alive && monsters[i].subtype!=10U);
+    assert(i<prefix && monsters[i].alive);
     assert(visited[i]==0U);
     visited[i]=1U;
     actualRng=nextRand(actualRng);++actualDraws;
@@ -197,7 +198,7 @@ static void checkOracle(unsigned originalCount,int abortedAt) {
     for(i=0;i<originalCount;i++) {
         uint8_t code;
         if(abortedAt>=0 && (int)i>=abortedAt) break;
-        if(!monsters[i].alive || monsters[i].subtype==10U) {
+        if(!monsters[i].alive) {
             assert(!visited[i]);
             continue;
         }

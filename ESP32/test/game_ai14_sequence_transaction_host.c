@@ -158,6 +158,11 @@ void EspNativeGameplayMonsterMovement_service(struct DoomRPG_s* d) {
     movement.lastSourceTile=b.tileIndex; movement.lastDestTile=a.tileIndex;
     EspNativeGameplayMonsterMovementPublish_capturePrepared(&b,&a);
 }
+static int revivalSucceeds;
+static unsigned revivalAttempts;
+int EspNativeGameplayMonsterCombat_tryReviveNearby(uint16_t caster) {
+    assert(caster==BASE+5U);++revivalAttempts;return revivalSucceeds;
+}
 int EspNativeGameplayMonsterTurn_fallbackNoMove(struct DoomRPG_s* d,uint16_t sprite,uint16_t tile) {
     (void)d; (void)sprite; (void)tile;
     assert(0 && "no fallback expected in this existing fixture"); return 0;
@@ -217,6 +222,8 @@ int main(void) {
     unsigned cases=0;
     for(unsigned o=0;o<4;o++) for(unsigned invalid=0;invalid<2;invalid++) {
         fixture(0xa1d00000U+1U+cases,invalid);
+        revivalSucceeds=(o==0U && !invalid);
+        revivalAttempts=0U;
         DoomRPG_setRand(live); Legacy_DoomRPG_setRand(&ref); exact(live,&ref);
         live->nextRand=ref.nextRand=offsets[o];
         EspNativeGameplayMonsterActiveSequence_service(&root);
@@ -243,20 +250,21 @@ int main(void) {
         for(unsigned n=0;n<12 && EspNativeGameplayMonsterActiveSequence_isBusy();n++)
             EspNativeGameplayMonsterActiveSequence_service(&root);
         assert(!EspNativeGameplayMonsterActiveSequence_isBusy() && visits[3]==1);
-        if(!invalid) { (void)legacyByte(&ref); (void)legacyByte(&ref); }
+        if(!invalid) { (void)legacyByte(&ref); if(!revivalSucceeds)(void)legacyByte(&ref); }
+        assert(revivalAttempts==(unsigned)!invalid);
         exact(live,&ref);
         assert(Random_Get()==Legacy_Random_Get());
         for(unsigned i=0;i<N;i++) {
-            unsigned moved=i==0 || ((i==3 || i==5) && !invalid);
+            unsigned moved=i==0 || (i==3 && !invalid) || (i==5 && !invalid && !revivalSucceeds);
             assert(tiles[i]==originals[i].tileIndex+moved);
             assert(positions[i].tileIndex==tiles[i] && positions[i].worldX==originals[i].worldX+64U*moved);
             assert(EspNativeGameplayMonsterMovementPublish_isProjected((uint16_t)(BASE+i))==(int)moved);
             assert(postMoves[i]==moved);
             if(i==4 || i==6 || (i==5 && invalid)) assert(visits[i]==0 && plans[i]==0);
-            if(i==5 && !invalid) assert(visits[i]==1 && plans[i]==1);
+            if(i==5 && !invalid) assert(visits[i]==(unsigned)!revivalSucceeds && plans[i]==(unsigned)!revivalSucceeds);
             if(i==2 || (i==3&&invalid)) assert(plans[i]==0);
         }
-        assert(topology.nextLinkOrder==N+2U+(invalid?0U:2U));
+        assert(topology.nextLinkOrder==N+2U+(invalid?0U:(revivalSucceeds?1U:2U)));
         assert(topology.stateFNV1a==topology.nextLinkOrder);
         Random_t final=*live;
         EspNativeGameplayMonsterActiveSequence_service(&root); /* no token replay */
