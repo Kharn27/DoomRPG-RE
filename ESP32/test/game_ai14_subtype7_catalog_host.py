@@ -1018,6 +1018,102 @@ static void exerciseBirthBatch(const EspNativeSubtype7Catalog* fresh) {
     EspNativeGameplayMonsterDrop_reset();assert(EspNativeGameplayMonsterDrop_ensure());
     ++birthBatches;
 }
+/* Real native spatial, drop, catalog and common-history owners together.
+ * MonsterState records are supplied by the existing isolated host fixture.
+ * No duplication of placement or disposition rules in this test. */
+static unsigned composedBatches,composedPairs,composedAbort;
+static void exercisePreparedWorld(const EspNativeSubtype7Catalog* fresh) {
+    const uint32_t arena=fresh->arenaFNV;
+    EspNativeGameplayMonsterPositionSnapshot before,after;
+    EspMapSpriteTopologyMonsterSnapshot topBefore,topAfter;
+    EspNativeGameplayMonsterDropSnapshot dropBefore,dropAfter;
+    const EspNativeGameplayMonsterPositionView* positions=NULL;
+    assert(EspNativeGameplayMonsterPosition_borrow(arena,&positions));
+    assert(EspNativeGameplayMonsterPosition_snapshot(&before));
+    assert(EspMapSpriteTopology_snapshotMonsters(&topBefore));
+    assert(EspNativeGameplayMonsterDrop_snapshot(&dropBefore));
+    for(unsigned round=0U;round<2U;++round) {
+        EspNativeSubtype10DeathOrigins origins={0};
+        EspNativeSubtype10Subtype7Journal history={0};
+        EspNativeSubtype7BirthBatch births;
+        EspNativeSubtype7SpatialJournal receipts[ESP_NATIVE_SUBTYPE7_PAIR_CAPACITY];
+        EspNativeSubtype7Catalog actual;
+        assert(EspNativeSubtype10World_begin(ESP_SUBTYPE10_WORLD_FRESH_MAP,
+            &fixtureMonsterView,positions,&origins));
+        const EspNativeSubtype10World original=*EspNativeSubtype10World_view(arena);
+        assert(EspNativeSubtype10World_beginDeathJournal(&fixtureMonsterView,positions,&origins,&history));
+        assert(EspNativeSubtype7BirthBatch_begin(&births));
+        assert(EspNativeSubtype7World_commitPrepared(&history,&births,&origins)==ESP_NATIVE_SUBTYPE7_JOINT_REFUSED);
+        for(unsigned i=0U;i<fresh->count;++i) {
+            const uint16_t parent=fresh->records[i].parentSprite;
+            EspNativeGameplayMonsterRecord* root=fixtureMutable(parent);
+            const EspNativeGameplayMonsterPositionRecord* pos=EspNativeGameplayMonsterPosition_find(parent);
+            const int ordinal=EspNativeMonsterLifecycle_ordinal(&fixtureMonsterView,parent);
+            assert(root&&root->alive&&pos&&ordinal>=0);
+            const uint16_t player=i%2U?pos->tileIndex:0U;
+            uint8_t classify=0xffU;
+            assert(EspNativeSubtype10World_deferSubtype7Placement(&history,parent,255U,
+                &fixtureMonsterView,positions,&origins,&classify));
+            memset(&receipts[i],0xa5,sizeof receipts[i]);
+            const EspNativeSubtype7SpatialJournal untouched=receipts[i];
+            assert(EspNativeSubtype7World_stagePrepared(parent,player,&history,&births,
+                &origins,&receipts[i])==ESP_NATIVE_SUBTYPE7_JOINT_REFUSED);
+            assert(!memcmp(&untouched,&receipts[i],sizeof untouched));
+            assert(EspNativeSubtype7World_commitPrepared(&history,&births,&origins)==ESP_NATIVE_SUBTYPE7_JOINT_REFUSED);
+            root->alive=0U;
+            assert(EspNativeSubtype10DeathOrigin_write(&origins,(uint16_t)ordinal,ESP_SUBTYPE10_DEATH_SPECIAL));
+            EspNativeGameplayMonsterDropSpawnPlan drop;
+            assert(EspNativeGameplayMonsterDrop_prepare(255U,root,&drop));
+            assert(drop.outcome==ESP_NATIVE_GAMEPLAY_MONSTER_DROP_SPAWN);
+            assert(EspNativeGameplayMonsterDrop_commit(&drop));
+            assert(EspNativeSubtype7World_stagePrepared(parent,player,&history,&births,
+                &origins,&receipts[i])==ESP_NATIVE_SUBTYPE7_JOINT_COMMITTED);
+            assert(EspNativeSubtype7Spatial_isPublished(&receipts[i]));
+            assert(EspNativeSubtype7BirthBatch_pending(&births,parent)==0);
+            assert(!memcmp(EspNativeSubtype10World_view(arena),&original,sizeof original));
+            assert(EspNativeSubtype7Owner_snapshot(&actual)&&!memcmp(&actual,fresh,sizeof actual));
+            ++composedPairs;
+        }
+        if(round==1U) {
+            EspNativeSubtype7BirthBatch corrupt=births;
+            corrupt.owner.seal^=1U;
+            assert(EspNativeSubtype7World_commitPrepared(&history,&corrupt,&origins)==ESP_NATIVE_SUBTYPE7_JOINT_REFUSED);
+            assert(EspNativeSubtype7World_commitPrepared(&history,&births,&origins)==ESP_NATIVE_SUBTYPE7_JOINT_COMMITTED);
+            assert(EspNativeSubtype7Owner_snapshot(&actual)&&!memcmp(&actual,&births.owner.after,sizeof actual));
+            assert(!history.open);
+            const EspNativeSubtype10World* resident=EspNativeSubtype10World_view(arena);
+            assert(resident&&EspNativeSubtype10Reservations_valid(&resident->reservations,
+                &resident->lifecycle,&fixtureMonsterView,positions,&origins));
+            for(unsigned i=0U;i<fresh->count;++i) {
+                const int ordinal=EspNativeMonsterLifecycle_ordinal(&fixtureMonsterView,fresh->records[i].parentSprite);
+                assert(ordinal>=0&&EspNativeMonsterLifecycle_raw(&resident->lifecycle,(uint16_t)ordinal)==ESP_NATIVE_MONSTER_FATE_HIDDEN);
+            }
+            assert(EspNativeSubtype7World_commitPrepared(&history,&births,&origins)==ESP_NATIVE_SUBTYPE7_JOINT_REFUSED);
+            ++composedBatches;
+        }
+        /* The host fixture explicitly restores its original world between
+         * cases. Runtime callers must not undo an already sealed commit. */
+        for(unsigned i=fresh->count;i>0U;--i) {
+            assert(EspNativeSubtype7Spatial_undo(&receipts[i-1U])==ESP_NATIVE_SUBTYPE7_JOINT_RESTORED);
+            fixtureMutable(fresh->records[i-1U].parentSprite)->alive=1U;
+        }
+        memset(&origins,0,sizeof origins);
+        assert(EspNativeGameplayMonsterDrop_restore(&dropBefore));
+        if(round==0U) {
+            assert(EspNativeSubtype10World_abortSubtype7(&history));
+            assert(!memcmp(EspNativeSubtype10World_view(arena),&original,sizeof original));
+            assert(EspNativeSubtype7Owner_snapshot(&actual)&&!memcmp(&actual,fresh,sizeof actual));
+            ++composedAbort;
+        }else{
+            assert(EspNativeSubtype7Owner_restore(fresh));
+        }
+        assert(EspNativeSubtype10World_retire(arena));
+        assert(EspNativeGameplayMonsterPosition_snapshot(&after)&&!memcmp(&before,&after,sizeof before));
+        assert(EspMapSpriteTopology_snapshotMonsters(&topAfter)&&!memcmp(&topBefore,&topAfter,sizeof topBefore));
+        assert(EspNativeGameplayMonsterDrop_snapshot(&dropAfter)&&!memcmp(&dropBefore,&dropAfter,sizeof dropBefore));
+    }
+}
+
 static void exerciseWorld(const EspNativeSubtype7Catalog* fresh,const uint8_t* lineExpected,
                           const uint8_t* worldExpected,const EspAssetPackEntry* entry) {
     if(!fresh->count)return;
@@ -1102,6 +1198,7 @@ static void exerciseWorld(const EspNativeSubtype7Catalog* fresh,const uint8_t* l
         ++worldPairs;
     }
     exerciseBirthBatch(fresh);
+    exercisePreparedWorld(fresh);
     assert(allocations==a && reads==r && projected==p);
     EspNativeSubtype7Owner_reset();
     EspNativeGameplayMonsterDrop_reset();
@@ -1198,6 +1295,8 @@ int main(void) {
     printf("[SUBTYPE7-WORLD] PASS tiles=%u parents=%u doorMaps=%u realDrops=%u actual line/drop/position/topology owners; fixture sprite projection and MonsterState\n",worldCells,worldPairs,doorCases,dropCases);
     assert(birthBatches==6U && birthBatchPairs==19U && birthBatchLate==6U && birthLaterDeaths>0U);
     printf("[SUBTYPE7-BIRTH-BATCH] PASS batches=%u pairs=%u late=%u laterChildDeath=%u one catalog commit/inverse; fixture common lifecycle\n",birthBatches,birthBatchPairs,birthBatchLate,birthLaterDeaths);
+    assert(composedBatches==6U && composedAbort==6U && composedPairs==38U);
+    printf("[SUBTYPE7-PREPARED-WORLD] PASS placements=%u commits=%u aborts=%u actual native common and catalog owners\n",composedPairs,composedBatches,composedAbort);
     assert(renderChildren==152U && renderDead==76U && renderInverse==152U && renderDormant==38U);
     printf("[SUBTYPE7-RENDER-POSITION] PASS children=%u corpse=%u inverse=%u dormant=%u real sprite overlay; movement bit clear\n",renderChildren,renderDead,renderInverse,renderDormant);
     puts("[SUBTYPE7-OWNER] PASS all 19 pairs; prepare/commit/undo, restore, repeat death, stale session, no world writes");
@@ -1221,7 +1320,7 @@ int main(void) {
         subprocess.run(['cc','-std=c11','-O2','-Wall','-Wextra','-Werror',
                         '-ffunction-sections','-fdata-sections',
                         '-I'+str(ROOT/'ESP32/include'),'-I'+str(ROOT/'ESP32/test/host_include'),
-                        str(source),str(overlay),*[str(src/f) for f in ('esp_map_access.c','esp_map_events.c','esp_map_sprite_topology.c','esp_native_subtype7_catalog.c','esp_native_subtype7_owner.c','esp_native_subtype7_checkpoint.c','esp_native_subtype7_migration.c','esp_native_subtype7_compatibility.c','esp_native_subtype7_restore.c','esp_native_subtype7_topology_restore.c','esp_native_gameplay_monster_position.c','esp_native_subtype7_world.c','esp_map_line_topology_query.c','esp_map_line_state.c','esp_map_line_texture_state.c','esp_entity_def_type_catalog.c','esp_native_gameplay_monster_drop.c')],
+                        str(source),str(overlay),*[str(src/f) for f in ('esp_map_access.c','esp_map_events.c','esp_map_sprite_topology.c','esp_native_subtype7_catalog.c','esp_native_subtype7_owner.c','esp_native_subtype7_checkpoint.c','esp_native_subtype7_migration.c','esp_native_subtype7_compatibility.c','esp_native_subtype7_restore.c','esp_native_subtype7_topology_restore.c','esp_native_gameplay_monster_position.c','esp_native_subtype7_world.c','esp_native_subtype10_world.c','esp_map_line_topology_query.c','esp_map_line_state.c','esp_map_line_texture_state.c','esp_entity_def_type_catalog.c','esp_native_gameplay_monster_drop.c')],
                         *migration_validator_sources(work),
                         '-Wl,--gc-sections','-o',str(binary)],check=True)
         subprocess.run([str(binary)],check=True)

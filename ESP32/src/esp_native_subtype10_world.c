@@ -561,21 +561,29 @@ int EspNativeSubtype10World_deferSubtype7Placement(
     return 1;
 }
 
+int EspNativeSubtype10World_canCompleteSubtype7Placement(
+    const EspNativeSubtype10Subtype7Journal* journal,uint16_t parent,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins){
+    return journal==subtype7Journal&&journal&&journal->open&&
+        !journal->reserved&&subtype7Busy&&parent!=UINT16_MAX&&
+        journal->pendingFamily==(uint16_t)(parent+1U)&&
+        journal->epoch==subtype7Epoch&&subtype7JournalIntact(journal)&&
+        EspNativeSubtype10World_view(journal->arena)&&
+        subtype7SameWorld(&world,&journal->before)&&
+        subtype7FinalValid(journal,monsters,positions,origins,0U,0U);
+}
+
 int EspNativeSubtype10World_completeSubtype7Placement(
     EspNativeSubtype10Subtype7Journal* journal,
     uint16_t parent,unsigned firstBlocked,unsigned secondBlocked,
     const EspNativeGameplayMonsterView* monsters,
     const EspNativeGameplayMonsterPositionView* positions,
     const EspNativeSubtype10DeathOrigins* origins){
-    if(journal!=subtype7Journal||!journal||!journal->open||
-       journal->reserved||!subtype7Busy||parent==UINT16_MAX||
-       journal->pendingFamily!=(uint16_t)(parent+1U)||
-       firstBlocked>1U||secondBlocked>1U||
-       journal->epoch!=subtype7Epoch||
-       !subtype7JournalIntact(journal)||
-       !EspNativeSubtype10World_view(journal->arena)||
-       !subtype7SameWorld(&world,&journal->before)||
-       !subtype7FinalValid(journal,monsters,positions,origins,0U,0U))return 0;
+    if(firstBlocked>1U||secondBlocked>1U||
+       !EspNativeSubtype10World_canCompleteSubtype7Placement(journal,parent,
+            monsters,positions,origins))return 0;
     EspNativeSubtype10World next=journal->after;
     const unsigned blocked[]={firstBlocked,secondBlocked};
     for(unsigned i=0U;i<2U;++i){

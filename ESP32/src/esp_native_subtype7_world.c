@@ -5,6 +5,7 @@
 #include "esp_native_gameplay_monster_drop.h"
 #include "esp_native_gameplay_projection_overlay.h"
 #include "esp_native_subtype7_owner.h"
+#include "esp_native_subtype7_common_life.h"
 
 static int inMask(uint8_t type,uint16_t mask) {
     return type<16U && (mask&(uint16_t)(1U<<type));
@@ -85,4 +86,114 @@ EspNativeSubtype7JointResult EspNativeSubtype7World_publish(
     }
     uint32_t arena=runtime->arenaFNV1a;
     return EspNativeSubtype7Spatial_publish(parentSprite,playerTile,occupied,&arena,out);
+}
+
+/* Resolve existing owners without triggering lazy admission. */
+static int preparedViews(const EspNativeGameplayMonsterView** monsters,
+    const EspNativeGameplayMonsterPositionView** positions) {
+    const EspNativeGameplayMonsterView* m=EspNativeGameplayMonsterState_view();
+    if (!m || !ready(m->sourceArenaFNV1a) ||
+        !EspNativeGameplayMonsterPosition_borrow(m->sourceArenaFNV1a,positions)) return 0;
+    *monsters=m;
+    return 1;
+}
+
+EspNativeSubtype7JointResult EspNativeSubtype7World_stagePrepared(
+    uint16_t parentSprite,uint16_t playerTile,
+    EspNativeSubtype10Subtype7Journal* history,EspNativeSubtype7BirthBatch* births,
+    const EspNativeSubtype10DeathOrigins* origins,EspNativeSubtype7SpatialJournal* out) {
+    const EspNativeGameplayMonsterView* monsters=NULL;
+    const EspNativeGameplayMonsterPositionView* positions=NULL;
+    if (!out || !origins || !preparedViews(&monsters,&positions) ||
+        !EspNativeSubtype10World_canCompleteSubtype7Placement(history,parentSprite,
+            monsters,positions,origins) ||
+        EspNativeSubtype7BirthBatch_pending(births,parentSprite)!=1)
+        return ESP_NATIVE_SUBTYPE7_JOINT_REFUSED;
+    EspNativeSubtype7SpatialJournal staged;
+    const EspNativeSubtype7JointResult result=EspNativeSubtype7World_publish(
+        parentSprite,playerTile,&staged);
+    if (result!=ESP_NATIVE_SUBTYPE7_JOINT_COMMITTED) return result;
+    const EspNativeSubtype10World* candidate=NULL;
+    if (EspNativeSubtype10World_completeSubtype7Placement(history,parentSprite,
+            staged.topology.firstTile==ESP_NATIVE_SUBTYPE7_NO_TILE,
+            staged.topology.secondTile==ESP_NATIVE_SUBTYPE7_NO_TILE,
+            monsters,positions,origins) &&
+        EspNativeSubtype10World_borrowSubtype7Candidate(history,monsters,positions,
+            origins,&candidate)) {
+        EspNativeSubtype7CommonLife life={&candidate->lifecycle,
+            &candidate->reservations,monsters,positions,origins};
+        if (EspNativeSubtype7BirthBatch_record(births,&staged,
+                EspNativeSubtype7CommonLife_read,&life)) {
+            *out=staged;
+            return ESP_NATIVE_SUBTYPE7_JOINT_COMMITTED;
+        }
+    }
+    if (EspNativeSubtype7Spatial_undo(&staged)!=ESP_NATIVE_SUBTYPE7_JOINT_RESTORED) {
+        *out=staged;
+        return ESP_NATIVE_SUBTYPE7_JOINT_RECOVERY_REQUIRED;
+    }
+    return ESP_NATIVE_SUBTYPE7_JOINT_REFUSED;
+}
+
+/* One-to-one correspondence: every staged catalog change has a sealed
+ * death receipt, and every new death of a catalog parent has a staged
+ * catalog change. A generic batch may contain unrelated deaths. */
+static int preparedCoverage(const EspNativeSubtype10Subtype7Journal* history,
+    const EspNativeSubtype7BirthBatch* births,const EspNativeGameplayMonsterView* monsters) {
+    if (!births || !EspNativeSubtype7Catalog_valid(&births->owner.before,history->arena) ||
+        !EspNativeSubtype7Catalog_valid(&births->owner.after,history->arena) ||
+        births->owner.before.count!=births->owner.after.count) return 0;
+    for (unsigned i=0U;i<births->owner.before.count;++i) {
+        const EspNativeSubtype7CatalogRecord* a=&births->owner.before.records[i];
+        const EspNativeSubtype7CatalogRecord* b=&births->owner.after.records[i];
+        const int ordinal=EspNativeMonsterLifecycle_ordinal(monsters,a->parentSprite);
+        if (ordinal<0 || a->parentSprite!=b->parentSprite || a->parentDef!=b->parentDef)
+            return 0;
+        const int staged=EspNativeSubtype10DeathOrigin_read(&history->stagedOrigins,
+            (uint16_t)ordinal)==ESP_SUBTYPE10_DEATH_SPECIAL;
+        if (staged!=(a->flags!=b->flags)) return 0;
+    }
+    for (uint16_t i=0U;i<monsters->count;++i) {
+        if (EspNativeSubtype10DeathOrigin_read(&history->stagedOrigins,i)!=
+                ESP_SUBTYPE10_DEATH_SPECIAL) continue;
+        EspNativeSubtype7PairState state;
+        if (EspNativeSubtype7Owner_find(history->arena,monsters->records[i].spriteIndex,&state)
+                !=ESP_NATIVE_SUBTYPE7_ROLE_PARENT) {
+            if (monsters->records[i].subtype==7U) return 0;
+            continue;
+        }
+        if (EspNativeSubtype7Catalog_find(&births->owner.after,history->arena,
+                monsters->records[i].spriteIndex,&state)!=ESP_NATIVE_SUBTYPE7_ROLE_PARENT ||
+            !(state.flags&ESP_NATIVE_SUBTYPE7_CONSUMED)) return 0;
+    }
+    return 1;
+}
+
+EspNativeSubtype7JointResult EspNativeSubtype7World_commitPrepared(
+    EspNativeSubtype10Subtype7Journal* history,const EspNativeSubtype7BirthBatch* births,
+    const EspNativeSubtype10DeathOrigins* origins) {
+    const EspNativeGameplayMonsterView* monsters=NULL;
+    const EspNativeGameplayMonsterPositionView* positions=NULL;
+    const EspNativeSubtype10World* candidate=NULL;
+    if (!origins || !preparedViews(&monsters,&positions) ||
+        !EspNativeSubtype10World_borrowSubtype7Candidate(history,monsters,
+            positions,origins,&candidate) || !preparedCoverage(history,births,monsters))
+        return ESP_NATIVE_SUBTYPE7_JOINT_REFUSED;
+    EspNativeSubtype7CommonLife life={&candidate->lifecycle,
+        &candidate->reservations,monsters,positions,origins};
+    /* The catalog has its own exact revisioned inverse. Commit it while the
+     * sealed common candidate is borrowed, then publish the common owner
+     * before any observer can run. */
+    if (!EspNativeSubtype7BirthBatch_commit(births,EspNativeSubtype7CommonLife_read,&life))
+        return ESP_NATIVE_SUBTYPE7_JOINT_REFUSED;
+    if (!EspNativeSubtype10World_commitSubtype7(history,monsters,positions,origins))
+        return EspNativeSubtype7BirthBatch_rollback(births)?
+            ESP_NATIVE_SUBTYPE7_JOINT_REFUSED:ESP_NATIVE_SUBTYPE7_JOINT_RECOVERY_REQUIRED;
+    if (!EspNativeSubtype10World_finishSubtype7(history,monsters,positions,origins)) {
+        /* External restore is the caller's responsibility; common inverse
+         * refuses until that complete before-image is available. */
+        (void)EspNativeSubtype7BirthBatch_rollback(births);
+        return ESP_NATIVE_SUBTYPE7_JOINT_RECOVERY_REQUIRED;
+    }
+    return ESP_NATIVE_SUBTYPE7_JOINT_COMMITTED;
 }

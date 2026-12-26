@@ -271,6 +271,13 @@ int EspNativeSubtype10World_deferSubtype7Placement(
     const EspNativeGameplayMonsterView* monsters,
     const EspNativeGameplayMonsterPositionView* positions,
     const EspNativeSubtype10DeathOrigins* origins,uint8_t* classify);
+/* Pure preflight for the serialized spatial publisher, after the external
+ * parent death is staged. No mutation, allocation or lazy owner admission. */
+int EspNativeSubtype10World_canCompleteSubtype7Placement(
+    const EspNativeSubtype10Subtype7Journal* journal,uint16_t parent,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins);
 int EspNativeSubtype10World_completeSubtype7Placement(
     EspNativeSubtype10Subtype7Journal* journal,
     uint16_t parent,unsigned firstBlocked,unsigned secondBlocked,
