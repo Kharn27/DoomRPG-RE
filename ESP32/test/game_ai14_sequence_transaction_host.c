@@ -171,6 +171,7 @@ EspNativeGameplayMonsterTurn_probeActiveMember(struct DoomRPG_s* d,uint16_t spri
     if(i==3 && invalidMember) return ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_INVALID;
     if(i==2) {
         ++turn.attackProbes;
+        turn.lastAttackerSpriteIndex=sprite;
         return ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_ATTACK_PUBLISHED;
     }
     return ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_NO_IMMEDIATE_ATTACK;
@@ -197,6 +198,7 @@ static void fixture(unsigned arena,unsigned invalid) {
     topology.nextLinkOrder=N+1; topology.stateFNV1a=N+1;
     player.active=1; player.viewX=player.destX=1056; player.viewY=player.destY=1056;
     turn.sourceArenaFNV1a=arena; turn.active=1;
+    retaliation.sourceArenaFNV1a=arena;retaliation.active=1;
     EspNativeGameplayMonsterMovementPublish_reset();
     EspNativeRngReplayGuard_reset();
     EspNativeGameplayMonsterActiveSequence_service(&root);
@@ -230,7 +232,8 @@ int main(void) {
         /* Attack decision/resolution injected; RNG draw is the real owner.
            At offset 126 the failed movement reserved the boundary refill. */
         assert(DoomRPG_randNextByte(live)==legacyByte(&ref)); exact(live,&ref);
-        retaliation.lastResolvedProbe=turn.attackProbes;
+        retaliation.observedAttackProbes=retaliation.lastResolvedProbe=turn.attackProbes;
+        retaliation.lastAttackerSpriteIndex=turn.lastAttackerSpriteIndex;
         for(unsigned n=0;n<12 && EspNativeGameplayMonsterActiveSequence_isBusy();n++)
             EspNativeGameplayMonsterActiveSequence_service(&root);
         assert(!EspNativeGameplayMonsterActiveSequence_isBusy() && visits[3]==1);

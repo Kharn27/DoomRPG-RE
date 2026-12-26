@@ -242,6 +242,55 @@ static int readTurnMember(uint32_t ordinal,uint16_t* sprite,int* eligible){
             activeSeq.sourceArenaFNV1a,ordinal,sprite,eligible);
 }
 
+/* An attack fence belongs to the exact frozen member, turn and probe.
+ * Retaliation publishes observedAttackProbes even when its transaction
+ * refuses/rolls back. That is a terminal rejection, not a successful receipt
+ * and not an indefinitely pending animation. The settled producer and the
+ * actual retaliation owner must agree before the suffix can run. */
+typedef enum ActiveSequencePauseResult_e {
+    ACTIVESEQ_PAUSE_WAIT=0,
+    ACTIVESEQ_PAUSE_RESOLVED=1,
+    ACTIVESEQ_PAUSE_REFUSED=2
+} ActiveSequencePauseResult;
+
+static ActiveSequencePauseResult classifyAttackPause(
+    const EspNativeGameplayMonsterTurnView* actual,
+    const EspNativeGameplayMonsterRetaliationView* retaliation){
+    uint16_t sprite;
+    int eligible=0;
+    const uint32_t probe=activeSeq.pauseProbe;
+    if(!actual||!probe||actual->active!=1U||
+       actual->sourceArenaFNV1a!=activeSeq.sourceArenaFNV1a||
+       actual->noAttackTurns!=activeSeq.actualNoAttackSeen||
+       actual->attackProbes!=probe||!activeSeq.turnOrdinal||
+       !readTurnMember(activeSeq.turnOrdinal-1U,&sprite,&eligible)||!eligible||
+       actual->lastAttackerSpriteIndex!=sprite)
+        return ACTIVESEQ_PAUSE_REFUSED;
+    if(!retaliation)return ACTIVESEQ_PAUSE_WAIT;
+    if(retaliation->active!=1U||
+       retaliation->sourceArenaFNV1a!=activeSeq.sourceArenaFNV1a||
+       retaliation->lastResolvedProbe>retaliation->observedAttackProbes)
+        return ACTIVESEQ_PAUSE_REFUSED;
+    if(retaliation->observedAttackProbes<probe)return ACTIVESEQ_PAUSE_WAIT;
+    if(retaliation->observedAttackProbes==probe&&
+       retaliation->lastResolvedProbe==probe&&
+       retaliation->lastAttackerSpriteIndex==sprite)
+        return ACTIVESEQ_PAUSE_RESOLVED;
+    return ACTIVESEQ_PAUSE_REFUSED;
+}
+
+static void abortAttackFence(struct DoomRPG_s* doomRpg,const char* cause){
+    ++activeSeq.deferredTurns;
+    printf("[MONSTERACTIVESEQ] DEFER turn=%u ordinal=%u/%u probe=%u cause=%s prefixCommitted=yes suffix=discarded rngConsumed=0-additional\n",
+        (unsigned)activeSeq.expandedTurns,(unsigned)activeSeq.turnOrdinal,
+        (unsigned)activeSeq.turnActivationCount,(unsigned)activeSeq.pauseProbe,cause);
+    activeSeq.turnInProgress=0U;
+    activeSeq.pauseProbe=0U;
+    clearCompositionOverrides();
+    EspPerfGameP1_abort();
+    releaseDeferredDoorVisual(doomRpg,cause);
+}
+
 static void resetSequencer(const EspNativeGameplayMonsterTurnView* actual,
                            struct DoomRPG_s* doomRpg) {
     memset(&activeSeq, 0, sizeof(activeSeq));
@@ -327,8 +376,10 @@ static void EspNativeGameplayMonsterActiveSequence_serviceBody(struct DoomRPG_s*
                 return;
             }
 #endif
-            if (retaliation == NULL ||
-                retaliation->lastResolvedProbe < activeSeq.pauseProbe) {
+            const ActiveSequencePauseResult pause=classifyAttackPause(actual,retaliation);
+            if(pause==ACTIVESEQ_PAUSE_WAIT)return;
+            if(pause==ACTIVESEQ_PAUSE_REFUSED){
+                abortAttackFence(doomRpg,"attack-receipt-refused");
                 return;
             }
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
@@ -545,6 +596,17 @@ static void EspNativeGameplayMonsterActiveSequence_serviceBody(struct DoomRPG_s*
         ++activeSeq.deliveredMembers;
         afterTurn = EspNativeGameplayMonsterTurn_view();
         attackAfter = afterTurn != NULL ? afterTurn->attackProbes : attackBefore;
+        if(!afterTurn||afterTurn->active!=1U||
+           afterTurn->sourceArenaFNV1a!=activeSeq.sourceArenaFNV1a||
+           afterTurn->noAttackTurns!=activeSeq.actualNoAttackSeen||
+           (attackAfter!=attackBefore&&
+            (attackBefore==UINT32_MAX||attackAfter!=attackBefore+1U||
+             afterTurn->lastAttackerSpriteIndex!=spriteIndex))||
+           (memberStatus==ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_ATTACK_PUBLISHED&&
+            attackAfter==attackBefore)){
+            abortAttackFence(doomRpg,"attack-publication-identity");
+            return;
+        }
 
         /* Keep failed publication visible; successful members are TRACE-only. */
 #if DOOMRPG_LOG_LEVEL < DOOMRPG_LOG_TRACE
@@ -615,25 +677,25 @@ static void EspNativeGameplayMonsterActiveSequence_serviceBody(struct DoomRPG_s*
         }
 #endif
         if (attackAfter > attackBefore) {
-            if (activeSeq.turnOrdinal < activationCount) {
-                activeSeq.pauseProbe = attackAfter;
+            /* The final member owns exactly the same fence as any other.
+             * Neither input nor deferred door release may get ahead of its
+             * gameplay receipt, even without an animation/door lease. */
+            activeSeq.pauseProbe = attackAfter;
+            if(activeSeq.turnOrdinal<activationCount){
                 DRPG_LOGT("[MONSTERACTIVESEQ] PAUSE turn=%u afterOrdinal=%u/%u probe=%u reason=attack-in-flight nextOrdinal=%u sameMonsterTurn=yes\n",
                        (unsigned int)activeSeq.expandedTurns,
                        (unsigned int)activeSeq.turnOrdinal,
                        (unsigned int)activationCount,
                        (unsigned int)activeSeq.pauseProbe,
                        (unsigned int)(activeSeq.turnOrdinal + 1U));
-                return;
-            }
-            if (EspNativeDoorAnimator_isHoldingDeferredClose()) {
-                activeSeq.pauseProbe = attackAfter;
-                DRPG_LOGT("[MONSTERACTIVESEQ] PAUSE-FINAL turn=%u ordinal=%u/%u probe=%u reason=deferred-door-waits-final-attack sameMonsterTurn=yes\n",
+            }else{
+                DRPG_LOGT("[MONSTERACTIVESEQ] PAUSE-FINAL turn=%u ordinal=%u/%u probe=%u reason=final-attack-receipt sameMonsterTurn=yes\n",
                        (unsigned int)activeSeq.expandedTurns,
                        (unsigned int)activeSeq.turnOrdinal,
                        (unsigned int)activationCount,
                        (unsigned int)activeSeq.pauseProbe);
-                return;
             }
+            return;
         }
         /* One complete LIVE member per service. Preserve the same immutable
          * active-list prefix, ordinal, counter overrides and RNG/turn state.
@@ -712,8 +774,8 @@ void EspNativeGameplayMonsterActiveSequence_service(struct DoomRPG_s* doomRpg) {
 }
 
 /* Capture an existing private scheduler pause, not a cursor reconstructed
- * from Retaliation. The future weapon18 publisher must request a pause even
- * at the last member and own its kind; ordinary pause behavior is unchanged. */
+ * from Retaliation. Every attack now retains its fence at the last member
+ * too. This read-only adapter does not publish an action. */
 #include "esp_native_subtype10_turn_consumer.h"
 int EspNativeSubtype10TurnConsumer_capturePause(EspNativeSubtype10TurnPause* out) {
     const EspNativeGameplayMonsterTurnView* raw=EspNativeSubtype10TurnConsumer_raw();
