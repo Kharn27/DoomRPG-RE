@@ -378,7 +378,8 @@ static uint32_t subtype7JournalFingerprint(
     bytes=j->stagedOrigins.bits;
     for(size_t i=0U;i<sizeof j->stagedOrigins.bits;++i)
         hash=(hash^bytes[i])*16777619U;
-    const uint32_t fields[]={j->arena,j->epoch,(uint32_t)j->parent};
+    const uint32_t fields[]={j->arena,j->epoch,(uint32_t)j->parent,
+        (uint32_t)j->pendingFamily};
     for(size_t i=0U;i<sizeof fields/sizeof fields[0];++i){
         uint32_t value=fields[i];
         for(unsigned b=0U;b<4U;++b){
@@ -518,7 +519,7 @@ int EspNativeSubtype10World_extendSubtype7(
     const EspNativeGameplayMonsterPositionView* positions,
     const EspNativeSubtype10DeathOrigins* origins,uint8_t* classify){
     if(journal!=subtype7Journal||!journal||!journal->open||
-       journal->reserved||!subtype7Busy||!classify||!monsters||
+       journal->reserved||journal->pendingFamily||!subtype7Busy||!classify||!monsters||
        journal->epoch!=subtype7Epoch||
        !subtype7JournalIntact(journal)||
        !EspNativeSubtype10World_view(journal->arena)||
@@ -544,6 +545,54 @@ int EspNativeSubtype10World_extendSubtype7(
     return 1;
 }
 
+/* Do not predict or duplicate spatial policy. Stage the root with no blocked
+ * flags, seal a pending-placement token, and require the existing spatial
+ * owner to supply the actual result before any further publication. */
+int EspNativeSubtype10World_deferSubtype7Placement(
+    EspNativeSubtype10Subtype7Journal* journal,uint16_t parent,uint32_t dropRoll,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,uint8_t* classify){
+    if(parent==UINT16_MAX||
+       !EspNativeSubtype10World_extendSubtype7(journal,parent,dropRoll,0U,0U,
+        monsters,positions,origins,classify))return 0;
+    journal->pendingFamily=(uint16_t)(parent+1U);
+    subtype7JournalSeal=subtype7JournalFingerprint(journal);
+    return 1;
+}
+
+int EspNativeSubtype10World_completeSubtype7Placement(
+    EspNativeSubtype10Subtype7Journal* journal,
+    uint16_t parent,unsigned firstBlocked,unsigned secondBlocked,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins){
+    if(journal!=subtype7Journal||!journal||!journal->open||
+       journal->reserved||!subtype7Busy||parent==UINT16_MAX||
+       journal->pendingFamily!=(uint16_t)(parent+1U)||
+       firstBlocked>1U||secondBlocked>1U||
+       journal->epoch!=subtype7Epoch||
+       !subtype7JournalIntact(journal)||
+       !EspNativeSubtype10World_view(journal->arena)||
+       !subtype7SameWorld(&world,&journal->before)||
+       !subtype7FinalValid(journal,monsters,positions,origins,0U,0U))return 0;
+    EspNativeSubtype10World next=journal->after;
+    const unsigned blocked[]={firstBlocked,secondBlocked};
+    for(unsigned i=0U;i<2U;++i){
+        if(!blocked[i])continue;
+        EspNativeMonsterLifecycle life;
+        if(!EspNativeMonsterLifecycle_prepareSubtype7Blocked(&next.lifecycle,
+            monsters,(uint16_t)(parent+1U+i),&life))return 0;
+        next.lifecycle=life;
+    }
+    if(!stagedDeathsValid(&journal->before,&next,&journal->stagedOrigins,
+        journal->parent,monsters,positions,origins,0U))return 0;
+    journal->after=next;
+    journal->pendingFamily=0U;
+    subtype7JournalSeal=subtype7JournalFingerprint(journal);
+    return 1;
+}
+
 /* Stage generic deaths after the caller staged the matching external
  * mutations. The resident history remains at the first before-image.
  * Validate the WHOLE candidate, including previous sealed origins, before
@@ -557,7 +606,7 @@ int EspNativeSubtype10World_extendCommittedDeaths(
     const EspNativeSubtype10DeathOrigins* origins,
     const uint16_t* observed,uint32_t observedCount){
     if(journal!=subtype7Journal||!journal||!journal->open||
-       journal->reserved||!subtype7Busy||!monsters||
+       journal->reserved||journal->pendingFamily||!subtype7Busy||!monsters||
        journal->epoch!=subtype7Epoch||
        !subtype7JournalIntact(journal)||
        !EspNativeSubtype10World_view(journal->arena)||
@@ -591,7 +640,7 @@ int EspNativeSubtype10World_borrowSubtype7Candidate(
     const EspNativeSubtype10DeathOrigins* origins,
     const EspNativeSubtype10World** out){
     if(!out||journal!=subtype7Journal||!journal||!journal->open||
-       journal->reserved||!subtype7Busy||journal->epoch!=subtype7Epoch||
+       journal->reserved||journal->pendingFamily||!subtype7Busy||journal->epoch!=subtype7Epoch||
        !subtype7JournalIntact(journal)||
        !EspNativeSubtype10World_view(journal->arena)||
        !subtype7SameWorld(&world,&journal->before)||
@@ -622,7 +671,7 @@ int EspNativeSubtype10World_commitSubtype7(
     const EspNativeGameplayMonsterView* monsters,
     const EspNativeGameplayMonsterPositionView* positions,
     const EspNativeSubtype10DeathOrigins* origins){
-    if(journal!=subtype7Journal||!journal||!journal->open||journal->reserved||!subtype7Busy||
+    if(journal!=subtype7Journal||!journal||!journal->open||journal->reserved||journal->pendingFamily||!subtype7Busy||
        !subtype7JournalIntact(journal)||
        journal->epoch!=subtype7Epoch||
        !EspNativeSubtype10World_view(journal->arena)||
