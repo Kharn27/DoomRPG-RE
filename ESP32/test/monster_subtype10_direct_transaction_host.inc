@@ -187,15 +187,32 @@ static void directSplash(DoomRPG_t* runtime,uint16_t first,uint16_t second,unsig
     assert(EspNativeGameplayPlayerState_snapshot(&ps));
     hostDeathAudio(1U);hostDeathClock(12346U);
     EspNativeGameplaySplashHit hit={second,255U,255U};
+    const EspNativeSubtype10World* history=EspNativeSubtype10World_view(directHistoryArena);
+    assert(history);
+    const EspNativeSubtype10World historyBefore=*history;
+    const unsigned readsBefore=directHistoryReads;
     assert(EspNativeGameplayMonsterCombat_beginSplashSequence(runtime,92U));
     assert(EspNativeGameplayMonsterCombat_applySplash(runtime,&hit,1U,92U));
     assert(gibbed(first)==(int)gib&&corpseReady(first)==!gib);
+    assert(!memcmp(history,&historyBefore,sizeof historyBefore)&&directHistoryReads==readsBefore);
     assert(!EspNativeGameplayMonsterCombat_applySplash(runtime,&hit,1U,92U));
+    assert(!memcmp(history,&historyBefore,sizeof historyBefore)&&directHistoryReads==readsBefore);
+    assert(!splashHistoryCount&&!splashHistoryInvalid);
     interleaveExact(&ms,&ds,&ps,&rng,&owner);
     assert(!hostDeathCues());
     assert(EspNativeGameplayMonsterCombat_beginSplashSequence(runtime,93U));
     assert(EspNativeGameplayMonsterCombat_applySplash(runtime,&hit,1U,93U));
+    assert(!memcmp(history,&historyBefore,sizeof historyBefore)&&directHistoryReads==readsBefore);
     assert(EspNativeGameplayMonsterCombat_commitSplashSequence(93U));
+    const EspNativeGameplayMonsterView* monsters=EspNativeGameplayMonsterState_view();
+    const EspNativeGameplayMonsterPositionView* positions=NULL;
+    assert(EspNativeGameplayMonsterPosition_borrow(directHistoryArena,&positions));
+    const int ordinal=EspNativeMonsterLifecycle_ordinal(monsters,second);
+    assert(ordinal>=0&&directHistoryReads==readsBefore+1U);
+    assert(EspNativeMonsterLifecycle_raw(&history->lifecycle,(uint16_t)ordinal)==ESP_NATIVE_MONSTER_FATE_CORPSE);
+    assert(EspNativeSubtype10Reservations_valid(&history->reservations,&history->lifecycle,
+        monsters,positions,&combatOwner.deathOrigins));
+    assert(!splashHistoryCount&&!splashHistoryInvalid);
     assert(EspNativeGameplayMonsterCombat_publishSplashAudioAfterCommit(93U)&&hostDeathCues()==1U);
     afterRng.nextRand+=5U;
     assert(!memcmp(&afterRng,EspNativeProcessRng_live(),sizeof rng));
@@ -296,8 +313,6 @@ void hostDirectExercise(DoomRPG_t* runtime,uint16_t sprite,const char* map,unsig
                     (mode&1U)?0x1ffU:0x100U,&expectedDrop));
                 assert(EspNativeMonsterDropOnce_raw(&history->lifecycle.drops,(uint16_t)ordinal)==expectedDrop.after);
             }
-            assert(EspNativeSubtype10World_retire(directHistoryArena));
-            directHistoryArena=0U;
             assert(direct.calls==2U&&direct.rolls==1U&&!direct.weaponArmed&&!direct.fxArmed);
             assert(direct.dropAttempts==(mode>=4U||(mode==3U&&canSpawn)));
             assert(direct.dropRejected==(mode>=4U));
@@ -338,6 +353,8 @@ void hostDirectExercise(DoomRPG_t* runtime,uint16_t sprite,const char* map,unsig
                     assert(gibbed(sprite)==(int)gib&&corpseReady(sprite)==!gib);
                 }
             }
+            assert(EspNativeSubtype10World_retire(directHistoryArena));
+            directHistoryArena=0U;
             direct.active=0U;
             assert(EspNativeGameplayMonsterState_restoreInPlace(&ms));
             assert(EspNativeGameplayMonsterDrop_restore(&ds));

@@ -141,6 +141,20 @@ typedef enum EspNativeMonsterDeathHistoryResult_e {
     ESP_MONSTER_DEATH_HISTORY_COMMITTED=2
 } EspNativeMonsterDeathHistoryResult;
 
+/* Compact journal for deaths already committed by one combat sequence.
+ * The ordinal is tied to the caller's unchanged immutable roster. Only
+ * the low byte of the real roll participates in drop entitlement. */
+typedef struct EspNativeMonsterDeathHistoryEvent_s {
+    uint8_t ordinal, dropByte;
+} EspNativeMonsterDeathHistoryEvent;
+
+EspNativeMonsterDeathHistoryResult EspNativeSubtype10World_recordCommittedDeaths(
+    const EspNativeMonsterDeathHistoryEvent* events,uint16_t eventCount,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,
+    const uint16_t* observed,uint32_t observedCount);
+
 EspNativeMonsterDeathHistoryResult EspNativeSubtype10World_recordCommittedDeath(
     uint16_t sprite,uint32_t dropRoll,
     const EspNativeGameplayMonsterView* monsters,

@@ -143,6 +143,21 @@ static EspNativeGameplayPlayerXpResult splashLevelUp;
 static uint32_t splashLevelUpSequence;
 static uint8_t splashSequenceActive;
 static uint32_t splashSequenceNumber;
+/* Existing splash journal, not persistent history. One two-byte receipt
+ * per immutable roster ordinal; never consumed before splash commit. */
+static EspNativeMonsterDeathHistoryEvent splashHistory[ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT];
+static uint32_t splashHistoryArena;
+static uint8_t splashHistoryCount, splashHistoryInvalid;
+_Static_assert(ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT <= UINT8_MAX,
+               "splash receipt ordinal/count must fit in one byte");
+_Static_assert(sizeof(EspNativeMonsterDeathHistoryEvent)==2U,
+               "splash history receipt must stay compact");
+
+static void clearSplashHistory(void) {
+    splashHistoryArena=0U;
+    splashHistoryCount=0U;
+    splashHistoryInvalid=0U;
+}
 /* Non-allocating post-commit sound intents, never part of world mutation. */
 static uint16_t splashAudioCues[MONSTER_SPLASH_AUDIO_CAPACITY];
 static uint32_t splashAudioSequence;
@@ -457,6 +472,7 @@ void EspNativeGameplayMonsterCombat_reset(void) {
     EspNativeGameplayMonsterDrop_reset();
     memset(&combatOwner, 0, sizeof(combatOwner));
     memset(&combatRollbackOwner, 0, sizeof(combatRollbackOwner));
+    clearSplashHistory();
     memset(&splashLevelUp, 0, sizeof(splashLevelUp));
     splashLevelUpSequence = 0U;
     splashSequenceActive = 0U;
@@ -627,6 +643,50 @@ static void recordCommittedDeathHistory(uint16_t sprite,uint32_t dropRoll) {
             monsters,positions,&combatOwner.deathOrigins,observed,observedCount);
     printf("[MONSTERHISTORY] DEATH sprite=%u result=%s origin=committed-combat\n",
         (unsigned)sprite,result==ESP_MONSTER_DEATH_HISTORY_COMMITTED?"COMMIT":"REFUSED");
+}
+
+/* Capture the already-selected result, not a second RNG draw. Old
+ * checkpoints deliberately keep unknown history; no receipt is fabricated. */
+static void stageSplashDeathHistory(uint16_t sprite,uint32_t dropRoll) {
+    const EspNativeGameplayMonsterView* monsters=EspNativeGameplayMonsterState_view();
+    const EspNativeSubtype10World* history=monsters?
+        EspNativeSubtype10World_view(monsters->sourceArenaFNV1a):NULL;
+    if(!history||!history->lifecycle.orderKnown){
+        if(splashHistoryCount)splashHistoryInvalid=1U;
+        return;
+    }
+    const int ordinal=EspNativeMonsterLifecycle_ordinal(monsters,sprite);
+    if(ordinal<0||splashHistoryCount>=ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT||
+       (splashHistoryArena&&splashHistoryArena!=monsters->sourceArenaFNV1a)){
+        splashHistoryInvalid=1U;
+        return;
+    }
+    for(uint16_t i=0U;i<splashHistoryCount;++i)
+        if(splashHistory[i].ordinal==(uint8_t)ordinal){
+            splashHistoryInvalid=1U;
+            return;
+        }
+    splashHistoryArena=monsters->sourceArenaFNV1a;
+    splashHistory[splashHistoryCount++]=(EspNativeMonsterDeathHistoryEvent){
+        (uint8_t)ordinal,(uint8_t)dropRoll};
+}
+
+static void commitSplashDeathHistory(void) {
+    if(splashHistoryCount||splashHistoryInvalid){
+        const EspNativeGameplayMonsterView* monsters=EspNativeGameplayMonsterState_view();
+        const EspNativeGameplayMonsterPositionView* positions=NULL;
+        const uint16_t* observed=NULL;
+        uint32_t observedCount=0U;
+        EspNativeMonsterDeathHistoryResult result=ESP_MONSTER_DEATH_HISTORY_INVALID;
+        if(!splashHistoryInvalid&&monsters&&monsters->sourceArenaFNV1a==splashHistoryArena&&
+           EspNativeGameplayMonsterPosition_borrow(splashHistoryArena,&positions)&&
+           EspNativeGameplayMonsterActivation_initialOrder(splashHistoryArena,&observed,&observedCount))
+            result=EspNativeSubtype10World_recordCommittedDeaths(splashHistory,splashHistoryCount,
+                monsters,positions,&combatOwner.deathOrigins,observed,observedCount);
+        printf("[MONSTERHISTORY] BATCH count=%u result=%s origin=committed-radius\n",
+            (unsigned)splashHistoryCount,result==ESP_MONSTER_DEATH_HISTORY_COMMITTED?"COMMIT":"REFUSED");
+    }
+    clearSplashHistory();
 }
 
 static void logFrame(const MonsterCombatPending* pending,
@@ -1067,6 +1127,7 @@ static int servicePending(DoomRPG_t* runtime) {
                 goto death_blast_failed;
             dropMaterialized = 1;
         }
+        stageSplashDeathHistory(targetBefore.spriteIndex, dropRoll);
         /* Opening cues describe the already presented attack. Collateral
          * audio remains provisional until the complete transaction commits. */
         if (frame.finalPresented != 0U) {
@@ -1363,6 +1424,7 @@ static int restoreSplashSnapshot(DoomRPG_t* runtime) {
         exact = 0;
     (*EspNativeProcessRng_live()) = splashRollback.random;
     combatOwner = splashRollback.combat;
+    clearSplashHistory();
     splashSequenceActive = 0U;
     splashSequenceNumber = 0U;
     splashAudioSequence = 0U;
@@ -1383,6 +1445,7 @@ int EspNativeGameplayMonsterCombat_beginSplashSequence(
         return 0;
     splashRollback.combat = combatOwner;
     splashRollback.random = (*EspNativeProcessRng_live());
+    clearSplashHistory();
     splashSequenceActive = 1U;
     splashSequenceNumber = sequence;
     splashAudioSequence = sequence;
@@ -1408,6 +1471,7 @@ int EspNativeGameplayMonsterCombat_commitSplashSequence(
         splashSequenceNumber != sequence) return 0;
     splashSequenceActive = 0U;
     splashSequenceNumber = 0U;
+    commitSplashDeathHistory();
     printf("[MONSTERRADIUS] SEQUENCE-COMMIT seq=%u order=blast-then-impact-per-wave rng=live-interleaved rollback=closed\n",
            (unsigned int)sequence);
     return 1;
@@ -1492,6 +1556,7 @@ int EspNativeGameplayMonsterCombat_applySplash(
                 &splashRollback.player)) return 0;
         splashRollback.combat = combatOwner;
         splashRollback.random = (*EspNativeProcessRng_live());
+        clearSplashHistory();
         splashAudioSequence = sequence;
         splashAudioCount = 0U;
     }
@@ -1550,6 +1615,7 @@ int EspNativeGameplayMonsterCombat_applySplash(
                  !EspNativeGameplayMonsterDrop_commit(&drop))) {
                 goto splash_failed;
             }
+            stageSplashDeathHistory(before.spriteIndex, dropRoll);
             if (combatOwner.deathSpriteIndex != MONSTER_NO_SPRITE &&
                 combatOwner.deathSpriteIndex != before.spriteIndex) {
                 /* A new splash death replaces the single presentation lease.
@@ -1623,6 +1689,7 @@ int EspNativeGameplayMonsterCombat_applySplash(
         printf("[MONSTERRADIUS] LEVELUP-QUEUED seq=%u levels=%u presentation=after-attack-settle\n",
                (unsigned int)sequence, (unsigned int)popup.levelUps);
     }
+    if (splashSequenceActive == 0U) commitSplashDeathHistory();
     return 1;
 
 splash_failed:
