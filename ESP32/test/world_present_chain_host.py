@@ -121,6 +121,11 @@ with tempfile.TemporaryDirectory() as d:
 source = (root / "src/esp_native_gameplay_player_resources.c").read_text()
 start = source.index("void EspNativeGameplayPlayerResources_sessionService(")
 service = source[start:source.index("\n}", start) + 2]
+session_source = (root / "src/esp_native_gameplay_session.c").read_text()
+active_start = session_source.index("int EspNativeGameplaySession_isActive(void) {")
+active_body = session_source[active_start:session_source.index("\n}", active_start) + 2]
+active_stage = next(line for line in session_source.splitlines()
+                    if line.startswith("#define SESSION_STAGE_ACTIVE "))
 fixture = r'''
 #include <assert.h>
 #include <stdio.h>
@@ -128,15 +133,22 @@ fixture = r'''
 #define DOOMRPG_LOG_DEBUG 2
 struct DoomRPG_s { int unused; };
 static struct { struct { unsigned fatal; } view; } resources;
-static int active = 1, nextActive, afterMoveActive = 1, fatalAfterMove;
+static struct { unsigned stage, failed; } sessionState;
+static unsigned nextStage, nextFailed, nextResident = 1;
+static int resident, afterMoveActive = 1, fatalAfterMove;
+static unsigned afterMoveStage;
 static int ticks, moves, actions, corpus, ok = 1;
 static void EspNativeGameplaySession_service(struct DoomRPG_s *d) {
-    assert(d); ++ticks; active = nextActive;
+    assert(d); ++ticks;
+    sessionState.stage = nextStage;
+    sessionState.failed = nextFailed;
+    resident = nextResident;
 }
-static int EspNativeGameplaySession_isActive(void) { return active; }
+static int EspNativeResidentGameplay_isActive(void) { return resident; }
 static void logCorpus(void) { ++corpus; }
 static void servicePendingMove(struct DoomRPG_s *d) {
-    assert(d); ++moves; active = afterMoveActive;
+    assert(d); ++moves;
+    if (!afterMoveActive) sessionState.stage = afterMoveStage;
     if (fatalAfterMove) resources.view.fatal = 1U;
 }
 static int EspNativeGameplayMonsterCombat_actionService(struct DoomRPG_s *d) {
@@ -149,11 +161,11 @@ int main(void) {
     EspNativeGameplayPlayerResources_sessionService(&d); /* active -> FIRST_FRAME */
     EspNativeGameplayPlayerResources_sessionService(&d); /* still loading */
     assert(ticks == 2 && !moves && !actions && !corpus && !resources.view.fatal);
-    nextActive = 1;
+    nextStage = SESSION_STAGE_ACTIVE;
     EspNativeGameplayPlayerResources_sessionService(&d);
     assert(ticks == 3 && moves == 1 && actions == 1 && corpus == 1);
     /* A committed MOVE can replace the session after the first active check. */
-    afterMoveActive = 0;
+    afterMoveActive = 0; afterMoveStage = 1;
     EspNativeGameplayPlayerResources_sessionService(&d);
     assert(ticks == 4 && moves == 2 && actions == 1 && corpus == 2);
     afterMoveActive = 1;
@@ -173,14 +185,38 @@ int main(void) {
     assert(resources.view.fatal && ticks == 7 && moves == 5 && actions == 3);
     EspNativeGameplayPlayerResources_sessionService(&d);
     assert(ticks == 7 && actions == 3);
+    /* Same resident arena can be replaced repeatedly. The stage (and failure
+     * status) governs readiness even when the resident owner reports active.
+     * Exercise every pre-ACTIVE stage on two successive reloads. */
+    resources.view.fatal = 0;
+    ok = 1;
+    for (unsigned reload = 0; reload < 2; ++reload) {
+        const int before = actions, beforeMoves = moves, beforeCorpus = corpus;
+        for (nextStage = 0; nextStage < SESSION_STAGE_ACTIVE; ++nextStage) {
+            EspNativeGameplayPlayerResources_sessionService(&d);
+            assert(actions == before && moves == beforeMoves && corpus == beforeCorpus);
+            assert(!resources.view.fatal);
+        }
+        nextFailed = 1;
+        EspNativeGameplayPlayerResources_sessionService(&d);
+        assert(actions == before && moves == beforeMoves && corpus == beforeCorpus);
+        nextFailed = 0;
+        nextResident = 0;
+        EspNativeGameplayPlayerResources_sessionService(&d);
+        assert(actions == before && moves == beforeMoves && corpus == beforeCorpus);
+        nextResident = 1;
+        EspNativeGameplayPlayerResources_sessionService(&d);
+        assert(actions == before + 1 && moves == beforeMoves + 1 && corpus == beforeCorpus + 1);
+    }
     puts("HUB LOAD and MOVE outer dispatch PASS");
 }
 '''
 with tempfile.TemporaryDirectory() as d:
     p = Path(d) / "resume.c"
     exe = Path(d) / "resume"
-    p.write_text(fixture + service + checks)
+    p.write_text(active_stage + "\n" + fixture + active_body + "\n" + service + checks)
     subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
                     str(p), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True, stdout=subprocess.PIPE)
-    print("HUB LOAD outer dispatch PASS")
+    print("HUB LOAD and MOVE dispatch PASS: actual active predicate, all pre-active stages, failure, resident inactive, two reloads")
+
