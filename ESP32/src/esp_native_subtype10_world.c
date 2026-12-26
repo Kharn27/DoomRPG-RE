@@ -252,17 +252,17 @@ int EspNativeSubtype10World_captureTurnRoster(
     return 1;
 }
 
-EspNativeMonsterDeathHistoryResult EspNativeSubtype10World_recordCommittedDeaths(
+static EspNativeMonsterDeathHistoryResult stageCommittedDeaths(
+    EspNativeSubtype10World* candidate,
     const EspNativeMonsterDeathHistoryEvent* events,uint16_t eventCount,
     const EspNativeGameplayMonsterView* monsters,
     const EspNativeGameplayMonsterPositionView* positions,
     const EspNativeSubtype10DeathOrigins* origins,
     const uint16_t* observed,uint32_t observedCount){
-    if(subtype7Busy||!monsters||
-       !EspNativeSubtype10World_view(monsters->sourceArenaFNV1a)||
-       !EspNativeMonsterLifecycle_shapeValid(&world.lifecycle,monsters))
+    if(!candidate||!monsters||
+       !EspNativeMonsterLifecycle_shapeValid(&candidate->lifecycle,monsters))
         return ESP_MONSTER_DEATH_HISTORY_INVALID;
-    if(!world.lifecycle.orderKnown)
+    if(!candidate->lifecycle.orderKnown)
         return ESP_MONSTER_DEATH_HISTORY_UNKNOWN;
     if(!events||!eventCount||eventCount>monsters->count||!origins||
        observedCount>monsters->count||(observedCount&&!observed))
@@ -274,10 +274,10 @@ EspNativeMonsterDeathHistoryResult EspNativeSubtype10World_recordCommittedDeaths
         uint8_t* bits=&victims[ordinal>>3U];
         const uint8_t mask=(uint8_t)(1U<<(ordinal&7U));
         if((*bits&mask)||monsters->records[ordinal].alive||
-           EspNativeMonsterLifecycle_raw(&world.lifecycle,(uint16_t)ordinal)!=
+           EspNativeMonsterLifecycle_raw(&candidate->lifecycle,(uint16_t)ordinal)!=
                ESP_NATIVE_MONSTER_FATE_LIVE||
-           EspNativeSubtype10Reservations_raw(&world.reservations,(uint16_t)ordinal)||
-           EspNativeMonsterDropOnce_raw(&world.lifecycle.drops,(uint16_t)ordinal)!=
+           EspNativeSubtype10Reservations_raw(&candidate->reservations,(uint16_t)ordinal)||
+           EspNativeMonsterDropOnce_raw(&candidate->lifecycle.drops,(uint16_t)ordinal)!=
                ESP_NATIVE_DROP_ONCE_AVAILABLE)
             return ESP_MONSTER_DEATH_HISTORY_INVALID;
         const EspNativeSubtype10DeathOrigin origin=EspNativeSubtype10DeathOrigin_read(
@@ -288,7 +288,7 @@ EspNativeMonsterDeathHistoryResult EspNativeSubtype10World_recordCommittedDeaths
         *bits|=mask;
     }
 
-    EspNativeMonsterLifecycle next=world.lifecycle;
+    EspNativeMonsterLifecycle next=candidate->lifecycle;
     if(!appendObservedPrefix(&next,monsters,victims,observed,observedCount))
         return ESP_MONSTER_DEATH_HISTORY_INVALID;
     for(uint16_t i=0U;i<eventCount;++i){
@@ -309,11 +309,24 @@ EspNativeMonsterDeathHistoryResult EspNativeSubtype10World_recordCommittedDeaths
             origin==ESP_SUBTYPE10_DEATH_NORMAL?ESP_NATIVE_MONSTER_FATE_CORPSE:
                                                ESP_NATIVE_MONSTER_FATE_HIDDEN);
     }
-    if(!EspNativeSubtype10Reservations_valid(&world.reservations,&next,
+    if(!EspNativeSubtype10Reservations_valid(&candidate->reservations,&next,
         monsters,positions,origins))
         return ESP_MONSTER_DEATH_HISTORY_INVALID;
-    world.lifecycle=next;
+    candidate->lifecycle=next;
     return ESP_MONSTER_DEATH_HISTORY_COMMITTED;
+}
+
+EspNativeMonsterDeathHistoryResult EspNativeSubtype10World_recordCommittedDeaths(
+    const EspNativeMonsterDeathHistoryEvent* events,uint16_t eventCount,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,
+    const uint16_t* observed,uint32_t observedCount){
+    if(subtype7Busy||!monsters||
+       !EspNativeSubtype10World_view(monsters->sourceArenaFNV1a))
+        return ESP_MONSTER_DEATH_HISTORY_INVALID;
+    return stageCommittedDeaths(&world,events,eventCount,monsters,positions,
+        origins,observed,observedCount);
 }
 
 EspNativeMonsterDeathHistoryResult EspNativeSubtype10World_recordCommittedDeath(
@@ -362,6 +375,9 @@ static uint32_t subtype7JournalFingerprint(
     bytes=(const uint8_t*)&j->after;
     for(size_t i=0U;i<sizeof j->after;++i)
         hash=(hash^bytes[i])*16777619U;
+    bytes=j->stagedOrigins.bits;
+    for(size_t i=0U;i<sizeof j->stagedOrigins.bits;++i)
+        hash=(hash^bytes[i])*16777619U;
     const uint32_t fields[]={j->arena,j->epoch,(uint32_t)j->parent};
     for(size_t i=0U;i<sizeof fields/sizeof fields[0];++i){
         uint32_t value=fields[i];
@@ -378,33 +394,80 @@ static int subtype7JournalIntact(
     return journal&&subtype7JournalFingerprint(journal)==subtype7JournalSeal;
 }
 
+/* Each changed fate must match its actual, sealed provenance. In particular
+ * a HIDDEN/NORMAL image cannot replace a staged SPECIAL or GIB death. */
+static int stagedDeathsValid(
+    const EspNativeSubtype10World* before,
+    const EspNativeSubtype10World* after,
+    const EspNativeSubtype10DeathOrigins* expected,uint16_t parent,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,unsigned allowEmpty){
+    if(!monsters||!positions||!origins||
+       !EspNativeSubtype10Reservations_valid(&after->reservations,
+           &after->lifecycle,monsters,positions,origins))return 0;
+    unsigned changed=0U,first=0U;
+    for(uint16_t i=0U;i<monsters->count;++i){
+        const unsigned prior=EspNativeMonsterLifecycle_raw(&before->lifecycle,i);
+        const unsigned fate=EspNativeMonsterLifecycle_raw(&after->lifecycle,i);
+        const EspNativeSubtype10DeathOrigin origin=
+            EspNativeSubtype10DeathOrigin_read(expected,i);
+        if(prior==fate){
+            if(origin!=ESP_SUBTYPE10_DEATH_UNKNOWN)return 0;
+            continue;
+        }
+        if(prior!=ESP_NATIVE_MONSTER_FATE_LIVE||
+           origin==ESP_SUBTYPE10_DEATH_UNKNOWN||
+           fate!=(origin==ESP_SUBTYPE10_DEATH_NORMAL?
+               ESP_NATIVE_MONSTER_FATE_CORPSE:ESP_NATIVE_MONSTER_FATE_HIDDEN)||
+           monsters->records[i].alive!=0U||
+           EspNativeSubtype10DeathOrigin_read(origins,i)!=origin)return 0;
+        if(origin==ESP_SUBTYPE10_DEATH_SPECIAL&&
+           monsters->records[i].subtype==7U){
+            if(monsters->records[i].spriteIndex==parent)first=1U;
+        }else if(origin==ESP_SUBTYPE10_DEATH_SPECIAL&&
+                 monsters->records[i].subtype!=8U)return 0;
+        ++changed;
+    }
+    return (changed||allowEmpty)&&(parent==UINT16_MAX||first);
+}
+
 static int subtype7FinalValid(const EspNativeSubtype10Subtype7Journal* j,
     const EspNativeGameplayMonsterView* monsters,
     const EspNativeGameplayMonsterPositionView* positions,
-    const EspNativeSubtype10DeathOrigins* origins,unsigned committed){
-    if(!j||!j->open||j->reserved!=committed||committed>1U||
-       !monsters||!positions||!origins||
-       j->arena!=monsters->sourceArenaFNV1a||
-       !EspNativeSubtype10Reservations_valid(&j->after.reservations,
-           &j->after.lifecycle,monsters,positions,origins))return 0;
-    /* Every newly hidden parent in the prepared candidate must still be
-     * an authentic terminal SPECIAL death, including earlier radial hits.
-     * Reservation validity alone accepts ordinary HIDDEN/NORMAL deaths. */
-    unsigned changed=0U,first=0U;
-    for(uint16_t i=0U;i<monsters->count;++i){
-        const unsigned before=EspNativeMonsterLifecycle_raw(&j->before.lifecycle,i);
-        const unsigned after=EspNativeMonsterLifecycle_raw(&j->after.lifecycle,i);
-        if(before==after)continue;
-        if(before!=ESP_NATIVE_MONSTER_FATE_LIVE||
-           after!=ESP_NATIVE_MONSTER_FATE_HIDDEN||
-           monsters->records[i].subtype!=7U||
-           monsters->records[i].alive!=0U||
-           EspNativeSubtype10DeathOrigin_read(origins,i)!=
-               ESP_SUBTYPE10_DEATH_SPECIAL)return 0;
-        if(monsters->records[i].spriteIndex==j->parent)first=1U;
-        ++changed;
-    }
-    return changed!=0U&&first==1U;
+    const EspNativeSubtype10DeathOrigins* origins,unsigned committed,
+    unsigned allowEmpty){
+    return j&&j->open&&j->reserved==committed&&committed<=1U&&
+        monsters&&j->arena==monsters->sourceArenaFNV1a&&
+        stagedDeathsValid(&j->before,&j->after,&j->stagedOrigins,j->parent,
+            monsters,positions,origins,allowEmpty);
+}
+
+/* Open against a quiescent external owner BEFORE the first generic death.
+ * Unknown checkpoint history never becomes known through this journal. */
+int EspNativeSubtype10World_beginDeathJournal(
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,
+    EspNativeSubtype10Subtype7Journal* out){
+    if(!out||!monsters||!origins||subtype7Busy||subtype7Epoch==UINT32_MAX||
+       !EspNativeSubtype10World_view(monsters->sourceArenaFNV1a)||
+       !world.lifecycle.orderKnown||
+       !EspNativeSubtype10Reservations_valid(&world.reservations,
+           &world.lifecycle,monsters,positions,origins))return 0;
+    EspNativeSubtype10Subtype7Journal j={0};
+    j.before=world;
+    j.after=world;
+    j.arena=monsters->sourceArenaFNV1a;
+    j.parent=UINT16_MAX;
+    j.epoch=subtype7Epoch+1U;
+    j.open=1U;
+    subtype7Epoch=j.epoch;
+    subtype7Busy=1U;
+    subtype7Journal=out;
+    subtype7JournalSeal=subtype7JournalFingerprint(&j);
+    *out=j;
+    return 1;
 }
 
 int EspNativeSubtype10World_prepareSubtype7(
@@ -424,6 +487,9 @@ int EspNativeSubtype10World_prepareSubtype7(
     j.after=world;
     j.arena=monsters->sourceArenaFNV1a;
     j.parent=parent;
+    const int ordinal=EspNativeMonsterLifecycle_ordinal(monsters,parent);
+    if(ordinal<0||!EspNativeSubtype10DeathOrigin_write(&j.stagedOrigins,
+        (uint16_t)ordinal,ESP_SUBTYPE10_DEATH_SPECIAL))return 0;
     uint8_t candidateClassify=0U;
     if(!EspNativeSubtype10Reservations_prepareSubtype7Family(
         &world.reservations,&world.lifecycle,monsters,positions,origins,
@@ -460,7 +526,7 @@ int EspNativeSubtype10World_extendSubtype7(
        monsters->sourceArenaFNV1a!=journal->arena||
        /* A generic NORMAL hidden death can pass reservation validity.
         * It must never authorize advancing an earlier SPECIAL birth. */
-       !subtype7FinalValid(journal,monsters,positions,origins,0U))return 0;
+       !subtype7FinalValid(journal,monsters,positions,origins,0U,1U))return 0;
     EspNativeSubtype10World next=journal->after;
     uint8_t result;
     if(!EspNativeSubtype10World_stageSubtype7Family(&next,monsters,
@@ -468,9 +534,50 @@ int EspNativeSubtype10World_extendSubtype7(
         &result))return 0;
     /* The only permitted history changes are produced by the pure family
      * stage. Never give the caller a mutable alias of the resident world. */
+    const int ordinal=EspNativeMonsterLifecycle_ordinal(monsters,parent);
+    if(ordinal<0||!EspNativeSubtype10DeathOrigin_write(&journal->stagedOrigins,
+        (uint16_t)ordinal,ESP_SUBTYPE10_DEATH_SPECIAL))return 0;
+    if(journal->parent==UINT16_MAX)journal->parent=parent;
     journal->after=next;
     subtype7JournalSeal=subtype7JournalFingerprint(journal);
     *classify=result;
+    return 1;
+}
+
+/* Stage generic deaths after the caller staged the matching external
+ * mutations. The resident history remains at the first before-image.
+ * Validate the WHOLE candidate, including previous sealed origins, before
+ * altering the caller's journal. The same path handles ordinary batches
+ * before, between and after separately prepared special families. */
+int EspNativeSubtype10World_extendCommittedDeaths(
+    EspNativeSubtype10Subtype7Journal* journal,
+    const EspNativeMonsterDeathHistoryEvent* events,uint16_t eventCount,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,
+    const uint16_t* observed,uint32_t observedCount){
+    if(journal!=subtype7Journal||!journal||!journal->open||
+       journal->reserved||!subtype7Busy||!monsters||
+       journal->epoch!=subtype7Epoch||
+       !subtype7JournalIntact(journal)||
+       !EspNativeSubtype10World_view(journal->arena)||
+       !subtype7SameWorld(&world,&journal->before)||
+       monsters->sourceArenaFNV1a!=journal->arena)return 0;
+    EspNativeSubtype10World next=journal->after;
+    if(stageCommittedDeaths(&next,events,eventCount,monsters,positions,
+        origins,observed,observedCount)!=ESP_MONSTER_DEATH_HISTORY_COMMITTED)
+        return 0;
+    EspNativeSubtype10DeathOrigins expected=journal->stagedOrigins;
+    for(uint16_t i=0U;i<eventCount;++i){
+        const uint16_t victim=events[i].ordinal;
+        if(!EspNativeSubtype10DeathOrigin_write(&expected,victim,
+            EspNativeSubtype10DeathOrigin_read(origins,victim)))return 0;
+    }
+    if(!stagedDeathsValid(&journal->before,&next,&expected,journal->parent,
+        monsters,positions,origins,0U))return 0;
+    journal->after=next;
+    journal->stagedOrigins=expected;
+    subtype7JournalSeal=subtype7JournalFingerprint(journal);
     return 1;
 }
 
@@ -488,7 +595,7 @@ int EspNativeSubtype10World_borrowSubtype7Candidate(
        !subtype7JournalIntact(journal)||
        !EspNativeSubtype10World_view(journal->arena)||
        !subtype7SameWorld(&world,&journal->before)||
-       !subtype7FinalValid(journal,monsters,positions,origins,0U))
+       !subtype7FinalValid(journal,monsters,positions,origins,0U,0U))
         return 0;
     *out=&journal->after;
     return 1;
@@ -520,7 +627,7 @@ int EspNativeSubtype10World_commitSubtype7(
        journal->epoch!=subtype7Epoch||
        !EspNativeSubtype10World_view(journal->arena)||
        !subtype7SameWorld(&world,&journal->before)||
-       !subtype7FinalValid(journal,monsters,positions,origins,0U))
+       !subtype7FinalValid(journal,monsters,positions,origins,0U,0U))
         return 0;
     /* All fallible validation precedes the only 404 B resident write.
      * No callbacks or observer may run between validation and assignment. */
@@ -569,8 +676,8 @@ int EspNativeSubtype10World_finishSubtype7(
            &world.lifecycle,monsters,positions,origins))
         return 0;
     /* Reauthenticate EVERY newly hidden parent before the final seal.
-     * No additional 816 B journal copy on the gameplay task stack. */
-    if(!subtype7FinalValid(journal,monsters,positions,origins,1U))return 0;
+     * No additional whole journal copy on the gameplay task stack. */
+    if(!subtype7FinalValid(journal,monsters,positions,origins,1U,0U))return 0;
     subtype7Busy=0U;
     subtype7Journal=NULL;
     subtype7JournalSeal=0U;
