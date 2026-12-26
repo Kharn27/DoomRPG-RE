@@ -161,6 +161,65 @@ EspNativeSubtype10LivingResult EspNativeSubtype10World_commitActivationBatch(
     return ESP_SUBTYPE10_LIVING_COMMITTED;
 }
 
+/* Shared ordered observation bridge. The optional victim mask belongs to a
+ * detached death candidate only. No ordinary observation can invent a death
+ * or admit a reordered, missing, duplicate or foreign roster member. */
+static int appendObservedPrefix(EspNativeMonsterLifecycle* next,
+    const EspNativeGameplayMonsterView* monsters,const uint8_t* victims,
+    const uint16_t* observed,uint32_t observedCount){
+    if(observedCount>monsters->count||(observedCount&&!observed))return 0;
+    uint8_t seen[ESP_SUBTYPE10_RESERVATION_BYTES]={0};
+    const uint16_t initialActiveCount=next->activeCount;
+    uint16_t liveObserved=0U;
+    /* Import the real ordered gate, not a BSP rescan. Previously admitted
+     * living members must be its exact prefix. A new observation after the
+     * attack frame removes only its own inactive member, so it commutes
+     * with ordered removals and tail insertions. */
+    for(uint32_t i=0U;i<observedCount;++i){
+        const int ordinal=EspNativeMonsterLifecycle_ordinal(monsters,observed[i]);
+        if(ordinal<0)return 0;
+        uint8_t* bits=&seen[(unsigned)ordinal>>3U];
+        const uint8_t mask=(uint8_t)(1U<<((unsigned)ordinal&7U));
+        if(*bits&mask)return 0;
+        *bits|=mask;
+        if(EspNativeMonsterLifecycle_raw(next,(uint16_t)ordinal)!=
+            ESP_NATIVE_MONSTER_FATE_LIVE)continue;
+        if((!victims||!(victims[(unsigned)ordinal>>3U]&(1U<<((unsigned)ordinal&7U))))&&
+           monsters->records[ordinal].alive!=1U)
+            return 0;
+        if(liveObserved<initialActiveCount){
+            if(next->activeOrdinals[liveObserved]!=(uint16_t)ordinal)
+                return 0;
+        }else if(!EspNativeMonsterLifecycle_moveToActive(
+            next,(uint16_t)ordinal,observed[i]))
+            return 0;
+        ++liveObserved;
+    }
+    if(liveObserved<initialActiveCount)
+        return 0;
+    return 1;
+}
+
+EspNativeSubtype10LivingResult EspNativeSubtype10World_reconcileObserved(
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,
+    const uint16_t* observed,uint32_t observedCount){
+    if(subtype7Busy||!monsters||
+       !EspNativeSubtype10World_view(monsters->sourceArenaFNV1a)||
+       !EspNativeSubtype10Reservations_valid(&world.reservations,&world.lifecycle,
+           monsters,positions,origins))
+        return ESP_SUBTYPE10_LIVING_INVALID;
+    EspNativeMonsterLifecycle next=world.lifecycle;
+    if(!appendObservedPrefix(&next,monsters,NULL,observed,observedCount)||
+       !EspNativeSubtype10Reservations_valid(&world.reservations,&next,
+           monsters,positions,origins))
+        return ESP_SUBTYPE10_LIVING_INVALID;
+    if(next.activeCount==world.lifecycle.activeCount)return ESP_SUBTYPE10_LIVING_UNCHANGED;
+    world.lifecycle=next;
+    return ESP_SUBTYPE10_LIVING_COMMITTED;
+}
+
 EspNativeMonsterDeathHistoryResult EspNativeSubtype10World_recordCommittedDeaths(
     const EspNativeMonsterDeathHistoryEvent* events,uint16_t eventCount,
     const EspNativeGameplayMonsterView* monsters,
@@ -198,33 +257,7 @@ EspNativeMonsterDeathHistoryResult EspNativeSubtype10World_recordCommittedDeaths
     }
 
     EspNativeMonsterLifecycle next=world.lifecycle;
-    uint8_t seen[ESP_SUBTYPE10_RESERVATION_BYTES]={0};
-    uint16_t liveObserved=0U;
-    /* Import the real ordered gate, not a BSP rescan. Previously admitted
-     * living members must be its exact prefix. A new observation after the
-     * attack frame removes only its own inactive member, so it commutes
-     * with ordered removals and tail insertions. */
-    for(uint32_t i=0U;i<observedCount;++i){
-        const int ordinal=EspNativeMonsterLifecycle_ordinal(monsters,observed[i]);
-        if(ordinal<0)return ESP_MONSTER_DEATH_HISTORY_INVALID;
-        uint8_t* bits=&seen[(unsigned)ordinal>>3U];
-        const uint8_t mask=(uint8_t)(1U<<((unsigned)ordinal&7U));
-        if(*bits&mask)return ESP_MONSTER_DEATH_HISTORY_INVALID;
-        *bits|=mask;
-        if(EspNativeMonsterLifecycle_raw(&next,(uint16_t)ordinal)!=
-            ESP_NATIVE_MONSTER_FATE_LIVE)continue;
-        if(!(victims[(unsigned)ordinal>>3U]&(1U<<((unsigned)ordinal&7U)))&&
-           monsters->records[ordinal].alive!=1U)
-            return ESP_MONSTER_DEATH_HISTORY_INVALID;
-        if(liveObserved<world.lifecycle.activeCount){
-            if(world.lifecycle.activeOrdinals[liveObserved]!=(uint16_t)ordinal)
-                return ESP_MONSTER_DEATH_HISTORY_INVALID;
-        }else if(!EspNativeMonsterLifecycle_moveToActive(
-            &next,(uint16_t)ordinal,observed[i]))
-            return ESP_MONSTER_DEATH_HISTORY_INVALID;
-        ++liveObserved;
-    }
-    if(liveObserved<world.lifecycle.activeCount)
+    if(!appendObservedPrefix(&next,monsters,victims,observed,observedCount))
         return ESP_MONSTER_DEATH_HISTORY_INVALID;
     for(uint16_t i=0U;i<eventCount;++i){
         const uint16_t victim=events[i].ordinal;
