@@ -73,6 +73,23 @@ def original_body_parity() -> None:
     marker = GUARD.encode("ascii")
     for filename, blob in BEFORE.items():
         current = (SOURCES / filename).read_bytes()
+        from world_present_chain_history import restore_pre_world_present_chain
+        current = restore_pre_world_present_chain(filename, current)
+        if filename == "esp_native_gameplay_player_resources.c":
+            resume_guard = (b"    /* HUB LOAD can replace the session during resident input. Let the next\n"
+                            b"     * session service adopt the checkpoint before any outer action runs. */\n"
+                            b"    if (!EspNativeGameplaySession_isActive()) return;\n")
+            assert current.count(resume_guard) == 1
+            current = current.replace(resume_guard, b"", 1)
+            post_move_guard = (b"    /* A committed MOVE may initiate another map/session or fail its resource\n"
+                               b"     * owner. Never dispatch combat on the now-retired map after that call. */\n"
+                               b"    if (resources.view.fatal != 0U || !EspNativeGameplaySession_isActive()) return;\n")
+            assert current.count(post_move_guard) == 1
+            current = current.replace(post_move_guard, b"", 1)
+        if filename == "esp_native_gameplay_gib_fx.c":
+            from subtype10_c5c4_hit_history import restore_pre_c5c4_hit
+            from subtype10_gib_repaint_history import restore_pre_gib_repaint
+            current = restore_pre_c5c4_hit(restore_pre_gib_repaint(current))
         from cyd_load_modal_history import restore_pre_cyd_load_modal
         current = restore_pre_cyd_load_modal(filename, current)
         if filename == "esp_native_gameplay_action_engine.c":

@@ -161,6 +161,116 @@ EspNativeSubtype10LivingResult EspNativeSubtype10World_commitActivationBatch(
     return ESP_SUBTYPE10_LIVING_COMMITTED;
 }
 
+EspNativeMonsterDeathHistoryResult EspNativeSubtype10World_recordCommittedDeaths(
+    const EspNativeMonsterDeathHistoryEvent* events,uint16_t eventCount,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,
+    const uint16_t* observed,uint32_t observedCount){
+    if(subtype7Busy||!monsters||
+       !EspNativeSubtype10World_view(monsters->sourceArenaFNV1a)||
+       !EspNativeMonsterLifecycle_shapeValid(&world.lifecycle,monsters))
+        return ESP_MONSTER_DEATH_HISTORY_INVALID;
+    if(!world.lifecycle.orderKnown)
+        return ESP_MONSTER_DEATH_HISTORY_UNKNOWN;
+    if(!events||!eventCount||eventCount>monsters->count||!origins||
+       observedCount>monsters->count||(observedCount&&!observed))
+        return ESP_MONSTER_DEATH_HISTORY_INVALID;
+    uint8_t victims[ESP_SUBTYPE10_RESERVATION_BYTES]={0};
+    for(uint16_t i=0U;i<eventCount;++i){
+        const unsigned ordinal=events[i].ordinal;
+        if(ordinal>=monsters->count)return ESP_MONSTER_DEATH_HISTORY_INVALID;
+        uint8_t* bits=&victims[ordinal>>3U];
+        const uint8_t mask=(uint8_t)(1U<<(ordinal&7U));
+        if((*bits&mask)||monsters->records[ordinal].alive||
+           EspNativeMonsterLifecycle_raw(&world.lifecycle,(uint16_t)ordinal)!=
+               ESP_NATIVE_MONSTER_FATE_LIVE||
+           EspNativeSubtype10Reservations_raw(&world.reservations,(uint16_t)ordinal)||
+           EspNativeMonsterDropOnce_raw(&world.lifecycle.drops,(uint16_t)ordinal)!=
+               ESP_NATIVE_DROP_ONCE_AVAILABLE)
+            return ESP_MONSTER_DEATH_HISTORY_INVALID;
+        const EspNativeSubtype10DeathOrigin origin=EspNativeSubtype10DeathOrigin_read(
+            origins,(uint16_t)ordinal);
+        if(origin!=ESP_SUBTYPE10_DEATH_NORMAL&&origin!=ESP_SUBTYPE10_DEATH_GIB&&
+           !(origin==ESP_SUBTYPE10_DEATH_SPECIAL&&monsters->records[ordinal].subtype==8U))
+            return ESP_MONSTER_DEATH_HISTORY_INVALID;
+        *bits|=mask;
+    }
+
+    EspNativeMonsterLifecycle next=world.lifecycle;
+    uint8_t seen[ESP_SUBTYPE10_RESERVATION_BYTES]={0};
+    uint16_t liveObserved=0U;
+    /* Import the real ordered gate, not a BSP rescan. Previously admitted
+     * living members must be its exact prefix. A new observation after the
+     * attack frame removes only its own inactive member, so it commutes
+     * with ordered removals and tail insertions. */
+    for(uint32_t i=0U;i<observedCount;++i){
+        const int ordinal=EspNativeMonsterLifecycle_ordinal(monsters,observed[i]);
+        if(ordinal<0)return ESP_MONSTER_DEATH_HISTORY_INVALID;
+        uint8_t* bits=&seen[(unsigned)ordinal>>3U];
+        const uint8_t mask=(uint8_t)(1U<<((unsigned)ordinal&7U));
+        if(*bits&mask)return ESP_MONSTER_DEATH_HISTORY_INVALID;
+        *bits|=mask;
+        if(EspNativeMonsterLifecycle_raw(&next,(uint16_t)ordinal)!=
+            ESP_NATIVE_MONSTER_FATE_LIVE)continue;
+        if(!(victims[(unsigned)ordinal>>3U]&(1U<<((unsigned)ordinal&7U)))&&
+           monsters->records[ordinal].alive!=1U)
+            return ESP_MONSTER_DEATH_HISTORY_INVALID;
+        if(liveObserved<world.lifecycle.activeCount){
+            if(world.lifecycle.activeOrdinals[liveObserved]!=(uint16_t)ordinal)
+                return ESP_MONSTER_DEATH_HISTORY_INVALID;
+        }else if(!EspNativeMonsterLifecycle_moveToActive(
+            &next,(uint16_t)ordinal,observed[i]))
+            return ESP_MONSTER_DEATH_HISTORY_INVALID;
+        ++liveObserved;
+    }
+    if(liveObserved<world.lifecycle.activeCount)
+        return ESP_MONSTER_DEATH_HISTORY_INVALID;
+    for(uint16_t i=0U;i<eventCount;++i){
+        const uint16_t victim=events[i].ordinal;
+        const uint16_t sprite=monsters->records[victim].spriteIndex;
+        const EspNativeSubtype10DeathOrigin origin=EspNativeSubtype10DeathOrigin_read(origins,victim);
+        if(EspNativeMonsterLifecycle_activeIndex(&next,victim)>=0&&
+           !EspNativeMonsterLifecycle_moveToInactive(&next,victim,sprite))
+            return ESP_MONSTER_DEATH_HISTORY_INVALID;
+        EspNativeMonsterDropOncePlan drop;
+        if(!EspNativeMonsterDropOnce_prepare(&next.drops,next.drops.arena,
+           next.drops.roster,next.drops.count,victim,
+           monsters->records[victim].subtype,events[i].dropByte,&drop)||
+           !EspNativeMonsterDropOnce_commit(&next.drops,&drop,
+           next.drops.arena,next.drops.roster,next.drops.count))
+            return ESP_MONSTER_DEATH_HISTORY_INVALID;
+        EspNativeMonsterLifecycle_write(&next,victim,
+            origin==ESP_SUBTYPE10_DEATH_NORMAL?ESP_NATIVE_MONSTER_FATE_CORPSE:
+                                               ESP_NATIVE_MONSTER_FATE_HIDDEN);
+    }
+    if(!EspNativeSubtype10Reservations_valid(&world.reservations,&next,
+        monsters,positions,origins))
+        return ESP_MONSTER_DEATH_HISTORY_INVALID;
+    world.lifecycle=next;
+    return ESP_MONSTER_DEATH_HISTORY_COMMITTED;
+}
+
+EspNativeMonsterDeathHistoryResult EspNativeSubtype10World_recordCommittedDeath(
+    uint16_t sprite,uint32_t dropRoll,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,
+    const uint16_t* observed,uint32_t observedCount){
+    if(!monsters||!EspNativeSubtype10World_view(monsters->sourceArenaFNV1a)||
+       subtype7Busy||!EspNativeMonsterLifecycle_shapeValid(&world.lifecycle,monsters))
+        return ESP_MONSTER_DEATH_HISTORY_INVALID;
+    if(!world.lifecycle.orderKnown)return ESP_MONSTER_DEATH_HISTORY_UNKNOWN;
+    const int ordinal=EspNativeMonsterLifecycle_ordinal(monsters,sprite);
+    if(ordinal<0||!origins)return ESP_MONSTER_DEATH_HISTORY_INVALID;
+    const EspNativeSubtype10DeathOrigin origin=EspNativeSubtype10DeathOrigin_read(origins,(uint16_t)ordinal);
+    if(origin!=ESP_SUBTYPE10_DEATH_NORMAL&&origin!=ESP_SUBTYPE10_DEATH_GIB)
+        return ESP_MONSTER_DEATH_HISTORY_INVALID;
+    const EspNativeMonsterDeathHistoryEvent event={(uint8_t)ordinal,(uint8_t)dropRoll};
+    return EspNativeSubtype10World_recordCommittedDeaths(&event,1U,monsters,
+        positions,origins,observed,observedCount);
+}
+
 /* This identity guards the caller-owned journal against same-arena
  * retirement and admission/reload ABA. A single transaction may be open.
  * Neither counter nor active flag is resident monster history or SAVE data. */
@@ -282,7 +392,10 @@ int EspNativeSubtype10World_extendSubtype7(
        !subtype7JournalIntact(journal)||
        !EspNativeSubtype10World_view(journal->arena)||
        !subtype7SameWorld(&world,&journal->before)||
-       monsters->sourceArenaFNV1a!=journal->arena)return 0;
+       monsters->sourceArenaFNV1a!=journal->arena||
+       /* A generic NORMAL hidden death can pass reservation validity.
+        * It must never authorize advancing an earlier SPECIAL birth. */
+       !subtype7FinalValid(journal,monsters,positions,origins,0U))return 0;
     EspNativeSubtype10World next=journal->after;
     uint8_t result;
     if(!EspNativeSubtype10World_stageSubtype7Family(&next,monsters,
@@ -293,6 +406,26 @@ int EspNativeSubtype10World_extendSubtype7(
     journal->after=next;
     subtype7JournalSeal=subtype7JournalFingerprint(journal);
     *classify=result;
+    return 1;
+}
+
+/* Borrow only a fully staged candidate: this is the authoritative
+ * common-history image a subtype7 BirthBatch provider may inspect before
+ * the enclosing outer owner performs its irreversible publication. */
+int EspNativeSubtype10World_borrowSubtype7Candidate(
+    const EspNativeSubtype10Subtype7Journal* journal,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,
+    const EspNativeSubtype10World** out){
+    if(!out||journal!=subtype7Journal||!journal||!journal->open||
+       journal->reserved||!subtype7Busy||journal->epoch!=subtype7Epoch||
+       !subtype7JournalIntact(journal)||
+       !EspNativeSubtype10World_view(journal->arena)||
+       !subtype7SameWorld(&world,&journal->before)||
+       !subtype7FinalValid(journal,monsters,positions,origins,0U))
+        return 0;
+    *out=&journal->after;
     return 1;
 }
 

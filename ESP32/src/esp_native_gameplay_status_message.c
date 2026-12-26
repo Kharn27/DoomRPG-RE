@@ -10,6 +10,7 @@
 #include "esp_map_ui_intent.h"
 #include "esp_native_gameplay_hud.h"
 #include "esp_native_gameplay_status_message.h"
+#include "esp_native_gameplay_projection_overlay.h"
 #include "esp_native_indexed_bmp.h"
 #include "esp_player_view_state.h"
 #include "platform_video_c_bridge.h"
@@ -325,12 +326,16 @@ static int repaintCurrent(int acknowledgeDirty) {
 }
 
 int EspNativeGameplayStatusMessage_paintIfDirty(void) {
+    /* Even a clean, early-returning legacy acknowledgement must not run
+     * during a speculative candidate WORLD frame. */
+    if (EspNativeGameplayProjectionOverlay_candidateActive()) return 0;
     if (!owner.ready) return 0;
     if (!owner.dirty) return 1;
     return repaintCurrent(1);
 }
 
 int EspNativeGameplayStatusMessage_repaintCurrent(void) {
+    if (EspNativeGameplayProjectionOverlay_candidateActive()) return 0;
     return repaintCurrent(1);
 }
 

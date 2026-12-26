@@ -1428,11 +1428,17 @@ void EspNativeGameplayPlayerResources_sessionService(struct DoomRPG_s* doomRpg) 
         printf("[ACTIONENGINE] LOAD-BARRIER owner=session admission=deferred mutation=no\n");
         return;
     }
+    /* HUB LOAD can replace the session during resident input. Let the next
+     * session service adopt the checkpoint before any outer action runs. */
+    if (!EspNativeGameplaySession_isActive()) return;
     logCorpus();
 #if DOOMRPG_LOG_LEVEL >= DOOMRPG_LOG_DEBUG
     EspNativeGameplayInteractionInventory_log();
 #endif
     servicePendingMove(doomRpg);
+    /* A committed MOVE may initiate another map/session or fail its resource
+     * owner. Never dispatch combat on the now-retired map after that call. */
+    if (resources.view.fatal != 0U || !EspNativeGameplaySession_isActive()) return;
     if (!EspNativeGameplayMonsterCombat_actionService(doomRpg)) {
         printf("[ACTIONENGINE] FAILED reason=service fatal=1\n");
         resources.view.fatal = 1U;

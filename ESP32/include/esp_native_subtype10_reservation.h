@@ -42,9 +42,10 @@ static inline int EspNativeSubtype10Reservations_valid(
             if(origin!=ESP_SUBTYPE10_DEATH_NORMAL)return 0;
         }else if(fate==ESP_NATIVE_MONSTER_FATE_HIDDEN){
             if(origin==ESP_SUBTYPE10_DEATH_SPECIAL){
-                /* Only the explicitly admitted subtype7 special death.
-                 * Never a resurrection target, even after a later trim. */
-                if(reserved||monsters->records[i].subtype!=7U)return 0;
+                /* Explicitly admitted special-death owners: family birth
+                 * and the existing combat blast. Neither is a corpse. */
+                if(reserved||(monsters->records[i].subtype!=7U&&
+                             monsters->records[i].subtype!=8U))return 0;
             }else{
                 if(origin!=ESP_SUBTYPE10_DEATH_NORMAL&&origin!=ESP_SUBTYPE10_DEATH_GIB)return 0;
                 if(reserved&&origin==ESP_SUBTYPE10_DEATH_GIB)return 0;

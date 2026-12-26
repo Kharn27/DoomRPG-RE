@@ -128,6 +128,40 @@ EspNativeSubtype10LivingResult EspNativeSubtype10World_commitActivationBatch(
     const EspNativeGameplayMonsterPositionView* positions,
     const EspNativeSubtype10DeathOrigins* origins);
 
+/* Publication of a death already committed by the generic combat owner.
+ * The current visibility gate supplies its actual historical observation
+ * order. This bridge is valid while that gate is append-only for living
+ * members. It never grants a right to resurrect, rebuilds no legacy history,
+ * and does not apply additional corpse trimming or drop effects.
+ * The enclosing caller must have closed its render/drop transaction.
+ * A refusal leaves the whole common world byte-identical. */
+typedef enum EspNativeMonsterDeathHistoryResult_e {
+    ESP_MONSTER_DEATH_HISTORY_INVALID=0,
+    ESP_MONSTER_DEATH_HISTORY_UNKNOWN=1,
+    ESP_MONSTER_DEATH_HISTORY_COMMITTED=2
+} EspNativeMonsterDeathHistoryResult;
+
+/* Compact journal for deaths already committed by one combat sequence.
+ * The ordinal is tied to the caller's unchanged immutable roster. Only
+ * the low byte of the real roll participates in drop entitlement. */
+typedef struct EspNativeMonsterDeathHistoryEvent_s {
+    uint8_t ordinal, dropByte;
+} EspNativeMonsterDeathHistoryEvent;
+
+EspNativeMonsterDeathHistoryResult EspNativeSubtype10World_recordCommittedDeaths(
+    const EspNativeMonsterDeathHistoryEvent* events,uint16_t eventCount,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,
+    const uint16_t* observed,uint32_t observedCount);
+
+EspNativeMonsterDeathHistoryResult EspNativeSubtype10World_recordCommittedDeath(
+    uint16_t sprite,uint32_t dropRoll,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,
+    const uint16_t* observed,uint32_t observedCount);
+
 /* Subtype7 common-history publication. This does not publish the separate
  * subtype7 catalog, MonsterState, Combat death origins, spatial receipts or
  * renderer capture. The enclosing serialized transaction must already have
@@ -180,6 +214,23 @@ int EspNativeSubtype10World_extendSubtype7(
     const EspNativeGameplayMonsterView* monsters,
     const EspNativeGameplayMonsterPositionView* positions,
     const EspNativeSubtype10DeathOrigins* origins,uint8_t* classify);
+
+/* Read-only validated lease of the fully staged common-history candidate
+ * for the enclosing subtype7 BirthBatch LifeRead provider. The caller must
+ * have staged ALL parents dead SPECIAL in its external MonsterCombat owner.
+ * The resident common world remains unchanged; every new hidden parent is
+ * authenticated against the original before-image and actual external
+ * MonsterState/Position/provenance. No allocation, RNG, renderer or SAVE.
+ * Returns zero without touching *out on stale/partial/tampered input.
+ * The borrowed pointer is valid only until the next extend, commit,
+ * rollback, abort or finish; never retain it across owner mutations.
+ * This is NOT a right to publish the catalog or activate a child. */
+int EspNativeSubtype10World_borrowSubtype7Candidate(
+    const EspNativeSubtype10Subtype7Journal* journal,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,
+    const EspNativeSubtype10World** out);
 
 /* Abandon an uncommitted candidate after restoring any staged external
  * mutations. An open journal blocks session retirement. */

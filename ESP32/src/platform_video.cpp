@@ -778,6 +778,10 @@ static bool worldCandidateReady() {
 #endif
 }
 
+extern "C" int Esp32PlatformVideo_canPresentWorldCandidateBase(void) {
+    return worldCandidateReady();
+}
+
 static bool presentImpl(Esp32PlatformVideoWorldReceipt* receipt) {
     uint16_t candidateRows = 0;
     if (receipt) {

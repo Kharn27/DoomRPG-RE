@@ -24,6 +24,8 @@ int Esp32PlatformVideo_presentBase(void);
  * No optical/GRAM acknowledgement exists in the synchronous TFT transport.
  * INDETERMINATE requires explicit recovery, never a logical commit. */
 Esp32PlatformVideoWorldReceipt Esp32PlatformVideo_presentWorldCandidateBase(void);
+/* Read-only admission, before any speculative pixels are painted. */
+int Esp32PlatformVideo_canPresentWorldCandidateBase(void);
 /* Raw bounded LCD region, only for full-opaque transition-owned overlays. */
 int Esp32PlatformVideo_presentRegionBase(int logicalLeft, int logicalTop,
                                          int logicalWidth, int logicalHeight);

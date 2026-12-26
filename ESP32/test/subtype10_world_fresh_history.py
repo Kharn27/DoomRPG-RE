@@ -180,6 +180,30 @@ def restore_pre_subtype7_merge(name: str, data: bytes) -> bytes:
 
 def restore_pre_subtype10_rotation_borrows(name: str, data: bytes) -> bytes:
     data = restore_pre_subtype7_merge(name, data)
+    if name == "esp_native_gameplay_monster_combat.c":
+        for old, new in (
+            (b'    return 1;\n\nsplash_failed:', b'    if (splashSequenceActive == 0U) commitSplashDeathHistory();\n    return 1;\n\nsplash_failed:'),
+            (b'            if (combatOwner.deathSpriteIndex != MONSTER_NO_SPRITE &&\n                combatOwner.deathSpriteIndex != before.spriteIndex)', b'            stageSplashDeathHistory(before.spriteIndex, dropRoll);\n            if (combatOwner.deathSpriteIndex != MONSTER_NO_SPRITE &&\n                combatOwner.deathSpriteIndex != before.spriteIndex)'),
+            (b'        splashRollback.random = (*EspNativeProcessRng_live());\n        splashAudioSequence', b'        splashRollback.random = (*EspNativeProcessRng_live());\n        clearSplashHistory();\n        splashAudioSequence'),
+            (b'    printf("[MONSTERRADIUS] SEQUENCE-COMMIT', b'    commitSplashDeathHistory();\n    printf("[MONSTERRADIUS] SEQUENCE-COMMIT'),
+            (b'    splashSequenceActive = 1U;\n    splashSequenceNumber', b'    clearSplashHistory();\n    splashSequenceActive = 1U;\n    splashSequenceNumber'),
+            (b'    combatOwner = splashRollback.combat;\n    splashSequenceActive', b'    combatOwner = splashRollback.combat;\n    clearSplashHistory();\n    splashSequenceActive'),
+            (b'        /* Opening cues describe the already presented attack.', b'        stageSplashDeathHistory(targetBefore.spriteIndex, dropRoll);\n        /* Opening cues describe the already presented attack.'),
+            (b'static void logFrame(const MonsterCombatPending* pending,', b'/* Capture the already-selected result, not a second RNG draw. Old\n * checkpoints deliberately keep unknown history; no receipt is fabricated. */\nstatic void stageSplashDeathHistory(uint16_t sprite,uint32_t dropRoll) {\n    const EspNativeGameplayMonsterView* monsters=EspNativeGameplayMonsterState_view();\n    const EspNativeSubtype10World* history=monsters?\n        EspNativeSubtype10World_view(monsters->sourceArenaFNV1a):NULL;\n    if(!history||!history->lifecycle.orderKnown){\n        if(splashHistoryCount)splashHistoryInvalid=1U;\n        return;\n    }\n    const int ordinal=EspNativeMonsterLifecycle_ordinal(monsters,sprite);\n    if(ordinal<0||splashHistoryCount>=ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT||\n       (splashHistoryArena&&splashHistoryArena!=monsters->sourceArenaFNV1a)){\n        splashHistoryInvalid=1U;\n        return;\n    }\n    for(uint16_t i=0U;i<splashHistoryCount;++i)\n        if(splashHistory[i].ordinal==(uint8_t)ordinal){\n            splashHistoryInvalid=1U;\n            return;\n        }\n    splashHistoryArena=monsters->sourceArenaFNV1a;\n    splashHistory[splashHistoryCount++]=(EspNativeMonsterDeathHistoryEvent){\n        (uint8_t)ordinal,(uint8_t)dropRoll};\n}\n\nstatic void commitSplashDeathHistory(void) {\n    if(splashHistoryCount||splashHistoryInvalid){\n        const EspNativeGameplayMonsterView* monsters=EspNativeGameplayMonsterState_view();\n        const EspNativeGameplayMonsterPositionView* positions=NULL;\n        const uint16_t* observed=NULL;\n        uint32_t observedCount=0U;\n        EspNativeMonsterDeathHistoryResult result=ESP_MONSTER_DEATH_HISTORY_INVALID;\n        if(!splashHistoryInvalid&&monsters&&monsters->sourceArenaFNV1a==splashHistoryArena&&\n           EspNativeGameplayMonsterPosition_borrow(splashHistoryArena,&positions)&&\n           EspNativeGameplayMonsterActivation_initialOrder(splashHistoryArena,&observed,&observedCount))\n            result=EspNativeSubtype10World_recordCommittedDeaths(splashHistory,splashHistoryCount,\n                monsters,positions,&combatOwner.deathOrigins,observed,observedCount);\n        printf("[MONSTERHISTORY] BATCH count=%u result=%s origin=committed-radius\\n",\n            (unsigned)splashHistoryCount,result==ESP_MONSTER_DEATH_HISTORY_COMMITTED?"COMMIT":"REFUSED");\n    }\n    clearSplashHistory();\n}\n\nstatic void logFrame(const MonsterCombatPending* pending,'),
+            (b'    memset(&combatRollbackOwner, 0, sizeof(combatRollbackOwner));', b'    memset(&combatRollbackOwner, 0, sizeof(combatRollbackOwner));\n    clearSplashHistory();'),
+            (b'static uint32_t splashSequenceNumber;', b'static uint32_t splashSequenceNumber;\n/* Existing splash journal, not persistent history. One two-byte receipt\n * per immutable roster ordinal; never consumed before splash commit. */\nstatic EspNativeMonsterDeathHistoryEvent splashHistory[ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT];\nstatic uint32_t splashHistoryArena;\nstatic uint8_t splashHistoryCount, splashHistoryInvalid;\n_Static_assert(ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT <= UINT8_MAX,\n               "splash receipt ordinal/count must fit in one byte");\n_Static_assert(sizeof(EspNativeMonsterDeathHistoryEvent)==2U,\n               "splash history receipt must stay compact");\n\nstatic void clearSplashHistory(void) {\n    splashHistoryArena=0U;\n    splashHistoryCount=0U;\n    splashHistoryInvalid=0U;\n}'),
+        ):
+            assert data.count(new)==1, "radial death history delta drift"
+            data=data.replace(new,old,1)
+        assert hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()=="19307f2bcd1bec3844f724fcf030def14583de5f"
+        for old, new in (
+            (b'#include "esp_native_subtype10_world.h"\n', b'#include "esp_native_subtype10_world.h"\n#include "esp_native_gameplay_monster_activation.h"\n#include "esp_native_gameplay_monster_position.h"\n'),
+            (b'static void logFrame(const MonsterCombatPending* pending,', b'/* Generic combat owns the actual death and drop results. Publish the\n * observation only after its existing irreversible boundary. Old checkpoints\n * remain explicitly UNKNOWN; an unsupported or unmirrored prior mutation\n * leaves the history unchanged and later consumers fail their validation. */\nstatic void recordCommittedDeathHistory(uint16_t sprite,uint32_t dropRoll) {\n    const EspNativeGameplayMonsterView* monsters=EspNativeGameplayMonsterState_view();\n    const EspNativeSubtype10World* history=monsters?\n        EspNativeSubtype10World_view(monsters->sourceArenaFNV1a):NULL;\n    if(!history||!history->lifecycle.orderKnown)return;\n    const EspNativeGameplayMonsterPositionView* positions=NULL;\n    const uint16_t* observed=NULL;\n    uint32_t observedCount=0U;\n    EspNativeMonsterDeathHistoryResult result=ESP_MONSTER_DEATH_HISTORY_INVALID;\n    if(EspNativeGameplayMonsterPosition_borrow(monsters->sourceArenaFNV1a,&positions)&&\n       EspNativeGameplayMonsterActivation_initialOrder(monsters->sourceArenaFNV1a,\n           &observed,&observedCount))\n        result=EspNativeSubtype10World_recordCommittedDeath(sprite,dropRoll,\n            monsters,positions,&combatOwner.deathOrigins,observed,observedCount);\n    printf("[MONSTERHISTORY] DEATH sprite=%u result=%s origin=committed-combat\\n",\n        (unsigned)sprite,result==ESP_MONSTER_DEATH_HISTORY_COMMITTED?"COMMIT":"REFUSED");\n}\n\nstatic void logFrame(const MonsterCombatPending* pending,'),
+            (b'    /*\n     * Queue the result text here (legacy stage-2 timing) while the already-armed\n', b'    if (lethal && !deathBlast)\n        recordCommittedDeathHistory(targetBefore.spriteIndex, dropRoll);\n\n    /*\n     * Queue the result text here (legacy stage-2 timing) while the already-armed\n'),
+        ):
+            assert data.count(new)==1, "generic death history delta drift"
+            data=data.replace(new,old,1)
+        assert hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()=="559b3271f13c83fc7c5dd9422eb8bcc6c0ab4aca"
     if name not in ROTATION_BORROWS:
         return data
     blob, body = ROTATION_BORROWS[name]
@@ -190,6 +214,19 @@ def restore_pre_subtype10_rotation_borrows(name: str, data: bytes) -> bytes:
     return data
 
 def restore_pre_subtype10_world_fresh(name: str, data: bytes) -> bytes:
+    if name == "esp_native_gameplay_session.c":
+        for old, new in (
+            (b'static int settledView(const EspPlayerViewState* view) {', b'/* Admit map-owned history before the session publishes READY. The action\n * chain still authenticates the existing admission on subsequent ticks. */\nstatic int prepareMonsterHistory(DoomRPG_t* doomRpg) {\n    const EspMapSpriteTopologyView* topology = EspMapSpriteTopology_view();\n    if (topology == NULL || !EspMapSpriteTopology_isReady() ||\n        (!sessionState.historyAdmitted && sessionState.checkpointResume) ||\n        (!sessionState.historyAdmitted && topology->enemyCount != 0U &&\n         !EspNativeGameplayMonsterState_ensure(doomRpg))) {\n        EspNativeGameplaySession_failMonsterHistory();\n        return 0;\n    }\n    return EspNativeGameplaySession_admitMonsterHistory();\n}\n\nstatic int settledView(const EspPlayerViewState* view) {'),
+            (b'            if (EspNativeResidentGameplay_isActive()) {\n                EspAssetPackResidentStats pack;', b'            if (EspNativeResidentGameplay_isActive()) {\n                if (!prepareMonsterHistory(doomRpg)) return;\n                EspAssetPackResidentStats pack;'),
+        ):
+            assert data.count(new) == 1, "session readiness delta drift"
+            data = data.replace(new, old, 1)
+        # On the combined branch, the predecessor still includes the exact
+        # additive session hooks. Their inverse checks the common blob below.
+        expected = ("484e6a4da5fc97b4247a0081c50e6dcc75734c31"
+                    if b'#include "esp_native_subtype7_owner.h"\n' in data
+                    else "670647f6767fdb64a7a0e7b416b339693f10c851")
+        assert hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest() == expected
     data = restore_pre_subtype10_rotation_borrows(name, data)
     if name == "esp_native_gameplay_monster_activation_gate.c":
         data = restore_pre_subtype10_activation_capture(data)
@@ -208,6 +245,12 @@ def check_fresh_routes(src):
         restore_pre_subtype10_rotation_borrows(name, (src / name).read_bytes())
     for name in EDITS:
         restore_pre_subtype10_world_fresh(name, (src / name).read_bytes())
+    combat = (src / "esp_native_gameplay_monster_combat.c").read_text()
+    pending = combat[combat.index("static int servicePending("):]
+    publish = "recordCommittedDeathHistory(targetBefore.spriteIndex, dropRoll);"
+    assert pending.count(publish)==1 and combat.count(publish)==1
+    assert pending.index("goto direct_render_rollback;", pending.index("if (lethal && !deathBlast &&")) < pending.index(publish)
+    assert pending.index("if (!EspNativeGameplayFrame_renderTurn(") < pending.index(publish)
     state = (src / "esp_native_gameplay_monster_state.c").read_text()
     action = state[state.index("int EspNativeGameplayMonsterState_actionService("):state.index("void EspNativeGameplayMonsterState_actionReset(")]
     bind = "EspNativeGameplaySession_admitMonsterHistory()"
@@ -216,6 +259,9 @@ def check_fresh_routes(src):
     assert action.index("EspNativeGameplayMonsterState_ensure(doomRpg)") < action.rindex(bind) < action.rindex("EspNativeGameplayActionEngine_service(doomRpg)")
     assert action.index("EspNativeGameplaySession_failMonsterHistory()") < action.rindex(bind)
     session = (src / "esp_native_gameplay_session.c").read_text()
+    prepare = session.index("if (!prepareMonsterHistory(doomRpg)) return;")
+    assert session.index("if (EspNativeResidentGameplay_isActive()) {", session.index("if (sessionState.stage == SESSION_STAGE_GAMEPLAY) {")) < prepare
+    assert prepare < session.index("sessionState.stage = SESSION_STAGE_ACTIVE;") < session.index('[ENGINESESSION] READY')
     assert session.count("EspNativeSubtype10World_beginFreshMap(") == 1
     assert session.count("sessionState.historyAdmitted=1U;") == 2
     assert session.index("sessionState.checkpointResume||EspNativeSubtype10World_boundArena()") < session.index("EspNativeSubtype10World_beginFreshMap(")
