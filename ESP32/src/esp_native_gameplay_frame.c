@@ -20,6 +20,7 @@
 #include "esp_perf_move_visibility.h"
 #endif
 #include "esp_native_gameplay_action_engine.h"
+#include "esp_native_gameplay_gib_fx.h"
 #include "esp_native_gameplay_hud.h"
 #include "esp_native_gameplay_hud_direction.h"
 #include "esp_native_gameplay_player_state.h"
@@ -30,6 +31,7 @@
 #include "esp_native_gameplay_weapon.h"
 #include "esp_native_plane_renderer.h"
 #include "esp_native_sprite_renderer.h"
+#include "esp_native_subtype10_frame_collection.h"
 #include "esp_player_view_state.h"
 #include "platform_video_c_bridge.h"
 #include "platform_video_config.h"
@@ -180,12 +182,13 @@ static int spriteViewAccountingComplete(const EspNativeSpriteStats* sprites) {
            glowsFinished == sprites->glowCompanions;
 }
 
-static int renderComposed(
+static int renderComposedImpl(
     struct Render_s* renderBase,
     const EspPlayerViewState* view,
     uint8_t angle,
     int preview,
     int publish,
+    EspNativeSubtype10FrameCollection* collection,
     EspNativeGameplayFrameStats* outStats) {
     Render_t* render = (Render_t*)renderBase;
     const EspNativePlaneRenderStats* planes;
@@ -309,9 +312,11 @@ static int renderComposed(
 #endif
     phaseStart = esp_timer_get_time();
     renderBeforeSpritesFNV = fnv1a(render, (uint32_t)sizeof(*render));
-    strictSpriteWitness = preview
-        ? EspNativeSpriteRenderer_renderVisual(render, view, sprites)
-        : EspNativeSpriteRenderer_render(render, sprites);
+    strictSpriteWitness = collection != NULL
+        ? EspNativeSpriteRenderer_renderCollected(render, collection, sprites)
+        : (preview
+            ? EspNativeSpriteRenderer_renderVisual(render, view, sprites)
+            : EspNativeSpriteRenderer_render(render, sprites));
     renderAfterSpritesFNV = fnv1a(render, (uint32_t)sizeof(*render));
     stats->spriteMicros = elapsedMicros(phaseStart);
 #if defined(ARDUINO_ARCH_ESP32) && DOOMRPG_LOG_LEVEL >= DOOMRPG_LOG_TRACE
@@ -367,7 +372,7 @@ static int renderComposed(
            (unsigned int)spriteStorageAfter.rangeCacheEntryCapacity,
            (unsigned int)spriteStorageAfter.largeRangeEntries);
     if (!strictSpriteWitness) {
-        if (!spriteViewAccountingComplete(sprites) ||
+        if (collection != NULL || !spriteViewAccountingComplete(sprites) ||
             renderAfterSpritesFNV != renderBeforeSpritesFNV ||
             EspAssetPack_isOpen()) {
             printf("[TURNFRAME] DIAG fail=SPRITES strict=no complete=%s renderStable=%s pack=%u objects=%u hidden=%u rejected=%u candidates=%u unsupported=%u modes=%u/%u base=%u+%u+%u glows=%u:%u+%u+%u deferred=%u depth=%u/%u/%u/%u/%u/%u order=%08x reads=%u\n",
@@ -561,12 +566,23 @@ static int renderComposed(
                       (unsigned int)stats->frameAfterFNV);
         }
         else {
-            if (!preview) EspNativeGameplayActionEngine_markFreshFrame();
-            /* Both settled frames and movement previews replace icon pixels. */
-            EspPickupMini_markFreshFrame();
-            if (!Esp32PlatformVideo_present()) {
-                printf("[TURNFRAME] DIAG fail=PRESENT\n");
-                goto done;
+            int candidatePresent = 0;
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+            if (!preview && !blastShake && !painShakePainted &&
+                view->viewX == view->destX && view->viewY == view->destY &&
+                view->viewAngle == view->destAngle)
+                candidatePresent = EspNativeGameplayGibFx_presentFreshWorldCandidate(
+                    DoomRPG_GetUpTimeMS());
+#endif
+            if (candidatePresent < 0) goto done;
+            if (candidatePresent == 0) {
+                if (!preview) EspNativeGameplayActionEngine_markFreshFrame();
+                /* Both settled frames and movement previews replace icon pixels. */
+                EspPickupMini_markFreshFrame();
+                if (!Esp32PlatformVideo_present()) {
+                    printf("[TURNFRAME] DIAG fail=PRESENT\n");
+                    goto done;
+                }
             }
             if (painShakePainted != 0U) {
                 (void)EspNativePlayerPainVisual_shakeComposed(painShakeStep);
@@ -693,6 +709,35 @@ done:
             }
         }
 #endif
+    return ok;
+}
+
+static int renderComposed(
+    struct Render_s* renderBase,
+    const EspPlayerViewState* view,
+    uint8_t angle,
+    int preview,
+    int publish,
+    EspNativeGameplayFrameStats* outStats) {
+    return renderComposedImpl(renderBase, view, angle, preview, publish,
+                              NULL, outStats);
+}
+
+int EspNativeGameplayFrame_composeCollectedBase(
+    struct Render_s* render, uint8_t angle,
+    EspNativeSubtype10FrameCollection* collection,
+    EspNativeGameplayFrameStats* outStats) {
+    const EspPlayerViewState* view = EspPlayerView_view();
+    int ok = 0;
+    if (outStats) memset(outStats, 0, sizeof(*outStats));
+    if (EspNativeSubtype10FrameCollection_canCollect(collection) &&
+        view && view->active == 1U &&
+        view->viewX == view->destX && view->viewY == view->destY &&
+        view->viewAngle == (int32_t)angle && view->destAngle == view->viewAngle &&
+        !EspNativeResidentGameplay_isAutomapActive() &&
+        !EspNativePlayerPainVisual_isActive(DoomRPG_GetUpTimeMS()))
+        ok = renderComposedImpl(render, view, angle, 0, 0, collection, outStats);
+    if (!ok) EspNativeSubtype10FrameCollection_invalidate(collection);
     return ok;
 }
 

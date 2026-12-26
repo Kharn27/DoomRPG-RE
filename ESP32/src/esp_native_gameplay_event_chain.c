@@ -205,12 +205,15 @@ static int eventDescriptorForIndex(uint16_t eventIndex,
 
 static int readInteractionText(uint32_t index, char* text, size_t capacity);
 
-/* These additional effects have an explicit post-dialog publication commit.
- * Do not admit them into uncommitted password/SELECT prefixes. */
+/* A successful PASSWORD also pauses the original script. Its continuation
+ * is executed only after VALID and the correct code, then published through
+ * the same rollback/feedback transaction as a closed dialog. Keep EV_MESSAGE
+ * and sound forbidden in speculative SELECT and pre-password prefixes. */
 static int dialogSuffix(const EspMapEventDescriptor* descriptor, uint8_t start) {
     EspMapByteCode previous;
     return start != 0U && EspMapEvents_getCommand(descriptor, start - 1U, &previous) &&
-           (previous.id == 8U || previous.id == 26U);
+           (previous.id == 8U || previous.id == 26U ||
+            previous.id == 10U); /* EV_PASSWORD: modal continuation */
 }
 
 static int stageMessage(const char* text) {
@@ -263,17 +266,6 @@ static int giveMapStateTarget(const EspMapByteCode* command, uint16_t* tile) {
 static int planHasGiveMap(const ChainPlan* plan) {
     for (uint8_t i = 0U; i < plan->count; ++i)
         if (plan->command[i].codeId == ESP_MAP_OPCODE_GIVEMAP) return 1;
-    return 0;
-}
-
-static int eventHasGiveMap(uint16_t eventIndex) {
-    EspMapEventDescriptor descriptor;
-    if (!eventDescriptorForIndex(eventIndex, &descriptor)) return 0;
-    for (uint32_t i = 0U; i < descriptor.commandCount; ++i) {
-        EspMapByteCode command;
-        if (!EspMapEvents_getCommand(&descriptor, i, &command)) return 0;
-        if (command.id == ESP_MAP_OPCODE_GIVEMAP) return 1;
-    }
     return 0;
 }
 
@@ -1343,16 +1335,14 @@ unsupported:
 
 int EspNativeGameplayEventChain_commit(const EspNativeGameplayDialogResumeResult* result) {
     uint8_t i;
-    /* A credit grant uses the existing player snapshot. Once the enclosing
-     * dialog frame publishes, close that journal too, so a stale rollback
-     * cannot take back a committed grant. Other synchronous families keep
-     * their established lifetime. */
+    /* Once the enclosing frame or next modal publishes, retire its matching
+     * journal even if it carries only state mutations (no cosmetic effects).
+     * A stale rollback must not undo already published state. */
     if (transactionOwner == NULL) return 1;
     if (!transaction.continuation.active) {
         if (!transaction.playerCaptured && !transaction.messageCount && !transaction.soundCount) {
             if (result != NULL && transaction.active &&
-                result->globalCommandIndex == transaction.firstGlobal &&
-                eventHasGiveMap(transaction.sourceEventIndex)) clearTransaction();
+                result->globalCommandIndex == transaction.firstGlobal) clearTransaction();
             return 1;
         }
         if (result == NULL || !transaction.active ||
@@ -1368,7 +1358,7 @@ int EspNativeGameplayEventChain_commit(const EspNativeGameplayDialogResumeResult
                 messages[i] = transaction.messages[i];
             if (EspNativeGameplayActionEngine_queuePickupFeedbackBatch(
                     messages, transaction.messageCount, 0U)) {
-                if (!Esp32PlatformVideo_present())
+                if (!EspNativeGameplayDialog_isActive() && !Esp32PlatformVideo_present())
                     printf("[SCRIPTSTAT] FEEDBACK-DEFER reason=present\n");
             } else {
                 printf("[SCRIPTSTAT] FEEDBACK-DEFER reason=busy\n");

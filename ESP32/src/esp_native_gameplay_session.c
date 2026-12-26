@@ -19,6 +19,9 @@
 #include "esp_native_audio_intent.h" /* SOUND OFF never scans PAK before first frame */
 #include "esp_native_sfx_probe.h" /* drain one-shot PAK metadata before music starts */
 #include "esp_map_sprite_topology.h"
+#include "esp_map_runtime.h"
+#include "esp_native_subtype10_world.h"
+#include "esp_native_subtype7_owner.h"
 #include "esp_native_first_frame.h"
 #include "esp_native_gameplay_action_engine.h"
 #include "esp_native_gameplay_monster_combat.h"
@@ -87,7 +90,8 @@ typedef struct EspNativeGameplaySessionState_s {
     uint8_t failed;
     uint8_t gameplayBudgetStarted;
     uint8_t checkpointResume;
-    uint8_t reserved[3];
+    uint8_t historyAdmitted;
+    uint8_t reserved[2];
 } EspNativeGameplaySessionState;
 
 static EspNativeGameplaySessionState sessionState;
@@ -131,7 +135,19 @@ static void printRamBudgetSnapshot(const char* label,
            (unsigned int)snapshot->largestDma);
 }
 
+/* Both reset and failed session admission own this serialized boundary.
+ * No subtype10 transaction is installed yet. Use the actual history identity,
+ * not a possibly already retired immutable runtime or an inferred fresh map. */
+static void retireSubtype10History(void) {
+    const uint32_t arena = EspNativeSubtype10World_boundArena();
+    if (arena != 0U && EspNativeSubtype10World_retire(arena)) {
+        printf("[SUBTYPE10WORLD] RETIRE arena=%08x history=empty\n",
+               (unsigned int)arena);
+    }
+}
+
 static void failSessionAt(uint8_t stage, const char* reason) {
+    retireSubtype10History();
     if (EspAssetPack_isOpen()) EspAssetPack_close();
     if (sessionState.checkpointResume != 0U &&
         EspNativeTransitionPresentation_isLoadingActive()) {
@@ -150,6 +166,71 @@ static void failSessionAt(uint8_t stage, const char* reason) {
 
 static void failSession(const char* reason) {
     failSessionAt(sessionState.stage, reason);
+}
+
+void EspNativeGameplaySession_failMonsterHistory(void) {
+    if(!sessionState.configured||sessionState.failed)return;
+    /* First action dispatch has not been admitted. Disarm the resident input
+     * callback even when the initial world frame was already presented. */
+    EspNativeResidentGameplay_reset();
+    failSession("subtype10 world admission");
+}
+
+int EspNativeGameplaySession_admitMonsterHistory(void) {
+    if(!sessionState.configured||sessionState.failed)return 0;
+    const EspMapRuntimeView* runtime=EspMapRuntime_view();
+    const EspMapSpriteTopologyView* topology=EspMapSpriteTopology_view();
+    if(!runtime||!topology||!EspMapRuntime_isLoaded()||
+       !EspMapSpriteTopology_isReady()||!runtime->arenaFNV1a||
+       runtime->mapSpriteCount!=topology->spriteCount||
+       (sessionState.stage!=SESSION_STAGE_GAMEPLAY&&
+        sessionState.stage!=SESSION_STAGE_ACTIVE))goto reject;
+    if(sessionState.historyAdmitted){
+        const EspNativeSubtype10World* bound=EspNativeSubtype10World_view(runtime->arenaFNV1a);
+        if(bound&&bound->lifecycle.orderKnown==(sessionState.checkpointResume?0U:1U))
+            return 1;
+        goto reject;
+    }
+    /* Legacy admission happened after checkpoint projection adoption. An
+     * absent legacy owner is a contract failure, never a new fresh map. */
+    if(sessionState.checkpointResume||EspNativeSubtype10World_boundArena())goto reject;
+    const EspNativeGameplayMonsterView* monsters=EspNativeGameplayMonsterState_view();
+    const EspNativeGameplayMonsterPositionView* positions=NULL;
+    if(topology->enemyCount!=0U){
+        if(!monsters||monsters->count!=topology->enemyCount)goto reject;
+        positions=EspNativeGameplayMonsterPosition_view();
+        if(!positions)goto reject;
+    }
+    const EspNativeSubtype10DeathOrigins* origins=
+        EspNativeSubtype10World_freshDeathOrigins(runtime->arenaFNV1a);
+    const uint16_t* activeSprites=NULL;
+    uint32_t activeCount=0U;
+    if(!origins||!EspNativeGameplayMonsterActivation_initialOrder(runtime->arenaFNV1a,
+        &activeSprites,&activeCount)||
+       !EspNativeSubtype10World_beginFreshMap(runtime->arenaFNV1a,topology->enemyCount,
+        monsters,positions,origins,activeSprites,activeCount))goto reject;
+    sessionState.historyAdmitted=1U;
+    printf("[SUBTYPE10WORLD] BEGIN source=fresh-map arena=%08x monsters=%u activePrefix=%u history=known\n",
+           (unsigned int)runtime->arenaFNV1a,(unsigned int)topology->enemyCount,
+           (unsigned int)activeCount);
+    return 1;
+reject:
+    EspNativeGameplaySession_failMonsterHistory();
+    return 0;
+}
+
+/* Admit map-owned history before the session publishes READY. The action
+ * chain still authenticates the existing admission on subsequent ticks. */
+static int prepareMonsterHistory(DoomRPG_t* doomRpg) {
+    const EspMapSpriteTopologyView* topology = EspMapSpriteTopology_view();
+    if (topology == NULL || !EspMapSpriteTopology_isReady() ||
+        (!sessionState.historyAdmitted && sessionState.checkpointResume) ||
+        (!sessionState.historyAdmitted && topology->enemyCount != 0U &&
+         !EspNativeGameplayMonsterState_ensure(doomRpg))) {
+        EspNativeGameplaySession_failMonsterHistory();
+        return 0;
+    }
+    return EspNativeGameplaySession_admitMonsterHistory();
 }
 
 static int settledView(const EspPlayerViewState* view) {
@@ -228,6 +309,7 @@ void EspNativeGameplaySession_reset(void) {
     EspNativeGameplayMonsterPosition_reset();
     EspNativeGameplayMonsterActivation_reset();
     EspNativeGameplayMonsterDrop_reset();
+    EspNativeSubtype7Owner_reset();
     EspNativeRngReplayGuard_reset();
     EspNativeGameplayStatusMessage_reset();
     EspNativeGameplayNotePrefix_reset();
@@ -235,6 +317,7 @@ void EspNativeGameplaySession_reset(void) {
     /* The last rollback opportunity ended with the gameplay owner. Do not
      * carry its lazy journal or topology snapshot into MENU/LOAD/CHANGEMAP. */
     EspNativeGameplayEventChain_reset();
+    retireSubtype10History();
     EspNativeGameplayHud_reset();
     EspNativeFirstFrame_reset();
     EspNativeGraphicsCatalog_reset();
@@ -414,6 +497,22 @@ void EspNativeGameplaySession_service(struct DoomRPG_s* doomRpgBase) {
                     return;
                 }
 
+                /* This explicit LOAD route is the provenance, not HP or an
+                 * arena match. Bind only after the actual restored projections
+                 * have been adopted, including the zero-enemy no-allocation case. */
+                const EspMapRuntimeView* runtime = EspMapRuntime_view();
+                if (runtime == NULL || !EspMapRuntime_isLoaded() ||
+                    runtime->mapSpriteCount != topology->spriteCount ||
+                    !EspNativeSubtype10World_beginLegacyLoad(runtime->arenaFNV1a,
+                        topology->enemyCount, monsters, positions)) {
+                    failSession("checkpoint subtype10 history");
+                    return;
+                }
+                sessionState.historyAdmitted=1U;
+                printf("[SUBTYPE10WORLD] BEGIN source=legacy-load arena=%08x monsters=%u history=unknown\n",
+                       (unsigned int)runtime->arenaFNV1a,
+                       (unsigned int)topology->enemyCount);
+
                 if (topology->enemyCount == 0U) {
                     printf("[ENGINESESSION] RESUME checkpoint=restored monsterState=empty/0 monsterPosition=empty preRender=yes freshFirstFrame=skipped dynamicLines=gameplay-wrapper allocation=none\n");
                 }
@@ -511,6 +610,11 @@ void EspNativeGameplaySession_service(struct DoomRPG_s* doomRpgBase) {
                 return;
             }
 
+            /* Map-local identity/lifecycle only. Combat admission stays gated. */
+            if (!EspNativeSubtype7Owner_admit()) {
+                failSession("subtype7 lifecycle admission");
+                return;
+            }
             needsProjectile204 = mapNeedsMonsterProjectile204();
             if (needsProjectile204 < 0) {
                 failSession("monster projectile 204 topology census");
@@ -711,6 +815,7 @@ void EspNativeGameplaySession_service(struct DoomRPG_s* doomRpgBase) {
 
             EspNativeResidentGameplay_service(doomRpgBase);
             if (EspNativeResidentGameplay_isActive()) {
+                if (!prepareMonsterHistory(doomRpg)) return;
                 EspAssetPackResidentStats pack;
                 EspRamBudgetSnapshot after = ramBudgetSnapshot();
                 const EspRamBudgetSnapshot* before =
@@ -850,6 +955,12 @@ void EspNativeGameplaySession_service(struct DoomRPG_s* doomRpgBase) {
         }
 
         if (sessionState.stage == SESSION_STAGE_ACTIVE) {
+            /* The first outer service must bind history before any later
+             * resident input dispatch, even if an action gate was deferred. */
+            if(!sessionState.historyAdmitted){
+                EspNativeGameplaySession_failMonsterHistory();
+                return;
+            }
             EspNativeResidentGameplay_service(doomRpgBase);
             return;
         }

@@ -30,6 +30,9 @@ def compile_probe(header: str) -> subprocess.CompletedProcess:
     with tempfile.TemporaryDirectory() as scratch:
         name = Path(scratch) / "native_present.h"
         name.write_text(header)
+        # Copy the real value-only ABI dependency into the isolated fixture.
+        (Path(scratch) / "esp_world_scanout_receipt.h").write_bytes(
+            (ROOT / "include/esp_world_scanout_receipt.h").read_bytes())
         code = Path(scratch) / "probe.c"
         code.write_text(
             '#include "native_present.h"\n'
