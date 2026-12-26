@@ -826,6 +826,7 @@ jobs:
             -DDOOMRPG_ESP32=1 -DDOOMRPG_PERF_GAME_P1=0 \
             -IESP32/include -IESP32/src -Isrc \
             ESP32/src/esp_native_gameplay_monster_active_sequence.c \
+            ESP32/src/esp_native_subtype10_world.c \
             ESP32/test/perf_game_active_sequence_owner_host.c \
             -Wl,--gc-sections -o /tmp/doomrpg-perf-actual-seq
           /tmp/doomrpg-perf-actual-seq

@@ -2,6 +2,7 @@
 #define ESP_NATIVE_SUBTYPE10_WORLD_H
 
 #include "esp_native_subtype10_reservation.h"
+#include "esp_native_monster_turn_roster.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -127,6 +128,27 @@ EspNativeSubtype10LivingResult EspNativeSubtype10World_commitActivationBatch(
     const EspNativeGameplayMonsterView* monsters,
     const EspNativeGameplayMonsterPositionView* positions,
     const EspNativeSubtype10DeathOrigins* origins);
+
+/* Reconcile the already published append-only visibility order at a
+ * quiescent outer service boundary. Only new living members may append;
+ * previously recorded dead observations are filtered, never reactivated.
+ * UNKNOWN, an incomplete/reordered prefix and inconsistent external owners
+ * fail unchanged. This is not a renderer callback or a history migration. */
+EspNativeSubtype10LivingResult EspNativeSubtype10World_reconcileObserved(
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,
+    const uint16_t* observed,uint32_t observedCount);
+
+/* Read-only production turn receipt. The living gate projection must
+ * match the exact ordered world ring; retained dead slots stay in place
+ * for stable scheduler ordinals. A refusal leaves the output untouched. */
+int EspNativeSubtype10World_captureTurnRoster(
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,
+    const uint16_t* observed,uint32_t observedCount,
+    EspNativeMonsterTurnRoster* out);
 
 /* Publication of a death already committed by the generic combat owner.
  * The current visibility gate supplies its actual historical observation

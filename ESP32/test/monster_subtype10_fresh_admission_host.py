@@ -33,6 +33,7 @@ STUBS = r"""
 #define MONSTER_ACTIVATION_MAX_ORDER 64U
 static struct {
     uint8_t configured, failed, stage, checkpointResume, historyAdmitted;
+    uint8_t historyObservedCount, historyRejectedCount;
 } sessionState;
 typedef struct { uint32_t arenaFNV1a, mapSpriteCount; } EspMapRuntimeView;
 typedef struct { uint32_t spriteCount, enemyCount; } EspMapSpriteTopologyView;
@@ -65,6 +66,12 @@ const EspNativeGameplayMonsterView* EspNativeGameplayMonsterState_view(void) {
 }
 const EspNativeGameplayMonsterPositionView* EspNativeGameplayMonsterPosition_view(void) {
     ++positionCalls; return positionAvailable ? &positions : NULL;
+}
+int EspNativeGameplayMonsterPosition_borrow(uint32_t arena,
+    const EspNativeGameplayMonsterPositionView** out) {
+    ++positionCalls;
+    if(!positionAvailable||arena!=positions.sourceArenaFNV1a)return 0;
+    *out=&positions;return 1;
 }
 static void EspNativeResidentGameplay_reset(void) { ++resetCalls; }
 static void failSession(const char* reason) {
@@ -131,6 +138,38 @@ int main(void){
     /* Explicit loss of an already admitted same-arena owner must not rebind. */
     assert(EspNativeSubtype10World_retire(123U));rejected();
 
+    /* Actual running-session adapter: one append, no re-scan on idle,
+     * defer while combat or position borrowing is unavailable. */
+    seed(3U);prefix();combatOwner.view.active=1U;combatOwner.view.sourceArenaFNV1a=123U;
+    assert(EspNativeGameplaySession_admitMonsterHistory());
+    sessionState.stage=SESSION_STAGE_ACTIVE;
+    bound=EspNativeSubtype10World_view(123U);
+    const EspNativeSubtype10World beforeSync=*bound;
+    assert(sessionState.historyObservedCount==2U);
+    activationOwner.activeOrderCount=activationOwner.activatedCount=3U;
+    activationOwner.activeOrder[2]=1U;
+    combatOwner.pending.active=1U;
+    assert(EspNativeGameplaySession_admitMonsterHistory());
+    assert(!memcmp(bound,&beforeSync,sizeof beforeSync)&&positionCalls==1U);
+    combatOwner.pending.active=0U;positionAvailable=0;
+    assert(EspNativeGameplaySession_admitMonsterHistory());
+    assert(!memcmp(bound,&beforeSync,sizeof beforeSync)&&positionCalls==2U);
+    positionAvailable=1;
+    assert(EspNativeGameplaySession_admitMonsterHistory());
+    assert(sessionState.historyObservedCount==3U&&positionCalls==3U);
+    assert(bound->lifecycle.activeCount==3U&&bound->lifecycle.activeOrdinals[2]==1U);
+    const EspNativeSubtype10World allActive=*bound;
+    assert(EspNativeGameplaySession_admitMonsterHistory());
+    assert(positionCalls==3U&&!memcmp(bound,&allActive,sizeof allActive));
+    /* Refuse regressing prefixes once; keep the established history
+     * independent of legacy gameplay admission. */
+    activationOwner.activeOrderCount=activationOwner.activatedCount=2U;
+    assert(EspNativeGameplaySession_admitMonsterHistory());
+    assert(positionCalls==4U&&sessionState.historyRejectedCount==3U);
+    assert(!memcmp(bound,&allActive,sizeof allActive));
+    assert(EspNativeGameplaySession_admitMonsterHistory()&&positionCalls==4U);
+    assert(EspNativeSubtype10World_retire(123U));
+
     seed(3U);prefix();activationOwner.sourceArenaFNV1a=999U;rejected();
     seed(3U);prefix();soundRestoreBaseline=2U;rejected();
     seed(3U);prefix();activationOwner.selectionActive=1U;rejected();
@@ -164,7 +203,9 @@ def run_fresh_admission(src: Path, include: Path) -> None:
     bodies = [
         extract(activation, "int EspNativeGameplayMonsterActivation_initialOrder("),
         extract(combat, "const EspNativeSubtype10DeathOrigins*\nEspNativeSubtype10World_freshDeathOrigins("),
+        extract(combat, "const EspNativeSubtype10DeathOrigins*\nEspNativeSubtype10World_quiescentDeathOrigins("),
         extract(session, "void EspNativeGameplaySession_failMonsterHistory("),
+        extract(session, "static void reconcileMonsterHistory("),
         extract(session, "int EspNativeGameplaySession_admitMonsterHistory("),
     ]
     with tempfile.TemporaryDirectory(prefix="subtype10-fresh-admission-") as directory:

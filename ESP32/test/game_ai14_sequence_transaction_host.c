@@ -11,6 +11,7 @@
 #include "esp_native_gameplay_frame.h"
 #include "esp_native_gameplay_monster_active_sequence.h"
 #include "esp_native_gameplay_monster_activation.h"
+#include "esp_native_subtype10_world.h"
 #include "esp_native_gameplay_monster_movement_publish.h"
 #include "esp_native_gameplay_monster_movement_probe.h"
 #include "esp_native_gameplay_monster_turn.h"
@@ -26,6 +27,9 @@ static EspNativeGameplayMonsterTurnView turn;
 static EspNativeGameplayMonsterRetaliationView retaliation;
 static EspNativeGameplayMonsterRecord records[N];
 static EspNativeGameplayMonsterView monsters;
+static EspNativeGameplayMonsterPositionView positionView;
+static EspNativeSubtype10DeathOrigins origins;
+static uint16_t observedOrder[N];
 static EspNativeGameplayMonsterPositionRecord positions[N], originals[N];
 static EspMapSpriteTopologyView topology;
 static EspPlayerViewState player;
@@ -114,6 +118,22 @@ int EspNativeGameplayMonsterActivation_getOrdered(uint32_t i,uint16_t* sprite) {
     if(i>=count || sprite==NULL) return 0;
     *sprite=(uint16_t)(BASE+i); return 1;
 }
+/* This fixture supplies the real order and authoritative views, while the
+ * linked common-world TU decides whether that order can be certified. */
+int EspNativeGameplayMonsterActivation_initialOrder(uint32_t arena,
+    const uint16_t** out,uint32_t* n) {
+    if(arena!=turn.sourceArenaFNV1a||!out||!n)return 0;
+    for(unsigned i=0;i<count;++i) observedOrder[i]=(uint16_t)(BASE+i);
+    *out=observedOrder; *n=count; return 1;
+}
+int EspNativeGameplayMonsterPosition_borrow(uint32_t arena,
+    const EspNativeGameplayMonsterPositionView** out) {
+    if(arena!=positionView.sourceArenaFNV1a||!out)return 0;
+    *out=&positionView; return 1;
+}
+const EspNativeSubtype10DeathOrigins* EspNativeSubtype10World_quiescentDeathOrigins(uint32_t arena) {
+    return arena==turn.sourceArenaFNV1a?&origins:NULL;
+}
 void EspNativeGameplayMonsterActivation_selectOnly(uint16_t sprite) { selected=sprite; }
 void EspNativeGameplayMonsterActivation_clearSelection(void) { selected=UINT16_MAX; }
 void EspNativeGameplayMonsterActivation_overrideTurnCounters(uint32_t m,uint32_t n) {(void)m;(void)n;}
@@ -161,7 +181,12 @@ static uint8_t legacyByte(Random_t* r) {
     if(r->nextRand+1>=RANDTABLESIZE) Legacy_DoomRPG_setRand(r);
     return r->randTable[r->nextRand++];
 }
-static void fixture(unsigned arena,unsigned invalid) {
+static void fixture(unsigned arena,unsigned invalid,unsigned checkpoint) {
+    const uint32_t previous=EspNativeSubtype10World_boundArena();
+    if(previous)assert(EspNativeSubtype10World_retire(previous));
+    memset(&monsters,0,sizeof monsters);
+    memset(&positionView,0,sizeof positionView);
+    memset(&origins,0,sizeof origins);
     memset(&turn,0,sizeof(turn)); memset(&retaliation,0,sizeof(retaliation));
     memset(&movement,0,sizeof(movement)); memset(&player,0,sizeof(player));
     memset(&topology,0,sizeof(topology)); memset(records,0,sizeof(records));
@@ -175,6 +200,14 @@ static void fixture(unsigned arena,unsigned invalid) {
     }
     records[4].alive=0; records[5].subtype=10;
     monsters.records=records; monsters.count=N;
+    monsters.sourceArenaFNV1a=arena; monsters.ownerBytes=sizeof records;
+    positionView.records=positions; positionView.count=N;
+    positionView.sourceArenaFNV1a=arena; positionView.active=1U;
+    positionView.ownerBytes=sizeof positions;
+    if(checkpoint) {
+        assert(EspNativeSubtype10World_beginLegacyLoad(arena,N,&monsters,&positionView));
+        assert(!EspNativeSubtype10World_view(arena)->lifecycle.orderKnown);
+    } else assert(!EspNativeSubtype10World_view(arena));
     topology.nextLinkOrder=N+1; topology.stateFNV1a=N+1;
     player.active=1; player.viewX=player.destX=1056; player.viewY=player.destY=1056;
     turn.sourceArenaFNV1a=arena; turn.active=1;
@@ -188,8 +221,12 @@ int main(void) {
     Random_t* live=EspNativeProcessRng_live(); Random_t ref={0};
     const int offsets[]={0,125,126,127};
     unsigned cases=0;
+    for(unsigned checkpoint=0;checkpoint<2;checkpoint++)
     for(unsigned o=0;o<4;o++) for(unsigned invalid=0;invalid<2;invalid++) {
-        fixture(0xa1d00000U+1U+cases,invalid);
+        const unsigned arena=0xa1d00000U+1U+cases;
+        fixture(arena,invalid,checkpoint);
+        EspNativeSubtype10World historyBefore={0};
+        if(checkpoint)historyBefore=*EspNativeSubtype10World_view(arena);
         DoomRPG_setRand(live); Legacy_DoomRPG_setRand(&ref); exact(live,&ref);
         live->nextRand=ref.nextRand=offsets[o];
         EspNativeGameplayMonsterActiveSequence_service(&root);
@@ -232,9 +269,12 @@ int main(void) {
         Random_t final=*live;
         EspNativeGameplayMonsterActiveSequence_service(&root); /* no token replay */
         exact(live,&final); assert(visits[0]==1 && visits[3]==1);
+        if(checkpoint) {
+            assert(!memcmp(&historyBefore,EspNativeSubtype10World_view(arena),sizeof historyBefore));
+        } else assert(!EspNativeSubtype10World_boundArena());
         ++cases;
     }
-    assert(cases==8);
-    puts("PASS GAME-AI-14 A1d sequencer + real movement/RNG: 8 turns, rollback, attack pause, late activation, invalid suffix");
+    assert(cases==16);
+    puts("PASS GAME-AI-14 A1d sequencer + real movement/RNG: 16 turns, absent/legacy history, rollback, attack pause, late activation, invalid suffix");
     return 0;
 }

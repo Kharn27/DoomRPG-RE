@@ -57,6 +57,7 @@ with tempfile.TemporaryDirectory(prefix="gameai14-move-") as tmp:
         "-IESP32/test/oracles", "-IESP32/include", "-Isrc",
         "ESP32/test/game_ai14_sequence_transaction_host.c",
         "ESP32/src/esp_native_gameplay_monster_active_sequence.c",
+        "ESP32/src/esp_native_subtype10_world.c",
         "ESP32/src/esp_native_gameplay_monster_movement_publish.c",
         "ESP32/src/esp_native_gameplay_monster_movement_probe.c",
         "ESP32/src/esp_doomrpg_process_rng.c",

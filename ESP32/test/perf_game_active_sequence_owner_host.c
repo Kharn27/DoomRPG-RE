@@ -13,6 +13,7 @@
 #include "esp_native_gameplay_monster_movement_probe.h"
 #include "esp_native_gameplay_monster_state.h"
 #include "esp_native_gameplay_monster_activation.h"
+#include "esp_native_subtype10_world.h"
 #include "esp_native_gameplay_monster_retaliation.h"
 #include "esp_native_gameplay_player_death.h"
 #include "esp_native_door_animator.h"
@@ -23,6 +24,11 @@ enum { MAX_MEMBERS=32, BASE_SPRITE=40 };
 static EspNativeGameplayMonsterTurnView turn;
 static EspNativeGameplayMonsterRetaliationView retaliation;
 static EspNativeGameplayMonsterRecord monsters[MAX_MEMBERS];
+static EspNativeGameplayMonsterPositionRecord position[MAX_MEMBERS];
+static EspNativeGameplayMonsterView monsterView;
+static EspNativeGameplayMonsterPositionView positionView;
+static EspNativeSubtype10DeathOrigins origins;
+static unsigned orderedReads;
 static uint16_t order[MAX_MEMBERS];
 static uint16_t tiles[MAX_MEMBERS];
 static uint8_t visited[MAX_MEMBERS];
@@ -49,8 +55,25 @@ const EspNativeGameplayMonsterRetaliationView* EspNativeGameplayMonsterRetaliati
 }
 uint32_t EspNativeGameplayMonsterActivation_count(void) {return count;}
 int EspNativeGameplayMonsterActivation_getOrdered(uint32_t i,uint16_t* sprite) {
+    ++orderedReads;
     if(i>=count || i==getOrderedFailAt || sprite==NULL) return 0;
     *sprite=order[i];return 1;
+}
+int EspNativeGameplayMonsterActivation_initialOrder(uint32_t arena,
+    const uint16_t** sprites,uint32_t* n){
+    if(arena!=turn.sourceArenaFNV1a||!sprites||!n)return 0;
+    *sprites=order;*n=count;return 1;
+}
+const EspNativeGameplayMonsterView* EspNativeGameplayMonsterState_view(void){
+    return &monsterView;
+}
+int EspNativeGameplayMonsterPosition_borrow(uint32_t arena,
+    const EspNativeGameplayMonsterPositionView** out){
+    if(arena!=positionView.sourceArenaFNV1a||!out)return 0;
+    *out=&positionView;return 1;
+}
+const EspNativeSubtype10DeathOrigins* EspNativeSubtype10World_quiescentDeathOrigins(uint32_t arena){
+    return arena==turn.sourceArenaFNV1a?&origins:NULL;
 }
 const EspNativeGameplayMonsterRecord* EspNativeGameplayMonsterState_find(uint16_t id) {
     if(id<BASE_SPRITE || id>=BASE_SPRITE+MAX_MEMBERS) return NULL;
@@ -105,8 +128,14 @@ int EspNativeGameplayMonsterMovementProbe_serviceMember(
     appendEvent((i%4U==1U)?'R':'M',i);
     return 1;
 }
-static void start(unsigned n,uint32_t arena) {
+static void start(unsigned n,uint32_t arena,int known) {
     unsigned i;
+    const uint32_t previous=EspNativeSubtype10World_boundArena();
+    if(previous)assert(EspNativeSubtype10World_retire(previous));
+    memset(&monsterView,0,sizeof monsterView);
+    memset(&positionView,0,sizeof positionView);
+    memset(&origins,0,sizeof origins);
+    memset(position,0,sizeof position);
     memset(&turn,0,sizeof(turn));
     memset(&retaliation,0,sizeof(retaliation));
     memset(monsters,0,sizeof(monsters));
@@ -115,16 +144,34 @@ static void start(unsigned n,uint32_t arena) {
     memset(events,0,sizeof(events));
     eventCount=movementCount=primeCount=released=actualDraws=deniedProbes=0U;
     selected=UINT16_MAX;
-    getOrderedFailAt=UINT16_MAX;
+    getOrderedFailAt=UINT16_MAX;orderedReads=0U;
     actualRng=0x12345678U;actualHash=2166136261U;
     prefix=count=n;
-    for(i=0;i<n;i++) {
+    for(i=0;i<=n;i++) {
         order[i]=(uint16_t)(BASE_SPRITE+i);
         monsters[i].spriteIndex=order[i];
-        monsters[i].alive=(uint8_t)(i%9U!=5U);
+        monsters[i].alive=1U;
+        monsters[i].defTile=(uint16_t)i;
+        position[i].spriteIndex=order[i];
+        position[i].tileIndex=(uint16_t)i;
+        position[i].worldX=(uint16_t)(32U+i*64U);position[i].worldY=32U;
         monsters[i].subtype=(uint8_t)(i%7U==2U?10U:4U);
         tiles[i]=(uint16_t)(100U+i);
     }
+    monsterView.records=monsters;monsterView.count=n+1U;monsterView.sourceArenaFNV1a=arena;
+    positionView.records=position;positionView.count=n+1U;positionView.sourceArenaFNV1a=arena;
+    positionView.active=1U;
+    if(known)
+        assert(EspNativeSubtype10World_beginFreshMap(arena,n+1U,&monsterView,&positionView,&origins,order,n-1U));
+    for(i=0;i<n;i++)if(i%9U==5U){
+        monsters[i].alive=0U;
+        assert(EspNativeSubtype10DeathOrigin_write(&origins,(uint16_t)i,ESP_SUBTYPE10_DEATH_NORMAL));
+        if(known)
+            assert(EspNativeSubtype10World_recordCommittedDeath(order[i],0U,&monsterView,&positionView,
+                &origins,order,n-1U)==ESP_MONSTER_DEATH_HISTORY_COMMITTED);
+    }
+    if(!known)
+        assert(EspNativeSubtype10World_beginLegacyLoad(arena,n+1U,&monsterView,&positionView));
     turn.sourceArenaFNV1a=arena;
     turn.active=1U;
     /* A fresh arena causes a reset/prime without creating an enemy turn. */
@@ -161,14 +208,24 @@ static void checkOracle(unsigned originalCount,int abortedAt) {
     assert(actualRng==refRng && actualDraws==expectedDraws);
     assert(actualHash==refHash);
 }
-static void run(unsigned n,uint32_t arena) {
+static void run(unsigned n,uint32_t arena,int known) {
     unsigned serviceCalls=0U;
-    start(n,arena);
+    start(n,arena,known);
     while(++serviceCalls<n*4U+8U) {
         unsigned oldCount=eventCount;
         EspNativeGameplayMonsterActiveSequence_service(NULL);
         if(serviceCalls==1U) {
             /* Activate another sprite mid-turn; it must NOT join the prefix. */
+            const unsigned capturedReads=orderedReads;
+            assert(capturedReads==(known?0U:n));
+            if(known){
+                unsigned living=0U;
+                for(unsigned j=0;j<n;++j)living+=monsters[j].alive;
+                assert(EspNativeSubtype10World_view(arena)->lifecycle.activeCount==living);
+            }
+            /* Receipt must remain usable even if the historical order reader
+             * subsequently refuses; no external gate re-read while paused. */
+            getOrderedFailAt=1U;
             count=n+1U;
             order[n]=(uint16_t)(BASE_SPRITE+n);
             monsters[n].spriteIndex=order[n];
@@ -192,22 +249,25 @@ static void run(unsigned n,uint32_t arena) {
     assert(primeCount==1U);
     assert(eventCount<=n && deniedProbes>0U);
     assert(visited[n]==0U); /* new activation deferred to following turn */
+    assert(orderedReads==(known?0U:n)); /* no gate reread across pauses/yields */
     checkOracle(n,-1);
 }
 int main(void) {
-    run(7U,0xa1b2c301U);
-    run(24U,0xa1b2c302U);
-    /* Fail-closed activation-order read: committed prefix persists, no replay. */
-    start(7U,0xa1b2c303U);
+    run(7U,0xa1b2c301U,0);
+    run(24U,0xa1b2c302U,0);
+    run(7U,0xa1b2c304U,1);
+    run(24U,0xa1b2c305U,1);
+    /* Late slot read failure must reject the entire uncaptured turn before
+     * the first member, rather than discovering it after a committed prefix. */
+    start(7U,0xa1b2c303U,0);
     getOrderedFailAt=2U;
-    while(EspNativeGameplayMonsterActiveSequence_isBusy()==0)
-        EspNativeGameplayMonsterActiveSequence_service(NULL);
-    for(unsigned k=0;k<12U && EspNativeGameplayMonsterActiveSequence_isBusy();k++) {
-        retaliation.lastResolvedProbe=turn.attackProbes;
-        EspNativeGameplayMonsterActiveSequence_service(NULL);
-    }
+    EspNativeGameplayMonsterActiveSequence_service(NULL);
     assert(!EspNativeGameplayMonsterActiveSequence_isBusy());
-    checkOracle(7U,2);
-    puts("PERF-GAME real active-sequence owner oracle PASS 7/24 ordered, RNG, topology, death skips, pause, rollback, activation snapshot, fail-closed");
+    assert(!eventCount&&!actualDraws&&orderedReads==3U);
+    EspNativeGameplayMonsterActiveSequence_service(NULL);
+    assert(!eventCount&&!actualDraws&&orderedReads==3U); /* no replay */
+    checkOracle(7U,0);
+    assert(EspNativeSubtype10World_retire(0xa1b2c303U));
+    puts("PERF-GAME real active-sequence owner oracle PASS 7/24 gate+world, RNG, topology, death skips, pause, immutable roster, atomic capture refusal");
     return 0;
 }
