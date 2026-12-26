@@ -11,6 +11,7 @@
 #include "esp_native_gameplay_frame.h"
 #include "esp_native_gameplay_monster_active_sequence.h"
 #include "esp_native_gameplay_monster_activation.h"
+#include "esp_native_subtype10_world.h"
 #include "esp_native_gameplay_monster_movement_publish.h"
 #include "esp_native_gameplay_monster_movement_probe.h"
 #include "esp_native_gameplay_monster_turn.h"
@@ -39,6 +40,24 @@ unsigned int DoomRPG_GetUpTimeMS(void) { return tick; }
 void Legacy_DoomRPG_setRand(Random_t*);
 unsigned int Random_Get(void);
 unsigned int Legacy_Random_Get(void);
+
+/* This transaction harness intentionally leaves the real history owner
+ * unbound. Any attempted borrow through it would violate the gate path. */
+int EspNativeGameplayMonsterActivation_initialOrder(uint32_t arena,
+                                                      const uint16_t** sprites,
+                                                      uint32_t* n) {
+    (void)arena; (void)sprites; (void)n;
+    assert(0 && "unbound history must not borrow visibility"); return 0;
+}
+int EspNativeGameplayMonsterPosition_borrow(uint32_t arena,
+                                            const EspNativeGameplayMonsterPositionView** out) {
+    (void)arena; (void)out;
+    assert(0 && "unbound history must not borrow positions"); return 0;
+}
+const EspNativeSubtype10DeathOrigins* EspNativeSubtype10World_quiescentDeathOrigins(uint32_t arena) {
+    (void)arena;
+    assert(0 && "unbound history must not borrow provenance"); return NULL;
+}
 
 static unsigned indexOf(uint16_t sprite) {
     assert(sprite>=BASE && sprite<BASE+N);
