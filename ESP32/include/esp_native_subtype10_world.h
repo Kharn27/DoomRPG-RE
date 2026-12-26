@@ -153,8 +153,10 @@ int EspNativeSubtype10World_captureTurnRoster(
 /* Publication of a death already committed by the generic combat owner.
  * The current visibility gate supplies its actual historical observation
  * order. This bridge is valid while that gate is append-only for living
- * members. It never grants a right to resurrect, rebuilds no legacy history,
- * and does not apply additional corpse trimming or drop effects.
+ * members. It grants no right to resurrect and rebuilds no legacy history.
+ * The native corpse-pile plan updates logical fate in the
+ * committed batch; the combat owner mirrors hidden fates to presentation
+ * only after COMMITTED. No additional damage, RNG or drop is applied.
  * The enclosing caller must have closed its render/drop transaction.
  * A refusal leaves the whole common world byte-identical. */
 typedef enum EspNativeMonsterDeathHistoryResult_e {

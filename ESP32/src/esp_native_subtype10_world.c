@@ -265,8 +265,21 @@ EspNativeMonsterDeathHistoryResult EspNativeSubtype10World_recordCommittedDeaths
     if(!world.lifecycle.orderKnown)
         return ESP_MONSTER_DEATH_HISTORY_UNKNOWN;
     if(!events||!eventCount||eventCount>monsters->count||!origins||
-       observedCount>monsters->count||(observedCount&&!observed))
+       observedCount>monsters->count||(observedCount&&!observed)||
+       !positions||positions->active!=1U||
+       positions->sourceArenaFNV1a!=monsters->sourceArenaFNV1a||
+       positions->count!=monsters->count||!positions->records)
         return ESP_MONSTER_DEATH_HISTORY_INVALID;
+    /* The trim reader borrows the final spatial records. Authenticate each
+     * position before planning; final alive/fate validation comes later. */
+    for(uint32_t i=0U;i<positions->count;++i){
+        const EspNativeGameplayMonsterPositionRecord* p=&positions->records[i];
+        if(p->spriteIndex!=monsters->records[i].spriteIndex||
+           p->worldX>=2048U||p->worldY>=2048U||
+           (p->worldX&63U)!=32U||(p->worldY&63U)!=32U||
+           p->tileIndex!=(p->worldY>>6U)*32U+(p->worldX>>6U))
+            return ESP_MONSTER_DEATH_HISTORY_INVALID;
+    }
     uint8_t victims[ESP_SUBTYPE10_RESERVATION_BYTES]={0};
     for(uint16_t i=0U;i<eventCount;++i){
         const unsigned ordinal=events[i].ordinal;
@@ -295,9 +308,6 @@ EspNativeMonsterDeathHistoryResult EspNativeSubtype10World_recordCommittedDeaths
         const uint16_t victim=events[i].ordinal;
         const uint16_t sprite=monsters->records[victim].spriteIndex;
         const EspNativeSubtype10DeathOrigin origin=EspNativeSubtype10DeathOrigin_read(origins,victim);
-        if(EspNativeMonsterLifecycle_activeIndex(&next,victim)>=0&&
-           !EspNativeMonsterLifecycle_moveToInactive(&next,victim,sprite))
-            return ESP_MONSTER_DEATH_HISTORY_INVALID;
         EspNativeMonsterDropOncePlan drop;
         if(!EspNativeMonsterDropOnce_prepare(&next.drops,next.drops.arena,
            next.drops.roster,next.drops.count,victim,
@@ -308,6 +318,28 @@ EspNativeMonsterDeathHistoryResult EspNativeSubtype10World_recordCommittedDeaths
         EspNativeMonsterLifecycle_write(&next,victim,
             origin==ESP_SUBTYPE10_DEATH_NORMAL?ESP_NATIVE_MONSTER_FATE_CORPSE:
                                                ESP_NATIVE_MONSTER_FATE_HIDDEN);
+        if(origin==ESP_SUBTYPE10_DEATH_NORMAL){
+            /* Apply the existing native bounded pile plan before moving a
+             * dying active member into the inactive ring. The candidate
+             * remains detached until the complete batch validates. */
+            EspNativeSubtype10ReservationContext context={
+                .owner=&world.reservations,.life=&next,.monsters=monsters,
+                .positions=positions};
+            const EspNativeGameplayMonsterPositionRecord* p=&positions->records[victim];
+            EspNativeSubtype10TrimPlan trim;
+            if(!EspNativeSubtype10Trim_plan((int16_t)p->worldX,(int16_t)p->worldY,
+                &next.inactive,EspNativeSubtype10Reservations_read,&context,&trim))
+                return ESP_MONSTER_DEATH_HISTORY_INVALID;
+            for(uint16_t j=0U;j<next.inactive.count;++j){
+                if(!(trim.bits[j>>3U]&(1U<<(j&7U))))continue;
+                const int ordinal=EspNativeMonsterLifecycle_ordinal(monsters,next.inactive.sprites[j]);
+                if(ordinal<0)return ESP_MONSTER_DEATH_HISTORY_INVALID;
+                EspNativeMonsterLifecycle_write(&next,(uint16_t)ordinal,ESP_NATIVE_MONSTER_FATE_HIDDEN);
+            }
+        }
+        if(EspNativeMonsterLifecycle_activeIndex(&next,victim)>=0&&
+           !EspNativeMonsterLifecycle_moveToInactive(&next,victim,sprite))
+            return ESP_MONSTER_DEATH_HISTORY_INVALID;
     }
     if(!EspNativeSubtype10Reservations_valid(&world.reservations,&next,
         monsters,positions,origins))

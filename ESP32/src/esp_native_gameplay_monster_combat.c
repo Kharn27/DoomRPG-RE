@@ -623,6 +623,34 @@ static int prepareDeathAfterXp(
     return EspNativeGameplayMonsterDrop_prepare(*outDropRoll, before, outPlan);
 }
 
+/* Logical trimming belongs to the committed common history. Mirror only
+ * NORMAL-origin hidden corpses to the existing visual owner; do not alter
+ * death provenance, drops, HP, or introduce a second persistent fate map. */
+static void projectCommittedCorpseTrims(const EspNativeGameplayMonsterView* monsters){
+    const EspNativeSubtype10World* history=monsters?
+        EspNativeSubtype10World_view(monsters->sourceArenaFNV1a):NULL;
+    if(!history||!history->lifecycle.orderKnown)return;
+    unsigned hidden=0U;
+    for(uint16_t i=0U;i<monsters->count;++i){
+        if(monsters->records[i].alive||
+           EspNativeMonsterLifecycle_raw(&history->lifecycle,i)!=ESP_NATIVE_MONSTER_FATE_HIDDEN||
+           EspNativeSubtype10DeathOrigin_read(&combatOwner.deathOrigins,i)!=ESP_SUBTYPE10_DEATH_NORMAL)
+            continue;
+        const uint16_t sprite=monsters->records[i].spriteIndex;
+        if(combatOwner.deathSpriteIndex==sprite){
+            if(combatOwner.deathFinalGib)continue;
+            /* Preserve the in-flight death pose, but settle it hidden. */
+            combatOwner.deathFinalGib=1U;
+        }else{
+            if(gibbed(sprite)&&!corpseReady(sprite))continue;
+            setCorpseReady(sprite,0);setGibbed(sprite,1);
+            combatOwner.visualRedrawPending=1U;
+        }
+        ++hidden;
+    }
+    if(hidden)printf("[MONSTERHISTORY] CORPSE-TRIM hidden=%u origin=normal\n",hidden);
+}
+
 /* Generic combat owns the actual death and drop results. Publish the
  * observation only after its existing irreversible boundary. Old checkpoints
  * remain explicitly UNKNOWN; an unsupported or unmirrored prior mutation
@@ -641,6 +669,7 @@ static void recordCommittedDeathHistory(uint16_t sprite,uint32_t dropRoll) {
            &observed,&observedCount))
         result=EspNativeSubtype10World_recordCommittedDeath(sprite,dropRoll,
             monsters,positions,&combatOwner.deathOrigins,observed,observedCount);
+    if(result==ESP_MONSTER_DEATH_HISTORY_COMMITTED)projectCommittedCorpseTrims(monsters);
     printf("[MONSTERHISTORY] DEATH sprite=%u result=%s origin=committed-combat\n",
         (unsigned)sprite,result==ESP_MONSTER_DEATH_HISTORY_COMMITTED?"COMMIT":"REFUSED");
 }
@@ -683,6 +712,7 @@ static void commitSplashDeathHistory(void) {
            EspNativeGameplayMonsterActivation_initialOrder(splashHistoryArena,&observed,&observedCount))
             result=EspNativeSubtype10World_recordCommittedDeaths(splashHistory,splashHistoryCount,
                 monsters,positions,&combatOwner.deathOrigins,observed,observedCount);
+        if(result==ESP_MONSTER_DEATH_HISTORY_COMMITTED)projectCommittedCorpseTrims(monsters);
         printf("[MONSTERHISTORY] BATCH count=%u result=%s origin=committed-radius\n",
             (unsigned)splashHistoryCount,result==ESP_MONSTER_DEATH_HISTORY_COMMITTED?"COMMIT":"REFUSED");
     }

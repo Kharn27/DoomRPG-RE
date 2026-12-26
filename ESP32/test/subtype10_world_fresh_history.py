@@ -110,6 +110,15 @@ ROTATION_BORROWS = {
 
 def restore_pre_subtype10_rotation_borrows(name: str, data: bytes) -> bytes:
     if name == "esp_native_gameplay_monster_combat.c":
+        # Exact inverse of the production corpse-trim presentation bridge.
+        for addition in (
+            b'/* Logical trimming belongs to the committed common history. Mirror only\n * NORMAL-origin hidden corpses to the existing visual owner; do not alter\n * death provenance, drops, HP, or introduce a second persistent fate map. */\nstatic void projectCommittedCorpseTrims(const EspNativeGameplayMonsterView* monsters){\n    const EspNativeSubtype10World* history=monsters?\n        EspNativeSubtype10World_view(monsters->sourceArenaFNV1a):NULL;\n    if(!history||!history->lifecycle.orderKnown)return;\n    unsigned hidden=0U;\n    for(uint16_t i=0U;i<monsters->count;++i){\n        if(monsters->records[i].alive||\n           EspNativeMonsterLifecycle_raw(&history->lifecycle,i)!=ESP_NATIVE_MONSTER_FATE_HIDDEN||\n           EspNativeSubtype10DeathOrigin_read(&combatOwner.deathOrigins,i)!=ESP_SUBTYPE10_DEATH_NORMAL)\n            continue;\n        const uint16_t sprite=monsters->records[i].spriteIndex;\n        if(combatOwner.deathSpriteIndex==sprite){\n            if(combatOwner.deathFinalGib)continue;\n            /* Preserve the in-flight death pose, but settle it hidden. */\n            combatOwner.deathFinalGib=1U;\n        }else{\n            if(gibbed(sprite)&&!corpseReady(sprite))continue;\n            setCorpseReady(sprite,0);setGibbed(sprite,1);\n            combatOwner.visualRedrawPending=1U;\n        }\n        ++hidden;\n    }\n    if(hidden)printf("[MONSTERHISTORY] CORPSE-TRIM hidden=%u origin=normal\\n",hidden);\n}\n\n',
+            b'        if(result==ESP_MONSTER_DEATH_HISTORY_COMMITTED)projectCommittedCorpseTrims(monsters);\n',
+            b'    if(result==ESP_MONSTER_DEATH_HISTORY_COMMITTED)projectCommittedCorpseTrims(monsters);\n',
+        ):
+            assert data.count(addition)==1, "corpse-trim projection inverse drift"
+            data=data.replace(addition,b"",1)
+        assert hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()=="6ddefa875227f60bf540f0ae277a3fa6a0ba65e9"
         for old, new in (
             (b'    return 1;\n\nsplash_failed:', b'    if (splashSequenceActive == 0U) commitSplashDeathHistory();\n    return 1;\n\nsplash_failed:'),
             (b'            if (combatOwner.deathSpriteIndex != MONSTER_NO_SPRITE &&\n                combatOwner.deathSpriteIndex != before.spriteIndex)', b'            stageSplashDeathHistory(before.spriteIndex, dropRoll);\n            if (combatOwner.deathSpriteIndex != MONSTER_NO_SPRITE &&\n                combatOwner.deathSpriteIndex != before.spriteIndex)'),
