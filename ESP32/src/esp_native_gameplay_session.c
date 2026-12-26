@@ -218,6 +218,20 @@ reject:
     return 0;
 }
 
+/* Admit map-owned history before the session publishes READY. The action
+ * chain still authenticates the existing admission on subsequent ticks. */
+static int prepareMonsterHistory(DoomRPG_t* doomRpg) {
+    const EspMapSpriteTopologyView* topology = EspMapSpriteTopology_view();
+    if (topology == NULL || !EspMapSpriteTopology_isReady() ||
+        (!sessionState.historyAdmitted && sessionState.checkpointResume) ||
+        (!sessionState.historyAdmitted && topology->enemyCount != 0U &&
+         !EspNativeGameplayMonsterState_ensure(doomRpg))) {
+        EspNativeGameplaySession_failMonsterHistory();
+        return 0;
+    }
+    return EspNativeGameplaySession_admitMonsterHistory();
+}
+
 static int settledView(const EspPlayerViewState* view) {
     return view != NULL && view->active == 1U &&
            view->viewAngle == view->destAngle &&
@@ -794,6 +808,7 @@ void EspNativeGameplaySession_service(struct DoomRPG_s* doomRpgBase) {
 
             EspNativeResidentGameplay_service(doomRpgBase);
             if (EspNativeResidentGameplay_isActive()) {
+                if (!prepareMonsterHistory(doomRpg)) return;
                 EspAssetPackResidentStats pack;
                 EspRamBudgetSnapshot after = ramBudgetSnapshot();
                 const EspRamBudgetSnapshot* before =

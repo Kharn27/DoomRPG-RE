@@ -119,6 +119,14 @@ def restore_pre_subtype10_rotation_borrows(name: str, data: bytes) -> bytes:
     return data
 
 def restore_pre_subtype10_world_fresh(name: str, data: bytes) -> bytes:
+    if name == "esp_native_gameplay_session.c":
+        for old, new in (
+            (b'static int settledView(const EspPlayerViewState* view) {', b'/* Admit map-owned history before the session publishes READY. The action\n * chain still authenticates the existing admission on subsequent ticks. */\nstatic int prepareMonsterHistory(DoomRPG_t* doomRpg) {\n    const EspMapSpriteTopologyView* topology = EspMapSpriteTopology_view();\n    if (topology == NULL || !EspMapSpriteTopology_isReady() ||\n        (!sessionState.historyAdmitted && sessionState.checkpointResume) ||\n        (!sessionState.historyAdmitted && topology->enemyCount != 0U &&\n         !EspNativeGameplayMonsterState_ensure(doomRpg))) {\n        EspNativeGameplaySession_failMonsterHistory();\n        return 0;\n    }\n    return EspNativeGameplaySession_admitMonsterHistory();\n}\n\nstatic int settledView(const EspPlayerViewState* view) {'),
+            (b'            if (EspNativeResidentGameplay_isActive()) {\n                EspAssetPackResidentStats pack;', b'            if (EspNativeResidentGameplay_isActive()) {\n                if (!prepareMonsterHistory(doomRpg)) return;\n                EspAssetPackResidentStats pack;'),
+        ):
+            assert data.count(new) == 1, "session readiness delta drift"
+            data = data.replace(new, old, 1)
+        assert hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest() == "670647f6767fdb64a7a0e7b416b339693f10c851"
     data = restore_pre_subtype10_rotation_borrows(name, data)
     if name == "esp_native_gameplay_monster_activation_gate.c":
         data = restore_pre_subtype10_activation_capture(data)
@@ -145,6 +153,9 @@ def check_fresh_routes(src):
     assert action.index("EspNativeGameplayMonsterState_ensure(doomRpg)") < action.rindex(bind) < action.rindex("EspNativeGameplayActionEngine_service(doomRpg)")
     assert action.index("EspNativeGameplaySession_failMonsterHistory()") < action.rindex(bind)
     session = (src / "esp_native_gameplay_session.c").read_text()
+    prepare = session.index("if (!prepareMonsterHistory(doomRpg)) return;")
+    assert session.index("if (EspNativeResidentGameplay_isActive()) {", session.index("if (sessionState.stage == SESSION_STAGE_GAMEPLAY) {")) < prepare
+    assert prepare < session.index("sessionState.stage = SESSION_STAGE_ACTIVE;") < session.index('[ENGINESESSION] READY')
     assert session.count("EspNativeSubtype10World_beginFreshMap(") == 1
     assert session.count("sessionState.historyAdmitted=1U;") == 2
     assert session.index("sessionState.checkpointResume||EspNativeSubtype10World_boundArena()") < session.index("EspNativeSubtype10World_beginFreshMap(")

@@ -220,3 +220,91 @@ with tempfile.TemporaryDirectory() as d:
     subprocess.run([str(exe)], check=True, stdout=subprocess.PIPE)
     print("HUB LOAD and MOVE dispatch PASS: actual active predicate, all pre-active stages, failure, resident inactive, two reloads")
 
+
+# The session may not advertise ACTIVE before the actual map history is
+# admitted. Execute the preparation leaf with controlled owner responses.
+prepare_start = session_source.index("static int prepareMonsterHistory(")
+prepare = session_source[prepare_start:session_source.index("\n}", prepare_start) + 2]
+gameplay_start = session_source.index("if (sessionState.stage == SESSION_STAGE_GAMEPLAY) {")
+assert gameplay_start < session_source.index("if (!prepareMonsterHistory(doomRpg)) return;", gameplay_start) < session_source.index("sessionState.stage = SESSION_STAGE_ACTIVE;", gameplay_start)
+prepare_fixture = r'''
+#include <assert.h>
+#include <stddef.h>
+#include <stdio.h>
+typedef struct DoomRPG_s { int unused; } DoomRPG_t;
+typedef struct { unsigned enemyCount; } EspMapSpriteTopologyView;
+static EspMapSpriteTopologyView topo;
+static struct { unsigned historyAdmitted, checkpointResume; } sessionState;
+static int topologyPresent, topologyReady, ensureOk, admitOk;
+static int ensureCalls, admitCalls, failCalls;
+static const EspMapSpriteTopologyView* EspMapSpriteTopology_view(void) {
+    return topologyPresent ? &topo : NULL;
+}
+static int EspMapSpriteTopology_isReady(void) { return topologyReady; }
+static int EspNativeGameplayMonsterState_ensure(DoomRPG_t* d) {
+    assert(d); ++ensureCalls; return ensureOk;
+}
+static void EspNativeGameplaySession_failMonsterHistory(void) { ++failCalls; }
+static int EspNativeGameplaySession_admitMonsterHistory(void) {
+    ++admitCalls;
+    if (!admitOk) {
+        EspNativeGameplaySession_failMonsterHistory();
+        return 0;
+    }
+    sessionState.historyAdmitted = 1;
+    return 1;
+}
+static void seed(unsigned count, unsigned checkpoint, unsigned admitted) {
+    topo.enemyCount = count;
+    sessionState.historyAdmitted = admitted;
+    sessionState.checkpointResume = checkpoint;
+    ensureCalls = admitCalls = failCalls = 0;
+    topologyPresent = topologyReady = ensureOk = admitOk = 1;
+}
+'''
+prepare_checks = r'''
+int main(void) {
+    DoomRPG_t d = {0};
+    seed(50, 0, 0);
+    assert(prepareMonsterHistory(&d));
+    assert(ensureCalls == 1 && admitCalls == 1 && !failCalls);
+    assert(prepareMonsterHistory(&d));
+    assert(ensureCalls == 1 && admitCalls == 2 && !failCalls);
+
+    seed(0, 0, 0);
+    assert(prepareMonsterHistory(&d));
+    assert(!ensureCalls && admitCalls == 1 && !failCalls);
+
+    for (unsigned count = 0; count <= 50; count += 50) {
+        seed(count, 1, 1);
+        assert(prepareMonsterHistory(&d));
+        assert(!ensureCalls && admitCalls == 1 && !failCalls);
+        seed(count, 1, 0);
+        assert(!prepareMonsterHistory(&d));
+        assert(!ensureCalls && !admitCalls && failCalls == 1);
+    }
+    seed(50, 0, 0); topologyPresent = 0;
+    assert(!prepareMonsterHistory(&d));
+    assert(!ensureCalls && !admitCalls && failCalls == 1);
+    seed(50, 0, 0); topologyReady = 0;
+    assert(!prepareMonsterHistory(&d));
+    assert(!ensureCalls && !admitCalls && failCalls == 1);
+    seed(50, 0, 0); ensureOk = 0;
+    assert(!prepareMonsterHistory(&d));
+    assert(ensureCalls == 1 && !admitCalls && failCalls == 1);
+    seed(50, 0, 0); admitOk = 0;
+    assert(!prepareMonsterHistory(&d));
+    assert(ensureCalls == 1 && admitCalls == 1 && failCalls == 1);
+    seed(50, 1, 1); admitOk = 0;
+    assert(!prepareMonsterHistory(&d));
+    assert(!ensureCalls && admitCalls == 1 && failCalls == 1);
+    puts("Session readiness PASS: fresh, empty, resumed, repeat, missing owners and failed admission");
+}
+'''
+with tempfile.TemporaryDirectory() as d:
+    p = Path(d) / "ready.c"
+    exe = Path(d) / "ready"
+    p.write_text(prepare_fixture + prepare + prepare_checks)
+    subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                    str(p), "-o", str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)
