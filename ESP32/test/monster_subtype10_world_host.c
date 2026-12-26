@@ -716,7 +716,115 @@ static void exerciseSubtype7Radial(void){
     puts("[SUBTYPE10-S7-RADIAL] PASS two-families=one-journal extend=atomic priorSpecial=required finalSpecial=all rollback=global finish=all borrow=precommit-only");
 }
 
+
+static void exerciseCommittedDeath(void){
+    enum { count=5 };
+    const uint32_t arena=123U;
+    EspNativeGameplayMonsterRecord records[count]={0};
+    EspNativeGameplayMonsterPositionRecord position[count]={0};
+    EspNativeGameplayMonsterView monsters={0};
+    EspNativeGameplayMonsterPositionView positions={0};
+    EspNativeSubtype10DeathOrigins origins={0};
+    monsters.count=positions.count=count;
+    monsters.sourceArenaFNV1a=positions.sourceArenaFNV1a=arena;
+    monsters.records=records;positions.records=position;positions.active=1U;
+    for(unsigned i=0;i<count;++i){
+        records[i].spriteIndex=position[i].spriteIndex=(uint16_t)(i+10);
+        records[i].alive=1U;records[i].defTile=(uint16_t)i;
+        position[i].tileIndex=(uint16_t)i;
+        position[i].worldX=(uint16_t)(32U+i*64U);position[i].worldY=32U;
+    }
+    const uint16_t initial[]={12U};
+    const uint16_t observed[]={12U,10U,14U};
+    assert(EspNativeSubtype10World_beginFreshMap(arena,count,
+        &monsters,&positions,&origins,initial,1U));
+    const EspNativeSubtype10World* resident=EspNativeSubtype10World_view(arena);
+    const EspNativeSubtype10World before=*resident;
+    /* Live victims, wrong order, duplicate, wrong position and foreign
+     * unrelated dead records must never publish a partial history. */
+    assert(EspNativeSubtype10World_recordCommittedDeath(10U,255U,&monsters,
+        &positions,&origins,observed,3U)==ESP_MONSTER_DEATH_HISTORY_INVALID);
+    records[0].alive=0U;
+    assert(EspNativeSubtype10DeathOrigin_write(&origins,0U,ESP_SUBTYPE10_DEATH_NORMAL));
+    const uint16_t duplicate[]={12U,10U,10U};
+    assert(EspNativeSubtype10World_recordCommittedDeath(10U,255U,&monsters,
+        &positions,&origins,duplicate,3U)==ESP_MONSTER_DEATH_HISTORY_INVALID);
+    const uint16_t wrongPrefix[]={10U,12U,14U};
+    assert(EspNativeSubtype10World_recordCommittedDeath(10U,255U,&monsters,
+        &positions,&origins,wrongPrefix,3U)==ESP_MONSTER_DEATH_HISTORY_INVALID);
+    const uint16_t foreign[]={12U,10U,99U};
+    assert(EspNativeSubtype10World_recordCommittedDeath(10U,255U,&monsters,
+        &positions,&origins,foreign,3U)==ESP_MONSTER_DEATH_HISTORY_INVALID);
+    assert(EspNativeSubtype10World_recordCommittedDeath(10U,255U,&monsters,
+        &positions,&origins,NULL,0U)==ESP_MONSTER_DEATH_HISTORY_INVALID);
+    positions.sourceArenaFNV1a=arena+1U;
+    assert(EspNativeSubtype10World_recordCommittedDeath(10U,255U,&monsters,
+        &positions,&origins,observed,3U)==ESP_MONSTER_DEATH_HISTORY_INVALID);
+    positions.sourceArenaFNV1a=arena;
+    records[1].alive=0U;
+    assert(EspNativeSubtype10DeathOrigin_write(&origins,1U,ESP_SUBTYPE10_DEATH_NORMAL));
+    assert(EspNativeSubtype10World_recordCommittedDeath(10U,255U,&monsters,
+        &positions,&origins,observed,3U)==ESP_MONSTER_DEATH_HISTORY_INVALID);
+    records[1].alive=1U;
+    assert(EspNativeSubtype10DeathOrigin_write(&origins,1U,ESP_SUBTYPE10_DEATH_UNKNOWN));
+    assert(EspNativeSubtype10DeathOrigin_write(&origins,0U,ESP_SUBTYPE10_DEATH_SPECIAL));
+    assert(EspNativeSubtype10World_recordCommittedDeath(10U,255U,&monsters,
+        &positions,&origins,observed,3U)==ESP_MONSTER_DEATH_HISTORY_INVALID);
+    assert(!memcmp(resident,&before,sizeof before));
+    assert(EspNativeSubtype10DeathOrigin_write(&origins,0U,ESP_SUBTYPE10_DEATH_NORMAL));
+    assert(EspNativeSubtype10World_recordCommittedDeath(10U,255U,&monsters,
+        &positions,&origins,observed,3U)==ESP_MONSTER_DEATH_HISTORY_COMMITTED);
+    assert(resident->lifecycle.activeCount==2U&&
+        resident->lifecycle.activeOrdinals[0]==2U&&resident->lifecycle.activeOrdinals[1]==4U);
+    assert(resident->lifecycle.inactive.count==3U&&
+        resident->lifecycle.inactive.sprites[0]==11U&&
+        resident->lifecycle.inactive.sprites[1]==13U&&
+        resident->lifecycle.inactive.sprites[2]==10U);
+    assert(EspNativeMonsterLifecycle_raw(&resident->lifecycle,0U)==ESP_NATIVE_MONSTER_FATE_CORPSE);
+    assert(EspNativeMonsterDropOnce_raw(&resident->lifecycle.drops,0U)==ESP_NATIVE_DROP_ONCE_SPENT);
+    const EspNativeSubtype10World first=*resident;
+    assert(EspNativeSubtype10World_recordCommittedDeath(10U,255U,&monsters,
+        &positions,&origins,observed,3U)==ESP_MONSTER_DEATH_HISTORY_INVALID);
+    assert(!memcmp(resident,&first,sizeof first));
+    /* A second committed death keeps the prior dead observation in the old
+     * gate, admits a new living member, and records the real hidden fate. */
+    const uint16_t nextObserved[]={12U,10U,14U,13U};
+    records[4].alive=0U;
+    assert(EspNativeSubtype10DeathOrigin_write(&origins,4U,ESP_SUBTYPE10_DEATH_GIB));
+    const uint16_t duplicateDead[]={12U,10U,10U,14U,13U};
+    assert(EspNativeSubtype10World_recordCommittedDeath(14U,0U,&monsters,
+        &positions,&origins,duplicateDead,5U)==ESP_MONSTER_DEATH_HISTORY_INVALID);
+    assert(!memcmp(resident,&first,sizeof first));
+    assert(EspNativeSubtype10World_recordCommittedDeath(14U,0U,&monsters,
+        &positions,&origins,nextObserved,4U)==ESP_MONSTER_DEATH_HISTORY_COMMITTED);
+    assert(resident->lifecycle.activeCount==2U&&
+        resident->lifecycle.activeOrdinals[0]==2U&&resident->lifecycle.activeOrdinals[1]==3U);
+    assert(resident->lifecycle.inactive.sprites[0]==11U&&
+        resident->lifecycle.inactive.sprites[1]==10U&&resident->lifecycle.inactive.sprites[2]==14U);
+    assert(EspNativeMonsterLifecycle_raw(&resident->lifecycle,4U)==ESP_NATIVE_MONSTER_FATE_HIDDEN);
+    assert(EspNativeMonsterDropOnce_raw(&resident->lifecycle.drops,4U)==ESP_NATIVE_DROP_ONCE_AVAILABLE);
+    assert(EspNativeSubtype10Reservations_valid(&resident->reservations,
+        &resident->lifecycle,&monsters,&positions,&origins));
+    /* Death of an unobserved, still-inactive member retains its ordinal. */
+    records[1].alive=0U;
+    assert(EspNativeSubtype10DeathOrigin_write(&origins,1U,ESP_SUBTYPE10_DEATH_NORMAL));
+    assert(EspNativeSubtype10World_recordCommittedDeath(11U,100U,&monsters,
+        &positions,&origins,nextObserved,4U)==ESP_MONSTER_DEATH_HISTORY_COMMITTED);
+    assert(resident->lifecycle.inactive.sprites[0]==11U);
+    assert(EspNativeSubtype10Reservations_valid(&resident->reservations,
+        &resident->lifecycle,&monsters,&positions,&origins));
+    assert(EspNativeSubtype10World_retire(arena));
+    assert(EspNativeSubtype10World_beginLegacyLoad(arena,count,&monsters,&positions));
+    const EspNativeSubtype10World old=*EspNativeSubtype10World_view(arena);
+    assert(EspNativeSubtype10World_recordCommittedDeath(11U,255U,&monsters,
+        &positions,&origins,nextObserved,4U)==ESP_MONSTER_DEATH_HISTORY_UNKNOWN);
+    assert(!memcmp(&old,EspNativeSubtype10World_view(arena),sizeof old));
+    assert(EspNativeSubtype10World_retire(arena));
+    puts("[MONSTERHISTORY-HOST] PASS direct=3 duplicate/prefix/foreign/position/origin/other-death=closed unknown=unchanged");
+}
+
 int main(void){
+    exerciseCommittedDeath();
     exerciseSubtype7Radial();
     exerciseSubtype7Journal();
     exercise(0U);exercise(1U);exercise(ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT);

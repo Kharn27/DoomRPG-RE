@@ -25,6 +25,8 @@
 #include "esp_native_subtype10_death_origin.h"
 #include "esp_native_subtype10_presentation.h"
 #include "esp_native_subtype10_world.h"
+#include "esp_native_gameplay_monster_activation.h"
+#include "esp_native_gameplay_monster_position.h"
 #include "esp_native_monster_sfx_table.h"
 #include "esp_native_monster_death_consequence.h"
 #include "esp_native_audio_intent.h"
@@ -605,6 +607,28 @@ static int prepareDeathAfterXp(
     return EspNativeGameplayMonsterDrop_prepare(*outDropRoll, before, outPlan);
 }
 
+/* Generic combat owns the actual death and drop results. Publish the
+ * observation only after its existing irreversible boundary. Old checkpoints
+ * remain explicitly UNKNOWN; an unsupported or unmirrored prior mutation
+ * leaves the history unchanged and later consumers fail their validation. */
+static void recordCommittedDeathHistory(uint16_t sprite,uint32_t dropRoll) {
+    const EspNativeGameplayMonsterView* monsters=EspNativeGameplayMonsterState_view();
+    const EspNativeSubtype10World* history=monsters?
+        EspNativeSubtype10World_view(monsters->sourceArenaFNV1a):NULL;
+    if(!history||!history->lifecycle.orderKnown)return;
+    const EspNativeGameplayMonsterPositionView* positions=NULL;
+    const uint16_t* observed=NULL;
+    uint32_t observedCount=0U;
+    EspNativeMonsterDeathHistoryResult result=ESP_MONSTER_DEATH_HISTORY_INVALID;
+    if(EspNativeGameplayMonsterPosition_borrow(monsters->sourceArenaFNV1a,&positions)&&
+       EspNativeGameplayMonsterActivation_initialOrder(monsters->sourceArenaFNV1a,
+           &observed,&observedCount))
+        result=EspNativeSubtype10World_recordCommittedDeath(sprite,dropRoll,
+            monsters,positions,&combatOwner.deathOrigins,observed,observedCount);
+    printf("[MONSTERHISTORY] DEATH sprite=%u result=%s origin=committed-combat\n",
+        (unsigned)sprite,result==ESP_MONSTER_DEATH_HISTORY_COMMITTED?"COMMIT":"REFUSED");
+}
+
 static void logFrame(const MonsterCombatPending* pending,
                      const char* phase,
                      const EspNativeGameplayFrameStats* frame) {
@@ -1103,6 +1127,9 @@ static int servicePending(DoomRPG_t* runtime) {
         }
         dropMaterialized = 1;
     }
+
+    if (lethal && !deathBlast)
+        recordCommittedDeathHistory(targetBefore.spriteIndex, dropRoll);
 
     /*
      * Queue the result text here (legacy stage-2 timing) while the already-armed

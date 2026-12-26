@@ -109,6 +109,15 @@ ROTATION_BORROWS = {
 }
 
 def restore_pre_subtype10_rotation_borrows(name: str, data: bytes) -> bytes:
+    if name == "esp_native_gameplay_monster_combat.c":
+        for old, new in (
+            (b'#include "esp_native_subtype10_world.h"\n', b'#include "esp_native_subtype10_world.h"\n#include "esp_native_gameplay_monster_activation.h"\n#include "esp_native_gameplay_monster_position.h"\n'),
+            (b'static void logFrame(const MonsterCombatPending* pending,', b'/* Generic combat owns the actual death and drop results. Publish the\n * observation only after its existing irreversible boundary. Old checkpoints\n * remain explicitly UNKNOWN; an unsupported or unmirrored prior mutation\n * leaves the history unchanged and later consumers fail their validation. */\nstatic void recordCommittedDeathHistory(uint16_t sprite,uint32_t dropRoll) {\n    const EspNativeGameplayMonsterView* monsters=EspNativeGameplayMonsterState_view();\n    const EspNativeSubtype10World* history=monsters?\n        EspNativeSubtype10World_view(monsters->sourceArenaFNV1a):NULL;\n    if(!history||!history->lifecycle.orderKnown)return;\n    const EspNativeGameplayMonsterPositionView* positions=NULL;\n    const uint16_t* observed=NULL;\n    uint32_t observedCount=0U;\n    EspNativeMonsterDeathHistoryResult result=ESP_MONSTER_DEATH_HISTORY_INVALID;\n    if(EspNativeGameplayMonsterPosition_borrow(monsters->sourceArenaFNV1a,&positions)&&\n       EspNativeGameplayMonsterActivation_initialOrder(monsters->sourceArenaFNV1a,\n           &observed,&observedCount))\n        result=EspNativeSubtype10World_recordCommittedDeath(sprite,dropRoll,\n            monsters,positions,&combatOwner.deathOrigins,observed,observedCount);\n    printf("[MONSTERHISTORY] DEATH sprite=%u result=%s origin=committed-combat\\n",\n        (unsigned)sprite,result==ESP_MONSTER_DEATH_HISTORY_COMMITTED?"COMMIT":"REFUSED");\n}\n\nstatic void logFrame(const MonsterCombatPending* pending,'),
+            (b'    /*\n     * Queue the result text here (legacy stage-2 timing) while the already-armed\n', b'    if (lethal && !deathBlast)\n        recordCommittedDeathHistory(targetBefore.spriteIndex, dropRoll);\n\n    /*\n     * Queue the result text here (legacy stage-2 timing) while the already-armed\n'),
+        ):
+            assert data.count(new)==1, "generic death history delta drift"
+            data=data.replace(new,old,1)
+        assert hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()=="559b3271f13c83fc7c5dd9422eb8bcc6c0ab4aca"
     if name not in ROTATION_BORROWS:
         return data
     blob, body = ROTATION_BORROWS[name]
@@ -145,6 +154,12 @@ def check_fresh_routes(src):
         restore_pre_subtype10_rotation_borrows(name, (src / name).read_bytes())
     for name in EDITS:
         restore_pre_subtype10_world_fresh(name, (src / name).read_bytes())
+    combat = (src / "esp_native_gameplay_monster_combat.c").read_text()
+    pending = combat[combat.index("static int servicePending("):]
+    publish = "recordCommittedDeathHistory(targetBefore.spriteIndex, dropRoll);"
+    assert pending.count(publish)==1 and combat.count(publish)==1
+    assert pending.index("goto direct_render_rollback;", pending.index("if (lethal && !deathBlast &&")) < pending.index(publish)
+    assert pending.index("if (!EspNativeGameplayFrame_renderTurn(") < pending.index(publish)
     state = (src / "esp_native_gameplay_monster_state.c").read_text()
     action = state[state.index("int EspNativeGameplayMonsterState_actionService("):state.index("void EspNativeGameplayMonsterState_actionReset(")]
     bind = "EspNativeGameplaySession_admitMonsterHistory()"

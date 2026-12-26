@@ -161,6 +161,80 @@ EspNativeSubtype10LivingResult EspNativeSubtype10World_commitActivationBatch(
     return ESP_SUBTYPE10_LIVING_COMMITTED;
 }
 
+EspNativeMonsterDeathHistoryResult EspNativeSubtype10World_recordCommittedDeath(
+    uint16_t sprite,uint32_t dropRoll,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,
+    const uint16_t* observed,uint32_t observedCount){
+    if(subtype7Busy||!monsters||
+       !EspNativeSubtype10World_view(monsters->sourceArenaFNV1a)||
+       !EspNativeMonsterLifecycle_shapeValid(&world.lifecycle,monsters))
+        return ESP_MONSTER_DEATH_HISTORY_INVALID;
+    if(!world.lifecycle.orderKnown)
+        return ESP_MONSTER_DEATH_HISTORY_UNKNOWN;
+    const int victim=EspNativeMonsterLifecycle_ordinal(monsters,sprite);
+    if(victim<0||!origins||observedCount>monsters->count||
+       (observedCount&&!observed)||monsters->records[victim].alive||
+       EspNativeMonsterLifecycle_raw(&world.lifecycle,(uint16_t)victim)!=
+           ESP_NATIVE_MONSTER_FATE_LIVE||
+       EspNativeSubtype10Reservations_raw(&world.reservations,(uint16_t)victim)||
+       EspNativeMonsterDropOnce_raw(&world.lifecycle.drops,(uint16_t)victim)!=
+           ESP_NATIVE_DROP_ONCE_AVAILABLE)
+        return ESP_MONSTER_DEATH_HISTORY_INVALID;
+    const EspNativeSubtype10DeathOrigin origin=EspNativeSubtype10DeathOrigin_read(
+        origins,(uint16_t)victim);
+    if(origin!=ESP_SUBTYPE10_DEATH_NORMAL&&origin!=ESP_SUBTYPE10_DEATH_GIB)
+        return ESP_MONSTER_DEATH_HISTORY_INVALID;
+
+    EspNativeMonsterLifecycle next=world.lifecycle;
+    uint8_t seen[ESP_SUBTYPE10_RESERVATION_BYTES]={0};
+    uint16_t liveObserved=0U;
+    /* Import the real ordered gate, not a BSP rescan. Previously admitted
+     * living members must be its exact prefix. A new observation after the
+     * attack frame removes only its own inactive member, so it commutes
+     * with the victim's removal and tail insertion. */
+    for(uint32_t i=0U;i<observedCount;++i){
+        const int ordinal=EspNativeMonsterLifecycle_ordinal(monsters,observed[i]);
+        if(ordinal<0)return ESP_MONSTER_DEATH_HISTORY_INVALID;
+        uint8_t* bits=&seen[(unsigned)ordinal>>3U];
+        const uint8_t mask=(uint8_t)(1U<<((unsigned)ordinal&7U));
+        if(*bits&mask)return ESP_MONSTER_DEATH_HISTORY_INVALID;
+        *bits|=mask;
+        if(EspNativeMonsterLifecycle_raw(&next,(uint16_t)ordinal)!=
+            ESP_NATIVE_MONSTER_FATE_LIVE)continue;
+        if(ordinal!=victim&&monsters->records[ordinal].alive!=1U)
+            return ESP_MONSTER_DEATH_HISTORY_INVALID;
+        if(liveObserved<world.lifecycle.activeCount){
+            if(world.lifecycle.activeOrdinals[liveObserved]!=(uint16_t)ordinal)
+                return ESP_MONSTER_DEATH_HISTORY_INVALID;
+        }else if(!EspNativeMonsterLifecycle_moveToActive(
+            &next,(uint16_t)ordinal,observed[i]))
+            return ESP_MONSTER_DEATH_HISTORY_INVALID;
+        ++liveObserved;
+    }
+    if(liveObserved<world.lifecycle.activeCount)
+        return ESP_MONSTER_DEATH_HISTORY_INVALID;
+    if(EspNativeMonsterLifecycle_activeIndex(&next,(uint16_t)victim)>=0&&
+       !EspNativeMonsterLifecycle_moveToInactive(&next,(uint16_t)victim,sprite))
+        return ESP_MONSTER_DEATH_HISTORY_INVALID;
+    EspNativeMonsterDropOncePlan drop;
+    if(!EspNativeMonsterDropOnce_prepare(&next.drops,next.drops.arena,
+       next.drops.roster,next.drops.count,(uint16_t)victim,
+       monsters->records[victim].subtype,dropRoll,&drop)||
+       !EspNativeMonsterDropOnce_commit(&next.drops,&drop,
+       next.drops.arena,next.drops.roster,next.drops.count))
+        return ESP_MONSTER_DEATH_HISTORY_INVALID;
+    EspNativeMonsterLifecycle_write(&next,(uint16_t)victim,
+        origin==ESP_SUBTYPE10_DEATH_GIB?ESP_NATIVE_MONSTER_FATE_HIDDEN:
+                                        ESP_NATIVE_MONSTER_FATE_CORPSE);
+    if(!EspNativeSubtype10Reservations_valid(&world.reservations,&next,
+        monsters,positions,origins))
+        return ESP_MONSTER_DEATH_HISTORY_INVALID;
+    world.lifecycle=next;
+    return ESP_MONSTER_DEATH_HISTORY_COMMITTED;
+}
+
 /* This identity guards the caller-owned journal against same-arena
  * retirement and admission/reload ABA. A single transaction may be open.
  * Neither counter nor active flag is resident monster history or SAVE data. */
