@@ -2629,6 +2629,12 @@ bool captureRecord(
 }
 
 bool saveNow(void) {
+#if defined(DOOMRPG_NATIVE_DEATH_TEST) && DOOMRPG_NATIVE_DEATH_TEST
+    // Qualification cannot serialize the additional native transaction owners
+    // into the existing checkpoint format. Never overwrite a player's save.
+    printf("[NATIVE-DEATH-TEST] SAVE-REFUSED profile=read-only\n");
+    return false;
+#endif
     NativeSaveRecordV5& record = saveWorkspace.write;
     EspNativeGameplayCrateTransformSnapshot crateTransforms;
     EspMapAutomapSnapshot automap;

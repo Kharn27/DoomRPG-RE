@@ -1114,6 +1114,75 @@ static void exercisePreparedWorld(const EspNativeSubtype7Catalog* fresh) {
     }
 }
 
+/* Compile the actual direct adapter with the real spatial/drop/catalog/history
+ * owners; only the outer MonsterCombat owner and record storage are fixtures. */
+#include "esp_player_view_state.h"
+static struct {
+    struct { unsigned active, spriteIndex; } pending;
+    EspNativeSubtype10DeathOrigins deathOrigins;
+} combatOwner,combatRollbackOwner;
+static void recordDeathOrigin(const EspNativeGameplayMonsterRecord* m,EspNativeSubtype10DeathOrigin o) {
+    const int ordinal=EspNativeMonsterLifecycle_ordinal(&fixtureMonsterView,m->spriteIndex);
+    assert(ordinal>=0 && EspNativeSubtype10DeathOrigin_write(&combatOwner.deathOrigins,(uint16_t)ordinal,o));
+}
+#include "esp_native_gameplay_prepared_death_test.inc"
+static unsigned directCommits,directRefusals;
+static void exerciseDirectAdapter(const EspNativeSubtype7Catalog* fresh) {
+    const uint32_t arena=fresh->arenaFNV;
+    const EspNativeGameplayMonsterPositionView* positions=NULL;
+    EspNativeGameplayMonsterPositionSnapshot before,after;
+    EspMapSpriteTopologyMonsterSnapshot topBefore,topAfter;
+    EspNativeGameplayMonsterDropSnapshot dropBefore,dropAfter;
+    EspNativeSubtype7Catalog catalog;
+    assert(EspNativeGameplayMonsterPosition_borrow(arena,&positions));
+    assert(EspNativeGameplayMonsterPosition_snapshot(&before));
+    assert(EspMapSpriteTopology_snapshotMonsters(&topBefore));
+    assert(EspNativeGameplayMonsterDrop_snapshot(&dropBefore));
+    for(unsigned i=0;i<fresh->count;++i) {
+        EspNativeGameplayMonsterRecord* root=fixtureMutable(fresh->records[i].parentSprite);
+        assert(root&&root->alive);
+        const EspNativeGameplayMonsterRecord originalRoot=*root;
+        memset(&combatOwner,0,sizeof combatOwner);
+        combatOwner.pending.active=1;
+        combatOwner.pending.spriteIndex=root->spriteIndex;
+        combatRollbackOwner=combatOwner;
+        EspPlayerViewState player={0};
+        player.destX=32; player.destY=32;
+        EspNativeGameplayMonsterDropSpawnPlan drop;
+        assert(EspNativeGameplayMonsterDrop_prepare(255U,root,&drop));
+        assert(!preparedDirectDeathReady(root)); /* no admitted history */
+        assert(EspNativeSubtype10World_begin(ESP_SUBTYPE10_WORLD_FRESH_MAP,
+            &fixtureMonsterView,positions,&combatOwner.deathOrigins));
+        const EspNativeSubtype10World original=*EspNativeSubtype10World_view(arena);
+        assert(preparedDirectDeathReady(root));
+        /* Fail after opening history and staging the actual drop/death. */
+        crateResident=0;
+        assert(commitPreparedDirectDeath(root,&originalRoot,&player,&drop,255U)==0);
+        crateResident=1;
+        assert(!memcmp(root,&originalRoot,sizeof originalRoot));
+        assert(!memcmp(&combatOwner.deathOrigins,&combatRollbackOwner.deathOrigins,sizeof combatOwner.deathOrigins));
+        assert(!memcmp(EspNativeSubtype10World_view(arena),&original,sizeof original));
+        assert(EspNativeSubtype7Owner_snapshot(&catalog)&&!memcmp(&catalog,fresh,sizeof catalog));
+        assert(EspNativeGameplayMonsterDrop_snapshot(&dropAfter)&&!memcmp(&dropAfter,&dropBefore,sizeof dropBefore));
+        assert(EspNativeGameplayMonsterPosition_snapshot(&after)&&!memcmp(&before,&after,sizeof before));
+        assert(EspMapSpriteTopology_snapshotMonsters(&topAfter)&&!memcmp(&topBefore,&topAfter,sizeof topBefore));
+        ++directRefusals;
+        assert(commitPreparedDirectDeath(root,&originalRoot,&player,&drop,255U)==1);
+        assert(!root->alive && !preparedDirectScratch.history.open && !preparedDirectDeathReady(&originalRoot));
+        assert(EspNativeSubtype7Spatial_isPublished(&preparedDirectScratch.spatial));
+        assert(EspNativeSubtype7Owner_snapshot(&catalog)&&!memcmp(&catalog,&preparedDirectScratch.births.owner.after,sizeof catalog));
+        ++directCommits;
+        /* Fixture teardown only: production never undoes a sealed commit. */
+        assert(EspNativeSubtype7Spatial_undo(&preparedDirectScratch.spatial)==ESP_NATIVE_SUBTYPE7_JOINT_RESTORED);
+        *root=originalRoot;
+        assert(EspNativeGameplayMonsterDrop_restore(&dropBefore));
+        assert(EspNativeSubtype7Owner_restore(fresh));
+        assert(EspNativeSubtype10World_retire(arena));
+        assert(EspNativeGameplayMonsterPosition_snapshot(&after)&&!memcmp(&before,&after,sizeof before));
+        assert(EspMapSpriteTopology_snapshotMonsters(&topAfter)&&!memcmp(&topBefore,&topAfter,sizeof topBefore));
+    }
+}
+
 static void exerciseWorld(const EspNativeSubtype7Catalog* fresh,const uint8_t* lineExpected,
                           const uint8_t* worldExpected,const EspAssetPackEntry* entry) {
     if(!fresh->count)return;
@@ -1199,6 +1268,7 @@ static void exerciseWorld(const EspNativeSubtype7Catalog* fresh,const uint8_t* l
     }
     exerciseBirthBatch(fresh);
     exercisePreparedWorld(fresh);
+    exerciseDirectAdapter(fresh);
     assert(allocations==a && reads==r && projected==p);
     EspNativeSubtype7Owner_reset();
     EspNativeGameplayMonsterDrop_reset();
@@ -1282,6 +1352,8 @@ static void exercise(const uint8_t* sp,size_t sb,const uint8_t* lines,size_t lb,
 int main(void) {
 '''+ '\n'.join(cases)+r'''
     assert(parents==19U && children==38U && ownerCases==19U);
+    assert(directCommits==19U && directRefusals==19U);
+    printf("[NATIVE-DEATH-TEST] HOST PASS commits=%u exactRefusals=%u\n",directCommits,directRefusals);
     printf("[SUBTYPE7-CHECKPOINT] PASS combinations=%u exact LE roundtrip; length, identity, flag and tail refusals\n",checkpointCases);
     printf("[SUBTYPE7-MIGRATION] PASS accepted=%u refused=%u guarded historical candidates and cross-owner witnesses\n",migrationAccept,migrationRefuse);
     printf("[SUBTYPE7-COMPATIBILITY] PASS accepted=%u refused=%u birth classes and independent fate witnesses\n",compatibilityAccept,compatibilityRefuse);
@@ -1319,7 +1391,7 @@ int main(void) {
                            (src/'esp_native_gameplay_sprite_overlay.c').read_text())
         subprocess.run(['cc','-std=c11','-O2','-Wall','-Wextra','-Werror',
                         '-ffunction-sections','-fdata-sections',
-                        '-I'+str(ROOT/'ESP32/include'),'-I'+str(ROOT/'ESP32/test/host_include'),
+                        '-I'+str(ROOT/'ESP32/include'),'-I'+str(ROOT/'ESP32/test/host_include'),'-I'+str(src),
                         str(source),str(overlay),*[str(src/f) for f in ('esp_map_access.c','esp_map_events.c','esp_map_sprite_topology.c','esp_native_subtype7_catalog.c','esp_native_subtype7_owner.c','esp_native_subtype7_checkpoint.c','esp_native_subtype7_migration.c','esp_native_subtype7_compatibility.c','esp_native_subtype7_restore.c','esp_native_subtype7_topology_restore.c','esp_native_gameplay_monster_position.c','esp_native_subtype7_world.c','esp_native_subtype10_world.c','esp_map_line_topology_query.c','esp_map_line_state.c','esp_map_line_texture_state.c','esp_entity_def_type_catalog.c','esp_native_gameplay_monster_drop.c')],
                         *migration_validator_sources(work),
                         '-Wl,--gc-sections','-o',str(binary)],check=True)

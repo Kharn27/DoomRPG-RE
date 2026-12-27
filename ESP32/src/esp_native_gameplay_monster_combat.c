@@ -25,6 +25,9 @@
 #include "esp_native_subtype10_death_origin.h"
 #include "esp_native_subtype10_presentation.h"
 #include "esp_native_subtype10_world.h"
+#if defined(DOOMRPG_NATIVE_DEATH_TEST) && DOOMRPG_NATIVE_DEATH_TEST
+#include "esp_native_subtype7_world.h"
+#endif
 #include "esp_native_gameplay_monster_activation.h"
 #include "esp_native_gameplay_monster_position.h"
 #include "esp_native_monster_sfx_table.h"
@@ -597,6 +600,10 @@ static uint16_t consumeDeathSound(DoomRPG_t* runtime,
     return deathSounds[subtype][pick % count];
 }
 
+#if defined(DOOMRPG_NATIVE_DEATH_TEST) && DOOMRPG_NATIVE_DEATH_TEST
+#include "esp_native_gameplay_prepared_death_test.inc"
+#endif
+
 /* MONSTER-DEATH-P1: shared post-XP, pre-drop-commit stage for the direct
  * and barrel-radius pathways. The CALLER has already applied XP (including
  * any level-up RNG), and still owns the complete world/player/RNG rollback.
@@ -615,7 +622,11 @@ static int prepareDeathAfterXp(
     if (runtime == NULL || before == NULL || ioRngCalls == NULL ||
         outPlan == NULL || outSound == NULL || outDropRoll == NULL ||
         before->subtype >= MONSTER_SUBTYPE_COUNT || gib > 1U ||
-        (specialDeath(before->subtype) && before->subtype != 8U)) return 0;
+        (specialDeath(before->subtype) && before->subtype != 8U
+#if defined(DOOMRPG_NATIVE_DEATH_TEST) && DOOMRPG_NATIVE_DEATH_TEST
+         && !preparedDirectDeathReady(before)
+#endif
+         )) return 0;
     *outSound = gib != 0U
         ? 5091U : consumeDeathSound(runtime, before->subtype, ioRngCalls);
     *outDropRoll = (uint32_t)DoomRPG_randNextInt(EspNativeProcessRng_live());
@@ -834,6 +845,10 @@ static int servicePending(DoomRPG_t* runtime) {
     int lethal = 0;
     int gib = 0;
     int deathBlast = 0;
+#if defined(DOOMRPG_NATIVE_DEATH_TEST) && DOOMRPG_NATIVE_DEATH_TEST
+    int preparedNativeDeath = 0;
+    int preparedNativeRecovery = 0;
+#endif
     int blastSnapshot = 0;
     EspNativeGameplayDeathBlastPlan blastPlan = {0};
     EspNativeGameplayDeathBlastResult blastResult = {0};
@@ -914,6 +929,10 @@ static int servicePending(DoomRPG_t* runtime) {
             deathBlast = EspNativeGameplayActionEngine_prepareDeathBlast(
                 target->spriteIndex, &blastPlan);
         }
+#if defined(DOOMRPG_NATIVE_DEATH_TEST) && DOOMRPG_NATIVE_DEATH_TEST
+        preparedNativeDeath = lethal && preparedDirectDeathReady(&targetBefore);
+        if (!preparedNativeDeath)
+#endif
         if (lethal && specialDeath(target->subtype) && !deathBlast) {
             *target = targetBefore;
             (*EspNativeProcessRng_live()) = randomBefore;
@@ -971,9 +990,15 @@ static int servicePending(DoomRPG_t* runtime) {
                                  roll.totalDamage,
                                  roll.totalArmorDamage,
                                  pending.distance);
+#if defined(DOOMRPG_NATIVE_DEATH_TEST) && DOOMRPG_NATIVE_DEATH_TEST
+            if (!preparedNativeDeath) {
+#endif
             target->alive = 0U;
             recordDeathOrigin(target, deathBlast ? ESP_SUBTYPE10_DEATH_SPECIAL :
                 (gib ? ESP_SUBTYPE10_DEATH_GIB : ESP_SUBTYPE10_DEATH_NORMAL));
+#if defined(DOOMRPG_NATIVE_DEATH_TEST) && DOOMRPG_NATIVE_DEATH_TEST
+            }
+#endif
 
             /* One generic presentation state machine owns every ordinary
              * monster death. Even overkill/gib deaths first render the recovered
@@ -995,7 +1020,11 @@ static int servicePending(DoomRPG_t* runtime) {
                     setCorpseReady(previousDeathSprite, 1);
                 }
             }
+#if defined(DOOMRPG_NATIVE_DEATH_TEST) && DOOMRPG_NATIVE_DEATH_TEST
+            if (deathBlast || preparedNativeDeath) {
+#else
             if (deathBlast) {
+#endif
                 /* Legacy subtype8 hides immediately, gib or normal death. */
                 setGibbed(target->spriteIndex, 1);
                 setCorpseReady(target->spriteIndex, 0);
@@ -1041,6 +1070,17 @@ static int servicePending(DoomRPG_t* runtime) {
                        (unsigned int)pending.spriteIndex);
                 return 1;
             }
+#if defined(DOOMRPG_NATIVE_DEATH_TEST) && DOOMRPG_NATIVE_DEATH_TEST
+            if (preparedNativeDeath) {
+                const int committed=commitPreparedDirectDeath(target,&targetBefore,
+                    view,&dropPlan,dropRoll);
+                if (committed!=1) {
+                    preparedNativeRecovery=committed<0;
+                    goto direct_render_rollback;
+                }
+                dropMaterialized=dropPlan.outcome==ESP_NATIVE_GAMEPLAY_MONSTER_DROP_SPAWN;
+            }
+#endif
             combatOwner.view.xpApplied += xp;
             ++combatOwner.view.kills;
             combatOwner.view.painSpriteIndex = MONSTER_NO_SPRITE;
@@ -1106,6 +1146,16 @@ static int servicePending(DoomRPG_t* runtime) {
                                            (uint8_t)view->viewAngle,
                                            &frame) ||
         (pending.weapon == 4U && frame.finalPresented == 0U)) {
+#if defined(DOOMRPG_NATIVE_DEATH_TEST) && DOOMRPG_NATIVE_DEATH_TEST
+        if (preparedNativeDeath) {
+            /* The logical transaction was sealed before rendering. Never
+             * undo it on a presentation failure or double-publish its owners. */
+            combatOwner.visualRedrawPending=1U;
+            EspNativeGameplayWeapon_cancelAttack();
+            printf("[NATIVE-DEATH-TEST] FRAME-RECOVERY seq=%u committed=yes\n",
+                   (unsigned)pending.sequence);
+        } else
+#endif
         goto direct_render_rollback;
     }
 
@@ -1174,6 +1224,9 @@ static int servicePending(DoomRPG_t* runtime) {
         if (splashLevelUpSequence != 0U) levelUpPopup = 0;
     }
 
+#if defined(DOOMRPG_NATIVE_DEATH_TEST) && DOOMRPG_NATIVE_DEATH_TEST
+    if (!preparedNativeDeath) {
+#endif
     if (lethal && !deathBlast &&
         dropPlan.outcome == ESP_NATIVE_GAMEPLAY_MONSTER_DROP_SPAWN) {
         if (!EspNativeGameplayMonsterDrop_commit(&dropPlan)) {
@@ -1191,6 +1244,9 @@ static int servicePending(DoomRPG_t* runtime) {
 
     if (lethal && !deathBlast)
         recordCommittedDeathHistory(targetBefore.spriteIndex, dropRoll);
+#if defined(DOOMRPG_NATIVE_DEATH_TEST) && DOOMRPG_NATIVE_DEATH_TEST
+    }
+#endif
 
     /*
      * Queue the result text here (legacy stage-2 timing) while the already-armed
@@ -1278,6 +1334,9 @@ static int servicePending(DoomRPG_t* runtime) {
            (unsigned int)playerFNVAfter,
            (unsigned int)ammoBefore,
            (unsigned int)ammoAfter,
+#if defined(DOOMRPG_NATIVE_DEATH_TEST) && DOOMRPG_NATIVE_DEATH_TEST
+           preparedNativeDeath ? "native-prepared-hidden" :
+#endif
            deathBlast ? "hidden+type1-blast" :
            lethal ? (gib ? "death4->gib-hidden/250ms+unlink,gibFX-deferred"
                          : "death4->corpse2/250ms+unlink")
@@ -1346,6 +1405,13 @@ direct_render_rollback:
         (void)EspNativeGameplayHitFeedback_cancel(pending.sequence);
         hitFxArmed = 0;
     }
+#if defined(DOOMRPG_NATIVE_DEATH_TEST) && DOOMRPG_NATIVE_DEATH_TEST
+    if (preparedNativeRecovery) {
+        printf("[NATIVE-DEATH-TEST] RECOVERY-REQUIRED seq=%u renderer=blocked\n",
+               (unsigned)pending.sequence);
+        return 0;
+    }
+#endif
     memset(&frame, 0, sizeof(frame));
     if (!EspNativeGameplayFrame_renderTurn(EspNativeRootOwners_live()->render,
                                            (uint8_t)view->viewAngle,

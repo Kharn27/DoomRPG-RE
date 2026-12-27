@@ -1281,6 +1281,9 @@ jobs:
       - name: Build classic CYD firmware
         working-directory: ESP32
         run: pio run -e esp32-cyd
+      - name: Build read-only native direct-death qualification
+        working-directory: ESP32
+        run: pio run -c platformio-native-death-test.ini -e esp32-cyd-native-death-test-inverted
 
       - name: Build opt-in CYD test runner profiles
         working-directory: ESP32
