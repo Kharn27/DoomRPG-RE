@@ -152,6 +152,8 @@ def restore_pre_subtype10_rotation_borrows(name: str, data: bytes) -> bytes:
     return data
 
 def restore_pre_subtype10_world_fresh(name: str, data: bytes) -> bytes:
+    from native_save_v13_history import restore_pre_native_save_v13
+    data = restore_pre_native_save_v13(name, data)
     # Preserve the exact parent blob for the same-arena reset delta.
     if name=="esp_native_gameplay_session.c" and b"    EspNativeGameplayMonsterActiveSequence_reset();" in data:
         for old,new in (

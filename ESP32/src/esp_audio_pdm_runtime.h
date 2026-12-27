@@ -172,8 +172,11 @@ static void runtimeServiceSaveReserve(PdmRuntimeReserve& reserve){
             EspSdAudioGate::saveBoostHandled().store(true,std::memory_order_release);
         }
         reserve.draining=!boost&&reserve.capacity>reserve.baseCapacity;
-        if(reserve.draining&&reserve.count<=reserve.baseCapacity)
-            reserve.draining=!runtimeResizeReserve(reserve,reserve.baseCapacity);
+        if(reserve.draining&&reserve.count<=reserve.baseCapacity){
+            // A failed shrink must not drain the queue into silence.
+            (void)runtimeResizeReserve(reserve,reserve.baseCapacity);
+            reserve.draining=false;
+        }
     }
 }
 static bool runtimeMusic(PdmRuntimeReserve& reserve) {

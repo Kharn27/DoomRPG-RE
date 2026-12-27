@@ -5,6 +5,8 @@ EDITS = {'esp_native_gameplay_monster_activation_gate.c': [('int EspNativeGamepl
 HASHES = {'esp_native_gameplay_monster_activation_gate.c': '67393211cb2af9abc8d0ede31c59e581b2c6b0b4', 'esp_native_subtype10_world.c': '5b7fcfe73ad2584446dd608480a818a77768237b', 'esp_native_gameplay_monster_combat.c': 'e83b6541b92c7537acab763ef37368302785d01d', 'esp_native_gameplay_monster_active_sequence.c': '4c0b5e7558a699cacb8e8044e036673beec52ccf'}
 
 def restore_pre_native_immediate_revival(name,data):
+    from native_save_v13_history import restore_pre_native_save_v13
+    data = restore_pre_native_save_v13(name, data)
     if name not in EDITS or hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()==HASHES[name]:
         return data
     for new, old in reversed(EDITS[name]):
