@@ -42,6 +42,15 @@ static inline int EspNativeSubtype10World_stageSubtype7Family(
     return 1;
 }
 
+/* Current checkpoint admission, never an old-save migration. */
+int EspNativeSubtype10World_checkpointValid(const EspNativeSubtype10World* candidate,
+    const EspNativeGameplayMonsterView* monsters,const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,const uint16_t* observed,uint32_t observedCount);
+int EspNativeSubtype10World_beginCheckpoint(const EspNativeSubtype10World* candidate,
+    const EspNativeGameplayMonsterView* monsters,const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,const uint16_t* observed,uint32_t observedCount);
+int EspNativeGameplayMonsterCombat_restoreHistory(uint32_t arena,
+    const EspNativeMonsterLifecycle* lifecycle,const EspNativeSubtype10DeathOrigins* origins);
 typedef enum EspNativeSubtype10WorldSource_e {
     ESP_SUBTYPE10_WORLD_FRESH_MAP=1,
     ESP_SUBTYPE10_WORLD_LEGACY_LOAD=2

@@ -60,7 +60,7 @@ int EspNativeGameplayMonsterActivation_getOrdered(uint32_t i,uint16_t* sprite) {
     if(i>=count || i==getOrderedFailAt || sprite==NULL) return 0;
     *sprite=order[i];return 1;
 }
-int EspNativeGameplayMonsterActivation_initialOrder(uint32_t arena,
+int EspNativeGameplayMonsterActivation_currentOrder(uint32_t arena,
     const uint16_t** sprites,uint32_t* n){
     if(arena!=turn.sourceArenaFNV1a||!sprites||!n)return 0;
     *sprites=order;*n=count;return 1;

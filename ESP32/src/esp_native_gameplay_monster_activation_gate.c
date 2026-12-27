@@ -333,7 +333,7 @@ int EspNativeGameplayMonsterActivation_getOrdered(uint32_t ordinal,
     return 1;
 }
 
-int EspNativeGameplayMonsterActivation_initialOrder(uint32_t arena,
+int EspNativeGameplayMonsterActivation_currentOrder(uint32_t arena,
     const uint16_t** outSprites,uint32_t* outCount) {
     if(!arena||!outSprites||!outCount)return 0;
     if(!activationOwner.active){
@@ -343,12 +343,18 @@ int EspNativeGameplayMonsterActivation_initialOrder(uint32_t arena,
         return 1;
     }
     if(activationOwner.active!=1U||activationOwner.sourceArenaFNV1a!=arena||
-       activationOwner.selectionActive||soundRestoreBaseline||
+       activationOwner.selectionActive||
        activationOwner.activeOrderCount>MONSTER_ACTIVATION_MAX_ORDER||
        activationOwner.activatedCount!=activationOwner.activeOrderCount)return 0;
     *outSprites=activationOwner.activeOrderCount?activationOwner.activeOrder:NULL;
     *outCount=activationOwner.activeOrderCount;
     return 1;
+}
+
+int EspNativeGameplayMonsterActivation_initialOrder(uint32_t arena,
+    const uint16_t** outSprites,uint32_t* outCount) {
+    return !soundRestoreBaseline &&
+        EspNativeGameplayMonsterActivation_currentOrder(arena,outSprites,outCount);
 }
 
 int EspNativeGameplayMonsterActivation_publishRevival(uint32_t arena,

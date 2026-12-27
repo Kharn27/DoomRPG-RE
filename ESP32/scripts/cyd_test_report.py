@@ -1121,17 +1121,17 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None, manifest
                 elif suite=="mission_monster" and line.startswith(("MISSION-MONSTER-SAVE ","MISSION-MONSTER-LOAD ","MISSION-MONSTER-RESUME ")):
                     stage=case["pickupStage"]-3
                     expected=[
-                        ("MISSION-MONSTER-SAVE PASS ",{"map":"1","version":"12","bytes":"5604","slot":"10","dirtyCredits":"7","namespace":"CYDTEST","secretLine":str(case["secretLine"]),"savedSecrets":"1","dirtySecrets":"0"}),
-                        ("MISSION-MONSTER-LOAD PASS ",{"map":"1","version":"12","player":"exact","resume":"pending","removed":"1","userIO":"0","secretLine":str(case["secretLine"]),"open":"1"}),
+                        ("MISSION-MONSTER-SAVE PASS ",{"map":"1","version":"13","bytes":"6036","slot":"10","dirtyCredits":"7","namespace":"CYDTEST","secretLine":str(case["secretLine"]),"savedSecrets":"1","dirtySecrets":"0"}),
+                        ("MISSION-MONSTER-LOAD PASS ",{"map":"1","version":"13","player":"exact","resume":"pending","removed":"1","userIO":"0","secretLine":str(case["secretLine"]),"open":"1"}),
                         ("MISSION-MONSTER-RESUME PASS ",{"map":"1","sprite":str(case["crateSprite"]),"total":"30","dead":"1","records":"exact","player":"exact","pose":"exact","script":"exact","immutable":"1","repeat":"exact","queue":"empty","freshFrame":"skipped","sound":"off","visual":"corpse","alive":"0","linked":"0","secrets":"1","secretTotal":"6","lines":"exact","secretLine":str(case["secretLine"]),"lineFNV":case["secretFNV"]})]
                     require(case["secretCommand"] and case["liveSpawn"] and not case["liveReclaim"] and 0<=stage<len(expected) and line.startswith(expected[stage][0]) and all(d.get(k)==v for k,v in expected[stage][1].items()),"invalid monster reload witness")
                     case["pickupStage"]+=1
                     if stage==2: case["liveActive"]=True
                 elif suite=="mission_reload" and line.startswith(("MISSION-RELOAD-SAVE ","MISSION-RELOAD-LOAD ","MISSION-RELOAD-ACTIVE ")):
                     stage=case["missionReloadStage"]
-                    version,picked=("12","1") if i==1 else ("11","unknown")
+                    version,picked=("13","1") if i==1 else ("11","unknown")
                     expected=[
-                        ("MISSION-RELOAD-SAVE PASS ",{"version":version,"bytes":"5604","slot":"10","picked":picked,"dirtyPicked":"2","savedSerial":"1","dirtySerial":"2","creditDelta":"9","namespace":"CYDTEST",**({"source":"generated"} if i==2 else {})}),
+                        ("MISSION-RELOAD-SAVE PASS ",{"version":version,"bytes":"6036" if i==1 else "5604","slot":"10","picked":picked,"dirtyPicked":"2","savedSerial":"1","dirtySerial":"2","creditDelta":"9","namespace":"CYDTEST",**({"source":"generated"} if i==2 else {})}),
                         ("MISSION-RELOAD-LOAD PASS ",{"version":version,"picked":picked,"player":"exact","drops":"exact","resume":"pending","removed":"1","userIO":"0"}),
                         ("MISSION-RELOAD-ACTIVE PASS ",{"map":"9","session":"1","loading":"0","picked":picked,"bsp":"0","player":"exact","drops":"exact","pose":"exact","immutable":"1","queue":"empty","freshFrame":"skipped","sound":"off"})]
                     require(case["liveSpawn"] and not case["liveReclaim"] and stage<len(expected) and line.startswith(expected[stage][0]) and all(d.get(k)==v for k,v in expected[stage][1].items()), "invalid mission reload witness")

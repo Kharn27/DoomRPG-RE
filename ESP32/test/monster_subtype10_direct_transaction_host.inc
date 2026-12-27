@@ -15,7 +15,7 @@ static Render_t directRender;
 static uint16_t directHistoryObserved;
 static uint32_t directHistoryArena;
 static unsigned directHistoryReads;
-int EspNativeGameplayMonsterActivation_initialOrder(uint32_t arena,
+int EspNativeGameplayMonsterActivation_currentOrder(uint32_t arena,
     const uint16_t** outSprites,uint32_t* outCount){
     assert(arena&&arena==directHistoryArena&&outSprites&&outCount);
     ++directHistoryReads;

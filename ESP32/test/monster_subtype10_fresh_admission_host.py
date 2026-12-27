@@ -201,6 +201,7 @@ def run_fresh_admission(src: Path, include: Path) -> None:
     activation = (src / "esp_native_gameplay_monster_activation_gate.c").read_text()
     combat = (src / "esp_native_gameplay_monster_combat.c").read_text()
     bodies = [
+        extract(activation, "int EspNativeGameplayMonsterActivation_currentOrder("),
         extract(activation, "int EspNativeGameplayMonsterActivation_initialOrder("),
         extract(combat, "const EspNativeSubtype10DeathOrigins*\nEspNativeSubtype10World_freshDeathOrigins("),
         extract(combat, "const EspNativeSubtype10DeathOrigins*\nEspNativeSubtype10World_quiescentDeathOrigins("),

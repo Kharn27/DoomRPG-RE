@@ -212,7 +212,7 @@ static int prepareTurnRoster(uint32_t arena){
     uint32_t observedCount=0U;
     int known=0;
     if(history&&history->lifecycle.orderKnown&&history->lifecycle.drops.count&&
-       EspNativeGameplayMonsterActivation_initialOrder(arena,&observed,&observedCount)&&
+       EspNativeGameplayMonsterActivation_currentOrder(arena,&observed,&observedCount)&&
        observedCount==gateCount){
         const EspNativeGameplayMonsterView* monsters=EspNativeGameplayMonsterState_view();
         const EspNativeGameplayMonsterPositionView* positions=NULL;

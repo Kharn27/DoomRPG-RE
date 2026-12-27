@@ -43,7 +43,7 @@ unsigned int Legacy_Random_Get(void);
 
 /* This transaction harness intentionally leaves the real history owner
  * unbound. Any attempted borrow through it would violate the gate path. */
-int EspNativeGameplayMonsterActivation_initialOrder(uint32_t arena,
+int EspNativeGameplayMonsterActivation_currentOrder(uint32_t arena,
                                                       const uint16_t** sprites,
                                                       uint32_t* n) {
     (void)arena; (void)sprites; (void)n;

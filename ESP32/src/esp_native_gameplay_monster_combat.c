@@ -544,7 +544,7 @@ int EspNativeGameplayMonsterCombat_tryReviveNearby(uint16_t caster){
        player->viewY!=player->destY||player->viewAngle!=player->destAngle||
        player->destX<0||player->destX>=2048||player->destY<0||player->destY>=2048||
        !EspNativeGameplayMonsterPosition_borrow(monsters->sourceArenaFNV1a,&positions)||
-       !EspNativeGameplayMonsterActivation_initialOrder(monsters->sourceArenaFNV1a,
+       !EspNativeGameplayMonsterActivation_currentOrder(monsters->sourceArenaFNV1a,
            &observed,&count))return 0;
     const EspNativeSubtype10World* history=EspNativeSubtype10World_view(monsters->sourceArenaFNV1a);
     if(!history||!history->lifecycle.orderKnown){
@@ -788,7 +788,7 @@ static void recordCommittedDeathHistory(uint16_t sprite,uint32_t dropRoll) {
     uint32_t observedCount=0U;
     EspNativeMonsterDeathHistoryResult result=ESP_MONSTER_DEATH_HISTORY_INVALID;
     if(EspNativeGameplayMonsterPosition_borrow(monsters->sourceArenaFNV1a,&positions)&&
-       EspNativeGameplayMonsterActivation_initialOrder(monsters->sourceArenaFNV1a,
+       EspNativeGameplayMonsterActivation_currentOrder(monsters->sourceArenaFNV1a,
            &observed,&observedCount))
         result=EspNativeSubtype10World_recordCommittedDeath(sprite,dropRoll,
             monsters,positions,&combatOwner.deathOrigins,observed,observedCount);
@@ -832,7 +832,7 @@ static void commitSplashDeathHistory(void) {
         EspNativeMonsterDeathHistoryResult result=ESP_MONSTER_DEATH_HISTORY_INVALID;
         if(!splashHistoryInvalid&&monsters&&monsters->sourceArenaFNV1a==splashHistoryArena&&
            EspNativeGameplayMonsterPosition_borrow(splashHistoryArena,&positions)&&
-           EspNativeGameplayMonsterActivation_initialOrder(splashHistoryArena,&observed,&observedCount))
+           EspNativeGameplayMonsterActivation_currentOrder(splashHistoryArena,&observed,&observedCount))
             result=EspNativeSubtype10World_recordCommittedDeaths(splashHistory,splashHistoryCount,
                 monsters,positions,&combatOwner.deathOrigins,observed,observedCount);
         if(result==ESP_MONSTER_DEATH_HISTORY_COMMITTED)projectCommittedCorpseTrims(monsters);
@@ -2101,4 +2101,21 @@ void EspNativeGameplayMonsterCombat_actionReset(void) {
      * A later native new-game owner will reset it exactly once per new game. */
     EspNativeGameplayMonsterCombat_reset();
     EspNativeGameplayMonsterState_actionReset();
+}
+
+/* Reapply stable corpse/gib presentation before the first resumed frame. */
+int EspNativeGameplayMonsterCombat_restoreHistory(uint32_t arena,
+    const EspNativeMonsterLifecycle* life,const EspNativeSubtype10DeathOrigins* origins){
+    if(!life||!origins||life->drops.arena!=arena)return 0;
+    if(!life->drops.count)return 1;
+    const EspNativeGameplayMonsterView* m=EspNativeGameplayMonsterState_view();
+    if(!m||m->sourceArenaFNV1a!=arena||m->count!=life->drops.count||!syncOwner()||
+       combatOwner.pending.active||splashSequenceActive)return 0;
+    combatOwner.deathOrigins=*origins;
+    for(uint16_t i=0;i<m->count;++i){
+        const unsigned fate=EspNativeMonsterLifecycle_raw(life,i);
+        setGibbed(m->records[i].spriteIndex,fate==ESP_NATIVE_MONSTER_FATE_HIDDEN);
+        setCorpseReady(m->records[i].spriteIndex,fate==ESP_NATIVE_MONSTER_FATE_CORPSE);
+    }
+    return 1;
 }

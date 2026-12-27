@@ -40,6 +40,7 @@
 #include "esp_native_gameplay_monster_state.h"
 #include "esp_native_monster_projectile204_contract.h"
 #include "esp_native_gameplay_session.h"
+#include "esp_native_gameplay_save_ui.h"
 #include "esp_native_gameplay_status_message.h"
 #include "esp_native_gameplay_note_prefix.h"
 #include "esp_native_rng_replay_guard.h"
@@ -189,7 +190,7 @@ static void reconcileMonsterHistory(uint32_t arena,const EspNativeSubtype10World
     if(!bound||!bound->lifecycle.orderKnown||!bound->lifecycle.drops.count)return;
     const uint16_t* observed=NULL;
     uint32_t count=0U;
-    if(!EspNativeGameplayMonsterActivation_initialOrder(arena,&observed,&count)||
+    if(!EspNativeGameplayMonsterActivation_currentOrder(arena,&observed,&count)||
        count==sessionState.historyObservedCount||count>=UINT8_MAX||
        sessionState.historyRejectedCount==(uint8_t)(count+1U))return;
     const EspNativeSubtype10DeathOrigins* origins=EspNativeSubtype10World_quiescentDeathOrigins(arena);
@@ -227,7 +228,7 @@ int EspNativeGameplaySession_admitMonsterHistory(void) {
         sessionState.stage!=SESSION_STAGE_ACTIVE))goto reject;
     if(sessionState.historyAdmitted){
         const EspNativeSubtype10World* bound=EspNativeSubtype10World_view(runtime->arenaFNV1a);
-        if(bound&&bound->lifecycle.orderKnown==(sessionState.checkpointResume?0U:1U)){
+        if(bound&&(sessionState.checkpointResume||bound->lifecycle.orderKnown==1U)){
             if(sessionState.stage==SESSION_STAGE_ACTIVE)
                 reconcileMonsterHistory(runtime->arenaFNV1a,bound);
             return 1;
@@ -551,16 +552,21 @@ void EspNativeGameplaySession_service(struct DoomRPG_s* doomRpgBase) {
                  * have been adopted, including the zero-enemy no-allocation case. */
                 const EspMapRuntimeView* runtime = EspMapRuntime_view();
                 if (runtime == NULL || !EspMapRuntime_isLoaded() ||
-                    runtime->mapSpriteCount != topology->spriteCount ||
-                    !EspNativeSubtype10World_beginLegacyLoad(runtime->arenaFNV1a,
-                        topology->enemyCount, monsters, positions)) {
+                    runtime->mapSpriteCount != topology->spriteCount) {
+                    failSession("checkpoint subtype10 history");
+                    return;
+                }
+                const int history=EspNativeGameplaySave_adoptMonsterHistory(runtime->arenaFNV1a,topology->enemyCount);
+                if(!history||(history==1&&!EspNativeSubtype10World_beginLegacyLoad(runtime->arenaFNV1a,
+                        topology->enemyCount,monsters,positions))){
                     failSession("checkpoint subtype10 history");
                     return;
                 }
                 sessionState.historyAdmitted=1U;
-                printf("[SUBTYPE10WORLD] BEGIN source=legacy-load arena=%08x monsters=%u history=unknown\n",
-                       (unsigned int)runtime->arenaFNV1a,
-                       (unsigned int)topology->enemyCount);
+                sessionState.historyObservedCount=(uint8_t)EspNativeGameplayMonsterActivation_count();
+                printf("[SUBTYPE10WORLD] BEGIN source=%s arena=%08x monsters=%u history=%s\n",
+                       history==2?"checkpoint":"legacy-load",(unsigned)runtime->arenaFNV1a,
+                       (unsigned)topology->enemyCount,history==2?"known":"unknown");
 
                 if (topology->enemyCount == 0U) {
                     printf("[ENGINESESSION] RESUME checkpoint=restored monsterState=empty/0 monsterPosition=empty preRender=yes freshFirstFrame=skipped dynamicLines=gameplay-wrapper allocation=none\n");

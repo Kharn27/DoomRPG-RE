@@ -1042,6 +1042,22 @@ static void exerciseCommittedCorpsePile(int batchMode){
     }
     assert(EspNativeSubtype10Reservations_valid(&resident->reservations,&resident->lifecycle,
         &monsters,&positions,&origins));
+    /* Save/load exact native history with four dead observations, two
+     * eligible corpses, spent drops and hidden fates. */
+    const EspNativeSubtype10World checkpoint=*resident;
+    const EspNativeSubtype10DeathOrigins savedOrigins=origins;
+    assert(EspNativeSubtype10World_checkpointValid(&checkpoint,&monsters,&positions,&savedOrigins,active,4U));
+    assert(EspNativeSubtype10World_retire(arena));
+    EspNativeSubtype10World bad=checkpoint;
+    bad.lifecycle.drops.arena++;
+    assert(!EspNativeSubtype10World_beginCheckpoint(&bad,&monsters,&positions,&savedOrigins,active,4U));
+    EspNativeSubtype10DeathOrigins corrupt=savedOrigins;
+    assert(EspNativeSubtype10DeathOrigin_write(&corrupt,3U,ESP_SUBTYPE10_DEATH_GIB));
+    assert(!EspNativeSubtype10World_beginCheckpoint(&checkpoint,&monsters,&positions,&corrupt,active,4U));
+    assert(!EspNativeSubtype10World_view(arena));
+    assert(EspNativeSubtype10World_beginCheckpoint(&checkpoint,&monsters,&positions,&savedOrigins,active,4U));
+    assert(!memcmp(EspNativeSubtype10World_view(arena),&checkpoint,sizeof checkpoint));
+    printf("[MONSTERHISTORY-HOST] PASS checkpoint corpse+hidden+drop exact invalid=closed\n");
     assert(EspNativeSubtype10World_retire(arena));
     printf("[MONSTERHISTORY-HOST] PASS corpse-pile mode=%s hidden=2 eligible=2\n",batchMode?"batch":"direct");
 }

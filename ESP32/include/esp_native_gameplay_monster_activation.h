@@ -53,6 +53,8 @@ int EspNativeGameplayMonsterActivation_getOrdered(uint32_t ordinal,
 
 /* Read-only serialized fresh-bootstrap prefix. No ensure/reset, no
  * activation or audio publication. The borrowed array is not a SAVE image. */
+int EspNativeGameplayMonsterActivation_currentOrder(uint32_t arena,
+    const uint16_t** outSprites,uint32_t* outCount);
 int EspNativeGameplayMonsterActivation_initialOrder(uint32_t arena,
     const uint16_t** outSprites,uint32_t* outCount);
 

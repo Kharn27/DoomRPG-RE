@@ -665,3 +665,33 @@ int EspNativeSubtype10World_beginLegacyLoad(uint32_t arena, uint32_t enemyCount,
     return EspNativeSubtype10World_begin(ESP_SUBTYPE10_WORLD_LEGACY_LOAD,
         monsters,positions,NULL);
 }
+
+/* Check ordered live projection, not the historical dead observations. */
+int EspNativeSubtype10World_checkpointValid(const EspNativeSubtype10World* candidate,
+    const EspNativeGameplayMonsterView* monsters,const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,const uint16_t* observed,uint32_t observedCount){
+    if(!candidate||!monsters||observedCount>monsters->count||
+       (observedCount&&!observed)||!EspNativeSubtype10Reservations_valid(
+       &candidate->reservations,&candidate->lifecycle,monsters,positions,origins))return 0;
+    uint32_t live=0;
+    for(uint32_t i=0;i<observedCount;++i){
+        int ordinal=EspNativeMonsterLifecycle_ordinal(monsters,observed[i]);
+        if(ordinal<0)return 0;
+        for(uint32_t j=0;j<i;++j)if(observed[j]==observed[i])return 0;
+        if(!monsters->records[ordinal].alive)continue;
+        if(live>=candidate->lifecycle.activeCount||
+           candidate->lifecycle.activeOrdinals[live++]!=(uint16_t)ordinal)return 0;
+    }
+    for(uint16_t i=(uint16_t)monsters->count;i<ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT;++i)
+        if(EspNativeSubtype10DeathOrigin_read(origins,i)!=ESP_SUBTYPE10_DEATH_UNKNOWN)return 0;
+    return live==candidate->lifecycle.activeCount;
+}
+
+int EspNativeSubtype10World_beginCheckpoint(const EspNativeSubtype10World* candidate,
+    const EspNativeGameplayMonsterView* monsters,const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,const uint16_t* observed,uint32_t observedCount){
+    if(subtype7Busy||world.lifecycle.drops.arena||
+       !EspNativeSubtype10World_checkpointValid(candidate,monsters,positions,origins,observed,observedCount))return 0;
+    world=*candidate;
+    return 1;
+}

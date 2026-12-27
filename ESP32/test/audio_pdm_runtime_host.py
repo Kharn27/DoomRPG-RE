@@ -140,6 +140,15 @@ int main(){
     assert(runtimeMusic(e)&&runtimeStats.sdWaitMiss==1&&runtimeStats.reserveEmpty==1);
     EspSdAudioGate::blocked=false;
     assert(runtimeMusic(e)&&e.count==1&&e.play==914);
+    // V13 SAVE prefill can sustain the measured 154 ms FAT operation.
+    uint8_t saveStorage[12*kPdmBytes]{};
+    PdmRuntimeReserve save;save.bytes=saveStorage;save.capacity=12;musicFile.pos=0;
+    runtimeStats.sdWaitMiss=runtimeStats.reserveEmpty=0;
+    assert(runtimeRefill(save,12,40)&&save.count==12);
+    EspSdAudioGate::blocked=true;
+    for(unsigned i=0;i<8;++i)assert(runtimeMusic(save)&&runtimeStats.sdWaitMiss==0);
+    assert(save.count==4&&runtimeStats.reserveEmpty==0);
+    EspSdAudioGate::blocked=false;
     // Fallback is explicit and retains source cursor on denied lock.
     PdmRuntimeReserve noReserve;musicFile.pos=0;
     EspSdAudioGate::blocked=true;
@@ -305,12 +314,12 @@ print("P9h axe monster 5136, barrel/trap 5044, no-use 5065, existing routes and 
 # verification and historical promotion / rollback expressions remain.
 save=(src/"esp_native_gameplay_save.cpp").read_text()
 write=body(save,"bool writeExactCurrent(")
-assert write.count("sdTransaction.prepareWrite();")==9
-assert write.count("sdTransaction.finishWrite(")==9
+assert write.count("sdTransaction.prepareWrite();")==10
+assert write.count("sdTransaction.finishWrite(")==10
 commit=body(save,"bool commitRecordAtomicCurrent(")
 assert commit.count("sdTransaction.prepareWrite();")==5
 assert commit.count("sdTransaction.finishWrite(")==7
-assert "while((level=reserveStatus())" in gate and "pdMS_TO_TICKS(80U)+1U" in gate
+assert "while((level=reserveStatus())" in gate and "pdMS_TO_TICKS(target==12U?260U:80U)+1U" in gate
 print("P8e pre-write reserve publication and FAT operation timing boundaries PASS")
 
 # P1f: boot-only Core0 audio uses the same worker but no world pin/cue.
