@@ -150,14 +150,6 @@ int EspNativeGameplayMonsterActivation_initialOrder(uint32_t arena,
     for(unsigned i=0;i<count;++i) observedOrder[i]=(uint16_t)(BASE+i);
     *out=observedOrder; *n=count; return 1;
 }
-int EspNativeGameplayMonsterPosition_borrow(uint32_t arena,
-    const EspNativeGameplayMonsterPositionView** out) {
-    if(arena!=positionView.sourceArenaFNV1a||!out)return 0;
-    *out=&positionView; return 1;
-}
-const EspNativeSubtype10DeathOrigins* EspNativeSubtype10World_quiescentDeathOrigins(uint32_t arena) {
-    return arena==turn.sourceArenaFNV1a?&origins:NULL;
-}
 void EspNativeGameplayMonsterActivation_selectOnly(uint16_t sprite) { selected=sprite; }
 void EspNativeGameplayMonsterActivation_clearSelection(void) { selected=UINT16_MAX; }
 void EspNativeGameplayMonsterActivation_overrideTurnCounters(uint32_t m,uint32_t n) {(void)m;(void)n;}
