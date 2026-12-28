@@ -197,3 +197,48 @@ EspNativeSubtype7JointResult EspNativeSubtype7World_commitPrepared(
     }
     return ESP_NATIVE_SUBTYPE7_JOINT_COMMITTED;
 }
+
+/* V13 stores the SPECIAL origin and the persistent entity bits alongside
+ * the complete roster. A living child with the historical gib bit was
+ * blocked at first birth. A subsequently killed child must not be confused
+ * with that case. No inference from HP, visibility, or current coordinates. */
+int EspNativeSubtype7World_adoptCheckpoint(void) {
+    EspNativeSubtype7Catalog image;
+    if (!EspNativeSubtype7Owner_snapshot(&image)) return 0;
+    if (!image.count) return 1;
+    const EspNativeSubtype10World* history=EspNativeSubtype10World_view(image.arenaFNV);
+    if (!history) return 0;
+    if (!history->lifecycle.orderKnown) return 1;
+    const EspNativeGameplayMonsterView* monsters=EspNativeGameplayMonsterState_view();
+    const EspNativeGameplayMonsterPositionView* positions=NULL;
+    const EspNativeSubtype10DeathOrigins* origins=
+        EspNativeSubtype10World_quiescentDeathOrigins(image.arenaFNV);
+    if (!monsters || !origins ||
+        !EspNativeGameplayMonsterPosition_borrow(image.arenaFNV,&positions) ||
+        !EspNativeSubtype10Reservations_valid(&history->reservations,&history->lifecycle,
+            monsters,positions,origins)) return 0;
+    for (unsigned i=0U;i<image.count;++i) {
+        EspNativeSubtype7CatalogRecord* pair=&image.records[i];
+        const int parent=EspNativeMonsterLifecycle_ordinal(monsters,pair->parentSprite);
+        if (parent<0 || monsters->records[parent].subtype!=7U ||
+            monsters->records[parent].defTile!=pair->parentDef) return 0;
+        const int consumed=EspNativeSubtype10DeathOrigin_read(origins,(uint16_t)parent)
+            ==ESP_SUBTYPE10_DEATH_SPECIAL;
+        if (consumed && (monsters->records[parent].alive ||
+            EspNativeMonsterDropOnce_raw(&history->lifecycle.drops,(uint16_t)parent)
+                !=ESP_NATIVE_DROP_ONCE_SPENT)) return 0;
+        pair->flags=consumed?ESP_NATIVE_SUBTYPE7_CONSUMED:0U;
+        for (unsigned k=1U;k<=2U;++k) {
+            const int child=EspNativeMonsterLifecycle_ordinal(monsters,(uint16_t)(pair->parentSprite+k));
+            if (child<0 || monsters->records[child].subtype!=4U) return 0;
+            if (monsters->records[child].alive &&
+                EspNativeMonsterLifecycle_gibHistory(&history->lifecycle,(uint16_t)child)) {
+                if (!consumed || EspNativeMonsterLifecycle_activeIndex(&history->lifecycle,(uint16_t)child)>=0 ||
+                    EspNativeMonsterDropOnce_raw(&history->lifecycle.drops,(uint16_t)child)
+                        !=ESP_NATIVE_DROP_ONCE_AVAILABLE) return 0;
+                pair->flags|=k==1U?ESP_NATIVE_SUBTYPE7_FIRST_BLOCKED:ESP_NATIVE_SUBTYPE7_SECOND_BLOCKED;
+            }
+        }
+    }
+    return EspNativeSubtype7Owner_restore(&image);
+}

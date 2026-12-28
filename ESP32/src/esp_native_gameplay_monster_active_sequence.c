@@ -14,6 +14,7 @@
 #include "esp_map_sprite_topology.h"
 #include "esp_native_bsp_visibility.h"
 #include "esp_native_gameplay_monster_activation.h"
+#include "esp_native_gameplay_monster_combat.h"
 #include "esp_native_gameplay_monster_active_sequence.h"
 #include "esp_native_gameplay_monster_movement.h"
 #include "esp_native_gameplay_monster_movement_probe.h"
@@ -65,6 +66,10 @@ _Static_assert(ESP_NATIVE_MONSTER_TURN_ROSTER_MAX==
 _Static_assert(sizeof(EspNativeMonsterTurnRoster)==144U,"bounded turn-local receipt");
 
 static ActiveMovementSequencer activeSeq;
+
+void EspNativeGameplayMonsterActiveSequence_reset(void) {
+    memset(&activeSeq,0,sizeof activeSeq);
+}
 
 int EspNativeGameplayMonsterActiveSequence_isBusy(void) {
     return activeSeq.active == 1U && activeSeq.turnInProgress != 0U;
@@ -207,7 +212,7 @@ static int prepareTurnRoster(uint32_t arena){
     uint32_t observedCount=0U;
     int known=0;
     if(history&&history->lifecycle.orderKnown&&history->lifecycle.drops.count&&
-       EspNativeGameplayMonsterActivation_initialOrder(arena,&observed,&observedCount)&&
+       EspNativeGameplayMonsterActivation_currentOrder(arena,&observed,&observedCount)&&
        observedCount==gateCount){
         const EspNativeGameplayMonsterView* monsters=EspNativeGameplayMonsterState_view();
         const EspNativeGameplayMonsterPositionView* positions=NULL;
@@ -240,6 +245,55 @@ static int readTurnMember(uint32_t ordinal,uint16_t* sprite,int* eligible){
     return activeSeq.turnRoster.count==activeSeq.turnActivationCount&&
         EspNativeMonsterTurnRoster_get(&activeSeq.turnRoster,
             activeSeq.sourceArenaFNV1a,ordinal,sprite,eligible);
+}
+
+/* An attack fence belongs to the exact frozen member, turn and probe.
+ * Retaliation publishes observedAttackProbes even when its transaction
+ * refuses/rolls back. That is a terminal rejection, not a successful receipt
+ * and not an indefinitely pending animation. The settled producer and the
+ * actual retaliation owner must agree before the suffix can run. */
+typedef enum ActiveSequencePauseResult_e {
+    ACTIVESEQ_PAUSE_WAIT=0,
+    ACTIVESEQ_PAUSE_RESOLVED=1,
+    ACTIVESEQ_PAUSE_REFUSED=2
+} ActiveSequencePauseResult;
+
+static ActiveSequencePauseResult classifyAttackPause(
+    const EspNativeGameplayMonsterTurnView* actual,
+    const EspNativeGameplayMonsterRetaliationView* retaliation){
+    uint16_t sprite;
+    int eligible=0;
+    const uint32_t probe=activeSeq.pauseProbe;
+    if(!actual||!probe||actual->active!=1U||
+       actual->sourceArenaFNV1a!=activeSeq.sourceArenaFNV1a||
+       actual->noAttackTurns!=activeSeq.actualNoAttackSeen||
+       actual->attackProbes!=probe||!activeSeq.turnOrdinal||
+       !readTurnMember(activeSeq.turnOrdinal-1U,&sprite,&eligible)||!eligible||
+       actual->lastAttackerSpriteIndex!=sprite)
+        return ACTIVESEQ_PAUSE_REFUSED;
+    if(!retaliation)return ACTIVESEQ_PAUSE_WAIT;
+    if(retaliation->active!=1U||
+       retaliation->sourceArenaFNV1a!=activeSeq.sourceArenaFNV1a||
+       retaliation->lastResolvedProbe>retaliation->observedAttackProbes)
+        return ACTIVESEQ_PAUSE_REFUSED;
+    if(retaliation->observedAttackProbes<probe)return ACTIVESEQ_PAUSE_WAIT;
+    if(retaliation->observedAttackProbes==probe&&
+       retaliation->lastResolvedProbe==probe&&
+       retaliation->lastAttackerSpriteIndex==sprite)
+        return ACTIVESEQ_PAUSE_RESOLVED;
+    return ACTIVESEQ_PAUSE_REFUSED;
+}
+
+static void abortAttackFence(struct DoomRPG_s* doomRpg,const char* cause){
+    ++activeSeq.deferredTurns;
+    printf("[MONSTERACTIVESEQ] DEFER turn=%u ordinal=%u/%u probe=%u cause=%s prefixCommitted=yes suffix=discarded rngConsumed=0-additional\n",
+        (unsigned)activeSeq.expandedTurns,(unsigned)activeSeq.turnOrdinal,
+        (unsigned)activeSeq.turnActivationCount,(unsigned)activeSeq.pauseProbe,cause);
+    activeSeq.turnInProgress=0U;
+    activeSeq.pauseProbe=0U;
+    clearCompositionOverrides();
+    EspPerfGameP1_abort();
+    releaseDeferredDoorVisual(doomRpg,cause);
 }
 
 static void resetSequencer(const EspNativeGameplayMonsterTurnView* actual,
@@ -327,8 +381,10 @@ static void EspNativeGameplayMonsterActiveSequence_serviceBody(struct DoomRPG_s*
                 return;
             }
 #endif
-            if (retaliation == NULL ||
-                retaliation->lastResolvedProbe < activeSeq.pauseProbe) {
+            const ActiveSequencePauseResult pause=classifyAttackPause(actual,retaliation);
+            if(pause==ACTIVESEQ_PAUSE_WAIT)return;
+            if(pause==ACTIVESEQ_PAUSE_REFUSED){
+                abortAttackFence(doomRpg,"attack-receipt-refused");
                 return;
             }
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
@@ -462,11 +518,10 @@ static void EspNativeGameplayMonsterActiveSequence_serviceBody(struct DoomRPG_s*
             return;
         }
 #endif
-        if (monster->subtype == ACTIVESEQ_SUBTYPE_SPECIAL_AI
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-            && !CydTestCrateRng_subtype10AttackArmed(spriteIndex)
-#endif
-            ) {
+        /* Scripted diagnostic leases retain their isolated admission. */
+        if (monster->subtype == ACTIVESEQ_SUBTYPE_SPECIAL_AI &&
+            !CydTestCrateRng_subtype10AttackArmed(spriteIndex)) {
             printf("[MONSTERACTIVESEQ] MEMBER-DEFER turn=%u ordinal=%u/%u sprite=%u subtype=%u cause=special-ai-unowned mutation=no rngConsumed=0\n",
                    (unsigned int)activeSeq.expandedTurns,
                    (unsigned int)(ordinal + 1U),
@@ -475,6 +530,19 @@ static void EspNativeGameplayMonsterActiveSequence_serviceBody(struct DoomRPG_s*
                    (unsigned int)monster->subtype);
             continue;
         }
+#else
+        if (monster->subtype == ACTIVESEQ_SUBTYPE_SPECIAL_AI) {
+            /* The frozen receipt excludes the previously dead member until
+             * next turn. A successful revival consumes this member's action. */
+            if(EspNativeGameplayMonsterCombat_tryReviveNearby(spriteIndex)){
+                ++activeSeq.turnDelivered;
+                ++activeSeq.deliveredMembers;
+                continue;
+            }
+            printf("[MONSTERACTIVESEQ] MEMBER-GENERIC sprite=%u subtype=%u specialAction=no-revival\n",
+                   (unsigned int)spriteIndex, (unsigned int)monster->subtype);
+        }
+#endif
 
 #if DOOMRPG_PERF_GAME_P1
         const uint64_t perfMemberStart = (uint64_t)esp_timer_get_time();
@@ -545,6 +613,17 @@ static void EspNativeGameplayMonsterActiveSequence_serviceBody(struct DoomRPG_s*
         ++activeSeq.deliveredMembers;
         afterTurn = EspNativeGameplayMonsterTurn_view();
         attackAfter = afterTurn != NULL ? afterTurn->attackProbes : attackBefore;
+        if(!afterTurn||afterTurn->active!=1U||
+           afterTurn->sourceArenaFNV1a!=activeSeq.sourceArenaFNV1a||
+           afterTurn->noAttackTurns!=activeSeq.actualNoAttackSeen||
+           (attackAfter!=attackBefore&&
+            (attackBefore==UINT32_MAX||attackAfter!=attackBefore+1U||
+             afterTurn->lastAttackerSpriteIndex!=spriteIndex))||
+           (memberStatus==ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_ATTACK_PUBLISHED&&
+            attackAfter==attackBefore)){
+            abortAttackFence(doomRpg,"attack-publication-identity");
+            return;
+        }
 
         /* Keep failed publication visible; successful members are TRACE-only. */
 #if DOOMRPG_LOG_LEVEL < DOOMRPG_LOG_TRACE
@@ -615,25 +694,25 @@ static void EspNativeGameplayMonsterActiveSequence_serviceBody(struct DoomRPG_s*
         }
 #endif
         if (attackAfter > attackBefore) {
-            if (activeSeq.turnOrdinal < activationCount) {
-                activeSeq.pauseProbe = attackAfter;
+            /* The final member owns exactly the same fence as any other.
+             * Neither input nor deferred door release may get ahead of its
+             * gameplay receipt, even without an animation/door lease. */
+            activeSeq.pauseProbe = attackAfter;
+            if(activeSeq.turnOrdinal<activationCount){
                 DRPG_LOGT("[MONSTERACTIVESEQ] PAUSE turn=%u afterOrdinal=%u/%u probe=%u reason=attack-in-flight nextOrdinal=%u sameMonsterTurn=yes\n",
                        (unsigned int)activeSeq.expandedTurns,
                        (unsigned int)activeSeq.turnOrdinal,
                        (unsigned int)activationCount,
                        (unsigned int)activeSeq.pauseProbe,
                        (unsigned int)(activeSeq.turnOrdinal + 1U));
-                return;
-            }
-            if (EspNativeDoorAnimator_isHoldingDeferredClose()) {
-                activeSeq.pauseProbe = attackAfter;
-                DRPG_LOGT("[MONSTERACTIVESEQ] PAUSE-FINAL turn=%u ordinal=%u/%u probe=%u reason=deferred-door-waits-final-attack sameMonsterTurn=yes\n",
+            }else{
+                DRPG_LOGT("[MONSTERACTIVESEQ] PAUSE-FINAL turn=%u ordinal=%u/%u probe=%u reason=final-attack-receipt sameMonsterTurn=yes\n",
                        (unsigned int)activeSeq.expandedTurns,
                        (unsigned int)activeSeq.turnOrdinal,
                        (unsigned int)activationCount,
                        (unsigned int)activeSeq.pauseProbe);
-                return;
             }
+            return;
         }
         /* One complete LIVE member per service. Preserve the same immutable
          * active-list prefix, ordinal, counter overrides and RNG/turn state.
@@ -712,8 +791,8 @@ void EspNativeGameplayMonsterActiveSequence_service(struct DoomRPG_s* doomRpg) {
 }
 
 /* Capture an existing private scheduler pause, not a cursor reconstructed
- * from Retaliation. The future weapon18 publisher must request a pause even
- * at the last member and own its kind; ordinary pause behavior is unchanged. */
+ * from Retaliation. Every attack now retains its fence at the last member
+ * too. This read-only adapter does not publish an action. */
 #include "esp_native_subtype10_turn_consumer.h"
 int EspNativeSubtype10TurnConsumer_capturePause(EspNativeSubtype10TurnPause* out) {
     const EspNativeGameplayMonsterTurnView* raw=EspNativeSubtype10TurnConsumer_raw();

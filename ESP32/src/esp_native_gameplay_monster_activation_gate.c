@@ -333,7 +333,7 @@ int EspNativeGameplayMonsterActivation_getOrdered(uint32_t ordinal,
     return 1;
 }
 
-int EspNativeGameplayMonsterActivation_initialOrder(uint32_t arena,
+int EspNativeGameplayMonsterActivation_currentOrder(uint32_t arena,
     const uint16_t** outSprites,uint32_t* outCount) {
     if(!arena||!outSprites||!outCount)return 0;
     if(!activationOwner.active){
@@ -343,11 +343,52 @@ int EspNativeGameplayMonsterActivation_initialOrder(uint32_t arena,
         return 1;
     }
     if(activationOwner.active!=1U||activationOwner.sourceArenaFNV1a!=arena||
-       activationOwner.selectionActive||soundRestoreBaseline||
+       activationOwner.selectionActive||
        activationOwner.activeOrderCount>MONSTER_ACTIVATION_MAX_ORDER||
        activationOwner.activatedCount!=activationOwner.activeOrderCount)return 0;
     *outSprites=activationOwner.activeOrderCount?activationOwner.activeOrder:NULL;
     *outCount=activationOwner.activeOrderCount;
+    return 1;
+}
+
+int EspNativeGameplayMonsterActivation_initialOrder(uint32_t arena,
+    const uint16_t** outSprites,uint32_t* outCount) {
+    return !soundRestoreBaseline &&
+        EspNativeGameplayMonsterActivation_currentOrder(arena,outSprites,outCount);
+}
+
+int EspNativeGameplayMonsterActivation_publishRevival(uint32_t arena,
+    uint16_t sprite, EspNativeMonsterRevivalPublish publish, void* context) {
+    const EspMapRuntimeView* runtime=EspMapRuntime_view();
+    if(!publish||!arena||!runtime||runtime->arenaFNV1a!=arena||
+       sprite>=runtime->mapSpriteCount||sprite>=MONSTER_ACTIVATION_MAX_SPRITES||
+       captureOwner||activationOwner.selectionActive||
+       activationOwner.active!=1U||activationOwner.sourceArenaFNV1a!=arena||
+       activationOwner.activatedCount!=activationOwner.activeOrderCount||
+       activationOwner.activeOrderCount>MONSTER_ACTIVATION_MAX_ORDER)return 0;
+    uint16_t index=activationOwner.activeOrderCount;
+    for(uint16_t i=0;i<activationOwner.activeOrderCount;++i){
+        if(activationOwner.activeOrder[i]!=sprite)continue;
+        if(index!=activationOwner.activeOrderCount)return 0;
+        index=i;
+    }
+    const int already=index<activationOwner.activeOrderCount;
+    if(already!=isActivated(sprite)||
+       (!already&&activationOwner.activeOrderCount==MONSTER_ACTIVATION_MAX_ORDER))return 0;
+    if(!publish(context))return 0;
+    /* A dead historical slot must not become a live prefix member again:
+     * append it at the end, matching the committed lifecycle order. */
+    if(already){
+        for(uint16_t i=index;i+1U<activationOwner.activeOrderCount;++i)
+            activationOwner.activeOrder[i]=activationOwner.activeOrder[i+1U];
+        activationOwner.activeOrder[activationOwner.activeOrderCount-1U]=sprite;
+    }else{
+        activationOwner.activeBits[sprite>>3U]|=(uint8_t)(1U<<(sprite&7U));
+        activationOwner.activeOrder[activationOwner.activeOrderCount++]=sprite;
+        ++activationOwner.activatedCount;
+    }
+    printf("[MONSTERACT] REVIVE sprite=%u order=%u existing=%u\n",
+        (unsigned)sprite,(unsigned)activationOwner.activeOrderCount-1U,(unsigned)already);
     return 1;
 }
 

@@ -42,6 +42,15 @@ static inline int EspNativeSubtype10World_stageSubtype7Family(
     return 1;
 }
 
+/* Current checkpoint admission, never an old-save migration. */
+int EspNativeSubtype10World_checkpointValid(const EspNativeSubtype10World* candidate,
+    const EspNativeGameplayMonsterView* monsters,const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,const uint16_t* observed,uint32_t observedCount);
+int EspNativeSubtype10World_beginCheckpoint(const EspNativeSubtype10World* candidate,
+    const EspNativeGameplayMonsterView* monsters,const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,const uint16_t* observed,uint32_t observedCount);
+int EspNativeGameplayMonsterCombat_restoreHistory(uint32_t arena,
+    const EspNativeMonsterLifecycle* lifecycle,const EspNativeSubtype10DeathOrigins* origins);
 typedef enum EspNativeSubtype10WorldSource_e {
     ESP_SUBTYPE10_WORLD_FRESH_MAP=1,
     ESP_SUBTYPE10_WORLD_LEGACY_LOAD=2
@@ -153,8 +162,10 @@ int EspNativeSubtype10World_captureTurnRoster(
 /* Publication of a death already committed by the generic combat owner.
  * The current visibility gate supplies its actual historical observation
  * order. This bridge is valid while that gate is append-only for living
- * members. It never grants a right to resurrect, rebuilds no legacy history,
- * and does not apply additional corpse trimming or drop effects.
+ * members. It grants no right to resurrect and rebuilds no legacy history.
+ * The native corpse-pile plan updates logical fate in the
+ * committed batch; the combat owner mirrors hidden fates to presentation
+ * only after COMMITTED. No additional damage, RNG or drop is applied.
  * The enclosing caller must have closed its render/drop transaction.
  * A refusal leaves the whole common world byte-identical. */
 typedef enum EspNativeMonsterDeathHistoryResult_e {
@@ -336,6 +347,22 @@ int EspNativeSubtype10World_finishSubtype7(
 
 /* Pure identity borrow for explicit serialized session teardown, including
  * failed admission after the immutable runtime has ceased to be available. */
+/* Generic synchronous revival using the existing native reservation and
+ * publication owners. A single nearby eligible corpse is attempted per
+ * member, without a new RNG draw. Callback commits the actual topology,
+ * record, origins and gate or refuses unchanged. The candidate is borrowed
+ * only during the call; success is followed by the infallible world copy. */
+typedef int (*EspNativeMonsterRevivalCommit)(void* context,
+    EspNativeMonsterLifecycle* lifecycle, EspNativeSubtype10Reservations* claims,
+    uint16_t target);
+int EspNativeSubtype10World_tryRevive(
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins, uint16_t caster,
+    int16_t playerX, int16_t playerY, EspNativeSubtype10TileTypes readTypes,
+    void* occupancyContext, EspNativeMonsterRevivalCommit publish,
+    void* context, uint16_t* outTarget);
+
 uint32_t EspNativeSubtype10World_boundArena(void);
 
 /* Pure read of the bound history, including UNKNOWN. Not a readiness

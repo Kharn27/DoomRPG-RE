@@ -7,6 +7,8 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+int EspNativeSubtype7World_adoptCheckpoint(void);
+
 /* Real current-world occupancy, exact subtype7 mask, no player sentinel
  * (the spawn planner checks the supplied current player tile). Caller owns
  * the serialized post-unlink/post-DROP window, no active rendering scope.

@@ -23,8 +23,10 @@ assert source.count("EspNativeGameplayCombatMath_rollPlayerAttack(runtime,") == 
 assert source.count("EspNativeGameplayPlayerState_consumeAmmo(") == 1
 assert source.count("chaingunFinalShot(&pending, &roll, &frame);") == 2
 assert "(pending.weapon == 4U && frame.finalPresented == 0U)" in source
-start = source.index("static void chaingunHoldPose(")
-end = source.index("/* END COMBAT-MULTILOOP P1 presentation helpers */")
+# The revival flame also uses the hold helper and declares it earlier.
+# Extract the definition, excluding the forward declaration and its callers.
+start = source.index("static void chaingunHoldPose(uint32_t durationMs) {")
+end = source.index("/* END COMBAT-MULTILOOP P1 presentation helpers */", start)
 helper = source[start:end]
 assert helper.count("EspNativeDynamicLineRender_renderAmbient(render, frame)") == 2
 assert "EspNativeGameplayFrame_renderAmbient(" not in helper

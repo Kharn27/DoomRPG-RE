@@ -6,6 +6,7 @@
 #include "esp_native_gameplay_monster_activation.h"
 #include "esp_native_gameplay_monster_state.h"
 #include "esp_native_subtype10_world.h"
+#include "esp_native_subtype10_raise_publication.h"
 
 _Static_assert(ESP_NATIVE_MONSTER_ACTIVATION_CAPTURE_MAX==
     ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT,"roster capacity");
@@ -120,7 +121,139 @@ static void exerciseJoint(unsigned count){
         count,gateCount,count);
 }
 
+
+/* Native generic revival: use the real singleton, activation and core
+ * publication with controlled record/position/topology leaves. */
+static EspNativeGameplayMonsterRecord reviveRecords[3];
+static EspNativeGameplayMonsterPositionRecord revivePositions[3];
+static EspNativeGameplayMonsterView reviveMonsters;
+static EspNativeGameplayMonsterPositionView revivePositionView;
+static EspNativeSubtype10DeathOrigins reviveOrigins;
+static unsigned reviveBlocked,reviveFault,reviveCommits;
+static uint16_t reviveTarget;
+static EspNativeMonsterLifecycle* reviveLife;
+static EspNativeSubtype10Reservations* reviveClaims;
+const EspNativeGameplayMonsterView* EspNativeGameplayMonsterState_view(void){
+    return &reviveMonsters;
+}
+EspNativeGameplayMonsterRecord* EspNativeGameplayMonsterState_findMutable(uint16_t sprite){
+    return sprite>=10U&&sprite<13U?&reviveRecords[sprite-10U]:NULL;
+}
+int EspMapSpriteTopology_getEntity(uint32_t sprite,uint8_t* type,uint8_t* subtype,
+        uint16_t* link,uint16_t* order){
+    if(sprite<10U||sprite>=13U)return 0;
+    unsigned i=sprite-10U;
+    *type=ESP_MAP_ENTITY_TYPE_ENEMY;*subtype=reviveRecords[i].subtype;
+    *link=revivePositions[i].tileIndex;
+    *order=0U;
+    if(reviveRecords[i].alive){
+        *link|=ESP_MAP_SPRITE_TOPOLOGY_LINKED|ESP_MAP_SPRITE_TOPOLOGY_ALIVE;
+        *order=1U;
+    }
+    return 1;
+}
+int EspMapSpriteTopology_prepareMonsterRaiseReinsert(uint16_t sprite,uint16_t tile,
+        uint8_t hidden,EspMapSpriteTopologyMonsterReinsert* out){
+    if(hidden||sprite<10U||sprite>=13U||tile!=revivePositions[sprite-10U].tileIndex)return 0;
+    memset(out,0,sizeof *out);out->arenaFNV=runtime.arenaFNV1a;
+    out->spriteIndex=sprite;out->tileIndex=tile;
+    return 1;
+}
+int EspMapSpriteTopology_commitMonsterReinsert(const EspMapSpriteTopologyMonsterReinsert* r){
+    if(reviveFault||r->spriteIndex!=reviveTarget)return 0;
+    ++reviveCommits;return 1;
+}
+static int reviveTypes(void* opaque,uint16_t tile,uint32_t* types){
+    (void)opaque;(void)tile;*types=reviveBlocked?UINT32_C(1)<<9U:0U;
+    return 1;
+}
+static int reviveCore(void* opaque){
+    (void)opaque;
+    EspNativeSubtype10RaisePublication prepared;
+    EspNativeSubtype10RaiseJournal journal={0};
+    uint16_t tile=revivePositions[reviveTarget-10U].tileIndex;
+    assert(EspNativeSubtype10RaisePublication_prepare(reviveLife,reviveClaims,&reviveOrigins,
+        &reviveMonsters,&revivePositionView,11U,reviveTarget,tile,
+        288,288,reviveTypes,NULL,&prepared)==ESP_SUBTYPE10_RAISE_READY);
+    return EspNativeSubtype10RaisePublication_commitOwners(&prepared,reviveLife,
+        reviveClaims,&reviveOrigins,&revivePositionView,11U,reviveTarget,tile,
+        288,288,reviveTypes,NULL,&journal);
+}
+static int revivePublish(void* opaque,EspNativeMonsterLifecycle* life,
+        EspNativeSubtype10Reservations* claims,uint16_t target){
+    (void)opaque;reviveLife=life;reviveClaims=claims;reviveTarget=target;
+    return EspNativeGameplayMonsterActivation_publishRevival(runtime.arenaFNV1a,target,reviveCore,NULL);
+}
+static void exerciseImmediateRevival(void){
+    const uint32_t arena=123U;
+    const uint16_t order[]={10U,11U,12U};
+    memset(&runtime,0,sizeof runtime);runtime.arenaFNV1a=arena;runtime.mapSpriteCount=20U;
+    memset(reviveRecords,0,sizeof reviveRecords);memset(revivePositions,0,sizeof revivePositions);
+    memset(&reviveMonsters,0,sizeof reviveMonsters);memset(&revivePositionView,0,sizeof revivePositionView);
+    memset(&reviveOrigins,0,sizeof reviveOrigins);
+    reviveMonsters.records=reviveRecords;revivePositionView.records=revivePositions;
+    reviveMonsters.count=revivePositionView.count=3U;
+    reviveMonsters.sourceArenaFNV1a=revivePositionView.sourceArenaFNV1a=arena;
+    revivePositionView.active=1U;
+    EspNativeGameplayMonsterActivation_reset();
+    for(unsigned i=0;i<3U;++i){
+        reviveRecords[i].spriteIndex=revivePositions[i].spriteIndex=(uint16_t)(10U+i);
+        reviveRecords[i].alive=1U;reviveRecords[i].defTile=(uint16_t)i;
+        reviveRecords[i].subtype=(uint8_t)(i==1U?10U:3U);
+        reviveRecords[i].param1=UINT32_C(0x14142828);
+        revivePositions[i].worldX=(uint16_t)(32U+i*64U);revivePositions[i].worldY=32U;
+        revivePositions[i].tileIndex=(uint16_t)i;
+        assert(OBS((uint16_t)(10U+i)));
+    }
+    assert(EspNativeSubtype10World_beginFreshMap(arena,3U,&reviveMonsters,&revivePositionView,
+        &reviveOrigins,order,3U));
+    const EspNativeSubtype10World* bound=EspNativeSubtype10World_view(arena);
+    reviveRecords[0].alive=0U;reviveRecords[0].param1&=UINT32_C(0xffffff00);
+    assert(EspNativeSubtype10DeathOrigin_write(&reviveOrigins,0U,ESP_SUBTYPE10_DEATH_NORMAL));
+    assert(EspNativeSubtype10World_recordCommittedDeath(10U,255U,&reviveMonsters,&revivePositionView,
+        &reviveOrigins,order,3U)==ESP_MONSTER_DEATH_HISTORY_COMMITTED);
+    assert(EspNativeMonsterDropOnce_raw(&bound->lifecycle.drops,0U)==ESP_NATIVE_DROP_ONCE_SPENT);
+    const EspNativeSubtype10World dead=*bound;
+    EspNativeMonsterTurnRoster frozen;
+    assert(EspNativeSubtype10World_captureTurnRoster(&reviveMonsters,&revivePositionView,
+        &reviveOrigins,order,3U,&frozen)&&frozen.liveCount==2U);
+    uint16_t target=UINT16_MAX;
+#define TRY_REVIVE() EspNativeSubtype10World_tryRevive(&reviveMonsters,&revivePositionView,         &reviveOrigins,11U,288,288,reviveTypes,NULL,revivePublish,NULL,&target)
+    reviveBlocked=1U;
+    assert(!TRY_REVIVE()&&target==UINT16_MAX&&!memcmp(&dead,bound,sizeof dead));
+    reviveBlocked=0U;reviveFault=1U;
+    assert(!TRY_REVIVE()&&target==UINT16_MAX&&!reviveCommits&&!reviveRecords[0].alive);
+    assert(!memcmp(&dead,bound,sizeof dead));
+    uint16_t sprite;
+    assert(EspNativeGameplayMonsterActivation_getOrdered(0U,&sprite)&&sprite==10U);
+    reviveFault=0U;
+    assert(TRY_REVIVE()&&target==10U&&reviveCommits==1U&&reviveRecords[0].alive);
+    assert((reviveRecords[0].param1&255U)==40U);
+    assert(EspNativeMonsterDropOnce_raw(&bound->lifecycle.drops,0U)==ESP_NATIVE_DROP_ONCE_SPENT);
+    const uint16_t reordered[]={11U,12U,10U};
+    for(unsigned i=0;i<3U;++i)
+        assert(EspNativeGameplayMonsterActivation_getOrdered(i,&sprite)&&sprite==reordered[i]);
+    EspNativeMonsterTurnRoster next;
+    assert(EspNativeSubtype10World_captureTurnRoster(&reviveMonsters,&revivePositionView,
+        &reviveOrigins,reordered,3U,&next)&&next.liveCount==3U);
+    assert(frozen.liveCount==2U);
+    assert(!TRY_REVIVE()); /* no corpse, no double publication */
+    /* Kill the revived actor again. SPENT is no longer an invalid history
+     * state and the entitlement is never reset. */
+    reviveRecords[0].alive=0U;reviveRecords[0].param1&=UINT32_C(0xffffff00);
+    assert(EspNativeSubtype10DeathOrigin_write(&reviveOrigins,0U,ESP_SUBTYPE10_DEATH_NORMAL));
+    assert(EspNativeSubtype10World_recordCommittedDeath(10U,255U,&reviveMonsters,&revivePositionView,
+        &reviveOrigins,reordered,3U)==ESP_MONSTER_DEATH_HISTORY_COMMITTED);
+    assert(EspNativeMonsterDropOnce_raw(&bound->lifecycle.drops,0U)==ESP_NATIVE_DROP_ONCE_SPENT);
+    assert(TRY_REVIVE()&&reviveCommits==2U);
+    assert(EspNativeSubtype10World_retire(arena));
+    EspNativeGameplayMonsterActivation_reset();
+#undef TRY_REVIVE
+    puts("PASS native immediate revival: blocked, rollback, restore HP, active tail, frozen roster, second death, second revival, drop entitlement preserved");
+}
+
 int main(void){
+    exerciseImmediateRevival();
     const uint32_t arena=123U;
     runtime.arenaFNV1a=arena;runtime.mapSpriteCount=1024U;
     EspNativeMonsterActivationCapture capture={0},foreign={0};

@@ -12,6 +12,9 @@
 #include "Render.h"
 
 #include "esp_map_sprite_topology.h"
+#include "esp_map_state.h"
+#include "esp_map_line_topology_query.h"
+#include "esp_map_runtime.h"
 #include "esp_native_gameplay_action_engine.h"
 #include "esp_native_gameplay_projection_overlay.h"
 #include "esp_native_gameplay_combat_math.h"
@@ -24,8 +27,15 @@
 #include "esp_native_gameplay_monster_combat.h"
 #include "esp_native_subtype10_death_origin.h"
 #include "esp_native_subtype10_presentation.h"
+#include "esp_native_revival_fx.h"
 #include "esp_native_subtype10_world.h"
-#if defined(DOOMRPG_NATIVE_DEATH_TEST) && DOOMRPG_NATIVE_DEATH_TEST
+/* Diagnostic runner leases use their isolated scripted combat. */
+#if (defined(ESP_PLATFORM) && (!defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER)) || (defined(DOOMRPG_NATIVE_DEATH_TEST) && DOOMRPG_NATIVE_DEATH_TEST)
+#define NATIVE_FAMILY_COMBAT 1
+#else
+#define NATIVE_FAMILY_COMBAT 0
+#endif
+#if NATIVE_FAMILY_COMBAT
 #include "esp_native_subtype7_world.h"
 #endif
 #include "esp_native_gameplay_monster_activation.h"
@@ -471,6 +481,148 @@ EspNativeSubtype10CloseResult EspNativeGameplayMonsterCombat_closeSubtype10(
     return result;
 }
 
+/* Conservative native occupancy for the immediate generic action. Walls
+ * and every currently linked line are blockers; query actual projected
+ * sprite entities, not the raw dead-enemy link bits. Unavailable is not free. */
+static int reviveTileTypes(void* context,uint16_t tile,uint32_t* types){
+    (void)context;
+    uint8_t flags;
+    const EspMapSpriteTopologyView* topology=EspMapSpriteTopology_view();
+    if(!types||!topology||!EspMapState_getTileFlags(tile,&flags))return 0;
+    EspMapLineTopologyRef line;
+    const int lineStatus=EspMapLineTopologyQuery_findLinkedOnTile(tile,&line);
+    if(lineStatus<0)return 0;
+    if((flags&ESP_MAP_TILE_WALL)||lineStatus>0){
+        *types=UINT32_C(1)<<ESP_SUBTYPE10_WALL_TYPE;
+        return 1;
+    }
+    uint32_t result=0;
+    for(uint32_t i=0;i<topology->spriteCount;++i){
+        uint8_t type,sub;
+        uint16_t link,order;
+        if(!EspMapSpriteTopology_getEntity(i,&type,&sub,&link,&order))return 0;
+        if((link&ESP_MAP_SPRITE_TOPOLOGY_LINKED)&&
+           (link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK)==tile){
+            if(type>=32U)return 0;
+            result|=UINT32_C(1)<<type;
+        }
+    }
+    *types=result;
+    return 1;
+}
+
+typedef struct NativeImmediateRevival_s {
+    const EspNativeGameplayMonsterPositionView* positions;
+    EspNativeMonsterLifecycle* life;
+    EspNativeSubtype10Reservations* claims;
+    uint16_t caster,target;
+    int16_t playerX,playerY;
+} NativeImmediateRevival;
+
+static int commitImmediateRevival(void* opaque){
+    NativeImmediateRevival* c=(NativeImmediateRevival*)opaque;
+    const EspNativeGameplayMonsterView* monsters=EspNativeGameplayMonsterState_view();
+    const EspNativeGameplayMonsterPositionRecord* pos=EspNativeGameplayMonsterPosition_find(c->target);
+    EspNativeSubtype10RaisePublication prepared;
+    if(!pos||EspNativeSubtype10RaisePublication_prepare(c->life,c->claims,
+        &combatOwner.deathOrigins,monsters,c->positions,c->caster,c->target,
+        pos->tileIndex,c->playerX,c->playerY,reviveTileTypes,NULL,&prepared)!=
+        ESP_SUBTYPE10_RAISE_READY)return 0;
+    EspNativeSubtype10RaiseJournal journal={0};
+    return EspNativeSubtype10RaisePublication_commitOwners(&prepared,c->life,c->claims,
+        &combatOwner.deathOrigins,c->positions,c->caster,c->target,pos->tileIndex,
+        c->playerX,c->playerY,reviveTileTypes,NULL,&journal);
+}
+
+static int publishImmediateRevival(void* opaque,EspNativeMonsterLifecycle* life,
+    EspNativeSubtype10Reservations* claims,uint16_t target){
+    NativeImmediateRevival* c=(NativeImmediateRevival*)opaque;
+    if(!corpseReady(target)||gibbed(target)||combatOwner.deathSpriteIndex==target)return 0;
+    c->life=life;c->claims=claims;c->target=target;
+    return EspNativeGameplayMonsterActivation_publishRevival(
+        c->positions->sourceArenaFNV1a,target,commitImmediateRevival,c);
+}
+
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
+/* Reuse the cooperative post-present hold: audio stays serviced without
+ * another world input or monster action. The logical revival is already
+ * committed; failed visual previews must not replay/undo the action. */
+static void chaingunHoldPose(uint32_t durationMs);
+static void presentRevivalFlame(uint16_t target){
+    Render_t* render=EspNativeRootOwners_live()->render;
+    if(!render)return;
+    EspNativeGameplayFrameStats frame;
+    for(uint8_t phase=0U;phase<3U;++phase){
+        EspNativeRevivalFx_begin(target,phase);
+        memset(&frame,0,sizeof frame);
+        const int ok=EspNativeDynamicLineRender_renderAmbient(render,&frame);
+        const uint32_t pixels=EspNativeRevivalFx_end();
+        printf("[MONSTERREVIVEFX] FRAME target=%u phase=%u pixels=%u presented=%u\n",
+            (unsigned)target,(unsigned)phase,(unsigned)pixels,(unsigned)frame.finalPresented);
+        if(!ok||!frame.finalPresented||!pixels)break;
+        if(phase==0U){
+            /* The existing local raise cue is queued only after the first
+             * visible LCD receipt. Later frames never replay it. */
+            const int emitted=EspNativeAudioIntent_publish(5124U,0U,3U);
+            printf("[MONSTERREVIVEFX] SFX target=%u resource=5124 emitted=%u phase=0\n",
+                (unsigned)target,(unsigned)(emitted!=0));
+        }
+        chaingunHoldPose(110U);
+    }
+    /* Restore standing pose even after a culled/failed preview. The normal
+     * authoritative redraw remains pending, so presentation failure is safe. */
+    memset(&frame,0,sizeof frame);
+    const int ok=EspNativeDynamicLineRender_renderAmbient(render,&frame);
+    printf("[MONSTERREVIVEFX] END target=%u standing=%u redraw=pending\n",
+        (unsigned)target,(unsigned)(ok&&frame.finalPresented));
+}
+
+#endif
+
+int EspNativeGameplayMonsterCombat_tryReviveNearby(uint16_t caster){
+    if(!syncOwner()||combatOwner.pending.active||splashSequenceActive)return 0;
+    const EspNativeGameplayMonsterView* monsters=EspNativeGameplayMonsterState_view();
+    const EspPlayerViewState* player=EspPlayerView_view();
+    const EspNativeGameplayMonsterPositionView* positions=NULL;
+    const uint16_t* observed=NULL;
+    uint32_t count=0U;
+    if(!monsters||!player||player->active!=1U||player->viewX!=player->destX||
+       player->viewY!=player->destY||player->viewAngle!=player->destAngle||
+       player->destX<0||player->destX>=2048||player->destY<0||player->destY>=2048||
+       !EspNativeGameplayMonsterPosition_borrow(monsters->sourceArenaFNV1a,&positions)||
+       !EspNativeGameplayMonsterActivation_currentOrder(monsters->sourceArenaFNV1a,
+           &observed,&count))return 0;
+    const EspNativeSubtype10World* history=EspNativeSubtype10World_view(monsters->sourceArenaFNV1a);
+    if(!history||!history->lifecycle.orderKnown){
+        printf("[MONSTERREVIVE] SKIP caster=%u reason=history-unknown\n",(unsigned)caster);
+        return 0;
+    }
+    if(EspNativeSubtype10World_reconcileObserved(monsters,positions,&combatOwner.deathOrigins,
+        observed,count)==ESP_SUBTYPE10_LIVING_INVALID)return 0;
+    NativeImmediateRevival c={.positions=positions,.caster=caster,
+        .playerX=(int16_t)player->destX,.playerY=(int16_t)player->destY};
+    uint16_t target;
+    if(!EspNativeSubtype10World_tryRevive(monsters,positions,&combatOwner.deathOrigins,
+        caster,c.playerX,c.playerY,reviveTileTypes,NULL,publishImmediateRevival,&c,&target))return 0;
+    /* World, record, topology and gate are now jointly committed.
+     * Retire only the resurrected member's obsolete presentation leases. */
+    setCorpseReady(target,0);setGibbed(target,0);
+    if(combatOwner.view.painSpriteIndex==target){
+        combatOwner.view.painSpriteIndex=MONSTER_NO_SPRITE;combatOwner.painUntilMs=0U;
+    }
+    if(painSoundHoldSprite==target){painSoundHoldSprite=MONSTER_NO_SPRITE;painSoundHoldUntilMs=0U;}
+    combatOwner.view.currentMonsterFNV1a=currentMonsterFNV();
+    combatOwner.visualRedrawPending=1U;
+    const EspNativeGameplayMonsterRecord* revived=EspNativeGameplayMonsterState_find(target);
+    printf("[MONSTERREVIVE] COMMIT caster=%u target=%u hp=%u alive=%u rng=unchanged gate=tail history=known redraw=pending\n",
+        (unsigned)caster,(unsigned)target,(unsigned)(revived?revived->param1&255U:0U),
+        (unsigned)(revived?revived->alive:0U));
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
+    presentRevivalFlame(target);
+#endif
+    return 1;
+}
+
 void EspNativeGameplayMonsterCombat_reset(void) {
     EspNativeGameplayMonsterDrop_reset();
     memset(&combatOwner, 0, sizeof(combatOwner));
@@ -600,7 +752,19 @@ static uint16_t consumeDeathSound(DoomRPG_t* runtime,
     return deathSounds[subtype][pick % count];
 }
 
-#if defined(DOOMRPG_NATIVE_DEATH_TEST) && DOOMRPG_NATIVE_DEATH_TEST
+/* A native revived record retains its permanent drop entitlement.
+ * Unknown checkpoint histories retain the preexisting generic path. */
+static int EspNativeGameplayMonsterCombat_dropAlreadySpent(uint16_t sprite){
+    const EspNativeGameplayMonsterView* monsters=EspNativeGameplayMonsterState_view();
+    const EspNativeSubtype10World* history=monsters?
+        EspNativeSubtype10World_view(monsters->sourceArenaFNV1a):NULL;
+    const int ordinal=EspNativeMonsterLifecycle_ordinal(monsters,sprite);
+    return history&&history->lifecycle.orderKnown&&ordinal>=0&&
+        EspNativeMonsterDropOnce_raw(&history->lifecycle.drops,(uint16_t)ordinal)==
+        ESP_NATIVE_DROP_ONCE_SPENT;
+}
+
+#if NATIVE_FAMILY_COMBAT
 #include "esp_native_gameplay_prepared_death_test.inc"
 #endif
 
@@ -623,7 +787,7 @@ static int prepareDeathAfterXp(
         outPlan == NULL || outSound == NULL || outDropRoll == NULL ||
         before->subtype >= MONSTER_SUBTYPE_COUNT || gib > 1U ||
         (specialDeath(before->subtype) && before->subtype != 8U
-#if defined(DOOMRPG_NATIVE_DEATH_TEST) && DOOMRPG_NATIVE_DEATH_TEST
+#if NATIVE_FAMILY_COMBAT
          && !preparedDirectDeathReady(before)
 #endif
          )) return 0;
@@ -631,7 +795,40 @@ static int prepareDeathAfterXp(
         ? 5091U : consumeDeathSound(runtime, before->subtype, ioRngCalls);
     *outDropRoll = (uint32_t)DoomRPG_randNextInt(EspNativeProcessRng_live());
     ++(*ioRngCalls);
+    if (EspNativeGameplayMonsterCombat_dropAlreadySpent(before->spriteIndex)) {
+        memset(outPlan,0,sizeof *outPlan);
+        outPlan->outcome=ESP_NATIVE_GAMEPLAY_MONSTER_DROP_NONE;
+        return 1;
+    }
     return EspNativeGameplayMonsterDrop_prepare(*outDropRoll, before, outPlan);
+}
+
+/* Logical trimming belongs to the committed common history. Mirror only
+ * NORMAL-origin hidden corpses to the existing visual owner; do not alter
+ * death provenance, drops, HP, or introduce a second persistent fate map. */
+static void projectCommittedCorpseTrims(const EspNativeGameplayMonsterView* monsters){
+    const EspNativeSubtype10World* history=monsters?
+        EspNativeSubtype10World_view(monsters->sourceArenaFNV1a):NULL;
+    if(!history||!history->lifecycle.orderKnown)return;
+    unsigned hidden=0U;
+    for(uint16_t i=0U;i<monsters->count;++i){
+        if(monsters->records[i].alive||
+           EspNativeMonsterLifecycle_raw(&history->lifecycle,i)!=ESP_NATIVE_MONSTER_FATE_HIDDEN||
+           EspNativeSubtype10DeathOrigin_read(&combatOwner.deathOrigins,i)!=ESP_SUBTYPE10_DEATH_NORMAL)
+            continue;
+        const uint16_t sprite=monsters->records[i].spriteIndex;
+        if(combatOwner.deathSpriteIndex==sprite){
+            if(combatOwner.deathFinalGib)continue;
+            /* Preserve the in-flight death pose, but settle it hidden. */
+            combatOwner.deathFinalGib=1U;
+        }else{
+            if(gibbed(sprite)&&!corpseReady(sprite))continue;
+            setCorpseReady(sprite,0);setGibbed(sprite,1);
+            combatOwner.visualRedrawPending=1U;
+        }
+        ++hidden;
+    }
+    if(hidden)printf("[MONSTERHISTORY] CORPSE-TRIM hidden=%u origin=normal\n",hidden);
 }
 
 /* Generic combat owns the actual death and drop results. Publish the
@@ -648,10 +845,11 @@ static void recordCommittedDeathHistory(uint16_t sprite,uint32_t dropRoll) {
     uint32_t observedCount=0U;
     EspNativeMonsterDeathHistoryResult result=ESP_MONSTER_DEATH_HISTORY_INVALID;
     if(EspNativeGameplayMonsterPosition_borrow(monsters->sourceArenaFNV1a,&positions)&&
-       EspNativeGameplayMonsterActivation_initialOrder(monsters->sourceArenaFNV1a,
+       EspNativeGameplayMonsterActivation_currentOrder(monsters->sourceArenaFNV1a,
            &observed,&observedCount))
         result=EspNativeSubtype10World_recordCommittedDeath(sprite,dropRoll,
             monsters,positions,&combatOwner.deathOrigins,observed,observedCount);
+    if(result==ESP_MONSTER_DEATH_HISTORY_COMMITTED)projectCommittedCorpseTrims(monsters);
     printf("[MONSTERHISTORY] DEATH sprite=%u result=%s origin=committed-combat\n",
         (unsigned)sprite,result==ESP_MONSTER_DEATH_HISTORY_COMMITTED?"COMMIT":"REFUSED");
 }
@@ -691,9 +889,10 @@ static void commitSplashDeathHistory(void) {
         EspNativeMonsterDeathHistoryResult result=ESP_MONSTER_DEATH_HISTORY_INVALID;
         if(!splashHistoryInvalid&&monsters&&monsters->sourceArenaFNV1a==splashHistoryArena&&
            EspNativeGameplayMonsterPosition_borrow(splashHistoryArena,&positions)&&
-           EspNativeGameplayMonsterActivation_initialOrder(splashHistoryArena,&observed,&observedCount))
+           EspNativeGameplayMonsterActivation_currentOrder(splashHistoryArena,&observed,&observedCount))
             result=EspNativeSubtype10World_recordCommittedDeaths(splashHistory,splashHistoryCount,
                 monsters,positions,&combatOwner.deathOrigins,observed,observedCount);
+        if(result==ESP_MONSTER_DEATH_HISTORY_COMMITTED)projectCommittedCorpseTrims(monsters);
         printf("[MONSTERHISTORY] BATCH count=%u result=%s origin=committed-radius\n",
             (unsigned)splashHistoryCount,result==ESP_MONSTER_DEATH_HISTORY_COMMITTED?"COMMIT":"REFUSED");
     }
@@ -845,7 +1044,7 @@ static int servicePending(DoomRPG_t* runtime) {
     int lethal = 0;
     int gib = 0;
     int deathBlast = 0;
-#if defined(DOOMRPG_NATIVE_DEATH_TEST) && DOOMRPG_NATIVE_DEATH_TEST
+#if NATIVE_FAMILY_COMBAT
     int preparedNativeDeath = 0;
     int preparedNativeRecovery = 0;
 #endif
@@ -929,8 +1128,8 @@ static int servicePending(DoomRPG_t* runtime) {
             deathBlast = EspNativeGameplayActionEngine_prepareDeathBlast(
                 target->spriteIndex, &blastPlan);
         }
-#if defined(DOOMRPG_NATIVE_DEATH_TEST) && DOOMRPG_NATIVE_DEATH_TEST
-        preparedNativeDeath = lethal && preparedDirectDeathReady(&targetBefore);
+#if NATIVE_FAMILY_COMBAT
+        preparedNativeDeath = lethal && targetBefore.subtype==7U && preparedDirectDeathReady(&targetBefore);
         if (!preparedNativeDeath)
 #endif
         if (lethal && specialDeath(target->subtype) && !deathBlast) {
@@ -990,13 +1189,13 @@ static int servicePending(DoomRPG_t* runtime) {
                                  roll.totalDamage,
                                  roll.totalArmorDamage,
                                  pending.distance);
-#if defined(DOOMRPG_NATIVE_DEATH_TEST) && DOOMRPG_NATIVE_DEATH_TEST
+#if NATIVE_FAMILY_COMBAT
             if (!preparedNativeDeath) {
 #endif
             target->alive = 0U;
             recordDeathOrigin(target, deathBlast ? ESP_SUBTYPE10_DEATH_SPECIAL :
                 (gib ? ESP_SUBTYPE10_DEATH_GIB : ESP_SUBTYPE10_DEATH_NORMAL));
-#if defined(DOOMRPG_NATIVE_DEATH_TEST) && DOOMRPG_NATIVE_DEATH_TEST
+#if NATIVE_FAMILY_COMBAT
             }
 #endif
 
@@ -1020,12 +1219,12 @@ static int servicePending(DoomRPG_t* runtime) {
                     setCorpseReady(previousDeathSprite, 1);
                 }
             }
-#if defined(DOOMRPG_NATIVE_DEATH_TEST) && DOOMRPG_NATIVE_DEATH_TEST
+#if NATIVE_FAMILY_COMBAT
             if (deathBlast || preparedNativeDeath) {
 #else
             if (deathBlast) {
 #endif
-                /* Legacy subtype8 hides immediately, gib or normal death. */
+                /* A special death has no ordinary corpse presentation. */
                 setGibbed(target->spriteIndex, 1);
                 setCorpseReady(target->spriteIndex, 0);
                 combatOwner.deathSpriteIndex = MONSTER_NO_SPRITE;
@@ -1070,7 +1269,7 @@ static int servicePending(DoomRPG_t* runtime) {
                        (unsigned int)pending.spriteIndex);
                 return 1;
             }
-#if defined(DOOMRPG_NATIVE_DEATH_TEST) && DOOMRPG_NATIVE_DEATH_TEST
+#if NATIVE_FAMILY_COMBAT
             if (preparedNativeDeath) {
                 const int committed=commitPreparedDirectDeath(target,&targetBefore,
                     view,&dropPlan,dropRoll);
@@ -1078,6 +1277,7 @@ static int servicePending(DoomRPG_t* runtime) {
                     preparedNativeRecovery=committed<0;
                     goto direct_render_rollback;
                 }
+                projectCommittedCorpseTrims(EspNativeGameplayMonsterState_view());
                 dropMaterialized=dropPlan.outcome==ESP_NATIVE_GAMEPLAY_MONSTER_DROP_SPAWN;
             }
 #endif
@@ -1146,7 +1346,7 @@ static int servicePending(DoomRPG_t* runtime) {
                                            (uint8_t)view->viewAngle,
                                            &frame) ||
         (pending.weapon == 4U && frame.finalPresented == 0U)) {
-#if defined(DOOMRPG_NATIVE_DEATH_TEST) && DOOMRPG_NATIVE_DEATH_TEST
+#if NATIVE_FAMILY_COMBAT
         if (preparedNativeDeath) {
             /* The logical transaction was sealed before rendering. Never
              * undo it on a presentation failure or double-publish its owners. */
@@ -1224,7 +1424,7 @@ static int servicePending(DoomRPG_t* runtime) {
         if (splashLevelUpSequence != 0U) levelUpPopup = 0;
     }
 
-#if defined(DOOMRPG_NATIVE_DEATH_TEST) && DOOMRPG_NATIVE_DEATH_TEST
+#if NATIVE_FAMILY_COMBAT
     if (!preparedNativeDeath) {
 #endif
     if (lethal && !deathBlast &&
@@ -1244,7 +1444,7 @@ static int servicePending(DoomRPG_t* runtime) {
 
     if (lethal && !deathBlast)
         recordCommittedDeathHistory(targetBefore.spriteIndex, dropRoll);
-#if defined(DOOMRPG_NATIVE_DEATH_TEST) && DOOMRPG_NATIVE_DEATH_TEST
+#if NATIVE_FAMILY_COMBAT
     }
 #endif
 
@@ -1334,7 +1534,7 @@ static int servicePending(DoomRPG_t* runtime) {
            (unsigned int)playerFNVAfter,
            (unsigned int)ammoBefore,
            (unsigned int)ammoAfter,
-#if defined(DOOMRPG_NATIVE_DEATH_TEST) && DOOMRPG_NATIVE_DEATH_TEST
+#if NATIVE_FAMILY_COMBAT
            preparedNativeDeath ? "native-prepared-hidden" :
 #endif
            deathBlast ? "hidden+type1-blast" :
@@ -1405,7 +1605,7 @@ direct_render_rollback:
         (void)EspNativeGameplayHitFeedback_cancel(pending.sequence);
         hitFxArmed = 0;
     }
-#if defined(DOOMRPG_NATIVE_DEATH_TEST) && DOOMRPG_NATIVE_DEATH_TEST
+#if NATIVE_FAMILY_COMBAT
     if (preparedNativeRecovery) {
         printf("[NATIVE-DEATH-TEST] RECOVERY-REQUIRED seq=%u renderer=blocked\n",
                (unsigned)pending.sequence);
@@ -2014,4 +2214,21 @@ void EspNativeGameplayMonsterCombat_actionReset(void) {
      * A later native new-game owner will reset it exactly once per new game. */
     EspNativeGameplayMonsterCombat_reset();
     EspNativeGameplayMonsterState_actionReset();
+}
+
+/* Reapply stable corpse/gib presentation before the first resumed frame. */
+int EspNativeGameplayMonsterCombat_restoreHistory(uint32_t arena,
+    const EspNativeMonsterLifecycle* life,const EspNativeSubtype10DeathOrigins* origins){
+    if(!life||!origins||life->drops.arena!=arena)return 0;
+    if(!life->drops.count)return 1;
+    const EspNativeGameplayMonsterView* m=EspNativeGameplayMonsterState_view();
+    if(!m||m->sourceArenaFNV1a!=arena||m->count!=life->drops.count||!syncOwner()||
+       combatOwner.pending.active||splashSequenceActive)return 0;
+    combatOwner.deathOrigins=*origins;
+    for(uint16_t i=0;i<m->count;++i){
+        const unsigned fate=EspNativeMonsterLifecycle_raw(life,i);
+        setGibbed(m->records[i].spriteIndex,fate==ESP_NATIVE_MONSTER_FATE_HIDDEN);
+        setCorpseReady(m->records[i].spriteIndex,fate==ESP_NATIVE_MONSTER_FATE_CORPSE);
+    }
+    return 1;
 }

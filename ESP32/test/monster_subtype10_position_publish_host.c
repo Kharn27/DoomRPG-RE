@@ -28,6 +28,12 @@ unsigned int DoomRPG_GetTimeMS(void){return 12345U;}
 unsigned int DoomRPG_GetUpTimeMS(void){return hostClock;}
 EspNativeRootOwners_t* EspNativeRootOwners_live(void){return &roots;}
 const EspPlayerViewState* EspPlayerView_view(void){return &player;}
+/* This direct capture is deliberately not backed by a scheduler receipt. */
+int EspNativeGameplayMonsterTurn_movementGate(uint16_t sprite,uint16_t tile,
+        int* ready,uint8_t* aiByte) {
+    (void)sprite; (void)tile; (void)ready; (void)aiByte;
+    return 0;
+}
 void hostSetCrateMap(void){memset(&player,0,sizeof player);player.active=1U;player.targetMapId=1U;player.spawnApplied=1U;}
 static void checkPosition(const EspNativeGameplayMonsterPositionRecord* expected){
     const EspNativeGameplayMonsterPositionRecord* p=EspNativeGameplayMonsterPosition_find(expected->spriteIndex);
@@ -92,7 +98,7 @@ unsigned hostPublishExercise(const EspNativeGameplayMonsterPositionRecord* befor
         int status=EspNativeGameplayMonsterMovementPublish_afterProbeWithView(
             &root,"NO-IMMEDIATE-ATTACK",NULL,0U,0U,&movement,&result);
         if(subtype==10U){
-            /* Normal production publisher still refuses special subtype10. */
+            /* A special member without a current scheduler receipt is refused. */
             assert(!status&&!result.committed&&!renderCalls&&!memcmp(live,&start,sizeof start));
         }else if(failFirst){
             assert(!status&&!result.committed&&result.recoveryRendered&&renderCalls==2U);

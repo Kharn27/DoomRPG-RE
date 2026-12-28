@@ -53,6 +53,8 @@ int EspNativeGameplayMonsterActivation_getOrdered(uint32_t ordinal,
 
 /* Read-only serialized fresh-bootstrap prefix. No ensure/reset, no
  * activation or audio publication. The borrowed array is not a SAVE image. */
+int EspNativeGameplayMonsterActivation_currentOrder(uint32_t arena,
+    const uint16_t** outSprites,uint32_t* outCount);
 int EspNativeGameplayMonsterActivation_initialOrder(uint32_t arena,
     const uint16_t** outSprites,uint32_t* outCount);
 
@@ -96,6 +98,13 @@ int EspNativeGameplayMonsterActivation_commitCapture(
     const struct EspNativeGameplayMonsterView_s* monsters,
     const struct EspNativeGameplayMonsterPositionView_s* positions,
     const struct EspNativeSubtype10DeathOrigins_s* origins);
+
+/* Atomic re-admission of a revived actor. Callback owns the actual
+ * world/record/topology commit; on refusal the gate is untouched. No
+ * callbacks, rendering or yield after the commit and before gate reorder. */
+typedef int (*EspNativeMonsterRevivalPublish)(void* context);
+int EspNativeGameplayMonsterActivation_publishRevival(uint32_t arena,
+    uint16_t sprite, EspNativeMonsterRevivalPublish publish, void* context);
 
 void EspNativeGameplayMonsterActivation_reset(void);
 int EspNativeGameplayMonsterActivation_snapshot(

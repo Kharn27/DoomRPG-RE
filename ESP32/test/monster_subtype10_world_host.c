@@ -1225,7 +1225,83 @@ static void exerciseObservationReconcile(void){
     puts("[MONSTERHISTORY-HOST] PASS activation-reconcile append=2 duplicate/prefix/foreign/other-death=closed replay=unchanged legacy=unknown");
 }
 
+/* Exercise the published world owner, not a detached lifecycle candidate. */
+static void exerciseCommittedCorpsePile(int batchMode){
+    enum { count=5 };
+    const uint32_t arena=841U;
+    EspNativeGameplayMonsterRecord records[count]={0};
+    EspNativeGameplayMonsterPositionRecord position[count]={0};
+    EspNativeGameplayMonsterView monsters={0};
+    EspNativeGameplayMonsterPositionView positions={0};
+    EspNativeSubtype10DeathOrigins origins={0};
+    monsters.sourceArenaFNV1a=positions.sourceArenaFNV1a=arena;
+    monsters.count=positions.count=count;
+    monsters.records=records;positions.records=position;positions.active=1U;
+    for(unsigned i=0;i<count;++i){
+        records[i].spriteIndex=position[i].spriteIndex=(uint16_t)(10U+i);
+        records[i].defTile=(uint16_t)i;records[i].alive=1U;
+        position[i].tileIndex=0U;position[i].worldX=position[i].worldY=32U;
+    }
+    const uint16_t active[]={11U,12U,13U,14U};
+    const EspNativeMonsterDeathHistoryEvent deaths[]={{1U,255U},{2U,255U},{3U,255U},{4U,255U}};
+    assert(EspNativeSubtype10World_beginFreshMap(arena,count,&monsters,&positions,
+        &origins,active,4U));
+    const EspNativeSubtype10World* resident=EspNativeSubtype10World_view(arena);
+    if(batchMode){
+        for(unsigned i=1;i<count;++i){
+            records[i].alive=0U;
+            assert(EspNativeSubtype10DeathOrigin_write(&origins,i,ESP_SUBTYPE10_DEATH_NORMAL));
+        }
+        const EspNativeSubtype10World before=*resident;
+        position[3].spriteIndex=99U;
+        assert(EspNativeSubtype10World_recordCommittedDeaths(deaths,4U,&monsters,&positions,
+            &origins,active,4U)==ESP_MONSTER_DEATH_HISTORY_INVALID);
+        assert(!memcmp(&before,resident,sizeof before));
+        position[3].spriteIndex=13U;
+        assert(EspNativeSubtype10World_recordCommittedDeaths(deaths,4U,&monsters,&positions,
+            &origins,active,4U)==ESP_MONSTER_DEATH_HISTORY_COMMITTED);
+    }else{
+        for(unsigned i=1;i<count;++i){
+            records[i].alive=0U;
+            assert(EspNativeSubtype10DeathOrigin_write(&origins,i,ESP_SUBTYPE10_DEATH_NORMAL));
+            assert(EspNativeSubtype10World_recordCommittedDeath((uint16_t)(10U+i),255U,
+                &monsters,&positions,&origins,active,4U)==ESP_MONSTER_DEATH_HISTORY_COMMITTED);
+        }
+    }
+    assert(resident->lifecycle.inactive.count==count&&!resident->lifecycle.activeCount);
+    assert(EspNativeMonsterLifecycle_raw(&resident->lifecycle,0U)==ESP_NATIVE_MONSTER_FATE_LIVE);
+    assert(EspNativeMonsterLifecycle_raw(&resident->lifecycle,1U)==ESP_NATIVE_MONSTER_FATE_HIDDEN);
+    assert(EspNativeMonsterLifecycle_raw(&resident->lifecycle,2U)==ESP_NATIVE_MONSTER_FATE_HIDDEN);
+    assert(EspNativeMonsterLifecycle_raw(&resident->lifecycle,3U)==ESP_NATIVE_MONSTER_FATE_CORPSE);
+    assert(EspNativeMonsterLifecycle_raw(&resident->lifecycle,4U)==ESP_NATIVE_MONSTER_FATE_CORPSE);
+    for(unsigned i=1;i<count;++i){
+        assert(EspNativeMonsterDropOnce_raw(&resident->lifecycle.drops,i)==ESP_NATIVE_DROP_ONCE_SPENT);
+        assert(EspNativeSubtype10DeathOrigin_read(&origins,i)==ESP_SUBTYPE10_DEATH_NORMAL);
+    }
+    assert(EspNativeSubtype10Reservations_valid(&resident->reservations,&resident->lifecycle,
+        &monsters,&positions,&origins));
+    /* Save/load exact native history with four dead observations, two
+     * eligible corpses, spent drops and hidden fates. */
+    const EspNativeSubtype10World checkpoint=*resident;
+    const EspNativeSubtype10DeathOrigins savedOrigins=origins;
+    assert(EspNativeSubtype10World_checkpointValid(&checkpoint,&monsters,&positions,&savedOrigins,active,4U));
+    assert(EspNativeSubtype10World_retire(arena));
+    EspNativeSubtype10World bad=checkpoint;
+    bad.lifecycle.drops.arena++;
+    assert(!EspNativeSubtype10World_beginCheckpoint(&bad,&monsters,&positions,&savedOrigins,active,4U));
+    EspNativeSubtype10DeathOrigins corrupt=savedOrigins;
+    assert(EspNativeSubtype10DeathOrigin_write(&corrupt,3U,ESP_SUBTYPE10_DEATH_GIB));
+    assert(!EspNativeSubtype10World_beginCheckpoint(&checkpoint,&monsters,&positions,&corrupt,active,4U));
+    assert(!EspNativeSubtype10World_view(arena));
+    assert(EspNativeSubtype10World_beginCheckpoint(&checkpoint,&monsters,&positions,&savedOrigins,active,4U));
+    assert(!memcmp(EspNativeSubtype10World_view(arena),&checkpoint,sizeof checkpoint));
+    printf("[MONSTERHISTORY-HOST] PASS checkpoint corpse+hidden+drop exact invalid=closed\n");
+    assert(EspNativeSubtype10World_retire(arena));
+    printf("[MONSTERHISTORY-HOST] PASS corpse-pile mode=%s hidden=2 eligible=2\n",batchMode?"batch":"direct");
+}
+
 int main(void){
+    exerciseCommittedCorpsePile(0);exerciseCommittedCorpsePile(1);
     exerciseObservationReconcile();
     exerciseCommittedDeath();
     exerciseCommittedDeathBatch();

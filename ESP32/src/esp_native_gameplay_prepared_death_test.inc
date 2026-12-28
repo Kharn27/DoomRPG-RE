@@ -1,7 +1,5 @@
-/* Included only by MonsterCombat in the explicit qualification profile.
- * This adapter uses existing native family, placement, drop and lifecycle
- * owners. It defines no new placement, combat, RNG or presentation rules.
- * The profile must not save a newly committed unpersisted family history. */
+/* Direct combat adapter. V13 already persists SPECIAL provenance, the
+ * historical entity flags and child positions. No extra RNG or allocation. */
 typedef struct PreparedDirectDeathScratch_s {
     EspNativeSubtype10Subtype7Journal history;
     EspNativeSubtype7BirthBatch births;
@@ -20,7 +18,7 @@ static int preparedDirectDeathReady(const EspNativeGameplayMonsterRecord* before
     EspNativeSubtype7PairState pair;
     const EspNativeGameplayMonsterRecord* root=before?
         EspNativeGameplayMonsterState_find(before->spriteIndex):NULL;
-    return before && root && root->alive==1U && root->subtype==before->subtype &&
+    return before && before->subtype==7U && root && root->alive==1U && root->subtype==before->subtype &&
         root->defTile==before->defTile &&
         combatOwner.pending.active && combatOwner.pending.spriteIndex==root->spriteIndex &&
         history && history->lifecycle.orderKnown && !preparedDirectScratch.history.open &&

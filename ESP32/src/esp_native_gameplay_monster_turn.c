@@ -792,9 +792,11 @@ static int findCandidateForSprite(
     if (monster == NULL || monster->alive == 0U || monster->subtype >= 14U) {
         return 0;
     }
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
     if (monster->subtype == TURN_SUBTYPE_SPECIAL_AI) {
         return 1;
     }
+#endif
     if (!EspMapSpriteTopology_getEntity(monster->spriteIndex,
                                         &type, &subtype,
                                         &linkState, &linkOrder)) {

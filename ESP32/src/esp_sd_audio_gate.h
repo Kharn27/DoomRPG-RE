@@ -16,14 +16,17 @@ inline unsigned& mainDepth(){static unsigned value=0;return value;}
 inline std::atomic<bool>& refillRequested(){static std::atomic<bool> value{false};return value;}
 inline void requestRefill(bool needed){refillRequested().store(needed,std::memory_order_release);}
 inline bool needsRefill(){return refillRequested().load(std::memory_order_acquire);}
-// 0 = no reserve owner; otherwise actual queued blocks + 1 (max 9).
+// 0 = no reserve owner; otherwise actual queued blocks + 1 (max 13).
 // Set by the worker before publishing a reserve, reset outside its lifetime.
 inline std::atomic<unsigned>& reserveCapacity(){static std::atomic<unsigned> value{4U};return value;}
-inline void setReserveCapacity(unsigned blocks){if(blocks!=4U&&blocks!=8U)abort();reserveCapacity().store(blocks,std::memory_order_release);}
+inline void setReserveCapacity(unsigned blocks){if(blocks!=4U&&blocks!=8U&&blocks!=12U)abort();reserveCapacity().store(blocks,std::memory_order_release);}
 inline unsigned reserveTarget(){return reserveCapacity().load(std::memory_order_acquire);}
 inline std::atomic<unsigned>& reserveLevel(){static std::atomic<unsigned> value{0U};return value;}
 inline void publishReserve(unsigned blocks,bool available){reserveLevel().store(available?blocks+1U:0U,std::memory_order_release);}
 inline unsigned reserveStatus(){return reserveLevel().load(std::memory_order_acquire);}
+// Scoped SAVE request; only the audio worker owns or resizes PCM storage.
+inline std::atomic<bool>& saveBoost(){static std::atomic<bool> value{false};return value;}
+inline std::atomic<bool>& saveBoostHandled(){static std::atomic<bool> value{false};return value;}
 inline bool active(){return handle()!=nullptr;}
 inline bool start(){if(active()||mainDepth())return false;requestRefill(false);publishReserve(0U,false);setReserveCapacity(4U);handle()=xSemaphoreCreateMutex();return active();}
 inline bool take(unsigned ms){return active()&&xSemaphoreTake(handle(),pdMS_TO_TICKS(ms))==pdTRUE;}
@@ -50,6 +53,19 @@ public:
 // The worker uses only Guard/take and never touches this nesting counter.
 // A storage transaction may exceed a DMA window; the worker reports actual
 // gaps/silence instead of racing FAT or dropping a user save operation.
+class SaveReserveGuard {
+public:
+    SaveReserveGuard(){
+        if(!active()||!reserveStatus())return;
+        saveBoostHandled().store(false,std::memory_order_release);
+        saveBoost().store(true,std::memory_order_release);
+        const TickType_t start=xTaskGetTickCount();
+        while(!saveBoostHandled().load(std::memory_order_acquire)&&
+              (TickType_t)(xTaskGetTickCount()-start)<pdMS_TO_TICKS(160U)+1U)vTaskDelay(1);
+    }
+    ~SaveReserveGuard(){saveBoost().store(false,std::memory_order_release);}
+    SaveReserveGuard(const SaveReserveGuard&)=delete;
+};
 class MainGuard {
     bool held=false;
     int64_t writeStarted=0;
@@ -91,7 +107,7 @@ public:
         if(level&&level<target){
             give();
             const TickType_t start=xTaskGetTickCount();
-            const TickType_t limit=pdMS_TO_TICKS(80U)+1U;
+            const TickType_t limit=pdMS_TO_TICKS(target==12U?260U:80U)+1U;
             while((level=reserveStatus())&&level<target&&
                   (TickType_t)(xTaskGetTickCount()-start)<limit)vTaskDelay(1);
             if(xSemaphoreTake(handle(),portMAX_DELAY)!=pdTRUE)abort();
@@ -128,6 +144,7 @@ public:
     explicit operator bool() const{return true;}
     void release(){}
 };
+class SaveReserveGuard {};
 class MainGuard {
 public:
     MainGuard(){}

@@ -29,6 +29,7 @@
 #include "esp_native_gameplay_monster_combat.h"
 #include "esp_native_gameplay_player_pain_visual.h"
 #include "esp_native_sprite_renderer.h"
+#include "esp_native_revival_fx.h"
 #include "esp_native_subtype10_frame_collection.h"
 #include "esp_native_fire_visual.h"
 #include "esp_native_ambient_sprite.h"
@@ -1771,6 +1772,25 @@ static int drawTransientBatch(Render_t* render,
     return 1;
 }
 
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
+/* Only a synchronous revival preview borrows this renderer lease. */
+static uint16_t revivalFxTarget = UINT16_MAX;
+static uint8_t revivalFxPhase;
+static uint32_t revivalFxPixels;
+void EspNativeRevivalFx_begin(uint16_t sprite, uint8_t phase) {
+    revivalFxTarget = phase < 3U ? sprite : UINT16_MAX;
+    revivalFxPhase = phase;
+    revivalFxPixels = 0U;
+}
+uint32_t EspNativeRevivalFx_end(void) {
+    const uint32_t pixels = revivalFxPixels;
+    revivalFxTarget = UINT16_MAX;
+    revivalFxPixels = 0U;
+    return pixels;
+}
+
+#endif
+
 static int drawAt(Render_t* render,
                   const Sources* sources,
                   const Order* parent,
@@ -1832,6 +1852,11 @@ static int drawAt(Render_t* render,
     animation = EspNativeAmbientSprite_frame(parent->info,entityType,
                                               entitySubtype,
                                               parent->index,ambientSampleMs);
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
+    const int revivalPreview = !glow && crossAnimation == NULL && entityType == ENEMY_TYPE &&
+        (parent->info & ORIENT_MASK) == 0U && revivalFxTarget == parent->index;
+    if (revivalPreview) animation = 2U; /* presentation-only corpse pose */
+#endif
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
     if (!glow && entityType == 1U && entitySubtype == 10U &&
         (entityLink & ESP_MAP_SPRITE_TOPOLOGY_ALIVE) &&
@@ -2121,6 +2146,21 @@ static int drawAt(Render_t* render,
             return 0;
         }
     }
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
+    if (revivalPreview && stats->pixelsDrawn > rasterPixelsBefore &&
+        line.vert1.y == line.vert2.y && line.vert1.y > 0) {
+        const int depth = line.vert1.y;
+        const int scale = (0x40000000 / depth) << 2;
+        const int x0 = (line.vert1.x + 65535) >> 16;
+        const int x1 = (line.vert2.x + 65535) >> 16;
+        const int floorY = EspNativeRenderGeometry_halfScreenHeight(render->screenHeight) -
+            (int)(((int64_t)(64 - frame->yMax - render->viewZ) * depth) >> 17);
+        const int height = (int)(((int64_t)46 * depth) >> 17);
+        revivalFxPixels += EspNativeRevivalFx_paint((uint16_t*)render->pixels,
+            render->pitch >> 1, render->screenRight, render->screenBottom,
+            render->columnScale, x0, x1, floorY, height, scale, revivalFxPhase);
+    }
+#endif
 #if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER /* P2e normal-play witness */
     if (visualMonster != NULL)
         logVariantWitness(visualMonster, logical, animation, usedVariant,

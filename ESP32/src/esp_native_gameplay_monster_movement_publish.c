@@ -11,6 +11,7 @@
 #include "cyd_test_crate_rng.h"
 #endif
 #include "esp_native_process_rng_owner.h"
+#include "esp_native_gameplay_monster_turn.h"
 
 #include "doomrpg_log.h"
 #include "esp_map_runtime.h"
@@ -254,13 +255,22 @@ static int movementRngCalls(const char* trigger,
 
     if (outCalls != NULL) *outCalls = 0U;
     if (trigger == NULL || monster == NULL || player == NULL || before == NULL ||
-        outCalls == NULL || monster->subtype >= 14U ||
-        (monster->subtype == PUBLISH_MOVE_SPECIAL_AI
-#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
-         && !CydTestCrateRng_subtype10MoveArmed(monster->spriteIndex)
-#endif
-        )) {
+        outCalls == NULL || monster->subtype >= 14U) {
         return 0;
+    }
+    if (monster->subtype == PUBLISH_MOVE_SPECIAL_AI) {
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+        if (!CydTestCrateRng_subtype10MoveArmed(monster->spriteIndex)) return 0;
+#else
+        /* Accept the generic native member only with the current scheduler
+         * receipt, never an unsolicited special-member capture. */
+        int ready;
+        uint8_t aiByte;
+        if (!EspNativeGameplayMonsterTurn_movementGate(monster->spriteIndex,
+                before->tileIndex, &ready, &aiByte) ||
+            ready != (strcmp(trigger, "RANGED-AI") == 0) ||
+            (ready && aiByte < 217U)) return 0;
+#endif
     }
 
     weaponId = monsterAttacks[(uint32_t)monster->subtype * 2U +

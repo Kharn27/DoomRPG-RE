@@ -20,6 +20,30 @@ const EspNativeSubtype10World* EspNativeSubtype10World_view(uint32_t arena){
     return arena&&world.lifecycle.drops.arena==arena?&world:NULL;
 }
 
+int EspNativeSubtype10World_tryRevive(
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins, uint16_t caster,
+    int16_t playerX,int16_t playerY,EspNativeSubtype10TileTypes readTypes,
+    void* occupancyContext,EspNativeMonsterRevivalCommit publish,
+    void* context,uint16_t* outTarget){
+    if(subtype7Busy||!monsters||!publish||!outTarget||
+       !EspNativeSubtype10World_view(monsters->sourceArenaFNV1a)||
+       !world.lifecycle.orderKnown)return 0;
+    EspNativeSubtype10World next=world;
+    uint16_t target;
+    /* The existing selector is a read-only candidate leaf. A generic
+     * immediate revival does not consume the diagnostic special RNG. */
+    if(EspNativeSubtype10Reservations_prepare(&world.reservations,&world.lifecycle,
+        monsters,positions,origins,caster,0U,playerX,playerY,readTypes,
+        occupancyContext,&next.reservations,&target)!=ESP_SUBTYPE10_CORPSE_FOUND)
+        return 0;
+    if(!publish(context,&next.lifecycle,&next.reservations,target))return 0;
+    world=next;
+    *outTarget=target;
+    return 1;
+}
+
 static int beginWithPrefix(EspNativeSubtype10WorldSource source,
     const EspNativeGameplayMonsterView* monsters,
     const EspNativeGameplayMonsterPositionView* positions,
@@ -265,8 +289,21 @@ static EspNativeMonsterDeathHistoryResult stageCommittedDeaths(
     if(!candidate->lifecycle.orderKnown)
         return ESP_MONSTER_DEATH_HISTORY_UNKNOWN;
     if(!events||!eventCount||eventCount>monsters->count||!origins||
-       observedCount>monsters->count||(observedCount&&!observed))
+       observedCount>monsters->count||(observedCount&&!observed)||
+       !positions||positions->active!=1U||
+       positions->sourceArenaFNV1a!=monsters->sourceArenaFNV1a||
+       positions->count!=monsters->count||!positions->records)
         return ESP_MONSTER_DEATH_HISTORY_INVALID;
+    /* The trim reader borrows the final spatial records. Authenticate each
+     * position before planning; final alive/fate validation comes later. */
+    for(uint32_t i=0U;i<positions->count;++i){
+        const EspNativeGameplayMonsterPositionRecord* p=&positions->records[i];
+        if(p->spriteIndex!=monsters->records[i].spriteIndex||
+           p->worldX>=2048U||p->worldY>=2048U||
+           (p->worldX&63U)!=32U||(p->worldY&63U)!=32U||
+           p->tileIndex!=(p->worldY>>6U)*32U+(p->worldX>>6U))
+            return ESP_MONSTER_DEATH_HISTORY_INVALID;
+    }
     uint8_t victims[ESP_SUBTYPE10_RESERVATION_BYTES]={0};
     for(uint16_t i=0U;i<eventCount;++i){
         const unsigned ordinal=events[i].ordinal;
@@ -277,8 +314,8 @@ static EspNativeMonsterDeathHistoryResult stageCommittedDeaths(
            EspNativeMonsterLifecycle_raw(&candidate->lifecycle,(uint16_t)ordinal)!=
                ESP_NATIVE_MONSTER_FATE_LIVE||
            EspNativeSubtype10Reservations_raw(&candidate->reservations,(uint16_t)ordinal)||
-           EspNativeMonsterDropOnce_raw(&candidate->lifecycle.drops,(uint16_t)ordinal)!=
-               ESP_NATIVE_DROP_ONCE_AVAILABLE)
+           EspNativeMonsterDropOnce_raw(&candidate->lifecycle.drops,(uint16_t)ordinal)==
+               ESP_NATIVE_DROP_ONCE_UNKNOWN)
             return ESP_MONSTER_DEATH_HISTORY_INVALID;
         const EspNativeSubtype10DeathOrigin origin=EspNativeSubtype10DeathOrigin_read(
             origins,(uint16_t)ordinal);
@@ -295,9 +332,6 @@ static EspNativeMonsterDeathHistoryResult stageCommittedDeaths(
         const uint16_t victim=events[i].ordinal;
         const uint16_t sprite=monsters->records[victim].spriteIndex;
         const EspNativeSubtype10DeathOrigin origin=EspNativeSubtype10DeathOrigin_read(origins,victim);
-        if(EspNativeMonsterLifecycle_activeIndex(&next,victim)>=0&&
-           !EspNativeMonsterLifecycle_moveToInactive(&next,victim,sprite))
-            return ESP_MONSTER_DEATH_HISTORY_INVALID;
         EspNativeMonsterDropOncePlan drop;
         if(!EspNativeMonsterDropOnce_prepare(&next.drops,next.drops.arena,
            next.drops.roster,next.drops.count,victim,
@@ -308,6 +342,28 @@ static EspNativeMonsterDeathHistoryResult stageCommittedDeaths(
         EspNativeMonsterLifecycle_write(&next,victim,
             origin==ESP_SUBTYPE10_DEATH_NORMAL?ESP_NATIVE_MONSTER_FATE_CORPSE:
                                                ESP_NATIVE_MONSTER_FATE_HIDDEN);
+        if(origin==ESP_SUBTYPE10_DEATH_NORMAL){
+            /* Apply the existing native bounded pile plan before moving a
+             * dying active member into the inactive ring. The candidate
+             * remains detached until the complete batch validates. */
+            EspNativeSubtype10ReservationContext context={
+                .owner=&candidate->reservations,.life=&next,.monsters=monsters,
+                .positions=positions};
+            const EspNativeGameplayMonsterPositionRecord* p=&positions->records[victim];
+            EspNativeSubtype10TrimPlan trim;
+            if(!EspNativeSubtype10Trim_plan((int16_t)p->worldX,(int16_t)p->worldY,
+                &next.inactive,EspNativeSubtype10Reservations_read,&context,&trim))
+                return ESP_MONSTER_DEATH_HISTORY_INVALID;
+            for(uint16_t j=0U;j<next.inactive.count;++j){
+                if(!(trim.bits[j>>3U]&(1U<<(j&7U))))continue;
+                const int ordinal=EspNativeMonsterLifecycle_ordinal(monsters,next.inactive.sprites[j]);
+                if(ordinal<0)return ESP_MONSTER_DEATH_HISTORY_INVALID;
+                EspNativeMonsterLifecycle_write(&next,(uint16_t)ordinal,ESP_NATIVE_MONSTER_FATE_HIDDEN);
+            }
+        }
+        if(EspNativeMonsterLifecycle_activeIndex(&next,victim)>=0&&
+           !EspNativeMonsterLifecycle_moveToInactive(&next,victim,sprite))
+            return ESP_MONSTER_DEATH_HISTORY_INVALID;
     }
     if(!EspNativeSubtype10Reservations_valid(&candidate->reservations,&next,
         monsters,positions,origins))
@@ -772,4 +828,34 @@ int EspNativeSubtype10World_beginLegacyLoad(uint32_t arena, uint32_t enemyCount,
     }
     return EspNativeSubtype10World_begin(ESP_SUBTYPE10_WORLD_LEGACY_LOAD,
         monsters,positions,NULL);
+}
+
+/* Check ordered live projection, not the historical dead observations. */
+int EspNativeSubtype10World_checkpointValid(const EspNativeSubtype10World* candidate,
+    const EspNativeGameplayMonsterView* monsters,const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,const uint16_t* observed,uint32_t observedCount){
+    if(!candidate||!monsters||observedCount>monsters->count||
+       (observedCount&&!observed)||!EspNativeSubtype10Reservations_valid(
+       &candidate->reservations,&candidate->lifecycle,monsters,positions,origins))return 0;
+    uint32_t live=0;
+    for(uint32_t i=0;i<observedCount;++i){
+        int ordinal=EspNativeMonsterLifecycle_ordinal(monsters,observed[i]);
+        if(ordinal<0)return 0;
+        for(uint32_t j=0;j<i;++j)if(observed[j]==observed[i])return 0;
+        if(!monsters->records[ordinal].alive)continue;
+        if(live>=candidate->lifecycle.activeCount||
+           candidate->lifecycle.activeOrdinals[live++]!=(uint16_t)ordinal)return 0;
+    }
+    for(uint16_t i=(uint16_t)monsters->count;i<ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT;++i)
+        if(EspNativeSubtype10DeathOrigin_read(origins,i)!=ESP_SUBTYPE10_DEATH_UNKNOWN)return 0;
+    return live==candidate->lifecycle.activeCount;
+}
+
+int EspNativeSubtype10World_beginCheckpoint(const EspNativeSubtype10World* candidate,
+    const EspNativeGameplayMonsterView* monsters,const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,const uint16_t* observed,uint32_t observedCount){
+    if(subtype7Busy||world.lifecycle.drops.arena||
+       !EspNativeSubtype10World_checkpointValid(candidate,monsters,positions,origins,observed,observedCount))return 0;
+    world=*candidate;
+    return 1;
 }

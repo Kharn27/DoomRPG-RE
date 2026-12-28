@@ -1120,7 +1120,11 @@ static void exercisePreparedWorld(const EspNativeSubtype7Catalog* fresh) {
 static struct {
     struct { unsigned active, spriteIndex; } pending;
     EspNativeSubtype10DeathOrigins deathOrigins;
-} combatOwner,combatRollbackOwner;
+ } combatOwner,combatRollbackOwner;
+const EspNativeSubtype10DeathOrigins* EspNativeSubtype10World_quiescentDeathOrigins(uint32_t arena) {
+    return arena==fixtureMonsterView.sourceArenaFNV1a && !combatOwner.pending.active?
+        &combatOwner.deathOrigins:NULL;
+}
 static void recordDeathOrigin(const EspNativeGameplayMonsterRecord* m,EspNativeSubtype10DeathOrigin o) {
     const int ordinal=EspNativeMonsterLifecycle_ordinal(&fixtureMonsterView,m->spriteIndex);
     assert(ordinal>=0 && EspNativeSubtype10DeathOrigin_write(&combatOwner.deathOrigins,(uint16_t)ordinal,o));
@@ -1172,6 +1176,19 @@ static void exerciseDirectAdapter(const EspNativeSubtype7Catalog* fresh) {
         assert(EspNativeSubtype7Spatial_isPublished(&preparedDirectScratch.spatial));
         assert(EspNativeSubtype7Owner_snapshot(&catalog)&&!memcmp(&catalog,&preparedDirectScratch.births.owner.after,sizeof catalog));
         ++directCommits;
+        /* Reload only the catalog from the V13 shared history. No new birth
+         * may be published after this round trip. Also verify the borrow is
+         * refused while the enclosing combat owner is still active. */
+        const EspNativeSubtype7Catalog committedCatalog=catalog;
+        EspNativeSubtype7Owner_reset();
+        assert(EspNativeSubtype7Owner_admit());
+        assert(!EspNativeSubtype7World_adoptCheckpoint());
+        assert(EspNativeSubtype7Owner_snapshot(&catalog)&&!memcmp(&catalog,fresh,sizeof catalog));
+        combatOwner.pending.active=0U;
+        assert(EspNativeSubtype7World_adoptCheckpoint());
+        assert(EspNativeSubtype7Owner_snapshot(&catalog)&&!memcmp(&catalog,&committedCatalog,sizeof catalog));
+        assert(EspNativeSubtype7Spatial_isPublished(&preparedDirectScratch.spatial));
+        assert(!preparedDirectDeathReady(&originalRoot));
         /* Fixture teardown only: production never undoes a sealed commit. */
         assert(EspNativeSubtype7Spatial_undo(&preparedDirectScratch.spatial)==ESP_NATIVE_SUBTYPE7_JOINT_RESTORED);
         *root=originalRoot;
