@@ -7,6 +7,13 @@ CURRENT = {'esp_native_gameplay_monster_combat.c': '698cde1530202d356500276a6bef
 
 
 def restore_pre_native_revival_fx(name, data):
+    # Audio polish is an exact additive delta: restore the tested visual build
+    # before the earlier source inverse. Do not waive frozen blob checks.
+    cue = b'        if(!ok||!frame.finalPresented||!pixels)break;\n        if(phase==0U){\n            /* The existing local raise cue is queued only after the first\n             * visible LCD receipt. Later frames never replay it. */\n            const int emitted=EspNativeAudioIntent_publish(5124U,0U,3U);\n            printf("[MONSTERREVIVEFX] SFX target=%u resource=5124 emitted=%u phase=0\\n",\n                (unsigned)target,(unsigned)(emitted!=0));\n        }\n        chaingunHoldPose(110U);'
+    if name == "esp_native_gameplay_monster_combat.c" and cue in data:
+        assert hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest() == 'd9cff2f274ca15bbf56b1eb4c3acd2f9399087e5'
+        assert data.count(cue)==1
+        data = data.replace(cue, b'        if(!ok||!frame.finalPresented||!pixels)break;\n        chaingunHoldPose(110U);', 1)
     if name not in EDITS or EDITS[name][0][0] not in data:
         return data
     def blob(raw):

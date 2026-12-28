@@ -18,7 +18,7 @@ typedef struct {unsigned finalPresented;} EspNativeGameplayFrameStats;
 static Render_t render;
 static struct {Render_t *render;} root={&render};
 #define EspNativeRootOwners_live() (&root)
-static int active=-1,frames,holds,ended,fail,hidden;
+static int active=-1,frames,holds,ended,fail,hidden,cues,rejectCue;
 static void EspNativeRevivalFx_begin(uint16_t target,uint8_t phase) {
     assert(target==42&&active==-1&&phase==ended);
     active=phase;
@@ -31,6 +31,12 @@ static int EspNativeDynamicLineRender_renderAmbient(Render_t *r,EspNativeGamepla
     if(active==fail&&active>=0)return 0;
     f->finalPresented=1;return 1;
 }
+static int EspNativeAudioIntent_publish(uint16_t resource,uint8_t flags,uint8_t priority) {
+    assert(resource==5124U&&flags==0U&&priority==3U);
+    assert(active==-1&&ended==1&&frames==1&&holds==0&&cues==0);
+    ++cues;
+    return !rejectCue;
+}
 static void chaingunHoldPose(uint32_t duration) {
     assert(active==-1&&duration==110);++holds;
 }
@@ -38,14 +44,18 @@ static void chaingunHoldPose(uint32_t duration) {
 tests = r'''
 int main(void) {
     fail=-1;presentRevivalFlame(42);
-    assert(frames==4&&holds==3&&ended==3&&active==-1);
-    frames=holds=ended=0;fail=1;presentRevivalFlame(42);
-    assert(frames==3&&holds==1&&ended==2&&active==-1);
-    frames=holds=ended=0;fail=-1;hidden=1;presentRevivalFlame(42);
-    assert(frames==2&&holds==0&&ended==1&&active==-1);
-    frames=holds=ended=0;root.render=NULL;presentRevivalFlame(42);
-    assert(!frames&&!holds&&!ended&&active==-1);
-    puts("[REVIVALFX] PASS actual sequence, failed LCD, offscreen, no render");
+    assert(frames==4&&holds==3&&ended==3&&active==-1&&cues==1);
+    frames=holds=ended=cues=0;fail=1;presentRevivalFlame(42);
+    assert(frames==3&&holds==1&&ended==2&&active==-1&&cues==1);
+    frames=holds=ended=cues=0;fail=0;presentRevivalFlame(42);
+    assert(frames==2&&holds==0&&ended==1&&active==-1&&!cues);
+    frames=holds=ended=cues=0;fail=-1;hidden=1;presentRevivalFlame(42);
+    assert(frames==2&&holds==0&&ended==1&&active==-1&&!cues);
+    frames=holds=ended=cues=0;hidden=0;rejectCue=1;presentRevivalFlame(42);
+    assert(frames==4&&holds==3&&ended==3&&active==-1&&cues==1);
+    frames=holds=ended=cues=0;root.render=NULL;presentRevivalFlame(42);
+    assert(!frames&&!holds&&!ended&&!cues&&active==-1);
+    puts("[REVIVALFX] PASS actual sequence, one cue after visible phase 0, rejected audio, failed LCD, offscreen, no render");
 }
 '''
 with tempfile.TemporaryDirectory() as d:

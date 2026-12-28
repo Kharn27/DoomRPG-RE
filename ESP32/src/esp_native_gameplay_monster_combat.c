@@ -551,6 +551,13 @@ static void presentRevivalFlame(uint16_t target){
         printf("[MONSTERREVIVEFX] FRAME target=%u phase=%u pixels=%u presented=%u\n",
             (unsigned)target,(unsigned)phase,(unsigned)pixels,(unsigned)frame.finalPresented);
         if(!ok||!frame.finalPresented||!pixels)break;
+        if(phase==0U){
+            /* The existing local raise cue is queued only after the first
+             * visible LCD receipt. Later frames never replay it. */
+            const int emitted=EspNativeAudioIntent_publish(5124U,0U,3U);
+            printf("[MONSTERREVIVEFX] SFX target=%u resource=5124 emitted=%u phase=0\n",
+                (unsigned)target,(unsigned)(emitted!=0));
+        }
         chaingunHoldPose(110U);
     }
     /* Restore standing pose even after a culled/failed preview. The normal
