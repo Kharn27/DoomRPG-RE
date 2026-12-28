@@ -27,6 +27,7 @@
 #include "esp_native_gameplay_monster_combat.h"
 #include "esp_native_subtype10_death_origin.h"
 #include "esp_native_subtype10_presentation.h"
+#include "esp_native_revival_fx.h"
 #include "esp_native_subtype10_world.h"
 #include "esp_native_gameplay_monster_activation.h"
 #include "esp_native_gameplay_monster_position.h"
@@ -533,6 +534,35 @@ static int publishImmediateRevival(void* opaque,EspNativeMonsterLifecycle* life,
         c->positions->sourceArenaFNV1a,target,commitImmediateRevival,c);
 }
 
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
+/* Reuse the cooperative post-present hold: audio stays serviced without
+ * another world input or monster action. The logical revival is already
+ * committed; failed visual previews must not replay/undo the action. */
+static void chaingunHoldPose(uint32_t durationMs);
+static void presentRevivalFlame(uint16_t target){
+    Render_t* render=EspNativeRootOwners_live()->render;
+    if(!render)return;
+    EspNativeGameplayFrameStats frame;
+    for(uint8_t phase=0U;phase<3U;++phase){
+        EspNativeRevivalFx_begin(target,phase);
+        memset(&frame,0,sizeof frame);
+        const int ok=EspNativeDynamicLineRender_renderAmbient(render,&frame);
+        const uint32_t pixels=EspNativeRevivalFx_end();
+        printf("[MONSTERREVIVEFX] FRAME target=%u phase=%u pixels=%u presented=%u\n",
+            (unsigned)target,(unsigned)phase,(unsigned)pixels,(unsigned)frame.finalPresented);
+        if(!ok||!frame.finalPresented||!pixels)break;
+        chaingunHoldPose(110U);
+    }
+    /* Restore standing pose even after a culled/failed preview. The normal
+     * authoritative redraw remains pending, so presentation failure is safe. */
+    memset(&frame,0,sizeof frame);
+    const int ok=EspNativeDynamicLineRender_renderAmbient(render,&frame);
+    printf("[MONSTERREVIVEFX] END target=%u standing=%u redraw=pending\n",
+        (unsigned)target,(unsigned)(ok&&frame.finalPresented));
+}
+
+#endif
+
 int EspNativeGameplayMonsterCombat_tryReviveNearby(uint16_t caster){
     if(!syncOwner()||combatOwner.pending.active||splashSequenceActive)return 0;
     const EspNativeGameplayMonsterView* monsters=EspNativeGameplayMonsterState_view();
@@ -571,6 +601,9 @@ int EspNativeGameplayMonsterCombat_tryReviveNearby(uint16_t caster){
     printf("[MONSTERREVIVE] COMMIT caster=%u target=%u hp=%u alive=%u rng=unchanged gate=tail history=known redraw=pending\n",
         (unsigned)caster,(unsigned)target,(unsigned)(revived?revived->param1&255U:0U),
         (unsigned)(revived?revived->alive:0U));
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
+    presentRevivalFlame(target);
+#endif
     return 1;
 }
 

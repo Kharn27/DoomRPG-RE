@@ -123,6 +123,13 @@ jobs:
           # The actual shipped PAK was independently checked above.
           cp sdroot/DoomRPG-ESP32-original.pak sdroot/DoomRPG-ESP32.pak
 
+      - name: Original revival flame raster phases and clipping (host C)
+        run: |
+          cc -O2 -std=c11 -Wall -Wextra -Werror -IESP32/include \
+            ESP32/test/native_revival_fx_host.c -o /tmp/doomrpg-revival-fx
+          /tmp/doomrpg-revival-fx
+          python ESP32/test/native_revival_fx_sequence_host.py
+
       - name: GAME-AI-14 shared subtype7 lifecycle journal (host C)
         run: |
           cc -O2 -std=c11 -Wall -Wextra -Werror -IESP32/include \
