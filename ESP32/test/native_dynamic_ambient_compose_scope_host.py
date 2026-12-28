@@ -54,7 +54,7 @@ def scan() -> None:
         OWN_AMBIENT: {"esp_native_dynamic_line_render.c": 1,
                       "esp_native_resident_gameplay.c": 1,
                       "esp_native_gameplay_action_engine.c": 2,
-                      "esp_native_gameplay_monster_combat.c": 2,
+                      "esp_native_gameplay_monster_combat.c": 4,
                       "esp_gc_script_cyd_probe.c": 1,
                       "cyd_test_script_preview.c": 1},
         OWN_COMPOSE: {"esp_native_dynamic_line_render.c": 1,
@@ -86,13 +86,16 @@ def scan() -> None:
                   "EspNativeGameplayActionEngine_enemyBarrelImpact"):
         require(cleaned(extract(action, owner)).count(OWN_AMBIENT + "(") == 1,
                 "RC11 missing or duplicated scoped ambient owner " + owner)
-    # COMBAT-MULTILOOP P1b: the two lead-pose renders are the sole
-    # authorized combat ambient callsites; raw leaves remain exclusive.
+    # Two Chaingun lead poses, the revival phase loop and the standing
+    # restoration are the only scoped ambient calls allowed in combat.
     combat = (SRC / "esp_native_gameplay_monster_combat.c").read_text(encoding="utf-8")
     require('#include "esp_native_dynamic_line_render.h"' in combat,
             "Chaingun preview missing scoped owner import")
     require(cleaned(extract(combat, "chaingunPresentLead")).count(OWN_AMBIENT + "(") == 2,
             "RC11 missing or duplicated Chaingun lead-pose owner")
+    revival = cleaned(extract(combat, "presentRevivalFlame", "void"))
+    require(revival.count(OWN_AMBIENT + "(") == 2,
+            "RC11 missing or duplicated revival preview or standing restoration")
     # Only the explicitly compiled diagnostic can add one ambient caller.
     # Raw leaf census and all production owner counts remain unchanged.
     probe = (SRC / "esp_gc_script_cyd_probe.c").read_text(encoding="utf-8")
@@ -121,11 +124,11 @@ def scan() -> None:
     require(dynamic.count('return endDynamicPreview(ok, "compose");') == 1,
             "unpublished script composition dynamic-line scope not closed")
     print(f"PASS ARCH-RC11 source scan: {len(files)} actual C/C++ units, "
-          "two retired wraps, exactly six production and two test-only scoped ambient owner callsites, renderTurn facade retained")
+          "two retired wraps, exactly seven production and two test-only scoped ambient callsites, renderTurn facade retained")
 
 
-def extract(source: str, name: str) -> str:
-    match = re.search(r"^(?:static )?int " + re.escape(name) +
+def extract(source: str, name: str, return_type: str = "int") -> str:
+    match = re.search(r"^(?:static )?" + re.escape(return_type) + " " + re.escape(name) +
                       r"\s*\([^;]*?\)\s*\{", source, re.M | re.S)
     require(match is not None, "missing actual C function " + name)
     start = match.start()
