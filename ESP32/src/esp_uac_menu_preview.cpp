@@ -819,6 +819,10 @@ extern "C" int EspUacMenuPreview_mode(void){return mode;}
 /* Explicit boot/game-exit permission, never inferred from cache reset.
  * The synchronous caller cancels even if composition fails before present. */
 static int rootRevealRequested=0;
+extern "C" int EspUacMenuPreview_canPresentWorld(void){
+    return mode==kClassic && !defaultPending && !optionsPending &&
+           rootRevealRequested==0;
+}
 extern "C" void EspUacMenuPreview_requestRootReveal(int enabled){
     rootRevealRequested=enabled;
 }

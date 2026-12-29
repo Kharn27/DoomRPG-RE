@@ -2,6 +2,7 @@
 #define DOOMRPG_ESP32_PICKUP_MINIATURE_H
 
 #include <stdint.h>
+#include "esp_world_scanout_receipt.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -90,6 +91,44 @@ typedef struct EspPickupMiniTestSnapshot_s {
 } EspPickupMiniTestSnapshot;
 int EspPickupMini_cydTestSnapshot(EspPickupMiniTestSnapshot* out);
 #endif
+
+/* Borrowed, fresh-raster-only candidate. The outer serialized frame owner
+ * supplies non-overlapping scratch, distinct from the framebuffer and other
+ * owners. Art is needed only for a FIFO decode; underlay only for an ON
+ * phase. Neither buffer is resident or allocated here. Aborting discards
+ * the candidate raster: the caller must recompose any recovery frame.
+ * Keep all scratch alive and unchanged through logical publication. */
+typedef struct EspPickupMiniCandidateArt_s {
+    uint16_t colors[ESP_PICKUP_MINI_PIXELS];
+    uint8_t mask[ESP_PICKUP_MINI_MASK_BYTES];
+} EspPickupMiniCandidateArt;
+
+typedef struct EspPickupMiniFreshCandidate_s {
+    EspPickupMiniCandidateArt* art;
+    uint16_t* underlay;
+    uint16_t* framebuffer;
+    uint32_t baselineFNV;
+    uint16_t logical;
+    uint8_t head, count, active, phase, awaiting;
+    uint8_t started, artWritten, lit, ready, ended;
+} EspPickupMiniFreshCandidate;
+
+/* out is a fresh, disposable plan; underlay has 576 uint16_t if supplied.
+ * Read-only with respect to the live PickupMini owner; may paint candidate
+ * pixels and use the existing bounded PAK decoder. */
+int EspPickupMini_prepareFreshCandidate(
+    uint32_t nowMs, EspPickupMiniCandidateArt* art, uint16_t* underlay,
+    EspPickupMiniFreshCandidate* out);
+/* Revalidate before any irreversible logical publication. The fingerprint
+ * is a consistency check, NOT a generation token; the outer owner must
+ * guarantee no reentry, reset, owner mutation or framebuffer replacement. */
+int EspPickupMini_canCommitFreshCandidate(const EspPickupMiniFreshCandidate* candidate);
+/* Call only after a strict receipt AND successful outer logical commit.
+ * Consumes the plan even on refusal; never retries a failed receipt. */
+int EspPickupMini_commitFreshCandidate(
+    EspPickupMiniFreshCandidate* candidate,
+    Esp32PlatformVideoWorldReceipt receipt, uint32_t presentedAtMs);
+void EspPickupMini_abortFreshCandidate(EspPickupMiniFreshCandidate* candidate);
 
 /* Read-only admission for an invisible continuation frame reuse. */
 int EspPickupMini_moveFrameQuiet(void);

@@ -447,9 +447,17 @@ def main():
             changed[owner] = SOURCES[owner].replace(
                 original_body, original_body.replace(before, after, 1), 1)
         else:
-            require(SOURCES[owner].count(before) == 1,
+            # The retained activation frame can also arm an empty lease.
+            # Target the original public MOVE commit/rollback body only.
+            rollback_mutants = ("allow-wrong-rollback-sequence",
+                                "ignore-raw-rollback-failure",
+                                "ignore-transaction-failure")
+            signature = BODIES[3 if name in rollback_mutants else 2][1]
+            original_body = extract(SOURCES[owner], signature)
+            require(original_body.count(before) == 1,
                     "event owner mutant anchor drift: " + name)
-            changed[owner] = changed[owner].replace(before, after, 1)
+            changed[owner] = SOURCES[owner].replace(
+                original_body, original_body.replace(before, after, 1), 1)
         require(not exercise(changed), "semantic mutant survived: " + name)
     print("PASS ARCH-RC16: four actual C bodies, 15 compiled adversarial mutants")
 

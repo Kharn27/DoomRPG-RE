@@ -22,6 +22,11 @@ static inline int EspNativeGameplayMonsterActiveSequence_shouldYield(
 
 /* The pending ordered prefix owns WORLD input even if no attack animation
  * is active. This does not alter the turn, RNG or SAVE model. */
+/* Serialized session teardown, including a reload of the identical arena.
+ * Clear only the private turn receipt/counters; the outer session owns all
+ * activation, movement, attack visual and retaliation resets. */
+void EspNativeGameplayMonsterActiveSequence_reset(void);
+
 int EspNativeGameplayMonsterActiveSequence_isBusy(void);
 
 /* Permanent movement-domain composition boundary. Expands one producer turn

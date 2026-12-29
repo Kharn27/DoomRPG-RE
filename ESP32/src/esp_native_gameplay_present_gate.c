@@ -33,6 +33,13 @@ unsigned int EspNativeGameplayPresentGate_suppressedCount(void) {
     return suppressedCount;
 }
 
+int EspNativeGameplayPresentGate_canPresentUnsuppressed(void) {
+    return gateArmed == 0U &&
+        !EspNativeTransitionPresentation_isLoadingActive() &&
+        !EspNativeGameplayTransition_isWaitingStats() &&
+        !EspNativeGameplayLevelUp_isActive();
+}
+
 int Esp32PlatformVideo_present(void) {
     if (gateArmed != 0U) {
         gateArmed = 0U;

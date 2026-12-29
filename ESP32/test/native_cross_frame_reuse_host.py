@@ -32,7 +32,9 @@ def extract(signature, source=None):
 draw = extract("static int drawAt(Render_t* render,")
 cross = extract("static int drawLegacyCross(Render_t* render,")
 from sprite_variant_history import restore_pre_sprite_variant
-previous = restore_pre_sprite_variant(src.encode("utf-8")).decode("utf-8")
+from native_revival_fx_history import restore_pre_native_revival_fx
+previous = restore_pre_sprite_variant(restore_pre_native_revival_fx(
+    "esp_native_sprite_renderer.c", src.encode("utf-8"))).decode("utf-8")
 previous_draw = extract("static int drawAt(Render_t* render,", previous)
 previous_cross = extract("static int drawLegacyCross(Render_t* render,", previous)
 variant_dispatch = "\n".join(extract(s) for s in (
@@ -111,6 +113,11 @@ shim = r'''
 #include "esp_native_sprite_visual_legacy.h"
 #include "esp_native_fire_visual.h"
 #include "esp_native_sprite_variant.h"
+#include "esp_native_revival_fx.h"
+static uint16_t revivalFxTarget=UINT16_MAX;
+static uint8_t revivalFxPhase;
+static uint32_t revivalFxPixels;
+static int EspNativeRenderGeometry_halfScreenHeight(int h) {return h/2;}
 /* Reuse the production FIRE-VIS-P2 eligibility policy. Keep only this
  * CROSS-specific fixture's deterministic animationDrift clock override. */
 #define EspNativeAmbientSprite_frame EspNativeAmbientSprite_realClockFrame
@@ -145,10 +152,12 @@ typedef struct { Vertex_t vert1, vert2; } Line_t;
 typedef struct { uint16_t x,y; uint32_t info; } EspMapSprite;
 typedef struct { uint32_t spriteIds; } Sources;
 typedef struct {uint16_t index, logical;uint32_t info;int32_t sortZ;} Order;
-typedef struct {uint16_t logical,actual; int xMin,xMax;uint16_t palette[16];uint8_t texels[4];} Frame;
+typedef struct {uint16_t logical,actual; int xMin,xMax,yMax;uint16_t palette[16];uint8_t texels[4];} Frame;
 typedef struct {
     int viewCos_,viewSin_,viewSin,viewCos,viewTransX,viewTransY;
-    int viewX,viewY,screenWidth;
+    int viewX,viewY,viewZ,screenWidth,screenHeight,screenRight,screenBottom,pitch;
+    int *columnScale;
+    uint16_t *pixels;
     uint32_t rasterHash;
 } Render_t;
 typedef struct {

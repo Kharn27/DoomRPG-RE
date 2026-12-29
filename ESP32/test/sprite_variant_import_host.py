@@ -70,7 +70,17 @@ class VariantHost(unittest.TestCase):
         self.assertEqual(before["index_fnv"], "3a51cc4d")
         self.assertEqual(before["payload_fnv"], "4eb90778")
         self.assertEqual(after["metadata_bytes"], before["metadata_bytes"])
-        self.assertEqual(after["aligned_headroom"], 86016)
+        # Main and the subtype10 combined runner have two explicitly qualified
+        # partition sizes. Preserve exact PAK bytes/erase footprint for both;
+        # do not weaken the capacity gate or enlarge the partition here.
+        expected_headroom = {0x270000: 86016, 0x260000: 20480}
+        self.assertIn(self.capacity, expected_headroom)
+        self.assertEqual(after["erase_bytes"], 0x25b000)
+        self.assertEqual(after["aligned_headroom"], expected_headroom[self.capacity])
+        for capacity, headroom in expected_headroom.items():
+            report = sv.pack_report(output, capacity)
+            self.assertEqual(report["erase_bytes"], 0x25b000)
+            self.assertEqual(report["aligned_headroom"], headroom)
         self.assertEqual(after["index_fnv"], "f3354d5d")
         self.assertEqual(after["payload_fnv"], "8c750b5b")
         self.assertEqual(output, sv.append_variant(self.original, "shotgun_guy", self.variant, self.catalogue))

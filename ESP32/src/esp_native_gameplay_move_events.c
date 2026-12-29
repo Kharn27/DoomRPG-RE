@@ -105,7 +105,9 @@ typedef struct MoveEventTransaction_s {
     uint8_t messagePending;
     uint8_t worldRendered;
     uint8_t active;
-    uint8_t reserved[2];
+    /* 0=historical, 1=await frame, 2=ready, 3=failed/duplicate. */
+    uint8_t activationFrameHold;
+    uint8_t reserved;
 } MoveEventTransaction;
 
 static MoveEventTransaction transaction;
@@ -1891,6 +1893,13 @@ static void publishCommittedMoveDoorSounds(void) {
 
 void EspNativeGameplayMoveEvents_onFrameResult(int renderOk) {
     if (!transaction.active) return;
+    if (transaction.activationFrameHold != 0U) {
+        /* Outer activation transaction still owns the rollback lease.
+         * A second notification is a contract error, not another commit. */
+        transaction.activationFrameHold =
+            (uint8_t)(transaction.activationFrameHold == 1U && renderOk ? 2U : 3U);
+        return;
+    }
     if (renderOk) {
         if (transaction.dialogPending != 0U ||
             transaction.messagePending != 0U) {
@@ -1933,6 +1942,44 @@ void EspNativeGameplayMoveEvents_onFrameResult(int renderOk) {
                (unsigned int)transaction.dialogPending,
                (unsigned int)transaction.messagePending);
     }
+}
+
+/* No new journal: retain the existing one, or an empty lease when MOVE
+ * had no event effects. The outer caller owns the actual dispatch result. */
+int EspNativeGameplayMoveEvents_holdActivationFrame(
+    const EspNativeGameplayMoveResult* move) {
+    if (!move || !move->sequence || move->prepared != 1U ||
+        move->committed != 1U || move->rolledBack != 0U ||
+        transaction.activationFrameHold != 0U) return 0;
+    if (transaction.active) {
+        if (transaction.active != 1U || transaction.sequence != move->sequence ||
+            transaction.worldRendered || transaction.dialogPending ||
+            transaction.messagePending) return 0;
+    } else {
+        if (showBatchOwner.active || mixedBatchOwner.active) return 0;
+        memset(&transaction, 0, sizeof(transaction));
+        transaction.sequence = move->sequence;
+        transaction.active = 1U;
+    }
+    transaction.activationFrameHold = 1U;
+    return 1;
+}
+
+int EspNativeGameplayMoveEvents_commitActivationFrame(
+    const EspNativeGameplayMoveResult* move,
+    EspNativeGameplayMoveActivationPublish publish, void* context) {
+    if (!move || !publish || !move->sequence || move->prepared != 1U ||
+        move->committed != 1U || move->rolledBack != 0U ||
+        transaction.active != 1U || transaction.sequence != move->sequence ||
+        transaction.activationFrameHold != 2U || transaction.worldRendered ||
+        transaction.dialogPending || transaction.messagePending) return 0;
+    /* Serialized, non-reentrant publisher: joint activation commit is the
+     * final fallible operation. Refusal leaves this journal rollbackable.
+     * On success the existing void frame close releases effects and cues. */
+    if (!publish(context)) return 0;
+    transaction.activationFrameHold = 0U;
+    EspNativeGameplayMoveEvents_onFrameResult(1);
+    return 1;
 }
 
 int EspNativeGameplayMoveEvents_pendingDialog(
@@ -2252,3 +2299,32 @@ int EspNativeGameplayMoveEvents_moveFrameQuiet(void) {
     return !transaction.active;
 }
 #endif
+
+/* Read-only admission: no event record at either endpoint, even filtered.
+ * Unlike inspectPhase this cannot initialize or replay speculative owners. */
+int EspNativeGameplayMoveEvents_plainAdmission(
+    const EspNativeGameplayMoveResult* move) {
+    const EspMapRuntimeView* runtime = EspMapRuntime_view();
+    if (!move || !move->sequence || move->prepared != 1U ||
+        move->committed || move->rolledBack ||
+        move->sourceTile >= ESP_MAP_EVENT_TILE_COUNT ||
+        move->destTile >= ESP_MAP_EVENT_TILE_COUNT ||
+        move->sourceTile == move->destTile ||
+        transaction.active || transaction.activationFrameHold ||
+        showBatchOwner.active || showBatchOwner.previewValid ||
+        mixedBatchOwner.active || mixedBatchOwner.previewValid ||
+        !runtime || !EspMapRuntime_isLoaded() ||
+        !EspMapScriptState_isReady() || !EspMapLineState_isReady() ||
+        !EspNativeGameplayStatusMessage_isReady() ||
+        runtime->eventCount > UINT16_MAX ||
+        runtime->eventBytes != runtime->eventCount * ESP_MAP_EVENT_RECORD_BYTES ||
+        (runtime->eventCount && !runtime->events)) return 0;
+    /* A failed immutable read is not proof of absence. */
+    for (uint32_t i = 0U; i < runtime->eventCount; ++i) {
+        uint32_t value;
+        if (!EspMapRuntime_getEvent(i, &value)) return 0;
+        const uint32_t tile = value & ESP_MAP_EVENT_TILE_MASK;
+        if (tile == move->sourceTile || tile == move->destTile) return 0;
+    }
+    return 1;
+}

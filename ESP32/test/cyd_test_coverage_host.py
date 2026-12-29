@@ -6,12 +6,18 @@ import re
 
 root = Path(__file__).resolve().parents[2]
 manifest = json.loads((root / "ESP32/test/cyd_test_p7_baseline.json").read_text())
-suites = manifest["suites"]
+# Keep the material P7 baseline immutable; extend only the current registry.
+assert manifest["registered_suites"] == 32 and manifest["registered_cases"] == 122
+suites = manifest["suites"] + [{
+    "name": "subtype10", "cases": 1, "case_ids": [1], "timeout_ms": 60000,
+    "mode": "LIVE_GAMEPLAY", "label": "SUBTYPE10",
+    "source": "ESP32/src/cyd_test_subtype10_suite.cpp", "symbol": "cydTestSubtype10Suite",
+}]
 registry = (root / "ESP32/src/cyd_test_registry.cpp").read_text()
 body = re.search(r"\bcydTestSuites\[\]\s*=\s*\{(.*?)\};", registry, re.S).group(1)
 tokens = re.findall(r"\{[^{}]*\}|cydTest\w+Suite", body, re.S)
 assert not re.sub(r"\{[^{}]*\}|cydTest\w+Suite|[\s,]", "", body), "unparsed registry data"
-assert len(tokens) == len(suites) == manifest["registered_suites"]
+assert len(tokens) == len(suites) == manifest["registered_suites"] + 1
 
 def count(expr, source):
     if re.fullmatch(r"\d+U?", expr):
@@ -46,5 +52,5 @@ for item, token in zip(suites, tokens):
                 item["label"], "CYD_TEST_" + item["mode"])
     assert actual == expected, (actual, expected)
     assert item["case_ids"] == list(range(1, item["cases"] + 1))
-assert sum(x["cases"] for x in suites) == manifest["registered_cases"]
-print("P7 registry contract PASS: 32 ordered suites, 122 stable case IDs, exact mode/label/deadline")
+assert sum(x["cases"] for x in suites) == manifest["registered_cases"] + 1
+print("P7 registry contract PASS: 32 original suites / 122 stable IDs plus exact SUBTYPE10 extension (33 / 123)")

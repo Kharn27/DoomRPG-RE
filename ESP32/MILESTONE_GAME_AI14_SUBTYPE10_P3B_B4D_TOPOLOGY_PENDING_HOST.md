@@ -1,0 +1,13 @@
+# GAME-AI-14 SUBTYPE10 P3b-b4d — native sprite topology owner corpus audit (pending host)
+
+Parent 29a292179f0269df4061bffbd965c7e8cb9e8cd0. P3b-b4c full replacement push48962748043 / PR48962755598 all six jobs SUCCESS; earlier PlatformIO jobs cancelled by documentation push, original corpus jobs both SUCCESS. Main 84fc7db07c0c208f7815ff682bd62716e8d69339, 78 ahead / 0 behind.
+
+Extend the existing original PAK census without removing any prior checks. Compile real esp_map_sprite_topology.c and real esp_native_gameplay_sprite_overlay.c alongside actual raw accessors/catalog and extracted original C. Fresh external crate/resource/movement/attack leaves and public topology getter adapters are explicitly controlled; not the actual composed ActionEngine/MonsterCombat path. Compare all source rows, exists, type/subtype, sprite->ent, link state, original source-order rank, aggregate counts and actual tile. If a tile differs, require exact raw original placement (extracted Game.c without prior Render nudge); report each divergence, not a parity PASS. Other mismatches abort. No assumption that the shipped corpus exercises the nudge difference.
+
+Check all Base reads against full owner bytes and FNV, allocator/PAK/public-projection counters. Clean reset must restore exact bytes. Negative control deliberately marks one linked sprite consumed in the external fixture; Base reads stay pure, actual existing reset reads the public projection and unlinks it; clearing the external flag and resetting restores exact initial bytes. This is a demonstrated dependency under controlled leaves, not a hardware bug or assertion that current map-entry ordering is wrong. The audit deliberately does not alter production initialization or reset. No current occupancy provider admitted; no SAVE/PAK/partition change, no new flash, no local PlatformIO claim.
+
+Next: if real corpus reports nudge divergence, qualify a separately scoped repair; audit actual clean lifecycle and mutable line link/unlink/definition state before composing occupancy. Existing topology Base reads are not a complete composed-world provider. PR #523 stays draft, no merge.
+
+## Host qualification — 2026-12-12
+
+Code 93fb993a4d0ed8318624b8db60e7143505a70ff6, push 48963996560 / PR 48964000193 all six jobs SUCCESS. Original PAK jobs 150599485726 / 150599498200 report identical 13/13 PARITY, 3685 source rows, 2372 entities, 2159 linked, nudgeDelta0, clean reset exact and Base reads pure across all 13. Controlled consumed-overlay reset dependency reproduced on all 13 and clean reset restored exact bytes. No local or physical new qualification. Actual composed gameplay owners remain outside this audit. Evidence also in PR comment 7650070333.

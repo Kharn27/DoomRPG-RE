@@ -39,6 +39,8 @@ MIGRATIONS=[
 SOURCE_BLOB="53cf51951911aa17490673e5c62f40739090236d"
 
 def restore(current):
+    from native_save_v13_history import restore_pre_native_save_v13
+    current=restore_pre_native_save_v13("esp_native_gameplay_save.cpp",current.encode()).decode()
     for old,new,count in reversed(MIGRATIONS):
         assert current.count(new)==count,new
         current=current.replace(new,old)

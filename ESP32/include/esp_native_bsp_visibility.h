@@ -102,6 +102,26 @@ int EspNativeBspVisibility_publishAutomapWithRejected(
     uint16_t* outLinesMutated, uint16_t* outSpritesMutated,
     uint16_t* outReused);
 
+
+/* Candidate only: collect the definitive successful BSP pass, after the
+ * historical sprite-order observations, into an already begun reveal batch.
+ * The caller owns a live, exact ActivationGate capture and serialization of
+ * runtime, topology, projection, memo and Automap (no reentry or yield).
+ * Preview passes must never call this. A NULL memo scans every sprite.
+ * Reuse is valid only under the historical no-drop/no-transient contract.
+ * Success extends the positive union without publishing either owner.
+ * Failure clears the entire batch, including any earlier collected frame;
+ * the outer coordinator must discard its capture and never commit the action.
+ * A new begin is required to collect again. No production opener here. */
+struct EspMapAutomapRevealBatch_s;
+struct EspNativeMonsterActivationCapture_s;
+int EspNativeBspVisibility_collectAutomapWithRejected(
+    const EspNativeBspVisibilityState* state,
+    const uint8_t rejected[ESP_NATIVE_BSP_REJECT_MEMO_BYTES],
+    struct EspMapAutomapRevealBatch_s* batch,
+    const struct EspNativeMonsterActivationCapture_s* capture,
+    uint32_t ticket, uint16_t* outReused);
+
 #ifdef __cplusplus
 }
 #endif

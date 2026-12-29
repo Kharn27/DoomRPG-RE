@@ -239,6 +239,31 @@ int EspMapSpriteTopology_commitPreparedRelink(
 int EspMapSpriteTopology_rollbackPreparedRelink(
     const EspMapSpriteTopologyRelink* relink);
 
+/* Same-tile monster reinsert for the resurrection coordinator. Death
+ * currently masks LINKED|ALIVE in the composed read, leaving the raw
+ * linked record intact. Allocate a new link order without moving it.
+ * The caller authenticates death/reservation/occupancy and holds the
+ * serialized world journal. No public projection, allocation or SAVE
+ * layout change. Prepare leaves output untouched on rejection. */
+typedef struct EspMapSpriteTopologyMonsterReinsert_s {
+    uint32_t arenaFNV, beforeFNV, afterFNV;
+    uint16_t spriteIndex, tileIndex, linkState, orderBefore;
+    uint16_t serialBefore, serialAfter;
+    uint8_t visualBefore, visualAfter, visualMode, reserved;
+} EspMapSpriteTopologyMonsterReinsert;
+
+int EspMapSpriteTopology_prepareMonsterReinsert(uint16_t spriteIndex,
+    uint16_t tileIndex, EspMapSpriteTopologyMonsterReinsert* out);
+/* Weapon18: clear the pose, preserve raw hide, and transfer a prior
+ * trim hide into the canonical visual owner. Entity gib history remains
+ * independent of this sprite flag. Caller authenticates stage2. */
+int EspMapSpriteTopology_prepareMonsterRaiseReinsert(uint16_t spriteIndex,
+    uint16_t tileIndex, uint8_t retainTrimHidden, EspMapSpriteTopologyMonsterReinsert* out);
+int EspMapSpriteTopology_commitMonsterReinsert(
+    const EspMapSpriteTopologyMonsterReinsert* tx);
+int EspMapSpriteTopology_rollbackMonsterReinsert(
+    const EspMapSpriteTopologyMonsterReinsert* tx);
+
 /* Opcode 34: original human->corpse family (tile17..19, anim2).
  * Preparation does not mutate, commit revalidates canonical command and
  * exact topology, rollback rejects stale arena/state. Other families and

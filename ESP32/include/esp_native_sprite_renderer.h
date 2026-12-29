@@ -77,8 +77,35 @@ typedef struct EspNativeSpriteStats_s {
 int EspNativeSpriteRenderer_ambientDue(uint32_t nowMs);
 void EspNativeSpriteRenderer_suspendAmbient(void);
 void EspNativeSpriteRenderer_resetAmbient(void);
+#if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "esp_native_subtype10_terminal.h"
+typedef struct EspNativeSubtype10TerminalWitness_s {
+    EspNativeSubtype10TerminalState state;
+    uint32_t sourceMs, startedMs, selectedMs, lastSelectedMs;
+    uint16_t sprite;
+    uint8_t beforePose, initialPose, selectedPose;
+    uint8_t active, committed, selected, rasterized;
+    uint8_t lastSelected, lastPose, lastRaster;
+} EspNativeSubtype10TerminalWitness;
+/* One diagnostic-only settled movement lease, never an entity/save owner. */
+int EspNativeSpriteRenderer_cydTestStageSubtype10Terminal(uint16_t sprite);
+void EspNativeSpriteRenderer_cydTestCommitSubtype10Terminal(uint16_t sprite);
+void EspNativeSpriteRenderer_cydTestRollbackSubtype10Terminal(uint16_t sprite);
+void EspNativeSpriteRenderer_cydTestResetSubtype10Terminal(void);
+int EspNativeSpriteRenderer_cydTestSubtype10Terminal(
+    EspNativeSubtype10TerminalWitness* out);
+#endif
 int EspNativeSpriteRenderer_render(struct Render_s* render,
                                    EspNativeSpriteStats* outStats);
+
+/* Candidate definitive raster only: exact open capture, no live Automap
+ * publication or ambient/terminal presentation acknowledgement.
+ * Any failure invalidates the borrowed collection. No production caller. */
+struct EspNativeSubtype10FrameCollection_s;
+int EspNativeSpriteRenderer_renderCollected(
+    struct Render_s* render,
+    struct EspNativeSubtype10FrameCollection_s* collection,
+    EspNativeSpriteStats* outStats);
 
 /* The 20x20 collectible icon uses the same PAK bitshape decoder as
  * normal world sprites, without a persistent texture atlas. */

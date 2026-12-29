@@ -56,6 +56,8 @@ typedef struct EspNativeGameplayCrateStateView_s {
  */
 void EspNativeGameplayCrateState_reset(void);
 int EspNativeGameplayCrateState_ensure(void);
+/* Read-only; never creates or resets an owner. */
+int EspNativeGameplayCrateState_isResidentForCurrentMap(void);
 const EspNativeGameplayCrateStateView* EspNativeGameplayCrateState_view(void);
 
 /*

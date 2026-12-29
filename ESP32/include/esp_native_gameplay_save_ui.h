@@ -49,6 +49,7 @@ enum {
  * Load rebuilds the native resident world and arms a resumed gameplay session. */
 int EspNativeGameplaySave_hasReadableCheckpoint(void);
 int EspNativeGameplaySave_loadCheckpoint(void);
+int EspNativeGameplaySave_adoptMonsterHistory(uint32_t arena,uint32_t count);
 
 /*
  * Durable in-memory legacy EV_SAVEGAME return route.

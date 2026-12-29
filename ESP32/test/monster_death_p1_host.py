@@ -97,7 +97,7 @@ host = r"""
 #include "esp_native_monster_death_consequence.h"
 #define MONSTER_SUBTYPE_COUNT 14U
 typedef struct { uint32_t cursor; } Random_t;
-typedef struct { uint8_t subtype; } EspNativeGameplayMonsterRecord;
+typedef struct { uint8_t subtype; uint16_t spriteIndex; } EspNativeGameplayMonsterRecord;
 typedef struct { uint32_t dropRoll; uint8_t outcome; } EspNativeGameplayMonsterDropSpawnPlan;
 typedef struct { int valid; } DoomRPG_t;
 static Random_t live;
@@ -107,6 +107,9 @@ static unsigned callCount;
 static uint8_t byteChoice;
 static uint32_t wordChoice = 0x1234abcdU;
 static int failDrop;
+static int dropSpent;
+#define ESP_NATIVE_GAMEPLAY_MONSTER_DROP_NONE 1U
+static int EspNativeGameplayMonsterCombat_dropAlreadySpent(uint16_t sprite){(void)sprite;return dropSpent;}
 static void note(char type) {assert(callCount < sizeof calls); calls[callCount++] = type;}
 static Random_t* EspNativeProcessRng_live(void) {return &live;}
 static uint8_t DoomRPG_randNextByte(Random_t* r) {
@@ -139,7 +142,7 @@ static void clear(uint8_t choice) {
     failDrop = 0;
 }
 static void check(uint8_t subtype, uint8_t choice, uint8_t gib) {
-    EspNativeGameplayMonsterRecord before = {subtype};
+    EspNativeGameplayMonsterRecord before = {.subtype=subtype};
     EspNativeGameplayMonsterDropSpawnPlan plan = {0};
     uint16_t sound = 0;
     uint32_t roll = 0, rngCalls = 0;
@@ -168,7 +171,7 @@ int main(void) {
     const uint8_t picks[] = {0U, 1U, 2U, 3U, 255U};
     unsigned cases = 0U;
     for (uint8_t subtype = 0U; subtype < MONSTER_SUBTYPE_COUNT; ++subtype) {
-        EspNativeGameplayMonsterRecord monster = {subtype};
+        EspNativeGameplayMonsterRecord monster = {.subtype=subtype};
         uint32_t rngCalls = 0, roll = 0;
         uint16_t sound = 0;
         EspNativeGameplayMonsterDropSpawnPlan plan = {0};
@@ -191,7 +194,7 @@ int main(void) {
     assert(EspNativeMonsterDeathConsequence_priority(1U, 0U) == 5U);
     /* Invalid inputs must not draw or plan a drop. */
     {
-        EspNativeGameplayMonsterRecord m = {0};
+        EspNativeGameplayMonsterRecord m = {.subtype=0};
         EspNativeGameplayMonsterDropSpawnPlan plan = {0};
         uint32_t rngCalls = 0, roll = 0;
         uint16_t sound = 0;
@@ -210,7 +213,7 @@ int main(void) {
     /* Adversarial plan failure: staging draws but existing direct/splash
      * world snapshots must restore the RNG and prevent sound publication. */
     {
-        EspNativeGameplayMonsterRecord m = {5};
+        EspNativeGameplayMonsterRecord m = {.subtype=5};
         EspNativeGameplayMonsterDropSpawnPlan plan = {0};
         uint32_t rngCalls = 0, roll = 0;
         uint16_t sound = 0;
@@ -223,6 +226,19 @@ int main(void) {
         live = snapshot; /* same snapshot operation used by both call sites */
         assert(live.cursor == 0U);
         assert(plan.outcome == 0U);
+    }
+    /* A previously spent entitlement still draws the ordinary death word,
+       but never classifies/materializes a second drop. */
+    {
+        EspNativeGameplayMonsterRecord m = {.subtype=3U,.spriteIndex=10U};
+        EspNativeGameplayMonsterDropSpawnPlan plan = {0};
+        uint32_t rngCalls=0U, roll=0U;
+        uint16_t sound=0U;
+        clear(0U);dropSpent=1;
+        assert(prepareDeathAfterXp(&runtime,&m,0U,&rngCalls,&plan,&sound,&roll));
+        assert(callCount==2U && calls[0]=='B' && calls[1]=='W' &&
+               roll==wordChoice && plan.outcome==ESP_NATIVE_GAMEPLAY_MONSTER_DROP_NONE);
+        dropSpent=0;
     }
     puts("MONSTER-DEATH-P1 PASS: 110 real C normal/gib cases, 14 families "
          "(other special families fail closed), RNG order, XP boundary, drop rollback, P2/P3/P5");

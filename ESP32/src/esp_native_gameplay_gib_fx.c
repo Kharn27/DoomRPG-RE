@@ -401,29 +401,16 @@ static int signInt(int value) {
     return value > 0 ? 1 : (value < 0 ? -1 : 0);
 }
 
-static void drawHitBurst(uint16_t* framebuffer) {
-    const EspNativeGameplayMonsterView* view = syncOwner();
+/* C5c4: shared HIT raster is pure with respect to the presentation owner.
+ * The caller supplies the framebuffer and one clock sample. */
+static uint32_t drawHitPixels(uint16_t* framebuffer, const HitFxOwner* hit,
+                              uint32_t now) {
     uint32_t seed;
     uint32_t scale;
     uint32_t pixels = 0U;
-    uint32_t now;
     uint32_t ageMs;
     uint32_t i;
     int gravity;
-
-    if (framebuffer == NULL || view == NULL || hitFxOwner.active == 0U ||
-        hitFxOwner.sourceArenaFNV1a != view->sourceArenaFNV1a) {
-        return;
-    }
-
-    now = DoomRPG_GetUpTimeMS();
-    if (hitFxOwner.clearAtMs != 0U &&
-        (int32_t)(now - hitFxOwner.clearAtMs) >= 0) {
-        return;
-    }
-    if (hitFxOwner.clearAtMs == 0U) {
-        hitFxOwner.clearAtMs = now + HITFX_DISPLAY_MS;
-    }
 
     /*
      * Recompute a deterministic legacy-shaped particle field for every present
@@ -440,14 +427,14 @@ static void drawHitBurst(uint16_t* framebuffer) {
      * physical present already has meaningful particle travel. This avoids the
      * dense red stamp produced by rendering all particles at their spawn point.
      */
-    ageMs = now - hitFxOwner.armedAtMs;
+    ageMs = now - hit->armedAtMs;
     if (ageMs > HITFX_DISPLAY_MS) ageMs = HITFX_DISPLAY_MS;
-    scale = hitDistanceScale(hitFxOwner.distance);
+    scale = hitDistanceScale(hit->distance);
     gravity = (10 * (int)scale + 128) >> 8;
     if (gravity < 1) gravity = 1;
-    seed = hitFxOwner.seed;
+    seed = hit->seed;
 
-    for (i = 0U; i < hitFxOwner.particleCount; ++i) {
+    for (i = 0U; i < hit->particleCount; ++i) {
         uint32_t r0 = xorshift32(&seed);
         uint32_t r1 = xorshift32(&seed);
         uint32_t r2 = xorshift32(&seed);
@@ -460,7 +447,7 @@ static void drawHitBurst(uint16_t* framebuffer) {
         int y;
         int tailX;
         int tailY;
-        uint16_t color = hitFxOwner.color565;
+        uint16_t color = hit->color565;
 
         startX = (startX * (int)scale) >> 8;
         startY = (startY * (int)scale) >> 8;
@@ -490,6 +477,33 @@ static void drawHitBurst(uint16_t* framebuffer) {
         }
     }
 
+    return pixels;
+}
+
+static void drawHitBurst(uint16_t* framebuffer) {
+    const EspNativeGameplayMonsterView* view = syncOwner();
+    uint32_t pixels;
+    uint32_t now;
+    uint32_t ageMs;
+
+    if (framebuffer == NULL || view == NULL || hitFxOwner.active == 0U ||
+        hitFxOwner.sourceArenaFNV1a != view->sourceArenaFNV1a) {
+        return;
+    }
+
+    now = DoomRPG_GetUpTimeMS();
+    if (hitFxOwner.clearAtMs != 0U &&
+        (int32_t)(now - hitFxOwner.clearAtMs) >= 0) {
+        return;
+    }
+    if (hitFxOwner.clearAtMs == 0U) {
+        hitFxOwner.clearAtMs = now + HITFX_DISPLAY_MS;
+    }
+
+    pixels = drawHitPixels(framebuffer, &hitFxOwner, now);
+    ageMs = now - hitFxOwner.armedAtMs;
+    if (ageMs > HITFX_DISPLAY_MS) ageMs = HITFX_DISPLAY_MS;
+
     ++hitFxOwner.paints;
     hitFxOwner.pixels += pixels;
     if (hitFxOwner.paints == 1U) {
@@ -506,6 +520,116 @@ static void drawHitBurst(uint16_t* framebuffer) {
     }
 }
 
+/* C5c4 HIT candidate: no syncOwner, no lease/counter write, no extra pixels
+ * stored. This is one layer, not a complete GIB/HIT or WORLD transaction. */
+#if defined(ESP_PLATFORM)
+_Static_assert(sizeof(EspNativeGameplayHitPaintCandidate) <= 40U,
+               "HIT candidate budget");
+#endif
+static uint32_t hitPaintHash(const void* ptr, size_t count) {
+    const uint8_t* bytes = (const uint8_t*)ptr;
+    uint32_t hash = 2166136261U;
+    size_t i;
+    for (i = 0U; i < count; ++i) hash = (hash ^ bytes[i]) * 16777619U;
+    return hash;
+}
+
+/* stateFNV1a is an admission/restore witness, not a live digest:
+ * findMutable() does not update it. Hash the bounded resident image instead. */
+static uint32_t hitPaintRecordFNV(const EspNativeGameplayMonsterView* view) {
+    return hitPaintHash(view->records, view->ownerBytes);
+}
+
+static const EspNativeGameplayMonsterView* hitPaintView(void) {
+    const EspNativeGameplayMonsterView* view = EspNativeGameplayMonsterState_view();
+    if (!view || !view->records || !view->count ||
+        view->count > ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT ||
+        view->ownerBytes != (size_t)view->count * sizeof(*view->records) ||
+        !view->sourceArenaFNV1a || !Esp32PlatformVideo_framebuffer() ||
+        Esp32PlatformVideo_framebufferSizeBytes() !=
+            (size_t)DOOMRPG_LOGICAL_WIDTH * DOOMRPG_LOGICAL_HEIGHT * sizeof(uint16_t))
+        return NULL;
+    if (hitFxOwner.active != 0U &&
+        (hitFxOwner.active != 1U ||
+         hitFxOwner.sourceArenaFNV1a != view->sourceArenaFNV1a ||
+         hitFxOwner.distance == 0U || hitFxOwner.distance > 4U ||
+         hitFxOwner.particleCount == 0U ||
+         hitFxOwner.particleCount > HITFX_MAX_PARTICLES))
+        return NULL;
+    return view;
+}
+
+void EspNativeGameplayHitFeedback_abortPaintCandidate(
+    EspNativeGameplayHitPaintCandidate* candidate) {
+    if (candidate) memset(candidate, 0, sizeof(*candidate));
+}
+
+int EspNativeGameplayHitFeedback_paintCandidate(
+    uint32_t nowMs, EspNativeGameplayHitPaintCandidate* candidate) {
+    const EspNativeGameplayMonsterView* view;
+    if (!candidate) return 0;
+    EspNativeGameplayHitFeedback_abortPaintCandidate(candidate);
+    view = hitPaintView();
+    if (!view) return 0;
+    candidate->framebuffer = Esp32PlatformVideo_framebuffer();
+    candidate->arena = view->sourceArenaFNV1a;
+    candidate->monsterFNV = hitPaintRecordFNV(view);
+    candidate->ownerFNV = hitPaintHash(&hitFxOwner, sizeof(hitFxOwner));
+    candidate->paintAtMs = nowMs;
+    candidate->mode = 1U; /* quiet or expired: do not acknowledge expiry */
+    if (hitFxOwner.active &&
+        (!hitFxOwner.clearAtMs || (int32_t)(nowMs - hitFxOwner.clearAtMs) < 0)) {
+        candidate->clearAtMs = hitFxOwner.clearAtMs
+            ? hitFxOwner.clearAtMs : nowMs + HITFX_DISPLAY_MS;
+        /* Zero is the historical unstarted sentinel. Do not silently
+         * publish that ambiguous deadline at the clock wrap boundary. */
+        if (!candidate->clearAtMs) {
+            EspNativeGameplayHitFeedback_abortPaintCandidate(candidate);
+            return 0;
+        }
+        candidate->pixels = drawHitPixels(
+            (uint16_t*)Esp32PlatformVideo_framebuffer(), &hitFxOwner, nowMs);
+        candidate->mode = 2U;
+    }
+    candidate->seal = hitPaintHash(candidate,
+        offsetof(EspNativeGameplayHitPaintCandidate, seal));
+    return 1;
+}
+
+int EspNativeGameplayHitFeedback_canCommitPaintCandidate(
+    const EspNativeGameplayHitPaintCandidate* candidate) {
+    const EspNativeGameplayMonsterView* view = hitPaintView();
+    return candidate && view && (candidate->mode == 1U || candidate->mode == 2U) &&
+        candidate->framebuffer == Esp32PlatformVideo_framebuffer() &&
+        candidate->arena == view->sourceArenaFNV1a &&
+        candidate->monsterFNV == hitPaintRecordFNV(view) &&
+        candidate->ownerFNV == hitPaintHash(&hitFxOwner, sizeof(hitFxOwner)) &&
+        candidate->seal == hitPaintHash(candidate,
+            offsetof(EspNativeGameplayHitPaintCandidate, seal));
+}
+
+int EspNativeGameplayHitFeedback_commitPaintCandidate(
+    EspNativeGameplayHitPaintCandidate* candidate,
+    Esp32PlatformVideoWorldReceipt receipt) {
+    if (receipt != ESP_WORLD_SCANOUT_FULL_TRANSFER_RETURNED ||
+        !EspNativeGameplayHitFeedback_canCommitPaintCandidate(candidate))
+        return 0;
+    if (candidate->mode == 2U) {
+        hitFxOwner.clearAtMs = candidate->clearAtMs;
+        ++hitFxOwner.paints;
+        hitFxOwner.pixels += candidate->pixels;
+    }
+    EspNativeGameplayHitFeedback_abortPaintCandidate(candidate);
+    return 1;
+}
+
+static int gibUsesBerserk(void) {
+    const EspNativeGameplayPlayerState* player =
+        EspNativeGameplayPlayerState_view();
+    return player != NULL && player->active == 1U &&
+           player->berserkerTics != 0U;
+}
+
 /* Source ParticleSystem_startup selects gibs_24.bmp for our 160px
  * displayRect. The six variant rows and four animation columns are
  * source-derived; trajectories remain presentation-only approximations.
@@ -515,7 +639,7 @@ static uint32_t drawOriginalGibChunks(uint16_t* framebuffer,
                                       uint32_t nowMs,
                                       uint32_t ageMs,
                                       uint8_t distance,
-                                      uint8_t* outFallback) {
+                                      uint8_t* outFallback, int warmOnly) {
     EspNativeIndexedBmpStats stats;
     uint32_t pixels = 0U;
     uint32_t i;
@@ -530,6 +654,11 @@ static uint32_t drawOriginalGibChunks(uint16_t* framebuffer,
         EspNativeResidentGameplay_isAutomapActive() ||
         EspAssetPack_isOpen() ||
         !EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH)) return 0U;
+    if (warmOnly && (!originalGibs24Ready ||
+                     (gibUsesBerserk() && !originalGibs24BerserkReady))) {
+        EspAssetPack_close();
+        return 0U;
+    }
     memset(&stats, 0, sizeof(stats));
     if (originalGibs24Ready == 0U) {
         const EspNativeIndexedBmpStatus result =
@@ -565,10 +694,7 @@ static uint32_t drawOriginalGibChunks(uint16_t* framebuffer,
     }
 
     {
-        const EspNativeGameplayPlayerState* player =
-            EspNativeGameplayPlayerState_view();
-        if (player != NULL && player->active == 1U &&
-            player->berserkerTics != 0U) {
+        if (gibUsesBerserk()) {
             if (originalGibs24BerserkReady == 0U) {
                 uint32_t p;
                 originalGibs24Berserk = originalGibs24;
@@ -616,7 +742,7 @@ static uint32_t drawOriginalGibChunks(uint16_t* framebuffer,
                     rect.width,rect.height,rect.destinationX,
                     rect.destinationY,1U,&drawStats) !=
                 ESP_NATIVE_INDEXED_BMP_OK) {
-                if (originalGibs24Report == 0U) {
+                if (!warmOnly && originalGibs24Report == 0U) {
                     printf("[GIBSHEET] READ-FAILED frame=%u row=%u recovery=old-fragments\n",
                            (unsigned int)rect.frame,
                            (unsigned int)rect.variant);
@@ -638,10 +764,11 @@ static uint32_t drawGibPixels(uint16_t* framebuffer,
                               uint32_t particles,
                               uint32_t nowMs,
                               uint32_t ageMs,
-                              uint8_t distance) {
+                              uint8_t distance, int* complete) {
     uint32_t pixels = 0U;
     uint32_t i;
 
+    if (complete != NULL) *complete = 0;
     if (framebuffer == NULL || particles == 0U) return 0U;
 
     /*
@@ -670,8 +797,12 @@ static uint32_t drawGibPixels(uint16_t* framebuffer,
         uint8_t fallback = 1U;
         const uint32_t painted =
             drawOriginalGibChunks(framebuffer,seed,nowMs,
-                                  ageMs,distance,&fallback);
+                                  ageMs,distance,&fallback,complete != NULL);
         pixels += painted;
+        if (complete != NULL) {
+            *complete = fallback == 0U;
+            return pixels;
+        }
         if (fallback != 0U) {
             for (i = 0U; i < GIBFX_CHUNKS; ++i) {
                 uint32_t r = xorshift32(&seed);
@@ -736,7 +867,7 @@ static void drawBurst(uint16_t* framebuffer,
      * presentation-only; later projection ownership can replace the center
      * constants without changing monster/gameplay state. */
     pixels = drawGibPixels(framebuffer,seed,particles,nowMs,
-                           0U,distance);
+                           0U,distance,NULL);
 
     ++gibFxOwner.bursts;
     gibFxOwner.pixels += pixels;
@@ -792,7 +923,7 @@ static void decorateActiveGib(void) {
                            gibFxOwner.activeSeed,
                            gibFxOwner.activeParticles,now,
                            now-(gibFxOwner.clearAtMs-GIBFX_DISPLAY_MS),
-                           gibFxOwner.activeDistance);
+                           gibFxOwner.activeDistance,NULL);
     ++gibFxOwner.activeRepaints;
     gibFxOwner.pixels += pixels;
     if (gibFxOwner.activeRepaints == 1U) {
@@ -801,6 +932,82 @@ static void decorateActiveGib(void) {
                (unsigned int)gibFxOwner.activeParticles,
                (unsigned int)pixels);
     }
+}
+
+#if defined(ESP_PLATFORM)
+_Static_assert(sizeof(EspNativeGameplayGibRepaintCandidate) <= 24U,
+               "GIB repaint candidate budget");
+#endif
+
+static int gibRepaintAdmitted(void) {
+    const EspNativeGameplayMonsterView* view = EspNativeGameplayMonsterState_view();
+    return view != NULL && view->sourceArenaFNV1a != 0U &&
+        view->sourceArenaFNV1a == gibFxOwner.sourceArenaFNV1a &&
+        gibFxOwner.active == 1U && gibFxOwner.clearAtMs != 0U &&
+        gibFxOwner.activeSpriteIndex < GIBFX_MAX_SPRITES &&
+        gibFxOwner.activeParticles > 0U &&
+        gibFxOwner.activeParticles <= GIBFX_MAX_PARTICLES &&
+        gibFxOwner.activeDistance > 0U && gibFxOwner.activeDistance <= 4U &&
+        originalGibs24Ready == 1U && originalGibs24Unavailable == 0U &&
+        (!gibUsesBerserk() || originalGibs24BerserkReady == 1U) &&
+        EspNativeResidentGameplay_ownsWorldPresent() &&
+        !EspNativeGameplayHub_isActive() &&
+        !EspNativeResidentGameplay_isAutomapActive() &&
+        !EspNativeGameplayControls_isActive() && !EspAssetPack_isOpen() &&
+        Esp32PlatformVideo_framebuffer() != NULL &&
+        Esp32PlatformVideo_framebufferSizeBytes() ==
+            (size_t)DOOMRPG_LOGICAL_WIDTH * DOOMRPG_LOGICAL_HEIGHT * sizeof(uint16_t);
+}
+
+static uint32_t gibRepaintSeal(const EspNativeGameplayGibRepaintCandidate* candidate) {
+    return hitPaintHash(candidate, offsetof(EspNativeGameplayGibRepaintCandidate, seal));
+}
+
+static int gibRepaintMatches(const EspNativeGameplayGibRepaintCandidate* candidate) {
+    return candidate->framebuffer == Esp32PlatformVideo_framebuffer() &&
+        candidate->ownerFNV == hitPaintHash(&gibFxOwner, sizeof(gibFxOwner)) &&
+        candidate->berserk == (uint32_t)gibUsesBerserk();
+}
+
+int EspNativeGameplayGibFx_paintRepaintCandidate(
+    uint32_t nowMs, EspNativeGameplayGibRepaintCandidate* candidate) {
+    uint32_t ageMs;
+    int complete;
+    if (candidate == NULL) return 0;
+    memset(candidate, 0, sizeof(*candidate));
+    if (!gibRepaintAdmitted()) return 0;
+    ageMs = nowMs - (gibFxOwner.clearAtMs - GIBFX_DISPLAY_MS);
+    if (ageMs >= GIBFX_DISPLAY_MS) return 0;
+
+    candidate->framebuffer = Esp32PlatformVideo_framebuffer();
+    candidate->ownerFNV = hitPaintHash(&gibFxOwner, sizeof(gibFxOwner));
+    candidate->berserk = (uint32_t)gibUsesBerserk();
+    candidate->pixels = drawGibPixels(candidate->framebuffer, gibFxOwner.activeSeed,
+        gibFxOwner.activeParticles, nowMs, ageMs, gibFxOwner.activeDistance, &complete);
+    if (!complete || !gibRepaintAdmitted() || !gibRepaintMatches(candidate)) {
+        memset(candidate, 0, sizeof(*candidate));
+        return 0;
+    }
+    candidate->seal = gibRepaintSeal(candidate);
+    return 1;
+}
+
+int EspNativeGameplayGibFx_canCommitRepaintCandidate(
+    const EspNativeGameplayGibRepaintCandidate* candidate) {
+    return candidate != NULL && candidate->framebuffer != NULL &&
+        candidate->seal == gibRepaintSeal(candidate) &&
+        gibRepaintAdmitted() && gibRepaintMatches(candidate);
+}
+
+int EspNativeGameplayGibFx_commitRepaintCandidate(
+    EspNativeGameplayGibRepaintCandidate* candidate,
+    Esp32PlatformVideoWorldReceipt receipt) {
+    if (receipt != ESP_WORLD_SCANOUT_FULL_TRANSFER_RETURNED ||
+        !EspNativeGameplayGibFx_canCommitRepaintCandidate(candidate)) return 0;
+    ++gibFxOwner.activeRepaints;
+    gibFxOwner.pixels += candidate->pixels;
+    memset(candidate, 0, sizeof(*candidate));
+    return 1;
 }
 
 static void decorateActiveHit(void) {
@@ -1276,5 +1483,83 @@ void EspNativeGameplaySessionCoordinator_reset(void) {
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
 int EspNativeGameplayGibFx_moveFrameQuiet(void) {
     return !gibFxOwner.active && !hitFxOwner.active;
+}
+#endif
+
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+#include "esp_native_gameplay_present_gate.h"
+#include "esp_native_gameplay_action_paint_candidate.h"
+#include "esp_native_gameplay_pickup_miniature.h"
+
+/* Do not query projected visibility here: it can settle combat state.
+ * An unseen dead record (or a resurrected seen record) belongs to the
+ * ordinary discovery path, which will update the seen mask. */
+static int existingFxOnly(uint32_t nowMs, int* hit, int* gib) {
+    const EspNativeGameplayMonsterView* view = EspNativeGameplayMonsterState_view();
+    if (!view || !view->records || !view->count ||
+        view->count > ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT ||
+        !view->sourceArenaFNV1a ||
+        gibFxOwner.sourceArenaFNV1a != view->sourceArenaFNV1a) return 0;
+    for (uint32_t i = 0; i < view->count; ++i) {
+        const EspNativeGameplayMonsterRecord* record = &view->records[i];
+        if (record->spriteIndex >= GIBFX_MAX_SPRITES ||
+            (seen(record->spriteIndex) != (record->alive == 0U))) return 0;
+    }
+    *hit = hitFxOwner.active != 0U;
+    *gib = gibFxOwner.active != 0U &&
+        (int32_t)(nowMs - gibFxOwner.clearAtMs) < 0;
+    return (!*hit || hitPaintView() != NULL) &&
+           (!*gib || gibRepaintAdmitted());
+}
+
+int EspNativeGameplayGibFx_presentFreshWorldCandidate(uint32_t nowMs) {
+    EspNativeGameplayActionPaintCandidate action;
+    EspNativeGameplayHitPaintCandidate hit;
+    EspNativeGameplayGibRepaintCandidate gib;
+    EspPickupMiniFreshCandidate pickup;
+    Esp32PlatformVideoWorldReceipt receipt;
+    int useHit, useGib;
+    if (!EspNativeGameplayPresentGate_canPresentUnsuppressed() ||
+        !Esp32PlatformVideo_canPresentWorldCandidateBase() ||
+        !EspNativeResidentGameplay_pickupWorldPresent() ||
+        EspNativeGameplayHub_isActive() ||
+        EspNativeResidentGameplay_isAutomapActive() ||
+        EspNativeGameplayControls_isActive() ||
+        EspNativeGameplayEventChain_isWaiting() ||
+        EspNativePlayerPainVisual_isActive(nowMs) ||
+        !EspPickupMini_moveFrameQuiet() ||
+        !existingFxOnly(nowMs, &useHit, &useGib) ||
+        !EspNativeGameplayActionEngine_preparePaintCandidate(&action))
+        return 0;
+
+    /* Serialized: no live effect/count/timer publication before the
+     * complete transfer. Fresh raster recovery is the caller's responsibility. */
+    if ((useHit && !EspNativeGameplayHitFeedback_paintCandidate(nowMs, &hit)) ||
+        (useGib && !EspNativeGameplayGibFx_paintRepaintCandidate(nowMs, &gib)) ||
+        !EspNativeGameplayActionEngine_paintCandidate(&action) ||
+        !EspPickupMini_prepareFreshCandidate(nowMs, NULL, NULL, &pickup) ||
+        (useHit && !EspNativeGameplayHitFeedback_canCommitPaintCandidate(&hit)) ||
+        (useGib && !EspNativeGameplayGibFx_canCommitRepaintCandidate(&gib)) ||
+        !EspNativeGameplayActionEngine_canCommitPaintCandidate(&action) ||
+        !EspPickupMini_canCommitFreshCandidate(&pickup)) goto failed;
+
+    receipt = Esp32PlatformVideo_presentWorldCandidateBase();
+    if (receipt != ESP_WORLD_SCANOUT_FULL_TRANSFER_RETURNED) goto failed;
+    const uint32_t presentedAtMs = DoomRPG_GetUpTimeMS();
+    /* Revalidate all owners together before the first local publication. */
+    if ((useHit && !EspNativeGameplayHitFeedback_canCommitPaintCandidate(&hit)) ||
+        (useGib && !EspNativeGameplayGibFx_canCommitRepaintCandidate(&gib)) ||
+        !EspNativeGameplayActionEngine_canCommitPaintCandidate(&action) ||
+        !EspPickupMini_canCommitFreshCandidate(&pickup)) goto failed;
+    if ((useHit && !EspNativeGameplayHitFeedback_commitPaintCandidate(&hit, receipt)) ||
+        (useGib && !EspNativeGameplayGibFx_commitRepaintCandidate(&gib, receipt)) ||
+        !EspNativeGameplayActionEngine_commitPaintCandidate(&action, receipt, presentedAtMs) ||
+        !EspPickupMini_commitFreshCandidate(&pickup, receipt, presentedAtMs)) goto failed;
+    printf("[WORLDPRESENT] COMMIT hit=%d gib=%d receipt=full-transfer\n", useHit, useGib);
+    return 1;
+
+failed:
+    printf("[WORLDPRESENT] FAILED recovery=fresh-raster\n");
+    return -1;
 }
 #endif

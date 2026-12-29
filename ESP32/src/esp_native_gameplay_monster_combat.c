@@ -12,6 +12,9 @@
 #include "Render.h"
 
 #include "esp_map_sprite_topology.h"
+#include "esp_map_state.h"
+#include "esp_map_line_topology_query.h"
+#include "esp_map_runtime.h"
 #include "esp_native_gameplay_action_engine.h"
 #include "esp_native_gameplay_projection_overlay.h"
 #include "esp_native_gameplay_combat_math.h"
@@ -22,6 +25,13 @@
 #include "esp_native_gameplay_hub_action_gate.h"
 #include "esp_native_gameplay_level_up.h"
 #include "esp_native_gameplay_monster_combat.h"
+#include "esp_native_subtype10_death_origin.h"
+#include "esp_native_subtype10_presentation.h"
+#include "esp_native_revival_fx.h"
+#include "esp_native_subtype10_world.h"
+#include "esp_native_gameplay_monster_activation.h"
+#include "esp_native_gameplay_monster_position.h"
+#include "esp_native_monster_sfx_table.h"
 #include "esp_native_monster_death_consequence.h"
 #include "esp_native_audio_intent.h"
 #if defined(ESP_PLATFORM)
@@ -94,6 +104,7 @@ typedef struct MonsterCombatOwner_s {
     uint8_t deathFinalGib;
     uint8_t gibbedBits[MONSTER_GIB_BITS_BYTES];
     uint8_t corpseBits[MONSTER_CORPSE_BITS_BYTES];
+    EspNativeSubtype10DeathOrigins deathOrigins;
 } MonsterCombatOwner;
 
 static const uint16_t painSounds[MONSTER_SUBTYPE_COUNT] = {
@@ -136,6 +147,21 @@ static EspNativeGameplayPlayerXpResult splashLevelUp;
 static uint32_t splashLevelUpSequence;
 static uint8_t splashSequenceActive;
 static uint32_t splashSequenceNumber;
+/* Existing splash journal, not persistent history. One two-byte receipt
+ * per immutable roster ordinal; never consumed before splash commit. */
+static EspNativeMonsterDeathHistoryEvent splashHistory[ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT];
+static uint32_t splashHistoryArena;
+static uint8_t splashHistoryCount, splashHistoryInvalid;
+_Static_assert(ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT <= UINT8_MAX,
+               "splash receipt ordinal/count must fit in one byte");
+_Static_assert(sizeof(EspNativeMonsterDeathHistoryEvent)==2U,
+               "splash history receipt must stay compact");
+
+static void clearSplashHistory(void) {
+    splashHistoryArena=0U;
+    splashHistoryCount=0U;
+    splashHistoryInvalid=0U;
+}
 /* Non-allocating post-commit sound intents, never part of world mutation. */
 static uint16_t splashAudioCues[MONSTER_SPLASH_AUDIO_CAPACITY];
 static uint32_t splashAudioSequence;
@@ -215,6 +241,61 @@ static void setCorpseReady(uint16_t spriteIndex, int value) {
     mask = (uint8_t)(1U << (spriteIndex & 7U));
     if (value) combatOwner.corpseBits[spriteIndex >> 3] |= mask;
     else combatOwner.corpseBits[spriteIndex >> 3] &= (uint8_t)~mask;
+}
+
+/* Same sorted monster roster as MonsterState. Both direct and splash
+ * rollback snapshots copy the entire MonsterCombatOwner, including origin.
+ * Reset/reconstruction zeroes provenance (checkpoint has no such field). */
+_Static_assert(sizeof(EspNativeSubtype10DeathOrigins) == 25U,
+               "death origin must fit 100 records in 25 bytes");
+
+static int deathOriginOrdinal(const EspNativeGameplayMonsterRecord* record,
+                              uint16_t* ordinal) {
+    const EspNativeGameplayMonsterView* view =
+        EspNativeGameplayMonsterState_view();
+    if (!record || !ordinal || !view || !view->records ||
+        !combatOwner.view.active || view->count == 0U ||
+        view->count > ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT ||
+        view->sourceArenaFNV1a != combatOwner.view.sourceArenaFNV1a ||
+        EspNativeGameplayMonsterState_find(record->spriteIndex) != record)
+        return 0;
+    *ordinal = (uint16_t)(record - view->records);
+    return *ordinal < view->count;
+}
+
+static void recordDeathOrigin(const EspNativeGameplayMonsterRecord* record,
+                              EspNativeSubtype10DeathOrigin origin) {
+    uint16_t ordinal;
+    if (deathOriginOrdinal(record, &ordinal))
+        (void)EspNativeSubtype10DeathOrigin_write(
+            &combatOwner.deathOrigins, ordinal, origin);
+}
+
+EspNativeSubtype10DeathOrigin EspNativeGameplayMonsterCombat_deathOrigin(
+    uint16_t spriteIndex) {
+    const EspNativeGameplayMonsterRecord* record =
+        EspNativeGameplayMonsterState_find(spriteIndex);
+    uint16_t ordinal;
+    if (!deathOriginOrdinal(record, &ordinal))
+        return ESP_SUBTYPE10_DEATH_INVALID;
+    return EspNativeSubtype10DeathOrigin_classify(
+        &combatOwner.deathOrigins, ordinal, record->alive);
+}
+
+const EspNativeSubtype10DeathOrigins*
+EspNativeSubtype10World_freshDeathOrigins(uint32_t arena){
+    if(!arena||combatOwner.pending.active||splashSequenceActive||
+       combatOwner.view.active>1U||
+       (combatOwner.view.active==1U&&combatOwner.view.sourceArenaFNV1a!=arena)||
+       (!combatOwner.view.active&&combatOwner.view.sourceArenaFNV1a))return NULL;
+    return &combatOwner.deathOrigins;
+}
+
+const EspNativeSubtype10DeathOrigins*
+EspNativeSubtype10World_quiescentDeathOrigins(uint32_t arena){
+    /* The existing borrow predicate is independent of historical contents.
+     * Do not use this route inside pending combat or splash transactions. */
+    return EspNativeSubtype10World_freshDeathOrigins(arena);
 }
 
 static void expirePain(void) {
@@ -322,10 +403,222 @@ static int syncOwner(void) {
     return 1;
 }
 
+/* Game_activate's original sight selection: mType addresses the sound
+ * matrix, subtype supplies priority, equal priority retains the first.
+ * No RNG even for one variant. This is separate from the existing
+ * first-visible audio cohorts and does not change their private RNG. */
+static int subtype10SightOffer(const EspNativeGameplayMonsterView* monsters,
+    const EspNativeSubtype10SightCandidate* before,
+    const EspNativeGameplayMonsterRecord* offered,EspNativeSubtype10SightCandidate* out){
+    const EspNativeSubtype10SightCandidate empty={0};
+    if(!monsters||!monsters->sourceArenaFNV1a||!before||!offered||!out||
+       offered->subtype>=14U||offered->mType>=14U)return 0;
+    if(memcmp(before,&empty,sizeof empty)){
+        const int i=EspNativeMonsterLifecycle_ordinal(monsters,before->sprite);
+        if(i<0||before->arena!=monsters->sourceArenaFNV1a||
+           before->subtype>=14U||before->mType>=14U||
+           monsters->records[i].subtype!=before->subtype||
+           monsters->records[i].mType!=before->mType||
+           !EspNativeMonsterSfx_lookup(before->mType,1U))return 0;
+    }
+    *out=*before;
+    if(EspNativeMonsterSfx_lookup(offered->mType,1U)&&
+       (!before->arena||offered->subtype>before->subtype)){
+        out->arena=monsters->sourceArenaFNV1a;
+        out->sprite=offered->spriteIndex;
+        out->subtype=offered->subtype;out->mType=offered->mType;
+    }
+    return 1;
+}
+
+EspNativeSubtype10CloseResult EspNativeGameplayMonsterCombat_closeSubtype10(
+    EspNativeSubtype10Pending* pending,const EspNativeGameplayMonsterTurnView* turn,
+    EspNativeGameplayMonsterRetaliationView* ret,EspNativeMonsterLifecycle* life,
+    EspNativeSubtype10Reservations* claims,const EspNativeGameplayMonsterPositionView* positions,
+    int16_t playerX,int16_t playerY,EspNativeSubtype10TileTypes readTypes,void* context,
+    EspNativeSubtype10SightCandidate* sight,EspNativeSubtype10CloseIntent* effect){
+    /* Never initialize/reset an owner here. Player attack/splash transactions
+     * must have settled before an enemy cast can own this boundary. */
+    if(!sight||!EspNativeSubtype10Pending_current(pending,turn,ret,claims)||
+       combatOwner.view.active!=1U||combatOwner.view.sourceArenaFNV1a!=pending->arena||
+       combatOwner.pending.active||splashSequenceActive)return ESP_SUBTYPE10_CLOSE_INVALID;
+    const EspNativeGameplayMonsterView* monsters=EspNativeGameplayMonsterState_view();
+    const EspNativeGameplayMonsterRecord* target=EspNativeGameplayMonsterState_find(pending->target);
+    EspNativeSubtype10SightCandidate nextSight;
+    if(!target||target->alive||!subtype10SightOffer(monsters,sight,target,&nextSight))
+        return ESP_SUBTYPE10_CLOSE_INVALID;
+    const EspNativeSubtype10CloseResult result=EspNativeSubtype10Close_resolve(
+        pending,turn,ret,life,claims,&combatOwner.deathOrigins,positions,
+        playerX,playerY,readTypes,context,effect);
+    if(result!=ESP_SUBTYPE10_CLOSE_RAISED)return result;
+    /* All fallible work completed. Clear ONLY obsolete target presentation.
+     * Historical gib/DROP-ONCE lives in lifecycle; raw hidden-live visual
+     * remains canonical topology. Do not disturb other monsters' leases. */
+    const uint16_t sprite=effect->target;
+    setCorpseReady(sprite,0);setGibbed(sprite,0);
+    if(combatOwner.deathSpriteIndex==sprite){
+        combatOwner.deathSpriteIndex=MONSTER_NO_SPRITE;
+        combatOwner.deathUntilMs=0U;combatOwner.deathFinalGib=0U;
+    }
+    if(combatOwner.view.painSpriteIndex==sprite){
+        combatOwner.view.painSpriteIndex=MONSTER_NO_SPRITE;combatOwner.painUntilMs=0U;
+    }
+    if(painSoundHoldSprite==sprite){
+        painSoundHoldSprite=MONSTER_NO_SPRITE;painSoundHoldUntilMs=0U;
+    }
+    combatOwner.view.currentMonsterFNV1a=currentMonsterFNV();
+    combatOwner.visualRedrawPending=1U;
+    *sight=nextSight;effect->offerSight=0U;
+    return result;
+}
+
+/* Conservative native occupancy for the immediate generic action. Walls
+ * and every currently linked line are blockers; query actual projected
+ * sprite entities, not the raw dead-enemy link bits. Unavailable is not free. */
+static int reviveTileTypes(void* context,uint16_t tile,uint32_t* types){
+    (void)context;
+    uint8_t flags;
+    const EspMapSpriteTopologyView* topology=EspMapSpriteTopology_view();
+    if(!types||!topology||!EspMapState_getTileFlags(tile,&flags))return 0;
+    EspMapLineTopologyRef line;
+    const int lineStatus=EspMapLineTopologyQuery_findLinkedOnTile(tile,&line);
+    if(lineStatus<0)return 0;
+    if((flags&ESP_MAP_TILE_WALL)||lineStatus>0){
+        *types=UINT32_C(1)<<ESP_SUBTYPE10_WALL_TYPE;
+        return 1;
+    }
+    uint32_t result=0;
+    for(uint32_t i=0;i<topology->spriteCount;++i){
+        uint8_t type,sub;
+        uint16_t link,order;
+        if(!EspMapSpriteTopology_getEntity(i,&type,&sub,&link,&order))return 0;
+        if((link&ESP_MAP_SPRITE_TOPOLOGY_LINKED)&&
+           (link&ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK)==tile){
+            if(type>=32U)return 0;
+            result|=UINT32_C(1)<<type;
+        }
+    }
+    *types=result;
+    return 1;
+}
+
+typedef struct NativeImmediateRevival_s {
+    const EspNativeGameplayMonsterPositionView* positions;
+    EspNativeMonsterLifecycle* life;
+    EspNativeSubtype10Reservations* claims;
+    uint16_t caster,target;
+    int16_t playerX,playerY;
+} NativeImmediateRevival;
+
+static int commitImmediateRevival(void* opaque){
+    NativeImmediateRevival* c=(NativeImmediateRevival*)opaque;
+    const EspNativeGameplayMonsterView* monsters=EspNativeGameplayMonsterState_view();
+    const EspNativeGameplayMonsterPositionRecord* pos=EspNativeGameplayMonsterPosition_find(c->target);
+    EspNativeSubtype10RaisePublication prepared;
+    if(!pos||EspNativeSubtype10RaisePublication_prepare(c->life,c->claims,
+        &combatOwner.deathOrigins,monsters,c->positions,c->caster,c->target,
+        pos->tileIndex,c->playerX,c->playerY,reviveTileTypes,NULL,&prepared)!=
+        ESP_SUBTYPE10_RAISE_READY)return 0;
+    EspNativeSubtype10RaiseJournal journal={0};
+    return EspNativeSubtype10RaisePublication_commitOwners(&prepared,c->life,c->claims,
+        &combatOwner.deathOrigins,c->positions,c->caster,c->target,pos->tileIndex,
+        c->playerX,c->playerY,reviveTileTypes,NULL,&journal);
+}
+
+static int publishImmediateRevival(void* opaque,EspNativeMonsterLifecycle* life,
+    EspNativeSubtype10Reservations* claims,uint16_t target){
+    NativeImmediateRevival* c=(NativeImmediateRevival*)opaque;
+    if(!corpseReady(target)||gibbed(target)||combatOwner.deathSpriteIndex==target)return 0;
+    c->life=life;c->claims=claims;c->target=target;
+    return EspNativeGameplayMonsterActivation_publishRevival(
+        c->positions->sourceArenaFNV1a,target,commitImmediateRevival,c);
+}
+
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
+/* Reuse the cooperative post-present hold: audio stays serviced without
+ * another world input or monster action. The logical revival is already
+ * committed; failed visual previews must not replay/undo the action. */
+static void chaingunHoldPose(uint32_t durationMs);
+static void presentRevivalFlame(uint16_t target){
+    Render_t* render=EspNativeRootOwners_live()->render;
+    if(!render)return;
+    EspNativeGameplayFrameStats frame;
+    for(uint8_t phase=0U;phase<3U;++phase){
+        EspNativeRevivalFx_begin(target,phase);
+        memset(&frame,0,sizeof frame);
+        const int ok=EspNativeDynamicLineRender_renderAmbient(render,&frame);
+        const uint32_t pixels=EspNativeRevivalFx_end();
+        printf("[MONSTERREVIVEFX] FRAME target=%u phase=%u pixels=%u presented=%u\n",
+            (unsigned)target,(unsigned)phase,(unsigned)pixels,(unsigned)frame.finalPresented);
+        if(!ok||!frame.finalPresented||!pixels)break;
+        if(phase==0U){
+            /* The existing local raise cue is queued only after the first
+             * visible LCD receipt. Later frames never replay it. */
+            const int emitted=EspNativeAudioIntent_publish(5124U,0U,3U);
+            printf("[MONSTERREVIVEFX] SFX target=%u resource=5124 emitted=%u phase=0\n",
+                (unsigned)target,(unsigned)(emitted!=0));
+        }
+        chaingunHoldPose(110U);
+    }
+    /* Restore standing pose even after a culled/failed preview. The normal
+     * authoritative redraw remains pending, so presentation failure is safe. */
+    memset(&frame,0,sizeof frame);
+    const int ok=EspNativeDynamicLineRender_renderAmbient(render,&frame);
+    printf("[MONSTERREVIVEFX] END target=%u standing=%u redraw=pending\n",
+        (unsigned)target,(unsigned)(ok&&frame.finalPresented));
+}
+
+#endif
+
+int EspNativeGameplayMonsterCombat_tryReviveNearby(uint16_t caster){
+    if(!syncOwner()||combatOwner.pending.active||splashSequenceActive)return 0;
+    const EspNativeGameplayMonsterView* monsters=EspNativeGameplayMonsterState_view();
+    const EspPlayerViewState* player=EspPlayerView_view();
+    const EspNativeGameplayMonsterPositionView* positions=NULL;
+    const uint16_t* observed=NULL;
+    uint32_t count=0U;
+    if(!monsters||!player||player->active!=1U||player->viewX!=player->destX||
+       player->viewY!=player->destY||player->viewAngle!=player->destAngle||
+       player->destX<0||player->destX>=2048||player->destY<0||player->destY>=2048||
+       !EspNativeGameplayMonsterPosition_borrow(monsters->sourceArenaFNV1a,&positions)||
+       !EspNativeGameplayMonsterActivation_currentOrder(monsters->sourceArenaFNV1a,
+           &observed,&count))return 0;
+    const EspNativeSubtype10World* history=EspNativeSubtype10World_view(monsters->sourceArenaFNV1a);
+    if(!history||!history->lifecycle.orderKnown){
+        printf("[MONSTERREVIVE] SKIP caster=%u reason=history-unknown\n",(unsigned)caster);
+        return 0;
+    }
+    if(EspNativeSubtype10World_reconcileObserved(monsters,positions,&combatOwner.deathOrigins,
+        observed,count)==ESP_SUBTYPE10_LIVING_INVALID)return 0;
+    NativeImmediateRevival c={.positions=positions,.caster=caster,
+        .playerX=(int16_t)player->destX,.playerY=(int16_t)player->destY};
+    uint16_t target;
+    if(!EspNativeSubtype10World_tryRevive(monsters,positions,&combatOwner.deathOrigins,
+        caster,c.playerX,c.playerY,reviveTileTypes,NULL,publishImmediateRevival,&c,&target))return 0;
+    /* World, record, topology and gate are now jointly committed.
+     * Retire only the resurrected member's obsolete presentation leases. */
+    setCorpseReady(target,0);setGibbed(target,0);
+    if(combatOwner.view.painSpriteIndex==target){
+        combatOwner.view.painSpriteIndex=MONSTER_NO_SPRITE;combatOwner.painUntilMs=0U;
+    }
+    if(painSoundHoldSprite==target){painSoundHoldSprite=MONSTER_NO_SPRITE;painSoundHoldUntilMs=0U;}
+    combatOwner.view.currentMonsterFNV1a=currentMonsterFNV();
+    combatOwner.visualRedrawPending=1U;
+    const EspNativeGameplayMonsterRecord* revived=EspNativeGameplayMonsterState_find(target);
+    printf("[MONSTERREVIVE] COMMIT caster=%u target=%u hp=%u alive=%u rng=unchanged gate=tail history=known redraw=pending\n",
+        (unsigned)caster,(unsigned)target,(unsigned)(revived?revived->param1&255U:0U),
+        (unsigned)(revived?revived->alive:0U));
+#if !defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER
+    presentRevivalFlame(target);
+#endif
+    return 1;
+}
+
 void EspNativeGameplayMonsterCombat_reset(void) {
     EspNativeGameplayMonsterDrop_reset();
     memset(&combatOwner, 0, sizeof(combatOwner));
     memset(&combatRollbackOwner, 0, sizeof(combatRollbackOwner));
+    clearSplashHistory();
     memset(&splashLevelUp, 0, sizeof(splashLevelUp));
     splashLevelUpSequence = 0U;
     splashSequenceActive = 0U;
@@ -450,6 +743,18 @@ static uint16_t consumeDeathSound(DoomRPG_t* runtime,
     return deathSounds[subtype][pick % count];
 }
 
+/* A native revived record retains its permanent drop entitlement.
+ * Unknown checkpoint histories retain the preexisting generic path. */
+static int EspNativeGameplayMonsterCombat_dropAlreadySpent(uint16_t sprite){
+    const EspNativeGameplayMonsterView* monsters=EspNativeGameplayMonsterState_view();
+    const EspNativeSubtype10World* history=monsters?
+        EspNativeSubtype10World_view(monsters->sourceArenaFNV1a):NULL;
+    const int ordinal=EspNativeMonsterLifecycle_ordinal(monsters,sprite);
+    return history&&history->lifecycle.orderKnown&&ordinal>=0&&
+        EspNativeMonsterDropOnce_raw(&history->lifecycle.drops,(uint16_t)ordinal)==
+        ESP_NATIVE_DROP_ONCE_SPENT;
+}
+
 /* MONSTER-DEATH-P1: shared post-XP, pre-drop-commit stage for the direct
  * and barrel-radius pathways. The CALLER has already applied XP (including
  * any level-up RNG), and still owns the complete world/player/RNG rollback.
@@ -473,7 +778,108 @@ static int prepareDeathAfterXp(
         ? 5091U : consumeDeathSound(runtime, before->subtype, ioRngCalls);
     *outDropRoll = (uint32_t)DoomRPG_randNextInt(EspNativeProcessRng_live());
     ++(*ioRngCalls);
+    if (EspNativeGameplayMonsterCombat_dropAlreadySpent(before->spriteIndex)) {
+        memset(outPlan,0,sizeof *outPlan);
+        outPlan->outcome=ESP_NATIVE_GAMEPLAY_MONSTER_DROP_NONE;
+        return 1;
+    }
     return EspNativeGameplayMonsterDrop_prepare(*outDropRoll, before, outPlan);
+}
+
+/* Logical trimming belongs to the committed common history. Mirror only
+ * NORMAL-origin hidden corpses to the existing visual owner; do not alter
+ * death provenance, drops, HP, or introduce a second persistent fate map. */
+static void projectCommittedCorpseTrims(const EspNativeGameplayMonsterView* monsters){
+    const EspNativeSubtype10World* history=monsters?
+        EspNativeSubtype10World_view(monsters->sourceArenaFNV1a):NULL;
+    if(!history||!history->lifecycle.orderKnown)return;
+    unsigned hidden=0U;
+    for(uint16_t i=0U;i<monsters->count;++i){
+        if(monsters->records[i].alive||
+           EspNativeMonsterLifecycle_raw(&history->lifecycle,i)!=ESP_NATIVE_MONSTER_FATE_HIDDEN||
+           EspNativeSubtype10DeathOrigin_read(&combatOwner.deathOrigins,i)!=ESP_SUBTYPE10_DEATH_NORMAL)
+            continue;
+        const uint16_t sprite=monsters->records[i].spriteIndex;
+        if(combatOwner.deathSpriteIndex==sprite){
+            if(combatOwner.deathFinalGib)continue;
+            /* Preserve the in-flight death pose, but settle it hidden. */
+            combatOwner.deathFinalGib=1U;
+        }else{
+            if(gibbed(sprite)&&!corpseReady(sprite))continue;
+            setCorpseReady(sprite,0);setGibbed(sprite,1);
+            combatOwner.visualRedrawPending=1U;
+        }
+        ++hidden;
+    }
+    if(hidden)printf("[MONSTERHISTORY] CORPSE-TRIM hidden=%u origin=normal\n",hidden);
+}
+
+/* Generic combat owns the actual death and drop results. Publish the
+ * observation only after its existing irreversible boundary. Old checkpoints
+ * remain explicitly UNKNOWN; an unsupported or unmirrored prior mutation
+ * leaves the history unchanged and later consumers fail their validation. */
+static void recordCommittedDeathHistory(uint16_t sprite,uint32_t dropRoll) {
+    const EspNativeGameplayMonsterView* monsters=EspNativeGameplayMonsterState_view();
+    const EspNativeSubtype10World* history=monsters?
+        EspNativeSubtype10World_view(monsters->sourceArenaFNV1a):NULL;
+    if(!history||!history->lifecycle.orderKnown)return;
+    const EspNativeGameplayMonsterPositionView* positions=NULL;
+    const uint16_t* observed=NULL;
+    uint32_t observedCount=0U;
+    EspNativeMonsterDeathHistoryResult result=ESP_MONSTER_DEATH_HISTORY_INVALID;
+    if(EspNativeGameplayMonsterPosition_borrow(monsters->sourceArenaFNV1a,&positions)&&
+       EspNativeGameplayMonsterActivation_currentOrder(monsters->sourceArenaFNV1a,
+           &observed,&observedCount))
+        result=EspNativeSubtype10World_recordCommittedDeath(sprite,dropRoll,
+            monsters,positions,&combatOwner.deathOrigins,observed,observedCount);
+    if(result==ESP_MONSTER_DEATH_HISTORY_COMMITTED)projectCommittedCorpseTrims(monsters);
+    printf("[MONSTERHISTORY] DEATH sprite=%u result=%s origin=committed-combat\n",
+        (unsigned)sprite,result==ESP_MONSTER_DEATH_HISTORY_COMMITTED?"COMMIT":"REFUSED");
+}
+
+/* Capture the already-selected result, not a second RNG draw. Old
+ * checkpoints deliberately keep unknown history; no receipt is fabricated. */
+static void stageSplashDeathHistory(uint16_t sprite,uint32_t dropRoll) {
+    const EspNativeGameplayMonsterView* monsters=EspNativeGameplayMonsterState_view();
+    const EspNativeSubtype10World* history=monsters?
+        EspNativeSubtype10World_view(monsters->sourceArenaFNV1a):NULL;
+    if(!history||!history->lifecycle.orderKnown){
+        if(splashHistoryCount)splashHistoryInvalid=1U;
+        return;
+    }
+    const int ordinal=EspNativeMonsterLifecycle_ordinal(monsters,sprite);
+    if(ordinal<0||splashHistoryCount>=ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT||
+       (splashHistoryArena&&splashHistoryArena!=monsters->sourceArenaFNV1a)){
+        splashHistoryInvalid=1U;
+        return;
+    }
+    for(uint16_t i=0U;i<splashHistoryCount;++i)
+        if(splashHistory[i].ordinal==(uint8_t)ordinal){
+            splashHistoryInvalid=1U;
+            return;
+        }
+    splashHistoryArena=monsters->sourceArenaFNV1a;
+    splashHistory[splashHistoryCount++]=(EspNativeMonsterDeathHistoryEvent){
+        (uint8_t)ordinal,(uint8_t)dropRoll};
+}
+
+static void commitSplashDeathHistory(void) {
+    if(splashHistoryCount||splashHistoryInvalid){
+        const EspNativeGameplayMonsterView* monsters=EspNativeGameplayMonsterState_view();
+        const EspNativeGameplayMonsterPositionView* positions=NULL;
+        const uint16_t* observed=NULL;
+        uint32_t observedCount=0U;
+        EspNativeMonsterDeathHistoryResult result=ESP_MONSTER_DEATH_HISTORY_INVALID;
+        if(!splashHistoryInvalid&&monsters&&monsters->sourceArenaFNV1a==splashHistoryArena&&
+           EspNativeGameplayMonsterPosition_borrow(splashHistoryArena,&positions)&&
+           EspNativeGameplayMonsterActivation_currentOrder(splashHistoryArena,&observed,&observedCount))
+            result=EspNativeSubtype10World_recordCommittedDeaths(splashHistory,splashHistoryCount,
+                monsters,positions,&combatOwner.deathOrigins,observed,observedCount);
+        if(result==ESP_MONSTER_DEATH_HISTORY_COMMITTED)projectCommittedCorpseTrims(monsters);
+        printf("[MONSTERHISTORY] BATCH count=%u result=%s origin=committed-radius\n",
+            (unsigned)splashHistoryCount,result==ESP_MONSTER_DEATH_HISTORY_COMMITTED?"COMMIT":"REFUSED");
+    }
+    clearSplashHistory();
 }
 
 static void logFrame(const MonsterCombatPending* pending,
@@ -612,6 +1018,7 @@ static int servicePending(DoomRPG_t* runtime) {
     int hitMessageQueued = 0;
     int levelUpPopup = 0;
     int dropMaterialized = 0;
+    int directDropRejected = 0;
     int hitFxArmed = 0;
     int32_t healthBefore;
     int32_t armorBefore;
@@ -758,6 +1165,8 @@ static int servicePending(DoomRPG_t* runtime) {
                                  roll.totalArmorDamage,
                                  pending.distance);
             target->alive = 0U;
+            recordDeathOrigin(target, deathBlast ? ESP_SUBTYPE10_DEATH_SPECIAL :
+                (gib ? ESP_SUBTYPE10_DEATH_GIB : ESP_SUBTYPE10_DEATH_NORMAL));
 
             /* One generic presentation state machine owns every ordinary
              * monster death. Even overkill/gib deaths first render the recovered
@@ -890,37 +1299,14 @@ static int servicePending(DoomRPG_t* runtime) {
                                            (uint8_t)view->viewAngle,
                                            &frame) ||
         (pending.weapon == 4U && frame.finalPresented == 0U)) {
-        *target = targetBefore;
-        (*EspNativeProcessRng_live()) = randomBefore;
-        (void)EspNativeGameplayPlayerState_restore(&playerBefore);
-        combatOwner = combatRollbackOwner;
-        combatOwner.pending.active = 0U;
-        EspNativeGameplayWeapon_cancelAttack();
-        if (hitFxArmed) {
-            (void)EspNativeGameplayHitFeedback_cancel(pending.sequence);
-            hitFxArmed = 0;
-        }
-        memset(&frame, 0, sizeof(frame));
-        if (!EspNativeGameplayFrame_renderTurn(EspNativeRootOwners_live()->render,
-                                               (uint8_t)view->viewAngle,
-                                               &frame)) {
-            printf("[MONSTERCOMBAT] FAILED seq=%u sprite=%u reason=render+rollback-render rngRollback=yes playerRollback=yes monsterRollback=yes\n",
-                   (unsigned int)pending.sequence,
-                   (unsigned int)pending.spriteIndex);
-            return 0;
-        }
-        printf("[MONSTERCOMBAT] ROLLBACK seq=%u sprite=%u rng=yes player=yes monster=yes frame=%08x\n",
-               (unsigned int)pending.sequence,
-               (unsigned int)pending.spriteIndex,
-               (unsigned int)frame.frameAfterFNV);
-        return 1;
+        goto direct_render_rollback;
     }
 
     /*
-     * Attack-frame render succeeded: gameplay rollback is now closed. The
-     * legacy drop pool is materialized only now so a failed attack-frame render
-     * never has to roll back a dynamic slot. No other gameplay service can
-     * modify this serialized owner during the synchronous frame render.
+     * Attack frame succeeded, but ordinary death is still provisional
+     * until its prepared drop commits. The pool is materialized only now;
+     * render failure never needs to undo a slot. The serialized resident
+     * owner does not change arena or admit another writer during the render.
      */
     if (deathBlast) {
         /* Root HP/XP/RNG remains provisional in the original direct
@@ -934,6 +1320,7 @@ static int servicePending(DoomRPG_t* runtime) {
                 goto death_blast_failed;
             dropMaterialized = 1;
         }
+        stageSplashDeathHistory(targetBefore.spriteIndex, dropRoll);
         /* Opening cues describe the already presented attack. Collateral
          * audio remains provisional until the complete transaction commits. */
         if (frame.finalPresented != 0U) {
@@ -983,13 +1370,20 @@ static int servicePending(DoomRPG_t* runtime) {
     if (lethal && !deathBlast &&
         dropPlan.outcome == ESP_NATIVE_GAMEPLAY_MONSTER_DROP_SPAWN) {
         if (!EspNativeGameplayMonsterDrop_commit(&dropPlan)) {
-            printf("[MONSTERDROP] FAILED seq=%u sprite=%u reason=post-render-commit fatal=yes\n",
+            /* In the current resident arena the Drop owner rejects an
+             * invalid plan before writing its slot. Restore the direct
+             * journal and recover the frame before reporting failure. */
+            directDropRejected = 1;
+            printf("[MONSTERDROP] FAILED seq=%u sprite=%u reason=post-render-commit rollback=direct-journal\n",
                    (unsigned int)pending.sequence,
                    (unsigned int)pending.spriteIndex);
-            return 0;
+            goto direct_render_rollback;
         }
         dropMaterialized = 1;
     }
+
+    if (lethal && !deathBlast)
+        recordCommittedDeathHistory(targetBefore.spriteIndex, dropRoll);
 
     /*
      * Queue the result text here (legacy stage-2 timing) while the already-armed
@@ -1134,6 +1528,34 @@ static int servicePending(DoomRPG_t* runtime) {
     combatOwner.view.currentMonsterFNV1a = currentMonsterFNV();
     return 1;
 
+direct_render_rollback:
+    *target = targetBefore;
+    (*EspNativeProcessRng_live()) = randomBefore;
+    (void)EspNativeGameplayPlayerState_restore(&playerBefore);
+    combatOwner = combatRollbackOwner;
+    combatOwner.pending.active = 0U;
+    EspNativeGameplayWeapon_cancelAttack();
+    if (hitFxArmed) {
+        (void)EspNativeGameplayHitFeedback_cancel(pending.sequence);
+        hitFxArmed = 0;
+    }
+    memset(&frame, 0, sizeof(frame));
+    if (!EspNativeGameplayFrame_renderTurn(EspNativeRootOwners_live()->render,
+                                           (uint8_t)view->viewAngle,
+                                           &frame)) {
+        printf("[MONSTERCOMBAT] FAILED seq=%u sprite=%u reason=render+rollback-render rngRollback=yes playerRollback=yes monsterRollback=yes\n",
+               (unsigned int)pending.sequence,
+               (unsigned int)pending.spriteIndex);
+        return 0;
+    }
+    printf("[MONSTERCOMBAT] ROLLBACK seq=%u sprite=%u rng=yes player=yes monster=yes frame=%08x\n",
+           (unsigned int)pending.sequence,
+           (unsigned int)pending.spriteIndex,
+           (unsigned int)frame.frameAfterFNV);
+    /* A rejected prepared drop is an owner-contract failure. Even if
+     * the recovery frame succeeds, retain the previous fail-closed status. */
+    return directDropRejected ? 0 : 1;
+
 death_blast_failed:
     {
         int exact = 1;
@@ -1195,6 +1617,7 @@ static int restoreSplashSnapshot(DoomRPG_t* runtime) {
         exact = 0;
     (*EspNativeProcessRng_live()) = splashRollback.random;
     combatOwner = splashRollback.combat;
+    clearSplashHistory();
     splashSequenceActive = 0U;
     splashSequenceNumber = 0U;
     splashAudioSequence = 0U;
@@ -1215,6 +1638,7 @@ int EspNativeGameplayMonsterCombat_beginSplashSequence(
         return 0;
     splashRollback.combat = combatOwner;
     splashRollback.random = (*EspNativeProcessRng_live());
+    clearSplashHistory();
     splashSequenceActive = 1U;
     splashSequenceNumber = sequence;
     splashAudioSequence = sequence;
@@ -1240,6 +1664,7 @@ int EspNativeGameplayMonsterCombat_commitSplashSequence(
         splashSequenceNumber != sequence) return 0;
     splashSequenceActive = 0U;
     splashSequenceNumber = 0U;
+    commitSplashDeathHistory();
     printf("[MONSTERRADIUS] SEQUENCE-COMMIT seq=%u order=blast-then-impact-per-wave rng=live-interleaved rollback=closed\n",
            (unsigned int)sequence);
     return 1;
@@ -1324,6 +1749,7 @@ int EspNativeGameplayMonsterCombat_applySplash(
                 &splashRollback.player)) return 0;
         splashRollback.combat = combatOwner;
         splashRollback.random = (*EspNativeProcessRng_live());
+        clearSplashHistory();
         splashAudioSequence = sequence;
         splashAudioCount = 0U;
     }
@@ -1361,6 +1787,7 @@ int EspNativeGameplayMonsterCombat_applySplash(
             /* Extra spawning/boss-death scripts need their own native owner. */
             if (specialDeath(before.subtype)) goto splash_failed;
             monster->alive = 0U;
+            recordDeathOrigin(monster, ESP_SUBTYPE10_DEATH_NORMAL);
             gained = EspNativeGameplayCombatMath_monsterExp(&before);
             memset(&xp, 0, sizeof(xp));
             if (!EspNativeGameplayPlayerState_applyXp(
@@ -1381,9 +1808,16 @@ int EspNativeGameplayMonsterCombat_applySplash(
                  !EspNativeGameplayMonsterDrop_commit(&drop))) {
                 goto splash_failed;
             }
+            stageSplashDeathHistory(before.spriteIndex, dropRoll);
             if (combatOwner.deathSpriteIndex != MONSTER_NO_SPRITE &&
                 combatOwner.deathSpriteIndex != before.spriteIndex) {
-                setCorpseReady(combatOwner.deathSpriteIndex, 1);
+                /* A new splash death replaces the single presentation lease.
+                 * Settle the previous death according to its committed fate,
+                 * exactly as the direct path does, not always as a corpse. */
+                const uint16_t previous = combatOwner.deathSpriteIndex;
+                const int wasGib = combatOwner.deathFinalGib != 0U;
+                setGibbed(previous, wasGib);
+                setCorpseReady(previous, !wasGib);
             }
             setGibbed(before.spriteIndex, 0);
             setCorpseReady(before.spriteIndex, 0);
@@ -1448,6 +1882,7 @@ int EspNativeGameplayMonsterCombat_applySplash(
         printf("[MONSTERRADIUS] LEVELUP-QUEUED seq=%u levels=%u presentation=after-attack-settle\n",
                (unsigned int)sequence, (unsigned int)popup.levelUps);
     }
+    if (splashSequenceActive == 0U) commitSplashDeathHistory();
     return 1;
 
 splash_failed:
@@ -1706,4 +2141,21 @@ void EspNativeGameplayMonsterCombat_actionReset(void) {
      * A later native new-game owner will reset it exactly once per new game. */
     EspNativeGameplayMonsterCombat_reset();
     EspNativeGameplayMonsterState_actionReset();
+}
+
+/* Reapply stable corpse/gib presentation before the first resumed frame. */
+int EspNativeGameplayMonsterCombat_restoreHistory(uint32_t arena,
+    const EspNativeMonsterLifecycle* life,const EspNativeSubtype10DeathOrigins* origins){
+    if(!life||!origins||life->drops.arena!=arena)return 0;
+    if(!life->drops.count)return 1;
+    const EspNativeGameplayMonsterView* m=EspNativeGameplayMonsterState_view();
+    if(!m||m->sourceArenaFNV1a!=arena||m->count!=life->drops.count||!syncOwner()||
+       combatOwner.pending.active||splashSequenceActive)return 0;
+    combatOwner.deathOrigins=*origins;
+    for(uint16_t i=0;i<m->count;++i){
+        const unsigned fate=EspNativeMonsterLifecycle_raw(life,i);
+        setGibbed(m->records[i].spriteIndex,fate==ESP_NATIVE_MONSTER_FATE_HIDDEN);
+        setCorpseReady(m->records[i].spriteIndex,fate==ESP_NATIVE_MONSTER_FATE_CORPSE);
+    }
+    return 1;
 }

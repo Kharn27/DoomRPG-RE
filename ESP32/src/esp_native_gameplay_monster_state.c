@@ -15,6 +15,7 @@
 #include "esp_map_sprite_topology.h"
 #include "esp_native_gameplay_action_engine.h"
 #include "esp_native_gameplay_monster_state.h"
+#include "esp_native_gameplay_session.h"
 
 #define ENTITY_DEF_RECORD_BYTES 24U
 #define ENTITY_DEF_MAX_COUNT 1024U
@@ -702,10 +703,15 @@ int EspNativeGameplayMonsterState_actionService(DoomRPG_t* doomRpg) {
             printf("[MONSTERSTATE] EMPTY arena=%08x enemies=0 ownerBytes=0 rngCalls=0 actionBackend=generic noAllocation=yes\n",
                    (unsigned int)runtime->arenaFNV1a);
         }
+        if (!EspNativeGameplaySession_admitMonsterHistory()) return 0;
         return EspNativeGameplayActionEngine_service(doomRpg);
     }
 
-    if (!EspNativeGameplayMonsterState_ensure(doomRpg)) return 0;
+    if (!EspNativeGameplayMonsterState_ensure(doomRpg)) {
+        EspNativeGameplaySession_failMonsterHistory();
+        return 0;
+    }
+    if (!EspNativeGameplaySession_admitMonsterHistory()) return 0;
     return EspNativeGameplayActionEngine_service(doomRpg);
 }
 
