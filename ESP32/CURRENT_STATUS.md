@@ -14,4 +14,6 @@ From ESP32/: `pio run -e esp32-cyd` (classic) or `pio run -e esp-cyd-inverted` (
 
 ## Documentation policy
 
-[Architecture](ARCHITECTURE.md) and source code describe technical contracts; older sections may be stale. [DOCUMENTATION.md](DOCUMENTATION.md) and [PORTING_STATUS.md](PORTING_STATUS.md) currently contain extensive historical material: consult targeted sections only. Historical baseline remains accessible through the pinned commit above. Do not read all milestones for routine work. Documentation consolidation is ongoing; no historical file has been removed in this first step.
+[Architecture](ARCHITECTURE.md) and source code describe technical contracts; older sections may be stale. [DOCUMENTATION.md](DOCUMENTATION.md) and [PORTING_STATUS.md](PORTING_STATUS.md) currently contain extensive historical material: consult targeted sections only. Historical baseline remains accessible through the pinned commit above. Do not read all milestones for routine work. Historical milestone files were removed from the active tree; their complete contents remain in the pinned historical tree.
+
+Historical milestone archive (immutable Git tree): https://github.com/Kharn27/DoomRPG-RE/tree/b0b293fc23e0f6c39609b1923384c04aff91015f/ESP32
