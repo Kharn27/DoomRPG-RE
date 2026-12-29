@@ -473,12 +473,20 @@ static int stagedDeathsValid(
             if(origin!=ESP_SUBTYPE10_DEATH_UNKNOWN)return 0;
             continue;
         }
+        /* Ordered ordinary deaths can trim an older normal corpse, or
+         * a normal death staged earlier in this same mixed journal. This
+         * is a visual fate transition, never a new death or drop receipt. */
+        const EspNativeSubtype10DeathOrigin actualOrigin=EspNativeSubtype10DeathOrigin_read(origins,i);
+        if(prior==ESP_NATIVE_MONSTER_FATE_CORPSE &&
+           fate==ESP_NATIVE_MONSTER_FATE_HIDDEN &&
+           origin==ESP_SUBTYPE10_DEATH_UNKNOWN && actualOrigin==ESP_SUBTYPE10_DEATH_NORMAL &&
+           monsters->records[i].alive==0U) continue;
         if(prior!=ESP_NATIVE_MONSTER_FATE_LIVE||
            origin==ESP_SUBTYPE10_DEATH_UNKNOWN||
-           fate!=(origin==ESP_SUBTYPE10_DEATH_NORMAL?
-               ESP_NATIVE_MONSTER_FATE_CORPSE:ESP_NATIVE_MONSTER_FATE_HIDDEN)||
-           monsters->records[i].alive!=0U||
-           EspNativeSubtype10DeathOrigin_read(origins,i)!=origin)return 0;
+           (origin==ESP_SUBTYPE10_DEATH_NORMAL?
+               (fate!=ESP_NATIVE_MONSTER_FATE_CORPSE && fate!=ESP_NATIVE_MONSTER_FATE_HIDDEN):
+               fate!=ESP_NATIVE_MONSTER_FATE_HIDDEN)||
+           monsters->records[i].alive!=0U||actualOrigin!=origin)return 0;
         if(origin==ESP_SUBTYPE10_DEATH_SPECIAL&&
            monsters->records[i].subtype==7U){
             if(monsters->records[i].spriteIndex==parent)first=1U;

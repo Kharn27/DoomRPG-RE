@@ -258,7 +258,7 @@ int EspNativeSubtype7BirthBatch_record(EspNativeSubtype7BirthBatch* batch,
     return 1;
 }
 
-int EspNativeSubtype7BirthBatch_commit(const EspNativeSubtype7BirthBatch* batch,
+int EspNativeSubtype7BirthBatch_canCommit(const EspNativeSubtype7BirthBatch* batch,
     EspNativeSubtype7LifeRead read,void* context) {
     unsigned changed=0U;
     if (!batch || !read || !checkRestore(&batch->owner,0) || !batchShape(batch))
@@ -270,7 +270,13 @@ int EspNativeSubtype7BirthBatch_commit(const EspNativeSubtype7BirthBatch* batch,
                 0,read,context)) return 0;
         ++changed;
     }
-    return changed && EspNativeSubtype7Owner_commitRestore(&batch->owner);
+    return changed!=0U && EspNativeSubtype7Owner_canCommitRestore(&batch->owner);
+}
+
+int EspNativeSubtype7BirthBatch_commit(const EspNativeSubtype7BirthBatch* batch,
+    EspNativeSubtype7LifeRead read,void* context) {
+    return EspNativeSubtype7BirthBatch_canCommit(batch,read,context) &&
+        EspNativeSubtype7Owner_commitRestore(&batch->owner);
 }
 
 int EspNativeSubtype7BirthBatch_rollback(const EspNativeSubtype7BirthBatch* batch) {

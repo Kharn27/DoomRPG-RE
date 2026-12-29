@@ -1200,6 +1200,136 @@ static void exerciseDirectAdapter(const EspNativeSubtype7Catalog* fresh) {
     }
 }
 
+/* Compile the same production radius adapter against real native owners.
+ * The fixture supplies only the outer already-existing before-image and
+ * the read-only player/activation views. No placement or history stubs. */
+static struct {
+    EspNativeGameplayMonsterStateSnapshot monsters;
+    struct { EspNativeSubtype10DeathOrigins deathOrigins; } combat;
+} splashRollback;
+static EspNativeMonsterDeathHistoryEvent splashHistory[ESP_NATIVE_GAMEPLAY_MONSTER_MAX_COUNT];
+static uint32_t splashHistoryArena;
+static uint8_t splashHistoryCount,splashHistoryInvalid;
+static void clearSplashHistory(void) {
+    splashHistoryArena=0U; splashHistoryCount=splashHistoryInvalid=0U;
+}
+static EspPlayerViewState radiusPlayer;
+const EspPlayerViewState* EspPlayerView_view(void) {return &radiusPlayer;}
+int EspNativeGameplayMonsterActivation_currentOrder(uint32_t arena,const uint16_t** out,uint32_t* count) {
+    if(arena!=fixtureMonsterView.sourceArenaFNV1a)return 0;
+    *out=NULL;*count=0U;return 1;
+}
+static void projectCommittedCorpseTrims(const EspNativeGameplayMonsterView* m) {(void)m;}
+#include "esp_native_gameplay_radius_death.inc"
+static unsigned radiusCommits,radiusAborts,radiusMixed;
+static void fixtureRadiusOrdinary(unsigned ordinal) {
+    fixtureMonsters[ordinal].alive=0U;
+    recordDeathOrigin(&fixtureMonsters[ordinal],ESP_SUBTYPE10_DEATH_NORMAL);
+    splashHistoryArena=fixtureMonsterView.sourceArenaFNV1a;
+    splashHistory[splashHistoryCount++]=(EspNativeMonsterDeathHistoryEvent){(uint8_t)ordinal,0U};
+}
+static void exerciseRadiusAdapter(const EspNativeSubtype7Catalog* fresh) {
+    const uint32_t arena=fresh->arenaFNV;
+    const EspNativeGameplayMonsterPositionView* positions=NULL;
+    EspNativeGameplayMonsterPositionSnapshot before,after;
+    EspMapSpriteTopologyMonsterSnapshot topBefore,topAfter;
+    EspNativeGameplayMonsterDropSnapshot dropBefore,dropAfter;
+    EspNativeSubtype7Catalog catalog;
+    unsigned ordinary[2],ordinaryCount=0U;
+    for(unsigned i=0U;i<fixtureMonsterView.count && ordinaryCount<2U;++i) {
+        const EspNativeGameplayMonsterRecord* m=&fixtureMonsters[i];
+        EspNativeSubtype7PairState pair;
+        if(m->alive && m->subtype!=7U && m->subtype!=8U &&
+           m->subtype!=12U && m->subtype!=13U &&
+           EspNativeSubtype7Owner_find(arena,m->spriteIndex,&pair)==ESP_NATIVE_SUBTYPE7_ROLE_NONE)
+            ordinary[ordinaryCount++]=i;
+    }
+    assert(EspNativeGameplayMonsterPosition_borrow(arena,&positions));
+    assert(EspNativeGameplayMonsterPosition_snapshot(&before));
+    assert(EspMapSpriteTopology_snapshotMonsters(&topBefore));
+    assert(EspNativeGameplayMonsterDrop_snapshot(&dropBefore));
+    (void)rememberSplashRoot;
+    radiusPlayer.destX=radiusPlayer.destY=32;
+    for(unsigned round=0U;round<2U;++round) {
+        memset(&combatOwner,0,sizeof combatOwner);
+        assert(resetRadiusDeaths());
+        clearSplashHistory();
+        memset(&splashRollback,0,sizeof splashRollback);
+        splashRollback.monsters.sourceArenaFNV1a=arena;
+        splashRollback.monsters.count=(uint16_t)fixtureMonsterView.count;
+        memcpy(splashRollback.monsters.records,fixtureMonsters,sizeof fixtureMonsters);
+        splashRollback.combat.deathOrigins=combatOwner.deathOrigins;
+        assert(EspNativeSubtype10World_begin(ESP_SUBTYPE10_WORLD_FRESH_MAP,
+            &fixtureMonsterView,positions,&combatOwner.deathOrigins));
+        const EspNativeSubtype10World original=*EspNativeSubtype10World_view(arena);
+        /* The first ordinary death is already staged when the first family
+         * needs to acquire the common journal from the original snapshot. */
+        if(ordinaryCount)fixtureRadiusOrdinary(ordinary[0]);
+        for(unsigned i=0U;i<fresh->count;++i) {
+            EspNativeGameplayMonsterRecord* root=fixtureMutable(fresh->records[i].parentSprite);
+            EspNativeGameplayMonsterDropSpawnPlan drop;
+            assert(root&&root->alive&&beginRadiusFamily(root));
+            const uint32_t roll=i==0U?0U:255U;
+            assert(EspNativeGameplayMonsterDrop_prepare(roll,root,&drop));
+            assert(stageRadiusFamily(root,&drop,roll));
+            assert(!memcmp(EspNativeSubtype10World_view(arena),&original,sizeof original));
+            assert(EspNativeSubtype7Owner_snapshot(&catalog)&&!memcmp(&catalog,fresh,sizeof catalog));
+            assert(!beginRadiusFamily(root)); /* duplicate family */
+        }
+        if(ordinaryCount>1U) {
+            fixtureRadiusOrdinary(ordinary[1]);
+            assert(flushRadiusHistory());
+            ++radiusMixed;
+        }
+        const unsigned n=radiusDeaths.spatialCount;
+        EspNativeSubtype7SpatialJournal receipts[ESP_NATIVE_SUBTYPE7_PAIR_CAPACITY];
+        memcpy(receipts,radiusDeaths.spatial,sizeof receipts);
+        if(round==0U) {
+            /* A failure AFTER all spatial writes must restore every owner. */
+            assert(prepareRadiusCommit());
+            splashHistoryInvalid=1U;
+            assert(!prepareRadiusCommit());
+            assert(!commitRadiusDeaths());
+            assert(rollbackRadiusSpatial());
+            memcpy(fixtureMonsters,splashRollback.monsters.records,sizeof fixtureMonsters);
+            combatOwner.deathOrigins=splashRollback.combat.deathOrigins;
+            assert(EspNativeGameplayMonsterDrop_restore(&dropBefore));
+            assert(rollbackRadiusHistory());
+            assert(!memcmp(EspNativeSubtype10World_view(arena),&original,sizeof original));
+            ++radiusAborts;
+        } else {
+            assert(commitRadiusDeaths());
+            assert(!radiusDeaths.history.open&&!radiusDeaths.spatialCount);
+            assert(EspNativeSubtype7Owner_snapshot(&catalog));
+            for(unsigned i=0U;i<catalog.count;++i)
+                assert(catalog.records[i].flags&ESP_NATIVE_SUBTYPE7_CONSUMED);
+            assert(EspNativeSubtype10Reservations_valid(
+                &EspNativeSubtype10World_view(arena)->reservations,
+                &EspNativeSubtype10World_view(arena)->lifecycle,&fixtureMonsterView,
+                positions,&combatOwner.deathOrigins));
+            const EspNativeSubtype7Catalog committedCatalog=catalog;
+            EspNativeSubtype7Owner_reset();
+            assert(EspNativeSubtype7Owner_admit());
+            assert(EspNativeSubtype7World_adoptCheckpoint());
+            assert(EspNativeSubtype7Owner_snapshot(&catalog)&&!memcmp(&catalog,&committedCatalog,sizeof catalog));
+            ++radiusCommits;
+            /* Fixture teardown only; production never undoes a sealed commit. */
+            for(unsigned i=n;i>0U;--i)
+                assert(EspNativeSubtype7Spatial_undo(&receipts[i-1U])==ESP_NATIVE_SUBTYPE7_JOINT_RESTORED);
+            memcpy(fixtureMonsters,splashRollback.monsters.records,sizeof fixtureMonsters);
+            combatOwner.deathOrigins=splashRollback.combat.deathOrigins;
+            assert(EspNativeGameplayMonsterDrop_restore(&dropBefore));
+            assert(EspNativeSubtype7Owner_restore(fresh));
+        }
+        clearSplashHistory();
+        assert(EspNativeSubtype10World_retire(arena));
+        assert(EspNativeSubtype7Owner_snapshot(&catalog)&&!memcmp(&catalog,fresh,sizeof catalog));
+        assert(EspNativeGameplayMonsterPosition_snapshot(&after)&&!memcmp(&before,&after,sizeof before));
+        assert(EspMapSpriteTopology_snapshotMonsters(&topAfter)&&!memcmp(&topBefore,&topAfter,sizeof topBefore));
+        assert(EspNativeGameplayMonsterDrop_snapshot(&dropAfter)&&!memcmp(&dropBefore,&dropAfter,sizeof dropBefore));
+    }
+}
+
 static void exerciseWorld(const EspNativeSubtype7Catalog* fresh,const uint8_t* lineExpected,
                           const uint8_t* worldExpected,const EspAssetPackEntry* entry) {
     if(!fresh->count)return;
@@ -1286,6 +1416,7 @@ static void exerciseWorld(const EspNativeSubtype7Catalog* fresh,const uint8_t* l
     exerciseBirthBatch(fresh);
     exercisePreparedWorld(fresh);
     exerciseDirectAdapter(fresh);
+    exerciseRadiusAdapter(fresh);
     assert(allocations==a && reads==r && projected==p);
     EspNativeSubtype7Owner_reset();
     EspNativeGameplayMonsterDrop_reset();
@@ -1386,6 +1517,8 @@ int main(void) {
     printf("[SUBTYPE7-BIRTH-BATCH] PASS batches=%u pairs=%u late=%u laterChildDeath=%u one catalog commit/inverse; fixture common lifecycle\n",birthBatches,birthBatchPairs,birthBatchLate,birthLaterDeaths);
     assert(composedBatches==6U && composedAbort==6U && composedPairs==38U);
     printf("[SUBTYPE7-PREPARED-WORLD] PASS placements=%u commits=%u aborts=%u actual native common and catalog owners\n",composedPairs,composedBatches,composedAbort);
+    assert(radiusCommits==6U && radiusAborts==6U && radiusMixed>0U);
+    printf("[NATIVE-RADIUS] HOST PASS commits=%u aborts=%u mixed=%u\n",radiusCommits,radiusAborts,radiusMixed);
     assert(renderChildren==152U && renderDead==76U && renderInverse==152U && renderDormant==38U);
     printf("[SUBTYPE7-RENDER-POSITION] PASS children=%u corpse=%u inverse=%u dormant=%u real sprite overlay; movement bit clear\n",renderChildren,renderDead,renderInverse,renderDormant);
     puts("[SUBTYPE7-OWNER] PASS all 19 pairs; prepare/commit/undo, restore, repeat death, stale session, no world writes");

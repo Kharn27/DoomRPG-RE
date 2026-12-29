@@ -29,12 +29,7 @@
 #include "esp_native_subtype10_presentation.h"
 #include "esp_native_revival_fx.h"
 #include "esp_native_subtype10_world.h"
-/* Diagnostic runner leases use their isolated scripted combat. */
-#if (defined(ESP_PLATFORM) && (!defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER)) || (defined(DOOMRPG_NATIVE_DEATH_TEST) && DOOMRPG_NATIVE_DEATH_TEST)
-#define NATIVE_FAMILY_COMBAT 1
-#else
-#define NATIVE_FAMILY_COMBAT 0
-#endif
+#define NATIVE_FAMILY_COMBAT ESP_NATIVE_GAMEPLAY_FAMILY_COMBAT
 #if NATIVE_FAMILY_COMBAT
 #include "esp_native_subtype7_world.h"
 #endif
@@ -779,6 +774,7 @@ static int prepareDeathAfterXp(
     DoomRPG_t* runtime,
     const EspNativeGameplayMonsterRecord* before,
     uint8_t gib,
+    int specialPrepared,
     uint32_t* ioRngCalls,
     EspNativeGameplayMonsterDropSpawnPlan* outPlan,
     uint16_t* outSound,
@@ -786,11 +782,7 @@ static int prepareDeathAfterXp(
     if (runtime == NULL || before == NULL || ioRngCalls == NULL ||
         outPlan == NULL || outSound == NULL || outDropRoll == NULL ||
         before->subtype >= MONSTER_SUBTYPE_COUNT || gib > 1U ||
-        (specialDeath(before->subtype) && before->subtype != 8U
-#if NATIVE_FAMILY_COMBAT
-         && !preparedDirectDeathReady(before)
-#endif
-         )) return 0;
+        (specialDeath(before->subtype) && !specialPrepared)) return 0;
     *outSound = gib != 0U
         ? 5091U : consumeDeathSound(runtime, before->subtype, ioRngCalls);
     *outDropRoll = (uint32_t)DoomRPG_randNextInt(EspNativeProcessRng_live());
@@ -944,6 +936,9 @@ static int serviceVisualRedraw(DoomRPG_t* runtime) {
 /* Reuse the splash snapshot for direct subtype8 collateral rollback. */
 static int
 restoreSplashSnapshot(DoomRPG_t* runtime);
+#if NATIVE_FAMILY_COMBAT
+static void rememberSplashRoot(const EspNativeGameplayMonsterRecord* before);
+#endif
 
 /* COMBAT-MULTILOOP P1: legacy wpinfo[4] = 3 shots, 15 ticks.
  * Only the first two attack/idle pairs are passive standing previews. They
@@ -1256,8 +1251,12 @@ static int servicePending(DoomRPG_t* runtime) {
             if (xpResult.levelUps != 0U) levelUpPopup = 1;
 
             if (!prepareDeathAfterXp(
-                    runtime, &targetBefore, (uint8_t)gib, &rngCalls,
-                    &dropPlan, &consequenceSound, &dropRoll)) {
+                    runtime, &targetBefore, (uint8_t)gib,
+                    deathBlast
+#if NATIVE_FAMILY_COMBAT
+                    || preparedNativeDeath
+#endif
+                    , &rngCalls, &dropPlan, &consequenceSound, &dropRoll)) {
                 *target = targetBefore;
                 (*EspNativeProcessRng_live()) = randomBefore;
                 (void)EspNativeGameplayPlayerState_restore(&playerBefore);
@@ -1372,6 +1371,9 @@ static int servicePending(DoomRPG_t* runtime) {
         if (!EspNativeGameplayMonsterCombat_beginSplashSequence(
                 runtime, pending.sequence)) goto death_blast_failed;
         blastSnapshot = 1;
+#if NATIVE_FAMILY_COMBAT
+        rememberSplashRoot(&targetBefore);
+#endif
         if (dropPlan.outcome == ESP_NATIVE_GAMEPLAY_MONSTER_DROP_SPAWN) {
             if (!EspNativeGameplayMonsterDrop_commit(&dropPlan))
                 goto death_blast_failed;
@@ -1396,7 +1398,8 @@ static int servicePending(DoomRPG_t* runtime) {
         if (blastResult.lethal != 0U) {
             const uint16_t deathTile = (uint16_t)(
                 (view->destY >> 6) * 32 + (view->destX >> 6));
-            if (!EspNativeGameplayPlayerDeath_armWithReservedRand(
+            if (!EspNativeGameplayMonsterCombat_prepareSplashCommit(pending.sequence) ||
+                !EspNativeGameplayPlayerDeath_armWithReservedRand(
                     runtime, pending.sequence, deathTile, blastResult.deathRand))
                 goto death_blast_failed;
             if (!EspNativeGameplayMonsterCombat_commitTerminalSplashSequence(
@@ -1674,6 +1677,9 @@ typedef struct MonsterSplashRollback_s {
 } MonsterSplashRollback;
 
 static MonsterSplashRollback splashRollback;
+#if NATIVE_FAMILY_COMBAT
+#include "esp_native_gameplay_radius_death.inc"
+#endif
 
 /* The rollback image is BSS-bounded and shared between ordinary single-blast
  * splash and a multi-wave/monster transaction. Do not allocate per monster or
@@ -1682,6 +1688,9 @@ static MonsterSplashRollback splashRollback;
 static int restoreSplashSnapshot(DoomRPG_t* runtime) {
     int exact = 1;
     if (runtime == NULL) return 0;
+#if NATIVE_FAMILY_COMBAT
+    if (!rollbackRadiusSpatial()) exact = 0;
+#endif
     if (!EspNativeGameplayMonsterDrop_restore(&splashRollback.drops))
         exact = 0;
     if (!EspNativeGameplayMonsterState_restoreInPlace(
@@ -1690,6 +1699,9 @@ static int restoreSplashSnapshot(DoomRPG_t* runtime) {
         exact = 0;
     (*EspNativeProcessRng_live()) = splashRollback.random;
     combatOwner = splashRollback.combat;
+#if NATIVE_FAMILY_COMBAT
+    if (!rollbackRadiusHistory()) exact = 0;
+#endif
     clearSplashHistory();
     splashSequenceActive = 0U;
     splashSequenceNumber = 0U;
@@ -1698,6 +1710,15 @@ static int restoreSplashSnapshot(DoomRPG_t* runtime) {
     splashLevelUpSequence = 0U;
     memset(&splashLevelUp, 0, sizeof(splashLevelUp));
     return exact;
+}
+
+int EspNativeGameplayMonsterCombat_splashSpatialChanged(uint32_t sequence) {
+#if NATIVE_FAMILY_COMBAT
+    return splashSequenceActive && splashSequenceNumber==sequence && radiusDeaths.spatialCount!=0U;
+#else
+    (void)sequence;
+    return 0;
+#endif
 }
 
 int EspNativeGameplayMonsterCombat_beginSplashSequence(
@@ -1711,6 +1732,9 @@ int EspNativeGameplayMonsterCombat_beginSplashSequence(
         return 0;
     splashRollback.combat = combatOwner;
     splashRollback.random = (*EspNativeProcessRng_live());
+#if NATIVE_FAMILY_COMBAT
+    if (!resetRadiusDeaths()) return 0;
+#endif
     clearSplashHistory();
     splashSequenceActive = 1U;
     splashSequenceNumber = sequence;
@@ -1724,17 +1748,33 @@ int EspNativeGameplayMonsterCombat_beginSplashSequence(
 int EspNativeGameplayMonsterCombat_cancelSplashSequence(
     DoomRPG_t* runtime) {
     int exact;
-    if (splashSequenceActive == 0U) return 1;
+    if (splashSequenceActive == 0U
+#if NATIVE_FAMILY_COMBAT
+        && !radiusDeaths.history.open && !radiusDeaths.spatialCount
+#endif
+        ) return 1;
     exact = restoreSplashSnapshot(runtime);
     printf("[MONSTERRADIUS] SEQUENCE-CANCEL exact=%s snapshots=restored\n",
            exact ? "yes" : "NO");
     return exact;
 }
 
+int EspNativeGameplayMonsterCombat_prepareSplashCommit(uint32_t sequence) {
+    if (!sequence || !splashSequenceActive || splashSequenceNumber!=sequence) return 0;
+#if NATIVE_FAMILY_COMBAT
+    return prepareRadiusCommit();
+#else
+    return 1;
+#endif
+}
+
 int EspNativeGameplayMonsterCombat_commitSplashSequence(
     uint32_t sequence) {
     if (splashSequenceActive == 0U ||
         splashSequenceNumber != sequence) return 0;
+#if NATIVE_FAMILY_COMBAT
+    if (!commitRadiusDeaths()) return 0;
+#endif
     splashSequenceActive = 0U;
     splashSequenceNumber = 0U;
     commitSplashDeathHistory();
@@ -1822,6 +1862,9 @@ int EspNativeGameplayMonsterCombat_applySplash(
                 &splashRollback.player)) return 0;
         splashRollback.combat = combatOwner;
         splashRollback.random = (*EspNativeProcessRng_live());
+#if NATIVE_FAMILY_COMBAT
+        if (!resetRadiusDeaths()) return 0;
+#endif
         clearSplashHistory();
         splashAudioSequence = sequence;
         splashAudioCount = 0U;
@@ -1857,10 +1900,16 @@ int EspNativeGameplayMonsterCombat_applySplash(
             EspNativeGameplayMonsterDropSpawnPlan drop;
             uint32_t dropRoll;
             uint32_t gained;
-            /* Extra spawning/boss-death scripts need their own native owner. */
-            if (specialDeath(before.subtype)) goto splash_failed;
-            monster->alive = 0U;
-            recordDeathOrigin(monster, ESP_SUBTYPE10_DEATH_NORMAL);
+            const EspNativeRadiusDeathHandler handler =
+                EspNativeGameplayMonsterCombat_radiusHandler(before.subtype);
+            if (!handler) goto splash_failed;
+#if NATIVE_FAMILY_COMBAT
+            if (handler == ESP_NATIVE_RADIUS_DEATH_PREPARED_FAMILY && !beginRadiusFamily(&before)) goto splash_failed;
+#endif
+            if (handler == ESP_NATIVE_RADIUS_DEATH_ORDINARY) {
+                monster->alive = 0U;
+                recordDeathOrigin(monster, ESP_SUBTYPE10_DEATH_NORMAL);
+            }
             gained = EspNativeGameplayCombatMath_monsterExp(&before);
             memset(&xp, 0, sizeof(xp));
             if (!EspNativeGameplayPlayerState_applyXp(
@@ -1875,13 +1924,22 @@ int EspNativeGameplayMonsterCombat_applySplash(
             }
             memset(&drop, 0, sizeof(drop));
             if (!prepareDeathAfterXp(
-                    runtime, &before, 0U, &rngCalls,
-                    &drop, &sound, &dropRoll) ||
-                (drop.outcome == ESP_NATIVE_GAMEPLAY_MONSTER_DROP_SPAWN &&
-                 !EspNativeGameplayMonsterDrop_commit(&drop))) {
-                goto splash_failed;
+                    runtime, &before, 0U, handler == ESP_NATIVE_RADIUS_DEATH_PREPARED_FAMILY, &rngCalls,
+                    &drop, &sound, &dropRoll)) goto splash_failed;
+#if NATIVE_FAMILY_COMBAT
+            if (handler == ESP_NATIVE_RADIUS_DEATH_PREPARED_FAMILY) {
+                if (!stageRadiusFamily(monster, &drop, dropRoll))
+                    goto splash_failed;
+            } else
+#endif
+            {
+                if (drop.outcome == ESP_NATIVE_GAMEPLAY_MONSTER_DROP_SPAWN &&
+                    !EspNativeGameplayMonsterDrop_commit(&drop)) goto splash_failed;
+                stageSplashDeathHistory(before.spriteIndex, dropRoll);
+#if NATIVE_FAMILY_COMBAT
+                if (radiusDeaths.history.open && !flushRadiusHistory()) goto splash_failed;
+#endif
             }
-            stageSplashDeathHistory(before.spriteIndex, dropRoll);
             if (combatOwner.deathSpriteIndex != MONSTER_NO_SPRITE &&
                 combatOwner.deathSpriteIndex != before.spriteIndex) {
                 /* A new splash death replaces the single presentation lease.
@@ -1892,11 +1950,11 @@ int EspNativeGameplayMonsterCombat_applySplash(
                 setGibbed(previous, wasGib);
                 setCorpseReady(previous, !wasGib);
             }
-            setGibbed(before.spriteIndex, 0);
+            setGibbed(before.spriteIndex, handler == ESP_NATIVE_RADIUS_DEATH_PREPARED_FAMILY);
             setCorpseReady(before.spriteIndex, 0);
-            combatOwner.deathSpriteIndex = before.spriteIndex;
+            combatOwner.deathSpriteIndex = handler == ESP_NATIVE_RADIUS_DEATH_PREPARED_FAMILY ? MONSTER_NO_SPRITE : before.spriteIndex;
             combatOwner.deathFinalGib = 0U;
-            combatOwner.deathUntilMs =
+            combatOwner.deathUntilMs = handler == ESP_NATIVE_RADIUS_DEATH_PREPARED_FAMILY ? 0U :
                 DoomRPG_GetUpTimeMS() + MONSTER_DEATH_MS;
             combatOwner.view.painSpriteIndex = MONSTER_NO_SPRITE;
             combatOwner.painUntilMs = 0U;
@@ -1955,7 +2013,12 @@ int EspNativeGameplayMonsterCombat_applySplash(
         printf("[MONSTERRADIUS] LEVELUP-QUEUED seq=%u levels=%u presentation=after-attack-settle\n",
                (unsigned int)sequence, (unsigned int)popup.levelUps);
     }
-    if (splashSequenceActive == 0U) commitSplashDeathHistory();
+    if (splashSequenceActive == 0U) {
+#if NATIVE_FAMILY_COMBAT
+        if (!commitRadiusDeaths()) goto splash_failed;
+#endif
+        commitSplashDeathHistory();
+    }
     return 1;
 
 splash_failed:

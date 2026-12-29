@@ -29,6 +29,8 @@ int EspNativeSubtype7BirthBatch_record(EspNativeSubtype7BirthBatch* batch,
     const EspNativeSubtype7SpatialJournal* spatial,EspNativeSubtype7LifeRead read,void* context);
 /* Refuses an empty/no-change batch; no catalog write until all checks pass.
  * Must not expose the staged world on refusal; outer caller unwinds it. */
+int EspNativeSubtype7BirthBatch_canCommit(const EspNativeSubtype7BirthBatch* batch,
+    EspNativeSubtype7LifeRead read,void* context);
 int EspNativeSubtype7BirthBatch_commit(const EspNativeSubtype7BirthBatch* batch,
     EspNativeSubtype7LifeRead read,void* context);
 /* One immediate inverse of catalog only; outer owner reverses other effects. */

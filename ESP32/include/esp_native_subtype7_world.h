@@ -37,6 +37,11 @@ EspNativeSubtype7JointResult EspNativeSubtype7World_stagePrepared(
 /* Irreversible closure of the two histories once all outer owner mutations
  * succeeded. On failure caller restores its external owners and aborts or
  * rolls back the still-open common journal. No renderer or gameplay rules. */
+/* Pure closure preflight before an outer irreversible terminal admission. */
+int EspNativeSubtype7World_canCommitPrepared(
+    EspNativeSubtype10Subtype7Journal* history,const EspNativeSubtype7BirthBatch* births,
+    const EspNativeSubtype10DeathOrigins* origins);
+
 EspNativeSubtype7JointResult EspNativeSubtype7World_commitPrepared(
     EspNativeSubtype10Subtype7Journal* history,const EspNativeSubtype7BirthBatch* births,
     const EspNativeSubtype10DeathOrigins* origins);

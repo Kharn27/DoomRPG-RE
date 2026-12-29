@@ -169,6 +169,20 @@ static int preparedCoverage(const EspNativeSubtype10Subtype7Journal* history,
     return 1;
 }
 
+int EspNativeSubtype7World_canCommitPrepared(
+    EspNativeSubtype10Subtype7Journal* history,const EspNativeSubtype7BirthBatch* births,
+    const EspNativeSubtype10DeathOrigins* origins) {
+    const EspNativeGameplayMonsterView* monsters=NULL;
+    const EspNativeGameplayMonsterPositionView* positions=NULL;
+    const EspNativeSubtype10World* candidate=NULL;
+    if (!origins || !preparedViews(&monsters,&positions) ||
+        !EspNativeSubtype10World_borrowSubtype7Candidate(history,monsters,
+            positions,origins,&candidate) || !preparedCoverage(history,births,monsters)) return 0;
+    EspNativeSubtype7CommonLife life={&candidate->lifecycle,
+        &candidate->reservations,monsters,positions,origins};
+    return EspNativeSubtype7BirthBatch_canCommit(births,EspNativeSubtype7CommonLife_read,&life);
+}
+
 EspNativeSubtype7JointResult EspNativeSubtype7World_commitPrepared(
     EspNativeSubtype10Subtype7Journal* history,const EspNativeSubtype7BirthBatch* births,
     const EspNativeSubtype10DeathOrigins* origins) {
@@ -224,9 +238,13 @@ int EspNativeSubtype7World_adoptCheckpoint(void) {
             monsters->records[parent].defTile!=pair->parentDef) return 0;
         const int consumed=EspNativeSubtype10DeathOrigin_read(origins,(uint16_t)parent)
             ==ESP_SUBTYPE10_DEATH_SPECIAL;
+        /* A consumed birth is witnessed by SPECIAL provenance, independent
+         * of whether the already-selected drop roll awarded anything. */
+        const EspNativeMonsterDropOnceState parentDrop=
+            EspNativeMonsterDropOnce_raw(&history->lifecycle.drops,(uint16_t)parent);
         if (consumed && (monsters->records[parent].alive ||
-            EspNativeMonsterDropOnce_raw(&history->lifecycle.drops,(uint16_t)parent)
-                !=ESP_NATIVE_DROP_ONCE_SPENT)) return 0;
+            (parentDrop!=ESP_NATIVE_DROP_ONCE_SPENT &&
+             parentDrop!=ESP_NATIVE_DROP_ONCE_AVAILABLE))) return 0;
         pair->flags=consumed?ESP_NATIVE_SUBTYPE7_CONSUMED:0U;
         for (unsigned k=1U;k<=2U;++k) {
             const int child=EspNativeMonsterLifecycle_ordinal(monsters,(uint16_t)(pair->parentSprite+k));
