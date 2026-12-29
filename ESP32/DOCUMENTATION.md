@@ -1,20 +1,305 @@
-# ESP32 technical documentation
+# ESP32 — technical handbook
 
-This is the technical navigation reference, not a chronological development journal. Current source and configuration define the implementation; original desktop code defines reference behavior. For current delivery see [PORTING_STATUS.md](PORTING_STATUS.md).
+Current implementation checked against main `b0b293fc23e0f6c39609b1923384c04aff91015f` (29 December 2026).
+This is the working specification/navigation, not a chronological journal. Read only the
+section relevant to the task. Native headers, implementation and tests control exact contracts.
+For status and hardware scope see [PORTING_STATUS.md](PORTING_STATUS.md).
 
-## Permanent references
+**Knowledge capitalisation:** [reference/README.md](reference/README.md) indexes the retained
+technical record by subsystem and former filenames. It is in this checkout, not in Git
+history. Exact original layouts, decisions, negative results, fixture identities, validation
+procedures, measurements and proof scopes remain searchable there. An old PASS, PENDING or
+API name is not necessarily current.
 
-- [ARCHITECTURE.md](ARCHITECTURE.md): map runtime, mutable owners, gameplay, scripts, rendering, startup and diagnostics contracts.
-- [README.md](README.md): board, asset pack generation, flashing and serial capture.
-- [CYD_TEST_RUNNER.md](CYD_TEST_RUNNER.md): registry, adapters, ownership, report and hardware acceptance.
-- [platformio.ini](platformio.ini): actual build profiles and flags.
-- [include/](include/) and [src/](src/): native API contracts and implementation.
-- [test/](test/), [scripts/](scripts/) and [tools/](tools/): executable checks and asset generation.
+## 1. Target, build, boot and source closure
 
-## Invariants
+- Classic ESP32-2432S028R, ESP32-D0WD-V3 dual core, 240 MHz, 4 MiB flash, no PSRAM.
+- ILI9341 320×240, XPT2046, microSD. Production framebuffer is 160×120 RGB565 (38,400 B),
+  nearest-neighbor ×2. Alternate panel profile changes physical panel configuration,
+  not semantic pixels, engine, fixture or save format.
+- PlatformIO Arduino/espressif32; [platformio.ini](platformio.ini) is the authoritative
+  environment list. From ESP32/: `pio run -e esp32-cyd`; inverted `pio run -e esp-cyd-inverted`.
+  Normal upload: append `-t upload`. Serial 115200 baud; `./monitorCyd.sh` records BOOT onward.
+  Bringup and trace are diagnostic builds, not a production heap baseline.
+- [partitions_cyd_raw_pak.csv](partitions_cyd_raw_pak.csv): app0 at 0x10000, size
+  0x180000 (1,572,864 B); raw PAK partition labelled spiffs at 0x190000, size 0x260000
+  (2,490,368 B); coredump 0x3F0000/0x10000. Never mount the raw partition as SPIFFS.
+  Check firmware and complete-PAK capacity together before changing the partition.
+- [scripts/build_engine.py](scripts/build_engine.py) admits native code; no desktop C,
+  generated desktop C or SDL runtime TUs. Desktop and SDL headers/oracles may be
+  retained for host comparison, not linked firmware. Do not reintroduce a desktop
+  process Game allocation. Native process root/startup/render layouts retain some
+  compatibility types; a legacy type name does not imply ownership or a linked legacy engine.
+- Normal startup, menu, intro, world session, transition and exit are explicit
+  native owners. Process startup is not replayed for every map. World presentation
+  belongs to resident gameplay (including its initial present lease), not to menu
+  or full-screen modal owners.
 
-Classic CYD: 4 MB flash, no PSRAM, 160x120 RGB565 logical framebuffer. Native PAK is runtime backing storage; ZIP is offline only. Keep shapeData and mediaTexels NULL. Prefer bounded storage and explicit ownership. Preserve immutable map data, transaction rollback, RNG order, save compatibility and turn/presentation separation. Do not equate diagnostic runner acceptance with full campaign or optical/audio parity. See architecture and agent rules for details.
+Source: [scripts/build_engine.py](scripts/build_engine.py), [src/engine_stubs.c](src/engine_stubs.c),
+[src/main.cpp](src/main.cpp), [src/esp_native_startup.c](src/esp_native_startup.c),
+[src/esp_native_resident_gameplay.c](src/esp_native_resident_gameplay.c).
+Detailed architecture and historical boundaries:
+[ARCHITECTURE.md](ARCHITECTURE.md), [build/ownership reference](reference/build-architecture.md).
 
-## Historical technical reference
+## 2. PAK, raw flash and bounded asset access
 
-The full original technical documentation is preserved at [immutable baseline](https://github.com/Kharn27/DoomRPG-RE/blob/b0b293fc23e0f6c39609b1923384c04aff91015f/ESP32/DOCUMENTATION.md). It contains exact historical binary layouts, fingerprints, API changes, measurements, rejected approaches and qualification scopes. Consult the relevant section when modifying that subsystem; do not load the entire document by default. Some historical contracts may have been superseded. No claim is made that every unique historical technical detail has been migrated into this index.
+Runtime path on SD is `/DoomRPG-ESP32.pak`; offline asset conversion is
+[tools/build_asset_pack.py](tools/build_asset_pack.py), not ZIP access in firmware.
+Never replace range reads with whole-map texel/shape allocations.
+`shapeData == NULL` and `mediaTexels == NULL` remain explicit constraints.
+
+| PAK v2 field | Format |
+| --- | --- |
+| Magic | DRPGESP2, 8 bytes |
+| Header | 24 bytes, little-endian 8s + 4 u32: magic, version, entry count, index offset, data offset |
+| Index entry | 20 bytes, 5 u32: nameHash, offset, size, crc32, flags |
+| Count | bounded by 4096 |
+| Directory flag | 0x1 |
+
+Index order, name hashing, range validation and CRC are defined by the pack builder
+and loader; never silently equate filename variants. Validate against pinned source
+identity rather than assuming two PAK editions share offsets or hashes. Assets remain
+external to the firmware. Current resident asset cache constants in `esp_asset_pack.cpp`:
+15 KiB range capacity, 256 range entries, 24 entry cache slots, ordinary cached range
+up to 1024 B, large range 2048 B. Those are source constants, not measured free heap.
+
+Raw map-flash uses DMF2 (0x32464d44), version 2, complete PAK backing; not the obsolete
+compact V1 slot. Header and index start on separate 4096-B sectors, commit marker
+0xa55a3cc3, 4096-B copy scratch, 64-KiB erase chunks. Validate header, source identity,
+index and staged data before publication; erase/write/verify progress is not a successful
+commit until complete. A verified matching slot can be reused. Preserve strict misses
+and fail-closed bounds, and the explicit SD/audio gate; flash-backed reads should not
+hold the SD mutex. Do not change raw layout based on a dated benchmark.
+
+Source: [include/esp_asset_pack.h](include/esp_asset_pack.h),
+[src/esp_asset_pack.cpp](src/esp_asset_pack.cpp).
+Reference: [PAK/map-flash contracts and measurements](reference/assets-and-mapflash.md).
+
+## 3. Native map model, owners and transactions
+
+The permanent data flow is:
+
+PAK/BSP → validated compact immutable EspMapRuntime → semantic readers →
+explicit map/session mutable owners → native event/gameplay → native render/present.
+
+`EspMapRuntimeView` is a borrowed view; do not retain its arena pointers across
+release/map replacement. Source coordinates use decoded byte << 3; later runtime
+nudges/relinks are explicit overlays, never writes to the immutable source.
+
+Compact record widths from [include/esp_map_runtime.h](include/esp_map_runtime.h):
+
+| Immutable record | Bytes |
+| --- | ---: |
+| Node | 10 |
+| Line | 10 |
+| Sprite | 5 |
+| Event | 4 |
+| Bytecode | 9 |
+| String offset | 2 |
+
+Block map 1024 cells, two 1024-cell plane maps. Semantic readers avoid heap allocation.
+Resident admission owns map state, line and texture state, sprite topology, script
+state, automap and associated entity/gameplay state. Player view/facing/position,
+resources, monster logical state, positions, active order, drops, crates and
+presentation are distinct owners. Do not use raster visibility as authoritative
+gameplay state. Capture/validate/commit or restore each affected owner together;
+a partially admitted transaction or failed rollback must not continue as normal.
+Map changes require preflight and explicit handoff with teardown in dependency order.
+World input/turns open only after the composed session and initial world publication.
+
+Sources: [esp_map_runtime.h](include/esp_map_runtime.h),
+[esp_map_resident_lifecycle.h](include/esp_map_resident_lifecycle.h),
+[esp_map_state.h](include/esp_map_state.h), [esp_map_script_state.h](include/esp_map_script_state.h),
+[esp_map_line_state.h](include/esp_map_line_state.h), [esp_map_topology_query.h](include/esp_map_topology_query.h),
+[src/esp_native_gameplay_session.c](src/esp_native_gameplay_session.c).
+Reference: [architecture and owners](reference/build-architecture.md),
+[scripts/world](reference/scripts-and-world.md).
+
+## 4. Event engine, UI intents and transitions
+
+The native event index, descriptors and bytecode use immutable map identity.
+The executor/filter, mutable script state, cursor, native control flow, key gate,
+password, dialog owner, notebook, line state and transition preflight have distinct
+responsibilities. Do not revive the desktop `Game_executeEvent` as a general fallback.
+Unsupported/malformed paths must fail closed; source parsing, intent admission,
+execution, physical presentation and completion are different witnesses.
+
+WAIT/modal state must preserve command cursor/continuation, input gating, action
+ownership and exactly-once resume. Script commands affecting world, player, line,
+sprite or presentation must publish through their actual owners. Resume checkpoints
+and map handoffs must not rerun an already committed event suffix. GIVEMAP/password,
+dialog/notes, SHOWSTATS and map transitions need dedicated negative/rollback and
+live route tests in addition to source-bytecode census. Keep optical confirmation
+and real terminal behavior separate from host decoding.
+
+Entry points: [src/esp_map_opcode_executor.c](src/esp_map_opcode_executor.c),
+[src/esp_map_event_filter.c](src/esp_map_event_filter.c),
+[src/esp_map_script_cursor.c](src/esp_map_script_cursor.c),
+[src/esp_map_control_flow.c](src/esp_map_control_flow.c),
+[src/esp_native_gameplay_event_chain.c](src/esp_native_gameplay_event_chain.c),
+[src/esp_map_dialog_owner.c](src/esp_map_dialog_owner.c),
+[src/esp_map_transition_preflight.c](src/esp_map_transition_preflight.c).
+Reference: [script/world technical records](reference/scripts-and-world.md).
+
+## 5. Gameplay, combat and monster lifecycle
+
+Turns, action admission, input, visible feedback and present servicing are separate.
+Do not mutate world or consume RNG for a rejected action. Distinguish logical death,
+corpse visibility, spatial occupancy, active/inactive order, permanent provenance
+and temporary attack/animation intents. A view, frame or visual corpse is not a
+substitute for a logical owner. Preserve semantics of shared radial-damage, drop,
+movement, activation, retaliation and death paths; do not add a map-specific patch
+to a generic owner. Replay, rollback and checkpoint tests must exercise the actual
+owner rather than mocking the final result.
+
+Current subtype10 world owner (`EspNativeSubtype10World`) combines lifecycle and
+reservations because they depend on each other. DeathOrigins belongs to MonsterCombat;
+pending cast, pause, sight and UI intents are transient separate owners. Candidate
+composition must validate against staged views (monsters, positions, origins and
+observed order), then publish atomically; pure candidate staging is not resident
+commit or RNG admission. V13 records persistent history, not transient presentation.
+Do not infer missing history from HP. Use shared movement/rotation and frame
+collection interfaces and preserve authentic resident-world admission.
+
+Entry points: [include/esp_native_subtype10_world.h](include/esp_native_subtype10_world.h),
+[include/esp_native_monster_lifecycle.h](include/esp_native_monster_lifecycle.h),
+[include/esp_native_monster_turn_roster.h](include/esp_native_monster_turn_roster.h),
+[src/esp_native_gameplay_monster_combat.c](src/esp_native_gameplay_monster_combat.c),
+[src/esp_native_gameplay_monster_turn.c](src/esp_native_gameplay_monster_turn.c),
+[src/esp_native_gameplay_destructible.c](src/esp_native_gameplay_destructible.c),
+[src/esp_native_gameplay_action_engine.c](src/esp_native_gameplay_action_engine.c).
+Reference: [AI/gameplay](reference/gameplay-ai.md),
+[scripts/world](reference/scripts-and-world.md).
+
+## 6. SAVE/LOAD, binary compatibility and statistics
+
+Authoritative codec: [src/esp_native_gameplay_save.cpp](src/esp_native_gameplay_save.cpp).
+At this baseline production has ten slots `/DoomRPG-ESP32-slot01.sav` through
+`slot10.sav` at SD root, adjacent `.tmp` and `.bak`, plus legacy
+`/DoomRPG-ESP32.sav` and backup paths. Do not assume a proposed future directory
+is already implemented. Diagnostic builds use only `/CYDTEST-slot01..10.sav`
+and their temp/backup paths, with no legacy fallback. Never use player saves in tests.
+
+Current writer selects V13 (DRPGSV13); V1–V13 decode paths exist, but presence of
+a decoder does not establish every old physical save migration tested.
+Preserve the 132-B NativeSaveCore prefix: magic[8], uint16 version and recordBytes,
+uint32 CRC/source bytes/source CRC/runtime FNV/player FNV, map/load fields, view
+and player. Validate exact sizes, version/magic, CRC, source and semantic identities
+before making the target world active.
+
+| Version | Size (bytes) | Persisted addition / wire distinction |
+| --- | ---: | --- |
+| V1 | 132 | Core |
+| V2 | source sizeof | Player resources |
+| V3 | source sizeof | Script snapshot |
+| V4 | source sizeof | Line checkpoint |
+| V5 | 1356 | Action-removal snapshot (V6 minus 176) |
+| V6 | 1532 | 176-B crate transforms |
+| V7 | 1936 | 404-B automap |
+| V8 | 3548 | 1612-B monster state |
+| V9 | 5444 | V7 + 3508-B spatial tail: state 1612 + topology 816 + position 812 + activation 268 |
+| V10 | 5460 | 16-B level progress |
+| V11 | 5604 | 144-B dynamic monster drops |
+| V12 | 5604 | Same byte count, different version and mission provenance interpretation |
+| V13 | 6036 | 432-B pointer-free monster history suffix (world, death origins, zero reserved) |
+
+V13 CRC covers the suffix. All-zero unknown history is explicit, never synthesized
+from HP; known history must pass world/checkpoint validation. An old version must
+not acquire invented provenance. Preserve exact V11/V12 distinction even with
+identical size. Do not rely on stale Serial labels to identify the actual format.
+
+Atomic saves: preserve the old valid checkpoint until temp/write/verification and
+rename/backup transaction are safe. Confirm user save and its backup are never
+touched in runner. LOAD must validate before publishing, re-prime the world owners,
+and restore appropriate player/map/line/script/monster/drops/history state. Keep
+preview reads separate from load commits. Unknown legacy mission history must stay
+unknown, not zero or guessed. Mission statistics need committed pickup, kill and
+secret provenance; hidden alive monsters are not dead, and UI preview/transition
+ACK does not itself create a second completion. Time/XP baseline and full-level
+provenance must respect fresh vs resumed sessions.
+
+Reference: [save layouts, compatibility, statistics and qualification](reference/saves-and-stats.md).
+
+## 7. Audio and shared SD
+
+Native audio is not silent. The current gameplay producer is a PCM16/PDM backend:
+22,050 Hz, 480 mono frames / 960 bytes per source block, I2S0. Runtime worker
+`pdm_game` pinned Core0, 4096-B stack, priority 2; gameplay remains Core1.
+The source PCM queue is not pre-mixed audio: mix sound intents when consuming,
+so SD delays do not force SFX to wait behind old mixed blocks. Track real DMA
+errors, overflow, short writes, reserve exhaustion, clipping and dropped intents
+separately. Do not hide underruns behind a transport PASS.
+
+Normal reserve is 4 or 8 blocks; scoped SAVE boost supports 12, subject to heap
+admission and worker ownership. Never lower post-admission heap floor as a shortcut.
+One SD transaction gate: main owns creation/destruction outside worker lifetime,
+worker owns its read-only file and PCM storage, main may yield at complete File/SD
+operation boundaries. No mutex across LCD transfer, raw PAK flash reads or worker
+join. SAVE prefill wait is bounded; low RAM/SD issues must not forbid saving.
+Transition/menu/credits/loading and SFX-only routes require coherent transport
+ownership and real stop/handoff. A runner transport assertion is not physical
+acoustic acceptance.
+
+Source: [src/esp_audio_entrance_music.cpp](src/esp_audio_entrance_music.cpp),
+[src/esp_audio_pdm_gameplay.h](src/esp_audio_pdm_gameplay.h),
+[src/esp_audio_pdm_runtime.h](src/esp_audio_pdm_runtime.h),
+[src/esp_sd_audio_gate.h](src/esp_sd_audio_gate.h),
+[src/esp_native_audio_intent.c](src/esp_native_audio_intent.c).
+Reference: [audio design, rejected experiments, reserve/route evidence](reference/audio.md).
+
+## 8. Rendering, display and performance
+
+Bounded native wall/sprite caches and range reads; do not recreate desktop
+`mediaTexels` or `shapeData`. Wall payload 2048 B, at the exact boundary
+`packedIndex==2048` the logical successor may be another map-selected texture,
+not physical next PAK byte; strict failure beyond 2048. See the [wall span audit](ARCH_RA1_WALL_SPAN_AUDIT.md)
+for the actual parity counterexample and guard. Preserve native RGB565 semantics,
+panel-specific configuration, occlusion, viewport and existing pixel witnesses.
+
+Turn-based gameplay does not need blind continuous present. Invalidate/redraw
+at real owner boundaries; avoid repeated full LCD updates for small overlays,
+but retain correct restore/rollback and modal ownership. LCD region transport
+qualification is distinct from optical parity; DMA and dual-core rendering
+experiments have both accepted and rejected results, do not resurrect a rejected
+worker or codec solely from an old benchmark. Measure legal owner handoff,
+actual input latency and heap/stack alongside times, normal profile first.
+Never optimize unrelated hot paths without evidence.
+
+Source: [src/native_wall_lru_cache.c](src/native_wall_lru_cache.c),
+[src/esp_native_sprite_renderer.c](src/esp_native_sprite_renderer.c),
+[src/platform_video.cpp](src/platform_video.cpp), [src/esp_redraw_audit.c](src/esp_redraw_audit.c).
+References: [rendering/LCD](reference/rendering-and-lcd.md),
+[performance and rejected approaches](reference/performance.md).
+
+## 9. UI, artwork and config
+
+Native menu/HUB/HELP/LOAD/SAVE/level-up/end-mission/credits and other modal
+presentation each own their active state and touch geometry. Do not let world
+input leak into a modal; preserve exact touch selection/back semantics and
+separate presentation state from gameplay state. Use existing asset delivery
+contracts and bounded scratch; avoid gratuitous full-resolution world buffers.
+SD-backed art reads must follow shared I/O arbitration. Native brightness/config
+persistence is separate from checkpoint storage. Use source and artwork-specific
+guides for exact naming and delivery constraints.
+
+References: [UI/artwork](reference/ui-and-artwork.md),
+[SD credits guide](SD_BOOT_CREDITS.md), [artwork index](../artwork/README.md).
+
+## 10. Verification and development workflow
+
+See the dedicated [CYD_TEST_RUNNER.md](CYD_TEST_RUNNER.md) for running, extending,
+interpreting and isolating the runner. Register new TNR cases in the same runner;
+actual menu/registry and reporter are the source of truth. Host, CI, diagnostic
+runner, normal production gameplay and physical optical/acoustic evidence are
+different scopes. Record exact SHA/profile and original logs; no simulated or
+invented hardware acceptance. Do not weaken assertions, change RAM boundaries,
+or claim full campaign from finite suite coverage.
+
+Before removing/refactoring an owner: identify real callers and source identity,
+keep negative/rollback tests, confirm production closure, inspect memory impact
+and test normal hardware when behavior changes. For a documentation-only change,
+prove non-documentation blobs unchanged; CI still establishes pipeline health.
+New milestones belong in PR/issue history, with **permanent findings added to
+the relevant active section**. Do not discard format details, invariants, negative
+results or test witnesses just because a PR is merged. The in-tree reference
+directory is for precise supporting records, not mandatory startup context.

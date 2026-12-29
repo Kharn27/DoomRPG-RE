@@ -37,4 +37,4 @@ L'atlas legacy de ce test est **synthétique** : l'octet de continuation résolu
 
 ## Validation R-A1 après test matériel
 
-PASS sur classic CYD normal, candidat `6a9f4b384649259674e99d3ec82ecc29699be217`, avec aucun changement production. Détails et SHA256 du log : [MILESTONE_PR341_ARCH_RA1_WALL_PARITY_CYD_PASS.md](MILESTONE_PR341_ARCH_RA1_WALL_PARITY_CYD_PASS.md). **14 BOUNDARY-INLINE** correspondant à 2 véritables couples de textures, aucun échec de rendu ; il ne faut pas confondre ce comptage avec une fréquence par pixel. Les vrais assets/frames golden et métriques SD restent hors de R-A1. Documentation seule après test.
+PASS sur classic CYD normal, candidat `6a9f4b384649259674e99d3ec82ecc29699be217`, avec aucun changement production. Détails et SHA256 du log : [MILESTONE_PR341_ARCH_RA1_WALL_PARITY_CYD_PASS.md](reference/rendering-and-lcd.md#record-436c116967dae345). **14 BOUNDARY-INLINE** correspondant à 2 véritables couples de textures, aucun échec de rendu ; il ne faut pas confondre ce comptage avec une fréquence par pixel. Les vrais assets/frames golden et métriques SD restent hors de R-A1. Documentation seule après test.

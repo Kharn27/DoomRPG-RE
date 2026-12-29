@@ -14,6 +14,10 @@ From ESP32/: `pio run -e esp32-cyd` (classic) or `pio run -e esp-cyd-inverted` (
 
 ## Documentation policy
 
-Read [ARCHITECTURE.md](ARCHITECTURE.md) for permanent contracts, [DOCUMENTATION.md](DOCUMENTATION.md) for technical navigation, and [CYD_TEST_RUNNER.md](CYD_TEST_RUNNER.md) for testing. The registry currently contains 33 suites; the 32-suite qualification above is historical. Check current issues and source before assigning remaining work.
+Read [ARCHITECTURE.md](ARCHITECTURE.md) for permanent contracts, [DOCUMENTATION.md](DOCUMENTATION.md) for technical navigation, and [CYD_TEST_RUNNER.md](CYD_TEST_RUNNER.md) for testing. The registry currently contains 33 suites / 123 cases (source census); the 32-suite qualification above is historical. Check current issues and source before assigning remaining work.
 
-Historical evidence: [original status](https://github.com/Kharn27/DoomRPG-RE/blob/b0b293fc23e0f6c39609b1923384c04aff91015f/ESP32/PORTING_STATUS.md), [original documentation](https://github.com/Kharn27/DoomRPG-RE/blob/b0b293fc23e0f6c39609b1923384c04aff91015f/ESP32/DOCUMENTATION.md), [historical tree](https://github.com/Kharn27/DoomRPG-RE/tree/b0b293fc23e0f6c39609b1923384c04aff91015f/ESP32).
+## Where the technical capital is maintained
+
+[DOCUMENTATION.md](DOCUMENTATION.md) contains active contracts including the current raw PAK partition, SAVE V13, ownership, audio, scripts and renderer. [reference/README.md](reference/README.md) retains the detailed technical records by subsystem in this checkout, with source-file/section labels and links. No Git history excavation is necessary. Do not bulk-load the reference corpus; look up the specific contract or witness. Old qualification statements retain their original scope, not a fresh hardware claim.
+
+No firmware change or new hardware test is claimed by this documentation update.
