@@ -73,6 +73,11 @@ def original_body_parity() -> None:
     marker = GUARD.encode("ascii")
     for filename, blob in BEFORE.items():
         current = (SOURCES / filename).read_bytes()
+        if filename == "esp_native_gameplay_action_engine.c":
+            # Reverse the exact radius-transaction delta before the pinned
+            # C5c2b predecessor assertion. Never relax the historical hash.
+            from native_s7_history import restore_pre_s7
+            current = restore_pre_s7(filename, current)
         from world_present_chain_history import restore_pre_world_present_chain
         current = restore_pre_world_present_chain(filename, current)
         if filename == "esp_native_gameplay_player_resources.c":
