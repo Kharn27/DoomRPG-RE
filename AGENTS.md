@@ -2,7 +2,7 @@
 
 ## Read narrowly
 
-Start with `ESP32/CURRENT_STATUS.md` for ESP32 work. Read the actual target branch and relevant source/tests before changing behavior. Read only relevant sections of `ESP32/ARCHITECTURE.md`, `ESP32/DOCUMENTATION.md` and `ESP32/CYD_TEST_RUNNER.md` when needed. The old PORTING_STATUS and archived MILESTONE files are historical evidence, not mandatory startup context or current specifications. Do not bulk-load them. Current code, configuration and merged PRs take precedence over historical notes. Do not create a milestone Markdown file by default.
+Start with `ESP32/PORTING_STATUS.md` for ESP32 work. Read the actual target branch and relevant source/tests before changing behavior. Read only relevant sections of `ESP32/ARCHITECTURE.md`, `ESP32/DOCUMENTATION.md` and `ESP32/CYD_TEST_RUNNER.md` when needed. The archived PORTING_STATUS and MILESTONE files are historical evidence, not mandatory startup context or current specifications. Do not bulk-load them. Current code, configuration and merged PRs take precedence over historical notes. Do not create a milestone Markdown file by default.
 
 ## Permanent constraints
 
