@@ -87,8 +87,9 @@ def run_c(defs):
     with tempfile.TemporaryDirectory() as d:
         src=Path(d)/"radius.c"; exe=Path(d)/"radius"
         src.write_text(host)
-        subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-I"+str(ROOT/"include"),str(src),"-o",str(exe)],check=True)
-        subprocess.run([str(exe)],check=True)
+        for flags in ([],["-DDOOMRPG_NATIVE_DEATH_TEST=1"]):
+            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror",*flags,"-I"+str(ROOT/"include"),str(src),"-o",str(exe)],check=True)
+            subprocess.run([str(exe)],check=True)
 
 if __name__=="__main__":
     p=argparse.ArgumentParser()

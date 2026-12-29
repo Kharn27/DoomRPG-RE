@@ -51,6 +51,12 @@ jobs:
       - name: Verify original PAK and extract control-flow witnesses
         run: |
           set -eu
+          # Keep the full diagnostics as an artifact; stream a bounded summary
+          # on completion so even a failed late assertion remains readable.
+          log="$RUNNER_TEMP/gc-original-corpus.log"
+          exec 3>&1
+          exec >"$log" 2>&1
+          trap 'rc=$?; if [ "$rc" -ne 0 ]; then tail -n 120 "$log" >&3; else grep -E "PASS|\[GC-P3\]" "$log" | tail -n 160 >&3 || true; fi; exit "$rc"' EXIT
           # Use the already supplied original fixture from its pinned historical commit.
           # Keep the PAK out of the delivery tree and firmware artifacts.
           git fetch --no-tags --depth=1 origin 465333b0753462dfb36438e8a45e19a2450d6d24
@@ -98,6 +104,14 @@ jobs:
                         'flags', e['flags'], 'first', e['first'],
                         'cmds', ' '.join(f"{c['opcode']}:{c['arg1']:08x}:{c['arg2']:08x}" for c in e['commands']))
           PY
+      - name: Preserve complete corpus qualification log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gc-original-corpus-log-${{ github.sha }}
+          path: ${{ runner.temp }}/gc-original-corpus.log
+          if-no-files-found: warn
+          retention-days: 7
 
   build:
     name: PlatformIO esp32-cyd

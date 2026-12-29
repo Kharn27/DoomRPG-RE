@@ -774,11 +774,11 @@ static int prepareDeathAfterXp(
     DoomRPG_t* runtime,
     const EspNativeGameplayMonsterRecord* before,
     uint8_t gib,
-    int specialPrepared,
     uint32_t* ioRngCalls,
     EspNativeGameplayMonsterDropSpawnPlan* outPlan,
     uint16_t* outSound,
-    uint32_t* outDropRoll) {
+    uint32_t* outDropRoll,
+    int specialPrepared) {
     if (runtime == NULL || before == NULL || ioRngCalls == NULL ||
         outPlan == NULL || outSound == NULL || outDropRoll == NULL ||
         before->subtype >= MONSTER_SUBTYPE_COUNT || gib > 1U ||
@@ -1251,12 +1251,12 @@ static int servicePending(DoomRPG_t* runtime) {
             if (xpResult.levelUps != 0U) levelUpPopup = 1;
 
             if (!prepareDeathAfterXp(
-                    runtime, &targetBefore, (uint8_t)gib,
-                    deathBlast
+                    runtime, &targetBefore, (uint8_t)gib, &rngCalls,
+                    &dropPlan, &consequenceSound, &dropRoll, deathBlast
 #if NATIVE_FAMILY_COMBAT
                     || preparedNativeDeath
 #endif
-                    , &rngCalls, &dropPlan, &consequenceSound, &dropRoll)) {
+                    )) {
                 *target = targetBefore;
                 (*EspNativeProcessRng_live()) = randomBefore;
                 (void)EspNativeGameplayPlayerState_restore(&playerBefore);
@@ -1924,8 +1924,9 @@ int EspNativeGameplayMonsterCombat_applySplash(
             }
             memset(&drop, 0, sizeof(drop));
             if (!prepareDeathAfterXp(
-                    runtime, &before, 0U, handler == ESP_NATIVE_RADIUS_DEATH_PREPARED_FAMILY, &rngCalls,
-                    &drop, &sound, &dropRoll)) goto splash_failed;
+                    runtime, &before, 0U, &rngCalls,
+                    &drop, &sound, &dropRoll,
+                    handler == ESP_NATIVE_RADIUS_DEATH_PREPARED_FAMILY)) goto splash_failed;
 #if NATIVE_FAMILY_COMBAT
             if (handler == ESP_NATIVE_RADIUS_DEATH_PREPARED_FAMILY) {
                 if (!stageRadiusFamily(monster, &drop, dropRoll))
