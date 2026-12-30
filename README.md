@@ -8,6 +8,10 @@
 >
 > Active work in progress, developed and validated on a real classic CYD. This
 > repository does not contain the original Doom RPG game data.
+> Current technical contracts and status: [ESP32 handbook](ESP32/DOCUMENTATION.md) ·
+> [status](ESP32/PORTING_STATUS.md) · [Test Runner](ESP32/CYD_TEST_RUNNER.md).
+> The detailed playtest descriptions below are historical where dated; the handbook
+> supersedes older implementation/qualification statements.
 
 ---
 
@@ -50,7 +54,7 @@ Options, Start/intro and Entrance checks retain stable PAK-backed native
 rendering. The current firmware guide is
 [ESP32/README.md](ESP32/README.md); historical intro milestones have
 been filed under [ESP32/archive/](ESP32/archive/).
-The native audio backend is still silent.
+The native PCM16/PDM audio backend is active; see the ESP32 handbook for current transport and ownership.
 
 The current hardware-validated native path includes:
 
@@ -66,7 +70,7 @@ The current hardware-validated native path includes:
   families;
 - destructible subtype-2 crates, including their exact RNG-driven conversion
   into pickups;
-- native checkpoint save/load **V11** (ten slots on two pages), retaining
+- native checkpoint save/load **V13** (ten slots), retaining
   player/resources, scripts/lines, transformed crates, Automap, exact monster
   state/topology/positions/activation and persistent drops; V1–V10
   remain read-compatible;
@@ -96,7 +100,7 @@ resident owners fully released and no unexpected save write. Options, Help and
 fresh START are also exercised in later hardware milestones; cancellation,
 corrupted/missing-save recovery and longer progression need separate tests.
 
-The V7 Automap state remains preserved by the current native V11 checkpoint. The HUB
+The V7 Automap state remains preserved by the current native V13 checkpoint. The HUB
 redesign, its touch-feedback coexistence fixes and the successful SAVE return
 flow have been exercised on the real CYD; broader gameplay progression remains
 to be exercised. The exact boundaries, memory figures, fingerprints and
@@ -124,7 +128,7 @@ Historical V10 milestone — mission report: a compact HUB-style full-screen rep
 now shows Secrets, Monsters, elapsed time, original-style Moves (player turns)
 and XP earned in the current map visit. Time uses a monotonic ESP32 counter,
 without an RTC or network. The V10 milestone introduced these metrics; current checkpoint format is
-**V11**, with the prior V1–V10 read-compatibility boundaries documented
+**V13**, with the prior V1–V12 read-compatibility boundaries documented
 in the ESP32 guide. Older incomplete histories can display `SINCE LOAD`.
 These are historical V10 build/acceptance observations, not the current
 checkpoint status or a claim that every legacy migration has been tested. See
@@ -153,16 +157,14 @@ the classic CYD; ESP32-S3 CYD-like boards are different targets.
 You must legally supply the original Doom RPG data. Game assets are not bundled
 and must not be committed to this repository.
 
-The current firmware needs two files at the root of a FAT32 microSD card:
+The current firmware needs the native PAK at the root of a FAT32 microSD card:
 
 ```text
-/DoomRPG.zip
 /DoomRPG-ESP32.pak
 ```
 
 `DoomRPG.zip` is generated from the original `doomrpg.bar` with the upstream
-`BarToZip` tool. Do not merely rename the BAR file. The ZIP is still required by
-transitional legacy startup, menu and HUD paths.
+`BarToZip` tool. Do not merely rename the BAR file. The ZIP is an offline conversion input only; the firmware does not read it at runtime.
 
 Generate the native PAK from that ZIP at the repository root:
 
@@ -172,8 +174,8 @@ python3 ESP32/tools/build_asset_pack.py \
     /path/to/DoomRPG-ESP32.pak
 ```
 
-Copy both generated files to the root of the microSD card. The firmware creates
-`/DoomRPG-ESP32.sav` when a native checkpoint is saved.
+Copy the generated PAK to the root of the microSD card. Production slots use
+`/DoomRPG-ESP32-slot01.sav` through `slot10.sav` (+ temp/backup).
 
 ### Build and flash
 
@@ -304,7 +306,7 @@ Le chemin natif actuellement validé sur le vrai CYD comprend notamment :
   d'attaques des monstres ;
 - les caisses destructibles de sous-type 2, y compris leur transformation en
   pickups déterminée par le RNG original ;
-- les sauvegardes natives **V11** (dix slots sur deux pages), couvrant
+- les sauvegardes natives **V13** (dix slots), couvrant
   joueur/ressources, scripts, lignes, caisses, Automap, monstres,
   topologie/positions/activation et drops persistants ; lecture compatible
   des anciennes versions V1 à V10 ;
@@ -339,7 +341,7 @@ ont également été exercés dans les jalons matériels suivants ;
 les cas d'annulation, sauvegarde corrompue/absente et la progression prolongée
 nécessitent des tests séparés.
 
-L'état Automap hérité de V7 reste conservé dans les sauvegardes natives V11. La refonte du
+L'état Automap hérité de V7 reste conservé dans les sauvegardes natives V13. La refonte du
 HUB, les corrections de coexistence des retours tactiles et le retour en jeu
 après SAVE ont été testés sur le vrai CYD ; la progression plus loin dans le
 jeu reste à exercer. Les frontières exactes, mesures mémoire, empreintes et
@@ -368,9 +370,9 @@ Jalon historique V10 — bilan de mission : un écran compact dans le style du H
 affiche désormais les secrets, monstres, le temps écoulé, les Moves (tours de jeu,
 comme dans l'original) et l'XP gagnée pendant la visite du niveau. Le chronomètre
 ESP32 fonctionne sans horloge RTC ni réseau. Le jalon V10 introduisait ces compteurs ; le format courant est
-**V11** avec compatibilité des V1–V10 documentée dans le guide ESP32.
+**V13** avec compatibilité des V1–V12 documentée dans le guide ESP32.
 Les historiques anciens incomplets peuvent afficher `SINCE LOAD`. Ces observations et réserves sont celles du jalon V10 historique, et non
-une description du firmware V11 actuel ou une preuve de migration exhaustive. Détails dans
+une description du firmware V13 actuel ou une preuve de migration exhaustive. Détails dans
 [`ESP32/PORTING_STATUS.md`](ESP32/PORTING_STATUS.md).
 
 ### Matériel cible
@@ -397,18 +399,16 @@ différentes.
 Vous devez fournir légalement les données du Doom RPG original. Elles ne sont
 pas incluses dans ce dépôt et ne doivent pas y être ajoutées.
 
-Le firmware actuel nécessite deux fichiers à la racine d'une carte microSD en
+Le firmware actuel nécessite le PAK natif à la racine d'une carte microSD en
 FAT32 :
 
 ```text
-/DoomRPG.zip
 /DoomRPG-ESP32.pak
 ```
 
 `DoomRPG.zip` doit être généré depuis le fichier original `doomrpg.bar` avec
 l'outil `BarToZip` du projet amont. Renommer simplement le BAR en ZIP ne
-fonctionne pas. Le ZIP reste temporairement nécessaire pour certains chemins
-hérités de démarrage, de menu et de HUD.
+fonctionne pas. Le ZIP sert uniquement à la conversion hors carte ; aucune lecture ZIP runtime.
 
 Depuis la racine du dépôt, générez ensuite le PAK natif :
 
@@ -418,8 +418,8 @@ python3 ESP32/tools/build_asset_pack.py \
     /chemin/vers/DoomRPG-ESP32.pak
 ```
 
-Copiez les deux fichiers générés à la racine de la carte microSD. Le firmware
-créera `/DoomRPG-ESP32.sav` lors de la première sauvegarde native.
+Copiez le PAK généré à la racine de la microSD. Les slots utilisent
+`/DoomRPG-ESP32-slot01.sav` à `slot10.sav` (+ temporaire/sauvegarde).
 
 ### Compilation et flash
 
