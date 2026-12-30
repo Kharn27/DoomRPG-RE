@@ -61,4 +61,4 @@ The previews use the approved concept's corridor background for illustration; th
 
 ## Rebuild on host
 
-`python3 artwork/loading/build_assets.py` (Pillow + NumPy). The original image is retained as `reference.png`. The generator extracts/cleans artwork and writes both resolutions; no generative reinterpretation. Artwork uses the fixed colors from the chosen mockup, not current menu theme colors. Runtime integration P3a visually accepted on CYD (CLASSIC and INFERNO). See ESP32/MILESTONE_LOADING_UI_P1_PENDING_CYD.md for exact test scope and limitations.
+`python3 artwork/loading/build_assets.py` (Pillow + NumPy). The original image is retained as `reference.png`. The generator extracts/cleans artwork and writes both resolutions; no generative reinterpretation. Artwork uses the fixed colors from the chosen mockup, not current menu theme colors. Runtime integration P3a visually accepted on CYD (CLASSIC and INFERNO). See [`ESP32/MILESTONE_LOADING_UI_P1_PENDING_CYD.md`](../../ESP32/reference/ui-and-artwork.md#record-6d43e14cc2871279) for exact test scope and limitations.

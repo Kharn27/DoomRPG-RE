@@ -1,5 +1,12 @@
 # Doom RPG ESP32-native architecture
 
+> Current-contract update (29 December 2026): [DOCUMENTATION.md](DOCUMENTATION.md)
+> documents the verified main baseline, including complete raw PAK V2, V13 SAVE,
+> native PDM, current ownership and build closure. The October architecture narrative
+> below contains useful design rationale and historical measurements. In particular
+> the old SDL shim is **no longer compiled**, and old statements about pending
+> gameplay or V11-only delivery are not current status. See [current status](PORTING_STATUS.md).
+
 This document is the permanent architecture reference for the classic
 ESP32-2432S028R CYD port. It describes the engine we are keeping, not the order
 in which historical recovery probes were written.
