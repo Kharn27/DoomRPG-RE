@@ -3,6 +3,9 @@
 #include <string.h>
 
 #include <esp_timer.h>
+#if defined(ARDUINO_ARCH_ESP32)
+#include <esp_heap_caps.h>
+#endif
 
 #include "esp_asset_pack.h"
 #include "esp_asset_pack_io_probe.h"
@@ -112,11 +115,18 @@ void reportIoSample(const char* reason)
 
 extern "C" {
 
-int EspAssetPack_residentBeginBase(void);
+int EspAssetPack_residentBeginBase(uint32_t admissionHeap8);
 
 /* ARCH-RC18: public transaction, no GNU ld interposition. */
 int EspAssetPack_residentBegin(void)
 {
+    /* Budget before map-flash preparation can release the SD font file.
+     * That transient free space is needed again by lazy gameplay/HUD. */
+#if defined(ARDUINO_ARCH_ESP32)
+    const uint32_t admissionHeap8 = heap_caps_get_free_size(MALLOC_CAP_8BIT);
+#else
+    const uint32_t admissionHeap8 = UINT32_MAX;
+#endif
     const EspPlayerViewState* view = EspPlayerView_view();
     const int64_t prepareStart = esp_timer_get_time();
     const int deferredFlash = EspNativeTransitionPresentation_isFlashDeferred();
@@ -144,7 +154,7 @@ int EspAssetPack_residentBegin(void)
     const uint32_t prepareUs =
         elapsedMicros(prepareStart, esp_timer_get_time());
 
-    const int result = EspAssetPack_residentBeginBase();
+    const int result = EspAssetPack_residentBeginBase(admissionHeap8);
     if (!result) {
         DRPG_LOGE("[MAPFLASH] ARM failed map=%u reason=resident-cache-begin\n",
                (unsigned int)view->targetMapId);

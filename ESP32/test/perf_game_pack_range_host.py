@@ -8,6 +8,11 @@ import tempfile
 
 root = Path(__file__).resolve().parents[2]
 src = (root / "ESP32/src/esp_asset_pack.cpp").read_text()
+probe = (root / "ESP32/src/esp_asset_pack_perf_probe.cpp").read_text()
+admission = probe[probe.index("int EspAssetPack_residentBegin(void)"):].split("/* Native logical read observer", 1)[0]
+assert admission.index("admissionHeap8 = heap_caps_get_free_size") < admission.index("EspAssetPack_mapFlashPrepare(")
+assert "EspAssetPack_residentBeginBase(admissionHeap8)" in admission
+assert "if (free8 < budgetHeap8) budgetHeap8 = free8;" in src
 
 def body(signature):
     start = src.index(signature)

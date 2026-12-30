@@ -2390,7 +2390,7 @@ uint8_t EspAssetPack_mapFlashCachedMapId(void)
 
 /* ARCH-RC18: raw resident-cache leaf; the public begin transaction lives in
  * esp_asset_pack_perf_probe.cpp and stages verified map flash first. */
-extern "C" int EspAssetPack_residentBeginBase(void)
+extern "C" int EspAssetPack_residentBeginBase(uint32_t admissionHeap8)
 {
     if (openReady) {
         return 0;
@@ -2401,12 +2401,16 @@ extern "C" int EspAssetPack_residentBeginBase(void)
     }
 
     if (residentCache == nullptr) {
-        uint32_t capacity = residentRangeCapacityForHeap(UINT32_MAX);
+        uint32_t budgetHeap8 = admissionHeap8;
+        uint32_t capacity;
 #if defined(ARDUINO_ARCH_ESP32)
         const uint32_t free8 = heap_caps_get_free_size(MALLOC_CAP_8BIT);
-        capacity = residentRangeCapacityForHeap(free8);
-        printf("[ENGINECACHE] AUDIO-BUDGET heap8=%u payload=%u max=%u min=%u\n",
-               (unsigned)free8, (unsigned)capacity,
+        if (free8 < budgetHeap8) budgetHeap8 = free8;
+#endif
+        capacity = residentRangeCapacityForHeap(budgetHeap8);
+#if defined(ARDUINO_ARCH_ESP32)
+        printf("[ENGINECACHE] AUDIO-BUDGET admissionHeap8=%u allocationHeap8=%u payload=%u max=%u min=%u\n",
+               (unsigned)admissionHeap8, (unsigned)free8, (unsigned)capacity,
                (unsigned)kResidentRangeCapacityBytes,
                (unsigned)kResidentRangeMinCapacityBytes);
 #endif
