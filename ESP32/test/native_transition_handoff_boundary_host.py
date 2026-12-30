@@ -55,11 +55,11 @@ for name in ("EspAssetPack_residentBegin", "PlatformInput_setTapCallback"):
         source = file.read_text()
         require(not re.search(r"\b__(?:wrap|real)_" + name + r"\b", source),
                 "retired alias in " + file.name + ": " + name)
-require("extern \"C\" int EspAssetPack_residentBeginBase(void)" in raw_pak_text,
+require("extern \"C\" int EspAssetPack_residentBeginBase(uint32_t admissionHeap8)" in raw_pak_text,
         "raw PAK leaf lost C linkage")
 require("extern \"C\" void PlatformInput_setTapCallbackBase(" in input_text,
         "raw XPT2046 callback leaf lost C linkage")
-require(raw_pak_text.count("int EspAssetPack_residentBeginBase(void)") == 1,
+require(raw_pak_text.count("int EspAssetPack_residentBeginBase(uint32_t admissionHeap8)") == 1,
         "raw PAK begin body drift")
 require(menu_text.count("void PlatformInput_setTapCallbackBase(") == 1,
         "duplicate low-level callback declaration in menu owner")
@@ -70,8 +70,10 @@ input_body = extract(
     input_text,
     'extern "C" void PlatformInput_setTapCallbackBase(PlatformTapCallback callback)'
 )
-require(pak_body.count("EspAssetPack_residentBeginBase()") == 1,
+require(pak_body.count("EspAssetPack_residentBeginBase(admissionHeap8)") == 1,
         "raw PAK leaf must execute once, after successful flash preflight")
+require(pak_text.count("int EspAssetPack_residentBeginBase(uint32_t admissionHeap8);") == 1,
+        "raw PAK C declaration must match the budget-taking leaf")
 require(menu_body.count("PlatformInput_setTapCallbackBase(") == 2,
         "public menu facade must route both gate and non-gate directly")
 require("EspNativeGameplayTransitionHandoff_tryArmNullCallback()" in input_body,
@@ -95,6 +97,14 @@ static bool hasView = true, deferred = false, prepared = true, backend = true;
 static int64_t now = 100;
 static std::string trace;
 static uint8_t preparedMap;
+#if defined(ARDUINO_ARCH_ESP32)
+static constexpr unsigned MALLOC_CAP_8BIT = 4U;
+static uint32_t liveHeap8 = 78384U, beforePrepareHeap8 = 0U;
+uint32_t heap_caps_get_free_size(unsigned caps) {
+    assert(caps == MALLOC_CAP_8BIT);
+    return liveHeap8;
+}
+#endif
 const EspPlayerViewState* EspPlayerView_view() {
     return hasView ? &view : nullptr;
 }
@@ -108,10 +118,25 @@ void EspAssetPack_mapFlashSetProgressCallback(void (*p)(int)) {
     trace.push_back(p != nullptr ? 'C' : 'c');
 }
 int EspAssetPack_mapFlashPrepare(uint8_t map) {
-    preparedMap = map; trace.push_back('P'); return prepared ? 1 : 0;
+    preparedMap = map; trace.push_back('P');
+#if defined(ARDUINO_ARCH_ESP32)
+    beforePrepareHeap8 = liveHeap8;
+    // Simulate transient RAM recovered by map-flash/font release. The budget
+    // must use the earlier sample, not the larger post-preflight free heap.
+    liveHeap8 += 4096U;
+#endif
+    return prepared ? 1 : 0;
 }
 void EspNativeTransitionPresentation_flashReady() { trace.push_back('F'); }
-int EspAssetPack_residentBeginBase() { trace.push_back('B'); return backend; }
+extern "C" int EspAssetPack_residentBeginBase(uint32_t admissionHeap8) {
+#if defined(ARDUINO_ARCH_ESP32)
+    assert(admissionHeap8 == beforePrepareHeap8);
+    assert(admissionHeap8 < liveHeap8);
+#else
+    assert(admissionHeap8 == UINT32_MAX);
+#endif
+    trace.push_back('B'); return backend;
+}
 void EspAssetPack_mapFlashDeactivate() { trace.push_back('D'); }
 void EspAssetPack_mapFlashGetStats(EspAssetPackMapFlashStats* stats) {
     trace.push_back('S'); stats->currentMapId = preparedMap;
@@ -205,15 +230,16 @@ int main() {
 
 with tempfile.TemporaryDirectory(prefix="rc18-native-handoff-") as dirname:
     root = Path(dirname)
-    for name, source, witness in (
-        ("pak", PAK_HOST, "PASS RC18 real PAK C++"),
-        ("input", MENU_HOST, "PASS RC18 real input C++"),
+    for name, source, witness, flags in (
+        ("pak", PAK_HOST, "PASS RC18 real PAK C++", []),
+        ("pak_esp32_budget", PAK_HOST, "PASS RC18 real PAK C++", ["-DARDUINO_ARCH_ESP32=1"]),
+        ("input", MENU_HOST, "PASS RC18 real input C++", []),
     ):
         cpp = root / (name + ".cpp")
         exe = root / name
         cpp.write_text(source)
         cmd = ["c++", "-std=c++17", "-O2", "-Wall", "-Wextra",
-               "-Werror", str(cpp), "-o", str(exe)]
+               "-Werror", *flags, str(cpp), "-o", str(exe)]
         subprocess.run(cmd, check=True)
         result = subprocess.run([str(exe)], text=True,
                                 capture_output=True, check=True)
