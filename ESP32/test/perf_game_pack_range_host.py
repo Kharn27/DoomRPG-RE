@@ -44,12 +44,15 @@ harness = r"""
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <cstdlib>
+#include <initializer_list>
 #include "esp_asset_pack.h"
 #include "esp_sd_audio_gate.h"
+#include "esp_audio_entrance_heap_guard.h"
 """ + layout + r"""
-static_assert(sizeof(ResidentCache)==18088U,"1024 bytes reclaimed");
-static ResidentCache cache{};
-static ResidentCache* residentCache=&cache;
+static_assert(sizeof(ResidentCache)<=2744U,"metadata stays bounded");
+static ResidentCache* residentCache=nullptr;
+#define cache (*residentCache)
 static EspAssetPackResidentStats residentStats{};
 static bool residentEnabled=true, residentLargeRangeEnabled=true;
 static bool openReady=true, physicalUsesMapFlash=true, sourceProbeReady=false;
@@ -86,18 +89,18 @@ static bool readSdExact(void* d,size_t n){return packFile.read((uint8_t*)d,n)==n
 static void logMapFlashStrictMiss(const EspAssetPackEntry*,uint32_t,size_t){++strictMisses;}
 """ + functions + r"""
 static void checkLayout() {
-    uint32_t count=0,lowest=15360,small=0;
+    uint32_t count=0,lowest=cache.capacityBytes,small=0;
     bool occupied[7]={};
     bool smallOccupied[15360]={};
     for(uint32_t i=0;i<cache.rangeCount;++i) {
         const auto& r=cache.ranges[i];
-        assert((uint32_t)r.dataOffset+r.length<=15360);
+        assert((uint32_t)r.dataOffset+r.length<=cache.capacityBytes);
         assert((r.length==2048) == (i>=cache.rangeCount-cache.largeCount));
         if(r.length==2048) {
             ++count;
-            assert(r.dataOffset==15360-count*2048);
-            assert((15360-r.dataOffset)%2048==0);
-            uint32_t slot=(15360-r.dataOffset)/2048;
+            assert(r.dataOffset==cache.capacityBytes-count*2048);
+            assert((cache.capacityBytes-r.dataOffset)%2048==0);
+            uint32_t slot=(cache.capacityBytes-r.dataOffset)/2048;
             assert(slot>=1 && slot<=7 && !occupied[slot-1]);
             occupied[slot-1]=true;
             if(r.dataOffset<lowest)lowest=r.dataOffset;
@@ -142,7 +145,12 @@ static void expect(const EspAssetPackEntry& e,uint32_t off,uint32_t n) {
     for(uint32_t i=0;i<n;++i)assert(out[i]==byteAt(e.offset+off+i));
     checkLayout();
 }
-int main() {
+static void runCorpus(uint32_t capacity) {
+    residentCache=allocateResidentCache(capacity);
+    assert(residentCache && cache.capacityBytes==capacity);
+    residentEnabled=residentLargeRangeEnabled=openReady=physicalUsesMapFlash=true;
+    sourceProbeReady=false;sourceProbeFlashEpoch=0;verifiedFlashEpoch=1;
+    reads=generation=strictMisses=0;rejectFlashRead=false;
     EspAssetPackEntry a={11,1000,4000,0,0}, b={11,8000,4000,0,0};
     EspAssetPackEntry alias={22,900,4100,0,0};
     expect(a,24,32);assert(reads==1);
@@ -178,10 +186,10 @@ int main() {
     EspAssetPackEntry many={44,10000,40000,0,0};
     for(uint32_t i=0;i<7;++i)expect(many,i*2048,2048);
     for(uint32_t i=0;i<350;++i)expect(many,i*64,64);
-    assert(cache.rangeCount<=256 && cache.bytesUsed<=15360);
+    assert(cache.rangeCount<=256 && cache.bytesUsed<=cache.capacityBytes);
     assert(cache.bytesUsed<=lowestLargeRangeOffset());
     for(uint32_t i=0;i<cache.rangeCount;++i)
-        assert((uint32_t)cache.ranges[i].dataOffset+cache.ranges[i].length<=15360);
+        assert((uint32_t)cache.ranges[i].dataOffset+cache.ranges[i].length<=cache.capacityBytes);
     clearLargeResidentRanges();checkLayout();
     assert(residentLargeRangeCount()==0);
     // Explicit interleaved insertions, exact eviction victim and survivor
@@ -249,7 +257,31 @@ int main() {
     }
     clearResidentCache();physicalUsesMapFlash=false;generation=3;
     expect(a,24,32);
-    puts("PASS P3F real cache/read core: sorted small prefix, stable exact lookup/eviction, owner=18088");
+    free(residentCache);residentCache=nullptr;
+}
+int main() {
+    // Measured sector 2 heap and admission boundaries. Do not reduce the
+    // normal full-cache capacity when the RAM budget already permits it.
+    assert(residentRangeCapacityForHeap(78384)==10240);
+    assert(residentRangeCapacityForHeap(82944)==14336);
+    assert(residentRangeCapacityForHeap(88144)==15360);
+    assert(residentRangeCapacityForHeap(83968)==15360);
+    assert(residentRangeCapacityForHeap(83967)==14336);
+    assert(residentRangeCapacityForHeap(0)==10240);
+    // Serial witness: two sector 2 loads refused at 61132/61136 B.
+    // Project the same map with the smaller cache, conservatively charging
+    // 32 B for metadata and allocator alignment; this is not a CYD result.
+    const uint32_t recovered=15360-residentRangeCapacityForHeap(78384)-32;
+    for(uint32_t before : {61132U,61136U}) {
+        assert(!EspAudioMusic_heapBeforeRingOk(before,40948));
+        assert(EspAudioMusic_heapBeforeRingOk(before+recovered,40948));
+        // Largest observed full PDM startup delta (including 4-block reserve)
+        // at the successful intermission retry: 65464-47568 = 17896 B.
+        assert(EspAudioMusic_heapAfterRingOk(1,before+recovered-17896,34804));
+    }
+    assert(!allocateResidentCache(10239) && !allocateResidentCache(15361));
+    for(uint32_t cap=10240;cap<=15360;cap+=1024) runCorpus(cap);
+    puts("PASS P3F real cache/read core: six capacities, exact lookup/eviction and audio headroom policy");
 }
 """
 with tempfile.TemporaryDirectory(prefix="doomrpg-p2z-") as tmp:
