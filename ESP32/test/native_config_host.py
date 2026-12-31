@@ -42,6 +42,17 @@ assert "verify(kConfigPath, percent, orientation, theme)" in owner
 assert "SD.rename(kConfigPath, kBackupPath)" in owner
 assert "SD.rename(kTempPath, kConfigPath)" in owner
 assert "SD.rename(kBackupPath, kConfigPath)" in owner
+# The worker must be allowed to fill its reserve before any FAT mutation,
+# even on backup recovery. The unchanged and boot paths remain read-only.
+mutation = owner[owner.index("bool configMutation("):owner.index("bool writeExact(")]
+assert mutation.index("tx.prepareWrite()") < mutation.index("operation()") < mutation.index("tx.finishWrite(name)") < mutation.index("tx.checkpoint()")
+save = owner[owner.index("int saveSettings("):owner.index("} // namespace")]
+assert save.index("SAVE unchanged") < save.index("SaveReserveGuard audioReserve") < save.index("MainGuard sdTransaction")
+for line in save.splitlines():
+    if "SD.remove(" in line or "SD.rename(" in line:
+        assert "configMutation(sdTransaction," in line, line
+for operation in ("open", "write", "flush", "close"):
+    assert f'configMutation(tx, "config-{operation}"' in owner
 assert "if (!EspNativeConfig_saveBrightness(after))" in menu
 assert menu.index("EspNativeConfig_saveBrightness(after)") < menu.index("Esp32Backlight_setPercent(after)")
 assert "(void)Esp32PlatformVideo_present();" in menu
