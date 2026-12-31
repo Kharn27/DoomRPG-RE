@@ -176,25 +176,28 @@ int main(void){
     font.red=17;font.green=23;font.blue=29;
     memset(ink,0x11,sizeof(ink));
     assert(loadingDoomWidth("JUNCTION RUINS")==100);
-    assert(paintLoadingDoomLine(&font,"ENTERING",42,1));
+    assert(paintLoadingDoomLine(&font,"ENTERING",42,1,NULL));
     assert(writes==8*9*12);
     assert(fb[42*160+51]!=fb[46*160+51]);
     const uint16_t classic=fb[42*160+51];
     theme=1;
-    assert(paintLoadingDoomLine(&font,"ENTERING",42,1));
+    assert(paintLoadingDoomLine(&font,"ENTERING",42,1,NULL));
     assert(fb[42*160+51]!=classic);
-    assert(paintLoadingDoomLine(&font,"JUNCTION RUINS",57,0));
+    const uint16_t authored[16]={0,0x1234U};
+    assert(paintLoadingDoomLine(&font,"ENTERING",42,1,authored));
+    assert(fb[42*160+51]==0x1234U && fb[46*160+51]==0x1234U);
+    assert(paintLoadingDoomLine(&font,"JUNCTION RUINS",57,0,authored));
     assert(fb[57*160+30]==0xffffU);
     assert(font.red==17 && font.green==23 && font.blue==29);
     const unsigned before=writes;
-    assert(!paintLoadingDoomLine(&font,"ABCDEFGHIJKLMNO",57,0));
-    assert(!paintLoadingDoomLine(0,"ENTRANCE",57,0));
-    assert(!paintLoadingDoomLine(&font,"ENTRANCE",66,0));
+    assert(!paintLoadingDoomLine(&font,"ABCDEFGHIJKLMNO",57,0,NULL));
+    assert(!paintLoadingDoomLine(0,"ENTRANCE",57,0,NULL));
+    assert(!paintLoadingDoomLine(&font,"ENTRANCE",66,0,NULL));
     assert(writes==before);
     memset(ink,0,sizeof(ink));
-    assert(paintLoadingDoomLine(&font,"ENTRANCE",57,0) && writes==before);
+    assert(paintLoadingDoomLine(&font,"ENTRANCE",57,0,NULL) && writes==before);
     memset(ink,0x22,sizeof(ink));
-    assert(!paintLoadingDoomLine(&font,"ENTRANCE",57,0) && writes==before);
+    assert(!paintLoadingDoomLine(&font,"ENTRANCE",57,0,NULL) && writes==before);
     puts("PASS LOADING ART P3: help geometry, theme, neutral ink, transparency, bounds, no atlas mutation");
 }
 """)

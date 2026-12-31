@@ -80,7 +80,9 @@
 
 typedef struct EspNativeLoadingTitleFont_s {
     uint8_t ink[LOADING_TITLE_INK_BYTES]; /* 420 B, two palette indices/byte */
-    uint16_t palette[16];                 /* 32 B, not a decoded atlas */
+    uint16_t palette[16];                 /* 32 B, neutral fallback */
+    uint16_t authoredPalette[16];          /* only the current theme */
+    uint8_t authoredTheme;                 /* theme+1, 0=dynamic fallback */
     uint8_t ready;
     uint8_t neutral;
     uint8_t fromSd;
@@ -358,7 +360,8 @@ static int loadingDoomWidth(const char* text) {
 }
 
 static int paintLoadingDoomLine(const EspNativeTexture* font,
-                                const char* text, int top, int themed) {
+                                const char* text, int top, int themed,
+                                const uint16_t* authoredPalette) {
     const int width = loadingDoomWidth(text);
     const int left = 80 - width / 2;
     int x, y;
@@ -410,7 +413,8 @@ static int paintLoadingDoomLine(const EspNativeTexture* font,
                 if (src == font->colorKey) continue;
                 /* Neutral SD atlas uses HELP's modulation/lift; a colored
                  * original PAK atlas is remapped to the requested ink hue. */
-                const uint16_t ink = EspUacFontTheme_isGrayRgb565(src) ?
+                const uint16_t ink = themed && authoredPalette ? authoredPalette[index] :
+                    EspUacFontTheme_isGrayRgb565(src) ?
                     EspNativeFontTint_apply(src, red, green, blue, font->sdFont) :
                     EspUacFontTheme_tintColor(src, tone);
                 pixel(dx + x, top + y, ink);
@@ -424,8 +428,25 @@ static void paintLoadingArtText(const char* target) {
     const EspNativeRootOwners_t* owners = EspNativeRootOwners_live();
     const EspNativeTexture* font = owners && owners->doomCanvas ?
         owners->doomCanvas->imgFont.imgBitmap : NULL;
-    const int enteringDoom = paintLoadingDoomLine(font, "ENTERING", 42, 1);
-    const int targetDoom = paintLoadingDoomLine(font, target, 57, 0);
+    const EspNativeLoadingTitleFont* cache = &presentation.titleFont;
+    const uint16_t* authored = NULL;
+    /* The resident neutral atlas must be the same SD source/palette as the
+     * verified reference. Never substitute authored colors on the neutral
+     * destination label or on a PAK/other atlas. */
+    if (font && font->sdFont == ESP_NATIVE_FONT_SD_STANDARD &&
+        font->palette && font->paletteSize == 16 &&
+        cache->authoredTheme == EspMainMenuSkin_getTheme() + 1U) {
+        unsigned i;
+        for (i = 1U; i < 16U; ++i) {
+            const EspNativeImageColor c = font->palette[i];
+            const uint16_t rgb = (uint16_t)(((c.r >> 3U) << 11U) |
+                                          ((c.g >> 2U) << 5U) | (c.b >> 3U));
+            if (rgb != cache->palette[i]) break;
+        }
+        if (i == 16U) authored = cache->authoredPalette;
+    }
+    const int enteringDoom = paintLoadingDoomLine(font, "ENTERING", 42, 1, authored);
+    const int targetDoom = paintLoadingDoomLine(font, target, 57, 0, NULL);
     if (!enteringDoom)
         drawMiniTextCentered("ENTERING", 80, 42, 2,
                              EspMainMenuSkin_letterTone(4, 9));
@@ -434,16 +455,16 @@ static void paintLoadingArtText(const char* target) {
         drawMiniTextCentered(target, 80, scale == 2 ? 58 : 60,
                              scale, COLOR_IVORY);
     }
-    printf("[LOADART] TEXT font=a.bmp entering=%s target=%s targetWidth=%d theme=%u advance=7 height=12\n",
+    printf("[LOADART] TEXT font=a.bmp entering=%s target=%s targetWidth=%d theme=%u advance=7 height=12 palette=%s\n",
            enteringDoom ? "doom" : "mini", targetDoom ? "doom" : "mini",
            targetDoom ? loadingDoomWidth(target) :
                miniTextWidth(target, miniTextWidth(target, 2) <= 106 ? 2 : 1),
-           (unsigned)EspMainMenuSkin_getTheme());
+           (unsigned)EspMainMenuSkin_getTheme(), authored ? "authored" : "dynamic-fallback");
 }
 
 /* No PAK/SD reads while painting progress: seven original 9x12 glyphs,
- * cached as palette indices (420 B) once, tinted from the CURRENT theme on
- * every repaint. Uses the exact UAC neutral/colored-atlas tint policy. */
+ * cached as palette indices (420 B) once. A verified authored palette
+ * wins; if absent, the CURRENT theme uses the existing UAC tint policy. */
 static void drawLoadingTitle(void) {
     const EspNativeLoadingTitleFont* font = &presentation.titleFont;
     const char* title = LOADING_TITLE_TEXT;
@@ -456,6 +477,7 @@ static void drawLoadingTitle(void) {
                        34, 2, 0U, 1);
         return;
     }
+    const int authored = font->authoredTheme == EspMainMenuSkin_getTheme() + 1U;
     for (y = 0; y < LOADING_TITLE_PAINT_H; ++y) {
         const int sourceY = y * (int)LOADING_TITLE_SOURCE_H /
                             LOADING_TITLE_PAINT_H;
@@ -470,7 +492,8 @@ static void drawLoadingTitle(void) {
         uint16_t tinted[16];
         unsigned g;
         for (g = 0U; g < 16U; ++g) {
-            tinted[g] = font->neutral ?
+            tinted[g] = authored ?
+                font->authoredPalette[g] : font->neutral ?
                 EspNativeFontTint_apply(font->palette[g], red, green, blue,
                                         font->fromSd) :
                 EspUacFontTheme_tintColor(font->palette[g], tone);
@@ -559,6 +582,12 @@ static int cacheLoadingFont(EspNativeIndexedBmp* bmp,
         cache->palette[g] = color;
         if (!EspUacFontTheme_isGrayRgb565(color)) cache->neutral = 0U;
     }
+    {
+        const uint8_t theme = EspMainMenuSkin_getTheme();
+        if (EspNativeIndexedBmp_loadThemePalette(theme, bmp,
+                                               cache->authoredPalette, stats))
+            cache->authoredTheme = (uint8_t)(theme + 1U);
+    }
     cache->ready = 1U;
     return 1;
 }
@@ -579,10 +608,11 @@ static void prepareLoadingFontSd(void) {
     }
     EspNativeFontSd_suspend();
     if (presentation.titleFont.ready) {
-        printf("[LOADFONT] READY name=a.bmp backing=SD glyphs=7 inkBytes=%u reads=%u bytes=%u theme=%u\n",
+        printf("[LOADFONT] READY name=a.bmp backing=SD glyphs=7 inkBytes=%u reads=%u bytes=%u theme=%u palette=%s\n",
                (unsigned)sizeof(presentation.titleFont.ink),
                (unsigned)stats.packReads, (unsigned)stats.bytesRead,
-               (unsigned)EspMainMenuSkin_getTheme());
+               (unsigned)EspMainMenuSkin_getTheme(),
+               presentation.titleFont.authoredTheme ? "authored" : "dynamic-fallback");
     }
 }
 
@@ -1061,7 +1091,8 @@ int EspNativeTransitionPresentation_beginLoading(uint8_t targetMapId) {
                 goto done;
         }
     }
-    if (!presentation.artStrip && !presentation.titleFont.ready) {
+    if (!presentation.titleFont.ready &&
+        (!presentation.artStrip || EspAssetPack_isOpen())) {
         if (!EspAssetPack_isOpen()) {
             if (!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH)) goto done;
             openedHere = 1;

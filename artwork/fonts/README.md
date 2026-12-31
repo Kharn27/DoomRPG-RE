@@ -2,6 +2,27 @@
 
 [← Catalogue graphique général](../README.md)
 
+## Polices thématiques — contrat actuel (PR #549)
+
+| Fichier SD | Usage |
+|---|---|
+| [a.bmp](../../sdroot/doomrpg/img/a.bmp) | Police neutre, HELP et coloration manuelle ; fallback dynamique |
+| [a_doom.bmp](../../sdroot/doomrpg/img/a_doom.bmp) | CLASSIC argent/cuivre |
+| [a_inferno.bmp](../../sdroot/doomrpg/img/a_inferno.bmp) | INFERNO rouge sang/jaune incandescent |
+| [a_phosphore.bmp](../../sdroot/doomrpg/img/a_phosphore.bmp) | PHOSPHORE vert néon/vert blanc électrique |
+
+Les quatre BMP ont la même géométrie (144×72, 4 bpp, 16 couleurs) et le même
+plan d'indices. Le moteur compare entièrement les indices avant d'admettre
+une palette SD ; aucun BMP complet supplémentaire n'est retenu. Les menus
+préchargent au plus trois palettes RGB565 (96 o + masque) avec leur cache
+unique de 1 500 o de glyphes. Un changement de thème ne relit pas les BMP.
+LOADING précharge seulement la palette du thème courant (+32 o et identité).
+Les fichiers absents, invalides ou dont les indices diffèrent conservent
+la précédente coloration dynamique de a.bmp (ou son fallback PAK).
+Le rendu manuel HELP, les grandes polices archivées et les couleurs
+sémantiques de gameplay restent inchangés. Validation physique en attente.
+
+
 ## Galerie visuelle
 
 ### Aperçus PNG historiques

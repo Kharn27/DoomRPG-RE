@@ -12,7 +12,9 @@
 #include "esp_native_indexed_image.h"
 
 static uint8_t pakA[5302], pakLarge[10726], sdA[5302], sdLarge[10726];
-static uint8_t sdEnabled[2] = {0U, 0U};
+static uint8_t sdEnabled[7] = {0U};
+static uint8_t sdTheme[3][5302];
+static unsigned releases, failSource;
 static uint8_t pakOpen = 0U;
 static unsigned sdReads, pakReads, rejects, probes;
 static void le16(uint8_t* p, uint16_t v) { p[0] = v & 255U; p[1] = v >> 8; }
@@ -79,26 +81,41 @@ int EspAssetPack_readRange(const EspAssetPackEntry* entry, uint32_t offset,
 
 uint8_t EspNativeFontSd_probe(const char* name, uint32_t* size) {
     unsigned id = strcmp(name, "a.bmp") == 0 ? 1U
-                : strcmp(name, "larger_font.bmp") == 0 ? 2U : 0U;
+                : strcmp(name, "larger_font.bmp") == 0 ? 2U
+                : strcmp(name, "a_doom.bmp") == 0 ? 5U
+                : strcmp(name, "a_inferno.bmp") == 0 ? 6U
+                : strcmp(name, "a_phosphore.bmp") == 0 ? 7U : 0U;
     *size = 0U; ++probes;
     if (id != 0U && sdEnabled[id - 1U]) {
-        *size = id == 1U ? sizeof(sdA) : sizeof(sdLarge);
+        *size = id == 2U ? sizeof(sdLarge) : sizeof(sdA);
         return (uint8_t)id;
     }
     return 0U;
 }
 int EspNativeFontSd_read(uint8_t source, uint32_t offset,
                          void* dest, uint32_t bytes) {
-    uint32_t size = source == 1U ? sizeof(sdA) : sizeof(sdLarge);
-    const uint8_t* data = source == 1U ? sdA : sdLarge;
-    if (!source || source > 2U || offset > size || bytes > size - offset) return 0;
+    uint32_t size = source == 2U ? sizeof(sdLarge) : sizeof(sdA);
+    const uint8_t* data;
+    if (!source || (source > 2U && (source < 5U || source > 7U)) ||
+        offset > size || bytes > size - offset ||
+        (source == failSource && offset >= 118U)) return 0;
+    data = source == 1U ? sdA : source == 2U ? sdLarge : sdTheme[source - 5U];
     memcpy(dest, data + offset, bytes); ++sdReads; return 1;
 }
 void EspNativeFontSd_reject(uint8_t source) {
-    assert(source == 1U || source == 2U);
+    assert(source == 1U || source == 2U || (source>=5U && source<=7U));
     sdEnabled[source - 1U] = 0U; ++rejects;
 }
 
+void EspNativeFontSd_release(uint8_t source) {
+    assert(source>=5U && source<=7U);
+    ++releases;
+}
+static void loadAtlas(const char* path, uint8_t* buffer) {
+    FILE* f = fopen(path, "rb");
+    assert(f && fread(buffer, 1, 5302, f) == 5302 && fgetc(f) == EOF);
+    fclose(f);
+}
 int main(void) {
     EspNativeIndexedBmp bmp = {0};
     EspNativeIndexedBmpStats stats = {0};
@@ -250,6 +267,48 @@ int main(void) {
            image.sdFont == ESP_NATIVE_FONT_SD_LARGER && !pakOpen);
     EspNativeImage_dispose(&image);
 
+    /* Real authored files: missing theme -> untouched output, exact
+     * source planes -> direct RGB565 palette, corrupt/mutated -> fallback. */
+    loadAtlas("sdroot/doomrpg/img/a.bmp", sdA);
+    loadAtlas("sdroot/doomrpg/img/a_doom.bmp", sdTheme[0]);
+    loadAtlas("sdroot/doomrpg/img/a_inferno.bmp", sdTheme[1]);
+    loadAtlas("sdroot/doomrpg/img/a_phosphore.bmp", sdTheme[2]);
+    sdEnabled[0]=1U; sdEnabled[4]=1U;
+    assert(EspNativeIndexedBmp_openSdFontStandalone("a.bmp",&bmp,&stats)==
+           ESP_NATIVE_INDEXED_BMP_OK);
+    uint16_t colors[16], saved[16];
+    memset(colors,0x55,sizeof(colors)); memcpy(saved,colors,sizeof(colors));
+    prior=pakReads;
+    assert(!EspNativeIndexedBmp_loadThemePalette(1,&bmp,colors,&stats));
+    assert(!EspNativeIndexedBmp_loadThemePalette(2,&bmp,colors,&stats));
+    assert(memcmp(colors,saved,sizeof(colors))==0);
+    for(unsigned t=0;t<3U;++t){
+        sdEnabled[4U+t]=1U;
+        assert(EspNativeIndexedBmp_loadThemePalette(t,&bmp,colors,&stats));
+        for(unsigned i=0;i<16;++i){
+            const uint8_t* bgra=sdTheme[t]+54+i*4;
+            const uint16_t expected=(uint16_t)(((bgra[2]&0xf8U)<<8)|
+                ((bgra[1]&0xfcU)<<3)|(bgra[0]>>3));
+            assert(colors[i]==expected);
+        }
+        assert(colors[0]==0xf81fU && colors[2]==0U);
+    }
+    assert(releases==3U && pakReads==prior && !pakOpen);
+    memcpy(saved,colors,sizeof(colors));
+    sdTheme[1][5301]^=1U;
+    assert(!EspNativeIndexedBmp_loadThemePalette(1,&bmp,colors,&stats));
+    assert(memcmp(colors,saved,sizeof(colors))==0 && releases==4U);
+    sdTheme[1][5301]^=1U;
+    failSource=6U;
+    assert(!EspNativeIndexedBmp_loadThemePalette(1,&bmp,colors,&stats));
+    failSource=0U;
+    assert(memcmp(colors,saved,sizeof(colors))==0 && releases==5U);
+    le16(sdTheme[1]+28,24U);
+    assert(!EspNativeIndexedBmp_loadThemePalette(1,&bmp,colors,&stats));
+    assert(!sdEnabled[5] && memcmp(colors,saved,sizeof(colors))==0);
+    assert(!EspNativeIndexedBmp_loadThemePalette(3,&bmp,colors,&stats));
+    assert(memcmp(colors,saved,sizeof(colors))==0);
+    puts("FONT THEME PASS: real assets, exact palette, missing/mismatch/I/O/format fallback, no PAK");
     puts("FONT-SD HOST PASS: missing/valid/corrupt geometry/24bpp, "
          "bounded glyph reads, both PAK and texture owners");
     return 0;
