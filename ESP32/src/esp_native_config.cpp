@@ -54,16 +54,32 @@ bool readExact(const char* path, ConfigSettings* out) {
     return true;
 }
 
-bool writeExact(const char* path, uint8_t percent, uint8_t orientation,
-                uint8_t theme) {
+// Yield only between complete filesystem operations; Core0 owns a separate
+// read-only audio File. Keep the existing single-writer recovery protocol.
+template <typename Operation>
+bool configMutation(EspSdAudioGate::MainGuard& tx, const char* name, Operation operation) {
+    tx.prepareWrite();
+    const bool ok = operation();
+    tx.finishWrite(name);
+    tx.checkpoint();
+    return ok;
+}
+
+bool writeExact(EspSdAudioGate::MainGuard& tx, const char* path,
+                uint8_t percent, uint8_t orientation, uint8_t theme) {
     uint8_t bytes[ESP_NATIVE_CONFIG_BYTES];
     if (!EspNativeConfigCodec_encodeWithTheme(percent, orientation, theme, bytes)) return false;
-    File file = SD.open(path, FILE_WRITE);
-    if (!file) return false;
-    const bool wrote = file.write(bytes, sizeof(bytes)) == sizeof(bytes);
-    file.flush();
+    File file;
+    if (!configMutation(tx, "config-open", [&]() {
+        file = SD.open(path, FILE_WRITE);
+        return static_cast<bool>(file);
+    })) return false;
+    const bool wrote = configMutation(tx, "config-write", [&]() {
+        return file.write(bytes, sizeof(bytes)) == sizeof(bytes);
+    });
+    (void)configMutation(tx, "config-flush", [&]() { file.flush(); return true; });
     const bool sizeOk = file.size() == sizeof(bytes);
-    file.close();
+    (void)configMutation(tx, "config-close", [&]() { file.close(); return true; });
     return wrote && sizeOk;
 }
 
@@ -91,7 +107,6 @@ void applyLoaded(const char* source, const ConfigSettings& loaded,
 /* All SD mutations are here. Never discard an intact backup when primary
  * is corrupt, and never touch the active physical orientation on failure. */
 int saveSettings(uint8_t percent, uint8_t orientation, uint8_t theme) {
-    EspSdAudioGate::MainGuard sdTransaction;
     bool oldMoved = false;
     if (!configSdReady || !Esp32Backlight_isReady() ||
         !Esp32Orientation_isReady() ||
@@ -104,41 +119,49 @@ int saveSettings(uint8_t percent, uint8_t orientation, uint8_t theme) {
         return 0;
     }
 
-    if (verify(kConfigPath, percent, orientation, theme)) {
-        Serial.printf("[NATIVECONFIG] SAVE unchanged brightness=%u orientation=%u version=3 theme=%u write=no\n",
+    {
+        EspSdAudioGate::MainGuard sdRead;
+        if (verify(kConfigPath, percent, orientation, theme)) {
+            Serial.printf("[NATIVECONFIG] SAVE unchanged brightness=%u orientation=%u version=3 theme=%u write=no\n",
                       (unsigned)percent, (unsigned)orientation, (unsigned)theme);
-        return 1;
+            return 1;
+        }
     }
 
-    if (SD.exists(kTempPath) && !SD.remove(kTempPath)) {
+    // The reserve handshake must run BEFORE taking the physical SD mutex.
+    EspSdAudioGate::SaveReserveGuard audioReserve;
+    (void)audioReserve;
+    EspSdAudioGate::MainGuard sdTransaction;
+    if (SD.exists(kTempPath) && !configMutation(sdTransaction, "config-remove", [&]() { return SD.remove(kTempPath); })) {
         Serial.println("[NATIVECONFIG] SAVE failed stage=stale-temp-remove");
         return 0;
     }
-    if (!writeExact(kTempPath, percent, orientation, theme) ||
+    if (!writeExact(sdTransaction, kTempPath, percent, orientation, theme) ||
         !verify(kTempPath, percent, orientation, theme)) {
-        (void)SD.remove(kTempPath);
+        (void)configMutation(sdTransaction, "config-remove", [&]() { return SD.remove(kTempPath); });
         Serial.println("[NATIVECONFIG] SAVE failed stage=temp-write-verify");
         return 0;
     }
 
+    sdTransaction.checkpoint();
     if (SD.exists(kConfigPath)) {
         ConfigSettings stored{};
         ConfigSettings recovered{};
         if (!readExact(kConfigPath, &stored) &&
             readExact(kBackupPath, &recovered)) {
-            if (!SD.remove(kConfigPath)) {
-                (void)SD.remove(kTempPath);
+            if (!configMutation(sdTransaction, "config-remove", [&]() { return SD.remove(kConfigPath); })) {
+                (void)configMutation(sdTransaction, "config-remove", [&]() { return SD.remove(kTempPath); });
                 Serial.println("[NATIVECONFIG] SAVE failed stage=invalid-primary-remove backup=kept");
                 return 0;
             }
         } else {
-            if (SD.exists(kBackupPath) && !SD.remove(kBackupPath)) {
-                (void)SD.remove(kTempPath);
+            if (SD.exists(kBackupPath) && !configMutation(sdTransaction, "config-remove", [&]() { return SD.remove(kBackupPath); })) {
+                (void)configMutation(sdTransaction, "config-remove", [&]() { return SD.remove(kTempPath); });
                 Serial.println("[NATIVECONFIG] SAVE failed stage=stale-backup-remove");
                 return 0;
             }
-            if (!SD.rename(kConfigPath, kBackupPath)) {
-                (void)SD.remove(kTempPath);
+            if (!configMutation(sdTransaction, "config-rename", [&]() { return SD.rename(kConfigPath, kBackupPath); })) {
+                (void)configMutation(sdTransaction, "config-remove", [&]() { return SD.remove(kTempPath); });
                 Serial.println("[NATIVECONFIG] SAVE failed stage=backup-rename");
                 return 0;
             }
@@ -146,16 +169,18 @@ int saveSettings(uint8_t percent, uint8_t orientation, uint8_t theme) {
         }
     }
 
-    if (!SD.rename(kTempPath, kConfigPath) ||
+    sdTransaction.checkpoint();
+    if (!configMutation(sdTransaction, "config-rename", [&]() { return SD.rename(kTempPath, kConfigPath); }) ||
         !verify(kConfigPath, percent, orientation, theme)) {
-        (void)SD.remove(kTempPath);
-        (void)SD.remove(kConfigPath);
-        if (oldMoved) (void)SD.rename(kBackupPath, kConfigPath);
+        (void)configMutation(sdTransaction, "config-remove", [&]() { return SD.remove(kTempPath); });
+        (void)configMutation(sdTransaction, "config-remove", [&]() { return SD.remove(kConfigPath); });
+        if (oldMoved) (void)configMutation(sdTransaction, "config-rename", [&]() { return SD.rename(kBackupPath, kConfigPath); });
         Serial.println("[NATIVECONFIG] SAVE failed stage=promote-or-readback rollback=attempted");
         return 0;
     }
 
-    if (SD.exists(kBackupPath)) (void)SD.remove(kBackupPath);
+    sdTransaction.checkpoint();
+    if (SD.exists(kBackupPath)) (void)configMutation(sdTransaction, "config-remove", [&]() { return SD.remove(kBackupPath); });
     Serial.printf("[NATIVECONFIG] SAVE result=committed version=3 brightness=%u orientation=%s theme=%u bytes=12 path=%s backup=retired\n",
                   (unsigned)percent, orientation ? "INVERSE" : "NORMAL",
                   (unsigned)theme, kConfigPath);
