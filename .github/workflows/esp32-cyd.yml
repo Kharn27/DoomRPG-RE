@@ -1274,6 +1274,7 @@ jobs:
           python ESP32/test/cyd_test_storage_transaction_host.py
           gcc -Wall -Wextra -Werror -IESP32/include ESP32/test/notebook_checkpoint_host.c -o /tmp/notebook_checkpoint_host
           /tmp/notebook_checkpoint_host
+          python ESP32/test/notebook_workspace_host.py
           python ESP32/test/cyd_test_live_lazy_owners_host.py
           python ESP32/test/cyd_test_entry_status_host.py
           python ESP32/test/cyd_test_ui_host.py
