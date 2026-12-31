@@ -81,7 +81,7 @@ rouge ; un **deuxième tap après relâchement** confirme.
   dans Entrance (`/intro.bsp`). Pendant l'intro, toucher l'écran
   révèle le texte en cours ou passe à la suite ; la dernière
   confirmation libère les assets de l'intro avant de charger la map.
-- **Load Game** : liste native de **10 slots sur 2 pages**, armement
+- **Load Game** : liste native de **20 slots sur 7 pages** (4 pages en fallback classique), armement
   puis confirmation de la sauvegarde choisie. Reprend directement
   carte et état natif sans rejouer l'intro. Les saves **V13**
   incluent notamment ressources, scripts, lignes, caisses,

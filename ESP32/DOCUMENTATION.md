@@ -174,11 +174,13 @@ Reference: [AI/gameplay](reference/gameplay-ai.md),
 ## 6. SAVE/LOAD, binary compatibility and statistics
 
 Authoritative codec: [src/esp_native_gameplay_save.cpp](src/esp_native_gameplay_save.cpp).
-At this baseline production has ten slots `/DoomRPG-ESP32-slot01.sav` through
-`slot10.sav` at SD root, adjacent `.tmp` and `.bak`, plus legacy
+Production supports twenty manual slots `/DoomRPG-ESP32-slot01.sav` through
+`slot20.sav` at SD root, adjacent `.tmp` and `.bak`, plus legacy
 `/DoomRPG-ESP32.sav` and backup paths. Do not assume a proposed future directory
-is already implemented. Diagnostic builds use only `/CYDTEST-slot01..10.sav`
+is already implemented. Diagnostic builds use only `/CYDTEST-slot01..20.sav`
 and their temp/backup paths, with no legacy fallback. Never use player saves in tests.
+Graphical selectors use seven pages of three rows (two on the final page);
+classic fallback uses four pages of five rows. Physical CYD validation is pending.
 
 Current writer selects V13 (DRPGSV13); V1–V13 decode paths exist, but presence of
 a decoder does not establish every old physical save migration tested.

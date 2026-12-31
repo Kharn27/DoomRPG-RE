@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """P7h5c-b exact inverse to the P7h5c-R diagnostic UI source blobs."""
 import hashlib
+from cyd_test_ui_inverse import LOAD_SAVE_POLISH, LOAD_SAVE_EXPANSION
 
 MIGRATIONS = {
   "ESP32/src/esp_inventory_ui.cpp": [
@@ -55,7 +56,7 @@ MIGRATIONS = {
   "ESP32/src/esp_load_save_ui.cpp": [
     [
       "CydTestResult setupUi(void*,uint8_t id){\n    return id>=1U && id<=8U && CydTestFixture_idle()?CYD_TEST_PASS:CYD_TEST_FAIL;\n}",
-      "CydTestResult setupUi(void*,uint8_t id){\n    return CydTestFixture_idleCase(id,8U);\n}",
+      "CydTestResult setupUi(void*,uint8_t id){\n    return CydTestFixture_idleCase(id,14U);\n}",
       1
     ]
   ],
@@ -84,6 +85,7 @@ MIGRATIONS = {
     ]
   ]
 }
+MIGRATIONS["ESP32/src/esp_load_save_ui.cpp"].extend(LOAD_SAVE_POLISH+LOAD_SAVE_EXPANSION)
 SOURCE_BLOBS = {
   "ESP32/src/esp_inventory_ui.cpp": "4b238d303acff1a24eb17fdcec1e05a44a88c74d",
   "ESP32/src/esp_arsenal_ui.cpp": "a65bbc3b0261d1dab75370fea0df81fb5a3843d7",

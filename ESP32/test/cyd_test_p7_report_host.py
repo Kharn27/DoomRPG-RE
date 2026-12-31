@@ -111,7 +111,7 @@ for name,tag,n in (("arsenal_ui","ARSENAL-UI",4),("inventory_ui","INVENTORY-UI",
 load=[]
 # Independently pinned geometry: focus 0,1,2 pulse bands 6,6,7;
 # region masks derived from source rows 58..102,104..148,150..194.
-for i,(page,mode,focus) in enumerate([(1,"LOAD",0),(2,"LOAD",1),(3,"LOAD",2),(4,"LOAD",0),(1,"SAVE",1),(2,"SAVE",2),(3,"SAVE",0),(4,"SAVE",0)],1):
+for i,(page,mode,focus) in enumerate([(1,"LOAD",0),(2,"LOAD",1),(3,"LOAD",2),(4,"LOAD",0),(1,"SAVE",1),(2,"SAVE",2),(3,"SAVE",0),(4,"SAVE",0),(5,"LOAD",2),(6,"LOAD",0),(7,"LOAD",0),(5,"SAVE",2),(6,"SAVE",0),(7,"SAVE",0)],1):
     row_masks=(0x00001f80,0x0007e000,0x01fc0000)
     row=row_masks[focus]
     nxt=row_masks[(focus+1)%3] if page!=4 else row
@@ -123,7 +123,7 @@ for i,(page,mode,focus) in enumerate([(1,"LOAD",0),(2,"LOAD",1),(3,"LOAD",2),(4,
         records.append(f"LOADUI-REGION PASS page={page} mode={mode} mask={mask:08x} bands={mask.bit_count()} skipped={30-mask.bit_count()} fastSource=ROM referenceSource=SD userIO=0")
     records.append("LOADUI-LEASE PASS reads=3 open=0 userIO=0")
     load.append(records)
-log=ui_campaign("load_ui_rgb",load)
+log=ui_campaign("load_ui_rgb",load[:8])
 assert check(log)["cases"]==8
 for j,l in enumerate(log):
     if l.startswith("LOADUI-"):
@@ -132,7 +132,25 @@ for j,l in enumerate(log):
 for old,new in (("capacity=2960","capacity=2961"),("fastSource=ROM","fastSource=SD"),("userIO=0","userIO=1"),("reads=3","reads=2"),("mask=00301f80","mask=00301f81"),("bright=0","bright=1")):
     assert old in capture(log)
     reject([l.replace(old,new) for l in log])
-print("P7 UI suite witnesses: 21 cases, exact order and negative mutations PASS")
+# Current 20-slot layout extends the same suite IDs, with a two-row last page.
+import copy
+expanded=copy.deepcopy(manifest)
+for item in expanded["suites"]:
+    if item["name"]=="load_ui_rgb":item.update(cases=14,case_ids=list(range(1,15)))
+    if item["name"]=="save_isolation":item.update(cases=20,case_ids=list(range(1,21)))
+expanded["registered_cases"]+=16
+current=[l.replace("suite=load_ui_rgb cases=8 ","suite=load_ui_rgb cases=14 ")
+          .replace("suite=save_isolation cases=10 ","suite=save_isolation cases=20 ")
+         for l in ui_campaign("load_ui_rgb",load)]
+assert parse(capture(current),sha,"inverted",min_full=0,manifest=expanded)["cases"]==14
+for original,wrong in (("page=7 mode=SAVE","page=8 mode=SAVE"),("page=7 mode=LOAD","page=6 mode=LOAD")):
+    try:
+        parse(capture([l.replace(original,wrong) for l in current]),sha,"inverted",min_full=0,manifest=expanded)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("accepted wrong expanded UI page")
+print("P7 UI suite witnesses: 21 historical cases and 6 new RGB cases, exact order and negative mutations PASS")
 
 
 # P7 strict MONSTER-REVEAL: source event 71, both activation samples,

@@ -65,15 +65,15 @@ assert "Esp32PlatformVideo_presentBase()" in level
 system = load("ESP32/src/esp_native_gameplay_save.cpp")
 
 # Both page chevrons (LOAD GAME and HUB SAVE/LOAD) now use the same real
-# industrial painter; their four touch rectangles and page predicates remain
-# exactly as before. No extra framebuffer or read of slot data for styling.
+# industrial painter; their four touch rectangles remain
+# exactly as before; predicates use the shared page limit. No extra framebuffer or read of slot data for styling.
 nav = system.split("void drawSlotNav(", 1)[1].split("bool paintSaveOverlay(", 1)[0]
 assert "EspMainMenuSkin_paintNavKey(" in nav
 assert "fillRect(fb" not in nav and "drawRect(fb" not in nav
 assert "118, top, 156, bottom, next ? 1 : 0, enabled ? 1 : 0" in nav
 for call in (
-    "drawSlotNav(fb, 49, 78, false, first != 1U);",
-    "drawSlotNav(fb, 83, 112, true, first == 1U);",
+    "drawSlotNav(fb, 49, 78, false, page != 0U);",
+    "drawSlotNav(fb, 83, 112, true, page+1U < ESP_LOAD_SAVE_CLASSIC_PAGES);",
 ):
     assert call in system
 assert "drawSlotNav(fb, kMainLoadPreviousTop, kMainLoadPreviousBottom," in system
@@ -99,11 +99,11 @@ assert 'fillRect(fb, 45, 19, 114, 19, EspMainMenuSkin_uiAccentDim());' in main_l
 assert 'fillRect(fb, 73, 19, 86, 19, EspMainMenuSkin_uiAccent());' in main_load
 assert '"LOAD GAME", 0, 1)) return;' in main_load
 assert '"LOAD - PAGE' not in main_load
-assert 'snprintf(text, sizeof(text), "%u/2", first == 1U ? 1U : 2U);' in main_load
+assert 'snprintf(text, sizeof(text), "%u/%u", page+1U,(unsigned)ESP_LOAD_SAVE_CLASSIC_PAGES);' in main_load
 assert "EspNativeGameplayHubTouchUi_drawMiniText(" in main_load
 assert "fb, text, 137, 99, EspMainMenuSkin_uiAccent());" in main_load
 assert main_load.index("drawSlotNav(fb, kMainLoadNextTop, kMainLoadNextBottom,") < main_load.index(
-    'snprintf(text, sizeof(text), "%u/2",')
+    'snprintf(text, sizeof(text), "%u/%u",')
 assert 90 < 99 and 99 + 5 <= 118  # fraction under DOWN in safe foot
 assert (137 - 5, 137 + 5) == (132, 142)  # 3 glyphs x 3 + gaps=11px
 assert 111 < 132  # fraction cannot collide with BACK on same y band
@@ -141,13 +141,13 @@ assert "kMainLoadNextTop = 61;" in system
 assert "kMainLoadNextBottom = 90;" in system
 assert "(y - kMainLoadFirstSlotTop) /" in main_tap
 assert "y >= kMainLoadPreviousTop && y <= kMainLoadNextBottom" in main_tap
-assert "y < kMainLoadNextTop || page != 1U" in main_tap
+assert "y < kMainLoadNextTop || page+1U >= ESP_LOAD_SAVE_CLASSIC_PAGES" in main_tap
 assert "slotArmed = 0U;" in main_tap
 assert "mainSlotReady = 1U;" in main_tap
 assert "EspMainMenuSkin_paintModalTitleStencil(" not in hub_slots
-assert '"%s - PAGE %u/2"' in hub_slots
-assert "drawSlotNav(fb, 49, 78, false, first != 1U);" in hub_slots
-assert "drawSlotNav(fb, 83, 112, true, first == 1U);" in hub_slots
+assert '"%s - PAGE %u/%u"' in hub_slots
+assert "drawSlotNav(fb, 49, 78, false, page != 0U);" in hub_slots
+assert "drawSlotNav(fb, 83, 112, true, page+1U < ESP_LOAD_SAVE_CLASSIC_PAGES);" in hub_slots
 
 # HUB owns exactly its 160x120 framebuffer, and navigation remains within
 # the pre-existing tabs, inventory, notebook, weapons and SYSTEM controls.

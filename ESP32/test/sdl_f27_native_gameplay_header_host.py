@@ -298,6 +298,13 @@ def original_body_parity() -> None:
                 assert current.count(block) == 1, "P6c stats ownership drift"
                 current = current.replace(block, b"", 1)
         if filename == "esp_native_gameplay_player_death.c":
+            for new, old in (
+                (b'#include "esp_load_save_ui.h"\n', b''),
+                (b'printf("[DEATHMENU] SLOT-OPEN slots=%u choice=required\\n",(unsigned)ESP_LOAD_SAVE_SLOTS);',
+                 b'printf("[DEATHMENU] SLOT-OPEN slots=10 choice=required\\n");'),
+            ):
+                assert current.count(new)==1, "20-slot death selector delta drift"
+                current=current.replace(new,old,1)
             from uac_sd_history import restore_pre_uac_sd_death
             current = restore_pre_uac_sd_death(current.decode("utf-8")).encode("utf-8")
         if filename == "esp_native_gameplay_weapon.c":

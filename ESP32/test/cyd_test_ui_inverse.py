@@ -26,7 +26,48 @@ MIGRATIONS = {
 ]
 }
 # P7h5c-b admission is inverted first, preserving the original P7h5c blob.
-MIGRATIONS["ESP32/src/esp_load_save_ui.cpp"].append(["CydTestResult setupUi(void*,uint8_t id){\n    return id>=1U && id<=8U && CydTestFixture_idle()?CYD_TEST_PASS:CYD_TEST_FAIL;\n}","CydTestResult setupUi(void*,uint8_t id){\n    return CydTestFixture_idleCase(id,8U);\n}",1])
+MIGRATIONS["ESP32/src/esp_load_save_ui.cpp"].append(["CydTestResult setupUi(void*,uint8_t id){\n    return id>=1U && id<=8U && CydTestFixture_idle()?CYD_TEST_PASS:CYD_TEST_FAIL;\n}","CydTestResult setupUi(void*,uint8_t id){\n    return CydTestFixture_idleCase(id,14U);\n}",1])
+# SAVE/LOAD presentation polish: preserve both immutable historical blobs.
+LOAD_SAVE_POLISH = [
+  [
+    "if(old.focus!=next.focus)mask|=bandsFor(64,170);",
+    "if(old.focus!=next.focus || old.selected!=next.selected)mask|=bandsFor(64,170);",
+    1
+  ],
+  [
+    "text(band,top,v,55,y+4,188,9,12,white);\n            text(band,top,row.map,70,y+20,188,8,11,green);",
+    "text(band,top,row.map,55,y+4,188,9,12,white);\n            text(band,top,v,70,y+20,188,8,11,green);",
+    1
+  ],
+  [
+    "    const EspLoadSaveRow& selected=r.rows[r.focus];\n    const bool known=selected.status==ESP_LOAD_SAVE_HEADER;\n    snprintf(v,sizeof(v),\"SLOT %02u\",(unsigned)selected.slot);\n    text(band,top,v,206,64,306,8,10,amber,true);\n    if(known)formatSlotDuration(selected,v,sizeof(v));\n    else strcpy(v,selected.status==ESP_LOAD_SAVE_EMPTY?\"VIDE\":\"INVALIDE\");\n    text(band,top,v,206,80,306,8,11,\n         known && selected.elapsedStatus!=ESP_LOAD_SAVE_TIME_UNKNOWN?green:grey,true);\n    const char* labels[]={\"SANTE\",\"ARMURE\",\"CREDITS\"};\n    for(int i=0;i<3;++i){\n        if(!known)strcpy(v,\"--\");\n        else if(i==0)snprintf(v,sizeof(v),\"%u/%u\",(unsigned)selected.hp,(unsigned)selected.maxHp);\n        else if(i==1)snprintf(v,sizeof(v),\"%u/%u\",(unsigned)selected.armor,(unsigned)selected.maxArmor);\n        else snprintf(v,sizeof(v),\"%lu\",(unsigned long)selected.credits);\n        text(band,top,labels[i],222,104+14*i,265,6,9,white);\n        const int a=strlen(v)>7?4:6;\n        text(band,top,v,267,104+14*i,309,a,9,known?green:grey,true);\n    }\n    const char* prompt=r.rejected?\"SAVE INVALIDE\":!r.armed?\"CHOISIR SLOT\":\n        !r.saving?\"CONFIRMER LOAD\":selected.status==ESP_LOAD_SAVE_EMPTY?\"CONFIRMER SAVE\":\"ECRASER SAVE\";\n    text(band,top,prompt,204,160,308,7,10,amber,true);\n",
+    "    if(r.selected){\n        const EspLoadSaveRow& selected=r.rows[r.focus];\n        const bool known=selected.status==ESP_LOAD_SAVE_HEADER;\n        snprintf(v,sizeof(v),\"SLOT %02u\",(unsigned)selected.slot);\n        text(band,top,v,206,64,306,8,10,amber,true);\n        if(known)formatSlotDuration(selected,v,sizeof(v));\n        else strcpy(v,selected.status==ESP_LOAD_SAVE_EMPTY?\"VIDE\":\"INVALIDE\");\n        text(band,top,v,206,80,306,8,11,\n             known && selected.elapsedStatus!=ESP_LOAD_SAVE_TIME_UNKNOWN?green:grey,true);\n        const char* labels[]={\"SANTE\",\"ARMURE\",\"CREDITS\"};\n        for(int i=0;i<3;++i){\n            if(!known)strcpy(v,\"--\");\n            else if(i==0)snprintf(v,sizeof(v),\"%u/%u\",(unsigned)selected.hp,(unsigned)selected.maxHp);\n            else if(i==1)snprintf(v,sizeof(v),\"%u/%u\",(unsigned)selected.armor,(unsigned)selected.maxArmor);\n            else snprintf(v,sizeof(v),\"%lu\",(unsigned long)selected.credits);\n            text(band,top,labels[i],222,104+14*i,265,6,9,white);\n            const int a=strlen(v)>7?4:6;\n            text(band,top,v,267,104+14*i,309,a,9,known?green:grey,true);\n        }\n        const char* prompt=r.rejected?\"SAVE INVALIDE\":!r.armed?\"CHOISIR SLOT\":\n            !r.saving?\"CONFIRMER LOAD\":selected.status==ESP_LOAD_SAVE_EMPTY?\"CONFIRMER SAVE\":\"ECRASER SAVE\";\n        text(band,top,prompt,204,160,308,7,10,amber,true);\n    }\n",
+    1
+  ],
+  [
+    "r.armed=1U;r.bright=1U;r.loadEnabled=1U;",
+    "r.armed=1U;r.bright=1U;r.loadEnabled=1U;r.selected=1U;",
+    1
+  ]
+]
+MIGRATIONS["ESP32/src/esp_load_save_ui.cpp"].extend(LOAD_SAVE_POLISH)
+LOAD_SAVE_EXPANSION = [
+  [
+    "    r.page=(id-1U)%4U;\n    r.saving=id>4U;\n    r.focus=r.page==3U?0U:(id-1U)%3U;",
+    "    // Retain original case IDs 1..8; append pages 5..7 for LOAD then SAVE.\n    r.page=id<=8U?(id-1U)%4U:4U+(id-9U)%3U;\n    r.saving=(id>=5U && id<=8U) || id>=12U;\n    r.focus=(r.page==3U || r.page==ESP_LOAD_SAVE_PAGES-1)?0U:(id-1U)%3U;",
+    1
+  ],
+  [
+    "\"load_ui_rgb\",8,",
+    "\"load_ui_rgb\",14,",
+    1
+  ]
+]
+MIGRATIONS["ESP32/src/esp_load_save_ui.cpp"].extend(LOAD_SAVE_EXPANSION)
+MIGRATIONS["ESP32/src/cyd_test_save_suite.cpp"] = [
+    ["id<=10U","id<=ESP_LOAD_SAVE_SLOTS",1],
+    ['"save_isolation",10,','"save_isolation",ESP_LOAD_SAVE_SLOTS,',1],
+]
 SOURCE_BLOBS = {"ESP32/src/esp_load_save_ui.cpp": "9d739343eb2234bcfb1762fb4020fa5f67cfc401"}
 def restore_ui(path, source):
     for old,new,count in reversed(MIGRATIONS.get(path, ())):
