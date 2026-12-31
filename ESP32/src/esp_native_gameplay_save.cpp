@@ -96,7 +96,7 @@ static EspLoadSaveReport artReport{};
 static uint32_t artPulseAt=0U;
 const char* activeReadPath = kSavePath;
 void selectSaveSlot(uint8_t slot) {
-    if (slot < 1U || slot > 10U) return;
+    if (slot < 1U || slot > ESP_LOAD_SAVE_SLOTS) return;
     activeSlot = slot;
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
     snprintf(kSavePath, sizeof(kSavePath), "/CYDTEST-slot%02u.sav", (unsigned)slot);
@@ -3492,7 +3492,7 @@ static uint8_t previewSlotCore(uint8_t slot, NativeSaveCore* outCore,
     NativeSaveCore core;
     bool occupied = false;
     const char* candidates[4];
-    if (!outCore || slot < 1U || slot > 10U) return ESP_LOAD_SAVE_EMPTY;
+    if (!outCore || slot < 1U || slot > ESP_LOAD_SAVE_SLOTS) return ESP_LOAD_SAVE_EMPTY;
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
     snprintf(path, sizeof(path), "/CYDTEST-slot%02u.sav",
              (unsigned)slot);
@@ -3524,7 +3524,7 @@ static uint8_t previewSlotCore(uint8_t slot, NativeSaveCore* outCore,
 }
 
 bool formatSlotCaption(uint8_t slot, bool armed, char* out, size_t capacity) {
-    if (!out || !capacity || slot<1U || slot>10U) return false;
+    if (!out || !capacity || slot<1U || slot>ESP_LOAD_SAVE_SLOTS) return false;
     NativeSaveCore core;
     char sector[12];
     const uint8_t status=previewSlotCore(slot,&core);
@@ -3677,13 +3677,14 @@ bool paintSaveOverlay(void) {
 #endif
     if (slotMode != 0U) {
         if(paintArtSlots())return true;
-        const uint8_t first = slotFocus <= 5U ? 1U : 6U;
+        const unsigned page=EspLoadSave_classicPage(slotFocus);
+        const uint8_t first=(uint8_t)EspLoadSave_classicFirst(page);
         char label[40];
         fillRect(fb, 2, 21, 157, 118, ESP_HUB_COLOR_BG);
-        snprintf(label, sizeof(label), "%s - PAGE %u/2", slotMode == 1U ? "SAVE" : "LOAD",
-                 first == 1U ? 1U : 2U);
+        snprintf(label, sizeof(label), "%s - PAGE %u/%u", slotMode == 1U ? "SAVE" : "LOAD",
+                 page+1U,(unsigned)ESP_LOAD_SAVE_CLASSIC_PAGES);
         drawCenteredWord(fb, 60, 35, label, EspMainMenuSkin_uiAccent());
-        for (uint8_t row = 0U; row < 5U; ++row) {
+        for (uint8_t row = 0U; row < ESP_LOAD_SAVE_CLASSIC_ROWS; ++row) {
             const uint8_t slot = first + row;
             const int top = 47 + row * 14;
             const bool focused = slot == slotFocus;
@@ -3697,8 +3698,8 @@ bool paintSaveOverlay(void) {
                              available ? (focused ? ESP_HUB_COLOR_GREEN : ESP_HUB_COLOR_IVORY)
                                        : ESP_HUB_COLOR_STEEL_DARK);
         }
-        drawSlotNav(fb, 49, 78, false, first != 1U);
-        drawSlotNav(fb, 83, 112, true, first == 1U);
+        drawSlotNav(fb, 49, 78, false, page != 0U);
+        drawSlotNav(fb, 83, 112, true, page+1U < ESP_LOAD_SAVE_CLASSIC_PAGES);
         return Esp32PlatformVideo_present();
     }
 
@@ -3784,7 +3785,8 @@ static void paintMainSlots(void) {
     if(paintArtSlots())return;
     uint16_t* fb = static_cast<uint16_t*>(Esp32PlatformVideo_framebuffer());
     if (!fb || Esp32PlatformVideo_framebufferSizeBytes() != 38400U) return;
-    const uint8_t first = slotFocus <= 5U ? 1U : 6U;
+    const unsigned page=EspLoadSave_classicPage(slotFocus);
+    const uint8_t first=(uint8_t)EspLoadSave_classicFirst(page);
     char text[40];
     fillRect(fb, 0, 0, 159, 119, ESP_HUB_COLOR_BG);
     /* Compact title: nine-row glyphs at y6..14, accent line at y19.
@@ -3795,7 +3797,7 @@ static void paintMainSlots(void) {
             fb, DOOMRPG_LOGICAL_WIDTH, DOOMRPG_LOGICAL_WIDTH,
             DOOMRPG_LOGICAL_HEIGHT, 28, 2, 131, 18,
             "LOAD GAME", 0, 1)) return;
-    for (uint8_t row = 0U; row < 5U; ++row) {
+    for (uint8_t row = 0U; row < ESP_LOAD_SAVE_CLASSIC_ROWS; ++row) {
         const uint8_t slot = first + row;
         const int y = kMainLoadFirstSlotTop + row * kMainLoadSlotPitch;
         const bool focused = slot == slotFocus;
@@ -3808,12 +3810,12 @@ static void paintMainSlots(void) {
                                   : ESP_HUB_COLOR_STEEL_DARK);
     }
     drawSlotNav(fb, kMainLoadPreviousTop, kMainLoadPreviousBottom,
-                false, first != 1U);
+                false, page != 0U);
     drawSlotNav(fb, kMainLoadNextTop, kMainLoadNextBottom,
-                true, first == 1U);
+                true, page+1U < ESP_LOAD_SAVE_CLASSIC_PAGES);
     /* Page fraction stays below DOWN at x132..142/y99..103; it does
      * not overlap the BACK chassis at x34..111/y97..118. */
-    snprintf(text, sizeof(text), "%u/2", first == 1U ? 1U : 2U);
+    snprintf(text, sizeof(text), "%u/%u", page+1U,(unsigned)ESP_LOAD_SAVE_CLASSIC_PAGES);
     EspNativeGameplayHubTouchUi_drawMiniText(
         fb, text, 137, 99, EspMainMenuSkin_uiAccent());
     /* A full 22px BACK plate begins four pixels below the fifth slot
@@ -3839,7 +3841,7 @@ extern "C" int EspNativeGameplaySave_mainSelectorBegin(void) {
     mainArtAllowed=true;mainArtVisible=mainArtCanLoad=mainArtRejected=false;
     selectSaveSlot(1U);
     paintMainSlots();
-    printf("[SAVESLOTS] MAIN-OPEN slots=10 pages=%u art=%u\n",mainArtVisible?(unsigned)ESP_LOAD_SAVE_PAGES:2U,mainArtVisible?1U:0U);
+    printf("[SAVESLOTS] MAIN-OPEN slots=%u pages=%u art=%u\n",(unsigned)ESP_LOAD_SAVE_SLOTS,mainArtVisible?(unsigned)ESP_LOAD_SAVE_PAGES:(unsigned)ESP_LOAD_SAVE_CLASSIC_PAGES,mainArtVisible?1U:0U);
     return 1;
 }
 /* 0 stay, 1 confirmed, -1 back */
@@ -3858,23 +3860,23 @@ extern "C" int EspNativeGameplaySave_mainSelectorTap(int x, int y) {
     if (x >= 118 && x <= 156 &&
         y >= kMainLoadPreviousTop && y <= kMainLoadNextBottom) {
         const bool previous = y <= kMainLoadPreviousBottom;
-        const uint8_t page = slotFocus <= 5U ? 1U : 2U;
-        if ((previous && page != 2U) ||
-            (!previous && (y < kMainLoadNextTop || page != 1U)))
+        const unsigned page=EspLoadSave_classicPage(slotFocus);
+        if ((previous && page == 0U) ||
+            (!previous && (y < kMainLoadNextTop || page+1U >= ESP_LOAD_SAVE_CLASSIC_PAGES)))
             return 0;
-        slotFocus = previous ? 1U : 6U;
+        slotFocus=(uint8_t)EspLoadSave_classicFirst(previous?page-1U:page+1U);
         slotArmed = 0U;slotSelected=false;
         selectSaveSlot(slotFocus);
-        printf("[SAVESLOTS] MAIN-PAGE page=%u via=right-column\n", slotFocus <= 5U ? 1U : 2U);
+        printf("[SAVESLOTS] MAIN-PAGE page=%u via=right-column\n", EspLoadSave_classicPage(slotFocus)+1U);
         paintMainSlots();
         return 0;
     }
     if (x < 7 || x > 113 || y < kMainLoadFirstSlotTop ||
-        y >= kMainLoadFirstSlotTop + 5 * kMainLoadSlotPitch) return 0;
+        y >= kMainLoadFirstSlotTop + ESP_LOAD_SAVE_CLASSIC_ROWS * kMainLoadSlotPitch) return 0;
     const uint8_t row = (uint8_t)((y - kMainLoadFirstSlotTop) /
                                   kMainLoadSlotPitch);
-    const uint8_t selected = (uint8_t)((slotFocus <= 5U ? 1U : 6U) + row);
-    if (selected > 10U) return 0;
+    const uint8_t selected = (uint8_t)(EspLoadSave_classicFirst(EspLoadSave_classicPage(slotFocus)) + row);
+    if (selected > ESP_LOAD_SAVE_SLOTS) return 0;
     slotSelected=true;
     if (selected != slotFocus) { slotFocus = selected; slotArmed = 0U; }
     selectSaveSlot(slotFocus);
@@ -4006,21 +4008,22 @@ extern "C" int EspNativeGameplaySave_touchSlot(int x, int y) {
     if (x >= 118 && x <= 156) {
         const bool previous = y >= 49 && y <= 78;
         const bool next = y >= 83 && y <= 112;
-        const uint8_t page = slotFocus <= 5U ? 1U : 2U;
-        if ((!previous && !next) || (previous && page == 1U) ||
-            (next && page == 2U)) return 1;
-        slotFocus = previous ? 1U : 6U;
+        const unsigned page=EspLoadSave_classicPage(slotFocus);
+        if ((!previous && !next) || (previous && page == 0U) ||
+            (next && page+1U >= ESP_LOAD_SAVE_CLASSIC_PAGES)) return 1;
+        slotFocus=(uint8_t)EspLoadSave_classicFirst(previous?page-1U:page+1U);
         slotArmed = 0U;slotSelected=false;
         selectSaveSlot(slotFocus);
         (void)paintSaveOverlay();
         printf("[SAVESLOTS] PAGE page=%u via=right-column\n",
-               slotFocus <= 5U ? 1U : 2U);
+               EspLoadSave_classicPage(slotFocus)+1U);
         return 1;
     }
     if (x < 7 || x > 113) return 1;
     const uint8_t row = (uint8_t)((y - 47) / 14);
-    if (row >= 5U) return 1;
-    const uint8_t selected = (uint8_t)((slotFocus <= 5U ? 1U : 6U) + row);
+    if (row >= ESP_LOAD_SAVE_CLASSIC_ROWS) return 1;
+    const uint8_t selected = (uint8_t)(EspLoadSave_classicFirst(EspLoadSave_classicPage(slotFocus)) + row);
+    if(selected>ESP_LOAD_SAVE_SLOTS)return 1;
     slotSelected=true;
     if (selected != slotFocus) {
         slotFocus = selected;
@@ -4094,7 +4097,7 @@ extern "C" int EspNativeGameplaySave_hasReadableCheckpoint(void) {
         return readableSaveExists() ? 1 : 0;
     }
     /* MENU_MAIN reads the first valid manual checkpoint, not only slot 1. */
-    for (uint8_t slot = 1U; slot <= 10U; ++slot) {
+    for (uint8_t slot = 1U; slot <= ESP_LOAD_SAVE_SLOTS; ++slot) {
         selectSaveSlot(slot);
         if (readableSaveExists()) return 1;
     }
@@ -4150,7 +4153,7 @@ EspNativeGameplayHub_handleAction(uint8_t action) {
             (action == ESP_NATIVE_GAMEPLAY_ACTION_MOVE_FORWARD ||
              action == ESP_NATIVE_GAMEPLAY_ACTION_MOVE_BACK)) {
             slotFocus = (uint8_t)(1U + ((slotFocus - 1U +
-                (action == ESP_NATIVE_GAMEPLAY_ACTION_MOVE_BACK ? 1U : 9U)) % 10U));
+                (action == ESP_NATIVE_GAMEPLAY_ACTION_MOVE_BACK ? 1U : ESP_LOAD_SAVE_SLOTS-1U)) % ESP_LOAD_SAVE_SLOTS));
             slotArmed = 0U;
             slotSelected=true;
             selectSaveSlot(slotFocus);
@@ -4183,8 +4186,8 @@ EspNativeGameplayHub_handleAction(uint8_t action) {
                 slotFocus = 1U;
                 slotArmed = 0U;slotSelected=false;
                 selectSaveSlot(slotFocus);
-                printf("[SAVESLOTS] OPEN mode=%s slots=10 page=1 legacy=slot1-read-only\n",
-                       slotMode == 1U ? "SAVE" : "LOAD");
+                printf("[SAVESLOTS] OPEN mode=%s slots=%u page=1 legacy=slot1-read-only\n",
+                       slotMode == 1U ? "SAVE" : "LOAD",(unsigned)ESP_LOAD_SAVE_SLOTS);
                 if (!paintSaveOverlay()) return ESP_NATIVE_GAMEPLAY_HUB_IO_FAILED;
                 return ESP_NATIVE_GAMEPLAY_HUB_REDRAWN;
             }
@@ -4375,7 +4378,7 @@ EspNativeGameplayHub_handleAction(uint8_t action) {
 extern "C" int EspNativeGameplaySave_cydTestSlot(uint8_t slot, int* clean) {
     if(!clean)return 0;
     *clean=0;
-    if(slot<1U||slot>10U||slotMode!=0U||mainSlotReady||slotArmed)return 0;
+    if(slot<1U||slot>ESP_LOAD_SAVE_SLOTS||slotMode!=0U||mainSlotReady||slotArmed)return 0;
     selectSaveSlot(slot);
     const bool paths=CydTestStorage::allows(kSavePath)&&
         CydTestStorage::allows(kTempPath)&&CydTestStorage::allows(kBackupPath)&&

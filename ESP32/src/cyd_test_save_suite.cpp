@@ -11,7 +11,7 @@ Context context{};
 CydTestResult setup(void* p,uint8_t id){
     auto& c=*static_cast<Context*>(p);
     c.clean=1;
-    return id>=1U&&id<=10U&&CydTestFixture_idle()?CYD_TEST_PASS:CYD_TEST_FAIL;
+    return id>=1U&&id<=ESP_LOAD_SAVE_SLOTS&&CydTestFixture_idle()?CYD_TEST_PASS:CYD_TEST_FAIL;
 }
 CydTestResult step(void* p,uint8_t id){
     auto& c=*static_cast<Context*>(p);
@@ -35,7 +35,7 @@ int teardown(void* p,uint8_t id){
 }
 }
 extern const CydTestSuite cydTestSaveSuite={
-    "save_isolation",10,30000U,setup,step,teardown,
+    "save_isolation",ESP_LOAD_SAVE_SLOTS,30000U,setup,step,teardown,
     "SAVE ISOLATION",CYD_TEST_RUNTIME_ONLY,&context
 };
 #endif

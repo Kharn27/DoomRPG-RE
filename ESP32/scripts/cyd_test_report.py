@@ -46,10 +46,10 @@ def ui_witness(case, suite, i, line, d):
     if suite in UI_CASE_TAGS:
         require(stage==0 and line==f"{UI_CASE_TAGS[suite]} PASS case={i}", "invalid UI completion witness")
     else:
-        require(suite=="load_ui_rgb" and 1<=i<=8 and stage<7, "unexpected UI witness")
-        page=(i-1)%4+1
-        focus=0 if page==4 else (i-1)%3
-        mode="SAVE" if i>4 else "LOAD"
+        require(suite=="load_ui_rgb" and 1<=i<=14 and stage<7, "unexpected UI witness")
+        page=(i-1)%4+1 if i<=8 else 5+(i-9)%3
+        focus=0 if page in (4,7) else (i-1)%3
+        mode="SAVE" if 5<=i<=8 or i>=12 else "LOAD"
         def row_mask(f):
             return sum(1<<b for b in range((58+46*f)//8,(58+46*f+44+7)//8))
         def band_mask(lo,hi):
@@ -1196,7 +1196,7 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None, manifest
                     if suite=="resident_rollback":
                         require(registry[suite][:2]==(11,"runtime-only") and case["resident"] and case["rollback"] and case["residentOwner"], "missing resident lifecycle witnesses")
                     if suite=="save_isolation":
-                        require(registry[suite][:2]==(10,"runtime-only") and case["saveIsolation"] and case["saveOwner"], "missing save isolation witnesses")
+                        require(registry[suite][:2] in ((10,"runtime-only"),(20,"runtime-only")) and case["saveIsolation"] and case["saveOwner"], "missing save isolation witnesses")
                     if suite=="subtype10":
                         require(case["entryStatus"] and case["liveSpawn"] and case["liveActive"] and case["liveReclaim"] and case["liveOwner"],"missing subtype10 baseline lifecycle")
                     if suite=="pickup_blink":
@@ -1238,6 +1238,8 @@ def parse(log, sha, profile, min_full=1, required=(), first_suite=None, manifest
                     if suite=="mission_stats":
                         require(registry[suite][:2]==(1,"live-gameplay") and case["liveSpawn"] and case["missionResource"] and case["missionDynamic"] and case["missionFinal"] and case["liveReclaim"] and case["liveOwner"], "missing mission fixture lifecycle witnesses")
                     if suite in UI_CASE_TAGS or suite=="load_ui_rgb":
+                        if suite=="load_ui_rgb":
+                            require(registry[suite][:2] in ((8,"runtime-only"),(14,"runtime-only")), "invalid load UI case count")
                         if manifest is not None or case.get("uiStage",0):
                             require(case.get("uiStage",0)==(7 if suite=="load_ui_rgb" else 1), "missing UI witnesses")
                     if suite=="credits_scroll":

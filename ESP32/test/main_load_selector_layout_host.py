@@ -79,8 +79,8 @@ hub_start = source.index("bool paintSaveOverlay(void) {")
 hub_end = source.index("}  // namespace", hub_start)
 hub = source[hub_start:hub_end]
 assert "const int top = 47 + row * 14;" in hub
-assert "drawSlotNav(fb, 49, 78, false, first != 1U);" in hub
-assert "drawSlotNav(fb, 83, 112, true, first == 1U);" in hub
+assert "drawSlotNav(fb, 49, 78, false, page != 0U);" in hub
+assert "drawSlotNav(fb, 83, 112, true, page+1U < ESP_LOAD_SAVE_CLASSIC_PAGES);" in hub
 assert 'drawCenteredWord(fb, 60, 35, label,' in hub
 assert "if (slotMode != 0U)" in hub
 
@@ -104,7 +104,9 @@ constexpr uint16_t ESP_HUB_COLOR_STEEL_DARK = 0x4444;
 constexpr uint16_t ESP_HUB_COLOR_GREEN = 0x5555;
 constexpr uint16_t ESP_HUB_COLOR_IVORY = 0x6666;
 static uint8_t slotMode = 0, slotFocus = 1, slotArmed = 0, mainSlotReady = 0;
-static uint8_t selectedSaveSlot = 1;
+static uint8_t activeSlot = 1;
+#define selectedSaveSlot activeSlot
+static char kSavePath[48],kTempPath[52],kBackupPath[52],kLogPath[52];
 static bool slotSelected=false;
 static bool mainArtAllowed=false,mainArtVisible=false,mainArtCanLoad=false,mainArtRejected=false;
 static bool artPresentOk=false;
@@ -130,7 +132,7 @@ struct NativeSaveCore {
 };
 uint8_t previewSlotCore(uint8_t slot,NativeSaveCore* core,EspLoadSaveRow* preview) {
     ++previewReads;
-    if(slot==4 || slot==7 || slot==9) {
+    if(slot==4 || slot==7 || slot==9 || slot==11 || slot==20) {
         core->targetMapId=2;core->player.level=3;
         core->player.param1=0x140a281e;core->player.credits=1234;
         if(slot==4 || slot==7){
@@ -176,10 +178,13 @@ void drawSlotNav(uint16_t*, int t, int b, bool, bool) {
 }
 bool formatSlotCaption(uint8_t slot, bool, char* out, size_t capacity) {
     std::snprintf(out, capacity, "SLOT %u", unsigned(slot));
-    return slot == 4 || slot == 7;
+    return slot == 4 || slot == 7 || slot == 11 || slot == 20;
 }
-void selectSaveSlot(uint8_t slot) { selectedSaveSlot = slot; }
-bool readableSaveExists(void) { ++fullValidations; return slotFocus == 4 || slotFocus == 7; }
+static bool onlyLast=false;
+bool readableSaveExists(void) {
+    ++fullValidations;
+    return onlyLast?activeSlot==20:activeSlot==4 || activeSlot==7 || activeSlot==11 || activeSlot==20;
+}
 int EspMainMenuSkin_paintPlate(uint16_t*, int, int, int,
                                int l, int t, int r, int b, int state) {
     assert(l == 34 && r == 111 && state == ESP_MAIN_MENU_SKIN_IDLE);
@@ -203,8 +208,7 @@ int EspMainMenuSkin_paintText(uint16_t*, int, int, int,
 }
 void EspNativeGameplayHubTouchUi_drawMiniText(uint16_t*, const char* text,
                                                  int x, int y, uint16_t) {
-    assert(x == 137 && (!std::strcmp(text, "1/2") ||
-                        !std::strcmp(text, "2/2")));
+    assert(x == 137 && text[0]>='1' && text[0]<='4' && !std::strcmp(text+1,"/4"));
     labelY = y;
 }
 """
@@ -256,6 +260,28 @@ static void checkPresentation() {
 }
 int main() {
     checkPresentation();
+    static_assert(ESP_LOAD_SAVE_SLOTS==20 && ESP_LOAD_SAVE_PAGES==7 &&
+                  ESP_LOAD_SAVE_CLASSIC_PAGES==4);
+    // Actual path formatter: no migration, no alias, reject slots 0 and 21.
+    for(unsigned slot=1;slot<=20;++slot){
+        selectSaveSlot(slot);
+        char expected[52];
+        snprintf(expected,sizeof(expected),"/DoomRPG-ESP32-slot%02u.sav",slot);
+        assert(activeSlot==slot && !strcmp(kSavePath,expected));
+        snprintf(expected,sizeof(expected),"/DoomRPG-ESP32-slot%02u.sav.tmp",slot);
+        assert(!strcmp(kTempPath,expected));
+        snprintf(expected,sizeof(expected),"/DoomRPG-ESP32-slot%02u.sav.bak",slot);
+        assert(!strcmp(kBackupPath,expected));
+        snprintf(expected,sizeof(expected),"/sd/DoomRPG-ESP32-slot%02u.sav",slot);
+        assert(!strcmp(kLogPath,expected));
+    }
+    selectSaveSlot(0);selectSaveSlot(21);
+    assert(activeSlot==20 && !strcmp(kSavePath,"/DoomRPG-ESP32-slot20.sav"));
+    // The global LOAD-availability scan must find a checkpoint only in slot 20.
+    onlyLast=true;fullValidations=0;
+    assert(EspNativeGameplaySave_hasReadableCheckpoint()==1);
+    assert(activeSlot==20 && fullValidations==20);
+    onlyLast=false;
     char time[24];
     EspLoadSaveRow timed{};
     formatSlotDuration(timed,time,sizeof(time));
@@ -313,7 +339,13 @@ int main() {
     assert(EspNativeGameplaySave_mainSelectorTap(137, 70) == 0);
     assert(slotFocus == 6 && selectedSaveSlot == 6);
     assert(EspNativeGameplaySave_mainSelectorTap(137, 70) == 0);
-    assert(slotFocus == 6);
+    assert(slotFocus == 11);
+    assert(EspNativeGameplaySave_mainSelectorTap(137,70)==0 && slotFocus==16);
+    assert(EspNativeGameplaySave_mainSelectorTap(137,70)==0 && slotFocus==16);
+    assert(EspNativeGameplaySave_mainSelectorTap(60,80)==0 && slotFocus==20 && slotArmed==20);
+    assert(EspNativeGameplaySave_mainSelectorTap(60,80)==1 && mainSlotReady);
+    assert(EspNativeGameplaySave_mainSelectorTap(137,26)==0 && slotFocus==11);
+    assert(EspNativeGameplaySave_mainSelectorTap(137,26)==0 && slotFocus==6);
     assert(EspNativeGameplaySave_mainSelectorTap(60, 38) == 0);
     assert(slotFocus == 7 && slotArmed == 7);
     assert(EspNativeGameplaySave_mainSelectorTap(60, 38) == 1);
@@ -331,7 +363,7 @@ int main() {
     assert(EspNativeGameplaySave_mainSelectorTap(60, 97) == 0);
     assert(presentations >= 6);
 
-    // P3: exactly three physical rows, two-pixel gutters, four pages.
+    // P3: exactly three physical rows, two-pixel gutters, seven pages.
     artPresentOk=true;
     fullValidations=0;
     assert(EspNativeGameplaySave_mainSelectorBegin()==1);
@@ -380,13 +412,23 @@ int main() {
     assert(lastReport.rows[2].elapsedStatus==ESP_LOAD_SAVE_TIME_UNKNOWN);
     assert(EspNativeGameplaySave_mainSelectorTapPhysical(232,201)==0);
     assert(slotFocus==10 && lastReport.page==3);
-    assert(lastReport.rows[0].slot==10 && !lastReport.rows[1].slot && !lastReport.rows[2].slot);
+    assert(lastReport.rows[0].slot==10 && lastReport.rows[1].slot==11 && lastReport.rows[2].slot==12);
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,58)==0);
+    assert(lastReport.rows[0].status==ESP_LOAD_SAVE_UNKNOWN && lastReport.selected && !lastReport.armed);
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,104)==0 && slotFocus==11 && lastReport.armed);
+    for(unsigned page=4;page<=6;++page){
+        assert(EspNativeGameplaySave_mainSelectorTapPhysical(232,201)==0);
+        assert(lastReport.page==page && slotFocus==page*3+1 && !lastReport.selected);
+        assert(lastReport.rows[0].slot==page*3+1 && lastReport.rows[1].slot==page*3+2);
+    }
+    assert(lastReport.rows[0].slot==19 && lastReport.rows[1].slot==20 && !lastReport.rows[2].slot);
+    const unsigned beforeMissing=fullValidations;
     assert(EspNativeGameplaySave_mainSelectorTapPhysical(312,201)==0);
     assert(EspNativeGameplaySave_mainSelectorTapPhysical(232,201)==0);
-    assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,104)==0);
-    assert(slotFocus==10);
-    assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,58)==0);
-    assert(lastReport.rows[0].status==ESP_LOAD_SAVE_UNKNOWN && lastReport.selected && !lastReport.armed && !mainSlotReady);
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,150)==0);
+    assert(slotFocus==19 && !lastReport.selected && fullValidations==beforeMissing);
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,104)==0 && slotFocus==20 && lastReport.armed);
+    assert(EspNativeGameplaySave_mainSelectorTapPhysical(8,104)==1 && mainSlotReady);
     assert(EspNativeGameplaySave_mainSelectorTapPhysical(92,201)==-1);
     assert(slotMode==0 && !mainArtVisible && !artLease);
 
@@ -409,24 +451,30 @@ int main() {
     artPresentOk=true; mainArtAllowed=true;
     slotMode=1U;slotFocus=1U;slotArmed=0U;
     assert(paintArtSlots() && lastReport.saving && !lastReport.armed && !lastReport.selected);
-    assert(EspNativeGameplaySave_touchSlot(130,110)==1); // next
-    assert(slotFocus==4 && lastReport.page==1 && !lastReport.armed && !lastReport.selected);
-    assert(EspNativeGameplaySave_touchSlot(130,110)==1);
-    assert(slotFocus==7 && lastReport.page==2);
-    assert(EspNativeGameplaySave_touchSlot(130,110)==1);
-    assert(slotFocus==10 && lastReport.page==3);
-    assert(EspNativeGameplaySave_touchSlot(20,52)==1); // nonexistent slot 11
-    assert(slotFocus==10);
-    assert(EspNativeGameplaySave_touchSlot(20,29)==2);
-    assert(slotFocus==10 && slotArmed==0 && slotSelected);
-    // Stub only SYS SELECT transaction; pulse does not dispatch anything.
-    slotArmed=slotFocus;
-    const unsigned beforeSaveArm=previewReads;
-    assert(paintArtSlots() && lastReport.saving && lastReport.armed && lastReport.selected);
-    assert(previewReads==beforeSaveArm);
-    assert(EspNativeGameplaySave_touchSlot(20,29)==2 && slotArmed==10);
-    assert(EspNativeGameplaySave_touchSlot(80,110)==1); // back to SYS
-    assert(!slotMode && !mainArtVisible && !slotArmed && !artLease);
+    for(unsigned mode=1;mode<=2;++mode){
+        slotMode=mode;slotFocus=1;slotArmed=0;slotSelected=false;mainArtAllowed=true;
+        assert(paintArtSlots());
+        for(unsigned page=1;page<=6;++page){
+            assert(EspNativeGameplaySave_touchSlot(130,110)==1);
+            assert(slotFocus==page*3+1 && lastReport.page==page && !lastReport.selected);
+        }
+        assert(lastReport.rows[0].slot==19 && lastReport.rows[1].slot==20 && !lastReport.rows[2].slot);
+        assert(EspNativeGameplaySave_touchSlot(130,110)==1 && slotFocus==19);
+        assert(EspNativeGameplaySave_touchSlot(20,75)==1 && slotFocus==19); // nonexistent 21
+        assert(EspNativeGameplaySave_touchSlot(20,52)==2 && slotFocus==20 && slotSelected);
+        slotArmed=slotFocus;
+        assert(paintArtSlots() && lastReport.saving==(mode==1) && lastReport.armed && lastReport.selected);
+        assert(EspNativeGameplaySave_touchSlot(20,52)==2 && slotArmed==20);
+        assert(EspNativeGameplaySave_touchSlot(80,110)==1);
+        assert(!slotMode && !mainArtVisible && !slotArmed && !artLease);
+    }
+    // HUB fallback also reaches slot 20; no next page beyond 16..20.
+    slotMode=1;slotFocus=1;slotArmed=0;mainArtAllowed=false;
+    for(unsigned slot=6;slot<=16;slot+=5)
+        assert(EspNativeGameplaySave_touchSlot(137,100)==1 && slotFocus==slot);
+    assert(EspNativeGameplaySave_touchSlot(137,100)==1 && slotFocus==16);
+    assert(EspNativeGameplaySave_touchSlot(60,103)==1 && slotFocus==20 && slotArmed==20);
+    assert(EspNativeGameplaySave_touchSlot(137,60)==1 && slotFocus==11);
     return 0;
 }
 """
@@ -434,7 +482,9 @@ int main() {
 consts = "\n".join(f"constexpr int {name} = {value};"
                    for name, value in constants.items()) + "\n"
 hubpaint_stub = "static bool paintSaveOverlay(void) { return slotMode ? paintArtSlots() : true; }"
-code = "\n".join([prelude, consts, duration, art, hubpaint_stub, render_helpers, paint, finish, begin, tap, physical, reject, service, hubtap, cases])
+select = extract_function("void selectSaveSlot(uint8_t slot) {")
+scan = extract_function('extern "C" int EspNativeGameplaySave_hasReadableCheckpoint(void) {')
+code = "\n".join([prelude, consts, select, scan, duration, art, hubpaint_stub, render_helpers, paint, finish, begin, tap, physical, reject, service, hubtap, cases])
 with tempfile.TemporaryDirectory(prefix="doom-main-load-layout-") as temp:
     path = Path(temp)
     cpp = path / "selector.cpp"
@@ -447,5 +497,5 @@ with tempfile.TemporaryDirectory(prefix="doom-main-load-layout-") as temp:
     subprocess.run([str(exe)], check=True)
 
 print("[MAIN-LOAD-LAYOUT] PASS real C++ paint + taps: title compact, "
-      "classic five rows + graphical three rows, double-tap LOAD, 4 pages, "
+      "classic five rows + graphical three rows, double-tap LOAD, 20 slots, 7 HD / 4 classic pages, "
       "failed validation, pulse cadence, art-to-classic handoff, shared HUB taps")

@@ -13,6 +13,10 @@ suites = manifest["suites"] + [{
     "mode": "LIVE_GAMEPLAY", "label": "SUBTYPE10",
     "source": "ESP32/src/cyd_test_subtype10_suite.cpp", "symbol": "cydTestSubtype10Suite",
 }]
+# Existing IDs remain unchanged; append 10 storage and 6 RGB cases.
+suites = [dict(x,cases=20,case_ids=list(range(1,21))) if x["name"]=="save_isolation"
+          else dict(x,cases=14,case_ids=list(range(1,15))) if x["name"]=="load_ui_rgb"
+          else x for x in suites]
 registry = (root / "ESP32/src/cyd_test_registry.cpp").read_text()
 body = re.search(r"\bcydTestSuites\[\]\s*=\s*\{(.*?)\};", registry, re.S).group(1)
 tokens = re.findall(r"\{[^{}]*\}|cydTest\w+Suite", body, re.S)
@@ -22,6 +26,9 @@ assert len(tokens) == len(suites) == manifest["registered_suites"] + 1
 def count(expr, source):
     if re.fullmatch(r"\d+U?", expr):
         return int(expr.rstrip("U"))
+    if expr == "ESP_LOAD_SAVE_SLOTS":
+        header = (root / "ESP32/include/esp_load_save_ui.h").read_text()
+        return int(re.search(r"ESP_LOAD_SAVE_SLOTS=(\d+)", header).group(1))
     if expr == "ESP_MAP_CATALOG_COUNT":
         header = (root / "ESP32/include/esp_map_catalog.h").read_text()
         return int(re.search(r"#define ESP_MAP_CATALOG_COUNT\s+(\d+)U?", header).group(1))
@@ -52,5 +59,5 @@ for item, token in zip(suites, tokens):
                 item["label"], "CYD_TEST_" + item["mode"])
     assert actual == expected, (actual, expected)
     assert item["case_ids"] == list(range(1, item["cases"] + 1))
-assert sum(x["cases"] for x in suites) == manifest["registered_cases"] + 1
-print("P7 registry contract PASS: 32 original suites / 122 stable IDs plus exact SUBTYPE10 extension (33 / 123)")
+assert sum(x["cases"] for x in suites) == manifest["registered_cases"] + 17
+print("P7 registry contract PASS: 32 original suites / 122 stable IDs plus SUBTYPE10 and 20-slot expansion (33 / 139)")

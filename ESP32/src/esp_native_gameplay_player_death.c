@@ -22,6 +22,7 @@
 #include "esp_native_gameplay_player_state.h"
 #include "esp_native_resident_gameplay.h"
 #include "esp_native_gameplay_save_ui.h"
+#include "esp_load_save_ui.h"
 #include "esp_player_view_state.h"
 #include "platform_video_c_bridge.h"
 #if defined(ARDUINO) && defined(DOOMRPG_ESP32)
@@ -574,7 +575,7 @@ int EspNativeGameplayPlayerDeath_service(struct DoomRPG_s* doomRpgBase) {
             }
             if (!EspNativeGameplaySave_mainSelectorActive()) {
                 (void)EspNativeGameplaySave_mainSelectorBegin();
-                printf("[DEATHMENU] SLOT-OPEN slots=10 choice=required\n");
+                printf("[DEATHMENU] SLOT-OPEN slots=%u choice=required\n",(unsigned)ESP_LOAD_SAVE_SLOTS);
                 return 1;
             }
             if (!EspNativeGameplaySave_mainSelectorReady()) return 1;

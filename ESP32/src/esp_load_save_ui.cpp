@@ -569,16 +569,17 @@ bool compareFrame(const EspLoadSaveReport& r,const EspLoadSaveReport* old,
     return ok;
 }
 CydTestResult setupUi(void*,uint8_t id){
-    return CydTestFixture_idleCase(id,8U);
+    return CydTestFixture_idleCase(id,14U);
 }
 CydTestResult stepUi(void*,uint8_t id){
     uint8_t* fast=(uint8_t*)heap_caps_malloc(kBatchScratchBytes,MALLOC_CAP_8BIT|MALLOC_CAP_INTERNAL);
     uint8_t* slow=(uint8_t*)heap_caps_malloc(kScratchBytes,MALLOC_CAP_8BIT|MALLOC_CAP_INTERNAL);
     bool ok=fast && slow;
     EspLoadSaveReport r{};
-    r.page=(id-1U)%4U;
-    r.saving=id>4U;
-    r.focus=r.page==3U?0U:(id-1U)%3U;
+    // Retain original case IDs 1..8; append pages 5..7 for LOAD then SAVE.
+    r.page=id<=8U?(id-1U)%4U:4U+(id-9U)%3U;
+    r.saving=(id>=5U && id<=8U) || id>=12U;
+    r.focus=(r.page==3U || r.page==ESP_LOAD_SAVE_PAGES-1)?0U:(id-1U)%3U;
     r.armed=1U;r.bright=1U;r.loadEnabled=1U;r.selected=1U;
     for(unsigned i=0;i<ESP_LOAD_SAVE_ROWS;++i){
         const unsigned slot=1U+r.page*ESP_LOAD_SAVE_ROWS+i;
@@ -667,7 +668,7 @@ CydTestResult stepUi(void*,uint8_t id){
 int teardownUi(void*,uint8_t){EspLoadSave_release();return !retainedOverlay && !retainOverlay && !selectorOwner && !priorValid && CydTestFixture_idle();}
 }
 extern const CydTestSuite cydTestLoadUiSuite={
-    "load_ui_rgb",8,30000U,setupUi,stepUi,teardownUi,
+    "load_ui_rgb",14,30000U,setupUi,stepUi,teardownUi,
     "LOAD UI RGB",CYD_TEST_RUNTIME_ONLY,nullptr
 };
 #endif

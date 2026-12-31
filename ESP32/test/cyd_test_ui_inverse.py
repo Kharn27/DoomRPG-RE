@@ -26,7 +26,7 @@ MIGRATIONS = {
 ]
 }
 # P7h5c-b admission is inverted first, preserving the original P7h5c blob.
-MIGRATIONS["ESP32/src/esp_load_save_ui.cpp"].append(["CydTestResult setupUi(void*,uint8_t id){\n    return id>=1U && id<=8U && CydTestFixture_idle()?CYD_TEST_PASS:CYD_TEST_FAIL;\n}","CydTestResult setupUi(void*,uint8_t id){\n    return CydTestFixture_idleCase(id,8U);\n}",1])
+MIGRATIONS["ESP32/src/esp_load_save_ui.cpp"].append(["CydTestResult setupUi(void*,uint8_t id){\n    return id>=1U && id<=8U && CydTestFixture_idle()?CYD_TEST_PASS:CYD_TEST_FAIL;\n}","CydTestResult setupUi(void*,uint8_t id){\n    return CydTestFixture_idleCase(id,14U);\n}",1])
 # SAVE/LOAD presentation polish: preserve both immutable historical blobs.
 LOAD_SAVE_POLISH = [
   [
@@ -51,6 +51,23 @@ LOAD_SAVE_POLISH = [
   ]
 ]
 MIGRATIONS["ESP32/src/esp_load_save_ui.cpp"].extend(LOAD_SAVE_POLISH)
+LOAD_SAVE_EXPANSION = [
+  [
+    "    r.page=(id-1U)%4U;\n    r.saving=id>4U;\n    r.focus=r.page==3U?0U:(id-1U)%3U;",
+    "    // Retain original case IDs 1..8; append pages 5..7 for LOAD then SAVE.\n    r.page=id<=8U?(id-1U)%4U:4U+(id-9U)%3U;\n    r.saving=(id>=5U && id<=8U) || id>=12U;\n    r.focus=(r.page==3U || r.page==ESP_LOAD_SAVE_PAGES-1)?0U:(id-1U)%3U;",
+    1
+  ],
+  [
+    "\"load_ui_rgb\",8,",
+    "\"load_ui_rgb\",14,",
+    1
+  ]
+]
+MIGRATIONS["ESP32/src/esp_load_save_ui.cpp"].extend(LOAD_SAVE_EXPANSION)
+MIGRATIONS["ESP32/src/cyd_test_save_suite.cpp"] = [
+    ["id<=10U","id<=ESP_LOAD_SAVE_SLOTS",1],
+    ['"save_isolation",10,','"save_isolation",ESP_LOAD_SAVE_SLOTS,',1],
+]
 SOURCE_BLOBS = {"ESP32/src/esp_load_save_ui.cpp": "9d739343eb2234bcfb1762fb4020fa5f67cfc401"}
 def restore_ui(path, source):
     for old,new,count in reversed(MIGRATIONS.get(path, ())):

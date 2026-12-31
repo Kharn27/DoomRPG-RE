@@ -179,6 +179,14 @@ int main(){
     }
     for(unsigned id=0;id<256U;++id){
         const bool valid=id>=1U&&id<=8U;
+        if(id>=9U && id<=14U){
+            // New page cases must admit only when the same idle guard succeeds.
+            const auto admitted=run(new_load::setupUi,id);
+            assert(admitted.value==CYD_TEST_PASS && admitted.trace.size()==1U);
+            assert(run(new_load::setupUi,id,1,1).value==CYD_TEST_FAIL);
+            assert(run(old_load::setupUi,id).value==CYD_TEST_FAIL);
+            continue;
+        }
         const auto admitted=check(old_load::setupUi,new_load::setupUi,id,valid?CYD_TEST_PASS:CYD_TEST_FAIL);
         assert(admitted.trace.size()==(valid?1U:0U));
         if(valid)check(old_load::setupUi,new_load::setupUi,id,CYD_TEST_FAIL,1,1);

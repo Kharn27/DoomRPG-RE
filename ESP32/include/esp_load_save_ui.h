@@ -4,7 +4,12 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-enum { ESP_LOAD_SAVE_SLOTS=10, ESP_LOAD_SAVE_ROWS=3, ESP_LOAD_SAVE_PAGES=4 };
+enum {
+    ESP_LOAD_SAVE_SLOTS=20, ESP_LOAD_SAVE_ROWS=3,
+    ESP_LOAD_SAVE_PAGES=(ESP_LOAD_SAVE_SLOTS+ESP_LOAD_SAVE_ROWS-1)/ESP_LOAD_SAVE_ROWS,
+    ESP_LOAD_SAVE_CLASSIC_ROWS=5,
+    ESP_LOAD_SAVE_CLASSIC_PAGES=(ESP_LOAD_SAVE_SLOTS+ESP_LOAD_SAVE_CLASSIC_ROWS-1)/ESP_LOAD_SAVE_CLASSIC_ROWS
+};
 enum { ESP_LOAD_SAVE_ROW_TOP=58, ESP_LOAD_SAVE_ROW_H=44, ESP_LOAD_SAVE_ROW_PITCH=46 };
 enum { ESP_LOAD_SAVE_EMPTY=0, ESP_LOAD_SAVE_HEADER=1, ESP_LOAD_SAVE_UNKNOWN=2 };
 enum { ESP_LOAD_SAVE_TIME_UNKNOWN=0, ESP_LOAD_SAVE_TIME_COMPLETE=1,
@@ -37,6 +42,12 @@ static inline int EspLoadSave_hit(int x,int y) {
 }
 static inline unsigned EspLoadSave_page(unsigned slot) {
     return (slot-1U)/ESP_LOAD_SAVE_ROWS;
+}
+static inline unsigned EspLoadSave_classicPage(unsigned slot) {
+    return (slot-1U)/ESP_LOAD_SAVE_CLASSIC_ROWS;
+}
+static inline unsigned EspLoadSave_classicFirst(unsigned page) {
+    return 1U+page*ESP_LOAD_SAVE_CLASSIC_ROWS;
 }
 /* Read-only overlay lease; caller owns exact selector lifetime. */
 void EspLoadSave_begin(void);

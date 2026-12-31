@@ -3,6 +3,7 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
 #include <SD.h>
 #include <string.h>
+#include "esp_load_save_ui.h"
 namespace CydTestStorage {
 // Exact allowlist, not a prefix check: no alias, traversal, extra suffix,
 // production save, config, legacy backup or asset can reach SD through it.
@@ -14,8 +15,9 @@ inline bool allows(const char* path) {
     if(strncmp(path,prefix,sizeof(prefix)-1U))return false;
     const char* slot=path+sizeof(prefix)-1U;
     if(!slot[0]||!slot[1])return false;
-    if(!((slot[0]=='0'&&slot[1]>='1'&&slot[1]<='9')||
-         (slot[0]=='1'&&slot[1]=='0')))return false;
+    if(slot[0]<'0'||slot[0]>'9'||slot[1]<'0'||slot[1]>'9')return false;
+    const unsigned number=10U*(slot[0]-'0')+(slot[1]-'0');
+    if(number<1U||number>ESP_LOAD_SAVE_SLOTS)return false;
     const char* suffix=slot+2;
     return !strcmp(suffix,".sav")||!strcmp(suffix,".sav.tmp")||
            !strcmp(suffix,".sav.bak");
