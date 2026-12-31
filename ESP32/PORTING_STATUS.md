@@ -6,7 +6,7 @@ Baseline: [main b0b293f](https://github.com/Kharn27/DoomRPG-RE/commit/b0b293fc23
 
 - Native gameplay is running on the classic CYD. [PR #523](https://github.com/Kharn27/DoomRPG-RE/pull/523) (subtype10 AI and revival) is merged, with gameplay acceptance recorded in the PR. Its tested head was cd87e854b365a4a9a6d506c771588dd789b47a79.
 - Latest documented common runner qualification: [PR #538](https://github.com/Kharn27/DoomRPG-RE/pull/538), 32 suites / 122 cases, two FULL runs 244/244 PASS on inverted hardware. This is historical scoped evidence, not a fresh run on the current main.
-- Notebook SAVE persistence is tracked in [#542](https://github.com/Kharn27/DoomRPG-RE/issues/542); verify current issue state before work. Remaining campaign defects and work are tracked in GitHub Issues; do not infer completion from an old milestone.
+- Notebook SAVE V14 ([#542](https://github.com/Kharn27/DoomRPG-RE/issues/542), [PR #548](https://github.com/Kharn27/DoomRPG-RE/pull/548)): inverted CYD PASS for two notes / 77 bytes, slot15 SAVE/LOAD and credits audio on tested head `ba0d2c443ce3967154110e563b6d71d535544e81` (31 Dec 2026). See the scoped witness in DOCUMENTATION.md; check GitHub for current merge state. Remaining campaign defects and work are tracked in GitHub Issues; do not infer completion from an old milestone.
 
 ## Build and validate
 
@@ -18,6 +18,6 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) for permanent contracts, [DOCUMENTATION.
 
 ## Where the technical capital is maintained
 
-[DOCUMENTATION.md](DOCUMENTATION.md) contains active contracts including the current raw PAK partition, SAVE V13, ownership, audio, scripts and renderer. [reference/README.md](reference/README.md) retains the detailed technical records by subsystem in this checkout, with source-file/section labels and links. No Git history excavation is necessary. Do not bulk-load the reference corpus; look up the specific contract or witness. Old qualification statements retain their original scope, not a fresh hardware claim.
+[DOCUMENTATION.md](DOCUMENTATION.md) contains active contracts including the current raw PAK partition, SAVE V14, ownership, audio, scripts and renderer. [reference/README.md](reference/README.md) retains the detailed technical records by subsystem in this checkout, with source-file/section labels and links. No Git history excavation is necessary. Do not bulk-load the reference corpus; look up the specific contract or witness. Old qualification statements retain their original scope, not a fresh hardware claim.
 
-No firmware change or new hardware test is claimed by this documentation update.
+This status records scoped prior hardware evidence; consult the PR for subsequent CI and merge status.

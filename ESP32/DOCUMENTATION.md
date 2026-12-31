@@ -182,7 +182,7 @@ and their temp/backup paths, with no legacy fallback. Never use player saves in 
 Graphical selectors use seven pages of three rows (two on the final page);
 classic fallback uses four pages of five rows. Physical CYD validation is pending.
 
-Current writer selects V13 (DRPGSV13); V1–V13 decode paths exist, but presence of
+Current writer selects V14 (DRPGSV14); V1–V14 decode paths exist, but presence of
 a decoder does not establish every old physical save migration tested.
 Preserve the 132-B NativeSaveCore prefix: magic[8], uint16 version and recordBytes,
 uint32 CRC/source bytes/source CRC/runtime FNV/player FNV, map/load fields, view
@@ -204,11 +204,36 @@ before making the target world active.
 | V11 | 5604 | 144-B dynamic monster drops |
 | V12 | 5604 | Same byte count, different version and mission provenance interpretation |
 | V13 | 6036 | 432-B pointer-free monster history suffix (world, death origins, zero reserved) |
+| V14 | 6550 | 514-B map-local Notebook suffix (uint16 length, 512-B NUL-terminated text) |
 
 V13 CRC covers the suffix. All-zero unknown history is explicit, never synthesized
 from HP; known history must pass world/checkpoint validation. An old version must
 not acquire invented provenance. Preserve exact V11/V12 distinction even with
 identical size. Do not rely on stale Serial labels to identify the actual format.
+
+V14 retains V13 byte layout up to offset 6036. Its suffix is canonical: length
+0–511, exactly that many non-NUL bytes, then NUL and zero padding through the
+512-byte text field. CRC covers the entire record; atomic temp verification and
+promotion include the suffix. LOAD restores the owning map's exact text, order
+and duplicates without replaying EV_NOTE, script mutation or RNG. V1–V13 do not
+contain the Notebook: restore empty with `history=unknown`, never infer text or
+order from removed-command bits. Map transitions release the map-local owner.
+The 514-B scratch is leased only within serialized SAVE/LOAD or diagnostic
+operations, including full-record readability probes; allocation failure is
+fail-closed, nested leases reuse it and the outer lease releases it. Do not reserve
+the suffix in cold boot BSS: a 512-B effective heap loss crossed the credits DMA
+floor (8192 B), forcing audio off.
+
+CYD qualification (31 Dec 2026, [PR #548](https://github.com/Kharn27/DoomRPG-RE/pull/548),
+`ba0d2c443ce3967154110e563b6d71d535544e81`, `esp-cyd-inverted`,
+`platformio-device-monitor-261231-033526.log`): Entrance two notes / 77 bytes,
+slot15 V14 6550 bytes, exact SAVE/LOAD; notebook page FNVs c6c6ff83 and cc177de7
+match before/after, as do player, runtime, script, lines, automap and monster
+projections. Credits audio on, 16 blocks / 240 rows, largest8=8692, clean touch
+handoff. Eleven PDM summaries report zero overflow, DMA errors, short writes,
+SD misses, reserve-empty, SFX drops and clipping. The log proves intra-session
+reload and tactile credits exit; it does not prove a power-cycle reload, every
+legacy version, or a full uninterrupted credits scroll.
 
 Atomic saves: preserve the old valid checkpoint until temp/write/verification and
 rename/backup transaction are safe. Confirm user save and its backup are never
