@@ -1,5 +1,19 @@
 # Bouton UAC générique — 120 / 240
 
+[← Catalogue graphique général](../../README.md) · [Menu UAC](../README.md)
+
+## Galerie complémentaire — options
+
+| Image | Image |
+| :---: | :---: |
+| <img src="previews/options_120_root.png" width="240" alt="options_120_root.png"><br>[options_120_root.png](previews/options_120_root.png)<br>14.3 Ko · PNG | <img src="previews/proof_options_120_all_pages.png" width="240" alt="proof_options_120_all_pages.png"><br>[proof_options_120_all_pages.png](previews/proof_options_120_all_pages.png)<br>58.5 Ko · PNG |
+
+Les quatre autres images sont déjà affichées dans la documentation historique ci-dessous.
+
+---
+
+## Documentation technique et historique
+
 Le bouton a été nettoyé depuis START puis **recadré pixel par pixel sur le contour alpha et les bordures métalliques exactes du bouton START** : pas de bande rectangulaire opaque sur la première et dernière ligne. Le centre conserve le métal vierge, sans lettres ni icône. Le texte est dessiné par le jeu uniquement en mode UAC 120, à partir de la grande police Doom 4 bits et de sa palette canonique.
 
 | Version | Dimensions natives | PNG source | BMP SD |

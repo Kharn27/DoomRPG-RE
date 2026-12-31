@@ -33,7 +33,15 @@ owners = ("esp_native_first_frame.c", "esp_native_sprite_renderer.c",
           "esp_native_plane_renderer.c")
 for owner in owners:
     s = (NATIVE / "src" / owner).read_text()
-    assert s.count("EspNativeRenderGeometry_halfScreenHeight(render->screenHeight)") == 1, owner
+    midpoint = "EspNativeRenderGeometry_halfScreenHeight(render->screenHeight)"
+    if owner == "esp_native_sprite_renderer.c":
+        # Ordinary spans and the new bounded revival flame both project Y
+        # through the same stateless viewport midpoint, not a restored field.
+        assert s.count("screenY = " + midpoint) == 1, owner
+        assert s.count("const int floorY = " + midpoint) == 1, owner
+        assert s.count(midpoint) == 2, owner
+    else:
+        assert s.count(midpoint) == 1, owner
 
 # Ban all direct native accesses to the retired Render field; include other
 # owners beyond the three currently known readers, so it cannot silently return.

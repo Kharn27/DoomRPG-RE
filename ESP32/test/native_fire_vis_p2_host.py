@@ -47,7 +47,27 @@ assert "++stats->fireRasterCount;" in SRC
 assert "if (stats->fireRasterCount == 0U)" in SRC
 assert "++stats->ambientCandidates;" in SRC
 assert "++stats->ambientFastCandidates;" in SRC
-assert "else EspNativeSpriteRenderer_suspendAmbient();" in SRC
+# Ordinary raster success/failure retains its historical clock policy.
+# A collected raster is not a physical presentation and must not acknowledge
+# or suspend ambient state, even if its raster fails.
+if "EspNativeSpriteRenderer_renderCollected(" in SRC:
+    ordinary = body("int EspNativeSpriteRenderer_render(")
+    visual = body("int EspNativeSpriteRenderer_renderVisual(")
+    collected = body("int EspNativeSpriteRenderer_renderCollected(")
+    assert "renderImpl(render, EspPlayerView_view(), 0, NULL, outStats)" in ordinary
+    assert "renderImpl(render, (const EspPlayerViewState*)pose, 1, NULL, outStats)" in visual
+    assert "renderImpl(render, view, 0, collection, outStats)" in collected
+    assert collected.index("previousSample = ambientSampleMs") < collected.index("renderImpl(")
+    assert collected.index("renderImpl(") < collected.index("ambientSampleMs = previousSample;")
+    assert "if (collection == NULL && ok) {" in SRC
+    assert "} else if (collection == NULL) EspNativeSpriteRenderer_suspendAmbient();" in SRC
+    tail_start = SRC.index("    if (collection == NULL && ok) {", SRC.index("    free(workspace);"))
+    tail_end = SRC.index("    *outStats = stats;", tail_start)
+    AMBIENT_CLOSE = SRC[tail_start:tail_end]
+    assert "ambientPresentedMs=ambientSampleMs;" in AMBIENT_CLOSE
+else:
+    assert "else EspNativeSpriteRenderer_suspendAmbient();" in SRC
+    AMBIENT_CLOSE = None
 assert "EspNativeAmbientSprite_rasterCandidate(" in SRC
 assert "if (!glow && EspNativeAmbientSprite_fireEligible(" in SRC
 assert "frame->actual" in SRC and "loadFrame(sources, logical, animation, glow," in SRC
@@ -164,6 +184,44 @@ int main(void) {
     return 0;
 }
 '''
+# Exercise the exact ambient close block, with only its inputs controlled.
+# The terminal diagnostic branch is not enabled in this host build.
+if AMBIENT_CLOSE is not None:
+    CLOSE_TEST = r'''
+#include <stddef.h>
+static void closeRaster(void *collection, int ok) {
+    const struct { unsigned ambientCandidates, ambientFastCandidates,
+                            ambientRapidCandidates; } stats = {1, 0, 1};
+''' + AMBIENT_CLOSE + r'''
+}
+static void checkCollectedClose(void) {
+    int ticket;
+    unsigned ok;
+    for (ok=0;ok<=1U;++ok) {
+        arm(0,123U);
+        ambientSampleMs=456U;
+        ambientRapidCandidates=0U;
+        closeRaster(&ticket,(int)ok);
+        assert(ambientPresentedMs==123U && ambientSampleMs==456U);
+        assert(!ambientSuspended && ambientCandidates==1U);
+        assert(ambientFastCandidates==1U && ambientRapidCandidates==0U);
+    }
+    arm(0,123U);
+    ambientSampleMs=456U;
+    closeRaster(NULL,1);
+    assert(ambientPresentedMs==456U && !ambientSuspended);
+    assert(ambientCandidates==1U && ambientFastCandidates==0U &&
+           ambientRapidCandidates==1U);
+    closeRaster(NULL,0);
+    assert(ambientPresentedMs==456U && ambientSuspended);
+    assert(!ambientCandidates && !ambientFastCandidates && !ambientRapidCandidates);
+    puts("FIRE-VIS-P2: exact C ambient close ordinary/collected x success/failure PASS");
+}
+'''
+    assert C.count("int main(void) {")==1
+    C = C.replace("int main(void) {", CLOSE_TEST +
+                  "\nint main(void) {\n    checkCollectedClose();",1)
+
 with tempfile.TemporaryDirectory(prefix="doom-fire-vis-p2-") as td:
     test = Path(td) / "fire_p2.c"
     exe = Path(td) / "fire_p2"

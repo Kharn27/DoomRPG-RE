@@ -1,4 +1,5 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_wire.h"
 #include <Arduino.h>
 #include <esp_heap_caps.h>
 #include "cyd_test_runtime_suite.h"
@@ -20,10 +21,10 @@ CydTestResult setupCase(void* p,uint8_t id){
     if(c.pakEntries!=c.fixture.pakEntries||c.pakBytes!=c.fixture.pakBytes||c.pakData!=c.fixture.pakData){
         Serial.println("[CYDTEST] ASSERT FAIL check=pak_identity");return CYD_TEST_FAIL;
     }
-    if(id==1U)Serial.printf("[CYDTEST] PAK bytes=%lu entries=%lu dataOffset=%lu identity=structural\n",
+    if(id==1U)Serial.printf(CYD_TEST_WIRE("[CYDTEST] PAK bytes=%lu entries=%lu dataOffset=%lu identity=structural\n", "[CYDTEST] W1 1094 %lu %lu %lu !\n"),
         (unsigned long)c.pakBytes,(unsigned long)c.pakEntries,(unsigned long)c.pakData);
     const auto& i=c.fixture.inventory;
-    Serial.printf("[CYDTEST] BSP id=%u path=%s crc=%08lx sourceFNV=%08lx arena=%lu spawn=%u angle=%u\n",
+    Serial.printf(CYD_TEST_WIRE("[CYDTEST] BSP id=%u path=%s crc=%08lx sourceFNV=%08lx arena=%lu spawn=%u angle=%u\n", "[CYDTEST] W1 1095 %u %s %08lx %08lx %lu %u %u !\n"),
         id,EspMapCatalog_nameForId(id),(unsigned long)i.crc32,(unsigned long)i.fnv1a32,
         (unsigned long)i.plan.persistentBytes,i.spawnIndex,i.spawnDirection);
     return CYD_TEST_PASS;
@@ -40,8 +41,8 @@ CydTestResult runtimeStep(void* p,uint8_t id){
         if(!ok){Serial.printf("[CYDTEST] ASSERT FAIL map=%u check=acquire_fingerprint\n",id);return CYD_TEST_FAIL;}
         const int script=CydTestFixture_scriptSource(&c.fixture);
         if(script<0){Serial.printf("[CYDTEST] ASSERT FAIL map=%u check=script_source\n",id);return CYD_TEST_FAIL;}
-        if(script>0)Serial.printf("[CYDTEST] SCRIPT-SOURCE PASS map=%u replay=%u effects=NONE\n",id,c.step/2U);
-        Serial.printf("[CYDTEST] RUNTIME map=%u replay=%u arenaFNV=%08lx heap8=%lu largest8=%lu\n",
+        if(script>0)Serial.printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-SOURCE PASS map=%u replay=%u effects=NONE\n", "[CYDTEST] W1 1096 %u %u !\n"),id,c.step/2U);
+        Serial.printf(CYD_TEST_WIRE("[CYDTEST] RUNTIME map=%u replay=%u arenaFNV=%08lx heap8=%lu largest8=%lu\n", "[CYDTEST] W1 1097 %u %u %08lx %lu %lu !\n"),
             id,c.step/2U,(unsigned long)EspMapRuntime_view()->arenaFNV1a,
             (unsigned long)heap8(),(unsigned long)largest8());
         ++c.step;return CYD_TEST_AGAIN;

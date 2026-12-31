@@ -2,6 +2,8 @@
 #define DOOMRPG_CYD_TEST_FIXTURE_H
 #include <stdint.h>
 #include "esp_bsp_reader.h"
+#include "cyd_test_runner.h"
+#include "esp_native_gameplay_player_state.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -20,6 +22,12 @@ typedef struct CydTestFixture {
 } CydTestFixture;
 const CydTestMapWitness* CydTestFixture_witness(uint8_t mapId);
 int CydTestFixture_idle(void);
+/* Diagnostic UI admissions and exact post-render witness. The caller retains
+ * snapshot and heap-baseline timing; NULL heap means no historical heap query. */
+CydTestResult CydTestFixture_idleCase(uint8_t id,uint8_t count);
+int CydTestFixture_idleTeardown(void*,uint8_t);
+int CydTestFixture_uiPlayerExact(const EspNativeGameplayPlayerState* before,
+    const EspNativeGameplayPlayerState* after,const unsigned* heap);
 int CydTestFixture_inventory(CydTestFixture*,uint8_t);
 int CydTestFixture_acquire(CydTestFixture*);
 int CydTestFixture_matches(const CydTestFixture*);

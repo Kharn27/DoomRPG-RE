@@ -12,7 +12,8 @@ from game_combat_multiloop_history import restore_pre_multiloop
 ROOT = Path(__file__).resolve().parents[2]
 path = ROOT / "ESP32/src/esp_native_gameplay_monster_combat.c"
 source = path.read_text()
-previous = restore_pre_multiloop(path.read_bytes())
+from game_ai14_subtype10_p3b_b3_history import restore_pre_subtype10_p3b_b3
+previous = restore_pre_multiloop(restore_pre_subtype10_p3b_b3(path.name, path.read_bytes()))
 # Exact pre-P1 blob, independent of the older inverse chain.
 import hashlib
 assert hashlib.sha1(b"blob " + str(len(previous)).encode() + b"\0" + previous).hexdigest() == "b4e2aea9a8706cb32ca518e9b6021561f6147ca9"
@@ -22,8 +23,10 @@ assert source.count("EspNativeGameplayCombatMath_rollPlayerAttack(runtime,") == 
 assert source.count("EspNativeGameplayPlayerState_consumeAmmo(") == 1
 assert source.count("chaingunFinalShot(&pending, &roll, &frame);") == 2
 assert "(pending.weapon == 4U && frame.finalPresented == 0U)" in source
-start = source.index("static void chaingunHoldPose(")
-end = source.index("/* END COMBAT-MULTILOOP P1 presentation helpers */")
+# The revival flame also uses the hold helper and declares it earlier.
+# Extract the definition, excluding the forward declaration and its callers.
+start = source.index("static void chaingunHoldPose(uint32_t durationMs) {")
+end = source.index("/* END COMBAT-MULTILOOP P1 presentation helpers */", start)
 helper = source[start:end]
 assert helper.count("EspNativeDynamicLineRender_renderAmbient(render, frame)") == 2
 assert "EspNativeGameplayFrame_renderAmbient(" not in helper

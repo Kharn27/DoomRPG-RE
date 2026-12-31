@@ -8,6 +8,8 @@ extern "C" {
  * fallback when SD assets, SD/PAK font or physical scanout are unusable.
  * Optional logo comparison cycles 1,4,3,2; never enters classic. */
 int EspUacMenuPreview_mode(void);
+/* Read-only: do not consume pending menu entry or root reveal. */
+int EspUacMenuPreview_canPresentWorld(void);
 /* Explicit boot/game-exit permission, consumed once by the presenter.
  * Cancel after synchronous composition, including pre-present failures. */
 /* 0 cancels, 1 fresh MAIN, 2 initial full-screen HELP/LOAD. */

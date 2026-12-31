@@ -3,7 +3,7 @@
 
 Compiles the actual production spriteLeaf/cachedSpriteLeaf/visibleReadOnly
 function bodies with a three-node BSP and a projected map-sprite getter.
-The negative mutant removes the live-position bypass and MUST fail.
+Negative mutants remove the MOVE or subtype7 authored-child bypass and MUST fail.
 Synthetic BSP only: hardware playtesting remains the final visual witness.
 """
 from pathlib import Path
@@ -77,8 +77,20 @@ typedef struct { uint32_t visibleLeaves[16]; } EspNativeBspVisibilityState;
 static EspMapRuntimeView map;
 static EspMapNode nodes[3];
 static uint8_t arenaA, arenaB;
-static int projected;
-static uint16_t movedX = 64U, rawX = 64U;
+static int projected, pairAdmitted;
+static uint16_t movedX = 64U, rawX = 64U, birthX[2];
+typedef struct { uint8_t flags; } EspNativeSubtype7PairState;
+typedef enum { ESP_NATIVE_SUBTYPE7_ROLE_NONE=0, ESP_NATIVE_SUBTYPE7_ROLE_PARENT=1,
+    ESP_NATIVE_SUBTYPE7_ROLE_FIRST=2, ESP_NATIVE_SUBTYPE7_ROLE_SECOND=3
+} EspNativeSubtype7Role;
+static EspNativeSubtype7Role EspNativeSubtype7Owner_find(
+    uint32_t arena, uint16_t sprite, EspNativeSubtype7PairState* pair) {
+    if (!pairAdmitted || arena != map.arenaFNV1a || !pair ||
+        sprite < 280U || sprite > 281U) return ESP_NATIVE_SUBTYPE7_ROLE_NONE;
+    pair->flags = 0U; /* before the grouped catalog publication */
+    return sprite == 280U ? ESP_NATIVE_SUBTYPE7_ROLE_FIRST :
+                            ESP_NATIVE_SUBTYPE7_ROLE_SECOND;
+}
 static uint32_t spriteReads, nodeReads, projectionChecks;
 
 static const EspMapRuntimeView* EspMapRuntime_view(void) { return &map; }
@@ -89,7 +101,10 @@ int EspNativeGameplayMonsterMovementPublish_isProjected(uint16_t index) {
 static int EspMapRuntime_getMapSprite(uint32_t index, EspMapSprite* sprite) {
     if (sprite == NULL || index >= map.mapSpriteCount) return 0;
     ++spriteReads;
-    *sprite = (EspMapSprite){ index == 279U && projected ? movedX : rawX, 64U, 0U };
+    uint16_t x = index == 279U && projected ? movedX : rawX;
+    if (pairAdmitted && index >= 280U && index <= 281U)
+        x = birthX[index - 280U];
+    *sprite = (EspMapSprite){ x, 64U, 0U };
     return 1;
 }
 static int EspMapRuntime_getNode(uint32_t index, EspMapNode* node) {
@@ -116,8 +131,8 @@ static void init(void) {
     nodes[0].args1 = 0x00010000UL | 96U;
     nodes[0].args2 = (2UL << 16) | 1UL;
     map = (EspMapRuntimeView){ &arenaA, 0x12345678U, 3U, 320U };
-    projected = 0;
-    movedX = rawX = 64U;
+    projected = pairAdmitted = 0;
+    movedX = rawX = birthX[0] = birthX[1] = 64U;
     spriteReads = nodeReads = projectionChecks = 0U;
 }
 int main(void) {
@@ -158,6 +173,41 @@ int main(void) {
     projected = 0;
     before = spriteReads;
     assert(EspNativeBspVisibility_mapSpriteVisibleReadOnly(&visible,279U,&leaf));
+    assert(leaf == 2U && spriteReads == before);
+
+    /* Authored children may already have cached leaves before admission.
+     * Birth uses projected positions without MOVE or consumed catalog flags. */
+    assert(!projected);
+    assert(EspNativeBspVisibility_mapSpriteVisibleReadOnly(&visible,280U,&leaf));
+    assert(leaf == 2U);
+    assert(EspNativeBspVisibility_mapSpriteVisibleReadOnly(&visible,281U,&leaf));
+    assert(leaf == 2U);
+    pairAdmitted = 1;
+    birthX[0] = 128U;
+    selectLeaf(&visible, 1U);
+    before = spriteReads;
+    assert(EspNativeBspVisibility_mapSpriteVisibleReadOnly(&visible,280U,&leaf));
+    assert(leaf == 1U && spriteReads == before + 1U);
+    assert(!EspNativeBspVisibility_mapSpriteVisibleReadOnly(&visible,281U,&leaf));
+    assert(leaf == 2U);
+    /* A subsequent read (including a later corpse) remains projected. */
+    assert(EspNativeBspVisibility_mapSpriteVisibleReadOnly(&visible,280U,&leaf));
+    assert(leaf == 1U);
+    birthX[1] = 128U;
+    assert(EspNativeBspVisibility_mapSpriteVisibleReadOnly(&visible,281U,&leaf));
+    assert(leaf == 1U);
+    /* Reverse the spatial staging, without poisoning the immutable cache. */
+    birthX[1] = birthX[0] = 64U;
+    selectLeaf(&visible, 2U);
+    assert(EspNativeBspVisibility_mapSpriteVisibleReadOnly(&visible,281U,&leaf));
+    assert(leaf == 2U);
+    assert(EspNativeBspVisibility_mapSpriteVisibleReadOnly(&visible,280U,&leaf));
+    assert(leaf == 2U);
+    pairAdmitted = 0;
+    before = spriteReads;
+    assert(EspNativeBspVisibility_mapSpriteVisibleReadOnly(&visible,280U,&leaf));
+    assert(leaf == 2U && spriteReads == before);
+    assert(EspNativeBspVisibility_mapSpriteVisibleReadOnly(&visible,281U,&leaf));
     assert(leaf == 2U && spriteReads == before);
 
     /* Save/load rebuild of the same map replaces the cached arena identity. */
@@ -331,7 +381,14 @@ def main():
         rejected = build_and_run(mutant, directory, "mutant")
         require(rejected.returncode != 0,
                 "old stale-leaf implementation unexpectedly passed regression")
-    print("PASS moving-monster BSP regression: production C + stale-cache mutant rejected")
+        birth_marker = ("role == ESP_NATIVE_SUBTYPE7_ROLE_FIRST ||\n"
+                        "            role == ESP_NATIVE_SUBTYPE7_ROLE_SECOND")
+        require(CACHE.count(birth_marker) == 1, "birth mutant precondition changed")
+        birth_mutant = CACHE.replace(birth_marker, "((void)role, 0)")
+        rejected = build_and_run(birth_mutant, directory, "birth_mutant")
+        require(rejected.returncode != 0,
+                "stale subtype7 birth leaf unexpectedly passed regression")
+    print("PASS moving-monster BSP regression: production C + MOVE and birth stale-cache mutants rejected")
 
 
 if __name__ == "__main__":

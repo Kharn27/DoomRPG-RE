@@ -82,22 +82,23 @@ rejects(capture([l for l in base if not l.startswith("RESIDENT-ROLLBACK PASS map
 rejects(capture(base).replace("exactScript=1","exactScript=0",1))
 print("CYD report resident owner and exact rollback witnesses PASS")
 
-# Save path isolation must have both witnesses for all ten slots.
-save_reg="REGISTRY index=4 suite=save_isolation cases=10 mode=runtime-only timeoutMs=30000"
-save_base=base[:5]+[save_reg]+base[5:]
-save_base=[l.replace("expected=38","expected=48").replace("pass=38","pass=48") for l in save_base]
-save_cases=[]
-for i in range(1,11):
-    save_cases += [f"CASE BEGIN run=1 suite=save_isolation id={i} mode=runtime-only heapBefore=208856",
-        f"SAVE-ISOLATION PASS slot={i} namespace=CYDTEST legacy=disabled preview=1 rename=1 marker=1 userIO=0",
-        f"SAVE-OWNER slot={i} idle=1",
-        f"CLEAN suite=save_isolation id={i} heapBefore=208856 heapAfter=208856 memory=1 stackHWM=5900",
-        f"CASE run=1 suite=save_isolation id={i} result=PASS reason=0 ms=100"]
-save_base=save_base[:-1]+save_cases+save_base[-1:]
-assert parse(capture(save_base),sha,"inverted",required=("save_isolation",))["cases"]==48
-rejects(capture(save_base).replace("userIO=0","userIO=1",1))
-rejects(capture([l for l in save_base if not l.startswith("SAVE-OWNER slot=10 ")]))
-rejects(capture([l for l in save_base if not l.startswith("SAVE-ISOLATION PASS slot=1 ")]))
+# Save path isolation must have both witnesses for all slots, historical and current.
+for slots in (10,20):
+    save_reg=f"REGISTRY index=4 suite=save_isolation cases={slots} mode=runtime-only timeoutMs=30000"
+    save_base=base[:5]+[save_reg]+base[5:]
+    save_base=[l.replace("expected=38",f"expected={38+slots}").replace("pass=38",f"pass={38+slots}") for l in save_base]
+    save_cases=[]
+    for i in range(1,slots+1):
+        save_cases += [f"CASE BEGIN run=1 suite=save_isolation id={i} mode=runtime-only heapBefore=208856",
+            f"SAVE-ISOLATION PASS slot={i} namespace=CYDTEST legacy=disabled preview=1 rename=1 marker=1 userIO=0",
+            f"SAVE-OWNER slot={i} idle=1",
+            f"CLEAN suite=save_isolation id={i} heapBefore=208856 heapAfter=208856 memory=1 stackHWM=5900",
+            f"CASE run=1 suite=save_isolation id={i} result=PASS reason=0 ms=100"]
+    save_base=save_base[:-1]+save_cases+save_base[-1:]
+    assert parse(capture(save_base),sha,"inverted",required=("save_isolation",))["cases"]==38+slots
+    rejects(capture(save_base).replace("userIO=0","userIO=1",1))
+    rejects(capture([l for l in save_base if not l.startswith(f"SAVE-OWNER slot={slots} ")]))
+    rejects(capture([l for l in save_base if not l.startswith("SAVE-ISOLATION PASS slot=1 ")]))
 print("CYD report save isolation witnesses PASS")
 
 # Isolated live selection uses exact source fingerprints and real spawn.
@@ -511,8 +512,8 @@ print("CYD mission storage repeated heap handback must be exact")
 reload_case=[l.replace("mission_stats","mission_reload") for l in mission_case]
 idx=next(i for i,l in enumerate(reload_case) if l.startswith("MISSION-RESOURCE "))
 reload_case[idx:idx+3]=[
-    "MISSION-RELOAD-SAVE PASS version=12 bytes=5604 slot=10 picked=1 dirtyPicked=2 savedSerial=1 dirtySerial=2 creditDelta=9 namespace=CYDTEST",
-    "MISSION-RELOAD-LOAD PASS version=12 picked=1 player=exact drops=exact resume=pending removed=1 userIO=0",
+    "MISSION-RELOAD-SAVE PASS version=13 bytes=6036 slot=10 picked=1 dirtyPicked=2 savedSerial=1 dirtySerial=2 creditDelta=9 namespace=CYDTEST",
+    "MISSION-RELOAD-LOAD PASS version=13 picked=1 player=exact drops=exact resume=pending removed=1 userIO=0",
     "MISSION-RELOAD-ACTIVE PASS map=9 session=1 loading=0 picked=1 bsp=0 player=exact drops=exact pose=exact immutable=1 queue=empty freshFrame=skipped sound=off"]
 reload_case=[l+" soundRestored=1" if l.startswith("LIVE-OWNER ") else l for l in reload_case]
 assert parse(capture(reload_case),sha,"inverted",min_full=0,required=("mission_reload",))["cases"]==1
@@ -539,7 +540,7 @@ v11=[]
 for l in reload_case[start:end]:
     l=l.replace("id=1 ","id=2 ")
     if l.startswith("MISSION-RELOAD-"):
-        l=l.replace("version=12","version=11").replace("picked=1","picked=unknown")
+        l=l.replace("version=13","version=11").replace("bytes=6036","bytes=5604").replace("picked=1","picked=unknown")
         if l.startswith("MISSION-RELOAD-SAVE "): l+=" source=generated"
     v11.append(l)
 dual=[l.replace("suite=mission_reload cases=1","suite=mission_reload cases=2").replace("expected=1 schema=2","expected=2 schema=2") for l in reload_case[:end]]+v11+[reload_case[end].replace("pass=1 ","pass=2 ").replace("expected=1 ","expected=2 ")]
@@ -588,8 +589,8 @@ monster_case[idx:idx+3]=[
     "MISSION-MONSTER-HIT PASS map=1 sprite=179 seq=1 shot=1 hpBefore=9 hpAfter=0 dead=1 total=30 ammo=7 rngBytes=7 immutable=1 script=exact",
     "MISSION-MONSTER-FINAL PASS map=1 sprite=179 shots=1 total=30 dead=1 repeat=exact immutable=1 script=exact queue=empty visual=hidden alive=0 linked=0",
     "MISSION-SECRET-COMMAND PASS map=1 line=39 event=5 command=12 opcode=15 before=0 after=1 found=1 total=6 source=bsp-command-base player=exact script=exact locks=exact immutable=1 fnv=12345678",
-    "MISSION-MONSTER-SAVE PASS map=1 version=12 bytes=5604 slot=10 dirtyCredits=7 namespace=CYDTEST secretLine=39 savedSecrets=1 dirtySecrets=0",
-    "MISSION-MONSTER-LOAD PASS map=1 version=12 player=exact resume=pending removed=1 userIO=0 secretLine=39 open=1",
+    "MISSION-MONSTER-SAVE PASS map=1 version=13 bytes=6036 slot=10 dirtyCredits=7 namespace=CYDTEST secretLine=39 savedSecrets=1 dirtySecrets=0",
+    "MISSION-MONSTER-LOAD PASS map=1 version=13 player=exact resume=pending removed=1 userIO=0 secretLine=39 open=1",
     "MISSION-MONSTER-RESUME PASS map=1 sprite=179 total=30 dead=1 records=exact player=exact pose=exact script=exact immutable=1 repeat=exact queue=empty freshFrame=skipped sound=off visual=corpse alive=0 linked=0 secrets=1 secretTotal=6 lines=exact secretLine=39 lineFNV=12345678"]
 assert parse(capture(monster_case),sha,"inverted",min_full=0,required=("mission_monster",))["cases"]==1
 for old,new in (("hpAfter=0","hpAfter=1"),("total=30","total=29"),("ammo=7","ammo=8"),("dead=1","dead=0"),("repeat=exact","repeat=changed"),("rngRestored=1","rngRestored=0")):

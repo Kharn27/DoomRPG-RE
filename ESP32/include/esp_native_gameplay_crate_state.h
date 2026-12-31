@@ -60,6 +60,11 @@ void EspNativeGameplayCrateState_reset(void);
 int EspNativeGameplayCrateState_cydTestIdle(void);
 #endif
 int EspNativeGameplayCrateState_ensure(void);
+/* Read-only; never creates or resets an owner. */
+int EspNativeGameplayCrateState_isResidentForCurrentMap(void);
+/* Strict no-allocation admission check for serialized gameplay readers.
+ * Unlike view()/ensure(), this never creates or rebinds the owner. */
+int EspNativeGameplayCrateState_isResident(void);
 const EspNativeGameplayCrateStateView* EspNativeGameplayCrateState_view(void);
 
 /*

@@ -18,6 +18,8 @@
 #include "esp_player_view_state.h"
 #include "platform_video_c_bridge.h"
 #include "platform_video_config.h"
+#include "esp_native_audio_intent.h"
+#include "esp_audio_entrance_music.h"
 
 #define PASSWORD_REMOVE_FLAG 0x00000200UL
 #define PASSWORD_FONT_NAME "a.bmp"
@@ -726,6 +728,26 @@ EspNativeGameplayPasswordBeginStatus EspNativeGameplayPassword_begin(
     return ESP_NATIVE_GAMEPLAY_PASSWORD_BEGIN_OK;
 }
 
+/* The font is local to paintKeypad. Between completed paints the modal
+ * retains only copied strings. Give the mixer a closed flash lease so key
+ * clicks cannot accumulate until submission. Never cycle a raw SD lease. */
+static int keypadFeedback(uint16_t cue, uint8_t flags) {
+    if (!EspNativeAudioIntent_isSoundEnabled()) return 1;
+    const int repaint = password.packOwned != 0U;
+    if (repaint) {
+        if (!EspAssetPack_isResident() || !EspAssetPack_isMapFlashActive()) return 1;
+        EspAssetPack_close();
+        password.packOwned = 0U;
+    }
+    if (EspNativeAudioIntent_publish(cue, flags, 3U))
+        EspEntranceMusic_pumpGameplay();
+    if (repaint) {
+        if (!EspAssetPack_open(ESP_ASSET_PACK_DEFAULT_PATH)) return 0;
+        password.packOwned = 1U;
+    }
+    return 1;
+}
+
 EspNativeGameplayPasswordTapStatus EspNativeGameplayPassword_handleTap(
     int logicalX,
     int logicalY) {
@@ -757,6 +779,7 @@ EspNativeGameplayPasswordTapStatus EspNativeGameplayPassword_handleTap(
             password.entered[enteredLength - 1U] = '\0';
         }
         if (!paintKeypad()) return ESP_NATIVE_GAMEPLAY_PASSWORD_TAP_INVALID;
+        if (!keypadFeedback(5042U, 0U)) return ESP_NATIVE_GAMEPLAY_PASSWORD_TAP_INVALID;
         printf("[PASSWORD] KEY key=DEL entered=%u/%u\n",
                (unsigned int)(enteredLength != 0U ? enteredLength - 1U : 0U),
                (unsigned int)password.expectedLength);
@@ -798,6 +821,8 @@ EspNativeGameplayPasswordTapStatus EspNativeGameplayPassword_handleTap(
         password.active = 0U;
         password.removeChanged = 0U;
         password.completion = completion;
+        /* VALID is key feedback, independent of success and scripted audio. */
+        (void)keypadFeedback(5042U, 4U);
 
         printf("[PASSWORD] SUBMIT event=%u cmd=%u entered=%u/%u result=%s continuation=%s pack=closed\n",
                (unsigned int)completion.close.sourceEventIndex,
@@ -811,6 +836,7 @@ EspNativeGameplayPasswordTapStatus EspNativeGameplayPassword_handleTap(
 
     {
         int digit;
+        const uint16_t before = enteredLength;
         if (row == 3 && col == 1) digit = 0;
         else digit = row * 3 + col + 1;
 
@@ -824,6 +850,8 @@ EspNativeGameplayPasswordTapStatus EspNativeGameplayPassword_handleTap(
             ++enteredLength;
         }
         if (!paintKeypad()) return ESP_NATIVE_GAMEPLAY_PASSWORD_TAP_INVALID;
+        if (enteredLength != before && !keypadFeedback(5060U, 0U))
+            return ESP_NATIVE_GAMEPLAY_PASSWORD_TAP_INVALID;
         printf("[PASSWORD] KEY key=%d entered=%u/%u\n",
                digit,
                (unsigned int)enteredLength,

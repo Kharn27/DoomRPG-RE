@@ -12,6 +12,7 @@
 #include "esp_map_automap_state.h"
 #include "esp_map_runtime.h"
 #include "esp_native_gameplay_monster_movement_publish.h"
+#include "esp_native_subtype7_owner.h"
 #include "esp_native_bsp_visibility.h"
 #include "esp_render_geometry_primitives.h"
 #include "esp_native_dynamic_clip.h"
@@ -431,6 +432,23 @@ static int cachedSpriteLeaf(const EspMapRuntimeView* runtime,
              (uint16_t)spriteIndex))) {
         return EspMapRuntime_getMapSprite(spriteIndex, &sprite) &&
                spriteLeaf(runtime, &sprite, outLeaf);
+    }
+
+    /* First birth moves an authored subtype7 child without setting the
+     * MonsterMove projection bit. It may also die in the same radial sequence
+     * or be rolled back before catalog commit. Never cache a pair child's
+     * projected leaf (even when currently dormant/blocked); identity, not
+     * consumed flags, controls this bypass. The existing overlay supplies
+     * the authoritative coordinates. No additional cache or resident bit. */
+    if (spriteIndex <= UINT16_MAX) {
+        EspNativeSubtype7PairState pair;
+        const EspNativeSubtype7Role role = EspNativeSubtype7Owner_find(
+            runtime->arenaFNV1a, (uint16_t)spriteIndex, &pair);
+        if (role == ESP_NATIVE_SUBTYPE7_ROLE_FIRST ||
+            role == ESP_NATIVE_SUBTYPE7_ROLE_SECOND) {
+            return EspMapRuntime_getMapSprite(spriteIndex, &sprite) &&
+                   spriteLeaf(runtime, &sprite, outLeaf);
+        }
     }
 
     if (spriteLeafCache.arena != runtime->arena ||

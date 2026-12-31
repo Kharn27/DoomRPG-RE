@@ -41,10 +41,37 @@ typedef struct EspNativeGameplaySplashHit_s {
  * bounded snapshot transaction, so wave N can roll back wave 1 on failure.
  * Blast RNG must be interleaved with each batch's monster consequence RNG.
  * No legacy CombatEntity/Entity heap graph or map-wide buffers. */
+/* One capability dispatch for all radius sources and the common impact
+ * consumer. Diagnostic runner keeps its previously qualified owner set. */
+#if (defined(ESP_PLATFORM) && (!defined(DOOMRPG_CYD_TEST_RUNNER) || !DOOMRPG_CYD_TEST_RUNNER)) || (defined(DOOMRPG_NATIVE_DEATH_TEST) && DOOMRPG_NATIVE_DEATH_TEST)
+#define ESP_NATIVE_GAMEPLAY_FAMILY_COMBAT 1
+#else
+#define ESP_NATIVE_GAMEPLAY_FAMILY_COMBAT 0
+#endif
+typedef enum {
+    ESP_NATIVE_RADIUS_DEATH_UNOWNED=0,
+    ESP_NATIVE_RADIUS_DEATH_ORDINARY=1,
+    ESP_NATIVE_RADIUS_DEATH_PREPARED_FAMILY=2
+} EspNativeRadiusDeathHandler;
+static inline EspNativeRadiusDeathHandler EspNativeGameplayMonsterCombat_radiusHandler(uint8_t subtype) {
+    if (subtype >= 14U) return ESP_NATIVE_RADIUS_DEATH_UNOWNED;
+    switch (subtype) {
+        case 7U:
+            return ESP_NATIVE_GAMEPLAY_FAMILY_COMBAT ?
+                ESP_NATIVE_RADIUS_DEATH_PREPARED_FAMILY : ESP_NATIVE_RADIUS_DEATH_UNOWNED;
+        case 8U: case 12U: case 13U:
+            return ESP_NATIVE_RADIUS_DEATH_UNOWNED;
+        default: return ESP_NATIVE_RADIUS_DEATH_ORDINARY;
+    }
+}
+/* True only while a staged spatial change invalidates a dry-run hit count. */
+int EspNativeGameplayMonsterCombat_splashSpatialChanged(uint32_t sequence);
 int EspNativeGameplayMonsterCombat_beginSplashSequence(
     struct DoomRPG_s* runtime, uint32_t sequence);
 int EspNativeGameplayMonsterCombat_cancelSplashSequence(
     struct DoomRPG_s* runtime);
+/* Validate any mixed history before arming an irreversible player death. */
+int EspNativeGameplayMonsterCombat_prepareSplashCommit(uint32_t sequence);
 int EspNativeGameplayMonsterCombat_commitSplashSequence(
     uint32_t sequence);
 /* Terminal success only, after PlayerDeath arm; suppresses obsolete level-up
@@ -77,6 +104,9 @@ EspNativeGameplayActionStatus EspNativeGameplayMonsterCombat_executeSelect(
 int EspNativeGameplayMonsterCombat_actionService(struct DoomRPG_s* runtime);
 void EspNativeGameplayMonsterCombat_actionReset(void);
 
+/* Generic immediate revival: one settled eligible corpse, no new RNG,
+ * no action on unknown/legacy history. Returns 1 only after publication. */
+int EspNativeGameplayMonsterCombat_tryReviveNearby(uint16_t caster);
 void EspNativeGameplayMonsterCombat_reset(void);
 int EspNativeGameplayMonsterCombat_isReady(void);
 const EspNativeGameplayMonsterCombatView* EspNativeGameplayMonsterCombat_view(void);

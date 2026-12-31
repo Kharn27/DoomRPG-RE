@@ -98,7 +98,9 @@ struct PdmRuntimeReserve {
     uint8_t* bytes=nullptr;
     uint32_t source=0,play=0;
     unsigned head=0,count=0;
-    unsigned capacity=4U; // unchanged default, optionally 8 for admitted gameplay
+    unsigned capacity=4U; // normal admission: 4 or 8
+    unsigned baseCapacity=4U;
+    bool draining=false;
     uint8_t* tail() const {return bytes+((head+count)%capacity)*kPdmBytes;}
     void push(){++count;}
     void pop(uint8_t* out){
@@ -110,6 +112,24 @@ struct PdmRuntimeReserve {
 // unchanged post-admission floor. Boot credits keep their validated budget.
 static constexpr unsigned runtimeReserveCapacity(uint32_t heap,bool credits) {
     return !credits&&heap>=ESP_AUDIO_MUSIC_POST_MIN_HEAP8+8U*kPdmBytes+4096U+128U?8U:4U;
+}
+// Save-only expansion: preserve all unread source samples and both cursors.
+// No permanent heap-floor reduction, and no allocation on the main task.
+static bool runtimeResizeReserve(PdmRuntimeReserve& reserve,unsigned capacity) {
+    if(!reserve.bytes||reserve.count>capacity)return false;
+    const uint32_t bytes=capacity*kPdmBytes;
+    if(capacity>reserve.capacity&&heap_caps_get_free_size(MALLOC_CAP_8BIT)<32768U+bytes+128U)return false;
+    auto* next=(uint8_t*)heap_caps_malloc(bytes,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
+    if(!next)return false;
+    if(capacity>reserve.capacity&&heap_caps_get_largest_free_block(MALLOC_CAP_DMA)<16384U){
+        heap_caps_free(next);return false;
+    }
+    for(unsigned i=0;i<reserve.count;++i)
+        memcpy(next+i*kPdmBytes,reserve.bytes+((reserve.head+i)%reserve.capacity)*kPdmBytes,kPdmBytes);
+    heap_caps_free(reserve.bytes);
+    reserve.bytes=next;reserve.head=0;reserve.capacity=capacity;
+    EspSdAudioGate::setReserveCapacity(capacity);
+    return true;
 }
 // Only called under the shared SD gate. The source cursor is distinct from
 // the audible cursor, including when a prefetched block wraps the track.
@@ -142,13 +162,32 @@ static bool runtimeRefill(PdmRuntimeReserve& reserve,unsigned limit,unsigned wai
     runtimeMax(runtimeStats.maxRefillUs,(uint32_t)(esp_timer_get_time()-start));
     return true;
 }
+static void runtimeServiceSaveReserve(PdmRuntimeReserve& reserve){
+    if(reserve.bytes){
+        const bool boost=EspSdAudioGate::saveBoost().load(std::memory_order_acquire);
+        if(boost&&!EspSdAudioGate::saveBoostHandled().load(std::memory_order_acquire)){
+            const bool expanded=reserve.capacity==12U||runtimeResizeReserve(reserve,12U);
+            printf("[AUDIO-SD-SAVE] reserveBlocks=%u expanded=%u heap8=%u\n",
+                   reserve.capacity,(unsigned)expanded,(unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
+            EspSdAudioGate::saveBoostHandled().store(true,std::memory_order_release);
+        }
+        reserve.draining=!boost&&reserve.capacity>reserve.baseCapacity;
+        if(reserve.draining&&reserve.count<=reserve.baseCapacity){
+            // A failed shrink must not drain the queue into silence.
+            (void)runtimeResizeReserve(reserve,reserve.baseCapacity);
+            reserve.draining=false;
+        }
+    }
+}
 static bool runtimeMusic(PdmRuntimeReserve& reserve) {
     const uint32_t volume=runtimeVolume.load(std::memory_order_acquire);
     if(reserve.bytes) {
         // Request a bounded checkpoint handoff before the last two blocks
         // disappear. The main writer can never monopolize a transaction.
         EspSdAudioGate::requestRefill(reserve.count<=2U);
-        if(!runtimeRefill(reserve,2U,reserve.count<=2U?5U:0U))return false;
+        const unsigned refillLimit=reserve.capacity==12U?4U:2U;
+        if(!reserve.draining&&
+           !runtimeRefill(reserve,refillLimit,reserve.count<=2U?5U:0U))return false;
         if(!reserve.count){
             EspSdAudioGate::publishReserve(0U,true);
             memset(decoded,0,kPdmBytes);++runtimeStats.reserveEmpty;
@@ -264,7 +303,7 @@ static void runtimeWorker(void*) {
                 heap_caps_get_largest_free_block(MALLOC_CAP_DMA)<16384U)){
                 heap_caps_free(reserve.bytes);reserve.bytes=nullptr;
             }
-            if(reserve.bytes){reserve.capacity=capacity;break;}
+            if(reserve.bytes){reserve.capacity=reserve.baseCapacity=capacity;break;}
         }
         runtimeStats.reserveBytes=reserve.bytes?reserve.capacity*kPdmBytes:0U;
         EspSdAudioGate::setReserveCapacity(reserve.bytes?reserve.capacity:4U);
@@ -293,6 +332,7 @@ static void runtimeWorker(void*) {
         PdmRuntimeVoice voices[kGenericSfxVoiceCount]{};
         why="stream";
         while(!runtimeStopRequested.load(std::memory_order_acquire)) {
+            runtimeServiceSaveReserve(reserve);
             if(!runtimeEvents(q,true)||!runtimeMusic(reserve))break;
             if (!runtimeNonWorld()) runtimeMix(voices);
             EspPdmMix_monoPairs(decoded,kPdmFrames);

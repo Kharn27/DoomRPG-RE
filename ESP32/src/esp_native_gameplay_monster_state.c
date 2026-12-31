@@ -15,6 +15,8 @@
 #include "esp_map_sprite_topology.h"
 #include "esp_native_gameplay_action_engine.h"
 #include "esp_native_gameplay_monster_state.h"
+#include "esp_native_gameplay_session.h"
+#include "esp_native_transition_presentation.h"
 
 #define ENTITY_DEF_RECORD_BYTES 24U
 #define ENTITY_DEF_MAX_COUNT 1024U
@@ -689,6 +691,18 @@ int EspNativeGameplayMonsterState_actionService(DoomRPG_t* doomRpg) {
     const EspMapRuntimeView* runtime = EspMapRuntime_view();
     const EspMapSpriteTopologyView* topology = EspMapSpriteTopology_view();
 
+    /* In-game LOAD may replace the entire session inside HUB SELECT. The
+     * surrounding old action tick can still reach this producer once after
+     * SessionCoordinator_reset(), before the new checkpoint's FIRST_FRAME.
+     * Do not ensure monsters or ask the new history owner to admit an old
+     * action while the loading presentation has not armed resident PAK.
+     * Existing normal first-map and post-cache admission are unchanged. */
+    if (!EspAssetPack_isResident() &&
+        EspNativeTransitionPresentation_isLoadingActive()) {
+        printf("[MONSTERSTATE] LOAD-BARRIER owner=transition phase=pre-resident admission=deferred mutation=no\n");
+        return 1;
+    }
+
     /* A hub/transition map with no enemy entities is a valid gameplay world.
      * MonsterState intentionally owns no zero-length heap allocation; simply
      * bypass the monster-state layer and keep the generic action backend live.
@@ -702,10 +716,15 @@ int EspNativeGameplayMonsterState_actionService(DoomRPG_t* doomRpg) {
             printf("[MONSTERSTATE] EMPTY arena=%08x enemies=0 ownerBytes=0 rngCalls=0 actionBackend=generic noAllocation=yes\n",
                    (unsigned int)runtime->arenaFNV1a);
         }
+        if (!EspNativeGameplaySession_admitMonsterHistory()) return 0;
         return EspNativeGameplayActionEngine_service(doomRpg);
     }
 
-    if (!EspNativeGameplayMonsterState_ensure(doomRpg)) return 0;
+    if (!EspNativeGameplayMonsterState_ensure(doomRpg)) {
+        EspNativeGameplaySession_failMonsterHistory();
+        return 0;
+    }
+    if (!EspNativeGameplaySession_admitMonsterHistory()) return 0;
     return EspNativeGameplayActionEngine_service(doomRpg);
 }
 

@@ -78,6 +78,8 @@ typedef struct EspMapSpriteTopologyView_s {
     uint32_t humanCount;
     uint32_t destructibleCount;
     uint16_t nextLinkOrder;
+    /* Immutable definition prefix provenance; not part of topology wire/FNV. */
+    uint32_t sourceArenaFNV1a;
 } EspMapSpriteTopologyView;
 
 typedef struct EspMapSpriteTopologyMonsterRecord_s {
@@ -238,6 +240,54 @@ int EspMapSpriteTopology_commitPreparedRelink(
     const EspMapSpriteTopologyRelink* relink);
 int EspMapSpriteTopology_rollbackPreparedRelink(
     const EspMapSpriteTopologyRelink* relink);
+
+/* Same-tile monster reinsert for the resurrection coordinator. Death
+ * currently masks LINKED|ALIVE in the composed read, leaving the raw
+ * linked record intact. Allocate a new link order without moving it.
+ * The caller authenticates death/reservation/occupancy and holds the
+ * serialized world journal. No public projection, allocation or SAVE
+ * layout change. Prepare leaves output untouched on rejection. */
+typedef struct EspMapSpriteTopologyMonsterReinsert_s {
+    uint32_t arenaFNV, beforeFNV, afterFNV;
+    uint16_t spriteIndex, tileIndex, linkState, orderBefore;
+    uint16_t serialBefore, serialAfter;
+    uint8_t visualBefore, visualAfter, visualMode, reserved;
+} EspMapSpriteTopologyMonsterReinsert;
+
+int EspMapSpriteTopology_prepareMonsterReinsert(uint16_t spriteIndex,
+    uint16_t tileIndex, EspMapSpriteTopologyMonsterReinsert* out);
+/* Weapon18: clear the pose, preserve raw hide, and transfer a prior
+ * trim hide into the canonical visual owner. Entity gib history remains
+ * independent of this sprite flag. Caller authenticates stage2. */
+int EspMapSpriteTopology_prepareMonsterRaiseReinsert(uint16_t spriteIndex,
+    uint16_t tileIndex, uint8_t retainTrimHidden, EspMapSpriteTopologyMonsterReinsert* out);
+int EspMapSpriteTopology_commitMonsterReinsert(
+    const EspMapSpriteTopologyMonsterReinsert* tx);
+int EspMapSpriteTopology_rollbackMonsterReinsert(
+    const EspMapSpriteTopologyMonsterReinsert* tx);
+
+/* Subtype7 first-birth spatial leaf. Caller has validated the authored pair,
+ * current parent position, post-unlink/post-DROP occupancy, and enclosing
+ * lifecycle/position transaction. This is NOT a generic SHOW or activation.
+ * A blocked child (0xffff) retains its exact hidden/unlinked ALIVE row.
+ * Journal is caller-owned; distinct journals unwind in reverse order.
+ * Hold the serialized map-session window: no topology epoch/ABA protection.
+ * No owner admission, renderer call, allocation, SD or RNG. */
+#define ESP_MAP_SPRITE_TOPOLOGY_BIRTH_BLOCKED 0xffffU
+typedef struct EspMapSpriteTopologyBirthJournal_s {
+    uint32_t arenaFNV, beforeFNV, afterFNV;
+    uint16_t parentSprite, parentTile, firstTile, secondTile;
+    uint16_t nextLinkOrderBefore, reserved;
+    EspMapSpriteTopologyMonsterRecord before[2];
+    uint32_t seal;
+} EspMapSpriteTopologyBirthJournal;
+
+int EspMapSpriteTopology_publishSubtype7Children(
+    uint16_t parentSprite, uint16_t currentParentTile,
+    uint16_t firstTile, uint16_t secondTile,
+    EspMapSpriteTopologyBirthJournal* out);
+int EspMapSpriteTopology_undoSubtype7Children(
+    const EspMapSpriteTopologyBirthJournal* journal);
 
 /* Opcode 34: original human->corpse family (tile17..19, anim2).
  * Preparation does not mutate, commit revalidates canonical command and

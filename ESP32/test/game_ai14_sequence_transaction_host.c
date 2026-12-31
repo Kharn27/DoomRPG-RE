@@ -11,6 +11,7 @@
 #include "esp_native_gameplay_frame.h"
 #include "esp_native_gameplay_monster_active_sequence.h"
 #include "esp_native_gameplay_monster_activation.h"
+#include "esp_native_subtype10_world.h"
 #include "esp_native_gameplay_monster_movement_publish.h"
 #include "esp_native_gameplay_monster_movement_probe.h"
 #include "esp_native_gameplay_monster_turn.h"
@@ -26,6 +27,9 @@ static EspNativeGameplayMonsterTurnView turn;
 static EspNativeGameplayMonsterRetaliationView retaliation;
 static EspNativeGameplayMonsterRecord records[N];
 static EspNativeGameplayMonsterView monsters;
+static EspNativeGameplayMonsterPositionView positionView;
+static EspNativeSubtype10DeathOrigins origins;
+static uint16_t observedOrder[N];
 static EspNativeGameplayMonsterPositionRecord positions[N], originals[N];
 static EspMapSpriteTopologyView topology;
 static EspPlayerViewState player;
@@ -40,12 +44,36 @@ void Legacy_DoomRPG_setRand(Random_t*);
 unsigned int Random_Get(void);
 unsigned int Legacy_Random_Get(void);
 
+/* This transaction harness intentionally leaves the real history owner
+ * unbound. Any attempted borrow through it would violate the gate path. */
+int EspNativeGameplayMonsterActivation_currentOrder(uint32_t arena,
+                                                      const uint16_t** sprites,
+                                                      uint32_t* n) {
+    (void)arena; (void)sprites; (void)n;
+    assert(0 && "unbound history must not borrow visibility"); return 0;
+}
+int EspNativeGameplayMonsterPosition_borrow(uint32_t arena,
+                                            const EspNativeGameplayMonsterPositionView** out) {
+    (void)arena; (void)out;
+    assert(0 && "unbound history must not borrow positions"); return 0;
+}
+const EspNativeSubtype10DeathOrigins* EspNativeSubtype10World_quiescentDeathOrigins(uint32_t arena) {
+    (void)arena;
+    assert(0 && "unbound history must not borrow provenance"); return NULL;
+}
+
 static unsigned indexOf(uint16_t sprite) {
     assert(sprite>=BASE && sprite<BASE+N);
     return sprite-BASE;
 }
 EspNativeRootOwners_t* EspNativeRootOwners_live(void) { return &roots; }
 const EspPlayerViewState* EspPlayerView_view(void) { return &player; }
+int EspNativeGameplayMonsterTurn_movementGate(uint16_t sprite,uint16_t tile,
+        int* ready,uint8_t* aiByte) {
+    unsigned i=indexOf(sprite);
+    if(selected!=sprite || visits[i]!=1U || positions[i].tileIndex!=tile) return 0;
+    *ready=0; *aiByte=0U; return 1;
+}
 const EspNativeGameplayMonsterTurnView* EspNativeGameplayMonsterTurn_view(void) { return &turn; }
 const EspNativeGameplayMonsterRetaliationView* EspNativeGameplayMonsterRetaliation_view(void) { return &retaliation; }
 const EspNativeGameplayMonsterView* EspNativeGameplayMonsterState_view(void) { return &monsters; }
@@ -114,6 +142,14 @@ int EspNativeGameplayMonsterActivation_getOrdered(uint32_t i,uint16_t* sprite) {
     if(i>=count || sprite==NULL) return 0;
     *sprite=(uint16_t)(BASE+i); return 1;
 }
+/* This fixture supplies the real order and authoritative views, while the
+ * linked common-world TU decides whether that order can be certified. */
+int EspNativeGameplayMonsterActivation_initialOrder(uint32_t arena,
+    const uint16_t** out,uint32_t* n) {
+    if(arena!=turn.sourceArenaFNV1a||!out||!n)return 0;
+    for(unsigned i=0;i<count;++i) observedOrder[i]=(uint16_t)(BASE+i);
+    *out=observedOrder; *n=count; return 1;
+}
 void EspNativeGameplayMonsterActivation_selectOnly(uint16_t sprite) { selected=sprite; }
 void EspNativeGameplayMonsterActivation_clearSelection(void) { selected=UINT16_MAX; }
 void EspNativeGameplayMonsterActivation_overrideTurnCounters(uint32_t m,uint32_t n) {(void)m;(void)n;}
@@ -133,6 +169,11 @@ void EspNativeGameplayMonsterMovement_service(struct DoomRPG_s* d) {
     movement.lastSourceTile=b.tileIndex; movement.lastDestTile=a.tileIndex;
     EspNativeGameplayMonsterMovementPublish_capturePrepared(&b,&a);
 }
+static int revivalSucceeds;
+static unsigned revivalAttempts;
+int EspNativeGameplayMonsterCombat_tryReviveNearby(uint16_t caster) {
+    assert(caster==BASE+5U);++revivalAttempts;return revivalSucceeds;
+}
 int EspNativeGameplayMonsterTurn_fallbackNoMove(struct DoomRPG_s* d,uint16_t sprite,uint16_t tile) {
     (void)d; (void)sprite; (void)tile;
     assert(0 && "no fallback expected in this existing fixture"); return 0;
@@ -148,10 +189,11 @@ EspNativeGameplayMonsterMemberProbeStatus
 EspNativeGameplayMonsterTurn_probeActiveMember(struct DoomRPG_s* d,uint16_t sprite) {
     assert(d==&root);
     unsigned i=indexOf(sprite);
-    assert(i<4 && visits[i]==0); ++visits[i];
+    assert((i<4 || i==5) && visits[i]==0); ++visits[i];
     if(i==3 && invalidMember) return ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_INVALID;
     if(i==2) {
         ++turn.attackProbes;
+        turn.lastAttackerSpriteIndex=sprite;
         return ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_ATTACK_PUBLISHED;
     }
     return ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_NO_IMMEDIATE_ATTACK;
@@ -161,7 +203,12 @@ static uint8_t legacyByte(Random_t* r) {
     if(r->nextRand+1>=RANDTABLESIZE) Legacy_DoomRPG_setRand(r);
     return r->randTable[r->nextRand++];
 }
-static void fixture(unsigned arena,unsigned invalid) {
+static void fixture(unsigned arena,unsigned invalid,unsigned checkpoint) {
+    const uint32_t previous=EspNativeSubtype10World_boundArena();
+    if(previous)assert(EspNativeSubtype10World_retire(previous));
+    memset(&monsters,0,sizeof monsters);
+    memset(&positionView,0,sizeof positionView);
+    memset(&origins,0,sizeof origins);
     memset(&turn,0,sizeof(turn)); memset(&retaliation,0,sizeof(retaliation));
     memset(&movement,0,sizeof(movement)); memset(&player,0,sizeof(player));
     memset(&topology,0,sizeof(topology)); memset(records,0,sizeof(records));
@@ -175,9 +222,18 @@ static void fixture(unsigned arena,unsigned invalid) {
     }
     records[4].alive=0; records[5].subtype=10;
     monsters.records=records; monsters.count=N;
+    monsters.sourceArenaFNV1a=arena; monsters.ownerBytes=sizeof records;
+    positionView.records=positions; positionView.count=N;
+    positionView.sourceArenaFNV1a=arena; positionView.active=1U;
+    positionView.ownerBytes=sizeof positions;
+    if(checkpoint) {
+        assert(EspNativeSubtype10World_beginLegacyLoad(arena,N,&monsters,&positionView));
+        assert(!EspNativeSubtype10World_view(arena)->lifecycle.orderKnown);
+    } else assert(!EspNativeSubtype10World_view(arena));
     topology.nextLinkOrder=N+1; topology.stateFNV1a=N+1;
     player.active=1; player.viewX=player.destX=1056; player.viewY=player.destY=1056;
     turn.sourceArenaFNV1a=arena; turn.active=1;
+    retaliation.sourceArenaFNV1a=arena;retaliation.active=1;
     EspNativeGameplayMonsterMovementPublish_reset();
     EspNativeRngReplayGuard_reset();
     EspNativeGameplayMonsterActiveSequence_service(&root);
@@ -188,8 +244,14 @@ int main(void) {
     Random_t* live=EspNativeProcessRng_live(); Random_t ref={0};
     const int offsets[]={0,125,126,127};
     unsigned cases=0;
+    for(unsigned checkpoint=0;checkpoint<2;checkpoint++)
     for(unsigned o=0;o<4;o++) for(unsigned invalid=0;invalid<2;invalid++) {
-        fixture(0xa1d00000U+1U+cases,invalid);
+        const unsigned arena=0xa1d00000U+1U+cases;
+        fixture(arena,invalid,checkpoint);
+        EspNativeSubtype10World historyBefore={0};
+        if(checkpoint)historyBefore=*EspNativeSubtype10World_view(arena);
+        revivalSucceeds=(o==0U && !invalid);
+        revivalAttempts=0U;
         DoomRPG_setRand(live); Legacy_DoomRPG_setRand(&ref); exact(live,&ref);
         live->nextRand=ref.nextRand=offsets[o];
         EspNativeGameplayMonsterActiveSequence_service(&root);
@@ -211,30 +273,36 @@ int main(void) {
         /* Attack decision/resolution injected; RNG draw is the real owner.
            At offset 126 the failed movement reserved the boundary refill. */
         assert(DoomRPG_randNextByte(live)==legacyByte(&ref)); exact(live,&ref);
-        retaliation.lastResolvedProbe=turn.attackProbes;
+        retaliation.observedAttackProbes=retaliation.lastResolvedProbe=turn.attackProbes;
+        retaliation.lastAttackerSpriteIndex=turn.lastAttackerSpriteIndex;
         for(unsigned n=0;n<12 && EspNativeGameplayMonsterActiveSequence_isBusy();n++)
             EspNativeGameplayMonsterActiveSequence_service(&root);
         assert(!EspNativeGameplayMonsterActiveSequence_isBusy() && visits[3]==1);
-        if(!invalid) (void)legacyByte(&ref);
+        if(!invalid) { (void)legacyByte(&ref); if(!revivalSucceeds)(void)legacyByte(&ref); }
+        assert(revivalAttempts==(unsigned)!invalid);
         exact(live,&ref);
         assert(Random_Get()==Legacy_Random_Get());
         for(unsigned i=0;i<N;i++) {
-            unsigned moved=i==0 || (i==3 && !invalid);
+            unsigned moved=i==0 || (i==3 && !invalid) || (i==5 && !invalid && !revivalSucceeds);
             assert(tiles[i]==originals[i].tileIndex+moved);
             assert(positions[i].tileIndex==tiles[i] && positions[i].worldX==originals[i].worldX+64U*moved);
             assert(EspNativeGameplayMonsterMovementPublish_isProjected((uint16_t)(BASE+i))==(int)moved);
             assert(postMoves[i]==moved);
-            if(i>=4) assert(visits[i]==0 && plans[i]==0);
+            if(i==4 || i==6 || (i==5 && invalid)) assert(visits[i]==0 && plans[i]==0);
+            if(i==5 && !invalid) assert(visits[i]==(unsigned)!revivalSucceeds && plans[i]==(unsigned)!revivalSucceeds);
             if(i==2 || (i==3&&invalid)) assert(plans[i]==0);
         }
-        assert(topology.nextLinkOrder==N+2U+(invalid?0U:1U));
+        assert(topology.nextLinkOrder==N+2U+(invalid?0U:(revivalSucceeds?1U:2U)));
         assert(topology.stateFNV1a==topology.nextLinkOrder);
         Random_t final=*live;
         EspNativeGameplayMonsterActiveSequence_service(&root); /* no token replay */
         exact(live,&final); assert(visits[0]==1 && visits[3]==1);
+        if(checkpoint) {
+            assert(!memcmp(&historyBefore,EspNativeSubtype10World_view(arena),sizeof historyBefore));
+        } else assert(!EspNativeSubtype10World_boundArena());
         ++cases;
     }
-    assert(cases==8);
-    puts("PASS GAME-AI-14 A1d sequencer + real movement/RNG: 8 turns, rollback, attack pause, late activation, invalid suffix");
+    assert(cases==16);
+    puts("PASS GAME-AI-14 A1d sequencer + real movement/RNG: 16 turns, absent/legacy history, rollback, attack pause, late activation, invalid suffix");
     return 0;
 }

@@ -1,11 +1,13 @@
 # Doom RPG — port ESP32-native sur classic CYD
 
-> Guide d'usage **mis à jour au 19 octobre 2026**, sur le code
+> Les descriptions de jeu détaillées ci-dessous proviennent du **19 octobre 2026**, sur le code
 > `bb4668b25be487aa80b85f8f3ac5f3871a006acc` de
 > [PR #221](https://github.com/Kharn27/DoomRPG-RE/pull/221) (PASS matériel
 > de l'automap et du feedback de dégâts, 19 octobre 2026).
 > Pour les futurs changements, le dépôt GitHub et
 > [PORTING_STATUS.md](PORTING_STATUS.md) font foi, pas les anciens jalons.
+> Les contrats actuels (V13, audio PDM, PAK flash, runner, UI) sont dans
+> [DOCUMENTATION.md](DOCUMENTATION.md).
 
 ## Démarrer
 
@@ -32,6 +34,7 @@ Depuis le dossier `ESP32/`, compiler, flasher et afficher le Serial :
 
 ```sh
 pio run -e esp32-cyd -t upload -t monitor
+# Panneau inversé : pio run -e esp-cyd-inverted -t upload -t monitor
 ```
 
 Pour capturer **tout le démarrage ROM** dans un fichier (y compris
@@ -78,12 +81,12 @@ rouge ; un **deuxième tap après relâchement** confirme.
   dans Entrance (`/intro.bsp`). Pendant l'intro, toucher l'écran
   révèle le texte en cours ou passe à la suite ; la dernière
   confirmation libère les assets de l'intro avant de charger la map.
-- **Load Game** : liste native de **10 slots sur 2 pages**, armement
+- **Load Game** : liste native de **20 slots sur 7 pages** (4 pages en fallback classique), armement
   puis confirmation de la sauvegarde choisie. Reprend directement
-  carte et état natif sans rejouer l'intro. Les saves **V11**
+  carte et état natif sans rejouer l'intro. Les saves **V13**
   incluent notamment ressources, scripts, lignes, caisses,
   automap, monstres, positions, activation et drops. Les versions
-  antérieures V1–V10 restent lisibles via compatibilité documentée.
+  antérieures V1–V12 restent lisibles via compatibilité documentée.
 - **Options → Video → Luminosité** : préréglages 25 / 50 / 75 / 100 %
   sauvegardés dans `/DoomRPG-ESP32.cfg` sur la SD
   (fichier indépendant du PAK et des `.sav`).
@@ -207,4 +210,4 @@ Les anciens jalons d'intro et leurs anciennes empreintes mémoire
 sont conservés sous [archive/](archive/) et ne sont **pas**
 la documentation d'usage actuelle. Les valeurs exactes
 de l'ancienne PR #219 A–D sont dans
-[le journal archivé](archive/PR219_DESKTOP_RETIREMENT_MILESTONES.md).
+[le journal archivé](reference/build-architecture.md#record-210f7171af860107).

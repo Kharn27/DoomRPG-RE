@@ -103,7 +103,10 @@ def check():
             binary = str(Path(tmp) / f"gate-{level}")
             run(CC + FLAGS + [f"-DDOOMRPG_LOG_LEVEL={level}",
                 "ESP32/test/perf_game_activation_gate_host.c",
-                "ESP32/src/esp_native_gameplay_monster_activation_gate.c", "-o", binary])
+                "ESP32/src/esp_native_gameplay_monster_activation_gate.c",
+                # This historical fixture has no World History owner. Keep its
+                # real exercised gate functions; the joint corpus links both TUs.
+                "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections", "-o", binary])
             logs[level] = run([binary]).splitlines()
         fields = r"sprite=(\d+) subtype=(\d+) tile=(\d+).*?activeCount=(\d+) activationOrder=(\d+)"
         active = {level: [line for line in logs[level] if line.startswith("[MONSTERACT] ACTIVE ")]

@@ -1,4 +1,5 @@
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_wire.h"
 #include "cyd_test_lazy_case.h"
 #include <Arduino.h>
 #include <esp_heap_caps.h>
@@ -18,7 +19,7 @@ struct Context {
     EspMapResidentSnapshot before;
     bool owns;
 };
-static Context* contextOwner;
+static void* contextOwner;
 static_assert(sizeof(Context)<=1024,"bounded resident diagnostic context");
 bool idle(){
     return CydTestFixture_idle()&&EspMapResidentLifecycle_isEmpty()&&
@@ -47,7 +48,7 @@ CydTestResult setup(void* p,uint8_t id){
         Serial.printf("[CYDTEST] ASSERT FAIL map=%u check=resident_acquire status=%u\n",map,(unsigned)status);
         return CYD_TEST_FAIL;
     }
-    Serial.printf("[CYDTEST] RESIDENT map=%u arenaFNV=%08lx payload=%lu entities=%lu enemies=%lu scriptBytes=%lu session=NOT_STARTED\n",
+    Serial.printf(CYD_TEST_WIRE("[CYDTEST] RESIDENT map=%u arenaFNV=%08lx payload=%lu entities=%lu enemies=%lu scriptBytes=%lu session=NOT_STARTED\n", "[CYDTEST] W1 1098 %u %08lx %lu %lu %lu %lu !\n"),
         map,(unsigned long)c.before.runtimeFNV1a,(unsigned long)c.before.totalPayloadBytes,
         (unsigned long)c.before.entityCount,(unsigned long)c.before.enemyCount,
         (unsigned long)c.before.scriptStateBytes);
@@ -84,7 +85,7 @@ CydTestResult step(void* p,uint8_t id){
         Serial.printf("[CYDTEST] ASSERT FAIL map=%u check=resident_rollback\n",map);
         return CYD_TEST_FAIL;
     }
-    Serial.printf("[CYDTEST] RESIDENT-ROLLBACK PASS map=%u exactScript=1 snapshot=1 rejectedForeign=1 effects=NONE\n",map);
+    Serial.printf(CYD_TEST_WIRE("[CYDTEST] RESIDENT-ROLLBACK PASS map=%u exactScript=1 snapshot=1 rejectedForeign=1 effects=NONE\n", "[CYDTEST] W1 1099 %u !\n"),map);
     return CYD_TEST_PASS;
 }
 int teardown(void* p,uint8_t id){
@@ -103,7 +104,7 @@ int teardown(void* p,uint8_t id){
 }
 CYD_TEST_LAZY_CALLBACKS(contextLazy, Context, contextOwner, setup, step, teardown)
 const CydTestSuite cydTestResidentSuite={
-    "resident_rollback",sizeof(maps),30000U,contextLazy_setup,contextLazy_step,contextLazy_teardown,
-    "RESIDENT ROLLBACK",CYD_TEST_RUNTIME_ONLY,NULL
+    "resident_rollback",sizeof(maps),30000U,CydTestLazy_setup,CydTestLazy_step,CydTestLazy_teardown,
+    "RESIDENT ROLLBACK",CYD_TEST_RUNTIME_ONLY,CYD_TEST_LAZY_CONTEXT(contextLazy)
 };
 #endif

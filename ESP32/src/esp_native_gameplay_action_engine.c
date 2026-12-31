@@ -24,6 +24,7 @@
 #include "esp_native_gameplay_barrel_radius.h"
 #include "esp_native_gameplay_explosion.h"
 #include "esp_native_gameplay_action_engine.h"
+#include "esp_native_gameplay_action_paint_candidate.h"
 #include "esp_native_gameplay_controls.h"
 #include "esp_native_gameplay_combat_math.h"
 #include "esp_native_gameplay_crate_state.h"
@@ -1037,12 +1038,11 @@ static int barrelRadiusCellSupportedExcept(uint16_t tile,
     if (outTarget->type == ACTION_ENTITY_ENEMY) {
         const EspNativeGameplayMonsterRecord* victim =
             EspNativeGameplayMonsterState_find(outTarget->spriteIndex);
-        /* Boss/spawn death families remain explicitly fail-closed.
-         * The ordinary 0..6,9..11 families share the native death owner. */
+        /* Radius admission and lethal dispatch share one combat capability.
+         * Keep the isolated diagnostic fixtures on their existing contract. */
         return victim != NULL && victim->alive == 1U &&
                victim->subtype == outTarget->subtype &&
-               victim->subtype != 7U && victim->subtype != 8U &&
-               victim->subtype != 12U && victim->subtype != 13U;
+               EspNativeGameplayMonsterCombat_radiusHandler(victim->subtype)!=ESP_NATIVE_RADIUS_DEATH_UNOWNED;
     }
     if (outTarget->type == ACTION_ENTITY_DESTRUCTIBLE &&
         outTarget->subtype == ACTION_DESTRUCTIBLE_BARREL_SUBTYPE) {
@@ -1486,7 +1486,11 @@ int EspNativeGameplayActionEngine_runDeathBlast(
      * remain provisional in the enclosing combat snapshot. */
     for (i = 0U; i < count; ++i) setRemoved(chain[i], 0);
     if (!ok || count != 0U || triggered != 0U ||
-        journal.monsterHits != plan->monsterCount ||
+        (journal.monsterHits != plan->monsterCount
+#if ESP_NATIVE_GAMEPLAY_FAMILY_COMBAT
+         && !EspNativeGameplayMonsterCombat_splashSpatialChanged(sequence)
+#endif
+        ) ||
         playerHits != plan->playerCount ||
         (lethal != 0U) != (journal.deathRandValid != 0U)) return 0;
     outResult->monsterHits = journal.monsterHits;
@@ -1605,11 +1609,19 @@ int EspNativeGameplayActionEngine_enemyBarrelImpact(
         }
         start=end;
     }
-    if (count!=expected || (expected==1U && journal.monsterHits!=monsters) ||
+    if (count!=expected || (expected==1U && journal.monsterHits!=monsters
+#if ESP_NATIVE_GAMEPLAY_FAMILY_COMBAT
+         && !EspNativeGameplayMonsterCombat_splashSpatialChanged(sequence)
+#endif
+        ) ||
         (lethal!=0U)!=(journal.deathRandValid!=0U)) goto rollback;
     if (lethal!=0U) {
         uint16_t tile=(uint16_t)(((uint32_t)view->destY>>6U)*MAP_WIDTH+
                                   ((uint32_t)view->destX>>6U));
+#if ESP_NATIVE_GAMEPLAY_FAMILY_COMBAT
+        if (journal.monsterSequenceArmed &&
+            !EspNativeGameplayMonsterCombat_prepareSplashCommit(sequence)) goto rollback;
+#endif
         if (!EspNativeGameplayPlayerDeath_armWithReservedRand(
                 runtime,sequence,tile,journal.deathRand)) goto rollback;
         if (journal.monsterSequenceArmed &&
@@ -2240,7 +2252,7 @@ static int restoreViewportFlash(int discardSnapshot) {
     return 1;
 }
 
-static int paintFeedback(uint8_t feedback) {
+static int paintFeedbackImpl(uint8_t feedback, int acknowledgeFacing) {
     FeedbackScratch scratch;
     EspNativeIndexedBmpStats stats;
     const EspNativeGameplayFacingLabelView* facingLabel = NULL;
@@ -2263,7 +2275,8 @@ static int paintFeedback(uint8_t feedback) {
         statusMessage = EspNativeGameplayStatusMessage_view();
         if (statusMessage != NULL &&
             EspMapStatusMessage_isActive(statusMessage)) {
-            if (!EspNativeGameplayStatusMessage_repaintCurrent()) return 0;
+            /* Candidate status is painted through its separate lease. */
+            if (!acknowledgeFacing || !EspNativeGameplayStatusMessage_repaintCurrent()) return 0;
             printf("[TOPBARFALLBACK] PAINT source=status priority=statBarMessage>facing present=caller\n");
             return 1;
         }
@@ -2367,10 +2380,14 @@ static int paintFeedback(uint8_t feedback) {
 
 done:
     if (EspAssetPack_isOpen()) EspAssetPack_close();
-    if (ok && feedback == ACTION_FEEDBACK_NONE) {
+    if (ok && feedback == ACTION_FEEDBACK_NONE && acknowledgeFacing) {
         EspNativeGameplayFacingLabel_markPainted();
     }
     return ok;
+}
+
+static int paintFeedback(uint8_t feedback) {
+    return paintFeedbackImpl(feedback, 1);
 }
 
 /* A full-screen automap frame is opaque and its 3D/HUD visual cues have no
@@ -4463,7 +4480,11 @@ int EspNativeGameplayActionEngine_service(struct DoomRPG_s* doomRpgBase) {
             }
             /* Single-blast preflight predicts its exact victim count. */
             if (barrelExpectedChainCount == 1U &&
-                barrelImpact.monsterHits != barrelPreflightMonsters) {
+                barrelImpact.monsterHits != barrelPreflightMonsters
+#if ESP_NATIVE_GAMEPLAY_FAMILY_COMBAT
+                && !EspNativeGameplayMonsterCombat_splashSpatialChanged(pending.sequence)
+#endif
+                ) {
                 int rollbackOk = 1;
                 if (barrelTurnRequested != 0U &&
                     !EspNativeGameplayMonsterTurn_cancelPlayerAttack(
@@ -4489,9 +4510,19 @@ int EspNativeGameplayActionEngine_service(struct DoomRPG_s* doomRpgBase) {
             if (barrelPreflightMonsters != 0U && barrelPlayerLethal == 0U) {
                 if (!EspNativeGameplayMonsterCombat_commitSplashSequence(
                         pending.sequence)) {
-                    DRPG_LOGE("[BARRELRADIUS] FAILED seq=%u reason=monster-sequence-commit contract=broken\n",
-                              (unsigned int)pending.sequence);
-                    return 0;
+                    int rollbackOk=barrelRollbackRemoved(doomRpg,barrelChain,barrelChainCount);
+                    if (barrelTurnRequested != 0U &&
+                        !EspNativeGameplayMonsterTurn_cancelPlayerAttack(pending.sequence)) rollbackOk=0;
+                    if (!EspNativeGameplayPlayerState_restore(&playerBefore)) rollbackOk=0;
+                    (*EspNativeProcessRng_live())=randomBefore;
+                    EspNativeGameplayWeapon_cancelAttack();
+                    memset(&actionState.pending,0,sizeof(actionState.pending));
+                    memset(&frame,0,sizeof frame);
+                    if (rollbackOk && !EspNativeGameplayFrame_renderTurn(
+                        EspNativeRootOwners_live()->render,(uint8_t)view->viewAngle,&frame)) rollbackOk=0;
+                    printf("[BARRELRADIUS] ROLLBACK seq=%u reason=monster-sequence-commit exact=%s\n",
+                           (unsigned)pending.sequence,rollbackOk?"yes":"NO");
+                    return rollbackOk;
                 }
             }
             if (barrelInterleaved != 0U) {
@@ -4686,6 +4717,10 @@ int EspNativeGameplayActionEngine_service(struct DoomRPG_s* doomRpgBase) {
                              ((uint32_t)view->destX >> 6))
                 : 0xffffU;
             if (!validTile || barrelImpact.deathRandValid == 0U ||
+#if ESP_NATIVE_GAMEPLAY_FAMILY_COMBAT
+                (barrelPreflightMonsters != 0U &&
+                 !EspNativeGameplayMonsterCombat_prepareSplashCommit(pending.sequence)) ||
+#endif
                 !EspNativeGameplayPlayerDeath_armWithReservedRand(
                     doomRpgBase, pending.sequence, deathTile,
                     barrelImpact.deathRand)) {
@@ -4788,3 +4823,153 @@ int EspNativeGameplayActionEngine_moveFrameQuiet(void) {
            !EspNativeGameplayFacingLabel_isDirty();
 }
 #endif
+
+/* C5c2b2: authenticate existing removed-bit projection without ensureOwner. */
+int EspNativeGameplayActionEngine_isResidentForCurrentMap(void) {
+    const EspMapRuntimeView* runtime = EspMapRuntime_view();
+    const EspMapSpriteTopologyView* topology = EspMapSpriteTopology_view();
+    const EspPlayerViewState* view = EspPlayerView_view();
+    return runtime != NULL && runtime->arenaFNV1a != 0U &&
+        topology != NULL && view != NULL && view->active == 1U &&
+        view->targetMapId != 0U && runtime->mapSpriteCount == topology->spriteCount &&
+        runtime->mapSpriteCount <= ACTION_MAX_SPRITES &&
+        actionState.ready == 1U && actionState.arenaFNV == runtime->arenaFNV1a &&
+        actionState.spriteCount == runtime->mapSpriteCount &&
+        actionState.targetMapId == view->targetMapId;
+}
+
+/* C5c2b fresh top-bar transaction: no flash snapshot or timer writes. */
+enum {
+    ACTION_PAINT_PENDING = 1,
+    ACTION_PAINT_VISIBLE = 2,
+    ACTION_PAINT_STATUS = 3,
+    ACTION_PAINT_FACING = 4
+};
+_Static_assert(sizeof(ActionEngineState) <= UINT16_MAX, "action witness range");
+#if defined(ESP_PLATFORM)
+_Static_assert(sizeof(EspNativeGameplayActionPaintCandidate) <= 64U,
+               "fresh top-bar candidate budget");
+#endif
+
+static uint32_t actionPaintFingerprint(void) {
+    return removedFNV((const uint8_t*)&actionState, (uint16_t)sizeof(actionState));
+}
+
+static int actionPaintAdmitted(void) {
+    return EspNativeGameplayActionEngine_isResidentForCurrentMap() &&
+        !EspAssetPack_isOpen() &&
+        Esp32PlatformVideo_framebuffer() != NULL &&
+        Esp32PlatformVideo_framebufferSizeBytes() ==
+            (size_t)DOOMRPG_LOGICAL_WIDTH * DOOMRPG_LOGICAL_HEIGHT * sizeof(uint16_t) &&
+        !actionState.viewportFlashPending && !actionState.viewportFlashVisible &&
+        !actionState.viewportFlashSnapshotValid && !actionState.viewportFlashLit &&
+        !directionCue.pendingValid && !directionCue.snapshotValid &&
+        !directionCue.activeSide && !directionCue.workActive &&
+        !directionCue.stageNonlethalBorder;
+}
+
+static int actionPaintSelect(uint8_t* source, uint8_t* kind) {
+    const EspMapStatusMessageState* status = EspNativeGameplayStatusMessage_view();
+    if (status == NULL) return 0;
+    *kind = ACTION_FEEDBACK_NONE;
+    if (actionState.feedbackPending) {
+        *source = ACTION_PAINT_PENDING;
+        *kind = actionState.feedbackKind;
+    } else if (actionState.feedbackVisible) {
+        *source = ACTION_PAINT_VISIBLE;
+        *kind = actionState.feedbackVisibleKind;
+    } else {
+        *source = EspMapStatusMessage_isActive(status)
+            ? ACTION_PAINT_STATUS : ACTION_PAINT_FACING;
+        return 1;
+    }
+    return *kind > ACTION_FEEDBACK_NONE &&
+        *kind <= ESP_NATIVE_GAMEPLAY_ACTION_FEEDBACK_STATUS_TEXT &&
+        feedbackText(*kind) != NULL;
+}
+
+void EspNativeGameplayActionEngine_abortPaintCandidate(
+    EspNativeGameplayActionPaintCandidate* candidate) {
+    if (candidate != NULL) memset(candidate, 0, sizeof(*candidate));
+}
+
+int EspNativeGameplayActionEngine_preparePaintCandidate(
+    EspNativeGameplayActionPaintCandidate* candidate) {
+    if (candidate == NULL) return 0;
+    EspNativeGameplayActionEngine_abortPaintCandidate(candidate);
+    if (!actionPaintAdmitted() ||
+        !actionPaintSelect(&candidate->source, &candidate->kind) ||
+        !EspNativeGameplayStatusMessage_preparePaintCandidate(&candidate->status) ||
+        !EspNativeGameplayFacingLabel_preparePaintCandidate(&candidate->facing)) {
+        EspNativeGameplayActionEngine_abortPaintCandidate(candidate);
+        return 0;
+    }
+    candidate->framebuffer = Esp32PlatformVideo_framebuffer();
+    candidate->actionFNV = actionPaintFingerprint();
+    candidate->ready = 1U;
+    return 1;
+}
+
+static int actionPaintMatches(const EspNativeGameplayActionPaintCandidate* candidate) {
+    uint8_t source, kind;
+    return candidate != NULL && candidate->ready == 1U &&
+        actionPaintAdmitted() &&
+        candidate->framebuffer == Esp32PlatformVideo_framebuffer() &&
+        candidate->actionFNV == actionPaintFingerprint() &&
+        actionPaintSelect(&source, &kind) &&
+        source == candidate->source && kind == candidate->kind &&
+        EspNativeGameplayStatusMessage_canCommitPaintCandidate(&candidate->status) &&
+        EspNativeGameplayFacingLabel_canCommitPaintCandidate(&candidate->facing);
+}
+
+int EspNativeGameplayActionEngine_paintCandidate(
+    EspNativeGameplayActionPaintCandidate* candidate) {
+    int ok;
+    if (candidate == NULL) return 0;
+    candidate->painted = 0U;
+    if (!actionPaintMatches(candidate)) return 0;
+    if (candidate->source == ACTION_PAINT_STATUS) {
+        ok = EspNativeGameplayStatusMessage_paintCandidate(&candidate->status);
+    } else {
+        ok = paintFeedbackImpl(candidate->kind, 0);
+    }
+    if (!ok) return 0;
+    candidate->painted = 1U;
+    return 1;
+}
+
+int EspNativeGameplayActionEngine_canCommitPaintCandidate(
+    const EspNativeGameplayActionPaintCandidate* candidate) {
+    return actionPaintMatches(candidate) && candidate->painted == 1U &&
+        (candidate->source != ACTION_PAINT_STATUS ||
+         candidate->status.painted == 1U);
+}
+
+int EspNativeGameplayActionEngine_commitPaintCandidate(
+    EspNativeGameplayActionPaintCandidate* candidate,
+    Esp32PlatformVideoWorldReceipt receipt, uint32_t presentedAtMs) {
+    int ok = receipt == ESP_WORLD_SCANOUT_FULL_TRANSFER_RETURNED &&
+        EspNativeGameplayActionEngine_canCommitPaintCandidate(candidate);
+    if (ok && candidate->source == ACTION_PAINT_STATUS) {
+        ok = EspNativeGameplayStatusMessage_commitPaintCandidate(
+            &candidate->status, receipt, 1);
+    } else if (ok && candidate->source == ACTION_PAINT_FACING) {
+        ok = EspNativeGameplayFacingLabel_commitPaintCandidate(
+            &candidate->facing, receipt, 1);
+    }
+    /* No intervening calls or mutations after validation of all leases.
+     * Timed feedback masks BOTH fallback owners; their dirty bits survive.
+     * A visible refresh retains its original timestamp and FIFO exactly. */
+    if (ok) {
+        if (candidate->source == ACTION_PAINT_PENDING) {
+            actionState.feedbackPending = 0U;
+            actionState.feedbackKind = ACTION_FEEDBACK_NONE;
+            actionState.feedbackVisible = 1U;
+            actionState.feedbackVisibleKind = candidate->kind;
+            actionState.feedbackShownAtMs = presentedAtMs;
+        }
+        actionState.framebufferFresh = 0U;
+    }
+    EspNativeGameplayActionEngine_abortPaintCandidate(candidate);
+    return ok;
+}

@@ -2,7 +2,7 @@
 #include "cyd_test_lazy_case.h"
 #include <assert.h>
 typedef struct { unsigned marker; unsigned ticks; } Fixture;
-static Fixture* owner;
+static void* owner;
 static unsigned setupCalls,stepCalls,cleanCalls,mode;
 static CydTestResult setup(void* p,uint8_t id){
     Fixture* f=(Fixture*)p;
@@ -23,26 +23,53 @@ static int clean(void* p,uint8_t id){
     return mode!=2;
 }
 CYD_TEST_LAZY_CALLBACKS(lazy,Fixture,owner,setup,step,clean)
+static void* failAlloc(void){return NULL;}
+static void failDestroy(void* p){(void)p;assert(0);}
+#ifdef __cplusplus
+static unsigned constructed,destroyed;
+struct Nontrivial {
+    unsigned marker;
+    Nontrivial():marker(99){++constructed;}
+    ~Nontrivial(){++destroyed;}
+};
+static void* typedOwner;
+static CydTestResult typedSetup(void* p,uint8_t id){assert(p==typedOwner&&static_cast<Nontrivial*>(p)->marker==99&&id==1);return CYD_TEST_PASS;}
+static CydTestResult typedStep(void* p,uint8_t id){return typedSetup(p,id);}
+static int typedClean(void* p,uint8_t id){return typedSetup(p,id)==CYD_TEST_PASS;}
+CYD_TEST_LAZY_CALLBACKS(typed,Nontrivial,typedOwner,typedSetup,typedStep,typedClean)
+#endif
 int main(void){
-    assert(owner==NULL && lazy_step(NULL,1)==CYD_TEST_FAIL);
-    assert(lazy_teardown(NULL,1)==1 && cleanCalls==0);
+    assert(owner==NULL && CydTestLazy_step(CYD_TEST_LAZY_CONTEXT(lazy),1)==CYD_TEST_FAIL);
+    assert(CydTestLazy_teardown(CYD_TEST_LAZY_CONTEXT(lazy),1)==1 && cleanCalls==0);
     for(unsigned n=0;n<3;++n){
-        assert(lazy_setup(NULL,1)==CYD_TEST_PASS && owner);
-        assert(lazy_step(NULL,1)==CYD_TEST_AGAIN);
-        assert(lazy_step(NULL,1)==CYD_TEST_PASS);
-        assert(lazy_teardown(NULL,1)==1 && owner==NULL);
+        assert(CydTestLazy_setup(CYD_TEST_LAZY_CONTEXT(lazy),1)==CYD_TEST_PASS && owner);
+        assert(CydTestLazy_step(CYD_TEST_LAZY_CONTEXT(lazy),1)==CYD_TEST_AGAIN);
+        assert(CydTestLazy_step(CYD_TEST_LAZY_CONTEXT(lazy),1)==CYD_TEST_PASS);
+        assert(CydTestLazy_teardown(CYD_TEST_LAZY_CONTEXT(lazy),1)==1 && owner==NULL);
     }
     mode=1;
-    assert(lazy_setup(NULL,1)==CYD_TEST_FAIL && owner);
-    assert(lazy_teardown(NULL,1)==1 && owner==NULL);
+    assert(CydTestLazy_setup(CYD_TEST_LAZY_CONTEXT(lazy),1)==CYD_TEST_FAIL && owner);
+    assert(CydTestLazy_teardown(CYD_TEST_LAZY_CONTEXT(lazy),1)==1 && owner==NULL);
     mode=2;
-    assert(lazy_setup(NULL,1)==CYD_TEST_PASS && owner);
-    Fixture* retained=owner;
-    assert(lazy_teardown(NULL,1)==0 && owner==retained);
-    assert(lazy_setup(NULL,1)==CYD_TEST_FAIL && owner==retained);
+    assert(CydTestLazy_setup(CYD_TEST_LAZY_CONTEXT(lazy),1)==CYD_TEST_PASS && owner);
+    Fixture* retained=(Fixture*)owner;
+    assert(CydTestLazy_teardown(CYD_TEST_LAZY_CONTEXT(lazy),1)==0 && owner==retained);
+    assert(CydTestLazy_setup(CYD_TEST_LAZY_CONTEXT(lazy),1)==CYD_TEST_FAIL && owner==retained);
     /* A real runner parks here; release only for the host fixture. */
     mode=0;
-    assert(lazy_teardown(NULL,1)==1 && owner==NULL);
+    assert(CydTestLazy_teardown(CYD_TEST_LAZY_CONTEXT(lazy),1)==1 && owner==NULL);
     assert(setupCalls==5 && stepCalls==6 && cleanCalls==6);
-    puts("CYD lazy context zero-init, AGAIN, setup failure, cleanup park PASS");
+    const CydTestLazyOps failed={&owner,sizeof(Fixture),setup,step,clean,failAlloc,failDestroy};
+    assert(CydTestLazy_setup((void*)&failed,1)==CYD_TEST_FAIL&&owner==NULL);
+    assert(CydTestLazy_step((void*)&failed,1)==CYD_TEST_FAIL);
+    assert(CydTestLazy_teardown((void*)&failed,1)==1&&setupCalls==5&&cleanCalls==6);
+    assert(CydTestLazy_setup(NULL,1)==CYD_TEST_FAIL);
+    assert(CydTestLazy_step(NULL,1)==CYD_TEST_FAIL);
+    assert(CydTestLazy_teardown(NULL,1)==0);
+#ifdef __cplusplus
+    assert(CydTestLazy_setup(CYD_TEST_LAZY_CONTEXT(typed),1)==CYD_TEST_PASS&&constructed==1&&destroyed==0&&owner==NULL);
+    assert(CydTestLazy_step(CYD_TEST_LAZY_CONTEXT(typed),1)==CYD_TEST_PASS);
+    assert(CydTestLazy_teardown(CYD_TEST_LAZY_CONTEXT(typed),1)==1&&typedOwner==NULL&&destroyed==1);
+#endif
+    puts("CYD shared lazy executor: zero-init, typed destruction, AGAIN, allocation/setup failure, cleanup park PASS");
 }

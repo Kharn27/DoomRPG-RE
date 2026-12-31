@@ -21,7 +21,15 @@ static EspNativeGameplayMonsterStateSnapshot monsters;
 static EspNativeGameplayMonsterDropSnapshot drops;
 static EspNativeGameplayPlayerState player;
 static Random_t rng;
-static unsigned failRestore;
+static unsigned failRestore, historyPending, historyPublished;
+/* Real receipt logic is tested in the full combat/world host. This
+ * extracted sequence harness observes the new owned side-effect boundary. */
+static void clearSplashHistory(void) { historyPending=0U; }
+static void commitSplashDeathHistory(void) {
+    assert(!splashSequenceActive && !splashSequenceNumber);
+    historyPublished+=historyPending;
+    clearSplashHistory();
+}
 static int syncOwner(void) { return 1; }
 static Random_t* EspNativeProcessRng_live(void) { return &rng; }
 static int EspNativeGameplayMonsterState_snapshot(EspNativeGameplayMonsterStateSnapshot *s) {*s=monsters;return 1;}
@@ -40,12 +48,13 @@ static void seed(void) {
     memset(&combatOwner,0,sizeof combatOwner);
     memset(&splashLevelUp,0,sizeof splashLevelUp);
     splashSequenceActive=0; splashSequenceNumber=splashLevelUpSequence=splashAudioSequence=0;
-    splashAudioCount=0; failRestore=0;
+    splashAudioCount=0; failRestore=0; historyPending=9U; historyPublished=0U;
     monsters.value=1; drops.value=2; player.value=3; rng.value=4; combatOwner.visual=5;
 }
 static void mutate(uint32_t seq,unsigned level) {
     monsters.value=11; drops.value=12; player.value=13; rng.value=14; combatOwner.visual=15;
-    splashAudioCount=2;
+    assert(!historyPending && !historyPublished); /* begin reset stale receipt */
+    splashAudioCount=2; historyPending=2U;
     if(level){splashLevelUpSequence=seq;splashLevelUp.levelUps=1;}
 }
 int main(void) {
@@ -58,29 +67,35 @@ int main(void) {
         assert(!EspNativeGameplayMonsterCombat_splashSequenceArmed(0));
         assert(!EspNativeGameplayMonsterCombat_commitTerminalSplashSequence(8));
         assert(splashSequenceActive && splashAudioCount==2);
+        assert(historyPending==2U && !historyPublished);
         /* Simulated late arm rejection: cancel real sequence, all owners restored. */
         assert(EspNativeGameplayMonsterCombat_cancelSplashSequence(&game));
         assert(monsters.value==1 && drops.value==2 && player.value==3 && rng.value==4 && combatOwner.visual==5);
         assert(!splashSequenceActive && !splashAudioSequence && !splashAudioCount && !splashLevelUpSequence && !splashLevelUp.levelUps);
+        assert(!historyPending && !historyPublished);
         seed(); assert(EspNativeGameplayMonsterCombat_beginSplashSequence(&game,7));
         mutate(7,level);
         assert(EspNativeGameplayMonsterCombat_commitTerminalSplashSequence(7));
         assert(!splashSequenceActive && !splashSequenceNumber && !splashLevelUpSequence && !splashLevelUp.levelUps);
         assert(splashAudioSequence==7 && splashAudioCount==2);
+        assert(!historyPending && historyPublished==2U);
         assert(EspNativeGameplayMonsterCombat_cancelSplashSequence(&game));
         assert(monsters.value==11 && drops.value==12 && player.value==13 && rng.value==14 && combatOwner.visual==15);
         assert(!EspNativeGameplayMonsterCombat_commitTerminalSplashSequence(7));
+        assert(!historyPending && historyPublished==2U);
         seed(); assert(EspNativeGameplayMonsterCombat_beginSplashSequence(&game,7));
         mutate(7,level);
         assert(EspNativeGameplayMonsterCombat_commitSplashSequence(7));
         assert(!splashSequenceActive && splashLevelUpSequence==(level?7U:0U));
         assert(splashAudioCount==2);
+        assert(!historyPending && historyPublished==2U);
     }
     for(unsigned failure=1;failure<8;failure++) {
         seed(); assert(EspNativeGameplayMonsterCombat_beginSplashSequence(&game,7));
         mutate(7,1); failRestore=failure;
         assert(!EspNativeGameplayMonsterCombat_cancelSplashSequence(&game));
         assert(!splashSequenceActive && !splashAudioCount && !splashLevelUpSequence);
+        assert(!historyPending && !historyPublished);
     }
     puts("GAMEAI14 A2-P1b PASS real sequence snapshot lifetime, late cancel, terminal commit, normal popup, seven restore-fault masks");
     return 0;

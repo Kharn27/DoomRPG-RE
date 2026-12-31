@@ -51,6 +51,20 @@ int EspMapState_getTileFlags(uint32_t tileIndex, uint8_t* outFlags);
 /* Set/clear only BIT_AM_VISITED while preserving every structural tile bit. */
 int EspMapState_setVisited(uint32_t tileIndex, uint8_t visited);
 
+/* Candidate serialized outer MOVE publication. Authenticate the current
+ * arena and own the encompassing rollback lease before calling. Stage the
+ * historical 3x3 uncover (including its row/column 31 exclusion); reject
+ * before writing on invalid coordinates/owner or publisher refusal.
+ * Publisher is called once even for zero new cells and must either refuse
+ * without effects or commit its own owners, without touching/resetting this
+ * owner, reentering gameplay or yielding. After success, VISITED publication
+ * and its FNV/audit are non-fallible; no later fallible work is authorized.
+ * No automatic caller, allocation or resident journal. */
+typedef int (*EspMapStateUncoverPublish)(void* context);
+int EspMapState_commitUncoverAt(int32_t worldX, int32_t worldY,
+                               EspMapStateUncoverPublish publish,
+                               void* context, uint16_t* outMutated);
+
 #ifdef __cplusplus
 }
 #endif

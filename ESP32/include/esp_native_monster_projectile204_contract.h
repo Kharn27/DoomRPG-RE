@@ -3,34 +3,31 @@
 
 #include <stdint.h>
 
-/*
- * Legacy CombatEntity.monsterAttacks:
- *  subtype 3 primary -> weapon 15, one shot (Imp)
- *  subtype 6 primary -> weapon 15, three shots (Malwrath/Cacodemon)
- * Legacy Combat_launchProjectile(weapon 15) emits logical sprite 204 for
- * every subtype except 10. This bounded milestone explicitly owns 3 and 6;
- * other weapon-15 families remain deferred until validated independently.
- *
- * Map topology has subtype but not an individual monster attack-state flag:
- * prime this immutable runtime-generated resource if either family is in
- * the BSP, then use alternateAttack==0 for per-probe authorization.
- */
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Resolve the already configured native attack profile. The turn owner is
+ * the source of weapon and shot-count metadata; no second subtype allowlist.
+ * Dedicated presentation owners stay outside this ordinary projectile route. */
+uint8_t EspNativeMonsterProjectile204_shots(uint8_t subtype,
+                                            uint8_t alternateAttack);
+
+/* A map may contain either attack variant. Prime the shared resource before
+ * gameplay whenever any configured variant uses this presentation. */
 static inline int EspNativeMonsterProjectile204_needsResource(
     uint8_t subtype) {
-    return subtype == 3U || subtype == 6U;
+    return EspNativeMonsterProjectile204_shots(subtype, 0U) != 0U ||
+           EspNativeMonsterProjectile204_shots(subtype, 1U) != 0U;
 }
 
 static inline int EspNativeMonsterProjectile204_attackOwned(
     uint8_t subtype, uint8_t alternateAttack) {
-    return alternateAttack == 0U &&
-           EspNativeMonsterProjectile204_needsResource(subtype);
+    return EspNativeMonsterProjectile204_shots(subtype, alternateAttack) != 0U;
 }
 
-static inline uint8_t EspNativeMonsterProjectile204_shots(
-    uint8_t subtype, uint8_t alternateAttack) {
-    if (!EspNativeMonsterProjectile204_attackOwned(
-            subtype, alternateAttack)) return 0U;
-    return subtype == 6U ? 3U : 1U;
+#ifdef __cplusplus
 }
+#endif
 
 #endif

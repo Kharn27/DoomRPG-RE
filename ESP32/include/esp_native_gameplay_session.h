@@ -58,6 +58,13 @@ int EspNativeGameplaySession_beginHDGameplay(void);
 const struct EspBspInventory_s* EspNativeGameplaySession_hdGameplayInventory(void);
 #endif
 
+/* The existing MonsterState action leaf calls this after its existing ensure
+ * (or validated empty topology), before the raw action engine. Session
+ * provenance is explicit; subsequent calls only authenticate the lifetime.
+ * Failure closes session admission, never lazily replaces history. */
+int EspNativeGameplaySession_admitMonsterHistory(void);
+void EspNativeGameplaySession_failMonsterHistory(void);
+
 #ifdef __cplusplus
 }
 #endif

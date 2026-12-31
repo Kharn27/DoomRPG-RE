@@ -59,6 +59,7 @@ with tempfile.TemporaryDirectory(prefix="stats-present-owner-") as d:
         "esp_native_gameplay_present_gate.h": "",
         "platform_video_c_bridge.h": "int Esp32PlatformVideo_presentBase(void);\n",
         "esp_native_gameplay_level_up.h": (
+            "int EspNativeGameplayLevelUp_isActive(void);\n"
             "int EspNativeGameplayLevelUp_filterGameplayPresent(void);\n"
             "int EspNativeGameplayLevelUp_repaintOwned(void);\n"
         ),
@@ -75,6 +76,7 @@ with tempfile.TemporaryDirectory(prefix="stats-present-owner-") as d:
 static int stats, loading, levelUp, actionPresents, levelRepaints;
 int EspNativeGameplayTransition_isWaitingStats(void) { return stats; }
 int EspNativeTransitionPresentation_isLoadingActive(void) { return loading; }
+int EspNativeGameplayLevelUp_isActive(void) { return levelUp; }
 int EspNativeGameplayLevelUp_filterGameplayPresent(void) { return levelUp; }
 int EspNativeGameplayLevelUp_repaintOwned(void) {
     ++levelRepaints;
@@ -86,11 +88,13 @@ int EspNativeGameplayActionEngine_present(void) {
 }
 int Esp32PlatformVideo_present(void);
 int EspNativeGameplayPresentGate_armOne(void);
+int EspNativeGameplayPresentGate_canPresentUnsuppressed(void);
 unsigned int EspNativeGameplayPresentGate_suppressedCount(void);
 int main(void) {
     for (int iteration = 0; iteration < 1000; ++iteration) {
         stats = loading = levelUp = 0;
         actionPresents = levelRepaints = 0;
+        assert(EspNativeGameplayPresentGate_canPresentUnsuppressed());
         /* Before the source map exit: normal gameplay is preserved. */
         assert(Esp32PlatformVideo_present() == 1);
         assert(actionPresents == 1 && levelRepaints == 0);
@@ -98,6 +102,7 @@ int main(void) {
         /* Exit screen won on the direct physical path. The old source-world
          * compositor MUST NOT reach the physical screen during WAIT_STATS. */
         stats = 1;
+        assert(!EspNativeGameplayPresentGate_canPresentUnsuppressed());
         for (int n = 0; n < 10; ++n) {
             assert(Esp32PlatformVideo_present() == 1);
         }
@@ -105,6 +110,7 @@ int main(void) {
 
         /* Stats acknowledgement begins loading, then source session resets. */
         loading = 1;
+        assert(!EspNativeGameplayPresentGate_canPresentUnsuppressed());
         assert(Esp32PlatformVideo_present() == 1);
         stats = 0;
         assert(Esp32PlatformVideo_present() == 1);
@@ -117,6 +123,7 @@ int main(void) {
 
         /* Unrelated LEVEL UP modal retains its prior precedence. */
         levelUp = 1;
+        assert(!EspNativeGameplayPresentGate_canPresentUnsuppressed());
         assert(Esp32PlatformVideo_present() == 1);
         assert(levelRepaints == 1 && actionPresents == 2);
         levelUp = 0;
@@ -124,6 +131,8 @@ int main(void) {
         /* Existing one-shot suppression contract also remains unchanged. */
         const unsigned before = EspNativeGameplayPresentGate_suppressedCount();
         assert(EspNativeGameplayPresentGate_armOne() == 1);
+        assert(!EspNativeGameplayPresentGate_canPresentUnsuppressed());
+        assert(EspNativeGameplayPresentGate_suppressedCount() == before);
         assert(Esp32PlatformVideo_present() == 1);
         assert(EspNativeGameplayPresentGate_suppressedCount() == before + 1U);
         assert(actionPresents == 2);

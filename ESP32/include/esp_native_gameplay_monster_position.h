@@ -39,6 +39,10 @@ typedef struct EspNativeGameplayMonsterPositionView_s {
 
 void EspNativeGameplayMonsterPosition_reset(void);
 int EspNativeGameplayMonsterPosition_ensure(void);
+/* Pure serialized borrow, including an independently verified empty roster.
+ * Never ensure, allocate, hydrate or reset. Output is untouched on refusal. */
+int EspNativeGameplayMonsterPosition_borrow(uint32_t arena,
+    const EspNativeGameplayMonsterPositionView** out);
 const EspNativeGameplayMonsterPositionView* EspNativeGameplayMonsterPosition_view(void);
 const EspNativeGameplayMonsterPositionRecord* EspNativeGameplayMonsterPosition_find(
     uint16_t spriteIndex);

@@ -149,6 +149,8 @@ def original_body_parity() -> None:
     marker = GUARD.encode("ascii")
     for filename, blob in BEFORE.items():
         current = (SOURCES / filename).read_bytes()
+        from native_revival_fx_history import restore_pre_native_revival_fx
+        current = restore_pre_native_revival_fx(filename, current)
         from game_ai14_a2_blast_shake_history import restore_pre_ai14_blast_shake
         current = restore_pre_ai14_blast_shake(filename, current)
         if filename == "esp_native_sprite_renderer.c":

@@ -1,5 +1,21 @@
 # INVENTORY HD P1a/P1b — artwork and host ROM candidates
 
+[← Catalogue graphique général](../README.md)
+
+## Galerie visuelle
+
+**Master approuvé 1280 × 960**
+
+<img src="source.png" width="500" alt="source.png">
+
+[source.png](source.png) · 2020.3 Ko
+
+Le master est la source de compilation ; l'affichage final comporte des éléments dynamiques. Aucun PNG statique du ROM final n'est suivi dans ce dossier au snapshot de référence.
+
+---
+
+## Documentation technique et historique
+
 Branch agent/esp32-inventory-hd-p1, PR #534. Main base `99a568280d4d27a62377d366e735809f063dc9fe`.
 
 The user-pushed `source.png` is the already recomposed 1280×960 master (2,020,287 B; blob `e24e807c17c07a6e895ef0114fb5e9500423581f`; SHA256 `5b36fe0ba281570cb3bb401f4fb087b056567758b3e7b6f4af197789843b9d47`). It is byte-identical to the chat-generated master, not the original 1448×1086 artwork. Do not crop it a second time. compose.py also accepts the exact historical original if separately supplied.

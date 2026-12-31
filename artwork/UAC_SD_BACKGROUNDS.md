@@ -28,4 +28,4 @@ than silently accepting a stale master.
 
 ## Runtime integration boundary
 
-P2/P3 use the two SD RGB565 files through the shared bounded strip reader; firmware contains only CRC tables, not complete backgrounds. Death canonical BMP sources are now under `artwork/player_death/bmp` and must not be copied to SD. End-mission BMP inventory is still retained for the existing independent host compositor. The V2 death background bytes are unchanged by this relocation. See ESP32/MILESTONE_UAC_SD_P3B_PENDING_CYD.md for hardware scope and pending all-map integration.
+P2/P3 use the two SD RGB565 files through the shared bounded strip reader; firmware contains only CRC tables, not complete backgrounds. Death canonical BMP sources are now under `artwork/player_death/bmp` and must not be copied to SD. End-mission BMP inventory is still retained for the existing independent host compositor. The V2 death background bytes are unchanged by this relocation. See [`ESP32/MILESTONE_UAC_SD_P3B_PENDING_CYD.md`](../ESP32/reference/ui-and-artwork.md#record-66c736688115ad8e) for hardware scope and pending all-map integration.

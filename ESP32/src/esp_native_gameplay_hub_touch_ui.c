@@ -800,11 +800,14 @@ int EspNativeGameplayHubTouchUi_classifyBase(
     memset(outHit, 0, sizeof(*outHit));
 #if ESP_INVENTORY_NATIVE
     if(EspHubHd_active()){
-        const uint8_t hit=EspHubHd_hit(view->page,logicalX,logicalY);
-        if(hit==ESP_INVENTORY_MISS||hit>=ESP_HUB_HD_SYS_FIRST)return -1;
-        const EspInventoryRect q=EspInventoryUi_rect(hit);
+        const int notebook=EspNativeGameplayHub_notebookOpen();
+        const uint8_t hit=notebook?EspNotebookUi_hit(logicalX,logicalY):EspHubHd_hit(view->page,logicalX,logicalY);
+        if(hit==ESP_INVENTORY_MISS||(!notebook&&hit>=ESP_HUB_HD_SYS_FIRST))return -1;
+        const EspInventoryRect q=notebook?EspNotebookUi_rect(hit):EspInventoryUi_rect(hit);
         uint8_t action=ESP_NATIVE_GAMEPLAY_ACTION_SELECT,zone=ESP_NATIVE_GAMEPLAY_ZONE_SELECT;
-        if(hit==ESP_INVENTORY_BACK){action=ESP_NATIVE_GAMEPLAY_ACTION_MENU_OPEN;zone=ESP_NATIVE_GAMEPLAY_ZONE_MENU;}
+        if(notebook&&hit==ESP_NOTEBOOK_PREV){action=ESP_NATIVE_GAMEPLAY_ACTION_MOVE_FORWARD;zone=zoneForAction(action);}
+        else if(notebook&&hit==ESP_NOTEBOOK_NEXT){action=ESP_NATIVE_GAMEPLAY_ACTION_MOVE_BACK;zone=zoneForAction(action);}
+        else if(hit==ESP_INVENTORY_BACK&&!notebook){action=ESP_NATIVE_GAMEPLAY_ACTION_MENU_OPEN;zone=ESP_NATIVE_GAMEPLAY_ZONE_MENU;}
         else if(hit>=ESP_INVENTORY_TAB_INV&&hit<=ESP_INVENTORY_TAB_SYSTEM){
             const uint8_t page=hit==ESP_INVENTORY_TAB_INV?ESP_NATIVE_GAMEPLAY_HUB_PAGE_INVENTORY:
                 hit==ESP_INVENTORY_TAB_STATUS?ESP_NATIVE_GAMEPLAY_HUB_PAGE_STATUS:ESP_NATIVE_GAMEPLAY_HUB_PAGE_SYSTEM;

@@ -506,3 +506,106 @@ EspMapGiveMapStatus EspMapAutomapState_applyGiveMapCommand(
         (uint8_t)((command.arg2 & ESP_MAP_GIVEMAP_COMMAND_FLAG_REMOVE) != 0U ? 1U : 0U);
     return ESP_MAP_GIVEMAP_OK;
 }
+
+/* B5m-c2b3b2c1: pure preflight of the existing compact reveal owner.
+ * Do not ensure, allocate or borrow a SAVE snapshot to stage discoveries. */
+typedef char EspMapAutomapRevealBatch_must_be_272_bytes[
+    sizeof(EspMapAutomapRevealBatch) == 272U ? 1 : -1];
+
+static int revealMaskValid(const uint8_t* bits, uint32_t count,
+                           uint32_t bytes, uint32_t* outCount) {
+    uint32_t total = 0U;
+    if (!bits || !outCount || count == 0U ||
+        count > ESP_MAP_AUTOMAP_SNAPSHOT_MAX_OBJECTS ||
+        bytes < ((count + 7U) >> 3U) ||
+        bytes > ESP_MAP_AUTOMAP_SNAPSHOT_MAX_BYTES) return 0;
+    for (uint32_t i = 0U; i < bytes * 8U; ++i) {
+        if (!bitGet(bits, i)) continue;
+        if (i >= count) return 0;
+        ++total;
+    }
+    *outCount = total;
+    return 1;
+}
+
+static int revealOwnerValid(uint32_t arena) {
+    const EspMapRuntimeView* runtime = EspMapRuntime_view();
+    uint32_t lines, sprites;
+    if (!arena || !runtime || !EspMapRuntime_isLoaded() ||
+        runtime->arenaFNV1a != arena || !EspMapAutomapState_isReady() ||
+        automapView.lineCount != runtime->lineCount ||
+        automapView.spriteCount != runtime->mapSpriteCount ||
+        automapView.lineCount > ESP_MAP_AUTOMAP_SNAPSHOT_MAX_OBJECTS ||
+        automapView.spriteCount > ESP_MAP_AUTOMAP_SNAPSHOT_MAX_OBJECTS ||
+        automapView.lineBitsetBytes != ((automapView.lineCount + 7U) >> 3U) ||
+        automapView.spriteBitsetBytes != ((automapView.spriteCount + 7U) >> 3U) ||
+        !revealMaskValid(automapView.lineRevealedBits, automapView.lineCount,
+                         automapView.lineBitsetBytes, &lines) ||
+        !revealMaskValid(automapView.spriteRevealedBits, automapView.spriteCount,
+                         automapView.spriteBitsetBytes, &sprites)) return 0;
+    return lines == automapView.lineRevealedCount &&
+        sprites == automapView.spriteRevealedCount &&
+        fnv1a32(automapStorage, automapView.storageBytes) == automapView.stateFNV1a;
+}
+
+int EspMapAutomapState_beginReveal(uint32_t arena,
+                                  EspMapAutomapRevealBatch* outBatch) {
+    if (!outBatch) return 0;
+    memset(outBatch, 0, sizeof(*outBatch));
+    if (!revealOwnerValid(arena)) return 0;
+    outBatch->sourceArenaFNV1a = arena;
+    outBatch->lineCount = automapView.lineCount;
+    outBatch->spriteCount = automapView.spriteCount;
+    outBatch->baselineFNV1a = automapView.stateFNV1a;
+    return 1;
+}
+
+int EspMapAutomapState_revealBatchValid(const EspMapAutomapRevealBatch* batch) {
+    uint32_t ignored;
+    return batch && revealOwnerValid(batch->sourceArenaFNV1a) &&
+        batch->lineCount == automapView.lineCount &&
+        batch->spriteCount == automapView.spriteCount &&
+        batch->baselineFNV1a == automapView.stateFNV1a &&
+        revealMaskValid(batch->lineBits, batch->lineCount,
+                        sizeof(batch->lineBits), &ignored) &&
+        revealMaskValid(batch->spriteBits, batch->spriteCount,
+                        sizeof(batch->spriteBits), &ignored);
+}
+
+int EspMapAutomapState_commitReveal(
+    const EspMapAutomapRevealBatch* batch,
+    EspMapAutomapRevealPublish publish, void* context,
+    uint16_t* outLines, uint16_t* outSprites) {
+    uint16_t lines = 0U, sprites = 0U;
+    if (outLines) *outLines = 0U;
+    if (outSprites) *outSprites = 0U;
+    if (!publish || !EspMapAutomapState_revealBatchValid(batch)) return 0;
+
+    /* Serialized publisher owns the other transaction participants.
+     * It must not change this owner or the caller-owned batch. */
+    if (!publish(context)) return 0;
+
+    uint8_t* spriteBits = automapStorage + automapView.lineBitsetBytes;
+    for (uint32_t i = 0U; i < batch->lineCount; ++i) {
+        if (!bitGet(batch->lineBits, i) || bitGet(automapStorage, i)) continue;
+        bitSet(automapStorage, i, 1U);
+        ++lines;
+    }
+    for (uint32_t i = 0U; i < batch->spriteCount; ++i) {
+        if (!bitGet(batch->spriteBits, i) || bitGet(spriteBits, i)) continue;
+        bitSet(spriteBits, i, 1U);
+        ++sprites;
+    }
+    if (lines || sprites) {
+        automapView.lineRevealedCount += lines;
+        automapView.spriteRevealedCount += sprites;
+        refreshFNV();
+#if defined(ARDUINO) && defined(DOOMRPG_ESP32)
+        for (uint32_t i = 0U; i < (uint32_t)lines + sprites; ++i)
+            EspRedrawAudit_event(ESP_REDRAW_REVEAL);
+#endif
+    }
+    if (outLines) *outLines = lines;
+    if (outSprites) *outSprites = sprites;
+    return 1;
+}

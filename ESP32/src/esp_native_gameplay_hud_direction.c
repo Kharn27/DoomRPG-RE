@@ -130,9 +130,9 @@ static int clearCompass(const EspNativeIndexedBmp* bar,
     return 1;
 }
 
-int EspNativeGameplayHudDirection_render(
+static int renderCompass(
     uint8_t angle,
-    EspNativeGameplayHudDirectionStats* outStats) {
+    EspNativeGameplayHudDirectionStats* outStats, int legacy) {
     HudDirectionScratch* scratch = NULL;
     EspNativeGameplayHudDirectionStats* stats;
     EspNativeIndexedBmp* bar;
@@ -146,6 +146,11 @@ int EspNativeGameplayHudDirection_render(
 
     if (outStats != NULL) memset(outStats, 0, sizeof(*outStats));
     if (outStats == NULL) return 0;
+    /* The former status dirty-paint happened BEFORE the projection posthook.
+     * Reject a legacy call before touching either HUD owner while a fresh
+     * candidate controls speculative pixels. Existing serial, no reentry. */
+    if (legacy && EspNativeGameplayProjectionOverlay_candidateActive())
+        return 0;
     c = directionChar(angle);
     if (c == '\0' || EspAssetPack_isOpen()) return 0;
 
@@ -161,7 +166,7 @@ int EspNativeGameplayHudDirection_render(
     /* Cache-priming frames precede interactive gameplay and must remain byte
      * identical. FORCE_MESSAGE is armed lazily by the first MOVE; once armed,
      * only a dirty owner repaints the top bar before this frame's final present. */
-    if (EspNativeGameplayStatusMessage_isReady() &&
+    if (legacy && EspNativeGameplayStatusMessage_isReady() &&
         !EspNativeGameplayStatusMessage_paintIfDirty()) {
         return 0;
     }
@@ -217,6 +222,17 @@ done:
      * the compass owner closed its PAK lease and released transient scratch.
      * Every early failure and the explicit done: failure remain fail-closed. */
     if (!ok) return 0;
+    if (!legacy) return 1;
     return EspNativeGameplayProjectionOverlay_afterHudDirectionRender(
         angle, outStats);
+}
+
+int EspNativeGameplayHudDirection_render(
+    uint8_t angle, EspNativeGameplayHudDirectionStats* outStats) {
+    return renderCompass(angle, outStats, 1);
+}
+
+int EspNativeGameplayHudDirection_paintCandidate(
+    uint8_t angle, EspNativeGameplayHudDirectionStats* outStats) {
+    return renderCompass(angle, outStats, 0);
 }

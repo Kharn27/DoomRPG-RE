@@ -3,7 +3,7 @@
 
 Extract the unmodified C service/reset definitions from their production
 translation units. Exercise them with fail-closed, zero-enemy, HUB-gate,
-pending/redraw and order-preserving fixtures. Reject 11 semantic mutants.
+pending/redraw and order-preserving fixtures. Reject 12 semantic mutants.
 No emulated renderer, no GUI assets and no fabricated hardware PASS.
 """
 from pathlib import Path
@@ -121,7 +121,7 @@ static EspMapRuntimeView map = {0x12345678u, 11u};
 static EspMapSpriteTopologyView topo = {11u, 1u};
 static uint32_t emptyServiceArenaLogged;
 static int mapLoaded = 1, topoReady = 1, allowGate = 1;
-static int allowEnsure = 1, allowAction = 1, allowSync = 1;
+static int allowEnsure = 1, allowAction = 1, allowSync = 1, allowHistory = 1;
 static int allowPending = 1, allowVisual = 1, paused = 0;
 static int ensureCount, actionCount, syncCount, pendingCount, visualCount;
 static int resetCombatCount, resetStateCount, resetActionCount;
@@ -136,9 +136,17 @@ static const EspMapRuntimeView* EspMapRuntime_view(void) { return &map; }
 static const EspMapSpriteTopologyView* EspMapSpriteTopology_view(void) { return &topo; }
 static int EspMapRuntime_isLoaded(void) { return mapLoaded; }
 static int EspMapSpriteTopology_isReady(void) { return topoReady; }
+/* Exact in-game LOAD barrier is already tested by the dedicated CYD
+ * hardware regression. This RC13 fixture stays in ordinary resident WORLD. */
+static int EspAssetPack_isResident(void) { return 1; }
+static int EspNativeTransitionPresentation_isLoadingActive(void) { return 0; }
 static int EspNativeGameplayMonsterState_ensure(DoomRPG_t* r) {
   assert(r != NULL); ++ensureCount; step('N'); return allowEnsure;
 }
+static int EspNativeGameplaySession_admitMonsterHistory(void) {
+  step('B'); return allowHistory;
+}
+static void EspNativeGameplaySession_failMonsterHistory(void) { step('F'); }
 static int EspNativeGameplayActionEngine_service(DoomRPG_t* r) {
   assert(r != NULL); ++actionCount; step('A'); return allowAction;
 }
@@ -171,7 +179,7 @@ CHECKS = r"""
 static void seed(void) {
   map.arenaFNV1a = 0x12345678u; map.mapSpriteCount = 11u;
   topo.spriteCount = 11u; topo.enemyCount = 1u;
-  mapLoaded = topoReady = allowGate = allowEnsure = allowAction = allowSync = 1;
+  mapLoaded = topoReady = allowGate = allowEnsure = allowAction = allowSync = allowHistory = 1;
   allowPending = allowVisual = 1; paused = 0;
   ensureCount = actionCount = syncCount = pendingCount = visualCount = 0;
   resetCombatCount = resetStateCount = resetActionCount = 0;
@@ -188,35 +196,41 @@ int main(void) {
   DoomRPG_t game = {1};
   seed();
   assert(EspNativeGameplayMonsterCombat_actionService(&game) == 1);
-  path("HNACV"); assert(ensureCount==1 && actionCount==1 &&
+  path("HNBACV"); assert(ensureCount==1 && actionCount==1 &&
                        syncCount==1 && visualCount==1 && pendingCount==0);
   seed(); topo.enemyCount = 0;
   assert(EspNativeGameplayMonsterCombat_actionService(&game) == 1);
-  path("HA"); assert(ensureCount==0 && actionCount==1 && syncCount==0 && visualCount==0);
+  path("HBA"); assert(ensureCount==0 && actionCount==1 && syncCount==0 && visualCount==0);
   seed(); topo.enemyCount=0; allowAction=0;
   assert(EspNativeGameplayMonsterCombat_actionService(&game) == 0);
-  path("HA"); assert(syncCount==0);
+  path("HBA"); assert(syncCount==0);
   seed(); allowGate=0;
   assert(EspNativeGameplayMonsterCombat_actionService(&game) == 0);
   path("H"); assert(ensureCount==0 && actionCount==0 && syncCount==0);
   seed(); allowEnsure=0;
   assert(EspNativeGameplayMonsterCombat_actionService(&game) == 0);
-  path("HN"); assert(actionCount==0 && visualCount==0);
+  path("HNF"); assert(actionCount==0 && visualCount==0);
+  seed(); allowHistory=0;
+  assert(EspNativeGameplayMonsterCombat_actionService(&game) == 0);
+  path("HNB"); assert(actionCount==0 && syncCount==0);
+  seed(); topo.enemyCount=0; allowHistory=0;
+  assert(EspNativeGameplayMonsterCombat_actionService(&game) == 0);
+  path("HB"); assert(actionCount==0 && syncCount==0 && ensureCount==0);
   seed(); allowAction=0;
   assert(EspNativeGameplayMonsterCombat_actionService(&game) == 0);
-  path("HNA"); assert(syncCount==0 && visualCount==0);
+  path("HNBA"); assert(syncCount==0 && visualCount==0);
   seed(); allowSync=0;
   assert(EspNativeGameplayMonsterCombat_actionService(&game) == 0);
-  path("HNAC"); assert(visualCount==0 && pendingCount==0);
+  path("HNBAC"); assert(visualCount==0 && pendingCount==0);
   seed(); combatOwner.pending.active=1;
   assert(EspNativeGameplayMonsterCombat_actionService(&game) == 1);
-  path("HNACP"); assert(pendingCount==1 && visualCount==0);
+  path("HNBACP"); assert(pendingCount==1 && visualCount==0);
   seed(); combatOwner.pending.active=1; allowPending=0;
   assert(EspNativeGameplayMonsterCombat_actionService(&game) == 0);
-  path("HNACP");
+  path("HNBACP");
   seed(); allowVisual=0;
   assert(EspNativeGameplayMonsterCombat_actionService(&game) == 0);
-  path("HNACV");
+  path("HNBACV");
   seed(); paused=1;
   assert(EspNativeGameplayMonsterCombat_actionService(&game) == 1);
   path("HCV"); assert(actionCount==0 && ensureCount==0);
@@ -233,7 +247,9 @@ int main(void) {
 MUTANTS = (
     ("empty-enemy inversion", "topology->enemyCount == 0U",
      "topology->enemyCount != 0U"),
-    ("failed ensure bypass", "if (!EspNativeGameplayMonsterState_ensure(doomRpg)) return 0;",
+    ("failed ensure bypass", "if (!EspNativeGameplayMonsterState_ensure(doomRpg)) {",
+     "if (0) {"),
+    ("history admission bypass", "if (!EspNativeGameplaySession_admitMonsterHistory()) return 0;",
      "if (0) return 0;"),
     ("raw action skipped", "return EspNativeGameplayActionEngine_service(doomRpg);",
      "return 1;"),
@@ -280,12 +296,12 @@ def main():
     need(exercise(BODY), "RC13 actual service/reset C body failed assertions")
     for label, before, after in MUTANTS:
         need(BODY.count(before) == 1 or
-             (label in ("raw action skipped", "empty-enemy inversion")
+             (label in ("raw action skipped", "empty-enemy inversion", "history admission bypass")
               and BODY.count(before) == 2),
              "mutant source drift: " + label)
         mutated = BODY.replace(before, after, 1)
         need(not exercise(mutated), "adversarial C mutant escaped: " + label)
-    print("PASS ARCH-RC13: 11 semantic C mutants rejected; "
+    print("PASS ARCH-RC13: 12 semantic C mutants rejected; "
           "no production linker alias, no extra allocation or RNG")
 
 

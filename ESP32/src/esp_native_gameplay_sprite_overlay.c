@@ -7,6 +7,7 @@
 #include "esp_native_gameplay_monster_movement_publish.h"
 #include "esp_native_gameplay_monster_position.h"
 #include "esp_native_gameplay_player_resources.h"
+#include "esp_native_subtype7_spatial.h"
 
 #define SPRITE_TYPE_ENEMY 1U
 #define SPRITE_HIDDEN 0x00010000UL
@@ -75,7 +76,17 @@ int EspMapRuntime_getMapSprite(uint32_t index,
      * Interpolation is deliberately separate, so a published sprite snaps to
      * its committed logical destination for now.
      */
-    if (type == SPRITE_TYPE_ENEMY &&
+    /* A first-born subtype7 child need not have moved through MonsterMove.
+     * Its existing logical position is authoritative even in the outer
+     * transaction before catalog consumption, and for a later corpse.
+     * The read is restricted to authored children and never admits owners. */
+    if (type == SPRITE_TYPE_ENEMY && subtype == 4U &&
+        index <= UINT16_MAX && (outSprite->info & SPRITE_HIDDEN) &&
+        EspNativeSubtype7Spatial_projectChild((uint16_t)index,
+            outSprite->x,outSprite->y,&outSprite->x,&outSprite->y)) {
+        /* Coordinates supplied by the existing position owner. */
+    }
+    else if (type == SPRITE_TYPE_ENEMY &&
         index <= UINT16_MAX &&
         EspNativeGameplayMonsterMovementPublish_isProjected((uint16_t)index)) {
         monsterPosition = EspNativeGameplayMonsterPosition_find((uint16_t)index);

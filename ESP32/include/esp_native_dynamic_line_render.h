@@ -25,6 +25,14 @@ int EspNativeDynamicLineRender_composeTurn(
     uint8_t angle,
     EspNativeGameplayFrameStats* outStats);
 
+/* Candidate settled WORLD raster, no LCD/door/MOVE acknowledgement.
+ * No pending animation permitted. A fault invalidates the collection even
+ * after successful inner raster. The transaction owner must still abort. */
+int EspNativeDynamicLineRender_composeCollected(
+    struct Render_s* render, uint8_t angle,
+    struct EspNativeSubtype10FrameCollection_s* collection,
+    EspNativeGameplayFrameStats* outStats);
+
 int EspNativeDynamicLineRender_renderVisualPose(
     struct Render_s* render,
     const struct EspPlayerViewState_s* visual,

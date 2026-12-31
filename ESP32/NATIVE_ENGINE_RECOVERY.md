@@ -9,8 +9,8 @@ At the start of a new session or after a long interruption:
 
 1. read the exact current GitHub `main` SHA;
 2. read [`PORTING_STATUS.md`](PORTING_STATUS.md) for the last real-CYD hardware boundary and canonical fingerprints;
-3. read [`ARCHITECTURE.md`](ARCHITECTURE.md) for permanent ownership and design rules;
-4. read [`DOCUMENTATION.md`](DOCUMENTATION.md) for build/test/documentation workflow;
+3. read the relevant architecture and ownership sections of [`DOCUMENTATION.md`](DOCUMENTATION.md);
+4. use [`reference/README.md`](reference/README.md) to find detailed subsystem contracts and qualification records when required; do not bulk-load the journals;
 5. inspect the current production source only for the subsystem being changed.
 
 If any conversation, old milestone note or remembered SHA disagrees with the repository, the repository wins.
@@ -94,8 +94,10 @@ recover exact legacy behavior
 
 Do not use bring-up RAM as a canonical memory figure.
 
-## Historical evidence
+## Technical capitalisation and evidence
 
-Detailed MAP1/Junction probe transcripts and milestone files are archaeology, not active documentation. The old START/INTRO documents now live under `ESP32/archive/`, and the full PR #219 per-lot witness history is `ESP32/archive/PR219_DESKTOP_RETIREMENT_MILESTONES.md`. Once their knowledge is synthesized into `ARCHITECTURE.md` / `PORTING_STATUS.md`, Git history is the archive.
-
-When an exact old witness is genuinely needed, recover it from the commit/PR history instead of restoring the historical probe ladder to the production tree.
+[reference/README.md](reference/README.md) indexes the retained milestone records and the
+former chronological documents in the current checkout. Search by subsystem or original
+filename, not Git history. Read only the relevant record. The oldest START/INTRO
+probes remain under [archive/](archive/). Historical evidence is not a current-state
+specification: use the handbook and current source for the live contract.

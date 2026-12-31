@@ -368,7 +368,7 @@ int main(void) {
        and sprite204 owners only. Verify first type12/sub1 target and no
        combat roll on every admitted weapon, including three-shot Malwrath. */
     const uint8_t admitted[14][2]={{1,1},{1,1},{1,1},{1,1},{1,1},{1,1},
-                                 {1,1},{0,1},{0,1},{0,1},{0,0},{0,0},{0,0},{1,1}};
+                                 {1,1},{1,1},{0,1},{0,1},{0,0},{0,0},{0,0},{1,1}};
     DoomRPG_t root={0};
     for(unsigned sub=0;sub<14;++sub) for(unsigned alt=0;alt<2;++alt) {
         setupGate(216U,1,0);
@@ -400,6 +400,37 @@ int main(void) {
     puts("PASS P12 barrel weapon matrix 28 variants, 3-shot retained target, zero combat RNG");
     assert(cases==13U*2U*12U);
     fallbackCases();
+    /* Release-only generic route; do not claim the diagnostic special AI.
+       Real candidate, receipt and RNG count code with injected world leaves. */
+    for(unsigned alt=0;alt<2;++alt) {
+        setupGate(216U,0,1); fixtureMonster.subtype=10U;
+        fixtureMonster.alternateAttack=(uint8_t)alt;
+        assert(EspNativeGameplayMonsterTurn_probeActiveMember(&root,17U)==
+               ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_ATTACK_PUBLISHED);
+        assert(turnOwner.view.attackProbes==1U && rollCalls==1U &&
+               fixtureRng.nextRand==0);
+        setupGate(217U,0,1); fixtureMonster.subtype=10U;
+        fixtureMonster.alternateAttack=(uint8_t)alt;
+        assert(EspNativeGameplayMonsterTurn_probeActiveMember(&root,17U)==
+               ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_RANGED_MOVE);
+        before.spriteIndex=17U; before.tileIndex=99U;
+        before.worldX=before.worldY=224U;
+        assert(movementRngCalls("RANGED-AI",&fixtureMonster,&fixtureView,&before,&calls));
+        assert(calls==3U && fixtureRng.nextRand==0);
+        assert(!movementRngCalls("NO-IMMEDIATE-ATTACK",&fixtureMonster,&fixtureView,&before,&calls));
+        ++before.tileIndex;
+        assert(!movementRngCalls("RANGED-AI",&fixtureMonster,&fixtureView,&before,&calls));
+        setupGate(255U,0,0); fixtureMonster.subtype=10U;
+        fixtureMonster.alternateAttack=(uint8_t)alt;
+        settle(&fixtureView,288,288);
+        before.tileIndex=99U;
+        assert(EspNativeGameplayMonsterTurn_probeActiveMember(&root,17U)==
+               ESP_NATIVE_GAMEPLAY_MONSTER_MEMBER_NO_IMMEDIATE_ATTACK);
+        assert(movementRngCalls("NO-IMMEDIATE-ATTACK",&fixtureMonster,&fixtureView,&before,&calls));
+        assert(calls==1U && fixtureRng.nextRand==0);
+        assert(!movementRngCalls("RANGED-AI",&fixtureMonster,&fixtureView,&before,&calls));
+    }
+    puts("PASS release generic subtype10: both variants, attack, ranged and diagonal movement, invalid receipt rejection");
     printf("[GAMEAI14-C] PASS cases=%u realBodies=3 "
            "cardinal/diagonal/range/LOS/invalid/link/aiRngCounts/masks "
            "full-turn-fidelity=NOT-PROVEN\n",cases);
@@ -424,6 +455,7 @@ parts = [
     function(TURN, "static int tileCenter("),
     function(TURN, "static int tileIndexFor("),
     PROJECTILE,
+    function(TURN, "uint8_t EspNativeMonsterProjectile204_shots("),
     function(TURN, "static int barrelWeaponOwned("),
     function(TURN, "static int findCandidateForSprite("),
     function(TURN, "static int retainMovementGate("),

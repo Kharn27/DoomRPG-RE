@@ -97,7 +97,7 @@ host = r"""
 #include "esp_native_monster_death_consequence.h"
 #define MONSTER_SUBTYPE_COUNT 14U
 typedef struct { uint32_t cursor; } Random_t;
-typedef struct { uint8_t subtype; } EspNativeGameplayMonsterRecord;
+typedef struct { uint8_t subtype; uint16_t spriteIndex; } EspNativeGameplayMonsterRecord;
 typedef struct { uint32_t dropRoll; uint8_t outcome; } EspNativeGameplayMonsterDropSpawnPlan;
 typedef struct { int valid; } DoomRPG_t;
 static Random_t live;
@@ -107,6 +107,9 @@ static unsigned callCount;
 static uint8_t byteChoice;
 static uint32_t wordChoice = 0x1234abcdU;
 static int failDrop;
+static int dropSpent;
+#define ESP_NATIVE_GAMEPLAY_MONSTER_DROP_NONE 1U
+static int EspNativeGameplayMonsterCombat_dropAlreadySpent(uint16_t sprite){(void)sprite;return dropSpent;}
 static void note(char type) {assert(callCount < sizeof calls); calls[callCount++] = type;}
 static Random_t* EspNativeProcessRng_live(void) {return &live;}
 static uint8_t DoomRPG_randNextByte(Random_t* r) {
@@ -139,7 +142,7 @@ static void clear(uint8_t choice) {
     failDrop = 0;
 }
 static void check(uint8_t subtype, uint8_t choice, uint8_t gib) {
-    EspNativeGameplayMonsterRecord before = {subtype};
+    EspNativeGameplayMonsterRecord before = {.subtype=subtype};
     EspNativeGameplayMonsterDropSpawnPlan plan = {0};
     uint16_t sound = 0;
     uint32_t roll = 0, rngCalls = 0;
@@ -147,8 +150,9 @@ static void check(uint8_t subtype, uint8_t choice, uint8_t gib) {
     clear(choice);
     /* X: XP's own RNG has already been consumed; do not move it. */
     note('X');
+    const int admittedFamily=subtype==7U||subtype==8U;
     assert(prepareDeathAfterXp(&runtime, &before, gib, &rngCalls,
-                               &plan, &sound, &roll) == 1);
+                               &plan, &sound, &roll, admittedFamily) == 1);
     assert(roll == wordChoice && plan.dropRoll == wordChoice);
     assert(calls[0] == 'X');
     if (gib) {
@@ -168,49 +172,49 @@ int main(void) {
     const uint8_t picks[] = {0U, 1U, 2U, 3U, 255U};
     unsigned cases = 0U;
     for (uint8_t subtype = 0U; subtype < MONSTER_SUBTYPE_COUNT; ++subtype) {
-        EspNativeGameplayMonsterRecord monster = {subtype};
+        EspNativeGameplayMonsterRecord monster = {.subtype=subtype};
         uint32_t rngCalls = 0, roll = 0;
         uint16_t sound = 0;
         EspNativeGameplayMonsterDropSpawnPlan plan = {0};
-        if (specialDeath(subtype) && subtype != 8U) {
+        if (specialDeath(subtype)) {
             clear(0U);
             assert(!prepareDeathAfterXp(&runtime, &monster, 0U, &rngCalls,
-                                        &plan, &sound, &roll));
-            assert(callCount == 0 && live.cursor == 0); /* fail closed */
-            continue;
+                                        &plan, &sound, &roll, 0));
+            assert(callCount == 0 && live.cursor == 0); /* no admitted owner */
+            if (subtype!=7U && subtype!=8U) continue;
         }
         for (unsigned i = 0; i < sizeof(picks); ++i) {
             check(subtype, picks[i], 0U); ++cases;
             check(subtype, picks[i], 1U); ++cases;
         }
     }
-    assert(cases == 110U);
+    assert(cases == 120U);
     assert(EspNativeMonsterDeathConsequence_priority(0U, 0U) == 2U);
     assert(EspNativeMonsterDeathConsequence_priority(0U, 1U) == 0U);
     assert(EspNativeMonsterDeathConsequence_priority(1U, 1U) == 3U);
     assert(EspNativeMonsterDeathConsequence_priority(1U, 0U) == 5U);
     /* Invalid inputs must not draw or plan a drop. */
     {
-        EspNativeGameplayMonsterRecord m = {0};
+        EspNativeGameplayMonsterRecord m = {.subtype=0};
         EspNativeGameplayMonsterDropSpawnPlan plan = {0};
         uint32_t rngCalls = 0, roll = 0;
         uint16_t sound = 0;
         clear(2U);
         assert(!prepareDeathAfterXp(NULL, &m, 0U, &rngCalls,
-                                    &plan, &sound, &roll));
+                                    &plan, &sound, &roll, 0));
         assert(!prepareDeathAfterXp(&runtime, NULL, 0U, &rngCalls,
-                                    &plan, &sound, &roll));
+                                    &plan, &sound, &roll, 0));
         assert(!prepareDeathAfterXp(&runtime, &m, 2U, &rngCalls,
-                                    &plan, &sound, &roll));
+                                    &plan, &sound, &roll, 0));
         m.subtype = 14U;
         assert(!prepareDeathAfterXp(&runtime, &m, 0U, &rngCalls,
-                                    &plan, &sound, &roll));
+                                    &plan, &sound, &roll, 0));
         assert(callCount == 0U && live.cursor == 0U);
     }
     /* Adversarial plan failure: staging draws but existing direct/splash
      * world snapshots must restore the RNG and prevent sound publication. */
     {
-        EspNativeGameplayMonsterRecord m = {5};
+        EspNativeGameplayMonsterRecord m = {.subtype=5};
         EspNativeGameplayMonsterDropSpawnPlan plan = {0};
         uint32_t rngCalls = 0, roll = 0;
         uint16_t sound = 0;
@@ -218,13 +222,26 @@ int main(void) {
         Random_t snapshot = live;
         failDrop = 1;
         assert(!prepareDeathAfterXp(&runtime, &m, 0U, &rngCalls,
-                                    &plan, &sound, &roll));
+                                    &plan, &sound, &roll, 0));
         assert(sound == 5095U && callCount == 3U && live.cursor == 2U);
         live = snapshot; /* same snapshot operation used by both call sites */
         assert(live.cursor == 0U);
         assert(plan.outcome == 0U);
     }
-    puts("MONSTER-DEATH-P1 PASS: 110 real C normal/gib cases, 14 families "
+    /* A previously spent entitlement still draws the ordinary death word,
+       but never classifies/materializes a second drop. */
+    {
+        EspNativeGameplayMonsterRecord m = {.subtype=3U,.spriteIndex=10U};
+        EspNativeGameplayMonsterDropSpawnPlan plan = {0};
+        uint32_t rngCalls=0U, roll=0U;
+        uint16_t sound=0U;
+        clear(0U);dropSpent=1;
+        assert(prepareDeathAfterXp(&runtime,&m,0U,&rngCalls,&plan,&sound,&roll,0));
+        assert(callCount==2U && calls[0]=='B' && calls[1]=='W' &&
+               roll==wordChoice && plan.outcome==ESP_NATIVE_GAMEPLAY_MONSTER_DROP_NONE);
+        dropSpent=0;
+    }
+    puts("MONSTER-DEATH-P1 PASS: 120 real C normal/gib and admitted-family cases, 14 families "
          "(other special families fail closed), RNG order, XP boundary, drop rollback, P2/P3/P5");
     return 0;
 }
@@ -249,11 +266,14 @@ print("MONSTER-DEATH-P1 PASS: source gates, rollback/commit frontier and real co
 # GAME-AI-14 A2-P0: permanent original special-death contract (host only).
 subprocess.run(["python3", str(ROOT / "ESP32/test/game_ai14_special_death_host.py")], check=True)
 
-# A2-P1d: direct subtype8 is explicitly preflighted, splash-origin special
-# deaths still fail closed. The direct root and collateral journal are separate
-# snapshots, restored in reverse nesting order on late failure.
+# Direct and radius paths explicitly admit their native death owner before
+# the common XP/sound/drop leaf. The direct root and collateral journals retain
+# separate snapshots, restored in reverse nesting order on late failure.
 assert direct.index("EspNativeGameplayActionEngine_prepareDeathBlast(") < direct.index("specialDeath(target->subtype) && !deathBlast")
-assert "if (specialDeath(before.subtype)) goto splash_failed;" in splash
+assert splash.index("EspNativeGameplayMonsterCombat_radiusHandler(before.subtype)") < splash.index("if (!handler) goto splash_failed;") < splash.index("EspNativeGameplayPlayerState_applyXp(")
+assert splash.index("beginRadiusFamily(&before)") < splash.index("EspNativeGameplayPlayerState_applyXp(")
+assert splash.index("if (!prepareDeathAfterXp(") < splash.index("stageRadiusFamily(monster, &drop, dropRoll)")
+assert "handler == ESP_NATIVE_RADIUS_DEATH_PREPARED_FAMILY" in splash
 blast = direct[direct.index("    if (deathBlast) {\n        /* Root HP"):]
 assert blast.index("EspNativeGameplayMonsterCombat_beginSplashSequence(") < blast.index("EspNativeGameplayMonsterDrop_commit(&dropPlan)") < blast.index("EspNativeGameplayActionEngine_runDeathBlast(")
 assert blast.index("EspNativeGameplayPlayerDeath_armWithReservedRand(") < blast.index("EspNativeGameplayMonsterCombat_commitTerminalSplashSequence(") < blast.index("EspNativeGameplayMonsterCombat_publishSplashAudioAfterCommit(")

@@ -1,8 +1,10 @@
 /* P1/P2 original semantic modal oracles, fresh isolated resident sessions.
  * The runner intentionally does not service audio or spatial SELECT input. */
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
+#include "cyd_test_wire.h"
 #include "cyd_test_lazy_case.h"
 #include "cyd_test_live.h"
+#include "cyd_test_script_common.h"
 #include "cyd_test_givemap_cases.h"
 #include "DoomRPG.h"
 #include "Render.h"
@@ -49,8 +51,8 @@ typedef struct {
     uint8_t stage;
 } GiveMapBaseline;
 typedef struct { CydTestLive live; DialogBaseline* base; GiveMapBaseline* give; } DialogCase;
-static DialogCase* contextOwner;
-#define context (*contextOwner)
+static void* contextOwner;
+#define context (*(DialogCase*)contextOwner)
 static const uint8_t maps[]={9U,3U,6U,10U};
 static const uint8_t starts[]={0U,0U,3U,6U};
 static const uint8_t ends[]={7U,3U,6U,7U};
@@ -74,27 +76,9 @@ static CydTestResult failure(const char* why){
     printf("[CYDTEST] ASSERT FAIL check=script_dialog reason=%s\n",why);
     return CYD_TEST_FAIL;
 }
-static int snapshotWorld(uint32_t out[4]) {
-    const EspMapStateView* map = EspMapState_view();
-    const EspMapLineStateView* lines = EspMapLineState_view();
-    const EspMapSpriteTopologyView* sprites = EspMapSpriteTopology_view();
-    const EspMapAutomapStateView* automap = EspMapAutomapState_view();
-    if (!map || !lines || !sprites || !automap) return 0;
-    out[0] = map->stateFNV1a; out[1] = lines->stateFNV1a;
-    out[2] = sprites->stateFNV1a; out[3] = automap->stateFNV1a;
-    return 1;
-}
-
 static int invariants(void) {
-    uint32_t now[4];
     Render_t* render = EspNativeRootOwners_live()->render;
-    return render && !render->shapeData && !render->mediaTexels &&
-           Esp32PlatformVideo_framebufferSizeBytes() == 38400U &&
-           !EspAssetPack_isOpen() && !EspNativeGameplayDialog_isActive() &&
-           !EspNativeGameplayStore_isActive() &&
-           !EspNativeGameplayStore_closePending() &&
-           memcmp(&originalRng, EspNativeProcessRng_live(), sizeof(originalRng)) == 0 &&
-           snapshotWorld(now) && memcmp(now, world, sizeof(now)) == 0;
+    return CydTestScript_worldExact(render,&originalRng,world);
 }
 
 static int paint(void) {
@@ -114,18 +98,53 @@ static int playerEquals(const EspNativeGameplayPlayerState* expected) {
            memcmp(expected, &actual, sizeof(actual)) == 0;
 }
 
-static int scriptEquals(const EspMapScriptStateSnapshot* expected) {
-    return EspMapScriptState_snapshot(&afterScript) &&
-           memcmp(expected, &afterScript, sizeof(afterScript)) == 0;
+/* Keep the existing per-family scratch and compare the entire snapshot,
+ * including its identity, lengths, reserved and unused storage bytes. */
+static __attribute__((noinline,noclone)) int scriptEquals(
+    const EspMapScriptStateSnapshot* expected, EspMapScriptStateSnapshot* actual) {
+    return EspMapScriptState_snapshot(actual) &&
+           memcmp(expected, actual, sizeof(*actual)) == 0;
+}
+static __attribute__((noinline,noclone)) int playerScriptExact(
+    const EspNativeGameplayPlayerState* player,const EspMapScriptStateSnapshot* script) {
+    return playerEquals(player) && scriptEquals(script,&afterScript);
+}
+static __attribute__((noinline,noclone)) int closeMatches(
+    int input,const EspNativeGameplayDialogClose* close,uint16_t event,uint8_t offset) {
+    return input==ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_CLOSE_RESUME &&
+        close->sourceEventIndex==event && close->sourceCommandOffset==offset;
+}
+/* Independent test oracle, not the production state setter. */
+static __attribute__((noinline,noclone)) void expectedState(
+    EspMapScriptStateSnapshot* s,uint16_t event,uint8_t state) {
+    unsigned shift=4U*(event&1U);
+    s->storage[event>>1U]=(uint8_t)((s->storage[event>>1U]&~(15U<<shift))|(state<<shift));
+}
+static __attribute__((noinline,noclone)) void resetModalOwners(void) {
+    EspNativeGameplayDialog_reset();
+    EspNativeGameplayStore_reset();
+    EspNativeGameplayEventChain_reset();
+    EspNativeGameplayNotePrefix_reset();
+}
+
+/* handleAction clears the entire close output before any inspection.
+ * -1 is the test-only budget refusal, distinct from INPUT_INVALID.
+ * Action 201 is still performed but must never qualify as a close. */
+static __attribute__((noinline,noclone)) int selectUntilClose(
+    EspNativeGameplayDialogClose* close) {
+    for(unsigned clicks=0U;;++clicks){
+        const int input=EspNativeGameplayDialog_handleAction(ESP_NATIVE_GAMEPLAY_ACTION_SELECT,close);
+        if(clicks==200U)return -1;
+        if(input!=ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_REDRAWN)return input;
+    }
 }
 
 static int doctor(uint8_t offset, uint8_t nextState, int heal, int rollback) {
     EspNativeGameplayPlayerState before, expected;
     EspNativeGameplayDialogClose close;
     EspNativeGameplayDialogResumeResult result;
-    EspNativeGameplayDialogInputStatus input;
+    int input;
     uint32_t audioBefore = EspNativeAudioIntent_count();
-    unsigned clicks = 0U;
     if (!EspNativeGameplayPlayerState_snapshot(&before) ||
         !EspMapScriptState_snapshot(&beforeScript)) return 0;
     expected = before;
@@ -133,17 +152,11 @@ static int doctor(uint8_t offset, uint8_t nextState, int heal, int rollback) {
                                   ((before.param1 >> 8U) & 255U);
     if (EspNativeGameplayNotePrefix_beginDialog(DOCTOR, offset,
             ESP_NATIVE_GAMEPLAY_SELECT_RUN_FLAGS) !=
-            ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_OK || !playerEquals(&before) ||
-        !scriptEquals(&beforeScript)) return 0;
-    do {
-        memset(&close, 0, sizeof(close));
-        input = EspNativeGameplayDialog_handleAction(
-            ESP_NATIVE_GAMEPLAY_ACTION_SELECT, &close);
-        if (++clicks > 200U) return 0;
-    } while (input == ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_REDRAWN);
-    if (input != ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_CLOSE_RESUME ||
-        close.sourceEventIndex != DOCTOR || close.sourceCommandOffset != offset ||
-        !playerEquals(&before) || !scriptEquals(&beforeScript)) return 0;
+            ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_OK || !playerScriptExact(&before,&beforeScript)) return 0;
+    input=selectUntilClose(&close);
+    if(input<0)return 0;
+    if (!closeMatches(input,&close,DOCTOR,offset) ||
+        !playerScriptExact(&before,&beforeScript)) return 0;
 
     memset(&result, 0, sizeof(result));
     if (EspNativeGameplayEventChain_resumeDialog(&close, &result) !=
@@ -152,8 +165,8 @@ static int doctor(uint8_t offset, uint8_t nextState, int heal, int rollback) {
      * flags are set in this source event. Compare ALL other script bytes. */
     {
         uint8_t old = beforeScript.storage[0];
-        beforeScript.storage[0] = (uint8_t)((old & 15U) | (nextState << 4U));
-        int exact = playerEquals(&expected) && scriptEquals(&beforeScript);
+        expectedState(&beforeScript,DOCTOR,nextState);
+        int exact = playerScriptExact(&expected,&beforeScript);
         beforeScript.storage[0] = old;
         if (!exact || EspNativeAudioIntent_count() != audioBefore) {
             (void)EspNativeGameplayEventChain_rollbackDialogResume(&result);
@@ -162,19 +175,19 @@ static int doctor(uint8_t offset, uint8_t nextState, int heal, int rollback) {
     }
     if (rollback) {
         return EspNativeGameplayEventChain_rollbackDialogResume(&result) &&
-               playerEquals(&before) && scriptEquals(&beforeScript) &&
+               playerScriptExact(&before,&beforeScript) &&
                EspNativeAudioIntent_count() == audioBefore && invariants();
     }
     if (!paint() || !EspNativeGameplayEventChain_commit(&result)) return 0;
-    beforeScript.storage[0] = (uint8_t)((beforeScript.storage[0] & 15U) | (nextState << 4U));
-    if (!playerEquals(&expected) || !scriptEquals(&beforeScript) || !invariants() ||
+    expectedState(&beforeScript,DOCTOR,nextState);
+    if (!playerScriptExact(&expected,&beforeScript) || !invariants() ||
         EspNativeAudioIntent_count() != audioBefore + (heal ? 1U : 0U)) return 0;
     if (heal) {
         const EspNativeAudioIntent* sound = EspNativeAudioIntent_last();
         if (!sound || sound->resourceId != 5134U || sound->priority != 3U ||
             sound->flags != 0U) return 0;
     }
-    printf("[CYDTEST] SCRIPT-DOCTOR DETAIL doctor offset=%u hp=%u->%u/%u state=%u audioDelta=%u rng=exact\n",
+    printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-DOCTOR DETAIL doctor offset=%u hp=%u->%u/%u state=%u audioDelta=%u rng=exact\n", "[CYDTEST] W1 1007 %u %u %u %u %u %u !\n"),
            (unsigned)offset, (unsigned)(before.param1 & 255U),
            (unsigned)(expected.param1 & 255U), (unsigned)((before.param1 >> 8U) & 255U),
            (unsigned)nextState, (unsigned)(EspNativeAudioIntent_count() - audioBefore));
@@ -197,7 +210,7 @@ static int storeCase(void) {
         EspNativeGameplayStore_handleTap(80, 60) != 1 ||
         EspNativeGameplayStore_handleTap(60, 110) != 2) return 0;
     EspNativeGameplayStore_finishClose();
-    return paint() && playerEquals(&player) && scriptEquals(&beforeScript) &&
+    return paint() && playerScriptExact(&player,&beforeScript) &&
            EspNativeAudioIntent_count() == audio && invariants();
 }
 
@@ -222,12 +235,6 @@ static const P2Case p2Cases[] = {
     {"junction-destroyed-heal",0x04cf8f8aU,839,44,155,300,10,14,1,2,2,2,6,3,18,30,0,0,0}
 };
 
-static void p2ExpectedState(uint16_t event, uint8_t state) {
-    unsigned shift = 4U * (event & 1U);
-    beforeScript.storage[event >> 1U] =
-        (uint8_t)((beforeScript.storage[event >> 1U] & ~(15U << shift)) | (state << shift));
-}
-
 static void p2ExpectedRemoved(uint16_t global) {
     beforeScript.storage[beforeScript.eventStateBytes + (global >> 3U)] |=
         (uint8_t)(1U << (global & 7U));
@@ -243,19 +250,14 @@ static int p2Close(const P2Case* c, uint8_t offset, int standalone,
                    EspNativeGameplayDialogResumeStatus expected) {
     EspNativeGameplayDialogClose close;
     EspNativeGameplayDialogResumeResult result;
-    EspNativeGameplayDialogInputStatus input;
-    unsigned clicks = 0;
-    do {
-        memset(&close, 0, sizeof(close));
-        input = EspNativeGameplayDialog_handleAction(ESP_NATIVE_GAMEPLAY_ACTION_SELECT, &close);
-        if (++clicks > 200U) return 0;
-    } while (input == ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_REDRAWN);
-    printf("[CYDTEST] SCRIPT-DIALOG CLOSE event=%u offset=%u input=%u expectedResume=%u packOpen=%u\n",
+    int input;
+    input=selectUntilClose(&close);
+    if(input<0)return 0;
+    printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-DIALOG CLOSE event=%u offset=%u input=%u expectedResume=%u packOpen=%u\n", "[CYDTEST] W1 1008 %u %u %u %u %u !\n"),
            (unsigned)c->event,(unsigned)offset,(unsigned)input,
            (unsigned)expected,(unsigned)EspAssetPack_isOpen());
     if (standalone) return input == ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_CLOSE_STANDALONE && paint();
-    if (input != ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_CLOSE_RESUME ||
-        close.sourceEventIndex != c->event || close.sourceCommandOffset != offset) return 0;
+    if (!closeMatches(input,&close,c->event,offset)) return 0;
     if (EspNativeGameplayEventChain_resumeDialog(&close,&result) != expected) return 0;
     if (expected == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_PAUSED)
         return EspNativeGameplayEventChain_isWaiting();
@@ -265,13 +267,9 @@ static int p2Close(const P2Case* c, uint8_t offset, int standalone,
 
 static int restore(void){
     if(!captured)return 0;
-    EspNativeGameplayDialog_reset();
-    EspNativeGameplayStore_reset();
-    EspNativeGameplayEventChain_reset();
-    EspNativeGameplayNotePrefix_reset();
+    resetModalOwners();
     return EspNativeGameplayPlayerState_restore(&originalPlayer)&&
-        EspMapScriptState_restore(&originalScript)&&playerEquals(&originalPlayer)&&
-        scriptEquals(&originalScript)&&invariants();
+        EspMapScriptState_restore(&originalScript)&&playerScriptExact(&originalPlayer,&originalScript)&&invariants();
 }
 /* Preserve original four stable case IDs. One bounded lazy test lease. */
 #define DIALOG_CASE_COUNT (sizeof(maps)+GIVEMAP_CASE_COUNT)
@@ -297,7 +295,7 @@ static int giveExpected(GiveMapBaseline* b,const GiveMapFixture* f){
        !EspMapAutomapState_snapshot(&b->initialMap)||
        !EspMapScriptState_snapshot(&b->initialScript)||
        !EspNativeGameplayPlayerState_snapshot(&b->player)||
-       !snapshotWorld(b->initialWorld))return 0;
+       !CydTestScript_snapshotWorld(b->initialWorld))return 0;
     for(uint8_t i=0;i<f->count;++i){
         EspMapByteCode code;
         if(!EspMapEvents_getCommand(&d,i,&code)||code.id!=f->code[i].id||
@@ -325,26 +323,21 @@ static int giveExpected(GiveMapBaseline* b,const GiveMapFixture* f){
     }
     return 1;
 }
-static void giveState(EspMapScriptStateSnapshot* s,uint16_t event,uint8_t state){
-    unsigned shift=4U*(event&1U);
-    s->storage[event>>1U]=(uint8_t)((s->storage[event>>1U]&~(15U<<shift))|(state<<shift));
-}
 static int giveExact(GiveMapBaseline* b,const GiveMapFixture* f,int granted,int completed){
     uint32_t now[4];
     Render_t* render=EspNativeRootOwners_live()->render;
     b->expectedScript=b->initialScript;
-    if(granted&&f->otherEvent!=UINT16_MAX)giveState(&b->expectedScript,f->otherEvent,1U);
-    if(completed)giveState(&b->expectedScript,f->event,f->finalState);
+    if(granted&&f->otherEvent!=UINT16_MAX)expectedState(&b->expectedScript,f->otherEvent,1U);
+    if(completed)expectedState(&b->expectedScript,f->event,f->finalState);
     return render&&!render->shapeData&&!render->mediaTexels&&
         Esp32PlatformVideo_framebufferSizeBytes()==38400U&&
         playerEquals(&b->player)&&
         memcmp(&b->rng,EspNativeProcessRng_live(),sizeof(b->rng))==0&&
         EspNativeAudioIntent_count()==b->audio&&
-        EspMapScriptState_snapshot(&b->actualScript)&&
-        memcmp(&b->expectedScript,&b->actualScript,sizeof(b->actualScript))==0&&
+        scriptEquals(&b->expectedScript,&b->actualScript)&&
         EspMapAutomapState_snapshot(&b->actualMap)&&
         memcmp(granted?&b->grantedMap:&b->initialMap,&b->actualMap,sizeof(b->actualMap))==0&&
-        snapshotWorld(now)&&now[1]==b->initialWorld[1]&&now[2]==b->initialWorld[2]&&
+        CydTestScript_snapshotWorld(now)&&now[1]==b->initialWorld[1]&&now[2]==b->initialWorld[2]&&
         (granted||memcmp(now,b->initialWorld,sizeof(now))==0);
 }
 static int giveOpen(const GiveMapFixture* f,uint8_t offset){
@@ -362,14 +355,10 @@ static int giveOpen(const GiveMapFixture* f,uint8_t offset){
 static int giveClose(const GiveMapFixture* f,uint8_t offset,
     EspNativeGameplayDialogResumeResult* result,EspNativeGameplayDialogResumeStatus expected){
     EspNativeGameplayDialogClose close;
-    EspNativeGameplayDialogInputStatus input;
-    unsigned clicks=0;
-    do{
-        input=EspNativeGameplayDialog_handleAction(ESP_NATIVE_GAMEPLAY_ACTION_SELECT,&close);
-        if(++clicks>200U)return 0;
-    }while(input==ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_REDRAWN);
-    return input==ESP_NATIVE_GAMEPLAY_DIALOG_INPUT_CLOSE_RESUME&&
-        close.sourceEventIndex==f->event&&close.sourceCommandOffset==offset&&
+    int input;
+    input=selectUntilClose(&close);
+    if(input<0)return 0;
+    return closeMatches(input,&close,f->event,offset)&&
         close.dialogCodeId==f->code[offset].id&&
         close.backAllowed==(f->code[offset].id==8U)&&!EspAssetPack_isOpen()&&
         EspNativeGameplayEventChain_resumeDialog(&close,result)==expected;
@@ -380,7 +369,7 @@ static CydTestResult givemapStep(DialogCase* c,const GiveMapFixture* f){
         if(status!=CYD_TEST_PASS)return status;
         c->give=(GiveMapBaseline*)calloc(1,sizeof(*c->give));
         if(!c->give||!giveExpected(c->give,f))return failure("givemap-fixture");
-        printf("[CYDTEST] SCRIPT-GIVEMAP BEGIN map=%u event=%u tile=%u first=%u count=%u crc=%08lx firstDialog=%u baselineBytes=%u session=1 checkpoint=none\n",
+        printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-GIVEMAP BEGIN map=%u event=%u tile=%u first=%u count=%u crc=%08lx firstDialog=%u baselineBytes=%u session=1 checkpoint=none\n", "[CYDTEST] W1 1009 %u %u %u %u %u %08lx %u %u !\n"),
             (unsigned)f->map,(unsigned)f->event,(unsigned)f->tile,(unsigned)f->first,
             (unsigned)f->count,(unsigned long)f->crc,(unsigned)f->firstDialog,(unsigned)sizeof(*c->give));
         return CYD_TEST_AGAIN;
@@ -404,7 +393,7 @@ static CydTestResult givemapStep(DialogCase* c,const GiveMapFixture* f){
            !giveExact(b,f,1,1)||!result.rollbackAvailable||
            !EspNativeGameplayEventChain_rollbackDialogResume(&result)||
            !giveExact(b,f,prefix,0)||!paint())return failure("givemap-rollback");
-        printf("[CYDTEST] SCRIPT-GIVEMAP ROLLBACK map=%u event=%u prefix=exact back=%s\n",
+        printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-GIVEMAP ROLLBACK map=%u event=%u prefix=exact back=%s\n", "[CYDTEST] W1 1090 %u %u %s !\n"),
             (unsigned)f->map,(unsigned)f->event,back?"cancel":"ignored");
         ++b->stage;
         return CYD_TEST_AGAIN;
@@ -415,7 +404,7 @@ static CydTestResult givemapStep(DialogCase* c,const GiveMapFixture* f){
            !giveExact(b,f,1,1)||!paint()||!EspNativeGameplayEventChain_commit(&result)||
            EspNativeGameplayEventChain_rollbackDialogResume(&result))
             return failure("givemap-commit");
-        printf("[CYDTEST] SCRIPT-GIVEMAP COMMIT map=%u event=%u state=%u reveal=exact\n",
+        printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-GIVEMAP COMMIT map=%u event=%u state=%u reveal=exact\n", "[CYDTEST] W1 1010 %u %u %u !\n"),
             (unsigned)f->map,(unsigned)f->event,(unsigned)f->finalState);
         ++b->stage;
         return CYD_TEST_AGAIN;
@@ -428,7 +417,7 @@ static CydTestResult givemapStep(DialogCase* c,const GiveMapFixture* f){
        !EspMapScriptState_restore(&b->initialScript)||!EspMapAutomapState_restore(&b->initialMap)||
        !giveExact(b,f,0,0)||EspAssetPack_isOpen()||EspNativeGameplayDialog_isActive()||
        !CydTestFixture_matchesResidentRuntime(&c->live.source))return failure("givemap-repeat-restore");
-    printf("[CYDTEST] SCRIPT-GIVEMAP PASS map=%u event=%u state=%u repeat=%u missingTargets=%u reveal=exact script=exact player=exact rng=exact rollback=exact immutable=1 saveFileIO=none\n",
+    printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-GIVEMAP PASS map=%u event=%u state=%u repeat=%u missingTargets=%u reveal=exact script=exact player=exact rng=exact rollback=exact immutable=1 saveFileIO=none\n", "[CYDTEST] W1 1011 %u %u %u %u %u !\n"),
         (unsigned)f->map,(unsigned)f->event,(unsigned)f->finalState,(unsigned)repeat,
         f->finalState?0U:2U);
     return CYD_TEST_PASS;
@@ -459,7 +448,7 @@ static CydTestResult doctorStep(void){
        (player->param1&255U)!=(phase==0U?18U:30U)||
        EspNativeAudioIntent_count()-before!=(phase==1U||phase==5U?1U:0U))
         return failure(names[phase]);
-    printf("[CYDTEST] SCRIPT-DOCTOR PASS name=%s state=%u hp=%u audioDelta=%lu rng=exact\n",
+    printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-DOCTOR PASS name=%s state=%u hp=%u audioDelta=%lu rng=exact\n", "[CYDTEST] W1 1091 %s %u %u %lu !\n"),
         names[phase],(unsigned)state,(unsigned)(player->param1&255U),
         (unsigned long)(EspNativeAudioIntent_count()-before));
     return ++phase==7U?CYD_TEST_PASS:CYD_TEST_AGAIN;
@@ -473,7 +462,7 @@ static CydTestResult p2Step(uint8_t end){
         EspMapEventRef ref;
         EspMapEventDescriptor descriptor;
         EspNativeGameplayPlayerState seed;
-        printf("[CYDTEST] SCRIPT-DIALOG CASE name=%s map=%u event=%u\n",c->name,(unsigned)c->map,(unsigned)c->event);
+        printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-DIALOG CASE name=%s map=%u event=%u\n", "[CYDTEST] W1 1092 %s %u %u !\n"),c->name,(unsigned)c->map,(unsigned)c->event);
         if (!EspMapEvents_findByTile(c->tile,&ref) || ref.index != c->event ||
             !EspMapEvents_describe(&ref,&descriptor) || descriptor.commandCount != c->count ||
             descriptor.firstCommandIndex != c->first ||
@@ -491,20 +480,20 @@ static CydTestResult p2Step(uint8_t end){
                 ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_PAUSED ||
                 !EspNativeGameplayDialog_isActive()) return failure("gate-open");
             if (c->resource == 1U && !c->refusal) {
-                p2ExpectedState(26U,1U);
-                p2ExpectedState(48U,1U);
+                expectedState(&beforeScript,26U,1U);
+                expectedState(&beforeScript,48U,1U);
                 p2ExpectedRemoved(76U);
-                if (!playerEquals(&p2Expected) || !scriptEquals(&beforeScript))
+                if (!playerScriptExact(&p2Expected,&beforeScript))
                     return failure("armor-prefix");
-            } else if (!playerEquals(&seed) || !scriptEquals(&beforeScript))
+            } else if (!playerScriptExact(&seed,&beforeScript))
                 return failure("gate-prefix");
         } else if (EspNativeGameplayNotePrefix_beginDialog(c->event,c->offset,flags) !=
                    ESP_NATIVE_GAMEPLAY_DIALOG_BEGIN_OK ||
-                   !playerEquals(&seed) || !scriptEquals(&beforeScript))
+                   !playerScriptExact(&seed,&beforeScript))
             return failure("dialog-open");
         if (c->waitMs) {
             if (!p2Close(c,c->modal,0,ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_PAUSED) ||
-                !playerEquals(&p2Expected) || !scriptEquals(&beforeScript))
+                !playerScriptExact(&p2Expected,&beforeScript))
                 return failure("wait-arm");
             p2WaitStart = probeMs();
             p2Stage = 2U;
@@ -521,18 +510,18 @@ static CydTestResult p2Step(uint8_t end){
         if (EspNativeGameplayEventChain_isWaiting()) return CYD_TEST_AGAIN;
         if (elapsed < c->waitMs || !EspNativeGameplayDialog_isActive())
             return failure("wait-early-or-no-modal");
-        printf("[CYDTEST] SCRIPT-DIALOG WAIT minimum=%u elapsed=%lu\n",(unsigned)c->waitMs,(unsigned long)elapsed);
+        printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-DIALOG WAIT minimum=%u elapsed=%lu\n", "[CYDTEST] W1 1012 %u %lu !\n"),(unsigned)c->waitMs,(unsigned long)elapsed);
         if (!p2Close(c,c->second,0,ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK))
             return failure("second-dialog-close");
         if (p2Case == 0U) p2ExpectedRemoved(69U);
     } else return failure("case-stage");
-    p2ExpectedState(c->event,c->finalState);
+    expectedState(&beforeScript,c->event,c->finalState);
     (void)EspNativeGameplayNotePrefix_text(&noteLen);
-    if (!playerEquals(&p2Expected) || !scriptEquals(&beforeScript) || !invariants() ||
+    if (!playerScriptExact(&p2Expected,&beforeScript) || !invariants() ||
         EspNativeGameplayEventChain_isWaiting() || EspNativeAudioIntent_count() != p2Audio ||
         (c->note ? noteLen <= p2NoteBefore : noteLen != p2NoteBefore))
         return failure("case-invariants");
-    printf("[CYDTEST] SCRIPT-DIALOG PASS name=%s state=%u resource=%u value=%u noteBytes=%u rng=exact\n",
+    printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-DIALOG PASS name=%s state=%u resource=%u value=%u noteBytes=%u rng=exact\n", "[CYDTEST] W1 1093 %s %u %u %u %u !\n"),
            c->name,(unsigned)c->finalState,(unsigned)c->resource,(unsigned)c->finalValue,(unsigned)noteLen);
 
     p2Stage=0;
@@ -550,7 +539,7 @@ static CydTestResult step(void* p,uint8_t id){
         c->base=(DialogBaseline*)calloc(1,sizeof(*c->base));
         if(!c->base||!runtime||runtime->sourceCrc32!=(id==1U?0x4a2c5800U:p2Cases[starts[id-1U]].crc)||
            !EspNativeGameplayPlayerState_snapshot(&originalPlayer)||
-           !EspMapScriptState_snapshot(&originalScript)||!snapshotWorld(world))return failure("baseline");
+           !EspMapScriptState_snapshot(&originalScript)||!CydTestScript_snapshotWorld(world))return failure("baseline");
         originalRng=*EspNativeProcessRng_live();
         captured=1U;
         p2Case=starts[id-1U];
@@ -565,7 +554,7 @@ static CydTestResult step(void* p,uint8_t id){
                !EspMapScriptState_setEventState(DOCTOR,0U))return failure("doctor-seed");
         }
         if(!invariants())return failure("baseline-invariants");
-        printf("[CYDTEST] SCRIPT-MODAL BEGIN map=%u cases=%u session=1 audio=intents-only checkpoint=none baselineBytes=%u\n",
+        printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-MODAL BEGIN map=%u cases=%u session=1 audio=intents-only checkpoint=none baselineBytes=%u\n", "[CYDTEST] W1 1013 %u %u %u !\n"),
             (unsigned)map,(unsigned)(id==1U?7U:ends[id-1U]-starts[id-1U]),(unsigned)sizeof(*c->base));
         return CYD_TEST_AGAIN;
     }
@@ -573,17 +562,14 @@ static CydTestResult step(void* p,uint8_t id){
     if(status!=CYD_TEST_PASS)return status;
     if(!restore()||!CydTestFixture_matchesResidentRuntime(&c->live.source))return failure("restore");
     captured=0;
-    printf("[CYDTEST] SCRIPT-MODAL PASS map=%u cases=%u player=exact script=exact world=exact rng=exact immutable=1 audio=intents-only\n",
+    printf(CYD_TEST_WIRE("[CYDTEST] SCRIPT-MODAL PASS map=%u cases=%u player=exact script=exact world=exact rng=exact immutable=1 audio=intents-only\n", "[CYDTEST] W1 1014 %u %u !\n"),
         (unsigned)map,(unsigned)(id==1U?7U:ends[id-1U]-starts[id-1U]));
     return CYD_TEST_PASS;
 }
 static int teardown(void* p,uint8_t id){
     DialogCase* c=(DialogCase*)p;
     if((c->base&&captured)||c->give){
-        EspNativeGameplayDialog_reset();
-        EspNativeGameplayStore_reset();
-        EspNativeGameplayEventChain_reset();
-        EspNativeGameplayNotePrefix_reset();
+        resetModalOwners();
     }
     free(c->base);c->base=NULL;
     free(c->give);c->give=NULL;
@@ -594,7 +580,7 @@ static int teardown(void* p,uint8_t id){
 }
 CYD_TEST_LAZY_CALLBACKS(contextLazy, DialogCase, contextOwner, setup, step, teardown)
 const CydTestSuite cydTestScriptDialogSuite={
-    "scripts_dialog",(uint8_t)DIALOG_CASE_COUNT,60000U,contextLazy_setup,contextLazy_step,contextLazy_teardown,
-    "SCRIPTS DIALOG",CYD_TEST_LIVE_GAMEPLAY,NULL
+    "scripts_dialog",(uint8_t)DIALOG_CASE_COUNT,60000U,CydTestLazy_setup,CydTestLazy_step,CydTestLazy_teardown,
+    "SCRIPTS DIALOG",CYD_TEST_LIVE_GAMEPLAY,CYD_TEST_LAZY_CONTEXT(contextLazy)
 };
 #endif

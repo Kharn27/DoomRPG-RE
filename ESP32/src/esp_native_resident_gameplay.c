@@ -1807,6 +1807,12 @@ static void servicePasswordCompletion(
             return;
         }
 
+        if (resumeStatus == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK &&
+            !EspNativeGameplayEventChain_commit(&resume)) {
+            disableGameplay("password-chain-commit");
+            return;
+        }
+
         ++gameplayState.dialogs;
         printf("[RESIDENTGAMEPLAY] PASSWORD-CLOSE event=%u entered=%u/%u result=correct continuation=%s opcode=%u cmd=%u prefixMutation=%u redraw=yes message=%s dialogActive=yes back=%s turnAdvance=deferred\n",
                (unsigned int)completion->close.sourceEventIndex,
@@ -1819,6 +1825,12 @@ static void servicePasswordCompletion(
                feedbackQueued ? "queued" : "none",
                completion->close.resumeCodeId == ESP_MAP_OPCODE_DIALOG
                    ? "yes" : "no");
+        return;
+    }
+
+    if (resumeStatus == ESP_NATIVE_GAMEPLAY_DIALOG_RESUME_OK &&
+        !EspNativeGameplayEventChain_commit(&resume)) {
+        disableGameplay("password-chain-commit");
         return;
     }
 

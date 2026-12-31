@@ -7,6 +7,9 @@
 
 #include <esp_partition.h>
 #include <esp_timer.h>
+#if defined(ARDUINO_ARCH_ESP32)
+#include <esp_heap_caps.h>
+#endif
 
 #include "esp_asset_pack.h"
 #include "platform_video_config.h"
@@ -84,6 +87,12 @@ static bool findRes60Index(uint32_t hash,EspAssetPackEntry* out) {
 /* WALL-SD recovery: keep the 46 KiB post-ring audio reserve on the
  * no-PSRAM CYD. Slightly smaller L1 cache; flash-backed misses stay safe. */
 constexpr uint32_t kResidentRangeCapacityBytes = 15U * 1024U;
+/* Budget at the cache admission boundary, before lazy gameplay owners and
+ * the audio worker are installed. Keep the full cache when there is room;
+ * under pressure return up to 5 KiB to the heap instead of lowering either
+ * audio admission floor. Cache misses still read the verified backing. */
+constexpr uint32_t kResidentRangeMinCapacityBytes = 10U * 1024U;
+constexpr uint32_t kResidentFullCacheAdmissionHeap8 = 82U * 1024U;
 constexpr uint32_t kResidentRangeEntryCapacity = 256U;
 constexpr uint32_t kResidentEntryCacheSlots = 24U;
 constexpr uint32_t kResidentMaxCachedRangeBytes = 1024U;
@@ -126,11 +135,36 @@ struct ResidentCache {
      * order. The latter are at most seven and match descending payloads. */
     ResidentRangeRecord ranges[kResidentRangeEntryCapacity];
     ResidentEntryRecord entries[kResidentEntryCacheSlots];
-    uint8_t bytes[kResidentRangeCapacityBytes];
+    uint8_t* bytes; /* points at the payload immediately after this header */
     uint32_t rangeCount;
     uint16_t bytesUsed;
     uint16_t largeCount; /* contiguous 2048B blocks from high end */
+    uint16_t capacityBytes;
 };
+
+uint32_t residentRangeCapacityForHeap(uint32_t free8)
+{
+    if (free8 >= kResidentFullCacheAdmissionHeap8)
+        return kResidentRangeCapacityBytes;
+    const uint32_t deficit = kResidentFullCacheAdmissionHeap8 - free8;
+    const uint32_t span = kResidentRangeCapacityBytes - kResidentRangeMinCapacityBytes;
+    if (deficit >= span) return kResidentRangeMinCapacityBytes;
+    const uint32_t reduction = ((deficit + 1023U) / 1024U) * 1024U;
+    return kResidentRangeCapacityBytes - reduction;
+}
+
+ResidentCache* allocateResidentCache(uint32_t capacity)
+{
+    if (capacity < kResidentRangeMinCapacityBytes ||
+        capacity > kResidentRangeCapacityBytes) return nullptr;
+    auto* cache = static_cast<ResidentCache*>(
+        calloc(1U, sizeof(ResidentCache) + capacity));
+    if (cache != nullptr) {
+        cache->bytes = reinterpret_cast<uint8_t*>(cache + 1);
+        cache->capacityBytes = static_cast<uint16_t>(capacity);
+    }
+    return cache;
+}
 
 struct MapFlashHeader {
     uint32_t magic;
@@ -881,8 +915,8 @@ uint32_t lowestLargeRangeOffset()
 {
     /* Large blocks are appended downwards and evicted from the low end.
      * There are no holes; the count is owned by these same mutations. */
-    return kResidentRangeCapacityBytes -
-           residentLargeRangeCount() * kResidentLargeRangeBytes;
+    return residentCache != nullptr ? residentCache->capacityBytes -
+           residentLargeRangeCount() * kResidentLargeRangeBytes : 0U;
 }
 
 bool evictLowestLargeRange()
@@ -2465,7 +2499,7 @@ uint8_t EspAssetPack_mapFlashCachedMapId(void)
 
 /* ARCH-RC18: raw resident-cache leaf; the public begin transaction lives in
  * esp_asset_pack_perf_probe.cpp and stages verified map flash first. */
-extern "C" int EspAssetPack_residentBeginBase(void)
+extern "C" int EspAssetPack_residentBeginBase(uint32_t admissionHeap8)
 {
     if (openReady) {
         return 0;
@@ -2476,7 +2510,20 @@ extern "C" int EspAssetPack_residentBeginBase(void)
     }
 
     if (residentCache == nullptr) {
-        residentCache = (ResidentCache*)calloc(1U, sizeof(*residentCache));
+        uint32_t budgetHeap8 = admissionHeap8;
+        uint32_t capacity;
+#if defined(ARDUINO_ARCH_ESP32)
+        const uint32_t free8 = heap_caps_get_free_size(MALLOC_CAP_8BIT);
+        if (free8 < budgetHeap8) budgetHeap8 = free8;
+#endif
+        capacity = residentRangeCapacityForHeap(budgetHeap8);
+#if defined(ARDUINO_ARCH_ESP32)
+        printf("[ENGINECACHE] AUDIO-BUDGET admissionHeap8=%u allocationHeap8=%u payload=%u max=%u min=%u\n",
+               (unsigned)admissionHeap8, (unsigned)free8, (unsigned)capacity,
+               (unsigned)kResidentRangeCapacityBytes,
+               (unsigned)kResidentRangeMinCapacityBytes);
+#endif
+        residentCache = allocateResidentCache(capacity);
         if (residentCache == nullptr) {
             return 0;
         }
@@ -2568,10 +2615,12 @@ void EspAssetPack_residentGetStats(EspAssetPackResidentStats* outStats)
         return;
     }
     *outStats = residentStats;
-    outStats->rangeCacheCapacityBytes = kResidentRangeCapacityBytes;
+    outStats->rangeCacheCapacityBytes = residentCache != nullptr
+                                       ? residentCache->capacityBytes
+                                       : kResidentRangeCapacityBytes;
     outStats->rangeCacheEntryCapacity = kResidentRangeEntryCapacity;
     outStats->ownerBytes = residentCache != nullptr
-                               ? (uint32_t)sizeof(*residentCache)
+                               ? (uint32_t)sizeof(*residentCache) + residentCache->capacityBytes
                                : 0U;
     outStats->enabled = residentEnabled ? 1U : 0U;
     outStats->ready = EspAssetPack_isResident() ? 1U : 0U;

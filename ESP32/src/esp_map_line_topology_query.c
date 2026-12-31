@@ -3,6 +3,8 @@
 
 #include "esp_entity_def_type_catalog.h"
 #include "esp_map_line_state.h"
+#include "esp_map_line_texture_state.h"
+#include "esp_map_state.h"
 #include "esp_map_line_topology_query.h"
 #include "esp_map_runtime.h"
 
@@ -142,4 +144,45 @@ int EspMapLineTopologyQuery_findLinkedOnTile(
     }
 
     return 0;
+}
+
+/* Unlike the older first-line SELECT helper, this is a full mask predicate.
+ * Use the immutable line identity for the load-time wall sentinel; opening
+ * a door must not manufacture a wall sentinel which never existed. */
+int EspMapLineTopologyQuery_maskedOccupancy(uint16_t tileIndex,uint16_t mask) {
+    const EspMapRuntimeView* runtime=EspMapRuntime_view();
+    const EspMapLineStateView* lines=EspMapLineState_viewBase();
+    const EspMapLineTextureStateView* textures=EspMapLineTextureState_view();
+    uint8_t block;
+    int sourceLine=0;
+    if (!runtime || !EspMapRuntime_isLoaded() || !lines || !textures ||
+        !EspEntityDefTypeCatalog_isReady() || tileIndex>=1024U ||
+        lines->lineCount!=runtime->lineCount || textures->lineCount!=runtime->lineCount ||
+        !EspMapRuntime_getBlockCell(tileIndex,&block)) return -1;
+    for (uint32_t i=0U;i<runtime->lineCount;++i) {
+        EspMapLine line;
+        uint16_t at;
+        uint8_t type,open;
+        uint32_t key;
+        if (!EspMapRuntime_getLineBase(i,&line)) return -1;
+        key=LINE_ENTITY_DEF_BASE+(uint32_t)line.texture;
+        if (key>=ESP_ENTITY_DEF_TYPE_CATALOG_LIMIT ||
+            !EspEntityDefTypeCatalog_getType((uint16_t)key,&type)) {
+            if (!(line.flags&LINE_ENTITY_FALLBACK_FLAGS)) continue;
+            type=9U; /* Game_loadMapEntities: entities[0].def */
+        }
+        if (!lineEntityTile(&line,&at)) return -1;
+        if (at!=tileIndex) continue;
+        sourceLine=1;
+        if (!EspMapLineState_getOpen(i,&open)) return -1;
+        if (open) continue;
+        if (line.texture==9U || line.texture==10U) {
+            uint16_t effective;
+            if (!EspMapLineTextureState_getEffectiveTexture(i,&effective) ||
+                !EspEntityDefTypeCatalog_getType((uint16_t)(LINE_ENTITY_DEF_BASE+effective),&type))
+                return -1;
+        }
+        if (type<16U && (mask&(uint16_t)(1U<<type))) return 1;
+    }
+    return !sourceLine && (block&ESP_MAP_TILE_WALL) && (mask&(1U<<9U)) ? 1:0;
 }

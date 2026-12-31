@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include "esp_native_gameplay_hud_direction.h"
+#include "esp_world_scanout_receipt.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -27,6 +28,34 @@ int EspNativeGameplayProjectionOverlay_getEntity(
 int EspNativeGameplayProjectionOverlay_afterHudDirectionRender(
     uint8_t angle,
     EspNativeGameplayHudDirectionStats* outStats);
+
+/* Candidate-only bottom HUD raster. One in-flight process-local transaction
+ * is authorized by caller pointer + epoch + integrity seal, not a
+ * caller-forgeable painted bit. Copies cannot publish or cancel the session.
+ * Serialized caller supplies fresh pixels and excludes owner mutations/reentry
+ * until commit or abort. Active pain is deliberately refused; its independent
+ * presentation lease is not staged here. Failed raster/abort requires fresh
+ * framebuffer recovery, not pixel rollback. No new resident HUD image or
+ * framebuffer. Commit only after full scanout AND outer publication.
+ * The caller must present exactly this frame and exclude other painters.
+ * An indeterminate LCD transfer requires fresh-frame recovery. */
+typedef struct EspNativeProjectionHudCandidate_s {
+    const void* framebuffer;
+    uint32_t beforePlayer, beforePain, player, pain;
+    uint32_t epoch, seal;
+    uint8_t beforeMap, map, painted, angle;
+} EspNativeProjectionHudCandidate;
+int EspNativeGameplayProjectionOverlay_paintCandidate(
+    uint8_t angle, EspNativeGameplayHudDirectionStats* stats,
+    EspNativeProjectionHudCandidate* candidate);
+int EspNativeGameplayProjectionOverlay_commitCandidate(
+    EspNativeProjectionHudCandidate* candidate,
+    Esp32PlatformVideoWorldReceipt receipt);
+void EspNativeGameplayProjectionOverlay_abortCandidate(
+    EspNativeProjectionHudCandidate* candidate);
+/* Read-only serialized admission: legacy compass/status must not repaint
+ * or acknowledge while an outer HUD candidate owns speculative pixels. */
+int EspNativeGameplayProjectionOverlay_candidateActive(void);
 
 #ifdef __cplusplus
 }

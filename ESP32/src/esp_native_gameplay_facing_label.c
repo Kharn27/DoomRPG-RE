@@ -11,6 +11,12 @@
 #include "esp_map_state.h"
 #include "esp_native_gameplay_crate_state.h"
 #include "esp_native_gameplay_facing_label.h"
+#include "esp_native_gameplay_action_engine.h"
+#include "esp_native_gameplay_monster_movement_publish.h"
+#include "esp_native_gameplay_monster_position.h"
+#include "esp_native_gameplay_monster_state.h"
+#include "esp_native_gameplay_player_resources.h"
+#include "esp_native_gameplay_projection_overlay.h"
 #include "esp_player_view_state.h"
 
 #define FACING_TRACE_MASK 0x0001f6ffUL
@@ -124,7 +130,8 @@ static int lineEntityTile(const EspMapLine* line, uint16_t* outTile) {
 
 static int findLineOnTile(uint16_t tile,
                           uint8_t distance,
-                          FacingCandidate* out) {
+                          FacingCandidate* out,
+                          int candidateTrace) {
     const EspMapRuntimeView* runtime = EspMapRuntime_view();
     uint32_t i;
 
@@ -141,7 +148,8 @@ static int findLineOnTile(uint16_t tile,
 
         --i;
         if (!EspMapLineState_getOpen(i, &open) ||
-            !EspMapRuntime_getLine(i, &line)) {
+            !(candidateTrace ? EspMapRuntime_getLineBase(i, &line) :
+                               EspMapRuntime_getLine(i, &line))) {
             return -1;
         }
         if (open != 0U) continue;
@@ -235,6 +243,64 @@ static int spriteDefTile(uint32_t spriteIndex,
     return EspEntityDefTypeCatalog_findTileIndex(type, subtype, outDefTile);
 }
 
+/* Facing requires logical linkage, liveness, definition and spatial
+ * coordinates, not combat animation or dynamic-render scratch. The outer
+ * serialized transaction holds resident owners stable outside render scope. */
+typedef struct FacingTraceProjection_s {
+    const EspNativeGameplayMonsterPositionView* positions;
+} FacingTraceProjection;
+
+static int candidateEntity(uint32_t i, uint8_t* type, uint8_t* subtype,
+                           uint16_t* linkState, uint16_t* linkOrder) {
+    if (!EspNativeGameplayProjectionOverlay_getEntity(
+            i, type, subtype, linkState, linkOrder)) return 0;
+    if (*type == ESP_MAP_ENTITY_TYPE_ENEMY) {
+        const EspNativeGameplayMonsterRecord* monster =
+            EspNativeGameplayMonsterState_find((uint16_t)i);
+        if (monster == NULL) return 0;
+        if (monster->alive == 0U) {
+            *linkState &= (uint16_t)~(ESP_MAP_SPRITE_TOPOLOGY_LINKED |
+                                     ESP_MAP_SPRITE_TOPOLOGY_ALIVE);
+            *linkOrder = 0U;
+        }
+    }
+    return 1;
+}
+
+static int candidateSprite(const FacingTraceProjection* projection,
+                           uint32_t i, uint8_t type, uint16_t linkState,
+                           EspMapSprite* sprite) {
+    if (!EspMapRuntime_getMapSpriteBase(i, sprite) ||
+        !EspNativeGameplayCrateState_applyMapSprite(i, sprite)) return 0;
+    /* Unlinked resources/corpses were excluded by the logical projection.
+     * Visual hidden/animation/sort flags do not participate in this trace.
+     * Reuse the published movement bit, but never call Position_ensure. */
+    if (type == ESP_MAP_ENTITY_TYPE_ENEMY &&
+        EspNativeGameplayMonsterMovementPublish_isProjected((uint16_t)i)) {
+        const EspNativeGameplayMonsterPositionView* positions =
+            projection->positions;
+        uint32_t lo = 0U, hi;
+        if (positions == NULL || positions->records == NULL) return 0;
+        hi = positions->count;
+        while (lo < hi) {
+            const uint32_t mid = lo + ((hi - lo) >> 1U);
+            const EspNativeGameplayMonsterPositionRecord* record =
+                &positions->records[mid];
+            if (record->spriteIndex < i) lo = mid + 1U;
+            else if (record->spriteIndex > i) hi = mid;
+            else {
+                if (record->tileIndex !=
+                    (linkState & ESP_MAP_SPRITE_TOPOLOGY_TILE_MASK)) return 0;
+                sprite->x = record->worldX;
+                sprite->y = record->worldY;
+                return 1;
+            }
+        }
+        return 0;
+    }
+    return 1;
+}
+
 static int findSpriteOnTile(uint16_t tile,
                             uint16_t sourceTile,
                             uint8_t distance,
@@ -242,7 +308,8 @@ static int findSpriteOnTile(uint16_t tile,
                             int32_t traceSourceY,
                             int32_t traceDestX,
                             int32_t traceDestY,
-                            FacingCandidate* out) {
+                            FacingCandidate* out,
+                            const FacingTraceProjection* projection) {
     const EspMapSpriteTopologyView* topology = EspMapSpriteTopology_view();
     uint16_t best = ESP_MAP_SPRITE_TOPOLOGY_NO_SPRITE;
     uint16_t bestOrder = 0U;
@@ -261,8 +328,10 @@ static int findSpriteOnTile(uint16_t tile,
         uint16_t rawTile;
         uint16_t defTile;
 
-        if (!EspMapSpriteTopology_getEntity(
-                i, &type, &subtype, &linkState, &linkOrder)) {
+        if (!(projection != NULL ? candidateEntity(
+                i, &type, &subtype, &linkState, &linkOrder) :
+                EspMapSpriteTopology_getEntity(
+                    i, &type, &subtype, &linkState, &linkOrder))) {
             return -1;
         }
         if ((linkState & ESP_MAP_SPRITE_TOPOLOGY_LINKED) == 0U ||
@@ -270,7 +339,9 @@ static int findSpriteOnTile(uint16_t tile,
             !typeInTraceMask(type)) {
             continue;
         }
-        if (!EspMapRuntime_getMapSprite(i, &sprite)) return -1;
+        if (!(projection != NULL ?
+                candidateSprite(projection, i, type, linkState, &sprite) :
+                EspMapRuntime_getMapSprite(i, &sprite))) return -1;
 
         if (type == 14U || type == 15U) {
             if (!specialSpriteCrosses(&sprite,
@@ -342,7 +413,8 @@ void EspNativeGameplayFacingLabel_reset(void) {
     facing.dirty = 1U;
 }
 
-int EspNativeGameplayFacingLabel_refresh(const char* reason) {
+static int deriveFacing(EspNativeGameplayFacingLabelView* out,
+                        const FacingTraceProjection* projection) {
     const EspPlayerViewState* view = EspPlayerView_view();
     EspNativeGameplayFacingLabelView next;
     FacingCandidate candidate;
@@ -389,7 +461,8 @@ int EspNativeGameplayFacingLabel_refresh(const char* reason) {
 
         /* Line entities are linked after map-sprite entities in legacy
          * Game_loadMapEntities(), so they occupy the head of a shared tile. */
-        lineFound = findLineOnTile(tile, (uint8_t)distance, &candidate);
+        lineFound = findLineOnTile(tile, (uint8_t)distance, &candidate,
+                                  projection != NULL);
         if (lineFound < 0) return 0;
         if (lineFound > 0) {
             found = 1;
@@ -398,7 +471,7 @@ int EspNativeGameplayFacingLabel_refresh(const char* reason) {
 
         spriteFound = findSpriteOnTile(tile, sourceTile, (uint8_t)distance,
                                        sourceX, sourceY, destX, destY,
-                                       &candidate);
+                                       &candidate, projection);
         if (spriteFound < 0) return 0;
         if (spriteFound > 0) {
             found = 1;
@@ -441,6 +514,13 @@ int EspNativeGameplayFacingLabel_refresh(const char* reason) {
     }
 
     next.dirty = samePresentation(&facing, &next) ? facing.dirty : 1U;
+    *out = next;
+    return 1;
+}
+
+int EspNativeGameplayFacingLabel_refresh(const char* reason) {
+    EspNativeGameplayFacingLabelView next;
+    if (!deriveFacing(&next, NULL)) return 0;
     facing = next;
 
     DRPG_LOGT("[FACINGLABEL] REFRESH reason=%s active=%u display=%u source=%s index=%u tile=%u distance=%u type=%u subtype=%u def=%u name=\"%s\" dirty=%u ownerBytes=%u traceSteps=%u\n",
@@ -473,4 +553,59 @@ int EspNativeGameplayFacingLabel_isDirty(void) {
 
 void EspNativeGameplayFacingLabel_markPainted(void) {
     facing.dirty = 0U;
+}
+
+/* C5c2a: exact resolved-label lease, no speculative trace or owner mutation. */
+_Static_assert(sizeof(EspNativeGameplayFacingPaintCandidate) == 36U,
+               "facing paint lease budget");
+void EspNativeGameplayFacingLabel_abortPaintCandidate(
+    EspNativeGameplayFacingPaintCandidate* candidate) {
+    if (candidate != NULL) memset(candidate, 0, sizeof(*candidate));
+}
+int EspNativeGameplayFacingLabel_preparePaintCandidate(
+    EspNativeGameplayFacingPaintCandidate* out) {
+    if (out == NULL) return 0;
+    EspNativeGameplayFacingLabel_abortPaintCandidate(out);
+    memcpy(&out->baseline, &facing, sizeof(facing));
+    out->ready = 1U;
+    return 1;
+}
+int EspNativeGameplayFacingLabel_canCommitPaintCandidate(
+    const EspNativeGameplayFacingPaintCandidate* candidate) {
+    return candidate != NULL && candidate->ready == 1U &&
+        memcmp(&candidate->baseline, &facing, sizeof(facing)) == 0;
+}
+int EspNativeGameplayFacingLabel_commitPaintCandidate(
+    EspNativeGameplayFacingPaintCandidate* candidate,
+    Esp32PlatformVideoWorldReceipt receipt, int fallbackPainted) {
+    const int ok = receipt == ESP_WORLD_SCANOUT_FULL_TRANSFER_RETURNED &&
+        (fallbackPainted == 0 || fallbackPainted == 1) &&
+        EspNativeGameplayFacingLabel_canCommitPaintCandidate(candidate);
+    if (ok && fallbackPainted) EspNativeGameplayFacingLabel_markPainted();
+    EspNativeGameplayFacingLabel_abortPaintCandidate(candidate);
+    return ok;
+}
+
+/* Candidate derivation borrows the settled provisional resident world.
+ * No combat visual synchronization, dynamic line scratch, or lazy owner
+ * creation. Private not-yet-installed resurrection overlays are not inputs.
+ * The PAK name read retains historical failure semantics. */
+int EspNativeGameplayFacingLabel_deriveCandidate(
+    EspNativeGameplayFacingLabelView* out) {
+    const EspMapRuntimeView* runtime = EspMapRuntime_view();
+    const EspMapSpriteTopologyView* topology = EspMapSpriteTopology_view();
+    FacingTraceProjection projection = {0};
+    EspNativeGameplayFacingLabelView next;
+    if (out == NULL || out == &facing || runtime == NULL || topology == NULL ||
+        !EspNativeGameplayCrateState_isResidentForCurrentMap() ||
+        !EspNativeGameplayActionEngine_isResidentForCurrentMap() ||
+        !EspNativeGameplayPlayerResources_isResidentForCurrentMap() ||
+        !EspNativeGameplayMonsterPosition_borrow(runtime->arenaFNV1a,
+                                                 &projection.positions) ||
+        (topology->enemyCount == 0U ? projection.positions != NULL :
+         (projection.positions == NULL ||
+          projection.positions->count != topology->enemyCount))) return 0;
+    if (!deriveFacing(&next, &projection)) return 0;
+    *out = next;
+    return 1;
 }
