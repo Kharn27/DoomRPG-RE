@@ -9,7 +9,7 @@ extern "C" {
 #endif
 
 /* Allocation-free map soundtrack selection. Loading never opens SD; maps
- * without an explicitly assigned track remain deferred (including map 10).
+ * without an explicitly assigned track remain deferred.
  * Sector 1 is catalogue 2 /level01.bsp with BSP header loadMapId=3. */
 typedef enum EspAudioLoadingTrack_e {
     ESP_AUDIO_LOADING_TRACK_DEFERRED = 0,
@@ -19,7 +19,8 @@ typedef enum EspAudioLoadingTrack_e {
     /* Presentation-only; never returned by the map catalogue. */
     ESP_AUDIO_LOADING_TRACK_M_INTER = 4,
     ESP_AUDIO_LOADING_TRACK_M_E2M2 = 5,
-    ESP_AUDIO_LOADING_TRACK_M_E1M2 = 6
+    ESP_AUDIO_LOADING_TRACK_M_E1M2 = 6,
+    ESP_AUDIO_LOADING_TRACK_M_E3M6 = 7
 } EspAudioLoadingTrack;
 
 static inline EspAudioLoadingTrack EspAudioLoadingRoute_forMap(uint8_t mapId) {
@@ -29,6 +30,7 @@ static inline EspAudioLoadingTrack EspAudioLoadingRoute_forMap(uint8_t mapId) {
         case 3U: return ESP_AUDIO_LOADING_TRACK_M_E2M2; /* /level02.bsp */
         case 4U: return ESP_AUDIO_LOADING_TRACK_M_E1M2; /* /level03.bsp */
         case ESP_MAP_ID_JUNCTION: return ESP_AUDIO_LOADING_TRACK_M_DEAD;
+        case 10U: return ESP_AUDIO_LOADING_TRACK_M_E3M6; /* /junction_destroyed.bsp */
         default: return ESP_AUDIO_LOADING_TRACK_DEFERRED;
     }
 }
@@ -52,6 +54,9 @@ static inline EspAudioLoadingTrack EspAudioLoadingRoute_forView(
         return ESP_AUDIO_LOADING_TRACK_M_E1M2;
     if (catalogMapId == ESP_MAP_ID_JUNCTION && bspLoadMapId == 2U)
         return ESP_AUDIO_LOADING_TRACK_M_DEAD;
+    /* Junction Destroyed: original catalogue 10 / BSP header 10. */
+    if (catalogMapId == 10U && bspLoadMapId == 10U)
+        return ESP_AUDIO_LOADING_TRACK_M_E3M6;
     return ESP_AUDIO_LOADING_TRACK_DEFERRED;
 }
 
@@ -69,6 +74,7 @@ static inline const char* EspAudioLoadingRoute_trackName(
         case ESP_AUDIO_LOADING_TRACK_M_E1M3: return "M_E1M3.wav";
         case ESP_AUDIO_LOADING_TRACK_M_E2M2: return "M_E2M2.wav";
         case ESP_AUDIO_LOADING_TRACK_M_E1M2: return "M_E1M2.wav";
+        case ESP_AUDIO_LOADING_TRACK_M_E3M6: return "M_E3M6.wav";
         case ESP_AUDIO_LOADING_TRACK_M_INTER: return "M_INTER.wav";
         default: return "none";
     }
