@@ -148,6 +148,31 @@ int main(void) {
     assert(attackVisual.completedProbe == 20U &&
            activeSequence == 0U && renderCalls == 5U);
 
+    /* Generic one-shot projectile, including a short pose. The last idle
+     * repaints without the transient and resolves the probe in one tick. */
+    prime(42U, 1U, 1U);
+    activePhaseMs = 300U;
+    attackVisual.clearAtMs = 1300U;
+    projectileEnabled = 1U;
+    projectileShots = 1U;
+    projectileSubtype = 0xfeU; /* synthetic ordinary presentation identity */
+    projectileSourceTile = 0U;
+    projectileTargetTile = 3U;
+    projectileNextMs = 1150U;
+    const Random_t projectileRngBefore = *EspNativeProcessRng_live();
+    fakeMs = 1150U; advance();
+    assert(projectileStep == 1U && attackVisual.completedProbe == 0U);
+    fakeMs = 1215U; advance();
+    assert(projectileStep == 2U && attackVisual.completedProbe == 0U);
+    fakeMs = 1280U; advance();
+    assert(projectileStep == 3U && attackVisual.completedProbe == 0U);
+    fakeMs = 1300U; advance();
+    assert(projectileEnabled == 0U && activeSequence == 0U &&
+           attackVisual.completedProbe == 42U && renderCalls == 4U &&
+           transientClears == 3U);
+    assert(memcmp(EspNativeProcessRng_live(), &projectileRngBefore,
+                  sizeof(projectileRngBefore)) == 0);
+
     /* Malwrath's last sprite 204 transient may still be on screen when
      * final idle paints. Drain its last clear frame before resolving. */
     prime(21U, 3U, 3U);

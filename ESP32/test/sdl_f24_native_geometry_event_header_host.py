@@ -53,6 +53,35 @@ def restore_pre_moving_monster_bsp_leaf(original: bytes) -> bytes:
 def source_gate() -> None:
     for name, old_sha in BEFORE.items():
         current = (SRC / name).read_bytes()
+        from cyd_load_modal_history import restore_pre_cyd_load_modal
+        current = restore_pre_cyd_load_modal(name, current)
+        if name == "esp_native_bsp_visibility.c":
+            # Reverse only the reviewed S7 first-birth cache bypass before
+            # reconstructing all earlier SDL-F24 historical deltas.
+            for block in (
+                b"#include \"esp_native_subtype7_owner.h\"\n",
+                (
+                b"    /* First birth moves an authored subtype7 child without setting the\n"
+                b"     * MonsterMove projection bit. It may also die in the same radial sequence\n"
+                b"     * or be rolled back before catalog commit. Never cache a pair child's\n"
+                b"     * projected leaf (even when currently dormant/blocked); identity, not\n"
+                b"     * consumed flags, controls this bypass. The existing overlay supplies\n"
+                b"     * the authoritative coordinates. No additional cache or resident bit. */\n"
+                b"    if (spriteIndex <= UINT16_MAX) {\n"
+                b"        EspNativeSubtype7PairState pair;\n"
+                b"        const EspNativeSubtype7Role role = EspNativeSubtype7Owner_find(\n"
+                b"            runtime->arenaFNV1a, (uint16_t)spriteIndex, &pair);\n"
+                b"        if (role == ESP_NATIVE_SUBTYPE7_ROLE_FIRST ||\n"
+                b"            role == ESP_NATIVE_SUBTYPE7_ROLE_SECOND) {\n"
+                b"            return EspMapRuntime_getMapSprite(spriteIndex, &sprite) &&\n"
+                b"                   spriteLeaf(runtime, &sprite, outLeaf);\n"
+                b"        }\n"
+                b"    }\n"
+                b"\n"
+                ),
+            ):
+                assert current.count(block) == 1, "S7 BSP leaf delta drift"
+                current = current.replace(block, b"", 1)
         from perf_game_p2a_history import restore_pre_perf_game_p2a
         current = restore_pre_perf_game_p2a(name, current)
         prefix = HOST_GUARD.encode()
@@ -67,6 +96,27 @@ def source_gate() -> None:
         if name == "esp_native_gameplay_event_chain.c":
             from arch_rc24_history import restore_pre_rc24
             old = restore_pre_rc24(name, old)
+            # Undo only the CYD PASSWORD post-modal extension before the
+            # immutable pre-F24 history inverses. Historical SHA is unchanged.
+            before = b"""/* These additional effects have an explicit post-dialog publication commit.
+ * Do not admit them into uncommitted password/SELECT prefixes. */
+static int dialogSuffix(const EspMapEventDescriptor* descriptor, uint8_t start) {
+    EspMapByteCode previous;
+    return start != 0U && EspMapEvents_getCommand(descriptor, start - 1U, &previous) &&
+           (previous.id == 8U || previous.id == 26U);
+}"""
+            after = b"""/* A successful PASSWORD also pauses the original script. Its continuation
+ * is executed only after VALID and the correct code, then published through
+ * the same rollback/feedback transaction as a closed dialog. Keep EV_MESSAGE
+ * and sound forbidden in speculative SELECT and pre-password prefixes. */
+static int dialogSuffix(const EspMapEventDescriptor* descriptor, uint8_t start) {
+    EspMapByteCode previous;
+    return start != 0U && EspMapEvents_getCommand(descriptor, start - 1U, &previous) &&
+           (previous.id == 8U || previous.id == 26U ||
+            previous.id == 10U); /* EV_PASSWORD: modal continuation */
+}"""
+            assert old.count(after) == 1, "CYD PASSWORD F24 inverse drift"
+            old = old.replace(after, before, 1)
             from arch_rc11_history import restore_pre_rc11_event_chain
             old = restore_pre_rc11_event_chain(old)
         assert git_blob(old) == old_sha, f"{name}: real C body or include changed"

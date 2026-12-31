@@ -5,6 +5,8 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
+#include "esp_native_subtype7_lifecycle.h"
+_Static_assert(sizeof(EspNativeSubtype7PairState)==8U,"pair candidate size");
 
 typedef struct { int eSubType; } Def;
 typedef struct { int x,y; } Monster;
@@ -37,7 +39,8 @@ static Entity_t *Game_findMapEntityXYFlag(Game_t *game,int x,int y,int mask) {
     assert(game==&g && mask==0xFF87);
     for(unsigned i=0;i<5;i++) if(x==672+dx[i] && y==672+dy[i]) {
         assert(queries<5); queryOrder[queries++]=i;
-        return occupied&(1U<<i)?&blocker:NULL;
+        return (((x >> 6)==(canvas.destX >> 6) && (y >> 6)==(canvas.destY >> 6)) ||
+                (occupied&(1U<<i))) ? &blocker : NULL;
     }
     assert(0); return NULL;
 }
@@ -113,6 +116,120 @@ static void child(unsigned id,int dest,unsigned *link) {
         ++*link;
     }
 }
+static unsigned nativeQueries;
+static uint16_t expectedTile(int i) {
+    return i<0 ? ESP_NATIVE_SUBTYPE7_NO_TILE :
+        (uint16_t)((672+dy[i])/64*32+(672+dx[i])/64);
+}
+static uint16_t playerDest(void) {
+    return (uint16_t)(canvas.destY/64*32+canvas.destX/64);
+}
+static void skipSentinel(void) {
+    while(nativeQueries<queries &&
+          expectedTile((int)queryOrder[nativeQueries])==playerDest())
+        ++nativeQueries;
+}
+static int nativeOccupied(void *ctx,uint16_t tile,uint16_t mask) {
+    (void)ctx;
+    assert(mask==0xff87U);
+    skipSentinel();
+    assert(nativeQueries<queries);
+    unsigned i=queryOrder[nativeQueries++];
+    assert(tile==expectedTile((int)i));
+    return (occupied&(1U<<i))!=0;
+}
+static void compareNative(int first,int second,int already) {
+    EspNativeSubtype7SpawnPlan p;
+    nativeQueries=0;
+    assert(EspNativeSubtype7Spawn_prepare(330,playerDest(),(uint8_t)already,
+                                          nativeOccupied,NULL,&p));
+    assert(p.firstTile==expectedTile(first));
+    assert(p.secondTile==expectedTile(second));
+    assert(p.consumeFirstDeath==(unsigned)!already);
+    skipSentinel();
+    assert(nativeQueries==queries);
+    /* Compare the first-death lifecycle candidate for every legacy placement,
+     * for all three authored parent/child definition pairs. */
+    for (unsigned k=38U;k<=40U;++k) {
+        const EspNativeSubtype7AuthoredSprite parent={k|(occupied&1U?0x10000U:0U),59,672,672,1,7};
+        const EspNativeSubtype7AuthoredSprite a={(k-9U)|0x10000U,60,672,672,1,4};
+        const EspNativeSubtype7AuthoredSprite b={(k-9U)|0x10000U,61,672,672,1,4};
+        EspNativeSubtype7PairState s;
+        EspNativeSubtype7FirstDeath tx;
+        assert(EspNativeSubtype7Pair_init(123,&parent,&a,&b,&s));
+        if (already) s.flags=(uint8_t)(1U|((occupied&3U)<<1));
+        const EspNativeSubtype7PairState before=s;
+        nativeQueries=0;
+        assert(EspNativeSubtype7Pair_prepareFirstDeath(&s,123,330,playerDest(),
+                                                      nativeOccupied,NULL,&tx));
+        assert(memcmp(&s,&before,sizeof s)==0);
+        assert(tx.next.arenaFNV==s.arenaFNV && tx.next.parentSprite==59 &&
+               tx.next.parentDef==k);
+        assert(tx.next.flags==(already?s.flags:(1U|(first<0?2U:0U)|(second<0?4U:0U))));
+        assert(tx.placement.firstTile==p.firstTile && tx.placement.secondTile==p.secondTile &&
+               tx.placement.consumeFirstDeath==p.consumeFirstDeath);
+        skipSentinel();
+        assert(nativeQueries==queries);
+        /* Simulate a later parent death after resurrection at another tile. */
+        const EspNativeSubtype7PairState consumed=tx.next;
+        nativeQueries=0;
+        assert(EspNativeSubtype7Pair_prepareFirstDeath(&consumed,123,500,0,
+                                                      nativeOccupied,NULL,&tx));
+        assert(memcmp(&consumed,&tx.next,sizeof consumed)==0);
+        assert(tx.placement.firstTile==ESP_NATIVE_SUBTYPE7_NO_TILE &&
+               tx.placement.secondTile==ESP_NATIVE_SUBTYPE7_NO_TILE &&
+               !tx.placement.consumeFirstDeath && nativeQueries==0);
+    }
+}
+static int unavailable(void *ctx,uint16_t tile,uint16_t mask) {
+    (void)ctx; (void)tile; (void)mask; return -1;
+}
+static int emptyWorld(void *ctx,uint16_t tile,uint16_t mask) {
+    (void)ctx; (void)tile; (void)mask; return 0;
+}
+static void invalidNative(void) {
+    EspNativeSubtype7SpawnPlan p={17,23,1};
+    assert(!EspNativeSubtype7Spawn_prepare(330,0,0,unavailable,NULL,&p));
+    assert(!EspNativeSubtype7Spawn_prepare(0,100,0,emptyWorld,NULL,&p));
+    assert(!EspNativeSubtype7Spawn_prepare(1024,0,0,emptyWorld,NULL,&p));
+    assert(!EspNativeSubtype7Spawn_prepare(330,1024,0,emptyWorld,NULL,&p));
+    assert(!EspNativeSubtype7Spawn_prepare(330,0,2,emptyWorld,NULL,&p));
+    assert(!EspNativeSubtype7Spawn_prepare(330,0,0,NULL,NULL,&p));
+    assert(!EspNativeSubtype7Spawn_prepare(330,0,0,emptyWorld,NULL,NULL));
+    assert(p.firstTile==17 && p.secondTile==23 && p.consumeFirstDeath==1);
+}
+static void invalidLifecycle(void) {
+    EspNativeSubtype7AuthoredSprite p={38,59,672,672,1,7},
+        a={29|0x10000U,60,672,672,1,4},b={29|0x10000U,61,672,672,1,4};
+    EspNativeSubtype7PairState s={44,1,40,7}, old=s;
+    assert(!EspNativeSubtype7Pair_init(0,&p,&a,&b,&s));
+    b.index=62;
+    assert(!EspNativeSubtype7Pair_init(123,&p,&a,&b,&s));
+    b.index=61; b.info=29;
+    assert(!EspNativeSubtype7Pair_init(123,&p,&a,&b,&s));
+    b.info=29|0x10000U; b.x++;
+    assert(!EspNativeSubtype7Pair_init(123,&p,&a,&b,&s));
+    b.x--; b.subtype=7;
+    assert(!EspNativeSubtype7Pair_init(123,&p,&a,&b,&s));
+    b.subtype=4; p.info=39;
+    assert(!EspNativeSubtype7Pair_init(123,&p,&a,&b,&s));
+    p.info=38;
+    assert(memcmp(&s,&old,sizeof s)==0);
+    assert(EspNativeSubtype7Pair_init(123,&p,&a,&b,&s));
+    EspNativeSubtype7FirstDeath tx, before;
+    memset(&tx,0xa5,sizeof tx); memcpy(&before,&tx,sizeof tx);
+    assert(!EspNativeSubtype7Pair_prepareFirstDeath(&s,124,330,0,emptyWorld,NULL,&tx));
+    assert(!EspNativeSubtype7Pair_prepareFirstDeath(&s,123,330,0,unavailable,NULL,&tx));
+    assert(!EspNativeSubtype7Pair_prepareFirstDeath(&s,123,0,100,emptyWorld,NULL,&tx));
+    for (unsigned f=0;f<256U;++f) {
+        s.flags=(uint8_t)f;
+        const int valid=(f==0U || (f<=7U && (f&1U)));
+        assert(EspNativeSubtype7Pair_valid(&s,123)==valid);
+        if (!valid)
+            assert(!EspNativeSubtype7Pair_prepareFirstDeath(&s,123,330,0,emptyWorld,NULL,&tx));
+    }
+    assert(memcmp(&tx,&before,sizeof tx)==0);
+}
 static void spawnCase(int gib,unsigned blocked,int playerTile,int already) {
     init(7,gib,blocked,playerTile,already); runLegacy();
     assert((entities[0].info&0x10000000U)!=0);
@@ -121,9 +238,10 @@ static void spawnCase(int gib,unsigned blocked,int playerTile,int already) {
         assert(queries==0 && links==0 && relinks==0 && ncalls==0);
         assert(entities[1].info==2 && entities[2].info==3);
         assert(render.mapSprites[1].info==0x10000U && render.mapSprites[2].info==0x10000U);
+        compareNative(-1,-1,already);
         return;
     }
-    int first=(blocked&1U)?-1:0, second=-1;
+    int first=((blocked&1U)||playerTile==0)?-1:0, second=-1;
     unsigned n=1, link=0;
     assert(queryOrder[0]==0);
     for(int i=1;i<5;i++) {
@@ -134,6 +252,7 @@ static void spawnCase(int gib,unsigned blocked,int playerTile,int already) {
     child(1,first,&link); child(2,second,&link);
     assert(link==links && links==relinks && ncalls==2*links);
     for(unsigned i=0;i<ncalls;i++) assert(calls[i]==(i%2?2U:1U));
+    compareNative(first,second,already);
 }
 static void otherCase(int subtype,int gib) {
     init(subtype,gib,0,-1,0); runLegacy();
@@ -168,6 +287,9 @@ int main(void) {
         }
     }
     assert(spawn==768 && other==26);
-    printf("GAMEAI14 A2-P0 PASS legacy special death: %u spawn + %u other cases; native publication unproven\n",spawn,other);
+    invalidNative();
+    invalidLifecycle();
+    printf("[SUBTYPE7-LIFECYCLE] PASS 2304 paired candidates + repeat deaths; identity, 256 flag values, stale arena and failure atomicity\n");
+    printf("GAMEAI14 A2-P0 PASS legacy special death: %u spawn + %u other cases; native placement paired; publication unproven\n",spawn,other);
     return 0;
 }

@@ -7,6 +7,8 @@ CURRENT = {'esp_native_gameplay_monster_combat.c': '698cde1530202d356500276a6bef
 
 
 def restore_pre_native_revival_fx(name, data):
+    from native_s7_history import restore_pre_s7
+    data = restore_pre_s7(name, data)
     # Audio polish is an exact additive delta: restore the tested visual build
     # before the earlier source inverse. Do not waive frozen blob checks.
     cue = b'        if(!ok||!frame.finalPresented||!pixels)break;\n        if(phase==0U){\n            /* The existing local raise cue is queued only after the first\n             * visible LCD receipt. Later frames never replay it. */\n            const int emitted=EspNativeAudioIntent_publish(5124U,0U,3U);\n            printf("[MONSTERREVIVEFX] SFX target=%u resource=5124 emitted=%u phase=0\\n",\n                (unsigned)target,(unsigned)(emitted!=0));\n        }\n        chaingunHoldPose(110U);'

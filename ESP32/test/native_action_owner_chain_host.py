@@ -136,6 +136,10 @@ static const EspMapRuntimeView* EspMapRuntime_view(void) { return &map; }
 static const EspMapSpriteTopologyView* EspMapSpriteTopology_view(void) { return &topo; }
 static int EspMapRuntime_isLoaded(void) { return mapLoaded; }
 static int EspMapSpriteTopology_isReady(void) { return topoReady; }
+/* Exact in-game LOAD barrier is already tested by the dedicated CYD
+ * hardware regression. This RC13 fixture stays in ordinary resident WORLD. */
+static int EspAssetPack_isResident(void) { return 1; }
+static int EspNativeTransitionPresentation_isLoadingActive(void) { return 0; }
 static int EspNativeGameplayMonsterState_ensure(DoomRPG_t* r) {
   assert(r != NULL); ++ensureCount; step('N'); return allowEnsure;
 }

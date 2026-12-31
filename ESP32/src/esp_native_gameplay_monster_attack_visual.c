@@ -115,7 +115,7 @@ static int syncOwner(void) {
         attackVisual.observedAttackProbes = turn->attackProbes;
         attackVisual.activeSpriteIndex = ATTACK_VISUAL_NO_SPRITE;
         attackVisual.active = 1U;
-        printf("[MONSTERATKVIS] READY arena=%08x ownerBytes=%u source=turn-probe primaryFrame=%u alternateFrame=%u projectileFrameMs=%u sequence=generic-1or3-loop cadence=legacy-monsterWpInfo immutableSprite=yes fixedAnim=overlay gameplayRng=guarded projectile=imp-or-malwrath204-if-primed attackMessage=deferred sound=deferred\n",
+        printf("[MONSTERATKVIS] READY arena=%08x ownerBytes=%u source=turn-probe primaryFrame=%u alternateFrame=%u projectileFrameMs=%u sequence=generic-1or3-loop cadence=legacy-monsterWpInfo immutableSprite=yes fixedAnim=overlay gameplayRng=guarded projectile=configured204-if-primed attackMessage=deferred sound=deferred\n",
                (unsigned int)attackVisual.sourceArenaFNV1a,
                (unsigned int)sizeof(attackVisual),
                (unsigned int)ATTACK_VISUAL_PRIMARY_FRAME,
@@ -215,8 +215,8 @@ static void serviceMonsterProjectile(DoomRPG_t* runtime,
     uint8_t step;
     int rngExact = 0;
     int rendered;
-    const char* tag = projectileSubtype == 6U
-                          ? "MALWRATHPROJECTILE" : "IMPPROJECTILE";
+    const char* tag = projectileSubtype == 6U ? "MALWRATHPROJECTILE" :
+                      projectileSubtype == 3U ? "IMPPROJECTILE" : "MONSTERPROJECTILE";
 
     if (!projectileEnabled || activeSequence == 0U ||
         (attackVisual.poseActive == 0U && projectileShots <= 1U) ||
@@ -680,7 +680,7 @@ void EspNativeGameplayMonsterAttackVisual_service(struct DoomRPG_s* doomRpgBase)
         (uint8_t)(monster->alternateAttack!=0U ? 5U : 4U));
     pendingAttackSoundAtMs=DoomRPG_GetUpTimeMS()+ATTACK_VISUAL_FRAME_MS;
 
-    /* Weapon-15 sprite 204 is owned for primary Imp and Malwrath attacks.
+    /* Use the ordinary projectile owner for the configured native attack.
      * Capture the live topology tile, not immutable BSP spawn coordinates.
      * Subsequent shots reuse this tile while combat owns world input. */
     if (EspNativeMonsterProjectile204_attackOwned(
@@ -742,7 +742,7 @@ void EspNativeGameplayMonsterAttackVisual_service(struct DoomRPG_s* doomRpgBase)
            (unsigned int)frame.frameAfterFNV,
            (unsigned int)frame.finalPresented,
            projectileEnabled != 0U
-               ? (projectileShots == 3U ? "malwrath204-3shots-armed"
-                                        : "imp204-armed")
+               ? (projectileSubtype == 6U ? "malwrath204-3shots-armed" :
+                  projectileSubtype == 3U ? "imp204-armed" : "configured204-armed")
                : "none");
 }

@@ -368,7 +368,7 @@ int main(void) {
        and sprite204 owners only. Verify first type12/sub1 target and no
        combat roll on every admitted weapon, including three-shot Malwrath. */
     const uint8_t admitted[14][2]={{1,1},{1,1},{1,1},{1,1},{1,1},{1,1},
-                                 {1,1},{0,1},{0,1},{0,1},{0,0},{0,0},{0,0},{1,1}};
+                                 {1,1},{1,1},{0,1},{0,1},{0,0},{0,0},{0,0},{1,1}};
     DoomRPG_t root={0};
     for(unsigned sub=0;sub<14;++sub) for(unsigned alt=0;alt<2;++alt) {
         setupGate(216U,1,0);
@@ -455,6 +455,7 @@ parts = [
     function(TURN, "static int tileCenter("),
     function(TURN, "static int tileIndexFor("),
     PROJECTILE,
+    function(TURN, "uint8_t EspNativeMonsterProjectile204_shots("),
     function(TURN, "static int barrelWeaponOwned("),
     function(TURN, "static int findCandidateForSprite("),
     function(TURN, "static int retainMovementGate("),

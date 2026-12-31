@@ -208,19 +208,42 @@ EspNativeMonsterDeathHistoryResult EspNativeSubtype10World_recordCommittedDeath(
  * external owner's death publication. Stale/UNKNOWN or non-SPECIAL images
  * refuse unchanged. A successful rollback is one-time and refuses if any
  * owner diverged since publication. The journal must stay at the same address
- * AND its before/after images, arena, epoch and parent must remain byte-exact
+ * AND its before/after images, staged origins, arena, epoch, parent and pendingFamily must remain byte-exact
  * until abort/rollback/finish; changing those fields fails closed. The outer
  * caller may restore an accidentally modified journal in place to retry.
  * This integrity fingerprint is not cryptographic. */
 typedef struct EspNativeSubtype10Subtype7Journal_s {
     EspNativeSubtype10World before;
     EspNativeSubtype10World after;
+    EspNativeSubtype10DeathOrigins stagedOrigins; /* ordinal-keyed expected deaths */
     uint32_t arena;
     uint32_t epoch;
-    uint16_t parent;
+    uint16_t parent; /* first special parent or UINT16_MAX */
+    uint16_t pendingFamily; /* sprite + 1; zero when placement resolved */
     uint8_t open;
     uint8_t reserved;
 } EspNativeSubtype10Subtype7Journal;
+
+/* Begin a mixed death transaction before the first external mutation.
+ * The detached candidate starts empty. Empty commit/borrow is refused.
+ * Only the serialized outer owner may stage subsequent external mutations. */
+int EspNativeSubtype10World_beginDeathJournal(
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,
+    EspNativeSubtype10Subtype7Journal* out);
+
+/* Stage externally committed ordinary deaths in the SAME open transaction.
+ * The existing history validator checks ordering, drops and reservations.
+ * Earlier staged deaths must retain their exact provenance. No resident
+ * write; failed staging leaves the candidate byte-identical. */
+int EspNativeSubtype10World_extendCommittedDeaths(
+    EspNativeSubtype10Subtype7Journal* journal,
+    const EspNativeMonsterDeathHistoryEvent* events,uint16_t eventCount,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,
+    const uint16_t* observed,uint32_t observedCount);
 
 /* Caller must have validated authored parent/children and birth flags via
  * the subtype7 catalog and occupancy owner, rather than deriving them here.
@@ -247,6 +270,31 @@ int EspNativeSubtype10World_extendSubtype7(
     const EspNativeGameplayMonsterView* monsters,
     const EspNativeGameplayMonsterPositionView* positions,
     const EspNativeSubtype10DeathOrigins* origins,uint8_t* classify);
+
+/* Two-phase adapter for existing spatial owners. Start the family while its
+ * root is LIVE, without guessing the later spatial result. Complete only
+ * after the caller staged the real death and obtained the spatial receipt.
+ * While placement is unresolved no borrow, extension or commit is allowed.
+ * The caller still owns all external receipts and their inverses. */
+int EspNativeSubtype10World_deferSubtype7Placement(
+    EspNativeSubtype10Subtype7Journal* journal,
+    uint16_t parent,uint32_t dropRoll,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins,uint8_t* classify);
+/* Pure preflight for the serialized spatial publisher, after the external
+ * parent death is staged. No mutation, allocation or lazy owner admission. */
+int EspNativeSubtype10World_canCompleteSubtype7Placement(
+    const EspNativeSubtype10Subtype7Journal* journal,uint16_t parent,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins);
+int EspNativeSubtype10World_completeSubtype7Placement(
+    EspNativeSubtype10Subtype7Journal* journal,
+    uint16_t parent,unsigned firstBlocked,unsigned secondBlocked,
+    const EspNativeGameplayMonsterView* monsters,
+    const EspNativeGameplayMonsterPositionView* positions,
+    const EspNativeSubtype10DeathOrigins* origins);
 
 /* Read-only validated lease of the fully staged common-history candidate
  * for the enclosing subtype7 BirthBatch LifeRead provider. The caller must

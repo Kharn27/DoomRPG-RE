@@ -19,6 +19,7 @@ PREFIX = r"""
 #include "esp_native_bsp_visibility.h"
 #include "esp_native_gameplay_monster_activation.h"
 #include "esp_native_sprite_visual_legacy.h"
+#include "esp_native_subtype7_owner.h"
 #define MAX_BSP_DEPTH 64U
 #define MAX_CACHED_SPRITE_LEAVES 1024U
 #define UNCACHED_SPRITE_LEAF UINT16_MAX
@@ -38,6 +39,14 @@ static uint32_t generation=100U, badSprite=UINT32_MAX, movedX;
 static unsigned projected, topologyReady, calls, allow, queryReads;
 static EspMapAutomapRevealBatch* inFlight;
 
+/* This subtype10 fixture has no authored subtype7 pair. The real
+ * subtype7 corpus separately exercises first-birth BSP bypass and mutants.
+ * Do not fabricate a resident catalog or admit hidden children here. */
+EspNativeSubtype7Role EspNativeSubtype7Owner_find(
+    uint32_t arena,uint16_t sprite,EspNativeSubtype7PairState* out){
+    (void)arena;(void)sprite;(void)out;
+    return ESP_NATIVE_SUBTYPE7_ROLE_NONE;
+}
 const EspMapRuntimeView* EspMapRuntime_view(void){return &runtime;}
 int EspMapRuntime_isLoaded(void){return runtime.arena!=NULL;}
 const EspMapSpriteTopologyView* EspMapSpriteTopology_view(void){

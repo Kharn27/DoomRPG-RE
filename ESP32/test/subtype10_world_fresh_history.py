@@ -108,7 +108,78 @@ ROTATION_BORROWS = {
     "esp_native_gameplay_monster_combat.c": ("c87a4363771f1807992c1030b3a000852aeae0c6", "const EspNativeSubtype10DeathOrigins*\nEspNativeSubtype10World_quiescentDeathOrigins(uint32_t arena){\n    /* The existing borrow predicate is independent of historical contents.\n     * Do not use this route inside pending combat or splash transactions. */\n    return EspNativeSubtype10World_freshDeathOrigins(arena);\n}\n\n"),
 }
 
+def restore_pre_subtype7_merge(name: str, data: bytes) -> bytes:
+    """Undo ONLY subtype7's additive branch hooks before subtype10 Git history.
+
+    The restored source must be byte-identical to the actual imported subtype10
+    parent. This is a merge provenance adapter, not a new historical baseline.
+    """
+    if name == "esp_native_gameplay_session.c":
+        blocks = (
+            b'#include "esp_native_subtype7_owner.h"\n',
+            b"    EspNativeSubtype7Owner_reset();\n",
+            b"""            /* Map-local identity/lifecycle only. Combat admission stays gated. */
+            if (!EspNativeSubtype7Owner_admit()) {
+                failSession("subtype7 lifecycle admission");
+                return;
+            }
+""",
+        )
+        if blocks[0] not in data:
+            assert all(block not in data for block in blocks[1:]), "subtype7 session partial-merge drift"
+            return data
+        for block in blocks:
+            assert data.count(block) == 1, "subtype7 session exact merge drift"
+            data = data.replace(block, b"", 1)
+        assert hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest() == (
+            "670647f6767fdb64a7a0e7b416b339693f10c851"
+        ), "subtype7 session predecessor identity drift"
+    elif name == "esp_native_gameplay_monster_state.c":
+        # CYD real-hardware 2026-12-20: remove only the new re-entrant LOAD
+        # action-service barrier before verifying the frozen B5m history.
+        # Keep the original SHA literal and all older inverse checks strict.
+        header = b'#include "esp_native_transition_presentation.h"\n'
+        barrier = b"""    /* In-game LOAD may replace the entire session inside HUB SELECT. The
+     * surrounding old action tick can still reach this producer once after
+     * SessionCoordinator_reset(), before the new checkpoint's FIRST_FRAME.
+     * Do not ensure monsters or ask the new history owner to admit an old
+     * action while the loading presentation has not armed resident PAK.
+     * Existing normal first-map and post-cache admission are unchanged. */
+    if (!EspAssetPack_isResident() &&
+        EspNativeTransitionPresentation_isLoadingActive()) {
+        printf("[MONSTERSTATE] LOAD-BARRIER owner=transition phase=pre-resident admission=deferred mutation=no\\n");
+        return 1;
+    }
+
+"""
+        assert data.count(header) == 1, "CYD LOAD header drift"
+        assert data.count(barrier) == 1, "CYD LOAD barrier drift"
+        data = data.replace(header, b"", 1).replace(barrier, b"", 1)
+        assert hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest() == (
+            "c77295f74a9e170ab615b7c51025de775737fa87"
+        ), "CYD LOAD original monsterState blob identity drift"
+    elif name == "esp_native_gameplay_monster_position.c":
+        headers = (
+            b'#include "esp_native_subtype7_spatial.h"\n',
+            b'#include "esp_native_subtype7_owner.h"\n',
+        )
+        tail = b"\n/* Subtype7 first-birth is a relocation of existing hidden records"
+        if tail not in data:
+            assert all(header not in data for header in headers), "subtype7 position partial-merge drift"
+            return data
+        assert data.count(tail) == 1, "subtype7 spatial tail drift"
+        data = data[:data.index(tail)]
+        for header in headers:
+            assert data.count(header) == 1, "subtype7 position include drift"
+            data = data.replace(header, b"", 1)
+        assert hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest() == (
+            "2139a053629346bd322d7ea4f814f528a1ba89d1"
+        ), "subtype7 position predecessor identity drift"
+    return data
+
+
 def restore_pre_subtype10_rotation_borrows(name: str, data: bytes) -> bytes:
+    data = restore_pre_subtype7_merge(name, data)
     if name == "esp_native_gameplay_monster_combat.c":
         # Exact inverse of the production corpse-trim presentation bridge.
         for addition in (
@@ -173,14 +244,22 @@ def restore_pre_subtype10_world_fresh(name: str, data: bytes) -> bytes:
         ):
             assert data.count(new)==1, "quiescent observation reconciliation delta drift"
             data=data.replace(new,old,1)
-        assert hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()=="310aa02462a1d6304a4b000e2bd6a90165b6fa07"
+        expected = ("40cf644d3e728a08c27fcd359b4a04dd8a99962b"
+                    if b'#include "esp_native_subtype7_owner.h"\n' in data
+                    else "310aa02462a1d6304a4b000e2bd6a90165b6fa07")
+        assert hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest() == expected
         for old, new in (
             (b'static int settledView(const EspPlayerViewState* view) {', b'/* Admit map-owned history before the session publishes READY. The action\n * chain still authenticates the existing admission on subsequent ticks. */\nstatic int prepareMonsterHistory(DoomRPG_t* doomRpg) {\n    const EspMapSpriteTopologyView* topology = EspMapSpriteTopology_view();\n    if (topology == NULL || !EspMapSpriteTopology_isReady() ||\n        (!sessionState.historyAdmitted && sessionState.checkpointResume) ||\n        (!sessionState.historyAdmitted && topology->enemyCount != 0U &&\n         !EspNativeGameplayMonsterState_ensure(doomRpg))) {\n        EspNativeGameplaySession_failMonsterHistory();\n        return 0;\n    }\n    return EspNativeGameplaySession_admitMonsterHistory();\n}\n\nstatic int settledView(const EspPlayerViewState* view) {'),
             (b'            if (EspNativeResidentGameplay_isActive()) {\n                EspAssetPackResidentStats pack;', b'            if (EspNativeResidentGameplay_isActive()) {\n                if (!prepareMonsterHistory(doomRpg)) return;\n                EspAssetPackResidentStats pack;'),
         ):
             assert data.count(new) == 1, "session readiness delta drift"
             data = data.replace(new, old, 1)
-        assert hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest() == "670647f6767fdb64a7a0e7b416b339693f10c851"
+        # On the combined branch, the predecessor still includes the exact
+        # additive session hooks. Their inverse checks the common blob below.
+        expected = ("484e6a4da5fc97b4247a0081c50e6dcc75734c31"
+                    if b'#include "esp_native_subtype7_owner.h"\n' in data
+                    else "670647f6767fdb64a7a0e7b416b339693f10c851")
+        assert hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest() == expected
     data = restore_pre_subtype10_rotation_borrows(name, data)
     if name == "esp_native_gameplay_monster_activation_gate.c":
         data = restore_pre_subtype10_activation_capture(data)

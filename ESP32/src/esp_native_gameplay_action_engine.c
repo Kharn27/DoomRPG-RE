@@ -1021,12 +1021,11 @@ static int barrelRadiusCellSupportedExcept(uint16_t tile,
     if (outTarget->type == ACTION_ENTITY_ENEMY) {
         const EspNativeGameplayMonsterRecord* victim =
             EspNativeGameplayMonsterState_find(outTarget->spriteIndex);
-        /* Boss/spawn death families remain explicitly fail-closed.
-         * The ordinary 0..6,9..11 families share the native death owner. */
+        /* Radius admission and lethal dispatch share one combat capability.
+         * Keep the isolated diagnostic fixtures on their existing contract. */
         return victim != NULL && victim->alive == 1U &&
                victim->subtype == outTarget->subtype &&
-               victim->subtype != 7U && victim->subtype != 8U &&
-               victim->subtype != 12U && victim->subtype != 13U;
+               EspNativeGameplayMonsterCombat_radiusHandler(victim->subtype)!=ESP_NATIVE_RADIUS_DEATH_UNOWNED;
     }
     if (outTarget->type == ACTION_ENTITY_DESTRUCTIBLE &&
         outTarget->subtype == ACTION_DESTRUCTIBLE_BARREL_SUBTYPE) {
@@ -1470,7 +1469,11 @@ int EspNativeGameplayActionEngine_runDeathBlast(
      * remain provisional in the enclosing combat snapshot. */
     for (i = 0U; i < count; ++i) setRemoved(chain[i], 0);
     if (!ok || count != 0U || triggered != 0U ||
-        journal.monsterHits != plan->monsterCount ||
+        (journal.monsterHits != plan->monsterCount
+#if ESP_NATIVE_GAMEPLAY_FAMILY_COMBAT
+         && !EspNativeGameplayMonsterCombat_splashSpatialChanged(sequence)
+#endif
+        ) ||
         playerHits != plan->playerCount ||
         (lethal != 0U) != (journal.deathRandValid != 0U)) return 0;
     outResult->monsterHits = journal.monsterHits;
@@ -1589,11 +1592,19 @@ int EspNativeGameplayActionEngine_enemyBarrelImpact(
         }
         start=end;
     }
-    if (count!=expected || (expected==1U && journal.monsterHits!=monsters) ||
+    if (count!=expected || (expected==1U && journal.monsterHits!=monsters
+#if ESP_NATIVE_GAMEPLAY_FAMILY_COMBAT
+         && !EspNativeGameplayMonsterCombat_splashSpatialChanged(sequence)
+#endif
+        ) ||
         (lethal!=0U)!=(journal.deathRandValid!=0U)) goto rollback;
     if (lethal!=0U) {
         uint16_t tile=(uint16_t)(((uint32_t)view->destY>>6U)*MAP_WIDTH+
                                   ((uint32_t)view->destX>>6U));
+#if ESP_NATIVE_GAMEPLAY_FAMILY_COMBAT
+        if (journal.monsterSequenceArmed &&
+            !EspNativeGameplayMonsterCombat_prepareSplashCommit(sequence)) goto rollback;
+#endif
         if (!EspNativeGameplayPlayerDeath_armWithReservedRand(
                 runtime,sequence,tile,journal.deathRand)) goto rollback;
         if (journal.monsterSequenceArmed &&
@@ -4332,7 +4343,11 @@ int EspNativeGameplayActionEngine_service(struct DoomRPG_s* doomRpgBase) {
             }
             /* Single-blast preflight predicts its exact victim count. */
             if (barrelExpectedChainCount == 1U &&
-                barrelImpact.monsterHits != barrelPreflightMonsters) {
+                barrelImpact.monsterHits != barrelPreflightMonsters
+#if ESP_NATIVE_GAMEPLAY_FAMILY_COMBAT
+                && !EspNativeGameplayMonsterCombat_splashSpatialChanged(pending.sequence)
+#endif
+                ) {
                 int rollbackOk = 1;
                 if (barrelTurnRequested != 0U &&
                     !EspNativeGameplayMonsterTurn_cancelPlayerAttack(
@@ -4358,9 +4373,19 @@ int EspNativeGameplayActionEngine_service(struct DoomRPG_s* doomRpgBase) {
             if (barrelPreflightMonsters != 0U && barrelPlayerLethal == 0U) {
                 if (!EspNativeGameplayMonsterCombat_commitSplashSequence(
                         pending.sequence)) {
-                    DRPG_LOGE("[BARRELRADIUS] FAILED seq=%u reason=monster-sequence-commit contract=broken\n",
-                              (unsigned int)pending.sequence);
-                    return 0;
+                    int rollbackOk=barrelRollbackRemoved(doomRpg,barrelChain,barrelChainCount);
+                    if (barrelTurnRequested != 0U &&
+                        !EspNativeGameplayMonsterTurn_cancelPlayerAttack(pending.sequence)) rollbackOk=0;
+                    if (!EspNativeGameplayPlayerState_restore(&playerBefore)) rollbackOk=0;
+                    (*EspNativeProcessRng_live())=randomBefore;
+                    EspNativeGameplayWeapon_cancelAttack();
+                    memset(&actionState.pending,0,sizeof(actionState.pending));
+                    memset(&frame,0,sizeof frame);
+                    if (rollbackOk && !EspNativeGameplayFrame_renderTurn(
+                        EspNativeRootOwners_live()->render,(uint8_t)view->viewAngle,&frame)) rollbackOk=0;
+                    printf("[BARRELRADIUS] ROLLBACK seq=%u reason=monster-sequence-commit exact=%s\n",
+                           (unsigned)pending.sequence,rollbackOk?"yes":"NO");
+                    return rollbackOk;
                 }
             }
             if (barrelInterleaved != 0U) {
@@ -4555,6 +4580,10 @@ int EspNativeGameplayActionEngine_service(struct DoomRPG_s* doomRpgBase) {
                              ((uint32_t)view->destX >> 6))
                 : 0xffffU;
             if (!validTile || barrelImpact.deathRandValid == 0U ||
+#if ESP_NATIVE_GAMEPLAY_FAMILY_COMBAT
+                (barrelPreflightMonsters != 0U &&
+                 !EspNativeGameplayMonsterCombat_prepareSplashCommit(pending.sequence)) ||
+#endif
                 !EspNativeGameplayPlayerDeath_armWithReservedRand(
                     doomRpgBase, pending.sequence, deathTile,
                     barrelImpact.deathRand)) {

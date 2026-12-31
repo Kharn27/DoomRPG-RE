@@ -9,6 +9,7 @@
 #include "esp_map_line_state.h"
 #include "esp_entity_def_type_catalog.h"
 #include "esp_native_gameplay_monster_state.h"
+#include "esp_native_gameplay_monster_combat.h"
 #include "esp_native_gameplay_barrel_radius.h"
 #include "esp_native_gameplay_explosion.h"
 #include "esp_player_view_state.h"
@@ -113,6 +114,21 @@ int main(void){
     parmOverride=1;assert(!barrelChainPreflight(166,1,&view,chain,&count,&monsters,&players,&target)&&target.spriteIndex==156&&target.tileIndex==780);
     parmOverride=0;view.destX=800;view.destY=1568;
     assert(cell(780,&view,&target,&b,&p)&&p&&!b&&target.type==0xfe);
-    puts("[BARREL-C] PASS 8 original definitions, line/sprite first target, invalid metadata/nonzero parm, player priority, Sector3 two-barrel preflight");
+    /* Exercise the actual radius selector and its shared capability under
+     * both firmware policies: all currently owned death families, not a
+     * subtype-specific selector exception. */
+    view.destX=view.destY=0;
+    for(uint8_t subtype=0U;subtype<14U;++subtype){
+        reset();sprite(1,1,1,subtype,780,1);
+        monster.alive=1U;monster.subtype=subtype;
+        const int expected=(subtype!=8U&&subtype!=12U&&subtype!=13U&&
+            (subtype!=7U||ESP_NATIVE_GAMEPLAY_FAMILY_COMBAT));
+        assert(cell(780,&view,&target,&b,&p)==expected);
+        assert(target.spriteIndex==1&&!b&&!p);
+        assert((EspNativeGameplayMonsterCombat_radiusHandler(subtype)!=ESP_NATIVE_RADIUS_DEATH_UNOWNED)==expected);
+        monster.alive=0U;
+        assert(cell(780,&view,&target,&b,&p)&&target.spriteIndex==UINT16_MAX);
+    }
+    puts("[BARREL-C] PASS all 14 capability entries, 8 original definitions, line/sprite first target, invalid metadata/nonzero parm, player priority, two-barrel preflight");
     return 0;
 }

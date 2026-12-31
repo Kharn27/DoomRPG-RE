@@ -76,6 +76,17 @@ static const uint8_t monsterShots[14] = {
     1U, 1U, 3U, 1U, 3U, 1U, 3U, 1U, 1U, 1U, 1U, 1U, 1U, 3U
 };
 
+/* Ordinary projectile presentation consumes the existing native profile.
+ * No new attack, damage, shot timing, RNG draw, or per-monster storage. */
+uint8_t EspNativeMonsterProjectile204_shots(uint8_t subtype,
+                                            uint8_t alternateAttack) {
+    if (subtype >= sizeof(monsterShots) || alternateAttack > 1U ||
+        subtype == TURN_SUBTYPE_SPECIAL_AI) return 0U;
+    const uint8_t weapon = monsterAttacks[(uint32_t)subtype * 2U + alternateAttack];
+    const uint8_t shots = monsterShots[subtype];
+    return weapon == 15U && shots >= 1U && shots <= 3U ? shots : 0U;
+}
+
 typedef struct MonsterWeaponSpec_s {
     uint8_t strMin;
     uint8_t strMax;
@@ -744,7 +755,7 @@ static int syncOwner(void) {
 /* The same non-player target transaction supports weapons whose native
  * visual path is already owned. Legacy 2/3/4 have no missile, 12/13/14
  * use an invisible missile, and owned weapon15 emits sprite204.
- * Do not silently substitute a missing projectile for 7/16/17 or subtype7. */
+ * Do not silently substitute a missing projectile for unsupported weapons. */
 static int barrelWeaponOwned(uint8_t subtype,uint8_t alternate,uint8_t weapon) {
     switch (weapon) {
         case 2U: case 3U: case 4U:

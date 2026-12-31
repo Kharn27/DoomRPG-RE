@@ -145,6 +145,7 @@ static void EspNativeGameplaySession_service(struct DoomRPG_s *d) {
     resident = nextResident;
 }
 static int EspNativeResidentGameplay_isActive(void) { return resident; }
+static int EspNativeTransitionPresentation_isLoadingActive(void) { return sessionState.stage != SESSION_STAGE_ACTIVE; }
 static void logCorpus(void) { ++corpus; }
 static void servicePendingMove(struct DoomRPG_s *d) {
     assert(d); ++moves;

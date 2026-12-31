@@ -122,6 +122,10 @@ def lifecycle_combat_candidate(source):
     The actual direct/splash journal, RNG, pool and audio code remains linked.
     Exact anchors fail closed if the production translation unit changes.
     """
+    # Replay the exact #523 TU for its historical synthetic call-site edits.
+    # The current direct adapter is compiled by the two-PAK catalog fixture.
+    from native_s7_history import restore_pre_s7
+    source = restore_pre_s7("esp_native_gameplay_monster_combat.c",source.encode()).decode()
     edits = (
         ("static int prospectiveGib(",
          "static int hostLifecycleEffectiveGib(const EspNativeGameplayMonsterRecord*, int);\n"
