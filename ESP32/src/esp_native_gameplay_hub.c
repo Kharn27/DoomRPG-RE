@@ -80,7 +80,7 @@ static EspNativeGameplayHubMenuOverlay menuOverlay;
 static uint8_t notebookOpen;
 static uint8_t notebookPage;
 #if ESP_INVENTORY_NATIVE
-static uint8_t inventoryPhysical,inventoryRejected,inventoryFocus,inventoryBright;
+static uint8_t inventoryPhysical,inventoryRejected,inventoryFocus,inventoryBright,inventoryArmed;
 static uint32_t inventoryPulseAt;
 int EspHubHd_active(void){
     return inventoryPhysical&&hub.active&&hub.page!=ESP_NATIVE_GAMEPLAY_HUB_PAGE_WEAPONS;
@@ -691,7 +691,7 @@ static EspNativeGameplayHubStatus paintCurrentPage(void) {
      * When arriving from a physical HUB page, do not flash its logical
      * placeholder in between. The wrapper still owns the fallback draw. */
     const int deferSystemPresent=inventoryPhysical&&hub.page==ESP_NATIVE_GAMEPLAY_HUB_PAGE_SYSTEM;
-    inventoryPhysical=0U;
+    inventoryPhysical=inventoryArmed=0U;
     if(hub.page==ESP_NATIVE_GAMEPLAY_HUB_PAGE_INVENTORY&&!notebookOpen&&!inventoryRejected){
         inventoryBright=1U;inventoryPulseAt=0U;
         inventoryPhysical=EspInventoryUi_present(&before,inventoryFocus,ESP_INVENTORY_MISS,1U)?1U:0U;
@@ -725,7 +725,7 @@ static EspNativeGameplayHubStatus paintCurrentPage(void) {
 /* On failed physical draw, restore the existing logical menu and its touch
  * projection, then stay logical for the remainder of this HUB session. */
 static EspNativeGameplayHubStatus inventoryFallback(const EspNativeGameplayPlayerState* p){
-    inventoryPhysical=0U;inventoryRejected=1U;inventoryFallbackRow(p);
+    inventoryPhysical=inventoryArmed=0U;inventoryRejected=1U;inventoryFallbackRow(p);
     return paintCurrentPage()==ESP_NATIVE_GAMEPLAY_HUB_OK?
         ESP_NATIVE_GAMEPLAY_HUB_REDRAWN:ESP_NATIVE_GAMEPLAY_HUB_IO_FAILED;
 }
@@ -751,7 +751,7 @@ void EspInventoryUi_service(uint32_t now){
 
 void EspNativeGameplayHub_reset(void) {
 #if ESP_INVENTORY_NATIVE
-    inventoryPhysical=inventoryRejected=0U;inventoryFocus=ESP_INVENTORY_NOTEBOOK;
+    inventoryPhysical=inventoryRejected=inventoryArmed=0U;inventoryFocus=ESP_INVENTORY_NOTEBOOK;
     inventoryBright=1U;inventoryPulseAt=0U;
 #endif
 #if ESP_ARSENAL_NATIVE
@@ -830,7 +830,7 @@ static EspNativeGameplayHubStatus openPage(uint8_t firstPage) {
 
     ++hub.opens;
 #if ESP_INVENTORY_NATIVE
-    inventoryPhysical=inventoryRejected=0U;inventoryFocus=ESP_INVENTORY_NOTEBOOK;
+    inventoryPhysical=inventoryRejected=inventoryArmed=0U;inventoryFocus=ESP_INVENTORY_NOTEBOOK;
     inventoryBright=1U;inventoryPulseAt=0U;
 #endif
     hub.selectedRow = firstPage == ESP_NATIVE_GAMEPLAY_HUB_PAGE_WEAPONS &&
@@ -1270,15 +1270,19 @@ EspNativeGameplayHubStatus EspNativeGameplayHub_handleActionBase(uint8_t action)
                 if(!EspNativeGameplayPlayerState_snapshot(&player)||player.active!=1U||
                    EspNativeGameplayPlayerState_fingerprint()!=hub.lastPlayerFNV||EspAssetPack_isOpen())
                     return ESP_NATIVE_GAMEPLAY_HUB_NOT_READY;
-                if(hit<=ESP_INVENTORY_NOTEBOOK){
-                    const uint8_t prior=inventoryFocus;
-                    inventoryFocus=hit;inventoryBright=1U;inventoryPulseAt=0U;
-                    if(!EspInventoryUi_present(&player,hit,prior,1U))
+                const uint8_t prior=inventoryFocus;
+                const uint8_t tap=EspInventoryUi_tap(&player,hit,&inventoryFocus,&inventoryArmed);
+                if(tap==ESP_INVENTORY_TAP_FOCUS){
+                    inventoryBright=1U;inventoryPulseAt=0U;
+                    if(!EspInventoryUi_present(&player,inventoryFocus,prior,1U))
                         return inventoryFallback(&player);
+                    printf("[INVENTORY] FOCUS slot=%u armed=%u mutation=no turn=no\n",
+                           (unsigned)inventoryFocus,(unsigned)inventoryArmed);
                     return ESP_NATIVE_GAMEPLAY_HUB_REDRAWN;
                 }
-                if(hit!=ESP_INVENTORY_USE||!EspInventoryUi_canUse(&player,inventoryFocus))
-                    return ESP_NATIVE_GAMEPLAY_HUB_IGNORED;
+                if(tap!=ESP_INVENTORY_TAP_ACTIVATE)return ESP_NATIVE_GAMEPLAY_HUB_IGNORED;
+                printf("[INVENTORY] CONFIRM slot=%u source=%s\n",(unsigned)inventoryFocus,
+                       hit==ESP_INVENTORY_USE?"footer":"second-tap");
                 const uint8_t row=EspInventoryUi_legacyRow(&player,inventoryFocus);
                 if(row==ESP_INVENTORY_MISS)return ESP_NATIVE_GAMEPLAY_HUB_IGNORED;
                 hub.selectedRow=row;

@@ -43,6 +43,25 @@ static inline int EspInventoryUi_canUse(const EspNativeGameplayPlayerState* p,un
     return p&&p->active==1U&&(slot==ESP_INVENTORY_NOTEBOOK||
             (slot<3U&&p->inventory[slot]>0U));
 }
+/* Touch events are already discrete release/repress edges. The initial
+ * highlighted Notebook is not armed; each selection requires a separate tap.
+ * USE/READ remains an explicit confirmation for the current focus. */
+enum { ESP_INVENTORY_TAP_IGNORE, ESP_INVENTORY_TAP_FOCUS, ESP_INVENTORY_TAP_ACTIVATE };
+static inline uint8_t EspInventoryUi_tap(const EspNativeGameplayPlayerState* p,
+                                        uint8_t hit,uint8_t* focus,uint8_t* armed){
+    if(!p||p->active!=1U||!focus||!armed)return ESP_INVENTORY_TAP_IGNORE;
+    if(hit<=ESP_INVENTORY_NOTEBOOK){
+        if(*armed&&hit==*focus&&EspInventoryUi_canUse(p,hit)){
+            *armed=0U;return ESP_INVENTORY_TAP_ACTIVATE;
+        }
+        *focus=hit;*armed=(uint8_t)EspInventoryUi_canUse(p,hit);
+        return ESP_INVENTORY_TAP_FOCUS;
+    }
+    if(hit==ESP_INVENTORY_USE&&EspInventoryUi_canUse(p,*focus)){
+        *armed=0U;return ESP_INVENTORY_TAP_ACTIVATE;
+    }
+    return ESP_INVENTORY_TAP_IGNORE;
+}
 /* Existing logical projection: Notebook, owned items, then keys.
  * Never map an empty fixed slot to another owned consumable. */
 static inline uint8_t EspInventoryUi_legacyRow(const EspNativeGameplayPlayerState* p,unsigned slot){

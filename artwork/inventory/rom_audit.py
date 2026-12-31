@@ -221,10 +221,27 @@ def generate(root, out):
     out = Path(out)
     out.parent.mkdir(parents=True,exist_ok=True)
     header(out,data,palettes,entries)
+    # All four unavailable cards use the *same* neutral sprite, derived
+    # from the approved decoded green card. Preserve the frame and logo;
+    # 16 luminance steps over the original dim range, two pixels per byte.
+    values = []
+    for y in range(65,87):
+        for x in range(258,304):
+            c = struct.unpack_from("<H", reconstructed, (y*WIDTH+x)*2)[0]
+            r,g,b = (c>>11)*255//31, ((c>>5)&63)*255//63, (c&31)*255//31
+            v = ((77*r+150*g+29*b)>>8)*3//5
+            values.append((v*15+76)//153)
+    neutral = bytes((values[i]<<4)|values[i+1] for i in range(0,len(values),2))
+    assert len(neutral)==506
+    with out.open("a",encoding="ascii") as f:
+        f.write("static const uint8_t kInventoryDisabledKey[506]={\n")
+        for i in range(0,len(neutral),24):
+            f.write("    "+",".join("0x%02x"%v for v in neutral[i:i+24])+",\n")
+        f.write("};\n")
     generate_status(root, out.with_name("esp_status.generated.h"))
     runpy.run_path(str(Path(root) / "artwork/notebook/rom.py"))["generate"](
         root, out.with_name("esp_notebook.generated.h"), store, decode)
-    print("[INVENTORY-ROM-BUILD] assets=72097 bands=48 crc=036f28a4 scratch=3200")
+    print("[INVENTORY-ROM-BUILD] assets=72097 disabledKeyBytes=506 bands=48 crc=036f28a4 scratch=3200")
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
