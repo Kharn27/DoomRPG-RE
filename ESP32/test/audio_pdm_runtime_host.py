@@ -310,12 +310,12 @@ print("P9h axe monster 5136, barrel/trap 5044, no-use 5065, existing routes and 
 
 
 
-# Every normal V12 mutation opens a measured prefill window; byte-exact
+# Every normal V14 mutation opens a measured prefill window; byte-exact
 # verification and historical promotion / rollback expressions remain.
 save=(src/"esp_native_gameplay_save.cpp").read_text()
 write=body(save,"bool writeExactCurrent(")
-assert write.count("sdTransaction.prepareWrite();")==10
-assert write.count("sdTransaction.finishWrite(")==10
+assert write.count("sdTransaction.prepareWrite();")==11
+assert write.count("sdTransaction.finishWrite(")==11
 commit=body(save,"bool commitRecordAtomicCurrent(")
 assert commit.count("sdTransaction.prepareWrite();")==5
 assert commit.count("sdTransaction.finishWrite(")==7
