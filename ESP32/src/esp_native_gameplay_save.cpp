@@ -89,7 +89,8 @@ uint8_t slotMode = 0U; /* 0=system, 1=manual SAVE, 2=manual LOAD */
 uint8_t slotFocus = 1U;
 uint8_t slotArmed = 0U;
 uint8_t mainSlotReady = 0U;
-/* Presentation state only; slotFocus remains the sole selected slot. */
+/* Presentation only: a page cursor is not an explicit selection. */
+static bool slotSelected=false;
 static bool mainArtAllowed=false,mainArtVisible=false,mainArtCanLoad=false,mainArtRejected=false;
 static EspLoadSaveReport artReport{};
 static uint32_t artPulseAt=0U;
@@ -3599,6 +3600,7 @@ static bool paintArtSlots(void) {
         report.page=(uint8_t)EspLoadSave_page(slotFocus);
         report.focus=(uint8_t)((slotFocus-1U)%ESP_LOAD_SAVE_ROWS);
         report.rejected=mainArtRejected?1U:0U;
+        report.selected=slotSelected;
         report.armed=slotArmed==slotFocus;
         report.bright=report.armed;
         report.saving=slotMode==1U;
@@ -3775,6 +3777,7 @@ extern "C" int EspNativeGameplaySave_mainSelectorReady(void) { return slotMode =
 extern "C" void EspNativeGameplaySave_mainSelectorFinish(void) {
     EspLoadSave_release();
     slotMode = 0U; slotArmed = 0U; mainSlotReady = 0U;
+    slotSelected=false;
     mainArtAllowed=mainArtVisible=mainArtCanLoad=mainArtRejected=false;
 }
 static void paintMainSlots(void) {
@@ -3832,6 +3835,7 @@ static void paintMainSlots(void) {
 extern "C" int EspNativeGameplaySave_mainSelectorBegin(void) {
     EspLoadSave_begin();
     slotMode = 3U; slotFocus = 1U; slotArmed = 0U; mainSlotReady = 0U;
+    slotSelected=false;
     mainArtAllowed=true;mainArtVisible=mainArtCanLoad=mainArtRejected=false;
     selectSaveSlot(1U);
     paintMainSlots();
@@ -3859,7 +3863,7 @@ extern "C" int EspNativeGameplaySave_mainSelectorTap(int x, int y) {
             (!previous && (y < kMainLoadNextTop || page != 1U)))
             return 0;
         slotFocus = previous ? 1U : 6U;
-        slotArmed = 0U;
+        slotArmed = 0U;slotSelected=false;
         selectSaveSlot(slotFocus);
         printf("[SAVESLOTS] MAIN-PAGE page=%u via=right-column\n", slotFocus <= 5U ? 1U : 2U);
         paintMainSlots();
@@ -3871,6 +3875,7 @@ extern "C" int EspNativeGameplaySave_mainSelectorTap(int x, int y) {
                                   kMainLoadSlotPitch);
     const uint8_t selected = (uint8_t)((slotFocus <= 5U ? 1U : 6U) + row);
     if (selected > 10U) return 0;
+    slotSelected=true;
     if (selected != slotFocus) { slotFocus = selected; slotArmed = 0U; }
     selectSaveSlot(slotFocus);
     if (!readableSaveExists()) {
@@ -3902,7 +3907,7 @@ extern "C" int EspNativeGameplaySave_mainSelectorTapPhysical(int x,int y) {
            (hit==ESP_LOAD_SAVE_NEXT && page==ESP_LOAD_SAVE_PAGES-1))return 0;
         const unsigned next=hit==ESP_LOAD_SAVE_PREV?page-1U:page+1U;
         slotFocus=(uint8_t)(next*ESP_LOAD_SAVE_ROWS+1U);
-        slotArmed=mainSlotReady=0U;mainArtRejected=false;
+        slotArmed=mainSlotReady=0U;mainArtRejected=false;slotSelected=false;
         selectSaveSlot(slotFocus);
         printf("[LOADUI] PAGE %u slot=%u\n",next+1U,(unsigned)slotFocus);
         paintMainSlots();return 0;
@@ -3910,6 +3915,7 @@ extern "C" int EspNativeGameplaySave_mainSelectorTapPhysical(int x,int y) {
     if(hit>=1 && hit<=ESP_LOAD_SAVE_ROWS){
         const unsigned slot=page*ESP_LOAD_SAVE_ROWS+(unsigned)hit;
         if(slot>ESP_LOAD_SAVE_SLOTS)return 0;
+        slotSelected=true;
         if(slot==slotFocus && slotArmed==slotFocus && !mainArtRejected){
             selectSaveSlot(slotFocus);
             if(!readableSaveExists()){
@@ -3947,7 +3953,7 @@ extern "C" void EspNativeGameplaySave_serviceArt(uint32_t now) {
         const EspNativeGameplayHubView* hub=EspNativeGameplayHub_view();
         if(!hub || !hub->active || hub->page!=ESP_NATIVE_GAMEPLAY_HUB_PAGE_SYSTEM){
             EspLoadSave_release();
-            slotMode=slotArmed=0U;
+            slotMode=slotArmed=0U;slotSelected=false;
             mainArtAllowed=mainArtVisible=mainArtCanLoad=mainArtRejected=false;
             return;
         }
@@ -3972,7 +3978,7 @@ extern "C" int EspNativeGameplaySave_touchSlot(int x, int y) {
         const unsigned page=EspLoadSave_page(slotFocus);
         if(hit==ESP_LOAD_SAVE_BACK){
             EspLoadSave_release();
-            slotMode=slotArmed=0U;
+            slotMode=slotArmed=0U;slotSelected=false;
             mainArtAllowed=mainArtVisible=mainArtCanLoad=mainArtRejected=false;
             confirmationTarget=kNoConfirmation;
             (void)paintSaveOverlay();return 1;
@@ -3982,12 +3988,13 @@ extern "C" int EspNativeGameplaySave_touchSlot(int x, int y) {
                (hit==ESP_LOAD_SAVE_NEXT && page==ESP_LOAD_SAVE_PAGES-1))return 1;
             const unsigned next=hit==ESP_LOAD_SAVE_PREV?page-1U:page+1U;
             slotFocus=(uint8_t)(next*ESP_LOAD_SAVE_ROWS+1U);
-            slotArmed=0U;mainArtRejected=false;selectSaveSlot(slotFocus);
+            slotArmed=0U;mainArtRejected=false;slotSelected=false;selectSaveSlot(slotFocus);
             (void)paintSaveOverlay();return 1;
         }
         if(hit>=1 && hit<=ESP_LOAD_SAVE_ROWS){
             const unsigned slot=page*ESP_LOAD_SAVE_ROWS+(unsigned)hit;
             if(slot>ESP_LOAD_SAVE_SLOTS)return 1;
+            slotSelected=true;
             if(slot!=slotFocus){slotFocus=(uint8_t)slot;slotArmed=0U;}
             mainArtRejected=false;
             // Existing SYS SELECT owns both validation and save/load commit.
@@ -4003,7 +4010,7 @@ extern "C" int EspNativeGameplaySave_touchSlot(int x, int y) {
         if ((!previous && !next) || (previous && page == 1U) ||
             (next && page == 2U)) return 1;
         slotFocus = previous ? 1U : 6U;
-        slotArmed = 0U;
+        slotArmed = 0U;slotSelected=false;
         selectSaveSlot(slotFocus);
         (void)paintSaveOverlay();
         printf("[SAVESLOTS] PAGE page=%u via=right-column\n",
@@ -4014,6 +4021,7 @@ extern "C" int EspNativeGameplaySave_touchSlot(int x, int y) {
     const uint8_t row = (uint8_t)((y - 47) / 14);
     if (row >= 5U) return 1;
     const uint8_t selected = (uint8_t)((slotFocus <= 5U ? 1U : 6U) + row);
+    slotSelected=true;
     if (selected != slotFocus) {
         slotFocus = selected;
         slotArmed = selected; /* first tap selects and arms, next confirms */
@@ -4144,6 +4152,7 @@ EspNativeGameplayHub_handleAction(uint8_t action) {
             slotFocus = (uint8_t)(1U + ((slotFocus - 1U +
                 (action == ESP_NATIVE_GAMEPLAY_ACTION_MOVE_BACK ? 1U : 9U)) % 10U));
             slotArmed = 0U;
+            slotSelected=true;
             selectSaveSlot(slotFocus);
             if (!paintSaveOverlay()) return ESP_NATIVE_GAMEPLAY_HUB_IO_FAILED;
             return ESP_NATIVE_GAMEPLAY_HUB_REDRAWN;
@@ -4172,7 +4181,7 @@ EspNativeGameplayHub_handleAction(uint8_t action) {
                 slotMode = statusCursor == kStatusSave ? 1U : 2U;
                 mainArtAllowed=true;mainArtVisible=mainArtCanLoad=mainArtRejected=false;
                 slotFocus = 1U;
-                slotArmed = 0U;
+                slotArmed = 0U;slotSelected=false;
                 selectSaveSlot(slotFocus);
                 printf("[SAVESLOTS] OPEN mode=%s slots=10 page=1 legacy=slot1-read-only\n",
                        slotMode == 1U ? "SAVE" : "LOAD");
@@ -4180,6 +4189,7 @@ EspNativeGameplayHub_handleAction(uint8_t action) {
                 return ESP_NATIVE_GAMEPLAY_HUB_REDRAWN;
             }
             if (slotMode != 0U) {
+                slotSelected=true;
                 selectSaveSlot(slotFocus);
                 if (slotMode == 2U && !readableSaveExists()) {
                     slotArmed = 0U;
@@ -4263,7 +4273,7 @@ EspNativeGameplayHub_handleAction(uint8_t action) {
                 else {
                     printf("[NATIVESAVE] SAVE-CLOSE result=success hub=closed feedback=\"Game saved\" duration=action-default fallback=status-then-facing turn=no\n");
                 }
-                slotMode = 0U;
+                slotMode = 0U;slotSelected=false;
                 mainArtAllowed=mainArtVisible=mainArtCanLoad=mainArtRejected=false;
                 statusCursor = kStatusSave;
                 lastOperation = 0U;
@@ -4287,7 +4297,7 @@ EspNativeGameplayHub_handleAction(uint8_t action) {
             lastOperation = 2U;
             lastOperationOk =
                 EspNativeGameplaySave_loadCheckpoint() ? 1U : 0U;
-            slotMode = 0U;
+            slotMode = 0U;slotSelected=false;
             mainArtAllowed=mainArtVisible=mainArtCanLoad=mainArtRejected=false;
             statusCursor = kStatusSave;
             if (!lastOperationOk) {
@@ -4307,7 +4317,7 @@ EspNativeGameplayHub_handleAction(uint8_t action) {
 
     if (slotMode != 0U && action == ESP_NATIVE_GAMEPLAY_ACTION_MENU_OPEN) {
         EspLoadSave_release();
-        slotMode = 0U;
+        slotMode = 0U;slotSelected=false;
         slotArmed = 0U;
         mainArtAllowed=mainArtVisible=mainArtCanLoad=mainArtRejected=false;
         if (!paintSaveOverlay()) return ESP_NATIVE_GAMEPLAY_HUB_IO_FAILED;
@@ -4347,7 +4357,7 @@ EspNativeGameplayHub_handleAction(uint8_t action) {
         }
         else if (after == nullptr || after->active == 0U ||
                  after->page != ESP_NATIVE_GAMEPLAY_HUB_PAGE_SYSTEM) {
-            slotMode = 0U;
+            slotMode = 0U;slotSelected=false;
             mainArtAllowed=mainArtVisible=mainArtCanLoad=mainArtRejected=false;
             statusCursor = kStatusSave;
             lastOperation = 0U;

@@ -89,7 +89,7 @@ uint32_t selectionBands(const EspLoadSaveReport& old,const EspLoadSaveReport& ne
     const int newY=ESP_LOAD_SAVE_ROW_TOP+ESP_LOAD_SAVE_ROW_PITCH*next.focus;
     uint32_t mask=bandsFor(oldY,oldY+ESP_LOAD_SAVE_ROW_H) |
                   bandsFor(newY,newY+ESP_LOAD_SAVE_ROW_H);
-    if(old.focus!=next.focus)mask|=bandsFor(64,170);
+    if(old.focus!=next.focus || old.selected!=next.selected)mask|=bandsFor(64,170);
     else mask|=bandsFor(160,170);
     return mask;
 }
@@ -285,35 +285,37 @@ void paint(uint16_t* band,int top,const EspLoadSaveReport& r) {
         text(band,top,v,24,y+20,50,8,11,i==r.focus && r.armed && r.bright?amber:white,true);
         if(row.status==ESP_LOAD_SAVE_HEADER){
             snprintf(v,sizeof(v),"NIVEAU %u",(unsigned)row.level);
-            text(band,top,v,55,y+4,188,9,12,white);
-            text(band,top,row.map,70,y+20,188,8,11,green);
+            text(band,top,row.map,55,y+4,188,9,12,white);
+            text(band,top,v,70,y+20,188,8,11,green);
         }else{
             text(band,top,row.status==ESP_LOAD_SAVE_EMPTY?"VIDE":"INVALIDE",
                  55,y+4,188,9,12,grey);
             text(band,top,"--",70,y+20,188,8,11,grey);
         }
     }
-    const EspLoadSaveRow& selected=r.rows[r.focus];
-    const bool known=selected.status==ESP_LOAD_SAVE_HEADER;
-    snprintf(v,sizeof(v),"SLOT %02u",(unsigned)selected.slot);
-    text(band,top,v,206,64,306,8,10,amber,true);
-    if(known)formatSlotDuration(selected,v,sizeof(v));
-    else strcpy(v,selected.status==ESP_LOAD_SAVE_EMPTY?"VIDE":"INVALIDE");
-    text(band,top,v,206,80,306,8,11,
-         known && selected.elapsedStatus!=ESP_LOAD_SAVE_TIME_UNKNOWN?green:grey,true);
-    const char* labels[]={"SANTE","ARMURE","CREDITS"};
-    for(int i=0;i<3;++i){
-        if(!known)strcpy(v,"--");
-        else if(i==0)snprintf(v,sizeof(v),"%u/%u",(unsigned)selected.hp,(unsigned)selected.maxHp);
-        else if(i==1)snprintf(v,sizeof(v),"%u/%u",(unsigned)selected.armor,(unsigned)selected.maxArmor);
-        else snprintf(v,sizeof(v),"%lu",(unsigned long)selected.credits);
-        text(band,top,labels[i],222,104+14*i,265,6,9,white);
-        const int a=strlen(v)>7?4:6;
-        text(band,top,v,267,104+14*i,309,a,9,known?green:grey,true);
+    if(r.selected){
+        const EspLoadSaveRow& selected=r.rows[r.focus];
+        const bool known=selected.status==ESP_LOAD_SAVE_HEADER;
+        snprintf(v,sizeof(v),"SLOT %02u",(unsigned)selected.slot);
+        text(band,top,v,206,64,306,8,10,amber,true);
+        if(known)formatSlotDuration(selected,v,sizeof(v));
+        else strcpy(v,selected.status==ESP_LOAD_SAVE_EMPTY?"VIDE":"INVALIDE");
+        text(band,top,v,206,80,306,8,11,
+             known && selected.elapsedStatus!=ESP_LOAD_SAVE_TIME_UNKNOWN?green:grey,true);
+        const char* labels[]={"SANTE","ARMURE","CREDITS"};
+        for(int i=0;i<3;++i){
+            if(!known)strcpy(v,"--");
+            else if(i==0)snprintf(v,sizeof(v),"%u/%u",(unsigned)selected.hp,(unsigned)selected.maxHp);
+            else if(i==1)snprintf(v,sizeof(v),"%u/%u",(unsigned)selected.armor,(unsigned)selected.maxArmor);
+            else snprintf(v,sizeof(v),"%lu",(unsigned long)selected.credits);
+            text(band,top,labels[i],222,104+14*i,265,6,9,white);
+            const int a=strlen(v)>7?4:6;
+            text(band,top,v,267,104+14*i,309,a,9,known?green:grey,true);
+        }
+        const char* prompt=r.rejected?"SAVE INVALIDE":!r.armed?"CHOISIR SLOT":
+            !r.saving?"CONFIRMER LOAD":selected.status==ESP_LOAD_SAVE_EMPTY?"CONFIRMER SAVE":"ECRASER SAVE";
+        text(band,top,prompt,204,160,308,7,10,amber,true);
     }
-    const char* prompt=r.rejected?"SAVE INVALIDE":!r.armed?"CHOISIR SLOT":
-        !r.saving?"CONFIRMER LOAD":selected.status==ESP_LOAD_SAVE_EMPTY?"CONFIRMER SAVE":"ECRASER SAVE";
-    text(band,top,prompt,204,160,308,7,10,amber,true);
     snprintf(v,sizeof(v),"PAGE %u/%u",(unsigned)r.page+1U,(unsigned)ESP_LOAD_SAVE_PAGES);
     text(band,top,v,206,180,306,8,10,white,true);
 }
@@ -577,7 +579,7 @@ CydTestResult stepUi(void*,uint8_t id){
     r.page=(id-1U)%4U;
     r.saving=id>4U;
     r.focus=r.page==3U?0U:(id-1U)%3U;
-    r.armed=1U;r.bright=1U;r.loadEnabled=1U;
+    r.armed=1U;r.bright=1U;r.loadEnabled=1U;r.selected=1U;
     for(unsigned i=0;i<ESP_LOAD_SAVE_ROWS;++i){
         const unsigned slot=1U+r.page*ESP_LOAD_SAVE_ROWS+i;
         if(slot>ESP_LOAD_SAVE_SLOTS)continue;

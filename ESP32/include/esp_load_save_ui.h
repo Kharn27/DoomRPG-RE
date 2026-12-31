@@ -18,6 +18,7 @@ typedef struct {
     EspLoadSaveRow rows[ESP_LOAD_SAVE_ROWS];
     uint8_t page, focus, loadEnabled, rejected;
     uint8_t armed, bright, saving, pulseOnly;
+    uint8_t selected; /* explicit slot selection, independent of page cursor */
 } EspLoadSaveReport;
 enum { ESP_LOAD_SAVE_MISS=0, ESP_LOAD_SAVE_PREV=5,
        ESP_LOAD_SAVE_BACK=7, ESP_LOAD_SAVE_NEXT=8 };
