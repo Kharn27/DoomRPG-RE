@@ -19,6 +19,13 @@ typedef struct CydTestLive {
 } CydTestLive;
 int CydTestLive_boot(void);
 int CydTestLive_idle(void);
+/* Runtime-only profiles must never start the Classic process root. */
+int CydTestLive_unbootedIdle(void);
+/* Shared fresh-entry route; caller owns an exclusive freshly spawned map.
+ * Does not configure or activate a gameplay session. */
+int CydTestLive_settleEntry(uint8_t map,uint32_t nowMs);
+void CydTestLive_resetSpawnOwners(void);
+int CydTestLive_spawnOwnersIdle(void);
 int CydTestLive_begin(CydTestLive*,uint8_t map,uint32_t nowMs);
 /* Optional paired read-only entry witnesses; synchronous, no retained spawn
  * pointer, no ownership transfer. Failure still requires release(ctx). */
@@ -61,6 +68,7 @@ int CydTestLive_queueAutomapClose(CydTestLive*,uint32_t* sequence);
 int CydTestLive_release(CydTestLive*);
 extern const CydTestSuite cydTestLiveSuite;
 extern const CydTestSuite cydTestTurnSuite;
+extern const CydTestSuite cydTestHDPrimeSuite;
 #ifdef __cplusplus
 }
 #endif

@@ -228,6 +228,7 @@ MUTANTS = (
 
 
 def run():
+    assert PRESENTER.count("if (receipt) candidateRows += 1U;")==1, "HD row witness missing"
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         for cache in (0, 1):

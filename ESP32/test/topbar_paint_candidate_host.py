@@ -27,10 +27,12 @@ def action_leaf(src):
     macros = "\n".join(line for line in src.splitlines()
         if re.match(r"#define (ACTION_REMOVED_BYTES\b|ACTION_FEEDBACK_|FEEDBACK_)", line)
         and not line.endswith("\\"))
-    owners = src[src.index("typedef struct ActionPending_s"):
-                 src.index("static uint16_t viewportBorderSnapshot")]
-    owners += src[src.index("typedef struct DirectionalCueOwner_s"):
-                  src.index("static uint16_t directionCueSnapshot")]
+    from sdl_f27_native_gameplay_header_host import restore_pre_res60
+    owner_src = restore_pre_res60("esp_native_gameplay_action_engine.c", src.encode()).decode()
+    owners = owner_src[owner_src.index("typedef struct ActionPending_s"):
+                 owner_src.index("static uint16_t viewportBorderSnapshot")]
+    owners += owner_src[owner_src.index("typedef struct DirectionalCueOwner_s"):
+                  owner_src.index("static uint16_t directionCueSnapshot")]
     return "\n".join([macros, owners,
         body(src, "static uint32_t removedFNV("),
         body(src, "static const char* feedbackText("),

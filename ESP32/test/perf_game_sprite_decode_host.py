@@ -7,7 +7,8 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = (ROOT / "src/esp_native_sprite_renderer.c").read_text()
+from res60_p44_sprite_history import restore_pre_res60_sprite
+SOURCE = restore_pre_res60_sprite((ROOT / "src/esp_native_sprite_renderer.c").read_bytes()).decode("utf-8")
 def extract(sig):
     assert SOURCE.count(sig) == 1, sig
     start = SOURCE.index(sig)

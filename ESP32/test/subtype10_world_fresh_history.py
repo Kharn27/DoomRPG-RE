@@ -275,10 +275,11 @@ def restore_pre_subtype10_world_fresh(name: str, data: bytes) -> bytes:
 
 def check_fresh_routes(src):
     from native_immediate_revival_history import restore_pre_native_immediate_revival
+    from sdl_f27_native_gameplay_header_host import restore_pre_res60
     for name in ROTATION_BORROWS:
-        restore_pre_subtype10_rotation_borrows(name, restore_pre_native_immediate_revival(name,(src / name).read_bytes()))
+        restore_pre_subtype10_rotation_borrows(name, restore_pre_native_immediate_revival(name,restore_pre_res60(name,(src / name).read_bytes())))
     for name in EDITS:
-        restore_pre_subtype10_world_fresh(name, restore_pre_native_immediate_revival(name,(src / name).read_bytes()))
+        restore_pre_subtype10_world_fresh(name, restore_pre_native_immediate_revival(name,restore_pre_res60(name,(src / name).read_bytes())))
     combat = (src / "esp_native_gameplay_monster_combat.c").read_text()
     pending = combat[combat.index("static int servicePending("):]
     publish = "recordCommittedDeathHistory(targetBefore.spriteIndex, dropRoll);"

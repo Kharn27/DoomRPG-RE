@@ -431,8 +431,119 @@ def exercise(sources):
                 "PASS RC16 real C:" in run.stdout)
 
 
+# P86c: exercise the exact HD admission function, production event filter
+# and production door preview/validation bodies. Fake only the immutable
+# event records and owner storage, not the door decision or filter logic.
+HD_PHASE_PREFIX = r"""
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include "esp_map_event_filter.h"
+#include "esp_map_line_state.h"
+#include "esp_map_script_state.h"
+static EspMapLineStateView lineStateView;
+static EspMapEventDescriptor event;
+static EspMapByteCode commands[2];
+static uint8_t openBit, lockBit, removedBits, ready=1, hasEvent=1;
+int EspMapRuntime_isLoaded(void) { return ready; }
+int EspMapScriptState_isReady(void) { return ready; }
+int EspMapLineState_isReady(void) { return ready; }
+int EspMapEvents_findByTile(uint32_t tile, EspMapEventRef* out) {
+    if (!hasEvent || tile != event.tileIndex) return 0;
+    memset(out,0,sizeof(*out)); out->index=event.eventIndex; return 1;
+}
+int EspMapEvents_describe(const EspMapEventRef* ref, EspMapEventDescriptor* out) {
+    if (ref->index != event.eventIndex) return 0;
+    *out=event; return 1;
+}
+int EspMapEvents_getCommand(const EspMapEventDescriptor* d,uint32_t offset,EspMapByteCode* out) {
+    if (d->eventIndex!=event.eventIndex || offset>=event.commandCount || offset>=2) return 0;
+    *out=commands[offset]; return 1;
+}
+int EspMapScriptState_getEventState(uint32_t index,uint8_t* out) {
+    if (index!=event.eventIndex) return 0;
+    *out=0; return 1;
+}
+int EspMapScriptState_isCommandRemoved(uint32_t index,uint8_t* out) {
+    if (index<event.firstCommandIndex || index>=event.firstCommandIndex+2U) return 0;
+    *out=(removedBits>>(index-event.firstCommandIndex))&1U; return 1;
+}
+static int descriptorIsCanonical(const EspMapEventDescriptor* d) {
+    return d && d->eventIndex==event.eventIndex && d->firstCommandIndex==event.firstCommandIndex;
+}
+int EspMapLineState_getOpen(uint32_t index,uint8_t* out) {
+    if(index>=lineStateView.lineCount)return 0;
+    *out=openBit; return 1;
+}
+int EspMapLineState_getLocked(uint32_t index,uint8_t* out) {
+    if(index>=lineStateView.lineCount)return 0;
+    *out=lockBit; return 1;
+}
+int EspMapRuntime_getLine(uint32_t index,EspMapLine* out) {
+    if(index>=lineStateView.lineCount)return 0;
+    memset(out,0,sizeof(*out)); out->flags=0x505U; return 1;
+}
+"""
+HD_PHASE_CHECKS = r"""
+int main(void) {
+    const uint32_t flags=0x410U;
+    event.tileIndex=904; event.eventIndex=90; event.firstCommandIndex=200;
+    event.commandCount=1; lineStateView.lineCount=480;
+    commands[0]=(EspMapByteCode){ESP_MAP_OPCODE_CLOSELINE,258U,flags|ESP_MAP_COMMAND_FLAG_REMOVE};
+    assert(hdPhaseQuiet(904,flags)); // actual P86b class: already closed
+    assert(!openBit && !lockBit && !removedBits);
+    openBit=1; assert(!hdPhaseQuiet(904,flags)); // genuine close
+    lockBit=1; assert(hdPhaseQuiet(904,flags)); // locked is no-op even if open
+    assert(openBit && lockBit && !removedBits);
+    lockBit=0; commands[0].id=ESP_MAP_OPCODE_OPENLINE;
+    assert(hdPhaseQuiet(904,flags)); // already open
+    openBit=0; assert(!hdPhaseQuiet(904,flags)); // genuine open
+    commands[0].id=ESP_MAP_OPCODE_CLOSELINE;
+    commands[0].arg1=480; assert(!hdPhaseQuiet(904,flags)); // invalid line
+    commands[0].arg1=258;
+    event.commandCount=2; commands[1]=commands[0];
+    assert(!hdPhaseQuiet(904,flags)); // batch cannot be treated as singleton
+    removedBits=2; assert(hdPhaseQuiet(904,flags)); // only one eligible
+    event.commandCount=1; removedBits=0; commands[0].id=8;
+    assert(!hdPhaseQuiet(904,flags)); // dialog never admitted
+    removedBits=1; assert(hdPhaseQuiet(904,flags)); // removed command
+    removedBits=0; commands[0].arg2=0x20U;
+    assert(hdPhaseQuiet(904,flags)); // flags mismatch
+    assert(hdPhaseQuiet(872,flags)); // no event
+    ready=0; assert(!hdPhaseQuiet(904,flags));
+    puts("PASS HD native single-door no-op admission");
+    return 0;
+}
+"""
+
+
+def exercise_hd_phase():
+    line_source = (SRC / "esp_map_line_state.c").read_text()
+    bodies = [
+        extract(line_source, "static EspMapLineDoorStatus prepareDoorCommand("),
+        extract(line_source, "EspMapLineDoorStatus EspMapLineState_previewDoorCommand("),
+        extract(SOURCES["move"], "static int hdPhaseQuiet("),
+    ]
+    with tempfile.TemporaryDirectory(prefix="res60-hd-door-") as dirname:
+        fixture = Path(dirname) / "hd_phase.c"
+        binary = Path(dirname) / "hd_phase"
+        fixture.write_text(HD_PHASE_PREFIX + "\n".join(bodies) + HD_PHASE_CHECKS)
+        built = subprocess.run(
+            ["cc", "-std=c11", "-O0", "-Wall", "-Wextra", "-Werror",
+             "-I", str(ROOT / "include"), str(fixture),
+             str(SRC / "esp_map_event_filter.c"), "-o", str(binary)],
+            capture_output=True, text=True)
+        require(built.returncode == 0, "HD door oracle compile: " + built.stderr[:2500])
+        run = subprocess.run([str(binary)], capture_output=True, text=True, timeout=10)
+        require(run.returncode == 0 and "PASS HD native single-door no-op admission" in run.stdout,
+                "HD door admission regression: " + run.stdout + run.stderr)
+        print("PASS RES60-P86c: actual filter + door preview + HD admission")
+
+
 def main():
     source_scan()
+    exercise_hd_phase()
     require(exercise(SOURCES), "production MOVE owner violated its real C oracle")
     for name, owner, before, after in MUTANTS:
         changed = dict(SOURCES)

@@ -79,7 +79,22 @@ def scan():
             if count:
                 bodies[path] = count
         require(bodies == {owner: 1}, "duplicate/bypass owner " + name + " " + str(bodies))
-    dynamic = SOURCES["dynamic"]
+    from arch_rc19_history import restore_pre_res60_p70_scope, RES60_P70_SCOPE
+    actual = SOURCES["dynamic"].encode("utf-8")
+    require(actual.count(RES60_P70_SCOPE) == 1, "P70 exact guarded scope absent")
+    for old, new in ((b"!beginDynamicPreview()", b"0"),
+                     (b"endDynamicPreview(rendered", b"bypass(rendered"),
+                     (b"state->stateFNV1a==stateFNV", b"1"),
+                     (b"#if defined(DOOMRPG_RES60_P1_DIAGNOSTIC) && DOOMRPG_RES60_P1_DIAGNOSTIC", b"#if 1")):
+        mutant = actual.replace(RES60_P70_SCOPE, RES60_P70_SCOPE.replace(old, new, 1), 1)
+        require(mutant != actual, "P70 mutant anchor")
+        try:
+            restore_pre_res60_p70_scope(mutant)
+        except AssertionError:
+            pass
+        else:
+            raise AssertionError("P70 settled scope mutant survived")
+    dynamic = restore_pre_res60_p70_scope(actual).decode("utf-8")
     require(dynamic.count("EspMapLineState_viewBase()") == 2,
             "render scope must fetch canonical openCount without recursion")
     require(dynamic.count("EspMapRuntime_getLineBase(index, outLine)") == 1,

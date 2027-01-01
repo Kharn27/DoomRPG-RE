@@ -11,6 +11,7 @@ sys.path.insert(0,str(root/"ESP32/scripts"))
 from cyd_test_wire import FORMATS, SPEC, decode, wire_format, fixture_encoder
 import cyd_test_report as report
 from cyd_test_lazy_inverse import MIGRATIONS, restore_lazy
+from cyd_test_res60_live_inverse import restore_res60_live, EDITS as RES60_EDITS
 from cyd_test_subtype10_runner_inverse import restore_subtype10_live
 from cyd_test_mission_inverse import MIGRATIONS as MISSION_MIGRATIONS, restore_mission
 from cyd_test_script_inverse import (MIGRATIONS as SCRIPT_MIGRATIONS, MODAL_MIGRATIONS,
@@ -52,7 +53,17 @@ literal=r'"(?:[^"\\]|\\.)*"'
 call=re.compile(r'CYD_TEST_WIRE\(('+literal+r'), ('+literal+r')\)')
 seen=set()
 for path,sha in SOURCE_BLOBS.items():
-    current=restore_subtype10_live(path,(root/path).read_text())
+    raw=(root/path).read_text()
+    if path=="ESP32/src/cyd_test_live.c":
+        for modern, original in RES60_EDITS:
+            assert raw.count(modern)==1
+            try:
+                restore_res60_live(path, raw.replace(modern, "!"+modern[1:], 1))
+            except AssertionError:
+                pass
+            else:
+                raise AssertionError("changed RES60 owner leaf accepted")
+    current=restore_subtype10_live(path,restore_res60_live(path,raw))
     for old,new,count in UI_MIGRATIONS.get(path,()):
         assert current.count(new)==count, path
         mutant=current.replace(new,'\x01'+new[1:],1)

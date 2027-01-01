@@ -33,8 +33,9 @@ draw = extract("static int drawAt(Render_t* render,")
 cross = extract("static int drawLegacyCross(Render_t* render,")
 from sprite_variant_history import restore_pre_sprite_variant
 from native_revival_fx_history import restore_pre_native_revival_fx
+from sdl_f28_native_render_intro_header_host import restore_pre_res60
 previous = restore_pre_sprite_variant(restore_pre_native_revival_fx(
-    "esp_native_sprite_renderer.c", src.encode("utf-8"))).decode("utf-8")
+    "esp_native_sprite_renderer.c", restore_pre_res60("esp_native_sprite_renderer.c", src.encode("utf-8")))).decode("utf-8")
 previous_draw = extract("static int drawAt(Render_t* render,", previous)
 previous_cross = extract("static int drawLegacyCross(Render_t* render,", previous)
 variant_dispatch = "\n".join(extract(s) for s in (

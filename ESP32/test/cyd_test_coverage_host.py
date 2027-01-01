@@ -19,6 +19,13 @@ suites = [dict(x,cases=20,case_ids=list(range(1,21))) if x["name"]=="save_isolat
           else x for x in suites]
 registry = (root / "ESP32/src/cyd_test_registry.cpp").read_text()
 body = re.search(r"\bcydTestSuites\[\]\s*=\s*\{(.*?)\};", registry, re.S).group(1)
+# Preserve exact Classic census, while checking the two independent HD registries.
+prime = "#if defined(DOOMRPG_RES60_LIVE_PRIME) && DOOMRPG_RES60_LIVE_PRIME\n    cydTestHDPrimeSuite\n#else\n"
+hd = ("#if defined(DOOMRPG_RES60_TEST_RUNNER) && DOOMRPG_RES60_TEST_RUNNER\n"
+      "    cydTestRes60DoorSuite,\n    cydTestRes60ResidentSuite,\n    cydTestRes60EntrySuite\n#else\n")
+assert body.startswith("\n"+prime) and body.endswith("#endif\n#endif\n")
+assert body.count(hd)==1
+body=body[len(prime)+1:-len("#endif\n#endif\n")].replace(hd, "", 1)
 tokens = re.findall(r"\{[^{}]*\}|cydTest\w+Suite", body, re.S)
 assert not re.sub(r"\{[^{}]*\}|cydTest\w+Suite|[\s,]", "", body), "unparsed registry data"
 assert len(tokens) == len(suites) == manifest["registered_suites"] + 1

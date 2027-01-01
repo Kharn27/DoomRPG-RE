@@ -130,6 +130,8 @@ try:
     assert cli_calls[-1] == ("/dev/ttyUSB0", 115200, ROOT / "logs", False)
     assert monitor.main(["--log-dir", str(ROOT / "custom"), "--no-reset"]) == 0
     assert cli_calls[-1] == ("/dev/ttyUSB0", 115200, ROOT / "custom", False)
+    assert monitor.main(["--baud", "460800"]) == 0
+    assert cli_calls[-1] == ("/dev/ttyUSB0", 460800, ROOT / "logs", True)
 finally:
     monitor.capture = previous_capture
 

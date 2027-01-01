@@ -24,7 +24,8 @@ def restore_pre_subtype10_world_session(source: bytes) -> bytes:
     return source
 
 def check_session_routes(source: bytes) -> None:
-    restore_pre_subtype10_world_session(source)
+    from sdl_f27_native_gameplay_header_host import restore_pre_res60
+    restore_pre_subtype10_world_session(restore_pre_res60("esp_native_gameplay_session.c", source))
     code = source.decode()
     fail = code.index("static void failSessionAt(")
     reset = code.index("void EspNativeGameplaySession_reset(")
