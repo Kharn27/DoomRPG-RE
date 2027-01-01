@@ -54,6 +54,11 @@ with tempfile.TemporaryDirectory(prefix="inventory-ui-") as directory:
     # Exact unmodified compositor source; only external LCD/heap/clock/audio
     # adapters are replaced. No fake asset decoder or fake font.
     renderer=(ROOT/"ESP32/src/esp_inventory_ui.cpp").read_text()
+    hub=(ROOT/"ESP32/src/esp_native_gameplay_hub.c").read_text()
+    guard=hub.index("if (!EspInventoryUi_canUse(&before, slot))")
+    assert guard<hub.index("EspNativeGameplayMonsterTurn_canRequestPassTurn()",guard)
+    assert guard<hub.index("--after.inventory[slot]",guard)
+
     # Independently unpack the committed canonical BMP and compare the exact
     # native atlas cells with the renderer's immutable INDEX4 data.
     from PIL import Image
@@ -182,7 +187,7 @@ int main(){
             for(unsigned i=0;i<=10;++i)if(inside(expectedRects[i],x*2,y*2)){assert(e==255);e=i;}
         assert(EspInventoryUi_hit(x,y)==e);
     }
-    EspNativeGameplayPlayerState p{};p.active=1;
+    EspNativeGameplayPlayerState p{};p.active=1;p.param1=20U|(30U<<8)|(8U<<16)|(15U<<24);
     for(unsigned mask=0;mask<32;++mask){
         for(unsigned i=0;i<5;++i)p.inventory[i]=(mask&(1U<<i))?99:0;
         unsigned row=1;
@@ -215,6 +220,28 @@ int main(){
         }
         assert(!memcmp(&before,&p,sizeof(p)));
     }
+    // Full HP blocks both medkits; sphere remains eligible with either
+    // missing HP or armor. Exercise both touch confirmations and footer.
+    for(unsigned mask=0;mask<8;++mask)
+        for(unsigned hpFull=0;hpFull<2;++hpFull)
+            for(unsigned armorFull=0;armorFull<2;++armorFull){
+                p.param1=(hpFull?30U:29U)|(30U<<8)|((armorFull?15U:14U)<<16)|(15U<<24);
+                for(unsigned i=0;i<3;++i)p.inventory[i]=(mask&(1U<<i))?1:0;
+                for(uint8_t slot=0;slot<3;++slot){
+                    const bool eligible=p.inventory[slot]&&(!hpFull||(slot==2&&!armorFull));
+                    assert(EspInventoryUi_canUse(&p,slot)==eligible);
+                    const auto before=p;
+                    uint8_t focus=5,armed=0;
+                    assert(EspInventoryUi_tap(&p,slot,&focus,&armed)==ESP_INVENTORY_TAP_FOCUS);
+                    assert(armed==eligible);
+                    assert(EspInventoryUi_tap(&p,slot,&focus,&armed)==
+                           (eligible?ESP_INVENTORY_TAP_ACTIVATE:ESP_INVENTORY_TAP_FOCUS));
+                    assert(EspInventoryUi_tap(&p,ESP_INVENTORY_USE,&focus,&armed)==
+                           (eligible?ESP_INVENTORY_TAP_ACTIVATE:ESP_INVENTORY_TAP_IGNORE));
+                    assert(!memcmp(&before,&p,sizeof(p)));
+                }
+            }
+    p.param1=20U|(30U<<8)|(8U<<16)|(15U<<24);
     TFT_eSPI zero,one,max,ref,regional;
     memset(p.inventory,0,5);draw(zero,p,5,255,true);
     memset(p.inventory,1,5);draw(one,p,5,255,true);

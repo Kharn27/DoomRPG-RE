@@ -40,8 +40,12 @@ static inline uint8_t EspInventoryUi_quantity(const EspNativeGameplayPlayerState
     return p->inventory[slot]<=99U?p->inventory[slot]:99U;
 }
 static inline int EspInventoryUi_canUse(const EspNativeGameplayPlayerState* p,unsigned slot){
-    return p&&p->active==1U&&(slot==ESP_INVENTORY_NOTEBOOK||
-            (slot<3U&&p->inventory[slot]>0U));
+    if(!p||p->active!=1U)return 0;
+    if(slot==ESP_INVENTORY_NOTEBOOK)return 1;
+    if(slot>=3U||!p->inventory[slot])return 0;
+    const unsigned hp=p->param1&255U, maxHp=(p->param1>>8)&255U;
+    const unsigned armor=(p->param1>>16)&255U, maxArmor=p->param1>>24;
+    return hp<maxHp||(slot==2U&&armor<maxArmor);
 }
 /* Touch events are already discrete release/repress edges. The initial
  * highlighted Notebook is not armed; each selection requires a separate tap.

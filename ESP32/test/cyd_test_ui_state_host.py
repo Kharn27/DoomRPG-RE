@@ -40,6 +40,14 @@ leaf="\n".join(body(sources[fixture],s) for s in (
     "int CydTestFixture_idleTeardown(",
     "int CydTestFixture_uiPlayerExact("))
 new_inv=tail(sources[inv])
+# The historical blob was verified above. Both harnesses use the current
+# production header, so feed the same valid, damaged player to each UI
+# fixture. The old zeroed HP/max fields no longer admit healing.
+old_inv=tail(old[inv])
+old_seed="EspNativeGameplayPlayerState p{};p.active=1;"
+new_seed=old_seed+"p.param1=20U|(30U<<8)|(8U<<16)|(15U<<24);"
+assert old_inv.count(old_seed)==1 and new_inv.count(new_seed)==1
+old_inv=old_inv.replace(old_seed,new_seed,1)
 new_ars=tail(sources[ars])
 prefix=r"""
 #include <cassert>
@@ -208,7 +216,7 @@ int main(){
         compared,refusals,transients,inventory,hub,arsenal,heaps,comparisons,sizeof(Player));
 }
 """
-program=(prefix+leaf+"\n"+namespaced("old_inv",tail(old[inv]))+
+program=(prefix+leaf+"\n"+namespaced("old_inv",old_inv)+
          namespaced("old_ars",tail(old[ars]))+namespaced("new_inv",new_inv)+
          namespaced("new_ars",new_ars)+
          namespaced("old_load",body(old[load],"CydTestResult setupUi("))+

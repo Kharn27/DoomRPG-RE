@@ -810,7 +810,7 @@ int EspHubHd_draw(TFT_eSPI* display,const EspNativeGameplayPlayerState* p,uint8_
 namespace {
 CydTestResult setup(void*,uint8_t id){return CydTestFixture_idleCase(id,6U);}
 CydTestResult step(void*,uint8_t id){
-    EspNativeGameplayPlayerState p{};p.active=1;
+    EspNativeGameplayPlayerState p{};p.active=1;p.param1=20U|(30U<<8)|(8U<<16)|(15U<<24);
     if(id==1U){
         for(unsigned i=0;i<=ESP_INVENTORY_USE;++i){
             const auto r=EspInventoryUi_rect(i);

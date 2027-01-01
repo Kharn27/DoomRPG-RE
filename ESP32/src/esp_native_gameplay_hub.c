@@ -930,6 +930,13 @@ static EspNativeGameplayHubStatus handleInventorySelect(void) {
     }
 
     slot = entry.sourceId;
+    /* Check live state again at the shared transaction boundary, including
+     * the logical fallback. A refused heal owns no turn or consumption. */
+    if (!EspInventoryUi_canUse(&before, slot)) {
+        printf("[HUBITEM] DEFER slot=%u reason=empty-or-full mutation=no turn=no\n",
+               (unsigned int)slot);
+        return ESP_NATIVE_GAMEPLAY_HUB_IGNORED;
+    }
     subtype = (uint8_t)(25U + slot);
     if (before.inventory[slot] == 0U ||
         !EspEntityDefTypeCatalog_findTileIndex(4U, subtype, &tile) ||
