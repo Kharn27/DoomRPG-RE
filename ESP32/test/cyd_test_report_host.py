@@ -512,8 +512,8 @@ print("CYD mission storage repeated heap handback must be exact")
 reload_case=[l.replace("mission_stats","mission_reload") for l in mission_case]
 idx=next(i for i,l in enumerate(reload_case) if l.startswith("MISSION-RESOURCE "))
 reload_case[idx:idx+3]=[
-    "MISSION-RELOAD-SAVE PASS version=14 bytes=6550 slot=10 picked=1 dirtyPicked=2 savedSerial=1 dirtySerial=2 creditDelta=9 namespace=CYDTEST",
-    "MISSION-RELOAD-LOAD PASS version=14 picked=1 player=exact drops=exact resume=pending removed=1 userIO=0",
+    "MISSION-RELOAD-SAVE PASS version=15 bytes=6610 slot=10 picked=1 dirtyPicked=2 savedSerial=1 dirtySerial=2 creditDelta=9 namespace=CYDTEST",
+    "MISSION-RELOAD-LOAD PASS version=15 picked=1 player=exact drops=exact resume=pending removed=1 userIO=0",
     "MISSION-RELOAD-ACTIVE PASS map=9 session=1 loading=0 picked=1 bsp=0 player=exact drops=exact pose=exact immutable=1 queue=empty freshFrame=skipped sound=off"]
 reload_case=[l+" soundRestored=1" if l.startswith("LIVE-OWNER ") else l for l in reload_case]
 assert parse(capture(reload_case),sha,"inverted",min_full=0,required=("mission_reload",))["cases"]==1
@@ -540,7 +540,7 @@ v11=[]
 for l in reload_case[start:end]:
     l=l.replace("id=1 ","id=2 ")
     if l.startswith("MISSION-RELOAD-"):
-        l=l.replace("version=14","version=11").replace("bytes=6550","bytes=5604").replace("picked=1","picked=unknown")
+        l=l.replace("version=15","version=11").replace("bytes=6610","bytes=5604").replace("picked=1","picked=unknown")
         if l.startswith("MISSION-RELOAD-SAVE "): l+=" source=generated"
     v11.append(l)
 dual=[l.replace("suite=mission_reload cases=1","suite=mission_reload cases=2").replace("expected=1 schema=2","expected=2 schema=2") for l in reload_case[:end]]+v11+[reload_case[end].replace("pass=1 ","pass=2 ").replace("expected=1 ","expected=2 ")]
@@ -589,8 +589,8 @@ monster_case[idx:idx+3]=[
     "MISSION-MONSTER-HIT PASS map=1 sprite=179 seq=1 shot=1 hpBefore=9 hpAfter=0 dead=1 total=30 ammo=7 rngBytes=7 immutable=1 script=exact",
     "MISSION-MONSTER-FINAL PASS map=1 sprite=179 shots=1 total=30 dead=1 repeat=exact immutable=1 script=exact queue=empty visual=hidden alive=0 linked=0",
     "MISSION-SECRET-COMMAND PASS map=1 line=39 event=5 command=12 opcode=15 before=0 after=1 found=1 total=6 source=bsp-command-base player=exact script=exact locks=exact immutable=1 fnv=12345678",
-    "MISSION-MONSTER-SAVE PASS map=1 version=14 bytes=6550 slot=10 dirtyCredits=7 namespace=CYDTEST secretLine=39 savedSecrets=1 dirtySecrets=0",
-    "MISSION-MONSTER-LOAD PASS map=1 version=14 player=exact resume=pending removed=1 userIO=0 secretLine=39 open=1",
+    "MISSION-MONSTER-SAVE PASS map=1 version=15 bytes=6610 slot=10 dirtyCredits=7 namespace=CYDTEST secretLine=39 savedSecrets=1 dirtySecrets=0",
+    "MISSION-MONSTER-LOAD PASS map=1 version=15 player=exact resume=pending removed=1 userIO=0 secretLine=39 open=1",
     "MISSION-MONSTER-RESUME PASS map=1 sprite=179 total=30 dead=1 records=exact player=exact pose=exact script=exact immutable=1 repeat=exact queue=empty freshFrame=skipped sound=off visual=corpse alive=0 linked=0 secrets=1 secretTotal=6 lines=exact secretLine=39 lineFNV=12345678"]
 assert parse(capture(monster_case),sha,"inverted",min_full=0,required=("mission_monster",))["cases"]==1
 for old,new in (("hpAfter=0","hpAfter=1"),("total=30","total=29"),("ammo=7","ammo=8"),("dead=1","dead=0"),("repeat=exact","repeat=changed"),("rngRestored=1","rngRestored=0")):

@@ -97,6 +97,9 @@ SOURCE_BLOBS = {
 }
 
 def restore_ui_state(path, source):
+    if path.endswith("/esp_inventory_ui.cpp"):
+        from death_recovery_v15_history import restore_pre_v15
+        source=restore_pre_v15("esp_inventory_ui.cpp",source.encode()).decode()
     for old,new,count in reversed(MIGRATIONS[path]):
         assert source.count(new)==count, (path, new)
         source=source.replace(new,old)

@@ -2,6 +2,7 @@
 #define DOOMRPG_ESP32_NATIVE_GAMEPLAY_PLAYER_DEATH_H
 
 #include <stdint.h>
+#include "esp_recovery_checkpoint.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -17,8 +18,13 @@ typedef enum EspNativeGameplayPlayerDeathPhase_e {
 } EspNativeGameplayPlayerDeathPhase;
 
 void EspNativeGameplayPlayerDeath_reset(void);
-/* Capture the compact RAM-only sector-entry player when WORLD becomes active. */
-int EspNativeGameplayPlayerDeath_captureEntry(void);
+void EspNativeGameplayPlayerDeath_resetCampaign(void);
+uint32_t EspNativeGameplayPlayerDeath_count(void);
+int EspNativeGameplayPlayerDeath_snapshotRecovery(uint8_t mapId, EspRecoveryCheckpoint* out);
+int EspNativeGameplayPlayerDeath_restoreRecovery(uint8_t mapId, const EspRecoveryCheckpoint* in);
+/* Record the session identity when WORLD becomes active. Only fresh entry is
+ * provenance for a fresh-world recovery; a resumed manual save is not. */
+int EspNativeGameplayPlayerDeath_captureEntry(int resumed);
 /* Restore tappable death menu only after failed non-destructive route preflight. */
 void EspNativeGameplayPlayerDeath_cancelQueuedRoute(void);
 int EspNativeGameplayPlayerDeath_isActive(void);

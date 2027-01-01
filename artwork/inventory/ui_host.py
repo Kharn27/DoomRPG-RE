@@ -160,6 +160,8 @@ inline uint32_t EspLevelUpUi_crc(const void* ptr,size_t n){
 bool failAlloc=false;
 unsigned live=0,pumps=0;
 static unsigned theme=0;
+static uint32_t hostDeaths=0;
+extern "C" uint32_t EspNativeGameplayPlayerDeath_count(void){return hostDeaths;}
 extern "C" uint8_t EspMainMenuSkin_getTheme(void){return (uint8_t)theme;}
 extern "C" uint16_t EspMainMenuSkin_uiAccent(void){
     static const uint16_t colors[]={0xff20,0xf900,0x07e0};return colors[theme];
@@ -316,7 +318,7 @@ int main(){
         assert(EspHubHd_draw(&max,&p,3,&sys));
         assert(max.bytes-systemBytes==153600U&&!live&&!memcmp(&p,&snapshot,sizeof p));
         assert(equalRect(zero,one,expectedRects[9])&&equalRect(one,max,expectedRects[9]));
-        assert(!equalRect(one,max,expectedRects[10])); // passive keys replace blank STATUS footer
+        assert(!equalRect(one,max,expectedRects[10])); // death count replaces blank STATUS footer
         assert(!equalRect(zero,one,expectedRects[6])&&!equalRect(one,max,expectedRects[7]));
         // The shared illuminated plate is always on, independent of page.
         // Only the baked glyph silhouettes within the label region may vary.
@@ -357,19 +359,20 @@ int main(){
         assert(!equalRect(one,ref,{267,50,301,61})&&!equalRect(one,ref,{78,174,303,185}));
         assert(equalRect(one,ref,{0,0,320,40})&&equalRect(one,ref,expectedRects[9]));
         assert(equalRect(one,ref,{169,200,311,210}));
-        // Every key mask changes only the relevant passive sprite, and the
-        // actual system/footer touch mapping remains inert.
-        const TFT_eSPI allKeys=ref;
+        // Keys belong to inventory; changing them cannot affect STATUS.
         for(unsigned mask=0;mask<16U;++mask){
             p.keys=mask;assert(EspHubHd_draw(&regional,&p,2,nullptr));
-            for(unsigned i=0;i<4;++i){
-                const int16_t x=(int16_t)(171+34*i);
-                const EspInventoryRect q={x,211,(int16_t)(x+34),231};
-                assert(equalRect(allKeys,regional,q)==bool(mask&(1U<<i)));
-                assert(EspHubHd_hit(2,(q.l+q.r)/4,(q.t+q.b)/4)==ESP_INVENTORY_MISS);
-            }
-            assert(equalRect(allKeys,regional,{0,0,320,190}));
+            assert(ref.pixels==regional.pixels);
         }
+        // Count is read-only and affects only its reserved numeral rectangle.
+        for(uint32_t count: {1U,17U,UINT32_MAX}){
+            hostDeaths=count;assert(EspHubHd_draw(&regional,&p,2,nullptr));
+            assert(!equalRect(ref,regional,{169,211,311,231}));
+            assert(equalRect(ref,regional,{0,0,320,211}));
+            assert(equalRect(ref,regional,{0,231,320,240}));
+            assert(EspHubHd_hit(2,120,110)==ESP_INVENTORY_MISS);
+        }
+        hostDeaths=0;
         // SYSTEM: all three source icons, dynamic captions, passive footer.
         for(unsigned i=0;i<3;++i){
             const int16_t y=(int16_t)(52+48*i);

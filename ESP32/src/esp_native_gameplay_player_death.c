@@ -80,11 +80,13 @@ typedef struct EspNativeGameplayPlayerDeathState_s {
 } EspNativeGameplayPlayerDeathState;
 
 static EspNativeGameplayPlayerDeathState deathState;
-/* Sector-entry recovery point is RAM-only (52 B), never an implicit save.
- * Captured after the first playable WORLD frame, once per native session. */
+/* Recovery baseline (52 B); only captured at fresh WORLD admission.
+ * A loaded session may have no trusted historical baseline. */
 static EspNativeGameplayPlayerState entryPlayer;
 static uint8_t entryMapId;
 static uint8_t entryCaptured;
+static uint16_t entryPose;
+static uint32_t totalDeaths; /* campaign history, not rolled back by fresh-map recovery */
 
 static int32_t legacyFallViewZ(uint32_t elapsed) {
     int64_t scaled;
@@ -234,8 +236,8 @@ static int paintClassicDeathMenu(void) {
         const int enabled =
             (row == 0 && deathState.loadAvailable != 0U) ||
             (row == 1 && entryMapId != ESP_MAP_ID_INTRO &&
-             deathState.preDeathCaptured != 0U) ||
-            (row == 2 && entryCaptured != 0U) || row == 3;
+             entryCaptured != 0U) ||
+            (row == 2 && entryCaptured != 0U && entryPose != 0U) || row == 3;
 
         /* First JUNCTION tap in late sectors must remain visible after
          * removing the crowded second-line hint. Confirm uses the shared
@@ -333,9 +335,9 @@ static int paintDeathMenu(void){
         int i;
         for(i=0;i<9;++i)report.lines[i]=deathState.report[i];
         report.loadEnabled=deathState.loadAvailable;
-        report.retryEnabled=entryCaptured;
+        report.retryEnabled=entryCaptured&&entryPose!=0U;
         report.mapId=entryMapId;
-        report.junctionEnabled=entryMapId!=ESP_MAP_ID_INTRO&&deathState.preDeathCaptured;
+        report.junctionEnabled=entryMapId!=ESP_MAP_ID_INTRO&&entryCaptured;
         report.junctionConfirm=deathState.junctionConfirm;
         deathState.graphical=EspPlayerDeath_present(&report)?1U:0U;
         printf("[DEATHUI] REPORT mode=%s cause=%s location=%s time=%s enemies=%s secrets=%s itemsUsed=%s xp=%s load=%u retry=%u map=%u junction=%u confirm=%u\n",
@@ -354,25 +356,68 @@ void EspNativeGameplayPlayerDeath_reset(void) {
     memset(&entryPlayer, 0, sizeof(entryPlayer));
     entryMapId = 0U;
     entryCaptured = 0U;
+    entryPose = 0U;
 }
 
-/* One capture per activated native session. After manual LOAD this is the
- * resumed session pose/resources, not a fabricated historical sector autosave.
- * RETRY still rebuilds the complete BSP from its immutable PAK source. */
-int EspNativeGameplayPlayerDeath_captureEntry(void) {
+void EspNativeGameplayPlayerDeath_resetCampaign(void) {
+    EspNativeGameplayPlayerDeath_reset();
+    totalDeaths = 0U;
+}
+
+uint32_t EspNativeGameplayPlayerDeath_count(void) { return totalDeaths; }
+
+int EspNativeGameplayPlayerDeath_snapshotRecovery(uint8_t mapId, EspRecoveryCheckpoint* out) {
+    if (!out || !EspMapCatalog_isValidId(mapId) ||
+        (entryMapId != 0U && entryMapId != mapId)) return 0;
+    memset(out, 0, sizeof(*out));
+    out->mapId = mapId;
+    out->deaths = totalDeaths;
+    out->known = entryCaptured;
+    out->pose = entryPose;
+    if (entryCaptured) out->entry = entryPlayer;
+    return EspRecoveryCheckpoint_valid(out, mapId);
+}
+
+int EspNativeGameplayPlayerDeath_restoreRecovery(uint8_t mapId, const EspRecoveryCheckpoint* in) {
+    if (!EspMapCatalog_isValidId(mapId) || !EspRecoveryCheckpoint_valid(in, mapId) ||
+        deathState.active) return 0;
+    entryMapId = mapId;
+    entryCaptured = in->known;
+    entryPose = in->pose;
+    entryPlayer = in->entry;
+    totalDeaths = in->deaths;
+    return 1;
+}
+
+/* A resumed SAVE can include gains from a partially consumed world. It is
+ * not safe to pair that player state with a rebuilt world. Record the map
+ * identity for the death menu, but leave fresh-world recovery unavailable
+ * until a genuine fresh entry or a validated historical baseline exists. */
+int EspNativeGameplayPlayerDeath_captureEntry(int resumed) {
     const EspPlayerViewState* view = EspPlayerView_view();
-    if (entryCaptured) return 1;
     if (deathState.active || view == NULL || view->active != 1U ||
         !EspMapCatalog_isValidId(view->targetMapId) ||
         view->viewX != view->destX || view->viewY != view->destY ||
-        !EspNativeGameplayPlayerState_snapshot(&entryPlayer) ||
-        (entryPlayer.param1 & 0xffU) == 0U) return 0;
+        view->viewAngle != view->destAngle) return 0;
+    if (entryMapId != 0U) return entryMapId == view->targetMapId;
+    if (!resumed) {
+        entryPose=EspRecoveryPose_encode(view->viewX,view->viewY,view->viewAngle);
+        if (!entryPose) return 0;
+    }
+    if (!resumed &&
+        (!EspNativeGameplayPlayerState_snapshot(&entryPlayer) ||
+         (entryPlayer.param1 & 0xffU) == 0U)) return 0;
     entryMapId = view->targetMapId;
-    entryCaptured = 1U;
-    printf("[DEATHROUTE] ENTRY map=%u playerFNV=%08x bytes=%u source=first-native-session-frame\n",
-           (unsigned int)entryMapId,
-           (unsigned int)EspNativeGameplayPlayerState_fingerprint(),
-           (unsigned int)sizeof(entryPlayer));
+    entryCaptured = resumed ? 0U : 1U;
+    if (entryCaptured) {
+        printf("[DEATHROUTE] ENTRY map=%u playerFNV=%08x bytes=%u pose=%04x source=fresh-native-session-frame\n",
+               (unsigned int)entryMapId,
+               (unsigned int)EspNativeGameplayPlayerState_fingerprint(),
+               (unsigned int)sizeof(entryPlayer),(unsigned)entryPose);
+    } else {
+        printf("[DEATHROUTE] ENTRY map=%u provenance=unknown source=manual-load freshWorldRecovery=no\n",
+               (unsigned int)entryMapId);
+    }
     return 1;
 }
 
@@ -435,8 +480,8 @@ static int handleDeathTap(int logicalX,int logicalY,int physicalX,int physicalY)
     if ((action == DEATH_MENU_LOAD && !deathState.loadAvailable) ||
         (action == DEATH_MENU_JUNCTION &&
          (entryMapId == ESP_MAP_ID_INTRO ||
-          !deathState.preDeathCaptured)) ||
-        (action == DEATH_MENU_RETRY && !entryCaptured)) return 0;
+          !entryCaptured)) ||
+        (action == DEATH_MENU_RETRY && (!entryCaptured || !entryPose))) return 0;
     if (action != DEATH_MENU_JUNCTION) deathState.junctionConfirm = 0U;
     deathState.pendingAction = (uint8_t)action;
     if (deathState.menuTaps != UINT8_MAX) ++deathState.menuTaps;
@@ -530,6 +575,8 @@ static int armDeath(struct DoomRPG_s* doomRpgBase,
 #endif
     deathState.phase = ESP_NATIVE_GAMEPLAY_PLAYER_DEATH_FALL;
     deathState.active = 1U;
+    if (totalDeaths != UINT32_MAX) ++totalDeaths;
+    printf("[DEATHCOUNT] COMMIT total=%lu\n", (unsigned long)totalDeaths);
 
     printf("[PLAYERDEATH] ARM seq=%u tile=%u playerFNV=%08x->%08x hp=0 weapons=%04x->0000 weapon=%u->0 rngByte=%u deathSound=%u-deferred shake=350/5-deferred viewZ=36 fallMs=750 fadeMs=750..3000 menu=deferred input=blocked hudPixels=%u ownerBytes=%u\n",
            (unsigned int)sequence, (unsigned int)tileIndex,
@@ -590,8 +637,8 @@ int EspNativeGameplayPlayerDeath_service(struct DoomRPG_s* doomRpgBase) {
         }
 
         if (action == DEATH_MENU_RETRY) {
-            if (entryCaptured && entryMapId != 0U &&
-                EspNativeStartup_queueDeathRoute(entryMapId, &entryPlayer)) {
+            if (entryCaptured && entryMapId != 0U && entryPose != 0U &&
+                EspNativeStartup_queueDeathRoute(entryMapId, &entryPlayer, entryPose)) {
                 deathState.routeQueued = 1U;
                 printf("[DEATHMENU] DISPATCH action=RETRY target=%u route=PAK-fresh-map player=entry-snapshot saveWrite=no\n",
                        (unsigned int)entryMapId);
@@ -602,10 +649,9 @@ int EspNativeGameplayPlayerDeath_service(struct DoomRPG_s* doomRpgBase) {
             return 1;
         }
         if (action == DEATH_MENU_JUNCTION) {
-            EspNativeGameplayPlayerState recovered;
             const uint8_t sourceMap = entryMapId;
             if (sourceMap == ESP_MAP_ID_INTRO ||
-                !deathState.preDeathCaptured) return 1;
+                !entryCaptured) return 1;
             /* Legacy after the destroyed Junction asks for confirmation
              * before returning to normal Junction. Keep the native contract
              * visible without importing desktop MenuSystem states. */
@@ -616,13 +662,10 @@ int EspNativeGameplayPlayerDeath_service(struct DoomRPG_s* doomRpgBase) {
                        (unsigned int)sourceMap);
                 return 1;
             }
-            recovered = deathState.preDeathPlayer;
-            recovered.param1 = (recovered.param1 & ~0xffU) |
-                ((recovered.param1 >> 8) & 0xffU); /* full HP */
             if (EspNativeStartup_queueDeathRoute(
-                    ESP_MAP_ID_JUNCTION, &recovered)) {
+                    ESP_MAP_ID_JUNCTION, &entryPlayer, 0U)) {
                 deathState.routeQueued = 1U;
-                printf("[DEATHMENU] DISPATCH action=JUNCTION target=%u route=PAK-fresh-map player=predeath-recovered saveWrite=no\n",
+                printf("[DEATHMENU] DISPATCH action=JUNCTION target=%u route=PAK-fresh-map player=entry-snapshot saveWrite=no\n",
                        (unsigned int)ESP_MAP_ID_JUNCTION);
             } else {
                 printf("[DEATHMENU] REFUSED action=JUNCTION reason=unsafe-native-entry menu=retained\n");

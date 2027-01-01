@@ -1,4 +1,5 @@
 #include "esp_inventory_ui.h"
+#include "esp_native_gameplay_player_death.h"
 #include <Arduino.h>
 #include <TFT_eSPI.h>
 #include <esp_heap_caps.h>
@@ -408,19 +409,12 @@ void statusBody(Band& b,const EspNativeGameplayPlayerState& p){
         b.text({78,174,303,185},s,1,ink);
     }
 }
-bool statusFooter(Band& b,const EspNativeGameplayPlayerState& p,uint16_t* workspace){
+void statusFooter(Band& b,uint32_t deaths){
     b.fill({169,200,311,234},Black);
-    b.text({169,200,311,210},"ACCESS KEYS",1,EspMainMenuSkin_uiInk());
-    for(unsigned i=0;i<4;++i){
-        const int16_t x=(int16_t)(171+34*i);
-        const EspInventoryRect q={x,211,(int16_t)(x+34),231};
-        if(!overlaps(q,b.top,b.rows))continue;
-        if(!decodeStatus(30U+i,workspace,680,960))return false;
-        for(int y=q.t>b.top?q.t:b.top;y<q.b&&y<b.top+b.rows;++y)
-            memcpy(b.p+(y-b.top)*W+q.l,workspace+(y-q.t)*34,34U*sizeof(uint16_t));
-        if(!(p.keys&(1UL<<i)))b.dim(q);
-    }
-    return true;
+    const auto ink=EspMainMenuSkin_uiInk();
+    b.text({169,200,311,210},"DEATHS",1,ink);
+    char value[12];snprintf(value,sizeof value,"%lu",(unsigned long)deaths);
+    b.text({169,211,311,231},value,2,ink);
 }
 // Three independent source icons. A single 448-byte stack strip is
 // decoded and CRC-checked before copying its intersecting scanlines.
@@ -747,7 +741,7 @@ int EspNotebookUi_draw(TFT_eSPI* display,const uint16_t* logical,uint8_t page,ui
 }
 #endif
 /* STATUS and SYSTEM share the original INVENTORY shell. STATUS uses the
- * same 5-row body band plus a bounded key sprite workspace (5120 B total). */
+ * same 5-row body band; the death count needs no sprite workspace. */
 int EspHubHd_draw(TFT_eSPI* display,const EspNativeGameplayPlayerState* p,uint8_t page,
                  const EspHubHdSystemView* sys,bool dry){
     const bool status=page==ESP_NATIVE_GAMEPLAY_HUB_PAGE_STATUS;
@@ -757,7 +751,7 @@ int EspHubHd_draw(TFT_eSPI* display,const EspNativeGameplayPlayerState* p,uint8_
 #if defined(DOOMRPG_CYD_TEST_RUNNER) && DOOMRPG_CYD_TEST_RUNNER
     if(!dry)return 0;
 #endif
-    const unsigned scratchBytes=status?(unsigned)ESP_LU_BYTES:Scratch,before=heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    const unsigned scratchBytes=Scratch,before=heap_caps_get_free_size(MALLOC_CAP_8BIT);
     auto* scratch=(uint16_t*)heap_caps_malloc(scratchBytes,MALLOC_CAP_8BIT|MALLOC_CAP_INTERNAL);
     if(!scratch||heap_caps_get_free_size(MALLOC_CAP_8BIT)<32768U||
        heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)<16384U){
@@ -767,6 +761,7 @@ int EspHubHd_draw(TFT_eSPI* display,const EspNativeGameplayPlayerState* p,uint8_
     }
     const uint32_t start=micros();uint32_t fnv=2166136261U;unsigned bands=0,art=0,rowsDone=0;
     bool ok=true;
+    const uint32_t deaths=status?EspNativeGameplayPlayerDeath_count():0U;
     for(int top=0;ok&&top<H;){
         int rows=B;
         if(top<40||top>=190){
@@ -784,7 +779,7 @@ int EspHubHd_draw(TFT_eSPI* display,const EspNativeGameplayPlayerState* p,uint8_
         Band b{scratch,top,rows};
         if(top<40||top>=190){
             shell(b,page);
-            if(status&&top>=190&&!statusFooter(b,*p,scratch+Pixels)){ok=false;break;}
+            if(status&&top>=190)statusFooter(b,deaths);
             if(!status&&top>=190)b.fill({163,194,315,237},Black);
         }else if(status)statusBody(b,*p);
         else if(!systemBody(b,*sys)){ok=false;break;}

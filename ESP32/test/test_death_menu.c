@@ -35,12 +35,14 @@ Random_t* EspNativeProcessRng_live(void) { return &hostProcessRng; }
 static int automapOwnsScreen, liveHudRepaints, failLiveHud;
 static int deathRoutes, exitRequests, routeAllowed = 1;
 static uint8_t lastRouteMap;
+static uint16_t lastRoutePose;
 static EspNativeGameplayPlayerState lastRoutePlayer;
 int EspNativeStartup_queueDeathRoute(
-    uint8_t target, const EspNativeGameplayPlayerState* source) {
+    uint8_t target, const EspNativeGameplayPlayerState* source, uint16_t pose) {
     if (!routeAllowed || source == NULL) return 0;
     ++deathRoutes;
     lastRouteMap = target;
+    lastRoutePose = pose;
     lastRoutePlayer = *source;
     return 1;
 }
@@ -134,20 +136,32 @@ static int colorCount(int top, int bottom, uint16_t color) {
         for (int x = 0; x < 160; ++x) count += pixel(x, y) == color;
     return count;
 }
-static void start(DoomRPG_t* doom, int hasSave, uint8_t mapId) {
+static void startSession(DoomRPG_t* doom, int hasSave, uint8_t mapId, int resumed) {
     EspNativeGameplayPlayerDeath_reset();
     memset(&view, 0, sizeof(view)); memset(&hud, 0, sizeof(hud));
     memset(&player, 0, sizeof(player));
     view.active = 1; view.viewZ = 36; view.viewAngle = view.destAngle = 64;
     view.targetMapId = mapId;
+    view.viewX=view.destX=288; view.viewY=view.destY=1952;
     hud.active = hud.painted = 1;
     hud.model.weapon = 1; /* Intentionally obsolete immutable map-entry HUD. */
     player.active = 1;
+    player.level = 1;
     player.weapons = (uint16_t)(1U << 3);
     player.weapon = 3; /* Chosen with the native weapon grid before death. */
     player.ammo[2] = 17;
     player.param1 = 8U | (34U << 8) | (12U << 16) | (23U << 24);
-    assert(EspNativeGameplayPlayerDeath_captureEntry());
+    player.currentXP = 20U;
+    player.credits = 5U;
+    player.inventory[0] = 1U;
+    assert(EspNativeGameplayPlayerDeath_captureEntry(resumed));
+    /* Simulate gains and a move in the now-consumed world before the lethal hit. */
+    view.viewX=view.destX=352; view.viewY=view.destY=1888;
+    player.currentXP = 90U;
+    player.credits = 60U;
+    player.inventory[0] = 4U;
+    player.ammo[2] = 33U;
+    assert(EspNativeGameplayPlayerDeath_captureEntry(resumed)); /* no recapture */
     player.param1 &= ~0xffU; /* Lethal hit committed before death arm. */
     automapOwnsScreen = failLiveHud = liveHudRepaints = 0;
     available = hasSave; clockMs = 0; presents = 0;
@@ -173,6 +187,9 @@ static void start(DoomRPG_t* doom, int hasSave, uint8_t mapId) {
     assert(EspNativeGameplayPlayerDeath_isMenuReady());
     assert(pixels[0] == 0xdead && pixels[160 * 120 + 1] == 0xdead);
 }
+static void start(DoomRPG_t* doom, int hasSave, uint8_t mapId) {
+    startSession(doom, hasSave, mapId, 0);
+}
 static void preview(const char* path) {
     FILE* f = fopen(path, "wb"); assert(f);
     fprintf(f, "P6\n320 240\n255\n");
@@ -186,7 +203,29 @@ static void preview(const char* path) {
 }
 int main(int argc, char** argv) {
     DoomRPG_t doom = {0}; hostRootOwners.render = (void*)1;
+    EspNativeGameplayPlayerDeath_resetCampaign();
     start(&doom, 1, ESP_MAP_ID_INTRO);
+    {
+        EspRecoveryCheckpoint saved, after, invalid;
+        assert(EspNativeGameplayPlayerDeath_count()==1U);
+        assert(EspNativeGameplayPlayerDeath_snapshotRecovery(ESP_MAP_ID_INTRO,&saved));
+        assert(saved.known&&saved.deaths==1U&&saved.entry.currentXP==20U&&saved.entry.credits==5U);
+        assert(!EspNativeGameplayPlayerDeath_arm(&doom,2,0));
+        assert(EspNativeGameplayPlayerDeath_count()==1U);
+        EspNativeGameplayPlayerDeath_reset();
+        assert(EspNativeGameplayPlayerDeath_count()==1U);
+        assert(saved.pose==EspRecoveryPose_encode(288,1952,64));
+        invalid=saved;invalid.pose=1U;
+        assert(!EspNativeGameplayPlayerDeath_restoreRecovery(ESP_MAP_ID_INTRO,&invalid));
+        assert(!EspNativeGameplayPlayerDeath_restoreRecovery(ESP_MAP_ID_JUNCTION,&saved));
+        assert(EspNativeGameplayPlayerDeath_restoreRecovery(ESP_MAP_ID_INTRO,&saved));
+        assert(EspNativeGameplayPlayerDeath_captureEntry(1));
+        assert(EspNativeGameplayPlayerDeath_snapshotRecovery(ESP_MAP_ID_INTRO,&after));
+        assert(!memcmp(&saved,&after,sizeof(saved)));
+        EspNativeGameplayPlayerDeath_resetCampaign();
+        assert(EspNativeGameplayPlayerDeath_count()==0U);
+        start(&doom, 1, ESP_MAP_ID_INTRO);
+    }
     assert(pixel(3, 3) == ESP_HUB_COLOR_STEEL_DARK);
     /* The passive warning stencil must NOT resemble a fifth button:
      * no gunmetal raised bezel or copper border across y=8/26; the title
@@ -281,8 +320,10 @@ int main(int argc, char** argv) {
     assert(deathRoutes == routesBefore);
     assert(EspNativeGameplayPlayerDeath_service(&doom));
     assert(deathRoutes == routesBefore + 1 &&
-           lastRouteMap == ESP_MAP_ID_INTRO &&
+           lastRouteMap == ESP_MAP_ID_INTRO && lastRoutePose==EspRecoveryPose_encode(288,1952,64) &&
            (lastRoutePlayer.param1 & 0xffU) == 8U);
+    assert(lastRoutePlayer.currentXP == 20U && lastRoutePlayer.credits == 5U &&
+           lastRoutePlayer.inventory[0] == 1U && lastRoutePlayer.ammo[2] == 17U);
     assert(!EspNativeGameplayPlayerDeath_handleTap(80, 108));
 
     start(&doom, 0, ESP_MAP_ID_INTRO);
@@ -293,16 +334,66 @@ int main(int argc, char** argv) {
     assert(exitRequests == exitsBefore + 1);
     assert(EspNativeGameplayPlayerDeath_isMenuReady());
 
-    /* Non-intro Junction recovers pre-death resources and max HP. */
+    /* Fresh-world recovery restores the fresh-entry state, not earned loot. */
     start(&doom, 0, 2U);
     assert(colorCount(60, 66, 0xfe8aU) > 40); /* JUNCTION enabled */
     assert(EspNativeGameplayPlayerDeath_handleTap(80, 60));
     assert(EspNativeGameplayPlayerDeath_service(&doom));
-    assert(lastRouteMap == ESP_MAP_ID_JUNCTION);
-    assert((lastRoutePlayer.param1 & 0xffU) == 34U);
+    assert(lastRouteMap == ESP_MAP_ID_JUNCTION && lastRoutePose==0U);
+    assert((lastRoutePlayer.param1 & 0xffU) == 8U);
+    assert(lastRoutePlayer.currentXP == 20U && lastRoutePlayer.credits == 5U &&
+           lastRoutePlayer.inventory[0] == 1U && lastRoutePlayer.ammo[2] == 17U);
     assert(lastRoutePlayer.weapon == 3U &&
            lastRoutePlayer.weapons == (1U << 3));
     assert(!EspNativeGameplayPlayerDeath_handleTap(80, 108));
+
+    /* The loaded player's gains cannot be used with a regenerated world.
+     * LOAD still remains selectable and neither unsafe route queues anything. */
+    startSession(&doom, 1, 2U, 1);
+    const int routesBeforeResume = deathRoutes;
+    assert(colorCount(60, 66, 0x9cd3U) > 40);
+    assert(colorCount(81, 87, 0x9cd3U) > 40);
+    assert(!EspNativeGameplayPlayerDeath_handleTap(80, 60));
+    assert(!EspNativeGameplayPlayerDeath_handleTap(80, 84));
+    assert(EspNativeGameplayPlayerDeath_service(&doom));
+    assert(deathRoutes == routesBeforeResume);
+    assert(EspNativeGameplayPlayerDeath_handleTap(80, 40));
+    assert(EspNativeGameplayPlayerDeath_service(&doom));
+    assert(selectorActive);
+
+    /* Actual V15 checkpoint restores the entry through a mid-sector load;
+     * repeated deaths retain only gains from before entry and keep count. */
+    start(&doom,0,2U);
+    EspRecoveryCheckpoint cp;
+    assert(EspNativeGameplayPlayerDeath_snapshotRecovery(2U,&cp));
+    const uint32_t previous=cp.deaths;
+    assert(cp.pose!=0U && cp.known);
+    EspNativeGameplayPlayerDeath_reset();
+    view.viewZ=36;
+    assert(EspNativeGameplayPlayerDeath_restoreRecovery(2U,&cp));
+    assert(EspNativeGameplayPlayerDeath_captureEntry(1));
+    player.param1 &= ~0xffU;
+    clockMs=0;
+    assert(EspNativeGameplayPlayerDeath_arm(&doom,2,0));
+    clockMs=3000;
+    assert(EspNativeGameplayPlayerDeath_service(&doom));
+    assert(EspNativeGameplayPlayerDeath_count()==previous+1U);
+    assert(EspNativeGameplayPlayerDeath_handleTap(80,84));
+    assert(EspNativeGameplayPlayerDeath_service(&doom));
+    assert(lastRouteMap==2U && lastRoutePose==cp.pose);
+    assert(!memcmp(&lastRoutePlayer,&cp.entry,sizeof cp.entry));
+    EspNativeGameplayPlayerDeath_reset();
+    view.viewZ=36; cp.pose=0U; /* P2 draft V15, no exact position */
+    assert(EspNativeGameplayPlayerDeath_restoreRecovery(2U,&cp));
+    assert(EspNativeGameplayPlayerDeath_captureEntry(1));
+    clockMs=0;
+    assert(EspNativeGameplayPlayerDeath_arm(&doom,3,0));
+    clockMs=3000;
+    assert(EspNativeGameplayPlayerDeath_service(&doom));
+    assert(!EspNativeGameplayPlayerDeath_handleTap(80,84));
+    assert(EspNativeGameplayPlayerDeath_handleTap(80,60));
+    assert(EspNativeGameplayPlayerDeath_service(&doom));
+    assert(lastRouteMap==ESP_MAP_ID_JUNCTION && lastRoutePose==0U);
 
     /* Post-Junction zones use the legacy safety confirmation. */
     start(&doom, 0, 10U);

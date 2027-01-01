@@ -1,14 +1,14 @@
-"""Compile the real V14 scratch lease in isolation, including OOM and nesting."""
+"""Compile the real V15 scratch lease in isolation, including OOM and nesting."""
 from pathlib import Path
 import subprocess
 import tempfile
 
 root=Path(__file__).resolve().parents[1]
 source=(root/"src/esp_native_gameplay_save.cpp").read_text()
-start=source.index("EspNotebookCheckpoint* notebookWorkspace=nullptr;")
-end=source.index("\n};",start)+3
+start=source.index("struct SaveExtraWorkspace {")
+end=source.index("\n}",source.index("EspRecoveryCheckpoint* recoveryWorkspace()"))+2
 lease=source[start:end]
-# The cold credits path must not pay for a save-only 514-byte resident buffer.
+# The cold credits path must not pay for a save-only 576-byte resident buffer.
 assert "EspNotebookCheckpoint notebookWorkspace" not in source
 for signature in ("bool saveNow(void) {","bool loadNow(void) {","bool readableSaveExists(void) {"):
     assert "NotebookWorkspaceLease notebookLease;" in source[source.index(signature):source.index(signature)+180]
@@ -16,10 +16,11 @@ harness=r'''
 #include <cassert>
 #include <cstdlib>
 #include "esp_notebook_checkpoint.h"
+#include "esp_recovery_checkpoint.h"
 static unsigned allocations=0, releases=0;
 static bool reject=false;
 static void* fakeMalloc(size_t n) {
-    assert(n==514);
+    assert(n==576);
     if(reject)return nullptr;
     ++allocations;
     return std::malloc(n);
@@ -40,10 +41,16 @@ int main() {
         NotebookWorkspaceLease outer;
         assert(outer && allocations==1);
         auto* owned=notebookWorkspace;
+        auto* recovery=recoveryWorkspace();
+        assert(recovery && sizeof(*recovery)==60U);
+        assert((uintptr_t)recovery % alignof(EspRecoveryCheckpoint)==0);
+        const auto offset=(uintptr_t)recovery-(uintptr_t)owned;
+        assert(offset==516U);
+        recovery->deaths=17U;
         {NotebookWorkspaceLease inner; assert(inner && notebookWorkspace==owned && allocations==1);}
-        assert(notebookWorkspace==owned && releases==0);
+        assert(notebookWorkspace==owned && releases==0 && recoveryWorkspace()->deaths==17U);
     }
-    assert(!notebookWorkspace && releases==1);
+    assert(!notebookWorkspace && !recoveryWorkspace() && releases==1);
     {NotebookWorkspaceLease again; assert(again && allocations==2);}
     assert(!notebookWorkspace && releases==2);
 }

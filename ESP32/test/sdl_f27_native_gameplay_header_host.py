@@ -298,6 +298,8 @@ def original_body_parity() -> None:
                 assert current.count(block) == 1, "P6c stats ownership drift"
                 current = current.replace(block, b"", 1)
         if filename == "esp_native_gameplay_player_death.c":
+            from death_recovery_history import restore_pre_death_recovery
+            current = restore_pre_death_recovery(current)
             for new, old in (
                 (b'#include "esp_load_save_ui.h"\n', b''),
                 (b'printf("[DEATHMENU] SLOT-OPEN slots=%u choice=required\\n",(unsigned)ESP_LOAD_SAVE_SLOTS);',
