@@ -46,8 +46,7 @@ int EspNativeGameplayHubNonWeapon_entryAt(
     }
     /* The complete legacy projection starts with owned weapons, followed by
      * Notebook, carried items, Credits and keys. Native INV omits only the
-     * Credits row: keys remain inventory objects while STAT mirrors them as a
-     * quick status summary. */
+     * Credits row: access keys remain inventory objects only. */
     return EspNativeGameplayHubContent_inventoryEntryAt(
         player,
         (uint8_t)(weapons + entryIndex +

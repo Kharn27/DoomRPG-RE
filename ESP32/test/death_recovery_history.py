@@ -18,6 +18,8 @@ EDITS = [
 ]
 
 def restore_pre_death_recovery(data):
+    from death_recovery_v15_history import restore_pre_v15
+    data=restore_pre_v15("esp_native_gameplay_player_death.c",data)
     for new, old in reversed(EDITS):
         assert data.count(new) == 1, "death recovery historical delta drift"
         data = data.replace(new, old, 1)

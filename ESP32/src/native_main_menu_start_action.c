@@ -11,6 +11,7 @@
 #include "Menu.h"
 #include "esp_native_menu_state.h"
 #include "esp_native_gameplay_player_state.h"
+#include "esp_native_gameplay_player_death.h"
 #include "Render.h"
 #include "esp_render_startup_bridge.h"
 #include "esp_native_audio_intent.h"
@@ -231,6 +232,7 @@ int DoomRPG_esp32ActivateMainMenuStart(struct DoomRPG_s* doomRpgBase) {
     (void)EspNativeAudioIntent_publish(5046U, 0U, 3U);
     menuSystem->imgBG = NULL;
     EspNativeGameplayPlayerState_resetFresh();
+    EspNativeGameplayPlayerDeath_resetCampaign();
     if (!EspNativeGameplayPlayerState_snapshot(&playerState) ||
         !playerHasFreshResetContract(&playerState)) {
         printf("[MAINSTART] FAILED native fresh-player reset contract stateFNV=%08x\n",

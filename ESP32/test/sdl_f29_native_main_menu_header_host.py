@@ -128,6 +128,9 @@ def original_body_parity() -> None:
             restored = restore_sound_options_back(restored)
             restored = restore_pre_build_c1_options_present_header(restored)
         elif filename == "native_main_menu_start_action.c":
+            for added in ('#include "esp_native_gameplay_player_death.h"\n', "    EspNativeGameplayPlayerDeath_resetCampaign();\n"):
+                assert restored.count(added)==1
+                restored=restored.replace(added,"",1)
             restored = restore_intro_i3_start(restored)
         elif filename == "native_main_menu_actions.c":
             # Undo only the later HELP page-2 ink before the frozen F29 blob.

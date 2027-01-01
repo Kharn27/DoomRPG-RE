@@ -15,6 +15,7 @@
 #include "esp_native_gameplay_hub_weapon_grid.h"
 #include "esp_native_gameplay_input.h"
 #include "esp_native_gameplay_player_state.h"
+#include "esp_native_gameplay_player_death.h"
 #include "esp_native_indexed_bmp.h"
 #include "platform_video_config.h"
 
@@ -454,22 +455,11 @@ static uint16_t inventoryKeyColor(uint8_t keyId) {
     return keyId < 4U ? colors[keyId] : HUB_UI_DIM;
 }
 
-static void drawStatusKeys(uint16_t* framebuffer, uint32_t keys) {
-    int cursor = 105;
-    int key;
-    uint32_t visibleKeys = keys & 0x0fU;
-
-    drawMiniTextAt(framebuffer, "KEY", 85, 109, 1, HUB_UI_STEEL);
-    if (visibleKeys == 0U) {
-        drawMiniTextRight(framebuffer, "NONE", 152, 109, HUB_UI_DIM);
-        return;
-    }
-    for (key = 0; key < 4; ++key) {
-        if ((visibleKeys & (1UL << key)) == 0U) continue;
-        drawStatusKeyCard(framebuffer, cursor, 108,
-                          inventoryKeyColor((uint8_t)key));
-        cursor += 12;
-    }
+static void drawStatusDeaths(uint16_t* framebuffer, uint32_t deaths) {
+    char value[12];
+    drawMiniTextAt(framebuffer, "DEATHS", 85, 109, 1, HUB_UI_STEEL);
+    snprintf(value, sizeof(value), "%lu", (unsigned long)deaths);
+    drawMiniTextRight(framebuffer, value, 152, 109, HUB_UI_TEXT);
 }
 
 static int paintStatusDashboard(
@@ -536,9 +526,10 @@ static int paintStatusDashboard(
     drawMiniTextAt(framebuffer, "CRED", 7, 109, 1, HUB_UI_STEEL);
     snprintf(value, sizeof(value), "%lu", (unsigned long)player->credits);
     drawMiniTextRight(framebuffer, value, 74, 109, HUB_UI_TEXT);
-    drawStatusKeys(framebuffer, player->keys);
-    printf("[HUBSTAT] FRAME layout=topbar-reclaimed-read-only font=3x5 vitals=two-card-gauges hpGauge=green-or-red armorGauge=blue xp=progress attributes=2x2 keys=owned-color-cards keyMask=%08lx touchTargets=tab-only mutation=no turn=no\n",
-           (unsigned long)player->keys);
+    const uint32_t deaths=EspNativeGameplayPlayerDeath_count();
+    drawStatusDeaths(framebuffer, deaths);
+    printf("[HUBSTAT] FRAME layout=topbar-reclaimed-read-only font=3x5 vitals=two-card-gauges hpGauge=green-or-red armorGauge=blue xp=progress attributes=2x2 deaths=%lu touchTargets=tab-only mutation=no turn=no\n",
+           (unsigned long)deaths);
     return 1;
 }
 

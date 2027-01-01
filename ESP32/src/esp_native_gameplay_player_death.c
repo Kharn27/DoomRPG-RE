@@ -85,6 +85,7 @@ static EspNativeGameplayPlayerDeathState deathState;
 static EspNativeGameplayPlayerState entryPlayer;
 static uint8_t entryMapId;
 static uint8_t entryCaptured;
+static uint32_t totalDeaths; /* campaign history, not rolled back by fresh-map recovery */
 
 static int32_t legacyFallViewZ(uint32_t elapsed) {
     int64_t scaled;
@@ -356,6 +357,34 @@ void EspNativeGameplayPlayerDeath_reset(void) {
     entryCaptured = 0U;
 }
 
+void EspNativeGameplayPlayerDeath_resetCampaign(void) {
+    EspNativeGameplayPlayerDeath_reset();
+    totalDeaths = 0U;
+}
+
+uint32_t EspNativeGameplayPlayerDeath_count(void) { return totalDeaths; }
+
+int EspNativeGameplayPlayerDeath_snapshotRecovery(uint8_t mapId, EspRecoveryCheckpoint* out) {
+    if (!out || !EspMapCatalog_isValidId(mapId) ||
+        (entryMapId != 0U && entryMapId != mapId)) return 0;
+    memset(out, 0, sizeof(*out));
+    out->mapId = mapId;
+    out->deaths = totalDeaths;
+    out->known = entryCaptured;
+    if (entryCaptured) out->entry = entryPlayer;
+    return EspRecoveryCheckpoint_valid(out, mapId);
+}
+
+int EspNativeGameplayPlayerDeath_restoreRecovery(uint8_t mapId, const EspRecoveryCheckpoint* in) {
+    if (!EspMapCatalog_isValidId(mapId) || !EspRecoveryCheckpoint_valid(in, mapId) ||
+        deathState.active) return 0;
+    entryMapId = mapId;
+    entryCaptured = in->known;
+    entryPlayer = in->entry;
+    totalDeaths = in->deaths;
+    return 1;
+}
+
 /* A resumed SAVE can include gains from a partially consumed world. It is
  * not safe to pair that player state with a rebuilt world. Record the map
  * identity for the death menu, but leave fresh-world recovery unavailable
@@ -537,6 +566,8 @@ static int armDeath(struct DoomRPG_s* doomRpgBase,
 #endif
     deathState.phase = ESP_NATIVE_GAMEPLAY_PLAYER_DEATH_FALL;
     deathState.active = 1U;
+    if (totalDeaths != UINT32_MAX) ++totalDeaths;
+    printf("[DEATHCOUNT] COMMIT total=%lu\n", (unsigned long)totalDeaths);
 
     printf("[PLAYERDEATH] ARM seq=%u tile=%u playerFNV=%08x->%08x hp=0 weapons=%04x->0000 weapon=%u->0 rngByte=%u deathSound=%u-deferred shake=350/5-deferred viewZ=36 fallMs=750 fadeMs=750..3000 menu=deferred input=blocked hudPixels=%u ownerBytes=%u\n",
            (unsigned int)sequence, (unsigned int)tileIndex,

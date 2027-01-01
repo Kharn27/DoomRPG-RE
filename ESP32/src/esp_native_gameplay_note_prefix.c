@@ -67,6 +67,34 @@ const char* EspNativeGameplayNotePrefix_text(uint16_t* outLength) {
     return text;
 }
 
+int EspNativeGameplayNotePrefix_snapshot(EspNotebookCheckpoint* out) {
+    uint16_t length = 0;
+    if (notePrefix && notePrefix->busy) return 0;
+    const char* text = EspNativeGameplayNotePrefix_text(&length);
+    return EspNotebookCheckpoint_capture(out, text, length);
+}
+
+int EspNativeGameplayNotePrefix_restore(const EspNotebookCheckpoint* snapshot) {
+    const EspPlayerViewState* view = EspPlayerView_view();
+    if (!EspNotebookCheckpoint_valid(snapshot) || !view || view->active != 1U ||
+        (notePrefix && notePrefix->busy)) return 0;
+    if (!snapshot->length) {
+        EspNativeGameplayNotePrefix_reset();
+        return 1;
+    }
+    if (!notePrefix) {
+        notePrefix = calloc(1, sizeof(*notePrefix));
+        if (!notePrefix) return 0;
+    }
+    memcpy(notePrefix->notebook.text, snapshot->text, sizeof(snapshot->text));
+    notePrefix->notebook.length = snapshot->length;
+    notePrefix->candidate = notePrefix->notebook;
+    notePrefix->targetMapId = view->targetMapId;
+    notePrefix->active = 1U;
+    return 1;
+}
+
+
 static size_t modalScratchCapacity(void) {
     return offsetof(EspNativeGameplayNotePrefixState, scratch) +
            sizeof(((EspNativeGameplayNotePrefixState*)0)->scratch) -

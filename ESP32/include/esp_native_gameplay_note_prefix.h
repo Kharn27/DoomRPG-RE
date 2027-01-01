@@ -2,6 +2,7 @@
 #define DOOMRPG_ESP32_NATIVE_GAMEPLAY_NOTE_PREFIX_H
 
 #include <stdint.h>
+#include "esp_notebook_checkpoint.h"
 
 #include "esp_native_gameplay_dialog.h"
 
@@ -20,6 +21,8 @@ EspNativeGameplayDialogBeginStatus EspNativeGameplayNotePrefix_beginDialog(
  * empty string when no notes have been committed. Borrowed pointer: never
  * mutate, retain across map transitions, or free it. No PAK I/O/allocation. */
 const char* EspNativeGameplayNotePrefix_text(uint16_t* outLength);
+int EspNativeGameplayNotePrefix_snapshot(EspNotebookCheckpoint* out);
+int EspNativeGameplayNotePrefix_restore(const EspNotebookCheckpoint* snapshot);
 /* Discard the lazy map-local owner on session transition or checkpoint LOAD. */
 void EspNativeGameplayNotePrefix_reset(void);
 

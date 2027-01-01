@@ -40,8 +40,31 @@ static inline uint8_t EspInventoryUi_quantity(const EspNativeGameplayPlayerState
     return p->inventory[slot]<=99U?p->inventory[slot]:99U;
 }
 static inline int EspInventoryUi_canUse(const EspNativeGameplayPlayerState* p,unsigned slot){
-    return p&&p->active==1U&&(slot==ESP_INVENTORY_NOTEBOOK||
-            (slot<3U&&p->inventory[slot]>0U));
+    if(!p||p->active!=1U)return 0;
+    if(slot==ESP_INVENTORY_NOTEBOOK)return 1;
+    if(slot>=3U||!p->inventory[slot])return 0;
+    const unsigned hp=p->param1&255U, maxHp=(p->param1>>8)&255U;
+    const unsigned armor=(p->param1>>16)&255U, maxArmor=p->param1>>24;
+    return hp<maxHp||(slot==2U&&armor<maxArmor);
+}
+/* Touch events are already discrete release/repress edges. The initial
+ * highlighted Notebook is not armed; each selection requires a separate tap.
+ * USE/READ remains an explicit confirmation for the current focus. */
+enum { ESP_INVENTORY_TAP_IGNORE, ESP_INVENTORY_TAP_FOCUS, ESP_INVENTORY_TAP_ACTIVATE };
+static inline uint8_t EspInventoryUi_tap(const EspNativeGameplayPlayerState* p,
+                                        uint8_t hit,uint8_t* focus,uint8_t* armed){
+    if(!p||p->active!=1U||!focus||!armed)return ESP_INVENTORY_TAP_IGNORE;
+    if(hit<=ESP_INVENTORY_NOTEBOOK){
+        if(*armed&&hit==*focus&&EspInventoryUi_canUse(p,hit)){
+            *armed=0U;return ESP_INVENTORY_TAP_ACTIVATE;
+        }
+        *focus=hit;*armed=(uint8_t)EspInventoryUi_canUse(p,hit);
+        return ESP_INVENTORY_TAP_FOCUS;
+    }
+    if(hit==ESP_INVENTORY_USE&&EspInventoryUi_canUse(p,*focus)){
+        *armed=0U;return ESP_INVENTORY_TAP_ACTIVATE;
+    }
+    return ESP_INVENTORY_TAP_IGNORE;
 }
 /* Existing logical projection: Notebook, owned items, then keys.
  * Never map an empty fixed slot to another owned consumable. */

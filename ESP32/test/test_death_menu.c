@@ -143,6 +143,7 @@ static void startSession(DoomRPG_t* doom, int hasSave, uint8_t mapId, int resume
     hud.active = hud.painted = 1;
     hud.model.weapon = 1; /* Intentionally obsolete immutable map-entry HUD. */
     player.active = 1;
+    player.level = 1;
     player.weapons = (uint16_t)(1U << 3);
     player.weapon = 3; /* Chosen with the native weapon grid before death. */
     player.ammo[2] = 17;
@@ -198,7 +199,28 @@ static void preview(const char* path) {
 }
 int main(int argc, char** argv) {
     DoomRPG_t doom = {0}; hostRootOwners.render = (void*)1;
+    EspNativeGameplayPlayerDeath_resetCampaign();
     start(&doom, 1, ESP_MAP_ID_INTRO);
+    {
+        EspRecoveryCheckpoint saved, after, invalid;
+        assert(EspNativeGameplayPlayerDeath_count()==1U);
+        assert(EspNativeGameplayPlayerDeath_snapshotRecovery(ESP_MAP_ID_INTRO,&saved));
+        assert(saved.known&&saved.deaths==1U&&saved.entry.currentXP==20U&&saved.entry.credits==5U);
+        assert(!EspNativeGameplayPlayerDeath_arm(&doom,2,0));
+        assert(EspNativeGameplayPlayerDeath_count()==1U);
+        EspNativeGameplayPlayerDeath_reset();
+        assert(EspNativeGameplayPlayerDeath_count()==1U);
+        invalid=saved;invalid.reserved[0]=1U;
+        assert(!EspNativeGameplayPlayerDeath_restoreRecovery(ESP_MAP_ID_INTRO,&invalid));
+        assert(!EspNativeGameplayPlayerDeath_restoreRecovery(ESP_MAP_ID_JUNCTION,&saved));
+        assert(EspNativeGameplayPlayerDeath_restoreRecovery(ESP_MAP_ID_INTRO,&saved));
+        assert(EspNativeGameplayPlayerDeath_captureEntry(1));
+        assert(EspNativeGameplayPlayerDeath_snapshotRecovery(ESP_MAP_ID_INTRO,&after));
+        assert(!memcmp(&saved,&after,sizeof(saved)));
+        EspNativeGameplayPlayerDeath_resetCampaign();
+        assert(EspNativeGameplayPlayerDeath_count()==0U);
+        start(&doom, 1, ESP_MAP_ID_INTRO);
+    }
     assert(pixel(3, 3) == ESP_HUB_COLOR_STEEL_DARK);
     /* The passive warning stencil must NOT resemble a fifth button:
      * no gunmetal raised bezel or copper border across y=8/26; the title
