@@ -4,6 +4,21 @@ Technical capitalisation — retained source records, not a current-state specif
 
 ## Record index
 
+- [GAME-AI-14 A2-S7 P0 — authored pairs and pure placement (pending CI)](#record-d6ff41c0ca9fc6ca) — `MILESTONE_GAME_AI14_A2_S7_P0_PENDING_HOST.md:1`
+- [GAME-AI-14 A2-S7 P1a — pair-local lifecycle candidate (pending CI)](#record-c8aeee518b63f7a1) — `MILESTONE_GAME_AI14_A2_S7_P1A_PENDING_HOST.md:1`
+- [GAME-AI-14 A2-S7 P1b — canonical map-local catalog (pending CI)](#record-7d46c598f0467349) — `MILESTONE_GAME_AI14_A2_S7_P1B_PENDING_HOST.md:1`
+- [GAME-AI-14 A2-S7 P1c1 — permanent lifecycle owner (pending CI)](#record-520bc50d1aea8aa6) — `MILESTONE_GAME_AI14_A2_S7_P1C1_PENDING_HOST.md:1`
+- [GAME-AI-14 A2-S7 P1c2a — candidate checkpoint payload (pending CI)](#record-22261e1f93d77219) — `MILESTONE_GAME_AI14_A2_S7_P1C2A_PENDING_HOST.md:1`
+- [GAME-AI-14 A2-S7 P1c2b1 — historical migration candidate (pending CI)](#record-4cb6cfc1a8c5e105) — `MILESTONE_GAME_AI14_A2_S7_P1C2B1_PENDING_HOST.md:1`
+- [GAME-AI-14 A2-S7 P1c2b2 — settled birth/fate compatibility (pending CI)](#record-a3d98f00970ba984) — `MILESTONE_GAME_AI14_A2_S7_P1C2B2_PENDING_HOST.md:1`
+- [GAME-AI-14 A2-S7 P1c2b3a — whole-catalog restore receipt (pending CI)](#record-cc16d8f644f80bb6) — `MILESTONE_GAME_AI14_A2_S7_P1C2B3A_PENDING_HOST.md:1`
+- [GAME-AI-14 A2-S7 P1c2b3b — joint real topology/catalog checkpoint leaf (pending CI)](#record-7d2be7d413fd2409) — `MILESTONE_GAME_AI14_A2_S7_P1C2B3B_PENDING_HOST.md:1`
+- [GAME-AI-14 A2-S7 P2a — concrete child topology publication (pending CI)](#record-4b750322e1140267) — `MILESTONE_GAME_AI14_A2_S7_P2A_PENDING_HOST.md:1`
+- [GAME-AI-14 A2-S7 P2b1 — actual resident position/topology joint birth (pending CI)](#record-e2edc669e6fe754a) — `MILESTONE_GAME_AI14_A2_S7_P2B1_PENDING_HOST.md:1`
+- [GAME-AI-14 A2-S7 P2b2 — native world occupancy and actual spatial birth admission (pending CI)](#record-1ac0f8a28e52c671) — `MILESTONE_GAME_AI14_A2_S7_P2B2_PENDING_HOST.md:1`
+- [GAME-AI-14 A2-S7 P2c1 — actual grouped first-birth catalog publication (pending CI)](#record-ac8d1ade2495bb28) — `MILESTONE_GAME_AI14_A2_S7_P2C1_PENDING_HOST.md:1`
+- [GAME-AI-14 A2-S7 P2c2a — first-birth renderer coordinates (pending CI)](#record-e4138c3436281063) — `MILESTONE_GAME_AI14_A2_S7_P2C2A_PENDING_HOST.md:1`
+- [GAME-AI-14 A2-S7 P2c2b — BSP leaf and activation boundary (pending CI)](#record-ede7acb956fd3c65) — `MILESTONE_GAME_AI14_A2_S7_P2C2B_PENDING_HOST.md:1`
 - [COMBAT-MULTILOOP P1 — Chaingun direct player attack (PENDING CI/CYD)](#record-197372bc5973361d) — `MILESTONE_COMBAT_MULTILOOP_P1_PENDING_CYD.md:1`
 - [GAME-AI-14 A0/A1 — Socle permanent de tests host (#442)](#record-1f566c038dea2ad0) — `MILESTONE_GAME_AI14_A0_SOURCE_INVENTORY_PENDING_HOST.md:1`
 - [GAME-AI-14 A1b — publication transactionnelle et RNG (host PASS, merged)](#record-03faef5ca7d9b1a4) — `MILESTONE_GAME_AI14_A1B_MOVEMENT_TRANSACTION_PENDING_HOST.md:1`
@@ -2729,4 +2744,258 @@ Voir [MILESTONE_PR384_GAME_PICKUP_REDRAW_COALESCING_CYD_PASS.md](MILESTONE_PR384
 
 Barrels and trapped crates share the coordinate-based radius and wave executor; isolated subtype8 direct death uses the same ordered impact leaf at current MonsterPosition. Cardinal full / diagonal half damage, live topology for moved victims, one player death RNG byte at first lethal cell even during a chain; later cells still resolve. Inert linked targets stop tile lookup without mutation (legacy hurtable rule). Type1 transient visual shake is 200ms, viewport only, no gameplay RNG. Existing transaction retains rollback through terminal death arm. See [milestone evidence and remaining gates](MILESTONE_GAME_AI14_A2_P1A_BLAST_SOURCE_PENDING_HOST.md). No direct subtype8 or trap material claim; mixed special death/radial weapon handling remains deferred. Scope is not full GAME-AI-14 parity.
 
+
+
+---
+
+<a id="record-d6ff41c0ca9fc6ca"></a>
+
+**Retained source:** `ESP32/MILESTONE_GAME_AI14_A2_S7_P0_PENDING_HOST.md:1`
+
+# GAME-AI-14 A2-S7 P0 — authored pairs and pure placement (pending CI)
+Base 02ab70cb95373f056cbde4cf5018d267545123d6. Refs #442 comments 7753944413 and 7765719654; direct lethal and barrel preflight material refusals. Independent branch from main, not #543 or #523.
+Both actual PAKs fetched and decoded: 19 parents and 38 preauthored hidden subtype4 children; maps level02=2, level06=2, level07=6, junction_destroyed=4, reactor=2, endgame=3. Parent definition keys 38/39/40 -> child keys 29/30/31 respectively. Sector2 59->60/61 tile291 and 171->172/173 tile907. Six parents initially hidden. CI pins all pairs/flags/positions, original SHA, BSP CRC and shipped equivalence.
+Legacy Entity_died post-XP/drop/unlink: one-shot bit 0x10000000, first child at current origin, second W/E/N/S. Game_findMapEntityXYFlag mask 0xff87 includes player sentinel (0x100) BEFORE linked-world lookup, including origin. Correct fixture; pair actual legacy tail against new pure allocation-free native placement header for 768 cases and seven invalid inputs. Query uses staged post-root world; invalid/off-map refuses without publishing output (legacy out-of-map null lookup does not guarantee safe native linking). No activation or persistent mutation yet. Fixture models occupancy, not whole Game_findMapEntityXYFlag.
+Next: permanent pair/lifecycle owner with first-death flag preserved across resurrection and V12 restore, terminal blocked-child representation, exact position/topology and active/inactive owners; direct and radial share transaction after XP/drop, preflight and rollback. Validate real moved Sector2 parent, all 19 pairs, blocked children, later damage in same radius, save/reload and subtype10 interoperability. Never drop special guard until the entire corresponding route is owned.
+P0 does not change gameplay, runtime PAK, SAVE, or guard. No local C/firmware build or CYD validation claimed; pending CI. No hardware flash requested for P0.
+
+P0 correction (CI pending): initial push and PR corpus jobs failed on shipped total entry count, while PlatformIO and inventory audit passed on both. Pin 241 only on the historical SHA-pinned PAK; parse and CRC-check both complete indexes, compare all 13 BSPs and entities.db byte-for-byte, and retain the full pair census. Explicitly run the C legacy/native comparison in the original-corpus job. No gameplay or asset changes.
+
+
+---
+
+<a id="record-c8aeee518b63f7a1"></a>
+
+**Retained source:** `ESP32/MILESTONE_GAME_AI14_A2_S7_P1A_PENDING_HOST.md:1`
+
+# GAME-AI-14 A2-S7 P1a — pair-local lifecycle candidate (pending CI)
+Parent: 10eadaa53752ab276cf3408390edeb6a70e8391b. Refs #442, PR #544. P0-R push corpus verified: original 241 / shipped 242 entries, exact 13 BSPs and entities.db, 19/38 pairs, 768 spawn + 26 other death and 512 explosion cases. The other P0-R jobs are not asserted here.
+
+Legacy Entity_died sets entity info 0x10000000 before either placement, including when both fail; failure marks the corresponding hidden child entity 0x20000. A later parent death skips the entire spawn block. Native initial MonsterState creates records even for hidden enemies (alive=1), and initial topology has hidden unlinked children still ALIVE. Thus neither ordinary liveness nor hidden status alone identifies a failed birth.
+
+P1a defines an eight-byte caller-owned candidate bound to immutable arena FNV and parent sprite/definition. Parent and both authored adjacent children must match exact type/subtype, definition, coordinates and allowed raw visibility flags. Children are derived by authored sprite index, not allocated. State is 0 before first death; afterwards bit0=consumed, bit1/2=first/second birth blocked. Five legal flag values (0,1,3,5,7). A born child remains born across its own later death/resurrection; a failed birth is not a normal corpse. No live health, tile, ring or visibility duplicated. Placement uses current parent tile via P0, not authored tile. Preparation cannot publish or alter inputs on failure; repeat death preserves exact flags, no queries. This is a candidate contract, not yet a runtime singleton or durable checkpoint.
+
+Host tests compare 768 legacy placement scenarios times three definition pairs, repeat each after simulated parent resurrection, verify malformed identity, exhaustive byte flag admission, stale arena and unavailable/off-map refusal. CI explicitly executes this existing host fixture. No local build or hardware result claimed. No guard removal, SAVE layout, gameplay, renderer, or runtime allocation change.
+
+Next P1b: establish canonical map-local admission from immutable runtime/definition metadata, validate script interactions and choose persistence representation with SAVE consolidation #543 and subtype10 #523. P1c: integrate checkpoint and exact rollback; blocked-child resurrection eligibility and first-death bit must survive LOAD. Do not treat this candidate as an installed owner or lift either lethal guard.
+
+
+---
+
+<a id="record-7d46c598f0467349"></a>
+
+**Retained source:** `ESP32/MILESTONE_GAME_AI14_A2_S7_P1B_PENDING_HOST.md:1`
+
+# GAME-AI-14 A2-S7 P1b — canonical map-local catalog (pending CI)
+Base P1a 8a5fc2a93f936c30690d2b44feba693bdb9542f1; both CI runs 49782328746 / 49782339022 SUCCESS (six jobs). main 02ab70cb95373f056cbde4cf5018d267545123d6. Refs #442 / #544.
+
+P1b defines the map-local lifecycle image with one arena FNV, sprite count, pair count and eight sorted 4-byte records (40 bytes total; original maximum six pairs in Sector7). No heap, SD or RNG in admission. The native adapter reads actual EspMapRuntime_getMapSpriteBase and EspMapSpriteTopology_getEntityBase, ignoring mutable position/visibility/link values. Topology view now exposes definition-prefix sourceArenaFNV1a (not in wire or topology FNV); admission rejects same-count stale arena. Pair identity validated via P1a; membership query distinguishes parent and both children. Invalid bounds, overlap, flags, nonzero tail or unavailable source fail closed without modifying output.
+
+The actual topology source and raw decoder are compiled against 13 maps of each PAK in the new host test. Fixtures substitute resident arena/asset transport only, count projection/heap/SD calls around admission, test every sprite membership, stale same-size arena, malformed child, catalog shape and exact unchanged topology hash. Report direct authored EV_SHOW targets for parents/children; no script mutation is introduced.
+
+Decision: this map-local image is caller-owned for now, not a live singleton. No runtime invocation, SAVE/LOAD or guard removal yet. Topology provenance is a small production metadata addition; actual firmware cost and CI pending, no local build or CYD claim. Avoid changing V11/V12 or overloading existing flags until #543/#523 integration review. P1c must install reset/restore/commit ownership, preserve flags across resurrection and define checkpoint migration. Then P2 spatial transaction, P3 combat publication. Direct/radial guards remain in place.
+
+
+---
+
+<a id="record-520bc50d1aea8aa6"></a>
+
+**Retained source:** `ESP32/MILESTONE_GAME_AI14_A2_S7_P1C1_PENDING_HOST.md:1`
+
+# GAME-AI-14 A2-S7 P1c1 — permanent lifecycle owner (pending CI)
+Base c2e164a8c9f45747139f34513927969d86653351, P1b push/PR 49860347848 / 49860367223 all six jobs PASS. P1b real catalog 26 map admissions, 19/38 per PAK, six direct EV_SHOW parent targets and zero child targets. Refs #442 and #544.
+
+Install one static 40-byte catalog plus 4-byte monotonic revision, with no heap. Admission in session dependency stage before gameplay input, reset in the existing raw session teardown (including same-map LOAD). Admission is idempotent and refuses stale arena; reset destroys all birth flags. Revision never wraps; stale transactions across identical-arena reset/restore are refused. No per-frame scanning.
+
+Pure prepare delegates P1a and keeps owner unchanged. Compare-and-swap commit and immediate rollback validate identity, legal first-birth transition and exact revision. Repeated parent death preserves flags and issues no occupancy reads. Only lifecycle is published by these leaves; no combat callers yet. The future shared spatial transaction must revalidate staged placement and compose these leaves with other owners. Revision deliberately advances even when rollback restores exact semantic catalog, preventing replay.
+
+In-memory checkpoint snapshot/restore verifies all canonical identities, shape and flags; restore invalidates pending transactions. This is not a disk section or complete SAVE migration. Keep V12 wire unchanged pending explicit reconciliation with #543 (head 286c27c2528f0a7f0d69920384a7c2ee8e12918a) and #523 (head 541601bbd085814f6edb7974fd650dc10df349c0). P1c2 must define backwards-compatibility and a durable format before enabling first death; do not infer consumed state from dead/hidden alone. Existing direct/radial guards remain. No gameplay mutation from owner admission.
+
+Extend real topology/raw decoder fixture on both PAKs: all 19 pairs each; fresh/reset, commit, rollback, repeat death, blocked birth, malformed restore, same-arena stale token, idempotent admit and unchanged topology/transport/heap. No local build or CYD claim; actual production footprint and CI pending.
+
+P1c1-R: both original-corpus jobs SUCCESS (all 19 owner cases per PAK); both inventory jobs SUCCESS. PlatformIO jobs failed specifically at the frozen pre-F27 session body oracle, not the owner fixture. Reverse exactly the three additive session changes before historical checking; independently verified inverse equals the P1b source byte-for-byte, historical hashes unchanged. No production code change in this repair. Full successor CI pending.
+
+
+---
+
+<a id="record-22261e1f93d77219"></a>
+
+**Retained source:** `ESP32/MILESTONE_GAME_AI14_A2_S7_P1C2A_PENDING_HOST.md:1`
+
+# GAME-AI-14 A2-S7 P1c2a — candidate checkpoint payload (pending CI)
+Parent 628aabbb4aa2d5fd02e02561397ccdbabb269c8f; P1c1 corpus and inventory jobs 4/6 PASS; global PlatformIO failed at historical SDL-F27 inverse, corrected in P1c1-R. Do not claim successor CI until checked. Refs #442/#544.
+
+SAVE #543 at 286c27c2528f0a7f0d69920384a7c2ee8e12918a explicitly freezes V1–V12 and has not frozen V13. Its P0g physical slot6/7 campaign is blocked by subtype7. Subtype10 #523 at 3181d3e040d5dff0566feae22db3f8ca95c0e87a remains parallel. Do not repurpose V12 reserved bytes or independently allocate a new version/tag.
+
+Introduce a pure candidate 40-byte little-endian checkpoint payload: arena FNV u32, sprite count u16, pair count u16, eight 4-byte canonical records (parent index u16, definition u8, flags u8). No revision on disk. Validate exact length, canonical map-local identity and all lifecycle flags; zero inactive records required. Decode produces a candidate only, no owner changes. Outer SAVE must provide checksum and version/section framing: legal flag changes cannot be detected by shape alone. No file I/O, no production caller, no SAVE ABI changes.
+
+Host extends actual original/shipped topology fixture: exhaust all combinations of five legal flags on every map, including empty catalogs; verify little-endian bytes and exact image roundtrip, every shorter length, oversized length, high-bit mutation at each byte and unchanged output on invalid encode/decode. Expected count per PAK: 7 empty maps + 3*25 + 5^6 + 5^4 + 5^3 = 16457 (recheck from CI). No claim of disk roundtrip or local compilation.
+
+Compatibility boundary P1c2b: historical V1–V12 cannot represent this owner; do not infer consumed state from dead/hidden alone. Before first-death gameplay admission, agree on common SAVE envelope and canonical migration: an older checkpoint may initialize zero flags only when proven compatible with prior fail-closed gameplay and all cross-owner invariants; otherwise refuse unsupported history, preserve last good slot. Validate target canonical identity before destructive LOAD where practical; publish owner before playable session, include snapshot in shared rollback. Require cross-owner consistency for unborn/blocked versus born and subtype10 resurrection eligibility. Keep current guards and both slot6/7 unchanged. No hardware claim.
+
+
+---
+
+<a id="record-4cb6cfc1a8c5e105"></a>
+
+**Retained source:** `ESP32/MILESTONE_GAME_AI14_A2_S7_P1C2B1_PENDING_HOST.md:1`
+
+# GAME-AI-14 A2-S7 P1c2b1 — historical migration candidate (pending CI)
+Parent 2afe6a3efb9a2b2f85af22a8d1170e04c50e62aa; main 02ab70cb95373f056cbde4cf5018d267545123d6. P1c2a push 49993782671 / PR 49993790164 all six jobs SUCCESS; both corpus logs report 16457 checkpoint combinations per PAK, 2304 paired lifecycle candidates, 19/38 pairs and exact SDL-F27 PASS. No CYD claim.
+
+Legacy Entity_died sets entity info 0x10000000 before either birth; failed children get 0x20000. Game_saveWorldState writes complete entity info. Native V1–V12 have no such owner; V1–V8 lack full V9 spatial evidence. Native children begin alive but hidden/unlinked at their authored tile. Native direct/radius special-death guards still refuse subtype7 lethal publication (esp_native_gameplay_monster_combat.c). This alone is not proof of arbitrary historical file lineage: do not infer guarded provenance from version, health or visibility. Any future production writer supporting first death MUST persist the owner in a coordinated new envelope, never V1–V12.
+
+Candidate-only migration using historical snapshot types and actual shape validators, rebuilding fresh canonical catalog from resident raw BSP/definition prefix. Unaffected maps admit V1–V12 without birth evidence; other SAVE validity remains caller responsibility. Affected maps require V9–V12 plus explicit guarded-lineage proof supplied by future coordinator, four shape-valid snapshots, complete logical/position counts and each authored parent/child identity and alive topology. Unborn children must match authored hidden visual, unlinked raw topology/order, centered authored tile and absent activation membership. Parent may have moved or been shown; linked position must agree. Contradictions or missing evidence refuse unchanged output. No automatic provenance claim or production caller. V1–V8 affected-map histories are conservatively unresolved, not declared invalid files; do not overwrite slots or silently zero them. Future migration of such histories needs a separate proof for missing owners.
+
+Existing corpus host extended on both PAKs with real topology snapshot and extracted actual logical/position/activation shape leaves, synthetic logical/position/activation witnesses, independent LE host FNV resealing, unknown provenance, version, canonical identity, checksum and per-pair contradictory death/definition/child position/visibility/link/activation refusals. Not full SAVE or live restore execution. No new resident owner, no SD/RNG, no change to guard, reader, writer, V1–V12, slots6/7 or parallel branches. CI pending; no local compile or hardware claim.
+
+Parallel SAVE #543 head 286c27c2528f0a7f0d69920384a7c2ee8e12918a (open, no longer draft), still V12; subtype10 #523 head 52d573078b68956b3370bb1beb3a951b0269be82. Next P1c2b2: explicit dormant/blocked/born fate compatibility with MonsterState/Topology/Position and real subtype10 lifecycle/activation contracts; then common staged restore and rollback (b3), coordinated disk ABI after SAVE agreement. Do not equate blocked children with ordinary hidden corpses or lift lethal guard before shared combat publication. No merge.
+
+
+---
+
+<a id="record-a3d98f00970ba984"></a>
+
+**Retained source:** `ESP32/MILESTONE_GAME_AI14_A2_S7_P1C2B2_PENDING_HOST.md:1`
+
+# GAME-AI-14 A2-S7 P1c2b2 — settled birth/fate compatibility (pending CI)
+Parent 61814700ff7311275a7a2870baa7b9c44119fde1; main 02ab70cb95373f056cbde4cf5018d267545123d6. P1c2b1 double CI 49999189665 / 49999195674 six jobs SUCCESS; actual corpus 114 accept / 430 refuse per PAK, SDL-F27 exact source/build PASS. No CYD claim.
+
+Original Game_init creates/deactivates ALL authored enemies including hidden children; Entity_died sets blocked child's entity info 0x20000 without clearing its living 0x40000 or setting sprite corpse bit 0x1000000. Entity.c subtype10 selection requires actual sprite corpse bit, not entity gib or hidden state. Thus DORMANT and BLOCKED remain logical LIVE, hidden/unlinked at authored position, inactive ring only, drop entitlement available (never died), not reserved. Difference is entity-gib history exactly 0 vs 1. Never create a corpse or spend a drop merely to encode a failed birth. BORN may subsequently live/die/raise; parent consumed may revive without changing flags. Parent before consumption cannot be dead, historically gibbed, reserved or drop-spent. Birth classification is not a resurrection authorization.
+
+P1c2b2 adds pure catalog classification and settled checkpoint pair compatibility. Rebuild immutable identities, require existing four real snapshot shape validators, check parent/child definition, logical fate, spatial link/position, and read an ephemeral six-byte semantic fact row from a future validated common lifecycle+reservation provider. Distinguish cumulative activation from actual active/inactive rings; do not infer fate from visual or HP. Dormant/blocked must have untouched authored visual, no link/order/activation, no reservation and available entitlement. New settled dead members require raw spatial ALIVE/LINKED cleared; older V9-V12 projection may differ and still uses b1 migration. No arbitrary corpse visibility restriction on born members (script/trim semantics belong to common lifecycle). Actual raise admission, occupancy, reservation identity and full roster validation belong to subtype10/common coordinator. This leaf cannot establish provider provenance; all inputs must be stable, prevalidated and from one arena. No new resident owner or new wire representation.
+
+Parallel #523 at eab4ed4f429db31d7e5c2ff984961d221c5465e7: actual esp_native_monster_lifecycle.h has LIVE/CORPSE/HIDDEN, independent entityGib bit, partitioned rings and DROP-ONCE available/spent; LIVE+entityGib is already shape-legal. raise_publication rejects raw linked/alive targets. Explicit adapter still required, not duplicated or imported from parallel branch. #543 unchanged 286c27c2528f0a7f0d69920384a7c2ee8e12918a; no disk ABI decision.
+
+Extend real topology/raw PAK fixture with existing actual extracted shape validators and independently resealed synthetic snapshot changes; all five pair flags on 19 pairs each PAK, parent repeated-death/raise state, dormant/blocked/born fate, corpse/hidden mutations, reserved corpse vs eligibility, invalid identity/facts and provider arena refusal. Provider is synthetic, NOT actual #523 owner execution, no real SAVE/LOAD, no production caller, no local build or CYD PASS. All existing tests preserved. Next b3 staged common restore and rollback; P2 actual spatial publication and adapter, P3 shared combat; keep direct/radial lethal guards, V1–V12 and slots6/7 unchanged. No merge.
+
+
+---
+
+<a id="record-cc16d8f644f80bb6"></a>
+
+**Retained source:** `ESP32/MILESTONE_GAME_AI14_A2_S7_P1C2B3A_PENDING_HOST.md:1`
+
+# GAME-AI-14 A2-S7 P1c2b3a — whole-catalog restore receipt (pending CI)
+Parent a5d02960251dcb3391e7dabfdc47341327a4dc87; main 02ab70cb95373f056cbde4cf5018d267545123d6. P1c2b2 push/PR 50005255906 / 50005264486 all six jobs SUCCESS; corpus 703 accepts / 1709 refusals per PAK. No CYD claim.
+
+P1c2b3a adds caller-owned whole-catalog owner journal (88 B: revision, before40, after40, accidental-edit FNV seal) and 92 B restore plan with explicit source metadata. No resident journal, no heap, no wire change. Reserve two revision increments before prepare; compare exact identity, revision and complete before/after images. Commit advances even for equal images, rollback advances again, invalidating duplicate/stale commit/undo after restore/reset or another mutation. Seal is not cryptographic authentication; callers are trusted serialized coordinator leaves. Existing raw restore remains for existing callers, not the new LOAD entry.
+
+Restore wrapper prepares from either explicit 40-byte payload (not a version number) with b2 settled evidence, or historical V1–V12 via b1 guarded migration; no guessing full common history from historical files. Re-decode/revalidate evidence and exact candidate at commit; recheck owner after all callbacks. Inputs borrowed only during calls, no retained pointers. Undo restores exactly previous catalog without consulting other owners while their inverse publication runs. Empty catalogs supported. Requires target resident admission and stable coordinator-owned snapshots/provenance; no production caller. External coordinator must bind all owners to the same validated checkpoint and hold a no-yield boundary; this is only subtype7 leaf rollback, not whole-world or prior-session restoration.
+
+Actual SAVE #543 (286c27c2528f0a7f0d69920384a7c2ee8e12918a) stages V9 owners after destructive reset; final LOAD-PUBLISHED occurs after session priming. Current subtype7 admission is later in session graphics dependencies; future coordinator must explicitly admit target before preparing, not restore into old session. Parallel #523 at 5f9d334c7a84c003781a94b0b961a6219da42d72 still marks historical common lifecycle UNKNOWN; b1 can prove subtype7 zero only with independent provenance, cannot grant common DROP-ONCE or inactive-ring history. No ABI or branch merge.
+
+Host extends both actual PAK catalog fixtures and extracted real shape leaves with whole mixed catalog commit/rollback, exact re-decode and refusal on changed payload/length/source, missing provider, inconsistent facts, corrupted journal, competing token, identical-image restore, same-arena reset, stale undo, historical replacement and late coordinator-refusal witness. Existing tests retained; synthetic lifecycle provider, no real SAVE, no actual other-owner rollback or local build/CYD PASS claimed. Next b3b: integrate actual candidate publication into common owner coordinator when stable; P2 actual spatial transaction/adapter; P3 combat; disk envelope coordinated with #543. V1–V12, slots6/7 and lethal guards unchanged; no merge.
+
+
+---
+
+<a id="record-7d2be7d413fd2409"></a>
+
+**Retained source:** `ESP32/MILESTONE_GAME_AI14_A2_S7_P1C2B3B_PENDING_HOST.md:1`
+
+# GAME-AI-14 A2-S7 P1c2b3b — joint real topology/catalog checkpoint leaf (pending CI)
+Parent 58c4a892af7e94d5bc5af54ab8e9d732d681905c; main 02ab70cb95373f056cbde4cf5018d267545123d6. P1c2b3a push/PR 50013273679 / 50013281093 all six jobs SUCCESS; corpus 175 accepted / 238 refused per PAK. No CYD claim.
+
+Concrete two-owner composition, not a generic callback transaction framework. New topology_restore leaf binds real EspMapSpriteTopology_snapshotMonsters/restoreMonsterSnapshot to existing subtype7 checkpoint restore receipt. Full canonical enemy/destructible/human scope only; historical lossy scopes still use the separate b1/b3a path. Capture actual 816 B topology BEFORE, exact roster and shape, prepare birth receipt, verify actual before, restore topology, verify complete bytes, revalidate/commit subtype7. On late refusal restore exact topology BEFORE and check subtype7 unchanged by its revision receipt; explicit RECOVERY_REQUIRED if not proven. On immediate joint undo check live candidate topology and birth receipt before writes, inverse order birth then topology. No invented topology revision: caller must hold a serialized quiescent window with no unrelated topology publication; identical-byte ABA of topology alone is not detectable. Candidate and evidence remain borrowed, nonoverlapping, stable and already validated by wider owner. No renderer publication, no occupancy grant.
+
+Caller-owned journal 912 B (92 B birth receipt + 816 B actual before + 4 B candidate FNV), separate existing-sized 816 B scratch; total 1728 B explicit workspace, not a permanent singleton or new heap allocation. Existing topology restore also has a nested 816 B verification frame; no target stack measurement yet. Reuse caller workspace on eventual integration. No disk/version/section decision. #543 remains 286c27c2528f0a7f0d69920384a7c2ee8e12918a (destructive LOAD reset + V9 spatial staging); #523 at 5297477434699578f8901190b981e0fbbf41d7f0 still lacks a settled checkpoint admission path for full common lifecycle. No cross-branch changes, no real provider yet; do not wire production SAVE until combined history/provenance and workspace boundaries agreed.
+
+Actual raw PAK topology fixture: each affected map modifies the real child visual state under a born catalog; injects provider refusal only once actual topology shows the candidate child; verifies complete before snapshot and owner after inverse. Tests wrong hash, incomplete scope, successful joint publication, wrong candidate undo, intervening topology change, successful inverse with unavailable provider, duplicate/stale undo after identical birth restore. Existing invariants ensure original topology FNV, projection/heap/SD counters unchanged at end. Provider and other snapshots synthetic; no actual spawn/position/activation/whole-world rollback claimed. No material/local build claim. Next P2 actual birth spatial transaction (position, topology, activation, real common lifecycle adapter; direct/radius guards retained). P3 combat/drop/RNG; P4 CYD and final SAVE coordination. V1–V12 and slots6/7 unchanged. No merge.
+
+
+---
+
+<a id="record-4b750322e1140267"></a>
+
+**Retained source:** `ESP32/MILESTONE_GAME_AI14_A2_S7_P2A_PENDING_HOST.md:1`
+
+# GAME-AI-14 A2-S7 P2a — concrete child topology publication (pending CI)
+Parent ca539b9962d7a63cf857ad45349e2cd823361cdc; main 02ab70cb95373f056cbde4cf5018d267545123d6. P1c2b3b push/PR 50019745447 / 50019752113 all six jobs SUCCESS; no CYD claim.
+
+Legacy Entity_died: XP, corpse/gib, deactivate, unlink, DROP, then subtype7 one-shot children. Successful children clear sprite hide and are inserted at tile head, first then second. No Game_activate inside birth; visibility observation later owns activation. Blocked child remains LIVE/hidden/unlinked/inactive, entity-gib is common lifecycle history, not topology corpse. Current parent coordinate, not authored spawn, controls placement. The existing base topology on main can retain parent link until composed liveness reads; the new leaf does not assume base parent unlink or manufacture occupancy authorization.
+
+New actual topology leaf publishes only the two existing pristine subtype4 rows, using already authorized post-unlink/post-DROP placement. Checks arena, identities, canonical hidden/alive/unlinked rows, cardinal geometry and order capacity before any write. Blocked row unchanged. Successful links get monotonically assigned head order, visibility clears; complete counters/hash refreshed once. 44 B caller-owned journal (no resident owner) carries exact two before rows and global before/after fingerprint, next order and placement. Inverse validates seal/current rows/order/fingerprint; reverse order permits multiple parent deaths. No-op both-blocked journal is intentionally idempotent and needs enclosing one-shot ownership. Serialized window mandatory; topology alone cannot detect identical-byte ABA, fingerprint is not a cryptographic proof. No renderer publish, owner admission, allocation, RNG, SD or SAVE ABI change.
+
+Host corpus extends existing real PAK topology builder with 19 x 4 child admission combinations per PAK (76), all six affected map batches, exact full snapshot inverse, wrong geometry/wrong parent/tamper/stale order refusals. Placement input intentionally staged, not real occupancy. Tests pending CI, no local/physical build asserted. P2b needs actual MonsterPosition pair composition, current parent read and real occupancy; P2c common lifecycle provider/rings/entity-gib and catalog publication, renderer handoff, outer explosion journal. Do not chain pair owner rollback receipts: revision advances on inverse, invalidating older receipts; use one whole-catalog receipt or a batch plan. Current #523 head 21e60949ae0c8fecd4297358f61835de593c1c94; #543 head 286c27c2528f0a7f0d69920384a7c2ee8e12918a. No cross-branch writes. Direct/radial lethal guards, V1–V12 and slots6/7 retained. No flash request, no merge.
+
+
+---
+
+<a id="record-e2edc669e6fe754a"></a>
+
+**Retained source:** `ESP32/MILESTONE_GAME_AI14_A2_S7_P2B1_PENDING_HOST.md:1`
+
+# GAME-AI-14 A2-S7 P2b1 — actual resident position/topology joint birth (pending CI)
+Parent ed737ab6f8a8cdd7f60057d152a12c067a19a8d6; P2a both CI 50033271855/50033282124 all six SUCCESS. Main 02ab70cb95373f056cbde4cf5018d267545123d6. No CYD claim.
+
+New concrete EspNativeSubtype7Spatial_publish/undo implemented in the actual position owner, not a duplicate. Require already admitted position records and exact arena/count; read the CURRENT parent center, derive original W/E/N/S placement through staged read-only occupancy callback, prevalidate child records, reject stale evidence, publish real topology, write the two existing position records (blocked child unchanged), refresh position FNV. No lazy ensure/heap/SD/RNG in leaf. 72 B journal includes 44 B topology receipt, two 8 B position records, before/after position FNV and seal. Serialized inverse checks both owners and exact child records, undoes topology then position; explicit RECOVERY_REQUIRED on unproven inverse. Six-parent LIFO budget 432 B (not whole combat journal). No byte-identical ABA detection. First-birth entitlement and entity-gib not consumed here: common lifecycle and catalog must commit inside same outer boundary.
+
+Actual PAK topology and full real MonsterPosition C owner now linked in host oracle. MonsterState view is a synthetic roster seeded from raw topology; occupancy is a staged fixture (not production); parent movement staged using existing position CAS, not real combat. Per PAK 19 x 4 outcomes with moved parent, exact full position/topology inverse; player tile, unavailable occupancy, tampered journal and out-of-order batch refusals, six map batches, no extra allocations/SD/projection after owner admission. Existing migration validator now links real position shape function instead of extracted copy. CI pending. No local or physical build claim.
+
+Remaining P2b2: real tile occupancy incl line entities, composed sprite links and post-unlink/DROP view, test against original maps; P2c real common lifecycle (branch #523), grouped catalog and outer death transaction. No fake Game_activate; renderer owns later observation. No new resident owner, no save ABI, no guards released, no branch parallel writes, no merge.
+
+
+---
+
+<a id="record-1ac0f8a28e52c671"></a>
+
+**Retained source:** `ESP32/MILESTONE_GAME_AI14_A2_S7_P2B2_PENDING_HOST.md:1`
+
+# GAME-AI-14 A2-S7 P2b2 — native world occupancy and actual spatial birth admission (pending CI)
+Parent 45317749a8b7c0119469ff1e7dff1439a90755f4; P2b1 double CI 50038068256/50038077640 6/6 PASS. Main 02ab70cb95373f056cbde4cf5018d267545123d6. #523 observed 110fcb84815ff0a4d2ef5db607035f70b25536a9; #543 286c27c2528f0a7f0d69920384a7c2ee8e12918a.
+
+Game_findMapEntityXYFlag is a tile-chain mask predicate, not a movement/plane trace. Use existing line-entity placement decoder, raw source line presence (wall sentinel type9 only if no source line entity), mutable line open and 9/10 texture state, composed action/crate/consumed sprite links, explicit dead MonsterState mask (avoid combat getter syncOwner), and real 8-slot DROP pool. Existing native open overlay is authoritative; initial authored open-line semantics remain a corpus check. Credits type3, ammo6/16, inventory4 and custom dog corpse do not block 0xff87. Player sentinel belongs to existing spawn planner. No lazy crate admission: explicit resident preflight. Unknown owner/arena/mask refuses. No new resident memory. World_publish checks fresh catalog parent, dead root, live children then calls real position/topology publication; caller owns actual root death/unlink/DROP staging, common lifecycle, catalog consumption and outer rollback. No duplicate common lifecycle, no production combat call. 72 B spatial journal unchanged.
+
+Host oracle uses raw original/shipped BSP line and block bytes plus independent Python initial tile mask. Actual line/texture/definition/drop/position/topology owners; test MonsterState and sprite projection remain fixture (no real crate/action/consumed owner integration claim). Six affected maps x1024 tiles, door opening, actual subtype7 credit DROP and all 19 parents post-logical-death, player sentinel and exact spatial inverse. No allocation/SD/RNG in occupancy after admission. Pending CI, no local/physical build asserted. P2c grouped catalog and shared lifecycle LIVE+entityGib adapter still required; no release of lethal guards, SAVE ABI or parallel branch changes; no merge.
+
+
+---
+
+<a id="record-ac8d1ade2495bb28"></a>
+
+**Retained source:** `ESP32/MILESTONE_GAME_AI14_A2_S7_P2C1_PENDING_HOST.md:1`
+
+# GAME-AI-14 A2-S7 P2c1 — actual grouped first-birth catalog publication (pending CI)
+Parent 17f74f763db997ca9ce8677a8c33bfb2d0768040; P2b2 both raw PAK corpus jobs PASS, Inventory both PASS, PlatformIO in progress at authoring (50051486170/50051497494). Main 02ab70cb95373f056cbde4cf5018d267545123d6. #523 de8b0845b73a302b64e2f8a65565d1a2a9a8c945 still rejects subtype7 ordinary death in common lifecycle.
+
+One caller-owned 88 B batch receipt reuses actual catalog owner revision/whole-catalog inverse, no additional resident storage. Begin before any birth; pending checks unconsumed/unrecorded identity; record immediately after actual position/topology and common lifecycle staging, validates sealed latest spatial receipt, real rows/fingerprints, root dead/inactive and both children LIVE/inactive with exact entity-gib and unchanged DROP entitlement, blocked authored rows exact. No catalog write during record. Commit validates all changed pairs and rechecks monotone revision/seal; a later radial hit may kill an already born child, final death is not confused with blocked birth. Root DROP entitlement may remain available after low roll. One commit and one catalog inverse; outer transaction owns actual spatial journals in LIFO order, MonsterState, DROP, RNG, common lifecycle, renderer capture and recovery. No fake lifecycle owner; provider contract reuses existing LifeRead. 88 B catalog receipt + 6*72 B spatial receipts = 520 B for maximum authored parents; excludes other journals and stack. Serialized window/identical-byte ABA caveat remains.
+
+Host corpus extends P2b2 actual position/topology/DROP/line owners with six full map batches, all 19 parents, wrong entity-gib refusal, duplicate staging/refusal, late provider refusal leaving catalog exact, later staged child logical death, one catalog commit/inverse and reverse spatial recovery. Common lifecycle and MonsterState/projection providers remain synthetic, later child death is staged not real combat, no hardware or local build claim. P2c2 must coordinate actual shared common owner: root special death equivalent to ordinary death without enabling unsupported families, blocked child LIVE+entityGib (no corpse, no ring transfer, no DROP spend); route authoritative facts and renderer capture after joint combat staging. Do not copy #523 owner or modify parallel branches. No guards released, no SAVE ABI changes, no merge.
+
+
+---
+
+<a id="record-e4138c3436281063"></a>
+
+**Retained source:** `ESP32/MILESTONE_GAME_AI14_A2_S7_P2C2A_PENDING_HOST.md:1`
+
+# GAME-AI-14 A2-S7 P2c2a — first-birth renderer coordinates (pending CI)
+Parent a0e50b441b58bc8597e056c0a2191d4f2469f0eb; P2c1 double CI 50052507840/50052518154 all six SUCCESS, qualifying P2b2 too. Main 02ab70cb95373f056cbde4cf5018d267545123d6; #523 de8b0845b73a302b64e2f8a65565d1a2a9a8c945 still lacks authorized special-death and blocked LIVE-gib transitions. #543 286c27c2528f0a7f0d69920384a7c2ee8e12918a.
+
+Actual sprite overlay previously projected native coordinates only after a MonsterMove publication bit. New pure authored-child membership query and resident position read connect subtype7 first birth to that real overlay without duplicate projection bits or any lazy ensure. Exact raw identity, arena and resident row; only differing authored tile overrides coordinates, blocked committed children refuse override, pristine coordinates stay raw. This read does not infer birth entitlement or corpse authorization from HP/position; the existing spatial transaction owns mutation. Coordinates remain authoritative for a subsequently unlinked corpse, including before grouped catalog commit; undo naturally removes the override by restoring the same position row. Existing movement projection path and visuals unchanged, no renderer invocation or activation. No additional permanent bytes, spatial journal remains 72 B. Original authored child coordinates are centered (existing corpus). Render scope must remain serialized.
+
+Host links the actual sprite overlay under a test-only symbol (raw builder fixture unchanged), real position/topology/catalog; movement projection stub always false. All 19 parents x4 placement outcomes, 152 child reads, 76 simulated later corpse reads with unlink tile masked, 152 inverse reads, 38 dormant reads per PAK. Common MonsterState, crate/consumed/attack and movement providers are fixtures; no renderer drawing or CYD validation claim. No new SAVE section, no guard release. Actual shared lifecycle adapter still blocked on #523. No parallel branch edits, no merge. Pending CI.
+
+RC21 follow-up: initial jobs 50060599266/50060611134 both failed before firmware compilation because the existing extracted-body visibility fixture lacked the new child projection dependency. Preserve all 14 original mutants and assertions; add an explicit provider fixture, five routing/fallback cases, and a fifteenth mutant that bypasses the new projection. The real provider remains tested separately in the PAK corpus. No production change in this follow-up. Pending combined CI.
+
+
+---
+
+<a id="record-ede7acb956fd3c65"></a>
+
+**Retained source:** `ESP32/MILESTONE_GAME_AI14_A2_S7_P2C2B_PENDING_HOST.md:1`
+
+# GAME-AI-14 A2-S7 P2c2b — BSP leaf and activation boundary (pending CI)
+Parent 16fefd4865f0d3fdcad8ad6e9ff30b08e2b7e269; P2c2a-R double CI 50061091468/50061101390 6/6 PASS. Main 02ab70cb95373f056cbde4cf5018d267545123d6; #523 1bcb7012ccfdcbb6453efdef74911c9f50251002 still rejects subtype7/8/12/13 in common deathGib/prepareDeath. #543 286c27c2528f0a7f0d69920384a7c2ee8e12918a.
+
+Actual BSP leaf cache previously recognized only the MonsterMove projected bit. First birth may move a child across a partition without that bit; the old immutable leaf can then reject a visible child or admit the wrong leaf. Bypass that existing cache for either authored child identified by the real bound catalog, including staged births before consumption and later corpses; resolve the actual projected sprite through the same BSP traversal. No cache invalidation protocol, new bitset, heap, SD, RNG or resident bytes. Static nonmembers and existing MOVE route retain leaf caching behavior; bounded catalog lookup overhead not measured on CYD.
+
+Preserve previous moving BSP extracted-body regression and mutant; add first/second child, dormant cached leaf, blocked sibling, staged crossing, repeated read and inverse without cache poisoning, plus independent birth-bypass mutant. RC21 retains all 15 mutants and adds explicit authored-hidden subtype4 activation admission checks (unlinked LIVE, linked LIVE with current topology tile, unlinked dead). These are host fixtures; the real sprite projection/catalog are exercised separately in the PAK corpus. No claim of physical render or actual later combat death.
+
+Actual direct MonsterTrace and ActionEngine radius cell selection both filter projected LINKED/tile first and MonsterState alive next. Renderer applies mutable visual hidden before calling BSP visibility; existing activation wrapper filters linked+alive and raw no-activate flag, uses current topology tile. Current applySplash itself only checks MonsterState and trusts its caller; P3 must retain ordered selection per cell and validate any new entry routes. Common lifecycle actual provider and transactional capture are not present on #544; do not copy the #523 owner or unguard deaths. Shared death admission and LIVE inactive blocked entity-gib still required. No SAVE ABI change or merge; hardware not tested.
+
+P2c2b-R: initial CI 50064975795/50064991819 reached historical SDL-F24; push failed on exact old BSP source hash, not the new behavioral oracle. Invert only the unique added owner include and the exact cache-bypass block before existing historical inverses. Independently verified by direct full-text comparison that removing those two blocks recreates the complete parent BSP file at 16fefd4865f0d3fdcad8ad6e9ff30b08e2b7e269; all original historical SHA values and SDL policy checks remain unchanged. No production code change; firmware build qualification still pending.
+
+P2c2b-R2: both R jobs passed SDL-F24 but failed diagnostic_profiles_host.py linking the isolated immutable leaf-cache fixture (missing EspNativeSubtype7Owner_find). Supply the explicit nonmember fixture provider with the production header signature. Existing assertions unchanged; moving/birth oracle independently exercises members and mutants. No firmware source change. CI pending.
 
