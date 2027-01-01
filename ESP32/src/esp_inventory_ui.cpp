@@ -284,6 +284,22 @@ void dimUseFace(Band& b){
         }
     }
 }
+// Missing cards share one neutral face; the acquired variants retain their
+// immutable colored art. The yellow slot is one row taller, so repeat only
+// the last edge row rather than scale or shift the logo.
+void disabledKey(Band& b,unsigned id){
+    const auto q=EspInventoryUi_rect(id);
+    if(!overlaps(q,b.top,b.rows))return;
+    static_assert(sizeof(kInventoryDisabledKey)==46U*22U/2U,"disabled key ABI");
+    for(int y=q.t>b.top?q.t:b.top;y<q.b&&y<b.top+b.rows;++y){
+        const unsigned sy=(unsigned)(y-q.t)<22U?(unsigned)(y-q.t):21U;
+        for(unsigned x=0;x<46U;++x){
+            const unsigned packed=kInventoryDisabledKey[sy*23U+x/2U];
+            const unsigned v=((x&1U)?packed&15U:packed>>4)*153U/15U;
+            b.pixel(q.l+(int)x,y,(uint16_t)(((v>>3)<<11)|((v>>2)<<5)|(v>>3)));
+        }
+    }
+}
 void compose(Band& b,const EspNativeGameplayPlayerState& p,unsigned focus,bool bright){
     const uint16_t accent=EspMainMenuSkin_uiAccent(),ink=EspMainMenuSkin_uiInk();
     for(unsigned i=0;i<6U;++i){
@@ -299,7 +315,7 @@ void compose(Band& b,const EspNativeGameplayPlayerState& p,unsigned focus,bool b
         }
         if(i==focus&&bright)b.frame(q,accent);
     }
-    for(unsigned i=0;i<4U;++i)if(!(p.keys&(1UL<<i)))b.dim(EspInventoryUi_rect(16U+i));
+    for(unsigned i=0;i<4U;++i)if(!(p.keys&(1UL<<i)))disabledKey(b,16U+i);
     shell(b,ESP_NATIVE_GAMEPLAY_HUB_PAGE_INVENTORY);
     if(!EspInventoryUi_canUse(&p,focus))dimUseFace(b);
     // Keep the approved steel button, replace only its central label plate.
@@ -794,7 +810,7 @@ int EspHubHd_draw(TFT_eSPI* display,const EspNativeGameplayPlayerState* p,uint8_
 namespace {
 CydTestResult setup(void*,uint8_t id){return CydTestFixture_idleCase(id,6U);}
 CydTestResult step(void*,uint8_t id){
-    EspNativeGameplayPlayerState p{};p.active=1;
+    EspNativeGameplayPlayerState p{};p.active=1;p.param1=20U|(30U<<8)|(8U<<16)|(15U<<24);
     if(id==1U){
         for(unsigned i=0;i<=ESP_INVENTORY_USE;++i){
             const auto r=EspInventoryUi_rect(i);

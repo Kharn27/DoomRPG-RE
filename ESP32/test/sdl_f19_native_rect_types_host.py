@@ -103,6 +103,8 @@ assert note.startswith("#include <stdlib.h>\n"), "explicit C allocator include"
 assert "#include <SDL.h>" not in note, "NOTE must not depend on SDL compatibility"
 assert not re.search(r"\bSDL_[A-Za-z0-9_]+\b", note), "no SDL identifier"
 from arch_rc12_history import restore_pre_rc12_note_prefix
+from notebook_v14_history import restore_pre_notebook_v14
+note = restore_pre_notebook_v14("esp_native_gameplay_note_prefix.c",note.encode()).decode()
 assert git_blob("#include <SDL.h>\n" + restore_pre_rc12_note_prefix(note)) == NOTE_SHA
 
 header = (ROOT / "ESP32/test/oracles/SDL.h").read_text(encoding="utf-8")
