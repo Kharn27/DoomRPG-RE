@@ -52,10 +52,13 @@ static_assert(7*kMainGlyphAdvance+kMainGlyphW-kMainGlyphAdvance<=
 static_assert((40-kMainGlyphH)/2+kMainLabelYOffset>=6 &&
               (40-kMainGlyphH)/2+kMainLabelYOffset+kMainGlyphH<=36,
               "larger MAIN label must stay inside 40px button bevel");
-/* Every indexed nontransparent source shade is tinted at presentation. */
+/* Share one indexed glyph cache; optional authored palettes replace tint only. */
 struct FontInkCache {
     uint8_t glyph[sizeof(kFontAlphabet)-1][kGlyphH][(kGlyphW+1)/2];
+    uint16_t themePalettes[3][16]; /* 96 B, same menu lifetime as glyphs */
+    uint8_t authoredMask;
 };
+static_assert(sizeof(FontInkCache::glyph)==1500U, "single glyph cache");
 static FontInkCache* fontInk=nullptr;
 static bool fontReady=false;
 /* 16 RGB565 source shades (32 B) for the active SD atlas, never a second font. */
@@ -343,21 +346,30 @@ static bool prepareMenuFont(){
             if(!EspUacFontTheme_isGrayRgb565(c))fontIsNeutral=false;
         }
     }
+    // Acquire every compatible authored palette in preflight, never on a
+    // theme click, repaint or blink. Missing files keep the old tint route.
+    if(ok && fromSD){
+        for(uint8_t theme=0;theme<3U;++theme)
+            if(EspNativeIndexedBmp_loadThemePalette(theme,&bmp,
+                   fontInk->themePalettes[theme],&stats))
+                fontInk->authoredMask|=(uint8_t)(1U<<theme);
+    }
     if(temporaryPak)EspAssetPack_close();
     EspNativeFontSd_suspend();
     if(!ok)releaseMenuFont();
     else fontReady=true;
-    Serial.printf("[UAC] FONT120 %s name=a.bmp backing=%s palette=%s ramp=vertical-3stops glyphs=%u inkBytes=%u reads=%lu bytes=%lu\n",
+    Serial.printf("[UAC] FONT120 %s name=a.bmp backing=%s palette=%s ramp=vertical-3stops glyphs=%u inkBytes=%u authoredMask=%u paletteBytes=96 reads=%lu bytes=%lu\n",
                   ok?"READY":"FAIL",fromSD?"SD":"PAK",
                   fontIsNeutral?"neutral-theme":"classic-metal",
-                  (unsigned)(sizeof(kFontAlphabet)-1),(unsigned)sizeof(FontInkCache),
+                  (unsigned)(sizeof(kFontAlphabet)-1),(unsigned)sizeof(FontInkCache::glyph),
+                  fontInk?(unsigned)fontInk->authoredMask:0U,
                   (unsigned long)stats.packReads,(unsigned long)stats.bytesRead);
     return ok;
 }
 
 /* Sample the identical 9x12 HELP glyph bitmaps: slightly larger and
  * lower only in MENU_MAIN; submenus retain their proven 15x25 text boxes.
- * No new atlas, RAM, code path or changes to game presentation. */
+ * No additional glyph atlas or change to game presentation. */
 static void paintLargerTextRow(uint16_t* dst,int py,int index,int selected,
                                bool darkPhase,bool patch,int page,const uint8_t* plate=nullptr){
     if(!fontReady||index<0||index>=pageCount(page))return;
@@ -384,18 +396,23 @@ static void paintLargerTextRow(uint16_t* dst,int py,int index,int selected,
     /* Smooth row-wise theme tone: up to 27px only in MENU_MAIN.
      * Sixteen shades on stack; transparency and black outlines stay intact. */
     uint16_t rowInk[16];
-    const uint16_t tone=EspUacFontTheme_verticalTone(
-        EspMainMenuSkin_letterTone(0,9),
-        EspMainMenuSkin_letterTone(4,9),
-        EspMainMenuSkin_letterTone(8,9),paintY,textH);
-    const uint8_t modR=(uint8_t)(((tone>>11U)&31U)*255U/31U);
-    const uint8_t modG=(uint8_t)(((tone>>5U)&63U)*255U/63U);
-    const uint8_t modB=(uint8_t)((tone&31U)*255U/31U);
-    for(unsigned k=0;k<16U;++k)
-        rowInk[k]=fontIsNeutral?
-            EspNativeFontTint_apply(fontSourcePalette[k],modR,modG,modB,
-                                    fontSourceIsSD?1U:0U):
-            EspUacFontTheme_tintColor(fontSourcePalette[k],tone);
+    const uint8_t theme=EspMainMenuSkin_getTheme();
+    if(theme<3U && (fontInk->authoredMask&(1U<<theme))){
+        memcpy(rowInk,fontInk->themePalettes[theme],sizeof(rowInk));
+    }else{
+        const uint16_t tone=EspUacFontTheme_verticalTone(
+            EspMainMenuSkin_letterTone(0,9),
+            EspMainMenuSkin_letterTone(4,9),
+            EspMainMenuSkin_letterTone(8,9),paintY,textH);
+        const uint8_t modR=(uint8_t)(((tone>>11U)&31U)*255U/31U);
+        const uint8_t modG=(uint8_t)(((tone>>5U)&63U)*255U/63U);
+        const uint8_t modB=(uint8_t)((tone&31U)*255U/31U);
+        for(unsigned k=0;k<16U;++k)
+            rowInk[k]=fontIsNeutral?
+                EspNativeFontTint_apply(fontSourcePalette[k],modR,modG,modB,
+                                        fontSourceIsSD?1U:0U):
+                EspUacFontTheme_tintColor(fontSourcePalette[k],tone);
+    }
     // MAIN glyphs can overlap (17px ink / 13px advance). Stage the
     // last nontransparent ink index for each pixel so 80% alpha is applied
     // exactly once to the decoded metal, never accumulated on overlap.
@@ -487,7 +504,7 @@ static bool preflight(int m){
             releaseBufferedBmps();return false;
         }
         if(!prepareMenuFont()){releaseBufferedBmps();return false;}
-        Serial.println("[UAC] PREFLIGHT OK mode=1 tier=120 cachedBMP=32720 menu-only font=larger SD-or-PAK");
+        Serial.println("[UAC] PREFLIGHT OK mode=1 tier=120 cachedBMP=32720 menu-only font=a.bmp SD-or-PAK");
         return true;
     }
     OpenImage img{};
@@ -935,7 +952,7 @@ extern "C" int EspUacMenuPreview_enterDefault(void){
     }
     mode=kRom240;
     Serial.printf("[UAC] DEFAULT READY mode=ROM240 generic=1 font=a.bmp inkBytes=%u glyphPaint=%dx%d heap8=%u->%u largest8=%u->%u\n",
-                  (unsigned)sizeof(FontInkCache),kMainGlyphW,kMainGlyphH,
+                  (unsigned)sizeof(FontInkCache::glyph),kMainGlyphW,kMainGlyphH,
                   heapBefore,(unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
                   largestBefore,(unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
     return mode;
@@ -1001,6 +1018,12 @@ bool EspUacMenuPreview_draw(TFT_eSPI* lcd,const uint16_t* fb,uint16_t stride){
     const uint32_t start=millis();
     DrawStats stats{};
     const bool ok=draw(fb,stride,lcd,current,sel,previous,darkWanted,&stats);
+    if(ok && paintedTheme!=theme && fontReady && fontInk)
+        Serial.printf("[UAC] FONT THEME theme=%u source=%s mask=%u io=0\n",
+                      (unsigned)theme,
+                      theme<3U&&(fontInk->authoredMask&(1U<<theme))?
+                          "authored":"dynamic-fallback",
+                      (unsigned)fontInk->authoredMask);
     if(ok){paintedMode=current;paintedSelection=sel;paintedPage=page;
            paintedArmed=armed;paintedEnabledMask=optionsEnabledMask;
            paintedTheme=theme;paintedOrientation=orientation;paintedDark=darkWanted;}

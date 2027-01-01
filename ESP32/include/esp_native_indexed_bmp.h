@@ -44,7 +44,7 @@ typedef struct EspNativeIndexedBmp_s {
     uint16_t paletteCount;
     uint8_t bitsPerPixel;
     uint8_t topDown;
-    uint8_t sdFontSource; /* 0=PAK, 1/2=font SD, 3/4=wallpaper SD; ranges only. */
+    uint8_t sdFontSource; /* 0=PAK, 1/2=font SD, 3/4=wallpaper, 5..7=theme SD. */
     uint8_t reserved;
     uint16_t paletteRgb565[ESP_NATIVE_INDEXED_BMP_MAX_PALETTE];
 } EspNativeIndexedBmp;
@@ -62,6 +62,14 @@ EspNativeIndexedBmpStatus EspNativeIndexedBmp_openSdFontStandalone(
     const char* name,
     EspNativeIndexedBmp* outBmp,
     EspNativeIndexedBmpStats* stats);
+
+/* An authored theme palette is usable only if the entire packed index
+ * plane matches the neutral reference, and all 16 RGB565 entries remain
+ * distinct. On failure leave destination untouched; dynamic tint remains
+ * the caller's fallback. Never opens a PAK or retains a theme File. */
+int EspNativeIndexedBmp_loadThemePalette(
+    uint8_t theme, const EspNativeIndexedBmp* reference,
+    uint16_t palette[16], EspNativeIndexedBmpStats* stats);
 
 /* Loading SD-first C wallpaper: caller has no open PAK lease.
  * The SD handle is suspended after the row blit, before PAK use. */
