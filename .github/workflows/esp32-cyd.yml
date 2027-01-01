@@ -410,6 +410,15 @@ jobs:
             -Wl,--gc-sections -o /tmp/doomrpg-map-spawn-preflight
           /tmp/doomrpg-map-spawn-preflight
 
+      - name: Test native death recovery startup transaction (host C)
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -DDOOMRPG_ESP32 -ffunction-sections -fdata-sections \
+            -IESP32/test/oracles -IESP32/include -IESP32/src -Isrc \
+            ESP32/test/death_route_startup_host.c ESP32/src/esp_native_startup.c \
+            ESP32/src/esp_player_spawn_state.c ESP32/src/esp_map_catalog.c \
+            -Wl,--gc-sections -o /tmp/doomrpg-death-route-startup
+          /tmp/doomrpg-death-route-startup
+
       - name: Test CHANGEMAP WAIT_STATS exclusive full-screen presentation (real C gate)
         run: python ESP32/test/changemap_stats_present_owner_host.py
 

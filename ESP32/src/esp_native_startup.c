@@ -79,6 +79,7 @@ typedef struct EspNativeDeathRouteScratch_s {
     EspNativeGameplayPlayerState player;
     uint8_t targetMapId;
     uint8_t queued;
+    uint16_t entryPose;
 } EspNativeDeathRouteScratch;
 static EspNativeDeathRouteScratch deathRoute;
 
@@ -235,7 +236,8 @@ static int loadStartupResident(DoomRPG_t* doomRpg) {
     return 1;
 }
 
-static int routeInitialSpawn(DoomRPG_t* doomRpg) {
+static int routeInitialSpawn(DoomRPG_t* doomRpg,
+                             const EspPlayerSpawnState* expected, uint16_t pose) {
     EspBspInventory inventory;
     EspMapResidentSnapshot resident;
     EspPlayerSpawnState spawn;
@@ -274,12 +276,15 @@ static int routeInitialSpawn(DoomRPG_t* doomRpg) {
         return 0;
     }
 
-    spawnStatus = EspPlayerSpawn_prepareInitial(
-        startupState.targetMapId,
-        &inventory,
-        ESP_PLAYER_SPAWN_LOAD_FRESH_MAP,
-        0U,
-        &spawn);
+    spawnStatus = expected
+        ? EspPlayerSpawn_prepareRecovery(startupState.targetMapId,&inventory,pose,&spawn)
+        : EspPlayerSpawn_prepareInitial(startupState.targetMapId,&inventory,
+                                        ESP_PLAYER_SPAWN_LOAD_FRESH_MAP,0U,&spawn);
+    if (expected && spawnStatus==ESP_PLAYER_SPAWN_OK &&
+        memcmp(expected,&spawn,sizeof(spawn))!=0) {
+        failStartup("death spawn changed since preflight");
+        return 0;
+    }
     if (spawnStatus != ESP_PLAYER_SPAWN_OK) {
         failStartup("initial spawn preparation");
         return 0;
@@ -415,10 +420,15 @@ void EspNativeStartup_reset(void) {
  * unrelated manual save. Fail before teardown if target/player are invalid.
  * The caller is the native death owner and queues only after a real tap. */
 int EspNativeStartup_queueDeathRoute(
-    uint8_t targetMapId, const EspNativeGameplayPlayerState* player) {
-    if (deathRoute.queued || player == NULL || player->active != 1U ||
+    uint8_t targetMapId, const EspNativeGameplayPlayerState* player,
+    uint16_t entryPose) {
+    const EspPlayerViewState* source=EspPlayerView_view();
+    if (deathRoute.queued || !source || source->active!=1U ||
+        (entryPose && source->targetMapId!=targetMapId) || player == NULL || player->active != 1U ||
         (player->param1 & 0xffU) == 0U ||
         !EspMapCatalog_isValidId(targetMapId) ||
+        !EspRecoveryPose_valid(entryPose) ||
+        (!entryPose && targetMapId!=ESP_MAP_ID_JUNCTION) ||
         !EspNativeGameplayPlayerDeath_isMenuReady() ||
         !EspNativeGameplaySession_isActive() ||
         !EspMapResidentLifecycle_isReady() || EspAssetPack_isOpen())
@@ -426,6 +436,7 @@ int EspNativeStartup_queueDeathRoute(
 
     deathRoute.player = *player;
     deathRoute.targetMapId = targetMapId;
+    deathRoute.entryPose = entryPose;
     deathRoute.queued = 1U;
     return 1;
 }
@@ -478,8 +489,11 @@ void EspNativeStartup_serviceDeathRoute(struct DoomRPG_s* doomRpgBase) {
 
     if (!deathRoute.queued) return;
     target = deathRoute.targetMapId;
+    const EspPlayerViewState* source=EspPlayerView_view();
     name = EspMapCatalog_nameForId(target);
     if (doomRpg == NULL || EspNativeRootOwners_live()->render == NULL ||
+        !source || source->active!=1U ||
+        (deathRoute.entryPose && source->targetMapId!=target) ||
         !EspNativeGameplaySession_isActive() ||
         !EspNativeGameplayPlayerDeath_isMenuReady() ||
         !EspMapResidentLifecycle_isReady() || EspAssetPack_isOpen() ||
@@ -518,9 +532,8 @@ void EspNativeStartup_serviceDeathRoute(struct DoomRPG_s* doomRpgBase) {
         }
     }
     memset(&deathRoute.spawnPreflight, 0, sizeof(deathRoute.spawnPreflight));
-    spawnStatus = EspPlayerSpawn_prepareInitial(
-        target, &deathRoute.inventory, ESP_PLAYER_SPAWN_LOAD_FRESH_MAP,
-        0U, &deathRoute.spawnPreflight);
+    spawnStatus = EspPlayerSpawn_preflightRecovery(
+        target, &deathRoute.inventory, deathRoute.entryPose, &deathRoute.spawnPreflight);
     if (spawnStatus != ESP_PLAYER_SPAWN_OK) {
         deathRoute.queued = 0U;
         EspNativeGameplayPlayerDeath_cancelQueuedRoute();
@@ -528,6 +541,9 @@ void EspNativeStartup_serviceDeathRoute(struct DoomRPG_s* doomRpgBase) {
                (unsigned int)target, (unsigned int)spawnStatus);
         return;
     }
+    printf("[DEATHROUTE] SPAWN-PREFLIGHT target=%u tile=%u angle=%u beforeTeardown=yes\n",
+           (unsigned)target,(unsigned)deathRoute.spawnPreflight.tileIndex,
+           (unsigned)deathRoute.spawnPreflight.angle);
     if (!EspNativeTransitionPresentation_beginLoading(target)) {
         deathRoute.queued = 0U;
         EspNativeGameplayPlayerDeath_cancelQueuedRoute();
@@ -574,7 +590,7 @@ void EspNativeStartup_serviceDeathRoute(struct DoomRPG_s* doomRpgBase) {
     }
     startupState.targetMapId = target;
     startupState.stage = ESP_NATIVE_STARTUP_RESIDENT_READY;
-    if (!routeInitialSpawn(doomRpg) ||
+    if (!routeInitialSpawn(doomRpg,&deathRoute.spawnPreflight,deathRoute.entryPose) ||
         !EspNativeGameplaySession_configure(&deathRoute.config)) {
         failStartup("death spawn/session");
         deathRoute.queued = 0U;
@@ -626,7 +642,7 @@ void EspNativeStartup_service(struct DoomRPG_s* doomRpgBase) {
     }
 
     if (startupState.stage == ESP_NATIVE_STARTUP_RESIDENT_READY) {
-        if (!routeInitialSpawn(doomRpg)) return;
+        if (!routeInitialSpawn(doomRpg,NULL,0U)) return;
         return; /* first frame/cache/gameplay starts on the following pass */
     }
 

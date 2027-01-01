@@ -205,7 +205,7 @@ before making the target world active.
 | V12 | 5604 | Same byte count, different version and mission provenance interpretation |
 | V13 | 6036 | 432-B pointer-free monster history suffix (world, death origins, zero reserved) |
 | V14 | 6550 | 514-B map-local Notebook suffix (uint16 length, 512-B NUL-terminated text) |
-| V15 | 6610 | 60-B recovery suffix: 52-B entry player, uint32 deaths, map identity, known flag and reserved bytes |
+| V15 | 6610 | 60-B recovery suffix: 52-B entry player, uint32 deaths, map identity, known flag, uint16 entry pose |
 
 V13 CRC covers the suffix. All-zero unknown history is explicit, never synthesized
 from HP; known history must pass world/checkpoint validation. An old version must
@@ -226,11 +226,20 @@ the suffix in cold boot BSS: a 512-B effective heap loss crossed the credits DMA
 floor (8192 B), forcing audio off.
 
 V15 retains the V14 bytes, adding a fixed 60-B CRC-covered suffix at offset
-6550. The entry player baseline is captured once at a genuine map entry and
+6550. The entry pose (offset 58 in the suffix) packs tile 0–1023 and cardinal
+quarter-turn in bits 0–11, bits 12–14 zero, bit 15 present; zero remains
+unknown (including the earlier P2 draft V15). The entry player baseline is captured once at a genuine map entry and
 kept separate from manual mid-level progress. RETRY/JUNCTION restore that
 baseline instead of carrying rewards from a discarded world. A validated V15
-LOAD reinstates the baseline; V1–V14 cannot reconstruct it and disable fresh-
-world death recovery until a genuine fresh entry. The count saturates at
+LOAD reinstates the baseline and exact entry pose; V1–V14 cannot reconstruct
+it and disable fresh-world death recovery until a genuine fresh entry. The
+earlier P2 draft V15 with a known player but zero pose permits JUNCTION only.
+RETRY projects the exact captured tile/cardinal, not the BSP header; JUNCTION
+uses the target header. Destination inventory/CRC and spawn are preflighted
+without target residency, while the dying sector remains intact. After explicit
+teardown the target must match its immutable inventory and the projected spawn
+must match the preflight byte-for-byte before applying it. Pre-teardown refusals
+return to the death menu; post-teardown failures stop startup fail-closed. The count saturates at
 UINT32_MAX, increments only at successful terminal death arm, survives map
 transitions and fresh-world recovery, resets on START, and is stored in each
 slot. Ordinary LOAD selects the saved timeline. LOAD from the death menu
@@ -238,8 +247,9 @@ retains the larger of the live death count and the slot count (no campaign ID
 exists to distinguish slots). Old saves have no recorded death history.
 STATUS displays the count in its existing footer; access cards stay in
 INVENTORY. No new artwork, framebuffer or SD asset is required, and STATUS
-scratch decreases from 5120 to 3200 B. P2 host witnesses pass; firmware and
-physical CYD qualification remain pending in PR #550. The V15 suffix is a
+scratch decreases from 5120 to 3200 B. P2/P3 host witnesses pass (including actual startup transaction with SD/flash
+and presentation mocks, all 4096 poses, exact loaded-baseline RETRY); P2 CI
+passed. Current P3 firmware and physical CYD qualification remain pending in PR #550. The V15 suffix is a
 manual-slot checkpoint, not a separate automatic SD save at every entry.
 
 CYD qualification (31 Dec 2026, [PR #548](https://github.com/Kharn27/DoomRPG-RE/pull/548),

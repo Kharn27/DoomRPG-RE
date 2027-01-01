@@ -76,6 +76,8 @@ def restore_pre_notebook_v14(name, data):
     if name == "esp_native_gameplay_save.cpp":
         if b"kVersionV14" not in data: return data
         if b"kVersionV15" in data:
+            from death_recovery_p3_history import restore_pre_p3
+            data=restore_pre_p3(name,data)
             from death_recovery_v15_history import restore_pre_v15
             data=restore_pre_v15(name,data)
         current, previous, edits = ESP_NATIVE_GAMEPLAY_SAVE

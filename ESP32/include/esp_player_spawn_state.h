@@ -86,6 +86,17 @@ EspPlayerSpawnStatus EspPlayerSpawn_prepareInitial(
     uint8_t gameIsLoaded,
     EspPlayerSpawnState* outState);
 
+/* Recovery: target inventory is authenticated while the source still owns
+ * residency; prepare independently requires the newly installed target.
+ * pose=0 selects header (JUNCTION); nonzero is an authenticated entry pose.
+ * Both stages use an identical projection and leave output empty on refusal. */
+EspPlayerSpawnStatus EspPlayerSpawn_preflightRecovery(
+    uint8_t targetMapId, const EspBspInventory* inventory,
+    uint16_t pose, EspPlayerSpawnState* outState);
+EspPlayerSpawnStatus EspPlayerSpawn_prepareRecovery(
+    uint8_t targetMapId, const EspBspInventory* inventory,
+    uint16_t pose, EspPlayerSpawnState* outState);
+
 /*
  * Prepare fresh-map player placement from one already COMMITTED transition.
  *

@@ -9,6 +9,21 @@
 #include <stdio.h>
 #include <string.h>
 #include "esp_player_spawn_state.h"
+#include "esp_recovery_checkpoint.h"
+#include "esp_map_runtime.h"
+#include "esp_map_resident_lifecycle.h"
+static EspMapRuntimeView runtime;
+static int ready=1;
+int EspMapResidentLifecycle_isReady(void){return ready;}
+const EspMapRuntimeView* EspMapRuntime_view(void){return &runtime;}
+static void install(const EspBspInventory* i){
+    runtime.sourceBytes=i->sourceBytes;runtime.sourceCrc32=i->crc32;
+    runtime.arenaBytes=i->plan.persistentBytes;
+    runtime.nodeCount=i->nodes;runtime.lineCount=i->lines;
+    runtime.mapSpriteCount=i->mapSprites;runtime.eventCount=i->events;
+    runtime.byteCodeCount=i->byteCodes;runtime.stringCount=i->strings;
+}
+
 
 static EspBspInventory inventory(void) {
     EspBspInventory i;
@@ -109,6 +124,41 @@ int main(void) {
            ESP_PLAYER_SPAWN_UNSUPPORTED_CONTEXT);
     assert(EspPlayerSpawn_preflightCommitted(&s, &i, 0U, 0U, NULL) ==
            ESP_PLAYER_SPAWN_INVALID);
+    /* Cross-map preflight must not require target residency. The previous
+     * production death route used prepareInitial here and rejected Junction. */
+    i=inventory();
+    memset(&runtime,0,sizeof runtime);
+    EspPlayerSpawnState preview,empty={0};
+    assert(EspPlayerSpawn_prepareInitial(9U,&i,0,0,&out)==ESP_PLAYER_SPAWN_RUNTIME_MISMATCH);
+    assert(EspPlayerSpawn_preflightRecovery(9U,&i,0,&preview)==ESP_PLAYER_SPAWN_OK);
+    assert(preview.tileIndex==33U && preview.angle==192U && preview.targetMapId==9U);
+    assert(EspPlayerSpawn_prepareRecovery(9U,&i,0,&out)==ESP_PLAYER_SPAWN_RUNTIME_MISMATCH);
+    assert(!memcmp(&out,&empty,sizeof out));
+    install(&i);
+    assert(EspPlayerSpawn_prepareRecovery(9U,&i,0,&out)==ESP_PLAYER_SPAWN_OK);
+    assert(!memcmp(&preview,&out,sizeof out));
+    ready=0;
+    assert(EspPlayerSpawn_prepareRecovery(9U,&i,0,&out)==ESP_PLAYER_SPAWN_RUNTIME_MISMATCH);
+    ready=1;
+    /* Qualify every tile and cardinal, including 0/0 (never header fallback). */
+    for(unsigned tile=0;tile<1024;++tile)for(unsigned q=0;q<4;++q){
+        uint16_t pose=EspRecoveryPose_encode((tile%32)*64+32,(tile/32)*64+32,q*64);
+        assert(pose && EspRecoveryPose_valid(pose));
+        assert(EspPlayerSpawn_preflightRecovery(9U,&i,pose,&preview)==ESP_PLAYER_SPAWN_OK);
+        assert(EspPlayerSpawn_prepareRecovery(9U,&i,pose,&out)==ESP_PLAYER_SPAWN_OK);
+        assert(!memcmp(&preview,&out,sizeof out));
+        assert(out.tileIndex==tile && out.angle==q*64 && out.overrideUsed);
+    }
+    assert(EspRecoveryPose_encode(0,32,0)==0U);
+    assert(EspRecoveryPose_encode(32,32,255)==0U);
+    assert(EspRecoveryPose_encode(32,2048,0)==0U);
+    assert(EspPlayerSpawn_preflightRecovery(9U,&i,0x9000,&out)==ESP_PLAYER_SPAWN_SPAWN_INVALID);
+    assert(!memcmp(&out,&empty,sizeof out));
+    i.spawnDirection=1U;
+    assert(EspPlayerSpawn_preflightRecovery(9U,&i,0,&out)==ESP_PLAYER_SPAWN_SPAWN_INVALID);
+    i=inventory();i.crc32^=1U;
+    assert(EspPlayerSpawn_preflightRecovery(9U,&i,0,&out)==ESP_PLAYER_SPAWN_TARGET_MISMATCH);
+    puts("death recovery cross-map preflight + target revalidation + 4096 exact poses PASS");
     puts("native CHANGEMAP spawn preflight: header/override/identity/stats/rollback PASS");
     return 0;
 }

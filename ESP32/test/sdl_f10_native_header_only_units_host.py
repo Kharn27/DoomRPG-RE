@@ -44,6 +44,8 @@ def main() -> None:
         # Normalize *only* that exact additive line for the frozen SDL-F10
         # historical byte oracle; all surrounding original bytes remain pinned.
         if file == "esp_native_startup.c":
+            from death_recovery_p3_history import restore_pre_p3
+            source=restore_pre_p3(file,source.encode()).decode()
             # ARCH-RC9: reverse only two native coordinator reset routes for
             # the frozen pre-SDL-F10 startup-source fingerprint. Runtime
             # START/death reset order stays unchanged.

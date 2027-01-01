@@ -6,6 +6,7 @@
 #include "esp_map_resident_lifecycle.h"
 #include "esp_map_runtime.h"
 #include "esp_player_spawn_state.h"
+#include "esp_recovery_checkpoint.h"
 
 static int inventoryIsComplete(const EspBspInventory* inventory) {
     return inventory != NULL && inventory->sourceBytes != 0U &&
@@ -135,6 +136,41 @@ EspPlayerSpawnStatus EspPlayerSpawn_prepareInitial(
 
     return fillSpawn(targetMapId, targetInventory->loadMapId, 0U,
                      targetInventory, loadType, outState);
+}
+
+EspPlayerSpawnStatus EspPlayerSpawn_preflightRecovery(
+    uint8_t targetMapId, const EspBspInventory* inventory,
+    uint16_t pose, EspPlayerSpawnState* outState) {
+    EspPlayerSpawnStatus status;
+    if(outState) memset(outState,0,sizeof(*outState));
+    if(!outState || !inventory || !EspMapCatalog_isValidId(targetMapId))
+        return ESP_PLAYER_SPAWN_INVALID;
+    if(!inventoryIsComplete(inventory) || inventory->loadMapId == 0U ||
+       inventory->loadMapId > 32U) return ESP_PLAYER_SPAWN_TARGET_MISMATCH;
+    if(!EspRecoveryPose_valid(pose)) return ESP_PLAYER_SPAWN_SPAWN_INVALID;
+    /* A high marker forces fillSpawn's override path even for tile 0/angle 0.
+     * Coordinate bits are identical to the existing native projection. */
+    const uint32_t spawnParam=pose ? 0x80000000U | (pose&0x3ffU) |
+        (((uint32_t)(pose>>10)&3U)<<16) : 0U;
+    status=fillSpawn(targetMapId,inventory->loadMapId,spawnParam,inventory,
+                     ESP_PLAYER_SPAWN_LOAD_FRESH_MAP,outState);
+    if(status==ESP_PLAYER_SPAWN_OK && (outState->angle&63U)){
+        memset(outState,0,sizeof(*outState));
+        return ESP_PLAYER_SPAWN_SPAWN_INVALID;
+    }
+    return status;
+}
+EspPlayerSpawnStatus EspPlayerSpawn_prepareRecovery(
+    uint8_t targetMapId, const EspBspInventory* inventory,
+    uint16_t pose, EspPlayerSpawnState* outState) {
+    const EspPlayerSpawnStatus status=
+        EspPlayerSpawn_preflightRecovery(targetMapId,inventory,pose,outState);
+    if(status!=ESP_PLAYER_SPAWN_OK) return status;
+    if(!inventoryMatchesRuntime(inventory)){
+        memset(outState,0,sizeof(*outState));
+        return ESP_PLAYER_SPAWN_RUNTIME_MISMATCH;
+    }
+    return ESP_PLAYER_SPAWN_OK;
 }
 
 EspPlayerSpawnStatus EspPlayerSpawn_preflightCommitted(

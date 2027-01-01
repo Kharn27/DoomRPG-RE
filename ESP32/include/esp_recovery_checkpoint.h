@@ -13,17 +13,30 @@ typedef struct {
     uint32_t deaths;
     uint8_t mapId;
     uint8_t known;
-    uint8_t reserved[2];
+    uint16_t pose; /* 0 unknown; bit15 present, bits0..9 tile, bits10..11 cardinal */
 } EspRecoveryCheckpoint;
+
+/* A valid tile 0 / angle 0 must not alias unknown or header spawn. */
+#define ESP_RECOVERY_POSE_PRESENT 0x8000U
+static inline int EspRecoveryPose_valid(uint16_t pose) {
+    return pose == 0U || (pose & 0xf000U) == ESP_RECOVERY_POSE_PRESENT;
+}
+static inline uint16_t EspRecoveryPose_encode(int32_t x, int32_t y, int32_t angle) {
+    if (x < 32 || x > 2016 || y < 32 || y > 2016 ||
+        (x & 63) != 32 || (y & 63) != 32 ||
+        angle < 0 || angle > 192 || (angle & 63)) return 0U;
+    return (uint16_t)(ESP_RECOVERY_POSE_PRESENT | ((uint32_t)x >> 6) |
+        (((uint32_t)y >> 6) << 5) | (((uint32_t)angle >> 6) << 10));
+}
 
 static inline int EspRecoveryCheckpoint_valid(
     const EspRecoveryCheckpoint* r, uint8_t mapId) {
     if (!r || !mapId || r->mapId != mapId || r->known > 1U ||
-        r->reserved[0] || r->reserved[1]) return 0;
+        !EspRecoveryPose_valid(r->pose)) return 0;
     if (!r->known) {
         EspNativeGameplayPlayerState empty;
         memset(&empty, 0, sizeof(empty));
-        return memcmp(&r->entry, &empty, sizeof(empty)) == 0;
+        return r->pose==0U && memcmp(&r->entry, &empty, sizeof(empty)) == 0;
     }
     const EspNativeGameplayPlayerState* p = &r->entry;
     const uint32_t hp = p->param1 & 255U, maxHp = (p->param1 >> 8) & 255U;

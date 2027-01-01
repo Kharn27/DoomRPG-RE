@@ -2907,7 +2907,7 @@ bool saveNow(void) {
            (unsigned long)tail->monsterPositions.stateFNV1a,
            (unsigned int)tail->monsterActivation.activeOrderCount,
            (unsigned long)tail->monsterActivation.stateFNV1a);
-    printf("[DEATHCOUNT] SAVE total=%lu knownEntry=%u\n",(unsigned long)recoveryWorkspace()->deaths,(unsigned)recoveryWorkspace()->known);
+    printf("[DEATHCOUNT] SAVE total=%lu knownEntry=%u pose=%04x\n",(unsigned long)recoveryWorkspace()->deaths,(unsigned)recoveryWorkspace()->known,(unsigned)recoveryWorkspace()->pose);
     printf("[NOTE] SAVE version=15 bytes=%u history=exact\n",(unsigned)notebookWorkspace->length);
     printf("[NATIVESAVE] HISTORY version=15 known=%u bytes=%u\n",(unsigned)historyWorkspace.world.lifecycle.orderKnown,(unsigned)sizeof(historyWorkspace));
     free(tail);
@@ -3502,8 +3502,8 @@ bool loadNow(void) {
         if(loadingPresentation)EspNativeTransitionPresentation_abortLoading("RECOVERY");
         return false;
     }
-    printf("[DEATHCOUNT] LOAD total=%lu knownEntry=%u history=%s\n",
-        (unsigned long)recoveryWorkspace()->deaths,(unsigned)recoveryWorkspace()->known,
+    printf("[DEATHCOUNT] LOAD total=%lu knownEntry=%u pose=%04x history=%s\n",
+        (unsigned long)recoveryWorkspace()->deaths,(unsigned)recoveryWorkspace()->known,(unsigned)recoveryWorkspace()->pose,
         record->version>=kVersionV15?"saved":"unknown");
     historyPending=record->version>=kVersionV13;
     printf("[NOTE] LOAD version=%u bytes=%u history=%s\n",(unsigned)record->version,
@@ -4757,7 +4757,8 @@ extern "C" int EspNativeGameplaySave_cydTestMissionReload(
     EspRecoveryCheckpoint savedRecovery{},dirtyRecovery{},restoredRecovery{};
     const auto* view=EspPlayerView_view();
     const uint8_t recoveryMap=view?view->targetMapId:0U;
-    bool ok=EspNativeGameplayPlayerDeath_snapshotRecovery(recoveryMap,&savedRecovery);
+    bool ok=EspNativeGameplayPlayerDeath_snapshotRecovery(recoveryMap,&savedRecovery)&&
+        savedRecovery.known&&savedRecovery.pose!=0U;
     if(ok){
         savedRecovery.deaths=3U;
         ok=EspNativeGameplayPlayerDeath_restoreRecovery(recoveryMap,&savedRecovery)!=0;
@@ -4790,6 +4791,7 @@ extern "C" int EspNativeGameplaySave_cydTestMissionReload(
     if(ok){
         const char dirtyNote[]="dirty||";
         dirtyRecovery=savedRecovery;dirtyRecovery.deaths=9U;
+        dirtyRecovery.pose^=1U;dirtyRecovery.entry.credits^=1U;
         ok=EspNativeGameplayPlayerDeath_restoreRecovery(recoveryMap,&dirtyRecovery)&&
            EspNotebookCheckpoint_capture(notebookWorkspace,dirtyNote,sizeof(dirtyNote)-1U)&&
            EspNativeGameplayNotePrefix_restore(notebookWorkspace);
@@ -4831,10 +4833,10 @@ extern "C" int EspNativeGameplaySave_cydTestMissionReload(
             : noteLength==0U;
         const bool recoveryOk=EspNativeGameplayPlayerDeath_snapshotRecovery(recoveryMap,&restoredRecovery)&&
             (version==12U ? !memcmp(&savedRecovery,&restoredRecovery,sizeof savedRecovery) :
-                           !restoredRecovery.known&&restoredRecovery.deaths==0U);
-        printf("[DEATHCOUNT] RUNNER-RELOAD %s version=%u saved=3 dirty=9 loaded=%lu entry=%s\n",
+                           !restoredRecovery.known&&restoredRecovery.pose==0U&&restoredRecovery.deaths==0U);
+        printf("[DEATHCOUNT] RUNNER-RELOAD %s version=%u saved=3 dirty=9 loaded=%lu entry=%s pose=%04x\n",
             recoveryOk?"PASS":"FAIL",(unsigned)(version==12U?15U:version),
-            (unsigned long)restoredRecovery.deaths,restoredRecovery.known?"known":"unknown");
+            (unsigned long)restoredRecovery.deaths,restoredRecovery.known?"known":"unknown",(unsigned)restoredRecovery.pose);
         ok=noteOk&&recoveryOk&&EspNativeGameplayPlayerState_snapshot(&player)&&
             !memcmp(&player,expectedPlayer,sizeof player)&&
             EspNativeGameplayMonsterDrop_snapshot(&drops)&&
