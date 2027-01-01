@@ -80,8 +80,8 @@ typedef struct EspNativeGameplayPlayerDeathState_s {
 } EspNativeGameplayPlayerDeathState;
 
 static EspNativeGameplayPlayerDeathState deathState;
-/* Sector-entry recovery point is RAM-only (52 B), never an implicit save.
- * Captured after the first playable WORLD frame, once per native session. */
+/* Recovery baseline (52 B); only captured at fresh WORLD admission.
+ * A loaded session may have no trusted historical baseline. */
 static EspNativeGameplayPlayerState entryPlayer;
 static uint8_t entryMapId;
 static uint8_t entryCaptured;
@@ -234,7 +234,7 @@ static int paintClassicDeathMenu(void) {
         const int enabled =
             (row == 0 && deathState.loadAvailable != 0U) ||
             (row == 1 && entryMapId != ESP_MAP_ID_INTRO &&
-             deathState.preDeathCaptured != 0U) ||
+             entryCaptured != 0U) ||
             (row == 2 && entryCaptured != 0U) || row == 3;
 
         /* First JUNCTION tap in late sectors must remain visible after
@@ -335,7 +335,7 @@ static int paintDeathMenu(void){
         report.loadEnabled=deathState.loadAvailable;
         report.retryEnabled=entryCaptured;
         report.mapId=entryMapId;
-        report.junctionEnabled=entryMapId!=ESP_MAP_ID_INTRO&&deathState.preDeathCaptured;
+        report.junctionEnabled=entryMapId!=ESP_MAP_ID_INTRO&&entryCaptured;
         report.junctionConfirm=deathState.junctionConfirm;
         deathState.graphical=EspPlayerDeath_present(&report)?1U:0U;
         printf("[DEATHUI] REPORT mode=%s cause=%s location=%s time=%s enemies=%s secrets=%s itemsUsed=%s xp=%s load=%u retry=%u map=%u junction=%u confirm=%u\n",
@@ -356,23 +356,30 @@ void EspNativeGameplayPlayerDeath_reset(void) {
     entryCaptured = 0U;
 }
 
-/* One capture per activated native session. After manual LOAD this is the
- * resumed session pose/resources, not a fabricated historical sector autosave.
- * RETRY still rebuilds the complete BSP from its immutable PAK source. */
-int EspNativeGameplayPlayerDeath_captureEntry(void) {
+/* A resumed SAVE can include gains from a partially consumed world. It is
+ * not safe to pair that player state with a rebuilt world. Record the map
+ * identity for the death menu, but leave fresh-world recovery unavailable
+ * until a genuine fresh entry or a validated historical baseline exists. */
+int EspNativeGameplayPlayerDeath_captureEntry(int resumed) {
     const EspPlayerViewState* view = EspPlayerView_view();
-    if (entryCaptured) return 1;
     if (deathState.active || view == NULL || view->active != 1U ||
         !EspMapCatalog_isValidId(view->targetMapId) ||
-        view->viewX != view->destX || view->viewY != view->destY ||
-        !EspNativeGameplayPlayerState_snapshot(&entryPlayer) ||
-        (entryPlayer.param1 & 0xffU) == 0U) return 0;
+        view->viewX != view->destX || view->viewY != view->destY) return 0;
+    if (entryMapId != 0U) return entryMapId == view->targetMapId;
+    if (!resumed &&
+        (!EspNativeGameplayPlayerState_snapshot(&entryPlayer) ||
+         (entryPlayer.param1 & 0xffU) == 0U)) return 0;
     entryMapId = view->targetMapId;
-    entryCaptured = 1U;
-    printf("[DEATHROUTE] ENTRY map=%u playerFNV=%08x bytes=%u source=first-native-session-frame\n",
-           (unsigned int)entryMapId,
-           (unsigned int)EspNativeGameplayPlayerState_fingerprint(),
-           (unsigned int)sizeof(entryPlayer));
+    entryCaptured = resumed ? 0U : 1U;
+    if (entryCaptured) {
+        printf("[DEATHROUTE] ENTRY map=%u playerFNV=%08x bytes=%u source=fresh-native-session-frame\n",
+               (unsigned int)entryMapId,
+               (unsigned int)EspNativeGameplayPlayerState_fingerprint(),
+               (unsigned int)sizeof(entryPlayer));
+    } else {
+        printf("[DEATHROUTE] ENTRY map=%u provenance=unknown source=manual-load freshWorldRecovery=no\n",
+               (unsigned int)entryMapId);
+    }
     return 1;
 }
 
@@ -435,7 +442,7 @@ static int handleDeathTap(int logicalX,int logicalY,int physicalX,int physicalY)
     if ((action == DEATH_MENU_LOAD && !deathState.loadAvailable) ||
         (action == DEATH_MENU_JUNCTION &&
          (entryMapId == ESP_MAP_ID_INTRO ||
-          !deathState.preDeathCaptured)) ||
+          !entryCaptured)) ||
         (action == DEATH_MENU_RETRY && !entryCaptured)) return 0;
     if (action != DEATH_MENU_JUNCTION) deathState.junctionConfirm = 0U;
     deathState.pendingAction = (uint8_t)action;
@@ -602,10 +609,9 @@ int EspNativeGameplayPlayerDeath_service(struct DoomRPG_s* doomRpgBase) {
             return 1;
         }
         if (action == DEATH_MENU_JUNCTION) {
-            EspNativeGameplayPlayerState recovered;
             const uint8_t sourceMap = entryMapId;
             if (sourceMap == ESP_MAP_ID_INTRO ||
-                !deathState.preDeathCaptured) return 1;
+                !entryCaptured) return 1;
             /* Legacy after the destroyed Junction asks for confirmation
              * before returning to normal Junction. Keep the native contract
              * visible without importing desktop MenuSystem states. */
@@ -616,13 +622,10 @@ int EspNativeGameplayPlayerDeath_service(struct DoomRPG_s* doomRpgBase) {
                        (unsigned int)sourceMap);
                 return 1;
             }
-            recovered = deathState.preDeathPlayer;
-            recovered.param1 = (recovered.param1 & ~0xffU) |
-                ((recovered.param1 >> 8) & 0xffU); /* full HP */
             if (EspNativeStartup_queueDeathRoute(
-                    ESP_MAP_ID_JUNCTION, &recovered)) {
+                    ESP_MAP_ID_JUNCTION, &entryPlayer)) {
                 deathState.routeQueued = 1U;
-                printf("[DEATHMENU] DISPATCH action=JUNCTION target=%u route=PAK-fresh-map player=predeath-recovered saveWrite=no\n",
+                printf("[DEATHMENU] DISPATCH action=JUNCTION target=%u route=PAK-fresh-map player=entry-snapshot saveWrite=no\n",
                        (unsigned int)ESP_MAP_ID_JUNCTION);
             } else {
                 printf("[DEATHMENU] REFUSED action=JUNCTION reason=unsafe-native-entry menu=retained\n");

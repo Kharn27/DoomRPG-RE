@@ -526,6 +526,13 @@ P2_CLEAN_WIRING_EDITS = {
 }
 
 def restore_pre_perf_game_p2a(name, data):
+    # Death recovery provenance gates fresh-map rebuild after manual LOAD.
+    # Reverse only that call argument for frozen pre-SDL source checks.
+    if name == "esp_native_resident_gameplay.c":
+        new = b"EspNativeGameplayPlayerDeath_captureEntry(resumed != 0U)"
+        old = b"EspNativeGameplayPlayerDeath_captureEntry()"
+        assert data.count(new) == 1, (name, "death recovery provenance inverse")
+        data = data.replace(new, old, 1)
     from native_revival_fx_history import restore_pre_native_revival_fx
     data = restore_pre_native_revival_fx(name, data)
     from subtype10_b5mc2b3b2c4_history import restore_pre_subtype10_collected

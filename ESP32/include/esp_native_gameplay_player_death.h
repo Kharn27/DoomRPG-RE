@@ -17,8 +17,9 @@ typedef enum EspNativeGameplayPlayerDeathPhase_e {
 } EspNativeGameplayPlayerDeathPhase;
 
 void EspNativeGameplayPlayerDeath_reset(void);
-/* Capture the compact RAM-only sector-entry player when WORLD becomes active. */
-int EspNativeGameplayPlayerDeath_captureEntry(void);
+/* Record the session identity when WORLD becomes active. Only fresh entry is
+ * provenance for a fresh-world recovery; a resumed manual save is not. */
+int EspNativeGameplayPlayerDeath_captureEntry(int resumed);
 /* Restore tappable death menu only after failed non-destructive route preflight. */
 void EspNativeGameplayPlayerDeath_cancelQueuedRoute(void);
 int EspNativeGameplayPlayerDeath_isActive(void);

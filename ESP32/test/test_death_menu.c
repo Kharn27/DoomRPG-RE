@@ -134,7 +134,7 @@ static int colorCount(int top, int bottom, uint16_t color) {
         for (int x = 0; x < 160; ++x) count += pixel(x, y) == color;
     return count;
 }
-static void start(DoomRPG_t* doom, int hasSave, uint8_t mapId) {
+static void startSession(DoomRPG_t* doom, int hasSave, uint8_t mapId, int resumed) {
     EspNativeGameplayPlayerDeath_reset();
     memset(&view, 0, sizeof(view)); memset(&hud, 0, sizeof(hud));
     memset(&player, 0, sizeof(player));
@@ -147,7 +147,16 @@ static void start(DoomRPG_t* doom, int hasSave, uint8_t mapId) {
     player.weapon = 3; /* Chosen with the native weapon grid before death. */
     player.ammo[2] = 17;
     player.param1 = 8U | (34U << 8) | (12U << 16) | (23U << 24);
-    assert(EspNativeGameplayPlayerDeath_captureEntry());
+    player.currentXP = 20U;
+    player.credits = 5U;
+    player.inventory[0] = 1U;
+    assert(EspNativeGameplayPlayerDeath_captureEntry(resumed));
+    /* Simulate gains in the now-consumed world before the lethal hit. */
+    player.currentXP = 90U;
+    player.credits = 60U;
+    player.inventory[0] = 4U;
+    player.ammo[2] = 33U;
+    assert(EspNativeGameplayPlayerDeath_captureEntry(resumed)); /* no recapture */
     player.param1 &= ~0xffU; /* Lethal hit committed before death arm. */
     automapOwnsScreen = failLiveHud = liveHudRepaints = 0;
     available = hasSave; clockMs = 0; presents = 0;
@@ -172,6 +181,9 @@ static void start(DoomRPG_t* doom, int hasSave, uint8_t mapId) {
     assert(EspNativeGameplayPlayerDeath_service(doom));
     assert(EspNativeGameplayPlayerDeath_isMenuReady());
     assert(pixels[0] == 0xdead && pixels[160 * 120 + 1] == 0xdead);
+}
+static void start(DoomRPG_t* doom, int hasSave, uint8_t mapId) {
+    startSession(doom, hasSave, mapId, 0);
 }
 static void preview(const char* path) {
     FILE* f = fopen(path, "wb"); assert(f);
@@ -283,6 +295,8 @@ int main(int argc, char** argv) {
     assert(deathRoutes == routesBefore + 1 &&
            lastRouteMap == ESP_MAP_ID_INTRO &&
            (lastRoutePlayer.param1 & 0xffU) == 8U);
+    assert(lastRoutePlayer.currentXP == 20U && lastRoutePlayer.credits == 5U &&
+           lastRoutePlayer.inventory[0] == 1U && lastRoutePlayer.ammo[2] == 17U);
     assert(!EspNativeGameplayPlayerDeath_handleTap(80, 108));
 
     start(&doom, 0, ESP_MAP_ID_INTRO);
@@ -293,16 +307,32 @@ int main(int argc, char** argv) {
     assert(exitRequests == exitsBefore + 1);
     assert(EspNativeGameplayPlayerDeath_isMenuReady());
 
-    /* Non-intro Junction recovers pre-death resources and max HP. */
+    /* Fresh-world recovery restores the fresh-entry state, not earned loot. */
     start(&doom, 0, 2U);
     assert(colorCount(60, 66, 0xfe8aU) > 40); /* JUNCTION enabled */
     assert(EspNativeGameplayPlayerDeath_handleTap(80, 60));
     assert(EspNativeGameplayPlayerDeath_service(&doom));
     assert(lastRouteMap == ESP_MAP_ID_JUNCTION);
-    assert((lastRoutePlayer.param1 & 0xffU) == 34U);
+    assert((lastRoutePlayer.param1 & 0xffU) == 8U);
+    assert(lastRoutePlayer.currentXP == 20U && lastRoutePlayer.credits == 5U &&
+           lastRoutePlayer.inventory[0] == 1U && lastRoutePlayer.ammo[2] == 17U);
     assert(lastRoutePlayer.weapon == 3U &&
            lastRoutePlayer.weapons == (1U << 3));
     assert(!EspNativeGameplayPlayerDeath_handleTap(80, 108));
+
+    /* The loaded player's gains cannot be used with a regenerated world.
+     * LOAD still remains selectable and neither unsafe route queues anything. */
+    startSession(&doom, 1, 2U, 1);
+    const int routesBeforeResume = deathRoutes;
+    assert(colorCount(60, 66, 0x9cd3U) > 40);
+    assert(colorCount(81, 87, 0x9cd3U) > 40);
+    assert(!EspNativeGameplayPlayerDeath_handleTap(80, 60));
+    assert(!EspNativeGameplayPlayerDeath_handleTap(80, 84));
+    assert(EspNativeGameplayPlayerDeath_service(&doom));
+    assert(deathRoutes == routesBeforeResume);
+    assert(EspNativeGameplayPlayerDeath_handleTap(80, 40));
+    assert(EspNativeGameplayPlayerDeath_service(&doom));
+    assert(selectorActive);
 
     /* Post-Junction zones use the legacy safety confirmation. */
     start(&doom, 0, 10U);

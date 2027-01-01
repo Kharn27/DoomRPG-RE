@@ -2286,7 +2286,7 @@ static void EspNativeResidentGameplay_serviceBody(struct DoomRPG_s* doomRpgBase)
             gameplayState.firstWorldPresentArmed = 0U;
             gameplayState.checkpointResumeArmed = 0U;
             gameplayState.active = 1U;
-            if (!EspNativeGameplayPlayerDeath_captureEntry()) {
+            if (!EspNativeGameplayPlayerDeath_captureEntry(resumed != 0U)) {
                 disableGameplay("death-sector-entry-snapshot");
                 return;
             }
