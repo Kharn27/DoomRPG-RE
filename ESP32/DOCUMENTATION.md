@@ -309,6 +309,27 @@ SD-backed art reads must follow shared I/O arbitration. Native brightness/config
 persistence is separate from checkpoint storage. Use source and artwork-specific
 guides for exact naming and delivery constraints.
 
+HD inventory uses two discrete touch edges: first tap selects and arms an
+eligible item, second tap on the same slot confirms via the shared HUB
+transaction. USE/READ remains explicit confirmation; change of target, page
+redraw or confirmation clears the previous admission. Passive keys and empty
+slots cannot consume objects. The healing eligibility predicate is shared by
+touch admission, USE rendering and the final transaction, including logical
+fallback. Small/large medkits require HP below maximum; the soul sphere requires
+HP or armor below maximum. A refused action consumes neither quantity nor turn.
+The four unavailable access cards reuse one 506-B monochrome ROM sprite derived
+from approved inventory art; owned variants retain their colors.
+
+CYD qualification (1 Jan 2027, [PR #548](https://github.com/Kharn27/DoomRPG-RE/pull/548)):
+ed7c584 double tap and uniform cards accepted by user; 7d565b4
+(`platformio-device-monitor-270101-134131.log`, inverted Classic) ten refused
+taps on slot0 with three medkits, player FNV 1831b969 unchanged at HUB close
+and reopen. Credits completed by timer with audio on, 16 blocks / 240 rows,
+eight PDM summaries with no reported errors, drops or clipping. V13 slot1
+loaded with Notebook history unknown. The final log qualifies the full-health
+refusal, not a damaged-player or soul-sphere hardware use; those eligibility
+combinations are covered by the host tests.
+
 References: [UI/artwork](reference/ui-and-artwork.md),
 [SD credits guide](SD_BOOT_CREDITS.md), [artwork index](../artwork/README.md).
 
