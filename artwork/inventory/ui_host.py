@@ -54,6 +54,11 @@ with tempfile.TemporaryDirectory(prefix="inventory-ui-") as directory:
     # Exact unmodified compositor source; only external LCD/heap/clock/audio
     # adapters are replaced. No fake asset decoder or fake font.
     renderer=(ROOT/"ESP32/src/esp_inventory_ui.cpp").read_text()
+    hub=(ROOT/"ESP32/src/esp_native_gameplay_hub.c").read_text()
+    guard=hub.index("if (!EspInventoryUi_canUse(&before, slot))")
+    assert guard<hub.index("EspNativeGameplayMonsterTurn_canRequestPassTurn()",guard)
+    assert guard<hub.index("--after.inventory[slot]",guard)
+
     # Independently unpack the committed canonical BMP and compare the exact
     # native atlas cells with the renderer's immutable INDEX4 data.
     from PIL import Image
@@ -182,7 +187,7 @@ int main(){
             for(unsigned i=0;i<=10;++i)if(inside(expectedRects[i],x*2,y*2)){assert(e==255);e=i;}
         assert(EspInventoryUi_hit(x,y)==e);
     }
-    EspNativeGameplayPlayerState p{};p.active=1;
+    EspNativeGameplayPlayerState p{};p.active=1;p.param1=20U|(30U<<8)|(8U<<16)|(15U<<24);
     for(unsigned mask=0;mask<32;++mask){
         for(unsigned i=0;i<5;++i)p.inventory[i]=(mask&(1U<<i))?99:0;
         unsigned row=1;
@@ -193,6 +198,50 @@ int main(){
         assert(EspInventoryUi_legacyRow(&p,5)==0&&EspInventoryUi_canUse(&p,5));
         assert(!EspInventoryUi_canUse(&p,6)&&EspInventoryUi_legacyRow(&p,6)==255);
     }
+    // Two distinct touch edges: initial highlight does not arm READ; changing
+    // slot arms the new target, never consumes the former. Footer stays valid.
+    for(unsigned mask=0;mask<32;++mask){
+        for(unsigned i=0;i<5;++i)p.inventory[i]=(mask&(1U<<i))?1:0;
+        const auto before=p;
+        for(uint8_t first=0;first<6;++first)for(uint8_t next=0;next<6;++next){
+            uint8_t focus=5,armed=0;
+            assert(EspInventoryUi_tap(&p,first,&focus,&armed)==ESP_INVENTORY_TAP_FOCUS);
+            assert(focus==first&&armed==EspInventoryUi_canUse(&p,first));
+            const bool confirm=first==next&&EspInventoryUi_canUse(&p,next);
+            assert(EspInventoryUi_tap(&p,next,&focus,&armed)==
+                   (confirm?ESP_INVENTORY_TAP_ACTIVATE:ESP_INVENTORY_TAP_FOCUS));
+            assert(focus==next);
+            if(confirm){
+                assert(!armed);
+                assert(EspInventoryUi_tap(&p,next,&focus,&armed)==ESP_INVENTORY_TAP_FOCUS);
+            }
+            assert(EspInventoryUi_tap(&p,ESP_INVENTORY_USE,&focus,&armed)==
+                   (EspInventoryUi_canUse(&p,next)?ESP_INVENTORY_TAP_ACTIVATE:ESP_INVENTORY_TAP_IGNORE));
+        }
+        assert(!memcmp(&before,&p,sizeof(p)));
+    }
+    // Full HP blocks both medkits; sphere remains eligible with either
+    // missing HP or armor. Exercise both touch confirmations and footer.
+    for(unsigned mask=0;mask<8;++mask)
+        for(unsigned hpFull=0;hpFull<2;++hpFull)
+            for(unsigned armorFull=0;armorFull<2;++armorFull){
+                p.param1=(hpFull?30U:29U)|(30U<<8)|((armorFull?15U:14U)<<16)|(15U<<24);
+                for(unsigned i=0;i<3;++i)p.inventory[i]=(mask&(1U<<i))?1:0;
+                for(uint8_t slot=0;slot<3;++slot){
+                    const bool eligible=p.inventory[slot]&&(!hpFull||(slot==2&&!armorFull));
+                    assert(EspInventoryUi_canUse(&p,slot)==eligible);
+                    const auto before=p;
+                    uint8_t focus=5,armed=0;
+                    assert(EspInventoryUi_tap(&p,slot,&focus,&armed)==ESP_INVENTORY_TAP_FOCUS);
+                    assert(armed==eligible);
+                    assert(EspInventoryUi_tap(&p,slot,&focus,&armed)==
+                           (eligible?ESP_INVENTORY_TAP_ACTIVATE:ESP_INVENTORY_TAP_FOCUS));
+                    assert(EspInventoryUi_tap(&p,ESP_INVENTORY_USE,&focus,&armed)==
+                           (eligible?ESP_INVENTORY_TAP_ACTIVATE:ESP_INVENTORY_TAP_IGNORE));
+                    assert(!memcmp(&before,&p,sizeof(p)));
+                }
+            }
+    p.param1=20U|(30U<<8)|(8U<<16)|(15U<<24);
     TFT_eSPI zero,one,max,ref,regional;
     memset(p.inventory,0,5);draw(zero,p,5,255,true);
     memset(p.inventory,1,5);draw(one,p,5,255,true);
@@ -202,6 +251,18 @@ int main(){
         assert(!equalRect(zero,one,q)&&!equalRect(one,max,q));
     }
     assert(equalRect(zero,max,expectedRects[5])); // no Notebook counter
+    p.keys=0;draw(ref,p,5,255,true);
+    // Equal neutral pixels, including logo/chassis, for all unavailable cards.
+    // The second slot's extra edge row repeats the canonical final row.
+    const auto canonical=expectedRects[16];
+    for(unsigned i=0;i<4;++i){
+        const auto q=expectedRects[16+i];
+        for(int y=0;y<q.b-q.t;++y)for(int x=0;x<q.r-q.l;++x){
+            const auto v=ref.pixels[(q.t+y)*320+q.l+x];
+            assert(v==ref.pixels[(canonical.t+std::min(y,21))*320+canonical.l+x]);
+            assert((v>>11)==(v&31)); // neutral RGB565 red/blue
+        }
+    }
     for(unsigned mask=0;mask<16;++mask){
         p.keys=0;draw(ref,p,5,255,true);
         p.keys=mask;draw(regional,p,5,255,true);
@@ -407,7 +468,7 @@ int main(){
     assert(!EspInventoryUi_draw(&regional,&p,6,255,true,false));
     assert(!EspInventoryUi_draw(&regional,&p,5,6,true,false));
     assert(regional.writes==writes&&pumps>0);
-    puts("PASS INVENTORY production compositor: all 19200 touch positions, 32 ownership masks, 0/1/99 counters, 16 key masks, 3 themes, all regional/pulse pixel parity, exact scratch release, allocation refusal");
+    puts("PASS INVENTORY production compositor: all 19200 touch positions, 32 ownership masks, 1152 two-tap paths, identical neutral key faces, 0/1/99 counters, 16 key masks, 3 themes, all regional/pulse pixel parity, exact scratch release, allocation refusal");
     // Same selected slot, same label, ownership changes only its enabled state.
     // The disabled face may change, the chassis outside its chamfer must not.
     for(theme=0;theme<3;++theme){

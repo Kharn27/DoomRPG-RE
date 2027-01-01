@@ -7,6 +7,8 @@ PARENT = {'esp_native_gameplay_session.c': 'e162300ce456b92297a1703d10600332ca94
 CURRENT = {'esp_native_gameplay_session.c': '2186dd8f1c1a1bf9c42aa2e77959e54c18adafc2', 'esp_native_gameplay_monster_activation_gate.c': '8091b2f4b3aead52c23ff7c11f405c208fa4f181', 'esp_native_gameplay_monster_combat.c': '2c839819539f2362ac860fce7b61f982f9451af6', 'esp_native_gameplay_monster_active_sequence.c': 'd09a1e07c10466b42d8f7f8c448306254b4a2061', 'esp_native_subtype10_world.c': '9f677c07fa8c993b191b6e9b6b4d65ff10f495d7', 'esp_native_gameplay_save.cpp': 'e370b9663d61753f16bbb919b496075cf099cfc1'}
 
 def restore_pre_native_save_v13(name, data):
+    from notebook_v14_history import restore_pre_notebook_v14
+    data = restore_pre_notebook_v14(name,data)
     from load_save_selector_history import restore_pre_load_save_selector
     data = restore_pre_load_save_selector(name,data)
     from native_revival_fx_history import restore_pre_native_revival_fx
