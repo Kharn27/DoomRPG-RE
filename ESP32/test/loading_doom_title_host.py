@@ -68,6 +68,8 @@ harness = r"""
 typedef struct EspNativeLoadingTitleFont_s {
     uint8_t ink[LOADING_TITLE_INK_BYTES];
     uint16_t palette[16];
+    uint16_t authoredPalette[16];
+    uint8_t authoredTheme;
     uint8_t ready, neutral, fromSd;
 } EspNativeLoadingTitleFont;
 static struct {
@@ -75,6 +77,7 @@ static struct {
 } presentation;
 static uint16_t fb[DOOMRPG_LOGICAL_WIDTH * DOOMRPG_LOGICAL_HEIGHT];
 static unsigned writes, fallbackCalls, activeTheme;
+static uint8_t EspMainMenuSkin_getTheme(void){return (uint8_t)activeTheme;}
 static uint16_t EspMainMenuSkin_letterTone(int row, int rows) {
     const uint16_t tone[3][3] = {
         {0x1812U,0x7a60U,0xffe0U}, /* classic: blue to amber */
@@ -136,6 +139,14 @@ int main(void) {
     drawLoadingTitle();
     phosphoreTop=fb[32*160+left+2];
     assert(phosphoreTop!=classicTop && phosphoreTop!=infernoTop);
+    presentation.titleFont.authoredTheme=3U;
+    presentation.titleFont.authoredPalette[1]=0x1234U;
+    drawLoadingTitle();
+    assert(fb[32*160+left+2]==0x1234U && fb[45*160+left+2]==0x1234U);
+    activeTheme=0U;
+    drawLoadingTitle();
+    assert(fb[32*160+left+2]==classicTop);
+    presentation.titleFont.authoredTheme=0U;
     /* Colored source path matches MENU_MAIN's tint policy too. */
     presentation.titleFont.neutral=0U;
     presentation.titleFont.palette[1]=0x7befU;

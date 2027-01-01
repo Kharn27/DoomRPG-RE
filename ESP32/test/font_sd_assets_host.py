@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Validate the user-selected neutral Doom atlases on SD without touching assets.
 
-The archived colored BMPs are artist references. Only a.bmp and
-larger_font.bmp are read by the native font owner at runtime.
+Neutral atlases stay unchanged; the three authored theme palettes
+share the exact small-font index plane.
 """
 from pathlib import Path
 import hashlib
@@ -62,8 +62,7 @@ for char, expected_count in (("a", 80), ("o", 81)):
     x0,y0 = (index%16)*13, (index//16)*17
     count = sum(large_pixel(x0+x,y0+y)!=2 for y in range(17) for x in range(13))
     assert count == expected_count,(char,count)
-# These are optional on-card reference aliases, not selected by the
-# runtime font owner. Do not delete assets the user intentionally uploaded.
+# Keep the original colored artwork and the separate large-font archive.
 ALIASES = {
     "a_doom.bmp": "e088bb3f65f9314e394443dc659c643fd4cca0cd10fd5782d9b698ca16f8deae",
     "larger_font_doom.bmp": "faa893a06e63a9ca0e223cf2bcc5216950db600a437b01ab68a156eb1b8a4908",
@@ -74,5 +73,13 @@ for name, sha in ALIASES.items():
         assert hashlib.sha256(p.read_bytes()).hexdigest() == sha, name
 native = (ROOT/"ESP32/src/esp_native_font_sd.cpp").read_text()
 assert '"/doomrpg/img/a.bmp"' in native and '"/doomrpg/img/larger_font.bmp"' in native
-assert "larger_font_doom" not in native and "a_doom" not in native
-print("FONT-SD ASSET PASS: 96 neutral cells, 21,216 projected pixels, transparent indexes, original aliases ignored")
+assert "larger_font_doom" not in native
+for name in ("a_doom.bmp","a_inferno.bmp","a_phosphore.bmp"):
+    data = (SD/name).read_bytes()
+    assert len(data)==5302 and data[:54]==small[:54] and data[118:]==small[118:]
+    assert data[54:66]==small[54:66]  # transparent, white, black
+    colors = [((data[i+2]&0xf8)<<8)|((data[i+1]&0xfc)<<3)|(data[i]>>3)
+              for i in range(54,118,4)]
+    assert len(set(colors))==16
+    assert f'"/doomrpg/img/{name}"' in native
+print("FONT-SD ASSET PASS: 96 neutral cells, 21,216 projected pixels, transparent indexes, authored palettes share exact neutral indices")

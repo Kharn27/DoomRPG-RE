@@ -91,13 +91,13 @@ observe(sequence, "monster->subtype == ACTIVESEQ_SUBTYPE_SPECIAL_AI", "main Acti
 observe(movement, "monster->subtype == MOVE_SUBTYPE_SPECIAL_AI", "main Movement")
 observe(publish, "monster->subtype == PUBLISH_MOVE_SPECIAL_AI", "main MovementPublish")
 observe(turn, "monster->subtype == TURN_SUBTYPE_SPECIAL_AI", "main MonsterTurn")
-observe(movement, "legacyFallbackAttack=deferred", "main Movement/no-move")
+observe(movement, "legacyFallbackAttack=publication-pending", "main Movement/no-move")
 observe(turn, "targets a traced destructible instead of the player", "main MonsterTurn")
 observe(post, "monster->subtype != 4U && monster->subtype != 13U", "main ThreeGoalTurn")
 observe(post, "calcPath-special-plane-corpus-needed", "main ThreeGoalTurn")
 for subtype in (7, 8, 12, 13):
-    observe(combat, "(1U << %d)" % subtype, "main SPECIAL_DEATH_MASK")
-observe(combat, "if (lethal && specialDeath(target->subtype))", "main MonsterCombat")
+    observe(combat, "(1U << %d)" % subtype, "shared special-death mask (not an admission verdict)")
+observe(combat, "if (lethal && specialDeath(target->subtype) && !deathBlast)", "main MonsterCombat")
 observe(visual, "EspNativeMonsterProjectile204_attackOwned", "main AttackVisual")
 observe(audio, "nextAudioRandom(void)", "main monster audio RNG")
 
@@ -105,10 +105,19 @@ assert len(legacy_weapons) == len(legacy_wp) == 28
 assert len(expected_shots) == len(expected_phase) == 14
 assert all(1 <= n <= 3 for n in expected_shots)
 
+# Current production capability, distinct from the historical mask and
+# runner-specific exclusions. These are source witnesses, not parity claims.
+radius = read(ROOT / "ESP32/include/esp_native_gameplay_monster_combat.h")
+require(radius, "case 7U:", "native radius dispatch")
+require(radius, "ESP_NATIVE_RADIUS_DEATH_PREPARED_FAMILY : ESP_NATIVE_RADIUS_DEATH_UNOWNED", "native radius dispatch")
+require(radius, "case 8U: case 12U: case 13U:", "native radius dispatch")
+require(combat, "targetBefore.subtype==7U && preparedDirectDeathReady", "native direct admission")
+require(combat, "EspNativeGameplayActionEngine_prepareDeathBlast", "native direct death blast")
+require(sequence, "EspNativeGameplayMonsterCombat_tryReviveNearby", "native revival admission")
 special = {
     1: "post-move-melee", 4: "three-goal#439", 5: "post-move-melee",
-    7: "special-death-blocked", 8: "special-death-blocked",
-    10: "raise-unowned#438", 12: "special-death-blocked",
+    7: "native-direct+radius#544", 8: "direct-blast/radius-unowned",
+    10: "native-revival#523", 12: "special-death-blocked",
     13: "three-goal+special-death-blocked",
 }
 for subtype in range(14):

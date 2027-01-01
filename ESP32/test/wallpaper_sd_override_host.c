@@ -81,6 +81,7 @@ void EspNativeFontSd_reject(uint8_t source) {
     assert(source==3U||source==4U);
     available[source-3U]=0;++rejects;
 }
+void EspNativeFontSd_release(uint8_t source) { (void)source; assert(0); }
 int main(void) {
     EspNativeIndexedImage img={0};
     EspNativeIndexedBmp row={0};

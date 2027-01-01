@@ -369,6 +369,85 @@ EspNativeIndexedBmpStatus EspNativeIndexedBmp_openSdWallpaperStandalone(
 #endif
 }
 
+/* Palette-only theme assets are deliberately separate from a.bmp. The
+ * already open neutral SD reference is the authority for glyph indices.
+ * Compare the complete raw plane in two halves of the existing scratch;
+ * never allocate an atlas or hold several optional themed handles. */
+#if defined(DOOMRPG_ESP32) && DOOMRPG_ESP32
+static int themePaletteCompatible(const EspNativeIndexedBmp* bmp) {
+    unsigned i, j;
+    if (!bmp || bmp->width != 144U || bmp->height != 72U ||
+        bmp->bitsPerPixel != 4U || bmp->paletteCount != 16U ||
+        bmp->paletteRgb565[0] != BMP_TRANSPARENT_MAGENTA_RGB565)
+        return 0;
+    for (i = 1U; i < 16U; ++i)
+        for (j = 0U; j < i; ++j)
+            if (bmp->paletteRgb565[i] == bmp->paletteRgb565[j]) return 0;
+    return 1;
+}
+#endif
+
+int EspNativeIndexedBmp_loadThemePalette(
+    uint8_t theme, const EspNativeIndexedBmp* reference,
+    uint16_t palette[16], EspNativeIndexedBmpStats* stats) {
+#if defined(DOOMRPG_ESP32) && DOOMRPG_ESP32
+    static const char* const names[] = {
+        "a_doom.bmp", "a_inferno.bmp", "a_phosphore.bmp"
+    };
+    EspNativeIndexedBmp candidate;
+    uint32_t size = 0U, bytes, offset;
+    uint8_t source;
+    const char* reason = "reference";
+    int ok = 0;
+    if (theme >= 3U || !palette) return 0;
+    if (!themePaletteCompatible(reference) ||
+        reference->sdFontSource != ESP_NATIVE_FONT_SD_STANDARD) goto done;
+    source = EspNativeFontSd_probe(names[theme], &size);
+    reason = "missing";
+    if (source != (uint8_t)(ESP_NATIVE_FONT_SD_THEME_CLASSIC + theme))
+        goto done;
+    reason = "format";
+    if (openFromSource(names[theme], &candidate, stats, source, size) !=
+            ESP_NATIVE_INDEXED_BMP_OK || !themePaletteCompatible(&candidate)) {
+        EspNativeFontSd_reject(source);
+        goto done;
+    }
+    reason = "indices";
+    if (candidate.filePitch != reference->filePitch ||
+        candidate.topDown != reference->topDown) goto release;
+    bytes = (uint32_t)reference->filePitch * reference->height;
+    for (offset = 0U; offset < bytes;) {
+        uint32_t chunk = bytes - offset;
+        if (chunk > BMP_BLIT_RANGE_BYTES / 2U) chunk = BMP_BLIT_RANGE_BYTES / 2U;
+        reason = "io";
+        if (!readRange(&reference->entry, reference->sdFontSource,
+                       reference->pixelOffset + offset,
+                       indexedBmpScratch, chunk, stats) ||
+            !readRange(&candidate.entry, candidate.sdFontSource,
+                       candidate.pixelOffset + offset,
+                       indexedBmpScratch + BMP_BLIT_RANGE_BYTES / 2U,
+                       chunk, stats)) goto release;
+        reason = "indices";
+        if (memcmp(indexedBmpScratch,
+                   indexedBmpScratch + BMP_BLIT_RANGE_BYTES / 2U,
+                   chunk) != 0) goto release;
+        offset += chunk;
+    }
+    memcpy(palette, candidate.paletteRgb565, 16U * sizeof(uint16_t));
+    ok = 1;
+release:
+    EspNativeFontSd_release(source);
+done:
+    printf("[FONTTHEME] theme=%u name=%s result=%s reason=%s\n",
+           (unsigned)theme, names[theme], ok ? "authored" : "fallback",
+           ok ? "index-plane-exact" : reason);
+    return ok;
+#else
+    (void)theme; (void)reference; (void)palette; (void)stats;
+    return 0;
+#endif
+}
+
 EspNativeIndexedBmpStatus EspNativeIndexedBmp_blit(
     const EspNativeIndexedBmp* bmp,
     uint16_t* framebuffer,

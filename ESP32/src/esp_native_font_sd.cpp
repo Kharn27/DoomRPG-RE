@@ -14,11 +14,14 @@ constexpr uint32_t kMinBmpBytes = 54U;
 constexpr uint32_t kMaxBmpBytes = 32U * 1024U;
 /* File-size ceiling only (not RAM): the original indexed fonts and two
  * 8-bpp wallpapers all fit. RGB24 and malformed sizes must fall back. */
-constexpr const char* kPaths[4] = {
+constexpr const char* kPaths[7] = {
     "/doomrpg/img/a.bmp",
     "/doomrpg/img/larger_font.bmp",
     "/doomrpg/img/c.bmp",
-    "/doomrpg/img/e.bmp"
+    "/doomrpg/img/e.bmp",
+    "/doomrpg/img/a_doom.bmp",
+    "/doomrpg/img/a_inferno.bmp",
+    "/doomrpg/img/a_phosphore.bmp"
 };
 
 struct FontSlot {
@@ -27,12 +30,15 @@ struct FontSlot {
     uint8_t state = 0U; /* 0=unprobed, 1=SD ready, 2=PAK fallback */
 };
 
-FontSlot fonts[4];
+FontSlot fonts[7];
 
 uint8_t sourceForName(const char* name) {
     if (name == nullptr) return 0U;
     if (strcmp(name, "a.bmp") == 0) return ESP_NATIVE_FONT_SD_STANDARD;
     if (strcmp(name, "larger_font.bmp") == 0) return ESP_NATIVE_FONT_SD_LARGER;
+    if (strcmp(name, "a_doom.bmp") == 0) return ESP_NATIVE_FONT_SD_THEME_CLASSIC;
+    if (strcmp(name, "a_inferno.bmp") == 0) return ESP_NATIVE_FONT_SD_THEME_INFERNO;
+    if (strcmp(name, "a_phosphore.bmp") == 0) return ESP_NATIVE_FONT_SD_THEME_PHOSPHORE;
     if (strcmp(name, "c.bmp") == 0) return ESP_NATIVE_WALLPAPER_SD_STARS;
     /* WALL-SD A/B: e.bmp is deliberately PAK-only even when a corrected
      * SD e.bmp exists. Leave the file untouched for a later opt-in test. */
@@ -42,7 +48,7 @@ uint8_t sourceForName(const char* name) {
 
 FontSlot* slotFor(uint8_t source) {
     if (source < ESP_NATIVE_FONT_SD_STANDARD ||
-        source > ESP_NATIVE_WALLPAPER_SD_MARS) return nullptr;
+        source > ESP_NATIVE_FONT_SD_THEME_PHOSPHORE) return nullptr;
     return &fonts[source - 1U];
 }
 
@@ -98,8 +104,9 @@ extern "C" uint8_t EspNativeFontSd_probe(const char* name, uint32_t* size) {
         if (slot->state != 1U) {
             if (slot->file) slot->file.close();
             guard.release();
-            Serial.printf("[%s] FALLBACK name=%s reason=missing-or-size backing=PAK\n",
-                          EspNativeBmpSd_isFont(source) ? "FONTSD" : "WALLSD", name);
+            Serial.printf("[%s] FALLBACK name=%s reason=missing-or-size backing=%s\n",
+                          EspNativeBmpSd_isFont(source) ? "FONTSD" : "WALLSD", name,
+                          EspNativeBmpSd_isThemeFont(source) ? "neutral" : "PAK");
         }
     }
     if (slot->state != 1U) return 0U;
@@ -141,6 +148,16 @@ extern "C" int EspNativeFontSd_read(uint8_t source, uint32_t offset,
     return 1;
 }
 
+extern "C" void EspNativeFontSd_release(uint8_t source) {
+    FontSlot* const slot = slotFor(source);
+    if (slot == nullptr || slot->state != 1U) return;
+    EspSdAudioGate::Guard guard;
+    if (!guard) abort();
+    if (slot->file) slot->file.close();
+    slot->size = 0U;
+    slot->state = 0U;
+}
+
 extern "C" void EspNativeFontSd_reject(uint8_t source) {
     FontSlot* const slot = slotFor(source);
     if (slot == nullptr || slot->state == 2U) return;
@@ -151,6 +168,7 @@ extern "C" void EspNativeFontSd_reject(uint8_t source) {
         slot->size = 0U;
         slot->state = 2U;
     }
-    Serial.printf("[%s] FALLBACK name=%s reason=invalid-or-io backing=PAK\n",
-                  EspNativeBmpSd_isFont(source) ? "FONTSD" : "WALLSD", kPaths[source - 1U]);
+    Serial.printf("[%s] FALLBACK name=%s reason=invalid-or-io backing=%s\n",
+                  EspNativeBmpSd_isFont(source) ? "FONTSD" : "WALLSD", kPaths[source - 1U],
+                  EspNativeBmpSd_isThemeFont(source) ? "neutral" : "PAK");
 }
