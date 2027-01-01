@@ -7,7 +7,7 @@ This directory is in the working tree, not in Git history. It preserves the full
 - [Build, architecture, native ownership and desktop retirement](build-architecture.md) — 171 retained records.
 - [Asset formats, PAK, SD and raw map-flash](assets-and-mapflash.md) — 47 retained records.
 - [Audio transport, mixer, sound and SD arbitration](audio.md) — 115 retained records.
-- [Gameplay, combat, AI, lifecycle and transactions](gameplay-ai.md) — 90 retained records.
+- [Gameplay, combat, AI, lifecycle and transactions](gameplay-ai.md) — 105 retained records.
 - [Scripts, event continuation, map state and transitions](scripts-and-world.md) — 50 retained records.
 - [Save/LOAD, checkpoints, progression and mission statistics](saves-and-stats.md) — 64 retained records.
 - [Renderer, caches, geometry, LCD and presentation](rendering-and-lcd.md) — 159 retained records.
@@ -156,6 +156,21 @@ Search by the old filename (including references in old records). The chronologi
 - [`ESP32/MILESTONE_GAME_AI14_A1D_SEQUENCE_PENDING_HOST.md`](gameplay-ai.md#record-5b1b594073ecda08)
 - [`ESP32/MILESTONE_GAME_AI14_A2_P0_SPECIAL_DEATH_PENDING_HOST.md`](gameplay-ai.md#record-9ab63aec9090a20b)
 - [`ESP32/MILESTONE_GAME_AI14_A2_P1A_BLAST_SOURCE_PENDING_HOST.md`](gameplay-ai.md#record-a01ddbd223f44b72)
+- [`ESP32/MILESTONE_GAME_AI14_A2_S7_P0_PENDING_HOST.md`](gameplay-ai.md#record-d6ff41c0ca9fc6ca)
+- [`ESP32/MILESTONE_GAME_AI14_A2_S7_P1A_PENDING_HOST.md`](gameplay-ai.md#record-c8aeee518b63f7a1)
+- [`ESP32/MILESTONE_GAME_AI14_A2_S7_P1B_PENDING_HOST.md`](gameplay-ai.md#record-7d46c598f0467349)
+- [`ESP32/MILESTONE_GAME_AI14_A2_S7_P1C1_PENDING_HOST.md`](gameplay-ai.md#record-520bc50d1aea8aa6)
+- [`ESP32/MILESTONE_GAME_AI14_A2_S7_P1C2A_PENDING_HOST.md`](gameplay-ai.md#record-22261e1f93d77219)
+- [`ESP32/MILESTONE_GAME_AI14_A2_S7_P1C2B1_PENDING_HOST.md`](gameplay-ai.md#record-4cb6cfc1a8c5e105)
+- [`ESP32/MILESTONE_GAME_AI14_A2_S7_P1C2B2_PENDING_HOST.md`](gameplay-ai.md#record-a3d98f00970ba984)
+- [`ESP32/MILESTONE_GAME_AI14_A2_S7_P1C2B3A_PENDING_HOST.md`](gameplay-ai.md#record-cc16d8f644f80bb6)
+- [`ESP32/MILESTONE_GAME_AI14_A2_S7_P1C2B3B_PENDING_HOST.md`](gameplay-ai.md#record-7d2be7d413fd2409)
+- [`ESP32/MILESTONE_GAME_AI14_A2_S7_P2A_PENDING_HOST.md`](gameplay-ai.md#record-4b750322e1140267)
+- [`ESP32/MILESTONE_GAME_AI14_A2_S7_P2B1_PENDING_HOST.md`](gameplay-ai.md#record-e2edc669e6fe754a)
+- [`ESP32/MILESTONE_GAME_AI14_A2_S7_P2B2_PENDING_HOST.md`](gameplay-ai.md#record-1ac0f8a28e52c671)
+- [`ESP32/MILESTONE_GAME_AI14_A2_S7_P2C1_PENDING_HOST.md`](gameplay-ai.md#record-ac8d1ade2495bb28)
+- [`ESP32/MILESTONE_GAME_AI14_A2_S7_P2C2A_PENDING_HOST.md`](gameplay-ai.md#record-e4138c3436281063)
+- [`ESP32/MILESTONE_GAME_AI14_A2_S7_P2C2B_PENDING_HOST.md`](gameplay-ai.md#record-ede7acb956fd3c65)
 - [`ESP32/MILESTONE_GAME_AI14_A4_NAV_P10_PASS.md`](gameplay-ai.md#record-229b4f7915f52f6c)
 - [`ESP32/MILESTONE_GAME_AI14_A4_NAV_P11_PENDING_CYD.md`](gameplay-ai.md#record-4af6500802d085eb)
 - [`ESP32/MILESTONE_GAME_AI14_A4_NAV_P12_PENDING_CYD.md`](gameplay-ai.md#record-22dc1537d546e72f)
